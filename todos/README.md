@@ -123,6 +123,8 @@ again before acting on one.
 - `api-design`: shape of an API, host or SDK.
 - `logging`: logs and diagnostics.
 - `config`: configuration files and options.
+- `gpui-rewrite`: part of the rewrite of every UI in GPUI that removes
+  Tauri; the plan todo links the rest.
 
 ## Related repositories
 
