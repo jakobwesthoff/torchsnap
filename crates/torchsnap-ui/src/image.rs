@@ -1366,4 +1366,15 @@ mod tests {
         );
         assert!(!draws(&svg));
     }
+
+    #[test]
+    fn a_box_smaller_than_a_millionth_is_refused() {
+        let boxed = |side: &str| {
+            format!(
+                r#"<svg {SVG_HEAD} viewBox="0 0 {side} {side}"><rect width="1" height="1"/></svg>"#
+            )
+        };
+        assert!(!draws(&boxed("1e-40")));
+        assert!(!draws(&boxed("9e-7")));
+    }
 }

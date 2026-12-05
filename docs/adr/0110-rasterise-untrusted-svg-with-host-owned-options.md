@@ -98,13 +98,14 @@ that a small document can trigger:
   about the scale: a `viewBox` of exactly four plain numbers (digits, signs,
   a point, an exponent; separated by spaces or commas), else a `width` and
   a `height` that are both plain numbers or `px` lengths, else the document
-  is refused. The rebuilt root has that view box, the same width and height
+  is refused; so is a box whose smaller side is under 1e-6, because the
+  scale is 512 over that side. The rebuilt root has that view box, the same width and height
   and no `preserveAspectRatio`, so usvg's scale is the one the number bound
   below assumes.
 - Strokes: a `stroke-width` is inherited and applies in the space of the
   shape that uses it, which a transform may have scaled. The width is carried
   down the tree and checked at every shape against the bound of the shape's
-  own space; `inherit` takes the inherited value. A `stroke-miterlimit`
+  own space; `inherit` takes the inherited value. A `stroke-width` that is not a length counts as 1, as in usvg. A `stroke-miterlimit`
   above 10 is refused (a ratio: the spike of a miter join is up to the limit
   times the stroke width; usvg's default is 4).
 - Numbers: the lengths and coordinates of the numeric attributes (`width`,
@@ -122,6 +123,10 @@ that a small document can trigger:
   number within the bound of the space above; the scale and the shift of
   nested transforms are tracked as upper bounds and the bound of the values
   below shrinks with them.
+  The bound counts the numbers of a shape's own space; the shift of the
+  space, half the stroke width and a rotation of the shape are not added to
+  it, so a curve can reach about three times the 500000 pixels, near the
+  2e6 pixels of the measured 0.7 s point below.
 - Before the rebuild a document is refused when it starts with the gzip
   magic, is no UTF-8 text, contains `<!ENTITY` or has more than 100000 XML
   nodes. A plain `<!DOCTYPE>` still parses.

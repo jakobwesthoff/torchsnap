@@ -558,7 +558,7 @@ fn root_box(root: Node) -> Result<RootBox, Refusal> {
             height: side("height").ok_or_else(|| refuse("height"))?,
         }
     };
-    if found.width > 0.0 && found.height > 0.0 {
+    if found.width.min(found.height) >= MIN_VIEW_SIDE {
         Ok(found)
     } else {
         Err(refuse("viewBox"))
@@ -786,6 +786,11 @@ struct Inherited {
     stroke_width: f64,
 }
 
+/// The smallest side a root box may have. The picture is scaled by 512 over
+/// the smaller side, which has to stay a number the renderer can multiply
+/// with.
+const MIN_VIEW_SIDE: f64 = 1e-6;
+
 /// The largest `stroke-miterlimit`; usvg's default is 4. The spike of a
 /// miter join is up to the limit times the stroke width.
 const MAX_MITER_LIMIT: f64 = 10.0;
@@ -871,7 +876,9 @@ fn build(
             widest = Some(widest.map_or(size, |known| known.max(size)));
             true
         });
-        stroke_width = widest.unwrap_or(stroke_width);
+        // usvg reads a value it cannot make a length of as 1, it does not
+        // look at the elements above.
+        stroke_width = widest.unwrap_or(1.0);
     }
     if is_shape(kept) && stroke_width > limit {
         return Err(Refusal::Number("stroke-width".to_owned()));
@@ -1859,10 +1866,9 @@ mod tests {
             (r#"viewBox="0 0 1e999 1""#, "viewBox"),
             (r#"viewBox="0 0 x 64 64""#, "viewBox"),
             (r#"viewBox="0 0 64px 64""#, "viewBox"),
-            (
-                r#"viewBox="0 0 24 24" width="1" height="1" viewBox2="x""#,
-                "",
-            ),
+            (r#"viewBox="0 0 1e-40 1e-40""#, "viewBox"),
+            (r#"viewBox="0 0 24 9e-7""#, "viewBox"),
+            (r#"width="1e-40" height="1""#, "viewBox"),
             (r#"width="0" height="1""#, "viewBox"),
             (r#"width="1in" height="2in""#, "width"),
             (r#"width="50%" height="50%""#, "width"),
@@ -1872,9 +1878,6 @@ mod tests {
             (r#"width="px" height="1""#, "width"),
             ("", "width"),
         ] {
-            if name.is_empty() {
-                continue;
-            }
             assert_eq!(
                 root_of(attributes).err(),
                 Some(Refusal::Attribute(name.to_owned())),
@@ -1958,6 +1961,47 @@ mod tests {
         };
         assert_eq!(width("5000em"), None);
         assert_eq!(width("5209em"), number_refusal("stroke-width"));
+    }
+
+    #[test]
+    fn a_percentage_stroke_width_is_a_share_of_the_view() {
+        let width = |value: &str| {
+            run(&sized(
+                "0 0 64 64",
+                &format!(r#"<path d="M0 0L1 1" stroke-width="{value}"/>"#),
+            ))
+            .err()
+        };
+        assert_eq!(width("50%"), None);
+        assert_eq!(width("1e9%"), number_refusal("stroke-width"));
+        let inherited = run(&sized(
+            "0 0 64 64",
+            r#"<g stroke-width="1e5%"><g transform="scale(1000)"><path d="M0 0L1 1"/></g></g>"#,
+        ));
+        assert_eq!(inherited.err(), number_refusal("stroke-width"));
+    }
+
+    #[test]
+    fn a_stroke_width_from_a_style_is_bounded_as_an_attribute_is() {
+        let own = run(&sized(
+            "0 0 64 64",
+            r#"<g transform="scale(1000)"><path d="M0 0L1 1" style="stroke-width:62500"/></g>"#,
+        ));
+        assert_eq!(own.err(), number_refusal("stroke-width"));
+        let inherited = run(&sized(
+            "0 0 64 64",
+            r#"<g style="stroke-width:62500"><g transform="scale(1000)"><path d="M0 0L1 1"/></g></g>"#,
+        ));
+        assert_eq!(inherited.err(), number_refusal("stroke-width"));
+    }
+
+    #[test]
+    fn a_stroke_width_that_is_no_length_is_one_as_in_usvg() {
+        let garbage = run(&sized(
+            "0 0 64 64",
+            r#"<g stroke-width="62500"><g transform="scale(1000)"><path d="M0 0L1 1" stroke-width="wide"/></g></g>"#,
+        ));
+        assert_eq!(garbage.err(), None, "usvg strokes 1 wide, not 62500");
     }
 
     #[test]

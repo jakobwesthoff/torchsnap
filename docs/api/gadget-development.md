@@ -428,7 +428,7 @@ SVG outside the subset shows the default icon. The subset:
   an entity declaration, and compressed (`.svgz`) files.
 - The root: a `viewBox` of exactly four plain numbers (no units), or a `width`
   and a `height` that are both plain numbers or `px` lengths when there is no
-  `viewBox`; anything else refuses the icon. `preserveAspectRatio` is
+  `viewBox`; anything else, or a box with a side under 0.000001, refuses the icon. `preserveAspectRatio` is
   ignored; the picture is stretched to the square it is drawn in.
 - Strokes: a `stroke-width` (also one inherited from a group) is bounded where
   a shape uses it, and a `stroke-miterlimit` above 10 refuses the icon.
