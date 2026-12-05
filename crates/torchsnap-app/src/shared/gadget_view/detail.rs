@@ -17,7 +17,7 @@ use std::cell::RefCell;
 use std::hash::Hash;
 
 use gpui::{AnyElement, App, ElementId, ScrollHandle, SharedString, Window, div, prelude::*, px};
-use torchsnap_gadget_ui::ui::layout::{HOST, estimate_valid_height};
+use torchsnap_gadget_ui::ui::layout::HOST;
 use torchsnap_gadget_ui::ui::{
     Axis, Share, ValidCollection, ValidDetail, ValidKind, ValidNode, ValidPane, ValidSplit,
 };
