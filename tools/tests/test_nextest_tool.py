@@ -1,0 +1,66 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Checks of `tools/nextest`, which runs `cargo nextest` without kache's
+# test runner. A stub `cargo` first on PATH records the runner variable
+# of the host triple and its arguments, so nothing builds.
+
+import os
+import pathlib
+import subprocess
+import tempfile
+import unittest
+
+REPO = pathlib.Path(__file__).resolve().parent.parent.parent
+TOOL = REPO / "tools/nextest"
+
+
+def runner_variable():
+    """`CARGO_TARGET_<HOST>_RUNNER` for the host rustc builds for."""
+    output = subprocess.run(["rustc", "-vV"], capture_output=True, text=True, check=True).stdout
+    host = next(line.split(": ", 1)[1] for line in output.splitlines() if line.startswith("host: "))
+    return f"CARGO_TARGET_{host.upper().replace('-', '_')}_RUNNER"
+
+
+class NextestToolTest(unittest.TestCase):
+    def run_tool(self, runner, *arguments):
+        """Run the tool with `runner` as the host's runner (None: unset).
+        Returns the runner the stub saw (None: unset) and its arguments."""
+        variable = runner_variable()
+        with tempfile.TemporaryDirectory() as directory:
+            log = pathlib.Path(directory) / "calls.log"
+            stub = pathlib.Path(directory) / "cargo"
+            stub.write_text(
+                "#!/bin/sh\n"
+                f'if [ -n "${{{variable}+set}}" ]; then echo "set:${variable}"; else echo unset; fi > "{log}"\n'
+                f'printf \'%s\\n\' "$@" >> "{log}"\n'
+            )
+            stub.chmod(0o755)
+            env = {key: value for key, value in os.environ.items() if key != variable}
+            env["PATH"] = f"{directory}:{os.environ['PATH']}"
+            if runner is not None:
+                env[variable] = runner
+            process = subprocess.run([str(TOOL), *arguments], cwd=REPO, env=env,
+                                     capture_output=True, text=True)
+            self.assertEqual(process.returncode, 0, process.stderr)
+            seen, *called = log.read_text().splitlines()
+            return (None if seen == "unset" else seen.removeprefix("set:")), called
+
+    def test_kaches_test_runner_is_left_out(self):
+        runner, arguments = self.run_tool("kache test-runner", "run", "--workspace")
+        self.assertIsNone(runner)
+        self.assertEqual(arguments, ["nextest", "run", "--workspace"])
+
+    def test_another_runner_stays(self):
+        runner, _ = self.run_tool("qemu-aarch64 -L /usr/aarch64-linux-gnu", "run")
+        self.assertEqual(runner, "qemu-aarch64 -L /usr/aarch64-linux-gnu")
+
+    def test_without_a_runner_nothing_is_set(self):
+        runner, arguments = self.run_tool(None, "run", "-E", "rdeps(torchsnap-ui)")
+        self.assertIsNone(runner)
+        self.assertEqual(arguments, ["nextest", "run", "-E", "rdeps(torchsnap-ui)"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -4,11 +4,19 @@
 
 # This file fetches and installs all external dependencies needed to
 # build the project: the Rust crates of the root workspace and of
-# gadgets/, the generated assets and the pinned cargo-about that
-# `just bundle-smoke`, and so `just fullcycle`, needs.
+# gadgets/, the generated assets, the pinned cargo-about that
+# `just bundle-smoke`, and so `just fullcycle`, needs, and cargo-nextest,
+# which runs the workspace's tests (ADR 0139).
 
 # Install all project dependencies
-install: assets install-crates install-cargo-about
+install: assets install-crates install-cargo-about install-nextest
+
+# A cargo-nextest from elsewhere (a CI action, a package manager) counts,
+# since `cargo install` would build a second one beside it.
+
+# Install cargo-nextest unless one is on PATH
+install-nextest:
+    command -v cargo-nextest >/dev/null || cargo install --locked cargo-nextest
 
 # The root workspace and the gadget workspace under `gadgets/` resolve
 # independently because the two trees target different triples.

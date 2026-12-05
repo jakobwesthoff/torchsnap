@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#
+# Runs `cargo nextest` with its arguments, without kache's test runner.
+#
+# nextest starts every test as a process of its own, and a target runner
+# starts with each of them. kache's `test-runner` paces every start
+# through kache's machine-wide scheduler, which made the workspace's
+# 8016 tests take 263 s instead of 67 s on a four-core Linux machine
+# (2026-11-26). The runner variable of the host triple is therefore left
+# out when it names kache's runner. Any other runner, such as an emulator
+# for another target, stays. Without kache the variable is not set and
+# nothing changes.
+#
+# Usage:
+#   tools/nextest <arguments of cargo nextest>...
+set -euo pipefail
+
+host="$(rustc -vV | sed -n 's|^host: ||p')"
+variable="CARGO_TARGET_$(tr 'a-z-' 'A-Z_' <<<"$host")_RUNNER"
+case "${!variable-}" in
+    *"kache test-runner"*) unset "$variable" ;;
+esac
+
+exec cargo nextest "$@"

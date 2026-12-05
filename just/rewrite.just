@@ -18,9 +18,33 @@
 # the tests' skip of a gadget without a build into a failure, so a build
 # step that left nothing behind cannot pass as a run that loaded no gadget.
 
+# The workspace's tests run under cargo-nextest (ADR 0139), which runs
+# the tests of all test executables side by side instead of one
+# executable after another. `tools/nextest` leaves kache's test runner out
+# for it. nextest runs no doctests, so cargo runs those after it. Every
+# test runs even after one fails, so one run shows every failure.
+
 # Run the tests of the root workspace (core, platform, markdown, ui, app) against a fresh gadget build
 test-workspace: build-gadgets stage-bundled-gadgets
-    TORCHSNAP_REQUIRE_GADGET_BUILDS=1 cargo test --workspace
+    TORCHSNAP_REQUIRE_GADGET_BUILDS=1 tools/nextest run --workspace --no-fail-fast
+    TORCHSNAP_REQUIRE_GADGET_BUILDS=1 cargo test --workspace --doc
+
+# A change reaches the crates that depend on it. `rdeps(...)` selects the
+# tests of those crates, and `--workspace` keeps the workspace's feature
+# resolution, so the selection builds nothing that `just test-workspace`
+# would not. The gadgets are not built first: a gadget test without a
+# build skips, which `just test-workspace` turns into a failure.
+
+# Run the tests of the named crates and of every crate that depends on them, e.g. `just test-affected torchsnap-ui`
+[positional-arguments]
+test-affected +crates:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    filter=""
+    for crate in "$@"; do
+        filter+="${filter:+ | }rdeps($crate)"
+    done
+    tools/nextest run --workspace --no-fail-fast -E "$filter"
 
 # The three recipes below build only the test executable a run needs.
 # `cargo test --workspace` links every test executable downstream of an

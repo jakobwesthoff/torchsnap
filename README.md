@@ -167,14 +167,34 @@ edit. After a one-file change in `torchsnap-app`, that is 43 s and
 0.49 GB written to the disk; building only the executable of one
 integration test (`crash_hook`) is 2 s and 0.11 GB. Running all tests of
 both workspaces writes another 1.63 GB (temporary directories and
-SQLite files). Three recipes build only what a run needs:
+SQLite files). Three recipes build only what a run needs, and a fourth
+runs only the crates a change reaches:
 
 | You want | Run | It calls |
 |---|---|---|
 | One integration test file or directory of `crates/*/tests/` | `just test-target crash_hook` | `cargo test --workspace --test crash_hook` |
 | The unit tests of one crate | `just test-unit torchsnap-ui keys::` | `cargo test -p torchsnap-ui --lib keys::` |
 | The same tests many times, for ordering, thread and timer tests | `just test-repeat 10 torchsnap-base paths::tests::platform_recognizes_own_variables` | `tools/test-repeat` |
-| Everything, as `just fullcycle` does | `just test` | `cargo test --workspace` and the gadget and tool tests |
+| The tests of the crates a change reaches | `just test-affected torchsnap-ui` | `cargo nextest run --workspace -E 'rdeps(torchsnap-ui)'` |
+| Everything, as `just fullcycle` does | `just test` | `cargo nextest run --workspace`, `cargo test --workspace --doc` and the gadget and tool tests |
+
+The workspace's tests run under
+[cargo-nextest](https://nexte.st) (ADR 0139; `just install` installs
+it), which runs the tests of all test executables side by side, where
+`cargo test` runs one executable after the other. On a four-core Linux
+machine (2026-11-26) the whole suite took 67 s instead of 80 s, and the
+tests reached by a change in `torchsnap-app` 106 s instead of 174 s for
+`cargo test --workspace`. nextest starts each test as a process of its
+own. A target runner starts with each of them, so `tools/nextest` leaves
+kache's `test-runner` out, which made the same suite take 263 s. nextest
+runs no doctests, so `just test-workspace` runs them with cargo after it.
+
+While working on a change, run the smallest set that answers the
+question: one test with `just test-unit` or `just test-target` while
+writing it, `just test-affected` for the crates a commit changed, and
+`just test` once before the work lands. A change to a crate low in the
+graph, such as `torchsnap-base`, even to a comment, relinks every test
+executable above it, so such changes are worth collecting into one run.
 
 Both of the first two take further arguments for cargo, such as a test
 name filter. `just test-target` and `just test-unit` leave an unknown

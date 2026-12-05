@@ -593,9 +593,18 @@ pixel as the reference.
 ## Test executables and kache
 
 `just test-target`, `just test-unit` and `just test-repeat` build only the
-test executable a run needs; the README's [Building and testing
+test executable a run needs, and `just test-affected` runs only the
+crates a change reaches; the README's [Building and testing
 efficiently](../README.md#building-and-testing-efficiently) has the
 measurements.
+
+`just test-workspace` and `just test-affected` run the tests under
+cargo-nextest through `tools/nextest` (ADR 0139). nextest starts each
+test as a process of its own, so a test cannot rely on state another
+test of the same executable left behind, and a lock that keeps two tests
+apart works only inside one process. `tools/nextest` leaves kache's test
+runner out when the target runner variable of the host names it, since
+kache's scheduler then paces every test process; any other runner stays.
 
 `.kache.toml` sets `cache.cache_executables = false`, so kache, the rustc
 wrapper, does not store linked test executables or run `dsymutil` on

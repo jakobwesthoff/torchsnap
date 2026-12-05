@@ -32,9 +32,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # cargo-nextest runs the workspace's tests (ADR 0139); a prebuilt
+      # one here saves `just install` building it.
       - uses: taiki-e/install-action@v2
         with:
-          tool: just,wasm-tools,uv
+          tool: just,wasm-tools,uv,cargo-nextest
 
       # The tools under `tools/` read TOML with `tomllib`, which Python
       # has from 3.11.

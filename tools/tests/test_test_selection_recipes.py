@@ -72,6 +72,17 @@ class TestSelectionRecipes(unittest.TestCase):
         self.assertNotEqual(process.returncode, 0)
         self.assertIsNone(calls)
 
+    def test_test_affected_runs_the_crates_and_everything_that_depends_on_them(self):
+        process, calls = self.run_with_stub_cargo("test-affected", "torchsnap-ui", "torchsnap-base")
+        self.assertEqual(process.returncode, 0, process.stderr)
+        self.assertEqual(calls, [["nextest", "run", "--workspace", "--no-fail-fast", "-E",
+                                  "rdeps(torchsnap-ui) | rdeps(torchsnap-base)"]])
+
+    def test_test_affected_needs_a_crate(self):
+        process, calls = self.run_with_stub_cargo("test-affected")
+        self.assertNotEqual(process.returncode, 0)
+        self.assertIsNone(calls)
+
     def test_test_repeat_hands_the_count_the_selection_and_the_names_to_the_tool(self):
         process, calls = self.run_with_stub_cargo("test-repeat", "3", "torchsnap-base", "paths::a", "paths::b")
         # The tool calls the stub with the selection, then finds no test
@@ -88,7 +99,7 @@ class TestSelectionRecipes(unittest.TestCase):
     def test_just_lists_the_recipes(self):
         summary = subprocess.run(["just", "--summary"], cwd=REPO, capture_output=True, text=True,
                                  check=True).stdout.split()
-        for recipe in ("test-target", "test-unit", "test-repeat"):
+        for recipe in ("test-target", "test-unit", "test-repeat", "test-affected"):
             self.assertIn(recipe, summary)
 
     def test_the_existing_test_recipes_stay(self):

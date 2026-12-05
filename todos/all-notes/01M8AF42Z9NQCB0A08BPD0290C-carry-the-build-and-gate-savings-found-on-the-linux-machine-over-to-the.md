@@ -14,6 +14,8 @@ Since 2026-11-25 the rewrite is worked on from a Linux machine (Fedora, 4 cores,
 - One clippy pass over the workspace and the visual tests (`lint-workspace-clippy`, `check-workspace` in `just/rewrite.just`, `docs/development.md` "Lints"). On Linux the separate `--package` pass took 60 s. Check on the Mac that `just lint-workspace` stays green and measure it against the earlier 28 s warm.
 - The release lint may be left out by a gate that picks steps by the diff, when no changed file names `debug_assertions`, if it runs once per round (`docs/development.md` "Lints"; Jakob, 2026-11-25). On Linux it costs 153 s cold.
 
+- The workspace tests run under cargo-nextest (ADR 0139, `just test-workspace`, `just test-affected`, `tools/nextest`). On Linux the whole suite took 67 s instead of 80 s, and a change in the app 106 s instead of 174 s. It has not run on macOS yet. Check there that the screenshot tests still pass with one process per test: `CAPTURE_LOCK` in `crates/torchsnap-ui/src/test_support/screenshot.rs` only serializes the scenes inside one process. Also check that `tools/nextest` drops the Mac's `kache test-runner` (`CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER`), and measure against the earlier `cargo test --workspace` times.
+
 ## In the lead's gate scripts: redo for the Mac
 
 The Mac's gates are `plans/tools/lead-gates.sh` and `plans/tools/gate-plan.py` in the logbook `~/playground/2026_11_15_torchsnap-gpui-launcher-experiment`. The Linux versions are `tools/linux-gates.sh` and `tools/measure-run.sh` in `~/playground/2026_11_25_torchsnap-rewrite-linux`.

@@ -175,9 +175,12 @@ class GadgetBuildGateTest(unittest.TestCase):
     stage first and set `TORCHSNAP_REQUIRE_GADGET_BUILDS=1`.
     """
 
-    # Each recipe and the cargo arguments of its test run.
-    RECIPES = {"test-workspace": "test --workspace",
-               "coverage-crates": "llvm-cov --workspace --no-report"}
+    # Each recipe, the command of its test run as the recipe names it, and
+    # the arguments cargo gets for it.
+    RECIPES = {"test-workspace": ("tools/nextest run --workspace",
+                                  "nextest run --workspace --no-fail-fast"),
+               "coverage-crates": ("cargo llvm-cov --workspace --no-report",
+                                   "llvm-cov --workspace --no-report")}
 
     def dry_run(self, recipe):
         if shutil.which("just") is None:
@@ -209,19 +212,24 @@ class GadgetBuildGateTest(unittest.TestCase):
     def test_the_tests_build_and_stage_the_gadgets_first(self):
         build = 'just build-gadget "$name"'
         stage = 'tools/stage-bundled-archives "$stage" "${archives[@]}"'
-        for recipe, arguments in self.RECIPES.items():
+        for recipe, (command, _) in self.RECIPES.items():
             with self.subTest(recipe=recipe):
                 output = self.dry_run(recipe)
                 self.assertIn(build, output)
                 self.assertIn(stage, output)
-                self.assertLess(output.index(build), output.index(f"cargo {arguments}"))
-                self.assertLess(output.index(stage), output.index(f"cargo {arguments}"))
+                self.assertLess(output.index(build), output.index(command))
+                self.assertLess(output.index(stage), output.index(command))
 
     def test_the_tests_require_the_gadget_builds(self):
-        for recipe, arguments in self.RECIPES.items():
+        for recipe, (_, arguments) in self.RECIPES.items():
             with self.subTest(recipe=recipe):
                 calls = self.env_seen_by_cargo(recipe)
                 self.assertIn(("1", arguments), calls)
+
+    # nextest runs no doctests, so the recipe runs them with cargo after it.
+    def test_the_workspace_tests_run_the_doctests_after_nextest(self):
+        calls = [arguments for _, arguments in self.env_seen_by_cargo("test-workspace")]
+        self.assertEqual(calls, ["nextest run --workspace --no-fail-fast", "test --workspace --doc"])
 
     def test_just_test_runs_the_workspace_tests(self):
         aggregate = re.search(r"^test:([^\n]*)$", text("just/quality.just"), re.MULTILINE)
@@ -305,7 +313,8 @@ class InstallTest(unittest.TestCase):
         self.source = text("just/install.just")
 
     def test_install_makes_the_assets_and_fetches_both_workspaces(self):
-        self.assertRegex(self.source, r"(?m)^install: assets install-crates install-cargo-about$")
+        self.assertRegex(self.source,
+                         r"(?m)^install: assets install-crates install-cargo-about install-nextest$")
         body = recipe_body(self.source, "install-crates")
         self.assertIn("cargo fetch --locked --manifest-path Cargo.toml", body)
         self.assertIn("cargo fetch --locked --manifest-path gadgets/Cargo.toml", body)
@@ -328,6 +337,32 @@ class InstallTest(unittest.TestCase):
             calls = log.read_text().splitlines()
         self.assertEqual(calls, ["fetch --locked --manifest-path Cargo.toml",
                                  "fetch --locked --manifest-path gadgets/Cargo.toml"])
+
+    def install_nextest_calls(self, with_nextest):
+        """The cargo calls of `just install-nextest`, on a PATH of only the
+        system directories and a stub `cargo`, plus a stub
+        `cargo-nextest` when `with_nextest` holds."""
+        just = shutil.which("just")
+        if just is None:
+            self.skipTest("just is not installed")
+        with tempfile.TemporaryDirectory() as directory:
+            log = pathlib.Path(directory) / "calls.log"
+            log.touch()
+            names = ["cargo", "cargo-nextest"] if with_nextest else ["cargo"]
+            for name in names:
+                stub = pathlib.Path(directory) / name
+                stub.write_text(f'#!/bin/sh\necho "{name} $*" >> "{log}"\n')
+                stub.chmod(0o755)
+            env = {**os.environ, "PATH": f"{directory}:/usr/bin:/bin"}
+            subprocess.run([just, "install-nextest"], cwd=REPO, env=env, check=True, capture_output=True)
+            return log.read_text().splitlines()
+
+    def test_install_nextest_builds_cargo_nextest_when_none_is_on_path(self):
+        self.assertEqual(self.install_nextest_calls(with_nextest=False),
+                         ["cargo install --locked cargo-nextest"])
+
+    def test_install_nextest_keeps_a_cargo_nextest_from_elsewhere(self):
+        self.assertEqual(self.install_nextest_calls(with_nextest=True), [])
 
 
 class DoctorTest(unittest.TestCase):
