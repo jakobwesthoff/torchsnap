@@ -12,7 +12,6 @@ use gpui::{
     AnyElement, Canvas, Div, Element, InteractiveElement, SharedString, Stateful,
     StatefulInteractiveElement, StyleRefinement, Styled, div, px,
 };
-use torchsnap_ui_kit::Edges;
 use torchsnap_ui_kit::tokens::{Color, Look, States, Style};
 
 use super::{Context, DrawnState, style};
@@ -99,15 +98,10 @@ pub(super) fn pointer_group(context: &Context) -> Option<SharedString> {
 /// `deviation` on top of `base`: what the deviation sets replaces, the
 /// rest of the base stays, as GPUI's hover and active styles refine.
 fn merged(base: Style, deviation: Style) -> Style {
-    let (base_border, border) = (base.border, deviation.border);
     Style {
         fill: deviation.fill.or(base.fill),
-        border: Edges {
-            top: border.top.or(base_border.top),
-            right: border.right.or(base_border.right),
-            bottom: border.bottom.or(base_border.bottom),
-            left: border.left.or(base_border.left),
-        },
+        border: deviation.border.or(base.border),
+        border_sides: deviation.border_sides.or(base.border_sides),
         border_width: deviation.border_width.or(base.border_width),
         radius: deviation.radius.or(base.radius),
     }
@@ -127,12 +121,20 @@ pub(super) fn look_in(look: &Look, state: DrawnState) -> Style {
 }
 
 /// The style refinement of `deviation` on top of what an element has, for
-/// GPUI's hover and active styles.
-fn refinement(
+/// GPUI's hover and active styles. A deviation that sets a border colour
+/// without sides, or sides without a colour, borders the sides and takes
+/// the colour that `current`, the style the element has now, gives it.
+pub(super) fn refinement(
     deviation: Style,
+    current: Style,
     theme: &Theme,
 ) -> impl FnOnce(StyleRefinement) -> StyleRefinement + use<> {
     let theme = *theme;
+    let deviation = if deviation.border.is_some() || deviation.border_sides.is_some() {
+        deviation.with_border_of(current)
+    } else {
+        deviation
+    };
     move |refinement| {
         let mut target = div();
         *target.style() = refinement;
@@ -154,7 +156,7 @@ pub(super) fn apply_look<E: Styled + InteractiveElement>(
     let style = look_in(look, context.state);
     let element = style::apply_style(element, &style, theme);
     match (pointer_group(context), look.hover) {
-        (Some(group), Some(hover)) => element.group_hover(group, refinement(hover, theme)),
+        (Some(group), Some(hover)) => element.group_hover(group, refinement(hover, style, theme)),
         _ => element,
     }
 }
@@ -169,12 +171,13 @@ pub(super) fn focus_ring(look: &Look, context: &Context, theme: &Theme) -> Optio
     }
     let style = look_in(look, state);
     let width = px(style.border_width.unwrap_or(style::BORDER_WIDTH));
-    let side = |token: Option<Color>| if token.is_some() { width } else { px(0.) };
+    let drawn = style.drawn_border_sides();
+    let side = |drawn| if drawn { width } else { px(0.) };
     let border = gpui::Edges {
-        top: side(style.border.top),
-        right: side(style.border.right),
-        bottom: side(style.border.bottom),
-        left: side(style.border.left),
+        top: side(drawn.top),
+        right: side(drawn.right),
+        bottom: side(drawn.bottom),
+        left: side(drawn.left),
     };
     let radius = match style.radius {
         None => Some(px(0.)),
@@ -200,7 +203,10 @@ pub(super) fn apply_pressed(
         // `div` without a hover look gets from a listener.
         (Some(group), Some(pressed)) => element
             .on_mouse_down(gpui::MouseButton::Left, |_, _, _| {})
-            .group_active(group, refinement(pressed, theme)),
+            .group_active(
+                group,
+                refinement(pressed, look_in(look, context.state), theme),
+            ),
         _ => element,
     }
 }

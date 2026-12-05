@@ -289,7 +289,7 @@ fn a_node_is_an_object_with_the_primitives_name_as_its_only_key() {
     let row = json!({ "div": {
         "key": "clip-42",
         "layout": { "axis": "horizontal", "align": "center" },
-        "look": { "selected": { "fill": "selection", "border": { "left": { "accent": 9 } } } },
+        "look": { "selected": { "fill": "selection", "border": { "accent": 9 } } },
         "children": [
             { "icon": { "icon": { "hero_icon": "clipboard" } } },
             { "text": { "text": "Hello world", "size": "base", "max_lines": 1 } }
@@ -300,7 +300,7 @@ fn a_node_is_an_object_with_the_primitives_name_as_its_only_key() {
         panic!("the example is a div: {node:?}");
     };
     assert_eq!(
-        div.look.selected.and_then(|style| style.border.left),
+        div.look.selected.and_then(|style| style.border),
         Some(Color::Accent(Step::of(9)))
     );
     assert_eq!(
@@ -756,14 +756,21 @@ fn every_radius_has_its_wire_name() {
     }
 }
 
+/// GPUI draws one border colour per element, so a look that names a colour
+/// per side is a value no host can draw. It is refused, not reduced.
+#[test]
+fn a_border_with_a_colour_per_side_is_refused() {
+    let per_side = json!({ "border": { "top": "border", "left": "divider" } });
+    let read = serde_json::from_value::<Style>(per_side);
+    assert!(read.is_err(), "a colour per side reads: {read:?}");
+}
+
 #[test]
 fn the_look_tokens_have_their_wire_names() {
     let style = Style {
         fill: Some(Color::Accent(Step::of(10))),
-        border: Edges {
-            left: Some(Color::Clear),
-            ..Edges::default()
-        },
+        border: Some(Color::Clear),
+        border_sides: Some(BorderSides::LEFT),
         border_width: Some(2.0),
         radius: Some(Radius::Xl),
     };
@@ -771,11 +778,14 @@ fn the_look_tokens_have_their_wire_names() {
         serde_json::to_value(style).expect("a style writes"),
         json!({
             "fill": { "accent": 10 },
-            "border": { "left": "clear" },
+            "border": "clear",
+            "border_sides": { "left": true },
             "border_width": 2.0,
             "radius": "xl"
         })
     );
+    let sides: BorderSides = serde_json::from_value(json!({ "top": true })).expect("sides read");
+    assert_eq!(sides, BorderSides::TOP);
     let placeholder: Color = serde_json::from_value(json!("placeholder")).expect("a role reads");
     assert_eq!(placeholder, Color::Placeholder);
     let large: IconSize = serde_json::from_value(json!("lg")).expect("an icon size reads");

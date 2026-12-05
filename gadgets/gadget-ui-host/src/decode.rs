@@ -27,9 +27,9 @@ use torchsnap_ui_kit::text::clean_text;
 
 /// The most objects one counted node writes: a `div` with a grid, padding
 /// and every size set and a look whose base and five states each set a
-/// step colour on every border side is the largest, at 67 (pinned by
-/// `the_fullest_div_fits_the_pre_scan_s_bound_per_node`).
-pub(crate) const MAX_OBJECTS_PER_NODE: usize = 67;
+/// step colour and the sides of the border is the largest, at 49 (pinned
+/// by `the_fullest_div_fits_the_pre_scan_s_bound_per_node`).
+pub(crate) const MAX_OBJECTS_PER_NODE: usize = 49;
 
 /// The most objects one list element writes. A section is one object, and
 /// a highlight offset or a keyword none (pinned by

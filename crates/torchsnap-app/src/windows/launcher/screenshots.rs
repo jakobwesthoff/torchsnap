@@ -710,7 +710,6 @@ fn emoji_cell(glyph: &str, name: &str) -> Tree {
         color_in: Default::default(),
         label: None,
     });
-    let edge = |color| Edges::all(Some(color));
     let frame = DivProps {
         layout: Layout {
             align: Align::Center,
@@ -726,13 +725,13 @@ fn emoji_cell(glyph: &str, name: &str) -> Tree {
         },
         look: Look {
             base: Style {
-                border: edge(Color::Clear),
+                border: Some(Color::Clear),
                 border_width: Some(2.0),
                 radius: Some(Radius::Lg),
                 ..Style::default()
             },
             selected: Some(Style {
-                border: edge(Color::Accent(Step::of(9))),
+                border: Some(Color::Accent(Step::of(9))),
                 ..Style::default()
             }),
             ..Look::default()

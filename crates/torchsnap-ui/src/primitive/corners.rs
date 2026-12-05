@@ -22,7 +22,7 @@
 
 use gpui::{Corners, Pixels, Styled, px};
 use torchsnap_ui_kit::primitives::Layout;
-use torchsnap_ui_kit::tokens::{Align, Animation, Axis, Color, Display, Radius, Style};
+use torchsnap_ui_kit::tokens::{Align, Animation, Axis, Display, Radius, Style};
 use torchsnap_ui_kit::{Primitive, Size, Space};
 
 use super::style::BORDER_WIDTH;
@@ -68,15 +68,16 @@ impl Handed {
             .radius
             .and_then(|radius| metrics.radius(radius))
             .map_or(0.0, f32::from);
-        // A side with a border token has its room even when the token is
+        // A side with a border has its room even when the colour is
         // `clear`.
         let width = style.border_width.unwrap_or(BORDER_WIDTH);
-        let border = |token: Option<Color>| if token.is_some() { width } else { 0.0 };
+        let drawn = style.drawn_border_sides();
+        let border = |side: bool| if side { width } else { 0.0 };
         let (top, right, bottom, left) = (
-            border(style.border.top),
-            border(style.border.right),
-            border(style.border.bottom),
-            border(style.border.left),
+            border(drawn.top),
+            border(drawn.right),
+            border(drawn.bottom),
+            border(drawn.left),
         );
         let padding = layout.padding;
         let unpadded = |sides: [Space; 2]| sides.into_iter().all(is_zero);

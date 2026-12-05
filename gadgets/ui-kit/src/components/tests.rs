@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::RowSource;
-use crate::tokens::{Color, Family, IconSize, Scale, Step, TextSize};
+use crate::tokens::{BorderSides, Color, Family, IconSize, Scale, Step, TextSize};
 use crate::{Icon, Report};
 
 type Tree = Primitive<String>;
@@ -151,10 +151,12 @@ fn a_list_entry_is_as_tall_as_its_size_and_marks_its_selection() {
         panic!("the entry's child is its row");
     };
     assert_eq!(row.sizing.size.height, Size::Points(76.0));
-    assert_eq!(row.look.base.border.left, Some(Color::Clear));
+    assert_eq!(row.look.base.border, Some(Color::Clear));
+    assert_eq!(row.look.base.border_sides, Some(BorderSides::LEFT));
     let selected = row.look.selected.expect("a selected look");
     assert_eq!(selected.fill, Some(Color::Selection));
-    assert_eq!(selected.border.left, Some(Color::Accent(Step::of(9))));
+    assert_eq!(selected.border, Some(Color::Accent(Step::of(9))));
+    assert_eq!(selected.border_sides, None);
 }
 
 #[test]
@@ -776,7 +778,8 @@ fn a_button_is_an_actionable_whose_frame_follows_its_kind() {
     let outline: Tree = button(Button::new("cancel", line("Cancel"), crate::Actions::new()));
     let frame = frame_of(&outline);
     assert_eq!(frame.look.base.fill, None);
-    assert_eq!(frame.look.base.border.top, Some(Color::Border));
+    assert_eq!(frame.look.base.border, Some(Color::Border));
+    assert_eq!(frame.look.base.border_sides, None);
 }
 
 #[test]
@@ -1160,7 +1163,8 @@ fn the_detail_pane_takes_the_rest_behind_the_divider_without_padding_and_clips()
     let (_, pane) = panes(&tree);
     assert_eq!(pane.sizing.grow, 1.0);
     assert_eq!(pane.sizing.min.width, Size::Points(0.0));
-    assert_eq!(pane.look.base.border.left, Some(Color::Divider));
+    assert_eq!(pane.look.base.border, Some(Color::Divider));
+    assert_eq!(pane.look.base.border_sides, Some(BorderSides::LEFT));
     assert_eq!(pane.layout.padding, Edges::default());
     assert_eq!(
         pane.overflow,
@@ -1219,7 +1223,8 @@ fn a_list_with_detail_without_a_detail_shows_the_detail_placeholder() {
     let tree = list_with_detail_of(None);
     let (_, pane) = panes(&tree);
     assert_eq!(pane.children, [placeholder_detail()]);
-    assert_eq!(pane.look.base.border.left, Some(Color::Divider));
+    assert_eq!(pane.look.base.border, Some(Color::Divider));
+    assert_eq!(pane.look.base.border_sides, Some(BorderSides::LEFT));
     assert!(checks_clean(&tree));
 }
 
@@ -1559,10 +1564,12 @@ fn a_placeholder_entry_marks_its_selection_around_its_pulse() {
         Size::Points(EntrySize::Double.height())
     );
     // The selection stands still and shows at once; only the shapes pulse.
-    assert_eq!(row.look.base.border.left, Some(Color::Clear));
+    assert_eq!(row.look.base.border, Some(Color::Clear));
+    assert_eq!(row.look.base.border_sides, Some(BorderSides::LEFT));
     let selected = row.look.selected.expect("a selected look");
     assert_eq!(selected.fill, Some(Color::Selection));
-    assert_eq!(selected.border.left, Some(Color::Accent(Step::of(9))));
+    assert_eq!(selected.border, Some(Color::Accent(Step::of(9))));
+    assert_eq!(selected.border_sides, None);
     assert!(matches!(row.children.as_slice(), [pulse] if is_pulse(pulse)));
 }
 

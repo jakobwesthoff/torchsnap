@@ -167,7 +167,7 @@ fn rounded_box(
         overflow,
         look: Look {
             base: Style {
-                border: Edges::all(Some(Color::Border)),
+                border: Some(Color::Border),
                 radius: Some(radius),
                 ..Style::default()
             },

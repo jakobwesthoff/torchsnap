@@ -12,14 +12,14 @@ use torchsnap_ui_kit::tokens::{Axis, Color, Overflow, OverflowMode, Step, TextSi
 use torchsnap_ui_kit::{Actions, Dimensions, Primitive, Size};
 
 use super::animate::SLIDE_LEAD;
-use super::look::{in_state, look_in};
+use super::look::{in_state, look_in, refinement};
 use super::text::highlight_ranges;
 use super::time::LiveTime;
 use super::*;
 use crate::controls::testing::{click_selector, paints_background};
 use crate::test_support::probe;
 use crate::theme::{Colors, Metrics, Theme};
-use torchsnap_ui_kit::tokens::{Look, Scale, States, Style};
+use torchsnap_ui_kit::tokens::{BorderSides, Look, Scale, States, Style};
 
 fn line(text: &str) -> Line {
     Line::new(text).expect("a test's line fits")
@@ -861,10 +861,8 @@ fn a_clear_thick_border_keeps_its_room(cx: &mut TestAppContext) {
         key: Some("edged".into()),
         look: Look {
             base: Style {
-                border: torchsnap_ui_kit::Edges {
-                    left: Some(torchsnap_ui_kit::tokens::Color::Clear),
-                    ..torchsnap_ui_kit::Edges::default()
-                },
+                border: Some(torchsnap_ui_kit::tokens::Color::Clear),
+                border_sides: Some(torchsnap_ui_kit::tokens::BorderSides::LEFT),
                 border_width: Some(2.0),
                 ..Style::default()
             },
@@ -1115,15 +1113,14 @@ fn a_state_look_keeps_what_it_does_not_set() {
     let look = Look {
         base: Style {
             fill: Some(Color::SurfaceSubtle),
+            border: Some(Color::Clear),
+            border_sides: Some(BorderSides::LEFT),
             radius: Some(Radius::Md),
             ..Style::default()
         },
         selected: Some(Style {
             fill: Some(Color::Selection),
-            border: torchsnap_ui_kit::Edges {
-                left: Some(Color::Accent(Step::of(9))),
-                ..torchsnap_ui_kit::Edges::default()
-            },
+            border: Some(Color::Accent(Step::of(9))),
             ..Style::default()
         }),
         disabled: Some(Style {
@@ -1139,7 +1136,12 @@ fn a_state_look_keeps_what_it_does_not_set() {
     let style = look_in(&look, selected);
     assert_eq!(style.fill, Some(Color::Selection));
     assert_eq!(style.radius, Some(Radius::Md), "the base's radius stays");
-    assert_eq!(style.border.left, Some(Color::Accent(Step::of(9))));
+    assert_eq!(style.border, Some(Color::Accent(Step::of(9))));
+    assert_eq!(
+        style.border_sides,
+        Some(BorderSides::LEFT),
+        "the colour of a state keeps the base's sides"
+    );
     let both = DrawnState {
         disabled: true,
         ..selected
@@ -1147,10 +1149,102 @@ fn a_state_look_keeps_what_it_does_not_set() {
     let style = look_in(&look, both);
     assert_eq!(style.fill, Some(Color::SurfaceSubtle), "disabled wins");
     assert_eq!(
-        style.border.left,
+        style.border,
         Some(Color::Accent(Step::of(9))),
         "and keeps the selected edge"
     );
+}
+
+/// What `style` sets on an element: the width of each side, top, right,
+/// bottom, left, and the one border colour.
+type DrawnBorder = ([Option<gpui::AbsoluteLength>; 4], Option<gpui::Hsla>);
+
+fn drawn_border(refinement: &gpui::StyleRefinement) -> DrawnBorder {
+    let widths = &refinement.border_widths;
+    (
+        [widths.top, widths.right, widths.bottom, widths.left],
+        refinement.border_color,
+    )
+}
+
+/// The width of a border of `points` on the sides that `has` flags.
+fn widths(has: [bool; 4], points: f32) -> [Option<gpui::AbsoluteLength>; 4] {
+    has.map(|side| side.then(|| px(points).into()))
+}
+
+#[gpui::test]
+fn a_border_colour_goes_on_every_named_side_and_on_all_when_none_are_named(
+    cx: &mut TestAppContext,
+) {
+    let theme = cx.update(|cx| Theme::of(cx));
+    let draw = |style: Style| {
+        let mut element = style::apply_style(gpui::div(), &style, &theme);
+        drawn_border(element.style())
+    };
+    let colour = Some(style::colour(Color::Accent(Step::of(9)), &theme));
+    let bordered = Style {
+        border: Some(Color::Accent(Step::of(9))),
+        ..Style::default()
+    };
+    assert_eq!(
+        draw(bordered),
+        (widths([true; 4], 1.0), colour),
+        "a colour alone borders all four sides"
+    );
+    let left_and_bottom = BorderSides {
+        left: true,
+        bottom: true,
+        ..BorderSides::NONE
+    };
+    assert_eq!(
+        draw(Style {
+            border_sides: Some(left_and_bottom),
+            border_width: Some(2.0),
+            ..bordered
+        }),
+        (widths([false, false, true, true], 2.0), colour),
+        "the named sides get the one colour"
+    );
+    assert_eq!(
+        draw(Style {
+            border_sides: Some(BorderSides::LEFT),
+            ..Style::default()
+        }),
+        ([None; 4], None),
+        "sides without a colour draw nothing"
+    );
+}
+
+#[gpui::test]
+fn a_hover_colour_borders_the_sides_the_element_has(cx: &mut TestAppContext) {
+    let theme = cx.update(|cx| Theme::of(cx));
+    let current = Style {
+        border: Some(Color::Clear),
+        border_sides: Some(BorderSides::LEFT),
+        ..Style::default()
+    };
+    let hover = Style {
+        border: Some(Color::Border),
+        ..Style::default()
+    };
+    let refined = refinement(hover, current, &theme)(gpui::StyleRefinement::default());
+    assert_eq!(
+        drawn_border(&refined),
+        (
+            widths([false, false, false, true], 1.0),
+            Some(style::colour(Color::Border, &theme))
+        ),
+        "the left side alone, not all four"
+    );
+    let untouched = refinement(
+        Style {
+            fill: Some(Color::Hover),
+            ..Style::default()
+        },
+        current,
+        &theme,
+    )(gpui::StyleRefinement::default());
+    assert_eq!(drawn_border(&untouched), ([None; 4], None));
 }
 
 #[gpui::test]

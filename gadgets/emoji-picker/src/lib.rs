@@ -684,7 +684,6 @@ fn cell(entries: &[EmojiData], found: &Found) -> ui::Primitive<PickerMsg> {
         color_in: Default::default(),
         label: None,
     });
-    let edge = |color| ui::Edges::all(Some(color));
     let frame = ui::Primitive::from(DivProps {
         layout: Layout {
             align: Align::Center,
@@ -700,13 +699,13 @@ fn cell(entries: &[EmojiData], found: &Found) -> ui::Primitive<PickerMsg> {
         },
         look: Look {
             base: Style {
-                border: edge(Color::Clear),
+                border: Some(Color::Clear),
                 border_width: Some(2.0),
                 radius: Some(Radius::Lg),
                 ..Style::default()
             },
             selected: Some(Style {
-                border: edge(Color::Accent(Step::of(9))),
+                border: Some(Color::Accent(Step::of(9))),
                 ..Style::default()
             }),
             ..Look::default()

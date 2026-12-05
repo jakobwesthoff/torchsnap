@@ -7,8 +7,8 @@
 use super::feedback::placeholder_detail;
 use super::{List, flex, list};
 use crate::primitives::{DivProps, Sizing};
-use crate::tokens::{Align, Axis, Color, Look, Overflow, OverflowMode, Style};
-use crate::{Dimensions, Edges, Primitive, Size};
+use crate::tokens::{Align, Axis, BorderSides, Color, Look, Overflow, OverflowMode, Style};
+use crate::{Dimensions, Primitive, Size};
 
 /// The room a detail leaves between its content and the pane's edges, as
 /// the clipboard history lays its detail out.
@@ -112,10 +112,8 @@ fn detail_pane<A>(detail: Option<Primitive<A>>) -> Primitive<A> {
     pane.overflow = hidden();
     pane.look = Look {
         base: Style {
-            border: Edges {
-                left: Some(Color::Divider),
-                ..Edges::default()
-            },
+            border: Some(Color::Divider),
+            border_sides: Some(BorderSides::LEFT),
             ..Style::default()
         },
         ..Look::default()

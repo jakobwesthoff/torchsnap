@@ -9,7 +9,8 @@ use super::{flex, line_text, padding};
 use crate::primitives::{DivProps, Sizing};
 use crate::text::Line;
 use crate::tokens::{
-    Align, Axis, Color, Look, Overflow, OverflowMode, Radius, Step, Style, TextSize, Weight,
+    Align, Axis, BorderSides, Color, Look, Overflow, OverflowMode, Radius, Step, Style, TextSize,
+    Weight,
 };
 use crate::{Dimensions, Edges, Key, Primitive, Size, Space};
 
@@ -76,19 +77,16 @@ pub fn card_child_parent(card: &str) -> String {
 /// The look of a selectable frame: a clear 2 px left edge that turns into
 /// the accent bar, and the selection fill, while the frame is selected.
 pub(super) fn selection_edge() -> Look {
-    let left = |border| Edges {
-        left: Some(border),
-        ..Edges::default()
-    };
     Look {
         base: Style {
-            border: left(Color::Clear),
+            border: Some(Color::Clear),
+            border_sides: Some(BorderSides::LEFT),
             border_width: Some(2.0),
             ..Style::default()
         },
         selected: Some(Style {
             fill: Some(Color::Selection),
-            border: left(Color::Accent(Step::of(9))),
+            border: Some(Color::Accent(Step::of(9))),
             ..Style::default()
         }),
         ..Look::default()
@@ -114,7 +112,7 @@ pub fn group<A>(title: Option<Line>, children: Vec<Primitive<A>>) -> Primitive<A
     body.look = Look {
         base: Style {
             fill: Some(Color::Surface),
-            border: Edges::all(Some(Color::Border)),
+            border: Some(Color::Border),
             radius: Some(Radius::Lg),
             ..Style::default()
         },

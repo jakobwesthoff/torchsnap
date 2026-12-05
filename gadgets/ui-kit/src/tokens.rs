@@ -348,21 +348,95 @@ pub enum Radius {
     Full,
 }
 
+/// Which sides of a `div` have a border. A side left out has none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BorderSides {
+    #[serde(default, skip_serializing_if = "crate::is_default")]
+    pub top: bool,
+    #[serde(default, skip_serializing_if = "crate::is_default")]
+    pub right: bool,
+    #[serde(default, skip_serializing_if = "crate::is_default")]
+    pub bottom: bool,
+    #[serde(default, skip_serializing_if = "crate::is_default")]
+    pub left: bool,
+}
+
+impl BorderSides {
+    /// All four sides.
+    pub const ALL: Self = Self {
+        top: true,
+        right: true,
+        bottom: true,
+        left: true,
+    };
+
+    /// The top side alone.
+    pub const TOP: Self = Self {
+        top: true,
+        ..Self::NONE
+    };
+
+    /// The left side alone.
+    pub const LEFT: Self = Self {
+        left: true,
+        ..Self::NONE
+    };
+
+    /// No side.
+    pub const NONE: Self = Self {
+        top: false,
+        right: false,
+        bottom: false,
+        left: false,
+    };
+}
+
 /// One look of a `div`: what it fills, which sides get a border, how round
 /// its corners are. A field left out has none.
+///
+/// A look has one border colour, as the host draws one per element. It
+/// goes on every side unless `border_sides` names some.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Style {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fill: Option<Color>,
-    #[serde(default, skip_serializing_if = "crate::is_default")]
-    pub border: crate::Edges<Option<Color>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub border: Option<Color>,
+    /// The sides that have the border: all four when a look sets a border
+    /// colour and no sides. A state that sets sides replaces the base
+    /// look's, and a state that sets only a colour keeps them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub border_sides: Option<BorderSides>,
     /// The width in points of every side that has a border, 1 when no
     /// look sets one; a state that leaves it out keeps the base look's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub border_width: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub radius: Option<Radius>,
+}
+
+impl Style {
+    /// This style with the border colour and sides it leaves out taken
+    /// from `base`. A state's border is read against the base look's, as a
+    /// colour without sides means the sides the base look has.
+    pub fn with_border_of(self, base: Style) -> Style {
+        Style {
+            border: self.border.or(base.border),
+            border_sides: self.border_sides.or(base.border_sides),
+            ..self
+        }
+    }
+
+    /// The sides that show a border: none without a colour, else the named
+    /// sides, all four when none are named.
+    pub fn drawn_border_sides(&self) -> BorderSides {
+        match (self.border, self.border_sides) {
+            (None, _) => BorderSides::NONE,
+            (Some(_), sides) => sides.unwrap_or(BorderSides::ALL),
+        }
+    }
 }
 
 /// The look of a `div` in its base state and, per state, what changes. The

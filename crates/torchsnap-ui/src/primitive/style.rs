@@ -285,34 +285,30 @@ pub fn fill_wrapper<E: Styled>(element: E) -> E {
         .min_h(px(0.0))
 }
 
-/// One look of a `div`: its fill, borders and radius. Sides with
-/// different border tokens take the colour of the first side that has
-/// one, since GPUI draws one border colour per element.
+/// One look of a `div`: its fill, borders and radius. The one border colour
+/// goes on the sides the look names, as GPUI draws one border colour per
+/// element.
 pub fn apply_style<E: Styled>(element: E, style: &Style, theme: &Theme) -> E {
     let mut element = element;
     if let Some(fill) = style.fill {
         element = element.bg(colour(fill, theme));
     }
-    let border = style.border;
     // `check` holds a width within 0 to 4 points.
     let width = px(style.border_width.unwrap_or(BORDER_WIDTH));
-    if border.top.is_some() {
+    let sides = style.drawn_border_sides();
+    if sides.top {
         element = element.border_t(width);
     }
-    if border.right.is_some() {
+    if sides.right {
         element = element.border_r(width);
     }
-    if border.bottom.is_some() {
+    if sides.bottom {
         element = element.border_b(width);
     }
-    if border.left.is_some() {
+    if sides.left {
         element = element.border_l(width);
     }
-    if let Some(token) = [border.top, border.right, border.bottom, border.left]
-        .into_iter()
-        .flatten()
-        .next()
-    {
+    if let Some(token) = style.border {
         element = element.border_color(colour(token, theme));
     }
     match style.radius.map(|radius| corner_radius(radius, theme)) {

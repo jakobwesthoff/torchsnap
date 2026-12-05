@@ -14,7 +14,7 @@ use crate::tokens::{
     Align, Axis, Color, IconSize, Justify, Look, Radius, Scale, Step, Style, TextAlign, TextSize,
     Weight,
 };
-use crate::{Actions, Edges, Icon, Key, Primitive, Size};
+use crate::{Actions, Icon, Key, Primitive, Size};
 
 /// How tall a button is, and a small one.
 pub const BUTTON_HEIGHT: f32 = 32.0;
@@ -125,10 +125,9 @@ pub fn button<A>(button: Button<A>) -> Primitive<A> {
     frame.layout.justify = Justify::Center;
     frame.layout.padding = padding(inset, inset, 0.0, 0.0);
     frame.sizing = fixed(Size::Auto, Size::Points(height));
-    let edges = |border| Edges::all(Some(border));
     let base = Style {
         fill,
-        border: edges(border),
+        border: Some(border),
         radius: Some(Radius::Md),
         ..Style::default()
     };

@@ -641,6 +641,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- For gadget authors: a `div` look has one border colour and a set of
+  sides, `ui::tokens::Style { border: Option<Color>, border_sides:
+  Option<BorderSides>, .. }`, instead of `border: Edges<Option<Color>>`.
+  The colour goes on all four sides unless `border_sides` names some, such
+  as `BorderSides::LEFT`. A state that sets only a colour keeps the base
+  look's sides. GPUI draws one border colour per element, so the old shape
+  could write a colour per side that the host drew in the colour of the
+  first side. A tree with a colour per side is now refused when it is read.
+
 - A gadget manifest must declare `api` in `[gadget]`. A manifest without it
   fails to load with a message that names the key and says that
   `cargo torchsnap build` writes it. Torchsnap no longer guesses the API of a

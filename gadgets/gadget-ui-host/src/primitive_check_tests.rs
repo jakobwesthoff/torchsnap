@@ -789,8 +789,8 @@ fn fullest_div() -> Value {
     let points = |value: f64| json!({ "points": value });
     let style = json!({
         "fill": { "accent": 9 },
-        "border": { "top": { "accent": 9 }, "right": { "accent": 9 },
-            "bottom": { "accent": 9 }, "left": { "accent": 9 } },
+        "border": { "accent": 9 },
+        "border_sides": { "top": true, "right": true, "bottom": true, "left": true },
         "border_width": 2.0,
         "radius": "md"
     });

@@ -11,7 +11,7 @@ use torchsnap_ui_kit::primitives::{
     Sizing, TabgroupProps, TextProps, TimeProps, VirtualListProps,
 };
 use torchsnap_ui_kit::text::Line;
-use torchsnap_ui_kit::tokens::{Grid, Justify, Step, TrackMin, Tracks};
+use torchsnap_ui_kit::tokens::{BorderSides, Color, Grid, Justify, Step, TrackMin, Tracks};
 use torchsnap_ui_kit::{Actions, Dimensions, Edges, Icon};
 
 use super::*;
@@ -32,7 +32,7 @@ fn all(points: f32) -> Corners<Pixels> {
     Corners::all(px(points))
 }
 
-fn style(radius: Option<Radius>, border: Edges<Option<Color>>) -> Style {
+fn style(radius: Option<Radius>, border: Option<Color>) -> Style {
     Style {
         border,
         radius,
@@ -40,9 +40,9 @@ fn style(radius: Option<Radius>, border: Edges<Option<Color>>) -> Style {
     }
 }
 
-/// A border of `colour` on every side.
-fn bordered() -> Edges<Option<Color>> {
-    Edges::all(Some(Color::Border))
+/// A border of a colour, which a style puts on every side.
+fn bordered() -> Option<Color> {
+    Some(Color::Border)
 }
 
 fn column() -> Layout {
@@ -90,11 +90,10 @@ fn a_wider_border_comes_off_by_its_width() {
 
 #[test]
 fn a_border_on_one_side_takes_off_only_at_the_corners_it_touches() {
-    let left = Edges {
-        left: Some(Color::Border),
-        ..Edges::default()
+    let left_only = Style {
+        border_sides: Some(BorderSides::LEFT),
+        ..style(Some(Radius::Lg), bordered())
     };
-    let left_only = style(Some(Radius::Lg), left);
     assert_eq!(
         handed(&column(), &left_only, &Corners::default()),
         [7.0, 8.0, 8.0, 7.0]
@@ -103,8 +102,7 @@ fn a_border_on_one_side_takes_off_only_at_the_corners_it_touches() {
 
 #[test]
 fn a_clear_border_keeps_its_room() {
-    let clear = Edges::all(Some(Color::Clear));
-    let style = style(Some(Radius::Lg), clear);
+    let style = style(Some(Radius::Lg), Some(Color::Clear));
     assert_eq!(handed(&column(), &style, &Corners::default()), [7.0; 4]);
 }
 
@@ -139,13 +137,13 @@ fn a_full_radius_counts_as_none() {
 fn a_box_hands_on_the_inherited_curve_less_its_border() {
     let plain = style(None, bordered());
     assert_eq!(handed(&column(), &plain, &all(7.0)), [6.0; 4]);
-    let unbordered = style(None, Edges::default());
+    let unbordered = style(None, None);
     assert_eq!(handed(&column(), &unbordered, &all(7.0)), [7.0; 4]);
 }
 
 #[test]
 fn the_larger_of_the_own_and_the_inherited_radius_wins() {
-    let small = style(Some(Radius::Sm), Edges::default());
+    let small = style(Some(Radius::Sm), None);
     assert_eq!(handed(&column(), &small, &all(7.0)), [7.0; 4]);
     let large = style(Some(Radius::Xl), bordered());
     assert_eq!(handed(&column(), &large, &all(7.0)), [11.0; 4]);
@@ -153,7 +151,7 @@ fn the_larger_of_the_own_and_the_inherited_radius_wins() {
 
 #[test]
 fn only_the_corners_that_were_inherited_grow_past_the_own_radius() {
-    let own = style(Some(Radius::Md), Edges::default());
+    let own = style(Some(Radius::Md), None);
     let top = Corners {
         top_left: px(7.0),
         top_right: px(7.0),
@@ -555,10 +553,8 @@ fn a_look_in_a_state_hands_on_what_the_state_draws() {
     // The selected look of a row sets a left border of 2 points and no
     // radius of its own: it hands on the inherited curve less that.
     let selected = Style {
-        border: Edges {
-            left: Some(Color::Accent(Step::of(9))),
-            ..Edges::default()
-        },
+        border: Some(Color::Accent(Step::of(9))),
+        border_sides: Some(BorderSides::LEFT),
         border_width: Some(2.0),
         ..Style::default()
     };

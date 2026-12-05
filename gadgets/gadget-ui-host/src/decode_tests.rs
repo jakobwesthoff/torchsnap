@@ -110,6 +110,20 @@ fn a_field_a_primitive_does_not_know_refuses() {
     );
 }
 
+/// GPUI draws one border colour per element, so the colour per side that
+/// an earlier tree shape allowed is refused instead of reduced to one.
+#[test]
+fn a_border_with_a_colour_per_side_refuses_with_its_path() {
+    let tree = r#"{"div":{"key":"k","look":{"base":{"border":{"left":"divider"}}}}}"#;
+    let refusal = refused(tree);
+    assert_eq!(refusal.kind, RefusalKind::Decode);
+    assert!(
+        refusal.detail.starts_with("view.div.look.base.border:"),
+        "{}",
+        refusal.detail
+    );
+}
+
 #[test]
 fn a_field_given_twice_refuses() {
     let refusal = refused(&text(r#""text": "a", "text": "b""#));

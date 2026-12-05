@@ -227,7 +227,8 @@ A step outside 1 to 12 does not decode.
 | Token | Values |
 |---|---|
 | Fill | `none` or a colour |
-| Border, per side | `none` or a colour |
+| Border | `none` or one colour |
+| Border sides | the sides that have the border: any of top, right, bottom, left; all four when a look sets a colour and no sides |
 | Border width | points, 0 to 4, for every side that has a border; 1 when no look sets one |
 | Radius | `none`, `sm` 4 px, `md` 6 px, `lg` 8 px, `xl` 12 px, `2xl` 16 px, `full` |
 
@@ -238,9 +239,11 @@ The radii are all the radii of the theme. A `clear` border keeps an
 edge's room in the states where it has no colour, so a selection edge
 moves nothing.
 
-GPUI draws one border colour per element, so sides with different border
-tokens all take the colour of the first side that has one, in the order
-top, right, bottom, left.
+GPUI draws one border colour per element, so a look has one border
+colour and a set of sides, not a colour per side. A state that sets a
+colour without sides keeps the sides of the look under it, and a state
+that sets sides without a colour keeps its colour. A tree that names a
+colour per side is refused when it is read.
 
 GPUI clips the content of a `div` with a rectangle, so a child that fills
 a rounded `div` at a corner would paint square over the curve. The host
@@ -308,9 +311,17 @@ pub struct Look {
     pub focus_ring: bool,
 }
 
+pub struct BorderSides {
+    pub top: bool,
+    pub right: bool,
+    pub bottom: bool,
+    pub left: bool,
+}
+
 pub struct Style {
     pub fill: Option<Color>,
-    pub border: Edges<Option<Color>>,
+    pub border: Option<Color>,
+    pub border_sides: Option<BorderSides>,
     pub border_width: Option<f32>,
     pub radius: Option<Radius>,
 }
@@ -833,7 +844,7 @@ of a `div` or `child` of an actionable.
 { "div": {
     "key": "clip-42",
     "layout": { "axis": "horizontal", "align": "center" },
-    "look": { "selected": { "fill": "selection", "border": { "left": { "accent": 9 } } } },
+    "look": { "selected": { "fill": "selection", "border": { "accent": 9 } } },
     "children": [
       { "icon": { "icon": { "hero_icon": "clipboard" } } },
       { "text": { "text": "Hello world", "size": "base", "max_lines": 1 } }

@@ -18,8 +18,8 @@ use torchsnap_ui_kit::primitives::{
 };
 use torchsnap_ui_kit::text::{Block, Line};
 use torchsnap_ui_kit::tokens::{
-    Align, Axis, Color, Display, Grid, Look, Radius, Scale, States, Step, Style, TextSize,
-    TimeStyle, TrackMin, Tracks, Weight,
+    Align, Axis, BorderSides, Color, Display, Grid, Look, Radius, Scale, States, Step, Style,
+    TextSize, TimeStyle, TrackMin, Tracks, Weight,
 };
 use torchsnap_ui_kit::{Actions, Dimensions, Edges, Icon, Primitive, Size, Space};
 
@@ -166,19 +166,14 @@ fn entry(key: &str, title: &str, disabled: bool) -> Primitive<String> {
         look: Look {
             base: Style {
                 radius: Some(Radius::Md),
-                border: Edges {
-                    left: Some(Color::Clear),
-                    ..Edges::default()
-                },
+                border: Some(Color::Clear),
+                border_sides: Some(BorderSides::LEFT),
                 border_width: Some(2.0),
                 ..Style::default()
             },
             selected: Some(Style {
                 fill: Some(Color::Selection),
-                border: Edges {
-                    left: Some(Color::Accent(Step::of(9))),
-                    ..Edges::default()
-                },
+                border: Some(Color::Accent(Step::of(9))),
                 ..Style::default()
             }),
             disabled: Some(Style {
@@ -296,7 +291,7 @@ fn scales(_: &mut Window, _: &mut App) -> AnyElement {
             look: Look {
                 base: Style {
                     fill: Some(fill),
-                    border: Edges::all(Some(Color::Divider)),
+                    border: Some(Color::Divider),
                     radius: Some(Radius::Sm),
                     ..Style::default()
                 },
@@ -543,7 +538,7 @@ fn text_layout(_: &mut Window, _: &mut App) -> AnyElement {
             },
             look: Look {
                 base: Style {
-                    border: Edges::all(Some(Color::Divider)),
+                    border: Some(Color::Divider),
                     ..Style::default()
                 },
                 ..Look::default()
@@ -600,7 +595,7 @@ fn text_in_a_row(_: &mut Window, _: &mut App) -> AnyElement {
             },
             look: Look {
                 base: Style {
-                    border: Edges::all(Some(Color::Divider)),
+                    border: Some(Color::Divider),
                     ..Style::default()
                 },
                 ..Look::default()
@@ -712,7 +707,7 @@ fn picture_in_a_rounded_box(_: &mut Window, _: &mut App) -> AnyElement {
         look: Look {
             base: Style {
                 fill: Some(Color::Surface),
-                border: Edges::all(Some(Color::Border)),
+                border: Some(Color::Border),
                 radius: Some(Radius::TwoXl),
                 ..Style::default()
             },
