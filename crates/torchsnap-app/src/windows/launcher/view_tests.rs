@@ -3941,3 +3941,67 @@ fn a_scrollbar_drag_scrolls_the_view_and_asks_for_the_window_there(cx: &mut Test
         "no window around place 5 000: {asked:?}"
     );
 }
+
+// =========================================================
+// A window that comes back short
+// =========================================================
+
+/// Whether every place the room shows is held by the shown tree.
+fn shown_places_held(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> bool {
+    launcher.update(cx, |launcher, _| {
+        let room = launcher.view_room();
+        launcher
+            .view
+            .as_mut()
+            .is_some_and(|open| !open.misses_shown_places(room))
+    })
+}
+
+#[gpui::test]
+fn after_a_short_window_the_next_ask_starts_at_the_first_visible_place(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_letters(&port, None, cx);
+    launcher.update(cx, |launcher, cx| {
+        launcher.scroll_view(46.0 * ROW_HEIGHT, cx)
+    });
+    cx.run_until_parked();
+    let asked = windows_asked(&port);
+    let [first] = &asked[..] else {
+        panic!("one ask: {asked:?}");
+    };
+
+    // The gadget sends fewer places than asked, ending above the room's
+    // last place.
+    let delivered = first.visible.start + 2 - first.start;
+    port.deliver(
+        1,
+        tree_update(1, 2, letters_tree(first.start, delivered, None, None), 0),
+    );
+    cx.run_until_parked();
+
+    let asked = windows_asked(&port);
+    let [second] = &asked[..] else {
+        panic!("one ask after the short window: {asked:?}");
+    };
+    assert_eq!(
+        second.start, second.visible.start,
+        "the ask starts at the first visible place, with no page above"
+    );
+    assert!(second.start > first.start);
+    assert_eq!(second.count, first.count, "with the same count");
+
+    port.deliver(
+        1,
+        tree_update(
+            1,
+            3,
+            letters_tree(second.start, second.count, None, None),
+            0,
+        ),
+    );
+    cx.run_until_parked();
+    assert!(
+        shown_places_held(&launcher, cx),
+        "every shown place arrived within two calls"
+    );
+}

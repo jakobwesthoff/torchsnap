@@ -229,6 +229,10 @@ pub(super) struct OpenedView {
     /// The window of the long list last asked for and not yet answered, so
     /// the same places are not asked for twice.
     asked_window: Option<(u32, u32)>,
+    /// The last window the gadget sent held fewer places than the one
+    /// asked for, though the list has them: the next ask leaves out the
+    /// page above the visible places.
+    short_window: bool,
     /// Since when the room shows a place the tree does not hold.
     pub(super) missing_since: Option<Instant>,
     /// The scrollbar beside the view's room.
@@ -463,8 +467,17 @@ impl OpenedView {
         {
             return None;
         }
-        let start = visible.start.saturating_sub(page);
         let count = page.saturating_mul(3);
+        // After a short window the gadget sends fewer places than asked,
+        // so a page above the visible ones would push the last of them out
+        // again; the ask starts at the first visible place, with the same
+        // count. A tree holds one window, so starting past the places it
+        // sent would drop the visible ones among them.
+        let start = if self.short_window {
+            visible.start
+        } else {
+            visible.start.saturating_sub(page)
+        };
         self.asked_window = Some((start, count));
         let selected = match &self.selected {
             Some(StopKey::Item(key)) => Some(key.clone()),
@@ -476,6 +489,17 @@ impl OpenedView {
             selected,
             visible,
         })
+    }
+
+    /// Whether the shown tree holds fewer places than the window from
+    /// `start` of `count` the launcher asked for, though the list has them.
+    fn came_short(&self, start: u32, count: u32) -> bool {
+        let Some(collection) = self.shown_tree().and_then(|tree| tree.collection()) else {
+            return false;
+        };
+        let expected = count.min(collection.total().saturating_sub(start));
+        let delivered = u32::try_from(collection.items().len()).unwrap_or(u32::MAX);
+        delivered < expected
     }
 
     /// The places of a list the gadget sends in windows: those the room
@@ -921,6 +945,7 @@ impl Launcher {
             selected_position: 0,
             selected_index: None,
             asked_window: None,
+            short_window: false,
             missing_since: None,
             scrollbar: ViewScrollbar::default(),
             stand_in_timer: None,
@@ -1342,6 +1367,9 @@ impl Launcher {
                     // A tree answers the window asked for; an initial place
                     // it does not hold comes into sight and loads. A tree
                     // with fewer places keeps the scroll within its height.
+                    open.short_window = open
+                        .asked_window
+                        .is_some_and(|(start, count)| open.came_short(start, count));
                     open.asked_window = None;
                     let (_, most) = open.scroll_extent(room);
                     open.scroll = open.scroll.min(most);
