@@ -49,9 +49,9 @@ fn picture(icon: &GadgetIconRef) -> Picture<'_> {
 /// [`MAX_FILE_BYTES`] plus its header.
 pub const MAX_DATA_URL_BYTES: usize = MAX_FILE_BYTES / 3 * 4 + 4 + 256;
 
-/// The image bytes inside a `data:image/...;base64,` URL. `None` for any
-/// other kind of URL, a payload that is no base64 and a URL over
-/// [`MAX_DATA_URL_BYTES`].
+/// The image bytes inside a `data:image/...` URL, base64 or percent-encoded.
+/// `None` for any other kind of URL, a base64 payload that does not decode
+/// and a URL over [`MAX_DATA_URL_BYTES`].
 pub fn data_url_bytes(url: &str) -> Option<Vec<u8>> {
     use base64::Engine as _;
 
@@ -60,19 +60,23 @@ pub fn data_url_bytes(url: &str) -> Option<Vec<u8>> {
     }
     let rest = url.strip_prefix("data:")?;
     let (header, payload) = rest.split_once(',')?;
-    let (mime_and_parameters, base64) = header.rsplit_once(';')?;
-    if !base64.eq_ignore_ascii_case("base64") {
-        return None;
-    }
-    // Only images are icons. A percent-encoded payload would be an SVG,
-    // which the app cannot draw, so base64 is the one encoding read.
+    let (mime_and_parameters, base64) = match header.rsplit_once(';') {
+        Some((rest, flag)) if flag.eq_ignore_ascii_case("base64") => (rest, true),
+        _ => (header, false),
+    };
     let mime = mime_and_parameters.split(';').next()?;
     if !mime.trim().to_ascii_lowercase().starts_with("image/") {
         return None;
     }
-    base64::engine::general_purpose::STANDARD
-        .decode(payload.trim())
-        .ok()
+    if base64 {
+        base64::engine::general_purpose::STANDARD
+            .decode(payload.trim())
+            .ok()
+    } else {
+        // Percent-encoding is a no-op for characters that are not escaped,
+        // so an SVG pasted in plain text reads the same way.
+        Some(percent_encoding::percent_decode_str(payload).collect())
+    }
 }
 
 /// The largest icon file the app decodes. A manifest icon is a small
@@ -83,10 +87,21 @@ pub const MAX_FILE_BYTES: usize = 1024 * 1024;
 /// file's header before any pixel is decoded.
 pub const MAX_EDGE: u32 = 1024;
 
+/// Whether `bytes` read as an SVG document: an `<svg` element in the
+/// first 4 KiB, which leaves room for an XML declaration, a doctype and
+/// comments before it. Image magic numbers do not cover SVG.
+fn looks_like_svg(bytes: &[u8]) -> bool {
+    bytes[..bytes.len().min(4096)]
+        .windows(4)
+        .any(|window| window == b"<svg")
+}
+
 /// A gadget's icon file as the launcher decodes it, after the checks
 /// that keep a hostile file from costing memory: at most
-/// [`MAX_FILE_BYTES`], a PNG, WebP or ICO header, and sides of at most
-/// [`MAX_EDGE`]. `None` with a log record for a file that fails one.
+/// [`MAX_FILE_BYTES`], a PNG, WebP, ICO, JPEG, GIF or SVG file, and for
+/// the pixel formats sides of at most [`MAX_EDGE`]. An SVG is rasterised
+/// at the drawn size, so its own size costs nothing. `None` with a log
+/// record for a file that fails one.
 pub fn checked_icon(bytes: &[u8]) -> Option<IconBytes> {
     if bytes.len() > MAX_FILE_BYTES {
         log::warn!("an icon file of {} bytes is over the limit", bytes.len());
@@ -96,8 +111,16 @@ pub fn checked_icon(bytes: &[u8]) -> Option<IconBytes> {
         Ok(image::ImageFormat::Png) => IconFormat::Png,
         Ok(image::ImageFormat::WebP) => IconFormat::Webp,
         Ok(image::ImageFormat::Ico) => IconFormat::Ico,
+        Ok(image::ImageFormat::Jpeg) => IconFormat::Jpeg,
+        Ok(image::ImageFormat::Gif) => IconFormat::Gif,
+        _ if looks_like_svg(bytes) => {
+            return Some(IconBytes {
+                format: IconFormat::Svg,
+                bytes: bytes.to_vec(),
+            });
+        }
         _ => {
-            log::warn!("an icon file is no PNG, WebP or ICO image");
+            log::warn!("an icon file is no PNG, WebP, ICO, JPEG, GIF or SVG image");
             return None;
         }
     };
@@ -221,6 +244,14 @@ mod tests {
     }
 
     #[test]
+    fn a_percent_encoded_data_url_yields_the_bytes_of_its_payload() {
+        let url = "data:image/svg+xml;charset=utf-8,%3Csvg%20a%3D%22b%22%2F%3E";
+        assert_eq!(data_url_bytes(url), Some(br#"<svg a="b"/>"#.to_vec()));
+        let plain = "data:image/svg+xml,<svg/>";
+        assert_eq!(data_url_bytes(plain), Some(b"<svg/>".to_vec()));
+    }
+
+    #[test]
     fn a_data_url_may_carry_parameters_and_an_upper_case_mime_type() {
         let url = format!("data:Image/PNG;charset=utf-8;base64,{}", base64_of(b"abc"));
         assert_eq!(data_url_bytes(&url), Some(b"abc".to_vec()));
@@ -231,7 +262,6 @@ mod tests {
         let payload = base64_of(b"abc");
         for url in [
             format!("data:text/plain;base64,{payload}"),
-            "data:image/svg+xml,%3Csvg%3E".to_owned(),
             "data:image/png;base64,!!not base64!!".to_owned(),
             "data:image/png;base64".to_owned(),
             format!("https://example.org/a.png?{payload}"),
@@ -275,9 +305,50 @@ mod tests {
         }
     }
 
+    const SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" width="48" height="24">
+        <rect width="48" height="24" fill="#0a141e"/></svg>"##;
+
+    fn assert_drawn_at(image: Option<RenderImage>, side: i32, what: &str) {
+        let image = image.unwrap_or_else(|| panic!("{what} decodes"));
+        let size = image.size(0);
+        assert_eq!((size.width.0, size.height.0), (side, side), "{what}");
+    }
+
+    #[test]
+    fn a_jpeg_file_decodes_at_the_drawn_size() {
+        let jpeg = encoded(48, 48, image::ImageFormat::Jpeg);
+        assert_drawn_at(decode_image(&jpeg, 36), 36, "jpeg");
+    }
+
+    #[test]
+    fn a_gif_file_decodes_at_the_drawn_size_from_its_first_frame() {
+        let gif = encoded(48, 48, image::ImageFormat::Gif);
+        assert_drawn_at(decode_image(&gif, 36), 36, "gif");
+    }
+
+    #[test]
+    fn an_svg_file_is_rasterised_at_the_drawn_size() {
+        assert_drawn_at(decode_image(SVG, 36), 36, "svg");
+        let with_declaration = [b"\xEF\xBB\xBF<?xml version=\"1.0\"?>\n".as_slice(), SVG].concat();
+        assert_drawn_at(
+            decode_image(&with_declaration, 36),
+            36,
+            "svg with declaration",
+        );
+    }
+
+    #[test]
+    fn an_svg_that_is_broken_or_over_the_byte_limit_is_refused() {
+        assert!(decode_image(b"<svg xmlns='http://www.w3.org/2000/svg'", 36).is_none());
+        assert!(decode_image(b"<html><svg></svg></html>", 36).is_none());
+        let mut long = SVG.to_vec();
+        long.resize(MAX_FILE_BYTES + 1, b' ');
+        assert!(decode_image(&long, 36).is_none());
+    }
+
     #[test]
     fn a_file_that_is_no_image_is_refused() {
-        assert!(decode_image(b"<svg xmlns='http://www.w3.org/2000/svg'/>", 36).is_none());
+        assert!(decode_image(b"plain text", 36).is_none());
         assert!(decode_image(&[], 36).is_none());
     }
 

@@ -378,7 +378,7 @@ them in themselves.
 ```rust
 pub enum EntryIcon {
     HeroIcon(String),    // Heroicon outline name, e.g. "bolt"
-    DataUrl(String),     // Inline base64 data URL (PNG, WebP or ICO)
+    DataUrl(String),     // Inline base64 data URL (PNG, WebP, ICO, JPEG, GIF or SVG)
     AssetIcon(String),   // Gadget-relative path to a bundled asset
     Emoji(String),       // Single Unicode emoji
     AppIcon(String),     // Installed application's own icon
@@ -386,7 +386,8 @@ pub enum EntryIcon {
 ```
 
 `DataUrl` and `AssetIcon` follow the limits of the manifest icon: a PNG,
-WebP or ICO image of at most 1 MiB and 1024 pixels a side. Anything else,
+WebP, ICO, JPEG, GIF or SVG image of at most 1 MiB, and at most 1024
+pixels a side for the pixel formats. Anything else,
 a missing file and an `AssetIcon` path that is absolute or leaves the
 gadget archive show the default icon, and the app logs why.
 
@@ -796,16 +797,15 @@ prefixes    = ["="]                  # optional — exclusive query routing
 ```
 
 An `icon` is one of four forms: `heroicons:<name>`, `emoji:<character>`
-(the character is drawn as text), a `data:image/<type>;base64,<payload>`
-URL, or a path to an image file. It shows in the settings sidebar and on
-the Gadgets page. A data URL carries the image itself; only the base64
-form is read, and a URL longer than the base64 form of a 1 MiB file keeps
-the default icon. The path is relative to the gadget root and names a file
-inside the gadget archive. The app decodes PNG, WebP and ICO, and WebP is
-the format the manifest names. It scales the picture to a square, so a
-picture that is not square is stretched. A file larger than 1 MiB, a
+(the character is drawn as text), a `data:image/<type>` URL, or a path to an image file. It shows in the settings sidebar and on
+the Gadgets page. A data URL carries the image itself, base64 or percent
+encoded, and a URL longer than the base64 form of a 1 MiB file keeps the
+default icon. The path is relative to the gadget root and names a file
+inside the gadget archive. The app decodes PNG, WebP, ICO, JPEG, GIF (first frame) and SVG, and
+WebP is the format the manifest names. It scales the picture to a
+square, so a picture that is not square is stretched. A file larger than 1 MiB, a
 picture with a side longer than 1024 pixels, a missing file and a file
-that is none of the three formats keep the default icon. The image is
+that is none of these formats keep the default icon. The image is
 read and decoded off the main thread, and the default icon shows until it
 is ready.
 

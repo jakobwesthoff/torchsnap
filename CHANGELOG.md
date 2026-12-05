@@ -176,9 +176,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and a `data:image/...;base64,` icon, also of a result entry, shows
   the image. A result entry's relative `AssetIcon` path shows the file
   from the gadget's archive; a path that is absolute or leaves the
-  gadget shows the default icon. Images follow the limits of archive
-  icons: PNG, WebP or ICO, at most 1 MiB and 1024 pixels a side. Before,
-  these icons showed the default icon.
+  gadget shows the default icon. Icons, also website favicons, can be
+  PNG, WebP, ICO, JPEG, GIF (first frame) or SVG, at most 1 MiB, and for
+  the pixel formats at most 1024 pixels a side. A `data:` icon may be
+  base64 or percent-encoded. Before, these icons showed the default icon.
 - In the GPUI build, the Check for Updates menu action opened an update
   window that did not check. It starts a manual check now, and the
   window comes up with it.

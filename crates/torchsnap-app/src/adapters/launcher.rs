@@ -479,7 +479,7 @@ mod tests {
     fn a_data_url_icon_that_is_no_image_of_a_known_format_gives_none() {
         let fixture = fixture(&[]);
         for url in [
-            data_url(b"<svg xmlns='http://www.w3.org/2000/svg'/>"),
+            data_url(b"plain text, no image"),
             data_url(&encoded(8, image::ImageFormat::Png)[..20]),
             "data:text/plain;base64,AAAA".to_owned(),
             "data:image/png;base64,!!".to_owned(),
@@ -579,6 +579,50 @@ mod tests {
         assert_eq!(icon.format, crate::ports::launcher::IconFormat::Webp);
         let unknown = "torchsnap-favicon://localhost/0000.webp";
         assert!(icon_bytes_of(&asset(unknown), &fixture.favicons, &fixture.registry).is_none());
+    }
+
+    const SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16">
+        <rect width="16" height="16" fill="#0a141e"/></svg>"##;
+
+    #[test]
+    fn a_website_favicon_stored_as_svg_is_read() {
+        let fixture = fixture(&[]);
+        let stored = fixture
+            .favicons
+            .store("https://example.org/favicon.svg", SVG, "image/svg+xml")
+            .expect("the favicon is stored");
+        assert_eq!(stored.ext, "svg");
+        let url = format!(
+            "torchsnap-favicon://localhost/{}.{}",
+            stored.key, stored.ext
+        );
+        let icon = icon_bytes_of(&asset(&url), &fixture.favicons, &fixture.registry)
+            .expect("the favicon is read");
+        assert_eq!(icon.format, crate::ports::launcher::IconFormat::Svg);
+    }
+
+    #[test]
+    fn an_svg_data_url_icon_and_an_svg_gadget_file_are_read() {
+        let fixture = fixture(&[("icon.svg", SVG)]);
+        let url = format!(
+            "data:image/svg+xml,{}",
+            "%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%2F%3E"
+        );
+        let data = icon_bytes_of(
+            &EntryIcon::DataUrl(url),
+            &fixture.favicons,
+            &fixture.registry,
+        );
+        assert_eq!(
+            data.map(|icon| icon.format),
+            Some(crate::ports::launcher::IconFormat::Svg)
+        );
+        let file = asset("torchsnap-gadget://localhost/pictured/icon.svg");
+        let file = icon_bytes_of(&file, &fixture.favicons, &fixture.registry);
+        assert_eq!(
+            file.map(|icon| icon.format),
+            Some(crate::ports::launcher::IconFormat::Svg)
+        );
     }
 
     #[test]

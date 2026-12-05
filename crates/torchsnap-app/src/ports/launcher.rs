@@ -135,6 +135,11 @@ pub enum IconFormat {
     Webp,
     /// Website favicons are often ICO files.
     Ico,
+    Jpeg,
+    /// Only the first frame is drawn.
+    Gif,
+    /// Rasterised at the drawn size.
+    Svg,
 }
 
 impl IconFormat {
@@ -144,6 +149,9 @@ impl IconFormat {
             "png" => Some(Self::Png),
             "webp" => Some(Self::Webp),
             "ico" => Some(Self::Ico),
+            "jpg" | "jpeg" => Some(Self::Jpeg),
+            "gif" => Some(Self::Gif),
+            "svg" => Some(Self::Svg),
             _ => None,
         }
     }

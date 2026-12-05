@@ -34,8 +34,9 @@ chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 futures = "0.3"
 gpui.workspace = true
 gpui_platform.workspace = true
-image = { version = "0.25", default-features = false, features = ["webp", "png", "ico"] }
+image = { version = "0.25", default-features = false, features = ["webp", "png", "ico", "jpeg", "gif"] }
 log = { version = "0.4", features = ["kv"] }
+percent-encoding = "2"
 rand = "0.9"
 raw-window-handle = "0.6"
 semver = "1.0.28"

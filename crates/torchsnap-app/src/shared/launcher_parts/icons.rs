@@ -30,10 +30,16 @@ pub fn render_image_from_rgba(mut rgba: RgbaImage) -> RenderImage {
 /// Decodes an icon and scales it to `pixel_size` square. Runs on a
 /// background thread.
 pub fn decode_icon(icon: &IconBytes, pixel_size: u32) -> Option<RenderImage> {
+    if icon.format == IconFormat::Svg {
+        return rasterise_svg(&icon.bytes, pixel_size);
+    }
     let format = match icon.format {
         IconFormat::Png => image::ImageFormat::Png,
         IconFormat::Webp => image::ImageFormat::WebP,
         IconFormat::Ico => image::ImageFormat::Ico,
+        IconFormat::Jpeg => image::ImageFormat::Jpeg,
+        IconFormat::Gif => image::ImageFormat::Gif,
+        IconFormat::Svg => unreachable!("an SVG is rasterised above"),
     };
     let decoded = image::load_from_memory_with_format(&icon.bytes, format).ok()?;
     let rgba = if decoded.width() == pixel_size && decoded.height() == pixel_size {
@@ -47,6 +53,27 @@ pub fn decode_icon(icon: &IconBytes, pixel_size: u32) -> Option<RenderImage> {
         )
     };
     Some(render_image_from_rgba(rgba))
+}
+
+/// Rasterises an SVG to `pixel_size` square with GPUI's own renderer, so
+/// an icon looks like any other SVG the app draws. The renderer loads the
+/// system fonts at its first use; icons rarely carry text.
+fn rasterise_svg(bytes: &[u8], pixel_size: u32) -> Option<RenderImage> {
+    use gpui::{DevicePixels, SvgRenderer, SvgSize, size};
+    use std::sync::LazyLock;
+
+    static RENDERER: LazyLock<SvgRenderer> = LazyLock::new(|| SvgRenderer::new(Arc::new(())));
+
+    let svg = RENDERER
+        .parse_svg(bytes)
+        .inspect_err(|error| log::warn!("an SVG icon does not parse: {error}"))
+        .ok()?;
+    let side = DevicePixels(i32::try_from(pixel_size).ok()?);
+    let image = RENDERER
+        .render_parsed(&svg, SvgSize::ExactSize(size(side, side)))
+        .inspect_err(|error| log::warn!("an SVG icon does not render: {error}"))
+        .ok()?;
+    Arc::into_inner(image)
 }
 
 // =========================================================
