@@ -29,32 +29,29 @@ corners show the same fringe in the macOS reference, so the cause is
 shared drawing code: own todo
 [Keep the fill of a rounded div with a border inside the border at the corners](01M8RM6Y6VDWATEB92MB87QGAR-keep-the-fill-of-a-rounded-div-with-a-border-inside-the-border-at-the.md).
 
-What remains needs a person at the Mac:
+Jakob's hand checks on 2026-12-01 (asqr round 104):
 
-- The "Rescan now" buttons of the application and the system settings
-  gadgets (2026-11-29, built on Linux with fake discoveries): press both,
-  compare the counts with the real applications and panes, install or
-  remove an application and see it come or go in search after a rescan,
-  and time an application rescan with a cold icon cache: the settings
-  window gives up after 10 seconds ("The gadget did not answer in
-  time"), though the rescan goes on.
-- Cmd+, in the launcher (2026-11-29, step 4c): with an entry selected
-  that fills its open-settings slot, Cmd+, runs the slot (a `NoAction`
-  binding in the launcher's context drops the app's `OpenSettings` for
-  that key); check that the menu bar's Settings item still shows Cmd+,
-  and opens Torchsnap's settings outside the launcher.
+- The "Rescan now" buttons work (he pressed them and saw results); the
+  result line has no space above it, own todo
+  `01M8RMK5VAHEY51WSRTTH7VANE-give-the-note-under-a-settings-row-space-above-it-instead-of-a-divider.md`.
+  Counts against the real applications and the cold-cache timing were not
+  checked; Jakob: enough for now.
+- Cmd+, always opens Torchsnap's settings, in the launcher too. That is
+  right today: no shipped gadget fills the `open_settings` slot (ZeroTier's
+  settings entry uses its primary action), so the slot binding only shows
+  in the tests that cover it.
+
+What remains:
+
 - One update from a folder the user may not write (ADR 0111), which must
-  show the download offer instead of the swap.
-- The docs site's developer console page (`../torchsnap-docs`, branch
-  `gpui-rewrite`, `development/devtools.mdx`, docs commit `3612152`) has
-  no screenshots: take light and dark ones of the rewrite's console
-  window and replace the unreferenced `devtools-console-*.png` and
-  `devtools-flat-*.png`. Check on the way which modifier the console's
-  keys use (the page writes Cmd).
-- The docs site's macOS screenshots of the Gadgets page,
-  `settings-gadgets-pending-{dark,light}.png` in
-  torchsnap-docs-gpui-rewrite, which still show the Undo button that the
-  restart step of 2026-11-30 removed.
+  show the download offer instead of the swap. Jakob skipped it on
+  2026-12-01 as too much effort for now.
+- The docs site's screenshots of the developer console
+  (`development/devtools.mdx`, the unreferenced `devtools-console-*.png`
+  and `devtools-flat-*.png`) and of the Gadgets page
+  (`settings-gadgets-pending-{dark,light}.png`, still with the removed Undo
+  button) in torchsnap-docs-gpui-rewrite: Jakob allowed taking them on the
+  Mac on 2026-12-01; an agent takes them with a separate test instance.
 
 ## Done when
 
