@@ -2,7 +2,6 @@
 title: "Decode, check and bridge trees of primitives"
 kind: feature
 component: gadget-host
-status: blocked
 origin: discussion
 tags: [gpui-rewrite]
 ---
@@ -17,4 +16,3 @@ Step 1.4 of `docs/spec/gadget-ui-plan.md`. `gadgets/gadget-ui-host` decodes and 
 ## Relations
 
 - Part of: [Build the gadget UI from layout primitives shared by host and SDK](01M8DAX86ZNK4KTT792XYBC2R7-build-the-gadget-ui-from-layout-primitives-shared-by-host-and-sdk.md)
-- Depends on: [Build the GPUI backend of the primitives in torchsnap-ui](01M8DAX8C1FH326BB1NDJBJ28D-build-the-gpui-backend-of-the-primitives-in-torchsnap-ui.md)

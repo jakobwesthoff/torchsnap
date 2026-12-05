@@ -8,11 +8,15 @@ tags: [gpui-rewrite]
 ---
 # Keep the scroll and focus state of primitives by key path
 
-Step 1.5 of `docs/spec/gadget-ui-plan.md`. Scroll and focus handles come from `use_keyed_state`, keyed by the view session and the node's key path (ADR 106).
+Step 1.5 of `docs/spec/gadget-ui-plan.md`. Scroll and focus handles come from `use_keyed_state`, keyed by the view session and the node's key path (ADR 106). A scrolling
+`div` draws the scrollbar of `ScrollView` over that handle; the GPUI
+backend (`crates/torchsnap-ui/src/primitive/mod.rs`, a TODO in `div`)
+scrolls with GPUI's own state under the div's key until then.
 
 ## Done when
 
 - A scrolling `div` keeps its offset across a new tree with the same key and starts at 0 under a new key.
+- A scrolling `div` shows its scrollbar.
 
 ## Relations
 

@@ -2,6 +2,7 @@
 title: "Build the GPUI backend of the primitives in torchsnap-ui"
 kind: feature
 component: ui
+status: blocked
 origin: discussion
 tags: [gpui-rewrite]
 ---
@@ -20,18 +21,21 @@ and `spin` passed to the icon below, all still under Reduce Motion),
 `virtual_list` and `virtual_grid` (`primitive/collection.rs`: lines placed
 from the fixed heights, only those near the viewport drawn, the
 placeholder for items not sent, the grid's columns fitted to the last
-frame's width), screenshot stories of the primitives (Linux references),
+frame's width), a relative `time` that redraws every minute, screenshot
+stories of the primitives (Linux references),
 and GPUI tests of the layout
 defaults, the token mapping and the selected look.
 
 ## What remains
 
-- The scrollbar of a scrolling `div` (`ScrollView`'s).
-- The overlay's frame placement; focus and Escape belong to step 1.6.
-- A relative `time` that redraws as it ages, as `TimeLabel` does.
 - The macOS references of the `Primitives` stories
   (`tests/visual/stories/primitives.rs`), which only have Linux references
   so far: `just test-visual-update` on the Mac.
+
+The scrollbar of a scrolling `div` moved to step 1.5, which keeps its
+scroll handle. The overlay is a scrim with its child in the middle; its
+frame is the dialog frame component of step 1.7, its focus and Escape
+belong to step 1.6.
 
 ## Done when
 
@@ -40,4 +44,5 @@ defaults, the token mapping and the selected look.
 
 ## Relations
 
+- Blocked by: a session on the Mac
 - Part of: [Build the gadget UI from layout primitives shared by host and SDK](01M8DAX86ZNK4KTT792XYBC2R7-build-the-gadget-ui-from-layout-primitives-shared-by-host-and-sdk.md)
