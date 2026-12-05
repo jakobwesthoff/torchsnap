@@ -24,10 +24,10 @@ use torchsnap_gadget_ui::Effect;
 
 use crate::caps::HttpCap;
 use crate::console::Collector;
-use crate::test_support::quiet_console;
 use crate::user_stamp::UserStamp;
 use crate::views::{OpenView, SessionId, UiEvent, ViewMessage, ViewSessions, ViewSink};
 use crate::wasm::guest_lane::{GuestLane, GuestTarget, LaneLink, SlotLinks, ViewTrees};
+use torchsnap_console::testing::quiet_console;
 
 use super::WasmRuntime;
 use super::clock::Clock;

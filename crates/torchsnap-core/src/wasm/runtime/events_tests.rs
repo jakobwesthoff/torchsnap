@@ -13,9 +13,9 @@
 
 use std::sync::Arc;
 
-use crate::test_support::quiet_console;
 use crate::wasm::bindings::exports::torchsnap::gadget::gadget_events::GadgetUpdate;
 use crate::wasm::bindings::torchsnap::gadget::ui_types::Effect;
+use torchsnap_console::testing::quiet_console;
 
 use super::WasmRuntime;
 use super::instance::{WasmGadgetInstance, is_guest_call_failure};

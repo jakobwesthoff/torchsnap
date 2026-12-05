@@ -19,8 +19,8 @@ use super::tests::{
 use super::*;
 use crate::console::Level;
 use crate::gadget_source::source::DirectorySource;
-use crate::test_support::collecting_console;
 use crate::wasm::runtime::WasmRuntime;
+use torchsnap_console::testing::collecting_console;
 
 use crate::wasm::runtime::lane::{MAX_UNDELIVERED, NOTIFY_HOLD};
 use crate::wasm::runtime::requests::{RUNNING_NETWORK_REQUESTS, WAITING_NETWORK_REQUESTS};

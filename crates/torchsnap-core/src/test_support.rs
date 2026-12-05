@@ -7,7 +7,6 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::console::{Collector, Log};
 use crate::wasm::runtime::clock::Clock;
 
 /// A clock a test moves by hand.
@@ -31,17 +30,4 @@ impl Clock for FakeClock {
     fn now(&self) -> Instant {
         *self.now.lock().expect("clock lock is never poisoned")
     }
-}
-
-/// The console handle of a collector that is off, for tests that
-/// do not read the records back.
-pub(crate) fn quiet_console() -> Log {
-    Collector::new(false).log()
-}
-
-/// The console handle of a collector that is on, and the collector to
-/// read the records back from.
-pub(crate) fn collecting_console() -> (Log, Collector) {
-    let collector = Collector::new(true);
-    (collector.log(), collector)
 }

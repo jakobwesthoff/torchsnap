@@ -14,6 +14,8 @@ mod log;
 mod log_crate;
 mod record;
 mod stack;
+#[cfg(any(test, feature = "test-support"))]
+pub mod testing;
 mod view;
 
 pub use collector::{

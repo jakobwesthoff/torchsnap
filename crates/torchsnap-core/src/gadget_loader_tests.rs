@@ -14,8 +14,8 @@ use crate::icons::IconCache;
 use crate::network::website_metadata::WebsiteMetadataService;
 use crate::settings::notifier::SettingsNotifier;
 use crate::settings::{FileSettingsStore, SettingsStore};
-use crate::test_support::{collecting_console, quiet_console};
 use crate::wasm::manifest::prefix_rules::PrefixContext;
+use torchsnap_console::testing::{collecting_console, quiet_console};
 
 const MINIMAL_FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/minimal-gadget");
 

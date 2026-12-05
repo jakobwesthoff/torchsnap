@@ -57,6 +57,7 @@ httpmock = "0.9"
 tokio = { version = "1.50.0", features = ["macros", "rt", "test-util"] }
 torchsnap-control = { path = "../torchsnap-control" }
 torchsnap-caps = { path = "../torchsnap-caps", features = ["test-support"] }
+torchsnap-console = { path = "../torchsnap-console", features = ["test-support"] }
 torchsnap-gadget-source = { path = "../torchsnap-gadget-source", features = ["test-support"] }
 torchsnap-host-api = { path = "../torchsnap-host-api", features = ["test-support"] }
 torchsnap-images = { path = "../torchsnap-images", features = ["test-support"] }

@@ -6,6 +6,12 @@ license = "MPL-2.0"
 publish = false
 description = "Torchsnap's console: the records of the dev console, the record! macro, the collector and the log file text"
 
+[features]
+# Console handles for the tests of crates that write records
+# (`testing::quiet_console`, `testing::collecting_console`). Only
+# dev-dependencies may enable it.
+test-support = []
+
 [dependencies]
 torchsnap-base = { path = "../torchsnap-base" }
 chrono = { version = "0.4.44", default-features = false, features = ["clock"] }

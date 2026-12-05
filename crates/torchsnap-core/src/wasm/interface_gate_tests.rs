@@ -893,7 +893,7 @@ fn every_built_workspace_gadget_loads_on_the_hosts_track() {
             .instantiate(
                 "workspace-gadget",
                 &component,
-                &crate::test_support::quiet_console(),
+                &torchsnap_console::testing::quiet_console(),
                 caps,
             )
             .unwrap_or_else(|e| panic!("{}: {e:#}", built.display()));

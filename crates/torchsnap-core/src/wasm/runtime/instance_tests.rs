@@ -412,8 +412,8 @@ fn a_view_with_all_its_images_has_no_images_missing_prop() {
 
 // ---- view calls through built fixtures ---------------------
 
-use crate::test_support::collecting_console;
 use crate::wasm::runtime::WasmRuntime;
+use torchsnap_console::testing::collecting_console;
 
 const MINIMAL: &[u8] = include_bytes!("../../../tests/fixtures/minimal-gadget/minimal_gadget.wasm");
 const TRAPPING_EXECUTE: &[u8] =

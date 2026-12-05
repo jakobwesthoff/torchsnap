@@ -17,9 +17,9 @@ use std::time::Duration;
 
 use crate::caps::{CommandCap, HttpCap, ProvisionedCaps, WebsiteMetadataCap};
 use crate::gadget_source::argv_matcher::{CompiledArgvConstraint, CompiledCommandRule};
-use crate::test_support::quiet_console;
 use crate::wasm::bindings::exports::torchsnap::gadget::gadget_events::GadgetUpdate;
 use crate::wasm::bindings::torchsnap::gadget::ui_types::Effect;
+use torchsnap_console::testing::quiet_console;
 
 use super::WasmRuntime;
 use super::clock::Clock;

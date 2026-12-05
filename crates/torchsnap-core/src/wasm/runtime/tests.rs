@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 use wasmtime::component::Component;
 
 use super::*;
-use crate::test_support::{collecting_console, quiet_console};
 use crate::wasm::bindings;
+use torchsnap_console::testing::{collecting_console, quiet_console};
 
 /// Bytes of the committed `minimal-gadget` fixture. The
 /// fixture is a standalone `wasm32-wasip2` crate under

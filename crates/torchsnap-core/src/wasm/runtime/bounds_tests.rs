@@ -13,7 +13,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::test_support::{collecting_console, quiet_console};
+use torchsnap_console::testing::{collecting_console, quiet_console};
 
 use super::WasmRuntime;
 use super::instance::{GuestCallFailed, WasmGadgetInstance, is_guest_call_failure};

@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::test_support::{collecting_console, quiet_console};
+use torchsnap_console::testing::{collecting_console, quiet_console};
 
 fn test_runtime() -> Arc<WasmRuntime> {
     WasmRuntime::new().expect("WasmRuntime::new")
