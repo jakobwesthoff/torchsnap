@@ -231,8 +231,18 @@ fn write_report(dir: &Path, entry: &PanicEntry, backtrace: &str, earlier: &[Pani
         std::fs::create_dir_all(dir),
         "a panic hook has nowhere to report a failed write",
     );
+    // A link at the file's name is refused instead of written through.
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
     torchsnap_core::best_effort::discard(
-        std::fs::write(crash_file(dir), report.render()),
+        options
+            .open(crash_file(dir))
+            .and_then(|mut file| std::io::Write::write_all(&mut file, report.render().as_bytes())),
         "a panic hook has nowhere to report a failed write",
     );
 }
@@ -311,6 +321,26 @@ mod tests {
             crash_file(Path::new("/data/app.torchsnap")),
             Path::new("/data/app.torchsnap/crash.log")
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_at_the_crash_file_is_not_written_through() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let victim = dir.path().join("victim");
+        std::fs::write(&victim, "keep me").expect("a victim");
+        std::os::unix::fs::symlink(&victim, crash_file(dir.path())).expect("a link");
+        let entry = PanicEntry {
+            time: "2026-11-18T10:00:00+01:00".to_owned(),
+            thread: "main".to_owned(),
+            location: "src/x.rs:1:1".to_owned(),
+            message: "boom".to_owned(),
+            kind: Kind::Crash,
+        };
+
+        write_report(dir.path(), &entry, "frame 0", &[]);
+
+        assert_eq!(std::fs::read_to_string(&victim).expect("victim"), "keep me");
     }
 
     #[test]

@@ -96,6 +96,9 @@ struct Running {
     encoder: GzEncoder<File>,
 }
 
+/// The archive a rotation moves first: the one below the oldest that stays.
+const FIRST_SHIFT: usize = KEPT_FILES - 2;
+
 /// How much of the staging file one compression step takes. The writer
 /// looks at its queue between two steps, so a line that arrives waits for
 /// one chunk and not for the whole file.
@@ -137,7 +140,9 @@ pub struct LogFile {
     /// the rest of them for the next attempt, and the steps that are done
     /// are not done again: shifting the archives once per line would push
     /// them all out within a few lines.
-    shifted: bool,
+    /// The highest archive that still has to move up. The shift goes from
+    /// the top down, so the ones above it have moved already.
+    shift_left: usize,
     staged: bool,
     /// Told after each successful compression, so a test waits for the
     /// writer's idle turn instead of sleeping.
@@ -163,7 +168,7 @@ impl LogFile {
             reported: [false; 3],
             pending: false,
             running: None,
-            shifted: false,
+            shift_left: FIRST_SHIFT,
             staged: false,
             #[cfg(test)]
             compressed: None,
@@ -243,16 +248,15 @@ impl LogFile {
         // A staging file the writer never got to must be compressed before
         // it can be replaced.
         self.compress_pending();
-        if !self.shifted {
+        while self.shift_left >= 2 {
+            let generation = self.shift_left;
             // The renames overwrite: what moves into `.{KEPT_FILES - 1}.gz`
             // replaces the oldest generation, which is how a tenth file goes.
-            for generation in (2..KEPT_FILES - 1).rev() {
-                self.rename_if_present(
-                    &compressed_path(&self.path, generation),
-                    &compressed_path(&self.path, generation + 1),
-                )?;
-            }
-            self.shifted = true;
+            self.rename_if_present(
+                &compressed_path(&self.path, generation),
+                &compressed_path(&self.path, generation + 1),
+            )?;
+            self.shift_left = generation - 1;
         }
         if !self.staged {
             match self.rename(&rotated_path(&self.path), &staging_path(&self.path)) {
@@ -263,7 +267,7 @@ impl LogFile {
             self.staged = true;
         }
         self.rename(&self.path, &rotated_path(&self.path))?;
-        self.shifted = false;
+        self.shift_left = FIRST_SHIFT;
         self.staged = false;
         Ok(())
     }
@@ -370,6 +374,16 @@ impl LogFile {
         }
         if staging_path(&self.path).exists() {
             self.pending = true;
+        }
+        // Opening a pipe for writing waits for a reader, which would hold the
+        // writer thread for good. Only a regular file is a log file.
+        match fs::symlink_metadata(&self.path) {
+            Ok(meta) if !meta.file_type().is_file() => {
+                return Err(io::Error::other(
+                    "the log file's path is not a regular file",
+                ));
+            }
+            _ => {}
         }
         let file = without_links(OpenOptions::new().create(true).append(true)).open(&self.path)?;
         let size = file.metadata()?.len();
@@ -1111,6 +1125,70 @@ mod tests {
         assert_eq!(read(&path), "ccccc\n");
         assert_eq!(read(&compressed_path(&path, 3)), "two");
         assert_eq!(read(&compressed_path(&path, 4)), "three");
+    }
+
+    #[test]
+    fn a_shift_that_fails_partway_does_not_move_the_archives_again_on_the_retry() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join(FILE_NAME);
+        for generation in 2..=8 {
+            plant(dir.path(), generation, &format!("old{generation}"));
+        }
+        let mut file = file_in(dir.path(), 12);
+        file.append("aaaaa");
+        file.append("bbbbb");
+        // 8 to 9, 7 to 8 and 6 to 7 work, and 5 to 6 fails.
+        file.fail_rename_to = Some(compressed_path(&path, 6));
+
+        for _ in 0..3 {
+            file.append("ccccc");
+        }
+
+        assert_eq!(read(&compressed_path(&path, 9)), "old8", "moved once");
+        assert_eq!(read(&compressed_path(&path, 8)), "old7", "moved once");
+        assert_eq!(read(&compressed_path(&path, 7)), "old6", "moved once");
+        assert_eq!(
+            read(&compressed_path(&path, 5)),
+            "old5",
+            "waits for its turn"
+        );
+        file.fail_rename_to = None;
+        file.append("ccccc");
+        assert_eq!(read(&compressed_path(&path, 6)), "old5");
+        assert_eq!(read(&compressed_path(&path, 9)), "old8");
+        assert_eq!(read(&rotated_path(&path)), "aaaaa\nbbbbb\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_log_path_that_is_not_a_regular_file_is_skipped_and_reported_once() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join(FILE_NAME);
+        let made = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()).expect("a path");
+        // SAFETY: `made` is a valid NUL-terminated path.
+        assert_eq!(unsafe { libc::mkfifo(made.as_ptr(), 0o600) }, 0, "a FIFO");
+        let reports = Arc::new(Mutex::new(0_usize));
+        let seen = reports.clone();
+        let (done, finished) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut file = LogFile::new(
+                path,
+                1000,
+                Box::new(move |_| *seen.lock().expect("never poisoned") += 1),
+            );
+            file.append("one");
+            file.append("two");
+            torchsnap_core::best_effort::discard(done.send(()), "the test may be gone");
+        });
+
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the test waits for a writer that must not block, bounded"
+        )]
+        let returned = finished.recv_timeout(std::time::Duration::from_secs(5));
+
+        assert!(returned.is_ok(), "opening a FIFO for writing blocks");
+        assert_eq!(*reports.lock().expect("never poisoned"), 1);
     }
 
     #[test]
