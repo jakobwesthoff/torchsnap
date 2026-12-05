@@ -72,7 +72,13 @@ pub struct GadgetState {
     /// replaces. Set when the instance is built; without it a publish is
     /// dropped with a warning.
     pub(crate) published: Option<Arc<PublishedCatalog>>,
+    /// Where `ui-host.notify` goes: the lane of this instance. Set by the
+    /// bridge once the lane is built; without it a notify reaches nobody.
+    pub(crate) notify: Option<Notify>,
 }
+
+/// Queues a `notify` for the gadget's session, or for all of them.
+pub(crate) type Notify = Arc<dyn Fn(Option<crate::views::SessionId>, &str) + Send + Sync>;
 
 impl GadgetState {
     /// Build a fresh `GadgetState` with the given caps.
@@ -101,6 +107,7 @@ impl GadgetState {
             request_access: RequestAccess::NONE,
             call_stamp: None,
             published: None,
+            notify: None,
         }
     }
 

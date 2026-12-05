@@ -326,6 +326,10 @@ impl InstanceSlot {
             Arc::clone(&self.session_ids),
         ));
         link.bind(&lane);
+        arc.set_notify({
+            let link = Arc::clone(&link);
+            Arc::new(move |session, message| link.notify(session, message))
+        });
         *self.lane.lock().expect("lane slot not poisoned") = Some(lane);
 
         *self.published.write().expect("catalog slot not poisoned") =

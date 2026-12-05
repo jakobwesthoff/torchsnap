@@ -14,10 +14,13 @@ use crate::wasm::bindings;
 use super::super::GadgetState;
 
 impl bindings::torchsnap::gadget::ui_host::Host for GadgetState {
-    // TODO: deliver to the gadget's sessions once the lane keeps them; until
-    // then no session exists, so every message has nowhere to go.
-    fn notify(&mut self, _session: Option<u64>, _message: String) {
-        let log = self.console.with_op(self.current_op);
-        crate::record!(log, Debug, "gadget.ui"; "no view of the gadget is open, the notify is dropped");
+    fn notify(&mut self, session: Option<u64>, message: String) {
+        match &self.notify {
+            Some(notify) => notify(session.map(crate::views::SessionId), &message),
+            None => {
+                let log = self.console.with_op(self.current_op);
+                crate::record!(log, Debug, "gadget.ui"; "the gadget has no lane yet, the notify is dropped");
+            }
+        }
     }
 }

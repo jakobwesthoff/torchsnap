@@ -3,12 +3,14 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // =========================================================
-// The subscriptions of a gadget
+// The subscriptions of a gadget or a view session
 //
-// A `gadget-update` carries the complete list of what the gadget
-// listens to. This module turns the list into running timers: a
-// key that stays with the same interval keeps its phase, a new or
-// changed one starts, a missing one stops.
+// A `gadget-update` or a `view-update` carries the complete list of
+// what the gadget or the view listens to. This module turns the list
+// into running timers: a key that stays with the same interval keeps
+// its phase, a new or changed one starts, a missing one stops. A
+// view's selection and setting subscriptions go back to the caller,
+// which delivers them; the gadget scope has neither.
 // =========================================================
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -18,12 +20,53 @@ use std::time::Duration;
 
 use super::bindings::torchsnap::gadget::ui_types::Subscription;
 use super::runtime::lane::{TimerCancel, Timers};
+use crate::views::ViewSubscription;
+
+impl From<&Subscription> for ViewSubscription {
+    fn from(subscription: &Subscription) -> Self {
+        match subscription {
+            Subscription::Every(timer) => Self::Every {
+                key: timer.key.clone(),
+                milliseconds: timer.milliseconds,
+            },
+            Subscription::Selection => Self::Selection,
+            Subscription::Setting(key) => Self::Setting(key.clone()),
+            Subscription::Extension(extension) => Self::Extension(extension.kind.clone()),
+        }
+    }
+}
+
+/// Whose list a set applies.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Scope {
+    Gadget,
+    Session,
+}
+
+impl Scope {
+    fn owner(self) -> &'static str {
+        match self {
+            Scope::Gadget => "a gadget",
+            Scope::Session => "a view",
+        }
+    }
+}
+
+/// What a session's list asks for beside its timers.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct SessionInterest {
+    pub(crate) selection: bool,
+    /// The setting keys whose changes the view hears.
+    pub(crate) settings: BTreeSet<String>,
+    /// One for each entry that entered the list and is not honoured.
+    pub(crate) warnings: Vec<String>,
+}
 
 /// The shortest period a gadget can ask for.
 pub(crate) const MIN_INTERVAL: Duration = Duration::from_millis(50);
 
-/// How many timers one gadget keeps. The ones after it in list order are
-/// dropped.
+/// How many timers one gadget, or one view session, keeps. The ones after
+/// it in list order are dropped.
 pub(crate) const MAX_TIMERS: usize = 16;
 
 /// What a timer does when it fires: queue a tick for its key. `false`
@@ -74,10 +117,27 @@ impl TimerSet {
         }
     }
 
-    /// Makes `list` the running set. Returns the warnings the call earned:
-    /// one for each key or case that entered the list and the host does not
-    /// honour.
+    /// Makes the gadget's `list` the running set. Returns the warnings the
+    /// call earned: one for each key or case that entered the list and the
+    /// host does not honour.
     pub(crate) fn apply(&self, list: &[Subscription], fire: &Fire) -> Vec<String> {
+        let list: Vec<ViewSubscription> = list.iter().map(ViewSubscription::from).collect();
+        self.apply_scoped(&list, Scope::Gadget, fire).warnings
+    }
+
+    /// Makes a view session's `list` the running set, and returns what it
+    /// asks for beside timers.
+    pub(crate) fn apply_session(&self, list: &[ViewSubscription], fire: &Fire) -> SessionInterest {
+        self.apply_scoped(list, Scope::Session, fire)
+    }
+
+    fn apply_scoped(
+        &self,
+        list: &[ViewSubscription],
+        scope: Scope,
+        fire: &Fire,
+    ) -> SessionInterest {
+        let mut interest = SessionInterest::default();
         let mut wanted: BTreeMap<String, Duration> = BTreeMap::new();
         let mut in_list: BTreeSet<String> = BTreeSet::new();
         let mut warnings = Vec::new();
@@ -94,42 +154,47 @@ impl TimerSet {
 
         for subscription in list {
             match subscription {
-                Subscription::Every(timer) => {
+                ViewSubscription::Every { key, milliseconds } => {
                     // The first entry of a key wins, so a list that repeats
                     // a key does not flip the interval between two values.
-                    if wanted.contains_key(&timer.key) {
+                    if wanted.contains_key(key) {
                         continue;
                     }
                     if wanted.len() >= MAX_TIMERS {
                         note(
-                            format!("timer {}", timer.key),
+                            format!("timer {key}"),
                             format!(
-                                "The timer \"{}\" is dropped: a gadget keeps at most {MAX_TIMERS} timers",
-                                timer.key
+                                "The timer \"{key}\" is dropped: {} keeps at most {MAX_TIMERS} timers",
+                                scope.owner()
                             ),
                         );
                         continue;
                     }
-                    let interval = Duration::from_millis(u64::from(timer.milliseconds))
-                        .max(MIN_INTERVAL);
-                    wanted.insert(timer.key.clone(), interval);
+                    let interval =
+                        Duration::from_millis(u64::from(*milliseconds)).max(MIN_INTERVAL);
+                    wanted.insert(key.clone(), interval);
                 }
-                Subscription::Selection => note(
+                ViewSubscription::Selection if scope == Scope::Session => {
+                    interest.selection = true;
+                }
+                ViewSubscription::Setting(key) if scope == Scope::Session => {
+                    interest.settings.insert(key.clone());
+                }
+                ViewSubscription::Selection => note(
                     "selection".to_owned(),
                     "The subscription to the selection is dropped: the host does not deliver it yet"
                         .to_owned(),
                 ),
-                Subscription::Setting(key) => note(
+                ViewSubscription::Setting(key) => note(
                     format!("setting {key}"),
                     format!(
                         "The subscription to the setting \"{key}\" is dropped: a setting change reaches the gadget as an event anyway"
                     ),
                 ),
-                Subscription::Extension(extension) => note(
-                    format!("extension {}", extension.kind),
+                ViewSubscription::Extension(kind) => note(
+                    format!("extension {kind}"),
                     format!(
-                        "The subscription of kind \"{}\" is dropped: the host knows no such source",
-                        extension.kind
+                        "The subscription of kind \"{kind}\" is dropped: the host knows no such source"
                     ),
                 ),
             }
@@ -141,8 +206,9 @@ impl TimerSet {
             .running
             .lock()
             .expect("the timer lock is never poisoned");
+        interest.warnings = warnings;
         if self.closed.load(Ordering::SeqCst) {
-            return warnings;
+            return interest;
         }
         running.retain(|key, timer| {
             let keep = wanted.get(key) == Some(&timer.interval);
@@ -169,7 +235,7 @@ impl TimerSet {
             );
             running.insert(key, timer);
         }
-        warnings
+        interest
     }
 
     /// Stops every timer.
@@ -576,5 +642,81 @@ mod tests {
 
         assert!(fired.lock().expect("the test lock").is_empty());
         assert_eq!(timers.armed(), 0);
+    }
+
+    // ----- session scope ------------------------------------------------
+
+    fn session_every(key: &str, milliseconds: u32) -> ViewSubscription {
+        ViewSubscription::Every {
+            key: key.to_owned(),
+            milliseconds,
+        }
+    }
+
+    #[test]
+    fn a_session_list_returns_its_selection_and_settings_without_warning() {
+        let rig = rig();
+        let interest = rig.set.apply_session(
+            &[
+                ViewSubscription::Selection,
+                ViewSubscription::Setting("historyEnabled".into()),
+                ViewSubscription::Setting("theme".into()),
+                session_every("poll", 500),
+            ],
+            &rig.fire,
+        );
+
+        assert!(interest.selection);
+        assert_eq!(
+            interest.settings.into_iter().collect::<Vec<_>>(),
+            ["historyEnabled", "theme"]
+        );
+        assert!(interest.warnings.is_empty(), "{:?}", interest.warnings);
+        assert_eq!(rig.set.keys(), ["poll"]);
+    }
+
+    #[test]
+    fn a_session_list_without_them_asks_for_neither() {
+        let rig = rig();
+        let interest = rig
+            .set
+            .apply_session(&[session_every("poll", 500)], &rig.fire);
+        assert_eq!(
+            interest,
+            SessionInterest {
+                selection: false,
+                settings: BTreeSet::new(),
+                warnings: Vec::new()
+            }
+        );
+    }
+
+    #[test]
+    fn a_seventeenth_session_timer_is_dropped_with_a_warning_naming_the_view() {
+        let rig = rig();
+        let list: Vec<ViewSubscription> = (0..17)
+            .map(|index| session_every(&format!("t{index:02}"), 500))
+            .collect();
+
+        let interest = rig.set.apply_session(&list, &rig.fire);
+
+        assert_eq!(rig.set.keys().len(), MAX_TIMERS);
+        assert_eq!(interest.warnings.len(), 1);
+        assert!(
+            interest.warnings[0].contains("\"t16\" is dropped: a view keeps at most 16"),
+            "{}",
+            interest.warnings[0]
+        );
+    }
+
+    #[test]
+    fn a_session_extension_is_dropped_with_a_warning() {
+        let rig = rig();
+        let interest = rig.set.apply_session(
+            &[ViewSubscription::Extension("clipboard".into())],
+            &rig.fire,
+        );
+        assert_eq!(interest.warnings.len(), 1);
+        assert!(interest.warnings[0].contains("clipboard"));
     }
 }

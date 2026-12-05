@@ -29,7 +29,7 @@ use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use super::clock::Clock;
@@ -42,7 +42,11 @@ use crate::views::{
 #[path = "lane_sessions.rs"]
 mod sessions;
 
-use sessions::{SessionWork, Sessions};
+use sessions::{SessionTimers, SessionWork, Sessions};
+
+/// How long a `notify` waits after a UI call of the gadget ended, so a view
+/// that notifies from its own call does not drive itself in a loop.
+pub(crate) const NOTIFY_HOLD: Duration = Duration::from_millis(50);
 
 /// What reaches the guest.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -224,6 +228,14 @@ struct State<T: LaneTarget> {
     last_session: Option<SessionId>,
     /// The last call was the gadget scope's.
     last_was_gadget: bool,
+    /// A view call of the gadget runs.
+    ui_call_running: bool,
+    /// When the last view call ended.
+    ui_call_ended: Option<Instant>,
+    /// A timer will release the held `notify` messages.
+    release_armed: bool,
+    /// Messages wait for the running view call to end.
+    release_after_call: bool,
 }
 
 /// A caller that waits for its job.
@@ -265,26 +277,40 @@ impl<T: LaneTarget> GadgetLane<T> {
         session_ids: Arc<AtomicU64>,
     ) -> Self {
         Self {
-            shared: Arc::new(Shared {
-                target,
-                session_ids,
-                clock,
-                timers,
-                config,
-                state: Mutex::new(State {
-                    pending: VecDeque::new(),
-                    draining: false,
-                    closed: false,
-                    busy_since: None,
-                    wake_queued: false,
-                    wake_timed: false,
-                    consecutive_wakes: 0,
-                    opened,
-                    sessions: Sessions::default(),
-                    last_session: None,
-                    last_was_gadget: false,
-                }),
-                changed: Condvar::new(),
+            shared: Arc::new_cyclic(|shared: &Weak<Shared<T>>| {
+                let lane = Weak::clone(shared);
+                let sessions = Sessions::new(SessionTimers {
+                    timers: Arc::clone(&timers),
+                    fire: Arc::new(move |id, key| {
+                        lane.upgrade()
+                            .is_some_and(|lane| lane.tick_session(id, key))
+                    }),
+                });
+                Shared {
+                    target,
+                    session_ids,
+                    clock,
+                    timers,
+                    config,
+                    state: Mutex::new(State {
+                        pending: VecDeque::new(),
+                        draining: false,
+                        closed: false,
+                        busy_since: None,
+                        wake_queued: false,
+                        wake_timed: false,
+                        consecutive_wakes: 0,
+                        opened,
+                        sessions,
+                        last_session: None,
+                        last_was_gadget: false,
+                        ui_call_running: false,
+                        ui_call_ended: None,
+                        release_armed: false,
+                        release_after_call: false,
+                    }),
+                    changed: Condvar::new(),
+                }
             }),
         }
     }
@@ -357,6 +383,42 @@ impl<T: LaneTarget> GadgetLane<T> {
             return Err(LaneError::Closed);
         }
         waiting.wait(&self.shared.config, limit)
+    }
+
+    /// A `notify` of the gadget for its session `session`, or for every
+    /// open session when `None`. Returns at once. While a view call of the
+    /// gadget runs, and for `NOTIFY_HOLD` after it ended, the message waits.
+    pub(crate) fn notify(&self, session: Option<SessionId>, message: &str) {
+        let mut state = self.shared.lock();
+        if state.closed {
+            return;
+        }
+        let now = self.shared.clock.now();
+        let hold = state.ui_call_running
+            || state
+                .ui_call_ended
+                .is_some_and(|ended| now.saturating_duration_since(ended) < NOTIFY_HOLD);
+        let notified = state.sessions.notify(session, message, hold);
+        if notified.held > 0 {
+            self.shared.arm_release(&mut state, now);
+        }
+        if notified.queued > 0 {
+            self.shared.changed.notify_all();
+            self.shared.start_drain(&mut state);
+        }
+        drop(state);
+        if notified.dropped > 0 {
+            self.shared.target.warn(&format!(
+                "Dropped a notify for {} sessions: each holds {} undelivered messages",
+                notified.dropped,
+                sessions::MAX_UNDELIVERED
+            ));
+        }
+        if notified == sessions::Notified::default() {
+            self.shared
+                .target
+                .debug("a notify found no open session of the gadget");
+        }
     }
 
     /// Asks for one call with no events, coalesced with one already asked.
@@ -699,6 +761,70 @@ impl<T: LaneTarget> Shared<T> {
         }
     }
 
+    /// A timer of session `id` fired: its view hears a `tick`. `false` when
+    /// the session or the lane closed, which ends the timer.
+    fn tick_session(self: &Arc<Self>, id: SessionId, key: &str) -> bool {
+        let mut state = self.lock();
+        if state.closed {
+            return false;
+        }
+        let queued = state
+            .sessions
+            .send(id, UiEvent::Tick(key.to_owned()), None)
+            .is_some();
+        if queued {
+            self.changed.notify_all();
+            self.start_drain(&mut state);
+        }
+        queued
+    }
+
+    /// Release the held `notify` messages once the hold after the last view
+    /// call passed: after the running call ends, or when the rest of the
+    /// hold is over.
+    fn arm_release(self: &Arc<Self>, state: &mut State<T>, now: Instant) {
+        if state.ui_call_running {
+            state.release_after_call = true;
+            return;
+        }
+        if state.release_armed {
+            return;
+        }
+        let passed = state
+            .ui_call_ended
+            .map_or(NOTIFY_HOLD, |ended| now.saturating_duration_since(ended));
+        state.release_armed = true;
+        let shared = Arc::clone(self);
+        // The handle is not kept: a release that fires on a closed lane
+        // finds nothing to do.
+        let _release = self.timers.after(
+            NOTIFY_HOLD.saturating_sub(passed),
+            Box::new(move || shared.release_held()),
+        );
+    }
+
+    fn release_held(self: &Arc<Self>) {
+        let mut state = self.lock();
+        state.release_armed = false;
+        if state.closed {
+            return;
+        }
+        let now = self.clock.now();
+        let holding = state.ui_call_running
+            || state
+                .ui_call_ended
+                .is_some_and(|ended| now.saturating_duration_since(ended) < NOTIFY_HOLD);
+        // A view call ran since the release was armed: the hold starts over.
+        if holding {
+            self.arm_release(&mut state, now);
+            return;
+        }
+        if state.sessions.release_held() {
+            self.changed.notify_all();
+            self.start_drain(&mut state);
+        }
+    }
+
     /// The state lock. Nothing panics while it is held, so it is never
     /// poisoned.
     fn lock(&self) -> std::sync::MutexGuard<'_, State<T>> {
@@ -750,6 +876,7 @@ impl<T: LaneTarget> Shared<T> {
                 if matches!(turn, Turn::Gadget(Job::Wake)) {
                     state.wake_queued = false;
                 }
+                state.ui_call_running = matches!(turn, Turn::Session(..));
                 turn
             };
             let ran = match turn {
@@ -785,13 +912,19 @@ impl<T: LaneTarget> Shared<T> {
         .map_err(|_panic| ());
         self.target.end_call();
         let mut state = self.lock();
+        let now = self.clock.now();
+        state.ui_call_running = false;
+        state.ui_call_ended = Some(now);
+        if std::mem::take(&mut state.release_after_call) {
+            self.arm_release(&mut state, now);
+        }
         let closed = state.closed;
         let mut finished = state.sessions.finish(id, &work, outcome, closed);
         if finished.wake && !closed {
             state.push_wake();
         }
         let gadget_effects = std::mem::take(&mut finished.gadget_effects);
-        let dropped = std::mem::take(&mut finished.dropped);
+        let warnings = std::mem::take(&mut finished.warnings);
         if let Some((sink, message)) = finished.message {
             crate::best_effort::discard(
                 sink.send(message),
@@ -801,7 +934,7 @@ impl<T: LaneTarget> Shared<T> {
         self.changed.notify_all();
         drop(state);
         // Outside the lock: honouring an effect calls into the host.
-        for line in &dropped {
+        for line in &warnings {
             self.target.warn(line);
         }
         if !gadget_effects.is_empty() {
@@ -841,6 +974,24 @@ impl<T: LaneTarget> Shared<T> {
                         .debug("a stats caller gave up before the answer");
                 }
             }
+        }
+    }
+
+    /// The views subscribed to a setting that changed in `events` hear it.
+    fn tell_sessions_settings(self: &Arc<Self>, events: &[Queued]) {
+        let mut state = self.lock();
+        if state.closed {
+            return;
+        }
+        let mut told = false;
+        for queued in events {
+            if let Event::Setting { key, value } = &queued.event {
+                told |= state.sessions.setting_changed(key, value);
+            }
+        }
+        if told {
+            self.changed.notify_all();
+            self.start_drain(&mut state);
         }
     }
 
@@ -890,6 +1041,9 @@ impl<T: LaneTarget> Shared<T> {
         }
         self.target.settle(&events, &result);
         self.after(result.as_ref().is_ok_and(T::wants_wake));
+        // The gadget scope took its setting changes, so a view that reads
+        // the value from the gadget finds the new one.
+        self.tell_sessions_settings(&events);
 
         if let Some(awaiter) = awaiter {
             let answer = result.map_err(LaneError::Failed);
@@ -1032,6 +1186,7 @@ mod tests {
             reply: Ok(SessionReply {
                 tree: TreeReply::Same,
                 effects: Vec::new(),
+                subscriptions: Vec::new(),
             }),
             wake_gadget: false,
         }
@@ -1995,6 +2150,7 @@ mod tests {
             reply: Ok(SessionReply {
                 tree: TreeReply::Refused("two status lines".into()),
                 effects: Vec::new(),
+                subscriptions: Vec::new(),
             }),
             wake_gadget: false,
         });
@@ -2043,6 +2199,7 @@ mod tests {
             reply: Ok(SessionReply {
                 tree: TreeReply::Same,
                 effects: vec![torchsnap_gadget_ui::Effect::Dismiss],
+                subscriptions: Vec::new(),
             }),
             wake_gadget: true,
         });
@@ -2249,6 +2406,7 @@ mod tests {
             reply: Ok(SessionReply {
                 tree: TreeReply::Valid(Arc::new(view)),
                 effects: Vec::new(),
+                subscriptions: Vec::new(),
             }),
             wake_gadget: false,
         });
@@ -2336,6 +2494,7 @@ mod tests {
                     Effect::RefreshSearch,
                     Effect::ShowMessage("hi".into()),
                 ],
+                subscriptions: Vec::new(),
             }),
             wake_gadget: false,
         });
@@ -2367,6 +2526,7 @@ mod tests {
             reply: Ok(SessionReply {
                 tree: TreeReply::Same,
                 effects: Vec::new(),
+                subscriptions: Vec::new(),
             }),
             wake_gadget: true,
         });
@@ -2375,5 +2535,306 @@ mod tests {
         assert_eq!(rig.fake.wait_order(3), ["open:1", "update:1", "gadget"]);
         assert_eq!(rig.fake.wait_for_calls(1), vec![Vec::<Event>::new()]);
         received.wait(2);
+    }
+
+    // ----- subscriptions and notify ---------------------------------------
+
+    use crate::views::ViewSubscription;
+
+    fn subscribing(subscriptions: Vec<ViewSubscription>) -> SessionOutcome {
+        SessionOutcome {
+            reply: Ok(SessionReply {
+                tree: TreeReply::Same,
+                effects: Vec::new(),
+                subscriptions,
+            }),
+            wake_gadget: false,
+        }
+    }
+
+    fn every(key: &str, milliseconds: u32) -> ViewSubscription {
+        ViewSubscription::Every {
+            key: key.into(),
+            milliseconds,
+        }
+    }
+
+    fn updates_of(rig: &Rig) -> Vec<Vec<UiEvent>> {
+        rig.fake
+            .session_updates
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, events, _)| events.clone())
+            .collect()
+    }
+
+    #[test]
+    fn every_is_clamped_to_50_ms_and_keeps_its_phase() {
+        let rig = rig();
+        rig.fake
+            .answer_sessions_with(subscribing(vec![every("t", 10)]));
+        let (id, received) = open_session(&rig);
+        assert_eq!(rig.timers.delays(), [Duration::from_millis(50)]);
+
+        rig.fake
+            .answer_sessions_with(subscribing(vec![every("t", 10)]));
+        ViewSessions::send(&*rig.lane, id, query("a"), None);
+        received.wait(2);
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(rig.timers.delays().len(), 1, "the same key keeps its timer");
+
+        rig.fake
+            .answer_sessions_with(subscribing(vec![every("t", 10)]));
+        rig.timers.fire_all();
+        received.wait(3);
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(
+            updates_of(&rig),
+            [vec![query("a")], vec![UiEvent::Tick("t".into())]]
+        );
+    }
+
+    #[test]
+    fn a_seventeenth_session_timer_is_dropped_with_a_warning() {
+        let rig = rig();
+        rig.fake.answer_sessions_with(subscribing(
+            (0..17)
+                .map(|index| every(&format!("t{index:02}"), 500))
+                .collect(),
+        ));
+        open_session(&rig);
+        assert!(rig.lane.wait_idle(WAIT));
+
+        assert_eq!(rig.timers.delays().len(), 16);
+        let warns = rig.fake.warns.lock().unwrap().clone();
+        assert_eq!(warns.len(), 1, "{warns:?}");
+        assert!(
+            warns[0].contains("a view keeps at most 16 timers"),
+            "{warns:?}"
+        );
+    }
+
+    #[test]
+    fn a_closed_session_hears_no_tick() {
+        let rig = rig();
+        rig.fake
+            .answer_sessions_with(subscribing(vec![every("t", 500)]));
+        let (id, _received) = open_session(&rig);
+        ViewSessions::close(&*rig.lane, id);
+        assert_eq!(rig.fake.wait_order(2), ["open:1", "close:1"]);
+
+        rig.timers.fire_all();
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(rig.fake.order_so_far(), ["open:1", "close:1"]);
+        assert!(
+            rig.timers.delays().is_empty(),
+            "the timer did not arm again"
+        );
+    }
+
+    #[test]
+    fn a_result_of_a_session_closed_meanwhile_arms_no_timer() {
+        let rig = rig();
+        rig.fake
+            .answer_sessions_with(subscribing(vec![every("t", 500)]));
+        let (entered, release) = rig.fake.hold_next_call();
+        let (sink, _received) = view_sink();
+        let id = ViewSessions::open(&*rig.lane, request("list"), sink).expect("opens");
+        entered.recv_timeout(WAIT).expect("the open runs");
+        ViewSessions::close(&*rig.lane, id);
+        release.send(()).unwrap();
+
+        assert_eq!(rig.fake.wait_order(2), ["open:1", "close:1"]);
+        assert!(rig.lane.wait_idle(WAIT));
+        assert!(rig.timers.delays().is_empty());
+    }
+
+    #[test]
+    fn a_refused_tree_still_updates_the_subscriptions() {
+        let rig = rig();
+        rig.fake.answer_sessions_with(SessionOutcome {
+            reply: Ok(SessionReply {
+                tree: TreeReply::Refused("too deep".into()),
+                effects: Vec::new(),
+                subscriptions: vec![every("t", 500)],
+            }),
+            wake_gadget: false,
+        });
+        open_session(&rig);
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(rig.timers.delays(), [Duration::from_millis(500)]);
+    }
+
+    #[test]
+    fn an_update_tells_the_launcher_whether_the_view_subscribes_to_the_selection() {
+        let rig = rig();
+        let (sink, mut messages) = tokio::sync::mpsc::unbounded_channel();
+        rig.fake
+            .answer_sessions_with(subscribing(vec![ViewSubscription::Selection]));
+        let id = ViewSessions::open(&*rig.lane, request("list"), sink).expect("opens");
+        rig.fake.wait_order(1);
+        assert!(rig.lane.wait_idle(WAIT));
+        let subscribes = |message: ViewMessage| match message {
+            ViewMessage::Update {
+                subscribes_selection,
+                ..
+            } => subscribes_selection,
+            other => panic!("an update, got {other:?}"),
+        };
+        assert!(subscribes(messages.try_recv().expect("the open's update")));
+
+        // An update that fails keeps the list; one that answers without the
+        // selection ends it.
+        rig.fake.answer_sessions_with(SessionOutcome {
+            reply: Err("broke".into()),
+            wake_gadget: false,
+        });
+        ViewSessions::send(&*rig.lane, id, query("a"), None);
+        rig.fake.wait_order(2);
+        assert!(rig.lane.wait_idle(WAIT));
+        assert!(subscribes(messages.try_recv().expect("the failed update")));
+
+        ViewSessions::send(&*rig.lane, id, query("b"), None);
+        rig.fake.wait_order(3);
+        assert!(rig.lane.wait_idle(WAIT));
+        assert!(!subscribes(messages.try_recv().expect("the next update")));
+    }
+
+    #[test]
+    fn a_setting_reaches_a_subscribed_view_after_the_gadget_scope() {
+        let rig = rig();
+        rig.fake
+            .answer_sessions_with(subscribing(vec![ViewSubscription::Setting("theme".into())]));
+        open_session(&rig);
+        assert!(rig.lane.wait_idle(WAIT));
+
+        rig.lane.enqueue(queued(setting("theme", "dark")));
+        assert_eq!(rig.fake.wait_order(3), ["open:1", "gadget", "update:1"]);
+        assert_eq!(
+            updates_of(&rig),
+            [vec![UiEvent::Setting {
+                key: "theme".into(),
+                value: "dark".into()
+            }]]
+        );
+
+        rig.lane.enqueue(queued(setting("other", "x")));
+        rig.fake.wait_order(4);
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(
+            rig.fake.order_so_far(),
+            ["open:1", "gadget", "update:1", "gadget"],
+            "a key the view did not subscribe to stays with the gadget"
+        );
+    }
+
+    #[test]
+    fn notify_waits_50_ms_after_a_ui_call_of_the_same_gadget() {
+        let rig = rig();
+        open_session(&rig);
+        assert!(rig.lane.wait_idle(WAIT));
+
+        rig.lane.notify(None, "changed");
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(rig.timers.delays(), [NOTIFY_HOLD]);
+        assert!(updates_of(&rig).is_empty(), "held during the hold");
+
+        // A release before the hold passed waits for the rest of it.
+        rig.clock.advance(Duration::from_millis(20));
+        rig.timers.fire_all();
+        assert_eq!(rig.timers.delays(), [Duration::from_millis(30)]);
+        assert!(updates_of(&rig).is_empty());
+
+        rig.clock.advance(Duration::from_millis(30));
+        rig.timers.fire_all();
+        rig.fake.wait_order(2);
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(updates_of(&rig), [vec![UiEvent::Message("changed".into())]]);
+    }
+
+    #[test]
+    fn notify_during_a_ui_call_waits_for_its_end_and_the_hold() {
+        let rig = rig();
+        let (id, _received) = open_session(&rig);
+        assert!(rig.lane.wait_idle(WAIT));
+        rig.clock.advance(Duration::from_secs(1));
+        let (entered, release) = rig.fake.hold_next_call();
+        ViewSessions::send(&*rig.lane, id, query("a"), None);
+        entered.recv_timeout(WAIT).expect("the update runs");
+
+        rig.lane.notify(Some(id), "changed");
+        assert!(rig.timers.delays().is_empty(), "armed when the call ends");
+        release.send(()).unwrap();
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(rig.timers.delays(), [NOTIFY_HOLD]);
+
+        rig.clock.advance(NOTIFY_HOLD);
+        rig.timers.fire_all();
+        rig.fake.wait_order(3);
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(
+            updates_of(&rig),
+            [vec![query("a")], vec![UiEvent::Message("changed".into())]]
+        );
+    }
+
+    #[test]
+    fn notify_long_after_a_ui_call_is_queued_at_once() {
+        let rig = rig();
+        open_session(&rig);
+        assert!(rig.lane.wait_idle(WAIT));
+        rig.clock.advance(Duration::from_secs(1));
+
+        rig.lane.notify(None, "changed");
+        rig.fake.wait_order(2);
+        assert!(rig.lane.wait_idle(WAIT));
+        assert!(rig.timers.delays().is_empty());
+        assert_eq!(updates_of(&rig), [vec![UiEvent::Message("changed".into())]]);
+    }
+
+    #[test]
+    fn the_65th_undelivered_message_is_dropped() {
+        let rig = rig();
+        open_session(&rig);
+        assert!(rig.lane.wait_idle(WAIT));
+
+        for index in 0..65 {
+            rig.lane.notify(None, &format!("m{index}"));
+        }
+        let warns = rig.fake.warns.lock().unwrap().clone();
+        assert_eq!(
+            warns,
+            ["Dropped a notify for 1 sessions: each holds 64 undelivered messages"]
+        );
+
+        rig.clock.advance(NOTIFY_HOLD);
+        rig.timers.fire_all();
+        rig.fake.wait_order(2);
+        assert!(rig.lane.wait_idle(WAIT));
+        let updates = updates_of(&rig);
+        assert_eq!(updates.len(), 1);
+        assert_eq!(updates[0].len(), 64);
+        assert_eq!(updates[0][63], UiEvent::Message("m63".into()));
+    }
+
+    #[test]
+    fn notify_to_a_foreign_session_does_nothing() {
+        let rig = rig();
+        open_session(&rig);
+        assert!(rig.lane.wait_idle(WAIT));
+        rig.clock.advance(Duration::from_secs(1));
+
+        rig.lane.notify(Some(SessionId(99)), "changed");
+        assert!(rig.lane.wait_idle(WAIT));
+        assert!(rig.timers.delays().is_empty());
+        assert!(updates_of(&rig).is_empty());
+        let debugs = rig.fake.debugs.lock().unwrap().clone();
+        assert!(
+            debugs
+                .iter()
+                .any(|line| line == "a notify found no open session of the gadget"),
+            "{debugs:?}"
+        );
     }
 }

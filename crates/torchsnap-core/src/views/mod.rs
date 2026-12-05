@@ -105,6 +105,9 @@ pub enum ViewMessage {
         refused: Option<String>,
         /// The error the view's call returned; the session stays open.
         failed: Option<String>,
+        /// The view's subscriptions ask for the launcher's selection, so the
+        /// launcher sends `selection-changed`.
+        subscribes_selection: bool,
         /// The highest `seq` of the events this call took.
         covered: u64,
         effects: Vec<Effect>,
@@ -204,6 +207,22 @@ pub(crate) enum TreeReply {
 pub(crate) struct SessionReply {
     pub(crate) tree: TreeReply,
     pub(crate) effects: Vec<Effect>,
+    /// The complete list of what the view listens to.
+    pub(crate) subscriptions: Vec<ViewSubscription>,
+}
+
+/// One entry of a view's subscription list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ViewSubscription {
+    /// A tick under `key` every `milliseconds`.
+    Every { key: String, milliseconds: u32 },
+    /// The launcher's selection, as `selection-changed`.
+    Selection,
+    /// A setting of the gadget, as `setting-changed` once the gadget scope
+    /// took the change.
+    Setting(String),
+    /// A source of another host version.
+    Extension(String),
 }
 
 /// What a session call of the lane's target produced.

@@ -210,6 +210,11 @@ impl GuestTarget {
             reply: Ok(SessionReply {
                 tree,
                 effects: outcome_of(update.effects, &self.console).effects,
+                subscriptions: update
+                    .subscriptions
+                    .iter()
+                    .map(crate::views::ViewSubscription::from)
+                    .collect(),
             }),
             wake_gadget: update.wake_gadget,
         }
@@ -475,6 +480,13 @@ impl LaneLink {
             stamp: None,
         });
         true
+    }
+
+    /// The gadget notified its views.
+    pub(crate) fn notify(&self, session: Option<SessionId>, message: &str) {
+        if let Some(lane) = self.lane.get().and_then(Weak::upgrade) {
+            lane.notify(session, message);
+        }
     }
 
     /// A request finished: tell the gadget, with the stamp it carries.

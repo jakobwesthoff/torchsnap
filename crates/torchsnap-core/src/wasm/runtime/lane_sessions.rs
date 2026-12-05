@@ -15,18 +15,24 @@
 // never sees its result published.
 // =========================================================
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::sync::Arc;
 
 use torchsnap_gadget_ui::Slot as ActionSlot;
 use torchsnap_gadget_ui::ui::ValidView;
 
 use crate::commands::types::EntryIcon;
 
+use super::Timers;
 use crate::gadgets::UserStamp;
 use crate::views::{
     Activated, CallKind, EndReason, MAX_SESSIONS, OpenRefused, OpenView, SessionId, SessionOutcome,
     TreeReply, UiEvent, UiQueued, UpdateEntry, ViewMessage, ViewSink, judge_view_effects,
 };
+use crate::wasm::timer_set::{Fire, TimerSet};
+
+/// The most `notify` messages a session holds before its view took them.
+pub(super) const MAX_UNDELIVERED: usize = 64;
 
 /// Where a session is in its life.
 #[derive(Debug)]
@@ -146,11 +152,23 @@ impl ActionTables {
     }
 }
 
+/// What the view of a session listens to.
+#[derive(Default)]
+struct Subscribed {
+    /// Made with the session's first list.
+    timers: Option<TimerSet>,
+    selection: bool,
+    settings: BTreeSet<String>,
+}
+
 struct Slot {
     phase: Phase,
     /// The view the session shows.
     view: String,
     tables: ActionTables,
+    subscribed: Subscribed,
+    /// `notify` messages that wait for the hold after a UI call to pass.
+    held: Vec<String>,
     pending: Vec<UiQueued>,
     sink: ViewSink,
     next_seq: u64,
@@ -158,6 +176,72 @@ struct Slot {
     version: u64,
     /// The host refused the last tree, so the next call asks for it again.
     resend: bool,
+}
+
+impl Slot {
+    /// The session ends: its timers stop, and neither a setting change
+    /// nor a held message reaches it any more.
+    fn unsubscribe(&mut self) {
+        if let Some(timers) = &self.subscribed.timers {
+            timers.stop_all();
+        }
+        self.subscribed.selection = false;
+        self.subscribed.settings.clear();
+        self.held.clear();
+    }
+
+    /// The messages that have not reached the view yet.
+    fn undelivered(&self) -> usize {
+        self.held.len()
+            + self
+                .pending
+                .iter()
+                .filter(|queued| matches!(queued.event, UiEvent::Message(_)))
+                .count()
+    }
+}
+
+/// What the sessions' timers run on: the lane's timers, and the way a fire
+/// reaches the lane as a `tick` of its session. `false` from the fire ends
+/// the timer.
+pub(super) struct SessionTimers {
+    pub(super) timers: Arc<dyn Timers>,
+    pub(super) fire: SessionFire,
+}
+
+/// Queues a `tick` of a key for a session.
+pub(super) type SessionFire = Arc<dyn Fn(SessionId, &str) -> bool + Send + Sync>;
+
+/// Timers that never fire, for the unit tests of this module.
+#[cfg(test)]
+impl Default for SessionTimers {
+    fn default() -> Self {
+        struct NoTimers;
+        impl Timers for NoTimers {
+            fn after(
+                &self,
+                _delay: std::time::Duration,
+                _job: Box<dyn FnOnce() + Send>,
+            ) -> super::TimerCancel {
+                super::TimerCancel::none()
+            }
+        }
+        Self {
+            timers: Arc::new(NoTimers),
+            fire: Arc::new(|_, _| false),
+        }
+    }
+}
+
+/// What a `notify` became.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct Notified {
+    /// Queued for the view's next call.
+    pub(super) queued: usize,
+    /// Held until the hold after a UI call passed.
+    pub(super) held: usize,
+    /// Dropped, as the session holds `MAX_UNDELIVERED` already.
+    pub(super) dropped: usize,
 }
 
 /// What a session's turn on the drain runs.
@@ -177,13 +261,15 @@ pub(super) struct Finished {
     pub(super) wake: bool,
     /// Gadget-wide effects the call asked for, which the target honours.
     pub(super) gadget_effects: Vec<torchsnap_gadget_ui::Effect>,
-    /// What was dropped of the call's effects, one console line each.
-    pub(super) dropped: Vec<String>,
+    /// What the host did not take of the call's effects and subscriptions,
+    /// one console line each.
+    pub(super) warnings: Vec<String>,
 }
 
-#[derive(Default)]
+#[cfg_attr(test, derive(Default))]
 pub(super) struct Sessions {
     slots: BTreeMap<SessionId, Slot>,
+    timers: SessionTimers,
     /// Sessions whose view heard `open` but not `close`, as the lane closed
     /// before it could tell them. Filled by `close_all` and by an orphaned
     /// open that returned `Ok`; the host reads it once the instance is idle.
@@ -203,6 +289,14 @@ fn coalescing_key(event: &UiEvent) -> Option<(&'static str, &str)> {
 }
 
 impl Sessions {
+    pub(super) fn new(timers: SessionTimers) -> Self {
+        Self {
+            slots: BTreeMap::new(),
+            timers,
+            owed_close: Vec::new(),
+        }
+    }
+
     /// Queue the open of session `id`. Every slot counts against the cap,
     /// closing ones too, so after eight sessions in a row closed and not yet
     /// told, a ninth open is refused until one close call ran.
@@ -231,6 +325,8 @@ impl Sessions {
             Slot {
                 view: request.view.clone(),
                 tables: ActionTables::default(),
+                subscribed: Subscribed::default(),
+                held: Vec::new(),
                 phase: Phase::Opening(request),
                 pending: Vec::new(),
                 sink,
@@ -334,9 +430,88 @@ impl Sessions {
             Phase::Open => {
                 slot.phase = Phase::Closing;
                 slot.pending.clear();
+                slot.unsubscribe();
             }
             Phase::Closing | Phase::ClosedWhileRunning | Phase::CloseRunning | Phase::Orphaned => {}
         }
+    }
+
+    /// The gadget scope took a change of setting `key`: each open session
+    /// that subscribed to it hears `setting-changed`. `true` when one did.
+    pub(super) fn setting_changed(&mut self, key: &str, value: &str) -> bool {
+        let subscribed: Vec<SessionId> = self
+            .slots
+            .iter()
+            .filter(|(_, slot)| {
+                matches!(slot.phase, Phase::Open) && slot.subscribed.settings.contains(key)
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        for id in &subscribed {
+            self.send(
+                *id,
+                UiEvent::Setting {
+                    key: key.to_owned(),
+                    value: value.to_owned(),
+                },
+                None,
+            );
+        }
+        !subscribed.is_empty()
+    }
+
+    /// A `notify` of the gadget for session `target`, or for every session
+    /// when `None`. A session that is not this lane's, or that closes,
+    /// hears nothing. `hold` keeps the message until `release_held`.
+    pub(super) fn notify(
+        &mut self,
+        target: Option<SessionId>,
+        message: &str,
+        hold: bool,
+    ) -> Notified {
+        let ids: Vec<SessionId> = self
+            .slots
+            .iter()
+            .filter(|(id, slot)| {
+                target.is_none_or(|target| target == **id)
+                    && matches!(
+                        slot.phase,
+                        Phase::Opening(_) | Phase::Running { .. } | Phase::Open
+                    )
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        let mut notified = Notified::default();
+        for id in ids {
+            let slot = self.slots.get_mut(&id).expect("listed above");
+            if slot.undelivered() >= MAX_UNDELIVERED {
+                notified.dropped += 1;
+            } else if hold {
+                slot.held.push(message.to_owned());
+                notified.held += 1;
+            } else {
+                self.send(id, UiEvent::Message(message.to_owned()), None);
+                notified.queued += 1;
+            }
+        }
+        notified
+    }
+
+    /// The hold after a UI call passed: the held messages queue for their
+    /// views. `true` when one did.
+    pub(super) fn release_held(&mut self) -> bool {
+        let held: Vec<(SessionId, Vec<String>)> = self
+            .slots
+            .iter_mut()
+            .filter(|(_, slot)| !slot.held.is_empty())
+            .map(|(id, slot)| (*id, std::mem::take(&mut slot.held)))
+            .collect();
+        for (id, messages) in &held {
+            for message in messages {
+                self.send(*id, UiEvent::Message(message.clone()), None);
+            }
+        }
+        !held.is_empty()
     }
 
     fn has_work(slot: &Slot) -> bool {
@@ -434,6 +609,7 @@ impl Sessions {
                 Some(slot) => {
                     slot.phase = Phase::Closing;
                     slot.pending.clear();
+                    slot.unsubscribe();
                     Finished {
                         message: Some((
                             slot.sink.clone(),
@@ -475,16 +651,18 @@ impl Sessions {
                 match outcome.reply {
                     Ok(reply) => {
                         slot.phase = Phase::Open;
+                        let mut warnings = subscribe(&self.timers, id, slot, &reply);
                         // The open the user asked for answers the user; a
                         // rebuild answers nothing they did.
                         let answers_input = !request.rebuild;
                         let (message, judged) =
                             publish(id, slot, reply, entry, request.stamp, 0, answers_input);
+                        warnings.extend(judged.dropped);
                         Finished {
                             message: Some((slot.sink.clone(), message)),
                             wake,
                             gadget_effects: judged.gadget,
-                            dropped: judged.dropped,
+                            warnings,
                         }
                     }
                     Err(reason) => {
@@ -515,18 +693,23 @@ impl Sessions {
                     queued.stamp.is_some()
                         && matches!(queued.event, UiEvent::Query(_) | UiEvent::Action(_))
                 });
+                let mut warnings = Vec::new();
                 let (message, judged) = match outcome.reply {
-                    Ok(reply) => publish(
-                        id,
-                        slot,
-                        reply,
-                        UpdateEntry::Update,
-                        stamp,
-                        covered,
-                        answers_input,
-                    ),
-                    // The session stays with its last good tree; the reply
-                    // carried no tree, so nothing asks for a resend.
+                    Ok(reply) => {
+                        warnings = subscribe(&self.timers, id, slot, &reply);
+                        publish(
+                            id,
+                            slot,
+                            reply,
+                            UpdateEntry::Update,
+                            stamp,
+                            covered,
+                            answers_input,
+                        )
+                    }
+                    // The session stays with its last good tree and its
+                    // subscriptions; the reply carried no tree, so nothing
+                    // asks for a resend.
                     Err(failed) => (
                         ViewMessage::Update {
                             session: id,
@@ -534,6 +717,7 @@ impl Sessions {
                             tree: None,
                             refused: None,
                             failed: Some(failed),
+                            subscribes_selection: slot.subscribed.selection,
                             covered,
                             effects: Vec::new(),
                             stamp,
@@ -546,11 +730,12 @@ impl Sessions {
                         },
                     ),
                 };
+                warnings.extend(judged.dropped);
                 Finished {
                     message: Some((slot.sink.clone(), message)),
                     wake,
                     gadget_effects: judged.gadget,
-                    dropped: judged.dropped,
+                    warnings,
                 }
             }
             // The session closed while its call ran: the result goes, the
@@ -609,6 +794,8 @@ impl Sessions {
                 phase: Phase::Open,
                 view: "forced".into(),
                 tables: ActionTables::default(),
+                subscribed: Subscribed::default(),
+                held: Vec::new(),
                 pending: Vec::new(),
                 sink,
                 next_seq: 0,
@@ -617,6 +804,27 @@ impl Sessions {
             },
         );
     }
+}
+
+/// Make the reply's list what session `id` listens to, and return the
+/// warnings for what it may not have. A refused tree's list applies too:
+/// the list does not depend on the tree.
+fn subscribe(
+    timers: &SessionTimers,
+    id: SessionId,
+    slot: &mut Slot,
+    reply: &crate::views::SessionReply,
+) -> Vec<String> {
+    let set = slot
+        .subscribed
+        .timers
+        .get_or_insert_with(|| TimerSet::new(Arc::clone(&timers.timers)));
+    let fire = Arc::clone(&timers.fire);
+    let fire: Fire = Arc::new(move |key| fire(id, key));
+    let interest = set.apply_session(&reply.subscriptions, &fire);
+    slot.subscribed.selection = interest.selection;
+    slot.subscribed.settings = interest.settings;
+    interest.warnings
 }
 
 /// The `Update` of a call whose reply arrived for an open session.
@@ -659,6 +867,7 @@ fn publish(
         tree,
         refused,
         failed: None,
+        subscribes_selection: slot.subscribed.selection,
         covered,
         effects: judged.ui,
         stamp,
@@ -714,6 +923,7 @@ mod tests {
             reply: Ok(SessionReply {
                 tree: TreeReply::Same,
                 effects: Vec::new(),
+                subscriptions: Vec::new(),
             }),
             wake_gadget: false,
         }
@@ -944,6 +1154,7 @@ mod tests {
             reply: Ok(SessionReply {
                 tree: TreeReply::Valid(tree(tag)),
                 effects: Vec::new(),
+                subscriptions: Vec::new(),
             }),
             wake_gadget: false,
         }

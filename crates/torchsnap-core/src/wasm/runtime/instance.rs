@@ -409,6 +409,12 @@ impl WasmGadgetInstance {
         self.with_state_mut(|state| state.requests = Some(table));
     }
 
+    /// Where the gadget's `ui-host.notify` goes. Set by the bridge once the
+    /// lane is built.
+    pub(crate) fn set_notify(&self, notify: super::state::Notify) {
+        self.with_state_mut(|state| state.notify = Some(notify));
+    }
+
     /// The longest a `gadget-events` call may run.
     pub(crate) fn call_limit(&self) -> std::time::Duration {
         self.timing.limits().limit(super::limits::CallClass::Long)
