@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A gadget that panics while handling a setting change no longer stops
+  every other settings reaction until the next restart. The panic is
+  logged with the gadget's id, and later changes still reach the other
+  gadgets, the shortcut reactor and the control channel, frecency and
+  website metadata settings. When more than 256 changes pile up unread,
+  every setting is applied again with its current value instead of
+  dropping the missed ones.
 - A WASM gadget's `[shortcuts]` manifest section registers its global
   shortcuts. The manifest was parsed but the host never registered it.
   A press reaches the gadget as the `shortcut_pressed` message with the
