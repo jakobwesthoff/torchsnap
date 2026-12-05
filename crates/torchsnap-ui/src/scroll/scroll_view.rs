@@ -10,7 +10,7 @@ use crate::a11y::{Accessible, Role};
 use gpui::{
     AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement, Refineable,
     RenderOnce, ScrollHandle, SharedString, StatefulInteractiveElement, StyleRefinement, Styled,
-    Window, div,
+    Window, div, px,
 };
 
 /// A vertically scrolling area with an overlay scrollbar. It fills its
@@ -22,6 +22,9 @@ pub struct ScrollView {
     id: ElementId,
     handle: Option<ScrollHandle>,
     label: Option<SharedString>,
+    /// Set: the view is as tall as its content up to this many points and
+    /// scrolls beyond, instead of filling its parent.
+    max_height: Option<f32>,
     style: StyleRefinement,
     children: Vec<AnyElement>,
 }
@@ -37,6 +40,7 @@ impl ScrollView {
             id: id.into(),
             handle: None,
             label: None,
+            max_height: None,
             style: StyleRefinement::default(),
             children: Vec::new(),
         }
@@ -55,6 +59,16 @@ impl ScrollView {
     #[must_use]
     pub fn track(mut self, handle: &ScrollHandle) -> Self {
         self.handle = Some(handle.clone());
+        self
+    }
+
+    /// Makes the view as tall as its content, at most `max_height` points,
+    /// for a place whose parent has no height of its own to fill, such as
+    /// a column of text that grows with its content. Taller content
+    /// scrolls.
+    #[must_use]
+    pub fn fit_content(mut self, max_height: f32) -> Self {
+        self.max_height = Some(max_height);
         self
     }
 }
@@ -80,7 +94,19 @@ impl RenderOnce for ScrollView {
                 .read(cx)
                 .clone(),
         };
-        let outer = div().id(self.id.clone()).relative().size_full();
+        let content = div().id(child_id(&self.id, "content"));
+        let content = match self.max_height {
+            // A height in percent of a parent that takes its content's
+            // height resolves to nothing, so the content area carries the
+            // cap itself.
+            Some(max) => content.w_full().max_h(px(max)),
+            None => content.size_full(),
+        };
+        let outer = div().id(self.id.clone()).relative();
+        let outer = match self.max_height {
+            Some(max) => outer.w_full().max_h(px(max)),
+            None => outer.size_full(),
+        };
         let mut outer = match &self.label {
             Some(label) => accessible(label).apply(outer),
             None => outer,
@@ -88,9 +114,7 @@ impl RenderOnce for ScrollView {
         outer.style().refine(&self.style);
         outer
             .child(
-                div()
-                    .id(child_id(&self.id, "content"))
-                    .size_full()
+                content
                     .overflow_y_scroll()
                     .track_scroll(&handle)
                     .children(self.children),
@@ -266,5 +290,32 @@ mod tests {
         wheel(cx, -40.0);
         let top = f32::from(thumb(cx).expect("overflowing").origin.y);
         assert!((top - 20.0).abs() < 0.01, "thumb top {top}");
+    }
+
+    #[gpui::test]
+    fn a_fitted_view_takes_the_height_of_content_below_its_cap(cx: &mut TestAppContext) {
+        let height = crate::test_support::laid_out_height(cx, || {
+            ScrollView::new("fitted")
+                .fit_content(VIEWPORT)
+                .child(div().h(px(40.)))
+                .into_any_element()
+        });
+        assert_eq!(height, 40.0);
+    }
+
+    #[gpui::test]
+    fn a_fitted_view_stops_at_its_cap_and_scrolls_the_rest(cx: &mut TestAppContext) {
+        let handle = ScrollHandle::new();
+        let tracked = handle.clone();
+        let (bounds, cx) = crate::test_support::probe(cx, move || {
+            ScrollView::new("fitted")
+                .track(&tracked)
+                .fit_content(VIEWPORT)
+                .child(div().h(px(1000.)))
+                .into_any_element()
+        });
+        settle(cx);
+        assert_eq!(f32::from(bounds.size.height), VIEWPORT);
+        assert_eq!(f32::from(handle.max_offset().y), 1000.0 - VIEWPORT);
     }
 }
