@@ -3737,10 +3737,19 @@ end if";
         }
     }
 
+    /// How a child ended, as `waitid` reports it: `code` is `CLD_EXITED`
+    /// with the exit status, or `CLD_KILLED` with the signal.
+    #[cfg(unix)]
+    #[derive(Debug, PartialEq)]
+    struct ChildEnd {
+        code: i32,
+        status: i32,
+    }
+
     /// Waits until the child `pid` has exited and leaves it unreaped, so
     /// that the call under test collects its status on its next poll.
     #[cfg(unix)]
-    async fn exited_unreaped(pid: i32) {
+    async fn exited_unreaped(pid: i32) -> ChildEnd {
         wait_blocking("the child exits", move || {
             let pid = libc::id_t::try_from(pid).expect("a process id is positive");
             loop {
@@ -3752,7 +3761,12 @@ end if";
                     libc::waitid(libc::P_PID, pid, &mut info, libc::WEXITED | libc::WNOWAIT)
                 };
                 if waited == 0 {
-                    return;
+                    return ChildEnd {
+                        code: info.si_code,
+                        // SAFETY: `waitid` filled `info` for a child, so the
+                        // status field is the one set.
+                        status: unsafe { info.si_status() },
+                    };
                 }
                 let error = std::io::Error::last_os_error();
                 assert_eq!(
@@ -3762,7 +3776,7 @@ end if";
                 );
             }
         })
-        .await;
+        .await
     }
 
     /// Polls `call` once and leaves it pending; it must not end.
@@ -3810,11 +3824,20 @@ end if";
             ),
             tokio::sync::oneshot::channel().1,
         ));
-        let listener = listen(fifo);
 
         poll_once(call.as_mut()).await;
+        // The shell waits in `exec 3>` until the fifo has a reader, so it
+        // cannot exit, and be reaped, within the poll that spawns it.
+        let listener = listen(fifo);
         let pid = hear_pid(&listener).await;
-        exited_unreaped(pid).await;
+        assert_eq!(
+            exited_unreaped(pid).await,
+            ChildEnd {
+                code: libc::CLD_EXITED,
+                status: 0
+            },
+            "the shell exits by itself before the ceiling"
+        );
         tokio::time::advance(tokio::time::Duration::from_millis(ceiling_ms)).await;
         let result = call.await;
 
@@ -3937,53 +3960,188 @@ end if";
         assert_eq!(entries(&base), Vec::<String>::new());
     }
 
-    /// The kill sends the group a terminate signal, and the shell's trap
-    /// reports whether its working directory still exists. The call is
-    /// polled once after the kill, which sends the signal, and then not
-    /// until the shell has exited: the kill grace cannot pass before the
-    /// trap ran, however slow the machine is.
+    // ─── a child that holds back the terminate signal ─────
+    //
+    // A child that the terminate signal ends at once can be gone before
+    // the poll that sent the signal checks on it, and that poll then reaps
+    // it, so nothing is left to look at. A shell trap does not hold the
+    // signal back reliably: bash 3.2, macOS's `sh`, can leave a trapped
+    // signal pending while it blocks in `wait`. The child is therefore the
+    // test binary itself, running `term_helper` alone.
+
+    /// Names the directory with `term_helper`'s fifos `talk` and `go`. Set
+    /// only for the child that `firing_the_kill_...` starts.
+    #[cfg(unix)]
+    const TERM_HELPER_DIR: &str = "TORCHSNAP_TEST_TERM_HELPER_DIR";
+
+    #[cfg(unix)]
+    const TERM_HELPER_TEST: &str = "caps::command::tests::term_helper";
+
+    /// The libtest arguments that run `term_helper` alone.
+    #[cfg(unix)]
+    const TERM_HELPER_ARGS: [&str; 3] = ["--exact", TERM_HELPER_TEST, "--test-threads=1"];
+
+    /// The write end of the pipe on which `term_helper`'s handler reports
+    /// the terminate signal.
+    #[cfg(unix)]
+    static TERM_HEARD: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+
+    #[cfg(unix)]
+    extern "C" fn note_term(_signal: libc::c_int) {
+        let fd = TERM_HEARD.load(std::sync::atomic::Ordering::Relaxed);
+        // SAFETY: `write` is async-signal-safe, and the byte outlives the
+        // call.
+        unsafe { libc::write(fd, [1u8].as_ptr().cast(), 1) };
+    }
+
+    /// The child of `firing_the_kill_...`; in every other run of the suite
+    /// it returns at once. Its handler catches the terminate signal, so the
+    /// signal does not end it on arrival, and reports it on a pipe. A mask
+    /// would not do: it belongs to one thread, and the harness has others.
+    /// The helper notes its pid on `talk`, waits for a line on `go`, then
+    /// for the handler's report, and ends itself by the terminate signal
+    /// with the default action restored.
+    #[cfg(unix)]
+    #[test]
+    fn term_helper() {
+        use std::io::{BufRead, Read, Write};
+        use std::os::fd::FromRawFd;
+
+        let Some(dir) = std::env::var_os(TERM_HELPER_DIR) else {
+            return;
+        };
+        let dir = PathBuf::from(dir);
+
+        let mut heard = [0; 2];
+        // SAFETY: `heard` has room for the two descriptors.
+        let piped = unsafe { libc::pipe(heard.as_mut_ptr()) };
+        assert_eq!(piped, 0, "pipe: {}", std::io::Error::last_os_error());
+        TERM_HEARD.store(heard[1], std::sync::atomic::Ordering::Relaxed);
+        // SAFETY: `sigaction` is plain data, valid as all zeros, and the
+        // handler calls only `write`.
+        let installed = unsafe {
+            let mut action: libc::sigaction = std::mem::zeroed();
+            let handler: extern "C" fn(libc::c_int) = note_term;
+            action.sa_sigaction = handler as libc::sighandler_t;
+            action.sa_flags = libc::SA_RESTART;
+            libc::sigaction(libc::SIGTERM, &action, std::ptr::null_mut())
+        };
+        assert_eq!(
+            installed,
+            0,
+            "sigaction: {}",
+            std::io::Error::last_os_error()
+        );
+
+        let mut talk = std::fs::OpenOptions::new()
+            .write(true)
+            .open(dir.join("talk"))
+            .expect("open talk");
+        writeln!(talk, "{}", std::process::id()).expect("note the pid");
+        let go = std::fs::File::open(dir.join("go")).expect("open go");
+        let mut line = String::new();
+        std::io::BufReader::new(go)
+            .read_line(&mut line)
+            .expect("wait for go");
+        // SAFETY: the read end is open and owned by nothing else.
+        let mut heard_read = unsafe { std::fs::File::from_raw_fd(heard[0]) };
+        heard_read
+            .read_exact(&mut [0u8])
+            .expect("wait for the terminate signal");
+
+        // SAFETY: both take plain integers; `raise` signals this thread,
+        // and the default action ends the process.
+        unsafe {
+            libc::signal(libc::SIGTERM, libc::SIG_DFL);
+            libc::raise(libc::SIGTERM);
+        }
+        unreachable!("the terminate signal ends the helper");
+    }
+
+    /// A cap like `cap_with_spawn_base`'s that may also run `term_helper`,
+    /// with its fifos below `fifo_root`.
+    #[cfg(unix)]
+    fn term_helper_cap(
+        root: &std::path::Path,
+        fifo_root: &std::path::Path,
+    ) -> (CommandCap, PathBuf, String) {
+        use argv_matcher::CompiledArgvConstraint as C;
+        let base = root.join("spawn-base");
+        std::fs::create_dir_all(&base).expect("spawn base");
+        let binary = std::env::current_exe()
+            .expect("the test binary's path")
+            .to_string_lossy()
+            .into_owned();
+        let cap = CommandCap::from_compiled_rules(
+            vec![CompiledCommandRule {
+                binary: binary.clone(),
+                argv: TERM_HELPER_ARGS
+                    .iter()
+                    .map(|arg| C::Literal((*arg).into()))
+                    .collect(),
+                cwd: None,
+                env: vec![(
+                    TERM_HELPER_DIR.into(),
+                    C::PathUnder(fifo_root.canonicalize().expect("canonical fifo root")),
+                )],
+            }],
+            gadget_paths(root, "spawner").gadget_data,
+        )
+        .with_spawn_base(base.clone());
+        (cap, base, binary)
+    }
+
+    /// The kill sends the group a terminate signal, which ends the child.
+    /// The child holds the signal back until the test has seen the call
+    /// stay pending after the poll that sent it; the call is then left
+    /// unpolled until the child has exited, so no kill signal can follow,
+    /// and the dirs are checked after the child is gone.
     #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread")]
     async fn firing_the_kill_ends_the_child_and_keeps_the_dirs_until_it_has_exited() {
         let scratch = tempfile::TempDir::new().expect("tempdir");
         let root = tempfile::TempDir::new().expect("tempdir");
-        let (cap, base) = cap_with_spawn_base(root.path());
-        let fifo = scratch.path().join("talk");
-        make_fifo(&fifo);
-        // The background `sleep` gets no copy of the fifo, so the fifo ends
-        // when the shell exits.
-        let script = format!(
-            "exec 3> '{fifo}'; echo $$ >&3; \
-             trap 'if [ -d \"$PWD\" ]; then echo alive; else echo gone; fi >&3; exit 0' TERM; \
-             echo ready >&3; sleep 30 3>&- & wait",
-            fifo = fifo.display(),
-        );
-        let mut opts = options(&["-c", &script]);
+        let (cap, base, helper) = term_helper_cap(root.path(), scratch.path());
+        let talk = scratch.path().join("talk");
+        let go = scratch.path().join("go");
+        make_fifo(&talk);
+        make_fifo(&go);
+        let mut opts = options(&TERM_HELPER_ARGS);
+        opts.env = vec![(
+            TERM_HELPER_DIR.into(),
+            scratch.path().to_string_lossy().into_owned(),
+        )];
         opts.timeout_ms = Some(60_000);
-        let (future, kill) = cap.start("/bin/sh", opts).expect("sh starts");
+        let (future, kill) = cap.start(&helper, opts).expect("the helper starts");
         let mut call = std::pin::pin!(future);
-        let listener = listen(fifo);
+        let listener = listen(talk);
 
         let pid = tokio::select! {
             outcome = call.as_mut() => panic!("the call ended before the kill: {outcome:?}"),
-            pid = async {
-                let pid = hear_pid(&listener).await;
-                let ready = hear(&listener, "the shell sets its trap").await;
-                assert_eq!(ready, Heard::Line("ready".into()));
-                pid
-            } => pid,
+            pid = hear_pid(&listener) => pid,
         };
         assert_eq!(entries(&base).len(), 1, "the dirs exist while it runs");
         kill.send(()).expect("the future still listens");
         poll_once(call.as_mut()).await;
+        wait_blocking("the helper takes the go", move || {
+            use std::io::Write;
+            let mut go = std::fs::OpenOptions::new()
+                .write(true)
+                .open(go)
+                .expect("open go");
+            writeln!(go, "go").expect("send the go");
+        })
+        .await;
 
+        assert_eq!(hear(&listener, "the child exits").await, Heard::End);
         assert_eq!(
-            hear(&listener, "the trap runs").await,
-            Heard::Line("alive".into()),
-            "the spawn directory exists when the child is told to end"
+            exited_unreaped(pid).await,
+            ChildEnd {
+                code: libc::CLD_KILLED,
+                status: libc::SIGTERM
+            },
+            "the terminate signal ended the child"
         );
-        assert_eq!(hear(&listener, "the shell exits").await, Heard::End);
-        exited_unreaped(pid).await;
         assert_eq!(entries(&base).len(), 1, "the dirs outlast the child");
         let ended = tokio::time::timeout(CHILD_GUARD, call)
             .await
