@@ -99,6 +99,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The launcher chooses its mascot when it opens, not after the previous
+  dismiss, so a seasonal or full-moon costume matches the time of opening.
+  Opening takes a few milliseconds more for decoding the image.
 - The GPUI app bundle ships the mascots as one file, `mascots.pack`,
   instead of 1878 WebP files and three data files. The pack is a zip with
   uncompressed entries, built from `assets/mascot/` by
@@ -210,6 +213,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gadgets that did not load, and the other gadgets start. This happens
   when the host cannot name a directory the gadget needs, as the
   clipboard gadget does for its data.
+- The sidebar of Settings scrolls when the window is too short for all its
+  entries, and a selected or keyboard-focused entry that is out of view is
+  scrolled into view.
+- A setting's long description no longer runs out of its row in Settings.
+  The row grows with the wrapped text and keeps its switch or control
+  centred. Rows of statistics grow the same way when a label wraps.
+- Every window of the GPUI build uses the Inter typeface, as the Tauri
+  build did. Settings, the welcome window, the update window and the
+  developer console had drawn their text in the system font.
+- A click on the transparent part of the mascot picture now dismisses the
+  launcher like a click anywhere else beside the card. Only the figure
+  itself catches clicks, and only a double click on it opens its info.
 - The launcher footer of the GPUI build no longer draws its hints into
   each other. As in the Tauri build, hints that do not fit on one line
   move onto a second line with their full labels, and the footer grows

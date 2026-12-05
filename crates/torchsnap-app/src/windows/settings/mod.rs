@@ -263,12 +263,10 @@ impl Render for Settings {
                             ),
                     ),
             );
-        let root = div()
+        let root = theme::window_root(cx)
             .key_context(CONTEXT)
             .track_focus(&self.focus)
-            .size_full()
             .bg(palette.surface)
-            .text_color(palette.text_primary)
             .child(content)
             // A direct child of the root, as the modal's scrim needs.
             .children(review);

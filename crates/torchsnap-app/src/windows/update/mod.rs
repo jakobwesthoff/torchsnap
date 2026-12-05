@@ -307,7 +307,7 @@ impl Render for UpdateWindow {
             })
         });
 
-        div()
+        theme::window_root(cx)
             .key_context(CONTEXT)
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &Dismiss, _, cx| this.close(cx)))
@@ -316,13 +316,11 @@ impl Render for UpdateWindow {
             }))
             .on_action(cx.listener(|_, _: &FocusNext, window, cx| move_focus(true, window, cx)))
             .on_action(cx.listener(|_, _: &FocusPrev, window, cx| move_focus(false, window, cx)))
-            .size_full()
             .flex()
             .flex_col()
             .gap(px(16.))
             .p(px(24.))
             .bg(palette.surface)
-            .text_color(palette.text_primary)
             .child(body::header(&phase))
             .child(body::content(self, &phase, cx))
             .child(

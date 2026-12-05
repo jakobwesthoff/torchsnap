@@ -154,17 +154,15 @@ impl Render for Gallery {
         let colors = theme.colors;
         let caption = theme.metrics.text_xs;
 
-        let mut page = div()
+        let mut page = crate::theme::window_root(cx)
             .id("gallery")
             .debug_selector(|| "gallery".into())
-            .size_full()
             .overflow_y_scroll()
             .flex()
             .flex_col()
             .gap(Metrics::space(6.0))
             .p(Metrics::space(6.0))
-            .bg(colors.surface)
-            .font_family(theme.fonts.sans);
+            .bg(colors.surface);
 
         // `stories` is copied out first: rendering a story needs the
         // window and the app, which `self` is borrowed from.

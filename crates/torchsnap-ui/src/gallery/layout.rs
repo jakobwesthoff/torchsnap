@@ -23,9 +23,11 @@ pub const STORIES: &[Story] = &[
     Story::new("Banner", "notice with dismiss", banner_notice).sized(480.0, 96.0),
     Story::new("Section", "rows", section).sized(480.0, 200.0),
     Story::new("Row", "with description", row).sized(480.0, 120.0),
+    Story::new("Row", "wrapping description", row_wrapping).sized(480.0, 140.0),
     Story::new("Row", "disabled", row_disabled).sized(480.0, 120.0),
     Story::new("Stat row", "default", stat_row).sized(360.0, 100.0),
     Story::new("Sidebar", "groups", sidebar).sized(240.0, 320.0),
+    Story::new("Sidebar", "short window", sidebar_short).sized(240.0, 240.0),
     Story::new("Window chrome", "titled", window_chrome).sized(420.0, 200.0),
     Story::new("Window chrome", "untitled", window_chrome_untitled).sized(420.0, 200.0),
 ];
@@ -86,6 +88,20 @@ fn row(_: &mut Window, _: &mut App) -> AnyElement {
         .into_any_element()
 }
 
+fn row_wrapping(_: &mut Window, _: &mut App) -> AnyElement {
+    Row::new("story-row-wrapping", "Check for updates automatically")
+        .description(
+            "Once a day, Torchsnap asks torchsnap.app for the newest version. \
+             The request carries your IP address and nothing else about you.",
+        )
+        .control(Switch::new(
+            "story-row-wrapping-switch",
+            true,
+            "Check for updates automatically",
+        ))
+        .into_any_element()
+}
+
 fn row_disabled(_: &mut Window, _: &mut App) -> AnyElement {
     Row::new("story-row-disabled", "Launch at login")
         .description("Managed by your organisation.")
@@ -126,6 +142,37 @@ fn sidebar(_: &mut Window, _: &mut App) -> AnyElement {
                         .item(SidebarItem::new("story-sidebar-calculator", "Calculator"))
                         .item(SidebarItem::new("story-sidebar-notes", "Notes")),
                 ),
+        )
+        .into_any_element()
+}
+
+/// More entries than the 200 pt window shows: the last ones are below the
+/// fold and the scrollbar says so.
+fn sidebar_short(_: &mut Window, _: &mut App) -> AnyElement {
+    let gadgets = [
+        "Calculator",
+        "Clipboard",
+        "Emoji Picker",
+        "Notes",
+        "Timer",
+        "Weather",
+    ];
+    div()
+        .h(px(200.))
+        .child(
+            Sidebar::new("story-sidebar-short")
+                .group(
+                    SidebarGroup::new()
+                        .item(SidebarItem::new("story-short-general", "General").selected(true))
+                        .item(SidebarItem::new("story-short-gadgets", "Gadgets")),
+                )
+                .group(gadgets.iter().enumerate().fold(
+                    SidebarGroup::new().title("Gadgets"),
+                    |group, (index, name)| {
+                        group.item(SidebarItem::new(("story-short-gadget", index), *name))
+                    },
+                ))
+                .into_any_element(),
         )
         .into_any_element()
 }

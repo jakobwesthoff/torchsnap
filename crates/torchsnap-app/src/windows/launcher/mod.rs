@@ -698,16 +698,13 @@ impl Render for Launcher {
             })
         });
 
-        div()
+        theme::window_root(cx)
             .id("launcher-window")
             .key_context(self.key_context())
             .track_focus(&self.focus_handle)
             .map(|root| Self::on_actions(root, cx))
             // A click on the transparent area around the card dismisses.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.defer(session::dismiss))
-            .size_full()
-            .font_family(torchsnap_ui::assets::FONT_FAMILY)
-            .text_color(palette.text_primary)
             .child(
                 div()
                     .absolute()

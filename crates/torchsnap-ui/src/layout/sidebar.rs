@@ -9,9 +9,9 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    App, ElementId, FocusHandle, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    RenderOnce, SharedString, StatefulInteractiveElement, Styled, Text, Window, WindowControlArea,
-    div, px,
+    AnyElement, App, ElementId, FocusHandle, FontWeight, InteractiveElement, IntoElement,
+    ParentElement, RenderOnce, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
+    Text, Window, WindowControlArea, div, px,
 };
 
 use super::{Handler, tab_stop_button};
@@ -19,9 +19,12 @@ use crate::a11y::{Accessible, Role};
 use crate::a11y_text;
 use crate::icon::Icon;
 use crate::roving::{self, Arrows};
-use crate::theme;
+use crate::scroll::ScrollView;
+use crate::theme::{self, Palette};
 
 /// A column of groups. `Sidebar::WIDTH` wide and as tall as its parent.
+/// The groups scroll when the parent is too short for them. Room for the
+/// traffic lights stays fixed above the scrolling part.
 #[derive(IntoElement)]
 pub struct Sidebar {
     id: ElementId,
@@ -36,6 +39,8 @@ impl Sidebar {
     /// The extra space at the top when the window's traffic lights sit
     /// inside the sidebar.
     pub const TRAFFIC_LIGHT_INSET: f32 = 36.0;
+    /// The space between two groups.
+    const GROUP_GAP: f32 = 12.0;
 
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
@@ -59,7 +64,6 @@ impl Sidebar {
 }
 
 /// Items under an optional heading.
-#[derive(IntoElement)]
 pub struct SidebarGroup {
     title: Option<SharedString>,
     items: Vec<SidebarItem>,
@@ -136,6 +140,10 @@ struct Roving {
     /// first if none is selected.
     is_stop: bool,
     handles: Rc<Vec<FocusHandle>>,
+    /// The scroll area holding the items, and the position of each item
+    /// among its children, so that focus can scroll an item into view.
+    scroll: ScrollHandle,
+    child_of_item: Rc<Vec<usize>>,
 }
 
 impl SidebarItem {
@@ -180,7 +188,7 @@ fn item_accessible(label: &SharedString) -> Accessible {
 }
 
 impl RenderOnce for Sidebar {
-    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
 
         // The sidebar is one tab stop on the selected item, and the up and
@@ -195,48 +203,106 @@ impl RenderOnce for Sidebar {
             window,
             cx,
         ));
-        let stop = self
+        let selected = self
             .groups
             .iter()
             .flat_map(|group| &group.items)
-            .position(|item| item.selected)
-            .unwrap_or(0);
-        for (position, group) in self.groups.iter_mut().enumerate() {
-            group.place = Some((self.id.clone(), position));
+            .position(|item| item.selected);
+        let stop = selected.unwrap_or(0);
+        let scroll = window
+            .use_keyed_state((self.id.clone(), "scroll"), cx, |_, _| ScrollHandle::new())
+            .read(cx)
+            .clone();
+
+        // The items are direct children of the scroll area, which is what
+        // lets the scroll handle bring one into view. The gaps are margins
+        // of the children for the same reason. A title is a child too, so
+        // an item's position among the children is not its position among
+        // the items.
+        let mut child_of_item = Vec::with_capacity(count);
+        let mut children_so_far = 0;
+        for group in &self.groups {
+            children_so_far += usize::from(group.title.is_some());
+            for _ in &group.items {
+                child_of_item.push(children_so_far);
+                children_so_far += 1;
+            }
         }
-        for (index, item) in self
-            .groups
-            .iter_mut()
-            .flat_map(|group| &mut group.items)
-            .enumerate()
+        let child_of_item = Rc::new(child_of_item);
+
+        let mut children: Vec<AnyElement> = Vec::with_capacity(children_so_far + 1);
+        let mut index = 0;
+        for (position, mut group) in self.groups.into_iter().enumerate() {
+            group.place = Some((self.id.clone(), position));
+            let titles = group
+                .title_text()
+                .map(|title| title_element(title, &palette));
+            let items = group.items.into_iter().map(|mut item| {
+                item.roving = Some(Roving {
+                    index,
+                    is_stop: index == stop,
+                    handles: handles.clone(),
+                    scroll: scroll.clone(),
+                    child_of_item: child_of_item.clone(),
+                });
+                index += 1;
+                item.into_any_element()
+            });
+            for (nth, element) in titles.into_iter().chain(items).enumerate() {
+                let gap = match (children.is_empty(), nth == 0) {
+                    (true, _) => Self::PADDING,
+                    (false, true) => Self::GROUP_GAP,
+                    (false, false) => SidebarGroup::ITEM_GAP,
+                };
+                children.push(
+                    div()
+                        .mx(px(Self::PADDING))
+                        .mt(px(gap))
+                        .child(element)
+                        .into_any_element(),
+                );
+            }
+        }
+        children.push(div().h(px(Self::PADDING)).into_any_element());
+
+        // A selection that moved is brought into view once. Doing it on
+        // every frame would undo the person's own scrolling.
+        let shown = window.use_keyed_state((self.id.clone(), "shown"), cx, |_, _| None::<usize>);
+        if let Some(selected) = selected
+            && *shown.read(cx) != Some(selected)
         {
-            item.roving = Some(Roving {
-                index,
-                is_stop: index == stop,
-                handles: handles.clone(),
+            shown.update(cx, |shown, _| *shown = Some(selected));
+            // The scroll area learns its own bounds while it is drawn, so
+            // a scroll asked for in the frame that first draws it has no
+            // viewport to measure against. It is asked for one frame later
+            // and that frame is redrawn.
+            let scroll = scroll.clone();
+            let child = child_of_item[selected];
+            window.on_next_frame(move |window, _| {
+                scroll.scroll_to_item(child);
+                window.refresh();
             });
         }
 
-        // The inset is padding, so the groups keep the gap they have
-        // between each other; the drag area lies over the padding.
-        let top = if self.under_traffic_lights {
-            Self::PADDING + Self::TRAFFIC_LIGHT_INSET
+        let inset = if self.under_traffic_lights {
+            Self::TRAFFIC_LIGHT_INSET
         } else {
-            Self::PADDING
+            0.0
         };
         let drag_area = self.under_traffic_lights.then(|| {
             div()
+                .debug_selector(|| "sidebar-drag-area".into())
                 .absolute()
                 .top_0()
                 .left_0()
                 .w_full()
-                .h(px(top))
+                .h(px(inset))
                 .window_control_area(WindowControlArea::Drag)
         });
 
         list_accessible().apply(
             div()
-                .id(self.id)
+                .id(self.id.clone())
                 .debug_selector(|| "sidebar".into())
                 .flex()
                 .flex_col()
@@ -244,40 +310,33 @@ impl RenderOnce for Sidebar {
                 .w(px(Self::WIDTH))
                 .h_full()
                 .relative()
-                .p(px(Self::PADDING))
-                .pt(px(top))
-                .gap(px(12.))
+                .pt(px(inset))
                 .bg(palette.surface_inset)
                 .border_r_1()
                 .border_color(palette.border)
                 .children(drag_area)
-                .children(self.groups),
+                .child(
+                    ScrollView::new((self.id, "scroll"))
+                        .track(&scroll)
+                        .children(children),
+                ),
         )
     }
 }
 
-impl RenderOnce for SidebarGroup {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let palette = theme::palette(cx);
-        div()
-            .flex()
-            .flex_col()
-            .flex_none()
-            .gap(px(Self::ITEM_GAP))
-            .children(self.title_text().map(|title| {
-                div()
-                    .h(px(Self::TITLE_HEIGHT))
-                    .px(px(10.))
-                    .flex()
-                    .items_center()
-                    .text_size(px(11.))
-                    .line_height(px(16.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(palette.text_muted)
-                    .child(title)
-            }))
-            .children(self.items)
-    }
+/// The heading of a group, as tall as `SidebarGroup::TITLE_HEIGHT`.
+fn title_element(title: Text, palette: &Palette) -> AnyElement {
+    div()
+        .h(px(SidebarGroup::TITLE_HEIGHT))
+        .px(px(10.))
+        .flex()
+        .items_center()
+        .text_size(px(11.))
+        .line_height(px(16.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(palette.text_muted)
+        .child(title)
+        .into_any_element()
 }
 
 impl RenderOnce for SidebarItem {
@@ -294,6 +353,8 @@ impl RenderOnce for SidebarItem {
                 index,
                 is_stop,
                 handles,
+                scroll,
+                child_of_item,
             }) => button
                 .track_focus(&handles[index].clone().tab_stop(is_stop))
                 .on_key_down(move |event, window, cx| {
@@ -308,6 +369,7 @@ impl RenderOnce for SidebarItem {
                     };
                     cx.stop_propagation();
                     handles[next].focus(window, cx);
+                    scroll.scroll_to_item(child_of_item[next]);
                 }),
             None => button,
         };
@@ -347,26 +409,52 @@ mod tests {
 
     use super::*;
     use crate::controls::testing::{focus_tab_stop, press};
-    use crate::test_support::{laid_out_height, probe};
+    use crate::test_support::probe;
 
-    fn group(items: usize) -> SidebarGroup {
-        (0..items).fold(SidebarGroup::new(), |group, index| {
-            group.item(SidebarItem::new(("item", index), "Label"))
-        })
+    /// A sidebar of an untitled group of two items and a group titled
+    /// "Gadgets" of two, in a window tall enough for all of them.
+    fn grouped() -> gpui::AnyElement {
+        let item = |id: &'static str| SidebarItem::new(id, id);
+        div()
+            .h(px(400.))
+            .child(
+                Sidebar::new("nav")
+                    .group(SidebarGroup::new().item(item("a")).item(item("b")))
+                    .group(
+                        SidebarGroup::new()
+                            .title("Gadgets")
+                            .item(item("c"))
+                            .item(item("d")),
+                    ),
+            )
+            .into_any_element()
     }
 
     #[gpui::test]
-    fn a_group_stacks_its_items_under_the_heading(cx: &mut TestAppContext) {
-        let untitled = laid_out_height(cx, || group(3).into_any_element());
-        assert_eq!(
-            untitled,
-            3.0 * SidebarItem::HEIGHT + 2.0 * SidebarGroup::ITEM_GAP
+    fn the_groups_keep_their_gaps_in_the_scrolling_column(cx: &mut TestAppContext) {
+        let (_, cx) = probe(cx, grouped);
+        let top = |cx: &mut gpui::VisualTestContext, id: &'static str| {
+            f32::from(cx.debug_bounds(id).expect("the item").top())
+        };
+        let (a, b, c, d) = (
+            top(cx, "sidebar-item-a"),
+            top(cx, "sidebar-item-b"),
+            top(cx, "sidebar-item-c"),
+            top(cx, "sidebar-item-d"),
         );
-        let titled = laid_out_height(cx, || group(3).title("Gadgets").into_any_element());
+        let step = SidebarItem::HEIGHT + SidebarGroup::ITEM_GAP;
+        assert_eq!(a, Sidebar::PADDING);
+        assert_eq!(b - a, step);
+        // The next group starts one `GROUP_GAP` below the last item, and
+        // its first item sits below the heading.
         assert_eq!(
-            titled - untitled,
-            SidebarGroup::TITLE_HEIGHT + SidebarGroup::ITEM_GAP
+            c - b,
+            SidebarItem::HEIGHT
+                + Sidebar::GROUP_GAP
+                + SidebarGroup::TITLE_HEIGHT
+                + SidebarGroup::ITEM_GAP
         );
+        assert_eq!(d - c, step);
     }
 
     #[gpui::test]
@@ -559,6 +647,146 @@ mod tests {
         cx.simulate_keystrokes("home");
         press(cx, "enter");
         assert_eq!(*log.borrow(), ["c", "d", "a"]);
+    }
+
+    const SHORT_WINDOW: f32 = 200.0;
+    const LONG_LIST: usize = 12;
+
+    /// A sidebar of `LONG_LIST` items in a window too short to show them
+    /// all, with item `selected` marked as the selection.
+    fn long_list(selected: Option<usize>, lights: bool) -> impl Fn() -> gpui::AnyElement + 'static {
+        move || {
+            div()
+                .h(px(SHORT_WINDOW))
+                .child(
+                    Sidebar::new("nav")
+                        .under_traffic_lights(lights)
+                        .group((0..LONG_LIST).fold(SidebarGroup::new(), |group, index| {
+                            group.item(
+                                SidebarItem::new(("entry", index), format!("Entry {index}"))
+                                    .selected(selected == Some(index)),
+                            )
+                        })),
+                )
+                .into_any_element()
+        }
+    }
+
+    fn entry(cx: &mut gpui::VisualTestContext, index: usize) -> gpui::Bounds<gpui::Pixels> {
+        // `debug_bounds` wants a `'static` selector.
+        let selector: &'static str = Box::leak(format!("sidebar-item-entry-{index}").into());
+        cx.debug_bounds(selector).expect("the item is laid out")
+    }
+
+    /// Delivers the frame in which a requested scroll takes effect.
+    fn settle(cx: &mut gpui::VisualTestContext) {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+        cx.run_until_parked();
+    }
+
+    fn inside(item: gpui::Bounds<gpui::Pixels>, sidebar: gpui::Bounds<gpui::Pixels>) -> bool {
+        item.top() >= sidebar.top() && item.bottom() <= sidebar.bottom()
+    }
+
+    #[gpui::test]
+    fn a_sidebar_taller_than_its_window_scrolls_to_its_last_item(cx: &mut TestAppContext) {
+        let (_, cx) = probe(cx, long_list(None, false));
+        let sidebar = cx.debug_bounds("sidebar").expect("the sidebar");
+        assert!(
+            !inside(entry(cx, LONG_LIST - 1), sidebar),
+            "the last item fits, the test list is too short"
+        );
+        cx.simulate_event(gpui::ScrollEvent {
+            position: sidebar.center(),
+            delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-1000.))),
+            ..Default::default()
+        });
+        settle(cx);
+        let last = entry(cx, LONG_LIST - 1);
+        assert!(
+            inside(last, sidebar),
+            "the last item is at {last:?}, outside the sidebar {sidebar:?}"
+        );
+    }
+
+    #[gpui::test]
+    fn a_selected_item_below_the_fold_is_scrolled_into_view(cx: &mut TestAppContext) {
+        let (_, cx) = probe(cx, long_list(Some(LONG_LIST - 1), false));
+        settle(cx);
+        let sidebar = cx.debug_bounds("sidebar").expect("the sidebar");
+        let last = entry(cx, LONG_LIST - 1);
+        assert!(
+            inside(last, sidebar),
+            "the selected item is at {last:?}, outside the sidebar {sidebar:?}"
+        );
+    }
+
+    #[gpui::test]
+    fn a_redraw_leaves_the_position_the_person_scrolled_to(cx: &mut TestAppContext) {
+        let (_, cx) = probe(cx, long_list(Some(0), false));
+        settle(cx);
+        let sidebar = cx.debug_bounds("sidebar").expect("the sidebar");
+        cx.simulate_event(gpui::ScrollEvent {
+            position: sidebar.center(),
+            delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-1000.))),
+            ..Default::default()
+        });
+        settle(cx);
+        let scrolled = entry(cx, 0).top();
+        assert!(scrolled < sidebar.top(), "the list did not scroll");
+        cx.update(|window, _| window.refresh());
+        settle(cx);
+        assert_eq!(entry(cx, 0).top(), scrolled);
+    }
+
+    #[gpui::test]
+    fn a_selection_that_moves_below_the_fold_is_scrolled_into_view(cx: &mut TestAppContext) {
+        let selected = Rc::new(std::cell::Cell::new(0));
+        let (_, cx) = probe(cx, {
+            let selected = selected.clone();
+            move || long_list(Some(selected.get()), false)()
+        });
+        settle(cx);
+        selected.set(LONG_LIST - 1);
+        cx.update(|window, _| window.refresh());
+        settle(cx);
+        let sidebar = cx.debug_bounds("sidebar").expect("the sidebar");
+        let last = entry(cx, LONG_LIST - 1);
+        assert!(
+            inside(last, sidebar),
+            "the selected item is at {last:?}, outside the sidebar {sidebar:?}"
+        );
+    }
+
+    #[gpui::test]
+    fn an_arrow_to_an_item_below_the_fold_scrolls_it_into_view(cx: &mut TestAppContext) {
+        let (_, cx) = probe(cx, long_list(Some(0), false));
+        settle(cx);
+        focus_tab_stop(cx, 1);
+        cx.simulate_keystrokes("end");
+        settle(cx);
+        let sidebar = cx.debug_bounds("sidebar").expect("the sidebar");
+        let last = entry(cx, LONG_LIST - 1);
+        assert!(
+            inside(last, sidebar),
+            "the focused item is at {last:?}, outside the sidebar {sidebar:?}"
+        );
+    }
+
+    #[gpui::test]
+    fn the_drag_area_stays_put_while_the_groups_scroll(cx: &mut TestAppContext) {
+        let (_, cx) = probe(cx, long_list(Some(LONG_LIST - 1), true));
+        settle(cx);
+        let sidebar = cx.debug_bounds("sidebar").expect("the sidebar");
+        let drag = cx.debug_bounds("sidebar-drag-area").expect("the drag area");
+        assert_eq!(drag.top(), sidebar.top());
+        assert_eq!(f32::from(drag.size.height), Sidebar::TRAFFIC_LIGHT_INSET);
+        let first = entry(cx, 0);
+        assert!(
+            first.bottom() <= drag.bottom() || first.top() >= drag.bottom(),
+            "the first item at {first:?} runs under the drag area {drag:?}"
+        );
     }
 
     #[gpui::test]

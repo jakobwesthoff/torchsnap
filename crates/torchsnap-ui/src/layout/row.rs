@@ -27,10 +27,15 @@ pub struct Row {
 }
 
 impl Row {
-    /// The height of a row without a description.
+    /// The height of a row without a description. It is the least such a
+    /// row takes: a taller control makes the row grow.
     pub const HEIGHT: f32 = 44.0;
-    /// The height of a row with a one-line description.
+    /// The height of a row with a one-line description. It is the least
+    /// such a row takes: a description that wraps makes the row grow.
     pub const HEIGHT_WITH_DESCRIPTION: f32 = 62.0;
+    /// The space above and below the content. A 24 pt switch with it
+    /// fills `HEIGHT` exactly.
+    const PADDING_Y: f32 = 10.0;
 
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
         Self {
@@ -82,7 +87,7 @@ fn text_accessible(label: &SharedString, description: Option<&SharedString>) -> 
 impl RenderOnce for Row {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
-        let height = if self.description.is_some() {
+        let min_height = if self.description.is_some() {
             Self::HEIGHT_WITH_DESCRIPTION
         } else {
             Self::HEIGHT
@@ -107,6 +112,7 @@ impl RenderOnce for Row {
             )
             .children(self.description.map(|description| {
                 div()
+                    .debug_selector(|| "row-description".into())
                     .text_size(px(12.))
                     .line_height(px(16.))
                     .text_color(palette.text_muted)
@@ -125,7 +131,8 @@ impl RenderOnce for Row {
             .items_center()
             .gap(px(16.))
             .px(px(16.))
-            .h(px(height))
+            .py(px(Self::PADDING_Y))
+            .min_h(px(min_height))
             .child(text)
             .children(self.control.map(|control| div().flex_none().child(control)))
     }
@@ -162,7 +169,7 @@ mod tests {
     }
 
     fn control_stub() -> gpui::AnyElement {
-        div().w(px(40.)).h(px(20.)).into_any_element()
+        div().w(px(40.)).h(px(24.)).into_any_element()
     }
 
     fn at(bounds: Bounds<Pixels>, dx: f32, dy: f32) -> Point<Pixels> {
@@ -170,7 +177,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_row_has_its_fixed_height(cx: &mut TestAppContext) {
+    fn a_row_of_one_line_texts_has_its_base_height(cx: &mut TestAppContext) {
         let plain = laid_out_height(cx, || {
             Row::new("r", "Launch at login")
                 .control(control_stub())
@@ -184,6 +191,66 @@ mod tests {
                 .into_any_element()
         });
         assert_eq!(described, Row::HEIGHT_WITH_DESCRIPTION);
+    }
+
+    const WRAPPING_DESCRIPTION: &str = "Once a day, Torchsnap asks torchsnap.app for the newest \
+        version. The request carries your IP address and nothing else about you.";
+
+    #[gpui::test]
+    fn a_description_that_wraps_grows_the_row_and_stays_inside_it(cx: &mut TestAppContext) {
+        let (row, cx) = probe(cx, || {
+            div()
+                .w(px(300.))
+                .child(
+                    Row::new("r", "Check for updates automatically")
+                        .description(WRAPPING_DESCRIPTION)
+                        .control(
+                            div()
+                                .debug_selector(|| "row-control".into())
+                                .w(px(40.))
+                                .h(px(20.)),
+                        ),
+                )
+                .into_any_element()
+        });
+        let control = cx
+            .debug_bounds("row-control")
+            .expect("debug builds record the control's bounds");
+        let description = cx
+            .debug_bounds("row-description")
+            .expect("debug builds record the description's bounds");
+        assert!(
+            row.size.height > px(Row::HEIGHT_WITH_DESCRIPTION),
+            "the row is {:?} high, no more than a one-line description needs",
+            row.size.height
+        );
+        assert!(
+            description.size.height > px(16.),
+            "the description does not wrap at this width"
+        );
+        assert!(
+            description.bottom() <= row.bottom() - px(10.),
+            "the description ends at {:?}, the row at {:?}",
+            description.bottom(),
+            row.bottom()
+        );
+        assert_eq!(
+            control.center().y,
+            row.center().y,
+            "the control is not centred in the grown row"
+        );
+    }
+
+    #[gpui::test]
+    fn a_control_taller_than_the_text_sets_the_row_height_and_stays_centred(
+        cx: &mut TestAppContext,
+    ) {
+        let height = laid_out_height(cx, || {
+            Row::new("r", "Launch at login")
+                .control(div().w(px(40.)).h(px(80.)))
+                .into_any_element()
+        });
+        assert_eq!(height, 80. + 20.);
     }
 
     #[gpui::test]

@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The launcher's life outside its view: the one window, showing and
-//! hiding it and the query kept while it is hidden. The mascot prepared
-//! for the next show is `mascot_lifecycle`'s.
+//! hiding it and the query kept while it is hidden. The mascot is drawn by
+//! `mascot_lifecycle` when the window opens and released when it hides.
 //!
 //! The window exists only while shown: hiding removes it, which frees its
 //! drawable and atlas, and the next show creates it again. In the
@@ -15,7 +15,7 @@
 //! `cx.defer`, because these functions update the launcher's window and an
 //! entity cannot be updated inside its own update.
 //!
-//! What outlives the window (the kept query, the prepared mascot, the
+//! What outlives the window (the kept query, the shown mascot, the
 //! recent characters) is the process-wide `LauncherSession` model; this
 //! module applies its rules when the window shows, hides and dismisses.
 //!
@@ -78,10 +78,13 @@ pub fn session(cx: &App) -> &LauncherWindow {
     cx.global::<LauncherWindow>()
 }
 
-/// The mascot the launcher shows, if one is prepared.
+/// The mascot the open launcher shows. A hidden launcher holds none.
 pub fn prepared_mascot(cx: &App) -> Option<PreparedMascot> {
     session(cx).session.read(cx).mascot().cloned()
 }
+
+/// The scale assumed when no screen answers, which is a Retina display.
+const FALLBACK_SCALE: f64 = 2.0;
 
 /// The launcher is visible exactly while its window exists.
 pub fn is_visible(cx: &App) -> bool {
@@ -108,11 +111,10 @@ pub fn show(cx: &mut App) {
         return;
     }
     crate::platform::sync_reduce_motion(cx);
-    if let Some(platform) = MainThreadPlatform::current()
-        && let Some(screen) = crate::shell::present::panel_screen(&platform)
-    {
-        mascot_lifecycle::fit_to_screen(screen.scale, cx);
-    }
+    let scale = MainThreadPlatform::current()
+        .and_then(|platform| crate::shell::present::panel_screen(&platform))
+        .map_or(FALLBACK_SCALE, |screen| screen.scale);
+    mascot_lifecycle::show_mascot(scale, cx);
     // `open` logs a failure itself.
     registry::open(OpenRequest::Launcher, cx).ok();
 }
@@ -140,6 +142,7 @@ fn hide_window(reset: bool, cx: &mut App) -> bool {
         })
         .ok();
     registry::force_close(WindowId::Launcher, cx);
+    mascot_lifecycle::release_mascot(cx);
     if !reset && let Some(query) = query {
         let session_model = session(cx).session.clone();
         session_model.update(cx, |session, cx| session.keep_query(query, cx));
@@ -149,13 +152,11 @@ fn hide_window(reset: bool, cx: &mut App) -> bool {
 
 /// Hides the launcher and resets it for the next show: empty query, first
 /// row, no error. A query kept for the next show is dropped too, as the
-/// control channel's `dismiss` expects. Draws the next mascot after a hide.
+/// control channel's `dismiss` expects.
 pub fn dismiss(cx: &mut App) {
     let session_model = session(cx).session.clone();
     session_model.update(cx, |session, cx| session.clear_query(cx));
-    if hide_window(true, cx) {
-        mascot_lifecycle::prepare_next_mascot(cx);
-    }
+    hide_window(true, cx);
 }
 
 /// Hides without resetting (control channel `hide`); the next show starts
@@ -236,6 +237,7 @@ mod tests {
     use crate::ports::launcher::{
         ActionSlot, EntryIcon, IconBytes, PostAction, SearchHandle, SearchSink,
     };
+    use crate::test_support::mascot_set::dir_store;
     use crate::test_support::settings::{FakeSettings, settings_model};
 
     /// A port that finds nothing.
@@ -300,5 +302,98 @@ mod tests {
 
         assert_eq!(control_snapshot.query, "kept");
         assert!(!control_snapshot.content_visible);
+    }
+
+    /// A launcher that can open, with the mascot lifecycle running over
+    /// the checkout's export.
+    fn install_with_mascots(cx: &mut App) {
+        let session = install(cx);
+        let settings = cx.global::<LauncherWindow>().settings.clone();
+        mascot_lifecycle::start(
+            dir_store(),
+            settings,
+            session,
+            Box::new(|| 0.5),
+            || {
+                "2026-07-10T13:00:00+00:00"
+                    .parse()
+                    .expect("a valid timestamp")
+            },
+            cx,
+        );
+        registry::register::<Launcher>(cx);
+    }
+
+    #[gpui::test]
+    fn showing_prepares_the_mascot_and_hiding_releases_it(cx: &mut TestAppContext) {
+        torchsnap_platform::fake::Fake::new()
+            .main_thread()
+            .install();
+        cx.update(|cx| {
+            install_with_mascots(cx);
+            assert!(
+                prepared_mascot(cx).is_none(),
+                "nothing is held while hidden"
+            );
+            show(cx);
+            assert!(
+                prepared_mascot(cx).is_some(),
+                "the open launcher shows a mascot"
+            );
+            hide(cx);
+            assert!(prepared_mascot(cx).is_none(), "hide releases the image");
+            show(cx);
+            assert!(
+                prepared_mascot(cx).is_some(),
+                "a show after hide draws anew"
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn dismissing_releases_the_mascot_and_remembers_its_character(cx: &mut TestAppContext) {
+        torchsnap_platform::fake::Fake::new()
+            .main_thread()
+            .install();
+        cx.update(|cx| {
+            install_with_mascots(cx);
+            show(cx);
+            dismiss(cx);
+            assert!(prepared_mascot(cx).is_none(), "dismiss releases the image");
+            let recent = session(cx).session.read(cx).recent_characters().len();
+            assert_eq!(recent, 1);
+        });
+    }
+
+    #[gpui::test]
+    fn hiding_remembers_the_shown_character_too(cx: &mut TestAppContext) {
+        torchsnap_platform::fake::Fake::new()
+            .main_thread()
+            .install();
+        cx.update(|cx| {
+            install_with_mascots(cx);
+            show(cx);
+            hide(cx);
+            let recent = session(cx).session.read(cx).recent_characters().len();
+            assert_eq!(recent, 1);
+        });
+    }
+
+    #[gpui::test]
+    fn the_scale_of_the_screen_the_launcher_opens_on_picks_the_file(cx: &mut TestAppContext) {
+        let fake = torchsnap_platform::fake::Fake::new();
+        fake.main_thread().install();
+        let expected = cx.update(|cx| {
+            let platform = MainThreadPlatform::current().expect("installed");
+            let scale =
+                crate::shell::present::panel_screen(&platform).map_or(2.0, |screen| screen.scale);
+            install_with_mascots(cx);
+            show(cx);
+            (
+                prepared_mascot(cx).expect("a mascot is shown").file_size,
+                crate::shared::launcher_parts::mascot::file_size_for(192.0, scale as f32),
+            )
+        });
+        assert_eq!(expected.0, expected.1);
     }
 }

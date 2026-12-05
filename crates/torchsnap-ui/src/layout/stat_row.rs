@@ -22,7 +22,12 @@ pub struct StatRow {
 }
 
 impl StatRow {
+    /// The height of a row whose label and value fit on one line. A label
+    /// that wraps makes the row grow.
     pub const HEIGHT: f32 = 36.0;
+    /// The space above and below the text. With the 20 pt line it gives
+    /// `HEIGHT`.
+    const PADDING_Y: f32 = 8.0;
     /// The space between the row's edge and its text.
     pub const PADDING_X: f32 = 16.0;
 
@@ -68,12 +73,14 @@ impl RenderOnce for StatRow {
             .justify_between()
             .gap(px(16.))
             .px(px(Self::PADDING_X))
-            .h(px(Self::HEIGHT))
+            .py(px(Self::PADDING_Y))
+            .min_h(px(Self::HEIGHT))
             .text_size(px(14.))
             .line_height(px(20.))
             .child(
                 div()
                     .debug_selector(|| "stat-row-label".into())
+                    .min_w_0()
                     .text_color(palette.text_primary)
                     .child(label),
             )
@@ -96,11 +103,39 @@ mod tests {
     use crate::test_support::{laid_out_height, probe};
 
     #[gpui::test]
-    fn a_stat_row_has_its_fixed_height(cx: &mut TestAppContext) {
+    fn a_stat_row_of_one_line_has_its_base_height(cx: &mut TestAppContext) {
         let height = laid_out_height(cx, || {
             StatRow::new("stat", "Gadgets", "12").into_any_element()
         });
         assert_eq!(height, StatRow::HEIGHT);
+    }
+
+    #[gpui::test]
+    fn a_label_that_wraps_grows_the_row_and_stays_inside_it(cx: &mut TestAppContext) {
+        let (row, cx) = probe(cx, || {
+            div()
+                .w(px(200.))
+                .child(StatRow::new(
+                    "stat",
+                    "Gadgets that failed to load at start-up",
+                    "12",
+                ))
+                .into_any_element()
+        });
+        let label = cx
+            .debug_bounds("stat-row-label")
+            .expect("debug builds record the label's bounds");
+        assert!(
+            row.size.height > px(StatRow::HEIGHT),
+            "the row is {:?} high and the label wraps",
+            row.size.height
+        );
+        assert!(
+            label.bottom() <= row.bottom() - px(8.),
+            "the label ends at {:?}, the row at {:?}",
+            label.bottom(),
+            row.bottom()
+        );
     }
 
     #[gpui::test]
