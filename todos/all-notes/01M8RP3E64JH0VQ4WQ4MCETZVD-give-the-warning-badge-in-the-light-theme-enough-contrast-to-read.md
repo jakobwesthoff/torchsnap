@@ -2,7 +2,6 @@
 title: "Give the warning badge in the light theme enough contrast to read"
 kind: bug
 component: ui
-status: needs-discussion
 horizon: next
 origin: review
 tags: [rendering, gpui-rewrite, accessibility, ux]
@@ -19,9 +18,31 @@ Found in the picture review of the macOS references on 2026-12-01 (one agent loo
 - The compact look (`Badge::filled`, the "Broad access" tag) is given the palette's `warning` colour by the caller and draws it as 10 pt text on a faint tint of itself (`badge_compact` in `crates/torchsnap-ui/tests/visual/stories/base_controls.rs`).
 - `crates/torchsnap-ui/src/theme/colors_tests.rs` lists "light warning on surface" at 1.538 as a known miss: "the amber `warning` is a fill colour, not a text one". Badges nevertheless use it as text. The floor for text is 4.5:1.
 
-## To discuss
+## Variants compared (2026-12-01, rendered on Linux with the real renderer)
 
-Jakob wants to see variants, the current one included, and approve one. Prepare a comparison picture (asqr) of the warning badge, tinted and compact, in light and dark, with the contrast ratio of each variant: the current amber step 9, a darker amber text step on the same tint, a darker tint, and an outlined look. Then decide, and have a test hold the chosen ratio (4.5:1 for the text) so it cannot slip back; the known-miss entry for the warning text goes away when it is fixed.
+Text-on-fill contrast, the fill blended over `palette.surface`; floor for text 4.5:1. Amber steps (light / dark): 9 = #ffc53d / #ffc53d, 11 = #ab6400 / #ffca16, 12 = #4f3422 / #ffe7b3.
+
+| Variant | Text | Fill | Light | Dark |
+|---|---|---|---|---|
+| A (before) | step 9 | step 9 at 15 % | 1.44 | 7.93 |
+| B | step 11 | step 9 at 15 % | 4.20 | 8.17 |
+| C | step 11 | step 9 at 28 % | 3.96 | 5.69 |
+| D | step 11 | no fill, 1 px step 9 border | 4.49 | 11.48 |
+| E | step 12 | step 9 at 15 % | 10.36 | 10.33 |
+
+In the light theme amber step 11 never reaches 4.5 on an amber tint (4.50 at 5 % on pure white, 4.30 at 15 %, 4.04 at 28 %). Only step 12 (E) clears the floor; Jakob preferred the amber look of C. [All variants, light](_assets/01M8RP3E64JH0VQ4WQ4MCETZVD-give-the-warning-badge-in-the-light-theme-enough-contrast-to-read/variants-light.png); [C, light over dark](_assets/01M8RP3E64JH0VQ4WQ4MCETZVD-give-the-warning-badge-in-the-light-theme-enough-contrast-to-read/variant-c.png) (its dark half is the C look, which is not what was chosen for dark); the prototype that drew them: [variants-prototype.diff](_assets/01M8RP3E64JH0VQ4WQ4MCETZVD-give-the-warning-badge-in-the-light-theme-enough-contrast-to-read/variants-prototype.diff) (plain divs with the badge's metrics, not the real `Badge`).
+
+## Decided (Jakob, asqr round 126, 2026-12-01)
+
+- **Light theme: variant C**, amber step 11 text on a 28 % tint of step 9, for the tinted look ("Stale") and the compact look ("Broad access"). Contrast 3.96, under the 4.5 floor by decision, like the accent text (3.75 on its 15 % tint, round 94).
+- **Dark theme: unchanged** (step 9 text on a 15 % tint, 7.93). Only the light theme changes, so the rule differs per theme.
+
+## What to build
+
+- `style::ink(Scale::Warning)` in `crates/torchsnap-ui/src/primitive/style.rs` and the tint strength in `colours` (`crates/torchsnap-ui/src/controls/badge.rs`) per theme: light step 11 text and 28 % tint for warning, dark as today. Banners use `ink` too; check what their warning text does and show it in the pictures.
+- The compact badge (`Badge::filled`) takes one colour for text and tint and is given `palette.warning` (a fill colour, step 9) by its callers. It needs the text and the hue separately, or a `Scale`, about 10 lines plus its callers.
+- `crates/torchsnap-ui/src/theme/colors_tests.rs`: test the warning badge pair; in light list it in `KNOWN_MISSES` at its measured ratio (about 3.96), so a change shows; in dark it must keep its floor.
+- Linux references of the badges, the install review dialog (`settings-install-review-command-limits-*`) and any banner with a warning; a CHANGELOG entry under Changed.
 
 ## Evidence
 
@@ -31,3 +52,4 @@ Jakob wants to see variants, the current one included, and approve one. Prepare 
 ## Decisions
 
 - 2026-12-01, Jakob, asqr round 106: file it (Todo anlegen). His note: "ja okay aber ich will varianten inklusive der aktuellen sehen und das dann abnicken"
+- 2026-12-01, Jakob, asqr round 126: variant C in the light theme only; dark stays as it is.
