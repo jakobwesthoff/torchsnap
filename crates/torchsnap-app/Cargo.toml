@@ -12,6 +12,11 @@ description = "Torchsnap's windows, models and bridge over GPUI, and the `torchs
 # The fake launcher port and the platform fakes for tests of models and
 # windows.
 test-support = ["torchsnap-ui/test-support"]
+# Lets `window.screenshot` render a live window: GPUI offers that only in
+# its `test-support` build. For the integration test's binary
+# (`just test-control`) and the documentation's screenshots; never in a
+# release.
+window-screenshot = ["gpui/test-support", "gpui_platform/test-support"]
 
 # Existing users' LaunchAgent points at `Contents/MacOS/torchsnap`.
 [[bin]]

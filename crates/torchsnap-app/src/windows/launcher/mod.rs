@@ -215,6 +215,18 @@ impl Launcher {
     /// frontend's terms (`src/launcher/snapshot.ts`). Gadget views do not
     /// exist here, so their fields stay empty.
     pub fn snapshot(&self, visible: bool, window: &Window, cx: &App) -> LauncherSnapshot {
+        let input_focused =
+            visible && window.is_window_active() && self.input.focus_handle(cx).is_focused(window);
+        self.snapshot_with(visible, input_focused, cx)
+    }
+
+    /// The snapshot with the facts only the window knows given.
+    pub(super) fn snapshot_with(
+        &self,
+        visible: bool,
+        input_focused: bool,
+        cx: &App,
+    ) -> LauncherSnapshot {
         let results: Vec<SnapshotEntry> = self
             .results
             .entries()
@@ -236,9 +248,7 @@ impl Launcher {
             inline_view_selected: false,
             gadget_view: None,
             content_visible: visible && self.rendered_since_show,
-            input_focused: visible
-                && window.is_window_active()
-                && self.input.focus_handle(cx).is_focused(window),
+            input_focused,
         }
     }
 

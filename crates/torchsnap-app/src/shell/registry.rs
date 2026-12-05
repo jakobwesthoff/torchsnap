@@ -24,10 +24,12 @@ use super::spec::{OpenRequest, Presentation, ShellError, WindowId, WindowSpec};
 
 type Opener = Rc<dyn Fn(OpenRequest, &mut App) -> Result<(), ShellError>>;
 type MayClose = Rc<dyn Fn(AnyWindowHandle, &mut App) -> bool>;
+type Snapshotter = Rc<dyn Fn(AnyWindowHandle, &mut App) -> Option<serde_json::Value>>;
 
 struct Registered {
     open: Opener,
     may_close: Option<MayClose>,
+    snapshot: Option<Snapshotter>,
 }
 
 /// The launcher's controls for callers that cannot import the launcher
@@ -49,6 +51,9 @@ struct Registry {
     windows: BTreeMap<WindowId, Registered>,
     open: BTreeMap<WindowId, AnyWindowHandle>,
     launcher: Option<LauncherControl>,
+    /// How many times each window was created, which for the launcher is
+    /// how often it was shown.
+    created: BTreeMap<WindowId, u64>,
     /// `on_window_closed` is subscribed once, by the first registration.
     watching_closes: bool,
 }
@@ -89,11 +94,18 @@ pub fn register<W: WindowSpec>(cx: &mut App) {
             .and_then(|handle| handle.read(cx).ok().map(|view| view.may_close(cx)))
             .unwrap_or(true)
     });
+    let snapshot: Snapshotter = Rc::new(|handle, cx| {
+        handle
+            .downcast::<W>()?
+            .update(cx, |view, window, cx| view.snapshot_in_window(window, cx))
+            .ok()
+    });
     registry(cx).windows.insert(
         W::ID,
         Registered {
             open,
             may_close: Some(may_close),
+            snapshot: Some(snapshot),
         },
     );
 }
@@ -111,6 +123,7 @@ pub fn register_opener(
         Registered {
             open: Rc::new(open),
             may_close: None,
+            snapshot: None,
         },
     );
 }
@@ -203,9 +216,14 @@ fn open_spec<W: WindowSpec>(params: W::Params, cx: &mut App) -> Result<(), Shell
             handle
                 .update(cx, |_, window, _| window.activate_window())
                 .ok();
+            count_creation(W::ID, cx);
             Ok(())
         }
-        Presentation::Panel => show_panel(handle, platform.as_ref(), cx),
+        Presentation::Panel => {
+            show_panel(handle, platform.as_ref(), cx)?;
+            count_creation(W::ID, cx);
+            Ok(())
+        }
     }
 }
 
@@ -213,6 +231,12 @@ fn open_spec<W: WindowSpec>(params: W::Params, cx: &mut App) -> Result<(), Shell
 /// shows it without activating the app. A panel that cannot be shown is
 /// removed, since a hidden window the registry lists as open would make
 /// the next open a no-op.
+/// A window counts once it is on screen, so a panel that could not be
+/// shown does not count.
+fn count_creation(id: WindowId, cx: &mut App) {
+    *registry(cx).created.entry(id).or_default() += 1;
+}
+
 fn show_panel<W: WindowSpec>(
     handle: WindowHandle<W>,
     platform: Option<&MainThreadPlatform>,
@@ -360,6 +384,82 @@ pub fn minimize(id: WindowId, cx: &mut App) {
             .update(cx, |_, window, _| window.minimize_window())
             .ok();
     }
+}
+
+/// How many times the window `id` was created since the app started. An
+/// open window that is asked for again is reopened, not created.
+pub fn created_count(id: WindowId, cx: &App) -> u64 {
+    cx.try_global::<Registry>()
+        .and_then(|registry| registry.created.get(&id).copied())
+        .unwrap_or(0)
+}
+
+/// The state of the open window `id`, as its `WindowSpec` reports it.
+/// A window opened through `register_opener` has no snapshot.
+pub fn snapshot(id: WindowId, cx: &mut App) -> Result<serde_json::Value, ShellError> {
+    let snapshotter = registry(cx)
+        .windows
+        .get(&id)
+        .ok_or(ShellError::NotRegistered(id))?
+        .snapshot
+        .clone();
+    let handle = registry(cx)
+        .open
+        .get(&id)
+        .copied()
+        .ok_or(ShellError::NotOpen(id))?;
+    snapshotter
+        .and_then(|snapshotter| snapshotter(handle, cx))
+        .ok_or(ShellError::NotOpen(id))
+}
+
+/// Writes the open window `id` as a PNG to `path`. The window is drawn
+/// once more first, so the image shows its current state even when no
+/// frame was due.
+///
+/// GPUI renders a window to an image only in a build with its
+/// `test-support` feature, which the app's `window-screenshot` feature
+/// switches on. Any other build answers [`ShellError::NoRenderer`].
+pub fn screenshot(id: WindowId, path: &std::path::Path, cx: &mut App) -> Result<(), ShellError> {
+    if !registry(cx).windows.contains_key(&id) {
+        return Err(ShellError::NotRegistered(id));
+    }
+    let handle = registry(cx)
+        .open
+        .get(&id)
+        .copied()
+        .ok_or(ShellError::NotOpen(id))?;
+    let image = render(id, handle, cx)?;
+    image.save(path).map_err(|error| ShellError::OpenFailed {
+        window: id,
+        message: format!("cannot write {}: {error}", path.display()),
+    })
+}
+
+#[cfg(feature = "window-screenshot")]
+fn render(
+    id: WindowId,
+    handle: AnyWindowHandle,
+    cx: &mut App,
+) -> Result<image::RgbaImage, ShellError> {
+    handle
+        .update(cx, |_, window, cx| {
+            window.draw(cx).clear(cx);
+            window.render_to_image()
+        })
+        .map_err(|error| ShellError::OpenFailed {
+            window: id,
+            message: error.to_string(),
+        })?
+        .map_err(|error| ShellError::OpenFailed {
+            window: id,
+            message: error.to_string(),
+        })
+}
+
+#[cfg(not(feature = "window-screenshot"))]
+fn render(_: WindowId, _: AnyWindowHandle, _: &mut App) -> Result<image::RgbaImage, ShellError> {
+    Err(ShellError::NoRenderer)
 }
 
 pub fn is_open(id: WindowId, cx: &App) -> bool {
@@ -699,6 +799,108 @@ mod tests {
                 cx,
             );
             assert_eq!(open(settings("x"), cx), Ok(()));
+        });
+    }
+
+    #[gpui::test]
+    fn a_snapshot_is_the_state_of_the_open_window(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            register::<Probe>(cx);
+            open(settings("gadgets"), cx).expect("opens");
+            assert_eq!(
+                snapshot(WindowId::Settings, cx),
+                Ok(serde_json::json!({"section": "gadgets"}))
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn a_snapshot_follows_a_reopen(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            register::<Probe>(cx);
+            open(settings("general"), cx).expect("opens");
+            open(settings("gadgets"), cx).expect("reopens");
+            assert_eq!(
+                snapshot(WindowId::Settings, cx),
+                Ok(serde_json::json!({"section": "gadgets"}))
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn a_snapshot_of_a_closed_or_unknown_window_is_an_error(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            assert_eq!(
+                snapshot(WindowId::Settings, cx),
+                Err(ShellError::NotRegistered(WindowId::Settings))
+            );
+            register::<Probe>(cx);
+            assert_eq!(
+                snapshot(WindowId::Settings, cx),
+                Err(ShellError::NotOpen(WindowId::Settings))
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn a_window_without_a_spec_has_no_snapshot(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            register::<Probe>(cx);
+            open(settings("general"), cx).expect("opens");
+            register_opener(WindowId::Settings, |_, _| Ok(()), cx);
+            assert_eq!(
+                snapshot(WindowId::Settings, cx),
+                Err(ShellError::NotOpen(WindowId::Settings))
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn creating_a_window_counts_and_reopening_it_does_not(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            register::<Probe>(cx);
+            assert_eq!(created_count(WindowId::Settings, cx), 0);
+            open(settings("general"), cx).expect("opens");
+            open(settings("gadgets"), cx).expect("reopens");
+            assert_eq!(created_count(WindowId::Settings, cx), 1);
+            assert!(close(WindowId::Settings, cx));
+            open(settings("general"), cx).expect("opens again");
+            assert_eq!(created_count(WindowId::Settings, cx), 2);
+        });
+    }
+
+    #[gpui::test]
+    fn a_panel_that_could_not_be_shown_is_not_counted(cx: &mut TestAppContext) {
+        let fake = fake_platform();
+        fake.fail("NativeWindow::show_without_activation");
+        cx.update(|cx| {
+            register::<PanelProbe>(cx);
+            open(OpenRequest::Launcher, cx).expect_err("the panel is not shown");
+            assert_eq!(created_count(WindowId::Launcher, cx), 0);
+        });
+    }
+
+    #[cfg(not(feature = "window-screenshot"))]
+    #[gpui::test]
+    fn a_build_without_the_renderer_says_so(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            register::<Probe>(cx);
+            open(settings("general"), cx).expect("opens");
+            assert_eq!(
+                screenshot(WindowId::Settings, std::path::Path::new("/tmp/x.png"), cx),
+                Err(ShellError::NoRenderer)
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn a_screenshot_of_a_window_that_is_not_open_is_an_error(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            register::<Probe>(cx);
+            assert_eq!(
+                screenshot(WindowId::Settings, std::path::Path::new("/tmp/x.png"), cx),
+                Err(ShellError::NotOpen(WindowId::Settings))
+            );
         });
     }
 }

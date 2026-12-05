@@ -203,15 +203,13 @@ pub fn set_query(text: String, cx: &mut App) {
     }
 }
 
+/// What the control channel's `snapshot` answers: the open window's own
+/// snapshot, the one `window.snapshot` returns, or the state the next
+/// show will start from when there is no window.
 pub fn snapshot(cx: &mut App) -> LauncherSnapshot {
-    let visible = is_visible(cx);
-    let snapshot = launcher_window(cx).and_then(|handle| {
-        handle
-            .update(cx, |launcher, window, cx| {
-                launcher.snapshot(visible, window, cx)
-            })
-            .ok()
-    });
+    let snapshot = registry::snapshot(WindowId::Launcher, cx)
+        .ok()
+        .and_then(|value| serde_json::from_value(value).ok());
     let pending = session(cx)
         .session
         .read(cx)
@@ -356,5 +354,56 @@ mod tests {
 
         assert!(store.writes().is_empty(), "the change is not saved yet");
         assert!(session.read_with(cx, |session, _| session.mascot().is_none()));
+    }
+
+    #[gpui::test]
+    fn the_control_snapshot_is_the_open_windows_snapshot(cx: &mut TestAppContext) {
+        let fake = torchsnap_platform::fake::Fake::new();
+        fake.main_thread().install();
+        let snapshot = cx.update(|cx| {
+            let settings = settings_model(FakeSettings::new([]), cx);
+            let session = cx.new(|_| LauncherSession::default());
+            cx.set_global(LauncherWindow::new(
+                Arc::new(CentredPort),
+                Arc::new(HeroIconAssets::new()),
+                MascotDirs::from_resources(&MacResources::new()),
+                session,
+                settings,
+            ));
+            registry::register::<Launcher>(cx);
+            show(cx);
+            set_query("fire".to_owned(), cx);
+            (
+                registry::snapshot(WindowId::Launcher, cx).expect("the launcher is open"),
+                snapshot(cx),
+            )
+        });
+
+        let (window_snapshot, control_snapshot) = snapshot;
+        assert_eq!(window_snapshot["query"], "fire");
+        assert_eq!(
+            window_snapshot,
+            serde_json::to_value(&control_snapshot).expect("serializes")
+        );
+    }
+
+    #[gpui::test]
+    fn without_a_window_the_control_snapshot_is_the_kept_query(cx: &mut TestAppContext) {
+        let control_snapshot = cx.update(|cx| {
+            let settings = settings_model(FakeSettings::new([]), cx);
+            let session = cx.new(|_| LauncherSession::default());
+            session.update(cx, |session, cx| session.keep_query("kept".to_owned(), cx));
+            cx.set_global(LauncherWindow::new(
+                Arc::new(CentredPort),
+                Arc::new(HeroIconAssets::new()),
+                MascotDirs::from_resources(&MacResources::new()),
+                session,
+                settings,
+            ));
+            snapshot(cx)
+        });
+
+        assert_eq!(control_snapshot.query, "kept");
+        assert!(!control_snapshot.content_visible);
     }
 }
