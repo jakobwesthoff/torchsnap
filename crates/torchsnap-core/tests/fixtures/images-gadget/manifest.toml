@@ -1,0 +1,7 @@
+[gadget]
+id = "images-gadget"
+name = "Images Test Gadget"
+description = "Test-only fixture: a view that sends image bytes past the SDK"
+version = "0.0.0"
+wasm = "images_gadget.wasm"
+icon = "heroicons:beaker"

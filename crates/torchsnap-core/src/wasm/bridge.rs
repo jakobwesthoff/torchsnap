@@ -3030,6 +3030,47 @@ mod tests {
     }
 
     #[test]
+    fn image_bytes_from_the_guest_are_kept_within_the_limit_for_one_image() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector) = collecting_bridge("images-gadget", tmp.path());
+        let (sink, mut received) = tokio::sync::mpsc::unbounded_channel();
+        Gadget::view_sessions(&bridge)
+            .expect("an enabled gadget has sessions")
+            .open(
+                crate::views::OpenView {
+                    view: "pictures".into(),
+                    argument: None,
+                    query: String::new(),
+                    stamp: None,
+                    rebuild: false,
+                    remembered: None,
+                },
+                sink,
+            )
+            .expect("opens");
+        let crate::views::ViewMessage::Update { tree, images, .. } =
+            next_view_message(&mut received)
+        else {
+            panic!("the first tree");
+        };
+        assert!(tree.is_some());
+        let small = crate::views::StoreKey::Bytes("small".into());
+        assert_eq!(
+            images.get(&small).map(|bytes| &**bytes),
+            Some(&[1u8, 2, 3][..])
+        );
+        assert!(
+            !images.contains_key(&crate::views::StoreKey::Bytes("large".into())),
+            "one byte over 8 MiB is refused"
+        );
+        let refused = collector
+            .records()
+            .iter()
+            .any(|record| record.message.contains("\"large\"") && record.message.contains("8 MiB"));
+        assert!(refused, "the refusal is written to the console");
+    }
+
+    #[test]
     fn a_view_opens_around_the_key_the_launcher_remembered() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let bridge = test_bridge("collection-gadget", tmp.path()).expect("bridge");
