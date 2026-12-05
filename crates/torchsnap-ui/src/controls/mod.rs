@@ -6,7 +6,7 @@
 
 pub mod badge;
 pub mod button;
-pub mod checkbox;
+mod check_box;
 pub mod confirm_button;
 pub mod copy_button;
 pub mod disclosure;
@@ -30,7 +30,6 @@ pub mod time_label;
 
 pub use badge::{Badge, Tone};
 pub use button::{Button, ButtonVariant};
-pub use checkbox::Checkbox;
 pub use confirm_button::ConfirmButton;
 pub use copy_button::CopyButton;
 pub use error_details::ErrorDetails;

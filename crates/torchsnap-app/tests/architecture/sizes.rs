@@ -17,13 +17,6 @@ use syn::{Expr, ExprLit, ExprMethodCall, Lit, Macro, Token};
 /// Sizes named by a constant do not count.
 const RAW_ROUNDED_CEILING: usize = 6;
 
-/// How many `text_size(px(<number>))` sites `torchsnap-ui` holds outside
-/// its tests. Text takes its size from the type scale (`Label`,
-/// `StepStyled::text_step`); the rest are icon glyph sizes and components
-/// still to be merged. The count may only go down. The app's windows hold
-/// none, which `text_in_windows_and_shared_is_on_the_type_scale` checks.
-const RAW_TEXT_SIZE_CEILING_UI: usize = 1;
-
 /// Whether `expr` starts with a number, as the argument of `px(` does for
 /// `px(12.)` and `px(12. * scale)`. A constant, a variable or a
 /// parenthesised sum does not.
@@ -146,8 +139,8 @@ fn text_in_the_ui_components_is_on_the_type_scale() {
     let ui = crate_dir("torchsnap-ui").join("src");
     let (total, sites) = raw_sites_below(&ui, &["."], "text_size");
     assert!(
-        total <= RAW_TEXT_SIZE_CEILING_UI,
-        "{total} raw text sizes, above the ceiling of {RAW_TEXT_SIZE_CEILING_UI}. Use `Label` or `text_step` with a `TextStep`: {sites:#?}"
+        total == 0,
+        "{total} raw text sizes in the ui components. Use `Label` or `text_step` with a `TextStep`: {sites:#?}"
     );
 }
 

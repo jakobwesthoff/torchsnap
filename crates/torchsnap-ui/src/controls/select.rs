@@ -30,7 +30,7 @@ use crate::scroll::{ScrollView, child_id};
 use crate::theme;
 use crate::traits::Disableable;
 
-use super::checkbox::check_box;
+use super::check_box::check_box;
 use super::interaction::DISABLED_OPACITY;
 
 /// One choice: the value that is reported and the text shown for it.

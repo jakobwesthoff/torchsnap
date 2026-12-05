@@ -22,6 +22,29 @@ select, slider and the like), `layout` (card, sidebar, split pane),
 view), `overlay` (tooltip, popover, modal), `scroll` and `loading`.
 The visual tests in `tests/visual/` render one story per component state.
 
+## The pieces windows are built from
+
+Windows compose these before they reach for a bare `div()`.
+
+- `flex::{h_flex, v_flex}`: a row or a column.
+- `text::label::Label`: one string at a `TextStep` of the type scale in a
+  `LabelTone`; `StepStyled::text_step` sets a step on a container.
+- `layout::SwitchRow`: a `Row` with a `Switch`, where the label is a
+  second click target. `layout::Row` is for any other control.
+- `layout::permission_list::PermissionList`: grouped grants with tags,
+  notes, change markers and a disclosure for other systems.
+- `icon::Icon`: a Heroicon, an emoji or a decoded image in a square box.
+  `Icon::list_box()` is the 36 pt box of a list row, `Icon::pending()` an
+  empty one while the image loads.
+- `layout::HintBar`: key hints. `HintBar::new` splits a primary hint from
+  the rest, `HintBar::flow` wraps all hints in a bar of fixed height. A
+  `HintItem` holds one or several key combinations.
+- `controls::Badge`: tinted, `.outlined()`, or `Badge::filled` for a
+  compact marker in a colour of the caller's.
+- `controls::interaction::interactive` (crate-internal): the tab stop, ring and click
+  handler every clickable element shares. `stop_activation_keys` keeps
+  Enter and Space from reaching a parent that binds them.
+
 ## Getting started
 
 1. At start-up, register the fonts and install the theme.

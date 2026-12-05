@@ -4,8 +4,7 @@
 
 use super::*;
 use crate::controls::{
-    Button, Checkbox, ConfirmButton, CopyButton, FilterPill, SegmentedControl, Select, Slider,
-    Switch,
+    Button, ConfirmButton, CopyButton, FilterPill, SegmentedControl, Select, Slider, Switch,
 };
 use crate::layout::row::Row;
 use crate::layout::sidebar::SidebarItem;
@@ -50,7 +49,6 @@ fn sizable<T: Sizable>() {}
 #[test]
 fn the_controls_implement_the_traits_they_are_listed_for() {
     disableable::<Button>();
-    disableable::<Checkbox>();
     disableable::<ConfirmButton>();
     disableable::<CopyButton>();
     disableable::<crate::controls::drop_zone::DropZone>();

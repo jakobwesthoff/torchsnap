@@ -13,7 +13,6 @@ use super::Story;
 
 use torchsnap_ui::controls::badge::{Badge, Tone};
 use torchsnap_ui::controls::button::{Button, ButtonVariant};
-use torchsnap_ui::controls::checkbox::Checkbox;
 use torchsnap_ui::controls::confirm_button::ConfirmButton;
 use torchsnap_ui::controls::copy_button::CopyButton;
 use torchsnap_ui::controls::error_details::ErrorDetails;
@@ -98,30 +97,12 @@ fn switch_focused(_: &mut Window, _: &mut App) -> AnyElement {
     Switch::new("story-switch-focused", false, "Launch at login").into_any_element()
 }
 
-fn checkbox_focused(_: &mut Window, _: &mut App) -> AnyElement {
-    Checkbox::new("story-checkbox-focused", true, "Warnings").into_any_element()
-}
-
 fn switch_on(_: &mut Window, _: &mut App) -> AnyElement {
     Switch::new("story-switch-on", true, "Launch at login").into_any_element()
 }
 
 fn switch_disabled(_: &mut Window, _: &mut App) -> AnyElement {
     Switch::new("story-switch-disabled", true, "Launch at login")
-        .disabled(true)
-        .into_any_element()
-}
-
-fn checkbox_unchecked(_: &mut Window, _: &mut App) -> AnyElement {
-    Checkbox::new("story-checkbox-off", false, "Warnings").into_any_element()
-}
-
-fn checkbox_checked(_: &mut Window, _: &mut App) -> AnyElement {
-    Checkbox::new("story-checkbox-on", true, "Warnings").into_any_element()
-}
-
-fn checkbox_disabled(_: &mut Window, _: &mut App) -> AnyElement {
-    Checkbox::new("story-checkbox-disabled", true, "Warnings")
         .disabled(true)
         .into_any_element()
 }
@@ -316,10 +297,6 @@ pub const STORIES: &[Story] = &[
     Story::new("Switch", "on", switch_on),
     Story::new("Switch", "disabled", switch_disabled),
     Story::new("Switch", "keyboard focus", switch_focused).focus_tab(1),
-    Story::new("Checkbox", "unchecked", checkbox_unchecked),
-    Story::new("Checkbox", "checked", checkbox_checked),
-    Story::new("Checkbox", "disabled", checkbox_disabled),
-    Story::new("Checkbox", "keyboard focus", checkbox_focused).focus_tab(1),
     Story::new("Segmented control", "default", segmented_control),
     Story::new("Segmented control", "disabled", segmented_control_disabled),
     Story::new("Progress bar", "partial", progress_bar_partial),

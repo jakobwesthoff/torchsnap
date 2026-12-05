@@ -2,9 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use super::super::{
-    Button, Checkbox, FilterPill, SegmentOption, SegmentedControl, Select, Slider, Switch,
-};
+use super::super::{Button, FilterPill, SegmentOption, SegmentedControl, Select, Slider, Switch};
 use crate::a11y::Accessible;
 use crate::traits::Disableable;
 
@@ -18,14 +16,6 @@ fn states() -> Vec<(&'static str, Accessible, Accessible)> {
             "button",
             Button::new("b", "Save").accessible().clone(),
             Button::new("b", "Save").disabled(true).accessible().clone(),
-        ),
-        (
-            "checkbox",
-            Checkbox::new("c", false, "Warnings").accessible().clone(),
-            Checkbox::new("c", false, "Warnings")
-                .disabled(true)
-                .accessible()
-                .clone(),
         ),
         (
             "filter pill",

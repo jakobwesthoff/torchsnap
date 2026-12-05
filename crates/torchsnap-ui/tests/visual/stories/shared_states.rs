@@ -14,8 +14,8 @@ use gpui::{AnyElement, App, Div, IntoElement, ParentElement, Styled, Window, div
 use super::{Story, sample_text};
 use torchsnap_ui::controls::drop_zone::DropZone;
 use torchsnap_ui::controls::{
-    Button, Checkbox, ConfirmButton, CopyButton, FilterPill, SegmentOption, SegmentedControl,
-    Select, SelectOption, Slider, Switch,
+    Button, ConfirmButton, CopyButton, FilterPill, SegmentOption, SegmentedControl, Select,
+    SelectOption, Slider, Switch,
 };
 use torchsnap_ui::layout::row::Row;
 use torchsnap_ui::layout::sidebar::SidebarItem;
@@ -78,10 +78,6 @@ fn disabled(_: &mut Window, cx: &mut App) -> AnyElement {
         .child(pair(
             CopyButton::new("shared-copy", "ssh-ed25519 AAAA", "Copy", "Copied"),
             CopyButton::new("shared-copy-off", "ssh-ed25519 AAAA", "Copy", "Copied").disabled(true),
-        ))
-        .child(pair(
-            Checkbox::new("shared-checkbox", true, "Warnings"),
-            Checkbox::new("shared-checkbox-off", true, "Warnings").disabled(true),
         ))
         .child(pair(
             Switch::new("shared-switch", true, "Launch at login"),
