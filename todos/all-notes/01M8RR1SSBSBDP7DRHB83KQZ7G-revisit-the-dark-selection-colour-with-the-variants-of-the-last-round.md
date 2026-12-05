@@ -8,7 +8,7 @@ tags: [ux, gpui-rewrite]
 ---
 # Revisit the dark selection colour with the variants of the last round if the warm grey does not hold up
 
-On 2026-12-01 Jakob chose a warm grey for the selected row and the open sidebar section in dark mode (asqr rounds 108, 113 and 114). He asked to keep the variants of the last round, so that another round can start from them should he come to dislike the colour.
+On 2026-12-01 Jakob chose a warm grey for the selected row and the open sidebar section in dark mode, built the same day (`selection` and `sidebar_selection` in the dark theme of `crates/torchsnap-ui/src/theme/colors.rs`) (asqr rounds 108, 113 and 114). He asked to keep the variants of the last round, so that another round can start from them should he come to dislike the colour.
 
 ## The variants of the last round (asqr round 114)
 
@@ -32,7 +32,3 @@ Each shows the whole launcher in dark mode with Safari selected; contrast is the
 ## Revisit when
 
 Jakob dislikes the warm grey after using it, or the light theme's selection is reworked.
-
-## Relations
-
-- Relates to: [Give the selected row of a list and the open section of the settings sidebar more contrast in dark mode](01M8RJ7N06Q3QRN4SET0NARAHQ-give-the-selected-row-of-a-list-and-the-open-section-of-the-settings.md)

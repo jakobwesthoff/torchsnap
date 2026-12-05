@@ -902,7 +902,6 @@ impl PageView {
                         pos,
                         message,
                         theme::palette(cx).text_secondary,
-                        cx,
                     ));
                 }
                 elements
@@ -939,7 +938,7 @@ impl PageView {
                     ));
                 }
                 if let Some(message) = state.and_then(|state| state.message.as_ref()) {
-                    elements.push(self.message_note(pos, message, palette.text_secondary, cx));
+                    elements.push(self.message_note(pos, message, palette.text_secondary));
                 }
                 elements
             }
@@ -1134,7 +1133,7 @@ impl PageView {
         }
     }
 
-    fn message_note(&self, pos: Pos, message: &Message, color: Hsla, cx: &App) -> AnyElement {
+    fn message_note(&self, pos: Pos, message: &Message, color: Hsla) -> AnyElement {
         let note = div().child(RowNote::new(
             ElementId::from(self.element_id(pos, "message")),
             message.text.clone(),

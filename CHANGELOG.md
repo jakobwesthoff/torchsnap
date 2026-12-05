@@ -595,6 +595,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- In the dark theme the selected row of a list and the open section of the
+  settings sidebar are a warm grey (`#433931`) that stands out more from
+  the window than the grey they had.
 - The mascot data the app reads names its fields `ground_anchor` and
   `box_left`, and `occasions.json` names its conditions `full_moon_night`
   and `new_year`, where they were `groundAnchor`, `boxLeft`,

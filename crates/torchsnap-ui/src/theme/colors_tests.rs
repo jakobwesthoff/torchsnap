@@ -92,7 +92,7 @@ fn other_surfaces(colors: &Colors) -> [(&'static str, Hsla); 5] {
 fn the_sidebar_states_show_against_the_sidebar_fill() {
     for (theme, colors, pinned_selected, pinned_hover) in [
         ("light", Colors::light(), 1.211, 1.082),
-        ("dark", Colors::dark(), 1.223, 1.108),
+        ("dark", Colors::dark(), 1.414, 1.108),
     ] {
         let selected = ratio(colors.sidebar_selection, colors.surface_subtle);
         let hover = ratio(colors.sidebar_hover, colors.surface_subtle);
@@ -142,11 +142,19 @@ fn the_dark_surfaces_sit_one_step_above_the_light_ones() {
     assert_eq!(dark.active, NEUTRAL.step(5, true));
 }
 
-#[test]
-fn the_selection_is_orange_in_light_and_grey_in_dark() {
+/// Dark neutral 6 with the accent's step 6 at 20 % over it, `#433931`.
+fn warm_grey() -> Hsla {
     use super::super::radix::{ACCENT, NEUTRAL};
+    NEUTRAL
+        .step(6, true)
+        .blend(ACCENT.step(6, true).opacity(0.2))
+}
+
+#[test]
+fn the_selection_is_orange_in_light_and_warm_grey_in_dark() {
+    use super::super::radix::ACCENT;
     assert_eq!(Colors::light().selection, ACCENT.step(3, false));
-    assert_eq!(Colors::dark().selection, NEUTRAL.step(4, true));
+    assert_eq!(Colors::dark().selection, warm_grey());
 }
 
 /// The steps of round 45b's contrast answers, the same in both
@@ -168,12 +176,12 @@ fn the_muted_placeholder_error_and_focus_roles_take_their_steps() {
 }
 
 #[test]
-fn the_sidebar_selection_is_orange_4_in_light_over_a_hover_on_grey_3() {
+fn the_sidebar_selection_is_orange_4_in_light_and_warm_grey_in_dark_over_a_hover_on_grey() {
     use super::super::radix::{ACCENT, NEUTRAL};
     let (light, dark) = (Colors::light(), Colors::dark());
     assert_eq!(light.sidebar_selection, ACCENT.step(4, false));
     assert_eq!(light.sidebar_hover, NEUTRAL.step(3, false));
-    assert_eq!(dark.sidebar_selection, NEUTRAL.step(5, true));
+    assert_eq!(dark.sidebar_selection, warm_grey());
     assert_eq!(dark.sidebar_hover, NEUTRAL.step(4, true));
 }
 

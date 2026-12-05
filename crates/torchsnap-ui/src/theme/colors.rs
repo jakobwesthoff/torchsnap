@@ -10,8 +10,9 @@
 //! both appearances, with two exceptions that make the dark theme read
 //! like the light one: the dark surfaces sit one step above the light
 //! ones, as the darkest steps make a window look too heavy, and the dark
-//! selection is a grey step, as the orange one turns brown on a dark
-//! surface. The scrim and the layers of a floating surface are
+//! selection is a warm grey, neutral 6 with a fifth of accent 6 over it,
+//! as the orange step turns brown on a dark surface and plain grey
+//! stands out too little from it. The scrim and the layers of a floating surface are
 //! translucent and take no step.
 //!
 //! A role that the wire's `Color` also names (`text`, `hover`, `active`,
@@ -111,6 +112,10 @@ impl Colors {
     fn from_scales(dark: bool) -> Self {
         let neutral = |step| NEUTRAL.step(step, dark);
         let accent = |step| ACCENT.step(step, dark);
+        // Dark neutral 6 with a fifth of the accent's step 6 over it. Plain
+        // grey is too close to the surface, and the accent step alone turns
+        // brown.
+        let warm_grey = neutral(6).blend(accent(6).opacity(0.2));
         // The dark surfaces sit one step above the light ones.
         let surface = |step: u8| neutral(if dark { step + 1 } else { step });
         Self {
@@ -132,9 +137,9 @@ impl Colors {
             accent_hover: accent(10),
             accent_text: accent(11),
             on_accent: ACCENT.contrast(),
-            selection: if dark { neutral(4) } else { accent(3) },
+            selection: if dark { warm_grey } else { accent(3) },
             row_hover: neutral(3),
-            sidebar_selection: if dark { neutral(5) } else { accent(4) },
+            sidebar_selection: if dark { warm_grey } else { accent(4) },
             sidebar_hover: if dark { neutral(4) } else { neutral(3) },
 
             danger: DANGER.step(9, dark),
