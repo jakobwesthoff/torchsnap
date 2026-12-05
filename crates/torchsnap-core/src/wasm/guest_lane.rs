@@ -313,7 +313,16 @@ pub(crate) fn take_markdown(
         return super::view_markdown::ParsedMarkdown::default();
     };
     let mut warnings = Vec::new();
-    let parsed = views.markdown.take(id, view, &mut warnings);
+    // A link the gadget may not open stays text, so nothing offers it.
+    let permits = |url: &str| {
+        views
+            .opener
+            .as_ref()
+            .is_some_and(|opener| opener.permits_url(url))
+    };
+    let parsed = views
+        .markdown
+        .take_permitted(id, view, &permits, &mut warnings);
     for warning in warnings {
         console.write(Level::Warn, "gadget.ui", warning, Vec::new(), None);
     }

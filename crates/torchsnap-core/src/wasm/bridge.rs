@@ -3185,7 +3185,8 @@ mod tests {
         };
 
         // The parsed document keeps all three texts; the target the link
-        // rule refuses is gone.
+        // rule refuses is gone, and so is the one the opener does not
+        // grant.
         let document = markdown.get("/md").expect("the markdown node is parsed");
         let torchsnap_markdown::Block::Paragraph(inlines) = &document.blocks[0] else {
             panic!("one paragraph");
@@ -3203,10 +3204,7 @@ mod tests {
             Some("https://example.com/docs")
         );
         assert_eq!(target_of("apple"), None);
-        assert_eq!(
-            target_of("plain").as_deref(),
-            Some("http://example.com/plain")
-        );
+        assert_eq!(target_of("plain"), None, "the opener grants https only");
 
         let user = || crate::gadgets::UserStamp {
             value: 1,
@@ -3219,13 +3217,8 @@ mod tests {
         assert!(host.wait_for_call("open_url https://example.com/docs", WAIT));
         assert_eq!(
             sessions.open_link(id, version, "/md#link1", user()),
-            Err(LinkRefused::NotPermitted),
-            "the opener grants https only"
-        );
-        assert_eq!(
-            sessions.open_link(id, version, "/md#link2", user()),
             Err(LinkRefused::NoSuchLink),
-            "the refused target is no link"
+            "neither refused target is a link"
         );
 
         *host.open_url_error.lock().expect("not poisoned") = Some("no browser".into());

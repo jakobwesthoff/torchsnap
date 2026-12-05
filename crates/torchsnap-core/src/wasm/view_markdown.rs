@@ -50,11 +50,25 @@ pub(crate) struct MarkdownIntake {
 
 impl MarkdownIntake {
     /// The documents and links of `view`, the newest valid tree of
-    /// `session`.
+    /// `session`, every link kept.
+    #[cfg(test)]
     pub(crate) fn take(
         &self,
         session: SessionId,
         view: &ValidView<EntryIcon>,
+        warnings: &mut Vec<String>,
+    ) -> ParsedMarkdown {
+        self.take_permitted(session, view, &|_| true, warnings)
+    }
+
+    /// The documents and links of `view`, the newest valid tree of
+    /// `session`. A link `permits` refuses, as the gadget may not open its
+    /// scheme, keeps its text without a target and is not in the table.
+    pub(crate) fn take_permitted(
+        &self,
+        session: SessionId,
+        view: &ValidView<EntryIcon>,
+        permits: &dyn Fn(&str) -> bool,
         warnings: &mut Vec<String>,
     ) -> ParsedMarkdown {
         let mut nodes = Vec::new();
@@ -72,19 +86,36 @@ impl MarkdownIntake {
                 Some(kept) if kept.hash == hash => kept,
                 _ => self.parse(source, hash),
             };
-            let room = cap.saturating_sub(parsed.links.len());
-            let document = if node.links.len() > room {
-                cut = true;
-                Arc::new(keep_links(&node.document, room))
-            } else {
+            // A link stays when the gadget may open it and the tree's cap
+            // has room; the launcher numbers the links a document keeps.
+            let mut room = cap.saturating_sub(parsed.links.len());
+            let keep: Vec<bool> = node
+                .links
+                .iter()
+                .map(|link| {
+                    if !permits(link.url()) {
+                        return false;
+                    }
+                    if room == 0 {
+                        cut = true;
+                        return false;
+                    }
+                    room -= 1;
+                    true
+                })
+                .collect();
+            let document = if keep.iter().all(|kept| *kept) {
                 Arc::clone(&node.document)
+            } else {
+                Arc::new(keep_links(&node.document, &keep))
             };
             parsed.links.extend(
                 node.links
                     .iter()
-                    .take(room)
+                    .zip(&keep)
+                    .filter(|(_, kept)| **kept)
                     .enumerate()
-                    .map(|(n, link)| (format!("{path}#link{n}"), link.clone())),
+                    .map(|(n, (link, _))| (format!("{path}#link{n}"), link.clone())),
             );
             parsed.documents.insert(path.to_owned(), document);
             newest.insert(path.to_owned(), node);
@@ -147,13 +178,13 @@ pub(crate) fn inline_documents(content: &ValidNode<EntryIcon>) -> HashMap<String
         .collect()
 }
 
-/// `document` with only its first `keep` links.
-fn keep_links(document: &Document, keep: usize) -> Document {
+/// `document` with only the links `keep` marks, in document order.
+fn keep_links(document: &Document, keep: &[bool]) -> Document {
     let mut kept = document.clone();
     let mut seen = 0;
     for_each_inline(&mut kept.blocks, &mut |inline| {
         if inline.link.is_some() {
-            if seen >= keep {
+            if !keep.get(seen).copied().unwrap_or(false) {
                 inline.link = None;
             }
             seen += 1;
@@ -395,6 +426,37 @@ mod tests {
         );
         assert_eq!(parsed.links.len(), 1);
         assert!(parsed.links[0].0.ends_with("#link0"));
+    }
+
+    #[test]
+    fn a_link_the_gadget_may_not_open_keeps_its_text_without_a_target() {
+        let parsed = MarkdownIntake::default().take_permitted(
+            ONE,
+            &markdown_view(&["[a](http://a.example) and [b](https://b.example)"]),
+            &|url: &str| url.starts_with("https:"),
+            &mut Vec::new(),
+        );
+
+        let keys: Vec<(&str, &str)> = parsed
+            .links
+            .iter()
+            .map(|(key, link)| (key.as_str(), link.url()))
+            .collect();
+        assert_eq!(keys.len(), 1, "{keys:?}");
+        assert!(keys[0].0.ends_with("#link0"), "{keys:?}");
+        assert_eq!(keys[0].1, "https://b.example");
+        let mut targets = Vec::new();
+        let mut document = (**parsed.documents.values().next().expect("a document")).clone();
+        for_each_inline(&mut document.blocks, &mut |inline| {
+            if let Some(url) = &inline.link {
+                targets.push(url.clone());
+            }
+        });
+        assert_eq!(
+            targets,
+            ["https://b.example"],
+            "the http link lost its target"
+        );
     }
 
     #[test]
