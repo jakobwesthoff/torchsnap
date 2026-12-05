@@ -2,6 +2,878 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The General page.
+//! The General page: launch at login, the launcher shortcut, updates,
+//! the Control API and the developer console, and below them the link to
+//! torchsnap.app with the build line.
 //!
-//! TODO: S3 fills this module.
+//! Launch at login lives in the operating system, not in `settings.json`,
+//! so the page reads it from the platform and shows what it read. A change
+//! shows at once and is taken back if the system refuses it. Every other
+//! switch writes its key through `SettingsModel`.
+//!
+//! The three things that belong to other windows (build info, Check for
+//! Updates, Show Welcome) go through [`GeneralHost`], so those windows can
+//! land without this page changing.
+
+use std::rc::Rc;
+use std::sync::Arc;
+
+use gpui::{
+    AnyElement, App, AppContext as _, Context, Entity, FontWeight, Global, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
+    px,
+};
+use torchsnap_core::control::host::BuildInfo;
+use torchsnap_core::settings::keys::{
+    ControlChannelEnabled, DevConsoleEnabled, GlobalShortcut, SettingKey as _,
+    UpdatesAutomaticChecks,
+};
+use torchsnap_platform::{MainThreadPlatform, Opener};
+use torchsnap_ui::a11y::{Accessible, Role};
+use torchsnap_ui::controls::button::{Button, ButtonSize};
+use torchsnap_ui::controls::shortcut_recorder::KeySource;
+use torchsnap_ui::controls::switch::Switch;
+use torchsnap_ui::layout::row::Row;
+use torchsnap_ui::layout::section::Section;
+use torchsnap_ui::theme;
+
+use crate::app_state::{self, AppState};
+use crate::models::login_item::LoginItemModel;
+use crate::models::settings::SettingsModel;
+use crate::models::shortcuts::ShortcutsModel;
+use crate::shared::shortcut_section::{ShortcutSection, ShortcutSpec};
+use crate::shell::key_source::PlatformKeySource;
+use crate::shell::registry;
+use crate::shell::spec::OpenRequest;
+use crate::shortcuts;
+
+use super::super::Settings;
+
+/// What the emblem opens.
+const WEBSITE: &str = "https://torchsnap.app/";
+
+/// Under the automatic-checks switch.
+const PRIVACY: &str = "Once a day, Torchsnap asks torchsnap.app for the newest version. \
+                       The request carries your IP address and nothing else about you.";
+
+// =========================================================
+// What other windows provide
+// =========================================================
+
+/// The page's calls into parts of the app that other packages own.
+pub trait GeneralHost {
+    /// The version and git hash for the build line; `None` hides it.
+    fn build_info(&self) -> Option<BuildInfo>;
+    /// Starts a manual update check.
+    fn check_for_updates(&self, cx: &mut App);
+    /// Opens the welcome window.
+    fn show_welcome(&self, cx: &mut App);
+}
+
+/// The host of the running app.
+struct AppHost;
+
+impl GeneralHost for AppHost {
+    // TODO: F9a replaces this with the build info `app/build.rs` embeds.
+    fn build_info(&self) -> Option<BuildInfo> {
+        Some(BuildInfo {
+            version: env!("CARGO_PKG_VERSION"),
+            git_hash: "gpui",
+        })
+    }
+
+    // TODO: R8b: call `UpdateModel::check_now` here.
+    fn check_for_updates(&self, _cx: &mut App) {
+        log::warn!("Check for Updates is not connected to the update model yet");
+    }
+
+    // TODO: WW registers the welcome window. Until it does, the registry
+    // answers that the window is not registered.
+    fn show_welcome(&self, cx: &mut App) {
+        if let Err(error) = registry::open(OpenRequest::Welcome, cx) {
+            log::warn!("cannot open the welcome window: {error:?}");
+        }
+    }
+}
+
+/// The host the next General page is built with. Without one, the page
+/// uses [`AppHost`].
+struct Wiring(Rc<dyn GeneralHost>);
+
+impl Global for Wiring {}
+
+fn wiring(cx: &App) -> Rc<dyn GeneralHost> {
+    cx.try_global::<Wiring>()
+        .map_or_else(|| Rc::new(AppHost) as Rc<dyn GeneralHost>, |w| w.0.clone())
+}
+
+/// Connects the page to the update model, the welcome window and the
+/// build info.
+pub fn install_host(host: Rc<dyn GeneralHost>, cx: &mut App) {
+    cx.set_global(Wiring(host));
+}
+
+// =========================================================
+// The page
+// =========================================================
+
+/// Everything the page reads or calls, so a test can replace each part.
+pub struct Services {
+    pub login: Entity<LoginItemModel>,
+    pub opener: Arc<dyn Opener>,
+    pub keys: Rc<dyn KeySource>,
+    pub host: Rc<dyn GeneralHost>,
+    pub settings: Entity<SettingsModel>,
+    pub shortcuts: Entity<ShortcutsModel>,
+}
+
+impl Services {
+    /// The services of the running app. Panics before the models exist,
+    /// when no window can be open.
+    fn from_app(cx: &mut App) -> Self {
+        let platform = cx.global::<AppState>().platform.clone();
+        let main_thread =
+            MainThreadPlatform::current().unwrap_or_else(MainThreadPlatform::unsupported);
+        let login_item = platform.login_item;
+        Self {
+            login: cx.new(|cx| LoginItemModel::new(login_item, cx)),
+            opener: platform.opener,
+            keys: Rc::new(PlatformKeySource::new(
+                main_thread.key_capture,
+                main_thread.hotkeys,
+            )),
+            host: wiring(cx),
+            settings: app_state::models(cx).settings,
+            shortcuts: shortcuts::model(cx),
+        }
+    }
+}
+
+/// The General page. The window keeps its state while the page shows, so
+/// a re-render does not read the login item again.
+pub fn render(window: &mut Window, cx: &mut Context<Settings>) -> AnyElement {
+    window
+        .use_keyed_state("general-page", cx, |window, cx| {
+            General::new(Services::from_app(cx), window, cx)
+        })
+        .into_any_element()
+}
+
+pub struct General {
+    services: Services,
+    shortcut: Entity<ShortcutSection>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl General {
+    pub fn new(services: Services, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let shortcut = cx.new(|cx| {
+            ShortcutSection::new(
+                ShortcutSpec {
+                    id: "general-shortcut".into(),
+                    label: "Global shortcut".into(),
+                    settings_key: GlobalShortcut::KEY.to_owned(),
+                },
+                services.keys.clone(),
+                services.settings.clone(),
+                services.shortcuts.clone(),
+                window,
+                cx,
+            )
+        });
+        let settings = cx.observe(&services.settings, |_, _, cx| cx.notify());
+        let login = cx.observe(&services.login, |_, _, cx| cx.notify());
+        Self {
+            services,
+            shortcut,
+            _subscriptions: vec![settings, login],
+        }
+    }
+
+    /// Whether the launch-at-login switch shows on.
+    pub fn launch_at_login(&self, cx: &App) -> bool {
+        self.services.login.read(cx).shown()
+    }
+
+    /// Whether the switch takes input: not while the system answers.
+    pub fn login_ready(&self, cx: &App) -> bool {
+        self.services.login.read(cx).ready()
+    }
+
+    /// Why the last change of launch at login did not happen.
+    pub fn login_error<'a>(&self, cx: &'a App) -> Option<&'a str> {
+        self.services.login.read(cx).error()
+    }
+
+    /// The line under the emblem, such as `Build: v0.16.0 (abc1234)`.
+    pub fn build_line(&self) -> Option<String> {
+        self.services
+            .host
+            .build_info()
+            .map(|info| format!("Build: v{} ({})", info.version, info.git_hash))
+    }
+
+    fn open_website(&self) {
+        if let Err(error) = self.services.opener.open_url(WEBSITE) {
+            log::warn!("cannot open {WEBSITE}: {error}");
+        }
+    }
+
+    /// A row with one switch that writes the boolean setting `write` sets.
+    fn flag_row(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        on: bool,
+        write: fn(&mut SettingsModel, bool, &mut Context<SettingsModel>),
+    ) -> Row {
+        let settings = self.services.settings.clone();
+        let set = move |enabled: bool, cx: &mut App| {
+            settings.update(cx, |settings, cx| write(settings, enabled, cx));
+        };
+        Row::new(SharedString::from(format!("{id}-row")), label)
+            .control(selectable(
+                id,
+                Switch::new(SharedString::from(format!("{id}-switch")), on, label).on_change({
+                    let set = set.clone();
+                    move |enabled, _, cx| set(*enabled, cx)
+                }),
+            ))
+            .on_label_click(move |_, cx| set(!on, cx))
+    }
+}
+
+/// Wraps `element` so a test finds it under the debug selector `id`.
+fn selectable(id: &'static str, element: impl IntoElement) -> impl IntoElement {
+    div().debug_selector(|| id.to_owned()).child(element)
+}
+
+impl Render for General {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let palette = theme::palette(cx);
+        let page = cx.entity();
+        let settings = self.services.settings.clone();
+        let host = self.services.host.clone();
+
+        // =====================================================
+        // Startup
+        // =====================================================
+
+        let launch = self.launch_at_login(cx);
+        let ready = self.login_ready(cx);
+        let toggle_login = {
+            let login = self.services.login.clone();
+            move |enabled: bool, cx: &mut App| {
+                login.update(cx, |login, cx| login.set(enabled, cx));
+            }
+        };
+        let login_row = Row::new("general-launch-row", "Launch at login")
+            .control(selectable(
+                "general-launch-at-login",
+                Switch::new("general-launch-switch", launch, "Launch at login")
+                    .disabled(!ready)
+                    .on_change({
+                        let toggle = toggle_login.clone();
+                        move |enabled, _, cx| toggle(*enabled, cx)
+                    }),
+            ))
+            .disabled(!ready)
+            .on_label_click(move |_, cx| toggle_login(!launch, cx));
+        let startup = Section::new("general-startup")
+            .title("Startup")
+            .child(login_row)
+            .children(self.login_error(cx).map(|error| {
+                Accessible::new(Role::Alert).apply(
+                    div()
+                        .id("general-launch-error")
+                        .debug_selector(|| "general-launch-error".to_owned())
+                        .px(px(16.))
+                        .pb(px(8.))
+                        .text_size(px(12.))
+                        .text_color(palette.error)
+                        .child(error.to_owned()),
+                )
+            }));
+
+        // =====================================================
+        // Shortcut
+        // =====================================================
+
+        let shortcut = Section::new("general-shortcut-section")
+            .child(div().px(px(16.)).py(px(10.)).child(self.shortcut.clone()));
+
+        // =====================================================
+        // Updates
+        // =====================================================
+
+        // Unset counts as off: the user has not answered yet.
+        let automatic = settings.read(cx).get::<UpdatesAutomaticChecks>() == Some(true);
+        let write_automatic = {
+            let settings = settings.clone();
+            move |enabled: bool, cx: &mut App| {
+                settings.update(cx, |settings, cx| {
+                    settings.set::<UpdatesAutomaticChecks>(Some(enabled), cx);
+                });
+            }
+        };
+        let automatic_row = Row::new("general-automatic-row", "Check for updates automatically")
+            .description(PRIVACY)
+            .control(selectable(
+                "general-automatic-checks",
+                Switch::new(
+                    "general-automatic-switch",
+                    automatic,
+                    "Check for updates automatically",
+                )
+                .on_change({
+                    let write = write_automatic.clone();
+                    move |enabled, _, cx| write(*enabled, cx)
+                }),
+            ))
+            .on_label_click(move |_, cx| write_automatic(!automatic, cx));
+        let buttons = div()
+            .flex()
+            .justify_end()
+            .gap(px(8.))
+            .px(px(16.))
+            .py(px(8.))
+            .child(selectable(
+                "general-show-welcome",
+                Button::new("general-show-welcome-button", "Show Welcome")
+                    .size(ButtonSize::Small)
+                    .on_click({
+                        let host = host.clone();
+                        move |_, cx| host.show_welcome(cx)
+                    }),
+            ))
+            .child(selectable(
+                "general-check-updates",
+                Button::new("general-check-updates-button", "Check for Updates")
+                    .size(ButtonSize::Small)
+                    .on_click(move |_, cx| host.check_for_updates(cx)),
+            ));
+        let updates = Section::new("general-updates")
+            .title("Updates")
+            .child(automatic_row)
+            .child(buttons);
+
+        // =====================================================
+        // Advanced
+        // =====================================================
+
+        let control_api = settings.read(cx).get::<ControlChannelEnabled>();
+        let console = settings.read(cx).get::<DevConsoleEnabled>();
+        let advanced = Section::new("general-advanced")
+            .title("Advanced")
+            .child(self.flag_row(
+                "general-control-api",
+                "Control API",
+                control_api,
+                |settings, enabled, cx| settings.set::<ControlChannelEnabled>(enabled, cx),
+            ))
+            .child(self.flag_row(
+                "general-dev-console",
+                "Developer console",
+                console,
+                |settings, enabled, cx| settings.set::<DevConsoleEnabled>(enabled, cx),
+            ));
+
+        // =====================================================
+        // Footer
+        // =====================================================
+
+        let open_website =
+            move |_: &mut Window, cx: &mut App| page.update(cx, |page, _| page.open_website());
+        // TODO: the emblem needs a full-colour image asset in
+        // `torchsnap-ui`, since GPUI's `svg()` draws a single tone. Until
+        // it exists the link is a text button.
+        let footer = div()
+            .flex()
+            .flex_col()
+            .items_end()
+            .gap(px(4.))
+            .pt(px(8.))
+            .child(selectable(
+                "general-emblem",
+                Button::new("general-emblem-link", "torchsnap.app").on_click(open_website),
+            ))
+            .children(self.build_line().map(|line| {
+                div()
+                    .id("general-build-line")
+                    .text_size(px(11.))
+                    .text_color(palette.text_muted)
+                    .child(line)
+            }));
+
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(16.))
+            .child(
+                div()
+                    .text_size(px(20.))
+                    .line_height(px(28.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(palette.text_primary)
+                    .child("General"),
+            )
+            .child(startup)
+            .child(shortcut)
+            .child(updates)
+            .child(advanced)
+            .child(footer)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::{Cell, RefCell};
+
+    use gpui::{Modifiers, TestAppContext, VisualTestContext};
+    use serde_json::json;
+    use torchsnap_platform::fake::Fake;
+
+    use super::*;
+    use crate::models::settings::QUIET_PERIOD;
+    use crate::shell::testing::tab_order;
+    use crate::test_support::settings::{FakeSettings, settings_model};
+    use crate::test_support::shortcuts::{FakeShortcuts, shortcuts_model};
+
+    struct NoKeys;
+
+    impl KeySource for NoKeys {
+        fn physical_code(&self) -> Option<u16> {
+            None
+        }
+        fn physical_name(&self) -> Option<&'static str> {
+            None
+        }
+        fn pause_hotkeys(&self) {}
+        fn resume_hotkeys(&self) {}
+    }
+
+    struct FakeHost {
+        calls: RefCell<Vec<&'static str>>,
+        info: Cell<Option<BuildInfo>>,
+    }
+
+    impl GeneralHost for FakeHost {
+        fn build_info(&self) -> Option<BuildInfo> {
+            self.info.get()
+        }
+        fn check_for_updates(&self, _: &mut App) {
+            self.calls.borrow_mut().push("check");
+        }
+        fn show_welcome(&self, _: &mut App) {
+            self.calls.borrow_mut().push("welcome");
+        }
+    }
+
+    struct Rig {
+        /// Whether the switch took input when the page was built.
+        ready_at_start: bool,
+        page: Entity<General>,
+        fake: Fake,
+        settings: Arc<FakeSettings>,
+        host: Rc<FakeHost>,
+    }
+
+    /// The page in a window over fakes. The window has run no task yet,
+    /// so the system has not answered the login read.
+    fn rig<'a>(
+        fake: Fake,
+        stored: &[(&'static str, serde_json::Value)],
+        cx: &'a mut TestAppContext,
+    ) -> (Rig, &'a mut VisualTestContext) {
+        let settings = FakeSettings::new(stored.iter().cloned());
+        let shortcuts = FakeShortcuts::new([]);
+        let host = Rc::new(FakeHost {
+            calls: RefCell::default(),
+            info: Cell::new(Some(BuildInfo {
+                version: "0.16.0",
+                git_hash: "abc1234",
+            })),
+        });
+        let platform = fake.platform();
+        let (settings_entity, shortcuts_entity) = cx.update(|cx| {
+            (
+                settings_model(settings.clone(), cx),
+                shortcuts_model(shortcuts, cx),
+            )
+        });
+        let login_item = platform.login_item;
+        let login = cx.update(|cx| cx.new(|cx| LoginItemModel::on_test_executor(login_item, cx)));
+        let services = Services {
+            login,
+            opener: platform.opener,
+            keys: Rc::new(NoKeys),
+            host: host.clone(),
+            settings: settings_entity,
+            shortcuts: shortcuts_entity,
+        };
+        let ready_at_start = Rc::new(Cell::new(true));
+        let seen = ready_at_start.clone();
+        let (page, window) = cx.add_window_view(|window, cx| {
+            let page = General::new(services, window, cx);
+            seen.set(page.login_ready(cx));
+            page
+        });
+        (
+            Rig {
+                ready_at_start: ready_at_start.get(),
+                page,
+                fake,
+                settings,
+                host,
+            },
+            window,
+        )
+    }
+
+    impl Rig {
+        fn on(&self, cx: &mut VisualTestContext) -> bool {
+            cx.update(|_, cx| self.page.read(cx).launch_at_login(cx))
+        }
+
+        fn ready(&self, cx: &mut VisualTestContext) -> bool {
+            cx.update(|_, cx| self.page.read(cx).login_ready(cx))
+        }
+
+        fn error(&self, cx: &mut VisualTestContext) -> Option<String> {
+            cx.update(|_, cx| self.page.read(cx).login_error(cx).map(str::to_owned))
+        }
+
+        /// Asks the page for `enabled` and reports what it shows before any
+        /// task ran: whether the switch is on and whether it takes input.
+        fn change(&self, enabled: bool, cx: &mut VisualTestContext) -> (bool, bool) {
+            cx.update(|_, cx| {
+                let login = self.page.read(cx).services.login.clone();
+                login.update(cx, |login, cx| {
+                    login.set(enabled, cx);
+                    (login.shown(), login.ready())
+                })
+            })
+        }
+
+        fn set_logins(&self) -> usize {
+            self.fake
+                .calls()
+                .iter()
+                .filter(|call| call.starts_with("LoginItem::set_enabled"))
+                .count()
+        }
+    }
+
+    fn click(cx: &mut VisualTestContext, selector: &'static str) {
+        let bounds = cx.debug_bounds(selector).expect(selector);
+        cx.simulate_click(bounds.center(), Modifiers::none());
+    }
+
+    fn settle(cx: &mut VisualTestContext) {
+        cx.run_until_parked();
+        cx.executor().advance_clock(QUIET_PERIOD);
+        cx.run_until_parked();
+    }
+
+    // =========================================================
+    // Launch at login
+    // =========================================================
+
+    #[gpui::test]
+    fn the_switch_waits_for_the_system_and_then_shows_its_state(cx: &mut TestAppContext) {
+        let fake = Fake::new();
+        fake.state().login_enabled = true;
+        let (rig, cx) = rig(fake, &[], cx);
+        assert!(!rig.ready_at_start, "no input before the system answered");
+
+        cx.run_until_parked();
+
+        assert!(rig.ready(cx));
+        assert!(rig.on(cx), "the system has launch at login on");
+    }
+
+    #[gpui::test]
+    fn an_unreadable_state_shows_off_and_stays_usable(cx: &mut TestAppContext) {
+        let fake = Fake::new();
+        fake.fail("LoginItem::is_enabled");
+        let (rig, cx) = rig(fake, &[], cx);
+        cx.run_until_parked();
+        assert!(rig.ready(cx));
+        assert!(!rig.on(cx));
+
+        click(cx, "general-launch-at-login");
+        cx.run_until_parked();
+
+        assert!(rig.on(cx));
+        assert!(rig.fake.state().login_enabled);
+    }
+
+    #[gpui::test]
+    fn turning_it_on_shows_at_once_and_reaches_the_system(cx: &mut TestAppContext) {
+        let (rig, cx) = rig(Fake::new(), &[], cx);
+        cx.run_until_parked();
+
+        assert_eq!(
+            rig.change(true, cx),
+            (true, false),
+            "shown at once, and no input until the system answers"
+        );
+        cx.run_until_parked();
+
+        assert!(rig.on(cx));
+        assert!(rig.ready(cx));
+        assert!(rig.fake.state().login_enabled);
+        assert_eq!(rig.error(cx), None);
+    }
+
+    #[gpui::test]
+    fn turning_it_off_reaches_the_system(cx: &mut TestAppContext) {
+        let fake = Fake::new();
+        fake.state().login_enabled = true;
+        let (rig, cx) = rig(fake, &[], cx);
+        cx.run_until_parked();
+
+        click(cx, "general-launch-at-login");
+        cx.run_until_parked();
+
+        assert!(!rig.on(cx));
+        assert!(!rig.fake.state().login_enabled);
+    }
+
+    #[gpui::test]
+    fn a_refused_turn_on_goes_back_and_says_why(cx: &mut TestAppContext) {
+        let fake = Fake::new();
+        fake.fail("LoginItem::set_enabled");
+        let (rig, cx) = rig(fake, &[], cx);
+        cx.run_until_parked();
+
+        assert_eq!(rig.change(true, cx), (true, false));
+        cx.run_until_parked();
+
+        assert!(!rig.on(cx), "back to what the system has");
+        assert!(rig.ready(cx));
+        let error = rig.error(cx).expect("the refusal is shown");
+        assert!(
+            error.starts_with("Launch at login could not be changed"),
+            "{error}"
+        );
+        assert!(cx.debug_bounds("general-launch-error").is_some());
+    }
+
+    #[gpui::test]
+    fn a_refused_turn_off_goes_back_to_on(cx: &mut TestAppContext) {
+        let fake = Fake::new();
+        fake.state().login_enabled = true;
+        fake.fail("LoginItem::set_enabled");
+        let (rig, cx) = rig(fake, &[], cx);
+        cx.run_until_parked();
+
+        assert_eq!(rig.change(false, cx), (false, false));
+        cx.run_until_parked();
+
+        assert!(rig.on(cx));
+        assert!(rig.fake.state().login_enabled);
+    }
+
+    #[gpui::test]
+    fn the_next_change_clears_the_refusal(cx: &mut TestAppContext) {
+        let fake = Fake::new();
+        fake.fail("LoginItem::set_enabled");
+        let (rig, cx) = rig(fake, &[], cx);
+        cx.run_until_parked();
+        click(cx, "general-launch-at-login");
+        cx.run_until_parked();
+        assert!(rig.error(cx).is_some());
+
+        rig.fake.state().failing.clear();
+        click(cx, "general-launch-at-login");
+        cx.run_until_parked();
+
+        assert_eq!(rig.error(cx), None);
+        assert!(rig.on(cx));
+    }
+
+    #[gpui::test]
+    fn a_second_click_while_the_system_answers_changes_nothing(cx: &mut TestAppContext) {
+        let (rig, cx) = rig(Fake::new(), &[], cx);
+        cx.run_until_parked();
+
+        rig.change(true, cx);
+        rig.change(false, cx);
+        cx.run_until_parked();
+
+        assert_eq!(rig.set_logins(), 1);
+        assert!(rig.on(cx));
+    }
+
+    // =========================================================
+    // Settings switches
+    // =========================================================
+
+    #[gpui::test]
+    fn automatic_checks_are_off_until_the_user_answers(cx: &mut TestAppContext) {
+        let (rig, cx) = rig(Fake::new(), &[], cx);
+        cx.run_until_parked();
+
+        click(cx, "general-automatic-checks");
+        settle(cx);
+
+        assert_eq!(
+            rig.settings.stored("updates.automaticChecks"),
+            Some(json!(true))
+        );
+    }
+
+    #[gpui::test]
+    fn automatic_checks_turn_off_by_a_stored_false(cx: &mut TestAppContext) {
+        let (rig, cx) = rig(Fake::new(), &[("updates.automaticChecks", json!(true))], cx);
+        cx.run_until_parked();
+
+        click(cx, "general-automatic-checks");
+        settle(cx);
+
+        assert_eq!(
+            rig.settings.stored("updates.automaticChecks"),
+            Some(json!(false))
+        );
+    }
+
+    #[gpui::test]
+    fn the_control_api_switch_writes_its_key(cx: &mut TestAppContext) {
+        let (rig, cx) = rig(Fake::new(), &[], cx);
+        cx.run_until_parked();
+
+        click(cx, "general-control-api");
+        settle(cx);
+
+        assert_eq!(
+            rig.settings.stored("controlChannel.enabled"),
+            Some(json!(true))
+        );
+    }
+
+    #[gpui::test]
+    fn the_console_switch_writes_its_key_and_off_writes_false(cx: &mut TestAppContext) {
+        let (rig, cx) = rig(Fake::new(), &[("devConsole.enabled", json!(true))], cx);
+        cx.run_until_parked();
+
+        click(cx, "general-dev-console");
+        settle(cx);
+
+        assert_eq!(
+            rig.settings.stored("devConsole.enabled"),
+            Some(json!(false))
+        );
+    }
+
+    #[gpui::test]
+    fn a_change_from_elsewhere_reaches_the_switch(cx: &mut TestAppContext) {
+        let (rig, cx) = rig(Fake::new(), &[], cx);
+        cx.run_until_parked();
+        rig.settings
+            .foreign_change("controlChannel.enabled", json!(true));
+        cx.run_until_parked();
+
+        click(cx, "general-control-api");
+        settle(cx);
+
+        assert_eq!(
+            rig.settings.stored("controlChannel.enabled"),
+            Some(json!(false)),
+            "the click turned the shown on state off"
+        );
+    }
+
+    // =========================================================
+    // Actions and footer
+    // =========================================================
+
+    #[gpui::test]
+    fn the_buttons_call_the_host(cx: &mut TestAppContext) {
+        let (rig, cx) = rig(Fake::new(), &[], cx);
+        cx.run_until_parked();
+
+        click(cx, "general-show-welcome");
+        click(cx, "general-check-updates");
+
+        assert_eq!(*rig.host.calls.borrow(), ["welcome", "check"]);
+    }
+
+    #[gpui::test]
+    fn the_emblem_link_opens_the_website(cx: &mut TestAppContext) {
+        let (rig, cx) = rig(Fake::new(), &[], cx);
+        cx.run_until_parked();
+
+        click(cx, "general-emblem");
+
+        assert!(
+            rig.fake
+                .calls()
+                .contains(&"Opener::open_url https://torchsnap.app/".to_owned())
+        );
+    }
+
+    #[gpui::test]
+    fn a_failing_opener_is_logged_and_the_page_stays(cx: &mut TestAppContext) {
+        let fake = Fake::new();
+        fake.fail("Opener::open_url");
+        let (rig, cx) = rig(fake, &[], cx);
+        cx.run_until_parked();
+
+        click(cx, "general-emblem");
+
+        assert!(cx.debug_bounds("general-emblem").is_some());
+        assert!(
+            rig.fake
+                .calls()
+                .iter()
+                .any(|call| call.starts_with("Opener::open_url"))
+        );
+    }
+
+    #[gpui::test]
+    fn the_build_line_names_version_and_hash(cx: &mut TestAppContext) {
+        let (rig, cx) = rig(Fake::new(), &[], cx);
+        cx.run_until_parked();
+        assert_eq!(
+            cx.update(|_, cx| rig.page.read(cx).build_line()),
+            Some("Build: v0.16.0 (abc1234)".to_owned())
+        );
+    }
+
+    #[gpui::test]
+    fn without_build_info_no_line_shows(cx: &mut TestAppContext) {
+        let (rig, cx) = rig(Fake::new(), &[], cx);
+        rig.host.info.set(None);
+        cx.run_until_parked();
+        assert_eq!(cx.update(|_, cx| rig.page.read(cx).build_line()), None);
+    }
+
+    // =========================================================
+    // Tab order
+    // =========================================================
+
+    #[gpui::test]
+    fn tab_visits_every_control_in_page_order_and_shift_tab_walks_back(cx: &mut TestAppContext) {
+        let (_rig, cx) = rig(Fake::new(), &[], cx);
+        cx.run_until_parked();
+
+        let forward = tab_order(cx, true);
+        let mut backward = tab_order(cx, false);
+        backward.reverse();
+
+        // Launch at login, the shortcut recorder, automatic checks, Show
+        // Welcome, Check for Updates, Control API, Developer console, the
+        // website link.
+        assert_eq!(forward.len(), 8);
+        assert_eq!(forward, backward);
+    }
+
+    #[gpui::test]
+    fn the_launch_switch_leaves_the_tab_order_while_the_system_answers(cx: &mut TestAppContext) {
+        let (rig, cx) = rig(Fake::new(), &[], cx);
+        cx.run_until_parked();
+        rig.change(true, cx);
+        assert_eq!(tab_order(cx, true).len(), 7);
+    }
+}

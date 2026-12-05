@@ -24,7 +24,7 @@ pub fn page(
     cx: &mut Context<Settings>,
 ) -> AnyElement {
     match destination {
-        Destination::General => placeholder("General", cx),
+        Destination::General => pages::general::render(window, cx),
         Destination::Gadgets => pages::gadgets::render(window, cx),
         Destination::Appearance => placeholder("Appearance", cx),
         Destination::Frecency => placeholder("Frecency", cx),

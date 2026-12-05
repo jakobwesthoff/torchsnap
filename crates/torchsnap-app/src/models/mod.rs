@@ -8,6 +8,7 @@
 pub mod gadgets;
 pub mod install;
 pub mod launcher_session;
+pub mod login_item;
 pub mod settings;
 pub mod shortcuts;
 
