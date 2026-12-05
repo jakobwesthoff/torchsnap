@@ -23,13 +23,14 @@ use gpui::{
 
 use torchsnap_core::control::snapshot::{LauncherSnapshot, SnapshotEntry};
 
-use torchsnap_ui::assets::{HeroIconAssets, assets_dir};
+use torchsnap_ui::assets::HeroIconAssets;
 
+use crate::app_state::AppState;
 use crate::ports::launcher::{
     ActionSlot, EntryIcon, LauncherPort, PostAction, SearchHandle, SearchMessage, SourcedEntry,
 };
 use crate::shared::launcher_parts::icons::{self, IconCache, IconState};
-use crate::shared::launcher_parts::mascot;
+use crate::shared::launcher_parts::mascot::{self, MascotDirs};
 use crate::shared::launcher_parts::slots::{self, FooterState};
 use crate::shared::launcher_parts::{
     Card, LauncherFooter, LauncherMascot, ResultIcon, ResultRow, SearchRow,
@@ -595,8 +596,8 @@ impl Launcher {
 pub fn init(port: Arc<dyn LauncherPort>, cx: &mut App) {
     cx.set_global(session::LauncherSession::new(
         port,
-        Arc::new(HeroIconAssets::new(assets_dir())),
-        crate::start::repo_root(),
+        Arc::new(HeroIconAssets::new()),
+        MascotDirs::from_resources(cx.global::<AppState>().platform.resources.as_ref()),
     ));
     session::prepare_next_mascot(cx);
     registry::register_opener(
@@ -655,7 +656,7 @@ mod tests {
     use gpui::{TestAppContext, VisualTestContext};
 
     use super::*;
-    use torchsnap_ui::assets::{HeroIconAssets, assets_dir};
+    use torchsnap_platform::macos::resources::MacResources;
 
     use super::session::LauncherSession;
     use crate::ports::launcher::{Action, IconBytes, LauncherPort, SearchSink};
@@ -739,13 +740,12 @@ mod tests {
         backend: Arc<TestBackend>,
         cx: &mut TestAppContext,
     ) -> (Entity<Launcher>, &mut VisualTestContext) {
-        let crate_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         cx.update(|cx| {
             bind_keys(cx);
             cx.set_global(LauncherSession::new(
                 backend,
-                Arc::new(HeroIconAssets::new(assets_dir())),
-                crate_dir.join("../.."),
+                Arc::new(HeroIconAssets::new()),
+                MascotDirs::from_resources(&MacResources::new()),
             ));
         });
         cx.add_window_view(Launcher::new)
