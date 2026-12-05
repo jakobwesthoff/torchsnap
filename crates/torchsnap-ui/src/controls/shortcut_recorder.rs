@@ -22,6 +22,11 @@
 //! element, which takes focus for the recording and ends it when it loses
 //! focus.
 //!
+//! The recording ends at the press of the non-modifier key. That key is
+//! still down at that moment, so the interceptor stays until its key-up and
+//! swallows the key's auto-repeats, which would otherwise fire the app's
+//! binding for the combination just recorded.
+//!
 //! Combinations the system takes first (Cmd+Space, Cmd+Tab, Ctrl+Space)
 //! never arrive. The recorder sees only the modifiers, treats that as no
 //! input, and its hint promises none of them.
@@ -111,6 +116,8 @@ pub struct ShortcutRecorder {
     recorder: Recorder,
     focus: FocusHandle,
     interceptor: Option<Subscription>,
+    /// The key that committed the last recording and is still down.
+    swallowed: Option<String>,
     _blur: Subscription,
 }
 
@@ -154,6 +161,7 @@ impl ShortcutRecorder {
             recorder: Recorder::new(),
             focus,
             interceptor: None,
+            swallowed: None,
             _blur: blur,
         }
     }
@@ -252,6 +260,7 @@ impl ShortcutRecorder {
         }
         self.key_source.pause_hotkeys();
         self.announcement = None;
+        self.swallowed = None;
         self.recorder.handle(Input::Start);
         // A modifier already down when the recording starts shows at once.
         self.recorder
@@ -271,8 +280,10 @@ impl ShortcutRecorder {
             if !this.read(cx).focus.is_focused(window) {
                 return;
             }
-            cx.stop_propagation();
-            this.update(cx, |this, cx| this.on_keystroke(&event.keystroke, cx));
+            let consumed = this.update(cx, |this, cx| this.on_keystroke(&event.keystroke, cx));
+            if consumed {
+                cx.stop_propagation();
+            }
         }));
         cx.notify();
     }
@@ -280,43 +291,71 @@ impl ShortcutRecorder {
     /// Ends a recording without a result.
     pub fn cancel(&mut self, cx: &mut Context<Self>) {
         self.feed(Input::Cancel, cx);
+        self.stop_swallowing();
     }
 
-    fn on_keystroke(&mut self, keystroke: &Keystroke, cx: &mut Context<Self>) {
+    /// Lets the keys through again once the committed key is released or
+    /// the recorder lost its focus. A recording that began since keeps its
+    /// interceptor.
+    fn stop_swallowing(&mut self) {
+        self.swallowed = None;
+        if !self.is_recording() {
+            self.interceptor = None;
+        }
+    }
+
+    /// Handles a key-down while the interceptor is installed. Returns
+    /// whether the app's bindings must not see it.
+    fn on_keystroke(&mut self, keystroke: &Keystroke, cx: &mut Context<Self>) -> bool {
+        if let Some(swallowed) = &self.swallowed {
+            if *swallowed == keystroke.key {
+                return true;
+            }
+            // The key-up never came, and the person went on typing.
+            self.stop_swallowing();
+            return false;
+        }
         if keystroke.key == "escape" {
             self.feed(Input::Cancel, cx);
-            return;
+            return true;
         }
         // The keystroke carries the layout's character, so the name of the
         // physical key comes from the platform, read while the event is
         // being dispatched.
         let key = self.key_source.physical_name().map(str::to_owned);
-        self.feed(
+        let effect = self.feed(
             Input::KeyDown {
                 modifiers: modifiers(keystroke.modifiers),
                 key,
             },
             cx,
         );
+        if matches!(effect, Effect::Commit(_)) {
+            self.swallowed = Some(keystroke.key.clone());
+        }
+        true
     }
 
-    fn feed(&mut self, input: Input, cx: &mut Context<Self>) {
+    fn feed(&mut self, input: Input, cx: &mut Context<Self>) -> Effect {
         if !self.is_recording() {
-            return;
+            return Effect::None;
         }
         let effect = self.recorder.handle(input);
         if effect != Effect::None {
             // The shortcuts come back before the owner hears of the new
             // one, so registering it works against live shortcuts.
-            self.interceptor = None;
             self.key_source.resume_hotkeys();
         }
-        if let Effect::Commit(combo) = effect {
+        if effect == Effect::Cancelled {
+            self.interceptor = None;
+        }
+        if let Effect::Commit(combo) = &effect {
             let spoken = spoken_combo(&combo.caps(), &self.text.not_set);
             self.announcement = Some((self.text.committed)(&spoken).into());
             cx.emit(ShortcutRecorderEvent::Changed(combo.accelerator()));
         }
         cx.notify();
+        effect
     }
 }
 
@@ -422,7 +461,10 @@ impl Render for ShortcutRecorder {
         div()
             .id(ElementId::from(self.id.clone()))
             .track_focus(&self.focus)
-            .on_key_up(cx.listener(|this, _: &KeyUpEvent, _, cx| this.feed(Input::KeyUp, cx)))
+            .on_key_up(cx.listener(|this, _: &KeyUpEvent, _, cx| {
+                this.feed(Input::KeyUp, cx);
+                this.stop_swallowing();
+            }))
             .on_modifiers_changed(cx.listener(|this, event: &ModifiersChangedEvent, _, cx| {
                 this.feed(Input::Modifiers(modifiers(event.modifiers)), cx);
             }))
@@ -749,31 +791,63 @@ mod tests {
         assert_eq!(caps(cx, &harness), ["⌘"]);
     }
 
+    fn key_up(cx: &mut VisualTestContext, stroke: &str) {
+        cx.simulate_event(gpui::KeyUpEvent {
+            keystroke: Keystroke::parse(stroke).expect("a valid keystroke"),
+        });
+    }
+
     #[gpui::test]
-    fn a_combo_commits_on_key_up_and_resumes_the_hotkeys(cx: &mut TestAppContext) {
+    fn a_combo_commits_at_the_key_down_before_any_key_up(cx: &mut TestAppContext) {
         let (harness, cx) = harness(cx, "Control+Space");
         start(cx, &harness);
+        cx.simulate_modifiers_change(gpui::Modifiers::command());
         cx.simulate_modifiers_change(gpui::Modifiers::command_shift());
-        key_down(cx, &harness, "K", "cmd-shift-k");
-        assert_eq!(caps(cx, &harness), ["⇧", "⌘", "K"]);
+        assert_eq!(caps(cx, &harness), ["⇧", "⌘"]);
         assert!(harness.changes.borrow().is_empty());
-        cx.simulate_event(gpui::KeyUpEvent {
-            keystroke: Keystroke::parse("cmd-shift-k").expect("valid"),
-        });
-        assert_eq!(*harness.changes.borrow(), ["Shift+Super+K"]);
+
+        key_down(cx, &harness, "Space", "cmd-shift-space");
+
+        assert_eq!(*harness.changes.borrow(), ["Shift+Super+Space"]);
         assert!(!recording(cx, &harness));
         assert_eq!(*harness.keys.calls.borrow(), ["pause", "resume"]);
     }
 
     #[gpui::test]
-    fn a_withheld_key_up_commits_on_the_next_modifiers_change(cx: &mut TestAppContext) {
+    fn releasing_the_key_first_finds_the_commit_already_made(cx: &mut TestAppContext) {
+        let (harness, cx) = harness(cx, "Control+Space");
+        start(cx, &harness);
+        cx.simulate_modifiers_change(gpui::Modifiers::command_shift());
+        key_down(cx, &harness, "Space", "cmd-shift-space");
+        assert_eq!(*harness.changes.borrow(), ["Shift+Super+Space"]);
+
+        key_up(cx, "cmd-shift-space");
+        cx.simulate_modifiers_change(gpui::Modifiers::shift());
+        cx.simulate_modifiers_change(gpui::Modifiers::none());
+
+        assert_eq!(*harness.changes.borrow(), ["Shift+Super+Space"]);
+        assert_eq!(*harness.keys.calls.borrow(), ["pause", "resume"]);
+    }
+
+    #[gpui::test]
+    fn a_rejected_key_keeps_the_recording_and_the_hotkeys_paused(cx: &mut TestAppContext) {
+        let (harness, cx) = harness(cx, "Control+Space");
+        start(cx, &harness);
+        cx.simulate_modifiers_change(gpui::Modifiers::shift());
+        key_down(cx, &harness, "A", "shift-a");
+        assert!(recording(cx, &harness));
+        assert_eq!(*harness.keys.calls.borrow(), ["pause"]);
+    }
+
+    #[gpui::test]
+    fn escape_after_a_commit_changes_nothing(cx: &mut TestAppContext) {
         let (harness, cx) = harness(cx, "Control+Space");
         start(cx, &harness);
         cx.simulate_modifiers_change(gpui::Modifiers::command());
         key_down(cx, &harness, "K", "cmd-k");
-        cx.simulate_modifiers_change(gpui::Modifiers::none());
+        key_down(cx, &harness, "Escape", "escape");
         assert_eq!(*harness.changes.borrow(), ["Super+K"]);
-        assert!(!recording(cx, &harness));
+        assert_eq!(*harness.keys.calls.borrow(), ["pause", "resume"]);
     }
 
     #[gpui::test]
@@ -909,5 +983,50 @@ mod tests {
         });
         cx.simulate_keystrokes("cmd-k");
         assert_eq!(fired.get(), 2, "the binding works again afterwards");
+    }
+
+    #[gpui::test]
+    fn the_committed_key_is_swallowed_until_it_is_released(cx: &mut TestAppContext) {
+        let fired = Rc::new(Cell::new(0));
+        cx.update(|cx| cx.bind_keys([gpui::KeyBinding::new("cmd-k", Fired, None)]));
+        let (harness, cx) = harness(cx, "Control+Space");
+        let count = fired.clone();
+        cx.update(|_, cx| {
+            cx.on_action(move |_: &Fired, _| count.set(count.get() + 1));
+        });
+        start(cx, &harness);
+        cx.simulate_modifiers_change(gpui::Modifiers::command());
+        key_down(cx, &harness, "K", "cmd-k");
+        assert_eq!(*harness.changes.borrow(), ["Super+K"]);
+
+        // The key is still down: its auto-repeats must not reach the app.
+        cx.simulate_event(KeyDownEvent {
+            keystroke: Keystroke::parse("cmd-k").expect("valid"),
+            is_held: true,
+            prefer_character_input: false,
+        });
+        assert_eq!(fired.get(), 0, "a repeat of the committed key is swallowed");
+        assert_eq!(harness.changes.borrow().len(), 1);
+
+        key_up(cx, "cmd-k");
+        cx.simulate_keystrokes("cmd-k");
+        assert_eq!(fired.get(), 1, "the binding works again after the release");
+    }
+
+    #[gpui::test]
+    fn another_key_after_a_commit_ends_the_swallowing(cx: &mut TestAppContext) {
+        let fired = Rc::new(Cell::new(0));
+        cx.update(|cx| cx.bind_keys([gpui::KeyBinding::new("cmd-j", Fired, None)]));
+        let (harness, cx) = harness(cx, "Control+Space");
+        let count = fired.clone();
+        cx.update(|_, cx| {
+            cx.on_action(move |_: &Fired, _| count.set(count.get() + 1));
+        });
+        start(cx, &harness);
+        cx.simulate_modifiers_change(gpui::Modifiers::command());
+        key_down(cx, &harness, "K", "cmd-k");
+        // The key-up of K never arrives, and the person goes on to Cmd+J.
+        cx.simulate_keystrokes("cmd-j");
+        assert_eq!(fired.get(), 1);
     }
 }

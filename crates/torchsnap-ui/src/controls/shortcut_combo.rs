@@ -36,9 +36,6 @@ pub enum State {
         key: Option<String>,
         rejected: bool,
     },
-    /// A complete combination is down and waits for its key-up or the next
-    /// modifiers change.
-    Holding(Combo),
 }
 
 /// What reaches the recorder, in terms free of any event type.
@@ -59,7 +56,8 @@ pub enum Input {
 }
 
 /// What the owner of the recorder does next. The state is `Idle` again
-/// after either of the two.
+/// after either of the two. A combination commits at the press of its
+/// non-modifier key, as the shortcut fields of System Settings do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Effect {
     None,
@@ -103,10 +101,6 @@ impl Recorder {
                 *held = now;
                 Effect::None
             }
-            // The key-up of a key pressed with Cmd held may never come, so
-            // the next modifiers change ends the combination as well.
-            (State::Holding(_), Input::Modifiers(_) | Input::KeyUp) => self.finish_holding(),
-
             (State::Recording { key, .. }, Input::KeyUp) => {
                 *key = None;
                 Effect::None
@@ -121,27 +115,15 @@ impl Recorder {
         }
     }
 
-    fn finish_holding(&mut self) -> Effect {
-        match std::mem::replace(&mut self.state, State::Idle) {
-            State::Holding(combo) => Effect::Commit(combo),
-            other => {
-                self.state = other;
-                Effect::None
-            }
-        }
-    }
-
     fn key_down(&mut self, modifiers: Modifiers, key: Option<String>) -> Effect {
         let complete = key
             .clone()
             .map(|key| Combo { modifiers, key })
             .filter(Combo::is_complete);
         if let Some(combo) = complete {
-            self.state = State::Holding(combo);
-            return Effect::None;
+            self.state = State::Idle;
+            return Effect::Commit(combo);
         }
-        // An incomplete key leaves a combination already held alone: the
-        // person may be mid-chord.
         if let State::Recording {
             held,
             key: shown,
@@ -160,7 +142,6 @@ impl Recorder {
         match &self.state {
             State::Idle => Vec::new(),
             State::Recording { held, key, .. } => caps(*held, key.as_deref()),
-            State::Holding(combo) => combo.caps(),
         }
     }
 
@@ -193,11 +174,6 @@ mod tests {
     const CTRL: Modifiers = Modifiers::CONTROL;
     const SHIFT: Modifiers = Modifiers::SHIFT;
     const CMD: Modifiers = Modifiers::COMMAND;
-    const CTRL_ALT: Modifiers = Modifiers {
-        control: true,
-        alt: true,
-        ..NONE
-    };
     const CMD_SHIFT: Modifiers = Modifiers {
         command: true,
         shift: true,
@@ -297,59 +273,32 @@ mod tests {
     }
 
     #[test]
-    fn a_complete_key_down_waits_for_its_release() {
+    fn a_complete_key_down_commits_at_once() {
         let mut recorder = recording();
-        assert_eq!(recorder.handle(Input::Modifiers(CMD)), Effect::None);
-        assert_eq!(recorder.handle(key_down(CMD, "K")), Effect::None);
-        assert_eq!(recorder.state(), &State::Holding(combo(CMD, "K")));
-        assert_eq!(recorder.preview_caps(), ["⌘", "K"]);
-    }
-
-    #[test]
-    fn key_up_commits_a_complete_combo() {
-        let mut recorder = recording();
-        recorder.handle(key_down(CTRL_ALT, "Space"));
+        assert_eq!(recorder.handle(Input::Modifiers(CMD_SHIFT)), Effect::None);
         assert_eq!(
-            recorder.handle(Input::KeyUp),
-            Effect::Commit(combo(CTRL_ALT, "Space"))
-        );
-        assert!(!recorder.is_recording());
-    }
-
-    #[test]
-    fn a_function_key_alone_commits_on_key_up() {
-        let mut recorder = recording();
-        recorder.handle(key_down(NONE, "F5"));
-        assert_eq!(
-            recorder.handle(Input::KeyUp),
-            Effect::Commit(combo(NONE, "F5"))
-        );
-    }
-
-    #[test]
-    fn the_next_modifiers_change_commits_when_the_key_up_is_withheld() {
-        // macOS may not deliver the key-up of a key pressed with Cmd held;
-        // releasing Cmd then commits.
-        let mut recorder = recording();
-        recorder.handle(Input::Modifiers(CMD_SHIFT));
-        recorder.handle(key_down(CMD_SHIFT, "Space"));
-        assert_eq!(
-            recorder.handle(Input::Modifiers(CMD)),
+            recorder.handle(key_down(CMD_SHIFT, "Space")),
             Effect::Commit(combo(CMD_SHIFT, "Space"))
         );
         assert!(!recorder.is_recording());
     }
 
     #[test]
-    fn the_first_of_key_up_and_modifiers_change_wins() {
+    fn a_function_key_alone_commits_on_key_down() {
+        let mut recorder = recording();
+        assert_eq!(
+            recorder.handle(key_down(NONE, "F5")),
+            Effect::Commit(combo(NONE, "F5"))
+        );
+    }
+
+    #[test]
+    fn the_key_up_and_modifier_release_after_a_commit_reach_an_idle_recorder() {
         let mut recorder = recording();
         recorder.handle(key_down(CMD, "K"));
-        assert_eq!(
-            recorder.handle(Input::KeyUp),
-            Effect::Commit(combo(CMD, "K"))
-        );
-        // The Cmd release that follows reaches an idle recorder.
+        assert_eq!(recorder.handle(Input::KeyUp), Effect::None);
         assert_eq!(recorder.handle(Input::Modifiers(NONE)), Effect::None);
+        assert_eq!(recorder.state(), &State::Idle);
     }
 
     #[test]
@@ -405,33 +354,9 @@ mod tests {
         let mut recorder = recording();
         recorder.handle(key_down(SHIFT, "A"));
         recorder.handle(Input::KeyUp);
-        recorder.handle(key_down(CMD, "K"));
         assert_eq!(
-            recorder.handle(Input::KeyUp),
+            recorder.handle(key_down(CMD, "K")),
             Effect::Commit(combo(CMD, "K"))
-        );
-    }
-
-    #[test]
-    fn a_rejected_key_while_holding_keeps_the_complete_combo() {
-        let mut recorder = recording();
-        recorder.handle(key_down(CMD, "K"));
-        assert_eq!(recorder.handle(key_down(NONE, "B")), Effect::None);
-        assert_eq!(recorder.state(), &State::Holding(combo(CMD, "K")));
-        assert_eq!(
-            recorder.handle(Input::KeyUp),
-            Effect::Commit(combo(CMD, "K"))
-        );
-    }
-
-    #[test]
-    fn a_later_complete_key_replaces_the_one_held() {
-        let mut recorder = recording();
-        recorder.handle(key_down(CMD, "K"));
-        recorder.handle(key_down(CMD, "L"));
-        assert_eq!(
-            recorder.handle(Input::KeyUp),
-            Effect::Commit(combo(CMD, "L"))
         );
     }
 
@@ -441,14 +366,6 @@ mod tests {
         recorder.handle(Input::Modifiers(CMD));
         assert_eq!(recorder.handle(Input::Cancel), Effect::Cancelled);
         assert_eq!(recorder.state(), &State::Idle);
-    }
-
-    #[test]
-    fn cancel_drops_a_held_combo() {
-        let mut recorder = recording();
-        recorder.handle(key_down(CMD, "K"));
-        assert_eq!(recorder.handle(Input::Cancel), Effect::Cancelled);
-        assert_eq!(recorder.handle(Input::KeyUp), Effect::None);
     }
 
     #[test]

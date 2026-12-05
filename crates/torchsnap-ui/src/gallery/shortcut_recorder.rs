@@ -23,7 +23,6 @@ pub const STORIES: &[Story] = &[
     Story::new(GROUP, "disabled", disabled),
     Story::new(GROUP, "recording waiting", recording_waiting),
     Story::new(GROUP, "recording modifiers", recording_modifiers),
-    Story::new(GROUP, "recording complete", recording_complete),
     Story::new(GROUP, "recording rejected", recording_rejected),
 ];
 
@@ -111,18 +110,6 @@ fn recording_modifiers(window: &mut Window, cx: &mut App) -> AnyElement {
     })
 }
 
-fn recording_complete(window: &mut Window, cx: &mut App) -> AnyElement {
-    story("complete", window, cx, |recorder| {
-        recorder.staged([
-            Input::Start,
-            Input::KeyDown {
-                modifiers: COMMAND,
-                key: Some("K".to_owned()),
-            },
-        ])
-    })
-}
-
 fn recording_rejected(window: &mut Window, cx: &mut App) -> AnyElement {
     story("rejected", window, cx, |recorder| {
         recorder.staged([
@@ -142,12 +129,11 @@ mod tests {
     use super::*;
     use crate::gallery::Gallery;
 
-    const SELECTORS: [&str; 6] = [
+    const SELECTORS: [&str; 5] = [
         "story-ShortcutRecorder-idle",
         "story-ShortcutRecorder-disabled",
         "story-ShortcutRecorder-recording waiting",
         "story-ShortcutRecorder-recording modifiers",
-        "story-ShortcutRecorder-recording complete",
         "story-ShortcutRecorder-recording rejected",
     ];
 
@@ -178,7 +164,7 @@ mod tests {
         let (_, cx) = cx.add_window_view(|window, cx| Gallery::new(STORIES.to_vec(), window, cx));
         let idle = height(cx, SELECTORS[0]);
         let waiting = height(cx, SELECTORS[2]);
-        let rejected = height(cx, SELECTORS[5]);
+        let rejected = height(cx, SELECTORS[4]);
         assert!(waiting > idle, "{waiting} is not above {idle}");
         // The rejection hint is longer, so it may wrap to a second line.
         assert!(rejected >= waiting);
