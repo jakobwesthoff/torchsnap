@@ -177,11 +177,15 @@ fn available_view(
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(SharedString::from(section.heading.clone())),
             )
-            .child(MarkdownView::new(
-                ("update-notes", index),
-                section.document.clone(),
-                move |url, _, cx| open_url(&opener, url, cx),
-            ))
+            .child(
+                MarkdownView::new(
+                    ("update-notes", index),
+                    section.document.clone(),
+                    move |url, _, cx| open_url(&opener, url, cx),
+                )
+                .aria_label(section.heading.clone())
+                .scroll(&window.notes_scroll),
+            )
     });
 
     div()

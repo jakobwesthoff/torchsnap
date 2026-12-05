@@ -52,6 +52,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In the GPUI build the settings page and the update window's release
   notes are named scroll areas, and the options of an open select list
   know their place ("2 of 4") for assistive technology.
+- Links in the release notes of the GPUI update window are keyboard
+  reachable: each is a Tab stop in reading order, Enter or Space opens it,
+  the focused link is tinted and the notes scroll to it. Assistive
+  technology reads each link by its text, and each version's notes as a
+  document named by the version.
 
 ### Fixed
 
