@@ -9,15 +9,27 @@ tags: [gpui-rewrite, testing]
 
 The type-scale rule in `crates/torchsnap-architecture/tests/architecture/sizes.rs`
 (added with the ui middle layer, 2026-11-25) allows no raw
-`text_size(px(N))` in the app windows and the ui crate. A size that comes
-from a named constant passes unseen: `ROW_TEXT_SIZE`, `ADDRESS_TEXT_SIZE`
-and `px(size)` in the install modal's `identity_block` (found by the
-agent of that item; check each again before work).
+`text_size(px(N))` in the app windows and the ui crate. The constants half
+is done: `90d5a98ec` moved the host's raw text sizes (`ROW_TEXT_SIZE`,
+`ADDRESS_TEXT_SIZE` and the like) onto the type scale, and `2afb92c61`
+makes the rule refuse constants named `*RADIUS`, `*HEIGHT` or `*SIZE` that
+hold a number, with planted tests (`sizes.rs`, around line 521). A size
+that arrives through a parameter or a variable still passes unseen:
+
+- `identity_block` in `crates/torchsnap-app/src/windows/settings/install/modal.rs`
+  (around lines 229-231): `text_size(size)` and `line_height(size + px(4.))`,
+  where `size` comes from `metrics.text(step).size`.
+- `crates/torchsnap-ui/src/icon.rs` (around line 115) and
+  `crates/torchsnap-ui/src/primitive/icon.rs` (around line 81):
+  `text_size(px(emoji_font))` and `text_size(px(style::emoji_size(..)))`.
+
+Check each again before work.
 
 ## Goal
 
-Move those texts onto steps of the type scale (`Label`, the kit's `TextSize`), and
-extend the rule so that a text size from a constant or a parameter is
-caught as well, with a planted test for each form.
+Extend the rule so that a text size from a parameter or a variable is
+caught as well, with a planted test for the parameter form (none exists
+yet), and decide for each site above whether it moves onto a step of the
+type scale (`Label`, the kit's `TextSize`) or stays as a named exception.
 
 Jakob agreed to the todo on 2026-11-25 (asqr 01M88ZFENNXC4FTJ1MHG5MH9XY).

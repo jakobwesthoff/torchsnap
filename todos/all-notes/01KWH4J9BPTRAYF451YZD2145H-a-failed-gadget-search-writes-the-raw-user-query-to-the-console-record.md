@@ -14,11 +14,11 @@ The first version of this todo covered the per-keystroke search span of the Taur
 
 ## Problem
 
-Read in the code on 2026-11-16, not reproduced. `WasmGadgetInstance::search` (`crates/torchsnap-core/src/wasm/runtime/instance.rs`) starts an operation with `op.field("query", query)`. It discards the operation on success and on a superseded search, so those write nothing (`a_successful_search_writes_no_record_and_a_task_writes_one_with_its_name` in `crates/torchsnap-core/src/wasm/runtime/mod.rs`, and `docs/api/logging-system.md`: "A successful search writes no record"). On an error it ends with `op.fail(format!("{} failed to answer a search", ...), &error)`. That Error record, target `gadget.search`, carries the query in its fields. Rechecked on R3's branch `rw-r3async` (2026-11-20).
+Read in the code on 2026-11-16, not reproduced. `WasmGadgetInstance::search` (`crates/torchsnap-gadget-runtime/src/runtime/instance.rs`) starts an operation with `op.field("query", query)`. It discards the operation on success and on a superseded search, so those write nothing (`a_successful_search_writes_no_record_and_a_task_writes_one_with_its_name` in `crates/torchsnap-gadget-runtime/src/runtime/mod.rs`, and `docs/api/logging-system.md`: "A successful search writes no record"). On an error it ends with `op.fail(format!("{} failed to answer a search", ...), &error)`. That Error record, target `gadget.search`, carries the query in its fields. Rechecked on R3's branch `rw-r3async` (2026-11-20).
 
-Two parts of the original finding are fixed since `ec4515ea`: the message no longer quotes the query, and the log file never sees it, since `query` is one of the hidden field names (`is_hidden` in `crates/torchsnap-core/src/console/file_fields.rs`) whose value the file gets as `<hidden>`. The console ring still keeps the field's text.
+Two parts of the original finding are fixed since `ec4515ea`: the message no longer quotes the query, and the log file never sees it, since `query` is one of the hidden field names (`is_hidden` in `crates/torchsnap-console/src/file_fields.rs`) whose value the file gets as `<hidden>`. The console ring still keeps the field's text.
 
-Checked and without the query: the other host records of `gadget.search` (the dropped `CustomUI` and `InlineUI` warnings in `crates/torchsnap-core/src/gadget_host.rs`, the asset-icon warnings in `crates/torchsnap-core/src/wasm/bridge.rs`), the `log` crate calls in core, and the log file, which hides the `query` field as above.
+Checked and without the query: the other host records of `gadget.search` (the dropped `CustomUI` and `InlineUI` warnings in `crates/torchsnap-gadget-host/src/lib.rs`, the asset-icon warnings in `crates/torchsnap-gadget-runtime/src/bridge.rs`), the `log` crate calls in core, and the log file, which hides the `query` field as above.
 
 ## Impact
 

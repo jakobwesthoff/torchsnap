@@ -8,7 +8,7 @@ tags: [api-design]
 ---
 # Control API deviates from JSON-RPC 2.0 in three ways
 
-`docs/control-api.md` says the Control API "uses JSON-RPC 2.0" and links the spec. `process_request` in `crates/torchsnap-core/src/control/mod.rs` diverges from the spec in three ways. None of them matter for the shipped `socat` examples, but generic JSON-RPC client libraries commonly use notifications and batches, so they can mis-parse or fail against the server.
+`docs/control-api.md` says the Control API "uses JSON-RPC 2.0" and links the spec. `process_request` in `crates/torchsnap-control/src/lib.rs` diverges from the spec in three ways. None of them matter for the shipped `socat` examples, but generic JSON-RPC client libraries commonly use notifications and batches, so they can mis-parse or fail against the server.
 
 ## Problem
 

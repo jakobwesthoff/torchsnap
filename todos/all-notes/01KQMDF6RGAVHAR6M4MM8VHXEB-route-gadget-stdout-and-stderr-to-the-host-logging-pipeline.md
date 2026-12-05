@@ -16,7 +16,7 @@ Replace `WasiCtxBuilder::inherit_stdout()` and `inherit_stderr()` with a sink of
 
 ## Location
 
-`crates/torchsnap-core/src/wasm/runtime/engine.rs`: `WasmRuntime::instantiate`, the `WasiCtxBuilder` block.
+`crates/torchsnap-gadget-runtime/src/runtime/engine.rs`: `WasmRuntime::instantiate`, the `WasiCtxBuilder` block.
 
 ## Considerations
 

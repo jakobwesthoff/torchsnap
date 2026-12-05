@@ -5,11 +5,11 @@ component: backend
 ---
 # Edited SQL migrations are silently never re-applied
 
-Editing an already-applied migration file changes nothing for existing databases, and no error or warning surfaces. `SqlStorage::open` in `crates/torchsnap-core/src/storage/sql_storage.rs` tracks progress only through SQLite's `user_version`, so the edited SQL never runs. This hits gadget authors hardest, whose `[storage.sql]` migrations are plain files, and it can leave existing and fresh databases with different schemas. Read in the code, not reproduced.
+Editing an already-applied migration file changes nothing for existing databases, and no error or warning surfaces. `SqlStorage::open` in `crates/torchsnap-storage/src/sql_storage.rs` tracks progress only through SQLite's `user_version`, so the edited SQL never runs. This hits gadget authors hardest, whose `[storage.sql]` migrations are plain files, and it can leave existing and fresh databases with different schemas. Read in the code, not reproduced.
 
 ## Problem
 `SqlStorage::open` applies migrations via `rusqlite_migration`
-(`SqlStorage::open_with` in `crates/torchsnap-core/src/storage/sql_storage.rs`,
+(`SqlStorage::open_with` in `crates/torchsnap-storage/src/sql_storage.rs`,
 the `Migrations::new` and `to_latest` calls; checked 2026-11-20), which tracks
 progress solely through SQLite's `user_version` counter. It
 stores no checksum of applied migration text. Consequently,

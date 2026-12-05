@@ -8,11 +8,11 @@ tags: [security]
 ---
 # Decide the control socket's Linux location and the control API's authentication
 
-The control server in `crates/torchsnap-core/src/control/mod.rs` binds its socket in a private `.control-<pid>.tmp/` directory next to `control.sock` and renames it into place. Two decisions stay open: whether the socket moves to `$XDG_RUNTIME_DIR` on Linux, and whether the uid check stays enough once the control API gets execute-class methods.
+The control server in `crates/torchsnap-control/src/lib.rs` binds its socket in a private `.control-<pid>.tmp/` directory next to `control.sock` and renames it into place. Two decisions stay open: whether the socket moves to `$XDG_RUNTIME_DIR` on Linux, and whether the uid check stays enough once the control API gets execute-class methods.
 
 ## Linux socket location
 
-On Linux `~/.local/share/app.torchsnap` is 0755 (`create_dir_all` under umask 022), and whether `~` is 0700, 0750 or 0755 depends on the distro. `$XDG_RUNTIME_DIR` (0700 tmpfs, per session, cleaned at logout) is the usual place for such a socket. Moving it changes the documented client contract (`docs/control-api.md`, the user docs, the `info` method's `socketPath`). Only relevant once the GPUI build targets Linux; `torchsnap-platform` has a macOS backend only.
+On Linux `~/.local/share/app.torchsnap` is 0755 (`create_dir_all` under umask 022), and whether `~` is 0700, 0750 or 0755 depends on the distro. `$XDG_RUNTIME_DIR` (0700 tmpfs, per session, cleaned at logout) is the usual place for such a socket. Moving it changes the documented client contract (`docs/control-api.md`, the user docs, the `info` method's `socket_path`). Only relevant once the GPUI build targets Linux; `torchsnap-platform` has a macOS backend only.
 
 ## Already in place
 

@@ -5,7 +5,7 @@ component: gadget-host
 ---
 # Split the GadgetHost god object into its five responsibilities
 
-`GadgetHost` in `crates/torchsnap-core/src/gadget_host.rs` holds five conceptually independent responsibilities in one struct. The capability refactor removed the AppHandle/GadgetContext FIXME from `enable()`, but the decomposition itself has not started.
+`GadgetHost` in `crates/torchsnap-gadget-host/src/lib.rs` holds five conceptually independent responsibilities in one struct. The capability refactor removed the AppHandle/GadgetContext FIXME from `enable()`, but the decomposition itself has not started.
 
 ## Problem
 
@@ -36,14 +36,14 @@ removed. `AppHandle` no longer appears in the `Gadget` trait.
 The core decomposition has barely started. Some pieces of item 4 moved
 since: `GadgetSlot::submit` owns each gadget's change queue,
 `route_setting_key` and `deliver_setting_change` route a settings key to
-its slot, and `EnableFailures` lives in `crates/torchsnap-core/src/gadget_status.rs`.
+its slot, and `EnableFailures` lives in `crates/torchsnap-host-api/src/gadget_status.rs`.
 These are free functions and a helper type, not the extraction below.
 
 Step R3 of the GPUI rewrite (branch `rw-r3async`, 2026-11-20) grew the
-struct further: `gadget_host.rs` went from about 5 300 to 6 900 lines.
+struct further: `gadget_host.rs` went from about 5 300 to 6 900 lines (it is now `crates/torchsnap-gadget-host/src/lib.rs`, 3 084 lines after the crate split).
 New fields hold crash and problem notes and the status announcer
-(`CrashNotes`, `ProblemNotes`, `StatusAnnouncer` in `gadget_status.rs`)
-and the search refresh (`RefreshHub` in `search_refresh.rs`, driven by
+(`CrashNotes`, `ProblemNotes`, `StatusAnnouncer` in `crates/torchsnap-host-api/src/gadget_status.rs`)
+and the search refresh (`RefreshHub` in `crates/torchsnap-gadget-host/src/search_refresh.rs`, driven by
 `GadgetHost::refresh_run`); prefix routing gained an owner table
 (`prefix_owners`). Status reporting and refresh are candidates for their
 own types in the same split.
@@ -59,5 +59,5 @@ own types in the same split.
 
 ## Affected files
 
-- `crates/torchsnap-core/src/gadget_host.rs`
-- `crates/torchsnap-core/src/settings/dispatch.rs` (`spawn_settings_dispatch`, the settings-changed dispatch) and `crates/torchsnap-app/src/adapters/core.rs` (initialization)
+- `crates/torchsnap-gadget-host/src/lib.rs`
+- `crates/torchsnap-gadget-host/src/settings_dispatch.rs` (`spawn_settings_dispatch`, the settings-changed dispatch) and `crates/torchsnap-app/src/adapters/core.rs` (initialization)

@@ -21,7 +21,7 @@ A switch per mascot group in the settings. The 23 groups and their
 `mascot-groups.json` from torchsnap-mascot (ADR 0058), which
 `parse_groups` in `crates/torchsnap-core/src/mascot/pools.rs` reads; the
 labels and descriptions were written for this page. No per-group settings
-key exists yet (`crates/torchsnap-core/src/settings/keys.rs`) and the
+key exists yet (`crates/torchsnap-settings/src/keys.rs`) and the
 Appearance page (`crates/torchsnap-app/src/windows/settings/pages/host_pages.rs`)
 has no group switches.
 
@@ -44,7 +44,7 @@ has no group switches.
   is data (ADR 0077), so a list of 23 switches is a page definition, not
   a window to build.
 - Storage: suggested is one list setting of the switched-off groups
-  (for example `disabledMascotGroups`, a typed key with default `[]`), so
+  (for example `disabled_mascot_groups`, a typed key with default `[]`), so
   a group added by a later export is on by default and a removed group's
   id is ignored. Settings values are JSON values, so a list works.
 - The last switch needs no special handling. Decided for the selection

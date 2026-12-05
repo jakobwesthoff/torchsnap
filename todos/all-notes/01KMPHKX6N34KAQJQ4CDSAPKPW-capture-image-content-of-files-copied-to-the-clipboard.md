@@ -9,7 +9,7 @@ When an image file (PNG, JPEG and so on) is copied in Finder, macOS puts the fil
 
 ## Current behaviour
 
-Checked at base `93d8336a` on 2026-11-20. `extract_all_formats` (`crates/torchsnap-core/src/gadgets/clipboard/formats.rs`) reads every format in `KNOWN_FORMATS` that is present, so a Finder copy stores `files` (the paths as JSON) and `image` (the PNG of the file-type icon) side by side. The earlier rule that skipped the image when files were present (`f578c795`) was replaced by this format-agnostic capture in `68cfe7fe`, which keeps paste-back faithful: pasting the entry restores both formats as Finder offered them. `display_text` and `primary_format_from_csv` rank `files` above `image`, so the list row names the files.
+Checked at base `93d8336a` on 2026-11-20. `extract_all_formats` (`crates/torchsnap-builtin-gadgets/src/clipboard/formats.rs`) reads every format in `KNOWN_FORMATS` that is present, so a Finder copy stores `files` (the paths as JSON) and `image` (the PNG of the file-type icon) side by side. The earlier rule that skipped the image when files were present (`f578c795`) was replaced by this format-agnostic capture in `68cfe7fe`, which keeps paste-back faithful: pasting the entry restores both formats as Finder offered them. `display_text` and `primary_format_from_csv` rank `files` above `image`, so the list row names the files.
 
 ## Proposal
 

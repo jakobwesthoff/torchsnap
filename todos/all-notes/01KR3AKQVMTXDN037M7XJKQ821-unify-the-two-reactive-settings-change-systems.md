@@ -9,7 +9,7 @@ Settings changes reach subscribers through two separate reactive systems with di
 
 ## Problem
 
-Settings changes flow through two separate reactive pathways, both fed by one dispatch thread (`spawn_settings_dispatch` in `crates/torchsnap-core/src/settings/dispatch.rs`):
+Settings changes flow through two separate reactive pathways, both fed by one dispatch thread (`spawn_settings_dispatch` in `crates/torchsnap-gadget-host/src/settings_dispatch.rs`):
 
 1. **`SettingsNotifier` + `SettingsWatch<T>`**: tokio `watch`
    channels for non-gadget subsystems (FrecencyStore,
@@ -46,14 +46,14 @@ host.handle_setting_changed(key, value);  // path 2
 ## What step R3 adds (branch `rw-r3async`)
 
 Each gadget slot's `CoalescingDispatcher<SlotChange>` carries three
-kinds of change (`SlotChange` in `crates/torchsnap-core/src/gadget_host.rs`):
+kinds of change (`SlotChange` in `crates/torchsnap-gadget-host/src/lib.rs`):
 the first `Start`, the host-managed `enabled.<id>` switch and the
 gadget's own `Setting(key)`. With R3 a WASM gadget's
 `setting_changed` no longer calls the guest: `WasmGadgetBridge`
-(`crates/torchsnap-core/src/wasm/bridge.rs`) queues a
+(`crates/torchsnap-gadget-runtime/src/bridge.rs`) queues a
 `setting` event on the gadget's lane, and the lane coalesces again per
 key, keeping the newest value
-(`crates/torchsnap-core/src/wasm/runtime/lane.rs`, test
+(`crates/torchsnap-gadget-runtime/src/runtime/lane.rs`, test
 `setting_changes_coalesce_per_key_keeping_the_newest_value`). For WASM
 gadgets a setting change therefore passes two coalescing layers. Native
 gadgets still take the change from the dispatcher directly.
@@ -74,7 +74,7 @@ becomes unnecessary.
 
 ## Affected files
 
-- `crates/torchsnap-core/src/settings/notifier.rs`
-- `crates/torchsnap-core/src/settings/coalescing_dispatcher.rs`
-- `crates/torchsnap-core/src/settings/dispatch.rs` (the routing)
-- `crates/torchsnap-core/src/gadget_host.rs` (`GadgetHost::handle_setting_changed`, the settings dispatch path)
+- `crates/torchsnap-settings/src/notifier.rs`
+- `crates/torchsnap-settings/src/coalescing_dispatcher.rs`
+- `crates/torchsnap-gadget-host/src/settings_dispatch.rs` (the routing)
+- `crates/torchsnap-gadget-host/src/lib.rs` (`GadgetHost::handle_setting_changed`, the settings dispatch path)

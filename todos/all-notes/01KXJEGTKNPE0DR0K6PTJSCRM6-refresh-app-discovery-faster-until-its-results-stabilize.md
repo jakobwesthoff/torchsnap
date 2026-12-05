@@ -32,7 +32,7 @@ as core's `AppDiscovery::discover` through
 `/Applications/`-path filter, an embedded-helper filter and `Info.plist`
 parsing). The app-launcher
 gadget runs it once at startup (`enable()` in
-`crates/torchsnap-core/src/gadgets/app_launcher.rs`) and afterwards at most every
+`crates/torchsnap-builtin-gadgets/src/app_launcher.rs`) and afterwards at most every
 `REFRESH_INTERVAL_SECS = 300` (`app_launcher.rs`). It is triggered
 lazily from `entries()` during searches
 (`maybe_trigger_background_refresh` in `app_launcher.rs`).
@@ -84,7 +84,7 @@ app identities is equally cheap and actually correct.
 
 ## Implementation plan (proposed)
 
-All changes are confined to `crates/torchsnap-core/src/gadgets/app_launcher.rs`. The
+All changes are confined to `crates/torchsnap-builtin-gadgets/src/app_launcher.rs`. The
 `AppDiscovery` trait and the mdfind backend stay untouched.
 
 ### 1. Constants
@@ -229,7 +229,7 @@ already answers a scripted sequence of results and is injected through
 
 ## Documentation updates (part of the implementation)
 
-- Module header of `crates/torchsnap-core/src/gadgets/app_launcher.rs` (it
+- Module header of `crates/torchsnap-builtin-gadgets/src/app_launcher.rs` (it
   currently documents the flat 5-minute refresh). Describe the two
   cadences, the stability criterion, and the cleanup-only-when-stable rule.
 - CHANGELOG entry.

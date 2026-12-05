@@ -48,4 +48,4 @@ if let Some(macro_name) = schedule.strip_prefix('@') {
 }
 ```
 
-Add tests `at_daily_rejected_with_hint` and `at_hourly_rejected_with_hint` covering the alias path. The existing `quartz_macro_at_daily_rejected` test already verifies that `@daily` fails. This change only makes the message more useful. The manifest error texts are pinned in `crates/torchsnap-core/src/wasm/manifest/error_texts.rs`; the new text gets a case there.
+Add tests `at_daily_rejected_with_hint` and `at_hourly_rejected_with_hint` covering the alias path. The existing `quartz_macro_at_daily_rejected` test already verifies that `@daily` fails. This change only makes the message more useful. The manifest error texts are pinned in `crates/torchsnap-gadget-host/src/error_texts.rs`; the new text gets a case there.

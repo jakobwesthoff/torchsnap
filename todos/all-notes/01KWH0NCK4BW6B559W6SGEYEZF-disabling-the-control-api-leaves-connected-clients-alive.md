@@ -9,7 +9,7 @@ Turning the Control API off in Settings closes the listening socket, but clients
 
 ## Problem
 
-Read in the code (checked again 2026-11-20). `ControlServer::stop` in `crates/torchsnap-core/src/control/mod.rs` sends `true` on the shutdown watch channel and removes the socket file, if it is still the one this server bound (`remove_socket_if`):
+Read in the code (checked again 2026-11-20). `ControlServer::stop` in `crates/torchsnap-control/src/lib.rs` sends `true` on the shutdown watch channel and removes the socket file, if it is still the one this server bound (`remove_socket_if`):
 
 ```rust
 fn stop(&mut self) {

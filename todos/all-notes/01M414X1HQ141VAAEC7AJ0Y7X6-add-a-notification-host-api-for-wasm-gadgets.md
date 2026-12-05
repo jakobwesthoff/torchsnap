@@ -76,7 +76,7 @@ that.
   sound or click action belongs in it.
 - A new WIT interface needs an ADR (ADR 0036). Since ADR 0096 it would
   go into the `torchsnap:host` package, and the interface gate
-  (`crates/torchsnap-core/src/wasm/interface_gate.rs`) needs its
+  (`crates/torchsnap-gadget-runtime/src/interface_gate.rs`) needs its
   permission rule.
 
 ## Decisions

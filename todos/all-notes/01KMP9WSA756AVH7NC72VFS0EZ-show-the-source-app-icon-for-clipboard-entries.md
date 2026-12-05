@@ -32,13 +32,13 @@ code outside `clipboard-rs`:
 - On clipboard change, capture the frontmost app's bundle ID via
   `NSWorkspace.shared.frontmostApplication.bundleIdentifier`, through a
   new method on the `ClipboardPlatform` trait
-  (`crates/torchsnap-core/src/platform/clipboard.rs`), which the watcher
-  (`WatcherHandler` in `gadgets/clipboard/watcher.rs`) already calls for
+  (`crates/torchsnap-builtin-gadgets/src/platform/clipboard.rs`), which the watcher
+  (`WatcherHandler` in `crates/torchsnap-builtin-gadgets/src/clipboard/watcher.rs`) already calls for
   the self-written and sensitive checks.
 - Store the bundle ID with the entry in the clipboard's `SqlStorage`
   database (a migration after `MIGRATION_001` in `schema.rs`).
 - Show it with the `EntryIcon::AppIcon(bundle_id)` variant
-  (`crates/torchsnap-core/src/commands/types.rs`, ADR 0045), which the
+  (`crates/torchsnap-host-api/src/commands/types.rs`, ADR 0045), which the
   host already resolves to the app's icon through the icon cache; no
   path resolution or icon extraction of its own is needed.
 - Fall back to the content-type icon when no bundle ID was captured.

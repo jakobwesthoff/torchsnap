@@ -52,9 +52,9 @@ pool.table_elements(10_000);
 The exact numbers need empirical tuning against the current gadget set.
 They also have to agree with the per-store memory budget step U2 added
 (`GuestLimiter` and `memory_bytes`, 256 MiB by default, in
-`crates/torchsnap-core/src/wasm/runtime/limits.rs`, ADR 0098): a pool
+`crates/torchsnap-gadget-runtime/src/runtime/limits.rs`, ADR 0098): a pool
 whose `max_memory_size` is below the budget refuses growth the limiter
-would allow, and the bounds tests (`wasm/runtime/bounds_tests.rs`) pin
+would allow, and the bounds tests (`crates/torchsnap-gadget-runtime/src/runtime/bounds_tests.rs`) pin
 the limiter's numbers.
 
 ### Impact on existing code
@@ -76,10 +76,10 @@ size (32) should be well above the current gadget count (7 built-in + WASM).
 
 ## Key files
 
-- `crates/torchsnap-core/src/wasm/runtime/engine.rs`: `WasmRuntime::new()`. The only file
+- `crates/torchsnap-gadget-runtime/src/runtime/engine.rs`: `WasmRuntime::new()`. The only file
   that needs structural changes.
-- `crates/torchsnap-core/Cargo.toml`: wasmtime 51 is built with
-  `default-features = false` and only `component-model` and `winch`, so the
+- `crates/torchsnap-gadget-runtime/Cargo.toml`: wasmtime 51 is built with
+  `default-features = false` and only `async`, `component-model` and `winch`, so the
   `pooling-allocator` feature (a default feature of wasmtime) is off and has to
   be added; checked on R3's branch `rw-r3async` (2026-11-20).
 

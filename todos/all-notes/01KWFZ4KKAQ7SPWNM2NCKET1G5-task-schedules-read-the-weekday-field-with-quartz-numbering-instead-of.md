@@ -19,7 +19,7 @@ cron::Schedule::from_str(&normalized)
 
 The wrapping fixes the field count but not the field meaning. `cron` 0.17.0 (the version in `Cargo.lock`) numbers weekdays 1 to 7 with 1 = Sunday: `DaysOfWeek::inclusive_min` is 1, `inclusive_max` is 7, the name map has `sun` = 1 and `sat` = 7 (`src/time_unit/days_of_week.rs`), and the schedule matches against `weekday().number_from_sunday()` (`src/schedule.rs`). POSIX numbers them 0 to 6 with 0 = Sunday, and many crons accept 7 as Sunday. Names (`MON`, `SUN`) mean the same in both.
 
-`WasmGadgetBridge::new` (`crates/torchsnap-core/src/wasm/bridge.rs`) repeats the same wrapping, so a fix has to land in both places (see the related todo on sharing the normalization).
+`WasmGadgetBridge::new` (`crates/torchsnap-gadget-runtime/src/bridge.rs`) repeats the same wrapping, so a fix has to land in both places (see the related todo on sharing the normalization).
 
 ## Impact
 

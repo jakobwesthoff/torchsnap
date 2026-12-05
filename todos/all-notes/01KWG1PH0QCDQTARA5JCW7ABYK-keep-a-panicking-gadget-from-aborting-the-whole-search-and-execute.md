@@ -10,7 +10,7 @@ The search path of the host unwraps the `JoinHandle` result of gadget code on th
 
 ## Problem
 
-Four places run gadget code with `spawn_blocking` and unwrap the result with a panic-on-panic `expect` (`crates/torchsnap-core/src/gadget_host.rs`, checked on R3's branch `rw-r3async`, 2026-11-20):
+Four places run gadget code with `spawn_blocking` and unwrap the result with a panic-on-panic `expect` (`crates/torchsnap-gadget-host/src/lib.rs`, checked on R3's branch `rw-r3async`, 2026-11-20):
 
 - prefix search in `GadgetHost::search`: `.expect("prefix search task not panicked")`
 - catalog search in `GadgetHost::search`: `.expect("catalog search task not panicked")`
@@ -22,12 +22,12 @@ A panic inside any single gadget's `search()` / `entries()` (a native gadget bug
 - In `search()`, the panic unwinds the async task before `SearchMessage::Done` is sent. The launcher's result stream never terminates for that generation, so the search keeps showing as running.
 - In the query fan-out specifically, one panicking gadget discards the not-yet-drained results of every other gadget in the `JoinSet`.
 
-The comment on the test `MockGadget` in `gadget_host.rs` shows the trait contract assumes well-behaved gadgets. For third-party WASM gadgets that assumption doesn't hold, and the bridge itself has known panic paths.
+The comment on the test `MockGadget` in `crates/torchsnap-gadget-host/src/lib.rs` shows the trait contract assumes well-behaved gadgets. For third-party WASM gadgets that assumption doesn't hold, and the bridge itself has known panic paths.
 
 ## Already fixed
 
 - Execute: `GadgetHost::execute` is a plain synchronous call now, with no `JoinHandle` to unwrap.
-- Settings delivery: `catch_unwind` guards each reaction in `crates/torchsnap-core/src/settings/dispatch.rs` and each gadget callback in `gadget_host.rs`. Tests `a_panic_in_setting_changed_leaves_the_slot_delivering` and `a_panic_keeps_the_rest_of_its_batch` cover it.
+- Settings delivery: `catch_unwind` guards each reaction in `crates/torchsnap-gadget-host/src/settings_dispatch.rs` and each gadget callback in `crates/torchsnap-gadget-host/src/lib.rs`. Tests `a_panic_in_setting_changed_leaves_the_slot_delivering` and `a_panic_keeps_the_rest_of_its_batch` cover it.
 
 ## Impact
 
@@ -35,7 +35,7 @@ One faulty gadget degrades the entire launcher search for every keystroke that r
 
 ## Suggested fix
 
-Treat `JoinError::is_panic()` as "this gadget produced no results": log which gadget panicked, optionally flip its `enabled` flag (self-quarantine, matching the existing enable-failure pattern in `enable_gadget` in `crates/torchsnap-core/src/gadget_status.rs`), and continue draining the JoinSet. `Done` must be sent on all paths. Write the regression test first with a `MockGadget` whose `search` panics: it must show that `Done` arrives and that the other gadgets' results are delivered. A second test for `refresh_run`: a panicking gadget's refresh leaves the shown results and the host task alive.
+Treat `JoinError::is_panic()` as "this gadget produced no results": log which gadget panicked, optionally flip its `enabled` flag (self-quarantine, matching the existing enable-failure pattern in `enable_gadget` in `crates/torchsnap-host-api/src/gadget_status.rs`), and continue draining the JoinSet. `Done` must be sent on all paths. Write the regression test first with a `MockGadget` whose `search` panics: it must show that `Done` arrives and that the other gadgets' results are delivered. A second test for `refresh_run`: a panicking gadget's refresh leaves the shown results and the host task alive.
 
 ## Relations
 

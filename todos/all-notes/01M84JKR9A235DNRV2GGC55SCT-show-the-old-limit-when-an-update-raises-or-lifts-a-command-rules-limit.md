@@ -13,8 +13,8 @@ When a newer version of an installed gadget raises or removes a limit of a comma
 
 Read in the code at `b00efa7d` (`rw-reviewbounds`), not reproduced in the app:
 
-- `crates/torchsnap-core/src/gadget_install/review.rs`: a command rule with the same `binary`, `argv`, `cwd` and `env` and a raised limit is Added with no Removed item (`covers`, `same_grant`, `CommandLimits::within`). That is the consent rule ADR 0095 records and it stays.
-- `crates/torchsnap-core/src/gadget_install/permission_groups.rs`: the limits line (around lines 310-323) shows only limits below the host cap ("limited to 1 minute, 1 MiB of output per stream and 4 KiB of input"), and `change_summary` (around lines 459-473) says "Adds git".
+- `crates/torchsnap-install/src/review.rs`: a command rule with the same `binary`, `argv`, `cwd` and `env` and a raised limit is Added with no Removed item (`covers`, `same_grant`, `CommandLimits::within`). That is the consent rule ADR 0095 records and it stays.
+- `crates/torchsnap-install/src/permission_groups.rs`: the limits line (around lines 310-323) shows only limits below the host cap ("limited to 1 minute, 1 MiB of output per stream and 4 KiB of input"), and `change_summary` (around lines 459-473) says "Adds git".
 
 Example: installed `git` has `timeout-ms-max = 1000`; the new version sets no limit. The review shows one entry, "git without arguments", tagged New, with no limits line, since the new limits equal the host caps, and nothing Removed. The user consents without seeing that the 1-second limit is gone. A raise from 1 s to 2 s shows "limited to 2 seconds" but never the old value. The database grant has no such gap, since its entry text names its bound.
 

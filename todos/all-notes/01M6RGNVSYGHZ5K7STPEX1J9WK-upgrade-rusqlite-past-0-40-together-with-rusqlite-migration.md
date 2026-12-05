@@ -18,9 +18,9 @@ So `rusqlite` 0.41 with `rusqlite_migration` 2.7 can land now; the newest `rusql
 
 ## Scope
 
-- `crates/torchsnap-core/Cargo.toml`: `rusqlite` to 0.41 and `rusqlite_migration` to 2.7. Read both licences, and those of what they pull in, from `cargo metadata` for the exact versions that land (project rule).
+- `crates/torchsnap-storage/Cargo.toml` (`rusqlite` and `rusqlite_migration`) and `crates/torchsnap-gadget-runtime/Cargo.toml` (`rusqlite`): `rusqlite` to 0.41 and `rusqlite_migration` to 2.7. Read both licences, and those of what they pull in, from `cargo metadata` for the exact versions that land (project rule).
 - `gadgets/gadget-sdk/Cargo.toml` pins `rusqlite = "0.40"` for the `testing` feature's in-memory database. The gadgets workspace has its own `Cargo.lock`, so it can move separately, but keeping one SQLite version across both workspaces avoids two behaviours in tests.
-- For 0.42 and later: wait for `rusqlite_migration`, open a pull request upstream, or replace the crate with the project's own migration runner (`SqlStorage::open_with` in `crates/torchsnap-core/src/storage/sql_storage.rs` is its only user). The project must not stay behind on `rusqlite` only because of the extra work.
+- For 0.42 and later: wait for `rusqlite_migration`, open a pull request upstream, or replace the crate with the project's own migration runner (`SqlStorage::open_with` in `crates/torchsnap-storage/src/sql_storage.rs` is its only user). The project must not stay behind on `rusqlite` only because of the extra work.
 
 ## Done when
 

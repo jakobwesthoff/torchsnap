@@ -74,7 +74,7 @@ A Linux module of `crates/torchsnap-platform` (promote the stubs in
   portal-side id. The returned map of refused keys carries what the
   compositor refused.
 - An activation stream goes out through `PlatformSinks::on_hotkey`, so the
-  launcher-toggle versus gadget routing in `crates/torchsnap-core/src/gadget_host.rs`
+  launcher-toggle versus gadget routing in `crates/torchsnap-gadget-host/src/lib.rs`
   (`register_all_shortcuts` and the press handling) stays as it is.
 - A `receive_shortcuts_changed()` stream writes the new combos back into
   the settings store, so the settings window reflects reality.
@@ -159,7 +159,7 @@ with a portal backend of their own.
 - `crates/torchsnap-platform/src/lib.rs`, trait `Hotkeys` and
   `crates/torchsnap-platform/src/unsupported/hotkeys.rs`: the seam for the
   Linux implementation.
-- `crates/torchsnap-core/src/gadget_host.rs`, `register_all_shortcuts`: shortcut
+- `crates/torchsnap-gadget-host/src/lib.rs`, `register_all_shortcuts`: shortcut
   registration fan-out.
 - `docs/control-api.md`: the socket used by the workaround.
 - ashpd docs: <https://docs.rs/ashpd/0.13.10/ashpd/desktop/global_shortcuts/>

@@ -56,7 +56,7 @@ The GPUI app has no Linux packaging code yet, so nothing writes a `.desktop` fil
 Paths arrive in argv, and on an already running instance through the
 `SingleInstance` trait of `crates/torchsnap-platform` (`ForwardedLaunch`,
 delivered through `PlatformSinks::on_launch`). `archive_path` in
-`crates/torchsnap-core/src/gadget_install/intake.rs` turns an argument into
+`crates/torchsnap-install/src/intake.rs` turns an argument into
 an archive path with `InstallOrigin::CommandLine`. Both are in place for
 macOS. The Linux implementation of `SingleInstance` does not exist yet, and
 snap and flatpak block its endpoint unless the package manifest declares it.

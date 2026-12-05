@@ -10,7 +10,7 @@ The WASM bridge exposes `logging` and `platform` host imports that have no cap t
 ## Context
 
 The WASM bridge exposes `logging` and `platform` host imports
-(`wasm/runtime/host/logging.rs`, `wasm/runtime/host/platform.rs`) that
+(`crates/torchsnap-gadget-runtime/src/runtime/host/logging.rs`, `crates/torchsnap-gadget-runtime/src/runtime/host/platform.rs`) that
 currently have no corresponding cap types in `caps/`. They are WASM-only
 host imports without native gadget equivalents.
 
@@ -19,7 +19,7 @@ become proper cap types:
 
 - **Logging**: structured log output. Currently WASM-only (`LogLevel`
   and fields; spans are gone since ADR 0084). Native gadgets use the
-  `log` crate (`log::warn!` in `gadgets/clipboard/storage.rs`), which
+  `log` crate (`log::warn!` in `crates/torchsnap-builtin-gadgets/src/clipboard/storage.rs`), which
   reaches the log file but not the console's per-gadget records. A
   `LoggingCap` could give native gadgets the same records a WASM gadget
   writes.
@@ -35,6 +35,6 @@ become proper cap types:
 - If yes, create cap types in `caps/` and migrate the bridge
 
 Checked on R3's branch `rw-r3async` (2026-11-20): both imports are still
-bridge-only (`wasm/runtime/host/logging.rs`, `wasm/runtime/host/platform.rs`),
+bridge-only (`crates/torchsnap-gadget-runtime/src/runtime/host/logging.rs`, `crates/torchsnap-gadget-runtime/src/runtime/host/platform.rs`),
 now in the `torchsnap:host` package; the interface gate lists them as
 ungated.

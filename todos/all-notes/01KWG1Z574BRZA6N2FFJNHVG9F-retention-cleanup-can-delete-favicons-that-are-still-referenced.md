@@ -5,13 +5,13 @@ component: backend
 ---
 # Retention cleanup can delete favicons that are still referenced
 
-The website-metadata retention pass can delete a favicon file that a cached metadata row is about to reference. The row then names a file that is gone until it expires, which takes up to `cacheTtlDays` (default 30 days). The cause is a race with a fetch in flight.
+The website-metadata retention pass can delete a favicon file that a cached metadata row is about to reference. The row then names a file that is gone until it expires, which takes up to `website_metadata.cache_ttl_days` (default 30 days). The cause is a race with a fetch in flight.
 
 ## Problem
 
 Read in the code; not confirmed at runtime (checked 2026-11-20 against R3's branch `rw-r3async`).
 
-The retention thread in `crates/torchsnap-core/src/network/website_metadata/mod.rs` runs `WebsiteMetadataService::retention_pass` every `RETENTION_INTERVAL` (30 minutes): `cache::evict_expired` returns the favicon keys of the remaining rows, and `FaviconStore::cleanup` (`favicon_store.rs`) deletes every stored file whose key is not among them.
+The retention thread in `crates/torchsnap-network/src/website_metadata/mod.rs` runs `WebsiteMetadataService::retention_pass` every `RETENTION_INTERVAL` (30 minutes): `cache::evict_expired` returns the favicon keys of the remaining rows, and `FaviconStore::cleanup` (`favicon_store.rs`) deletes every stored file whose key is not among them.
 
 `fetch_and_cache_inner` stores the favicon file first (`fetch_and_store_favicon`) and writes the row after (`settle`, which calls `cache::store`). A retention pass between the two steps sees an unreferenced file and deletes it, and the row written next points at a file that no longer exists. `settle_fallback` has the same order for the well-known favicon paths.
 

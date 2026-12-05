@@ -16,12 +16,12 @@ each running gadget instance also consumes runtime RAM via
 wasmtime's linear-memory machinery and Cranelift's compiled image
 caching. Several wasmtime `Config` knobs control this directly and
 are currently at their defaults in `WasmRuntime::new()`
-(`crates/torchsnap-core/src/wasm/runtime/engine.rs`). On R3's branch
+(`crates/torchsnap-gadget-runtime/src/runtime/engine.rs`). On R3's branch
 `rw-r3async` (2026-11-20) that function sets only the component model,
 `Strategy::Winch` and `epoch_interruption(true)`; wasmtime is 51 with
 `default-features = false` and the features `component-model` and
 `winch`. Since step U2 each store has a memory budget of its own
-(`GuestLimiter` in `wasm/runtime/limits.rs`, 256 MiB by default), which
+(`GuestLimiter` in `crates/torchsnap-gadget-runtime/src/runtime/limits.rs`, 256 MiB by default), which
 bounds what a guest can commit but not the reservation below.
 
 The separate todo Switch the wasmtime engine to the pooling allocator
@@ -141,7 +141,7 @@ the default ever drifts.
 
 ### Not a knob here: wasm GC
 
-`crates/torchsnap-core/Cargo.toml` builds wasmtime with `default-features =
+`crates/torchsnap-gadget-runtime/Cargo.toml` builds wasmtime with `default-features =
 false`, which drops wasmtime's `gc`, `gc-copying`, `gc-drc` and
 `gc-null` features. No collector is compiled in and
 `Config::collector` does not exist in this build, so the change of
@@ -166,7 +166,7 @@ on `wasm32-wasip2`.
 ## Acceptance criteria
 
 - Profiling harness committed (can live under
-  `crates/torchsnap-core/examples/` or behind a `#[cfg(test)]` bench).
+  `crates/torchsnap-gadget-runtime/examples/` or behind a `#[cfg(test)]` bench).
 - `Config` changes are documented inline with literate comments
   explaining *why* each non-default knob is set, not just *what*
   the value is.

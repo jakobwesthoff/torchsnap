@@ -5,29 +5,27 @@ component: gadget-sdk
 ---
 # Document the clipboard manifest gate for gadget authors
 
-A gadget that imports the `clipboard` interface needs `clipboard = true` under `[permissions]` in its manifest, or it fails to load. The published author docs say so; the WIT doc comment and the repository's gadget guide do not. The `frecency` interface needs no permission: every gadget reads its own usage history (gadget API 0.11).
+A gadget that imports the `clipboard` interface needs `clipboard = true` under `[permissions]` in its manifest, or it fails to load. The published author docs, the repository's gadget guide and the WIT's package comment say so (`9043cf8b2`, `f8820f847`). The `interface clipboard` doc comment itself still names no gate. The `frecency` interface needs no permission: every gadget reads its own usage history (gadget API 0.11).
 
-## State (checked 2026-11-23)
+## State (checked 2026-12-01)
 
-The manifest parser has the boolean opt-ins (`clipboard`, `website-metadata`, `path-resolver`, `app-icons` and `inline-view`, in `gadgets/gadget-manifest/src/permissions/mod.rs`), and the interface gate refuses a component that imports a gated interface without its permission (`is_provisioned` in `crates/torchsnap-core/src/wasm/interface_gate.rs`).
+The manifest parser has the boolean opt-ins (`clipboard`, `website-metadata`, `path-resolver`, `app-icons` and `inline-view`, in `gadgets/gadget-manifest/src/permissions/mod.rs`), and the interface gate refuses a component that imports a gated interface without its permission (`is_provisioned` in `crates/torchsnap-gadget-runtime/src/interface_gate.rs`).
 
 Already documented:
 
 - torchsnap-docs (branches `next` and `gpui-rewrite`): `src/content/docs/development/manifest.mdx` lists the flags, and `interfaces/imports.mdx` says "Requires permission `clipboard = true`" and "`frecency = true`" in each section.
-- The WIT's package comment (`gadgets/gadget-sdk/wit/deps/host/host.wit`) says every service is gated by the manifest except the type-only interfaces, `logging`, `platform` and `assets`.
+- The WIT's package comment (`gadgets/gadget-sdk/wit/deps/host/host.wit`, lines 5-9) names `clipboard` as gated by the manifest and refused at load.
+- `docs/api/gadget-development.md`: the permission table (line 2602) lists `clipboard = true`, and the clipboard section (line 2800) says "Needs `[permissions] clipboard = true`".
 
-Still missing:
-
-1. **The WIT interface comment.** The `clipboard` comment in `gadgets/gadget-sdk/wit/deps/host/host.wit` names no gate, while `website-metadata`, `opener`, `http` and `filesystem` name theirs. The WIT feeds the SDK's rustdoc.
-2. **`docs/api/gadget-development.md`**: the `[permissions]` example lists only `website-metadata` among the flags, and the `clipboard` section does not mention its gate. The guide's opening says the WIT wins where the two disagree.
+Still missing: the `clipboard` interface comment in `gadgets/gadget-sdk/wit/deps/host/host.wit` (around lines 54-69) names no gate, while `website-metadata`, `opener`, `http` and `filesystem` name theirs. The WIT feeds the SDK's rustdoc.
 
 ## Impact
 
-A gadget author who follows the WIT or the repository guide adds `clipboard::write_text`, ships without the flag, and the gadget fails to load with an interface-gate error.
+A gadget author who reads only the rustdoc of the `clipboard` interface adds `clipboard::write_text`, ships without the flag, and the gadget fails to load with an interface-gate error.
 
 ## Suggested fix
 
-One gate sentence in the WIT interface comment, mirroring the `website-metadata` wording, and a note that the gate applies at load time (interface gate), not per call. Add the flags to the `[permissions]` example and the clipboard section of `docs/api/gadget-development.md`, or leave the guide to the todo in Relations, which covers the same section.
+One gate sentence in the `clipboard` interface comment, mirroring the `website-metadata` wording, and a note that the gate applies at load time (interface gate), not per call.
 
 ## Relations
 

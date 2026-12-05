@@ -15,7 +15,7 @@ to X11 otherwise.
 
 ## Context
 
-`crates/torchsnap-core/Cargo.toml` asks for `clipboard-rs = "0.3.3"`, and `Cargo.lock` resolves 0.3.5. On Linux this crate
+`crates/torchsnap-builtin-gadgets/Cargo.toml` asks for `clipboard-rs = "0.3.3"`, and `Cargo.lock` resolves 0.3.5. On Linux this crate
 uses **X11 only**: its Linux backend speaks `xcb` against the X server and
 knows nothing about Wayland data-device protocols. On a Wayland session the
 crate works today because GNOME Mutter's XWayland bridge mirrors most
@@ -73,7 +73,7 @@ quality as native GTK or Qt apps, and it has no process-management hazards.
 
 ## Scope of changes
 
-- A new Linux-specific backend inside `crates/torchsnap-core/src/gadgets/clipboard/`
+- A new Linux-specific backend inside `crates/torchsnap-builtin-gadgets/src/clipboard/`
   that implements whatever trait or channel shape the existing
   `ClipboardWatcher` exposes. The current code is written against
   `clipboard-rs`'s `ClipboardHandler` interface, so the abstraction layer may
@@ -87,14 +87,14 @@ quality as native GTK or Qt apps, and it has no process-management hazards.
 
 ## Pointers
 
-- `crates/torchsnap-core/src/gadgets/clipboard/mod.rs`: `open_system_clipboard`
+- `crates/torchsnap-builtin-gadgets/src/clipboard/mod.rs`: `open_system_clipboard`
   creates the `ClipboardWatcherContext` and the `ClipboardContext` the
   watcher reads with (behind the `open_clipboard` field, which tests replace);
   `start_watcher` runs the watcher thread; the paste-back path creates its own
   `ClipboardContext` in a spawned thread.
-- `crates/torchsnap-core/src/gadgets/clipboard/watcher.rs`: `WatcherHandler`
+- `crates/torchsnap-builtin-gadgets/src/clipboard/watcher.rs`: `WatcherHandler`
   implements `clipboard_rs::ClipboardHandler`.
-- `crates/torchsnap-core/Cargo.toml`: the `clipboard-rs` dependency.
+- `crates/torchsnap-builtin-gadgets/Cargo.toml`: the `clipboard-rs` dependency.
 - `wl-clipboard-rs` on crates.io: <https://crates.io/crates/wl-clipboard-rs>
 - `wlr-data-control` protocol: <https://wayland.app/protocols/wlr-data-control-unstable-v1>
 

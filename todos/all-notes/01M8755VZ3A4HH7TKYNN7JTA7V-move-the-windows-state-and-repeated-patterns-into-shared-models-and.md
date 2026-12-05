@@ -29,6 +29,10 @@ done yet.
   `FocusCycling::focus_cycling` (update, welcome, console, settings) and
   `shell::spec::centered_options` (update, console). Bindings, services
   and init differ per window and stay there.
+- Later (checked 2026-12-01): the gadget view code is split into separate files and lives under
+  `crates/torchsnap-app/src/windows/launcher/` (`view.rs`, `view_stack.rs`
+  and others) and `crates/torchsnap-app/src/views/`; `shared/gadget_view`
+  is gone (`4e025c4b8`).
 
 ## Remaining (sizes are the review's estimates)
 
@@ -55,16 +59,13 @@ done yet.
   (3 fields, about 110 lines, M) and a `ViewSessionModel` for
   `OpenedView` (41 fields, L). It saves no lines and gains headless tests.
   Do it after the layout chain fixes (V6, V10).
-- `shared/gadget_view` serves the launcher only; split it into separate
-  files and move it under `windows/launcher` (see the decision below).
-  Check first whether the gadget-ui split already did it.
 
 ## Decisions
 
 - 2026-11-24, Jakob: make welcome and update lean in the next round.
   Done on 2026-11-25.
 - 2026-11-24, lead: the launcher model comes after the layout fixes of the launcher card chain.
-- 2026-11-24, Jakob: split `shared/gadget_view` into separate files and structure components more finely in general, not one file per component. He prefers smaller files over very large ones, as a preference and not a fixed rule: split a file where that makes semantic or architectural sense; a long file is often a sign that the architecture wants a refactor, which is then done when it makes the code better; never split only to make files smaller.
+- 2026-11-24, Jakob: split `shared/gadget_view` (done, see above) into separate files and structure components more finely in general, not one file per component. He prefers smaller files over very large ones, as a preference and not a fixed rule: split a file where that makes semantic or architectural sense; a long file is often a sign that the architecture wants a refactor, which is then done when it makes the code better; never split only to make files smaller.
 - 2026-11-25, lead: take the shared `Section` and `SwitchRow` look in the
   welcome choices card instead of bending the shared component to the old
   card; text in the type scale takes the scale's line height.

@@ -15,7 +15,7 @@ Read in the code, not reproduced; still so on R3's branch `rw-r3async`
 
 `FilesystemCap::metadata` starts with a `symlink_metadata` call
 on the raw, still-unvalidated request path
-(`FilesystemCap::metadata` in `crates/torchsnap-core/src/caps/filesystem.rs`,
+(`FilesystemCap::metadata` in `crates/torchsnap-caps/src/filesystem.rs`,
 around lines 225-231):
 
 ```rust

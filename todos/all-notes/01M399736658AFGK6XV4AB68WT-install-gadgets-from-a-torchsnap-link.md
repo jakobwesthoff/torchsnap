@@ -26,15 +26,15 @@ double-click steps.
 
 ## Building blocks
 
-- The install queue (`crates/torchsnap-core/src/gadget_install/`). The URL
+- The install queue (`crates/torchsnap-install/src/`). The URL
   scheme adds an origin next to `InstallOrigin::OsOpenFile` and a remote
   source; the download replaces the copy in the staging step (same 16 MiB
-  cap, `MAX_ARCHIVE_BYTES` in `gadget_install/staging.rs`).
+  cap, `MAX_ARCHIVE_BYTES` in `crates/torchsnap-install/src/staging.rs`).
 - The install review of the settings window
   (`crates/torchsnap-app/src/windows/settings/install/`), shown for every
   install anyway.
 - The command-line intake (`archive_path` in
-  `crates/torchsnap-core/src/gadget_install/intake.rs`), which takes
+  `crates/torchsnap-install/src/intake.rs`), which takes
   `file://` URLs and paths today and rejects an `https://` argument, and
   the forwarding of a second launch's arguments through the
   `SingleInstance` trait of `crates/torchsnap-platform`.
@@ -99,7 +99,7 @@ Every path and symbol above was checked on the `gpui-rewrite` branch on
   - Timeout and progress UI.
   - Never trust `Content-Type`.
   - `reqwest` with rustls is already a dependency
-    (`crates/torchsnap-core/Cargo.toml`).
+    (`crates/torchsnap-network/Cargo.toml`, also `crates/torchsnap-caps/Cargo.toml` and `crates/torchsnap-updates/Cargo.toml`).
 - **Scheme hijacking.** Any other app can also claim `torchsnap://`,
   and the OS then picks one. Links carry only public download URLs,
   so the impact is low as long as nothing secret ever goes into a

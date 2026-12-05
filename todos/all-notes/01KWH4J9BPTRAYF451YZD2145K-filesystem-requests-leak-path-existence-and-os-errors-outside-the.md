@@ -14,7 +14,7 @@ Read in the code, not reproduced; rechecked on R3's branch `rw-r3async`
 (2026-11-20), where `resolve_request` is unchanged but for the denial
 text.
 
-`resolve_request` (`crates/torchsnap-core/src/caps/filesystem.rs`) does the
+`resolve_request` (`crates/torchsnap-caps/src/filesystem.rs`) does the
 existence-revealing `std::fs::canonicalize(path)` *before* consulting
 the allowlist, and returns a **different `FilesystemError` variant
 depending on what canonicalize hit**, even for paths the gadget has no
@@ -34,7 +34,7 @@ Ok(canonical)
 ```
 
 The variant survives the WIT bridge (`From<FilesystemError> for FsError` in
-`crates/torchsnap-core/src/wasm/runtime/host/fs.rs`, where `Io` becomes
+`crates/torchsnap-gadget-runtime/src/runtime/host/fs.rs`, where `Io` becomes
 `io(source.to_string())`) as a distinct `fs-error` case, so the guest observes it through
 `read_file` and `metadata`. (`file_exists` collapses to
 `bool` and is not an oracle, but a gadget just uses
@@ -228,8 +228,8 @@ OS-string egress.
    component limit if desired.
 
 ## Files
-`crates/torchsnap-core/src/caps/filesystem.rs` (`resolve_request`, the fix
+`crates/torchsnap-caps/src/filesystem.rs` (`resolve_request`, the fix
 site, and its tests; `canonicalize_pattern` and its `.exists()` walk),
-`crates/torchsnap-core/src/wasm/runtime/host/fs.rs` (bridge),
+`crates/torchsnap-gadget-runtime/src/runtime/host/fs.rs` (bridge),
 `gadgets/gadget-sdk/wit/deps/host/host.wit`, `filesystem` interface
 (contract to update).

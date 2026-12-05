@@ -8,7 +8,7 @@ tags: [gpui-rewrite, testing, tooling]
 ---
 # Build the test fixture wasm files the same in every worktree
 
-Found on 2026-11-22 in the u5rest analysis (logbook `plans/u5rest-fixtures-8c509fb1.log`). The committed fixture modules under `crates/torchsnap-core/tests/fixtures/*/*.wasm` are rebuilt by `just build-test-fixtures` (`just/gadgets.just`). When the recipe runs in a checkout at another absolute path, every fixture that links `gadget-sdk` comes out different, so each rebuild in a worktree shows all SDK fixtures as changed in `git status` and in review.
+Found on 2026-11-22 in the u5rest analysis (logbook `plans/u5rest-fixtures-8c509fb1.log`). The committed fixture modules under `crates/torchsnap-gadget-runtime/tests/fixtures/*/*.wasm` are rebuilt by `just build-test-fixtures` (`just/gadgets.just`). When the recipe runs in a checkout at another absolute path, every fixture that links `gadget-sdk` comes out different, so each rebuild in a worktree shows all SDK fixtures as changed in `git status` and in review.
 
 ## Problem
 

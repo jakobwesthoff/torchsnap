@@ -31,8 +31,8 @@ recent user action. It must land before the gadget API is declared 1.0.
 
 ## What to build (U7 plan item H)
 
-- Host, `crates/torchsnap-core/src/wasm/runtime/host/opener.rs`
-  (`open_url`, `open_path`, `reveal_path`) and `host/clipboard.rs`
+- Host, `crates/torchsnap-gadget-runtime/src/runtime/host/opener.rs`
+  (`open_url`, `open_path`, `reveal_path`) and `crates/torchsnap-gadget-runtime/src/runtime/host/clipboard.rs`
   (`write_text`): refuse with `permission-denied("needs a user action")`
   and a warn record unless the running call carries a user stamp no older
   than the activation window. Inherited stamps count from the key press.

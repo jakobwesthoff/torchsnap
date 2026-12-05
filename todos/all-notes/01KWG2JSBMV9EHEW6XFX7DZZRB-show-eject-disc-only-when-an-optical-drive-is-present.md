@@ -16,7 +16,7 @@ and running it calls `drutil eject` against nothing.
 ## Problem
 
 `EjectDisc::is_available` returns `true` unconditionally
-(`crates/torchsnap-core/src/gadgets/system_commands/macos_commands/utilities.rs`;
+(`crates/torchsnap-builtin-gadgets/src/system_commands/macos_commands/utilities.rs`;
 still so at base `93d8336a` on 2026-11-20). Modern Macs have not shipped an optical
 drive since about 2012; for virtually all users this entry is
 permanent noise in the result list ("eject", "disk" are common
@@ -27,7 +27,7 @@ The `SystemCommand` trait explicitly designed `is_available` for
 this: "Whether this command should appear in the launcher right
 now. Called on every search keystroke: implementations should be
 cheap (no I/O, or cached I/O)" (the `SystemCommand` trait in
-`crates/torchsnap-core/src/gadgets/system_commands/mod.rs`; `entries`
+`crates/torchsnap-builtin-gadgets/src/system_commands/mod.rs`; `entries`
 filters by it).
 
 ## Suggested fix

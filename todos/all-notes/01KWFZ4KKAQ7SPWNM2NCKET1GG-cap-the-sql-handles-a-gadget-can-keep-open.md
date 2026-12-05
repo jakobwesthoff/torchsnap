@@ -13,7 +13,7 @@ The original todo was about two `expect`s in `connection()` that could panic ins
 
 ## Problem
 
-`GadgetState::connection` (`crates/torchsnap-core/src/wasm/runtime/host/sql.rs`) pushes a `SqlHandleEntry` (an `Arc` clone of the gadget's one `SqlStorage`) into `wasi_table` and its rep into `sql_handle_reps` on every call. Nothing caps either. The resource table lives in host memory and is not charged to the guest's memory budget (`GuestLimiter` charges the store's linear memory and tables). `drop` removes the rep with `sql_handle_reps.retain(..)`, which is linear in the number of open handles. `clear_caps` (`crates/torchsnap-core/src/wasm/runtime/instance.rs`) frees them all at disable.
+`GadgetState::connection` (`crates/torchsnap-gadget-runtime/src/runtime/host/sql.rs`) pushes a `SqlHandleEntry` (an `Arc` clone of the gadget's one `SqlStorage`) into `wasi_table` and its rep into `sql_handle_reps` on every call. Nothing caps either. The resource table lives in host memory and is not charged to the guest's memory budget (`GuestLimiter` charges the store's linear memory and tables). `drop` removes the rep with `sql_handle_reps.retain(..)`, which is linear in the number of open handles. `clear_caps` (`crates/torchsnap-gadget-runtime/src/runtime/instance.rs`) frees them all at disable.
 
 ## Impact
 

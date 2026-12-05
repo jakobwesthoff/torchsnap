@@ -26,7 +26,7 @@ macOS app discovery is a one-shot `mdfind` subprocess call
 app-launcher gadget at startup and then at most every 5 minutes,
 triggered only by searches
 (`REFRESH_INTERVAL_SECS` and `maybe_trigger_background_refresh` in
-`crates/torchsnap-core/src/gadgets/app_launcher.rs`).
+`crates/torchsnap-builtin-gadgets/src/app_launcher.rs`).
 
 Observed on 2026-07-15 (macOS 26.3.1): the machine booted at 09:46:57,
 torchsnap auto-started at 09:47, and its startup discovery returned
@@ -95,7 +95,7 @@ Verified present in the 0.3.2 bindings
 Two `AppDiscovery` traits are pull-based. The platform crate's
 (`crates/torchsnap-platform/src/lib.rs`) has `fn applications(&self) ->
 PlatformResult<Vec<DiscoveredApp>>`. Core's
-(`crates/torchsnap-core/src/platform/app_discovery.rs`) has `fn
+(`crates/torchsnap-builtin-gadgets/src/platform/app_discovery.rs`) has `fn
 discover(&self) -> Result<Vec<DiscoveredApp>, AppDiscoveryError>` plus `fn
 icon(...) -> Result<Option<DynamicImage>, AppDiscoveryError>`, and the app
 adapter in `crates/torchsnap-app/src/adapters/discovery.rs` maps the first
@@ -203,7 +203,7 @@ New file replacing the mdfind backend in
   apps needs the same treatment, or a finished gathering on a cold index
   wipes the launcher.
 
-### 3. Gadget integration (`crates/torchsnap-core/src/gadgets/app_launcher.rs`)
+### 3. Gadget integration (`crates/torchsnap-builtin-gadgets/src/app_launcher.rs`)
 
 - Delete `REFRESH_INTERVAL_SECS`, `RETRY_INTERVAL_SECS`, `last_refresh`,
   `retry_not_before`, `refreshing` and
@@ -231,7 +231,7 @@ for tests should emit the list it was given and let a test push `Changed` events
 
 ### 5. Out of scope
 
-The settings-discovery path (`crates/torchsnap-core/src/platform/settings_discovery.rs`
+The settings-discovery path (`crates/torchsnap-builtin-gadgets/src/platform/settings_discovery.rs`
 and `crates/torchsnap-platform/src/macos/settings_discovery.rs`) is a separate trait and keeps its current
 mechanism.
 
@@ -250,7 +250,7 @@ mechanism.
   does not panic.
 - **macOS integration test** (`#[cfg(all(test, target_os = "macos"))]`,
   the same gating as the existing tests in
-  `crates/torchsnap-core/src/platform/macos/app_resolver.rs`): construct the real
+  `crates/torchsnap-platform/src/macos/app_discovery_tests.rs`): construct the real
   query, start it, wait for DidFinishGathering with a timeout, and assert
   at least one result under an Applications directory. Caveat: it depends
   on the host's Spotlight state, like the existing
@@ -265,9 +265,9 @@ mechanism.
 - Rewrite the module header of `crates/torchsnap-platform/src/macos/app_discovery.rs`
   (it currently describes mdfind) and the trait docs in
   `crates/torchsnap-platform/src/lib.rs` and
-  `crates/torchsnap-core/src/platform/app_discovery.rs` (they document the pull
+  `crates/torchsnap-builtin-gadgets/src/platform/app_discovery.rs` (they document the pull
   contract).
-- Update the app-launcher module header (`crates/torchsnap-core/src/gadgets/app_launcher.rs`,
+- Update the app-launcher module header (`crates/torchsnap-builtin-gadgets/src/app_launcher.rs`,
   which currently documents the 5-minute refresh).
 - CHANGELOG entry.
 - Decide whether this warrants an ADR. The project records decisions as

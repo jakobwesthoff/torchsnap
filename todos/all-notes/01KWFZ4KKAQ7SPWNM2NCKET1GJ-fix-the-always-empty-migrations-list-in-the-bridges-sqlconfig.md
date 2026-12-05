@@ -11,7 +11,7 @@ The bridge builds its `SqlConfig` with a `migrations` list that is always empty,
 ## Problem
 `WasmGadgetBridge::new` builds its `SqlConfig` with an
 always-empty migrations vector (`WasmGadgetBridge::new` in
-`crates/torchsnap-core/src/wasm/bridge.rs`; still so on R3's branch
+`crates/torchsnap-gadget-runtime/src/bridge.rs`; still so on R3's branch
 `rw-r3async`, 2026-11-20):
 
 ```rust
@@ -30,7 +30,7 @@ The real migration contents travel through
 own comment, only "used by test helpers that verify
 SQL lifecycle" (`sql_config_for_tests`). The
 `migrations` field of `SqlConfig::Configured`
-(`wasm/runtime/host/sql.rs`) is therefore dead data with a
+(`crates/torchsnap-gadget-runtime/src/runtime/host/sql.rs`) is therefore dead data with a
 misleading name: it always says "no migrations" even for gadgets
 that declare some. Both fields carry `#[allow(dead_code)]` there,
 which the project's rule against silencing lints also wants gone.

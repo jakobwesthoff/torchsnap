@@ -16,7 +16,7 @@ code, or the code with the documented meaning.
 Three places where comments describe behavior the code does not have:
 
 1. **Format-priority comment contradicts the priority list.**
-   `crates/torchsnap-core/src/gadgets/clipboard/storage.rs`, the doc comment of `primary_format_from_csv`:
+   `crates/torchsnap-builtin-gadgets/src/clipboard/storage.rs`, the doc comment of `primary_format_from_csv`:
    ```rust
    /// Priority: image > files > text. Returns "text" as default.
    fn primary_format_from_csv(csv: Option<&str>) -> &'static str {
@@ -25,12 +25,12 @@ Three places where comments describe behavior the code does not have:
    The doc says image outranks files; the code puts files first
    (and also handles html/rtf, which the doc omits). Whichever is
    intended, one of the two is wrong. Note that `display_text`
-   (`crates/torchsnap-core/src/gadgets/clipboard/formats.rs`) also
+   (`crates/torchsnap-builtin-gadgets/src/clipboard/formats.rs`) also
    prioritizes files over image, so the *comment* is most likely the stale
    side.
 
 2. **Reference to a nonexistent rationale.**
-   `crates/torchsnap-core/src/gadgets/clipboard/formats.rs`, the `ContentFormat::Other(_)` arm of `read_format`:
+   `crates/torchsnap-builtin-gadgets/src/clipboard/formats.rs`, the `ContentFormat::Other(_)` arm of `read_format`:
    ```rust
    // Intentionally not capturing unknown formats — see
    // module-level comment for rationale.
@@ -44,11 +44,11 @@ Three places where comments describe behavior the code does not have:
    doc says "Flipped to true during app teardown. The lifecycle
    thread checks this to know when to exit entirely (vs. just
    stopping the watcher because `enabled` was toggled off)"
-   (`WatcherLifecycle` in `crates/torchsnap-core/src/gadgets/clipboard/mod.rs`). But `disable()`
+   (`WatcherLifecycle` in `crates/torchsnap-builtin-gadgets/src/clipboard/mod.rs`). But `disable()`
    sets it unconditionally for both cases, and
    `enable()` has to reset it. No behavioral
    difference today because every consumer checks `!running || app_shutting_down`
-   (the watcher loop in `crates/torchsnap-core/src/gadgets/clipboard/watcher.rs`, and
+   (the watcher loop in `crates/torchsnap-builtin-gadgets/src/clipboard/watcher.rs`, and
    the lifecycle thread in `mod.rs`), which makes the flag redundant as implemented.
    Either give the flag its documented meaning (set only from the app-exit
    path) or remove it and use `running` alone.
@@ -61,7 +61,7 @@ simplifies `WatcherLifecycle` to `running` +
 `watcher_shutdown`. If the flag keeps its documented meaning, the
 app-exit path to set it from is `Gadget::begin_shutdown`, which the R3
 branch (`rw-r3async`) adds to the native `Gadget` trait in
-`crates/torchsnap-core/src/gadgets/mod.rs` ("The app is quitting: stop
+`crates/torchsnap-builtin-gadgets/src/lib.rs` ("The app is quitting: stop
 taking new work"); the clipboard gadget does not override it yet.
 
 All three were still as described at base `93d8336a` on 2026-11-20;

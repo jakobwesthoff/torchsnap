@@ -17,11 +17,11 @@ built-in gadget:
   `gadget` world (`gadgets/gadget-sdk/wit/torchsnap-gadget.wit:858-904,921`). It is gated by
   manifest `[permissions] website-metadata = true` (`:856-857`).
 - The host shim `GadgetState::lookup`
-  (`crates/torchsnap-core/src/wasm/runtime/host/website_metadata.rs:22-45`) reads
+  (`crates/torchsnap-gadget-runtime/src/runtime/host/website_metadata.rs:22-45`) reads
   `self.caps.website_metadata` (present if and only if granted) and forwards
   `domain` and `mode` to `WebsiteMetadataCap::lookup`
-  (`crates/torchsnap-core/src/caps/website_metadata.rs:36-48`), then to
-  `WebsiteMetadataService::lookup` (`crates/torchsnap-core/src/network/website_metadata/mod.rs:372-402`),
+  (`crates/torchsnap-caps/src/website_metadata.rs:36-48`), then to
+  `WebsiteMetadataService::lookup` (`crates/torchsnap-network/src/website_metadata/mod.rs:372-402`),
   then to `fetch_and_cache_inner` (`:588`) and the fetch functions.
 - The only callers of `lookup` are the WIT shim and tests. The two
   host actions that touch the service (`website_metadata_stats` and
@@ -45,14 +45,14 @@ scheme restriction. It is the same wrapper type as the HTTP capability, with
 no IP filtering on either.
 
 - **(a) Page fetch: the gadget picks the host, giving a reachability oracle and a partial read.**
-  `fetch_page_metadata` (`crates/torchsnap-core/src/network/website_metadata/fetch.rs:80-88`) GETs
+  `fetch_page_metadata` (`crates/torchsnap-network/src/website_metadata/fetch.rs:80-88`) GETs
   `https://{domain}/`. Two signals flow back to the gadget via
   `LookupResult`. A **reachability oracle** (`Unreachable`, `ReachableNoData`, or `Hit`,
   `mod.rs:620-651`) lets a gadget port-scan or host-scan internal **HTTPS**
   services by iterating bare hosts, with no victim and no attacker page. There is also a **partial read**: an internal
   HTML endpoint's `<title>`, `<meta description>`, and OG tags are
-  extracted (`crates/torchsnap-core/src/network/website_metadata/metadata.rs:65-77`) and returned to the gadget in
-  `CacheEntry.title` and `CacheEntry.description` (`host/website_metadata.rs:65-69`). That is a narrow internal-content read.
+  extracted (`crates/torchsnap-network/src/website_metadata/metadata.rs:65-77`) and returned to the gadget in
+  `CacheEntry.title` and `CacheEntry.description` (`crates/torchsnap-gadget-runtime/src/runtime/host/website_metadata.rs:65-69`). That is a narrow internal-content read.
 - **(b) Redirect amplification: an https-forced page fetch becomes arbitrary http SSRF.**
   No redirect policy is set, so reqwest's default applies
   (`Policy::limited(10)`, which follows `https` to `http` downgrades, since
@@ -98,7 +98,7 @@ install-consented capability. Severity: **medium (upper)**.
 
 1. **Install the guard the HTTP capability already uses** in the
    service's `Http`: `HttpBuilder::guarded_resolver` with a
-   `GuardedResolver` (`crates/torchsnap-core/src/network/destination.rs`,
+   `GuardedResolver` (`crates/torchsnap-network/src/destination.rs`,
    `localhost` not granted). It resolves the host and hands the connector
    only the public addresses (the range table is `is_private` there:
    loopback, private, link-local including `169.254.169.254`, CGNAT,
@@ -112,7 +112,7 @@ install-consented capability. Severity: **medium (upper)**.
    `domain` argument, for the favicon URL, and for every redirect hop,
    through `HttpBuilder::redirect_check` with a check that calls
    `is_private` on a literal host (as `Grant::check_hop` in
-   `crates/torchsnap-core/src/caps/http.rs` does).
+   `crates/torchsnap-caps/src/http.rs` does).
 2. **Default-deny private ranges for website-metadata, with no escape
    hatch.** The service fetches metadata for public registrable domains
    for search results, so there is no legitimate reason for it to reach

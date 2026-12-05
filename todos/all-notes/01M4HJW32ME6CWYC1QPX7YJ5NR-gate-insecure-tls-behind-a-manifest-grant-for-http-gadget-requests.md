@@ -13,11 +13,11 @@ Any gadget with any HTTP grant can turn off TLS certificate validation per reque
 `insecure-tls: bool` is a plain per-request WIT field (`http-request`
 in `gadgets/gadget-sdk/wit/deps/host/host.wit`, the `torchsnap:host`
 package), passed through unchanged (`From<..::HttpRequest> for HttpRequest`
-in `crates/torchsnap-core/src/wasm/runtime/host/http.rs`). It selects a
+in `crates/torchsnap-gadget-runtime/src/runtime/host/http.rs`). It selects a
 lazily built client (`HttpCap::insecure_client`, `build_insecure_client`
-in `crates/torchsnap-core/src/caps/http.rs`) with
+in `crates/torchsnap-caps/src/http.rs`) with
 `danger_accept_invalid_certs(true)` (`HttpBuilder::build` in
-`crates/torchsnap-core/src/network/http.rs`). No manifest field gates it,
+`crates/torchsnap-network/src/http.rs`). No manifest field gates it,
 since `HttpPermissionsDef`
 (`gadgets/gadget-manifest/src/permissions/http.rs`) carries
 only `origins`. The WIT comment on `http-request` frames the legitimate

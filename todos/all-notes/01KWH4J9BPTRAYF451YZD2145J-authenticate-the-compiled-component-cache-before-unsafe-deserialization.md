@@ -55,7 +55,7 @@ Every capability audited:
   path. It cannot write the cache.
 - **sql_storage** exposes arbitrary SQL (`execute`/`query` in the
   `sql-storage` interface of `gadgets/gadget-sdk/wit/deps/host/host.wit`, implemented in
-  `storage/sql_storage.rs`). It used to allow `ATTACH DATABASE` to create a
+  `crates/torchsnap-storage/src/sql_storage.rs`). It used to allow `ATTACH DATABASE` to create a
   file at an arbitrary path. ATTACH, DETACH and VACUUM are now denied and
   defensive mode is on (ADR 0065), so SQL no longer writes outside the
   gadget's own database file. It was never a code-exec planting primitive,
@@ -65,10 +65,10 @@ Every capability audited:
   gadget-chosen path under gadget-home.
 - **command** is the gadget-reachable write vector. `CommandCap::start`
   spawns a native subprocess as the user, outside the sandbox
-  (`run_child_with_caps` in `caps/command.rs`), gated only by the
+  (`run_child_with_caps` in `crates/torchsnap-caps/src/command.rs`), gated only by the
   `[[permissions.command]]` matcher. Since ADR 0066 the host keeps the
   working directory and path arguments out of the app data directory
-  (`WritableAreas` in `caps/command.rs`), so a call cannot name
+  (`WritableAreas` in `crates/torchsnap-caps/src/command.rs`), so a call cannot name
   `compile-cache/` itself. That does not stop a granted program that
   writes files on its own terms. Any command grant broad enough to write
   a file (a shell, `python`, `cp`, `tee`, `dd`, or a granted helper) can
@@ -176,19 +176,18 @@ the documented same-user trust assumption. If the RSS and latency budget
 tolerates it, prefer recompile-always, which removes the `unsafe` outright.
 
 ## Key files
-Paths are under `crates/torchsnap-core/src/` (`wasm/runtime/` for the first
-two); every symbol was checked on R3's branch `rw-r3async` (2026-11-20).
-- `engine.rs`, `WasmRuntime::deserialize_component`: the `unsafe` deserialize.
-- `cached_component.rs`, `CachedComponent::first_acquire` (load,
+Every symbol was checked on R3's branch `rw-r3async` (2026-11-20); the paths are the current ones.
+- `crates/torchsnap-gadget-runtime/src/runtime/engine.rs`, `WasmRuntime::deserialize_component`: the `unsafe` deserialize.
+- `crates/torchsnap-gadget-runtime/src/runtime/cached_component.rs`, `CachedComponent::first_acquire` (load,
   corrupt-only recompile, directory creation) and `cache_filename`
   (filename derivation).
-- `caps/command.rs`, `run_child_with_caps` and `WritableAreas`: the
+- `crates/torchsnap-caps/src/command.rs`, `run_child_with_caps` and `WritableAreas`: the
   gadget-reachable native-subprocess write vector.
-- `caps/filesystem.rs`: read-only fs cap (no write path).
-- `storage/sql_storage.rs` and the `sql-storage` interface in
+- `crates/torchsnap-caps/src/filesystem.rs`: read-only fs cap (no write path).
+- `crates/torchsnap-storage/src/sql_storage.rs` and the `sql-storage` interface in
   `gadgets/gadget-sdk/wit/deps/host/host.wit`: arbitrary SQL, confined to the gadget's own
   database file by ADR 0065.
-- `Cargo.toml`: blake3 already present (keyed mode is a MAC, no new
+- `Cargo.toml` of the crate that holds the cache code (`crates/torchsnap-gadget-runtime/Cargo.toml`): blake3 already present (keyed mode is a MAC, no new
   dependency).
 
 ## Also found by Opus

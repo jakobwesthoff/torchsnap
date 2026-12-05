@@ -11,7 +11,7 @@ row. File entries therefore index only their basenames, and HTML or
 RTF-only entries index nothing. The analysis is done and a design is
 sketched, but the open questions below are not yet decided.
 
-Scope: `crates/torchsnap-core/src/gadgets/clipboard/`. Requires a schema migration
+Scope: `crates/torchsnap-builtin-gadgets/src/clipboard/`. Requires a schema migration
 and a full reindex of `clipboard_fts`. Land it together with the substring
 search todo, which also rebuilds the index, so the user's history is
 reindexed only once.
@@ -32,13 +32,13 @@ how the query is *built*; this todo is about what the index *contains*.
 requirements, and the searchable one loses:
 
 - The launcher list row, which truncates to `MAX_LIST_DISPLAY_CHARS = 40`
-  (`MAX_LIST_DISPLAY_CHARS` in `crates/torchsnap-core/src/gadgets/clipboard/schema.rs`) and wants
+  (`MAX_LIST_DISPLAY_CHARS` in `crates/torchsnap-builtin-gadgets/src/clipboard/schema.rs`) and wants
   something short and human-readable.
 - `clipboard_fts`, an external-content FTS5 table whose only content
   source is `clipboard_display` (the `clipboard_fts` definition in `MIGRATION_001`, `schema.rs`), which
   wants the complete text.
 
-`display_text` (`crates/torchsnap-core/src/gadgets/clipboard/formats.rs`; it derives the
+`display_text` (`crates/torchsnap-builtin-gadgets/src/clipboard/formats.rs`; it derives the
 text from the formats a capture stored, not from a further pasteboard read)
 optimises for the first, so three categories of entry are partly
 or wholly unsearchable.

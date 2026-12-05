@@ -6,7 +6,7 @@ impact: low
 ---
 # expand_params misparses ? in comments and double-quoted identifiers
 
-`expand_params` in `crates/torchsnap-core/src/storage/sql_storage.rs` walks the SQL text to expand `SqlValue::List` parameters. It skips single-quoted literals only, so a `?` inside a comment or a double-quoted identifier is taken for a placeholder and every later parameter binds to the wrong placeholder. Only host-internal callers can reach it today, since the WIT `sql-value` has no list variant. Read in the code, not reproduced (checked 2026-11-20).
+`expand_params` in `crates/torchsnap-storage/src/sql_storage.rs` walks the SQL text to expand `SqlValue::List` parameters. It skips single-quoted literals only, so a `?` inside a comment or a double-quoted identifier is taken for a placeholder and every later parameter binds to the wrong placeholder. Only host-internal callers can reach it today, since the WIT `sql-value` has no list variant. Read in the code, not reproduced (checked 2026-11-20).
 
 ## Problem
 

@@ -19,7 +19,7 @@ Manifest `[settings]` defaults are stored as raw `HashMap<String, toml::Value>` 
 last-reset = 2026-01-01T00:00:00Z
 ```
 
-That parses fine into `toml::Value::Datetime`. The consuming code is `WasmGadgetBridge::initialize_settings` (`crates/torchsnap-core/src/wasm/bridge.rs`):
+That parses fine into `toml::Value::Datetime`. The consuming code is `WasmGadgetBridge::initialize_settings` (`crates/torchsnap-gadget-runtime/src/bridge.rs`):
 
 ```rust
 if let Ok(json_value) = serde_json::to_value(toml_value) {

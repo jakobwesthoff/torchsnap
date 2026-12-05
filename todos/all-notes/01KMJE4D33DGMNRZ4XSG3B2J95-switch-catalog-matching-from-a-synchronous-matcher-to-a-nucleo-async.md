@@ -15,10 +15,10 @@ hundreds or thousands of entries (app launcher, contacts, emoji).
 ## Where the matching happens
 
 `GadgetHost::search_catalogs_static` in
-`crates/torchsnap-core/src/gadget_host.rs` builds one `Matcher` per
+`crates/torchsnap-gadget-host/src/lib.rs` builds one `Matcher` per
 search, calls `entries()` on every catalog gadget and scores every entry
 against the query. The native app launcher's `entries()`
-(`crates/torchsnap-core/src/gadgets/app_launcher.rs`) returns every
+(`crates/torchsnap-builtin-gadgets/src/app_launcher.rs`) returns every
 cached app, so the largest catalog is already the kind this todo worried
 about.
 
@@ -46,7 +46,7 @@ the place to start.
 - Pattern updates happen on the Nucleo worker thread, and results arrive
   via a notify callback.
 - Bridge the notify callback to the search's `ResultSink`
-  (`crates/torchsnap-core/src/sinks.rs`), which the GPUI launcher reads
+  (`crates/torchsnap-host-api/src/sinks.rs`), which the GPUI launcher reads
   batch by batch (condvar, tokio channel, or similar).
 
 ## Open questions

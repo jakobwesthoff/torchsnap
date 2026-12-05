@@ -5,12 +5,12 @@ component: backend
 ---
 # SettingsWatch::get panics on type-mismatched or deleted setting values
 
-`SettingsWatch<T>::get` in `crates/torchsnap-core/src/settings/notifier.rs` panics when the value in its channel does not deserialize into `T`. Wrong-typed or deleted setting values reach that channel, so long-lived background subscribers can stop reacting to settings or stop working altogether. Read in the code, not reproduced (checked again 2026-11-17).
+`SettingsWatch<T>::get` in `crates/torchsnap-settings/src/notifier.rs` panics when the value in its channel does not deserialize into `T`. Wrong-typed or deleted setting values reach that channel, so long-lived background subscribers can stop reacting to settings or stop working altogether. Read in the code, not reproduced (checked again 2026-11-17).
 
 ## Problem
 `SettingsWatch<T>::get` unconditionally expects the stored JSON
 value to deserialize into `T`
-(`crates/torchsnap-core/src/settings/notifier.rs:48-51`):
+(`crates/torchsnap-settings/src/notifier.rs:48-51`):
 
 ```rust
 pub fn get(&self) -> T {
@@ -21,15 +21,15 @@ pub fn get(&self) -> T {
 
 The docstring argues this should not happen if defaults were
 initialized correctly via `SettingsInit`, but `SettingsInit::ensure`
-(`crates/torchsnap-core/src/settings/mod.rs`) only fills *missing*
+(`crates/torchsnap-settings/src/lib.rs`) only fills *missing*
 keys once at startup. The claim holds for the startup defaults and
 for nothing after them.
 
 Values reach the watch channels afterwards through
-`crates/torchsnap-core/src/settings/dispatch.rs:52`
+`crates/torchsnap-gadget-host/src/settings_dispatch.rs:52`
 (`notifier.notify(key, value.clone())`). That value comes from
 `FileSettingsStore::notify` in
-`crates/torchsnap-core/src/settings/store.rs` (around lines 328-329),
+`crates/torchsnap-settings/src/store.rs` (around lines 328-329),
 which announces `self.get(key).unwrap_or(Value::Null)`. A key that is
 gone is therefore announced as `Null`, and a key holding a value of
 the wrong type is announced as that value. The old
@@ -52,8 +52,8 @@ panic too. This happens when:
 ## Impact
 Subscribers of `SettingsWatch` are long-lived background
 consumers: `FrecencyStore` (`frecency.enabled`), the control
-server (`controlChannel.enabled`), the console and the log file
-level (`crates/torchsnap-core/src/console/start.rs`,
+server (`control_channel.enabled`), the console and the log file
+level (`crates/torchsnap-app/src/start.rs`,
 `crates/torchsnap-app/src/adapters/console.rs`) and the website
 metadata service, whose TTL watcher is a plain thread on
 `blocking_changed` (`WebsiteMetadataService::new`). A panic inside
@@ -65,7 +65,7 @@ on a store write the backend never validated.
 
 One subscriber already works around the panic: `follow_file_level`
 in `crates/torchsnap-app/src/adapters/console.rs` watches
-`logFile.level` as plain `serde_json::Value` because "a typed watch
+`log_file.level` as plain `serde_json::Value` because "a typed watch
 panics on a value that is no level".
 
 ## Suggested fix
@@ -76,6 +76,6 @@ the deserialized `T` in the channel instead of raw
 invalid updates with a warning log). Validating at one place on the
 way into the notifier is cheaper than trusting every subscriber.
 Related: `GadgetSettings::get`
-(`crates/torchsnap-core/src/settings/mod.rs`) takes the opposite
+(`crates/torchsnap-settings/src/lib.rs`) takes the opposite
 approach and silently returns `None` on the same condition. The two
 read paths should agree on a failure philosophy.

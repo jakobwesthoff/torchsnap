@@ -11,7 +11,7 @@ Scheduled gadget tasks that fall due while the host sleeps never run, and the sc
 
 ## Context
 The scheduler loop snapshots future fire times and sleeps until
-the earliest (`scheduler_loop` in `crates/torchsnap-core/src/wasm/bridge.rs`;
+the earliest (`scheduler_loop` in `crates/torchsnap-gadget-runtime/src/bridge.rs`;
 since R3, branch `rw-r3async`, a due task is queued on the gadget's
 lane by `fire_task` as an `Event::Scheduled`). After the
 machine wakes from sleep (or the process was suspended), the

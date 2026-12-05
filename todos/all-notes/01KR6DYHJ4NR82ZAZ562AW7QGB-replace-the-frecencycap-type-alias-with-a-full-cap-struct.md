@@ -5,7 +5,7 @@ component: gadget-host
 ---
 # Replace the FrecencyCap type alias with a full cap struct
 
-`FrecencyCap` is a type alias for `GadgetFrecency`, not a cap struct. `crates/torchsnap-core/src/caps/frecency.rs` still reads `pub type FrecencyCap = crate::frecency::GadgetFrecency;` (checked on R3's branch `rw-r3async`, 2026-11-20). The other caps (`OpenerCap`, `HttpCap`, `FilesystemCap`) own their implementation and define their own public interface.
+`FrecencyCap` is a type alias for `GadgetFrecency`, not a cap struct. `crates/torchsnap-caps/src/frecency.rs` still reads `pub type FrecencyCap = crate::frecency::GadgetFrecency;` (checked on R3's branch `rw-r3async`, 2026-11-20). The other caps (`OpenerCap`, `HttpCap`, `FilesystemCap`) own their implementation and define their own public interface.
 
 ## Why this matters
 
@@ -19,8 +19,8 @@ component: gadget-host
 
 ## Suggested step
 
-Add a `FrecencyCap` struct that wraps `GadgetFrecency` and exposes only the contract methods, with unit tests for each method. `OpenerCap` in `crates/torchsnap-core/src/caps/opener.rs` is an example of the pattern.
+Add a `FrecencyCap` struct that wraps `GadgetFrecency` and exposes only the contract methods, with unit tests for each method. `OpenerCap` in `crates/torchsnap-caps/src/opener.rs` is an example of the pattern.
 
 ## Same pattern elsewhere
 
-`SettingsCap` (`crates/torchsnap-core/src/caps/settings.rs`) and `IconCacheCap` (`caps/icon_cache.rs`) are type aliases of the same kind (checked 2026-11-17 and again on R3's branch, 2026-11-20). Convert them in the same change so the caps follow one shape.
+`SettingsCap` (`crates/torchsnap-caps/src/settings.rs`) and `IconCacheCap` (`crates/torchsnap-caps/src/icon_cache.rs`) are type aliases of the same kind (checked 2026-11-17 and again on R3's branch, 2026-11-20). Convert them in the same change so the caps follow one shape.

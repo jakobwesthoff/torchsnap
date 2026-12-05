@@ -13,7 +13,7 @@ tags: [capabilities]
 `FsAllowlist` carries a `canonical_patterns: Vec<String>` field
 whose doc comment says it is "retained only for diagnostics
 (e.g. logging which patterns a denied request was checked
-against)" (`FsAllowlist` in `crates/torchsnap-core/src/caps/filesystem.rs`).
+against)" (`FsAllowlist` in `crates/torchsnap-caps/src/filesystem.rs`).
 The field is `#[allow(dead_code)]` and nothing in the codebase reads it
 except one test asserting it is non-empty. Still so on R3's branch
 `rw-r3async` (2026-11-20).

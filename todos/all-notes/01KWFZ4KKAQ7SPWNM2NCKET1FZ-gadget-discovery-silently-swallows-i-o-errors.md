@@ -9,7 +9,7 @@ impact: low
 Gadget discovery treats every failure to read a gadget root as an empty root, and it drops per-entry errors without logging. If `<app_data_dir>/gadgets/` becomes unreadable, all user gadgets vanish with no log line explaining why.
 
 ## Problem
-`scan_gadget_entries` in `crates/torchsnap-core/src/wasm/discovery.rs` treats every `read_dir` failure as an empty root (unchanged on R3's branch `rw-r3async`, 2026-11-20):
+`scan_gadget_entries` in `crates/torchsnap-gadget-source/src/discovery.rs` treats every `read_dir` failure as an empty root (unchanged on R3's branch `rw-r3async`, 2026-11-20):
 
 ```rust
 let read_dir = match std::fs::read_dir(root) {

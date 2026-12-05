@@ -10,13 +10,13 @@ status: blocked
 
 ## Done
 
-- `Gadget::enable` returns `anyhow::Result<()>` (`WasmGadgetBridge::enable` in `crates/torchsnap-core/src/wasm/bridge.rs`).
-- On `Err` the host clears the slot's runtime flag and keeps the error per gadget id (`EnableFailures` in `crates/torchsnap-core/src/gadget_status.rs`). Settings show it, with a Retry button (ADR 0063, ADR 0064).
+- `Gadget::enable` returns `anyhow::Result<()>` (`WasmGadgetBridge::enable` in `crates/torchsnap-gadget-runtime/src/bridge.rs`).
+- On `Err` the host clears the slot's runtime flag and keeps the error per gadget id (`EnableFailures` in `crates/torchsnap-host-api/src/gadget_status.rs`). Settings show it, with a Retry button (ADR 0063, ADR 0064).
 - The stored `enabled.<id>` setting stays on after a failure. That is decided in ADR 0063, so the earlier idea of writing `false` back to the settings store is dropped. The toast question and the retry semantics are answered by the same two ADRs.
 
 ## Remaining: the bridge's disabled-dispatch handling
 
-`WasmGadgetBridge::log_dispatched_while_disabled` still logs an `Error` with a `bug:` prefix (a debug record when the gadget crashed) and does nothing else. It is called from `run_alone` (which serves `execute`, `settings_action` and the shortcut press), `stats`, `setting_changed` and `search` (2026-11-21). The test `stats_of_a_gadget_that_is_off_is_an_error` in `wasm/bridge.rs` treats a `stats` call on an off gadget as an expected error, so that path is either reachable from Settings or has to be closed as well before the assertion can go in. Once no path can reach a disabled bridge, these call sites should become `debug_assert!(false, ...)`, or `unreachable!()` in release, so a future dispatch bug fails loudly. The helper can then be deleted.
+`WasmGadgetBridge::log_dispatched_while_disabled` still logs an `Error` with a `bug:` prefix (a debug record when the gadget crashed) and does nothing else. It is called from `run_alone` (which serves `execute`, `settings_action` and the shortcut press), `stats`, `setting_changed` and `search` (2026-11-21). The test `stats_of_a_gadget_that_is_off_is_an_error` in `crates/torchsnap-gadget-runtime/src/bridge.rs` treats a `stats` call on an off gadget as an expected error, so that path is either reachable from Settings or has to be closed as well before the assertion can go in. Once no path can reach a disabled bridge, these call sites should become `debug_assert!(false, ...)`, or `unreachable!()` in release, so a future dispatch bug fails loudly. The helper can then be deleted.
 
 The paths into the bridge while the gadget is disabled are not closed yet. `GadgetHost::handle_setting_changed` still delivers `gadgets.<id>.*` changes to a disabled slot, which logs exactly this message for every change. Fix that first.
 

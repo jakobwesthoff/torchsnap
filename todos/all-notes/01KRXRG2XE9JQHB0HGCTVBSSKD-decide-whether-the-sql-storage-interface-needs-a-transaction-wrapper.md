@@ -12,7 +12,7 @@ Gadgets manage SQLite transactions by hand with `db.execute("BEGIN", &[])`, `COM
 
 - The `sql-storage` interface of `torchsnap:host` (`gadgets/gadget-sdk/wit/deps/host/host.wit`) has a `sql-handle` resource with `execute` and `query` only.
 - The SDK wrapper `gadgets/gadget-sdk/src/sql_storage.rs` adds `Row`, `query_one` and `query_all`; its module comment leaves `transaction(|tx| ...)` "for a future iteration once gadget authors actually motivate them".
-- The host has a transaction helper for its own stores (`SqlStorage::transaction` and `SqlTransaction` in `crates/torchsnap-core/src/storage/sql_storage.rs`), which gadgets cannot reach.
+- The host has a transaction helper for its own stores (`SqlStorage::transaction` and `SqlTransaction` in `crates/torchsnap-storage/src/sql_storage.rs`), which gadgets cannot reach.
 - One gadget brackets by hand: bangs' `import_bangs` (`gadgets/bangs/src/lib.rs`) wraps about 13 000 INSERTs in `BEGIN`/`COMMIT` and runs `ROLLBACK` on failure; its comment names the missing wrapper as the reason. The bracket sits in a synchronous function, so no `.await` falls inside it.
 
 ## Options

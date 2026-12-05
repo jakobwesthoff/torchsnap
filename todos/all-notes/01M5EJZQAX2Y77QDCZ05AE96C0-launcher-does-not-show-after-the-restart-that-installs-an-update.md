@@ -12,7 +12,7 @@ After an in-app update, Torchsnap restarts into the new version and is meant to 
 
 ## How it is meant to work in the GPUI app
 
-- The update state machine writes the marker file into the app data directory (`marker::write` in `crates/torchsnap-core/src/updates/state.rs`, file logic and tests in `marker.rs`) after the install and before the relaunch.
+- The update state machine writes the marker file into the app data directory (`marker::write` in `crates/torchsnap-updates/src/state.rs`, file logic and tests in `marker.rs`) after the install and before the relaunch.
 - At start step 20 (`crates/torchsnap-app/src/start.rs`), `update::take_marker` in `crates/torchsnap-app/src/update/mod.rs` consumes the marker and shows the launcher through the registry's launcher control. Tests cover the marker consumption and the show.
 
 ## Leads to check, none verified

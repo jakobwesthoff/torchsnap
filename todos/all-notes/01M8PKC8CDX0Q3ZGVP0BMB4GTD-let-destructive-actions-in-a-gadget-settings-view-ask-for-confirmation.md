@@ -12,7 +12,7 @@ An action that a gadget's view marks destructive asks for confirmation in the la
 
 ## Proposal
 
-Ask in the settings page as the launcher does. The confirmation is the launcher's own code, tied to `Launcher` and its card; the page needs a dialog of its own in the settings window, built from the same host strings so a gadget never shapes it, with the same keys (focus on the action's button, Tab and the arrows between the two, Escape cancels, a repeat of Return or Space dropped), and the setting `launcher.confirmDestructive` applying or not to the page, to be decided with it. The part both sides can share is the dialog's content (`Dialog` from the kit's components) and the answer handling, which `confirm.rs` couples to the launcher entity.
+Ask in the settings page as the launcher does. The confirmation is the launcher's own code, tied to `Launcher` and its card; the page needs a dialog of its own in the settings window, built from the same host strings so a gadget never shapes it, with the same keys (focus on the action's button, Tab and the arrows between the two, Escape cancels, a repeat of Return or Space dropped), and the setting `launcher.confirm_destructive` applying or not to the page, to be decided with it. The part both sides can share is the dialog's content (`Dialog` from the kit's components) and the answer handling, which `confirm.rs` couples to the launcher entity.
 
 ## Done when
 

@@ -16,12 +16,12 @@ is shown again while it fades. The launcher's own result list therefore
 does not survive a dismiss.
 
 What remains is in the core host. `EntryStore`
-(`crates/torchsnap-core/src/entry_store.rs`) holds the most recent search
+(`crates/torchsnap-host-api/src/entry_store.rs`) holds the most recent search
 session's `ScoredEntry` values in a host-side map, so `execute()` can
 pass the full entry back to the gadget. After ADR 0055 it serves the same
 purpose for the per-slot commands: the host takes the chosen slot's
 command from the stored entry. `GadgetHost` owns it in the `entry_store`
-field (`crates/torchsnap-core/src/gadget_host.rs`) and clears it only at
+field (`crates/torchsnap-gadget-host/src/lib.rs`) and clears it only at
 the start of each search (`entry_store.begin_search`).
 
 When the launcher is dismissed without a new search, the entries stay in

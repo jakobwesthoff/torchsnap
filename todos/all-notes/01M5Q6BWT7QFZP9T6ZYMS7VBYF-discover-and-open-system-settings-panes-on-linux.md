@@ -16,7 +16,7 @@ The seam is in place. `SettingsDiscovery::panes()` returns `SettingsPane` values
 
 - A Linux module of `torchsnap-platform` next to `macos/`, with a `panes` that reads the settings panels' `.desktop` files. `SettingsPane::id` is the `.desktop` file path on Linux, as core's documentation already says.
 - An icon for each pane. A `.desktop` file names its icon in `Icon=`, which resolves through the icon theme, while `Icons::file_icon_png` draws the icon of a file path. The Linux `Icons` implementation has to understand what `bundle` carries, or the trait needs a themed-icon call. That is an API change to propose, not to work around.
-- A way to open the pane. `url` fits macOS. If a Linux pane opens through a command (`gnome-control-center <panel>`) or a `.desktop` id, `SettingsPane` needs a target that says so, and the gadget needs the matching capability request in `cap_requests` (`crates/torchsnap-core/src/gadgets/system_preferences.rs`). Add such a variant only when a Linux implementation uses it, since a variant only macOS builds is reported as dead code in the Linux build.
+- A way to open the pane. `url` fits macOS. If a Linux pane opens through a command (`gnome-control-center <panel>`) or a `.desktop` id, `SettingsPane` needs a target that says so, and the gadget needs the matching capability request in `cap_requests` (`crates/torchsnap-builtin-gadgets/src/system_preferences.rs`). Add such a variant only when a Linux implementation uses it, since a variant only macOS builds is reported as dead code in the Linux build.
 
 ## Open questions
 

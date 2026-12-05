@@ -16,7 +16,7 @@ the symbols are current.
 
 `compile_fs_patterns` substitutes `${...}` variables into the
 pattern string and then compiles the *whole* result as a glob
-(`compile_fs_patterns` in `crates/torchsnap-core/src/caps/filesystem.rs`). The values that
+(`compile_fs_patterns` in `crates/torchsnap-caps/src/filesystem.rs`). The values that
 substitution inserts (home directory, xdg dirs, gadget-data path
 all deriving from user-account/OS-level paths) are spliced in
 verbatim, so any glob metacharacter that happens to occur in a
@@ -71,18 +71,18 @@ variable to reference, never the value:
 
 - `${home}` / `${xdg-config}` / `${xdg-data}` resolve from the host's
   path services (`HostServices::home_dir`, `config_dir`, `data_dir` in
-  `crates/torchsnap-core/src/host.rs`, called from `GadgetHost` in
-  `crates/torchsnap-core/src/gadget_host.rs`), which is pure OS/user state.
+  `crates/torchsnap-host-api/src/host.rs`, called from `GadgetHost` in
+  `crates/torchsnap-gadget-host/src/lib.rs`), which is pure OS/user state.
 - `${gadget-data}` = `app_data_dir.join("gadget-home").join(gadget_id)`
-  (`GadgetHost` in `crates/torchsnap-core/src/gadget_host.rs`), where `gadget_id` is the validated manifest
+  (`GadgetHost` in `crates/torchsnap-gadget-host/src/lib.rs`), where `gadget_id` is the validated manifest
   `GadgetId`: non-empty, lowercase ASCII alphanumeric plus hyphen, no
   leading/trailing hyphen (`validate_gadget_id` in `gadgets/gadget-manifest/src/lib.rs`). No
   metacharacters are possible.
 - `${gadget-archive}` = `source.root_path()`, the on-disk archive path
-  (`crates/torchsnap-core/src/wasm/source.rs:488-490`). The claim is stronger than "the id is
+  (`crates/torchsnap-gadget-source/src/source.rs:488-490`). The claim is stronger than "the id is
   clean": the install flow renames the archive to
   `<app_data_dir>/gadgets/<gadget_id>.torchsnap` using the validated id
-  (`crates/torchsnap-core/src/gadget_install/archive_ops.rs:26-60`, `publish_fresh` and
+  (`crates/torchsnap-install/src/archive_ops.rs:26-60`, `publish_fresh` and
   `publish_replace`). A malicious author who ships
   `evil*.torchsnap` therefore gets normalized to `evil-gadget.torchsnap` on
   install, and the distributed filename never reaches the substitution.

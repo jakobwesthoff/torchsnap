@@ -60,7 +60,7 @@ No change. Size grows linearly with the roster.
 
 - Bundle a core set, download the rest into the app data directory and read it from there instead of from `Contents/Resources`. The app already reads the set from one pack file (ADR 0081), so a downloaded pack can take the same format.
 - Packs are versioned apart from the app: a new mascot needs no app release, and an app update carries no mascots.
-- A pack would carry the entries of `mascots.json` for its mascots (alt, nsfw, character, group, occasions, groundAnchor, boxLeft) and the groups they name.
+- A pack would carry the entries of `mascots.json` for its mascots (alt, nsfw, character, group, occasions, ground_anchor, box_left) and the groups they name.
 - Needs signing and verification, hosting, and a defined first run without network.
 
 ### Delta updates

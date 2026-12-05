@@ -10,7 +10,7 @@ impact: low
 
 ## Problem
 `WasmGadgetBridge::new` re-parses each schedule with its own inline
-normalization (`crates/torchsnap-core/src/wasm/bridge.rs:905`, checked
+normalization (`crates/torchsnap-gadget-runtime/src/bridge.rs:905`, checked
 at b55ef0de on 2026-11-24). The bridge stores the parsed values in
 `parsed_tasks` (`bridge.rs:117`):
 
@@ -33,7 +33,7 @@ normalization logic changes.
 
 ## Proposal
 `parse_cron_schedule` is `pub(crate)` inside the `gadget-manifest`
-crate, so `torchsnap-core` cannot call it as it stands. To make it
+crate, so `torchsnap-gadget-runtime` cannot call it as it stands. To make it
 callable from the bridge, either change its visibility to `pub` and
 call it from `WasmGadgetBridge::new` instead of re-implementing the
 wrap, or parse once at manifest load and carry the `cron::Schedule`

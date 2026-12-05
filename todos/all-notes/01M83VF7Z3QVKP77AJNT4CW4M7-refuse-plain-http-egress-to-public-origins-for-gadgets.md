@@ -12,7 +12,7 @@ Idea from the netredir work (2026-11-21, a redirect todo that was deleted when i
 
 ## Goal
 
-The HTTP grant refuses an `http://` URL unless the host is `localhost` or a loopback or private address, at the same places the grant already decides: the request URL and every redirect hop (`crates/torchsnap-core/src/caps/http.rs`, the origin check and the redirect check, which already treat private destinations and the `localhost` entry). The install review flags an `http://` origin that the rule would refuse, and the manifest rules (`gadgets/gadget-manifest`) could refuse it at parse time so the SDK harness fails the author's test, too.
+The HTTP grant refuses an `http://` URL unless the host is `localhost` or a loopback or private address, at the same places the grant already decides: the request URL and every redirect hop (`crates/torchsnap-caps/src/http.rs`, the origin check and the redirect check, which already treat private destinations and the `localhost` entry). The install review flags an `http://` origin that the rule would refuse, and the manifest rules (`gadgets/gadget-manifest`) could refuse it at parse time so the SDK harness fails the author's test, too.
 
 ## Open questions
 

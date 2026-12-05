@@ -50,7 +50,7 @@ Decide what counts as "unusually large" and where the message appears
 (launcher notice, Gadgets page banner, or both).
 
 The count of loaded gadgets is on the host (`GadgetHost`, its slots and
-`load_failures()` in `crates/torchsnap-core/src/gadget_host.rs`); the
+`load_failures()` in `crates/torchsnap-gadget-host/src/lib.rs`); the
 notice side needs the total next to the failures it already reads from
 the gadgets model (`crates/torchsnap-app/src/models/gadgets.rs`). A test
 in the launcher's notice tests: with every WASM gadget failing, the

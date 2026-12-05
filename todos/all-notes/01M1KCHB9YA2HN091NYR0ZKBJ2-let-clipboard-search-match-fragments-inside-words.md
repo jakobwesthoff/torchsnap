@@ -12,7 +12,7 @@ are measured below, but none is decided. Land it together with the index
 coverage todo, which also rebuilds the index, so the user's history is
 reindexed only once.
 
-Scope: `crates/torchsnap-core/src/gadgets/clipboard/`. Requires a schema migration
+Scope: `crates/torchsnap-builtin-gadgets/src/clipboard/`. Requires a schema migration
 and a full reindex of `clipboard_fts`.
 
 The search runs in the storage layer (the FTS queries in `storage.rs`), so the
@@ -24,13 +24,13 @@ the result is visible in the app only from then on. Code checked at base
 ## Problem
 
 `clipboard_fts` uses FTS5's default `unicode61` tokenizer
-(the `clipboard_fts` definition in `MIGRATION_001`, `crates/torchsnap-core/src/gadgets/clipboard/schema.rs`, no
+(the `clipboard_fts` definition in `MIGRATION_001`, `crates/torchsnap-builtin-gadgets/src/clipboard/schema.rs`, no
 `tokenize=` argument). It indexes whole tokens,
 so a query matches only at a token *prefix*. Searching `board` does not
 find `ClipboardManager`; `clip` does.
 
 Verified against the live history snapshot and asserted in
-`crates/torchsnap-core/src/gadgets/clipboard/storage.rs`
+`crates/torchsnap-builtin-gadgets/src/clipboard/storage.rs`
 (`search_matches_token_prefixes_but_not_infixes`), which
 currently documents the limitation rather than fixing it.
 
@@ -52,7 +52,7 @@ rather than being a strict improvement.
 
 FTS5's `trigram` tokenizer supports substring matching. Confirmed
 available in the SQLite this project actually ships: rusqlite 0.40
-with the `bundled` feature (the `rusqlite` dependency in `crates/torchsnap-core/Cargo.toml`), SQLite 3.53.2.
+with the `bundled` feature (the `rusqlite` dependency in `crates/torchsnap-storage/Cargo.toml`), SQLite 3.53.2.
 This was checked by probing through `SqlStorage` rather than the system
 `sqlite3` CLI, which is a different build. `MATCH 'board'` against
 `ClipboardManager` returned a hit.
@@ -108,7 +108,7 @@ extra index in A buys correct ranking and prefix semantics for short
 terms, which recency ordering makes largely irrelevant, since results are
 already ordered by `captured_at`, not relevance.
 
-Either way `build_fts_query` (`crates/torchsnap-core/src/gadgets/clipboard/search.rs`)
+Either way `build_fts_query` (`crates/torchsnap-builtin-gadgets/src/clipboard/search.rs`)
 needs to branch on token length, and its contract changes: today every token is
 quoted and the last gets `*`. Under trigram the `*` is meaningless and quoting
 rules differ, so the function grows a tokenizer-aware mode rather than being
