@@ -8,6 +8,10 @@
 //! the React UI (Tailwind's oklch palette converted to sRGB). The rest
 //! came from Tailwind utilities at the use sites of the React UI, or the
 //! native UI needed them for the first time.
+//!
+//! The contrast tests at the end of this file list which text, error and
+//! focus ring pairs reach WCAG 2.x (4.5:1 for text, 3:1 for the ring) and
+//! name the ones that do not.
 
 use gpui::{Hsla, WindowAppearance, rgb, rgba};
 
@@ -75,15 +79,15 @@ pub struct Colors {
 
 impl Colors {
     pub fn light() -> Self {
-        let gray_400 = rgb(0x99a1af).into();
+        let gray_muted = rgb(0x6e7787).into();
         let orange_500 = rgb(0xff6900).into();
         Self {
             text_primary: rgb(0x1e2939).into(),
             text_secondary: rgb(0x4a5565).into(),
             text_tertiary: rgb(0x6a7282).into(),
-            text_muted: gray_400,
+            text_muted: gray_muted,
             text_label: rgb(0x364153).into(),
-            placeholder: gray_400,
+            placeholder: gray_muted,
 
             surface: rgb(0xffffff).into(),
             surface_inset: rgb(0xf9fafb).into(),
@@ -104,10 +108,10 @@ impl Colors {
             selection: rgba(0xff69001a).into(),
             row_hover: rgb(0xf3f4f6).into(),
 
-            error: rgb(0xfb2c36).into(),
+            error: rgb(0xe7000b).into(),
             warning: rgb(0xfe9a00).into(),
             text_selection: rgba(0xff690040).into(),
-            focus_ring: orange_500,
+            focus_ring: rgb(0x9c3900).into(),
             modal_scrim: rgba(0x00000066).into(),
 
             elevation_highlight: rgba(0xffffff0f).into(),
@@ -124,7 +128,7 @@ impl Colors {
             text_tertiary: rgba(0xffffff80).into(),
             text_muted: rgba(0xffffff66).into(),
             text_label: rgba(0xffffffcc).into(),
-            placeholder: rgb(0x6a6c75).into(),
+            placeholder: rgb(0x818490).into(),
 
             surface: rgb(0x1c1c1e).into(),
             surface_inset: rgb(0x2c2c2e).into(),
@@ -148,7 +152,7 @@ impl Colors {
             error: rgb(0xfb2c36).into(),
             warning: rgb(0xfe9a00).into(),
             text_selection: rgba(0xff690059).into(),
-            focus_ring: orange_500,
+            focus_ring: rgb(0xffb86a).into(),
             modal_scrim: rgba(0x00000099).into(),
 
             elevation_highlight: rgba(0xffffff0f).into(),
@@ -210,5 +214,190 @@ mod tests {
                 assert!(colour.a > 0.0);
             }
         }
+    }
+
+    // =========================================================
+    // Contrast
+    // =========================================================
+
+    use crate::test_support::contrast::{contrast, over};
+
+    /// The ratio of `fg` painted over the opaque `bg`.
+    fn ratio(fg: Hsla, bg: Hsla) -> f32 {
+        let bg = gpui::Rgba::from(bg);
+        contrast(over(fg, bg), bg)
+    }
+
+    fn both() -> [(&'static str, Colors); 2] {
+        [("light", Colors::light()), ("dark", Colors::dark())]
+    }
+
+    /// The text colours, by token name.
+    fn text_tokens(colors: &Colors) -> [(&'static str, Hsla); 6] {
+        [
+            ("text_primary", colors.text_primary),
+            ("text_secondary", colors.text_secondary),
+            ("text_tertiary", colors.text_tertiary),
+            ("text_muted", colors.text_muted),
+            ("text_label", colors.text_label),
+            ("placeholder", colors.placeholder),
+        ]
+    }
+
+    /// The fills text sits on, other than the window surface. A selection
+    /// is translucent and sits on the surface.
+    fn other_surfaces(colors: &Colors) -> [(&'static str, Hsla); 7] {
+        [
+            ("surface_inset", colors.surface_inset),
+            ("surface_sidebar", colors.surface_sidebar),
+            ("surface_group", colors.surface_group),
+            ("surface_hover", colors.surface_hover),
+            ("surface_active", colors.surface_active),
+            ("row_hover", colors.row_hover),
+            (
+                "selection",
+                gpui::Hsla::from(over(colors.selection, gpui::Rgba::from(colors.surface))),
+            ),
+        ]
+    }
+
+    #[test]
+    fn the_decided_colours_are_in_place() {
+        let (light, dark) = (Colors::light(), Colors::dark());
+        let hex = |hex: u32| Hsla::from(rgb(hex));
+        assert_eq!(light.text_muted, hex(0x6e7787));
+        assert_eq!(light.placeholder, hex(0x6e7787));
+        assert_eq!(light.error, hex(0xe7000b));
+        assert_eq!(light.focus_ring, hex(0x9c3900));
+        assert_eq!(dark.placeholder, hex(0x818490));
+        assert_eq!(dark.focus_ring, hex(0xffb86a));
+    }
+
+    /// The pairs that must reach their floor on the window surface: text
+    /// at 4.5:1 and the focus ring at 3:1 (WCAG 1.4.3, 1.4.11). Each
+    /// returns its name, foreground, background and floor.
+    fn required_pairs(theme: &str, colors: &Colors) -> Vec<(String, Hsla, Hsla, f32)> {
+        let on =
+            |name: &str, fg: Hsla, bg: Hsla, floor: f32| (format!("{theme} {name}"), fg, bg, floor);
+        let mut pairs: Vec<_> = text_tokens(colors)
+            .into_iter()
+            .map(|(name, fg)| on(&format!("{name} on surface"), fg, colors.surface, 4.5))
+            .collect();
+        pairs.extend([
+            on("error on surface", colors.error, colors.surface, 4.5),
+            on("on_accent on error", colors.on_accent, colors.error, 4.5),
+            on("on_accent on accent", colors.on_accent, colors.accent, 4.5),
+            on(
+                "focus_ring on surface",
+                colors.focus_ring,
+                colors.surface,
+                3.0,
+            ),
+            on(
+                "focus_ring on surface_sidebar",
+                colors.focus_ring,
+                colors.surface_sidebar,
+                3.0,
+            ),
+        ]);
+        pairs
+    }
+
+    /// The pairs of `required_pairs` that miss their floor, with the ratio
+    /// each has now. A pair is on this list because it was not decided to
+    /// change: the white label on the brand orange stays as it is, and the
+    /// dark theme's muted text and error keep their values. A pair that
+    /// reaches its floor must not be listed, and a listed one must keep
+    /// its ratio, so a change to either shows here.
+    const KNOWN_MISSES: &[(&str, f32)] = &[
+        ("light on_accent on accent", 2.89),
+        ("dark text_muted on surface", 3.79),
+        ("dark error on surface", 4.47),
+        ("dark on_accent on error", 3.81),
+        ("dark on_accent on accent", 2.89),
+    ];
+
+    #[test]
+    fn every_required_pair_reaches_its_floor_unless_it_is_a_known_miss() {
+        for (theme, colors) in both() {
+            for (name, fg, bg, floor) in required_pairs(theme, &colors) {
+                let measured = ratio(fg, bg);
+                match KNOWN_MISSES.iter().find(|(known, _)| *known == name) {
+                    Some((_, pinned)) => {
+                        assert!(
+                            measured < floor,
+                            "{name} reaches {floor} now: {measured:.2}"
+                        );
+                        assert!(
+                            (measured - pinned).abs() < 0.006,
+                            "{name} was pinned at {pinned}, measured {measured:.3}"
+                        );
+                    }
+                    None => assert!(measured >= floor, "{name}: {measured:.2} < {floor}"),
+                }
+            }
+        }
+    }
+
+    /// Every text token on every other fill that stays below 4.5:1. The
+    /// decided muted and placeholder colours reach 4.5 on the window
+    /// surface only, and the dark muted text misses everywhere, so these
+    /// are the pairs a later palette change can improve.
+    const MISSES_ON_OTHER_SURFACES: &[&str] = &[
+        "light text_tertiary on surface_sidebar 4.44",
+        "light text_tertiary on surface_active 4.39",
+        "light text_tertiary on row_hover 4.39",
+        "light text_tertiary on selection 4.33",
+        "light text_muted on surface_inset 4.32",
+        "light text_muted on surface_sidebar 4.15",
+        "light text_muted on surface_group 4.25",
+        "light text_muted on surface_hover 4.32",
+        "light text_muted on surface_active 4.10",
+        "light text_muted on row_hover 4.10",
+        "light text_muted on selection 4.04",
+        "light placeholder on surface_inset 4.32",
+        "light placeholder on surface_sidebar 4.15",
+        "light placeholder on surface_group 4.25",
+        "light placeholder on surface_hover 4.32",
+        "light placeholder on surface_active 4.10",
+        "light placeholder on row_hover 4.10",
+        "light placeholder on selection 4.04",
+        "dark text_tertiary on surface_active 4.18",
+        "dark text_muted on surface_inset 3.55",
+        "dark text_muted on surface_sidebar 3.73",
+        "dark text_muted on surface_group 3.76",
+        "dark text_muted on surface_hover 3.59",
+        "dark text_muted on surface_active 3.24",
+        "dark text_muted on row_hover 3.70",
+        "dark text_muted on selection 3.59",
+        "dark placeholder on surface_inset 3.74",
+        "dark placeholder on surface_sidebar 4.26",
+        "dark placeholder on surface_group 4.42",
+        "dark placeholder on surface_hover 3.84",
+        "dark placeholder on surface_active 3.05",
+        "dark placeholder on row_hover 4.16",
+        "dark placeholder on selection 3.84",
+    ];
+
+    #[test]
+    fn text_on_the_other_fills_keeps_its_measured_misses() {
+        let mut misses = Vec::new();
+        for (theme, colors) in both() {
+            for (token, fg) in text_tokens(&colors) {
+                for (surface, bg) in other_surfaces(&colors) {
+                    let measured = ratio(fg, bg);
+                    if measured < 4.5 {
+                        misses.push(format!("{theme} {token} on {surface} {measured:.2}"));
+                    }
+                }
+            }
+        }
+        let mut expected: Vec<String> = MISSES_ON_OTHER_SURFACES
+            .iter()
+            .map(|miss| (*miss).to_owned())
+            .collect();
+        misses.sort();
+        expected.sort();
+        assert_eq!(misses, expected);
     }
 }
