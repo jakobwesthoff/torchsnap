@@ -105,7 +105,6 @@ pub struct Welcome {
 
 impl Welcome {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        theme::set_appearance(window.appearance(), cx);
         let settings = app_state::models(cx).settings;
         let stored_checks = settings.read(cx).get::<UpdatesAutomaticChecks>();
         let login_item = cx.global::<AppState>().platform.login_item.clone();
@@ -165,9 +164,6 @@ impl Welcome {
             // works.
             cx.observe(&settings, |_, _, cx| cx.notify()),
             cx.observe(&shortcuts_model, |_, _, cx| cx.notify()),
-            cx.observe_window_appearance(window, |_, window, cx| {
-                theme::set_appearance(window.appearance(), cx);
-            }),
         ];
 
         let shown_page = model.read(cx).page();

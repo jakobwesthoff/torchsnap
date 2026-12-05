@@ -12,7 +12,6 @@ use gpui::{
     WindowOptions, point, px, size,
 };
 use torchsnap_platform::Rect;
-use torchsnap_ui::theme;
 
 use super::{
     CARD_TOP_OFFSET, Launcher, WINDOW_WIDTH, mascot_lifecycle, placement, session,
@@ -82,7 +81,6 @@ impl WindowSpec for Launcher {
     }
 
     fn build((): Self::Params, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        theme::set_appearance(window.appearance(), cx);
         let mut launcher = Launcher::new(window, cx);
         // The mascot is drawn for the moment the window opens, at the scale
         // of the screen it opens on.

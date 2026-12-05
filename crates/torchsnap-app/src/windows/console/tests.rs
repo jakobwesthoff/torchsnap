@@ -2407,7 +2407,7 @@ fn press(visual: &mut VisualTestContext, key: &str) {
 }
 
 #[gpui::test]
-fn the_window_keys_work_after_the_focused_operation_chip_clears_itself(cx: &mut TestAppContext) {
+fn the_list_keys_work_after_the_focused_operation_chip_clears_itself(cx: &mut TestAppContext) {
     let fake = FakeConsole::new();
     open(&fake, cx).expect("opens");
     let (handle, visual) = window(cx);
@@ -2426,9 +2426,9 @@ fn the_window_keys_work_after_the_focused_operation_chip_clears_itself(cx: &mut 
             .expect("alive")
     };
     assert_eq!(operation(handle, visual), Some(7), "the chip is shown");
-    let (root, filter) = handle
+    let (list, filter) = handle
         .read_with(visual, |window, cx| {
-            (window.focus.clone(), window.filter.focus_handle(cx))
+            (window.list_focus.clone(), window.filter.focus_handle(cx))
         })
         .expect("alive");
 
@@ -2440,10 +2440,16 @@ fn the_window_keys_work_after_the_focused_operation_chip_clears_itself(cx: &mut 
     assert_eq!(operation(handle, visual), None, "the chip cleared itself");
 
     assert!(
-        visual.update(|window, _| root.is_focused(window)),
-        "the window took focus back"
+        visual.update(|window, _| list.is_focused(window)),
+        "the list the chip filtered has focus"
     );
-    assert!(!visual.update(|window, _| filter.is_focused(window)));
+    assert_eq!(selected(handle, visual), Some(1));
+    visual.simulate_keystrokes("down");
+    assert_eq!(
+        selected(handle, visual),
+        Some(2),
+        "the list keys work without tabbing back into the list"
+    );
     visual.simulate_keystrokes("cmd-f");
     assert!(
         visual.update(|window, _| filter.is_focused(window)),
@@ -2706,4 +2712,19 @@ fn the_window_carries_the_title_the_registry_lists(cx: &mut TestAppContext) {
 
     let titlebar = options.titlebar.expect("a title bar");
     assert_eq!(titlebar.title.as_deref(), Some(WindowId::Console.title()));
+}
+
+// =========================================================
+// The theme
+// =========================================================
+
+#[gpui::test]
+fn the_window_draws_in_the_theme_of_its_own_appearance(cx: &mut TestAppContext) {
+    use torchsnap_ui::theme::{Appearance, Theme};
+
+    // The test window reports Light; the theme was left Dark by an earlier
+    // appearance, as when no other window followed the system since.
+    cx.update(|cx| Theme::sync(gpui::WindowAppearance::Dark, cx));
+    open(&FakeConsole::new(), cx).expect("opens");
+    assert_eq!(cx.update(|cx| Theme::of(cx).appearance), Appearance::Light);
 }

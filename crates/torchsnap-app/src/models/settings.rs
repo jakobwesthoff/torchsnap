@@ -87,6 +87,22 @@ pub struct SettingsSaveFailed {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SettingsSaved;
 
+/// What a window shows about saving the settings.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SaveState {
+    /// Why the last write failed, while no later write has succeeded.
+    pub failure: Option<PortError>,
+    /// A Retry runs: from the press until the write that carries it ends.
+    pub retrying: bool,
+    /// How many Retries ended in a failure. A window keys its alert by
+    /// it, so assistive technology announces a Retry that failed again
+    /// although the message is the same.
+    pub failed_retries: u64,
+}
+
+/// What a window shows while a Retry of a failed save runs.
+pub const RETRYING_SAVE: &str = "Retrying to save the settings...";
+
 /// Adds `more` to `batch`; a value replaces one of the same key.
 fn merge_values(batch: &mut Vec<(String, Value)>, more: Vec<(String, Value)>) {
     for (key, value) in more {
@@ -194,6 +210,10 @@ pub struct SettingsModel {
     /// A Retry arrived while a drain was running; it gets one more
     /// attempt when that drain ends in a failure.
     retry_requested: bool,
+    /// See [`SaveState::retrying`].
+    retrying: bool,
+    /// See [`SaveState::failed_retries`].
+    failed_retries: u64,
     /// The values of a drain whose job was lost (cancelled or panicked),
     /// so it is unknown whether the store got them or announced them.
     /// They are sent again with the next write. Kept apart from `queue`:
@@ -245,6 +265,8 @@ impl SettingsModel {
             drain_count: 0,
             save_failure: None,
             retry_requested: false,
+            retrying: false,
+            failed_retries: 0,
             unsent: Vec::new(),
             logged_wrong_types: RefCell::default(),
             _pump,
@@ -347,6 +369,8 @@ impl SettingsModel {
     pub fn flush_blocking(&mut self) -> Result<(), PortError> {
         self.quiet_timer = None;
         self.retry_requested = false;
+        // The quit write takes the Retry's place.
+        self.retrying = false;
         // Dropping the task ends the drain: its result is not wanted.
         let drain_was_running = self.drain.take().is_some();
         // Locked before the batch is built, so a job cannot change its
@@ -437,13 +461,24 @@ impl SettingsModel {
         self.save_failure.as_ref()
     }
 
+    pub fn save_state(&self) -> SaveState {
+        SaveState {
+            failure: self.save_failure.clone(),
+            retrying: self.retrying,
+            failed_retries: self.failed_retries,
+        }
+    }
+
     /// Writes again after a failed save: one drain, even with an empty
     /// queue, since the store holds the failed values and a save writes
-    /// them all. Does nothing without a failure.
+    /// them all. Does nothing without a failure. The Retry runs
+    /// ([`SaveState::retrying`]) until the drain that carries it ends.
     pub fn retry_save(&mut self, cx: &mut Context<Self>) {
         if self.save_failure.is_none() {
             return;
         }
+        self.retrying = true;
+        cx.notify();
         if self.drain.is_some() {
             self.retry_requested = true;
             return;
@@ -608,7 +643,19 @@ impl SettingsModel {
             }
         };
         let retry = std::mem::take(&mut self.retry_requested);
-        let restart = !self.queue.is_empty() || (retry && failure.is_some());
+        // A Retry pressed during this drain gets its own attempt when this
+        // one failed, and runs on through it.
+        let retry_again = retry && failure.is_some();
+        let restart = !self.queue.is_empty() || retry_again;
+        if self.retrying && !retry_again {
+            self.retrying = false;
+            if failure.is_some() {
+                self.failed_retries += 1;
+            }
+            // The failure may be the one shown before, which notifies
+            // nothing below; the end of the Retry changes the window.
+            cx.notify();
+        }
         match failure {
             Some(error) => {
                 log::error!("saving the settings failed: {error}");
@@ -1404,6 +1451,146 @@ mod tests {
         assert_eq!(rig.failure(cx), None);
         assert_eq!(fake.writes().last(), Some(&Vec::new()));
         assert_eq!(rig.saved(), 1);
+    }
+
+    // ---- the state a window shows of a Retry ----
+
+    fn save_state(rig: &Rig, cx: &mut TestAppContext) -> SaveState {
+        rig.model.read_with(cx, |model, _| model.save_state())
+    }
+
+    /// A failed save of `a`, its drain run on the `Deferred` pool.
+    fn failed_on_deferred(fake: &Arc<FakeSettings>, cx: &mut TestAppContext) -> Rig {
+        let rig = rig_on(fake, BlockingPool::Deferred, cx);
+        fake.fail_saves();
+        rig.model.update(cx, |model, cx| {
+            model.set_raw("a", json!(1), cx);
+            model.flush(cx);
+        });
+        crate::bridge::call::run_deferred_jobs();
+        cx.run_until_parked();
+        rig
+    }
+
+    #[gpui::test]
+    fn a_retry_runs_until_its_write_ends_and_counts_when_it_fails(cx: &mut TestAppContext) {
+        let fake = FakeSettings::new([]);
+        let rig = failed_on_deferred(&fake, cx);
+        let failed = save_state(&rig, cx);
+        assert!(!failed.retrying);
+        assert_eq!(failed.failed_retries, 0);
+        // Each failed write is an error of its own with the same text.
+        let message = |save: &SaveState| save.failure.as_ref().map(ToString::to_string);
+
+        for attempt in 1..=2 {
+            rig.model.update(cx, |model, cx| model.retry_save(cx));
+            cx.run_until_parked();
+            let running = save_state(&rig, cx);
+            assert!(running.retrying, "attempt {attempt} runs");
+            assert_eq!(message(&running), message(&failed), "the failure stays");
+
+            crate::bridge::call::run_deferred_jobs();
+            cx.run_until_parked();
+            let after = save_state(&rig, cx);
+            assert!(!after.retrying, "attempt {attempt} ended");
+            assert_eq!(after.failed_retries, attempt, "each failed Retry counts");
+            assert_eq!(message(&after), message(&failed));
+        }
+    }
+
+    #[gpui::test]
+    fn a_retry_that_succeeds_ends_without_counting(cx: &mut TestAppContext) {
+        let fake = FakeSettings::new([]);
+        let rig = failed_on_deferred(&fake, cx);
+        fake.heal_saves();
+
+        rig.model.update(cx, |model, cx| model.retry_save(cx));
+        assert!(save_state(&rig, cx).retrying);
+        crate::bridge::call::run_deferred_jobs();
+        cx.run_until_parked();
+
+        assert_eq!(save_state(&rig, cx), SaveState::default());
+    }
+
+    #[gpui::test]
+    fn a_retry_pressed_during_a_drain_runs_through_the_attempt_after_it(cx: &mut TestAppContext) {
+        let fake = FakeSettings::new([]);
+        let rig = failed_on_deferred(&fake, cx);
+        rig.model.update(cx, |model, cx| {
+            model.set_raw("b", json!(2), cx);
+            model.flush(cx);
+            model.retry_save(cx);
+        });
+        assert!(save_state(&rig, cx).retrying);
+
+        // The running drain fails, and the Retry's own attempt starts.
+        crate::bridge::call::run_deferred_jobs();
+        cx.run_until_parked();
+        let between = save_state(&rig, cx);
+        assert!(between.retrying, "the Retry's attempt has not run");
+        assert_eq!(between.failed_retries, 0);
+
+        crate::bridge::call::run_deferred_jobs();
+        cx.run_until_parked();
+        let after = save_state(&rig, cx);
+        assert!(!after.retrying);
+        assert_eq!(after.failed_retries, 1, "one Retry, one failure");
+        assert_eq!(fake.writes().len(), 3);
+    }
+
+    #[gpui::test]
+    fn a_retry_pressed_during_a_drain_that_succeeds_ends_with_it(cx: &mut TestAppContext) {
+        let fake = FakeSettings::new([]);
+        let rig = failed_on_deferred(&fake, cx);
+        fake.heal_saves();
+        rig.model.update(cx, |model, cx| {
+            model.set_raw("b", json!(2), cx);
+            model.flush(cx);
+            model.retry_save(cx);
+        });
+        assert!(save_state(&rig, cx).retrying);
+
+        crate::bridge::call::run_deferred_jobs();
+        cx.run_until_parked();
+
+        assert_eq!(save_state(&rig, cx), SaveState::default());
+        assert_eq!(fake.writes().len(), 2, "the save made the Retry moot");
+    }
+
+    #[gpui::test]
+    fn the_quit_write_ends_a_running_retry(cx: &mut TestAppContext) {
+        let fake = FakeSettings::new([]);
+        let rig = failed_on_deferred(&fake, cx);
+        rig.model.update(cx, |model, cx| model.retry_save(cx));
+        assert!(save_state(&rig, cx).retrying);
+
+        rig.model.update(cx, |model, _| {
+            model.flush_blocking().expect_err("the disk is still full");
+        });
+
+        assert!(!save_state(&rig, cx).retrying);
+    }
+
+    #[gpui::test]
+    fn a_retry_tells_the_observers_that_it_runs_and_that_it_ended(cx: &mut TestAppContext) {
+        let fake = FakeSettings::new([]);
+        let rig = failed_on_deferred(&fake, cx);
+        let seen = std::rc::Rc::new(RefCell::new(Vec::new()));
+        let _observer = cx.update(|cx| {
+            let seen = seen.clone();
+            cx.observe(&rig.model, move |model, cx| {
+                seen.borrow_mut().push(model.read(cx).save_state().retrying);
+            })
+        });
+
+        rig.model.update(cx, |model, cx| model.retry_save(cx));
+        cx.run_until_parked();
+        crate::bridge::call::run_deferred_jobs();
+        cx.run_until_parked();
+
+        // The failure is the same as before, so only the Retry's own state
+        // changes tell a window to draw again.
+        assert_eq!(*seen.borrow(), [true, false]);
     }
 
     #[gpui::test]

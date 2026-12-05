@@ -31,7 +31,9 @@ use crate::app_state::{AppState, Models};
 use crate::models::launcher_session::LauncherSession;
 use crate::ports::gadgets::GadgetDescription;
 use crate::test_support::gadgets::{FakeGadgets, gadgets_model, native};
-use crate::test_support::settings::{FakeSettings, settings_model};
+use crate::test_support::settings::{
+    FakeSettings, MakeSettings, run_held_writes, settings_model, settings_model_held,
+};
 use crate::test_support::shortcuts::FakeShortcuts;
 
 /// The build line of every picture: the real hash changes with each
@@ -182,7 +184,18 @@ fn install_fixture(
     fake_gadgets: Arc<FakeGadgets>,
     cx: &mut App,
 ) {
-    let settings = settings_model(store, cx);
+    install_fixture_on(resources, store, settings_model, fake_gadgets, cx);
+}
+
+/// [`install_fixture`] with the settings model `make_settings` builds.
+fn install_fixture_on(
+    resources: &Path,
+    store: Arc<FakeSettings>,
+    make_settings: MakeSettings,
+    fake_gadgets: Arc<FakeGadgets>,
+    cx: &mut App,
+) {
+    let settings = make_settings(store, cx);
     let gadgets = gadgets_model(fake_gadgets, settings.clone(), cx);
     let launcher_session = cx.new(|_| LauncherSession::default());
     let fake = Fake::new();
@@ -257,6 +270,47 @@ fn settings_scene(
                     });
                 });
             }
+            cx.run_until_parked();
+        },
+        view: std::marker::PhantomData,
+    })
+}
+
+/// The General page while a Retry of a failed save runs. The held
+/// settings model keeps the Retry's write until the
+/// picture is taken.
+fn settings_retrying(appearance: WindowAppearance) -> RgbaImage {
+    let store = FakeSettings::new(Vec::new());
+    let setup_store = store.clone();
+    let resources = tempfile::tempdir().expect("tempdir");
+    std::fs::write(resources.path().join("ACKNOWLEDGEMENTS.txt"), "notices")
+        .expect("create the acknowledgements file");
+    let resources_path = resources.path().to_owned();
+    capture(Scene {
+        size: size(px(WINDOW_SIZE.0), px(WINDOW_SIZE.1)),
+        appearance,
+        setup: |cx: &mut App| {
+            Theme::set_reduce_motion(true, cx);
+            cx.bind_keys(bindings());
+            setup_store.fail_saves();
+            let gadgets = FakeGadgets::new(fixture_gadgets());
+            install_fixture_on(&resources_path, store, settings_model_held, gadgets, cx);
+        },
+        build: move |window: &mut Window, cx: &mut App| {
+            let gadgets = super::gadgets_model(cx);
+            cx.new(|cx| Settings::new(Some("general".to_owned()), gadgets, window, cx))
+        },
+        drive: move |cx: &mut HeadlessAppContext, _: &WindowHandle<Settings>| {
+            let settings = cx.update(|cx| crate::app_state::models(cx).settings);
+            cx.update(|cx| {
+                settings.update(cx, |settings, cx| {
+                    settings.set_raw("frecency.enabled", serde_json::json!(false), cx);
+                    settings.flush(cx);
+                });
+            });
+            run_held_writes();
+            cx.run_until_parked();
+            cx.update(|cx| settings.update(cx, |settings, cx| settings.retry_save(cx)));
             cx.run_until_parked();
         },
         view: std::marker::PhantomData,
@@ -393,6 +447,22 @@ fn settings_save_failed() {
             &references(),
             &format!("settings-save-failed-{suffix}"),
             &settings_scene(appearance, "general", WINDOW_SIZE.1, true, false),
+            Tolerance::EXACT,
+        );
+    }
+}
+
+/// The bar while a Retry of the failed save runs.
+#[test]
+fn settings_save_retrying() {
+    for (suffix, appearance) in [
+        ("light", WindowAppearance::Light),
+        ("dark", WindowAppearance::Dark),
+    ] {
+        assert_matches_reference(
+            &references(),
+            &format!("settings-save-retrying-{suffix}"),
+            &settings_retrying(appearance),
             Tolerance::EXACT,
         );
     }

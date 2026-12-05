@@ -24,6 +24,9 @@ use crate::ports::launcher::{
     SearchSink, SourcedEntry,
 };
 use crate::shared::launcher_parts::slots::ALL_SLOTS;
+use crate::test_support::settings::{
+    MakeSettings, run_held_writes, settings_model, settings_model_held,
+};
 
 /// Answers every query with the same fixed entries.
 struct FixtureBackend(Vec<SourcedEntry>);
@@ -229,16 +232,28 @@ const TWO_CRASHES: &[(&str, &str)] = &[
 /// The launcher with results under the notice about settings that could
 /// not be saved.
 fn launcher_save_failed(appearance: WindowAppearance) -> RgbaImage {
+    launcher_save_scene(appearance, false)
+}
+
+/// [`launcher_save_failed`], or with `retrying` while a Retry of the save
+/// runs. The held settings model keeps the Retry's write until the picture
+/// is taken.
+fn launcher_save_scene(appearance: WindowAppearance, retrying: bool) -> RgbaImage {
+    let make_settings: MakeSettings = if retrying {
+        settings_model_held
+    } else {
+        settings_model
+    };
     capture(Scene {
         size: size(px(WINDOW_WIDTH), px(unplaced_window_height())),
         appearance,
-        setup: |cx: &mut App| {
+        setup: move |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
             cx.bind_keys(crate::keymap::all_bindings());
             let launcher_session = cx.new(|_| LauncherSession::default());
             let store = crate::test_support::settings::FakeSettings::new([]);
             store.fail_saves();
-            let settings = crate::test_support::settings::settings_model(store, cx);
+            let settings = make_settings(store, cx);
             cx.set_global(
                 LauncherWindow::new(
                     Arc::new(FixtureBackend(fixture_entries())),
@@ -256,13 +271,18 @@ fn launcher_save_failed(appearance: WindowAppearance) -> RgbaImage {
                     launcher.set_query("ca", window, cx)
                 })
                 .expect("the window is open");
+            let settings = cx.update(|cx| super::session::session(cx).settings.clone());
             cx.update(|cx| {
-                let settings = super::session::session(cx).settings.clone();
                 settings.update(cx, |settings, cx| {
                     settings.set_raw("frecency.enabled", serde_json::json!(false), cx);
                     settings.flush(cx);
                 });
             });
+            if retrying {
+                run_held_writes();
+                cx.run_until_parked();
+                cx.update(|cx| settings.update(cx, |settings, cx| settings.retry_save(cx)));
+            }
         },
         view: std::marker::PhantomData,
     })
@@ -528,6 +548,26 @@ fn launcher_save_failed_dark() {
         &references(),
         "launcher-save-failed-dark",
         &launcher_save_failed(WindowAppearance::Dark),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_save_retrying_light() {
+    assert_matches_reference(
+        &references(),
+        "launcher-save-retrying-light",
+        &launcher_save_scene(WindowAppearance::Light, true),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_save_retrying_dark() {
+    assert_matches_reference(
+        &references(),
+        "launcher-save-retrying-dark",
+        &launcher_save_scene(WindowAppearance::Dark, true),
         Tolerance::EXACT,
     );
 }
