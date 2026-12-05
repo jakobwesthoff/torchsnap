@@ -633,6 +633,9 @@ fn history_entry(
             .secondary("Show Details", CalcMsg::ShowEntry(row.id.clone())),
         title_highlights,
         subtitle_highlights,
+        // Moving onto a row puts its expression in the search field, where
+        // it can be edited and calculated again.
+        query_preview: Some(shown.expression.clone()),
         ..ui::ListEntry::new(row.id.as_str(), shown.expression.clone())
     })
 }
@@ -722,6 +725,7 @@ impl View for EntryView {
                 CalcMsg::Remove(row.id.clone()),
             )),
             disabled: false,
+            query_preview: None,
             child: ui::card(result_content(&row.expression, &row.as_result())),
         });
         let stop = ui::Primitive::from(TabgroupProps {

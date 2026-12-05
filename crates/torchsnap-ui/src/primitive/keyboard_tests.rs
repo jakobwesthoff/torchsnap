@@ -30,6 +30,7 @@ fn entry(key: &str) -> Tree {
         label: line(key),
         actions: torchsnap_ui_kit::Actions::new(),
         disabled: false,
+        query_preview: None,
         child: text(key),
     })
 }

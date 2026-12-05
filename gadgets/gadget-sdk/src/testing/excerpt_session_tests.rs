@@ -200,6 +200,7 @@ impl View for Pick {
                 label: ui::Line::sanitized(key),
                 actions: ui::Actions::new().primary("Run", ()),
                 disabled: true,
+                query_preview: None,
                 child: ui::status_line(ui::Line::sanitized(key)),
             })
         };

@@ -453,9 +453,24 @@ impl Launcher {
         // The window has no titlebar, so the title is only what assistive
         // technology reads when the panel appears.
         window.set_window_title(WindowId::Launcher.title());
+        let launcher = cx.weak_entity();
         let input = cx.new(|cx| {
             let mut field = TextField::new("launcher-query", "Search", window, cx);
             field.set_placeholder("Type to search", cx);
+            // The field shows the selected entry's `query_preview` in place
+            // of the query while the open view allows it. The source reads
+            // the launcher when the field paints or is edited, never inside
+            // an update of the launcher.
+            let launcher = launcher.clone();
+            field.set_preview_source(move |text, window, cx| {
+                launcher
+                    .read_with(cx, |launcher, _| {
+                        let open = launcher.view.as_ref()?;
+                        open.query_preview(text, Some(window))
+                    })
+                    .ok()
+                    .flatten()
+            });
             field
         });
 
@@ -1515,7 +1530,7 @@ impl Launcher {
 
     /// What the search row's Escape hint says: what Escape does now.
     pub(super) fn search_row_escape(&self, window: &Window, cx: &App) -> String {
-        self.escape_hint(self.content_focused(window, cx), cx)
+        self.escape_hint(self.content_focused(window, cx), Some(window), cx)
     }
 
     /// The launcher's key context in `window`. In a view it goes by the

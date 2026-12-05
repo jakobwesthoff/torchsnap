@@ -200,6 +200,16 @@ pub(super) struct OpenedView {
     /// answers it selects the first member of every stop, unless the user
     /// moved first.
     initial_for: Option<u64>,
+    /// Whether the user moved the selection (a key or the pointer) since the
+    /// query last changed. A query selects the first entry by itself, which
+    /// is no choice of the user, so it gives no preview: the emoji picker's
+    /// first cell has a shortcode, and typing "smi" must keep showing "smi"
+    /// until the user moves onto a cell.
+    pub(super) selection_moved: bool,
+    /// Escape dismissed the preview of the selected entry: the field shows
+    /// the user's query again until the user moves the selection or the
+    /// query changes.
+    pub(super) preview_dismissed: bool,
     /// The view's subscriptions ask for the selection.
     subscribes_selection: bool,
     /// The selection the view was last told of, or waits to be told of.
@@ -281,6 +291,12 @@ impl OpenedView {
     /// changed: the first member of every stop for a new query or the first
     /// tree, else the same key, or where it was when the key went.
     pub(super) fn settle_selection(&mut self, reset: bool) {
+        // Resetting to the first entries is what a new query does, and it
+        // undoes what the user had moved or dismissed.
+        if reset {
+            self.selection_moved = false;
+            self.preview_dismissed = false;
+        }
         if let Some(tree) = self.shown_tree().cloned() {
             self.keyboard.settle(&tree, reset);
         }
@@ -302,6 +318,58 @@ impl OpenedView {
         let host = self.selected_host(window)?;
         let entry = self.shown_tree()?.actions.actionables.get(&host)?;
         Some((host, entry))
+    }
+
+    /// The query as the search field holds it: the view's prefix, when a
+    /// typed prefix opened it, and the text after it.
+    pub(super) fn shown_query(&self) -> String {
+        match &self.activation {
+            Activation::Prefix { prefix } => format!("{prefix}{}", self.query),
+            _ => self.query.clone(),
+        }
+    }
+
+    /// The text the search field shows in place of `field_text`, its own
+    /// content: the selected entry's `query_preview`, behind the prefix a
+    /// typed prefix opened the view with. Every condition keeps a preview
+    /// from covering text the user is working on or has not asked for:
+    ///
+    /// - The user moved the selection since the query changed. Otherwise
+    ///   the entry a new query selects by itself would preview: the emoji
+    ///   picker's first cell has a shortcode, so typing "smi" would at once
+    ///   show ":smile:".
+    /// - The tree answers the query that stands. Typing "12*7+" and then
+    ///   pressing Down before the answer arrives selects a row of the old
+    ///   tree, whose preview would cover the typed text and be adopted by
+    ///   the next key.
+    /// - The field still holds exactly the search the list shows. After a
+    ///   cursor key adopted a preview silently (say Left in "3+4"), the
+    ///   field's text is the preview, the list still shows the old search,
+    ///   and the field keeps showing its own text, whatever the selection
+    ///   does. The first edit then sends the edited text as the query.
+    /// - Escape did not dismiss it, and the entry is enabled and has one.
+    pub(super) fn query_preview(
+        &self,
+        field_text: &str,
+        window: Option<&Window>,
+    ) -> Option<SharedString> {
+        if !self.selection_moved
+            || self.preview_dismissed
+            || self.tree_query.as_deref() != Some(self.query.as_str())
+            || field_text != self.shown_query()
+        {
+            return None;
+        }
+        let (_, entry) = self.selected_entry(window)?;
+        if entry.disabled {
+            return None;
+        }
+        let preview = entry.query_preview.as_ref()?;
+        let prefix = match &self.activation {
+            Activation::Prefix { prefix } => prefix.as_str(),
+            _ => "",
+        };
+        Some(format!("{prefix}{}", preview.as_str()).into())
     }
 
     /// The filled slots of the selected actionable and the title the footer
@@ -720,6 +788,8 @@ impl Launcher {
             content_focused: false,
             focused_stop: None,
             initial_for: None,
+            selection_moved: false,
+            preview_dismissed: false,
             subscribes_selection: false,
             told_selection: None,
             held_selection: None,
@@ -864,6 +934,8 @@ impl Launcher {
         open.remembered = None;
         open.initial_for = None;
         if open.keyboard.step(step, window) {
+            open.selection_moved = true;
+            open.preview_dismissed = false;
             self.tell_view_selection(Some(stamp), window, cx);
             cx.notify();
         }
@@ -913,6 +985,8 @@ impl Launcher {
         }
         open.user_input(now);
         open.initial_for = None;
+        open.selection_moved = true;
+        open.preview_dismissed = false;
         let stamp = session::interaction(cx).bump();
         self.tell_view_selection(Some(stamp), window, cx);
         cx.notify();
@@ -1301,6 +1375,7 @@ impl Launcher {
             focus_in_surface: false,
             field_empty: false,
             query_after_prefix: "",
+            field_differs: false,
             activation: &open.activation,
             mode: escape::EscapeMode::Prefix,
         });
@@ -1322,11 +1397,8 @@ impl Launcher {
         let Some(open) = self.view.as_mut() else {
             return;
         };
-        let field = match &open.activation {
-            Activation::Prefix { prefix } => format!("{prefix}{text}"),
-            _ => text.clone(),
-        };
         open.query.clone_from(&text);
+        let field = open.shown_query();
         open.settle_selection(true);
         open.excerpts.clear();
         let sent =

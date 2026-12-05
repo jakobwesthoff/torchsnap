@@ -521,6 +521,9 @@ enum ViewScene {
     Grid,
     /// A list of double-height rows with long subtitles.
     RowsDouble,
+    /// The calculator's history with the second row selected by the user:
+    /// the search field shows that row's expression.
+    CalcPreview,
     /// The calculator behind a bare `=`: its hint over its history.
     CalcHint,
     /// The calculator's error for `=s` over the history it matches.
@@ -540,7 +543,7 @@ enum ViewScene {
 /// The query that opens the view `scene` shows.
 fn scene_query(scene: ViewScene) -> &'static str {
     match scene {
-        ViewScene::Calc | ViewScene::Busy | ViewScene::Error => "=2+2",
+        ViewScene::Calc | ViewScene::CalcPreview | ViewScene::Busy | ViewScene::Error => "=2+2",
         ViewScene::Grid => ":sea",
         ViewScene::CalcHint => "=",
         ViewScene::CalcError => "=s",
@@ -737,6 +740,7 @@ fn emoji_cell(glyph: &str, name: &str) -> Tree {
         label: line(&format!(":{shortcode}:")),
         actions: Actions::new().primary("Copy to Clipboard", format!("copy {glyph}")),
         disabled: false,
+        query_preview: None,
         child: Tree::from(frame),
     })
 }
@@ -791,7 +795,7 @@ fn emoji_caption(
 /// The tree of `scene`, as the host passes it.
 fn scene_tree(scene: ViewScene) -> Arc<ViewTree> {
     let tree = match scene {
-        ViewScene::Calc | ViewScene::Busy | ViewScene::Error => {
+        ViewScene::Calc | ViewScene::CalcPreview | ViewScene::Busy | ViewScene::Error => {
             let result = list_entry(entry(
                 "result",
                 hero("calculator"),
@@ -805,6 +809,14 @@ fn scene_tree(scene: ViewScene) -> Arc<ViewTree> {
                 ("12*7", "84"),
                 ("sqrt(2)", "1.4142"),
             ]));
+            if matches!(scene, ViewScene::CalcPreview) {
+                // As the calculator's history rows carry their expression.
+                for row in rows.iter_mut().skip(1) {
+                    if let Primitive::Actionable(props) = row {
+                        props.query_preview = Some(props.label.clone());
+                    }
+                }
+            }
             history(rows)
         }
         ViewScene::Sections | ViewScene::Confirm => {
@@ -1221,6 +1233,26 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
                         Some("the tree nests deeper than 12"),
                         1,
                     ));
+                }
+                ViewScene::CalcPreview => {
+                    backend.deliver(scene_update(1, Some(scene_tree(scene)), None, 0));
+                    draw_frames(cx, handle, 3);
+                    // Down twice: onto the first, then the second history
+                    // row, whose expression the field then shows.
+                    for _ in 0..2 {
+                        handle
+                            .update(cx, |_, window, cx| {
+                                window.dispatch_action(
+                                    Box::new(super::actions::MoveSelection(
+                                        super::actions::ViewSelectionMove::Next,
+                                    )),
+                                    cx,
+                                );
+                            })
+                            .expect("the window is open");
+                        draw_frames(cx, handle, 1);
+                    }
+                    draw_frames(cx, handle, 2);
                 }
                 ViewScene::Calc
                 | ViewScene::Sections
@@ -2057,6 +2089,13 @@ fn launcher_view_rows_double() {
 fn launcher_view_calc() {
     check_both("launcher-view-calc", |appearance| {
         launcher_view(appearance, ViewScene::Calc)
+    });
+}
+
+#[test]
+fn launcher_view_calc_preview() {
+    check_both("launcher-view-calc-preview", |appearance| {
+        launcher_view(appearance, ViewScene::CalcPreview)
     });
 }
 

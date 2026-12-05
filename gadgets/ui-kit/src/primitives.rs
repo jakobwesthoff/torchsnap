@@ -793,6 +793,13 @@ pub struct ActionableProps<A, N> {
     pub actions: Actions<A>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub disabled: bool,
+    /// The text the launcher's search field shows in place of the user's
+    /// query while this entry is selected, such as a history row's
+    /// expression or an emoji's shortcode. It is display only: the view
+    /// hears no `query-changed` until the user edits it, and then it hears
+    /// the edited text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query_preview: Option<Line>,
     pub child: N,
 }
 
@@ -803,6 +810,7 @@ impl<A, N> ActionableProps<A, N> {
             label: self.label,
             actions: self.actions,
             disabled: self.disabled,
+            query_preview: self.query_preview,
             child: convert(self.child),
         }
     }
@@ -822,6 +830,10 @@ where
     fn check(&self, report: &mut Report) {
         report.not_blank("key", &self.key);
         report.not_blank("label", &self.label);
+        // An empty preview would blank the search field.
+        if let Some(preview) = &self.query_preview {
+            report.not_blank("query_preview", preview);
+        }
     }
 }
 

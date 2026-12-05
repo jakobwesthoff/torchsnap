@@ -143,6 +143,7 @@ impl View for Checklist {
                 label: line(&self.query),
                 actions: ui::Actions::new().primary("Finish", ChecklistMsg::Finish),
                 disabled: false,
+                query_preview: None,
                 child: ui::status_line(line(&self.query)),
             }));
         }

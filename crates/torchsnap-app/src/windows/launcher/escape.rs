@@ -36,6 +36,10 @@ pub(super) struct EscapeState<'a> {
     pub(super) field_empty: bool,
     /// The field's text after the prefix, or all of it without one.
     pub(super) query_after_prefix: &'a str,
+    /// The field shows a preview of the selected entry, or holds a preview
+    /// the user began to edit, so its text is not the search the view
+    /// shows.
+    pub(super) field_differs: bool,
     pub(super) activation: &'a Activation,
     pub(super) mode: EscapeMode,
 }
@@ -50,10 +54,13 @@ pub(super) enum EscapeOutcome {
     RemovePrefix,
     /// One level back on the view stack.
     Back,
+    /// The field shows the user's own query again.
+    RestoreQuery,
 }
 
 /// The first of these that applies: an open overlay closes, focus inside
-/// the content goes back to the field, then the mode's table decides.
+/// the content goes back to the field, a field that differs from the
+/// search gets it back, then the mode's table decides.
 /// [`EscapeOutcome::ClearQuery`] keeps a prefix only in
 /// [`EscapeMode::Prefix`].
 pub(super) fn escape_outcome(state: &EscapeState<'_>) -> EscapeOutcome {
@@ -64,6 +71,10 @@ pub(super) fn escape_outcome(state: &EscapeState<'_>) -> EscapeOutcome {
     // the same wherever the user started.
     if state.focus_in_surface {
         return EscapeOutcome::FocusQuery;
+    }
+    // The user's search comes back before the mode's steps start.
+    if state.field_differs {
+        return EscapeOutcome::RestoreQuery;
     }
     match state.mode {
         EscapeMode::Close => EscapeOutcome::Dismiss,
@@ -98,6 +109,7 @@ pub(super) fn hint(outcome: EscapeOutcome) -> &'static str {
         EscapeOutcome::Dismiss => "Close",
         EscapeOutcome::RemovePrefix => "Remove prefix",
         EscapeOutcome::Back => "Back",
+        EscapeOutcome::RestoreQuery => "Show search",
     }
 }
 

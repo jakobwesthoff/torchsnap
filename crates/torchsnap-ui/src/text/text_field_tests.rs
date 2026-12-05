@@ -416,17 +416,23 @@ fn the_painted_colour_follows_placeholder_disabled_and_theme(cx: &mut TestAppCon
     field.update_in(cx, |field, window, cx| {
         field.set_placeholder("Name", cx);
         assert_eq!(
-            field.display(&palette, text_color),
+            field.display(None, &palette, text_color),
             ("Name".into(), palette.placeholder)
+        );
+        // A preview is painted as text, even over an empty field.
+        let preview = SharedString::from("3+4");
+        assert_eq!(
+            field.display(Some(&preview), &palette, text_color),
+            ("3+4".into(), text_color)
         );
         field.set_text("Ada", window, cx);
         assert_eq!(
-            field.display(&palette, text_color),
+            field.display(None, &palette, text_color),
             ("Ada".into(), text_color)
         );
         field.set_disabled(true, cx);
         assert_eq!(
-            field.display(&palette, text_color),
+            field.display(None, &palette, text_color),
             ("Ada".into(), palette.text_muted)
         );
     });
@@ -1142,4 +1148,149 @@ fn dropping_the_field_releases_it(cx: &mut TestAppContext) {
     drop(field);
     cx.run_until_parked();
     assert!(weak.upgrade().is_none());
+}
+
+// =========================================================
+// Preview
+// =========================================================
+
+/// The field holds "12*7", the owner's query, and the source answers "3+4"
+/// for exactly that text, as the launcher's source does for the search the
+/// list shows. A text the user changed gets no preview.
+fn field_with_preview(cx: &mut TestAppContext) -> (Entity<TextField>, &mut VisualTestContext) {
+    let (_, field, cx) = host(cx);
+    field.update(cx, |field, _| {
+        field.set_preview_source(|text, _, _| (text == "12*7").then(|| "3+4".into()));
+    });
+    set_text(&field, "12*7", cx);
+    (field, cx)
+}
+
+fn preview_of(field: &Entity<TextField>, cx: &mut VisualTestContext) -> Option<String> {
+    field.update_in(cx, |field, window, cx| {
+        field.preview(window, cx).map(|preview| preview.to_string())
+    })
+}
+
+#[gpui::test]
+fn a_preview_is_asked_for_and_leaves_the_text_and_the_events_alone(cx: &mut TestAppContext) {
+    let (field, cx) = field_with_preview(cx);
+    let (events, _subscription) = record(&field, cx);
+    cx.run_until_parked();
+    assert_eq!(preview_of(&field, cx), Some("3+4".into()));
+    assert_eq!(read(&field, cx), ("12*7".into(), 4..4));
+    assert!(events.borrow().is_empty());
+}
+
+#[gpui::test]
+fn a_field_without_a_source_has_no_preview(cx: &mut TestAppContext) {
+    let (_, field, cx) = host(cx);
+    set_text(&field, "12*7", cx);
+    assert_eq!(preview_of(&field, cx), None);
+}
+
+#[gpui::test]
+fn typing_continues_at_the_end_of_the_preview_with_one_change(cx: &mut TestAppContext) {
+    let (field, cx) = field_with_preview(cx);
+    let (events, _subscription) = record(&field, cx);
+    cx.simulate_input("+1");
+    // Each key is an edit of its own: the first adopts the preview, the
+    // second finds the text no longer previewed.
+    assert_eq!(read(&field, cx), ("3+4+1".into(), 5..5));
+    assert_eq!(events.borrow().len(), 2);
+    assert_eq!(preview_of(&field, cx), None);
+}
+
+#[gpui::test]
+fn the_first_edit_emits_one_change_with_the_edited_text(cx: &mut TestAppContext) {
+    let (field, cx) = field_with_preview(cx);
+    let (events, _subscription) = record(&field, cx);
+    cx.simulate_keystrokes("backspace");
+    assert_eq!(read(&field, cx), ("3+".into(), 2..2));
+    assert_eq!(*events.borrow(), [TextFieldEvent::Changed]);
+}
+
+#[gpui::test]
+fn an_edit_that_changes_nothing_still_adopts_and_says_so(cx: &mut TestAppContext) {
+    let (field, cx) = field_with_preview(cx);
+    let (events, _subscription) = record(&field, cx);
+    // Delete at the end of the text removes nothing, but the field's text
+    // went from the owner's query to the preview.
+    cx.simulate_keystrokes("delete");
+    assert_eq!(read(&field, cx), ("3+4".into(), 3..3));
+    assert_eq!(*events.borrow(), [TextFieldEvent::Changed]);
+}
+
+#[gpui::test]
+fn pasting_adopts_the_preview_first(cx: &mut TestAppContext) {
+    let (field, cx) = field_with_preview(cx);
+    cx.write_to_clipboard(ClipboardItem::new_string("9".into()));
+    cx.simulate_keystrokes("cmd-v");
+    assert_eq!(read(&field, cx), ("3+49".into(), 4..4));
+}
+
+#[gpui::test]
+fn a_cursor_move_adopts_the_preview_silently(cx: &mut TestAppContext) {
+    for (keys, selection) in [
+        ("left", 2..2),
+        ("home", 0..0),
+        ("end", 3..3),
+        ("cmd-left", 0..0),
+        ("shift-left", 2..3),
+    ] {
+        let (field, cx) = field_with_preview(cx);
+        let (events, _subscription) = record(&field, cx);
+        cx.simulate_keystrokes(keys);
+        assert_eq!(
+            read(&field, cx),
+            ("3+4".into(), selection),
+            "after {keys:?}"
+        );
+        assert!(events.borrow().is_empty(), "{keys:?} emitted {events:?}");
+        assert_eq!(preview_of(&field, cx), None, "{keys:?} left a preview");
+    }
+}
+
+#[gpui::test]
+fn the_first_edit_after_a_silent_adoption_emits_one_change(cx: &mut TestAppContext) {
+    let (field, cx) = field_with_preview(cx);
+    cx.simulate_keystrokes("left");
+    let (events, _subscription) = record(&field, cx);
+    cx.simulate_keystrokes("backspace");
+    assert_eq!(read(&field, cx), ("34".into(), 1..1));
+    assert_eq!(*events.borrow(), [TextFieldEvent::Changed]);
+}
+
+#[gpui::test]
+fn select_all_does_nothing_while_a_preview_shows(cx: &mut TestAppContext) {
+    let (field, cx) = field_with_preview(cx);
+    let (events, _subscription) = record(&field, cx);
+    cx.simulate_keystrokes("cmd-a");
+    assert_eq!(read(&field, cx), ("12*7".into(), 4..4));
+    assert!(events.borrow().is_empty());
+    assert_eq!(preview_of(&field, cx), Some("3+4".into()));
+}
+
+#[gpui::test]
+fn a_click_does_nothing_while_a_preview_shows_and_works_after_an_adoption(cx: &mut TestAppContext) {
+    let (field, cx) = field_with_preview(cx);
+    cx.run_until_parked();
+    let at_0 = position_of(&field, 0, cx);
+    cx.simulate_click(at_0, Modifiers::none());
+    assert_eq!(read(&field, cx), ("12*7".into(), 4..4));
+    assert_eq!(preview_of(&field, cx), Some("3+4".into()));
+
+    cx.simulate_keystrokes("end");
+    cx.run_until_parked();
+    let at_1 = position_of(&field, 1, cx);
+    cx.simulate_click(at_1, Modifiers::none());
+    assert_eq!(read(&field, cx), ("3+4".into(), 1..1));
+}
+
+#[gpui::test]
+fn a_move_on_a_field_that_shows_no_preview_adopts_nothing(cx: &mut TestAppContext) {
+    let (field, cx) = field_with_preview(cx);
+    set_text(&field, "plain", cx);
+    cx.simulate_keystrokes("left");
+    assert_eq!(read(&field, cx), ("plain".into(), 4..4));
 }

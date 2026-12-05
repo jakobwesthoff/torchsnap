@@ -192,6 +192,7 @@ impl View for EchoView {
                     .primary("Copy", EchoMsg::Copy(typed.to_owned()))
                     .secondary("Fetch", EchoMsg::Fetch),
                 disabled: false,
+                query_preview: None,
                 child: ui::card(text(typed, TextSize::Base)),
             });
             // A lone actionable never takes the search field's Return, the

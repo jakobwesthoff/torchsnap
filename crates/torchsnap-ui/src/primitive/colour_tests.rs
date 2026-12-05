@@ -71,6 +71,7 @@ fn under_an_actionable(leaf: Primitive<String>, disabled: bool) -> Primitive<Str
         label: line("Target"),
         actions: Actions::new().primary("Open", "open".to_owned()),
         disabled,
+        query_preview: None,
         child: frame,
     })
 }

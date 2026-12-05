@@ -337,7 +337,7 @@ impl Launcher {
         state.hints.push(slots::Hint {
             combo: torchsnap_ui::keys::Combo::key("Escape"),
             also: None,
-            label: self.escape_hint(in_content, cx),
+            label: self.escape_hint(in_content, window, cx),
         });
         state
     }

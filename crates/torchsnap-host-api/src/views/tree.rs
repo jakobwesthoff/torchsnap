@@ -87,6 +87,7 @@ impl ViewTree {
                         actions: actionable.actions.clone(),
                         item: actionable.item,
                         disabled: actionable.disabled,
+                        query_preview: actionable.query_preview.cloned(),
                     },
                 )
             })
@@ -217,6 +218,9 @@ pub struct ActionableEntry {
     /// It is disabled: [`ViewActions::action`] finds none of its actions,
     /// so neither a key nor a click nor the host runs one.
     pub disabled: bool,
+    /// What the launcher's search field shows in place of the user's query
+    /// while the entry is selected.
+    pub query_preview: Option<Line>,
 }
 
 /// A list or grid of the tree and the excerpt of its items it holds.

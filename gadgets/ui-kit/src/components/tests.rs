@@ -123,6 +123,25 @@ fn a_list_entry_is_an_actionable_named_by_its_title() {
 }
 
 #[test]
+fn a_list_entry_hands_its_query_preview_to_its_actionable() {
+    let tree: Tree = list_entry(ListEntry {
+        query_preview: Some(line("12*7")),
+        ..ListEntry::new("history-3", line("84"))
+    });
+    let Primitive::Actionable(actionable) = &tree else {
+        panic!("an entry is an actionable: {tree:?}");
+    };
+    assert_eq!(actionable.query_preview, Some(line("12*7")));
+    assert!(checks_clean(&tree));
+
+    let plain: Tree = list_entry(full_entry());
+    let Primitive::Actionable(actionable) = &plain else {
+        panic!("an entry is an actionable");
+    };
+    assert_eq!(actionable.query_preview, None);
+}
+
+#[test]
 fn a_list_entry_is_as_tall_as_its_size_and_marks_its_selection() {
     let tree: Tree = list_entry(full_entry());
     let Primitive::Actionable(actionable) = &tree else {

@@ -160,13 +160,19 @@ impl Launcher {
 
     /// What Escape does now, with focus on a control of the card other
     /// than the field when `in_content`.
-    pub(super) fn escape_outcome(&self, in_content: bool, cx: &App) -> EscapeOutcome {
+    pub(super) fn escape_outcome(
+        &self,
+        in_content: bool,
+        window: Option<&Window>,
+        cx: &App,
+    ) -> EscapeOutcome {
         let (query, activation) = self.escape_inputs();
         escape::escape_outcome(&EscapeState {
             overlay_open: self.overlay_open(),
             focus_in_surface: in_content,
             field_empty: self.query.is_empty(),
             query_after_prefix: &query,
+            field_differs: self.field_differs(window, cx),
             activation: &activation,
             mode: Self::escape_mode(cx),
         })
@@ -175,8 +181,13 @@ impl Launcher {
     /// The footer's words for Escape. Under a view's overlay they name the
     /// button Escape answers as, such as a dialog's cancel button or, in a
     /// dialog without one, its confirm button.
-    pub(super) fn escape_hint(&self, in_content: bool, cx: &App) -> String {
-        let outcome = self.escape_outcome(in_content, cx);
+    pub(super) fn escape_hint(
+        &self,
+        in_content: bool,
+        window: Option<&Window>,
+        cx: &App,
+    ) -> String {
+        let outcome = self.escape_outcome(in_content, window, cx);
         let button = self
             .view
             .as_ref()
@@ -189,10 +200,42 @@ impl Launcher {
         }
     }
 
+    /// Whether the search field's text is not the search the open view
+    /// shows: it displays a preview, or the user began to edit one (a cursor
+    /// key adopted it) and has not changed the text yet. See
+    /// `OpenedView::query_preview`.
+    fn field_differs(&self, window: Option<&Window>, cx: &App) -> bool {
+        let Some(open) = &self.view else {
+            return false;
+        };
+        let text = self.input.read(cx).text();
+        text != open.shown_query() || open.query_preview(text, window).is_some()
+    }
+
+    /// Escape on a field that differs from the search: a shown preview is
+    /// dismissed until the selection moves, and a preview the user began to
+    /// edit gives way to the query. Neither tells the view anything, as the
+    /// view's query never changed.
+    fn restore_query(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = self.view.as_mut() else {
+            return;
+        };
+        let text = self.input.read(cx).text().to_string();
+        if open.query_preview(&text, Some(&*window)).is_some() {
+            open.preview_dismissed = true;
+            cx.notify();
+        } else {
+            let shown = open.shown_query();
+            self.input
+                .update(cx, |input, cx| input.set_text(&shown, window, cx));
+        }
+    }
+
     /// Escape.
     pub(super) fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let in_content = self.content_focused(window, cx);
-        match self.escape_outcome(in_content, cx) {
+        match self.escape_outcome(in_content, Some(&*window), cx) {
+            EscapeOutcome::RestoreQuery => self.restore_query(window, cx),
             EscapeOutcome::ClearQuery => {
                 // Only the Prefix mode keeps a prefix; the change routes as
                 // typing would.

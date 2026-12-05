@@ -122,6 +122,7 @@ fn map<A, B, E>(
                 label: props.label.clone(),
                 actions,
                 disabled: props.disabled,
+                query_preview: props.query_preview.clone(),
                 child: map(&props.child, convert, failed),
             }))
         }

@@ -96,6 +96,7 @@ fn the_echo_is_a_card_in_the_stop_that_takes_the_search_fields_return() {
             .primary("Copy", encoded(&EchoMsg::Copy("hi".into())))
             .secondary("Fetch", encoded(&EchoMsg::Fetch)),
         disabled: false,
+        query_preview: None,
         child: ui::card(text("hi", TextSize::Base)),
     });
     // A lone actionable never takes the field's Return; the tabgroup

@@ -130,6 +130,10 @@ pub struct ListEntry<A> {
     /// repeats as the title's. A time subtitle has nothing to match and
     /// ignores them.
     pub subtitle_highlights: Vec<u32>,
+    /// What the launcher's search field shows while the entry is selected,
+    /// such as the expression of a history row. See
+    /// `ActionableProps::query_preview`.
+    pub query_preview: Option<Line>,
 }
 
 impl<A> ListEntry<A> {
@@ -146,6 +150,7 @@ impl<A> ListEntry<A> {
             actions: Actions::new(),
             title_highlights: Vec::new(),
             subtitle_highlights: Vec::new(),
+            query_preview: None,
         }
     }
 }
@@ -199,6 +204,7 @@ pub fn list_entry<A>(entry: ListEntry<A>) -> Primitive<A> {
         label: entry.title,
         actions: entry.actions,
         disabled: false,
+        query_preview: entry.query_preview,
         child: Primitive::from(row),
     })
 }

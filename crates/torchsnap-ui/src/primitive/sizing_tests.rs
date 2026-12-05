@@ -84,6 +84,7 @@ fn around(key: &str, child: Primitive<String>) -> Primitive<String> {
         label: line("Around"),
         actions: Actions::new().primary("Open", "open".to_owned()),
         disabled: false,
+        query_preview: None,
         child,
     })
 }

@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- For gadget authors: an `actionable` can carry a `query_preview` (one line
+  of text, `ListEntry` has the same field). While the user has the entry
+  selected, the launcher's search field shows that text in place of the
+  query without a new search, and editing it continues from there. The
+  calculator's history rows carry their expression and the emoji picker's
+  cells their shortcode.
+
 - For gadget authors: `ui::tokens::Radius` has a step `TwoXl` (`"2xl"` on
   the wire), 16 points, above `xl`. A gadget that uses it fails to load on
   a host from before this change, like every other API change before 1.0.

@@ -14,6 +14,7 @@ fn actions() -> ViewActions {
             actions: Actions::new().primary("Open", "open:row".to_owned()),
             item: true,
             disabled: false,
+            query_preview: None,
         },
     );
     ViewActions {
@@ -219,4 +220,34 @@ fn a_disabled_actionable_runs_none_of_its_actions() {
     assert!(off.disabled);
     assert!(view.actions.action("/#0/off", Slot::Primary).is_none());
     assert!(view.actions.action("/#0/off", Slot::Copy).is_none());
+}
+
+#[test]
+fn the_table_keeps_an_actionables_query_preview() {
+    use torchsnap_ui_kit::components::{ListEntry, list_entry};
+    use torchsnap_ui_kit::primitives::DivProps;
+    use torchsnap_ui_kit::text::Line;
+    let row = |key: &str, preview: Option<&str>| {
+        list_entry(ListEntry {
+            query_preview: preview.map(Line::sanitized),
+            ..ListEntry::new(key, Line::sanitized(key))
+        })
+    };
+    let tree = Primitive::from(DivProps {
+        children: vec![row("live", None), row("old", Some("12*7"))],
+        ..DivProps::default()
+    });
+    let view = ViewTree::from_checked(tree, |_| ParsedMarkdown::default(), |_| HashMap::new());
+
+    let preview = |path: &str| {
+        view.actions
+            .actionables
+            .get(path)
+            .expect("the row is in the table")
+            .query_preview
+            .as_ref()
+            .map(|line| line.as_str().to_owned())
+    };
+    assert_eq!(preview("/#0/live"), None);
+    assert_eq!(preview("/#0/old"), Some("12*7".to_owned()));
 }

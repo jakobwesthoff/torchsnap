@@ -106,3 +106,16 @@ fn a_disabled_actionable_is_indexed_as_disabled() {
         .collect();
     assert_eq!(disabled, [("on", false), ("off", true)]);
 }
+
+#[test]
+fn an_actionable_is_indexed_with_its_query_preview() {
+    let mut with = entry("with");
+    with["actionable"]["query_preview"] = json!("12*7");
+    let tree = tree(json!({ "div": { "children": [entry("without"), with] } }));
+    let previews: Vec<(&str, Option<&str>)> = index(&tree)
+        .actionables
+        .iter()
+        .map(|actionable| (actionable.key, actionable.query_preview.map(|p| p.as_str())))
+        .collect();
+    assert_eq!(previews, [("without", None), ("with", Some("12*7"))]);
+}

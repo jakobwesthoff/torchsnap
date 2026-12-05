@@ -212,6 +212,7 @@ fn entry(key: &str, title: &str, disabled: bool) -> Primitive<String> {
         label: line(title),
         actions: Actions::new().primary("Paste", format!("paste:{key}")),
         disabled,
+        query_preview: None,
         child: row,
     })
 }

@@ -30,6 +30,7 @@ fn row(key: &str) -> Tree {
         label: line(key),
         actions: Actions::new().primary("Open", format!("open:{key}")),
         disabled: false,
+        query_preview: None,
         child: text(key),
     })
 }

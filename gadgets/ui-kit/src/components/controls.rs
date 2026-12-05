@@ -158,6 +158,7 @@ pub fn button<A>(button: Button<A>) -> Primitive<A> {
         label: button.label,
         actions: button.actions,
         disabled: button.disabled,
+        query_preview: None,
         child: Primitive::from(frame),
     })
 }
@@ -233,6 +234,7 @@ pub fn empty_state<A>(empty: EmptyState<A>) -> Primitive<A> {
         label: empty.title,
         actions,
         disabled: false,
+        query_preview: None,
         child: column,
     })
 }

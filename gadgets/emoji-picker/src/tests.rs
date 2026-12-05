@@ -344,6 +344,7 @@ fn a_cell_is_its_emoji_in_a_frame_that_marks_the_selection() {
             .primary("Copy to Clipboard", copy.clone())
             .copy(copy),
         disabled: false,
+        query_preview: Some(":crab:".into()),
         child: frame,
     });
     assert_eq!(grid_of(session.tree()).cells.built()[0], cell);

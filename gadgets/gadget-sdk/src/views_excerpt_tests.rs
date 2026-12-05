@@ -113,6 +113,7 @@ impl Shelf {
             label: ui::Line::sanitized(book),
             actions: ui::Actions::new(),
             disabled: false,
+            query_preview: None,
             child,
         })
     }

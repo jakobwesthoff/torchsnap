@@ -14,6 +14,7 @@ fn outcome(mode: EscapeMode, field: &str, activation: &Activation) -> EscapeOutc
         focus_in_surface: false,
         field_empty: field.is_empty(),
         query_after_prefix: after,
+        field_differs: false,
         activation,
         mode,
     })
@@ -65,6 +66,7 @@ fn an_open_overlay_closes_first_and_focus_in_the_content_goes_home_next_in_every
             focus_in_surface: true,
             field_empty: false,
             query_after_prefix: "2",
+            field_differs: false,
             activation: &Activation::Plain,
             mode,
         };
@@ -77,6 +79,53 @@ fn an_open_overlay_closes_first_and_focus_in_the_content_goes_home_next_in_every
     }
 }
 
+/// The field shows a preview, or holds a preview the user started editing
+/// without a search: Escape puts the user's query back, in every mode and
+/// for every way the view came about, and only the next press does what the
+/// mode says.
+#[test]
+fn a_field_that_differs_from_the_search_restores_it_before_the_mode_decides() {
+    for mode in EscapeMode::ALL {
+        for activation in [Activation::Plain, prefix(), Activation::Action] {
+            let state = EscapeState {
+                overlay_open: false,
+                focus_in_surface: false,
+                field_empty: false,
+                query_after_prefix: "12*7",
+                field_differs: true,
+                activation: &activation,
+                mode,
+            };
+            assert_eq!(
+                escape_outcome(&state),
+                EscapeOutcome::RestoreQuery,
+                "{activation:?} in {mode:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_open_overlay_and_focus_in_the_content_still_come_before_a_restore() {
+    let state = |overlay_open, focus_in_surface| EscapeState {
+        overlay_open,
+        focus_in_surface,
+        field_empty: false,
+        query_after_prefix: "12*7",
+        field_differs: true,
+        activation: &Activation::Plain,
+        mode: EscapeMode::Prefix,
+    };
+    assert_eq!(
+        escape_outcome(&state(true, false)),
+        EscapeOutcome::CloseOverlay
+    );
+    assert_eq!(
+        escape_outcome(&state(false, true)),
+        EscapeOutcome::FocusQuery
+    );
+}
+
 #[test]
 fn every_outcome_has_its_own_hint() {
     let outcomes = [
@@ -86,6 +135,7 @@ fn every_outcome_has_its_own_hint() {
         EscapeOutcome::Dismiss,
         EscapeOutcome::RemovePrefix,
         EscapeOutcome::Back,
+        EscapeOutcome::RestoreQuery,
     ];
     let hints: std::collections::HashSet<&str> = outcomes.into_iter().map(hint).collect();
     assert_eq!(hints.len(), outcomes.len());

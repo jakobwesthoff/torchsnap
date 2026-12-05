@@ -28,6 +28,8 @@ pub struct Indexed<'t, A> {
     /// Whether it is disabled: it stays in the tables, so its row can be
     /// selected and named, but none of its actions runs.
     pub disabled: bool,
+    /// What the launcher's search field shows while it is selected.
+    pub query_preview: Option<&'t Line>,
 }
 
 /// A list or grid of the tree.
@@ -152,6 +154,7 @@ fn node<'t, A>(primitive: &'t Primitive<A>, at: &Place<'_>, found: &mut TreeInde
                     actions: &actionable.actions,
                     item: at.item,
                     disabled: actionable.disabled,
+                    query_preview: actionable.query_preview.as_ref(),
                 });
             }
             node(&actionable.child, &below, found);

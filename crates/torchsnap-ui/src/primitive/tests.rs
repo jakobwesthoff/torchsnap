@@ -525,6 +525,7 @@ fn selectable_entry() -> Primitive<String> {
         label: line("Entry"),
         actions: Actions::new().primary("Open", "open".to_owned()),
         disabled: false,
+        query_preview: None,
         child: inner,
     })
 }
@@ -1050,6 +1051,7 @@ fn grid_of_filled_cells() -> Primitive<String> {
                 label: line("Cell"),
                 actions: Actions::new().primary("Open", "open".to_owned()),
                 disabled: false,
+                query_preview: None,
                 child: keyed(&format!("face-{n}"), fill, Overflow::default(), Vec::new()),
             })
         })
@@ -1716,6 +1718,7 @@ fn the_row_selected_by_index_draws_selected(cx: &mut TestAppContext) {
             label: line("Row"),
             actions: Actions::new().primary("Open", "open".to_owned()),
             disabled: false,
+            query_preview: None,
             child: Primitive::from(DivProps {
                 sizing: width(40.0),
                 look: Look {
@@ -3021,6 +3024,7 @@ fn pointable_rows(total: u32) -> Primitive<String> {
                 label: line("Row"),
                 actions: Actions::new().primary("Open", "open".to_owned()),
                 disabled: false,
+                query_preview: None,
                 child: keyed(
                     &format!("face-{n}"),
                     width(40.0),
@@ -3123,6 +3127,7 @@ fn buttons_in_a_scroll_area() -> Primitive<String> {
                 label: line("Button"),
                 actions: Actions::new().primary("Press", "press".to_owned()),
                 disabled: false,
+                query_preview: None,
                 child: Primitive::from(DivProps {
                     sizing: face,
                     ..DivProps::default()

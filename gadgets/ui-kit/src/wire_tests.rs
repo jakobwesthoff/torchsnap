@@ -75,6 +75,7 @@ fn every_primitive() -> Wire {
         label: line("Hello world"),
         actions: Actions::new().primary("Paste", "paste:42".to_owned()),
         disabled: false,
+        query_preview: None,
         child: row,
     });
     let bar = Wire::from(DivProps {
@@ -347,6 +348,58 @@ fn a_tabgroups_initial_member_is_written_only_when_it_has_one() {
     assert_eq!(written["tabgroup"]["initial"], "confirm");
     let back: Wire = serde_json::from_value(written).expect("the group reads back");
     assert_eq!(back, with);
+}
+
+#[test]
+fn an_actionables_query_preview_is_absent_unset_and_snake_case_when_set() {
+    let entry = |query_preview: Option<&str>| {
+        Wire::from(ActionableProps {
+            key: "history-3".into(),
+            label: line("12*7"),
+            actions: Actions::new(),
+            disabled: false,
+            query_preview: query_preview.map(line),
+            child: text("12*7"),
+        })
+    };
+    let bare = serde_json::to_value(entry(None)).expect("the entry writes");
+    assert!(bare["actionable"].get("query_preview").is_none());
+
+    let with = entry(Some("12*7"));
+    let written = serde_json::to_value(&with).expect("the entry writes");
+    assert_eq!(written["actionable"]["query_preview"], "12*7");
+    let back: Wire = serde_json::from_value(written).expect("the entry reads back");
+    assert_eq!(back, with);
+}
+
+#[test]
+fn a_query_preview_with_a_newline_is_refused_on_the_wire() {
+    let error = serde_json::from_value::<Wire>(json!({
+        "actionable": {
+            "key": "a",
+            "label": "a",
+            "query_preview": "one\ntwo",
+            "child": { "text": { "text": "a" } }
+        }
+    }))
+    .expect_err("a preview is one line");
+    assert!(!error.to_string().is_empty());
+}
+
+#[test]
+fn check_reports_a_blank_query_preview_and_passes_a_set_one() {
+    let entry = |preview: &str| -> Wire {
+        Primitive::Actionable(Box::new(ActionableProps {
+            key: "a".into(),
+            label: line("a"),
+            actions: Actions::new(),
+            disabled: false,
+            query_preview: Some(Line::sanitized(preview)),
+            child: text("a"),
+        }))
+    };
+    assert_eq!(fields(&entry(" ")), ["query_preview"]);
+    assert!(fields(&entry("12*7")).is_empty());
 }
 
 #[test]
@@ -671,6 +724,7 @@ fn check_reports_text_lines_highlights_and_blank_labels() {
         label: Line::default(),
         actions: Actions::new(),
         disabled: false,
+        query_preview: None,
         child: text("entry"),
     }));
     assert_eq!(fields(&entry), ["key", "label"]);

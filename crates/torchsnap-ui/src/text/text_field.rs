@@ -345,10 +345,17 @@ const MASK_CHAR: char = '\u{2022}';
 const CURSOR_WIDTH: Pixels = px(1.5);
 const BLINK_INTERVAL: Duration = Duration::from_millis(500);
 
+/// Tells a field what to show in place of its text, given the field's
+/// current text. See [`TextField::set_preview_source`].
+pub type PreviewSource = Rc<dyn Fn(&str, &Window, &App) -> Option<SharedString>>;
+
 pub struct TextField {
     id: ElementId,
     aria_label: SharedString,
     placeholder: SharedString,
+    /// Asked on every paint and edit for a text to show instead of the
+    /// field's own.
+    preview_source: Option<PreviewSource>,
     active_option: Option<ActiveOption>,
     disabled: bool,
     /// Paints one bullet per grapheme instead of the text.
@@ -409,6 +416,7 @@ impl TextField {
             id: id.into(),
             aria_label: aria_label.into(),
             placeholder: SharedString::default(),
+            preview_source: None,
             active_option: None,
             disabled: false,
             masked: false,
@@ -481,6 +489,41 @@ impl TextField {
 
     /// A disabled field ignores keys, mouse and typed text, passes its
     /// keys on to the window and is no tab stop.
+    /// Gives the field a way to ask what it should show instead of its
+    /// text. While the source returns a text, the field paints it with the
+    /// caret at its end and keeps its own text and its `Changed` events
+    /// out of it: the preview is display only. The first thing that
+    /// changes the field then makes the preview the field's text, see
+    /// [`Self::adopt_preview`].
+    pub fn set_preview_source(
+        &mut self,
+        source: impl Fn(&str, &Window, &App) -> Option<SharedString> + 'static,
+    ) {
+        self.preview_source = Some(Rc::new(source));
+    }
+
+    /// What the field shows instead of its text right now, if anything.
+    fn preview(&self, window: &Window, cx: &App) -> Option<SharedString> {
+        let source = self.preview_source.as_ref()?;
+        source(self.state.text(), window, cx)
+    }
+
+    /// Makes the shown preview the field's text, the caret at its end, and
+    /// says whether there was one. The caller then applies its edit or move
+    /// to that text, so typing continues after the preview and a cursor
+    /// key moves inside it. An edit emits `Changed` once for the adoption
+    /// and the edit together (also when the edit itself changed nothing,
+    /// as the text did change from what the owner holds); a move emits
+    /// nothing, and from then on the text differs from what the owner
+    /// showed the preview for, so the source stops answering.
+    fn adopt_preview(&mut self, window: &Window, cx: &App) -> bool {
+        let Some(preview) = self.preview(window, cx) else {
+            return false;
+        };
+        self.state.set_text(&preview);
+        true
+    }
+
     pub fn set_disabled(&mut self, disabled: bool, cx: &mut Context<Self>) {
         self.disabled = disabled;
         self.focus_handle = self.focus_handle.clone().tab_stop(!disabled);
@@ -618,6 +661,7 @@ impl TextField {
             cx.propagate();
             return;
         }
+        self.adopt_preview(window, cx);
         operation(&mut self.state);
         self.selection_changed(window, cx);
     }
@@ -633,7 +677,8 @@ impl TextField {
             cx.propagate();
             return;
         }
-        if operation(&mut self.state) {
+        let adopted = self.adopt_preview(window, cx);
+        if operation(&mut self.state) || adopted {
             self.content_changed(window, cx);
         } else {
             self.selection_changed(window, cx);
@@ -751,7 +796,10 @@ impl TextField {
             this.moving(window, cx, EditorState::select_to_end)
         }))
         .on_action(cx.listener(|this, _: &SelectAll, window, cx| {
-            this.moving(window, cx, EditorState::select_all)
+            // A preview has no selection to select.
+            if this.preview(window, cx).is_none() {
+                this.moving(window, cx, EditorState::select_all)
+            }
         }))
         .on_action(cx.listener(|this, _: &Copy, _, cx| {
             if this.disabled || this.masked || !this.state.has_selection() {
@@ -804,6 +852,10 @@ impl TextField {
             return;
         }
         window.focus(&self.focus_handle, cx);
+        // The painted preview is not the text a position would point into.
+        if self.preview(window, cx).is_some() {
+            return;
+        }
         let index = self.index_for_position(event.position);
         match event.click_count {
             1 => {
@@ -854,11 +906,19 @@ impl TextField {
     // What gets painted
     // =========================================================
 
-    /// The string the field paints and its colour: the placeholder while
-    /// the field is empty, the text muted while disabled, otherwise the
-    /// text in the surrounding text colour.
-    fn display(&self, palette: &theme::Colors, text_color: Hsla) -> (SharedString, Hsla) {
-        if self.state.text().is_empty() {
+    /// The string the field paints and its colour: a preview in the text
+    /// colour, else the placeholder while the field is empty, the text
+    /// muted while disabled, otherwise the text in the surrounding text
+    /// colour.
+    fn display(
+        &self,
+        preview: Option<&SharedString>,
+        palette: &theme::Colors,
+        text_color: Hsla,
+    ) -> (SharedString, Hsla) {
+        if let Some(preview) = preview {
+            (preview.clone(), text_color)
+        } else if self.state.text().is_empty() {
             (self.placeholder.clone(), palette.placeholder)
         } else if self.disabled {
             (
@@ -972,8 +1032,9 @@ impl EntityInputHandler for TextField {
         if matches!(text, "\n" | "\r" | "\r\n") {
             return;
         }
+        let adopted = self.adopt_preview(window, cx);
         let range = range_utf16.map(|range| self.state.range_from_utf16(&range));
-        if self.state.replace(range, text) {
+        if self.state.replace(range, text) || adopted {
             self.content_changed(window, cx);
         }
     }
@@ -986,10 +1047,12 @@ impl EntityInputHandler for TextField {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let adopted = self.adopt_preview(window, cx);
         let range = range_utf16.map(|range| self.state.range_from_utf16(&range));
         if self
             .state
             .replace_and_mark(range, new_text, new_selected_range)
+            || adopted
         {
             self.content_changed(window, cx);
         } else {
@@ -1110,9 +1173,11 @@ impl gpui::Element for TextElement {
         let field = self.field.read(cx);
         let state = &field.state;
         let style = window.text_style();
-        let is_placeholder = state.text().is_empty();
+        let preview = field.preview(window, cx);
+        let is_placeholder = preview.is_none() && state.text().is_empty();
 
-        let (display_text, color) = field.display(&palette, style.color);
+        let (display_text, color) = field.display(preview.as_ref(), &palette, style.color);
+        let preview_len = preview.as_ref().map(|preview| preview.len());
         let runs = field.runs(TextRun {
             len: display_text.len(),
             font: style.font(),
@@ -1131,6 +1196,8 @@ impl gpui::Element for TextElement {
         // scrolls.
         let cursor_x = line.x_for_index(if is_placeholder {
             0
+        } else if let Some(end) = preview_len {
+            end
         } else {
             field.shown_offset(state.cursor())
         });
@@ -1152,25 +1219,26 @@ impl gpui::Element for TextElement {
 
         let selection = state.selection();
         let selection = field.shown_offset(selection.start)..field.shown_offset(selection.end);
-        let selection = (!is_placeholder && !selection.is_empty()).then(|| {
-            fill(
-                Bounds::from_corners(
-                    point(
-                        bounds.left() - scroll_x + line.x_for_index(selection.start),
-                        bounds.top(),
+        let selection =
+            (!is_placeholder && preview.is_none() && !selection.is_empty()).then(|| {
+                fill(
+                    Bounds::from_corners(
+                        point(
+                            bounds.left() - scroll_x + line.x_for_index(selection.start),
+                            bounds.top(),
+                        ),
+                        point(
+                            bounds.left() - scroll_x + line.x_for_index(selection.end),
+                            bounds.bottom(),
+                        ),
                     ),
-                    point(
-                        bounds.left() - scroll_x + line.x_for_index(selection.end),
-                        bounds.bottom(),
-                    ),
-                ),
-                palette.text_selection,
-            )
-        });
+                    palette.text_selection,
+                )
+            });
         let show_cursor = field.cursor_visible
             && !field.disabled
             && field.focus_handle.is_focused(window)
-            && !state.has_selection();
+            && (preview.is_some() || !state.has_selection());
         let cursor = show_cursor.then(|| {
             fill(
                 Bounds::new(

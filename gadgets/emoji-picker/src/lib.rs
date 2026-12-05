@@ -721,6 +721,10 @@ fn cell(entries: &[EmojiData], found: &Found) -> ui::Primitive<PickerMsg> {
             .primary("Copy to Clipboard", copy.clone())
             .copy(copy),
         disabled: false,
+        // The shortcode goes into the search field while the cell is
+        // selected, so it can be kept or edited. An emoji without one has
+        // nothing to show.
+        query_preview: (!entry.shortcodes.is_empty()).then(|| entry.title(found.shortcode).into()),
         child: frame,
     })
 }

@@ -1318,6 +1318,7 @@ fn cell(emoji: &Emoji) -> ui::Primitive<Msg> {
         label: emoji.name.as_str().into(),
         actions: Actions::new().primary("Copy to Clipboard", Msg::Copy(emoji.glyph.clone())),
         disabled: false,
+        query_preview: None,
         child: glyph,
     })
 }
@@ -1519,6 +1520,18 @@ entry with a key, a screen reader label and actions in the slots of
 [Slots](#slots); list entries, buttons and an empty state with actions
 are actionables. The host handles the click, Return and focus. An
 actionable inside an actionable is refused, as a click would run both.
+
+An actionable can carry a `query_preview`, one line of text (`ui::Line`). While
+the user has moved the selection onto the entry, with the arrows or the pointer,
+the launcher's search field shows that text in place of the query, with the
+cursor at its end. The view hears nothing: its query stays what it was, and the
+highlights follow it. The first edit makes the shown text the field's text and
+sends one `query-changed` with the edited text, so typing continues after the
+preview. A cursor key adopts the text without a new search. The entry a new
+query selects by itself shows no preview, so the first cell of an emoji search
+does not cover what the user typed. Escape shows the query again, and
+the next press does what it does without a preview. The calculator's history
+rows carry their expression, and the emoji picker's cells their shortcode.
 
 `ui::button(ui::Button { .. })` is an actionable around a label:
 `ui::Button::new(key, label, actions)` is an outline button of the

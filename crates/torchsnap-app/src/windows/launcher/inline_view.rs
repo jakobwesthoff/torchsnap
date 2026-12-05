@@ -100,6 +100,7 @@ pub(super) fn tree(view: &InlineView) -> Primitive<String> {
         label: Line::sanitized(&view.title),
         actions: Actions::new(),
         disabled: false,
+        query_preview: None,
         child: card(view.content.clone()),
     })
 }

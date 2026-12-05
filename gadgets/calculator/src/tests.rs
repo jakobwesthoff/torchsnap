@@ -111,6 +111,7 @@ fn history_entry(
             .secondary("Show Details", encoded(&CalcMsg::ShowEntry(id.into()))),
         title_highlights,
         subtitle_highlights,
+        query_preview: Some(expression.into()),
         ..ui::ListEntry::new(id, expression)
     })
 }
@@ -1322,6 +1323,7 @@ fn the_entry_view_shows_the_result_as_the_inline_view_does_in_one_stop() {
             encoded(&CalcMsg::Remove(key)),
         )),
         disabled: false,
+        query_preview: None,
         child: ui::card(answer("2", "1+1", false)),
     });
     // A lone actionable never takes the search field's Return; the

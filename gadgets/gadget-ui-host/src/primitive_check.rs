@@ -647,9 +647,13 @@ fn own_text_bytes(node: &Primitive<String>) -> usize {
                 label,
                 actions,
                 disabled: _,
+                query_preview,
                 child: _,
             } = &**props;
-            key.len() + label.len() + actions_text_bytes(actions)
+            key.len()
+                + label.len()
+                + query_preview.as_ref().map_or(0, |preview| preview.len())
+                + actions_text_bytes(actions)
         }
         Primitive::Tabgroup(props) => {
             let TabgroupProps {

@@ -36,6 +36,22 @@ fn entry(id: u32) -> Primitive<Msg> {
 }
 
 #[test]
+fn an_actionables_query_preview_survives_the_conversion() {
+    let tree = list_entry(ListEntry {
+        query_preview: Some(line("12*7")),
+        actions: Actions::new().primary("Open", Msg::Open(1)),
+        ..ListEntry::new("entry-1", line("84"))
+    });
+    let wire = tree
+        .try_map_commands(&mut encode)
+        .expect("every message encodes");
+    let Primitive::Actionable(actionable) = wire else {
+        panic!("an entry is an actionable");
+    };
+    assert_eq!(actionable.query_preview, Some(line("12*7")));
+}
+
+#[test]
 fn every_command_of_a_tree_converts_in_place() {
     let tree = Primitive::from(DivProps {
         children: vec![

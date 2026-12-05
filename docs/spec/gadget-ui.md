@@ -426,6 +426,20 @@ tree count it as any actionable, so a tree stays valid while its buttons
 turn disabled. A disabled row of a list or grid stays selectable, as the
 arrows walk the rows by index, and runs nothing.
 
+An actionable's optional `query_preview` is one line of text (`Line`, so a
+newline is refused) that the launcher's search field shows in place of the
+user's query, with the cursor at its end, while three things hold: the user
+moved the selection onto the entry since the query last changed (a key or
+the pointer; the entry a new query selects by itself does not count), the
+tree on screen answers the query that stands, and the field still holds
+exactly the search the list shows. The view hears nothing while the preview
+shows, and its highlights follow the query. The first edit makes the shown
+text the field's text and sends one `query-changed` with the edited text; a
+cursor key adopts it without a search. Escape dismisses the preview until the
+selection moves. The host keeps it in the `actionables` table next to the
+label. A disabled entry shows none, and a blank preview is refused by the
+check.
+
 ### Tab stops
 
 The tree is not changed for the keyboard. One walk, the kit's
