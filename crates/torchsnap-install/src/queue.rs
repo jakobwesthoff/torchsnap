@@ -69,6 +69,7 @@ fn decide(
         context.installer.registered().get(gadget_id),
         pending.get(gadget_id),
         manifest,
+        context.installer.registered().bundled_ids(),
     );
     // The review says what the user can do. The versions are for the
     // gadget's developer.

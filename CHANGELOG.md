@@ -1277,6 +1277,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A gadget in the user's gadgets directory can no longer take over the id
+  of a bundled gadget. When a bundled gadget failed to load, its id was
+  free: a copy with the same id loaded under it with the bundled gadget's
+  data, settings and switch, could be installed, and deleted that data
+  when uninstalled. The ids of `gadgets/bundled.toml` are now reserved: such
+  a copy does not load and shows as failed, an install of it is refused,
+  and a leftover archive with that id cannot be uninstalled from the
+  Gadgets page.
 - For gadget authors: `ui::progress` with a fraction that is no number,
   such as 0/0, or infinite shows an empty track; the host refused the
   whole view before.

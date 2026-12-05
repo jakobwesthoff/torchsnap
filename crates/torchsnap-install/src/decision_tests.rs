@@ -30,7 +30,8 @@ fn manifest(version: &str, extra: &str) -> Manifest {
 fn a_gadget_built_for_another_api_is_rejected_with_the_mismatch() {
     let incoming = manifest("1.0.0", "api = \"0.2\"");
 
-    let InstallDecision::Reject { reason, detail } = decide_install(None, None, &incoming) else {
+    let InstallDecision::Reject { reason, detail } = decide_install(None, None, &incoming, &[])
+    else {
         panic!("a gadget for another API is refused");
     };
 
@@ -45,7 +46,7 @@ fn a_gadget_built_for_another_api_is_rejected_with_the_mismatch() {
 fn a_gadget_built_for_a_newer_api_is_rejected_with_the_advice_to_update_torchsnap() {
     let incoming = manifest("1.0.0", &newer_api());
 
-    let InstallDecision::Reject { reason, .. } = decide_install(None, None, &incoming) else {
+    let InstallDecision::Reject { reason, .. } = decide_install(None, None, &incoming, &[]) else {
         panic!("a gadget for another API is refused");
     };
 
@@ -64,7 +65,7 @@ fn a_gadget_for_another_api_is_refused_even_when_it_would_replace_one() {
         is_directory: false,
     };
 
-    let decision = decide_install(Some(&registered), None, &incoming);
+    let decision = decide_install(Some(&registered), None, &incoming, &[]);
 
     assert!(matches!(decision, InstallDecision::Reject { .. }));
 }
@@ -77,7 +78,7 @@ fn a_gadget_for_the_hosts_api_is_decided_as_before() {
     );
 
     assert!(matches!(
-        decide_install(None, None, &incoming),
+        decide_install(None, None, &incoming, &[]),
         InstallDecision::Fresh
     ));
 }
@@ -266,7 +267,7 @@ fn the_names_of_bundled_gadgets_are_protected_too() {
 #[test]
 fn unknown_id_without_pending_change_installs_fresh() {
     assert!(matches!(
-        decide_install(None, None, &manifest("1.0.0", "")),
+        decide_install(None, None, &manifest("1.0.0", ""), &[]),
         InstallDecision::Fresh
     ));
 }
@@ -277,7 +278,8 @@ fn registered_user_gadget_that_was_uninstalled_installs_fresh() {
         decide_install(
             Some(&user("1.0.0")),
             Some(&PendingChange::Uninstalled),
-            &manifest("1.0.0", "")
+            &manifest("1.0.0", ""),
+            &[]
         ),
         InstallDecision::Fresh
     ));
@@ -285,7 +287,7 @@ fn registered_user_gadget_that_was_uninstalled_installs_fresh() {
 
 #[test]
 fn registered_user_gadget_is_replaced_against_the_registered_version() {
-    let decision = decide_install(Some(&user("1.0.0")), None, &manifest("1.1.0", ""));
+    let decision = decide_install(Some(&user("1.0.0")), None, &manifest("1.1.0", ""), &[]);
     assert_eq!(
         replaced_version(decision),
         ("1.0.0".to_string(), VersionRelation::Upgrade)
@@ -299,6 +301,7 @@ fn pending_install_is_replaced_against_the_pending_version() {
             registered.as_ref(),
             Some(&installed("1.2.0")),
             &manifest("1.3.0", ""),
+            &[],
         );
         assert_eq!(
             replaced_version(decision),
@@ -313,6 +316,7 @@ fn pending_replace_is_replaced_against_its_latest_version() {
         Some(&user("1.0.0")),
         Some(&replaced("1.0.0", "1.2.0")),
         &manifest("1.2.0", ""),
+        &[],
     );
     assert_eq!(
         replaced_version(decision),
@@ -330,8 +334,47 @@ fn user_gadget_installed_as_a_directory_is_rejected() {
         Some(&registration),
         None,
         &manifest("1.1.0", ""),
+        &[],
     ));
     assert!(message.contains("installed as a directory"));
+}
+
+#[test]
+fn a_bundled_id_is_refused_although_no_gadget_is_registered_under_it() {
+    // A bundled gadget that failed to load has no registration, and its
+    // id is no less reserved for it.
+    let bundled = ["weather".to_string()];
+
+    let message = rejection(decide_install(None, None, &manifest("1.0.0", ""), &bundled));
+
+    assert!(message.contains("`weather`"), "{message}");
+    assert!(message.contains("reserved"), "{message}");
+}
+
+#[test]
+fn a_bundled_id_is_refused_whatever_happened_to_it_in_this_session() {
+    let bundled = ["weather".to_string()];
+    let installed = PendingChange::Installed {
+        manifest: manifest("1.0.0", ""),
+    };
+
+    for pending in [None, Some(&PendingChange::Uninstalled), Some(&installed)] {
+        let decision = decide_install(None, pending, &manifest("1.0.0", ""), &bundled);
+        assert!(
+            matches!(decision, InstallDecision::Reject { .. }),
+            "{pending:?}"
+        );
+    }
+}
+
+#[test]
+fn an_id_that_is_not_bundled_installs_although_others_are() {
+    let bundled = ["calculator".to_string()];
+
+    assert!(matches!(
+        decide_install(None, None, &manifest("1.0.0", ""), &bundled),
+        InstallDecision::Fresh
+    ));
 }
 
 #[test]
@@ -356,6 +399,7 @@ fn other_source_kinds_are_rejected_with_their_own_message() {
                 Some(&registration),
                 pending.as_ref(),
                 &manifest("1.0.0", ""),
+                &[],
             ));
             assert!(message.contains(expected), "`{message}`");
         }
@@ -376,6 +420,7 @@ fn replace_with_fewer_migrations_is_rejected() {
         Some(&registration),
         None,
         &with_migrations("1.0.0", 2),
+        &[],
     ));
     assert!(message.contains("fewer storage migrations (2) than the installed one (3)"));
     assert!(message.contains("Uninstall"));
@@ -388,7 +433,12 @@ fn replace_with_equal_or_more_migrations_is_allowed() {
         is_directory: false,
     };
     for count in [3, 4] {
-        let decision = decide_install(Some(&registration), None, &with_migrations("1.0.0", count));
+        let decision = decide_install(
+            Some(&registration),
+            None,
+            &with_migrations("1.0.0", count),
+            &[],
+        );
         assert!(
             matches!(decision, InstallDecision::Replace { .. }),
             "{count}"
@@ -402,13 +452,13 @@ fn replace_that_drops_sql_storage_is_rejected() {
         manifest: Box::new(with_migrations("2.0.0", 1)),
         is_directory: false,
     };
-    let decision = decide_install(Some(&registration), None, &manifest("1.0.0", ""));
+    let decision = decide_install(Some(&registration), None, &manifest("1.0.0", ""), &[]);
     assert!(matches!(decision, InstallDecision::Reject { .. }));
 }
 
 #[test]
 fn replace_without_storage_on_either_side_is_allowed() {
-    let decision = decide_install(Some(&user("2.0.0")), None, &manifest("1.0.0", ""));
+    let decision = decide_install(Some(&user("2.0.0")), None, &manifest("1.0.0", ""), &[]);
     assert_eq!(
         replaced_version(decision),
         ("2.0.0".to_string(), VersionRelation::Downgrade)

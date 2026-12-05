@@ -982,6 +982,39 @@ fn a_second_uninstall_of_a_gadget_that_no_longer_loads_asks_for_a_restart() {
     assert!(format!("{error:#}").contains("already uninstalled"));
 }
 
+#[test]
+fn an_archive_of_a_bundled_id_that_did_not_load_is_not_uninstalled() {
+    // The uninstall's marker deletes the data of the id, which is the
+    // bundled gadget's, not the archive's.
+    let (_root, paths) = temp_paths();
+    unloaded_gadget(&paths, "weather");
+    let registered = RegisteredGadgets::default().with_bundled_ids(vec!["weather".to_owned()]);
+    let mut pending = PendingChanges::default();
+
+    let error = uninstall_unloaded_id(&paths, &registered, &mut pending, "weather")
+        .expect_err("the id belongs to a bundled gadget");
+
+    assert!(format!("{error:#}").contains("reserved"), "{error:#}");
+    assert_eq!(dir_entries(&paths.gadgets_dir), vec!["weather.torchsnap"]);
+    assert!(pending.get("weather").is_none());
+    assert!(data_kept(&paths, "weather"));
+}
+
+#[test]
+fn an_archive_of_a_bundled_id_is_not_installed_although_that_gadget_did_not_load() {
+    let (_root, paths) = temp_paths();
+    let registered = RegisteredGadgets::default().with_bundled_ids(vec!["weather".to_owned()]);
+    let mut pending = PendingChanges::default();
+    let (_src, archive) = archive_with_manifest("weather", "1.0.0", "");
+
+    let error = install(&paths, &registered, &mut pending, &archive)
+        .expect_err("the id belongs to a bundled gadget");
+
+    assert!(format!("{error:#}").contains("reserved"), "{error:#}");
+    assert!(dir_entries(&paths.gadgets_dir).is_empty());
+    assert!(pending.get("weather").is_none());
+}
+
 /// The archive path of the id `a/../../outside` is `<root>/outside.torchsnap`
 /// once `gadgets/a` and `gadgets/.a` exist, and so are its backup and
 /// directory paths: only the id check keeps them from being acted on.

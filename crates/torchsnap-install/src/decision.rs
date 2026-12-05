@@ -88,6 +88,7 @@ pub fn decide_install(
     registered: Option<&Registration>,
     pending: Option<&PendingChange>,
     incoming: &Manifest,
+    bundled_ids: &[String],
 ) -> InstallDecision {
     let gadget_id = incoming.gadget.id.as_str();
 
@@ -133,6 +134,18 @@ pub fn decide_install(
         }) => Some((manifest.as_ref(), *is_directory)),
         None => None,
     };
+
+    // A bundled gadget that failed to load has no registration, yet its
+    // id stays its own: the loader refuses a user copy of it, and the
+    // copy would otherwise share the bundled gadget's data.
+    if bundled_ids.iter().any(|bundled| bundled == gadget_id) {
+        return InstallDecision::Reject {
+            reason: format!(
+                "The id `{gadget_id}` is reserved for the gadget of that id that ships with Torchsnap. Change the id before installing."
+            ),
+            detail: None,
+        };
+    }
 
     // What is on disk now decides what gets replaced: an archive
     // published in this session wins over the startup registration.

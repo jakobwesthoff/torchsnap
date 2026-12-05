@@ -162,7 +162,12 @@ roots:
 
 Within a single root, an archive shadows a sibling directory of the
 same stem. Across roots, the earlier root wins and the collision is
-logged. Source kinds (`Builtin`, `System`, `User`, `Dev`) are tracked
+logged, also when that copy fails to load: the failure shows and no later
+root takes its place. The ids of `gadgets/bundled.toml` are reserved
+for the System and Dev roots. A gadget of the User root with such an id
+does not load and is recorded as a load failure, whether or not the
+bundled gadget loaded, because the id decides whose home, database,
+settings and usage history the gadget runs on. Source kinds (`Builtin`, `System`, `User`, `Dev`) are tracked
 on `GadgetSourceKind`; only `User` gadgets can be uninstalled. See ADR 0035 for the full distribution flow and
 ADR 0036 for the trust model.
 
@@ -205,7 +210,9 @@ they touch, in the words the review shows.
 **Decision** (`decision.rs`). Pure functions over two views of an id:
 the registry snapshot taken at startup (`registered.rs`, frozen like
 the host's slot list) and the changes made since (`pending.rs`).
-Built-in, bundled and dev ids are rejected; an installed user archive
+Built-in, bundled and dev ids are rejected, and so is every id of
+`gadgets/bundled.toml` (handed to `RegisteredGadgets`), also that of a
+bundled gadget that failed to load and has no registration; an installed user archive
 is replaced, unless it is a directory form or the incoming manifest
 declares fewer SQL migrations. Confirming re-runs the decision under
 the queue and pending-changes locks.

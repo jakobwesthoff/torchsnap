@@ -422,7 +422,8 @@ pub fn start(
         &source_registry
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner()),
-    );
+    )
+    .with_bundled_ids(gadget_loader::bundled_gadget_ids());
     let relaunch: super::install::Relaunch = Arc::new(move || {
         let app = bundle.locate().context("locate the app bundle")?;
         bundle.relaunch(&app).context("start the app again")

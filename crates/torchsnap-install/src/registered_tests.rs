@@ -37,3 +37,13 @@ fn user_gadget_without_a_loaded_source_is_left_out() {
 
     assert!(registered.get("weather").is_none());
 }
+
+#[test]
+fn the_bundled_ids_are_kept_beside_the_registrations() {
+    let registered = RegisteredGadgets::from_host(HashMap::new(), &HashMap::new())
+        .with_bundled_ids(vec!["calculator".to_owned()]);
+
+    assert_eq!(registered.bundled_ids(), ["calculator".to_owned()]);
+    assert!(registered.get("calculator").is_none());
+    assert!(RegisteredGadgets::default().bundled_ids().is_empty());
+}

@@ -3473,7 +3473,10 @@ The host scans three roots at startup, in precedence order:
    `.torchsnap` archives land.
 
 A gadget id can only be registered once; the first root to
-claim a given id wins. Inside a single root, an archive
+claim a given id wins, also when its copy fails to load. The ids
+of `gadgets/bundled.toml` are reserved: a gadget in the User root
+with one of them does not load, and an install of it is refused,
+whether or not the bundled gadget loaded. Inside a single root, an archive
 (`foo.torchsnap`) wins over a sibling directory (`foo/`).
 
 The host tags each loaded gadget with a `GadgetSourceKind`

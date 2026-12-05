@@ -36,6 +36,9 @@ pub struct RegisteredGadgets {
     /// The display name of every gadget with a source at startup, by id:
     /// the user's gadgets and the bundled and development ones.
     names: HashMap<String, String>,
+    /// The ids of the gadgets that ship with the app, whether or not
+    /// they loaded.
+    bundled_ids: Vec<String>,
 }
 
 impl RegisteredGadgets {
@@ -50,7 +53,27 @@ impl RegisteredGadgets {
                 _ => None,
             })
             .collect();
-        Self { entries, names }
+        Self {
+            entries,
+            names,
+            bundled_ids: Vec::new(),
+        }
+    }
+
+    /// The ids reserved for the gadgets that ship with the app.
+    #[must_use]
+    pub fn with_bundled_ids(self, bundled_ids: Vec<String>) -> Self {
+        Self {
+            bundled_ids,
+            ..self
+        }
+    }
+
+    /// The ids reserved for the gadgets that ship with the app, also
+    /// those of a bundled gadget that failed to load and so has no
+    /// registration.
+    pub fn bundled_ids(&self) -> &[String] {
+        &self.bundled_ids
     }
 
     /// The display name of every gadget registered at startup, by id.

@@ -61,6 +61,15 @@ data.
   granted command whose arguments name a path in `gadget-home/<id>/`
   could plant symlinks there, which `remove_dir_all` does not follow.
 
+### Settled for bundled ids (2026-11-29)
+
+The ids of `gadgets/bundled.toml` are reserved now: the loader refuses a
+gadget of the User root with such an id, whatever the bundled copy did,
+and `decide_install` refuses it too. What is left is the built-in
+(native) ids, which the reserved list does not hold, and the file name
+that differs from the manifest id. Suggested fix 1 can reuse the
+reserved-id check for the built-in ids, and 2 stays as written.
+
 ## Impact
 
 Severity low. Every precondition is same-user write access to the app

@@ -360,6 +360,7 @@ fn install_staged(
         registered.get(&gadget_id),
         pending.get(&gadget_id),
         &manifest,
+        registered.bundled_ids(),
     );
 
     if !matches!(decision, InstallDecision::Reject { .. })
@@ -549,6 +550,14 @@ fn uninstall_with(
     match decide_uninstall(registration, change, gadget_id, archive_present) {
         UninstallDecision::Allowed => {}
         UninstallDecision::Reject(message) => anyhow::bail!(message),
+    }
+    // The marker of an uninstall deletes the data of the id. An archive
+    // under a bundled id that nothing registered is not that gadget's,
+    // and the data is.
+    if registration.is_none() && registered.bundled_ids().iter().any(|id| id == gadget_id) {
+        anyhow::bail!(
+            "the id `{gadget_id}` is reserved for the gadget of that id that ships with Torchsnap; remove the file by hand"
+        );
     }
 
     // Whether the archive that was on disk at startup is in play: it is

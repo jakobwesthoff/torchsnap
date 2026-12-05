@@ -132,18 +132,43 @@ pub fn register_builtin_gadgets(
 // gadgets, instantiates each one once, and registers it with
 // the `GadgetHost` tagged with its `GadgetSourceKind`.
 //
-// Cross-root collision rule: the first root that registers a
-// given gadget id wins. Since `enumerate_search_roots` orders
-// the roots System → Dev → User, a bundled gadget always
-// shadows a user copy that happens to share its id. A
-// warning is logged for the skipped copy so the user can see
-// why their install did not take effect.
+// Cross-root collision rule: the first root that offers a gadget
+// id owns it, whether or not that copy loads. A copy that fails
+// is shown as failed and no later root takes its place.
+//
+// The ids of `gadgets/bundled.toml` are reserved for the roots
+// that ship with the app (System and Dev). A copy of the User root
+// under such an id is refused even when no bundled copy exists or
+// the bundled copy fails, because the id decides which home,
+// database, settings and usage history a gadget runs on.
 //
 // Per-root precedence (archive-over-directory) is owned by
 // `crate::gadget_source::discovery::scan_gadget_entries`.
 // =========================================================
 
 pub fn load_wasm_gadgets(
+    host: &mut crate::gadget_host::GadgetHost,
+    console: &crate::console::Log,
+    source_registry: &crate::gadget_source::source_registry::GadgetSourceRegistry,
+    app_data_dir: &std::path::Path,
+    resource_dir: Option<&std::path::Path>,
+    prov_ctx: &crate::gadget_host::ProvisioningContext,
+) -> anyhow::Result<usize> {
+    load_wasm_gadgets_listing(
+        BundledGadgets::embedded(),
+        host,
+        console,
+        source_registry,
+        app_data_dir,
+        resource_dir,
+        prov_ctx,
+    )
+}
+
+/// [`load_wasm_gadgets`] over a given `bundled` list, so a test can
+/// reserve the id of a fixture gadget.
+fn load_wasm_gadgets_listing(
+    bundled: BundledGadgets,
     host: &mut crate::gadget_host::GadgetHost,
     console: &crate::console::Log,
     source_registry: &crate::gadget_source::source_registry::GadgetSourceRegistry,
@@ -163,7 +188,7 @@ pub fn load_wasm_gadgets(
     // user's gadgets by the time those are checked.
     let mut protected = crate::gadget_name::fixed_protected_names();
     let mut ctx = GadgetLoadContext::new(
-        BundledGadgets::embedded(),
+        bundled,
         runtime,
         host,
         console,
@@ -195,6 +220,20 @@ pub fn load_wasm_gadgets(
 
             let id = source.manifest().gadget.id.as_str();
             let display_name = source.manifest().gadget.name.as_str();
+            if source_kind == crate::gadget_source::source::GadgetSourceKind::User
+                && ctx.bundled_ids.iter().any(|bundled| bundled == id)
+            {
+                let error = anyhow::anyhow!(
+                    "the id `{id}` is reserved for the gadget of that id that ships with Torchsnap"
+                );
+                log_loader_error(console, &path, source_kind, &error);
+                ctx.host.record_load_failure(load_failure(
+                    display_name.to_owned(),
+                    Some(&path),
+                    error,
+                ));
+                continue;
+            }
             if let Err(error) = crate::gadget_name::check_display_name(display_name, id, &protected)
             {
                 let error = anyhow::Error::new(error).context("refuse the gadget's display name");
@@ -269,13 +308,6 @@ pub fn load_wasm_gadgets(
                     count += 1;
                 }
                 Err(e) => {
-                    // Removing from loaded_ids so a fallback
-                    // copy in a later root could still get a
-                    // chance. Nothing was registered: a failing
-                    // cap provisioning or bridge construction
-                    // (such as a WASM binary that does not
-                    // compile) returns before the slot is added.
-                    loaded_ids.remove(&gadget_id);
                     log_loader_error(console, &path, source_kind, &e);
                     ctx.host
                         .record_load_failure(load_failure(name, Some(&path), e));
@@ -333,6 +365,12 @@ impl BundledGadgets {
     fn all_prefixes(&self) -> crate::wasm::manifest::prefix_rules::BundledPrefixes {
         self.prefixes.values().flatten().cloned().collect()
     }
+}
+
+/// The ids of `gadgets/bundled.toml`. They are reserved: no gadget of the
+/// user's directory loads or installs under one of them.
+pub fn bundled_gadget_ids() -> Vec<String> {
+    BundledGadgets::embedded().gadgets
 }
 
 /// Open a gadget source from a filesystem path, choosing
