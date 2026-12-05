@@ -2,6 +2,7 @@
 title: "Move the service traits the built-in gadgets and the platform crate share into a small trait crate"
 kind: refactor
 component: platform
+status: blocked
 origin: review
 tags: [gpui-rewrite, review-2026-11-29, simplification, api-design]
 ---
@@ -45,9 +46,11 @@ A new crate without operating system dependencies and without `torchsnap-*` depe
 ## Decisions
 
 - Jakob, asqr round 95, 2026-11-30: a small trait crate that both sides use, instead of letting the built-in gadgets depend on `torchsnap-platform`.
+- Jakob, asqr round 100, 2026-12-01: wait for the investigation into turning the native gadgets into WASM gadgets; if they move, these traits go with them and the crate is not needed. Build it only for the gadgets that stay native.
 
 ## Relations
 
+- Depends on: [Work out what each native gadget needs to become a WASM gadget](01M8PK5RVBMFC425XYDTZQZ6ZV-work-out-what-each-native-gadget-needs-to-become-a-wasm-gadget.md)
 - Relates to: [Name the host crates directly in the app instead of through the torchsnap-core re-exports](01M8MJJ0W4AKDJZYGG9QJJHB1P-name-the-host-crates-directly-in-the-app-instead-of-through-the.md), the facade todo names crates directly and must name the new trait crate and drop the `platform` re-export of `torchsnap_builtin_gadgets::platform` in `torchsnap-core/src/lib.rs`; whichever lands second takes the other's paths
 - Relates to: [Find out whether the workspace has too many crates, and draw how they fit together](01M8E9EFW954WCE1TR7R8MKENV-find-out-whether-the-workspace-has-too-many-crates-and-draw-how-they.md), this adds one crate
 
