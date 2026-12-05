@@ -231,10 +231,11 @@ the run. Adding a licence needs the maintainer's decision (CLAUDE.md,
 joins `THIRD-PARTY-NOTICES`, the Inter and Heroicons licences and the
 crate licences into `target/acknowledgements/ACKNOWLEDGEMENTS.txt`, shipped
 as `ACKNOWLEDGEMENTS.txt` in `Contents/Resources`. The "Acknowledgements"
-link in Settings, General opens that file in the default viewer. The
-separate files stay in the bundle unchanged. Outside a bundle a debug build opens the
-checkout's `THIRD-PARTY-NOTICES`; a release binary outside a bundle hides
-the link.
+row in the About section of Settings, General has an "Open" button that
+opens that file in the default viewer. The separate files stay in the
+bundle unchanged. Outside a bundle a debug build opens the checkout's
+`THIRD-PARTY-NOTICES`; a release binary outside a bundle leaves the About
+section out.
 
 ## Bundle and release files
 

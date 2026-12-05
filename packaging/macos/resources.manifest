@@ -41,6 +41,6 @@ target/licences/rust-crates.txt licenses/Rust-crates.txt
 THIRD-PARTY-NOTICES THIRD-PARTY-NOTICES
 
 # Everything above that is a notice or a licence, joined into one text
-# file for the Acknowledgements link in Settings by
+# file for the Acknowledgements row in Settings, About by
 # `just stage-acknowledgements` (ADR 0099). The files above ship as well.
 target/acknowledgements/ACKNOWLEDGEMENTS.txt ACKNOWLEDGEMENTS.txt
