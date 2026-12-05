@@ -166,7 +166,8 @@ impl Launcher {
                 let state = self.footer_state();
                 (!state.is_empty()).then(|| LauncherFooter::hints(state))
             }
-        };
+        }
+        .map(|footer| self.footer_in_card(footer));
 
         let scrollbar = Scrollbar::new(
             "results-scrollbar",

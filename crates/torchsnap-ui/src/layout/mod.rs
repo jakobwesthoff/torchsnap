@@ -23,7 +23,7 @@ pub mod window_chrome;
 
 pub use card::Card;
 pub use detail_pane::DetailPane;
-pub use hint_bar::{HintBar, HintItem};
+pub use hint_bar::{HintAction, HintBar, HintItem};
 pub use search_row::SearchRow;
 pub use selectable::selectable;
 pub use split_pane::{SplitPane, SplitShare};

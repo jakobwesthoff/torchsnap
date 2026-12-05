@@ -24,7 +24,7 @@ use torchsnap_ui_kit::Slot;
 use super::results::{self, PageTarget};
 use super::session;
 use super::{Launcher, Stop};
-use crate::shared::launcher_parts::slots::{self, ALL_SLOTS};
+use crate::shared::launcher_parts::slots::{self, ALL_SLOTS, RunSlot};
 use crate::views::activation::UserActivation;
 pub use crate::views::keyboard::ViewSelectionMove;
 
@@ -69,12 +69,6 @@ pub(crate) const SCROLLER_FOCUS: &str = "scroller_focus";
 #[derive(Clone, Copy, Debug, PartialEq, gpui::Action)]
 #[action(namespace = launcher, no_json)]
 pub struct MoveSelection(pub ViewSelectionMove);
-
-/// Runs one slot of the selected entry. Its keys are `slot_keys`, which
-/// the launcher's key rule matches.
-#[derive(Clone, Copy, Debug, PartialEq, gpui::Action)]
-#[action(namespace = launcher, no_json)]
-pub struct RunSlot(pub Slot);
 
 pub(super) const LAUNCHER_CONTEXT: &str = "Launcher";
 
@@ -219,6 +213,7 @@ impl Launcher {
             .on_action(cx.listener(Self::cancel))
             .on_action(cx.listener(Self::scroll_detail_action))
             .on_action(cx.listener(Self::scroll_stop_action))
+            .on_action(cx.listener(Self::run_slot_action))
             .capture_key_down(cx.listener(Self::key_rule))
     }
 
@@ -367,6 +362,11 @@ impl Launcher {
         {
             cx.notify();
         }
+    }
+
+    /// A click on a hint of the footer, which does what the slot's key does.
+    fn run_slot_action(&mut self, action: &RunSlot, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_slot_key(action.0, window, cx);
     }
 
     fn run_slot_key(&mut self, slot: Slot, window: &mut Window, cx: &mut Context<Self>) {

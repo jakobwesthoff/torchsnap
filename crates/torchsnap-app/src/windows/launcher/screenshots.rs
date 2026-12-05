@@ -1440,7 +1440,7 @@ fn fixture_entries() -> Vec<SourcedEntry> {
 }
 
 fn launcher_image(appearance: WindowAppearance) -> RgbaImage {
-    launcher_scene(appearance, "ca", None)
+    launcher_scene(appearance, "ca", None, false)
 }
 
 /// One row of each kind of icon: a Heroicon, an emoji, a picture, a
@@ -1527,12 +1527,14 @@ fn launcher_icon_kinds_screenshot() {
 }
 
 /// The launcher after typing `query`, with the mascot info overlay showing
-/// `mascot_info` when given. Reduced motion shows the overlay without its
-/// fade.
+/// `mascot_info` when given and, for `over_the_footer`, the pointer on the
+/// footer's right end, where the list of the hidden hints opens. Reduced
+/// motion shows the overlay without its fade.
 fn launcher_scene(
     appearance: WindowAppearance,
     query: &'static str,
     mascot_info: Option<&'static str>,
+    over_the_footer: bool,
 ) -> RgbaImage {
     capture(Scene::new(
         size(px(WINDOW_WIDTH), px(unplaced_window_height())),
@@ -1564,6 +1566,26 @@ fn launcher_scene(
                     }
                 })
                 .expect("the window is open");
+            if over_the_footer {
+                cx.run_until_parked();
+                let card = handle
+                    .update(cx, |launcher, _, _| launcher.card_bounds.get())
+                    .expect("the window is open")
+                    .expect("the card was drawn");
+                let position = gpui::point(card.right() - px(40.), card.bottom() - px(20.));
+                cx.update_window((*handle).into(), |_, window, cx| {
+                    window.dispatch_event(
+                        gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                            position,
+                            pressed_button: None,
+                            modifiers: gpui::Modifiers::none(),
+                        }),
+                        cx,
+                    );
+                })
+                .expect("the window is open");
+                cx.run_until_parked();
+            }
         },
     ))
 }
@@ -1919,6 +1941,13 @@ fn launcher() {
 }
 
 #[test]
+fn launcher_hints_open() {
+    check_both("launcher-hints-open", |appearance| {
+        launcher_scene(appearance, "ca", None, true)
+    });
+}
+
+#[test]
 fn launcher_startup_notice_screenshot() {
     check_both("launcher-startup-notice", launcher_startup_notice);
 }
@@ -1976,7 +2005,12 @@ fn launcher_mascot_info_light() {
     assert_matches_reference(
         &references(),
         "launcher-mascot-info-light",
-        &launcher_scene(WindowAppearance::Light, "", Some(super::tests::LONG_ALT)),
+        &launcher_scene(
+            WindowAppearance::Light,
+            "",
+            Some(super::tests::LONG_ALT),
+            false,
+        ),
         Tolerance::EXACT,
     );
 }
@@ -1986,7 +2020,12 @@ fn launcher_mascot_info_over_results_dark() {
     assert_matches_reference(
         &references(),
         "launcher-mascot-info-dark",
-        &launcher_scene(WindowAppearance::Dark, "ca", Some(super::tests::LONG_ALT)),
+        &launcher_scene(
+            WindowAppearance::Dark,
+            "ca",
+            Some(super::tests::LONG_ALT),
+            false,
+        ),
         Tolerance::EXACT,
     );
 }

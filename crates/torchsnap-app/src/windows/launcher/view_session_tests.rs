@@ -8155,3 +8155,106 @@ fn a_new_query_clears_the_move_and_the_dismissal(cx: &mut TestAppContext) {
         assert!(!open.selection_moved && !open.preview_dismissed);
     });
 }
+
+// =========================================================
+// The footer's hints run what their keys run when clicked
+// =========================================================
+
+/// A label that, in five hints, leaves no room for the Escape hint after
+/// them.
+const WIDE_LABEL: &str = "a label wide enough to push the hints behind it off the line";
+
+/// One book whose five other slots all carry `WIDE_LABEL`.
+fn wide_view() -> Arc<ViewTree> {
+    let wide = |command: &str| torchsnap_ui_kit::Action::labeled(WIDE_LABEL, command.to_owned());
+    checked(rows_list(
+        "books",
+        vec![list_entry(ListEntry {
+            actions: Actions::new()
+                .primary("Open", "open dune".to_owned())
+                .secondary(WIDE_LABEL, "second dune".to_owned())
+                .copy(wide("copy dune"))
+                .reveal(wide("reveal dune"))
+                .delete(wide("delete dune"))
+                .open_settings(wide("settings dune")),
+            ..ListEntry::new("dune", Line::sanitized("dune"))
+        })],
+    ))
+}
+
+fn on_wide_view<'a>(
+    port: &Arc<ViewPort>,
+    cx: &'a mut TestAppContext,
+) -> (Entity<Launcher>, &'a mut VisualTestContext) {
+    let (launcher, cx) = launcher(port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(
+        1,
+        view_update(1, 1, Some(wide_view()), Vec::new(), Origin::Launcher),
+    );
+    settle(cx);
+    cx.executor().advance_clock(CHANGE_DELAY);
+    cx.run_until_parked();
+    port.calls();
+    (launcher, cx)
+}
+
+#[gpui::test]
+fn the_escape_hint_of_a_view_runs_cancel_when_clicked(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_wide_view(&port, cx);
+    let hints = launcher.update_in(cx, |launcher, window, cx| {
+        let in_content = launcher.content_focused(window, cx);
+        launcher.view_footer(in_content, Some(window), cx).hints
+    });
+    let escape = hints.last().expect("the footer ends in Escape's hint");
+    assert_eq!(
+        escape.action,
+        Some(torchsnap_ui::layout::HintAction::new(
+            super::super::actions::Cancel
+        ))
+    );
+}
+
+#[gpui::test]
+fn the_scroll_hint_of_a_view_runs_scroll_down_when_clicked(cx: &mut TestAppContext) {
+    let (_, launcher, cx) = on_list_with_detail(60, cx);
+    let hints = launcher.read_with(cx, |launcher, cx| {
+        launcher.view_footer(false, None, cx).hints
+    });
+    let scroll = hints
+        .iter()
+        .find(|hint| hint.label == "Scroll")
+        .expect("a long detail has a Scroll hint");
+    assert_eq!(
+        scroll.action,
+        Some(torchsnap_ui::layout::HintAction::new(
+            super::super::actions::ScrollDetail(true)
+        ))
+    );
+}
+
+#[gpui::test]
+fn in_a_view_the_hidden_escape_row_does_what_escape_does(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_wide_view(&port, cx);
+    assert_eq!(field(&launcher, cx), "=");
+    let more = cx
+        .debug_bounds("launcher-footer-more")
+        .expect("the wide labels hide hints");
+    cx.simulate_mouse_move(more.center(), None, gpui::Modifiers::none());
+    let last_row = (0..6)
+        .rev()
+        .find_map(|index| {
+            let name: &'static str = Box::leak(format!("launcher-footer-hidden-{index}").into());
+            cx.debug_bounds(name)
+        })
+        .expect("the list holds rows");
+
+    cx.simulate_click(last_row.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+
+    // As Escape on a prefix view: the whole field goes and the view closes.
+    assert_eq!(field(&launcher, cx), "");
+    assert!(launcher.read_with(cx, |launcher, _| launcher.view.is_none()));
+}

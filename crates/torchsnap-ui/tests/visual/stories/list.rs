@@ -16,7 +16,7 @@ use torchsnap_ui::layout::{HintBar, HintItem, SearchRow};
 pub const STORIES: &[Story] = &[
     Story::new("Search row", "with a trailing hint", search_row).sized(480.0, 80.0),
     Story::new("Hint bar", "one line", hint_bar_short).sized(480.0, 100.0),
-    Story::new("Hint bar", "wrapped", hint_bar_wrapped).sized(420.0, 120.0),
+    Story::new("Hint bar", "more", hint_bar_more).sized(420.0, 100.0),
     Story::new("Hint bar", "error", hint_bar_error).sized(480.0, 100.0),
     Story::new("Hint bar", "warning", hint_bar_warning).sized(480.0, 100.0),
 ];
@@ -40,9 +40,9 @@ fn hint_bar_short(_: &mut Window, _: &mut App) -> AnyElement {
     .into_any_element()
 }
 
-fn hint_bar_wrapped(_: &mut Window, _: &mut App) -> AnyElement {
+fn hint_bar_more(_: &mut Window, _: &mut App) -> AnyElement {
     HintBar::new(
-        "story-hint-bar-wrapped",
+        "story-hint-bar-more",
         Some(hint(Modifiers::NONE, "Enter", "Open Safari")),
         vec![
             hint(Modifiers::COMMAND, "C", "Copy"),

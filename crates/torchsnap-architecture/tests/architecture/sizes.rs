@@ -289,11 +289,6 @@ const ALLOWED_SIZE_CONSTANTS: &[(&str, &str, &str)] = &[
         "the hint bar's height, which no control step states",
     ),
     (
-        "torchsnap-ui/src/layout/hint_bar.rs",
-        "MAX_HEIGHT",
-        "the hint bar's height, which no control step states",
-    ),
-    (
         "torchsnap-ui/src/layout/row.rs",
         "HEIGHT",
         "a settings row's height, which no control step states",

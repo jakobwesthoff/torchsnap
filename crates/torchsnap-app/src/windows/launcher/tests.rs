@@ -825,10 +825,8 @@ const HEADROOM_AND_PAD: f32 = CARD_TOP_OFFSET + 64.0;
 /// The divider under the search row and one 56 px row.
 const DIVIDER: f32 = 1.0;
 const ROW: f32 = 56.0;
-/// A footer of one line.
+/// A footer of one line, which is also the room the window reserves for it.
 const FOOTER: f32 = 41.0;
-/// The room the window reserves for the footer: two lines.
-const FOOTER_ROOM: f32 = LauncherFooter::MAX_HEIGHT;
 
 // ---- gadget notice ----
 
@@ -1782,9 +1780,9 @@ fn typing_never_resizes_the_window(cx: &mut TestAppContext) {
     );
 }
 
-/// The card with a full page of eight rows and room for a two-line
-/// footer, 562 points, which makes a window of 807.9 points.
-const FULL_CARD: f32 = SEARCH + DIVIDER + 8.0 * ROW + FOOTER_ROOM;
+/// The card with a full page of eight rows and room for a one-line
+/// footer, 538 points, which makes a window of 783.9 points.
+const FULL_CARD: f32 = SEARCH + DIVIDER + 8.0 * ROW + FOOTER;
 
 fn window_height_of(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> f32 {
     launcher.read_with(cx, |launcher, _| launcher.window_height())
@@ -1844,22 +1842,21 @@ fn the_card_draws_at_the_top_of_the_window_whatever_its_height(cx: &mut TestAppC
     }
 }
 
-/// A footer whose hints wrap is as high as `MAX_HEIGHT`, and the card
-/// with it must not leave the window the launcher keeps for a whole
-/// show.
+/// A footer holds one line whatever its hints, so the card with it stays
+/// inside the window the launcher keeps for a whole show, and the footer
+/// takes no room from the rows of a short work area.
 #[gpui::test]
-fn a_wrapped_footer_stays_inside_the_window(cx: &mut TestAppContext) {
+fn a_footer_with_many_hints_stays_inside_the_window(cx: &mut TestAppContext) {
     let (launcher, cx) = launcher(backend(entries(&[("app one", &[])])), cx);
-    let tallest_card = SEARCH + DIVIDER + 8.0 * ROW + LauncherFooter::MAX_HEIGHT;
+    let tallest_card = SEARCH + DIVIDER + 8.0 * ROW + LauncherFooter::HEIGHT;
     assert_height(
         window_height_of(&launcher, cx),
         HEADROOM_AND_PAD + tallest_card,
     );
 
-    // 580 points leave room for 5 rows beside a one-line footer, and
-    // for 4 beside the tallest one.
+    // 580 points leave room for 5 rows beside a footer of one line.
     let frame = place_on(&launcher, 580.0, cx);
-    let rows = SEARCH + DIVIDER + 4.0 * ROW + LauncherFooter::MAX_HEIGHT;
+    let rows = SEARCH + DIVIDER + 5.0 * ROW + LauncherFooter::HEIGHT;
     assert_height(frame.height as f32, HEADROOM_AND_PAD + rows);
 }
 
@@ -1883,7 +1880,7 @@ fn a_notice_after_placement_takes_its_room_from_the_rows(cx: &mut TestAppContext
     let (launcher, fake, cx) = launcher_with_failures(&[], cx);
     // 620 points leave room for five rows, as below.
     let frame = place_on(&launcher, 620.0, cx);
-    let frame_card = SEARCH + DIVIDER + 5.0 * ROW + FOOTER_ROOM;
+    let frame_card = SEARCH + DIVIDER + 5.0 * ROW + FOOTER;
     assert_height(frame.height as f32, HEADROOM_AND_PAD + frame_card);
 
     let full_page = |launcher: &Entity<Launcher>, cx: &mut VisualTestContext| {
@@ -1895,7 +1892,7 @@ fn a_notice_after_placement_takes_its_room_from_the_rows(cx: &mut TestAppContext
     cx.run_until_parked();
     assert!(notice(&launcher, cx).is_some());
     let (card, window) = full_page(&launcher, cx);
-    assert_height(card, SEARCH + NOTICE + DIVIDER + 4.0 * ROW + FOOTER_ROOM);
+    assert_height(card, SEARCH + NOTICE + DIVIDER + 4.0 * ROW + FOOTER);
     assert!(
         card <= frame_card,
         "{card} exceeds the frame's {frame_card}"
@@ -1944,7 +1941,7 @@ fn a_small_work_area_caps_the_rows_and_the_rest_scrolls(cx: &mut TestAppContext)
     assert_height(drawn_card_height(cx), SEARCH + DIVIDER + 5.0 * ROW);
     // The card, even with its footer, ends above the work area's
     // bottom margin.
-    let full_card = SEARCH + DIVIDER + 5.0 * ROW + FOOTER_ROOM;
+    let full_card = SEARCH + DIVIDER + 5.0 * ROW + FOOTER;
     assert_height(frame.height as f32, HEADROOM_AND_PAD + full_card);
     let card_bottom_above_area_bottom = frame.top() - f64::from(CARD_TOP_OFFSET + full_card);
     assert!(card_bottom_above_area_bottom >= placement::BOTTOM_MARGIN - 1e-6);
@@ -3469,4 +3466,138 @@ fn a_mascot_without_alt_text_opens_no_overlay(cx: &mut TestAppContext) {
     double_click_on_the_mascot(2, cx);
     let phase = launcher.read_with(cx, |launcher, cx| launcher.mascot_info.read(cx).phase());
     assert_eq!(phase, Phase::Hidden);
+}
+
+// ---- the footer's one line and the list of its hidden hints ----
+
+/// A title that fills most of the footer's line: the primary and the
+/// secondary hint of an entry with every slot are named after it, so the
+/// footer cannot hold its six hints on one line.
+const WIDE_TITLE: &str = "wide entry whose title fills most of the footer line";
+
+/// A launcher over `titles` after the query "wide". The first entry fills
+/// every slot, so its footer hides some of its hints.
+fn launcher_with_hidden_hints<'a>(
+    titles: &[&str],
+    cx: &'a mut TestAppContext,
+) -> (
+    Arc<TestBackend>,
+    Entity<Launcher>,
+    &'a mut VisualTestContext,
+) {
+    let mut list: Vec<(&str, &[Slot])> = vec![(WIDE_TITLE, &ALL_SLOTS)];
+    list.extend(titles.iter().map(|title| (*title, &[][..])));
+    let backend = backend(entries(&list));
+    let (launcher, cx) = launcher(backend.clone(), cx);
+    type_query(&launcher, "wide", cx);
+    (backend, launcher, cx)
+}
+
+/// How many of the five other hints of the first entry the footer draws.
+fn shown_footer_hints(cx: &mut VisualTestContext) -> usize {
+    (0..5)
+        .filter(|index| {
+            let name: &'static str = Box::leak(format!("launcher-footer-{index}").into());
+            cx.debug_bounds(name).is_some()
+        })
+        .count()
+}
+
+fn hover_the_more_hint(cx: &mut VisualTestContext) {
+    let more = cx
+        .debug_bounds("launcher-footer-more")
+        .expect("the footer hides hints");
+    cx.simulate_mouse_move(more.center(), None, gpui::Modifiers::none());
+}
+
+/// The slots of the other hints of an entry with every slot, in the order
+/// of the footer.
+const OTHER_SLOTS: [Slot; 5] = [
+    Slot::Secondary,
+    Slot::Copy,
+    Slot::Reveal,
+    Slot::Delete,
+    Slot::OpenSettings,
+];
+
+#[gpui::test]
+fn a_click_on_the_row_of_a_hidden_hint_runs_the_slot_like_its_key(cx: &mut TestAppContext) {
+    let (backend, _, cx) = launcher_with_hidden_hints(&[], cx);
+    let shown = shown_footer_hints(cx);
+    assert!(shown < 5, "{shown} of 5 hints fit");
+    hover_the_more_hint(cx);
+
+    let first_hidden = cx
+        .debug_bounds("launcher-footer-hidden-0")
+        .expect("the list holds the first hidden hint");
+    cx.simulate_click(first_hidden.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+
+    assert_eq!(
+        executed(&backend),
+        [(WIDE_TITLE.to_owned(), OTHER_SLOTS[shown])]
+    );
+}
+
+#[gpui::test]
+fn the_key_of_a_hidden_hint_still_runs_its_slot(cx: &mut TestAppContext) {
+    let (backend, _, cx) = launcher_with_hidden_hints(&[], cx);
+    assert!(shown_footer_hints(cx) < 5);
+
+    cx.simulate_keystrokes("cmd-,");
+
+    assert_eq!(
+        executed(&backend),
+        [(WIDE_TITLE.to_owned(), Slot::OpenSettings)]
+    );
+}
+
+#[gpui::test]
+fn a_click_on_the_list_of_hidden_hints_does_not_dismiss_the_launcher(cx: &mut TestAppContext) {
+    let backend = backend(entries(&[(WIDE_TITLE, &ALL_SLOTS)]));
+    let (handle, _fake) = open_launcher(backend.clone(), cx);
+    let mut window = VisualTestContext::from_window(handle.into(), cx);
+    let launcher = handle.root(&mut window).expect("the root view");
+    type_query(&launcher, "wide", &mut window);
+    hover_the_more_hint(&mut window);
+
+    let row = window
+        .debug_bounds("launcher-footer-hidden-0")
+        .expect("the list is open");
+    window.simulate_click(row.center(), gpui::Modifiers::none());
+    window.run_until_parked();
+
+    assert!(!executed(&backend).is_empty(), "the click ran the slot");
+    assert!(cx.update(|cx| session::is_visible(cx)));
+}
+
+#[gpui::test]
+fn the_pointer_over_the_list_selects_no_result_row(cx: &mut TestAppContext) {
+    let (_, launcher, cx) = launcher_with_hidden_hints(&["wide second", "wide third"], cx);
+    hover_the_more_hint(cx);
+    let list = cx
+        .debug_bounds("popover-content")
+        .expect("the list is open");
+    // The list's bottom edge is over the third row, which ends where the
+    // footer begins.
+    let over_the_third_row = gpui::point(list.center().x, list.bottom() - px(5.));
+    assert!(list.contains(&over_the_third_row));
+
+    cx.simulate_mouse_move(over_the_third_row, None, gpui::Modifiers::none());
+
+    assert_eq!(selected(&launcher, cx), 0);
+}
+
+#[gpui::test]
+fn the_list_stays_inside_the_card_when_the_card_is_one_row_high(cx: &mut TestAppContext) {
+    let (_, _, cx) = launcher_with_hidden_hints(&[], cx);
+    hover_the_more_hint(cx);
+    let list = cx
+        .debug_bounds("popover-content")
+        .expect("the list is open");
+    let card = cx.debug_bounds("launcher-card").expect("the card is drawn");
+    assert!(
+        list.top() >= card.top() && list.bottom() <= card.bottom(),
+        "{list:?} leaves {card:?}"
+    );
 }

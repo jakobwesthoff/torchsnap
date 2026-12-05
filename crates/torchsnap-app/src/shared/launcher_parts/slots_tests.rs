@@ -143,3 +143,29 @@ fn combinations_are_spelled_out_for_a_screen_reader() {
         ]
     );
 }
+
+#[test]
+fn every_hint_of_an_entry_runs_its_slot_on_a_click() {
+    let actions = [
+        Action::labeled(Slot::Primary, "Open"),
+        Action::unlabeled(Slot::Copy),
+        Action::unlabeled(Slot::Delete),
+    ];
+    let footer = FooterState::for_entry(&actions, "Safari");
+    assert_eq!(
+        footer.primary.expect("a primary hint").action,
+        Some(HintAction::new(RunSlot(Slot::Primary)))
+    );
+    let runs: Vec<_> = footer
+        .hints
+        .iter()
+        .map(|hint| hint.action.clone())
+        .collect();
+    assert_eq!(
+        runs,
+        [
+            Some(HintAction::new(RunSlot(Slot::Copy))),
+            Some(HintAction::new(RunSlot(Slot::Delete)))
+        ]
+    );
+}

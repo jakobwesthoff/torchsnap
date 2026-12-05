@@ -32,7 +32,7 @@ use self::root::LauncherRoot;
 use torchsnap_core::settings::keys;
 use torchsnap_core::wasm::manifest::{EntryRef, GadgetId};
 use torchsnap_ui::assets::HeroIconAssets;
-use torchsnap_ui::layout::{Card, SearchRow};
+use torchsnap_ui::layout::{Card, HintAction, SearchRow};
 use torchsnap_ui::motion;
 
 use crate::app_state::AppState;
@@ -111,11 +111,10 @@ pub const WINDOW_WIDTH: f32 = CARD_WIDTH + 2.0 * SHADOW_PADDING;
 /// into the card.
 pub const CARD_TOP_OFFSET: f32 = 192.0 - 10.1;
 
-/// A card with `rows` result rows, room for the tallest footer and a
-/// notice of `notice` points. Wrapped hints make the footer one line
-/// taller, and the card must not outgrow the window then.
+/// A card with `rows` result rows, a footer and a notice of `notice`
+/// points. The footer is one line high whatever its hints.
 fn full_page_card(notice: f32, rows: usize) -> f32 {
-    SearchRow::HEIGHT + notice + 1.0 + rows as f32 * ResultRow::HEIGHT + LauncherFooter::MAX_HEIGHT
+    SearchRow::HEIGHT + notice + 1.0 + rows as f32 * ResultRow::HEIGHT + LauncherFooter::HEIGHT
 }
 
 /// The window's height before it is placed on a screen: room for a card
@@ -1403,6 +1402,16 @@ impl Launcher {
 
     // ---- layout ----
 
+    /// `footer` with the list of its hidden hints kept inside the card. The
+    /// card is the one the last frame drew: the first frame has none, and
+    /// the list opens only on a later one.
+    fn footer_in_card(&self, footer: LauncherFooter) -> LauncherFooter {
+        match self.card_bounds.get() {
+            Some(card) => footer.list_within(card),
+            None => footer,
+        }
+    }
+
     fn footer_state(&self) -> FooterState {
         if self.confirm.is_some() {
             return confirmation_footer();
@@ -1467,14 +1476,14 @@ impl Launcher {
     /// How many rows a page has next to a notice of `notice` points and
     /// an inline frame of `inline` points: as many as the card's height
     /// holds, up to [`PAGE_SIZE`], and at least one. The height of the
-    /// tallest footer is always reserved, so a row count does not change
-    /// when the footer comes, goes or wraps. Before placement the card is
-    /// the window's first size, a full page.
+    /// footer is always reserved, so a row count does not change when the
+    /// footer comes or goes. Before placement the card is the window's
+    /// first size, a full page.
     fn page_rows(&self, notice: f32, inline: f32) -> usize {
         let card_height = self
             .card_height
             .unwrap_or_else(|| f64::from(full_page_card(notice, PAGE_SIZE)));
-        let fixed = SearchRow::HEIGHT + notice + 1.0 + inline + LauncherFooter::MAX_HEIGHT;
+        let fixed = SearchRow::HEIGHT + notice + 1.0 + inline + LauncherFooter::HEIGHT;
         results::rows_in((card_height - f64::from(fixed)) as f32).clamp(1, PAGE_SIZE)
     }
 
@@ -1718,6 +1727,7 @@ fn confirmation_footer() -> FooterState {
             combo: torchsnap_ui::keys::Combo::key("Escape"),
             also: None,
             label: escape::hint(escape::EscapeOutcome::CloseOverlay).to_owned(),
+            action: Some(HintAction::new(actions::Cancel)),
         }],
     }
 }

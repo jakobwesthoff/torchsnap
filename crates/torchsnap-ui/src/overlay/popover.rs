@@ -16,8 +16,13 @@
 //! trigger itself must not dismiss, or the trigger's own click would
 //! reopen what the dismissal just closed.
 //!
+//! [`Popover::within`] keeps the content inside an area smaller than the
+//! window, such as a card. GPUI's snapping acts at the window's edge only,
+//! so the side, the height and the horizontal alignment follow the area.
+//!
 //! A popover is controlled: the caller owns whether it is open and hears
-//! about outside clicks and Escape through `on_dismiss`. The trigger's
+//! about outside clicks and Escape through `on_dismiss`, and about the
+//! pointer leaving trigger and content through `on_leave`. The trigger's
 //! bounds live in keyed state, measured while the trigger paints.
 
 use std::cell::Cell;
@@ -25,9 +30,9 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    Anchor, AnyElement, App, Bounds, ElementId, InteractiveElement, IntoElement, ParentElement,
-    Pixels, Refineable, RenderOnce, StyleRefinement, Styled, Window, anchored, canvas, deferred,
-    div, point, px,
+    Anchor, AnyElement, App, Bounds, DispatchPhase, ElementId, InteractiveElement, IntoElement,
+    MouseMoveEvent, ParentElement, Pixels, Point, Refineable, RenderOnce, StyleRefinement, Styled,
+    Window, anchored, canvas, deferred, div, point, px,
 };
 
 use crate::layout::Handler;
@@ -40,28 +45,33 @@ pub(crate) enum Side {
     Above,
 }
 
-/// Where a popover goes and how tall it may be there.
+/// Where a popover goes and how large it may be there.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Placement {
     pub side: Side,
     pub max_height: f32,
+    /// The content ends at the trigger's right edge instead of starting at
+    /// its left one.
+    pub right_aligned: bool,
+    pub max_width: f32,
 }
 
-/// Chooses the side of a trigger spanning `trigger_top..trigger_bottom`
-/// for content that wants `wanted` points of height in a window
-/// `window_height` high. Below is preferred. Above wins when the content
+/// Chooses where content that wants `wanted` points of height goes next to
+/// `trigger`, inside `area`. Below is preferred. Above wins when the content
 /// does not fit below and there is more room above, and the height is then
-/// capped to what the chosen side has left after `gap` and `margin`.
+/// capped to what the chosen side has left after `gap` and `margin`. The
+/// content may be as wide as the area less its margins, and it ends at the
+/// trigger's right edge when the trigger's centre is in the right half of
+/// the area, so it does not run out of the area's right edge.
 pub(crate) fn place(
-    trigger_top: f32,
-    trigger_bottom: f32,
-    window_height: f32,
+    trigger: Bounds<Pixels>,
+    area: Bounds<Pixels>,
     wanted: f32,
     gap: f32,
     margin: f32,
 ) -> Placement {
-    let room_below = window_height - margin - (trigger_bottom + gap);
-    let room_above = trigger_top - gap - margin;
+    let room_below = f32::from(area.bottom()) - margin - (f32::from(trigger.bottom()) + gap);
+    let room_above = f32::from(trigger.top()) - gap - (f32::from(area.top()) + margin);
     let (side, room) = if wanted <= room_below || room_below >= room_above {
         (Side::Below, room_below)
     } else {
@@ -70,7 +80,40 @@ pub(crate) fn place(
     Placement {
         side,
         max_height: wanted.min(room).max(0.0),
+        right_aligned: trigger.center().x > area.center().x,
+        max_width: (f32::from(area.size.width) - 2.0 * margin).max(0.0),
     }
+}
+
+/// The strip between trigger and content, as wide as the two overlap, or
+/// `None` when they overlap neither in width nor are one above the other.
+fn gap_between(trigger: Bounds<Pixels>, content: Bounds<Pixels>) -> Option<Bounds<Pixels>> {
+    let left = trigger.left().max(content.left());
+    let right = trigger.right().min(content.right());
+    if left >= right {
+        return None;
+    }
+    let (top, bottom) = if trigger.bottom() <= content.top() {
+        (trigger.bottom(), content.top())
+    } else if content.bottom() <= trigger.top() {
+        (content.bottom(), trigger.top())
+    } else {
+        return None;
+    };
+    Some(Bounds::from_corners(point(left, top), point(right, bottom)))
+}
+
+/// Whether a pointer at `position` still counts as on the popover: on the
+/// trigger, on the content or in the gap between them, which the pointer
+/// crosses on its way from one to the other.
+fn in_hover_zone(
+    position: Point<Pixels>,
+    trigger: Bounds<Pixels>,
+    content: Bounds<Pixels>,
+) -> bool {
+    trigger.contains(&position)
+        || content.contains(&position)
+        || gap_between(trigger, content).is_some_and(|gap| gap.contains(&position))
 }
 
 /// The trigger's bounds as the last frame painted them.
@@ -84,7 +127,9 @@ pub struct Popover {
     open: bool,
     content_height: Option<f32>,
     match_trigger_width: bool,
+    area: Option<Bounds<Pixels>>,
     on_dismiss: Option<Handler>,
+    on_leave: Option<Handler>,
     style: StyleRefinement,
 }
 
@@ -100,7 +145,9 @@ impl Popover {
             open: false,
             content_height: None,
             match_trigger_width: false,
+            area: None,
             on_dismiss: None,
+            on_leave: None,
             style: StyleRefinement::default(),
         }
     }
@@ -136,6 +183,20 @@ impl Popover {
         self
     }
 
+    /// Keeps the content inside `area`.
+    #[must_use]
+    pub fn within(mut self, area: Bounds<Pixels>) -> Self {
+        self.area = Some(area);
+        self
+    }
+
+    /// Runs when the pointer leaves the trigger and the content.
+    #[must_use]
+    pub fn on_leave(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_leave = Some(Rc::new(handler));
+        self
+    }
+
     /// Runs on a click outside the content and the trigger, and on
     /// Escape while focus is inside the popover's tree.
     #[must_use]
@@ -168,12 +229,19 @@ impl RenderOnce for Popover {
             })
             .read(cx)
             .clone();
+        let content_measured: MeasuredBounds = window
+            .use_keyed_state(child_id(&self.id, "content-bounds"), cx, |_, _| {
+                MeasuredBounds::default()
+            })
+            .read(cx)
+            .clone();
         let trigger_bounds = measured.get();
-        let window_height = f32::from(window.viewport_size().height);
-        // The space kept free between the content and the window's edges.
+        let window_bounds = Bounds::new(point(px(0.0), px(0.0)), window.viewport_size());
+        // The space kept free between the content and the area's edges.
         let window_margin = crate::theme::metrics(cx).window_margin;
         let open = self.open;
         let on_dismiss = self.on_dismiss;
+        let area = self.area;
 
         // The first frame of an open popover has no measurement yet. The
         // content waits one frame instead of flashing at the window's
@@ -185,22 +253,49 @@ impl RenderOnce for Popover {
 
         let floating = match trigger_bounds.filter(|_| open) {
             Some(trigger) => {
-                let wanted = self.content_height.unwrap_or(window_height);
+                let keep_inside = area.unwrap_or(window_bounds);
+                let wanted = self
+                    .content_height
+                    .unwrap_or_else(|| f32::from(keep_inside.size.height));
                 let placement = place(
-                    f32::from(trigger.top()),
-                    f32::from(trigger.bottom()),
-                    window_height,
+                    trigger,
+                    keep_inside,
                     wanted,
                     Self::GAP,
                     f32::from(window_margin),
                 );
-                let (anchor, y) = match placement.side {
-                    Side::Below => (Anchor::TopLeft, trigger.bottom() + px(Self::GAP)),
-                    Side::Above => (Anchor::BottomLeft, trigger.top() - px(Self::GAP)),
+                let right = area.is_some() && placement.right_aligned;
+                let (anchor, x, y) = match (placement.side, right) {
+                    (Side::Below, false) => (
+                        Anchor::TopLeft,
+                        trigger.left(),
+                        trigger.bottom() + px(Self::GAP),
+                    ),
+                    (Side::Below, true) => (
+                        Anchor::TopRight,
+                        trigger.right(),
+                        trigger.bottom() + px(Self::GAP),
+                    ),
+                    (Side::Above, false) => (
+                        Anchor::BottomLeft,
+                        trigger.left(),
+                        trigger.top() - px(Self::GAP),
+                    ),
+                    (Side::Above, true) => (
+                        Anchor::BottomRight,
+                        trigger.right(),
+                        trigger.top() - px(Self::GAP),
+                    ),
                 };
                 let dismiss = on_dismiss.clone();
+                let measure_content = content_measured.clone();
+                // A flex column, so a child that may shrink (`min_h_0`)
+                // scrolls in the height the room leaves.
                 let panel = div()
                     .debug_selector(|| "popover-content".into())
+                    .relative()
+                    .flex()
+                    .flex_col()
                     .occlude()
                     .when(self.match_trigger_width, |panel| {
                         panel.min_w(trigger.size.width)
@@ -208,6 +303,7 @@ impl RenderOnce for Popover {
                     .when_some(self.content_height, |panel, height| {
                         panel.h(px(height.min(placement.max_height)))
                     })
+                    .when(area.is_some(), |panel| panel.max_w(px(placement.max_width)))
                     .max_h(px(placement.max_height))
                     .on_mouse_down_out(move |event, window, cx| {
                         if trigger.contains(&event.position) {
@@ -217,12 +313,20 @@ impl RenderOnce for Popover {
                             dismiss(window, cx);
                         }
                     })
+                    .child(
+                        canvas(
+                            move |bounds, _, _| measure_content.set(Some(bounds)),
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .size_full(),
+                    )
                     .children(self.content);
                 Some(
                     deferred(
                         anchored()
                             .anchor(anchor)
-                            .position(point(trigger.left(), y))
+                            .position(point(x, y))
                             .snap_to_window_with_margin(window_margin)
                             .child(panel),
                     )
@@ -233,6 +337,18 @@ impl RenderOnce for Popover {
         };
 
         let key_dismiss = on_dismiss;
+        let on_leave = self.on_leave.filter(|_| open);
+        // Whether the pointer was on the popover at the last move, so
+        // `on_leave` runs once per exit and not on every move outside.
+        let was_on = window
+            .use_keyed_state(child_id(&self.id, "pointer-on"), cx, |_, _| {
+                Rc::new(Cell::new(true))
+            })
+            .read(cx)
+            .clone();
+        if !open {
+            was_on.set(true);
+        }
         let mut host = div().id(self.id).relative();
         host.style().refine(&self.style);
         host.on_key_down(move |event, window, cx| {
@@ -247,8 +363,25 @@ impl RenderOnce for Popover {
         })
         .child(
             canvas(
-                move |bounds, _, _| measured.set(Some(bounds)),
-                |_, _, _, _| {},
+                move |bounds, _, _| {
+                    measured.set(Some(bounds));
+                    bounds
+                },
+                move |_, trigger, window, _| {
+                    let Some(on_leave) = on_leave else { return };
+                    window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+                        if phase != DispatchPhase::Capture {
+                            return;
+                        }
+                        let Some(content) = content_measured.get() else {
+                            return;
+                        };
+                        let on = in_hover_zone(event.position, trigger, content);
+                        if was_on.replace(on) && !on {
+                            on_leave(window, cx);
+                        }
+                    });
+                },
             )
             .absolute()
             .size_full(),

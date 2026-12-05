@@ -10,6 +10,8 @@ Amended by [42. Rename plugins to gadgets](0042-rename-plugins-to-gadgets.md)
 
 Amended by [55. Dispatch entry actions through gadget commands in fixed slots](0055-dispatch-entry-actions-through-gadget-commands-in-fixed-slots.md)
 
+Amended by [114. Show the launcher footer's hints on one line and the hidden ones in a popover](0114-show-the-launcher-footer-s-hints-on-one-line-and-the-hidden-ones-in-a-popover.md)
+
 ## Context
 
 Result entries need to support more than just "open/launch." A file

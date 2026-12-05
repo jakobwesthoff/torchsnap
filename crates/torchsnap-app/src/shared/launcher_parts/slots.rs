@@ -9,7 +9,15 @@
 
 use crate::ports::launcher::Action;
 use torchsnap_ui::keys::{Combo, Modifiers};
+use torchsnap_ui::layout::HintAction;
 use torchsnap_ui_kit::Slot;
+
+/// Runs one slot of the selected entry. Its keys are `slot_keys`, which
+/// the launcher's key rule matches, and a click on the slot's hint in the
+/// footer runs it too.
+#[derive(Clone, Copy, Debug, PartialEq, gpui::Action)]
+#[action(namespace = launcher, no_json)]
+pub struct RunSlot(pub Slot);
 
 /// Every slot, in the order the host defines them.
 pub const ALL_SLOTS: [Slot; 6] = [
@@ -85,6 +93,8 @@ pub struct Hint {
     /// Ctrl+U.
     pub also: Option<Combo>,
     pub label: String,
+    /// What a click on the hint runs, where the footer lists it as hidden.
+    pub action: Option<HintAction>,
 }
 
 /// The footer for a list entry: the primary action on the left, every
@@ -101,6 +111,7 @@ impl FooterState {
             combo: slot_key(action.slot),
             also: None,
             label: action_label(action, entry_title),
+            action: Some(HintAction::new(RunSlot(action.slot))),
         };
         Self {
             primary: actions

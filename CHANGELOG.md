@@ -606,6 +606,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   installs or has failed. The progress or the error message stands at the
   top and the notes below it, as in the offer. A failed check has no offer
   and shows no notes.
+- The launcher's footer keeps its hints on one line. Hints that do not fit
+  are replaced by "… N more", and hovering or clicking it opens a list of
+  the hidden hints, each of which runs its action when clicked. The keys
+  work as before, hidden or not. The footer is as high as one line of
+  hints, so the launcher's card and window are 24 points shorter.
 - Key caps with a symbol (`⌘`, `⌥`, `⌃`, `⇧`, `↵`, `⌫`, `⇥`, the arrows) are set
   in the app's UI font, Inter, so they look the same on every platform.
   Letters, digits and names such as `Esc` stay in Geist Mono.
@@ -1482,8 +1487,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The note under a settings row, such as "Found 170 applications" after a
   rescan or a refused value, has the space of a row above and below its
   text. It used to sit right under the divider.
-- Hints that need a third line in the launcher's footer are shown. The
-  footer stopped at two lines and cut the hints of a third one off.
 - A user gadget can no longer take the display name of a bundled gadget
   that failed to load. The name stayed free in that case, so two gadgets
   could look alike in Settings and the launcher. The user gadget now fails
@@ -1958,11 +1961,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   launcher like a click anywhere else beside the card. Only the figure
   itself catches clicks, and only a double click on it opens its info.
 - The launcher footer of the GPUI build no longer draws its hints into
-  each other. As in the Tauri build, hints that do not fit on one line
-  move onto a second line with their full labels, and the footer grows
-  by that line. The launcher window holds room for the taller footer, so
-  the card stays inside it, and a work area that is short by a few
-  points shows one row less.
+  each other. Hints that do not fit on its one line are left out and
+  listed under "… N more".
 - Italic text in the GPUI build is drawn italic. The build embeds Inter
   Italic, since GPUI does not slant an upright face: the launcher mascot
   info overlay, the "waiting" hint of the shortcut recorder and

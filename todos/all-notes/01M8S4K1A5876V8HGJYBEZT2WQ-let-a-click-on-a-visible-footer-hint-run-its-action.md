@@ -2,14 +2,13 @@
 title: "Let a click on a visible footer hint run its action"
 kind: feature
 component: ui
-status: blocked
 horizon: someday
 origin: discussion
 tags: [ux, gpui-rewrite]
 ---
 # Let a click on a visible footer hint run its action
 
-The one-line launcher footer (plan in the Linux logbook, `design/footer-hints/plan.md`, approved in asqr round 131 on 2026-12-01) gives every hint the action its key runs (`HintAction`, `HintItem.action` in `crates/torchsnap-ui/src/layout/hint_bar.rs`), and a click on a hidden hint in the "… N more" popover runs it. The hints shown in the bar itself stay plain text and do nothing on a click. With the action already on each hint, they could run it on a click too.
+The one-line launcher footer (ADR 0114, 2026-12-01) gives every hint the action its key runs (`HintAction`, `HintItem.action` in `crates/torchsnap-ui/src/layout/hint_bar.rs`), and a click on a hidden hint in the "… N more" popover runs it. The hints shown in the bar itself stay plain text and do nothing on a click. With the action already on each hint, they could run it on a click too.
 
 ## Decided
 
@@ -23,8 +22,5 @@ Jakob, asqr round 131: not in the footer work; keep it as a todo for later.
 
 ## Revisit when
 
-The one-line footer has landed and Jakob wants the bar clickable.
+Jakob wants the bar clickable.
 
-## Relations
-
-- Depends on: [Lay out the launcher footer hints without the awkward second line](01M8FAHTW7DMDRFP2GMQ4GF09K-lay-out-the-launcher-footer-hints-without-the-awkward-second-line.md)

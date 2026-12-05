@@ -15,7 +15,7 @@ use gpui::{
 };
 use torchsnap_ui::controls::progress_bar::ProgressBar;
 use torchsnap_ui::flex::v_flex;
-use torchsnap_ui::layout::Card;
+use torchsnap_ui::layout::{Card, HintAction};
 use torchsnap_ui::primitive::report::FocusedStop;
 use torchsnap_ui::primitive::stops::TabStop;
 use torchsnap_ui::primitive::{ModalArea, Picture, TreeElement, TreeOwner};
@@ -23,7 +23,7 @@ use torchsnap_ui::theme;
 use torchsnap_ui_kit::Slot;
 use torchsnap_ui_kit::components::{EntrySize, placeholder_rows};
 
-use super::actions::{CONTENT_FOCUS, SCROLLER_FOCUS};
+use super::actions::{CONTENT_FOCUS, Cancel, SCROLLER_FOCUS, ScrollDetail};
 use super::results::PAGE_SIZE;
 use super::view_handler::LauncherHandler;
 use super::{FooterLevel, FooterLine, Launcher, confirmation_footer, elided_host, slots};
@@ -153,7 +153,8 @@ impl Launcher {
                 Some(window),
                 cx,
             ))),
-        };
+        }
+        .map(|footer| self.footer_in_card(footer));
         ViewPanel {
             tree,
             busy,
@@ -275,6 +276,7 @@ impl Launcher {
                 combo: slots::slot_key(Slot::Primary),
                 also: None,
                 label: format!("Opens {}", elided_host(&host)),
+                action: None,
             });
         }
         if open.detail_overflows() {
@@ -286,6 +288,7 @@ impl Launcher {
                 combo: torchsnap_ui::keys::Combo::new(ctrl, "D"),
                 also: Some(torchsnap_ui::keys::Combo::new(ctrl, "U")),
                 label: "Scroll".to_owned(),
+                action: Some(HintAction::new(ScrollDetail(true))),
             });
         }
         // Escape's hint says what the key does in this view.
@@ -293,6 +296,7 @@ impl Launcher {
             combo: torchsnap_ui::keys::Combo::key("Escape"),
             also: None,
             label: self.escape_hint(in_content, window, cx),
+            action: Some(HintAction::new(Cancel)),
         });
         state
     }
