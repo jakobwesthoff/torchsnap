@@ -14,6 +14,45 @@ fn file_in(dir: &Path, cap: u64) -> LogFile {
     LogFile::new(dir.join(FILE_NAME), cap, quiet())
 }
 
+/// Renames of which a test breaks the ones that end at one path, and mends
+/// them again. Clones share the one setting.
+#[derive(Clone, Default)]
+struct BrokenRenames(Arc<Mutex<Option<PathBuf>>>);
+
+impl BrokenRenames {
+    /// Every rename to `target` fails from now on.
+    fn to(&self, target: PathBuf) {
+        *self.0.lock().expect("never poisoned") = Some(target);
+    }
+
+    fn mend(&self) {
+        *self.0.lock().expect("never poisoned") = None;
+    }
+}
+
+impl Renamer for BrokenRenames {
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        if self.0.lock().expect("never poisoned").as_deref() == Some(to) {
+            return Err(io::Error::other("a rename that a test broke"));
+        }
+        fs::rename(from, to)
+    }
+}
+
+/// A file whose renames the returned handle can break, reporting to
+/// `report`.
+fn breakable_file(path: PathBuf, cap: u64, report: ErrorReport) -> (LogFile, BrokenRenames) {
+    let broken = BrokenRenames::default();
+    let file = LogFile::with_parts(
+        path,
+        cap,
+        report,
+        Box::new(broken.clone()),
+        Box::new(Unwatched),
+    );
+    (file, broken)
+}
+
 #[test]
 fn nothing_is_created_before_the_first_line() {
     let dir = tempfile::tempdir().expect("a temp dir");
@@ -195,14 +234,14 @@ fn a_compression_that_fails_still_rotates_and_reports_once() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let reports = Arc::new(Mutex::new(0_usize));
     let seen = reports.clone();
-    let mut file = LogFile::new(
-        dir.path().join(FILE_NAME),
+    let path = dir.path().join(FILE_NAME);
+    let (mut file, broken) = breakable_file(
+        path.clone(),
         8,
         Box::new(move |_| *seen.lock().expect("never poisoned") += 1),
     );
-    let path = dir.path().join(FILE_NAME);
     // The archive cannot be put in place, so the compression fails.
-    file.fail_rename_to = Some(compressed_path(&path, 2));
+    broken.to(compressed_path(&path, 2));
     for line in ["aaaaaa", "bbbbbb", "cccccc"] {
         file.append(line);
     }
@@ -254,20 +293,42 @@ fn a_leftover_temp_file_does_not_stop_the_next_compression() {
 
 // ---- the compression yields to waiting lines ------------------
 
-/// Holds every compression step of `file` until the test sends a
-/// permit. Returns the permits and a signal for each step that began.
-fn gated(file: &mut LogFile) -> (mpsc::Sender<()>, mpsc::Receiver<()>) {
-    let (permit, permitted) = mpsc::channel::<()>();
-    let (began_tx, began) = mpsc::channel::<()>();
-    file.step_hook = Some(Box::new(move || {
-        torchsnap_core::best_effort::discard(began_tx.send(()), "the test may be gone");
+/// Holds every compression step of a file until the test sends a permit.
+struct Gate {
+    permitted: mpsc::Receiver<()>,
+    began: mpsc::Sender<()>,
+}
+
+impl CompressionWatcher for Gate {
+    fn step_begins(&mut self) {
+        torchsnap_core::best_effort::discard(self.began.send(()), "the test may be gone");
         #[expect(
             clippy::disallowed_methods,
             reason = "the test holds the step until it permits it"
         )]
-        torchsnap_core::best_effort::discard(permitted.recv(), "a dropped permit ends the wait");
-    }));
-    (permit, began)
+        torchsnap_core::best_effort::discard(
+            self.permitted.recv(),
+            "a dropped permit ends the wait",
+        );
+    }
+}
+
+/// A file of `cap` bytes whose compression steps wait for the permits the
+/// test sends. Returns the permits and a signal for each step that began.
+fn gated(dir: &Path, cap: u64) -> (LogFile, mpsc::Sender<()>, mpsc::Receiver<()>) {
+    let (permit, permitted) = mpsc::channel::<()>();
+    let (began_tx, began) = mpsc::channel::<()>();
+    let file = LogFile::with_parts(
+        dir.join(FILE_NAME),
+        cap,
+        quiet(),
+        Box::new(FsRenamer),
+        Box::new(Gate {
+            permitted,
+            began: began_tx,
+        }),
+    );
+    (file, permit, began)
 }
 
 /// Three lines of 100 KB with a cap of 150 KB: the third rotation leaves
@@ -280,8 +341,7 @@ fn big_lines() -> [String; 3] {
 fn a_line_that_waits_is_written_between_the_chunks_of_a_compression() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let path = dir.path().join(FILE_NAME);
-    let mut file = file_in(dir.path(), 150_000);
-    let (permit, began) = gated(&mut file);
+    let (file, permit, began) = gated(dir.path(), 150_000);
     let sink = FileSink::start(file).expect("the writer starts");
     // Declared after the sink, so a failing assertion drops the permits
     // first and lets the writer end instead of hanging the join.
@@ -325,8 +385,7 @@ fn a_line_that_waits_is_written_between_the_chunks_of_a_compression() {
 #[test]
 fn a_flush_is_answered_before_a_compression_starts_when_lines_wait() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let mut file = file_in(dir.path(), 150_000);
-    let (permit, _began) = gated(&mut file);
+    let (mut file, permit, _began) = gated(dir.path(), 150_000);
     let (queue, messages) = mpsc::sync_channel::<Message>(QUEUE_LINES);
     let (done, answered) = mpsc::channel();
     for line in big_lines() {
@@ -369,10 +428,10 @@ fn a_rotation_that_fails_moves_the_archives_once_and_is_resumed() {
     let path = dir.path().join(FILE_NAME);
     plant(dir.path(), 2, "two");
     plant(dir.path(), 3, "three");
-    let mut file = file_in(dir.path(), 12);
+    let (mut file, broken) = breakable_file(path.clone(), 12, quiet());
     file.append("aaaaa");
     file.append("bbbbb");
-    file.fail_rename_to = Some(rotated_path(&path));
+    broken.to(rotated_path(&path));
 
     for _ in 0..3 {
         file.append("ccccc");
@@ -381,7 +440,7 @@ fn a_rotation_that_fails_moves_the_archives_once_and_is_resumed() {
     assert_eq!(read(&compressed_path(&path, 3)), "two", "moved once");
     assert_eq!(read(&compressed_path(&path, 4)), "three", "moved once");
     assert!(!compressed_path(&path, 5).exists(), "not moved again");
-    file.fail_rename_to = None;
+    broken.mend();
     file.append("ccccc");
     assert_eq!(read(&rotated_path(&path)), "aaaaa\nbbbbb\n");
     assert_eq!(read(&path), "ccccc\n");
@@ -396,11 +455,11 @@ fn a_shift_that_fails_partway_does_not_move_the_archives_again_on_the_retry() {
     for generation in 2..=8 {
         plant(dir.path(), generation, &format!("old{generation}"));
     }
-    let mut file = file_in(dir.path(), 12);
+    let (mut file, broken) = breakable_file(path.clone(), 12, quiet());
     file.append("aaaaa");
     file.append("bbbbb");
     // 8 to 9, 7 to 8 and 6 to 7 work, and 5 to 6 fails.
-    file.fail_rename_to = Some(compressed_path(&path, 6));
+    broken.to(compressed_path(&path, 6));
 
     for _ in 0..3 {
         file.append("ccccc");
@@ -414,7 +473,7 @@ fn a_shift_that_fails_partway_does_not_move_the_archives_again_on_the_retry() {
         "old5",
         "waits for its turn"
     );
-    file.fail_rename_to = None;
+    broken.mend();
     file.append("ccccc");
     assert_eq!(read(&compressed_path(&path, 6)), "old5");
     assert_eq!(read(&compressed_path(&path, 9)), "old8");
@@ -459,7 +518,7 @@ fn each_kind_of_failure_is_reported_once_until_it_clears() {
     let path = dir.path().join(FILE_NAME);
     let reports = Arc::new(Mutex::new(0_usize));
     let seen = reports.clone();
-    let mut file = LogFile::new(
+    let (mut file, broken) = breakable_file(
         path.clone(),
         12,
         Box::new(move |_| *seen.lock().expect("never poisoned") += 1),
@@ -468,7 +527,7 @@ fn each_kind_of_failure_is_reported_once_until_it_clears() {
     file.append("aaaaa");
     file.append("bbbbb");
 
-    file.fail_rename_to = Some(rotated_path(&path));
+    broken.to(rotated_path(&path));
     file.append("ccccc");
     file.append("ccccc");
     assert_eq!(count(), 1, "a rotation that keeps failing is told once");
@@ -488,9 +547,9 @@ fn each_kind_of_failure_is_reported_once_until_it_clears() {
     assert_eq!(count(), 2);
 
     // The rotation succeeds, and its next failure is told again.
-    file.fail_rename_to = None;
+    broken.mend();
     file.append("ccccc");
-    file.fail_rename_to = Some(rotated_path(&path));
+    broken.to(rotated_path(&path));
     file.append("ddddd");
     file.append("ddddd");
     file.append("ddddd");
@@ -585,13 +644,27 @@ fn the_cap_is_five_mebibytes_and_ten_files_stay() {
     );
 }
 
+/// Tells the test each time an archive is finished.
+struct Told(mpsc::Sender<()>);
+
+impl CompressionWatcher for Told {
+    fn archive_finished(&mut self) {
+        torchsnap_core::best_effort::discard(self.0.send(()), "the test may have stopped waiting");
+    }
+}
+
 #[test]
 fn the_writer_compresses_when_its_queue_runs_dry_without_the_sink_ending() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let path = dir.path().join(FILE_NAME);
     let (told, compressed) = mpsc::channel();
-    let mut file = one_line_files(dir.path());
-    file.compressed = Some(told);
+    let file = LogFile::with_parts(
+        path.clone(),
+        8,
+        quiet(),
+        Box::new(FsRenamer),
+        Box::new(Told(told)),
+    );
     let sink = FileSink::start(file).expect("the writer starts");
 
     for line in ["aaaaaa", "bbbbbb", "cccccc"] {
@@ -948,11 +1021,15 @@ fn a_line_with_a_stack_ends_with_the_text_the_writer_resolved() {
 fn stacks_over_the_budget_leave_the_line_and_one_note() {
     let _serial = crate::test_support::log_capture::stack_serial();
     let dir = tempfile::tempdir().expect("a temp dir");
-    let sink = FileSink::start(file_in(dir.path(), 4 << 20)).expect("the writer starts");
+    // A resolver of a fixed size: the text of a real stack depends on the
+    // build's debug info, and a build without it writes too little for 300
+    // stacks to reach the window.
+    let (resolver, _calls) = counting(4000);
+    let sink = FileSink::start_resolving(file_in(dir.path(), 4 << 20), resolver)
+        .expect("the writer starts");
 
-    // About 40 frames of 100 bytes make 4 KiB or more per stack: 300
-    // stacks exceed the 960 KiB window. The batches stay under the
-    // queue, which would drop lines.
+    // 4000 bytes per stack: 300 stacks exceed the 960 KiB window. The
+    // batches stay under the queue, which would drop lines.
     for batch in 0..3 {
         for n in 0..100 {
             sink.write_with_stack(

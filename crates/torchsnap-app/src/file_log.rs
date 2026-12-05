@@ -125,6 +125,35 @@ fn clear_path(path: &Path) -> io::Result<()> {
     }
 }
 
+/// The file-system call a [`LogFile`] makes that a test must be able to
+/// break: the renames of a rotation and of a compression.
+pub trait Renamer: Send {
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
+}
+
+/// [`fs::rename`].
+struct FsRenamer;
+
+impl Renamer for FsRenamer {
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        fs::rename(from, to)
+    }
+}
+
+/// What the writer's compression tells the outside, so a test can wait on
+/// it or hold it instead of sleeping.
+pub trait CompressionWatcher: Send {
+    /// A step of the compression is about to run.
+    fn step_begins(&mut self) {}
+    /// An archive was finished and the staging file is gone.
+    fn archive_finished(&mut self) {}
+}
+
+/// Tells nobody.
+struct Unwatched;
+
+impl CompressionWatcher for Unwatched {}
+
 pub struct LogFile {
     path: PathBuf,
     cap: u64,
@@ -144,22 +173,24 @@ pub struct LogFile {
     /// the top down, so the ones above it have moved already.
     shift_left: usize,
     staged: bool,
-    /// Told after each successful compression, so a test waits for the
-    /// writer's idle turn instead of sleeping.
-    #[cfg(test)]
-    compressed: Option<mpsc::Sender<()>>,
-    /// Runs at the start of each compression step, so a test can hold the
-    /// writer inside a compression.
-    #[cfg(test)]
-    step_hook: Option<Box<dyn FnMut() + Send>>,
-    /// A rename to this path fails, so a test can break one step of a
-    /// rotation.
-    #[cfg(test)]
-    fail_rename_to: Option<PathBuf>,
+    renamer: Box<dyn Renamer>,
+    watcher: Box<dyn CompressionWatcher>,
 }
 
 impl LogFile {
     pub fn new(path: PathBuf, cap: u64, report: ErrorReport) -> Self {
+        Self::with_parts(path, cap, report, Box::new(FsRenamer), Box::new(Unwatched))
+    }
+
+    /// A file whose renames go through `renamer` and whose compression
+    /// reports to `watcher`.
+    pub fn with_parts(
+        path: PathBuf,
+        cap: u64,
+        report: ErrorReport,
+        renamer: Box<dyn Renamer>,
+        watcher: Box<dyn CompressionWatcher>,
+    ) -> Self {
         Self {
             path,
             cap,
@@ -170,12 +201,8 @@ impl LogFile {
             running: None,
             shift_left: FIRST_SHIFT,
             staged: false,
-            #[cfg(test)]
-            compressed: None,
-            #[cfg(test)]
-            step_hook: None,
-            #[cfg(test)]
-            fail_rename_to: None,
+            renamer,
+            watcher,
         }
     }
 
@@ -189,11 +216,7 @@ impl LogFile {
     }
 
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
-        #[cfg(test)]
-        if self.fail_rename_to.as_deref() == Some(to) {
-            return Err(io::Error::other("a rename that a test broke"));
-        }
-        fs::rename(from, to)
+        self.renamer.rename(from, to)
     }
 
     /// Appends `line` and a newline. Never fails: the first error of a kind
@@ -284,25 +307,16 @@ impl LogFile {
     /// file: it and the half-written archive are removed, so the next
     /// rotation finds the names free.
     pub fn compress_step(&mut self) {
-        #[cfg(test)]
-        if let Some(hook) = self.step_hook.as_mut() {
-            hook();
-        }
         if !self.pending {
             return;
         }
+        self.watcher.step_begins();
         match self.step() {
             Ok(true) => {}
             Ok(false) => {
                 self.pending = false;
                 self.reported[Failure::Compress as usize] = false;
-                #[cfg(test)]
-                if let Some(told) = &self.compressed {
-                    torchsnap_core::best_effort::discard(
-                        told.send(()),
-                        "the test may have stopped waiting",
-                    );
-                }
+                self.watcher.archive_finished();
             }
             Err(error) => {
                 self.pending = false;
