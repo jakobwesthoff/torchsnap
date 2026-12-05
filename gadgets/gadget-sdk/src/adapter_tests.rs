@@ -653,16 +653,15 @@ fn a_search_that_leaves_effects_for_the_next_update_asks_to_be_called() {
     assert_eq!(effect_names(&update(Vec::new())), ["refresh-search"]);
 }
 
-/// Whether the answer asks the host to call the gadget again: the
-/// `wake-gadget` property of the search response.
+/// Whether the answer asks the host to call the gadget again, by its
+/// typed field alone: no property carries the request.
 fn wakes(response: &wit_search::SearchResponse) -> bool {
-    response.props.iter().any(|prop| {
-        prop.name == "wake-gadget"
-            && matches!(
-                prop.value,
-                crate::torchsnap::gadget::tree::Value::Flag(true)
-            )
-    })
+    assert!(
+        response.props.is_empty(),
+        "the wake travels in its field: {:?}",
+        response.props
+    );
+    response.wake_gadget
 }
 
 without_views!(Probe);

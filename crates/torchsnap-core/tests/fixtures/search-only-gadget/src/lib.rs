@@ -37,6 +37,7 @@ impl SearchGuest for SearchOnly {
             return SearchResponse {
                 results: None,
                 inline: None,
+                wake_gadget: false,
                 props: Vec::new(),
             };
         }
@@ -69,6 +70,7 @@ impl SearchGuest for SearchOnly {
                 props: Vec::new(),
             }),
             inline: None,
+            wake_gadget: false,
             props: Vec::new(),
         }
     }

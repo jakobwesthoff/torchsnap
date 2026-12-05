@@ -44,6 +44,7 @@ impl SearchGuest for AssetsPlugin {
         SearchResponse {
             results: None,
             inline: None,
+            wake_gadget: false,
             props: Vec::new(),
         }
     }

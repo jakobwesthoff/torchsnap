@@ -17,7 +17,6 @@ use torchsnap_gadget_ui::Effect;
 use crate::exports::torchsnap::gadget::gadget_events as wit_events;
 use crate::exports::torchsnap::gadget::search as wit_search;
 use crate::runtime::{self, Entry};
-use crate::torchsnap::gadget::tree as wit_tree;
 use crate::{Gadget, GadgetEvent, data, effects, executor, search};
 
 pub fn enable<G: Gadget>() -> Result<(), String> {
@@ -53,12 +52,7 @@ pub fn search<G: Gadget>(
     runtime::end_of_call::<G>();
     let (mut response, errors) = search::encode_response(done.value);
     search::log_dropped_entries(&errors);
-    if calls_again {
-        response.props.push(wit_tree::Prop {
-            name: "wake-gadget".to_owned(),
-            value: wit_tree::Value::Flag(true),
-        });
-    }
+    response.wake_gadget = calls_again;
     response
 }
 

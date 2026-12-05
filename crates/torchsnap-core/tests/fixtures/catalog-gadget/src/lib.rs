@@ -139,6 +139,7 @@ impl SearchGuest for CatalogGadget {
         SearchResponse {
             results: None,
             inline: None,
+            wake_gadget: false,
             props: Vec::new(),
         }
     }

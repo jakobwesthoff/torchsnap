@@ -209,6 +209,7 @@ fn request(view: &str, query: &str) -> WitOpenRequest {
         view: view.into(),
         argument: None,
         query: query.into(),
+        collection: None,
         props: Vec::new(),
     }
 }

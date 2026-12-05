@@ -42,6 +42,7 @@ pub(crate) fn nothing() -> wit::SearchResponse {
     wit::SearchResponse {
         results: None,
         inline: None,
+        wake_gadget: false,
         props: Vec::new(),
     }
 }
@@ -75,6 +76,7 @@ pub(crate) fn encode_response<C: Serialize>(
         wit::SearchResponse {
             results,
             inline,
+            wake_gadget: false,
             props: Vec::new(),
         },
         errors,

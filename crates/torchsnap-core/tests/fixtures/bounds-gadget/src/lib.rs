@@ -76,6 +76,7 @@ fn rows(titles: Vec<String>) -> SearchResponse {
             props: Vec::new(),
         }),
         inline: None,
+        wake_gadget: false,
         props: Vec::new(),
     }
 }
@@ -85,6 +86,7 @@ fn nothing() -> SearchResponse {
     SearchResponse {
         results: None,
         inline: None,
+        wake_gadget: false,
         props: Vec::new(),
     }
 }

@@ -604,6 +604,9 @@ impl WasmGadgetInstance {
             view: request.view.clone(),
             argument: request.argument.clone(),
             query: request.query.clone(),
+            // TODO(01M7V7S7GEAMJ0HYW73H71H8DN-add-large-collections-the-grid-and-the-detail-pane-to-launcher-views.md):
+            // the remembered key and the first window of a large collection.
+            collection: None,
             props: Vec::new(),
         };
         let mut call = self.begin_call(&op, GuestExport::UiOpen);

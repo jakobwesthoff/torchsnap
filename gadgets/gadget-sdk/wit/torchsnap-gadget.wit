@@ -120,17 +120,6 @@ interface ui-types {
     extension(extension),
   }
 
-  /// What a view opens with.
-  record open-request {
-    /// The view's name, as `ui.describe` reported it.
-    view: string,
-    /// Free text from the `view-request` that opened the view.
-    argument: option<string>,
-    /// The launcher's text after the prefix.
-    query: string,
-    props: list<prop>,
-  }
-
   /// One view, as `ui.describe` reports it.
   record view-info {
     name: string,
@@ -150,6 +139,21 @@ interface ui-types {
     count: u32,
     /// The key of the selected item, if one is selected.
     selected: option<string>,
+    props: list<prop>,
+  }
+
+  /// What a view opens with.
+  record open-request {
+    /// The view's name, as `ui.describe` reported it.
+    view: string,
+    /// Free text from the `view-request` that opened the view.
+    argument: option<string>,
+    /// The launcher's text after the prefix.
+    query: string,
+    /// The window of the view's collection the host wants first and the
+    /// key it remembered for the view, as `host-state` carries them in an
+    /// update. `none` asks for the first items with nothing selected.
+    collection: option<collection-state>,
     props: list<prop>,
   }
 
@@ -308,9 +312,11 @@ interface search {
     /// gadget's inline view for the query, on a refresh too: a gadget that
     /// wants to keep it sends it again.
     inline: option<tree>,
-    /// Room for what later versions add. `wake-gadget` (a flag) asks the
-    /// host to call `gadget-events.update` again: tasks the search
-    /// started were still ready when the call had to stop.
+    /// Asks the host to call `gadget-events.update` again: tasks the
+    /// search started were still ready when the call had to stop, or
+    /// asked for effects that leave with an update.
+    wake-gadget: bool,
+    /// Room for what later versions add.
     props: list<prop>,
   }
 

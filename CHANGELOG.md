@@ -380,8 +380,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - For gadget authors: the gadget API is 0.9. The world gains the `ui`
   export, through which a gadget will describe and run its views, and the
   `ui-host` import; `define_gadget!` answers `ui` for a gadget without
-  views, so a gadget's source needs no change. Gadgets built for API 0.8
-  must be rebuilt.
+  views, so a gadget's source needs no change. A `search-response` asks
+  for another call through its `wake-gadget` field, which the SDK sets.
+  Gadgets built for API 0.8 must be rebuilt.
 - For gadget authors: the gadget API is 0.8, and a gadget's search
   prefixes come from its code (`Gadget::PREFIXES`, reported by
   `gadget-events.describe`). A manifest with `[gadget] prefixes` is

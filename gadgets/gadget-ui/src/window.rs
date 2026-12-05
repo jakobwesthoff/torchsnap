@@ -49,7 +49,7 @@ pub struct WindowRequest {
     /// the host's selected key no longer counts.
     pub query_changed: bool,
     /// The view opens: the window centres on `selected`, the key the
-    /// host remembered for this view.
+    /// host remembered for this view, or starts at `start` without it.
     pub opening: bool,
     /// The most nodes the window's items may take.
     pub node_budget: u32,

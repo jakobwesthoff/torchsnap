@@ -196,15 +196,12 @@ impl From<torchsnap::gadget::tree::Tree> for torchsnap_gadget_ui::wire::WireTree
 }
 
 /// The two tables of a search response and whether it asks the host to
-/// call the gadget again: its `wake-gadget` property says tasks the search
-/// started were still ready when the call had to stop.
+/// call the gadget again: tasks the search started were still ready when
+/// the call had to stop.
 pub(crate) fn lift_search_response(
     response: wit::SearchResponse,
 ) -> (super::ui_tree::SearchAnswer, bool) {
-    let wake = response.props.iter().any(|prop| {
-        prop.name == "wake-gadget"
-            && matches!(prop.value, torchsnap::gadget::tree::Value::Flag(true))
-    });
+    let wake = response.wake_gadget;
     let answer = super::ui_tree::SearchAnswer {
         results: response.results.map(Into::into),
         inline: response.inline.map(Into::into),
@@ -442,6 +439,7 @@ mod tests {
         wit::SearchResponse {
             results,
             inline,
+            wake_gadget: false,
             props,
         }
     }
@@ -526,22 +524,23 @@ mod tests {
     }
 
     #[test]
-    fn only_the_wake_gadget_flag_asks_for_a_call() {
-        let flag = |name: &str, on: bool| wit_prop(name, wit_tree::Value::Flag(on));
-        let wakes =
-            |props: Vec<wit_tree::Prop>| lift_search_response(response(None, None, props)).1;
+    fn only_the_wake_gadget_field_asks_for_a_call() {
+        let asking = |wake_gadget: bool, props: Vec<wit_tree::Prop>| {
+            lift_search_response(wit::SearchResponse {
+                wake_gadget,
+                ..response(None, None, props)
+            })
+            .1
+        };
+        let old_flag = || vec![wit_prop("wake-gadget", wit_tree::Value::Flag(true))];
 
-        assert!(wakes(vec![flag("wake-gadget", true)]));
-        assert!(!wakes(vec![flag("wake-gadget", false)]));
-        assert!(!wakes(vec![flag("something-else", true)]));
-        assert!(!wakes(vec![wit_prop(
-            "wake-gadget",
-            wit_tree::Value::Text("true".into())
-        )]));
-        assert!(wakes(vec![
-            flag("something-else", true),
-            flag("wake-gadget", true)
-        ]));
+        assert!(asking(true, Vec::new()));
+        assert!(!asking(false, Vec::new()));
+        assert!(
+            !asking(false, old_flag()),
+            "a property of the old name asks for nothing"
+        );
+        assert!(asking(true, old_flag()));
     }
 
     // =====================================================

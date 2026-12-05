@@ -402,14 +402,19 @@ fn send_images<V: View>(
 
 /// The window an open asks for: the first items, or the ones around the
 /// key the host remembered for this view.
-fn open_ask(query: &str, remembered: Option<String>, select: Option<String>) -> Ask {
+/// The window an open asks for: the one the host wants first, centred
+/// on the key it remembered for the view, or the first items.
+fn open_ask(query: &str, collection: Option<&wit::CollectionState>, select: Option<String>) -> Ask {
+    let defaults = WindowRequest::default();
     Ask {
         window: WindowRequest {
-            selected: remembered,
+            start: collection.map_or(defaults.start, |collection| collection.start),
+            count: collection.map_or(defaults.count, |collection| collection.count),
+            selected: collection.and_then(|collection| collection.selected.clone()),
             select,
             opening: true,
             query: query.to_owned(),
-            ..WindowRequest::default()
+            ..defaults
         },
         resend: false,
         visible: None,
@@ -455,13 +460,6 @@ fn selected_by(effects: &[Effect]) -> Option<String> {
     })
 }
 
-fn text_prop(props: &[wit_tree::Prop], name: &str) -> Option<String> {
-    props.iter().find_map(|prop| match &prop.value {
-        wit_tree::Value::Text(text) if prop.name == name => Some(text.clone()),
-        _ => None,
-    })
-}
-
 fn int_prop(props: &[wit_tree::Prop], name: &str) -> Option<u32> {
     props.iter().find_map(|prop| match prop.value {
         wit_tree::Value::Int(value) if prop.name == name => u32::try_from(value).ok(),
@@ -484,7 +482,7 @@ fn texts_prop(props: &[wit_tree::Prop], name: &str) -> Vec<String> {
 pub(crate) fn open<G, V>(
     id: u64,
     request: OpenRequest,
-    remembered: Option<String>,
+    collection: Option<&wit::CollectionState>,
 ) -> Result<Answer, String>
 where
     G: Gadget,
@@ -505,7 +503,7 @@ where
             query,
             sent: HashMap::new(),
         };
-        let ask = open_ask(&session.query, remembered, selected_by(&answer.effects));
+        let ask = open_ask(&session.query, collection, selected_by(&answer.effects));
         render(
             &model,
             &mut session.last_hash,
@@ -693,12 +691,12 @@ where
     G: Gadget,
     V: View<Context = G>,
 {
-    let remembered = text_prop(&request.props, "collection-selected");
+    let collection = request.collection;
     let mut open_request = OpenRequest::new(request.query);
     if let Some(argument) = request.argument {
         open_request = open_request.with_argument(argument);
     }
-    open::<G, V>(id, open_request, remembered).map(Answer::into_wit)
+    open::<G, V>(id, open_request, collection.as_ref()).map(Answer::into_wit)
 }
 
 /// `ui.update` for a session of the view `V`.

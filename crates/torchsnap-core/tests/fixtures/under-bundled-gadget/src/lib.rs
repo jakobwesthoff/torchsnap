@@ -34,6 +34,7 @@ impl SearchGuest for UnderBundled {
         SearchResponse {
             results: None,
             inline: None,
+            wake_gadget: false,
             props: Vec::new(),
         }
     }

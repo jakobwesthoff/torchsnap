@@ -42,6 +42,7 @@ impl SearchGuest for TrappingExecutePlugin {
         SearchResponse {
             results: None,
             inline: None,
+            wake_gadget: false,
             props: Vec::new(),
         }
     }

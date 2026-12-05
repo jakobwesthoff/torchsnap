@@ -398,13 +398,13 @@ impl<'a, M, L> Collection<'a, M, L> {
         } else {
             // The window starts at the `select` effect's key, the top after
             // a new query, the remembered key on open, or where the host
-            // asked.
+            // asked, on open too when it remembered no key the list holds.
             let count = request.count.min(window::WINDOW_ITEMS);
             let centred = |index: u32| index.saturating_sub(count / 2);
             let wanted = match (select_index, request.query_changed, request.opening) {
                 (Some(index), _, _) => centred(index),
                 (None, true, _) => 0,
-                (None, false, true) => selected_index.map_or(0, centred),
+                (None, false, true) => selected_index.map_or(request.start, centred),
                 (None, false, false) => request.start,
             };
             let start = wanted.min(total.saturating_sub(count));

@@ -119,20 +119,32 @@ impl View for Shelf {
 
 crate::wire_gadget!(LibraryWiring for Library, views: [Shelf]);
 
-fn opened(props: Vec<Prop>) -> ViewUpdate {
-    opened_with(None, props)
+fn opened(collection: Option<CollectionState>) -> ViewUpdate {
+    opened_with(None, collection)
 }
 
-fn opened_with(argument: Option<&str>, props: Vec<Prop>) -> ViewUpdate {
+fn opened_with(argument: Option<&str>, collection: Option<CollectionState>) -> ViewUpdate {
     testing::fakes();
     crate::runtime::start::<Library>().expect("starts");
     let request = WitOpenRequest {
         view: "shelf".into(),
         argument: argument.map(str::to_owned),
         query: String::new(),
-        props: props.into_iter().map(crate::effects::encode_prop).collect(),
+        collection,
+        props: Vec::new(),
     };
     <LibraryWiring as UiGuest>::open(1, request).expect("opens")
+}
+
+/// The collection state of an open: the window the host wants first and
+/// the key it remembered.
+fn remembered(start: u32, count: u32, selected: Option<&str>) -> CollectionState {
+    CollectionState {
+        start,
+        count,
+        selected: selected.map(str::to_owned),
+        props: Vec::new(),
+    }
 }
 
 fn window(start: u32, count: u32, selected: Option<&str>) -> HostState {
@@ -180,7 +192,7 @@ fn sent_keys(update: &ViewUpdate) -> Vec<&str> {
 
 #[test]
 fn the_window_follows_the_host_state() {
-    let first = opened(Vec::new());
+    let first = opened(None);
     assert_eq!(collection(&valid(&first)).offset(), 0);
 
     let scrolled = update(Vec::new(), window(5_000, 60, Some("b10")));
@@ -193,7 +205,7 @@ fn the_window_follows_the_host_state() {
 
 #[test]
 fn a_query_change_starts_at_the_top_and_filters_with_the_session_s_query() {
-    opened(Vec::new());
+    opened(None);
     let answer = update(
         vec![WitEvent::QueryChanged("b9999".into())],
         window(5_000, 60, Some("b10")),
@@ -215,7 +227,7 @@ fn a_query_change_starts_at_the_top_and_filters_with_the_session_s_query() {
 
 #[test]
 fn a_select_effect_centres_the_window_on_its_key() {
-    opened(Vec::new());
+    opened(None);
     let answer = send(&ShelfMsg::Select("b7000".into()), window(0, 50, None));
     let view = valid(&answer);
     let collection = collection(&view);
@@ -225,10 +237,7 @@ fn a_select_effect_centres_the_window_on_its_key() {
 
 #[test]
 fn opening_centres_on_the_remembered_key() {
-    let first = opened(vec![Prop::new(
-        "collection-selected",
-        Value::Text("b7000".into()),
-    )]);
+    let first = opened(Some(remembered(0, 50, Some("b7000"))));
     let view = valid(&first);
     let collection = collection(&view);
     assert_eq!(collection.selected_index(), Some(7_000));
@@ -236,8 +245,17 @@ fn opening_centres_on_the_remembered_key() {
 }
 
 #[test]
+fn opening_takes_the_window_the_host_asks_for() {
+    let first = opened(Some(remembered(1_000, 20, None)));
+    let view = valid(&first);
+    let collection = collection(&view);
+    assert_eq!(collection.offset(), 1_000);
+    assert_eq!(collection.selected_index(), None);
+}
+
+#[test]
 fn a_detail_too_large_beside_the_window_shortens_the_window() {
-    opened(Vec::new());
+    opened(None);
     // 1 200 detail texts and a window of 250 cells: with the split, the
     // grid, the detail and its stack the tree holds 1 454 nodes.
     let fits = send(&ShelfMsg::Detail(1_200), window(0, 250, None));
@@ -267,7 +285,7 @@ fn a_detail_too_large_beside_the_window_shortens_the_window() {
 
 #[test]
 fn image_bytes_go_out_within_the_live_budget_and_once() {
-    opened(Vec::new());
+    opened(None);
     let eight = IMAGE_BYTES as usize;
     assert_eq!(LIVE_IMAGE_BYTES, 4 * IMAGE_BYTES);
 
@@ -294,7 +312,7 @@ fn image_bytes_go_out_within_the_live_budget_and_once() {
 
 #[test]
 fn a_key_the_tree_no_longer_names_is_forgotten_and_sent_again() {
-    opened(Vec::new());
+    opened(None);
     send(
         &ShelfMsg::Covers {
             count: 2,
@@ -311,7 +329,7 @@ fn a_key_the_tree_no_longer_names_is_forgotten_and_sent_again() {
 
 #[test]
 fn resend_sends_every_named_image_again() {
-    opened(Vec::new());
+    opened(None);
     send(
         &ShelfMsg::Covers {
             count: 2,
@@ -328,7 +346,7 @@ fn resend_sends_every_named_image_again() {
 
 #[test]
 fn an_image_the_host_reports_missing_is_sent_again() {
-    opened(Vec::new());
+    opened(None);
     send(
         &ShelfMsg::Covers {
             count: 2,
@@ -347,7 +365,7 @@ fn an_image_the_host_reports_missing_is_sent_again() {
 
 #[test]
 fn an_image_over_8_mib_is_never_sent() {
-    opened(Vec::new());
+    opened(None);
     let too_large = IMAGE_BYTES as usize + 1;
     let answer = send(
         &ShelfMsg::Covers {
@@ -366,7 +384,7 @@ fn an_image_over_8_mib_is_never_sent() {
 
 #[test]
 fn visible_images_go_out_first() {
-    opened(Vec::new());
+    opened(None);
     // 1 100 covers of 250 KB: 131 fit the 32 MiB budget, so the visible
     // ones must come before the margin.
     send(
@@ -393,10 +411,7 @@ fn visible_images_go_out_first() {
 
 #[test]
 fn a_select_effect_of_the_open_centres_the_first_window() {
-    let first = opened_with(
-        Some("b7000"),
-        vec![Prop::new("collection-selected", Value::Text("b10".into()))],
-    );
+    let first = opened_with(Some("b7000"), Some(remembered(0, 50, Some("b10"))));
     let view = valid(&first);
     let collection = collection(&view);
     assert_eq!(collection.select_index(), Some(7_000));

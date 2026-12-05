@@ -748,6 +748,7 @@ fn define_gadget_without_views_describes_none_and_refuses_open() {
         view: "calc".into(),
         argument: None,
         query: String::new(),
+        collection: None,
         props: Vec::new(),
     };
     let opened = <CounterWiring as UiGuest>::open(1, request);

@@ -228,6 +228,22 @@ fn opening_centres_on_the_remembered_key() {
 }
 
 #[test]
+fn opening_without_a_remembered_key_starts_where_the_host_asks() {
+    let keys = keys(10_000);
+    let request = WindowRequest {
+        opening: true,
+        ..ask(1_000, 50)
+    };
+    assert_eq!(under(request, list(&keys, 0)).offset, 1_000);
+    let forgotten = WindowRequest {
+        selected: Some("gone".into()),
+        opening: true,
+        ..ask(1_000, 50)
+    };
+    assert_eq!(under(forgotten, list(&keys, 0)).offset, 1_000);
+}
+
+#[test]
 fn the_start_is_clamped_so_the_window_ends_with_the_list() {
     let keys = keys(10_000);
     assert_eq!(under(ask(9_990, 50), list(&keys, 0)).offset, 9_950);
