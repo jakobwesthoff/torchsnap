@@ -23,6 +23,8 @@ pub struct Caps {
     pub(crate) tree_text_bytes: usize,
     pub(crate) line_graphemes: usize,
     pub(crate) block_chars: usize,
+    pub(crate) items: usize,
+    pub(crate) action_payload: usize,
 }
 
 impl Caps {
@@ -39,6 +41,8 @@ impl Caps {
         tree_text_bytes: 2 * 1024 * 1024,
         line_graphemes: 256,
         block_chars: 128_000,
+        items: 512,
+        action_payload: 4 * 1024,
     };
 }
 
@@ -64,6 +68,15 @@ pub enum RefusalKind {
     TooDeep,
     RootUnusable,
     RequiredNodeUnusable,
+    WrongRoot,
+    BlankTitle,
+    MissingKey,
+    InlineContent,
+    LaterStep,
+    MisplacedKind,
+    ActionInContent,
+    ActionTooLarge,
+    ActionNotEncodable,
 }
 
 /// A tree that is not shown at all.
@@ -101,6 +114,11 @@ pub enum DiagnosticKind {
     FractionClamped,
     TimeOutOfRange,
     FactsMismatch,
+    MisplacedKind,
+    ActionTooLarge,
+    /// The estimate puts the content above the tallest frame; what
+    /// does not fit is clipped.
+    TallerThanFrame,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -25,6 +25,8 @@ mod inline;
 mod item;
 pub mod layout;
 mod node;
+#[cfg(test)]
+mod placement_tests;
 mod prop;
 mod report;
 mod sub;
@@ -43,7 +45,7 @@ pub mod wire;
 pub use actions::{Action, Actions, Slot};
 pub use cmd::{Cmd, Effect, Never, TaskKind, TaskSpec, TaskWork, ViewRequest};
 pub use dump::dump;
-pub use encode::EncodeError;
+pub use encode::{DroppedRow, EncodeError, EncodedResults, encode_results};
 pub use inline::{Inline, InlineParts, ScoredInline};
 pub use item::{Icon, ItemParts, Scored, SearchResponse};
 pub use prop::{Prop, Value};
@@ -59,18 +61,19 @@ pub mod ui {
         facts, hstack, icon, progress, spacer, text, time, vstack,
     };
     pub use crate::dump;
-    pub use crate::encode::EncodeError;
+    pub use crate::encode::{DroppedRow, EncodeError, EncodedResults, encode_results};
     pub use crate::inline::{Inline, InlineParts, ScoredInline, content, inline};
     pub use crate::item::{Item, item};
     pub use crate::layout;
+    pub use crate::layout::{Fit, fit};
     pub use crate::node::{
         Align, Axis, BadgeNode, Content, FactValue, FactsNode, Gap, IconNode, IconSize, Kind, Node,
         ProgressNode, StackNode, TextNode, TextStyle, TimeNode, TimeStyle, Tone,
     };
     pub use crate::report::{Caps, Checked, Diagnostic, DiagnosticKind, Refusal, RefusalKind};
     pub use crate::text::{clean_block_text, clean_text, is_blank};
-    pub use crate::valid::{ValidKind, ValidNode};
-    pub use crate::validate::validate_content;
+    pub use crate::valid::{ValidInline, ValidItem, ValidKind, ValidNode, ValidResults};
+    pub use crate::validate::{validate_content, validate_inline, validate_results};
 
     /// The identity of an item or an inline view within one result list.
     pub type Key = String;

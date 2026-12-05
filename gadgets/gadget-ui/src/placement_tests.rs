@@ -1,0 +1,666 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Tests of the placement rules for an inline view and a results list,
+//! the rows' encoding and the height check.
+
+use crate::ui::{
+    self, Caps, Checked, DiagnosticKind, FactValue, RefusalKind, ValidInline, ValidKind,
+    ValidResults,
+};
+use crate::wire::{WireNode, WireTree};
+use crate::{Action, Actions, Icon, Never, Prop, Slot, Value};
+
+fn p(name: &str, value: Value) -> Prop {
+    Prop::new(name, value)
+}
+
+fn t(name: &str, value: &str) -> Prop {
+    Prop::new(name, Value::Text(value.into()))
+}
+
+fn node(kind: &str, key: Option<&str>, props: Vec<Prop>, children: Vec<u32>) -> WireNode {
+    WireNode {
+        kind: kind.into(),
+        key: key.map(str::to_owned),
+        props,
+        children,
+    }
+}
+
+fn tree(nodes: Vec<WireNode>) -> WireTree {
+    WireTree {
+        root: 0,
+        nodes,
+        props: Vec::new(),
+    }
+}
+
+fn text_node(content: &str) -> WireNode {
+    node("ts.text", None, vec![t("text", content)], vec![])
+}
+
+/// An inline root with `props` over the given content nodes.
+fn inline_wire(props: Vec<Prop>, content: Vec<WireNode>) -> WireTree {
+    let children = if content.is_empty() { vec![] } else { vec![1] };
+    let mut nodes = vec![node("ts.inline", Some("answer"), props, children)];
+    nodes.extend(content);
+    tree(nodes)
+}
+
+fn good_props() -> Vec<Prop> {
+    vec![t("title", "4"), p("score", Value::Int(900))]
+}
+
+fn inline_of(wire: &WireTree) -> Result<Checked<ValidInline<Icon>>, ui::Refusal> {
+    ui::validate_inline(wire, &Caps::HOST)
+}
+
+fn inline_refusal(wire: &WireTree) -> RefusalKind {
+    match inline_of(wire) {
+        Ok(checked) => panic!("expected a refusal, got {checked:?}"),
+        Err(refusal) => refusal.kind,
+    }
+}
+
+fn inline_ok(wire: &WireTree) -> Checked<ValidInline<Icon>> {
+    inline_of(wire).unwrap_or_else(|refusal| panic!("expected a valid inline, got {refusal}"))
+}
+
+fn kinds<T>(checked: &Checked<T>) -> Vec<DiagnosticKind> {
+    checked.diagnostics.iter().map(|d| d.kind).collect()
+}
+
+// --- inline ------------------------------------------------------------
+
+#[test]
+fn a_calculator_style_inline_decodes_whole() {
+    let wire = ui::inline("result", "4", ui::content::value("4", "2+2"))
+        .primary("Copy to Clipboard", "copy")
+        .copy("copy")
+        .scored(1000)
+        .encode_with(|message| Ok((*message).to_owned()))
+        .expect("encodes");
+    let checked = inline_ok(&wire);
+    assert!(checked.diagnostics.is_empty(), "{:?}", checked.diagnostics);
+    let inline = checked.value;
+    assert_eq!(inline.key, "answer".replace("answer", "result"));
+    assert_eq!(inline.title, "4");
+    assert_eq!(inline.score, 1000);
+    let expected = Actions::new()
+        .primary("Copy to Clipboard", "copy".to_owned())
+        .copy("copy".to_owned());
+    assert_eq!(inline.actions, expected);
+    assert!(matches!(inline.content.kind, ValidKind::Stack { .. }));
+    assert_eq!(inline.content.path, "/");
+}
+
+#[test]
+fn the_root_of_an_inline_must_be_an_inline() {
+    let mut wire = inline_wire(good_props(), vec![text_node("x")]);
+    wire.nodes[0].kind = "ts.stack".into();
+    assert_eq!(inline_refusal(&wire), RefusalKind::WrongRoot);
+}
+
+#[test]
+fn a_blank_title_refuses_the_inline() {
+    for title in ["", "   ", "\u{200b}\u{202e}", "\n"] {
+        let wire = inline_wire(vec![t("title", title)], vec![text_node("x")]);
+        assert_eq!(
+            inline_refusal(&wire),
+            RefusalKind::BlankTitle,
+            "title {title:?}"
+        );
+    }
+    let missing = inline_wire(vec![], vec![text_node("x")]);
+    assert_eq!(inline_refusal(&missing), RefusalKind::BlankTitle);
+}
+
+#[test]
+fn the_title_is_cleaned_and_cut_like_a_line() {
+    let wire = inline_wire(
+        vec![t("title", &format!("a\u{7}b{}", "c".repeat(300)))],
+        vec![text_node("x")],
+    );
+    let checked = inline_ok(&wire);
+    assert!(checked.value.title.starts_with("ab"));
+    assert_eq!(checked.value.title.chars().count(), 256);
+    assert_eq!(kinds(&checked), [DiagnosticKind::TextCut]);
+}
+
+#[test]
+fn an_inline_needs_a_usable_key() {
+    for key in [None, Some(""), Some("\u{200b}"), Some(&*"k".repeat(129))] {
+        let mut wire = inline_wire(good_props(), vec![text_node("x")]);
+        wire.nodes[0].key = key.map(str::to_owned);
+        assert_eq!(
+            inline_refusal(&wire),
+            RefusalKind::MissingKey,
+            "key {key:?}"
+        );
+    }
+}
+
+#[test]
+fn the_score_is_clamped_to_0_through_1000_and_defaults_to_zero() {
+    for (given, expected) in [
+        (1500, 1000),
+        (1000, 1000),
+        (0, 0),
+        (-5, 0),
+        (i64::MAX, 1000),
+    ] {
+        let wire = inline_wire(
+            vec![t("title", "x"), p("score", Value::Int(given))],
+            vec![text_node("x")],
+        );
+        assert_eq!(inline_ok(&wire).value.score, expected, "given {given}");
+    }
+    let wire = inline_wire(vec![t("title", "x")], vec![text_node("x")]);
+    assert_eq!(inline_ok(&wire).value.score, 0);
+}
+
+#[test]
+fn an_inline_holds_exactly_one_content_node() {
+    let none = inline_wire(good_props(), vec![]);
+    assert_eq!(inline_refusal(&none), RefusalKind::InlineContent);
+    let mut two = inline_wire(good_props(), vec![text_node("a"), text_node("b")]);
+    two.nodes[0].children = vec![1, 2];
+    assert_eq!(inline_refusal(&two), RefusalKind::InlineContent);
+}
+
+#[test]
+fn kinds_that_arrive_with_a_later_step_refuse_the_inline() {
+    for kind in ["ts.markdown", "ts.code", "ts.image"] {
+        let wire = inline_wire(good_props(), vec![node(kind, None, vec![], vec![])]);
+        assert_eq!(inline_refusal(&wire), RefusalKind::LaterStep, "{kind}");
+    }
+}
+
+#[test]
+fn kinds_that_do_not_belong_in_an_inline_refuse_it() {
+    for kind in [
+        "ts.collection",
+        "ts.detail",
+        "ts.form",
+        "ts.section",
+        "ts.item",
+        "ts.results",
+        "ts.inline",
+    ] {
+        let wire = inline_wire(good_props(), vec![node(kind, None, vec![], vec![])]);
+        assert_eq!(inline_refusal(&wire), RefusalKind::MisplacedKind, "{kind}");
+    }
+    let nested = inline_wire(
+        good_props(),
+        vec![
+            node("ts.stack", None, vec![], vec![2]),
+            node("ts.collection", None, vec![], vec![]),
+        ],
+    );
+    assert_eq!(inline_refusal(&nested), RefusalKind::MisplacedKind);
+}
+
+#[test]
+fn an_action_property_below_the_root_refuses_the_inline() {
+    let mut content = text_node("x");
+    content.props.push(t("action.primary.command", "run"));
+    let wire = inline_wire(good_props(), vec![content]);
+    assert_eq!(inline_refusal(&wire), RefusalKind::ActionInContent);
+}
+
+#[test]
+fn an_action_command_over_4_kib_refuses_the_inline() {
+    let mut props = good_props();
+    props.push(t("action.primary.command", &"c".repeat(4097)));
+    assert_eq!(
+        inline_refusal(&inline_wire(props, vec![text_node("x")])),
+        RefusalKind::ActionTooLarge
+    );
+    let mut props = good_props();
+    props.push(t("action.primary.command", &"c".repeat(4096)));
+    inline_ok(&inline_wire(props, vec![text_node("x")]));
+}
+
+#[test]
+fn a_slot_is_filled_by_its_command_and_a_label_alone_is_ignored() {
+    let mut props = good_props();
+    props.push(t("action.secondary.label", "Open"));
+    props.push(t("action.copy.command", "copy"));
+    props.push(t("action.reveal.label", "Show"));
+    props.push(t("action.reveal.command", "reveal"));
+    let checked = inline_ok(&inline_wire(props, vec![text_node("x")]));
+    let actions = &checked.value.actions;
+    assert_eq!(actions.secondary, None);
+    assert_eq!(actions.copy, Some(Action::new("copy".to_owned())));
+    assert_eq!(
+        actions.reveal,
+        Some(Action::labeled("Show", "reveal".to_owned()))
+    );
+    assert_eq!(kinds(&checked), [DiagnosticKind::MissingProperty]);
+}
+
+#[test]
+fn every_slot_name_is_read() {
+    let mut props = good_props();
+    for slot in [
+        "primary",
+        "secondary",
+        "copy",
+        "reveal",
+        "delete",
+        "open-settings",
+    ] {
+        props.push(t(&format!("action.{slot}.command"), slot));
+    }
+    let actions = inline_ok(&inline_wire(props, vec![text_node("x")]))
+        .value
+        .actions;
+    let filled: Vec<Slot> = actions.iter().map(|(slot, _)| slot).collect();
+    assert_eq!(
+        filled,
+        [
+            Slot::Primary,
+            Slot::Secondary,
+            Slot::Copy,
+            Slot::Reveal,
+            Slot::Delete,
+            Slot::OpenSettings
+        ]
+    );
+}
+
+#[test]
+fn an_inline_text_is_block_text_and_is_not_cut_to_a_line() {
+    let wire = inline_wire(good_props(), vec![text_node(&"a".repeat(5000))]);
+    let checked = inline_ok(&wire);
+    let ValidKind::Text { content, .. } = &checked.value.content.kind else {
+        panic!("expected a text");
+    };
+    assert_eq!(content.chars().count(), 5000);
+}
+
+#[test]
+fn content_that_the_layout_estimate_puts_over_140_points_gets_a_warning() {
+    let tall: ui::Content = ui::vstack()
+        .children((0..8).map(|n| ui::text(format!("line {n}"))))
+        .into();
+    let wire = ui::inline::<Never>("k", "t", tall)
+        .scored(1)
+        .encode_with(|_| unreachable!("no actions"))
+        .expect("encodes");
+    let checked = inline_ok(&wire);
+    assert_eq!(kinds(&checked), [DiagnosticKind::TallerThanFrame]);
+
+    let short = ui::inline::<Never>("k", "t", ui::content::value("4", "2+2"))
+        .scored(1)
+        .encode_with(|_| unreachable!("no actions"))
+        .expect("encodes");
+    assert!(inline_ok(&short).diagnostics.is_empty());
+}
+
+#[test]
+fn the_inline_helpers_for_authors_encode_and_validate_in_one_call() {
+    let inline = ui::inline("k", "4", ui::content::value("4", "2+2"))
+        .primary("Copy", 7u8)
+        .scored(500);
+    let checked = inline
+        .validate_with(|message| Ok(format!("m{message}")))
+        .expect("valid");
+    assert_eq!(checked.value.score, 500);
+    assert_eq!(
+        checked.value.actions.primary,
+        Some(Action::labeled("Copy", "m7".to_owned()))
+    );
+    let refused = ui::inline("k", "  ", ui::text("x"))
+        .scored(1)
+        .validate_with(|_: &u8| Ok(String::new()))
+        .expect_err("a blank title");
+    assert_eq!(refused.kind, RefusalKind::BlankTitle);
+}
+
+#[test]
+fn map_icons_reaches_the_icons_inside_an_inline() {
+    let inline = ui::inline::<Never>(
+        "k",
+        "t",
+        ui::vstack().child(ui::icon(Icon::Emoji("x".into()))),
+    )
+    .scored(1)
+    .validate_with(|_| unreachable!("no actions"))
+    .expect("valid")
+    .value;
+    let mapped = inline.map_icons(&mut |icon| match icon {
+        Icon::Emoji(text) => Some(text.len()),
+        _ => None,
+    });
+    let ValidKind::Stack { children, .. } = &mapped.content.kind else {
+        panic!("expected a stack");
+    };
+    assert!(matches!(
+        &children[0].kind,
+        ValidKind::Icon { icon: Some(1), .. }
+    ));
+}
+
+// --- fit ---------------------------------------------------------------
+
+#[test]
+fn fit_reports_what_the_room_cuts_and_what_the_minimum_pads() {
+    let tall: ui::Content = ui::vstack()
+        .gap(ui::Gap::None)
+        .children((0..7).map(|n| ui::text(format!("line {n}"))))
+        .into();
+    // 7 body lines of 20 points plus 24 points of frame padding.
+    let fit = ui::fit(&tall, ui::layout::INLINE_MAX_HEIGHT);
+    assert_eq!(fit.natural, 164.0);
+    assert_eq!(fit.frame, 140.0);
+    assert_eq!(fit.cut, 24.0);
+    assert_eq!(fit.padded, 0.0);
+
+    let roomy = ui::fit(&tall, 200.0);
+    assert_eq!(roomy.frame, 164.0);
+    assert_eq!(roomy.cut, 0.0);
+
+    let short: ui::Content = ui::text("x").caption().into();
+    let fit = ui::fit(&short, 140.0);
+    assert_eq!(fit.natural, 40.0);
+    assert_eq!(fit.frame, 56.0);
+    assert_eq!(fit.padded, 16.0);
+    assert_eq!(fit.cut, 0.0);
+}
+
+// --- results -----------------------------------------------------------
+
+fn rows_wire(rows: Vec<WireNode>) -> WireTree {
+    let children: Vec<u32> = (1..=rows.len() as u32).collect();
+    let mut nodes = vec![node("ts.results", None, vec![], children)];
+    nodes.extend(rows);
+    tree(nodes)
+}
+
+fn item_node(key: &str, title: &str) -> WireNode {
+    node("ts.item", Some(key), vec![t("title", title)], vec![])
+}
+
+fn results_of(wire: &WireTree) -> Result<Checked<ValidResults<Icon>>, ui::Refusal> {
+    ui::validate_results(wire, &Caps::HOST)
+}
+
+fn results_ok(wire: &WireTree) -> Checked<ValidResults<Icon>> {
+    results_of(wire).unwrap_or_else(|refusal| panic!("expected valid results, got {refusal}"))
+}
+
+#[test]
+fn rows_survive_encoding_and_validation_field_for_field() {
+    let rows = vec![
+        ui::item("b", "Beta")
+            .subtitle("Second")
+            .icon(Icon::HeroIcon("heroicons:bolt".into()))
+            .keywords(["x", "y"])
+            .title_highlights(vec![0, 2])
+            .subtitle_highlights(vec![1])
+            .primary("Open", 1u8)
+            .copy(Action::labeled("Copy it", 2u8))
+            .scored(900),
+        ui::item("a", "Alpha").scored(0),
+    ];
+    let encoded = ui::encode_results(&rows, |message| Ok(message.to_string()));
+    assert!(encoded.dropped.is_empty());
+    let checked = results_ok(&encoded.tree);
+    assert!(checked.diagnostics.is_empty(), "{:?}", checked.diagnostics);
+    let items = checked.value.items;
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0].key, "b");
+    assert_eq!(items[0].title, "Beta");
+    assert_eq!(items[0].subtitle.as_deref(), Some("Second"));
+    assert_eq!(items[0].icon, Some(Icon::HeroIcon("heroicons:bolt".into())));
+    assert_eq!(items[0].keywords, ["x", "y"]);
+    assert_eq!(items[0].title_highlights, [0, 2]);
+    assert_eq!(items[0].subtitle_highlights, [1]);
+    assert_eq!(items[0].score, 900);
+    assert_eq!(
+        items[0].actions.primary,
+        Some(Action::labeled("Open", "1".to_owned()))
+    );
+    assert_eq!(
+        items[0].actions.copy,
+        Some(Action::labeled("Copy it", "2".to_owned()))
+    );
+    assert_eq!(items[1].key, "a");
+    assert_eq!(items[1].score, 0);
+    assert_eq!(items[1].actions, Actions::new());
+}
+
+#[test]
+fn an_empty_results_tree_is_valid_and_empty() {
+    let encoded = ui::encode_results::<u8>(&[], |_| unreachable!("no rows"));
+    assert_eq!(encoded.tree.nodes.len(), 1);
+    assert!(results_ok(&encoded.tree).value.items.is_empty());
+}
+
+#[test]
+fn a_row_whose_message_does_not_encode_is_dropped_and_named() {
+    let rows = vec![
+        ui::item("good", "Good").primary("Go", 1u8).scored(1),
+        ui::item("bad", "Bad").primary("Go", 2u8).scored(1),
+        ui::item("after", "After").scored(1),
+    ];
+    let encoded = ui::encode_results(&rows, |message| {
+        if *message == 2 {
+            Err("too large".into())
+        } else {
+            Ok(message.to_string())
+        }
+    });
+    assert_eq!(encoded.dropped.len(), 1);
+    assert_eq!(encoded.dropped[0].key, "bad");
+    assert_eq!(encoded.dropped[0].error.slot, Slot::Primary);
+    let keys: Vec<String> = results_ok(&encoded.tree)
+        .value
+        .items
+        .into_iter()
+        .map(|item| item.key)
+        .collect();
+    assert_eq!(keys, ["good", "after"]);
+}
+
+#[test]
+fn the_root_of_results_must_be_results() {
+    let mut wire = rows_wire(vec![item_node("a", "A")]);
+    wire.nodes[0].kind = "ts.stack".into();
+    let refusal = results_of(&wire).expect_err("wrong root");
+    assert_eq!(refusal.kind, RefusalKind::WrongRoot);
+}
+
+#[test]
+fn a_child_that_is_not_an_item_is_dropped() {
+    let wire = rows_wire(vec![text_node("stray"), item_node("a", "A")]);
+    let checked = results_ok(&wire);
+    assert_eq!(checked.value.items.len(), 1);
+    assert_eq!(kinds(&checked), [DiagnosticKind::MisplacedKind]);
+}
+
+#[test]
+fn an_item_without_a_usable_title_or_key_is_dropped() {
+    let wire = rows_wire(vec![
+        item_node("blank", "\u{200b}"),
+        node("ts.item", Some("none"), vec![], vec![]),
+        node("ts.item", None, vec![t("title", "No key")], vec![]),
+        item_node(&"k".repeat(129), "Long key"),
+        item_node("kept", "Kept"),
+    ]);
+    let checked = results_ok(&wire);
+    let keys: Vec<&str> = checked.value.items.iter().map(|i| i.key.as_str()).collect();
+    assert_eq!(keys, ["kept"]);
+    assert_eq!(checked.diagnostics.len(), 4);
+}
+
+#[test]
+fn a_duplicate_item_key_drops_the_later_item() {
+    let wire = rows_wire(vec![
+        item_node("a", "First"),
+        item_node("a", "Second"),
+        item_node("b", "Third"),
+    ]);
+    let checked = results_ok(&wire);
+    let titles: Vec<&str> = checked
+        .value
+        .items
+        .iter()
+        .map(|i| i.title.as_str())
+        .collect();
+    assert_eq!(titles, ["First", "Third"]);
+    assert_eq!(kinds(&checked), [DiagnosticKind::DuplicateKey]);
+}
+
+#[test]
+fn items_over_512_are_cut() {
+    let rows: Vec<WireNode> = (0..513).map(|n| item_node(&format!("k{n}"), "T")).collect();
+    let checked = results_ok(&rows_wire(rows));
+    assert_eq!(checked.value.items.len(), 512);
+    assert_eq!(kinds(&checked), [DiagnosticKind::ChildrenCut]);
+    let rows: Vec<WireNode> = (0..512).map(|n| item_node(&format!("k{n}"), "T")).collect();
+    assert!(results_ok(&rows_wire(rows)).diagnostics.is_empty());
+}
+
+#[test]
+fn an_item_score_is_a_u32_that_defaults_to_zero() {
+    for (given, expected) in [(5, 5), (-1, 0), (i64::MAX, u32::MAX)] {
+        let mut item = item_node("a", "A");
+        item.props.push(p("score", Value::Int(given)));
+        assert_eq!(
+            results_ok(&rows_wire(vec![item])).value.items[0].score,
+            expected
+        );
+    }
+    assert_eq!(
+        results_ok(&rows_wire(vec![item_node("a", "A")]))
+            .value
+            .items[0]
+            .score,
+        0
+    );
+}
+
+#[test]
+fn an_item_command_over_4_kib_drops_that_item_only() {
+    let mut big = item_node("big", "Big");
+    big.props
+        .push(t("action.primary.command", &"c".repeat(4097)));
+    let mut fine = item_node("fine", "Fine");
+    fine.props
+        .push(t("action.primary.command", &"c".repeat(4096)));
+    let checked = results_ok(&rows_wire(vec![big, fine]));
+    let keys: Vec<&str> = checked.value.items.iter().map(|i| i.key.as_str()).collect();
+    assert_eq!(keys, ["fine"]);
+    assert_eq!(kinds(&checked), [DiagnosticKind::ActionTooLarge]);
+}
+
+#[test]
+fn item_highlights_outside_their_text_are_dropped() {
+    let mut item = item_node("a", "abc");
+    item.props.push(t("subtitle", "xy"));
+    item.props
+        .push(p("title-highlights", Value::Ints(vec![0, 3, 9])));
+    item.props
+        .push(p("subtitle-highlights", Value::Ints(vec![1, 2])));
+    let checked = results_ok(&rows_wire(vec![item]));
+    assert_eq!(checked.value.items[0].title_highlights, [0]);
+    assert_eq!(checked.value.items[0].subtitle_highlights, [1]);
+    assert_eq!(
+        kinds(&checked),
+        [
+            DiagnosticKind::HighlightsDropped,
+            DiagnosticKind::HighlightsDropped
+        ]
+    );
+}
+
+#[test]
+fn an_icon_kind_without_its_value_is_reported_and_the_item_stays() {
+    let mut item = item_node("a", "A");
+    item.props.push(t("icon-kind", "emoji"));
+    let checked = results_ok(&rows_wire(vec![item]));
+    assert_eq!(checked.value.items[0].icon, None);
+    assert_eq!(kinds(&checked), [DiagnosticKind::MissingProperty]);
+}
+
+#[test]
+fn accessories_are_not_known_yet_and_are_ignored_with_a_diagnostic() {
+    let mut item = item_node("a", "A");
+    item.props.push(p("accessories", Value::Nodes(vec![])));
+    let checked = results_ok(&rows_wire(vec![item]));
+    assert_eq!(checked.value.items.len(), 1);
+    assert_eq!(kinds(&checked), [DiagnosticKind::UnknownProperty]);
+}
+
+#[test]
+fn wire_rules_hold_for_results_too() {
+    let mut wire = rows_wire(vec![item_node("a", "A")]);
+    wire.nodes[0].children = vec![1, 1];
+    assert_eq!(
+        results_of(&wire).expect_err("shared").kind,
+        RefusalKind::SharedReference
+    );
+}
+
+#[test]
+fn map_icons_reaches_the_rows_icons() {
+    let rows = vec![
+        ui::item::<u8>("a", "A")
+            .icon(Icon::Emoji("x".into()))
+            .scored(1),
+    ];
+    let encoded = ui::encode_results(&rows, |_| unreachable!("no actions"));
+    let results = results_ok(&encoded.tree).value;
+    let mapped = results.map_icons(&mut |_| None::<u8>);
+    assert_eq!(mapped.items[0].icon, None);
+}
+
+#[test]
+fn a_fact_value_is_text_or_time_in_an_inline_too() {
+    let content: ui::Content = ui::facts([("When", FactValue::from(ui::time(5)))]).into();
+    let wire = ui::inline::<Never>("k", "t", content)
+        .scored(1)
+        .encode_with(|_| unreachable!("no actions"))
+        .expect("encodes");
+    let checked = inline_ok(&wire);
+    assert!(checked.diagnostics.is_empty());
+    let ValidKind::Facts { facts } = &checked.value.content.kind else {
+        panic!("expected facts");
+    };
+    assert_eq!(
+        facts[0].1,
+        FactValue::Time {
+            unix_seconds: 5,
+            style: ui::TimeStyle::Relative
+        }
+    );
+}
+
+#[test]
+fn the_estimate_agrees_before_and_after_validation() {
+    let content: ui::Content = ui::vstack()
+        .gap(ui::Gap::Large)
+        .child(ui::text("a").display().max_lines(2))
+        .child(
+            ui::hstack()
+                .child(ui::badge("b"))
+                .child(ui::icon(Icon::Emoji("x".into())).small()),
+        )
+        .child(ui::facts([
+            ("a", FactValue::from("b")),
+            ("c", FactValue::from("d")),
+        ]))
+        .child(ui::progress("p"))
+        .child(ui::divider())
+        .child(ui::spacer())
+        .child(ui::time(5))
+        .into();
+    let before = ui::layout::estimate_height(&content, &ui::layout::HOST);
+    let decoded = content.validate().expect("valid").value;
+    let after = ui::layout::estimate_valid_height(&decoded, &ui::layout::HOST);
+    assert_eq!(before, after);
+}

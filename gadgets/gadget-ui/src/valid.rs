@@ -4,6 +4,7 @@
 
 //! What the validator hands out: nodes that passed every rule.
 
+use crate::Actions;
 use crate::node::{Align, Axis, FactValue, Gap, IconSize, TextStyle, TimeStyle, Tone};
 
 /// A node that passed the validator, with its path from the root. `I`
@@ -114,6 +115,76 @@ impl<I> ValidNode<I> {
             key: self.key,
             path: self.path,
             kind,
+        }
+    }
+}
+
+/// An inline view that passed the validator.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ValidInline<I> {
+    pub key: String,
+    pub title: String,
+    /// 0 to 1 000.
+    pub score: u32,
+    /// The commands are the strings the gadget encoded its messages to.
+    pub actions: Actions<String>,
+    pub content: ValidNode<I>,
+}
+
+impl<I> ValidInline<I> {
+    /// The same inline with every icon of its content passed through
+    /// `resolve`.
+    pub fn map_icons<J>(self, resolve: &mut impl FnMut(I) -> Option<J>) -> ValidInline<J> {
+        ValidInline {
+            key: self.key,
+            title: self.title,
+            score: self.score,
+            actions: self.actions,
+            content: self.content.map_icons(resolve),
+        }
+    }
+}
+
+/// One row of a results tree that passed the validator.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ValidItem<I> {
+    pub key: String,
+    pub title: String,
+    pub subtitle: Option<String>,
+    pub score: u32,
+    pub title_highlights: Vec<u32>,
+    pub subtitle_highlights: Vec<u32>,
+    pub keywords: Vec<String>,
+    pub icon: Option<I>,
+    pub actions: Actions<String>,
+}
+
+/// A results tree that passed the validator.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ValidResults<I> {
+    pub items: Vec<ValidItem<I>>,
+}
+
+impl<I> ValidResults<I> {
+    /// The same rows with every icon passed through `resolve`. A row
+    /// whose icon `resolve` refuses stays and has no icon.
+    pub fn map_icons<J>(self, resolve: &mut impl FnMut(I) -> Option<J>) -> ValidResults<J> {
+        ValidResults {
+            items: self
+                .items
+                .into_iter()
+                .map(|item| ValidItem {
+                    key: item.key,
+                    title: item.title,
+                    subtitle: item.subtitle,
+                    score: item.score,
+                    title_highlights: item.title_highlights,
+                    subtitle_highlights: item.subtitle_highlights,
+                    keywords: item.keywords,
+                    icon: item.icon.and_then(&mut *resolve),
+                    actions: item.actions,
+                })
+                .collect(),
         }
     }
 }

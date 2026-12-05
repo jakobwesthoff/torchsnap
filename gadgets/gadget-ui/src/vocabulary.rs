@@ -127,6 +127,26 @@ pub struct KindDef {
     pub props: &'static [PropDef],
 }
 
+/// The kinds that are not display content: the roots and rows of the
+/// search response. A content tree never decodes them as nodes.
+pub(crate) const PLACEMENT_KINDS: &[&str] = &["ts.inline", "ts.results", "ts.item"];
+
+/// Kinds a later step adds. An inline that uses one is refused with a
+/// reason that names the step, not dropped as unknown.
+pub(crate) const LATER_KINDS: &[&str] = &["ts.markdown", "ts.code", "ts.image"];
+
+/// Kinds that exist in the architecture's vocabulary but cannot sit in
+/// an inline view.
+pub(crate) const NOT_INLINE_KINDS: &[&str] = &[
+    "ts.collection",
+    "ts.detail",
+    "ts.form",
+    "ts.section",
+    "ts.item",
+    "ts.results",
+    "ts.inline",
+];
+
 /// Properties every kind accepts.
 pub const COMMON_PROPS: &[PropDef] = &[
     PropDef::new("requires-ui", PropType::Int),
@@ -221,6 +241,57 @@ pub const KINDS: &[KindDef] = &[
                 .required()
                 .must(),
             PropDef::new("style", PropType::Text).one_of("relative", TIME_STYLES),
+        ],
+    },
+    KindDef {
+        kind: "ts.inline",
+        since: 1,
+        props: &[
+            PropDef::new("title", PropType::Text).required().must(),
+            PropDef::new("score", PropType::Int),
+            PropDef::new("action.primary.label", PropType::Text),
+            PropDef::new("action.primary.command", PropType::Text),
+            PropDef::new("action.secondary.label", PropType::Text),
+            PropDef::new("action.secondary.command", PropType::Text),
+            PropDef::new("action.copy.label", PropType::Text),
+            PropDef::new("action.copy.command", PropType::Text),
+            PropDef::new("action.reveal.label", PropType::Text),
+            PropDef::new("action.reveal.command", PropType::Text),
+            PropDef::new("action.delete.label", PropType::Text),
+            PropDef::new("action.delete.command", PropType::Text),
+            PropDef::new("action.open-settings.label", PropType::Text),
+            PropDef::new("action.open-settings.command", PropType::Text),
+        ],
+    },
+    KindDef {
+        kind: "ts.results",
+        since: 1,
+        props: &[],
+    },
+    KindDef {
+        kind: "ts.item",
+        since: 1,
+        props: &[
+            PropDef::new("title", PropType::Text).required().must(),
+            PropDef::new("subtitle", PropType::Text),
+            PropDef::new("score", PropType::Int),
+            PropDef::new("title-highlights", PropType::Ints),
+            PropDef::new("subtitle-highlights", PropType::Ints),
+            PropDef::new("keywords", PropType::Texts),
+            PropDef::new("icon-kind", PropType::Text).closed(ICON_KINDS),
+            PropDef::new("icon", PropType::Text),
+            PropDef::new("action.primary.label", PropType::Text),
+            PropDef::new("action.primary.command", PropType::Text),
+            PropDef::new("action.secondary.label", PropType::Text),
+            PropDef::new("action.secondary.command", PropType::Text),
+            PropDef::new("action.copy.label", PropType::Text),
+            PropDef::new("action.copy.command", PropType::Text),
+            PropDef::new("action.reveal.label", PropType::Text),
+            PropDef::new("action.reveal.command", PropType::Text),
+            PropDef::new("action.delete.label", PropType::Text),
+            PropDef::new("action.delete.command", PropType::Text),
+            PropDef::new("action.open-settings.label", PropType::Text),
+            PropDef::new("action.open-settings.command", PropType::Text),
         ],
     },
 ];

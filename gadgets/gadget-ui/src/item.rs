@@ -19,6 +19,22 @@ pub enum Icon {
     AppIcon(String),
 }
 
+impl Icon {
+    /// The icon a wire kind name and value stand for. `None` for a kind
+    /// outside the closed set, which the validator has refused before.
+    pub(crate) fn from_wire(kind: &str, value: &str) -> Option<Icon> {
+        let value = value.to_owned();
+        Some(match kind {
+            "hero-icon" => Icon::HeroIcon(value),
+            "data-url" => Icon::DataUrl(value),
+            "asset-icon" => Icon::AssetIcon(value),
+            "emoji" => Icon::Emoji(value),
+            "app-icon" => Icon::AppIcon(value),
+            _ => return None,
+        })
+    }
+}
+
 /// One row of a result list. The fields are private so the row can grow
 /// without a source change in gadgets: they build it with [`item`].
 #[derive(Debug, Clone, PartialEq)]

@@ -7,6 +7,7 @@
 use std::fmt;
 
 use crate::inline::{Inline, ScoredInline};
+use crate::item::Scored;
 use crate::node::{FactValue, Kind, Node};
 use crate::wire::{WireNode, WireTree};
 use crate::{Icon, Prop, Slot, Value};
@@ -231,5 +232,115 @@ impl<M> ScoredInline<M> {
         messages: impl FnMut(&M) -> Result<String, String>,
     ) -> Result<WireTree, EncodeError> {
         encode_inline(&self.inline, Some(self.score), messages)
+    }
+}
+
+/// A row that was left out of an encoded results tree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DroppedRow {
+    pub key: String,
+    pub error: EncodeError,
+}
+
+/// The rows of a search response as a table, and the rows that could
+/// not be encoded.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EncodedResults {
+    pub tree: WireTree,
+    pub dropped: Vec<DroppedRow>,
+}
+
+/// Write rows into a `ts.results` table. A row whose messages do not
+/// encode is left out and named in `dropped`; the others stay.
+pub fn encode_results<M>(
+    rows: &[Scored<M>],
+    mut messages: impl FnMut(&M) -> Result<String, String>,
+) -> EncodedResults {
+    let mut items = Vec::new();
+    let mut dropped = Vec::new();
+    for row in rows {
+        let item = &row.item;
+        let actions = match action_props(item.actions(), &mut messages) {
+            Ok(actions) => actions,
+            Err(error) => {
+                dropped.push(DroppedRow {
+                    key: item.key().to_owned(),
+                    error,
+                });
+                continue;
+            }
+        };
+        let mut props = vec![
+            text_prop("title", item.title_text()),
+            Prop::new("score", Value::Int(i64::from(row.score))),
+        ];
+        if let Some(subtitle) = item.subtitle_text() {
+            props.push(text_prop("subtitle", subtitle));
+        }
+        for (name, offsets) in [
+            ("title-highlights", item.title_highlight_offsets()),
+            ("subtitle-highlights", item.subtitle_highlight_offsets()),
+        ] {
+            if !offsets.is_empty() {
+                let ints = offsets.iter().map(|&offset| i64::from(offset)).collect();
+                props.push(Prop::new(name, Value::Ints(ints)));
+            }
+        }
+        if !item.keyword_list().is_empty() {
+            props.push(Prop::new(
+                "keywords",
+                Value::Texts(item.keyword_list().to_vec()),
+            ));
+        }
+        if let Some(icon) = item.icon_ref() {
+            props.extend(icon_props(icon));
+        }
+        props.extend(actions);
+        items.push(WireNode {
+            kind: "ts.item".to_owned(),
+            key: Some(item.key().to_owned()),
+            props,
+            children: Vec::new(),
+        });
+    }
+
+    let mut nodes = vec![WireNode {
+        kind: "ts.results".to_owned(),
+        key: None,
+        props: Vec::new(),
+        children: (1..=items.len() as u32).collect(),
+    }];
+    nodes.extend(items);
+    EncodedResults {
+        tree: WireTree {
+            root: 0,
+            nodes,
+            props: Vec::new(),
+        },
+        dropped,
+    }
+}
+
+impl<M> ScoredInline<M> {
+    /// Encode and validate with the host's caps, as the host does after
+    /// the call: the outcome an author's test sees is the host's.
+    pub fn validate_with(
+        &self,
+        messages: impl FnMut(&M) -> Result<String, String>,
+    ) -> Result<crate::Checked<crate::valid::ValidInline<Icon>>, crate::Refusal> {
+        let wire = self.encode_with(messages).map_err(|error| crate::Refusal {
+            kind: crate::RefusalKind::ActionNotEncodable,
+            detail: error.to_string(),
+        })?;
+        crate::validate::validate_inline(&wire, &crate::Caps::HOST)
+    }
+}
+
+impl<M> Node<M> {
+    /// Encode and validate as a content tree with the host's caps.
+    pub fn validate(
+        &self,
+    ) -> Result<crate::Checked<crate::valid::ValidNode<Icon>>, crate::Refusal> {
+        crate::validate::validate_content(&self.encode(), &crate::Caps::HOST)
     }
 }

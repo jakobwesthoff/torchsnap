@@ -7,7 +7,8 @@
 //! for content whose lines are known (`max_lines`, or one line), so
 //! authors and tests can check a view without a window.
 
-use crate::node::{Axis, Content, FactValue, Kind, Node, TextStyle};
+use crate::node::{Axis, Content, IconSize, Kind, Node, TextStyle};
+use crate::valid::{ValidKind, ValidNode};
 
 /// The inline frame never shrinks below this many points.
 pub const INLINE_MIN_HEIGHT: f32 = 56.0;
@@ -89,17 +90,11 @@ pub fn estimate_height<M>(node: &Node<M>, metrics: &LayoutMetrics) -> f32 {
             text.max_lines.unwrap_or(1).max(1) as f32 * metrics.line_height(text.style)
         }
         Kind::Icon(icon) => match icon.size {
-            crate::node::IconSize::Small => metrics.icon_small,
-            crate::node::IconSize::Regular => metrics.icon_regular,
+            IconSize::Small => metrics.icon_small,
+            IconSize::Regular => metrics.icon_regular,
         },
         Kind::Badge(_) => metrics.badge,
-        Kind::Facts(facts) => facts
-            .facts
-            .iter()
-            .map(|(_, value)| match value {
-                FactValue::Text(_) | FactValue::Time { .. } => metrics.fact_row,
-            })
-            .sum(),
+        Kind::Facts(facts) => facts.facts.len() as f32 * metrics.fact_row,
         Kind::Progress(_) => metrics.progress_label + metrics.progress_gap + metrics.progress_bar,
         Kind::Time(_) => metrics.text_body,
     }
@@ -110,4 +105,71 @@ pub fn estimate_height<M>(node: &Node<M>, metrics: &LayoutMetrics) -> f32 {
 pub fn frame_height(content: &Content) -> f32 {
     let height = estimate_height(content, &HOST) + 2.0 * HOST.frame_padding_y;
     height.clamp(INLINE_MIN_HEIGHT, INLINE_MAX_HEIGHT)
+}
+
+/// [`estimate_height`] for a node that passed the validator. The two
+/// follow the same rules; a test keeps them equal.
+pub fn estimate_valid_height<I>(node: &ValidNode<I>, metrics: &LayoutMetrics) -> f32 {
+    match &node.kind {
+        ValidKind::Stack {
+            axis,
+            gap,
+            children,
+            ..
+        } => {
+            let heights = children
+                .iter()
+                .map(|child| estimate_valid_height(child, metrics));
+            match axis {
+                Axis::Vertical => {
+                    let gaps = children.len().saturating_sub(1) as f32;
+                    heights.sum::<f32>() + gaps * gap.points()
+                }
+                Axis::Horizontal => heights.fold(0.0, f32::max),
+            }
+        }
+        ValidKind::Divider => metrics.divider,
+        ValidKind::Spacer => 0.0,
+        ValidKind::Text {
+            style, max_lines, ..
+        } => max_lines.unwrap_or(1).max(1) as f32 * metrics.line_height(*style),
+        ValidKind::Icon { size, .. } => match size {
+            IconSize::Small => metrics.icon_small,
+            IconSize::Regular => metrics.icon_regular,
+        },
+        ValidKind::Badge { .. } => metrics.badge,
+        ValidKind::Facts { facts } => facts.len() as f32 * metrics.fact_row,
+        ValidKind::Progress { .. } => {
+            metrics.progress_label + metrics.progress_gap + metrics.progress_bar
+        }
+        ValidKind::Time { .. } => metrics.text_body,
+    }
+}
+
+/// What a room does to an inline's content, by the layout estimate.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Fit {
+    /// The content and the frame's padding.
+    pub natural: f32,
+    /// The height the frame takes: `natural` kept between the minimum
+    /// and the room.
+    pub frame: f32,
+    /// Points of content clipped at the bottom.
+    pub cut: f32,
+    /// Points added to reach the minimum height.
+    pub padded: f32,
+}
+
+/// Report what `room` points of height do to `content`. The estimate
+/// counts a text as `max_lines` lines or one; text that wraps is taller
+/// on screen, so this is an author's rough check, not the host's height.
+pub fn fit(content: &Content, room: f32) -> Fit {
+    let natural = estimate_height(content, &HOST) + 2.0 * HOST.frame_padding_y;
+    let frame = natural.min(room).max(INLINE_MIN_HEIGHT);
+    Fit {
+        natural,
+        frame,
+        cut: (natural - frame).max(0.0),
+        padded: (INLINE_MIN_HEIGHT - natural).max(0.0),
+    }
 }

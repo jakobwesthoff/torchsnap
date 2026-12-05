@@ -151,7 +151,20 @@ fn every_kind_of_the_table_has_a_builder_and_every_encoded_property_is_listed() 
         .child(ui::progress("x").fraction(0.5))
         .child(ui::time(0))
         .into();
-    let wire = all.encode();
+    let mut wire = all.encode();
+    let inline = ui::inline::<Never>("k", "t", ui::text("x")).scored(1);
+    wire.nodes.extend(
+        inline
+            .encode_with(|_| unreachable!("no actions"))
+            .expect("encodes")
+            .nodes,
+    );
+    let rows = [ui::item::<Never>("k", "t").scored(1)];
+    wire.nodes.extend(
+        ui::encode_results(&rows, |_| unreachable!("no actions"))
+            .tree
+            .nodes,
+    );
     for def in KINDS {
         assert!(
             wire.nodes.iter().any(|node| node.kind == def.kind),
