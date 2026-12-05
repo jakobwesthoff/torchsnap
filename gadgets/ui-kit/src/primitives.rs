@@ -409,10 +409,10 @@ impl PrimitiveProps for MarkdownProps {
 // Virtual collections
 // =========================================================
 
-// TODO: the selection, matcher and loading fields of API 0.11's window
-// requests (`initial`, `selected_index`, `matcher`, `loading` and the
-// rest of `CollectionNode`) join the two collections when the host asks
-// for windows of primitive rows, in step 1.4 and 1.6 of the plan.
+// TODO: how a long list's rows arrive by window, and what of API 0.11's
+// window requests (`initial`, `selected_index`, `matcher`, `loading`)
+// the two collections keep, is decided with the switch of the launcher
+// (phase 2 of the plan).
 
 /// The first row of a section, under its header.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

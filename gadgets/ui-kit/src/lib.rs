@@ -11,6 +11,7 @@
 
 mod actions;
 pub mod check;
+mod commands;
 pub mod components;
 mod icon;
 mod primitive;
