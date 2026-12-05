@@ -115,9 +115,10 @@ where
     let handle = cx
         .open_window(scene.size, scene.build)
         .expect("the test window options are valid");
-    // The test window reports a light appearance and the launcher copies
-    // it into the palette when it opens, so the requested appearance is
-    // installed afterwards. `Scene::appearance` is the palette's.
+    // The test window reports a light appearance, which a window that
+    // follows its appearance copies into the palette when it opens, so
+    // the requested appearance is installed afterwards.
+    // `Scene::appearance` is the palette's.
     cx.update(|cx| theme::set_appearance(scene.appearance, cx));
     // The first frame must exist before input arrives: views that react to
     // a notify (the launcher's icon requests) only do so once they have

@@ -887,6 +887,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   enabled without its `disable()` having run.
 - A gadget that does not answer no longer holds up turning it off or
   quitting Torchsnap for 30 seconds or more.
+- The update window and the developer console draw in the system's light
+  or dark appearance and follow it when it changes. Opened from the menu
+  bar after the system switched between light and dark, they could draw
+  in the appearance Torchsnap had seen last.
 
 ## [0.16.0] - 2026-11-06
 

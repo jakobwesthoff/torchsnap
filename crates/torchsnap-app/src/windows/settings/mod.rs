@@ -94,7 +94,6 @@ impl Settings {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        theme::set_appearance(window.appearance(), cx);
         let installs = crate::install::try_model(cx);
         let requests_wait = installs
             .as_ref()
@@ -120,15 +119,12 @@ impl Settings {
         });
         // Gadgets appear and fail while the window is open.
         let on_gadgets = cx.observe(&gadgets, |_, _, cx| cx.notify());
-        let on_appearance = cx.observe_window_appearance(window, |_, window, cx| {
-            theme::set_appearance(window.appearance(), cx);
-        });
         // Focus goes back to the window when the element that held it
         // leaves: Retry turning into a notice, the restart bar going, the
         // install review closing.
         let focus = cx.focus_handle();
         let on_focus_lost = keep_focus(&focus, window, cx);
-        let mut subscriptions = vec![on_settings, on_gadgets, on_appearance, on_focus_lost];
+        let mut subscriptions = vec![on_settings, on_gadgets, on_focus_lost];
         if let Some(installs) = &installs {
             // The Gadgets page lists what installs left pending and the
             // errors of uninstalling.

@@ -827,3 +827,22 @@ fn the_window_carries_the_title_the_registry_lists(cx: &mut TestAppContext) {
         Some(crate::shell::spec::WindowId::Update.title())
     );
 }
+
+// =========================================================
+// The theme
+// =========================================================
+
+#[gpui::test]
+fn the_window_draws_in_the_theme_of_its_own_appearance(cx: &mut TestAppContext) {
+    use torchsnap_ui::theme::{Appearance, Theme};
+
+    let _rig = app(Phase::Idle, cx);
+    // The test window reports Light; the theme was left Dark by an earlier
+    // appearance, as when no other window followed the system since.
+    cx.update(|cx| Theme::sync(gpui::WindowAppearance::Dark, cx));
+    let (_, mut visual) = open(cx);
+    assert_eq!(
+        visual.update(|_, cx| Theme::of(cx).appearance),
+        Appearance::Light
+    );
+}

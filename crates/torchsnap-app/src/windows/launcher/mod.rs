@@ -268,10 +268,6 @@ impl Launcher {
             }
         });
 
-        let appearance = cx.observe_window_appearance(window, |_, window, cx| {
-            theme::set_appearance(window.appearance(), cx);
-        });
-
         // Any key other than a bare modifier clears the footer error. The
         // observer runs after dispatch, so the key that starts a failing
         // action clears the old error before the new one arrives. GPUI
@@ -354,18 +350,12 @@ impl Launcher {
             rendered_since_show: false,
             mascot: None,
             mascot_info: cx.new(|_| MascotInfoOverlay::new()),
-            _subscriptions: vec![
-                input_changed,
-                activation,
-                appearance,
-                keystrokes,
-                content_changed,
-            ]
-            .into_iter()
-            .chain(gadgets_changed)
-            .chain(session_changed)
-            .chain(settings_changed)
-            .collect(),
+            _subscriptions: vec![input_changed, activation, keystrokes, content_changed]
+                .into_iter()
+                .chain(gadgets_changed)
+                .chain(session_changed)
+                .chain(settings_changed)
+                .collect(),
         };
         launcher.refresh_notice(cx);
         launcher.refresh_recovery(cx);

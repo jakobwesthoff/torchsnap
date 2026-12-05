@@ -2713,3 +2713,18 @@ fn the_window_carries_the_title_the_registry_lists(cx: &mut TestAppContext) {
     let titlebar = options.titlebar.expect("a title bar");
     assert_eq!(titlebar.title.as_deref(), Some(WindowId::Console.title()));
 }
+
+// =========================================================
+// The theme
+// =========================================================
+
+#[gpui::test]
+fn the_window_draws_in_the_theme_of_its_own_appearance(cx: &mut TestAppContext) {
+    use torchsnap_ui::theme::{Appearance, Theme};
+
+    // The test window reports Light; the theme was left Dark by an earlier
+    // appearance, as when no other window followed the system since.
+    cx.update(|cx| Theme::sync(gpui::WindowAppearance::Dark, cx));
+    open(&FakeConsole::new(), cx).expect("opens");
+    assert_eq!(cx.update(|cx| Theme::of(cx).appearance), Appearance::Light);
+}

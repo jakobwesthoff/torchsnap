@@ -20,6 +20,7 @@ use torchsnap_core::control::snapshot::LauncherSnapshot;
 use torchsnap_core::error::Chain;
 
 use torchsnap_platform::{MainThreadPlatform, RawWindowHandle, Rect};
+use torchsnap_ui::theme;
 
 use super::fade;
 use super::present;
@@ -285,6 +286,7 @@ fn open_spec<W: WindowSpec>(params: W::Params, cx: &mut App) -> Result<(), Shell
             }
             // Before the first frame, so that frame is already transparent.
             fade::opened::<W>(window, cx);
+            follow_appearance(window, cx);
             cx.new(|cx| W::build(params, window, cx))
         })
         .map_err(|error| ShellError::OpenFailed {
@@ -307,6 +309,17 @@ fn open_spec<W: WindowSpec>(params: W::Params, cx: &mut App) -> Result<(), Shell
         }
         Presentation::Panel => show_panel(handle, platform.as_ref(), FollowUp::Opened, cx),
     }
+}
+
+/// The theme is one for the whole app, so it takes the appearance of each
+/// window as it opens and whenever that window's appearance changes. A
+/// window opened from the menu bar while no other window is shown would
+/// otherwise draw in the appearance the app last saw.
+fn follow_appearance(window: &mut Window, cx: &mut App) {
+    theme::set_appearance(window.appearance(), cx);
+    window
+        .observe_window_appearance(|window, cx| theme::set_appearance(window.appearance(), cx))
+        .detach();
 }
 
 /// A window counts once it is on screen, so a panel that could not be
@@ -1630,6 +1643,20 @@ mod tests {
             assert_eq!(view.reopened, 1);
             assert_eq!(view.section.as_deref(), Some("gadgets"));
         });
+    }
+
+    #[gpui::test]
+    fn an_opened_window_installs_the_theme_of_its_own_appearance(cx: &mut TestAppContext) {
+        use torchsnap_ui::theme::{Appearance, Theme};
+
+        // The test window reports Light, so a theme left at Dark shows that
+        // the open did not read the new window's appearance.
+        cx.update(|cx| {
+            Theme::sync(gpui::WindowAppearance::Dark, cx);
+            register::<Probe>(cx);
+            open(settings("general"), cx).expect("opens");
+        });
+        assert_eq!(cx.update(|cx| Theme::of(cx).appearance), Appearance::Light);
     }
 
     #[gpui::test]
