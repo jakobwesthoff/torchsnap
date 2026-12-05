@@ -1,0 +1,54 @@
+#!/usr/bin/env -S python3 -I
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# =========================================================
+# test-instance-socket: where the control socket of a test instance lives
+#
+# Prints the control socket path of an app started with
+# TORCHSNAP_PROFILE_DIR=<profile> (docs/control-api.md, "Test
+# instances"). The benchmark tools wait on that path before they talk to
+# the instance. The rule is the one of `socket_path` in
+# crates/torchsnap-platform/src/macos/single_instance.rs, kept here once so
+# a change of the app's socket directory is a change of this file only.
+#
+# Usage:
+#   tools/test-instance-socket <absolute profile directory>
+# =========================================================
+
+import os
+import sys
+
+
+def short_hash(data):
+    """FNV-1a, 32 bit, over the bytes of the profile path.
+
+    The app names the socket directory after this hash because
+    `DefaultHasher` gives no promise to agree between two builds.
+    """
+    value = 0x811C9DC5
+    for byte in data:
+        value = ((value ^ byte) * 0x01000193) & 0xFFFFFFFF
+    return value
+
+
+def control_socket(profile, uid):
+    return "/tmp/torchsnap-%d-%08x/control.sock" % (uid, short_hash(os.fsencode(profile)))
+
+
+def main(argv):
+    if len(argv) != 2:
+        print("Usage: test-instance-socket <absolute profile directory>", file=sys.stderr)
+        return 2
+    profile = argv[1]
+    # The app reads the variable as an absolute path.
+    if not os.path.isabs(profile):
+        print(f"test-instance-socket: {profile} is not an absolute path", file=sys.stderr)
+        return 2
+    print(control_socket(profile, os.getuid()))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

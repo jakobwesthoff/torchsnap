@@ -24,11 +24,16 @@
 # latency, and the two builds are comparable only because both
 # answer the same requests.
 #
-# An app that already answers on the control socket is used as is
-# and left running. Otherwise --app is launched (a `.app` bundle
-# through `open`, anything else directly), the control channel is
-# enabled in settings.json if needed, and the app is stopped at
-# the end.
+# Every run starts its own instance of --app as a test instance on a
+# throw-away profile (TORCHSNAP_PROFILE_DIR and TORCHSNAP_TEST_INSTANCE,
+# docs/control-api.md, "Test instances"). It runs next to a Torchsnap in
+# use. The tool signals only the process it started and writes nothing
+# below the real profile; the throw-away profile and the socket
+# directory of the instance are removed when the run ends.
+#
+# A `.app` bundle is started through its executable,
+# `Contents/MacOS/<process name>`, because `open` passes no environment
+# and would hand the start to LaunchServices.
 # =========================================================
 
 import argparse
@@ -36,25 +41,30 @@ import json
 import math
 import os
 import platform
-import signal
+import shutil
 import socket
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import datetime
 
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_APP = os.path.join(PROJECT_DIR, "target/bundle/Torchsnap.app")
-SETTINGS_DIR = os.path.expanduser("~/Library/Application Support/app.torchsnap")
-SETTINGS_FILE = os.path.join(SETTINGS_DIR, "settings.json")
-SOCK_PATH = os.path.join(SETTINGS_DIR, "control.sock")
+SOCKET_TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "test-instance-socket")
+
+# Keeps the instance quiet: no welcome window, no update check.
+PROFILE_SETTINGS = {"welcome.seenRevision": 999, "updates.automaticChecks": False}
 
 DEFAULT_QUERIES = ["Safari", "Terminal", "term", "set"]
 
 # A measurement that has not completed after this long counts as failed
 # and is stored as null, so one hang does not stall the whole run.
 POLL_TIMEOUT_S = 5.0
+
+# The app gets this long to answer after SIGTERM before it is killed.
+STOP_TIMEOUT_S = 10.0
 
 
 def ms_since(start_ns):
@@ -268,61 +278,85 @@ def render_table(results):
 # =========================================================
 
 
-def ensure_control_enabled():
-    os.makedirs(SETTINGS_DIR, exist_ok=True)
-    settings = {}
-    if os.path.exists(SETTINGS_FILE):
-        with open(SETTINGS_FILE, encoding="utf-8") as fh:
-            settings = json.load(fh)
-    if settings.get("controlChannel.enabled") is True:
-        return
-    print("Enabling Control API in settings...", file=sys.stderr)
-    settings["controlChannel.enabled"] = True
-    with open(SETTINGS_FILE + ".tmp", "w", encoding="utf-8") as fh:
-        json.dump(settings, fh)
-    os.replace(SETTINGS_FILE + ".tmp", SETTINGS_FILE)
-
-
-def pgrep(name):
-    out = subprocess.run(
-        ["pgrep", "-x", name], capture_output=True, text=True, check=False
-    )
-    pids = out.stdout.split()
-    return int(pids[0]) if pids else None
-
-
-def launch(app, process_name):
-    """Start the app and return (pid, popen or None)."""
-    ensure_control_enabled()
+def app_executable(app, process_name):
+    """The file to run for --app: a bundle's executable, or the file itself."""
     if os.path.isdir(app) and app.endswith(".app"):
-        subprocess.run(["open", app], check=True)
-        for _ in range(30):
-            pid = pgrep(process_name)
-            if pid:
-                return pid, None
-            time.sleep(0.2)
-        raise SystemExit(f"Error: {process_name} did not start within 6 seconds.")
-    proc = subprocess.Popen(
-        [app], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-    )
-    return proc.pid, proc
+        return os.path.join(app, "Contents", "MacOS", process_name)
+    return app
 
 
-def wait_for_control(control):
-    for _ in range(50):
-        if os.path.exists(SOCK_PATH) and control.is_ready():
+class Instance:
+    """One test instance on a throw-away profile.
+
+    `stop` is safe to call at any point of `start`, so the profile and the
+    process never outlive a failed or interrupted run.
+    """
+
+    def __init__(self, executable):
+        self.executable = executable
+        self.profile = None
+        self.socket = None
+        self.proc = None
+        self.log_path = None
+
+    def start(self):
+        self.profile = tempfile.mkdtemp(prefix="ts-bench.", dir="/tmp")
+        data_dir = os.path.join(self.profile, "data", "app.torchsnap")
+        os.makedirs(data_dir)
+        with open(os.path.join(data_dir, "settings.json"), "w", encoding="utf-8") as fh:
+            json.dump(PROFILE_SETTINGS, fh)
+        self.socket = subprocess.run(
+            [SOCKET_TOOL, self.profile], capture_output=True, text=True, check=True
+        ).stdout.strip()
+        self.log_path = os.path.join(self.profile, "app.log")
+        env = dict(os.environ, TORCHSNAP_PROFILE_DIR=self.profile, TORCHSNAP_TEST_INSTANCE="1")
+        with open(self.log_path, "wb") as log:
+            self.proc = subprocess.Popen(
+                [self.executable], env=env, stdout=log, stderr=subprocess.STDOUT
+            )
+
+    def log(self):
+        try:
+            with open(self.log_path, encoding="utf-8", errors="replace") as fh:
+                return fh.read().strip()
+        except (OSError, TypeError):
+            return ""
+
+    def stop(self):
+        # Only the process this object started is ever signalled.
+        if self.proc is not None:
+            if self.proc.poll() is None:
+                self.proc.terminate()
+                try:
+                    self.proc.wait(timeout=STOP_TIMEOUT_S)
+                except subprocess.TimeoutExpired:
+                    self.proc.kill()
+                    self.proc.wait()
+            self.proc = None
+        if self.socket is not None:
+            shutil.rmtree(os.path.dirname(self.socket), ignore_errors=True)
+            self.socket = None
+        if self.profile is not None:
+            shutil.rmtree(self.profile, ignore_errors=True)
+            self.profile = None
+
+
+def wait_for_control(control, instance, timeout_s):
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        code = instance.proc.poll()
+        if code is not None:
+            raise SystemExit(
+                f"Error: the app exited with status {code} before the control "
+                f"socket answered. Its output:\n{instance.log()}"
+            )
+        if os.path.exists(control.path) and control.is_ready():
             return
         time.sleep(0.2)
-    raise SystemExit("Error: Control API did not become ready within 10 seconds.")
-
-
-def stop(pid, proc):
-    try:
-        os.kill(pid, signal.SIGTERM)
-    except ProcessLookupError:
-        return
-    if proc is not None:
-        proc.wait()
+    raise SystemExit(
+        f"Error: the control socket {control.path} did not become ready within "
+        f"{timeout_s:g} seconds."
+    )
 
 
 # =========================================================
@@ -330,56 +364,53 @@ def stop(pid, proc):
 # =========================================================
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(
-        description="Measure show and query latency through the control channel."
+        description="Measure show and query latency through the control channel "
+                    "of an instance it starts on a throw-away profile."
     )
     parser.add_argument("-n", "--reps", type=int, default=20,
                         help="repetitions per measurement [default: 20]")
     parser.add_argument("--warmup", type=int, default=2,
                         help="uncounted warm-up repetitions [default: 2]")
     parser.add_argument("--process-name", default="torchsnap",
-                        help="executable name of the app [default: torchsnap]")
+                        help="executable name of the app, also the file below "
+                             "Contents/MacOS of a bundle [default: torchsnap]")
     parser.add_argument("--app", default=DEFAULT_APP,
-                        help="app to launch when none runs: a .app bundle "
-                             "or an executable [default: release bundle]")
+                        help="app to start: a .app bundle or an executable "
+                             "[default: release bundle]")
     parser.add_argument("--query", action="append", dest="queries",
                         help="query to measure, repeatable "
                              f"[default: {', '.join(DEFAULT_QUERIES)}]")
     parser.add_argument("--settle-ms", type=int, default=300,
                         help="pause after dismiss and show [default: 300]")
+    parser.add_argument("--start-timeout", type=float, default=10.0,
+                        help="seconds the app gets to answer on its control "
+                             "socket [default: 10]")
     parser.add_argument("--json", dest="json_path",
                         help="raw values file [default: bench-speed-<time>.json]")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     queries = args.queries or DEFAULT_QUERIES
     json_path = args.json_path or datetime.now().strftime("bench-speed-%Y%m%d-%H%M%S.json")
-    control = Control(SOCK_PATH)
 
-    pid, proc, launched = None, None, False
-    if control.is_ready():
-        print(f"Using the running app on {SOCK_PATH}.", file=sys.stderr)
-    else:
-        if pgrep(args.process_name):
-            raise SystemExit(
-                f"Error: {args.process_name} runs but the control socket does not answer."
-            )
-        print(f"Launching {args.process_name}...", file=sys.stderr)
-        pid, proc = launch(args.app, args.process_name)
-        launched = True
-        wait_for_control(control)
-
+    instance = Instance(app_executable(args.app, args.process_name))
     try:
-        results = run_scenario(
-            control, args.reps, queries, args.warmup, args.settle_ms / 1000
-        )
-    finally:
+        print(f"Starting {args.process_name} on a throw-away profile...", file=sys.stderr)
+        instance.start()
+        control = Control(instance.socket)
+        wait_for_control(control, instance, args.start_timeout)
         try:
-            control.call("dismiss")
-        except ControlError:
-            pass
-        if launched:
-            stop(pid, proc)
+            results = run_scenario(
+                control, args.reps, queries, args.warmup, args.settle_ms / 1000
+            )
+        finally:
+            try:
+                control.call("dismiss")
+            except ControlError:
+                pass
+    finally:
+        instance.stop()
 
     print(f"bench-speed: {args.process_name}, {args.reps} repetitions, "
           f"{args.warmup} warm-up, queries {queries}")
@@ -390,7 +421,7 @@ def main():
             {
                 "date": datetime.now().isoformat(timespec="seconds"),
                 "process_name": args.process_name,
-                "app": args.app if launched else None,
+                "app": args.app,
                 "host": platform.platform(),
                 "reps": args.reps,
                 "warmup": args.warmup,
