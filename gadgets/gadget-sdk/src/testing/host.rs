@@ -27,6 +27,14 @@ use super::state::{self, Opened, Permissions};
 // is answered with its refusal instead. A thread that loaded no
 // manifest has no grants to hold the calls against: nothing is limited.
 
+/// What `start_command` refuses with when the manifest declares no command
+/// rule, as in `host/requests.rs` of `torchsnap-core`.
+const NO_RULES: &str = "no `[[permissions.command]]` rules declared";
+
+/// What `start_http` refuses with when the manifest declares no origin, as
+/// in `host/requests.rs` of `torchsnap-core`.
+const NO_ORIGINS: &str = "gadget manifest declares no permissions.http origins";
+
 /// What a service says when the manifest does not declare it.
 fn not_declared(grant: &str) -> String {
     format!("gadget manifest does not declare permissions.{grant}")
@@ -278,26 +286,27 @@ pub mod opener {
 pub mod http {
     pub use crate::torchsnap::host::http_types::HttpError;
 
-    use super::not_declared;
+    use super::NO_ORIGINS;
 
     /// The host's origin check: a request goes out only to an origin of
-    /// `[permissions.http] origins`, or to any with `*`.
-    pub(super) fn permitted(url: &str) -> Result<(), HttpError> {
+    /// `[permissions.http] origins`, or to any with `*`. A refusal carries
+    /// the text of `start_http` in `host/requests.rs` of `torchsnap-core`.
+    pub(super) fn permitted(url: &str) -> Result<(), String> {
         let origins = match super::limited(|p| p.http.clone()) {
             None => return Ok(()),
-            Some(None) => return Err(HttpError::PermissionDenied(not_declared("http"))),
+            Some(None) => return Err(NO_ORIGINS.to_owned()),
             Some(Some(origins)) => origins,
         };
         if origins.iter().any(|origin| origin == "*") {
             return Ok(());
         }
         let parsed = url::Url::parse(url)
-            .map_err(|source| HttpError::InvalidUrl(format!("could not parse URL: {source}")))?;
+            .map_err(|source| format!("could not parse URL: {source}"))?;
         let origin = parsed.origin().ascii_serialization();
         if origins.contains(&origin) {
             Ok(())
         } else {
-            Err(HttpError::PermissionDenied(origin))
+            Err(origin)
         }
     }
 }
@@ -312,7 +321,7 @@ pub mod requests {
     use crate::torchsnap::host::website_metadata::{LookupResult, WebsiteMetadataError};
 
     use super::super::state::{Held, StartedRequest};
-    use super::{not_declared, not_enabled, state};
+    use super::{NO_RULES, not_declared, not_enabled, state};
 
     /// Mint an id for `request` and remember it.
     fn start(request: StartedRequest) -> RequestId {
@@ -325,14 +334,14 @@ pub mod requests {
     }
 
     pub fn start_http(request: &HttpRequest) -> Result<RequestId, String> {
-        super::http::permitted(&request.url).map_err(|error| format!("{error:?}"))?;
+        super::http::permitted(&request.url)?;
         state::with(|s| s.http_requests.push(request.clone()));
         Ok(start(StartedRequest::Http(request.clone())))
     }
 
     pub fn start_command(binary: &str, options: &CommandOptions) -> Result<RequestId, String> {
         if super::limited(|p| p.command) == Some(false) {
-            return Err(not_declared("command"));
+            return Err(NO_RULES.to_owned());
         }
         Ok(start(StartedRequest::Command {
             binary: binary.to_owned(),

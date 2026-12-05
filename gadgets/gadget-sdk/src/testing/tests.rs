@@ -524,18 +524,14 @@ fn http_reaches_only_the_origins_the_manifest_lists() {
         .expect("the origin is granted");
     let refused = requests::start_http(&request("https://example.com/x"))
         .expect_err("the origin is not listed");
-    assert_eq!(
-        refused,
-        r#"HttpError::PermissionDenied("https://example.com")"#
-    );
+    // The refusals carry the text of the host (`host/requests.rs` in
+    // `torchsnap-core`), which a gadget shows or matches on.
+    assert_eq!(refused, "https://example.com");
     let other_scheme = requests::start_http(&request("http://duckduckgo.com/"))
         .expect_err("another scheme is another origin");
-    assert_eq!(
-        other_scheme,
-        r#"HttpError::PermissionDenied("http://duckduckgo.com")"#
-    );
+    assert_eq!(other_scheme, "http://duckduckgo.com");
     let invalid = requests::start_http(&request("::")).expect_err("not a URL");
-    assert!(invalid.starts_with("HttpError::InvalidUrl("), "{invalid}");
+    assert_eq!(invalid, "could not parse URL: relative URL without a base");
     assert_eq!(
         fakes.http_urls(),
         ["https://duckduckgo.com/bang.js"],
@@ -622,10 +618,10 @@ fn a_manifest_without_permissions_denies_every_service() {
         opener::open_url("https://example.com"),
         Err(OpenerError::PermissionDenied(_))
     ));
-    assert!(
-        requests::start_http(&request("https://example.com"))
-            .expect_err("no grant")
-            .starts_with("HttpError::PermissionDenied(")
+    // The texts of `host/requests.rs` in `torchsnap-core`.
+    assert_eq!(
+        requests::start_http(&request("https://example.com")).expect_err("no grant"),
+        "gadget manifest declares no permissions.http origins"
     );
     assert!(matches!(
         filesystem::read_file("/tree/a"),
@@ -634,7 +630,7 @@ fn a_manifest_without_permissions_denies_every_service() {
     assert!(!filesystem::file_exists("/tree/a"));
     assert_eq!(
         requests::start_command("osascript", &command_options()).expect_err("no rules"),
-        "gadget manifest does not declare permissions.command"
+        "no `[[permissions.command]]` rules declared"
     );
     assert!(settings::get::<String>("k").is_none());
     assert!(!frecency::is_enabled());
