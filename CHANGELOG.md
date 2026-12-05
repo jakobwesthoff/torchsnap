@@ -44,13 +44,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   selection. Up, Down, Page Up, Page Down, Home and End move it, `s`
   shows only the selected record's source, `o` only its operation and
   `c` copies its line with a "Copied" confirmation. The selected row is
-  marked and shows its Copy button.
+  marked and shows a copy icon at the end of its first line, which
+  copies the line and turns into a check mark for a moment.
+  After the list was scrolled so that the selection is out of view, the
+  first Up, Down, PgUp or PgDn only scrolls it back and the next press
+  moves it. PgUp and PgDn move by the rows in view.
 - A strip under the GPUI developer console list shows its keys as key
-  caps with a label each: Up and Down, Page Up and Page Down, Home and
-  End, Command K to clear and Command F to filter. While a record is
+  caps with a label each: Up and Down, PgUp and PgDn, Home and End,
+  Command K to clear and Command F to filter. While a record is
   selected it adds `s`, `o` and `c`. The strip and the key bindings come
   from one table, and screen readers read each hint as "Command K,
   Clear".
+- The level filter pills of the GPUI developer console carry their
+  level's colour: a dot, the border and the fill are red for Error,
+  amber for Warn, blue for Info and grey for Debug and Trace, the same
+  colours the rows use. The label stays in the normal text colour so it
+  reads in both appearances, and an off pill keeps a dimmed dot.
+- The time, level, source and host columns of the GPUI developer
+  console are as wide as what they hold, measured in the row's font, so
+  a time such as `23:59:59.999` stays on one line and a long gadget name
+  shows in full. The selected row keeps its height while it shows its Copy
+  button.
+- A record of the GPUI developer console wraps inside its message
+  column: a long message breaks at spaces, and every field (`key=value`)
+  is an item of its own that wraps in turn and breaks a long value, such
+  as a path, inside the word. The fields are always shown. The operation
+  number (`#5`) sits on the record's first line next to the duration.
+- A header above the GPUI developer console's list names its columns
+  (Time, Level, Source, Message). Dragging the right edge of Source
+  changes its width for every record, up to 40 % of the window, and a
+  double click on that edge fits it to the longest source name again. The
+  width lasts while the window is open.
 - Debug builds of the GPUI app write gadget log records of level info
   and above to stderr as `torchsnap WARN gadget:<id>: <message>`, also
   while the developer console is off. Nothing is collected for the

@@ -395,16 +395,33 @@ fn the_list_is_one_tab_stop_and_the_arrow_keys_select_in_it(cx: &mut TestAppCont
     assert_eq!(selected(handle, visual), Some(3));
 }
 
+fn rows_in_view(handle: WindowHandle<ConsoleWindow>, visual: &mut VisualTestContext) -> usize {
+    handle
+        .read_with(visual, |window, cx| window.list.read(cx).rows_in_view())
+        .expect("alive")
+        .expect("the list was laid out")
+}
+
 #[gpui::test]
-fn page_keys_move_by_a_page(cx: &mut TestAppContext) {
+fn page_keys_move_by_the_rows_in_view(cx: &mut TestAppContext) {
     let fake = FakeConsole::new();
     open(&fake, cx).expect("opens");
     let (handle, visual) = window(cx);
-    feed(&fake, 1, 40, visual);
+    feed(&fake, 1, 200, visual);
     focus_list(handle, visual);
 
-    visual.simulate_keystrokes("home pagedown");
-    assert_eq!(selected(handle, visual), Some(1 + model::PAGE_ROWS as u64));
+    visual.simulate_keystrokes("home");
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+    let page = rows_in_view(handle, visual);
+    assert_ne!(
+        page,
+        model::PAGE_ROWS,
+        "the fixed page is not the one in view"
+    );
+
+    visual.simulate_keystrokes("pagedown");
+    assert_eq!(selected(handle, visual), Some(1 + page as u64));
     visual.simulate_keystrokes("pageup");
     assert_eq!(selected(handle, visual), Some(1));
 }
@@ -751,4 +768,639 @@ fn the_strip_keeps_its_height_when_the_record_hints_appear(cx: &mut TestAppConte
     let after = visual.debug_bounds("console-hints").expect("the strip");
     assert_eq!(before.size.height, after.size.height);
     assert_eq!(before.bottom(), after.bottom());
+}
+
+#[gpui::test]
+fn each_level_pill_is_drawn_in_its_levels_colour(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    visual.run_until_parked();
+
+    let palette = visual.update(|_, cx| torchsnap_ui::theme::palette(cx));
+    let shown = |visual: &mut VisualTestContext, level: Level| {
+        handle
+            .read_with(visual, |window, cx| {
+                window.model.read(cx).view().level_shown(level)
+            })
+            .expect("alive")
+    };
+    let dots: Vec<_> = visual.update(|window, _| {
+        let scale = window.scale_factor();
+        window
+            .painted_quads()
+            .into_iter()
+            .filter(|quad| quad.bounds.size.width.0 == FilterPill::DOT * scale)
+            .filter_map(|quad| quad.background.as_solid())
+            .collect()
+    });
+
+    for level in [
+        Level::Error,
+        Level::Warn,
+        Level::Info,
+        Level::Debug,
+        Level::Trace,
+    ] {
+        // A pill that is off keeps its dot, dimmed.
+        let colour = rows::level_color(&palette, level);
+        let expected = if shown(visual, level) {
+            colour
+        } else {
+            colour.opacity(0.4)
+        };
+        assert!(
+            dots.contains(&expected),
+            "no dot in the colour of {level:?}; the dots are {dots:?}"
+        );
+    }
+}
+
+// =========================================================
+// Content-sized columns
+// =========================================================
+
+/// The instant `23:59:59.999` after the epoch, which reads the same in a
+/// window opened with a UTC clock zone.
+fn last_millisecond_of_the_day() -> std::time::SystemTime {
+    std::time::UNIX_EPOCH + Duration::from_millis(24 * 3600 * 1000 - 1)
+}
+
+fn utc() -> ClockZone {
+    ClockZone::Fixed(chrono::FixedOffset::east_opt(0).expect("zero is an offset"))
+}
+
+fn open_in_utc(fake: &Arc<FakeConsole>, cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_global(utc()));
+    open(fake, cx).expect("opens");
+}
+
+fn timed(seq: u64, gadget: Option<&str>) -> Arc<Record> {
+    let mut record = Record::new(
+        Level::Error,
+        torchsnap_core::console::Origin::Host,
+        "test",
+        format!("record {seq}"),
+    );
+    record.seq = seq;
+    record.time = last_millisecond_of_the_day();
+    record.gadget = gadget.map(str::to_owned);
+    Arc::new(record)
+}
+
+fn cell(visual: &mut VisualTestContext, name: &str, seq: u64) -> gpui::Bounds<gpui::Pixels> {
+    let selector: &'static str = Box::leak(format!("{name}-{seq}").into_boxed_str());
+    visual
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} was laid out"))
+}
+
+#[gpui::test]
+fn the_widest_clock_fits_on_one_line_at_any_scale(cx: &mut TestAppContext) {
+    for scale in [1.0, 1.5, 2.0] {
+        let fake = FakeConsole::new();
+        open_in_utc(&fake, cx);
+        let (_, visual) = window(cx);
+        visual.simulate_scale_factor_change(scale);
+        fake.send(vec![timed(1, None)], 0);
+        visual.run_until_parked();
+        visual.update(|window, _| window.refresh());
+        visual.run_until_parked();
+
+        let time = cell(visual, "console-time", 1);
+        assert_eq!(
+            f32::from(time.size.height),
+            16.0,
+            "the clock wrapped to a second line at scale {scale}: {time:?}"
+        );
+        cx.update(|cx| registry::force_close(WindowId::Console, cx));
+        cx.run_until_parked();
+    }
+}
+
+#[gpui::test]
+fn a_long_source_name_is_not_cut_off(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open_in_utc(&fake, cx);
+    let (_, visual) = window(cx);
+    let name = "a-gadget-with-a-rather-long-identifier";
+    fake.send(vec![timed(1, Some(name))], 0);
+    visual.run_until_parked();
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+
+    let source = cell(visual, "console-source", 1);
+    let needed = visual.update(|window, _| {
+        torchsnap_ui::scroll::columns::widest(
+            window,
+            &gpui::font(torchsnap_ui::assets::MONO_FONT_FAMILY),
+            gpui::px(rows::ROW_TEXT_SIZE),
+            &[name.into()],
+        )
+    });
+    assert!(
+        source.size.width >= needed,
+        "{:?} is narrower than the name, {needed:?}",
+        source.size.width
+    );
+}
+
+#[gpui::test]
+fn the_cells_of_every_row_line_up(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open_in_utc(&fake, cx);
+    let (_, visual) = window(cx);
+    fake.send(vec![timed(1, None), timed(2, Some("clipboard"))], 0);
+    visual.run_until_parked();
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+
+    for name in ["console-time", "console-level", "console-source"] {
+        let (first, second) = (cell(visual, name, 1), cell(visual, name, 2));
+        assert_eq!(
+            first.left(),
+            second.left(),
+            "{name} starts in the same place"
+        );
+        assert_eq!(
+            first.size.width, second.size.width,
+            "{name} has the same width"
+        );
+    }
+}
+
+#[gpui::test]
+fn the_time_column_is_as_wide_as_the_widest_clock_measures(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open_in_utc(&fake, cx);
+    let (_, visual) = window(cx);
+    fake.send(vec![timed(1, None)], 0);
+    visual.run_until_parked();
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+
+    let clocks: Vec<gpui::SharedString> = (0..10)
+        .map(|digit| {
+            format!("{digit}{digit}:{digit}{digit}:{digit}{digit}.{digit}{digit}{digit}").into()
+        })
+        .collect();
+    let measured = visual.update(|window, _| {
+        torchsnap_ui::scroll::columns::widest(
+            window,
+            &gpui::font(torchsnap_ui::assets::MONO_FONT_FAMILY),
+            gpui::px(rows::ROW_TEXT_SIZE),
+            &clocks,
+        )
+    });
+    assert_eq!(cell(visual, "console-time", 1).size.width, measured);
+}
+
+#[gpui::test]
+fn showing_the_copy_button_does_not_change_the_height_of_the_row(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open_in_utc(&fake, cx);
+    let (handle, visual) = window(cx);
+    fake.send(vec![timed(1, None), timed(2, None)], 0);
+    visual.run_until_parked();
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+    let plain = cell(visual, "console-row", 1).size.height;
+    assert_eq!(f32::from(plain), 24.0, "one line of 16 px and the padding");
+
+    focus_list(handle, visual);
+    visual.simulate_keystrokes("down");
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+
+    assert_eq!(selected(handle, visual), Some(1));
+    assert_eq!(
+        cell(visual, "console-row", 1).size.height,
+        plain,
+        "the selected row shows its copy button"
+    );
+}
+
+// =========================================================
+// Wrapping inside the message column
+// =========================================================
+
+/// A path of 300 characters with no space in it: no break point but the
+/// middle of a word.
+fn long_path() -> String {
+    format!("/Users/someone/{}", "directory/".repeat(30))
+}
+
+fn rich(seq: u64) -> Arc<Record> {
+    use torchsnap_core::console::Value;
+    let mut record = Record::new(
+        Level::Info,
+        torchsnap_core::console::Origin::Host,
+        "test",
+        format!(
+            "a long message that has to wrap because it is longer than the message column is wide, record {seq}, and then some more words to be sure"
+        ),
+    );
+    record.seq = seq;
+    record.time = last_millisecond_of_the_day();
+    record.fields = vec![
+        ("version".into(), Value::Text("0.1.0".into())),
+        ("path".into(), Value::Text(long_path())),
+    ];
+    record.op = Some(5);
+    record.duration = Some(Duration::from_millis(38));
+    Arc::new(record)
+}
+
+/// The console showing `rich` rows in a window of the given width, with the
+/// first row selected so that its copy slot has a button.
+fn console_with_rich_rows(
+    cx: &mut TestAppContext,
+    width: f32,
+) -> (WindowHandle<ConsoleWindow>, &mut VisualTestContext) {
+    let fake = FakeConsole::new();
+    open_in_utc(&fake, cx);
+    let (handle, visual) = window(cx);
+    visual.simulate_resize(gpui::size(gpui::px(width), gpui::px(500.)));
+    fake.send(vec![rich(1), rich(2)], 0);
+    visual.run_until_parked();
+    focus_list(handle, visual);
+    visual.simulate_keystrokes("down");
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+    (handle, visual)
+}
+
+#[gpui::test]
+fn the_fields_wrap_inside_the_list_instead_of_running_past_its_edge(cx: &mut TestAppContext) {
+    let (_, visual) = console_with_rich_rows(cx, 700.0);
+    let list = visual.debug_bounds("console-list").expect("the list");
+    let fields = cell(visual, "console-fields", 1);
+    assert!(
+        fields.right() <= list.right(),
+        "the fields end at {:?}, past the list's edge at {:?}",
+        fields.right(),
+        list.right()
+    );
+}
+
+#[gpui::test]
+fn the_copy_slot_never_overlaps_the_fields(cx: &mut TestAppContext) {
+    let (_, visual) = console_with_rich_rows(cx, 700.0);
+    let fields = cell(visual, "console-fields", 1);
+    let slot = cell(visual, "console-copy-slot", 1);
+    assert!(
+        slot.bottom() <= fields.top(),
+        "the fields start at {:?}, the copy slot ends at {:?}",
+        fields.top(),
+        slot.bottom()
+    );
+}
+
+#[gpui::test]
+fn every_field_is_an_item_of_its_own_that_wraps_a_long_value_inside_the_word(
+    cx: &mut TestAppContext,
+) {
+    let (_, visual) = console_with_rich_rows(cx, 700.0);
+    let list = visual.debug_bounds("console-list").expect("the list");
+    let version = cell(visual, "console-field-version", 1);
+    let path = cell(visual, "console-field-path", 1);
+    assert_eq!(
+        f32::from(version.size.height),
+        16.0,
+        "a short field is one line"
+    );
+    assert!(
+        path.right() <= list.right(),
+        "the path item stays inside the list"
+    );
+    assert!(
+        path.size.height >= gpui::px(32.),
+        "a 300 character value wraps to several lines: {:?}",
+        path.size
+    );
+}
+
+#[gpui::test]
+fn a_long_message_wraps_inside_its_column_and_the_operation_stays_on_its_line(
+    cx: &mut TestAppContext,
+) {
+    let (_, visual) = console_with_rich_rows(cx, 700.0);
+    let list = visual.debug_bounds("console-list").expect("the list");
+    let message = cell(visual, "console-message", 1);
+    let op = cell(visual, "console-op", 1);
+    assert!(message.right() <= list.right());
+    assert!(
+        message.size.height >= gpui::px(32.),
+        "the message wraps: {message:?}"
+    );
+    assert_eq!(
+        message.top(),
+        op.top(),
+        "the operation shares the message's first line, it is not a line of its own"
+    );
+}
+
+#[gpui::test]
+fn the_copy_action_is_an_icon_in_a_slot_after_the_message(cx: &mut TestAppContext) {
+    let (_, visual) = console_with_rich_rows(cx, 700.0);
+    let message = cell(visual, "console-message", 1);
+    let op = cell(visual, "console-op", 1);
+    let slot = cell(visual, "console-copy-slot", 1);
+    let button = visual
+        .debug_bounds("copy-idle")
+        .expect("the copy button of the selected row");
+
+    assert_eq!(
+        f32::from(button.size.width),
+        24.0,
+        "an icon button is a square, a text button is wider: {button:?}"
+    );
+    assert!(
+        message.right() <= slot.left(),
+        "the slot is clear of the message"
+    );
+    assert!(op.right() <= slot.left(), "and of the operation");
+    assert_eq!(slot.top(), message.top(), "the slot sits on the first line");
+    assert!(
+        button.center().x >= slot.left() && button.center().x <= slot.right(),
+        "the button is in its slot"
+    );
+}
+
+#[gpui::test]
+fn the_copy_button_is_still_named_copy_and_copies_the_line(cx: &mut TestAppContext) {
+    let (handle, visual) = console_with_rich_rows(cx, 700.0);
+    let button = visual.debug_bounds("copy-idle").expect("the copy button");
+    visual.simulate_click(button.center(), gpui::Modifiers::default());
+    visual.run_until_parked();
+
+    let copied = visual.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()));
+    let expected = handle
+        .read_with(visual, |window, cx| {
+            View::copy_line(&window.model.read(cx).selected_record().expect("selected"))
+        })
+        .expect("alive");
+    assert_eq!(copied.as_deref(), Some(expected.as_str()));
+    assert!(
+        visual.debug_bounds("copy-copied").is_some(),
+        "the confirmation shows"
+    );
+}
+
+// =========================================================
+// The column header
+// =========================================================
+
+fn drag_source_handle_by(visual: &mut VisualTestContext, dx: f32) {
+    let start = visual
+        .debug_bounds("column-handle-source")
+        .expect("the source handle of the header")
+        .center();
+    let mods = gpui::Modifiers::default();
+    visual.simulate_mouse_down(start, gpui::MouseButton::Left, mods);
+    // GPUI starts a drag once the pointer left the press by a few points.
+    for step in [dx / 2.0, dx] {
+        visual.simulate_mouse_move(
+            gpui::point(start.x + gpui::px(step), start.y),
+            gpui::MouseButton::Left,
+            mods,
+        );
+    }
+    visual.simulate_mouse_up(
+        gpui::point(start.x + gpui::px(dx), start.y),
+        gpui::MouseButton::Left,
+        mods,
+    );
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+}
+
+fn source_width(visual: &mut VisualTestContext) -> f32 {
+    f32::from(cell(visual, "console-source", 1).size.width)
+}
+
+#[gpui::test]
+fn the_header_handle_sits_in_the_gap_after_the_source_cells_of_the_rows(cx: &mut TestAppContext) {
+    let (_, visual) = console_with_rich_rows(cx, 700.0);
+    let source = cell(visual, "console-source", 1);
+    let handle = visual
+        .debug_bounds("column-handle-source")
+        .expect("the header has a handle on the source column");
+    let gap = f32::from(rows::INSETS.gap);
+    assert!(
+        (f32::from(handle.center().x) - (f32::from(source.right()) + gap / 2.0)).abs() < 0.6,
+        "the handle at {:?} and the source cells ending at {:?} line up",
+        handle.center().x,
+        source.right()
+    );
+}
+
+#[gpui::test]
+fn dragging_the_source_handle_resizes_the_source_cell_of_every_row(cx: &mut TestAppContext) {
+    let (_, visual) = console_with_rich_rows(cx, 900.0);
+    let before = source_width(visual);
+    drag_source_handle_by(visual, 40.0);
+    assert_eq!(source_width(visual), before + 40.0);
+    assert_eq!(
+        f32::from(cell(visual, "console-source", 2).size.width),
+        before + 40.0,
+        "every row follows"
+    );
+}
+
+#[gpui::test]
+fn a_wider_source_column_leaves_the_message_less_room_and_the_rows_lay_out_again(
+    cx: &mut TestAppContext,
+) {
+    let (_, visual) = console_with_rich_rows(cx, 900.0);
+    let before = f32::from(cell(visual, "console-message", 1).size.width);
+    drag_source_handle_by(visual, 60.0);
+    assert_eq!(
+        f32::from(cell(visual, "console-message", 1).size.width),
+        before - 60.0
+    );
+}
+
+#[gpui::test]
+fn a_double_click_on_the_handle_returns_the_column_to_its_content_width(cx: &mut TestAppContext) {
+    let (_, visual) = console_with_rich_rows(cx, 900.0);
+    let measured = source_width(visual);
+    drag_source_handle_by(visual, 40.0);
+    let at = visual
+        .debug_bounds("column-handle-source")
+        .expect("the handle")
+        .center();
+    for clicks in [1, 2] {
+        visual.simulate_event(gpui::MouseDownEvent {
+            position: at,
+            modifiers: gpui::Modifiers::default(),
+            button: gpui::MouseButton::Left,
+            click_count: clicks,
+            first_mouse: false,
+        });
+    }
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+    assert_eq!(source_width(visual), measured);
+}
+
+#[gpui::test]
+fn narrowing_the_window_keeps_a_dragged_width_inside_the_limit(cx: &mut TestAppContext) {
+    let (_, visual) = console_with_rich_rows(cx, 900.0);
+    drag_source_handle_by(visual, 400.0);
+    visual.simulate_resize(gpui::size(gpui::px(700.), gpui::px(500.)));
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+    // The list follows the tail, so the second row is the one in view.
+    let width = f32::from(cell(visual, "console-source", 2).size.width);
+    assert!(
+        width <= 700.0 * 0.4 + 0.01,
+        "{width} is wider than the source column may be in 700"
+    );
+}
+
+#[gpui::test]
+fn frames_without_input_do_not_lay_the_rows_out_again(cx: &mut TestAppContext) {
+    let (handle, visual) = console_with_rich_rows(cx, 900.0);
+    let revisions = |visual: &mut VisualTestContext| {
+        handle
+            .read_with(visual, |window, cx| {
+                (window.applied_revision, window.columns.read(cx).revision())
+            })
+            .expect("alive")
+    };
+    let settled = revisions(visual);
+    for _ in 0..3 {
+        visual.update(|window, _| window.refresh());
+        visual.run_until_parked();
+    }
+    assert_eq!(revisions(visual), settled);
+    assert_eq!(settled.0, settled.1, "the list saw the latest widths");
+}
+
+#[gpui::test]
+fn dragging_the_handle_over_a_long_buffer_builds_only_rows_near_the_viewport(
+    cx: &mut TestAppContext,
+) {
+    let fake = FakeConsole::new();
+    open_in_utc(&fake, cx);
+    let (_, visual) = window(cx);
+    let records = (1..=10_000).map(rich).collect();
+    fake.send(records, 0);
+    visual.run_until_parked();
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+
+    let before = rows::ROWS_BUILT.with(std::cell::Cell::get);
+    let start = visual
+        .debug_bounds("column-handle-source")
+        .expect("the handle")
+        .center();
+    let mods = gpui::Modifiers::default();
+    visual.simulate_mouse_down(start, gpui::MouseButton::Left, mods);
+    for step in 1..=20 {
+        visual.simulate_mouse_move(
+            gpui::point(start.x + gpui::px(step as f32 * 3.0), start.y),
+            gpui::MouseButton::Left,
+            mods,
+        );
+        visual.update(|window, _| window.refresh());
+        visual.run_until_parked();
+    }
+    let built = rows::ROWS_BUILT.with(std::cell::Cell::get) - before;
+    assert!(
+        built < 20 * 200,
+        "{built} rows were built for 20 drag steps over 10,000 records"
+    );
+}
+
+// =========================================================
+// Revealing a selection that scrolled out of view
+// =========================================================
+
+fn wheel(visual: &mut VisualTestContext, dy: f32) {
+    let list = visual.debug_bounds("console-list").expect("the list");
+    visual.simulate_event(gpui::ScrollEvent {
+        position: list.center(),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(dy))),
+        ..Default::default()
+    });
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+}
+
+/// 300 records with the first one selected and the list scrolled to the
+/// end, so that the selection is out of view.
+fn selection_scrolled_away(
+    cx: &mut TestAppContext,
+) -> (WindowHandle<ConsoleWindow>, &mut VisualTestContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    feed(&fake, 1, 300, visual);
+    visual.update(|window, _| window.refresh());
+    focus_list(handle, visual);
+    visual.simulate_keystrokes("home");
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+    assert_eq!(selected(handle, visual), Some(1));
+    wheel(visual, -100_000.0);
+    assert!(
+        !row_in_view(visual, 1),
+        "the wheel took the selection out of view"
+    );
+    (handle, visual)
+}
+
+#[gpui::test]
+fn down_brings_a_scrolled_away_selection_into_view_before_it_moves(cx: &mut TestAppContext) {
+    let (handle, visual) = selection_scrolled_away(cx);
+
+    visual.simulate_keystrokes("down");
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+    assert_eq!(
+        selected(handle, visual),
+        Some(1),
+        "the first press only reveals"
+    );
+    assert!(row_in_view(visual, 1));
+
+    visual.simulate_keystrokes("down");
+    assert_eq!(selected(handle, visual), Some(2), "the second press moves");
+}
+
+#[gpui::test]
+fn up_and_the_page_keys_reveal_first_too(cx: &mut TestAppContext) {
+    for key in ["up", "pagedown", "pageup"] {
+        let (handle, visual) = selection_scrolled_away(cx);
+        visual.simulate_keystrokes(key);
+        visual.update(|window, _| window.refresh());
+        visual.run_until_parked();
+        assert_eq!(selected(handle, visual), Some(1), "{key} only reveals");
+        assert!(row_in_view(visual, 1), "{key} reveals the selection");
+        cx.update(|cx| registry::force_close(WindowId::Console, cx));
+        cx.run_until_parked();
+    }
+}
+
+#[gpui::test]
+fn home_and_end_still_jump_from_a_scrolled_away_selection(cx: &mut TestAppContext) {
+    let (handle, visual) = selection_scrolled_away(cx);
+    visual.simulate_keystrokes("end");
+    assert_eq!(selected(handle, visual), Some(300), "End names its target");
+}
+
+#[gpui::test]
+fn a_selected_row_taller_than_the_list_does_not_block_the_arrow_keys(cx: &mut TestAppContext) {
+    let (handle, visual) = console_with_rich_rows(cx, 700.0);
+    // The rows are taller than the list: each one covers it.
+    visual.simulate_keystrokes("down");
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+    assert_eq!(
+        selected(handle, visual),
+        Some(2),
+        "the tall row 1 does not hold the selection"
+    );
 }

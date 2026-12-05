@@ -7,6 +7,15 @@ crates/torchsnap-ui/src/text/text_field.rs
   Licensed under the Apache License, Version 2.0
   (https://www.apache.org/licenses/LICENSE-2.0).
 
+crates/torchsnap-ui/src/scroll/columns.rs
+  The drag handle on a column's edge, the empty drag view, the drag-move
+  listener and the double click that fits a column follow the pattern of
+  the table of gpui-component 0.8.1 (table/state.rs,
+  https://github.com/longbridge/gpui-kit). No code was copied.
+  Copyright 2024 - 2026 Longbridge
+  Licensed under the Apache License, Version 2.0
+  (https://www.apache.org/licenses/LICENSE-2.0).
+
 gadgets/emoji-picker/src/emojibase/
   The emoji data and shortcodes are copies of the npm package
   emojibase-data 18.0.0 (https://github.com/milesj/emojibase).
