@@ -1173,6 +1173,99 @@ mod tests {
         ));
     }
 
+    fn command_output(stdout: usize, stderr: usize) -> Outcome {
+        Outcome::Command(Ok(CommandResult {
+            exit_code: Some(0),
+            signal: None,
+            stdout: vec![0; stdout],
+            stderr: vec![0; stderr],
+            output_incomplete: false,
+            props: vec![],
+        }))
+    }
+
+    fn too_large_command(stdout: usize, stderr: usize) -> Outcome {
+        Outcome::Command(Err(CommandError::OutputTooLarge((
+            vec![0; stdout],
+            vec![0; stderr],
+        ))))
+    }
+
+    /// Starts `work` for the gadget and waits until its outcome is held.
+    fn hold(h: &Harness, work: Work) -> RequestId {
+        let id = h
+            .table
+            .start(work, None, RequestOwner::Gadget)
+            .expect("starts");
+        next(&h.completions);
+        id
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_command_result_costs_its_stdout_and_stderr_against_the_held_byte_cap() {
+        let h = harness();
+        // 12 MiB on each pipe is 24 MiB held. Counting one pipe only would
+        // leave room for the 12 MiB body below.
+        let command = hold(
+            &h,
+            immediate(Kind::Command, command_output(12 << 20, 12 << 20)),
+        );
+        let body = hold(&h, immediate(Kind::Http, body_of(12 << 20)));
+
+        assert!(matches!(
+            h.table.take(command, Kind::Command),
+            Some(Outcome::Command(Ok(_)))
+        ));
+        assert!(matches!(
+            h.table.take(body, Kind::Http),
+            Some(Outcome::Http(Err(HttpError::Other(_))))
+        ));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_captured_output_of_a_too_large_command_costs_against_the_held_byte_cap() {
+        let h = harness();
+        let command = hold(
+            &h,
+            immediate(Kind::Command, too_large_command(12 << 20, 12 << 20)),
+        );
+        let body = hold(&h, immediate(Kind::Http, body_of(12 << 20)));
+
+        assert!(matches!(
+            h.table.take(command, Kind::Command),
+            Some(Outcome::Command(Err(CommandError::OutputTooLarge(_))))
+        ));
+        assert!(matches!(
+            h.table.take(body, Kind::Http),
+            Some(Outcome::Http(Err(HttpError::Other(_))))
+        ));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_command_outcome_beyond_the_held_byte_cap_becomes_a_spawn_failure_and_costs_nothing()
+    {
+        let h = harness();
+        let first = hold(&h, immediate(Kind::Http, body_of(30 << 20)));
+        let command = hold(&h, immediate(Kind::Command, command_output(4 << 20, 0)));
+        // The replacement holds no bytes, so a small body still fits.
+        let small = hold(&h, immediate(Kind::Http, body_of(1 << 20)));
+
+        match h.table.take(command, Kind::Command) {
+            Some(Outcome::Command(Err(CommandError::SpawnFailed(message)))) => {
+                assert!(message.contains("32 MiB"), "{message}");
+            }
+            other => panic!("expected the over-cap error, got {other:?}"),
+        }
+        assert!(matches!(
+            h.table.take(small, Kind::Http),
+            Some(Outcome::Http(Ok(_)))
+        ));
+        assert!(matches!(
+            h.table.take(first, Kind::Http),
+            Some(Outcome::Http(Ok(_)))
+        ));
+    }
+
     // ─── cancel ──────────────────────────────────────────
 
     #[tokio::test(flavor = "multi_thread")]
