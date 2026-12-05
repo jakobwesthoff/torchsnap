@@ -345,6 +345,8 @@ fn update(
         answers_input: true,
         entry: ViewEntry::Update,
         subscribes_selection: false,
+        images: Default::default(),
+        markdown: Default::default(),
     }
 }
 
@@ -542,6 +544,105 @@ fn a_refused_tree_keeps_the_last_good_tree_with_the_error_line(cx: &mut TestAppC
             launcher.view.as_ref().and_then(OpenedView::trouble_line),
             Some("calculator: too deep")
         );
+    });
+}
+
+/// `message`, an update, with `images` and `markdown` in place of its own.
+fn with_content(
+    message: ViewMessage,
+    images: &[(&str, &[u8])],
+    markdown: &[(&str, &str)],
+) -> ViewMessage {
+    let ViewMessage::Update {
+        session,
+        version,
+        tree,
+        refused,
+        failed,
+        covered,
+        effects,
+        stamp,
+        answers_input,
+        entry,
+        subscribes_selection,
+        ..
+    } = message
+    else {
+        unreachable!("built as an update");
+    };
+    ViewMessage::Update {
+        session,
+        version,
+        tree,
+        refused,
+        failed,
+        covered,
+        effects,
+        stamp,
+        answers_input,
+        entry,
+        subscribes_selection,
+        images: Arc::new(
+            images
+                .iter()
+                .map(|(key, bytes)| {
+                    (
+                        torchsnap_gadget_ui::ui::ImageSource::Key((*key).to_owned()),
+                        Arc::<[u8]>::from(*bytes),
+                    )
+                })
+                .collect(),
+        ),
+        markdown: Arc::new(
+            markdown
+                .iter()
+                .map(|(path, source)| {
+                    (
+                        (*path).to_owned(),
+                        Arc::new(torchsnap_markdown::parse(source)),
+                    )
+                })
+                .collect(),
+        ),
+    }
+}
+
+#[gpui::test]
+fn every_update_brings_the_images_and_markdown_the_view_draws_now(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(
+        1,
+        with_content(
+            update(1, 1, Some(tree(&["milk"])), None, None, 0),
+            &[("photo", &[1])],
+            &[("/notes", "first")],
+        ),
+    );
+    cx.run_until_parked();
+    // Bytes can arrive with an update that brings no new tree.
+    port.deliver(
+        1,
+        with_content(
+            update(1, 1, None, None, None, 0),
+            &[("photo", &[1]), ("later", &[2])],
+            &[("/notes", "first")],
+        ),
+    );
+    cx.run_until_parked();
+
+    launcher.read_with(cx, |launcher, _| {
+        let open = launcher.view.as_ref().expect("the view is open");
+        let mut keys: Vec<String> = open
+            .images
+            .keys()
+            .map(|source| format!("{source:?}"))
+            .collect();
+        keys.sort();
+        assert_eq!(keys, [r#"Key("later")"#, r#"Key("photo")"#]);
+        assert_eq!(open.markdown.len(), 1);
+        assert!(open.markdown.contains_key("/notes"));
     });
 }
 
@@ -760,6 +861,8 @@ fn tree_update(
         answers_input,
         entry,
         subscribes_selection: subscribes,
+        images: Default::default(),
+        markdown: Default::default(),
     }
 }
 
@@ -1582,6 +1685,8 @@ fn view_update(
         answers_input,
         entry: ViewEntry::Update,
         subscribes_selection: false,
+        images: Default::default(),
+        markdown: Default::default(),
     }
 }
 

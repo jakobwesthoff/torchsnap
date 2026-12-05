@@ -231,6 +231,28 @@ impl LauncherPort for CoreLauncher {
             .want_view_window(&session.gadget, SessionId(session.id), core_window(window));
     }
 
+    fn open_view_link(
+        &self,
+        session: &ViewSession,
+        version: u64,
+        path: &str,
+        activation: crate::views::activation::UserActivation,
+    ) -> bool {
+        match self.host.open_view_link(
+            &session.gadget,
+            SessionId(session.id),
+            version,
+            path,
+            activation.stamp(),
+        ) {
+            Ok(_) => true,
+            Err(refused) => {
+                log::debug!("the host did not open the link {path}: {refused}");
+                false
+            }
+        }
+    }
+
     fn close(&self, session: &ViewSession) {
         self.host.close_view(&session.gadget, SessionId(session.id));
     }
@@ -613,12 +635,8 @@ fn convert_view_message(message: core_views::ViewMessage) -> ViewMessage {
             stamp,
             entry,
             answers_input,
-            // TODO: the image bytes of the tree, which the launcher decodes
-            // (step U5, C14).
-            images: _,
-            // TODO: the parsed markdown of the tree, which the launcher
-            // draws (step U5, C14).
-            markdown: _,
+            images,
+            markdown,
         } => ViewMessage::Update {
             session: session.0,
             version,
@@ -635,6 +653,13 @@ fn convert_view_message(message: core_views::ViewMessage) -> ViewMessage {
                 core_views::UpdateEntry::Update => ViewEntry::Update,
             },
             subscribes_selection,
+            images: Arc::new(
+                images
+                    .iter()
+                    .map(|(key, bytes)| (image_source(key), Arc::clone(bytes)))
+                    .collect(),
+            ),
+            markdown,
         },
         core_views::ViewMessage::Failed { session, reason } => ViewMessage::Failed {
             session: session.0,
@@ -648,6 +673,17 @@ fn convert_view_message(message: core_views::ViewMessage) -> ViewMessage {
                 core_views::EndReason::Failed => ViewEnd::Failed,
             },
         },
+    }
+}
+
+/// The source an image node names for the bytes the host keeps under
+/// `key`. The two kinds stay apart, as they do in the host's store.
+fn image_source(key: &core_views::StoreKey) -> torchsnap_gadget_ui::ui::ImageSource {
+    match key {
+        core_views::StoreKey::Bytes(key) => torchsnap_gadget_ui::ui::ImageSource::Key(key.clone()),
+        core_views::StoreKey::Asset(path) => {
+            torchsnap_gadget_ui::ui::ImageSource::Asset(path.clone())
+        }
     }
 }
 
@@ -1961,6 +1997,55 @@ mod tests {
             [2],
             "é is UTF-16 unit 3 and char 2"
         );
+    }
+
+    #[test]
+    fn an_update_carries_its_image_bytes_and_parsed_markdown_by_the_models_names() {
+        use torchsnap_gadget_ui::ui::ImageSource;
+        let document = Arc::new(torchsnap_markdown::parse("[docs](https://example.com)"));
+        let mut message = update(4, false);
+        if let core_views::ViewMessage::Update {
+            images, markdown, ..
+        } = &mut message
+        {
+            *images = Arc::new(std::collections::HashMap::from([
+                (
+                    core_views::StoreKey::Bytes("photo".into()),
+                    Arc::<[u8]>::from(&[1u8, 2][..]),
+                ),
+                (
+                    core_views::StoreKey::Asset("photo".into()),
+                    Arc::<[u8]>::from(&[3u8][..]),
+                ),
+            ]));
+            *markdown = Arc::new(std::collections::HashMap::from([(
+                "/notes".to_owned(),
+                Arc::clone(&document),
+            )]));
+        }
+
+        let ViewMessage::Update {
+            images, markdown, ..
+        } = convert_view_message(message)
+        else {
+            panic!("an update");
+        };
+
+        // A key that spells a package path names other bytes than the file.
+        assert_eq!(images.len(), 2);
+        assert_eq!(
+            images
+                .get(&ImageSource::Key("photo".into()))
+                .map(|bytes| &bytes[..]),
+            Some(&[1u8, 2][..])
+        );
+        assert_eq!(
+            images
+                .get(&ImageSource::Asset("photo".into()))
+                .map(|bytes| &bytes[..]),
+            Some(&[3u8][..])
+        );
+        assert!(Arc::ptr_eq(&markdown["/notes"], &document));
     }
 
     #[test]

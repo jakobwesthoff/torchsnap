@@ -636,6 +636,8 @@ fn scene_update(
         answers_input: true,
         entry: crate::ports::launcher::ViewEntry::OpenUser,
         subscribes_selection: false,
+        images: Default::default(),
+        markdown: Default::default(),
     }
 }
 

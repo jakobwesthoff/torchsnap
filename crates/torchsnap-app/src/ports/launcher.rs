@@ -228,6 +228,15 @@ pub struct IconBytes {
 /// launcher can draw.
 pub type ViewTree = torchsnap_gadget_ui::ui::ValidView<EntryIcon>;
 
+/// The image bytes an open view's session holds, by the source an image
+/// node names: bytes the view sent under a key, or a file of its package.
+pub type ViewImages =
+    Arc<std::collections::HashMap<torchsnap_gadget_ui::ui::ImageSource, Arc<[u8]>>>;
+
+/// The parsed markdown of a view's newest tree, by the markdown node's
+/// path. The renderer draws these documents and never parses a source.
+pub type ViewMarkdown = Arc<std::collections::HashMap<String, Arc<torchsnap_markdown::Document>>>;
+
 /// Where a query goes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Route {
@@ -347,6 +356,13 @@ pub enum ViewMessage {
         entry: ViewEntry,
         /// The view wants to hear where the selection rests.
         subscribes_selection: bool,
+        /// Every image the session holds now; bytes can arrive with an
+        /// update that brings no new tree.
+        images: ViewImages,
+        /// The parsed markdown of the newest tree. The `n`th link of a
+        /// document, counting in reading order, opens by
+        /// [`LauncherPort::open_view_link`] at `<node path>#link<n>`.
+        markdown: ViewMarkdown,
     },
     /// The view did not open.
     Failed {
@@ -479,6 +495,21 @@ pub trait LauncherPort: Send + Sync + 'static {
     /// the view for it on its next call. A port without windowed lists
     /// ignores it.
     fn collection_window(&self, _session: &ViewSession, _window: ViewWindow) {}
+
+    /// Opens the markdown link at `path` (`<node path>#link<n>`) of the
+    /// view's tree `version`, as the user's click or key press
+    /// `activation` asked, if the gadget may open its scheme. `false` when
+    /// the host dropped it: the version, the link or the session is gone,
+    /// or the scheme is not the gadget's to open.
+    fn open_view_link(
+        &self,
+        _session: &ViewSession,
+        _version: u64,
+        _path: &str,
+        _activation: UserActivation,
+    ) -> bool {
+        false
+    }
 
     /// Ends the view's session.
     fn close(&self, session: &ViewSession);

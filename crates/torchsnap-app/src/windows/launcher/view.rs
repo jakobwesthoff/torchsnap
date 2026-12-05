@@ -34,8 +34,8 @@ use super::{
 };
 use crate::ports::launcher::{Action, ActionSlot};
 use crate::ports::launcher::{
-    OpenViewRequest, Route, ViewEnd, ViewInput, ViewMessage, ViewRefused, ViewSession, ViewTree,
-    ViewWindow,
+    OpenViewRequest, Route, ViewEnd, ViewImages, ViewInput, ViewMarkdown, ViewMessage, ViewRefused,
+    ViewSession, ViewTree, ViewWindow,
 };
 use crate::shared::gadget_view::{self, ListLayout, SurfaceMeasure, SurfaceStop};
 use crate::shared::launcher_parts::slots::{self, FooterState};
@@ -212,6 +212,10 @@ pub(super) struct OpenedView {
     pub(super) query: String,
     /// The last good tree and its version.
     pub(super) tree: Option<(u64, Arc<ViewTree>)>,
+    /// The image bytes the session holds, as of its last update.
+    pub(super) images: ViewImages,
+    /// The parsed markdown of the newest tree, as of the last update.
+    pub(super) markdown: ViewMarkdown,
     /// The query the last good tree answered.
     tree_query: Option<String>,
     pub(super) trouble: Option<ViewTrouble>,
@@ -959,6 +963,8 @@ impl Launcher {
             remembered,
             query,
             tree: None,
+            images: ViewImages::default(),
+            markdown: ViewMarkdown::default(),
             tree_query: None,
             trouble: None,
             outstanding: Outstanding::opened(now),
@@ -1340,6 +1346,8 @@ impl Launcher {
                 effects,
                 stamp,
                 answers_input,
+                images,
+                markdown,
                 ..
             } => {
                 let name = gadget_effects::gadget_name(&gadget, cx);
@@ -1358,6 +1366,11 @@ impl Launcher {
                 if tree.is_some() {
                     open.last_change = Some((now, answers_input));
                 }
+                // Every update carries what the session holds now, so the
+                // images of a tree arrive even with an update that brings
+                // no new tree.
+                open.images = images;
+                open.markdown = markdown;
                 let before = open.selected.clone();
                 let line = open.apply_update(version, tree, refused, failed, covered, &name);
                 if let Some(line) = line {
