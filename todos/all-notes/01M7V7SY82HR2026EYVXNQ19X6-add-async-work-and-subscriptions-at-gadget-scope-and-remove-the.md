@@ -76,6 +76,8 @@ Gadgets that block today and turn "ask and wait" into "state, a task and `refres
 
 An `execute` that waits for its work and then dismisses (awake starting a session, zerotier joining a network) answers at once and lets a task do the work.
 
+Settings actions (from R2): a settings action also honours `report-problem`, `refresh-search` and tasks once this step builds them (architecture 6.5, gadget-scope columns). The host sends a settings action as the only event of its `gadget-update` call, since that call carries effects and an `Err` per batch. R2's interim SDK gate for `SettingsAction` becomes a mirror of core's `apply_effects`, like `execute` and shortcuts, and the `{"kind": ...}` payload R2 adds to `handle-message` goes with the separate `stats` function and `settings-action` event.
+
 ## Breaks
 
 Both packages' next minor, lockstep; a gadget built against the previous minor stops loading. "Breaks" here means builds from outside the repository stop loading; none exist before U7 (Q31). The bundled gadgets, the workspace's other gadgets and the fixtures under `crates/torchsnap-core/tests/fixtures/` are rebuilt in lockstep in this step, which Q31 accepted for every 0.x minor. Build with `just build-test-fixtures`.
