@@ -1,0 +1,202 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# =========================================================
+# bench-memory-windows: memory per window of the GPUI build
+#
+# Starts the GPUI binary as a test instance on a throw-away
+# profile (TORCHSNAP_PROFILE_DIR, TORCHSNAP_TEST_INSTANCE, see
+# docs/control-api.md), drives it over the control socket and
+# takes a `memsnap snapshot` (scope tree, phys_footprint of the
+# process and its descendants) at each phase.
+#
+# Window scenarios, one fresh instance each:
+#   idle               nothing open yet
+#   open               after window.open, settled
+#   closed             after window.close, settled
+#   idle after close   a further settle time later
+#
+# Launcher scenarios, one fresh instance each, N cycles with a
+# snapshot at fixed cycle numbers:
+#   launcher-hide      show and dismiss (the hidden panel stays)
+#   launcher-close     window.open main and window.close main
+#
+# Usage:
+#   tools/bench-memory-windows --app target/release/torchsnap \
+#       --out report.tsv [--cycles 100] [--only <scenario>]
+#
+# Prerequisites: socat, jq, footprint (macOS).
+# =========================================================
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+APP=""
+OUT=""
+CYCLES=100
+ONLY=""
+SETTLE=4
+LATE_SETTLE=8
+
+usage() {
+    cat <<'EOF'
+Usage: bench-memory-windows --app <binary> --out <file> [OPTIONS]
+
+  --app <PATH>      The torchsnap binary (a release build)
+  --out <FILE>      Tab-separated result: scenario, phase, MB, processes
+  --cycles <N>      Launcher cycles [default: 100]
+  --only <NAME>     Run one scenario (settings-general, settings-gadgets,
+                    settings-appearance, settings-app-launcher, console,
+                    welcome, update, launcher-hide, launcher-close)
+  --settle <SEC>    Wait before a snapshot [default: 4]
+  -h, --help        Show this help
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+    --app) APP="$2"; shift 2 ;;
+    --out) OUT="$2"; shift 2 ;;
+    --cycles) CYCLES="$2"; shift 2 ;;
+    --only) ONLY="$2"; shift 2 ;;
+    --settle) SETTLE="$2"; shift 2 ;;
+    -h | --help) usage; exit 0 ;;
+    *) echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
+    esac
+done
+
+if [[ -z "$APP" || -z "$OUT" ]]; then
+    usage >&2
+    exit 1
+fi
+
+for cmd in socat jq footprint; do
+    command -v "$cmd" >/dev/null || { echo "Error: $cmd is missing." >&2; exit 1; }
+done
+
+# ---------------------------------------------------------
+# One instance
+# ---------------------------------------------------------
+
+PROFILE=""
+SOCK=""
+APP_PID=""
+SNAPSHOTS=""
+SCENARIO=""
+
+stop_instance() {
+    if [[ -n "$APP_PID" ]] && kill -0 "$APP_PID" 2>/dev/null; then
+        kill "$APP_PID" 2>/dev/null || true
+        wait "$APP_PID" 2>/dev/null || true
+    fi
+    APP_PID=""
+    if [[ -n "$PROFILE" ]]; then
+        rm -rf "$PROFILE"
+        PROFILE=""
+    fi
+}
+trap stop_instance EXIT
+
+call() {
+    local method="$1" params="${2:-null}"
+    printf '{"jsonrpc":"2.0","id":1,"method":"%s","params":%s}\n' "$method" "$params" |
+        socat -T20 - UNIX-CONNECT:"$SOCK"
+}
+
+start_instance() {
+    SCENARIO="$1"
+    PROFILE="$(mktemp -d /tmp/ts-qa3.XXXXXX)"
+    mkdir -p "$PROFILE/data/app.torchsnap"
+    jq -n --argjson extra "${EXTRA_SETTINGS:-{\}}" \
+        '{"welcome.seenRevision": 999, "updates.automaticChecks": false} + $extra' \
+        >"$PROFILE/data/app.torchsnap/settings.json"
+    SNAPSHOTS="$PROFILE/snapshots.jsonl"
+    TORCHSNAP_PROFILE_DIR="$PROFILE" TORCHSNAP_TEST_INSTANCE=1 \
+        "$APP" >"$PROFILE/app.log" 2>&1 &
+    APP_PID=$!
+
+    # The platform crate names the socket directory after the FNV-1a hash
+    # of the profile path (single_instance.rs), so compute the same.
+    local hash=2166136261 byte
+    while IFS= read -r byte; do
+        hash=$(( ((hash ^ byte) * 16777619) & 0xFFFFFFFF ))
+    done < <(printf '%s' "$PROFILE" | od -An -v -tu1 | tr -s ' ' '\n' | sed '/^$/d')
+    SOCK="$(printf '/tmp/torchsnap-%s-%08x/control.sock' "$(id -u)" "$hash")"
+    for _ in $(seq 1 300); do
+        kill -0 "$APP_PID" 2>/dev/null || { echo "app exited early:" >&2; cat "$PROFILE/app.log" >&2; exit 1; }
+        if [[ -S "$SOCK" ]] && call status 2>/dev/null | jq -e '.result.ready == true' >/dev/null 2>&1; then
+            return
+        fi
+        sleep 0.2
+    done
+    echo "instance not ready" >&2
+    exit 1
+}
+
+# One snapshot of the app and its descendants: MB and process count.
+snap() {
+    local phase="$1"
+    sleep "${2:-$SETTLE}"
+    "$SCRIPT_DIR/memsnap" snapshot -N torchsnap -S tree -p "$APP_PID" \
+        -l "$phase" -o "$SNAPSHOTS" 2>/dev/null
+    local line mb procs
+    line=$(tail -1 "$SNAPSHOTS")
+    mb=$(jq '[.processes[].auxiliary.phys_footprint] | add / 1048576 | . * 10 | round / 10' <<<"$line")
+    procs=$(jq '.processes | length' <<<"$line")
+    printf '%s\t%s\t%s\t%s\n' "$SCENARIO" "$phase" "$mb" "$procs" | tee -a "$OUT" >&2
+}
+
+wants() { [[ -z "$ONLY" || "$ONLY" == "$1" ]]; }
+
+# ---------------------------------------------------------
+# Scenarios
+# ---------------------------------------------------------
+
+window_scenario() {
+    local name="$1" id="$2" params="${3:-null}"
+    wants "$name" || return 0
+    start_instance "$name"
+    snap "idle"
+    call window.open "{\"id\":\"$id\",\"params\":$params}" >&2
+    snap "open"
+    call window.snapshot "{\"id\":\"$id\"}" | jq -c '.result // .error' >&2
+    call window.close "{\"id\":\"$id\"}" >&2
+    snap "closed"
+    snap "idle after close" "$LATE_SETTLE"
+    stop_instance
+}
+
+launcher_scenario() {
+    local name="$1" show_cmd="$2" hide_cmd="$3"
+    wants "$name" || return 0
+    start_instance "$name"
+    snap "idle"
+    local marks=" 1 10 25 50 100 "
+    local i
+    for i in $(seq 1 "$CYCLES"); do
+        eval "$show_cmd" >/dev/null
+        sleep 0.4
+        eval "$hide_cmd" >/dev/null
+        sleep 0.3
+        if [[ "$marks" == *" $i "* || "$i" == "$CYCLES" ]]; then
+            snap "after $i cycles" 2
+        fi
+    done
+    snap "idle after cycles" "$LATE_SETTLE"
+    call status | jq -c '.result' >&2
+    stop_instance
+}
+
+: >"$OUT"
+window_scenario settings-general settings '{"section":"general"}'
+window_scenario settings-gadgets settings '{"section":"gadgets"}'
+window_scenario settings-appearance settings '{"section":"appearance"}'
+window_scenario settings-app-launcher settings '{"section":"app-launcher"}'
+EXTRA_SETTINGS='{"devConsole.enabled": true}' window_scenario console console
+window_scenario welcome welcome
+window_scenario update update
+launcher_scenario launcher-hide 'call show' 'call dismiss'
+launcher_scenario launcher-close 'call window.open "{\"id\":\"main\"}"' 'call window.close "{\"id\":\"main\"}"'
+echo "Done: $OUT" >&2
