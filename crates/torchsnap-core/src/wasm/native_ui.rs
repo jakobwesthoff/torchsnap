@@ -248,15 +248,17 @@ impl NativeViews {
 
     /// The gadget stops: the sessions end, and once no call of theirs runs
     /// any more, each view whose `open` returned hears its `close`. A call
-    /// still running at `deadline` leaves the views without it.
-    pub(crate) fn stop(&self, deadline: Instant) {
+    /// still running at `deadline` leaves the views without it, and
+    /// `false` tells the caller that the call still runs on the gadget's
+    /// code, so the gadget's own `disable` must not run beside it.
+    pub(crate) fn stop(&self, deadline: Instant) -> bool {
         let Some(lane) = self
             .lane
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take()
         else {
-            return;
+            return true;
         };
         *self
             .described
@@ -274,11 +276,25 @@ impl NativeViews {
                 "A view of {} did not finish its call in time; its views were not closed",
                 self.gadget_id
             );
-            return;
+            return false;
         }
+        // A view whose close panics leaves the others to be closed.
         for session in lane.take_owed_closes() {
-            self.ui.close(session);
+            let closed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                crate::panics::recovering(|| self.ui.close(session));
+            }));
+            if let Err(payload) = closed {
+                crate::record!(
+                    self.console,
+                    Warn,
+                    "gadget.disable";
+                    "A view of {} panicked in its close: {}",
+                    self.gadget_id,
+                    crate::settings::dispatch::panic_message(payload.as_ref())
+                );
+            }
         }
+        true
     }
 
     /// The views the running gadget described; none while it does not run.

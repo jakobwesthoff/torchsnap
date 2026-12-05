@@ -220,3 +220,48 @@ fn a_restarted_native_gadget_goes_on_counting_session_ids() {
     let (second, _messages) = open(&rig);
     assert!(second > first, "{second:?} after {first:?}");
 }
+
+fn warned(rig: &Rig, text: &str) -> bool {
+    rig.collector
+        .records()
+        .iter()
+        .any(|record| record.message.contains(text))
+}
+
+#[test]
+fn a_stop_while_a_views_call_runs_closes_nothing_and_says_the_call_still_runs() {
+    let rig = rig();
+    let (id, _messages) = open(&rig);
+    let (entered, release) = rig.notes.hold_next_update();
+    rig.views
+        .sessions()
+        .expect("sessions")
+        .send(id, UiEvent::Query("m".into()), None);
+    entered
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the update runs");
+    rig.notes.take_log();
+
+    assert!(!rig.views.stop(Instant::now()), "the call still runs");
+
+    release.send(()).expect("the update waits");
+    assert!(!rig.notes.take_log().contains(&"close".to_owned()));
+    assert!(warned(&rig, "did not finish its call in time"));
+}
+
+#[test]
+fn a_view_whose_close_panics_leaves_a_warning_and_the_stop_ends() {
+    let rig = rig();
+    let (sink, mut messages) = tokio::sync::mpsc::unbounded_channel();
+    rig.views
+        .sessions()
+        .expect("sessions")
+        .open(request("notes", "panic-close"), sink)
+        .expect("opens");
+    next(&mut messages);
+
+    assert!(rig.views.stop(Instant::now() + Duration::from_secs(5)));
+
+    assert!(rig.notes.take_log().contains(&"close".to_owned()));
+    assert!(warned(&rig, "panicked in its close"));
+}

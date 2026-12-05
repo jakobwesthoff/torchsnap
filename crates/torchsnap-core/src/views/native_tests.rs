@@ -19,6 +19,9 @@ use super::*;
 pub(crate) struct Notes {
     pub(crate) notes: Mutex<Vec<String>>,
     pub(crate) log: Arc<Mutex<Vec<String>>>,
+    /// Holds the next `update`: it says it entered on the sender and runs
+    /// on once the receiver hears the release.
+    held: Mutex<Option<(std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>)>>,
 }
 
 impl Notes {
@@ -26,7 +29,19 @@ impl Notes {
         Arc::new(Self {
             notes: Mutex::new(notes.iter().map(|note| (*note).to_owned()).collect()),
             log: Arc::default(),
+            held: Mutex::default(),
         })
+    }
+
+    /// Holds the view's next `update` until the returned sender releases
+    /// it; the returned receiver hears when it entered.
+    pub(crate) fn hold_next_update(
+        &self,
+    ) -> (std::sync::mpsc::Receiver<()>, std::sync::mpsc::Sender<()>) {
+        let (entered, has_entered) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel();
+        *self.held.lock().unwrap() = Some((entered, released));
+        (has_entered, release)
     }
 
     /// The log so far, emptied.
@@ -83,6 +98,11 @@ impl View for NotesView {
     }
 
     fn update(&mut self, notes: &Notes, event: Event<NotesMsg>) -> Cmd<NotesMsg> {
+        let held = notes.held.lock().unwrap().take();
+        if let Some((entered, released)) = held {
+            entered.send(()).expect("the test waits for the entry");
+            released.recv().expect("the test releases the update");
+        }
         self.note(format!("update:{event:?}"));
         match event {
             Event::Query(query) => self.query = query,
@@ -131,6 +151,9 @@ impl View for NotesView {
 
     fn close(self, _notes: &Notes) {
         self.note("close".into());
+        if self.query == "panic-close" {
+            panic!("the notes view panics in its close on purpose");
+        }
     }
 }
 

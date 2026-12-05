@@ -518,6 +518,9 @@ struct GadgetSlot {
     /// The views of a native gadget that has any, with their lane while
     /// the gadget runs.
     native: Option<crate::wasm::native_ui::NativeViews>,
+
+    /// How long a switch-off waits for a call of the native views.
+    native_views_wait: std::time::Duration,
 }
 
 impl GadgetSlot {
@@ -575,6 +578,7 @@ impl GadgetSlot {
             lifecycle: std::sync::Mutex::new(()),
             shutting_down,
             console,
+            native_views_wait: NATIVE_VIEWS_WAIT,
         }
     }
 
@@ -633,10 +637,12 @@ impl GadgetSlot {
     }
 
     /// End a native gadget's views before its `disable`, waiting for a
-    /// running call until `deadline` at most.
-    fn stop_native_views(&self, deadline: std::time::Instant) {
-        if let Some(native) = &self.native {
-            native.stop(deadline);
+    /// running call until `deadline` at most. `false` when a call of a
+    /// view still runs, so the gadget's `disable` must not run beside it.
+    fn stop_native_views(&self, deadline: std::time::Instant) -> bool {
+        match &self.native {
+            Some(native) => native.stop(deadline),
+            None => true,
         }
     }
 
@@ -696,8 +702,12 @@ impl GadgetSlot {
                 crate::panics::recovering(|| match change {
                     SlotChange::Enabled => {
                         let new_enabled = value.as_bool().unwrap_or(true);
-                        if !new_enabled {
-                            self.stop_native_views(std::time::Instant::now() + NATIVE_VIEWS_WAIT);
+                        let deadline = std::time::Instant::now() + self.native_views_wait;
+                        if !new_enabled && !self.stop_native_views(deadline) {
+                            // A view's call still runs on the gadget: it is
+                            // turned off without its `disable`, as a stuck
+                            // WASM gadget is.
+                            self.running.store(false, Ordering::SeqCst);
                         }
                         apply_enabled_setting(
                             &*self.gadget,
@@ -2521,8 +2531,13 @@ fn disable_slots_within(slots: &[GadgetSlot], quit_wait: std::time::Duration) {
             }
         });
         for (slot, disabling) in slots.iter().zip(disabling) {
-            quit_call(slot, "close the views", || slot.stop_native_views(deadline));
-            if !slot.gadget.has_disable() {
+            let mut views_idle = true;
+            quit_call(slot, "close the views", || {
+                views_idle = slot.stop_native_views(deadline);
+            });
+            // A view's call that still runs keeps the gadget's `disable`
+            // from running beside it.
+            if !slot.gadget.has_disable() || !views_idle {
                 continue;
             }
             let _lifecycle = slot
@@ -4442,6 +4457,14 @@ pub(super) mod tests {
         }
 
         impl Fixture {
+            /// A switch-off gives the native views' calls `wait`.
+            fn with_native_views_wait(mut self, wait: std::time::Duration) -> Self {
+                Arc::get_mut(&mut self.slot)
+                    .expect("the slot is not shared yet")
+                    .native_views_wait = wait;
+                self
+            }
+
             /// The gadget started earlier: its `enable()` returned.
             fn already_running(self) -> Self {
                 self.slot.running.store(true, Ordering::SeqCst);
@@ -5078,6 +5101,61 @@ pub(super) mod tests {
             assert_eq!(f.disables(), 1);
             assert!(f.slot.views().is_empty());
             assert!(f.slot.view_sessions().is_none());
+        }
+
+        /// Opens the notes view and holds its next call: the session's
+        /// receiver, and the sender that releases the call.
+        fn hold_a_notes_call(
+            slot: &GadgetSlot,
+            notes: &crate::views::native::tests::Notes,
+        ) -> (
+            tokio::sync::mpsc::UnboundedReceiver<crate::views::ViewMessage>,
+            std_mpsc::Sender<()>,
+        ) {
+            let sessions = slot
+                .view_sessions()
+                .expect("a running native gadget has sessions");
+            let (sink, mut messages) = tokio::sync::mpsc::unbounded_channel();
+            let id = sessions
+                .open(crate::views::native::tests::request("notes", ""), sink)
+                .expect("opens");
+            next_view_message(&mut messages);
+            let (entered, release) = notes.hold_next_update();
+            sessions.send(id, crate::views::UiEvent::Query("m".into()), None);
+            entered.recv_timeout(GATE_TIMEOUT).expect("the call runs");
+            (messages, release)
+        }
+
+        #[test]
+        fn a_switch_off_while_a_native_views_call_runs_skips_the_gadgets_disable() {
+            let (gadget, notes) = with_notes_view(RecordingGadget::default());
+            let f = fixture(gadget, true).with_native_views_wait(std::time::Duration::ZERO);
+            f.slot.start();
+            let (_messages, release) = hold_a_notes_call(&f.slot, &notes);
+
+            f.slot.submit(SlotChange::Enabled, json!(false));
+
+            assert_eq!(f.disables(), 0, "no disable beside the view's call");
+            assert!(!f.slot.running.load(Ordering::SeqCst));
+            release.send(()).expect("the call waits");
+        }
+
+        #[test]
+        fn quit_while_a_native_views_call_runs_skips_the_gadgets_disable() {
+            let (gadget, notes) = with_notes_view(RecordingGadget::default());
+            let f = fixture(gadget, true);
+            f.slot.start();
+            let (_messages, release) = hold_a_notes_call(&f.slot, &notes);
+
+            disable_slots_within(std::slice::from_ref(&*f.slot), std::time::Duration::ZERO);
+
+            assert_eq!(
+                f.gadget.teardown_calls().len(),
+                1,
+                "begin_shutdown only: {:?}",
+                f.gadget.teardown_calls()
+            );
+            release.send(()).expect("the call waits");
         }
 
         #[test]
