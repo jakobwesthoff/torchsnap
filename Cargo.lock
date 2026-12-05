@@ -7527,6 +7527,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "toml 1.2.1+spec-1.1.0",
+ "torchsnap-gadget-ui",
  "ulid",
  "unicode-segmentation",
  "url",
@@ -7534,6 +7535,13 @@ dependencies = [
  "wasmtime",
  "wasmtime-wasi",
  "zip",
+]
+
+[[package]]
+name = "torchsnap-gadget-ui"
+version = "0.4.0"
+dependencies = [
+ "unicode-segmentation",
 ]
 
 [[package]]

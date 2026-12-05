@@ -1,0 +1,10 @@
+[package]
+name = "torchsnap-gadget-ui"
+version = "0.4.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+description = "The model of gadget UI: commands, effects, result rows and the text cleaning every gadget string passes"
+
+[dependencies]
+unicode-segmentation = "1.13"

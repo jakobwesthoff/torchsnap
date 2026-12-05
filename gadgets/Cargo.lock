@@ -763,6 +763,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "torchsnap-gadget-ui"
+version = "0.4.0"
+dependencies = [
+ "unicode-segmentation",
+]
+
+[[package]]
 name = "ulid"
 version = "3.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
