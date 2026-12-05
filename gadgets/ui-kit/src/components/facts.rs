@@ -14,6 +14,11 @@ use crate::{Dimensions, Primitive, Size, Space};
 pub const FACT_ROW_HEIGHT: f32 = 20.0;
 pub const FACT_CELL_HEIGHT: f32 = 38.0;
 
+/// The size of the facts on a settings page, the size of a settings row's
+/// secondary line. Next to the rows, facts in the launcher's base size
+/// would read as a second set of titles.
+pub const STATS_TEXT_SIZE: TextSize = TextSize::Sm;
+
 /// The width of one fact as a cell, and the space between the cells.
 pub const FACT_CELL_WIDTH: f32 = 128.0;
 pub const FACT_COLUMN_GAP: f32 = 24.0;
@@ -46,17 +51,21 @@ pub enum FactsLayout {
     Cells,
 }
 
-/// `facts` laid out as `layout` says.
-pub fn facts<A>(facts: Vec<Fact>, layout: FactsLayout) -> Primitive<A> {
+/// `facts` laid out as `layout` says, with `size` as the base size of
+/// their text.
+pub fn facts<A>(facts: Vec<Fact>, layout: FactsLayout, size: TextSize) -> Primitive<A> {
     match layout {
         FactsLayout::Rows => {
-            let rows = facts.into_iter().map(fact_row).collect();
+            let rows = facts.into_iter().map(|fact| fact_row(fact, size)).collect();
             let mut column = flex(Axis::Vertical, 0.0, rows);
             column.layout.align = Align::Stretch;
             Primitive::from(column)
         }
         FactsLayout::Cells => {
-            let cells = facts.into_iter().map(fact_cell).collect();
+            let cells = facts
+                .into_iter()
+                .map(|fact| fact_cell(fact, size))
+                .collect();
             let mut grid = flex(Axis::Horizontal, FACT_COLUMN_GAP, cells);
             grid.layout.align = crate::tokens::Align::Start;
             grid.layout.wrap = true;
@@ -81,26 +90,22 @@ fn value<A>(value: FactValue, size: TextSize) -> Primitive<A> {
     }
 }
 
-/// The label, then the value, which takes the rest of the row and ends in
-/// an ellipsis when it does not fit.
-fn fact_row<A>(fact: Fact) -> Primitive<A> {
+/// The label, then the value, both in `size`, the value taking the rest of
+/// the row and ending in an ellipsis when it does not fit.
+fn fact_row<A>(fact: Fact, size: TextSize) -> Primitive<A> {
     let mut label = flex(
         Axis::Horizontal,
         0.0,
         vec![line_text(
             &fact.label,
-            TextSize::Base,
+            size,
             Weight::Regular,
             Color::TextSecondary,
         )],
     );
     label.sizing.shrink = 0.0;
     let label = Primitive::from(label);
-    let mut value_box = flex(
-        Axis::Horizontal,
-        0.0,
-        vec![value(fact.value, TextSize::Base)],
-    );
+    let mut value_box = flex(Axis::Horizontal, 0.0, vec![value(fact.value, size)]);
     value_box.sizing.grow = 1.0;
     value_box.sizing.min.width = Size::Points(0.0);
     let mut row = flex(
@@ -112,19 +117,16 @@ fn fact_row<A>(fact: Fact) -> Primitive<A> {
     Primitive::from(row)
 }
 
-/// The label in caption size over the value.
-fn fact_cell<A>(fact: Fact) -> Primitive<A> {
+/// The label in a caption size one step below `size`, over the value in
+/// `size`.
+fn fact_cell<A>(fact: Fact, size: TextSize) -> Primitive<A> {
     let label = line_text(
         &fact.label,
-        TextSize::Sm,
+        caption_size(size),
         Weight::Regular,
         Color::TextSecondary,
     );
-    let mut cell = flex(
-        Axis::Vertical,
-        2.0,
-        vec![label, value(fact.value, TextSize::Base)],
-    );
+    let mut cell = flex(Axis::Vertical, 2.0, vec![label, value(fact.value, size)]);
     cell.layout.align = Align::Start;
     cell.sizing = Sizing {
         size: Dimensions {
@@ -138,6 +140,21 @@ fn fact_cell<A>(fact: Fact) -> Primitive<A> {
         ..Sizing::default()
     };
     Primitive::from(cell)
+}
+
+/// The size of a cell's label over a value in `size`. The sizes the facts
+/// are set in are `Base` (a view) and `Sm` (a settings page), which give
+/// the `Sm` and `Xs` labels. The others step down by one, to the smallest.
+fn caption_size(size: TextSize) -> TextSize {
+    match size {
+        TextSize::ThreeXl => TextSize::TwoXl,
+        TextSize::TwoXl => TextSize::Xl,
+        TextSize::Xl => TextSize::Lg,
+        TextSize::Lg => TextSize::Base,
+        TextSize::Base | TextSize::Md => TextSize::Sm,
+        TextSize::Sm => TextSize::Xs,
+        TextSize::Xs | TextSize::TwoXs => TextSize::TwoXs,
+    }
 }
 
 /// A line of quiet status text, such as "3 items, updated just now", at

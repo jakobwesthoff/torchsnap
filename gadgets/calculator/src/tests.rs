@@ -531,6 +531,7 @@ fn the_statistics_tree_lays_the_count_out_as_a_row_of_facts() {
                 value: ui::FactValue::Text("0".into()),
             }],
             ui::FactsLayout::Rows,
+            ui::STATS_TEXT_SIZE,
         )
     );
 }
@@ -1364,6 +1365,7 @@ fn the_entry_view_lists_the_expression_its_kind_and_when_it_was_copied() {
             },
         ],
         ui::FactsLayout::Rows,
+        ui::tokens::TextSize::Base,
     );
     assert!(holds(entry.tree(), &facts), "{:?}", entry.tree());
 }

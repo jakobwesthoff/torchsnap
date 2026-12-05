@@ -1105,7 +1105,7 @@ fn list_with_detail_tree(scene: ViewScene) -> Tree {
             padding: padding(DETAIL_PADDING, DETAIL_PADDING, 12.0, DETAIL_PADDING),
             ..Column::new(vec![
                 horizontal_divider(),
-                facts(detail_facts, FactsLayout::Cells),
+                facts(detail_facts, FactsLayout::Cells, TextSize::Base),
             ])
         }));
     }

@@ -282,7 +282,7 @@ impl Gadget for ProbeGadget {
 
     /// One fact: the item's name and 3.
     fn stats(&self, item: &str) -> anyhow::Result<torchsnap_gadget_ui::wire::TreeJson> {
-        use torchsnap_ui_kit::components::{Fact, FactValue, FactsLayout, facts};
+        use torchsnap_ui_kit::components::{Fact, FactValue, FactsLayout, STATS_TEXT_SIZE, facts};
         use torchsnap_ui_kit::text::Line;
         match item {
             "fail" => Err(anyhow::anyhow!("the disk is gone")),
@@ -294,6 +294,7 @@ impl Gadget for ProbeGadget {
                         value: FactValue::Text(Line::sanitized("3")),
                     }],
                     FactsLayout::Rows,
+                    STATS_TEXT_SIZE,
                 );
                 Ok(torchsnap_gadget_ui::wire::TreeJson::from_json(
                     serde_json::to_string(&tree).expect("a facts tree writes"),

@@ -61,7 +61,7 @@ impl StatsReply {
     /// The reply as the tree the host reads: the rows as facts, one a row,
     /// each label and value cleaned and cut to a line.
     pub fn into_tree(self) -> torchsnap_gadget_ui::wire::TreeJson {
-        use torchsnap_gadget_ui::ui::{Fact, FactValue, FactsLayout, Line, facts};
+        use torchsnap_gadget_ui::ui::{Fact, FactValue, FactsLayout, Line, STATS_TEXT_SIZE, facts};
         let rows = self
             .rows
             .into_iter()
@@ -70,7 +70,7 @@ impl StatsReply {
                 value: FactValue::Text(Line::sanitized(&row.value)),
             })
             .collect();
-        let tree = facts::<torchsnap_gadget_ui::Never>(rows, FactsLayout::Rows);
+        let tree = facts::<torchsnap_gadget_ui::Never>(rows, FactsLayout::Rows, STATS_TEXT_SIZE);
         torchsnap_gadget_ui::encode_tree(&tree, |never| match *never {})
             .expect("facts hold no message to encode")
     }

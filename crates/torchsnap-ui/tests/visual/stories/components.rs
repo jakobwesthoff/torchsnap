@@ -11,7 +11,7 @@ use gpui::{AnyElement, App, Window};
 use torchsnap_ui_kit::components::column as kit_column;
 use torchsnap_ui_kit::components::*;
 use torchsnap_ui_kit::primitives::{DivProps, Layout, TextProps};
-use torchsnap_ui_kit::tokens::{Align, Axis, Scale};
+use torchsnap_ui_kit::tokens::{Align, Axis, Scale, TextSize};
 use torchsnap_ui_kit::{Actions, Edges, Icon, Primitive, Size, Space};
 
 use super::Story;
@@ -169,8 +169,8 @@ fn facts_story(_: &mut Window, _: &mut App) -> AnyElement {
     drawn(column(
         16.0,
         vec![
-            facts(sample_facts(), FactsLayout::Rows),
-            facts(sample_facts(), FactsLayout::Cells),
+            facts(sample_facts(), FactsLayout::Rows, TextSize::Base),
+            facts(sample_facts(), FactsLayout::Cells, TextSize::Base),
         ],
     ))
 }
@@ -236,7 +236,7 @@ fn list_with_detail_story(_: &mut Window, _: &mut App) -> AnyElement {
         padding: padding(DETAIL_PADDING, DETAIL_PADDING, 12.0, DETAIL_PADDING),
         ..Column::new(vec![
             horizontal_divider(),
-            facts(sample_facts(), FactsLayout::Cells),
+            facts(sample_facts(), FactsLayout::Cells, TextSize::Base),
         ])
     });
     let mut detail = kit_column(Column::new(vec![

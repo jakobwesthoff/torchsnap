@@ -602,6 +602,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The statistics on settings pages (Website Metadata, Frecency and the
+  statistics of gadgets such as bangs, Calculator and Clipboard) are set in
+  the size of a settings row's secondary line, 12 points, not in the 14 of a
+  row's title.
+- For gadget authors: `ui::facts` takes the base text size as a third
+  parameter, `ui::facts(facts, layout, size)`. In rows label and value take
+  `size`; in cells the value takes it and the label is one step smaller. A
+  view passes `ui::tokens::TextSize::Base`, which looks as before.
+  `ui::STATS_TEXT_SIZE` is the size of the statistics of a settings page,
+  and the SDK's `StatsReply` uses it. A gadget that calls `ui::facts` fails
+  to build until it passes a size.
 - The gadget rows of the Gadgets page, the note of a settings page, the
   button line of the updates section and the path line of the Developer
   page stand in the same frame as a settings row: 16 points from the side

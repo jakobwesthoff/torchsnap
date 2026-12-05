@@ -1420,6 +1420,7 @@ fn detail(note: &Note) -> ui::Primitive<Msg> {
             },
         }],
         ui::FactsLayout::Cells,
+        ui::tokens::TextSize::Base,
     );
     let mut detail = ui::column(ui::Column::new(vec![
         ui::scroll_area(note.id.as_str(), vec![content]),
@@ -1497,10 +1498,14 @@ is shown, and another note's detail starts at its top.
   two of its children, `ui::vertical_divider()` one as high as a line of
   body text between two children of a row; `ui::spacer()` pushes what
   follows it to the end of its parent.
-- `ui::facts(facts, layout)` lists `ui::Fact`s, each a label and a text or
-  a relative time: `ui::FactsLayout::Rows`, a label beside its value per
-  line, or `Cells`, cells of a label over its value, as many to a line as
-  fit.
+- `ui::facts(facts, layout, size)` lists `ui::Fact`s, each a label and a
+  text or a relative time: `ui::FactsLayout::Rows`, a label beside its
+  value per line, or `Cells`, cells of a label over its value, as many to
+  a line as fit. `size` is the `ui::tokens::TextSize` of the text: in rows
+  label and value take it, in cells the value takes it and the label is
+  one step smaller. A view passes `TextSize::Base`; the statistics of a
+  settings page use `ui::STATS_TEXT_SIZE`, the size of a settings row's
+  secondary line.
 - `ui::status_line(text)` is a line of quiet status text, such as "3
   items, updated just now". Like `ui::facts` it has no padding: the view
   or the container that shows it places it, for example in a
@@ -2045,8 +2050,8 @@ A `stats` item's `id` names the rows the gadget answers in
 `Gadget::stats(&self, request)`; `request.item` is that id. The answer is
 a `StatsReply`, built row by row; the value is text the gadget formats,
 and the SDK sends the rows as the kit's `facts` laid out in rows, one
-fact a row, each label and value cleaned and cut to a line.
-`Err(text)` shows as the item's error. The default answers every item
+fact a row, each label and value cleaned and cut to a line and set in
+`ui::STATS_TEXT_SIZE`. `Err(text)` shows as the item's error. The default answers every item
 with the error `gadget has no statistics: <item>`, and
 `StatsReply::unknown_item(item)` gives a gadget's own fall-through arm the
 same error:

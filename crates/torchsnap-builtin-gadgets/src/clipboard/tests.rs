@@ -188,6 +188,31 @@ fn settings_stats_answer_the_facts_of_the_statistics_block() {
 }
 
 #[test]
+fn settings_stats_are_set_in_the_statistics_size() {
+    use torchsnap_gadget_ui_host::{Caps, FromWire, Root};
+    use torchsnap_ui_kit::Primitive;
+    use torchsnap_ui_kit::components::STATS_TEXT_SIZE;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (gadget, _) = enabled(dir.path());
+
+    let tree = gadget.stats("stats").expect("an enabled gadget answers");
+
+    let tree = Primitive::<String>::from_wire(&tree, Root::Stats, &Caps::HOST)
+        .expect("the host takes the statistics");
+    let mut sizes = Vec::new();
+    tree.walk(&mut |node| {
+        if let Primitive::Text(text) = node {
+            sizes.push(text.size);
+        }
+    });
+    assert!(!sizes.is_empty());
+    assert!(
+        sizes.iter().all(|size| *size == STATS_TEXT_SIZE),
+        "{sizes:?}"
+    );
+}
+
+#[test]
 fn clearing_the_history_empties_it_and_reloads_the_open_views() {
     let dir = tempfile::tempdir().expect("tempdir");
     let (gadget, notified) = enabled(dir.path());

@@ -468,6 +468,7 @@ impl Gadget for ClipboardGadget {
                 let tree = torchsnap_ui_kit::components::facts::<String>(
                     facts,
                     torchsnap_ui_kit::components::FactsLayout::Rows,
+                    torchsnap_ui_kit::components::STATS_TEXT_SIZE,
                 );
                 let wire = serde_json::to_string(&tree).context("write the statistics tree")?;
                 Ok(torchsnap_gadget_ui::wire::TreeJson::from_json(wire))

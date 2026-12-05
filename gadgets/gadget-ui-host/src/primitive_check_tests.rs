@@ -286,7 +286,7 @@ mod components {
     use torchsnap_ui_kit::components::*;
     use torchsnap_ui_kit::primitives::{Alt, DivProps, ImageProps, ImageSource, Sizing};
     use torchsnap_ui_kit::text::{Block, Line};
-    use torchsnap_ui_kit::tokens::{Family, Scale};
+    use torchsnap_ui_kit::tokens::{Family, Scale, TextSize};
     use torchsnap_ui_kit::{Actions, Dimensions, Edges, Icon, Primitive, Size};
 
     use super::*;
@@ -345,8 +345,14 @@ mod components {
         passes("horizontal divider", horizontal_divider());
         passes("vertical divider", vertical_divider());
         passes("spacer", spacer());
-        passes("facts as rows", facts(sample_facts(), FactsLayout::Rows));
-        passes("facts as cells", facts(sample_facts(), FactsLayout::Cells));
+        passes(
+            "facts as rows",
+            facts(sample_facts(), FactsLayout::Rows, TextSize::Base),
+        );
+        passes(
+            "facts as cells",
+            facts(sample_facts(), FactsLayout::Cells, TextSize::Base),
+        );
         passes("status line", status_line(line("3 items")));
         passes(
             "button",
@@ -413,7 +419,7 @@ mod components {
         let detail = column(Column::new(vec![
             scroll_area("detail-one", vec![content]),
             horizontal_divider(),
-            facts(sample_facts(), FactsLayout::Cells),
+            facts(sample_facts(), FactsLayout::Cells, TextSize::Base),
         ]));
         passes(
             "list with detail",
@@ -678,13 +684,14 @@ fn stats_hold_no_actionable_list_or_scrolling_div() {
 
 #[test]
 fn facts_pass_as_stats() {
-    use torchsnap_ui_kit::components::{Fact, FactValue, FactsLayout, facts};
+    use torchsnap_ui_kit::components::{Fact, FactValue, FactsLayout, STATS_TEXT_SIZE, facts};
     let tree: Primitive<String> = facts(
         vec![Fact {
             label: torchsnap_ui_kit::text::Line::new("Entries").expect("fits"),
             value: FactValue::Text(torchsnap_ui_kit::text::Line::new("42").expect("fits")),
         }],
         FactsLayout::Rows,
+        STATS_TEXT_SIZE,
     );
     let wire = serde_json::to_value(&tree).expect("writes");
     check_as(wire, Root::Stats).expect("facts are display only");

@@ -641,9 +641,47 @@ fn sample_facts() -> Vec<Fact> {
     ]
 }
 
+/// The size of every text and time of `tree`, in document order.
+fn text_sizes(tree: &Tree) -> Vec<TextSize> {
+    nodes(tree)
+        .into_iter()
+        .filter_map(|node| match node {
+            Primitive::Text(text) => Some(text.size),
+            Primitive::Time(time) => Some(time.size),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn facts_as_rows_set_label_and_value_in_the_size_given() {
+    for size in [TextSize::Base, TextSize::Sm] {
+        let tree: Tree = facts(sample_facts(), FactsLayout::Rows, size);
+        assert_eq!(
+            text_sizes(&tree),
+            [size; 4],
+            "label and value of both facts"
+        );
+    }
+}
+
+#[test]
+fn facts_as_cells_set_the_value_in_the_size_given_and_the_label_one_step_below() {
+    let sizes_of = |size| text_sizes(&facts::<String>(sample_facts(), FactsLayout::Cells, size));
+    let (label, value) = (TextSize::Sm, TextSize::Base);
+    assert_eq!(sizes_of(TextSize::Base), [label, value, label, value]);
+    let (label, value) = (TextSize::Xs, TextSize::Sm);
+    assert_eq!(sizes_of(TextSize::Sm), [label, value, label, value]);
+}
+
+#[test]
+fn the_statistics_of_settings_pages_are_set_in_the_size_of_a_rows_secondary_line() {
+    assert_eq!(STATS_TEXT_SIZE, TextSize::Sm);
+}
+
 #[test]
 fn facts_as_rows_put_each_label_before_its_value() {
-    let tree: Tree = facts(sample_facts(), FactsLayout::Rows);
+    let tree: Tree = facts(sample_facts(), FactsLayout::Rows, TextSize::Base);
     assert_eq!(texts(&tree), ["Size", "2 KB", "Copied"]);
     assert!(
         nodes(&tree)
@@ -655,7 +693,7 @@ fn facts_as_rows_put_each_label_before_its_value() {
 
 #[test]
 fn facts_as_cells_wrap_at_their_width() {
-    let tree: Tree = facts(sample_facts(), FactsLayout::Cells);
+    let tree: Tree = facts(sample_facts(), FactsLayout::Cells, TextSize::Base);
     let Primitive::Div(grid) = &tree else {
         panic!("facts are a div");
     };

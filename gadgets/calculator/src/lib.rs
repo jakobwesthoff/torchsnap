@@ -753,6 +753,7 @@ impl View for EntryView {
                 ),
             ],
             ui::FactsLayout::Rows,
+            ui::tokens::TextSize::Base,
         );
         ui::column(ui::Column {
             gap: 12.0,

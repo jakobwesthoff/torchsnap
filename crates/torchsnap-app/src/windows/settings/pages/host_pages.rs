@@ -120,7 +120,7 @@ fn unknown(name: &str) -> PortError {
 /// The maintenance model's lines as the facts a stats item shows, one a
 /// row.
 fn stats_tree(lines: Vec<Line>) -> StatsTree {
-    use torchsnap_ui_kit::components::{Fact, FactValue, FactsLayout, facts};
+    use torchsnap_ui_kit::components::{Fact, FactValue, FactsLayout, STATS_TEXT_SIZE, facts};
     use torchsnap_ui_kit::text::Line as Text;
     let facts_of = lines
         .into_iter()
@@ -129,7 +129,7 @@ fn stats_tree(lines: Vec<Line>) -> StatsTree {
             value: FactValue::Text(Text::sanitized(&line.value)),
         })
         .collect();
-    facts(facts_of, FactsLayout::Rows)
+    facts(facts_of, FactsLayout::Rows, STATS_TEXT_SIZE)
 }
 
 impl HostCalls for MaintenanceCalls {

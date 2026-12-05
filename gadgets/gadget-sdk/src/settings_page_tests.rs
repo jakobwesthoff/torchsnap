@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use serde_json::json;
+use torchsnap_gadget_ui_host::{Caps, FromWire, Root};
 
 use super::*;
 
@@ -27,6 +28,21 @@ fn stats_encode_as_facts_the_host_takes() {
             ("Source".to_owned(), "Built-in fallback".to_owned())
         ]
     );
+}
+
+#[test]
+fn stats_are_set_in_the_statistics_size() {
+    use torchsnap_gadget_ui::ui::{Primitive, STATS_TEXT_SIZE};
+    let wire = StatsReply::new().row("Total bangs", "1,234").into_tree();
+    let tree = Primitive::<String>::from_wire(&wire, Root::Stats, &Caps::HOST)
+        .expect("the host takes the stats");
+    let mut sizes = Vec::new();
+    tree.walk(&mut |node| {
+        if let Primitive::Text(text) = node {
+            sizes.push(text.size);
+        }
+    });
+    assert_eq!(sizes, [STATS_TEXT_SIZE; 2], "the label and the value");
 }
 
 #[test]

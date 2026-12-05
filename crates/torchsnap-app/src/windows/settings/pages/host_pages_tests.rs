@@ -61,6 +61,23 @@ fn every_host_page_is_valid_against_the_hosts_keys() {
 }
 
 #[test]
+fn the_statistics_of_a_host_page_are_set_in_the_statistics_size() {
+    use torchsnap_ui_kit::Primitive;
+    use torchsnap_ui_kit::components::STATS_TEXT_SIZE;
+    let tree = stats_tree(vec![Line {
+        label: "Entries".to_owned(),
+        value: "12".to_owned(),
+    }]);
+    let mut sizes = Vec::new();
+    tree.walk(&mut |node| {
+        if let Primitive::Text(text) = node {
+            sizes.push(text.size);
+        }
+    });
+    assert_eq!(sizes, [STATS_TEXT_SIZE; 2], "the label and the value");
+}
+
+#[test]
 fn the_clear_actions_of_the_maintenance_pages_say_clear_on_their_button() {
     for page in [HostPage::Frecency, HostPage::WebsiteMetadata] {
         let built = page.page();
