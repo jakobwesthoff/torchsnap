@@ -76,28 +76,49 @@ pub(crate) fn value_at(fraction: f64, min: f64, max: f64, step: f64) -> f64 {
     snap(min + fraction * (max - min), min, max, step)
 }
 
+/// The most grid steps one page key moves.
+const MAX_PAGE_STEPS: f64 = 10.0;
+
 /// What a key asks for, or `None` if the slider has no use for it. An
 /// arrow key goes to the next grid point in its direction, so a value
 /// that sits off the grid still moves.
+///
+/// A page key moves a tenth of the range in whole steps, at least one
+/// step and at most ten, so a slider with a wide step still moves by a
+/// step and a fine grid does not jump across the range. Without a grid it
+/// moves a tenth of the range.
 pub(crate) fn key_target(key: &str, value: f64, min: f64, max: f64, step: f64) -> Option<f64> {
-    let direction = match key {
+    let (direction, page) = match key {
         "home" => return Some(snap(min, min, max, step)),
         "end" => return Some(snap(max, min, max, step)),
-        "right" | "up" => 1.0,
-        "left" | "down" => -1.0,
+        "right" | "up" => (1.0, false),
+        "left" | "down" => (-1.0, false),
+        "pageup" => (1.0, true),
+        "pagedown" => (-1.0, true),
         _ => return None,
     };
     let target = if has_grid(step) && has_range(min, max) {
+        let steps = if page {
+            // The epsilon keeps a range that is a whole number of tenths
+            // from losing a step to a rounding error.
+            ((max - min) / 10.0 / step + 1e-9)
+                .floor()
+                .clamp(1.0, MAX_PAGE_STEPS)
+        } else {
+            1.0
+        };
         let position = (value - min) / step;
         let points = if direction > 0.0 {
-            (position + 1e-9).floor() + 1.0
+            (position + 1e-9).floor() + steps
         } else {
-            (position - 1e-9).ceil() - 1.0
+            (position - 1e-9).ceil() - steps
         };
         min + points * step
     } else {
-        // Without a grid a key moves a hundredth of the range.
-        value + direction * (max - min) / 100.0
+        // Without a grid an arrow moves a hundredth of the range and a
+        // page a tenth.
+        let share = if page { 10.0 } else { 100.0 };
+        value + direction * (max - min) / share
     };
     Some(snap(target, min, max, step))
 }
@@ -494,7 +515,6 @@ mod tests {
             ("right", 50.0, 0.0, 100.0, 0.0, Some(51.0)),
             ("a", 5.0, 0.0, 10.0, 1.0, None),
             ("enter", 5.0, 0.0, 10.0, 1.0, None),
-            ("pageup", 5.0, 0.0, 10.0, 1.0, None),
         ];
         for (key, value, min, max, step, expected) in cases {
             assert_eq!(
@@ -503,6 +523,92 @@ mod tests {
                 "{key} at {value} in {min}..={max} by {step}"
             );
         }
+    }
+
+    // The page rule: a page is a tenth of the range in whole steps, at
+    // least one step and at most ten. Without a grid it is a tenth of the
+    // range. Each test below covers one consequence of that rule.
+
+    /// Checks `(key, value, min, max, step, expected)` rows of page keys.
+    fn assert_pages(cases: &[(&str, f64, f64, f64, f64, f64)]) {
+        for &(key, value, min, max, step, expected) in cases {
+            assert_eq!(
+                key_target(key, value, min, max, step),
+                Some(expected),
+                "{key} at {value} in {min}..={max} by {step}"
+            );
+        }
+    }
+
+    #[test]
+    fn page_keys_move_a_tenth_of_the_range_in_whole_steps() {
+        assert_pages(&[
+            ("pageup", 50.0, 0.0, 100.0, 1.0, 60.0),
+            ("pagedown", 50.0, 0.0, 100.0, 1.0, 40.0),
+            // The settings slider of the history: 1..90 holds 8 steps of
+            // a tenth, as floor(89 / 10).
+            ("pageup", 1.0, 1.0, 90.0, 1.0, 9.0),
+        ]);
+    }
+
+    #[test]
+    fn page_keys_stop_at_the_ends() {
+        assert_pages(&[
+            ("pageup", 95.0, 0.0, 100.0, 1.0, 100.0),
+            ("pagedown", 5.0, 0.0, 100.0, 1.0, 0.0),
+            ("pageup", 100.0, 0.0, 100.0, 1.0, 100.0),
+        ]);
+    }
+
+    #[test]
+    fn page_keys_move_one_step_on_a_coarse_grid() {
+        assert_pages(&[
+            ("pageup", 25.0, 0.0, 100.0, 25.0, 50.0),
+            ("pagedown", 50.0, 0.0, 100.0, 25.0, 25.0),
+            ("pageup", 100.0, 0.0, 100.0, 25.0, 100.0),
+            // A step wider than the range still moves to its one grid
+            // point, which is where the slider already is.
+            ("pageup", 0.0, 0.0, 10.0, 25.0, 0.0),
+        ]);
+    }
+
+    #[test]
+    fn page_keys_move_at_most_ten_steps_on_a_fine_grid() {
+        assert_pages(&[
+            ("pageup", 0.0, 0.0, 1000.0, 1.0, 10.0),
+            ("pagedown", 500.0, 0.0, 1000.0, 1.0, 490.0),
+            ("pageup", 50.0, 0.0, 100.0, 5.0, 60.0),
+            // 100 / 10 / 3 is 3.33: three whole steps.
+            ("pageup", 0.0, 0.0, 100.0, 3.0, 9.0),
+        ]);
+    }
+
+    #[test]
+    fn page_keys_start_from_the_next_grid_point_for_an_off_grid_value() {
+        assert_pages(&[
+            ("pageup", 12.5, 0.0, 100.0, 5.0, 20.0),
+            ("pagedown", 12.5, 0.0, 100.0, 5.0, 5.0),
+            // The grid starts at min: 30 sits at position 4.6.
+            ("pageup", 30.0, 7.0, 107.0, 5.0, 37.0),
+        ]);
+    }
+
+    #[test]
+    fn page_keys_carry_no_float_noise() {
+        assert_pages(&[
+            ("pageup", 2.5, 0.0, 10.0, 0.1, 3.5),
+            // 0.7 / 10 / 0.01 is 6.999999999999999, which must still count
+            // seven steps.
+            ("pageup", 0.0, 0.0, 0.7, 0.01, 0.07),
+        ]);
+    }
+
+    #[test]
+    fn page_keys_without_a_grid_move_a_tenth_of_the_range() {
+        assert_pages(&[
+            ("pageup", 50.0, 0.0, 100.0, 0.0, 60.0),
+            ("pagedown", 50.0, 0.0, 200.0, 0.0, 30.0),
+        ]);
     }
 
     // =====================================================
@@ -775,6 +881,56 @@ mod tests {
     }
 
     #[gpui::test]
+    fn page_keys_step_and_report_each_press(cx: &mut TestAppContext) {
+        let log = Log::showing(50.0);
+        let cx = open(cx, &log);
+        focus_first_tab_stop(cx);
+        press(cx, "pageup");
+        log.accept(cx);
+        press(cx, "pagedown");
+        log.accept(cx);
+        press(cx, "pagedown");
+        assert_eq!(log.asked(), [60.0, 50.0, 40.0]);
+    }
+
+    #[gpui::test]
+    fn a_page_key_on_a_coarse_grid_reports_one_step(cx: &mut TestAppContext) {
+        let log = Log::showing(0.0);
+        let asked = log.asked.clone();
+        let (_, cx) = probe(cx, move || {
+            let asked = asked.clone();
+            wide(
+                Slider::new("s", 0.0, 0.0, 100.0, "S")
+                    .step(25.0)
+                    .on_change(move |value, _, _| asked.borrow_mut().push(*value)),
+            )
+        });
+        focus_first_tab_stop(cx);
+        press(cx, "pageup");
+        assert_eq!(log.asked(), [25.0]);
+    }
+
+    #[gpui::test]
+    fn a_page_key_at_a_limit_reports_nothing(cx: &mut TestAppContext) {
+        let log = Log::showing(100.0);
+        let cx = open(cx, &log);
+        focus_first_tab_stop(cx);
+        press(cx, "pageup");
+        assert_eq!(log.asked(), Vec::<f64>::new());
+    }
+
+    #[gpui::test]
+    fn a_page_key_with_a_command_modifier_is_left_alone(cx: &mut TestAppContext) {
+        let log = Log::showing(50.0);
+        let cx = open(cx, &log);
+        focus_first_tab_stop(cx);
+        press(cx, "cmd-pageup");
+        press(cx, "ctrl-pagedown");
+        press(cx, "alt-pageup");
+        assert_eq!(log.asked(), Vec::<f64>::new());
+    }
+
+    #[gpui::test]
     fn a_key_at_a_limit_reports_nothing(cx: &mut TestAppContext) {
         let log = Log::showing(100.0);
         let cx = open(cx, &log);
@@ -789,7 +945,7 @@ mod tests {
         let log = Log::showing(50.0);
         let cx = open(cx, &log);
         focus_first_tab_stop(cx);
-        for key in ["a", "enter", "space", "pageup"] {
+        for key in ["a", "enter", "space"] {
             press(cx, key);
         }
         assert_eq!(log.asked(), Vec::<f64>::new());

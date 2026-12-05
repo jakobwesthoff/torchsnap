@@ -176,6 +176,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The app bundle carries `THIRD-PARTY-NOTICES` in `Contents/Resources`,
   with the notices for the text field, the emoji data and the other
   code and data the app ships.
+- The slider takes PageUp and PageDown. Each moves a tenth of the range
+  in whole steps, at least one step and at most ten.
 
 ### Changed
 
