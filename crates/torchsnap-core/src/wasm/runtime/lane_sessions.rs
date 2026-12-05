@@ -26,7 +26,7 @@ use torchsnap_gadget_ui::link::ValidLink;
 use torchsnap_gadget_ui::model::ValidView;
 
 use crate::commands::types::EntryIcon;
-use crate::gadget_notes::{GadgetNotes, NOTE_WINDOW};
+use crate::wasm::gadget_notes::{GadgetNotes, NOTE_WINDOW};
 
 use super::Timers;
 use crate::gadget_contract::UserStamp;
@@ -1473,7 +1473,7 @@ impl HeldLines {
                 },
             )
             .map_or(0, |since| since.unrecorded);
-        let line = crate::gadget_notes::line(text);
+        let line = crate::wasm::gadget_notes::line(text);
         Some(match earlier {
             0 => format!("Held back a view's footer line (one per 2 s): {line}"),
             more => format!(

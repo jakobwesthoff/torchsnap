@@ -21,6 +21,7 @@ pub mod argv_matcher;
 pub(crate) mod bindings;
 pub mod bridge;
 pub mod discovery;
+pub mod gadget_notes;
 pub(crate) mod guest_lane;
 pub mod interface_gate;
 pub(crate) mod judge;

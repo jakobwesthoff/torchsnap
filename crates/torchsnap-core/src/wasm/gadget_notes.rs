@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use torchsnap_gadget_ui::ui::clean_text;
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::wasm::runtime::clock::Clock;
+use super::runtime::clock::Clock;
 
 /// How long a gadget's note keeps its next one out.
 pub(crate) const NOTE_WINDOW: Duration = Duration::from_secs(2);

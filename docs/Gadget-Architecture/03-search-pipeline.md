@@ -200,7 +200,7 @@ highest score (0 to 1 000), a tie to a bundled gadget, then to the lower
 gadget id. `update_inline` takes in each answer, `None` taking an offer
 back, and sends `SearchMessage::Inline` when the winner changes; a
 refused view becomes a `SearchMessage::Note` (at most once every two
-seconds per gadget, `gadget_notes.rs`). Each winner gets a new serial,
+seconds per gadget, `wasm/gadget_notes.rs`). Each winner gets a new serial,
 and the entry store keeps its actions under `(owner, key, serial)`
 (`insert_inline`). Once every gadget of the fan-out that may offer an
 inline view (`Gadget::may_offer_inline`, for a WASM gadget its

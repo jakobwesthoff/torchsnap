@@ -35,12 +35,12 @@ use std::time::{Duration, Instant};
 
 use super::clock::Clock;
 use super::requests::{RequestId, Stamp};
-use crate::gadget_notes::GadgetNotes;
 use crate::views::{
     Activated, CollectionWindow, EndReason, HostView, LinkRefused, MOST_WOKEN, OpenRefused,
     OpenView, QueuedEvent, SessionId, SessionOutcome, TaskSignal, UiEvent, UiQueued, ViewSessions,
     ViewSink,
 };
+use crate::wasm::gadget_notes::GadgetNotes;
 use torchsnap_gadget_ui::link::ValidLink;
 
 #[path = "lane_sessions.rs"]

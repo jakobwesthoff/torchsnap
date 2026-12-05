@@ -884,7 +884,7 @@ fn a_session_earns_one_footer_line_per_note_window() {
         "another session has a window of its own"
     );
 
-    clock.advance(crate::gadget_notes::NOTE_WINDOW);
+    clock.advance(crate::wasm::gadget_notes::NOTE_WINDOW);
     let mut later = update_saying(1, Some("no disk"), &["later"]);
     limit_lines(&notes, &mut HeldLines::default(), clock.now(), &mut later);
     assert_eq!(
@@ -910,7 +910,7 @@ fn held_back_lines_are_recorded_once_per_window() {
         Some("Held back a view's footer line (one per 2 s): two")
     );
 
-    clock.advance(crate::gadget_notes::NOTE_WINDOW);
+    clock.advance(crate::wasm::gadget_notes::NOTE_WINDOW);
     let mut later = update_saying(1, None, &["four", "five"]);
     let recorded = limit_lines(&notes, &mut held, clock.now(), &mut later);
     assert_eq!(
