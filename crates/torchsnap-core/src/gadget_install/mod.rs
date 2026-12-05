@@ -308,12 +308,14 @@ fn install_staged(
     let (previous_version, version_relation) = match decision {
         InstallDecision::Reject { reason, .. } => anyhow::bail!(reason),
         InstallDecision::Fresh => {
-            archive_ops::publish_fresh(paths, staged.path(), &gadget_id)?;
+            archive_ops::publish_fresh(paths, staged.path(), &gadget_id)
+                .with_context(|| format!("install `{gadget_id}`"))?;
             pending.record_install(&gadget_id, manifest.clone());
             (None, None)
         }
         InstallDecision::Replace { previous, relation } => {
-            archive_ops::publish_replace(paths, staged.path(), &gadget_id)?;
+            archive_ops::publish_replace(paths, staged.path(), &gadget_id)
+                .with_context(|| format!("replace `{gadget_id}` with the new version"))?;
             pending.record_replace(&gadget_id, &previous.gadget.version, manifest.clone());
             (Some(previous.gadget.version), Some(relation))
         }
@@ -351,20 +353,30 @@ fn undo(
         // The backup is the archive that loaded at startup, so the
         // startup state is back and nothing is pending any more.
         PendingChange::Replaced { .. } => {
-            archive_ops::restore_backup(paths, gadget_id)?;
+            archive_ops::restore_backup(paths, gadget_id)
+                .with_context(|| format!("restore the backup of `{gadget_id}`"))?;
             pending.forget(gadget_id);
-            Some(manifest_on_disk(paths, gadget_id)?.gadget.version)
+            Some(
+                manifest_on_disk(paths, gadget_id)
+                    .with_context(|| format!("read the manifest of the restored `{gadget_id}`"))?
+                    .gadget
+                    .version,
+            )
         }
         // A backup here is the first install of this session, replaced
         // since; without one the install was the only one and goes.
         PendingChange::Installed { .. } => {
-            if archive_ops::restore_backup(paths, gadget_id)? {
-                let manifest = manifest_on_disk(paths, gadget_id)?;
+            if archive_ops::restore_backup(paths, gadget_id)
+                .with_context(|| format!("restore the backup of `{gadget_id}`"))?
+            {
+                let manifest = manifest_on_disk(paths, gadget_id)
+                    .with_context(|| format!("read the manifest of the restored `{gadget_id}`"))?;
                 let version = manifest.gadget.version.clone();
                 pending.record_install(gadget_id, manifest);
                 Some(version)
             } else {
-                archive_ops::remove_archive(paths, gadget_id)?;
+                archive_ops::remove_archive(paths, gadget_id)
+                    .with_context(|| format!("remove the archive of `{gadget_id}`"))?;
                 pending.forget(gadget_id);
                 None
             }
@@ -372,21 +384,30 @@ fn undo(
         // Back to "uninstalled": the startup archive stays in its backup
         // and the uninstall marker stays in place.
         PendingChange::Reinstalled { .. } => {
-            archive_ops::remove_archive(paths, gadget_id)?;
+            archive_ops::remove_archive(paths, gadget_id)
+                .with_context(|| format!("remove the archive of `{gadget_id}`"))?;
             pending.record_uninstall(gadget_id, registered.get(gadget_id).is_some());
             None
         }
         // Uninstall kept the startup archive as a backup; putting it back
         // and removing the marker leaves nothing for the next start.
         PendingChange::Uninstalled => {
-            if !archive_ops::restore_backup(paths, gadget_id)? {
+            if !archive_ops::restore_backup(paths, gadget_id)
+                .with_context(|| format!("restore the backup of `{gadget_id}`"))?
+            {
                 anyhow::bail!(
                     "the uninstall of `{gadget_id}` cannot be undone: it was installed as a directory, which is not kept"
                 );
             }
-            archive_ops::remove_marker(paths, gadget_id)?;
+            archive_ops::remove_marker(paths, gadget_id)
+                .with_context(|| format!("remove the uninstall marker of `{gadget_id}`"))?;
             pending.forget(gadget_id);
-            Some(manifest_on_disk(paths, gadget_id)?.gadget.version)
+            Some(
+                manifest_on_disk(paths, gadget_id)
+                    .with_context(|| format!("read the manifest of the restored `{gadget_id}`"))?
+                    .gadget
+                    .version,
+            )
         }
     };
 
@@ -425,7 +446,8 @@ fn uninstall(
         UninstallDecision::Reject(message) => anyhow::bail!(message),
     }
 
-    let removal = archive_ops::remove_user_gadget(paths, gadget_id, registration.is_some())?;
+    let removal = archive_ops::remove_user_gadget(paths, gadget_id, registration.is_some())
+        .with_context(|| format!("uninstall `{gadget_id}`"))?;
     // A registered user gadget without `<id>.torchsnap` means the
     // file on disk does not match its manifest id (a renamed or
     // hand-placed archive). Its state is still cleaned up, but the
@@ -1119,5 +1141,139 @@ mod tests {
             .expect_err("relaunch failure surfaces");
 
         assert!(format!("{error:#}").contains("exec failed"));
+    }
+
+    // =========================================================
+    // Failures name the gadget and the step
+    // =========================================================
+
+    /// Takes the write permission off a directory until it drops, so
+    /// every rename into or out of it fails.
+    #[cfg(unix)]
+    struct ReadOnly(std::path::PathBuf);
+
+    #[cfg(unix)]
+    impl ReadOnly {
+        fn new(dir: &Path) -> Self {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o555))
+                .expect("make the directory read-only");
+            Self(dir.to_path_buf())
+        }
+    }
+
+    #[cfg(unix)]
+    impl Drop for ReadOnly {
+        fn drop(&mut self) {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o755))
+                .expect("make the directory writable again");
+        }
+    }
+
+    /// Asserts that `error` starts with `prefix` and that an `io::Error`
+    /// is among its sources.
+    fn assert_io_failure_after(prefix: &str, error: anyhow::Error) {
+        let chain = format!("{error:#}");
+        assert!(
+            chain.starts_with(prefix),
+            "expected `{prefix}` first: {chain}"
+        );
+        assert!(
+            crate::error::find_source::<std::io::Error>(error.as_ref()).is_some(),
+            "no io::Error among the sources of {chain}"
+        );
+    }
+
+    #[test]
+    fn a_fresh_install_that_cannot_publish_names_the_gadget() {
+        let (_root, paths) = temp_paths();
+        let (_src, archive) = archive_with_manifest("weather", "1.0.0", "");
+        std::fs::write(&paths.gadgets_dir, b"a file where the directory belongs")
+            .expect("block the gadgets directory");
+
+        let error = install(
+            &paths,
+            &RegisteredGadgets::default(),
+            &mut PendingChanges::default(),
+            &archive,
+        )
+        .expect_err("the gadgets directory cannot be created");
+
+        assert_io_failure_after(
+            "install `weather`: create the user gadgets directory",
+            error,
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_replace_that_cannot_publish_names_the_gadget() {
+        let (_root, paths) = temp_paths();
+        let registry = registered_user_gadget(&paths, "weather", "1.0.0");
+        let (_src, v2) = archive_with_manifest("weather", "2.0.0", "");
+        let _locked = ReadOnly::new(&paths.gadgets_dir);
+
+        let error = install(&paths, &registry, &mut PendingChanges::default(), &v2)
+            .expect_err("the gadgets directory is read-only");
+
+        assert_io_failure_after(
+            "replace `weather` with the new version: keep the replaced archive as a backup",
+            error,
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_undo_that_cannot_restore_the_backup_names_the_gadget() {
+        let (_root, paths) = temp_paths();
+        let registry = registered_user_gadget(&paths, "weather", "1.0.0");
+        let mut pending = PendingChanges::default();
+        let (_src, v2) = archive_with_manifest("weather", "2.0.0", "");
+        install(&paths, &registry, &mut pending, &v2).expect("replace");
+        let _locked = ReadOnly::new(&paths.gadgets_dir);
+
+        let error = undo(&paths, &registry, &mut pending, "weather")
+            .expect_err("the gadgets directory is read-only");
+
+        assert_io_failure_after(
+            "restore the backup of `weather`: restore the backed-up archive",
+            error,
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_undo_that_cannot_remove_a_fresh_install_names_the_gadget() {
+        let (_root, paths) = temp_paths();
+        let registry = RegisteredGadgets::default();
+        let mut pending = PendingChanges::default();
+        let (_src, v1) = archive_with_manifest("weather", "1.0.0", "");
+        install(&paths, &registry, &mut pending, &v1).expect("fresh install");
+        let _locked = ReadOnly::new(&paths.gadgets_dir);
+
+        let error = undo(&paths, &registry, &mut pending, "weather")
+            .expect_err("the gadgets directory is read-only");
+
+        assert_io_failure_after(
+            "remove the archive of `weather`: remove the installed archive",
+            error,
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_uninstall_that_cannot_remove_the_archive_names_the_gadget() {
+        let (_root, paths) = temp_paths();
+        let registry = registered_user_gadget(&paths, "weather", "1.0.0");
+        let _locked = ReadOnly::new(&paths.gadgets_dir);
+
+        let error = uninstall(&paths, &registry, &mut PendingChanges::default(), "weather")
+            .expect_err("the gadgets directory is read-only");
+
+        assert_io_failure_after(
+            "uninstall `weather`: keep the gadget archive for undo",
+            error,
+        );
     }
 }

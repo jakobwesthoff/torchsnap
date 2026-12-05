@@ -4,6 +4,8 @@
 
 use std::sync::Arc;
 
+use anyhow::Context as _;
+
 // =========================================================
 // Built-in gadgets
 // =========================================================
@@ -148,7 +150,8 @@ pub fn load_wasm_gadgets(
     resource_dir: Option<&std::path::Path>,
     prov_ctx: &crate::gadget_host::ProvisioningContext,
 ) -> anyhow::Result<usize> {
-    let runtime: Arc<crate::wasm::runtime::WasmRuntime> = crate::wasm::runtime::WasmRuntime::new()?;
+    let runtime: Arc<crate::wasm::runtime::WasmRuntime> =
+        crate::wasm::runtime::WasmRuntime::new().context("create the WASM runtime")?;
     let console = &log_ctx.console;
 
     let roots = crate::wasm::discovery::enumerate_search_roots(resource_dir, app_data_dir);
@@ -249,9 +252,14 @@ fn open_gadget_source(
     path: &std::path::Path,
 ) -> anyhow::Result<Arc<dyn crate::wasm::source::GadgetSource + Send + Sync>> {
     if path.is_dir() {
-        Ok(Arc::new(crate::wasm::source::DirectorySource::open(path)?))
+        Ok(Arc::new(
+            crate::wasm::source::DirectorySource::open(path)
+                .context("open the gadget directory")?,
+        ))
     } else {
-        Ok(Arc::new(crate::wasm::source::ArchiveSource::open(path)?))
+        Ok(Arc::new(
+            crate::wasm::source::ArchiveSource::open(path).context("open the gadget archive")?,
+        ))
     }
 }
 
@@ -307,7 +315,8 @@ fn load_single_wasm_gadget(
     let source_path = source.root_path().to_path_buf();
 
     let cap_requests =
-        crate::wasm::bridge::WasmGadgetBridge::cap_requests_from_manifest(&manifest, &*source)?;
+        crate::wasm::bridge::WasmGadgetBridge::cap_requests_from_manifest(&manifest, &*source)
+            .with_context(|| format!("read the capability requests of `{gadget_id}`"))?;
 
     let runtime = Arc::clone(&ctx.runtime);
     let log_ctx = ctx.log_ctx.clone();
@@ -330,7 +339,8 @@ fn load_single_wasm_gadget(
                 )
             },
             source_kind,
-        )?;
+        )
+        .with_context(|| format!("register `{gadget_id}`"))?;
 
     // Retain the source in the registry so icon files can be
     // read from it.
@@ -525,6 +535,37 @@ mod tests {
         );
     }
 
+    /// The error of a registration that failed names the gadget and the
+    /// step, above the host's own message.
+    #[test]
+    fn a_failed_registration_names_the_gadget_and_the_provisioning_step() {
+        let mut fixture = fixture();
+        let services = Arc::new(RecordingHost::rooted_at(fixture.dir.path()));
+        *services.directory_error.lock().expect("not poisoned") =
+            Some("the profile directory is unknown".into());
+        let context = ProvisioningContext {
+            services,
+            ..fixture.context
+        };
+
+        register_builtin_gadgets(&mut fixture.host, &context, NoApps, NoPanes);
+
+        let failures = fixture.host.load_failures();
+        let failure = failures
+            .iter()
+            .find(|failure| failure.name == "Clipboard")
+            .expect("the clipboard failure is recorded");
+        let chain = failure.error.to_string();
+        assert!(
+            chain.starts_with("provision the capabilities of `clipboard-manager`: "),
+            "{chain}"
+        );
+        assert!(
+            chain.ends_with("the profile directory is unknown"),
+            "{chain}"
+        );
+    }
+
     #[test]
     fn a_gadget_in_the_user_root_is_registered_and_its_source_kept() {
         let mut fixture = fixture();
@@ -639,6 +680,33 @@ mod tests {
             "{}",
             failures[0].reason()
         );
+    }
+
+    #[test]
+    fn a_source_that_cannot_be_opened_names_the_step_that_could_not_open_it() {
+        let mut fixture = fixture();
+        let broken = fixture.dir.path().join("gadgets/broken");
+        std::fs::create_dir_all(&broken).expect("create broken dir");
+        std::fs::write(broken.join("manifest.toml"), "this is not a manifest")
+            .expect("write manifest");
+
+        load_wasm_gadgets(
+            &mut fixture.host,
+            &LogContext::test_context(),
+            &new_registry(),
+            fixture.dir.path(),
+            None,
+            &fixture.context,
+        )
+        .expect("scan succeeds");
+
+        let failures = fixture.host.load_failures();
+        let failure = failures
+            .iter()
+            .find(|failure| failure.name == "broken")
+            .expect("the broken gadget is recorded");
+        let chain = failure.error.to_string();
+        assert!(chain.starts_with("open the gadget directory: "), "{chain}");
     }
 
     #[test]

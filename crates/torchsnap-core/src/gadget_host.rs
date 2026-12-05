@@ -27,6 +27,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use anyhow::Context as _;
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 use tokio::sync::mpsc;
@@ -112,7 +113,7 @@ where
     G: Gadget + 'static,
     F: FnOnce(Arc<crate::caps::ProvisionedCaps>) -> anyhow::Result<G>,
 {
-    let gadget = factory(caps)?;
+    let gadget = factory(caps).context("construct the gadget")?;
     Ok(GadgetSlot::new(
         Arc::new(gadget) as Arc<dyn Gadget>,
         source_kind,
@@ -616,15 +617,19 @@ impl GadgetHost {
         F: FnOnce(Arc<crate::caps::ProvisionedCaps>) -> anyhow::Result<G>,
     {
         let caps =
-            Self::build_provisioned_caps(gadget_id, &requests, ctx, source_path, &self.console)?;
-        self.slots.push(build_slot(
-            caps,
-            factory,
-            source_kind,
-            Arc::clone(&self.enable_failures),
-            self.shortcut_signal_tx.clone(),
-            self.console.clone(),
-        )?);
+            Self::build_provisioned_caps(gadget_id, &requests, ctx, source_path, &self.console)
+                .with_context(|| format!("provision the capabilities of `{gadget_id}`"))?;
+        self.slots.push(
+            build_slot(
+                caps,
+                factory,
+                source_kind,
+                Arc::clone(&self.enable_failures),
+                self.shortcut_signal_tx.clone(),
+                self.console.clone(),
+            )
+            .with_context(|| format!("build the slot of `{gadget_id}`"))?,
+        );
         Ok(())
     }
 
@@ -2236,7 +2241,10 @@ pub(super) mod tests {
         );
 
         let error = result.err().expect("a failing factory yields no slot");
-        assert!(format!("{error:#}").contains("compile WASM component"));
+        assert_eq!(
+            format!("{error:#}"),
+            "construct the gadget: compile WASM component"
+        );
     }
 
     #[test]
