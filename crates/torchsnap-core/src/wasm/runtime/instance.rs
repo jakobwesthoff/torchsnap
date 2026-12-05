@@ -20,7 +20,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use anyhow::Context as _;
 use wasmtime::Store;
 
 use crate::console::{Level, Log, Operation};
@@ -216,8 +215,7 @@ impl WasmGadgetInstance {
             .gadget
             .torchsnap_gadget_lifecycle()
             .call_disable(&mut *call)
-            .map_err(into_anyhow)
-            .context("call the gadget's disable()");
+            .map_err(|trap| trapped(&op, "call the gadget's disable()", trap));
         drop(call);
         match &result {
             Ok(()) => op.finish(format!("Disabled {}", self.gadget_name())),
@@ -241,8 +239,7 @@ impl WasmGadgetInstance {
             .gadget
             .torchsnap_gadget_lifecycle()
             .call_on_setting_changed(&mut *call, key, value)
-            .map_err(into_anyhow)
-            .context("call the gadget's on_setting_changed()");
+            .map_err(|trap| trapped(&op, "call the gadget's on_setting_changed()", trap));
         drop(call);
         match &result {
             Ok(()) => op.finish_at(
@@ -271,8 +268,7 @@ impl WasmGadgetInstance {
             .gadget
             .torchsnap_gadget_lifecycle()
             .call_shortcut_pressed(&mut *call, id)
-            .map_err(into_anyhow)
-            .context("call the gadget's shortcut_pressed()");
+            .map_err(|trap| trapped(&op, "call the gadget's shortcut_pressed()", trap));
         drop(call);
 
         let outcome = match result {
@@ -317,8 +313,7 @@ impl WasmGadgetInstance {
             .gadget
             .torchsnap_gadget_tasks()
             .call_run_task(&mut *call, task_id)
-            .map_err(into_anyhow)
-            .context("call the gadget's run_task()");
+            .map_err(|trap| trapped(&op, "call the gadget's run_task()", trap));
         drop(call);
         let subject = format!("{} task \"{task_id}\"", self.gadget_name());
         match &result {
@@ -351,8 +346,7 @@ impl WasmGadgetInstance {
             .gadget
             .torchsnap_gadget_messaging()
             .call_handle_message(&mut *call, method, payload)
-            .map_err(into_anyhow)
-            .context("call the gadget's handle_message()");
+            .map_err(|trap| trapped(&op, "call the gadget's handle_message()", trap));
         drop(call);
         match &result {
             Ok(Ok(_)) => op.finish_at(
@@ -379,8 +373,7 @@ impl WasmGadgetInstance {
             .gadget
             .torchsnap_gadget_search()
             .call_entries(&mut *call)
-            .map_err(into_anyhow)
-            .context("call the gadget's entries()");
+            .map_err(|trap| trapped(&op, "call the gadget's entries()", trap));
         drop(call);
         match wit_entries {
             Ok(wit_entries) => {
@@ -444,8 +437,7 @@ impl WasmGadgetInstance {
             .gadget
             .torchsnap_gadget_search()
             .call_search(&mut *call, query, matched_prefix)
-            .map_err(into_anyhow)
-            .context("call the gadget's search()");
+            .map_err(|trap| trapped(&op, "call the gadget's search()", trap));
         drop(call);
         match response {
             Ok(response) => {
@@ -473,8 +465,7 @@ impl WasmGadgetInstance {
             .gadget
             .torchsnap_gadget_search()
             .call_execute(&mut *call, command)
-            .map_err(into_anyhow)
-            .context("call the gadget's execute()");
+            .map_err(|trap| trapped(&op, "call the gadget's execute()", trap));
         drop(call);
 
         let outcome = match result {
@@ -503,6 +494,17 @@ fn guest_returned_error(message: String) -> anyhow::Error {
     anyhow::Error::new(GadgetMessage(message)).context("gadget enable() returned error")
 }
 
+/// A guest call that failed in wasmtime, for example on a trap. The
+/// outermost layer of a trap is the multi-line wasm backtrace, so the
+/// error keeps only `step` and the root cause, one line for the launcher
+/// footer and the copied details. The whole chain, backtrace included,
+/// goes to the call's console record as the field `trap`.
+fn trapped(op: &Operation, step: &'static str, trap: wasmtime::Error) -> anyhow::Error {
+    let root_cause = trap.root_cause().to_string();
+    op.field("trap", format!("{:#}", into_anyhow(trap)));
+    anyhow::anyhow!(root_cause).context(step)
+}
+
 /// The guest's `enable()` trapped, for example on a guest panic.
 /// The outermost layer of a trap is the multi-line wasm backtrace, so
 /// Settings show the root cause, the trap itself. The converted error
@@ -529,6 +531,33 @@ mod tests {
         assert_eq!(
             format!("{error:#}"),
             "gadget enable() returned error: Amphetamine is not installed"
+        );
+    }
+
+    #[test]
+    fn a_trapped_call_keeps_step_and_cause_on_one_line_and_logs_the_chain() {
+        let collector = crate::console::Collector::new(true);
+        let op = collector.log().op("gadget.search");
+        let trap = wasmtime::Error::msg("wasm trap: out of bounds")
+            .context("error while executing at wasm backtrace:\n    0: 0x1f2 - search");
+
+        let error = trapped(&op, "call the gadget's search()", trap);
+        op.finish("done");
+
+        assert_eq!(
+            format!("{error:#}"),
+            "call the gadget's search(): wasm trap: out of bounds"
+        );
+        let record = collector.records().pop().expect("the operation ends");
+        let logged = record
+            .fields
+            .iter()
+            .find(|(key, _)| key == "trap")
+            .map(|(_, value)| value.to_string())
+            .expect("the record carries the trap");
+        assert!(
+            logged.contains("wasm backtrace") && logged.contains("out of bounds"),
+            "{logged}"
         );
     }
 

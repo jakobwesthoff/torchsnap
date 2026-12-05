@@ -22,7 +22,7 @@ Jakob's binding decision (asqr, 2026-11-16): user-visible error texts (system co
 
 ## Decisions
 
-- 2026-11-17, Jakob: the launcher footer keeps the trap reason of a gadget that crashes during an action, an accepted exception to the rule above. Its text is `call the gadget's execute(): <wasmtime backtrace>: wasm trap: wasm \`unreachable\` instruction executed`, pinned by `a_trap_during_execute_gives_the_footer_its_step_and_its_reason` with the `trapping-execute-gadget` fixture. The nine contexts in `wasm/runtime/instance.rs` and `open a SQL handle` are imperative.
+- 2026-11-17, Jakob: the launcher footer keeps the trap reason of a gadget that crashes during an action, an accepted exception to the rule above, in one line: `call the gadget's execute(): wasm trap: wasm \`unreachable\` instruction executed`. The wasm backtrace goes to the console record of the call, as its field `trap`. `trapped` in `wasm/runtime/instance.rs` does this for the eight guest calls other than `enable`, and the `trapping-execute-gadget` fixture pins it. The contexts in `wasm/runtime/instance.rs` and `open a SQL handle` are imperative.
 - 2026-11-17, Jakob: Settings shows only the OS reason for a refused shortcut; the chain stays in logs and copied details.
 
 ## Relations

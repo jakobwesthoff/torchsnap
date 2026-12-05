@@ -1443,14 +1443,28 @@ migrations = ["migrations/001_init.sql"]
     }
 
     /// The launcher footer shows this error as `Display` words it: the
-    /// whole chain. A trap keeps its reason, the `unreachable`
-    /// instruction a guest panic executes, after wasmtime's backtrace.
-    /// The panic message itself goes to the guest's stderr and is not
-    /// part of the chain.
+    /// whole chain. A trap gives the footer one line, the step and the
+    /// trap itself, which is the `unreachable` instruction a guest
+    /// panic executes. The backtrace goes to the console record of the
+    /// call. The panic message goes to the guest's stderr and is in
+    /// neither.
     #[test]
-    fn a_trap_during_execute_gives_the_footer_its_step_and_its_reason() {
+    fn a_trap_during_execute_gives_the_footer_one_line_and_the_log_the_backtrace() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let bridge = test_bridge("trapping-execute-gadget", tmp.path()).expect("bridge");
+        let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("trapping-execute-gadget");
+        let source: Arc<dyn GadgetSource + Send + Sync> =
+            Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
+        let manifest = source.manifest().clone();
+        let (context, collector) = LogContext::test_context_collecting();
+        let bridge = WasmGadgetBridge::new(
+            manifest,
+            test_runtime(),
+            context,
+            source,
+            tmp.path(),
+            test_caps(),
+        )
+        .expect("bridge");
 
         let error = bridge
             .ensure_instance()
@@ -1459,13 +1473,25 @@ migrations = ["migrations/001_init.sql"]
             .expect_err("the fixture's execute traps");
 
         let footer = format!("{error:#}");
-        assert!(
-            footer.starts_with("call the gadget's execute(): "),
-            "{footer}"
+        assert_eq!(
+            footer,
+            "call the gadget's execute(): wasm trap: wasm `unreachable` instruction executed"
         );
+        let record = collector
+            .records()
+            .into_iter()
+            .find(|record| record.target == "gadget.execute")
+            .expect("the call writes its record");
+        assert_eq!(record.level, Level::Error);
+        let backtrace = record
+            .fields
+            .iter()
+            .find(|(key, _)| key == "trap")
+            .map(|(_, value)| value.to_string())
+            .expect("the record carries the trap");
         assert!(
-            footer.ends_with("wasm trap: wasm `unreachable` instruction executed"),
-            "{footer}"
+            backtrace.contains("wasm backtrace") && backtrace.contains("execute"),
+            "{backtrace}"
         );
     }
 
