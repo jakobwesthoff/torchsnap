@@ -82,20 +82,29 @@ fn built_gadget(id: &str) -> Option<(Arc<dyn GadgetSource + Send + Sync>, tempfi
     let root = keep_alive.path();
     std::fs::write(root.join("manifest.toml"), manifest).expect("the manifest copies");
     std::fs::copy(&built, root.join(&wasm_name)).expect("the component copies");
-    // A gadget without a database has no migrations directory.
-    if let Ok(migrations) = std::fs::read_dir(gadget_dir.join("migrations")) {
-        std::fs::create_dir(root.join("migrations")).expect("the migrations directory is created");
-        for entry in migrations {
-            let entry = entry.expect("a migration entry reads");
-            std::fs::copy(
-                entry.path(),
-                root.join("migrations").join(entry.file_name()),
-            )
-            .expect("a migration copies");
+    // The staged archive carries both directories when the gadget has
+    // them: a gadget without a database has no migrations, and one that
+    // reads no bundled file has no assets.
+    for directory in ["migrations", "assets"] {
+        if gadget_dir.join(directory).is_dir() {
+            copy_dir(&gadget_dir.join(directory), &root.join(directory));
         }
     }
     let source = DirectorySource::open(root).expect("the copied gadget opens");
     Some((Arc::new(source), keep_alive))
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir(to).expect("a directory is created");
+    for entry in std::fs::read_dir(from).expect("a gadget directory reads") {
+        let entry = entry.expect("a directory entry reads");
+        let target = to.join(entry.file_name());
+        if entry.path().is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).expect("a gadget file copies");
+        }
+    }
 }
 
 /// Runs `body` with the enabled gadget `id`, or prints why it did not.
@@ -456,12 +465,21 @@ fn answered_rows(
     query: &str,
     prefix: Option<&str>,
 ) -> Option<Vec<String>> {
+    answered_entries(bridge, query, prefix).map(|entries| entries.iter().map(row_text).collect())
+}
+
+/// Like [`answered_rows`], with the entries themselves.
+fn answered_entries(
+    bridge: &WasmGadgetBridge,
+    query: &str,
+    prefix: Option<&str>,
+) -> Option<Vec<ScoredEntry>> {
     match ErasedSearch::search(bridge, query, prefix)? {
         GadgetResponse::Results(entries)
         | GadgetResponse::WithInline {
             results: Some(entries),
             ..
-        } => Some(entries.iter().map(row_text).collect()),
+        } => Some(entries),
         GadgetResponse::WithInline { results: None, .. } => None,
         other => panic!("expected rows, got {other:?}"),
     }
@@ -687,5 +705,85 @@ fn open_url_hides_an_unreachable_bare_domain_and_keeps_a_typed_one() {
                 r#"url | example.org | Some("Open https://example.org/") | Some(HeroIcon("globe-alt")) | 500 | Utf16Positions([]) Utf16Positions([]) | EntryActions { primary: Some(Action { label: Some("Open in Browser"), command: "{\"OpenUrl\":\"https://example.org/\"}" }), secondary: None, copy: Some(Action { label: Some("Copy URL"), command: "{\"CopyUrl\":\"https://example.org/\"}" }), reveal: None, delete: None, open_settings: None }"#.to_owned(),
             ])
         );
+    });
+}
+
+// ---------------------------------------------------------
+// Bangs
+// ---------------------------------------------------------
+
+/// Adds a bang to bangs' own database, next to whatever the gadget
+/// imported when it enabled.
+fn seed_bang(data: &Path, trigger: &str, service: &str, template: &str, domain: &str) {
+    let db = rusqlite::Connection::open(data.join("gadget-home/bangs/sql/storage.sqlite3"))
+        .expect("the bangs database opens");
+    db.execute(
+        "INSERT OR REPLACE INTO bangs (trigger, service_name, url_template, domain) \
+         VALUES (?1, ?2, ?3, ?4)",
+        (trigger, service, template, domain),
+    )
+    .expect("a bang inserts");
+}
+
+#[test]
+fn bangs_answers_a_bang_from_its_database() {
+    with_enabled_gadget_in("bangs", |bridge, data| {
+        seed_bang(
+            data,
+            "tsfixture",
+            "Fixture Search",
+            "https://fixture.example/?q={{{s}}}",
+            "fixture.example",
+        );
+        seed_site(data, "fixture.example", None, false);
+
+        // The title highlights the service name; the cache knows the
+        // domain without a favicon, so the row keeps the generic icon.
+        assert_eq!(
+            answered_rows(bridge, "!tsfixture rust", None),
+            Some(vec![
+                r#"!tsfixture | Open 'rust' in Fixture Search | Some("https://fixture.example/?q=rust") | Some(HeroIcon("arrow-top-right-on-square")) | 1000 | Utf16Positions([15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]) Utf16Positions([]) | EntryActions { primary: Some(Action { label: Some("Open in Browser"), command: "{\"OpenUrl\":\"https://fixture.example/?q=rust\"}" }), secondary: None, copy: Some(Action { label: Some("Copy URL"), command: "{\"CopyUrl\":\"https://fixture.example/?q=rust\"}" }), reveal: None, delete: None, open_settings: None }"#.to_owned(),
+            ])
+        );
+    });
+}
+
+#[test]
+fn bangs_answers_from_the_bundled_bang_list() {
+    // `bang.json` is downloaded by `just ensure-bang-data` and not kept in
+    // the repository, so a checkout can have the component without it.
+    if !repository_root()
+        .join("gadgets/bangs/assets/bang.json")
+        .is_file()
+    {
+        eprintln!(
+            "skipping bangs bundled list: gadgets/bangs/assets/bang.json is missing. \
+             Run `just ensure-bang-data` to run this test."
+        );
+        return;
+    }
+    with_enabled_gadget_in("bangs", |bridge, data| {
+        seed_site(data, "duckduckgo.com", None, false);
+
+        let entries = answered_entries(bridge, "!ddg rust", None).expect("a batch");
+        let [entry] = entries.as_slice() else {
+            panic!("one row for !ddg, got {entries:?}");
+        };
+        assert_eq!(entry.id, "!ddg");
+
+        // Scheme and service name come from the downloaded list, which
+        // DuckDuckGo changes, so only where the row leads is fixed.
+        let command = &entry
+            .actions
+            .primary
+            .as_ref()
+            .expect("the row opens something")
+            .command;
+        let command: serde_json::Value =
+            serde_json::from_str(command).expect("the command is JSON");
+        let url = url::Url::parse(command["OpenUrl"].as_str().expect("an OpenUrl command"))
+            .expect("the bang's URL parses");
+        assert_eq!(url.host_str(), Some("duckduckgo.com"));
+        assert_eq!(url.query(), Some("q=rust"));
     });
 }
