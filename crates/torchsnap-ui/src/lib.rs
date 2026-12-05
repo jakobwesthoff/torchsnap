@@ -6,9 +6,12 @@
 //! crate (ADR 0073). Components are controlled, take every user-facing
 //! string as a parameter and read colours and sizes from the theme.
 
+pub mod a11y;
+pub mod actions;
 pub mod assets;
 pub mod controls;
 pub mod gallery;
+pub mod icon;
 pub mod layout;
 pub mod markdown;
 pub mod overlay;
