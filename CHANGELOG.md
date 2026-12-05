@@ -208,6 +208,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The sidebar of Settings scrolls when the window is too short for all its
+  entries, and a selected or keyboard-focused entry that is out of view is
+  scrolled into view.
 - A setting's long description no longer runs out of its row in Settings.
   The row grows with the wrapped text and keeps its switch or control
   centred. Rows of statistics grow the same way when a label wraps.

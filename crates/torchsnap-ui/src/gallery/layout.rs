@@ -27,6 +27,7 @@ pub const STORIES: &[Story] = &[
     Story::new("Row", "disabled", row_disabled).sized(480.0, 120.0),
     Story::new("Stat row", "default", stat_row).sized(360.0, 100.0),
     Story::new("Sidebar", "groups", sidebar).sized(240.0, 320.0),
+    Story::new("Sidebar", "short window", sidebar_short).sized(240.0, 240.0),
     Story::new("Window chrome", "titled", window_chrome).sized(420.0, 200.0),
     Story::new("Window chrome", "untitled", window_chrome_untitled).sized(420.0, 200.0),
 ];
@@ -141,6 +142,37 @@ fn sidebar(_: &mut Window, _: &mut App) -> AnyElement {
                         .item(SidebarItem::new("story-sidebar-calculator", "Calculator"))
                         .item(SidebarItem::new("story-sidebar-notes", "Notes")),
                 ),
+        )
+        .into_any_element()
+}
+
+/// More entries than the 200 pt window shows: the last ones are below the
+/// fold and the scrollbar says so.
+fn sidebar_short(_: &mut Window, _: &mut App) -> AnyElement {
+    let gadgets = [
+        "Calculator",
+        "Clipboard",
+        "Emoji Picker",
+        "Notes",
+        "Timer",
+        "Weather",
+    ];
+    div()
+        .h(px(200.))
+        .child(
+            Sidebar::new("story-sidebar-short")
+                .group(
+                    SidebarGroup::new()
+                        .item(SidebarItem::new("story-short-general", "General").selected(true))
+                        .item(SidebarItem::new("story-short-gadgets", "Gadgets")),
+                )
+                .group(gadgets.iter().enumerate().fold(
+                    SidebarGroup::new().title("Gadgets"),
+                    |group, (index, name)| {
+                        group.item(SidebarItem::new(("story-short-gadget", index), *name))
+                    },
+                ))
+                .into_any_element(),
         )
         .into_any_element()
 }
