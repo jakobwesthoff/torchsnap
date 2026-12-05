@@ -44,7 +44,7 @@ The icon is generated from `src-tauri/icons/app-icon-source.png` by
 `just asset-document-icon` and bundled into `Contents/Resources` through
 `bundle.resources`.
 
-`tools/verify-bundle-plist`, run by `just verify-bundle` and by
+`tools/verify-bundle`, run by `just bundle-verify` and by
 `just release-build`, checks every value above in a built bundle.
 
 ## Consequences

@@ -114,6 +114,23 @@ class NoDeletedToolingTest(unittest.TestCase):
                     self.assertNotIn(b"bun", first)
 
 
+class RemovedToolsTest(unittest.TestCase):
+    """The Tauri bundle's plist check is replaced by `check_plist` in `tools/verify-bundle`."""
+
+    def test_the_tauri_plist_check_is_gone(self):
+        self.assertFalse((REPO / "tools/verify-bundle-plist").exists())
+
+    def test_nothing_names_it(self):
+        for relative in ("tools/verify-bundle", "docs/adr/0052-register-torchsnap-archives-as-an-exported-file-type.md"):
+            with self.subTest(file=relative):
+                self.assertNotIn("verify-bundle-plist", text(relative))
+
+    def test_adr_52_names_the_recipe_that_exists(self):
+        adr = text("docs/adr/0052-register-torchsnap-archives-as-an-exported-file-type.md")
+        self.assertNotIn("just verify-bundle", adr)
+        self.assertIn("bundle-verify", just_summary())
+
+
 class InstallTest(unittest.TestCase):
     def setUp(self):
         self.source = text("just/install.just")

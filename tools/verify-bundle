@@ -9,8 +9,7 @@
 # Always:
 # - Info.plist: identity, executable, icons, `LSUIElement`, and the
 #   registration of `.torchsnap` files (ADR 52) and the app icon
-#   (ADR 60), the checks `tools/verify-bundle-plist` makes for the
-#   Tauri bundle.
+#   (ADR 60).
 # - The executable exists, is arm64 only, and its `minos` equals
 #   `LSMinimumSystemVersion` and `packaging/macos/min-macos`.
 # - Every path of `packaging/macos/required-resources.txt` exists.
