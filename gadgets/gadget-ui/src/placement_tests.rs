@@ -170,6 +170,127 @@ fn an_inline_holds_exactly_one_content_node() {
     assert_eq!(inline_refusal(&two), RefusalKind::InlineContent);
 }
 
+/// `props` plus a `requires-ui` above the host's level.
+fn newer(mut props: Vec<Prop>) -> Vec<Prop> {
+    props.push(p("requires-ui", Value::Int(2)));
+    props
+}
+
+fn falling_back_to(mut props: Vec<Prop>, index: u32) -> Vec<Prop> {
+    props.push(p("fallback", Value::Nodes(vec![index])));
+    props
+}
+
+fn text_of(node: &ui::ValidNode<Icon>) -> &str {
+    match &node.kind {
+        ValidKind::Text { content, .. } => content,
+        other => panic!("expected a text, got {other:?}"),
+    }
+}
+
+#[test]
+fn an_inline_root_that_needs_a_newer_ui_level_is_refused() {
+    let wire = inline_wire(newer(good_props()), vec![text_node("x")]);
+    assert_eq!(inline_refusal(&wire), RefusalKind::RootUnusable);
+
+    let mut same = good_props();
+    same.push(p("requires-ui", Value::Int(1)));
+    let checked = inline_ok(&inline_wire(same, vec![text_node("x")]));
+    assert!(checked.diagnostics.is_empty(), "{:?}", checked.diagnostics);
+}
+
+#[test]
+fn an_inline_root_that_needs_a_newer_ui_level_takes_its_fallback() {
+    let wire = tree(vec![
+        node(
+            "ts.inline",
+            Some("newer"),
+            falling_back_to(newer(vec![t("title", "Newer")]), 2),
+            vec![1],
+        ),
+        text_node("drawn by a newer host"),
+        node(
+            "ts.inline",
+            Some("older"),
+            vec![t("title", "Older"), t("action.copy.command", "copy")],
+            vec![3],
+        ),
+        text_node("drawn here"),
+    ]);
+    let checked = inline_ok(&wire);
+    assert_eq!(kinds(&checked), [DiagnosticKind::UnusableKind]);
+    let inline = checked.value;
+    assert_eq!(
+        (inline.key.as_str(), inline.title.as_str()),
+        ("older", "Older")
+    );
+    assert_eq!(inline.actions, Actions::new().copy("copy".to_owned()));
+    assert_eq!(text_of(&inline.content), "drawn here");
+}
+
+#[test]
+fn an_inline_fallback_that_is_not_an_inline_refuses_the_view() {
+    let wire = tree(vec![
+        node(
+            "ts.inline",
+            Some("newer"),
+            falling_back_to(newer(good_props()), 2),
+            vec![1],
+        ),
+        text_node("drawn by a newer host"),
+        text_node("not an inline"),
+    ]);
+    assert_eq!(inline_refusal(&wire), RefusalKind::WrongRoot);
+}
+
+/// An inline root that falls back `hops` times through inlines of a newer
+/// level before one this host draws.
+fn inline_fallback_chain(hops: usize) -> WireTree {
+    let mut nodes: Vec<WireNode> = (0..hops)
+        .map(|hop| {
+            node(
+                "ts.inline",
+                Some(&format!("newer-{hop}")),
+                falling_back_to(newer(good_props()), hop as u32 + 1),
+                vec![],
+            )
+        })
+        .collect();
+    nodes.push(node(
+        "ts.inline",
+        Some("answer"),
+        good_props(),
+        vec![hops as u32 + 1],
+    ));
+    nodes.push(text_node("x"));
+    tree(nodes)
+}
+
+#[test]
+fn an_inline_fallback_chain_counts_like_nesting_against_the_depth_cap() {
+    // The root stands above the content, so 23 hops put the content at
+    // depth 24, as deep as nesting may go.
+    assert_eq!(inline_ok(&inline_fallback_chain(23)).value.key, "answer");
+    assert_eq!(
+        inline_refusal(&inline_fallback_chain(24)),
+        RefusalKind::TooDeep,
+        "one hop more crosses the cap"
+    );
+}
+
+#[test]
+fn an_inline_fallback_chain_past_the_depth_cap_is_refused_on_a_small_stack() {
+    let wire = inline_fallback_chain(1_998);
+    assert_eq!(wire.nodes.len(), 2_000, "the chain fills the node cap");
+    let refused = std::thread::Builder::new()
+        .stack_size(256 * 1024)
+        .spawn(move || inline_of(&wire).map(|_| ()).map_err(|refusal| refusal.kind))
+        .expect("the thread starts")
+        .join()
+        .expect("the validator returns instead of overflowing its stack");
+    assert_eq!(refused, Err(RefusalKind::TooDeep));
+}
+
 #[test]
 fn kinds_that_arrive_with_a_later_step_refuse_the_inline() {
     for kind in ["ts.markdown", "ts.code", "ts.image"] {
@@ -513,6 +634,126 @@ fn a_duplicate_item_key_drops_the_later_item() {
         .collect();
     assert_eq!(titles, ["First", "Third"]);
     assert_eq!(kinds(&checked), [DiagnosticKind::DuplicateKey]);
+}
+
+fn titles_of(checked: &Checked<ValidResults<Icon>>) -> Vec<&str> {
+    checked
+        .value
+        .items
+        .iter()
+        .map(|item| item.title.as_str())
+        .collect()
+}
+
+#[test]
+fn a_row_that_needs_a_newer_ui_level_is_dropped() {
+    let wire = rows_wire(vec![
+        node("ts.item", Some("a"), newer(vec![t("title", "A")]), vec![]),
+        item_node("b", "B"),
+    ]);
+    let checked = results_ok(&wire);
+    assert_eq!(titles_of(&checked), ["B"]);
+    assert_eq!(kinds(&checked), [DiagnosticKind::UnusableKind]);
+
+    let same = vec![t("title", "A"), p("requires-ui", Value::Int(1))];
+    let checked = results_ok(&rows_wire(vec![node("ts.item", Some("a"), same, vec![])]));
+    assert_eq!(titles_of(&checked), ["A"]);
+    assert!(checked.diagnostics.is_empty(), "{:?}", checked.diagnostics);
+}
+
+#[test]
+fn a_row_that_needs_a_newer_ui_level_takes_its_fallback() {
+    // The fallback reuses the unusable row's key: it stands where that
+    // row stood, so the key is not a duplicate.
+    let wire = tree(vec![
+        node("ts.results", None, vec![], vec![1, 3]),
+        node(
+            "ts.item",
+            Some("a"),
+            falling_back_to(newer(vec![t("title", "Newer A")]), 2),
+            vec![],
+        ),
+        item_node("a", "Older A"),
+        item_node("b", "B"),
+    ]);
+    let checked = results_ok(&wire);
+    assert_eq!(titles_of(&checked), ["Older A", "B"]);
+    assert_eq!(kinds(&checked), [DiagnosticKind::UnusableKind]);
+}
+
+#[test]
+fn a_row_fallback_that_is_not_an_item_is_dropped() {
+    let wire = tree(vec![
+        node("ts.results", None, vec![], vec![1, 3]),
+        node(
+            "ts.item",
+            Some("a"),
+            falling_back_to(newer(vec![t("title", "A")]), 2),
+            vec![],
+        ),
+        text_node("not a row"),
+        item_node("b", "B"),
+    ]);
+    let checked = results_ok(&wire);
+    assert_eq!(titles_of(&checked), ["B"]);
+    assert_eq!(
+        kinds(&checked),
+        [DiagnosticKind::UnusableKind, DiagnosticKind::MisplacedKind]
+    );
+}
+
+#[test]
+fn a_required_row_that_needs_a_newer_ui_level_refuses_the_results() {
+    let mut props = newer(vec![t("title", "A")]);
+    props.push(p("required", Value::Flag(true)));
+    let wire = rows_wire(vec![
+        node("ts.item", Some("a"), props, vec![]),
+        item_node("b", "B"),
+    ]);
+    let refusal = results_of(&wire).expect_err("a required row is unusable");
+    assert_eq!(refusal.kind, RefusalKind::RequiredNodeUnusable);
+}
+
+/// One row that falls back `hops` times through rows of a newer level
+/// before one this host draws.
+fn row_fallback_chain(hops: usize) -> WireTree {
+    let mut nodes = vec![node("ts.results", None, vec![], vec![1])];
+    nodes.extend((0..hops).map(|hop| {
+        node(
+            "ts.item",
+            Some(&format!("newer-{hop}")),
+            falling_back_to(newer(vec![t("title", "Newer")]), hop as u32 + 2),
+            vec![],
+        )
+    }));
+    nodes.push(item_node("kept", "Kept"));
+    tree(nodes)
+}
+
+#[test]
+fn a_row_fallback_chain_counts_like_nesting_against_the_depth_cap() {
+    // A row stands one level below the results root, so 23 hops put the
+    // last row at depth 24, as deep as nesting may go.
+    assert_eq!(titles_of(&results_ok(&row_fallback_chain(23))), ["Kept"]);
+    let refusal = results_of(&row_fallback_chain(24)).expect_err("one hop more crosses the cap");
+    assert_eq!(refusal.kind, RefusalKind::TooDeep);
+}
+
+#[test]
+fn a_row_fallback_chain_past_the_depth_cap_is_refused_on_a_small_stack() {
+    let wire = row_fallback_chain(1_998);
+    assert_eq!(wire.nodes.len(), 2_000, "the chain fills the node cap");
+    let refused = std::thread::Builder::new()
+        .stack_size(256 * 1024)
+        .spawn(move || {
+            results_of(&wire)
+                .map(|_| ())
+                .map_err(|refusal| refusal.kind)
+        })
+        .expect("the thread starts")
+        .join()
+        .expect("the validator returns instead of overflowing its stack");
+    assert_eq!(refused, Err(RefusalKind::TooDeep));
 }
 
 #[test]

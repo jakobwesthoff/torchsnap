@@ -284,6 +284,28 @@ impl<'a> Props<'a> {
     fn named<T>(&self, name: &str, from_name: fn(&str) -> Option<T>, default: T) -> T {
         self.text(name).and_then(from_name).unwrap_or(default)
     }
+
+    /// Whether the node asks through `requires-ui` for a vocabulary level
+    /// above the one this host draws, which makes it unusable.
+    fn needs_newer_level(&self) -> bool {
+        self.int("requires-ui")
+            .is_some_and(|level| level > i64::from(HOST_LEVEL))
+    }
+}
+
+fn newer_level_detail(kind: &str) -> String {
+    format!("{kind} needs a newer vocabulary level than {HOST_LEVEL}")
+}
+
+fn too_deep(index: u32, depth: usize, caps: &Caps) -> Refusal {
+    refuse(
+        RefusalKind::TooDeep,
+        format!(
+            "node {index} is at depth {depth}, counting each fallback as a level, \
+             the limit is {}",
+            caps.depth
+        ),
+    )
 }
 
 /// Why a node cannot be drawn. The walk then looks for a fallback.
@@ -440,14 +462,7 @@ impl<'a> Walker<'a> {
             return Ok(None);
         }
         if depth > self.caps.depth {
-            return Err(refuse(
-                RefusalKind::TooDeep,
-                format!(
-                    "node {index} is at depth {depth}, counting each fallback as a level, \
-                     the limit is {}",
-                    self.caps.depth
-                ),
-            ));
+            return Err(too_deep(index, depth, self.caps));
         }
         let wire_node = &self.wire.nodes[index as usize];
         if self.mode == Mode::InlineContent {
@@ -523,10 +538,7 @@ impl<'a> Walker<'a> {
             Unusable::Level => self.diagnostics.push(
                 DiagnosticKind::UnusableKind,
                 &path,
-                format!(
-                    "{} needs a newer vocabulary level than {HOST_LEVEL}",
-                    wire_node.kind
-                ),
+                newer_level_detail(&wire_node.kind),
             ),
             Unusable::Missing => {}
         }
@@ -566,10 +578,7 @@ impl<'a> Walker<'a> {
             return Err(Unusable::Unknown);
         }
         let props = self.collect(def, node, path);
-        if props
-            .int("requires-ui")
-            .is_some_and(|level| level > i64::from(HOST_LEVEL))
-        {
+        if props.needs_newer_level() {
             return Err(Unusable::Level);
         }
         for prop in def.props {
@@ -943,6 +952,74 @@ impl<'a> Walker<'a> {
     }
 }
 
+/// The `ts.inline` node an inline view is drawn from: the root, or the
+/// fallback that stands in for a root of a newer vocabulary level.
+struct InlineRoot<'a> {
+    key: String,
+    node: &'a WireNode,
+    props: Props<'a>,
+    /// The root stands above its content at depth 0; each fallback hop
+    /// adds a level, as in the walk.
+    depth: usize,
+}
+
+/// Where the root's diagnostics point: it has no place among the paths of
+/// its content.
+const INLINE_PATH: &str = "<inline>";
+
+impl<'a> Walker<'a> {
+    fn inline_root(&mut self, index: u32, depth: usize) -> Result<InlineRoot<'a>, Refusal> {
+        if depth > self.caps.depth {
+            return Err(too_deep(index, depth, self.caps));
+        }
+        let node = &self.wire.nodes[index as usize];
+        if node.kind != "ts.inline" {
+            return Err(refuse(
+                RefusalKind::WrongRoot,
+                format!(
+                    "the root of an inline view is ts.inline, not {:?}",
+                    node.kind
+                ),
+            ));
+        }
+        let key = node
+            .key
+            .as_deref()
+            .and_then(|key| usable_key(key, self.caps))
+            .ok_or_else(|| {
+                refuse(
+                    RefusalKind::MissingKey,
+                    "an inline view needs a key of 1 to 128 bytes",
+                )
+            })?;
+
+        let def = vocabulary::find("ts.inline").expect("the vocabulary lists ts.inline");
+        let props = self.collect(def, node, INLINE_PATH);
+        if !props.needs_newer_level() {
+            return Ok(InlineRoot {
+                key,
+                node,
+                props,
+                depth,
+            });
+        }
+        self.diagnostics.push(
+            DiagnosticKind::UnusableKind,
+            INLINE_PATH,
+            newer_level_detail(&node.kind),
+        );
+        // A root without a fallback leaves nothing to show, whether or not
+        // it carries `required`.
+        match fallback_of(node) {
+            Some(fallback) => self.inline_root(fallback, depth + 1),
+            None => Err(refuse(
+                RefusalKind::RootUnusable,
+                "the root ts.inline needs a newer vocabulary level and has no fallback",
+            )),
+        }
+    }
+}
+
 /// Check and decode the tree of an inline view: a `ts.inline` root with
 /// its title, score and actions as properties and one content node as
 /// its child.
@@ -953,31 +1030,14 @@ pub fn validate_inline(
     check_counts(wire, caps)?;
     check_wire_rules(wire)?;
 
-    let root = &wire.nodes[0];
-    if root.kind != "ts.inline" {
-        return Err(refuse(
-            RefusalKind::WrongRoot,
-            format!(
-                "the root of an inline view is ts.inline, not {:?}",
-                root.kind
-            ),
-        ));
-    }
-    let key = root
-        .key
-        .as_deref()
-        .and_then(|key| usable_key(key, caps))
-        .ok_or_else(|| {
-            refuse(
-                RefusalKind::MissingKey,
-                "an inline view needs a key of 1 to 128 bytes",
-            )
-        })?;
-
     let mut walker = walker(wire, caps, Mode::Content);
-    let def = vocabulary::find("ts.inline").expect("the vocabulary lists ts.inline");
-    let path = "<inline>";
-    let props = walker.collect(def, root, path);
+    let InlineRoot {
+        key,
+        node: root,
+        props,
+        depth,
+    } = walker.inline_root(0, 0)?;
+    let path = INLINE_PATH;
 
     let title = walker.line(props.text("title").unwrap_or_default(), path);
     if is_blank(&title) {
@@ -1006,7 +1066,7 @@ pub fn validate_inline(
         ));
     };
     walker.mode = Mode::InlineContent;
-    let content = walker.node(content_index, None, 0, 1, &mut HashSet::new());
+    let content = walker.node(content_index, None, 0, depth + 1, &mut HashSet::new());
     if let Some(refusal) = walker.refused.take() {
         return Err(refusal);
     }
@@ -1068,20 +1128,9 @@ pub fn validate_results(
     let mut keys = HashSet::new();
     let mut items = Vec::new();
     for (position, &index) in root.children.iter().enumerate().take(caps.items) {
-        let node = &wire.nodes[index as usize];
         let path = format!("/{position}");
-        if node.kind != "ts.item" {
-            walker.diagnostics.push(
-                DiagnosticKind::MisplacedKind,
-                &path,
-                format!(
-                    "a results tree holds ts.item nodes, {:?} is dropped",
-                    node.kind
-                ),
-            );
-            continue;
-        }
-        if let Some(item) = walker.item(def, node, &path, &mut keys) {
+        // The results root stands above its rows at depth 0.
+        if let Some(item) = walker.item(def, index, &path, 1, &mut keys)? {
             items.push(item);
         }
     }
@@ -1101,14 +1150,33 @@ pub fn validate_results(
 
 impl<'a> Walker<'a> {
     /// One row. A row that cannot be used is dropped with a diagnostic,
-    /// as user data can be bad in ways code cannot prevent.
+    /// as user data can be bad in ways code cannot prevent. A row of a
+    /// newer vocabulary level follows the rule of a node in the walk: its
+    /// fallback stands in, else a `required` row refuses the tree, else
+    /// it is dropped.
     fn item(
         &mut self,
         def: &'static KindDef,
-        node: &'a WireNode,
+        index: u32,
         position_path: &str,
+        depth: usize,
         keys: &mut HashSet<String>,
-    ) -> Option<ValidItem<Icon>> {
+    ) -> Result<Option<ValidItem<Icon>>, Refusal> {
+        if depth > self.caps.depth {
+            return Err(too_deep(index, depth, self.caps));
+        }
+        let node = &self.wire.nodes[index as usize];
+        if node.kind != "ts.item" {
+            self.diagnostics.push(
+                DiagnosticKind::MisplacedKind,
+                position_path,
+                format!(
+                    "a results tree holds ts.item nodes, {:?} is dropped",
+                    node.kind
+                ),
+            );
+            return Ok(None);
+        }
         let Some(key) = node
             .key
             .as_deref()
@@ -1119,7 +1187,7 @@ impl<'a> Walker<'a> {
                 position_path,
                 "a row needs a key of 1 to 128 bytes after cleaning, the row is dropped",
             );
-            return None;
+            return Ok(None);
         };
         let path = format!("/{key}");
         if !keys.insert(key.clone()) {
@@ -1128,10 +1196,30 @@ impl<'a> Walker<'a> {
                 &path,
                 format!("the key {key:?} is used by an earlier row, the row is dropped"),
             );
-            return None;
+            return Ok(None);
         }
 
         let props = self.collect(def, node, &path);
+        if props.needs_newer_level() {
+            self.diagnostics.push(
+                DiagnosticKind::UnusableKind,
+                &path,
+                newer_level_detail(&node.kind),
+            );
+            if let Some(fallback) = fallback_of(node) {
+                // The fallback stands where the row stood, so the unusable
+                // row's key is free again for it.
+                keys.remove(&key);
+                return self.item(def, fallback, position_path, depth + 1, keys);
+            }
+            if flag_of(node, "required") {
+                return Err(refuse(
+                    RefusalKind::RequiredNodeUnusable,
+                    format!("{path}: a required row is unusable"),
+                ));
+            }
+            return Ok(None);
+        }
         let title = self.line(props.text("title").unwrap_or_default(), &path);
         if is_blank(&title) {
             self.diagnostics.push(
@@ -1139,7 +1227,7 @@ impl<'a> Walker<'a> {
                 &path,
                 "a row needs a title that shows something, the row is dropped",
             );
-            return None;
+            return Ok(None);
         }
         let Some(actions) = self.actions(&props, &path) else {
             self.diagnostics.push(
@@ -1150,7 +1238,7 @@ impl<'a> Walker<'a> {
                     self.caps.action_payload
                 ),
             );
-            return None;
+            return Ok(None);
         };
 
         let subtitle = props.text("subtitle").map(|text| self.line(text, &path));
@@ -1180,7 +1268,7 @@ impl<'a> Walker<'a> {
             }
         };
 
-        Some(ValidItem {
+        Ok(Some(ValidItem {
             key,
             title,
             subtitle,
@@ -1190,6 +1278,6 @@ impl<'a> Walker<'a> {
             keywords,
             icon,
             actions,
-        })
+        }))
     }
 }
