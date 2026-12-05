@@ -2319,3 +2319,188 @@ fn measure_a_long_pattern() {
     let report_path = std::env::temp_dir().join("sqlmig-like.txt");
     std::fs::write(&report_path, report).expect("write the report");
 }
+
+// =========================================================
+// What a caller reads of a database that does not answer
+// =========================================================
+
+#[test]
+fn an_unusable_database_reads_as_no_longer_usable() {
+    assert_eq!(
+        GuestSqlError::Unusable.to_string(),
+        "the gadget's database is no longer usable"
+    );
+}
+
+/// The kinds that carry no error of their own are reported with the text
+/// the gadget reads; a failure keeps its whole chain.
+#[test]
+fn an_error_for_the_host_keeps_the_text_of_its_kind() {
+    let failed = anyhow::anyhow!("no such table").context("run the statement");
+
+    let texts = [
+        GuestSqlError::Failed(failed).into_anyhow(),
+        GuestSqlError::Unusable.into_anyhow(),
+        GuestSqlError::Abandoned { turned_off: true }.into_anyhow(),
+        GuestSqlError::OutOfMemory {
+            budget: 3 * 1024 * 1024,
+        }
+        .into_anyhow(),
+    ]
+    .map(|error| format!("{error:#}"));
+
+    assert_eq!(
+        texts,
+        [
+            "run the statement: no such table",
+            "the gadget's database is no longer usable",
+            "the statement was stopped because the gadget was turned off",
+            "needed more than the 3 MiB of memory its database may use",
+        ]
+    );
+}
+
+/// Sends a job that panics, so the worker ends without any caller having
+/// seen it fail, and waits until it has ended.
+fn end_the_worker_unseen(database: &GuestDatabase) {
+    let job: Job = Box::new(|_conn: &mut Connection, _clock: &Arc<ClockSlot>| {
+        panic!("a job fails in the host")
+    });
+    database
+        .jobs
+        .as_ref()
+        .expect("the queue is open")
+        .send(job)
+        .expect("the worker runs");
+    assert!(database.wait_exited(Duration::from_secs(60)));
+}
+
+#[test]
+fn a_statement_for_a_worker_that_ended_unseen_finds_the_database_unusable() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+    end_the_worker_unseen(&database);
+    assert!(
+        !database.shared.given_up(),
+        "nobody has seen the worker fail yet"
+    );
+
+    let result = database.execute(
+        "INSERT INTO items (name) VALUES ('lost')".to_owned(),
+        vec![],
+        bounds_in(Duration::from_secs(10)),
+    );
+
+    assert!(matches!(result, Err(GuestSqlError::Unusable)), "{result:?}");
+    assert!(database.shared.given_up(), "the database is marked");
+}
+
+/// An answer that arrived while the caller's last wait ran out is taken,
+/// whatever it says: a write that committed is not reported as given up.
+#[test]
+fn an_answer_that_arrived_at_the_deadline_is_taken_for_a_success_and_a_failure() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+    let cut = Arc::new(AtomicBool::new(false));
+    let past = StatementBounds {
+        deadline: Instant::now()
+            .checked_sub(GRACE + Duration::from_secs(1))
+            .expect("the clock has run for a few seconds"),
+        max_result_bytes: 0,
+        abort: None,
+    };
+    let (reply, answer) = mpsc::channel();
+    reply.send(Ok(7u8)).expect("the receiver lives");
+    reply
+        .send(Err(anyhow::anyhow!("a late failure")))
+        .expect("the receiver lives");
+
+    let succeeded = database.await_answer(&answer, &past, &cut);
+    let failed = database.await_answer(&answer, &past, &cut);
+
+    assert!(matches!(succeeded, Ok(7)), "{succeeded:?}");
+    match failed {
+        Err(GuestSqlError::Failed(error)) => assert_eq!(error.to_string(), "a late failure"),
+        other => panic!("{other:?}"),
+    }
+    assert!(!database.shared.given_up(), "nothing was given up");
+    assert!(!cut.load(Ordering::SeqCst));
+}
+
+#[test]
+fn giving_a_statement_up_twice_counts_the_worker_once() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let (given_up, changes) = listened();
+    let database = GuestDatabase::open(
+        &dir.path().join("storage.sqlite3"),
+        vec![ITEMS.to_owned()],
+        bounds_in(Duration::from_secs(10)),
+        Arc::clone(&given_up),
+        DatabaseLimits::GADGET,
+    )
+    .expect("open the database");
+    let cut = Arc::new(AtomicBool::new(false));
+
+    let first = database.abandon(&cut, false);
+    let second = database.abandon(&cut, true);
+
+    assert!(
+        matches!(first, GuestSqlError::Abandoned { turned_off: false }),
+        "{first:?}"
+    );
+    assert!(
+        matches!(second, GuestSqlError::Abandoned { turned_off: true }),
+        "{second:?}"
+    );
+    assert!(cut.load(Ordering::SeqCst));
+    assert_eq!(given_up.running(), 1);
+    assert_eq!(changes.try_recv(), Ok(GivenUpChange::Running));
+    assert!(changes.try_recv().is_err(), "the second one told nobody");
+}
+
+#[test]
+fn giving_up_a_job_of_a_worker_that_ended_unseen_marks_the_database_unusable() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let (given_up, changes) = listened();
+    let database = GuestDatabase::open(
+        &dir.path().join("storage.sqlite3"),
+        vec![ITEMS.to_owned()],
+        bounds_in(Duration::from_secs(10)),
+        Arc::clone(&given_up),
+        DatabaseLimits::GADGET,
+    )
+    .expect("open the database");
+    end_the_worker_unseen(&database);
+    let cut = Arc::new(AtomicBool::new(false));
+
+    let abandoned = database.abandon(&cut, false);
+
+    assert!(
+        matches!(abandoned, GuestSqlError::Unusable),
+        "{abandoned:?}"
+    );
+    assert!(database.shared.unusable.load(Ordering::SeqCst));
+    assert!(!cut.load(Ordering::SeqCst), "there is no job left to cut");
+    assert_eq!(given_up.running(), 0);
+    assert!(changes.try_recv().is_err());
+}
+
+/// A look at a table that SQLite cannot read the definition of for a
+/// gadget that allows its statements one byte of result: the look fails,
+/// which answers "not known to be a rebuild", and the statement runs as
+/// any other.
+#[test]
+fn a_look_that_fails_answers_no_and_leaves_the_database_usable() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_with_an_index(&dir);
+    let one_byte = StatementBounds {
+        max_result_bytes: 1,
+        ..bounds_in(Duration::from_secs(10))
+    };
+
+    let look = database.is_an_fts5_rebuild("INSERT INTO notes(notes) VALUES('rebuild')", one_byte);
+
+    assert!(matches!(look, Ok(false)), "{look:?}");
+    insert(&database, "after");
+    assert_eq!(count(&database), [[SqlValue::Integer(1)]]);
+}
