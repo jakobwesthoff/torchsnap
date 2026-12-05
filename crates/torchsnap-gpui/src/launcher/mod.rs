@@ -173,7 +173,9 @@ impl Launcher {
         // request and draws that frame in the same main-thread turn, and
         // the notify below makes sure it draws. The control channel answers
         // from a later turn, so it sees the flag only once that frame is on
-        // screen.
+        // screen. Registering the callback also wakes the platform's frame
+        // source, so a window that turned dirty while ordered out still
+        // draws after the show.
         cx.on_next_frame(window, |this, _, _| this.rendered_since_show = true);
         window.focus(&self.input.focus_handle(cx), cx);
         self.sync_window_height(window);
