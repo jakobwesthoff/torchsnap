@@ -372,14 +372,20 @@ mod tests {
     struct NoApps;
 
     impl crate::platform::app_discovery::AppDiscovery for NoApps {
-        fn discover(&self) -> anyhow::Result<Vec<crate::platform::app_discovery::DiscoveredApp>> {
+        fn discover(
+            &self,
+        ) -> Result<
+            Vec<crate::platform::app_discovery::DiscoveredApp>,
+            crate::platform::app_discovery::AppDiscoveryError,
+        > {
             Ok(Vec::new())
         }
 
         fn icon(
             &self,
             _app: &crate::platform::app_discovery::DiscoveredApp,
-        ) -> anyhow::Result<Option<image::DynamicImage>> {
+        ) -> Result<Option<image::DynamicImage>, crate::platform::app_discovery::AppDiscoveryError>
+        {
             Ok(None)
         }
     }
@@ -389,16 +395,32 @@ mod tests {
     impl crate::platform::settings_discovery::SettingsDiscovery for NoPanes {
         fn discover(
             &self,
-        ) -> anyhow::Result<Vec<crate::platform::settings_discovery::SettingsPane>> {
+        ) -> Result<
+            Vec<crate::platform::settings_discovery::SettingsPane>,
+            crate::platform::settings_discovery::SettingsDiscoveryError,
+        > {
             Ok(Vec::new())
         }
 
-        fn icon(&self, _source: &Path) -> anyhow::Result<Option<image::DynamicImage>> {
+        fn icon(
+            &self,
+            _source: &Path,
+        ) -> Result<
+            Option<image::DynamicImage>,
+            crate::platform::settings_discovery::SettingsDiscoveryError,
+        > {
             Ok(None)
         }
 
-        fn pane_url(&self, pane_id: &str) -> anyhow::Result<String> {
-            anyhow::bail!("no pane {pane_id}")
+        fn pane_url(
+            &self,
+            pane_id: &str,
+        ) -> Result<String, crate::platform::settings_discovery::SettingsDiscoveryError> {
+            Err(
+                crate::platform::settings_discovery::SettingsDiscoveryError::PaneUrl(
+                    format!("no pane {pane_id}").into(),
+                ),
+            )
         }
     }
 

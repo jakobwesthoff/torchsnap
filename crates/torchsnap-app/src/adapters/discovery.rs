@@ -13,8 +13,8 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::Context;
 use image::DynamicImage;
-use torchsnap_core::platform::app_discovery as core_apps;
-use torchsnap_core::platform::settings_discovery as core_panes;
+use torchsnap_core::platform::app_discovery::{self as core_apps, AppDiscoveryError};
+use torchsnap_core::platform::settings_discovery::{self as core_panes, SettingsDiscoveryError};
 use torchsnap_platform::{AppDiscovery, Icons, SettingsDiscovery};
 
 /// The side in pixels icons are drawn at: the size core's icon cache
@@ -34,11 +34,11 @@ impl PlatformApps {
 }
 
 impl core_apps::AppDiscovery for PlatformApps {
-    fn discover(&self) -> anyhow::Result<Vec<core_apps::DiscoveredApp>> {
+    fn discover(&self) -> Result<Vec<core_apps::DiscoveredApp>, AppDiscoveryError> {
         let apps = self
             .apps
             .applications()
-            .context("list the installed applications")?;
+            .map_err(|error| AppDiscoveryError::Scan(error.into()))?;
         // The bundle path is the app's id on macOS: two copies of one
         // app are two entries.
         Ok(apps
@@ -53,8 +53,13 @@ impl core_apps::AppDiscovery for PlatformApps {
             .collect())
     }
 
-    fn icon(&self, app: &core_apps::DiscoveredApp) -> anyhow::Result<Option<DynamicImage>> {
-        file_icon(self.icons.as_ref(), &app.path).map(Some)
+    fn icon(
+        &self,
+        app: &core_apps::DiscoveredApp,
+    ) -> Result<Option<DynamicImage>, AppDiscoveryError> {
+        file_icon(self.icons.as_ref(), &app.path)
+            .map(Some)
+            .map_err(|error| AppDiscoveryError::Icon(error.into()))
     }
 }
 
@@ -79,8 +84,11 @@ impl PlatformPanes {
 }
 
 impl core_panes::SettingsDiscovery for PlatformPanes {
-    fn discover(&self) -> anyhow::Result<Vec<core_panes::SettingsPane>> {
-        let panes = self.panes.panes().context("list the settings panes")?;
+    fn discover(&self) -> Result<Vec<core_panes::SettingsPane>, SettingsDiscoveryError> {
+        let panes = self
+            .panes
+            .panes()
+            .map_err(|error| SettingsDiscoveryError::Scan(error.into()))?;
         *self.urls.lock().expect("pane URL map not poisoned") = panes
             .iter()
             .map(|pane| (pane.id.clone(), pane.url.clone()))
@@ -96,17 +104,23 @@ impl core_panes::SettingsDiscovery for PlatformPanes {
             .collect())
     }
 
-    fn icon(&self, source: &Path) -> anyhow::Result<Option<DynamicImage>> {
-        file_icon(self.icons.as_ref(), source).map(Some)
+    fn icon(&self, source: &Path) -> Result<Option<DynamicImage>, SettingsDiscoveryError> {
+        file_icon(self.icons.as_ref(), source)
+            .map(Some)
+            .map_err(|error| SettingsDiscoveryError::Icon(error.into()))
     }
 
-    fn pane_url(&self, pane_id: &str) -> anyhow::Result<String> {
+    fn pane_url(&self, pane_id: &str) -> Result<String, SettingsDiscoveryError> {
         self.urls
             .lock()
             .expect("pane URL map not poisoned")
             .get(pane_id)
             .cloned()
-            .with_context(|| format!("no settings pane `{pane_id}` was discovered"))
+            .ok_or_else(|| {
+                SettingsDiscoveryError::PaneUrl(
+                    format!("no settings pane `{pane_id}` was discovered").into(),
+                )
+            })
     }
 }
 
@@ -123,10 +137,11 @@ mod tests {
     use std::io::Cursor;
     use std::path::PathBuf;
 
+    use torchsnap_core::error::{Chain, find_source};
     use torchsnap_core::platform::app_discovery::AppDiscovery as CoreAppDiscovery;
     use torchsnap_core::platform::settings_discovery::SettingsDiscovery as CoreSettingsDiscovery;
     use torchsnap_platform::fake::Fake;
-    use torchsnap_platform::{DiscoveredApp, SettingsPane};
+    use torchsnap_platform::{DiscoveredApp, PlatformError, SettingsPane};
 
     use super::*;
 
@@ -191,10 +206,12 @@ mod tests {
             .err()
             .expect("the failure reaches the gadget");
 
-        assert!(
-            format!("{error:#}").contains("list the installed applications"),
-            "{error:#}"
+        assert!(matches!(error, AppDiscoveryError::Scan(_)), "{error}");
+        assert_eq!(
+            Chain(&error).to_string(),
+            "list the installed applications: AppDiscovery::applications failed: set to fail by the test"
         );
+        assert!(find_source::<PlatformError>(&error).is_some(), "{error}");
     }
 
     #[test]
@@ -228,9 +245,13 @@ mod tests {
 
         let error = apps.icon(&app).expect_err("no icon was set");
 
+        assert!(matches!(error, AppDiscoveryError::Icon(_)), "{error}");
         assert!(
-            format!("{error:#}").contains("/Applications/Safari.app"),
-            "{error:#}"
+            Chain(&error)
+                .to_string()
+                .contains("/Applications/Safari.app"),
+            "{}",
+            Chain(&error)
         );
     }
 
@@ -294,7 +315,11 @@ mod tests {
             .pane_url("com.apple.unknown")
             .expect_err("nothing was discovered");
 
-        assert!(error.to_string().contains("com.apple.unknown"), "{error}");
+        assert!(
+            matches!(error, SettingsDiscoveryError::PaneUrl(_)),
+            "{error}"
+        );
+        assert!(Chain(&error).to_string().contains("com.apple.unknown"));
     }
 
     #[test]
@@ -310,10 +335,12 @@ mod tests {
             .err()
             .expect("the failure reaches the gadget");
 
-        assert!(
-            format!("{error:#}").contains("list the settings panes"),
-            "{error:#}"
+        assert!(matches!(error, SettingsDiscoveryError::Scan(_)), "{error}");
+        assert_eq!(
+            Chain(&error).to_string(),
+            "list the settings panes: SettingsDiscovery::panes failed: set to fail by the test"
         );
+        assert!(find_source::<PlatformError>(&error).is_some(), "{error}");
         assert!(panes.pane_url("com.apple.wifi-settings-extension").is_ok());
     }
 }

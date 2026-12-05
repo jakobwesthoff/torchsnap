@@ -38,13 +38,14 @@ pub use memory::MemorySettings;
 #[cfg(test)]
 mod memory {
     use std::collections::BTreeMap;
+    use std::path::PathBuf;
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use serde_json::{Value, json};
     use tokio::sync::broadcast;
 
-    use crate::settings::store::{SettingChange, SettingsStore};
+    use crate::settings::store::{SettingChange, SettingsStore, SettingsStoreError};
 
     /// Settings store that keeps its keys in memory, counts saves, and
     /// can be told to fail on save.
@@ -117,10 +118,13 @@ mod memory {
                 .collect()
         }
 
-        fn save(&self) -> anyhow::Result<()> {
+        fn save(&self) -> Result<(), SettingsStoreError> {
             self.saves.fetch_add(1, Ordering::SeqCst);
             if self.fail_save {
-                anyhow::bail!("disk full");
+                return Err(SettingsStoreError::Save {
+                    path: PathBuf::from("settings.json"),
+                    source: "disk full".into(),
+                });
             }
             Ok(())
         }

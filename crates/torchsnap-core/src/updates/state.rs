@@ -647,7 +647,7 @@ impl UpdateMachine {
     fn store(&self, key: &str, value: Value) {
         self.config.settings.set(key, value);
         if let Err(e) = self.config.settings.save() {
-            log::warn!("failed to save {key}: {e:#}");
+            log::warn!("failed to save {key}: {}", crate::error::Chain(&e));
         }
     }
 }

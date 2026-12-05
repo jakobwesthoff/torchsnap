@@ -9,7 +9,7 @@ pub mod notifier;
 pub mod page;
 pub mod store;
 
-pub use store::{FileSettingsStore, SettingChange, SettingsStore};
+pub use store::{FileSettingsStore, SettingChange, SettingsStore, SettingsStoreError};
 
 // =========================================================
 // Settings Infrastructure

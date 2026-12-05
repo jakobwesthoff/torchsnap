@@ -27,7 +27,7 @@ use torchsnap_core::error::Chain;
 use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
 use torchsnap_core::app_dirs::AppDirs;
-use torchsnap_core::host::{HostEvent, HostServices, ShortcutRegistration};
+use torchsnap_core::host::{HostError, HostEvent, HostServices, ShortcutRegistration};
 use torchsnap_platform::{HotkeyBinding, HotkeyId, MainThreadPlatform, Platform, PlatformError};
 
 use crate::bridge::main_thread::MainThread;
@@ -135,49 +135,49 @@ fn refusal_reason(error: &PlatformError) -> String {
 }
 
 impl HostServices for GpuiHostServices {
-    fn home_dir(&self) -> anyhow::Result<PathBuf> {
+    fn home_dir(&self) -> Result<PathBuf, HostError> {
         Ok(self.dirs.home_dir.clone())
     }
-    fn config_dir(&self) -> anyhow::Result<PathBuf> {
+    fn config_dir(&self) -> Result<PathBuf, HostError> {
         Ok(self.dirs.config_dir.clone())
     }
-    fn data_dir(&self) -> anyhow::Result<PathBuf> {
+    fn data_dir(&self) -> Result<PathBuf, HostError> {
         Ok(self.dirs.data_dir.clone())
     }
-    fn app_data_dir(&self) -> anyhow::Result<PathBuf> {
+    fn app_data_dir(&self) -> Result<PathBuf, HostError> {
         Ok(self.dirs.app_data_dir.clone())
     }
-    fn app_cache_dir(&self) -> anyhow::Result<PathBuf> {
+    fn app_cache_dir(&self) -> Result<PathBuf, HostError> {
         Ok(self.dirs.app_cache_dir.clone())
     }
     fn resource_dir(&self) -> Option<PathBuf> {
         self.resource_dir.clone()
     }
 
-    fn open_url(&self, url: &str) -> Result<(), String> {
+    fn open_url(&self, url: &str) -> Result<(), HostError> {
         self.platform
             .opener
             .open_url(url)
-            .map_err(|error| Chain(&error).to_string())
+            .map_err(|error| HostError::OpenUrl(error.into()))
     }
-    fn open_path(&self, path: &str) -> Result<(), String> {
+    fn open_path(&self, path: &str) -> Result<(), HostError> {
         self.platform
             .opener
             .open_path(Path::new(path))
-            .map_err(|error| Chain(&error).to_string())
+            .map_err(|error| HostError::OpenPath(error.into()))
     }
-    fn reveal_path(&self, path: &str) -> Result<(), String> {
+    fn reveal_path(&self, path: &str) -> Result<(), HostError> {
         self.platform
             .opener
             .reveal_path(Path::new(path))
-            .map_err(|error| Chain(&error).to_string())
+            .map_err(|error| HostError::RevealPath(error.into()))
     }
 
-    fn write_clipboard(&self, text: &str) -> Result<(), String> {
+    fn write_clipboard(&self, text: &str) -> Result<(), HostError> {
         self.platform
             .clipboard
             .write_text(text)
-            .map_err(|error| Chain(&error).to_string())
+            .map_err(|error| HostError::Clipboard(error.into()))
     }
 
     fn quit(&self) {
@@ -505,6 +505,53 @@ mod tests {
             fake.state().clipboard.as_deref(),
             Some("copied by a gadget")
         );
+    }
+
+    /// The text a gadget and a log line carry is the platform's, as it was
+    /// before the host services returned `HostError`.
+    #[test]
+    fn a_failing_platform_service_keeps_its_cause_and_its_text() {
+        let fake = Fake::new();
+        let (main_thread, _recorder) = MainThread::recording();
+        let (services, _events) = services(&fake, main_thread);
+        for operation in [
+            "Opener::open_url",
+            "Opener::open_path",
+            "Opener::reveal_path",
+            "Clipboard::write_text",
+        ] {
+            fake.fail(operation);
+        }
+
+        let errors = [
+            services
+                .open_url("https://torchsnap.app")
+                .expect_err("fails"),
+            services.open_path("/tmp/file").expect_err("fails"),
+            services.reveal_path("/tmp/file").expect_err("fails"),
+            services.write_clipboard("text").expect_err("fails"),
+        ];
+
+        assert!(matches!(errors[0], HostError::OpenUrl(_)));
+        assert!(matches!(errors[1], HostError::OpenPath(_)));
+        assert!(matches!(errors[2], HostError::RevealPath(_)));
+        assert!(matches!(errors[3], HostError::Clipboard(_)));
+        for (error, operation) in errors.iter().zip([
+            "Opener::open_url",
+            "Opener::open_path",
+            "Opener::reveal_path",
+            "Clipboard::write_text",
+        ]) {
+            assert_eq!(
+                error.reported(),
+                format!("{operation} failed: set to fail by the test")
+            );
+            assert!(
+                torchsnap_core::error::find_source::<PlatformError>(error).is_some(),
+                "{}",
+                Chain(error)
+            );
+        }
     }
 
     #[gpui::test]

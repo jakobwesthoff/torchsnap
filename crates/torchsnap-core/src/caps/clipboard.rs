@@ -11,6 +11,8 @@
 // WIT file.
 // =========================================================
 
+use crate::host::HostError;
+
 #[derive(Debug, thiserror::Error)]
 pub enum ClipboardError {
     #[error("clipboard backend failure: {0}")]
@@ -18,8 +20,8 @@ pub enum ClipboardError {
 }
 
 /// Platform clipboard write function: takes the text to write,
-/// returns a backend error message on failure.
-type ClipboardWriter = Box<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
+/// returns the host's error on failure.
+type ClipboardWriter = Box<dyn Fn(&str) -> Result<(), HostError> + Send + Sync>;
 
 pub struct ClipboardCap {
     writer: ClipboardWriter,
@@ -31,7 +33,9 @@ impl ClipboardCap {
     }
 
     pub fn write_text(&self, text: &str) -> Result<(), ClipboardError> {
-        (self.writer)(text).map_err(ClipboardError::BackendFailure)
+        (self.writer)(text).map_err(|error| {
+            ClipboardError::BackendFailure(format!("write to clipboard: {}", error.reported()))
+        })
     }
 }
 
@@ -56,10 +60,31 @@ mod tests {
 
     #[test]
     fn write_text_propagates_writer_error() {
-        let cap = ClipboardCap::new(Box::new(|_| Err("backend broke".into())));
+        let cap = ClipboardCap::new(Box::new(|_| {
+            Err(HostError::Clipboard("backend broke".into()))
+        }));
         let err = cap.write_text("anything").unwrap_err();
         assert!(matches!(err, ClipboardError::BackendFailure(_)));
         assert!(err.to_string().contains("backend broke"));
+    }
+
+    #[test]
+    fn a_failing_backend_reads_to_a_gadget_as_its_whole_chain_after_a_fixed_prefix() {
+        #[derive(Debug, thiserror::Error)]
+        #[error("pasteboard busy")]
+        struct Busy(#[source] std::io::Error);
+        let cap = ClipboardCap::new(Box::new(|_| {
+            Err(HostError::Clipboard(Box::new(Busy(std::io::Error::other(
+                "locked by another app",
+            )))))
+        }));
+
+        let error = cap.write_text("anything").expect_err("the backend fails");
+
+        assert_eq!(
+            error.to_string(),
+            "clipboard backend failure: write to clipboard: pasteboard busy: locked by another app"
+        );
     }
 
     #[test]
