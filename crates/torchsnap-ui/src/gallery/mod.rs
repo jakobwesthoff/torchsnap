@@ -13,6 +13,7 @@
 //! this one and names it in [`SOURCES`].
 
 pub mod base_controls;
+pub mod markdown;
 pub mod slider;
 
 use gpui::{AnyElement, App, Context, Render, Subscription, Window, div, prelude::*};
@@ -29,7 +30,7 @@ pub struct Story {
 
 /// The story slices of all components, in the order the gallery shows
 /// them.
-pub const SOURCES: &[&[Story]] = &[slider::STORIES];
+pub const SOURCES: &[&[Story]] = &[slider::STORIES, markdown::STORIES];
 
 /// Every registered story.
 pub fn stories() -> Vec<Story> {
