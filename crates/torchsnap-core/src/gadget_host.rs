@@ -314,6 +314,7 @@ impl GadgetSlot {
             Arc::clone(&crashes),
             store,
             shortcut_signal.clone(),
+            console.for_gadget(gadget.id()),
         ));
         Self {
             gadget,
@@ -438,6 +439,7 @@ fn crash_hook(
     crashes: Arc<CrashNotes>,
     store: Arc<dyn SettingsStore>,
     shortcut_signal: mpsc::Sender<()>,
+    console: Log,
 ) -> CrashHook {
     Arc::new(move |cause| {
         // The app is exiting: the switch stays as the user left it.
@@ -459,8 +461,11 @@ fn crash_hook(
         let key = format!("enabled.{id}");
         store.set(&key, serde_json::Value::Bool(false));
         if let Err(error) = store.save() {
-            log::warn!(
-                "settings: save the switch of the crashed gadget {id}: {}",
+            crate::record!(
+                console,
+                Warn,
+                "gadget.crash";
+                "The switch of the crashed gadget could not be saved: {}",
                 crate::error::Chain(&error)
             );
         }
@@ -3771,6 +3776,28 @@ pub(super) mod tests {
             assert!(f.slot.is_active());
             assert_eq!(f.enables(), 1);
             assert!(f.crashes.snapshot().is_empty());
+        }
+
+        #[test]
+        fn a_failed_save_at_a_crash_is_written_to_the_console() {
+            let collector = Collector::new(true);
+            let f = fixture_with(
+                RecordingGadget::default(),
+                true,
+                collector.log(),
+                MemorySettings::with_keys(&["enabled.recorder"]).failing_save(),
+            );
+
+            f.crash("unreachable");
+
+            let warning = collector
+                .records()
+                .into_iter()
+                .find(|record| record.target == "gadget.crash")
+                .expect("the failed save is written to the console");
+            assert_eq!(warning.level, crate::console::Level::Warn);
+            assert!(warning.message.contains("disk full"), "{}", warning.message);
+            assert_eq!(warning.gadget.as_deref(), Some("recorder"));
         }
 
         #[test]
