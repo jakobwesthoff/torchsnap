@@ -255,7 +255,7 @@ on `refresh-search`. An action of an inline view takes the same path
 `refresh-search`, `report-problem` and `clear-problem`. Every other
 effect is dropped with one `gadget.effect` warn record per kind. The launcher adapter turns the kept effects into
 its `PostAction` (`convert_effects`): `dismiss` hides the launcher, and
-`open-view` opens the gadget's view on top of the result list, or says
+`open-view` opens the gadget's view in the result list's place, or says
 `<gadget>: this view is not available` for one the gadget does not list
 (ADR 0124). A `show-message` is the action's failure: the launcher shows
 `<entry title> failed: <text>` in its footer. The table of every entry
