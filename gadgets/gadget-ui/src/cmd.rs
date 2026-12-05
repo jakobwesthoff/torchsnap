@@ -14,6 +14,21 @@ use crate::ui::Key;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Never {}
 
+// A gadget's message type travels as JSON in its actions, so a gadget
+// whose rows run nothing (`type Msg = Never`) needs these too. No value
+// is ever written, and no JSON reads as one.
+impl serde::Serialize for Never {
+    fn serialize<S: serde::Serializer>(&self, _serializer: S) -> Result<S::Ok, S::Error> {
+        match *self {}
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for Never {
+    fn deserialize<D: serde::Deserializer<'de>>(_deserializer: D) -> Result<Self, D::Error> {
+        Err(serde::de::Error::custom("a `Never` message has no value"))
+    }
+}
+
 /// A request to open one of the calling gadget's own views.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -590,5 +605,14 @@ mod tests {
         let cmd = Cmd::batch([Cmd::dismiss(), Cmd::task("k", async { 1_u8 })]);
 
         assert_eq!(cmd.into_effects(), vec![Effect::Dismiss]);
+    }
+
+    #[test]
+    fn a_never_message_reads_from_nothing() {
+        let read: Result<crate::Never, _> = serde_json::from_str("null");
+        assert!(
+            read.is_err(),
+            "no JSON stands for a value of a type without values"
+        );
     }
 }

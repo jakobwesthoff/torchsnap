@@ -54,6 +54,8 @@ mod inline_tests;
 mod manifest;
 #[cfg(test)]
 mod manifest_tests;
+#[cfg(test)]
+mod never_tests;
 mod session;
 #[cfg(test)]
 mod session_tests;
