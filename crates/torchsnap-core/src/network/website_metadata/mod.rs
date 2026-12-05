@@ -110,20 +110,25 @@ pub enum LookupMode {
     /// kept in the cache, so a later call fetches it again.
     /// Use when the result is load-bearing for the current render.
     Blocking,
+    /// Answers from the caches only. On a cold miss returns `Pending`
+    /// and starts no fetch.
+    CacheOnly,
 }
 
 /// Public result of a `lookup` call.
 ///
 /// Identical to `MetadataResult` plus a `Pending` variant returned
-/// only by `LookupMode::Cached` on cold misses.
+/// only by `LookupMode::Cached` and `LookupMode::CacheOnly` on cold
+/// misses.
 #[derive(Clone)]
 pub enum LookupResult {
     Hit(WebsiteMetadata),
     ReachableNoData,
     Unreachable,
-    /// Only ever returned in `Cached` mode. A background fetch has
-    /// been scheduled (or coalesced with an existing in-flight one);
-    /// callers should retry on the next user-input cycle.
+    /// Only ever returned in `Cached` and `CacheOnly` mode. In `Cached`
+    /// mode a background fetch has been scheduled (or coalesced with an
+    /// existing in-flight one); callers should retry on the next
+    /// user-input cycle. `CacheOnly` fetches nothing.
     Pending,
 }
 
@@ -399,6 +404,7 @@ impl WebsiteMetadataService {
     ///      and return `Pending` immediately. Coalescing inside
     ///      `fetch_coalesced` deduplicates concurrent background
     ///      fetches and any in-flight blocking fetch.
+    ///    - `CacheOnly` → return `Pending` and fetch nothing.
     pub fn lookup(
         self: &Arc<Self>,
         domain: &str,
@@ -421,6 +427,7 @@ impl WebsiteMetadataService {
 
         match mode {
             LookupMode::Blocking => Ok(metadata_to_lookup(self.fetch_coalesced(domain))),
+            LookupMode::CacheOnly => Ok(LookupResult::Pending),
             LookupMode::Cached => {
                 // Schedule the fetch on the blocking pool; coalescing
                 // makes this a no-op if a leader is already running
@@ -850,7 +857,7 @@ impl FaviconPick {
 /// touching the network. PSL/eTLD+1 validation is the caller's
 /// responsibility — the host is concerned only with rejecting
 /// inputs that are clearly not bare domains.
-fn validate_domain(domain: &str) -> Result<(), LookupError> {
+pub(crate) fn validate_domain(domain: &str) -> Result<(), LookupError> {
     if domain.is_empty() {
         return Err(LookupError::InvalidDomain("empty".into()));
     }
