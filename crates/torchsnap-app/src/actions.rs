@@ -41,11 +41,7 @@ pub fn init(cx: &mut App) {
     cx.on_action(|_: &OpenConsole, cx| {
         registry::open(OpenRequest::Console, cx).ok();
     });
-    // TODO: `UpdateModel::check_now` before the window opens (R8m), as in
-    // the tray.
-    cx.on_action(|_: &CheckForUpdates, cx| {
-        registry::open(OpenRequest::Update, cx).ok();
-    });
+    cx.on_action(|_: &CheckForUpdates, cx| crate::update::check_for_updates(cx));
 }
 
 /// Closes the active window through the registry, which asks its
@@ -81,6 +77,8 @@ mod tests {
     use super::*;
     use crate::app_state::AppState;
     use crate::shell::spec::{Presentation, WindowSpec};
+    use crate::test_support::update::{FakeUpdate, install_model};
+    use torchsnap_core::updates::state::Phase;
     use torchsnap_platform::Platform;
 
     thread_local! {
@@ -164,17 +162,40 @@ mod tests {
         cx.update(|cx| {
             cx.dispatch_action(&OpenSettings);
             cx.dispatch_action(&OpenConsole);
-            cx.dispatch_action(&CheckForUpdates);
         });
         cx.run_until_parked();
         assert_eq!(
             opened(),
             [
                 OpenRequest::Settings { section: None },
-                OpenRequest::Console,
-                OpenRequest::Update
+                OpenRequest::Console
             ]
         );
+    }
+
+    #[gpui::test]
+    fn check_for_updates_starts_a_manual_check_and_opens_no_window_itself(cx: &mut TestAppContext) {
+        let update = FakeUpdate::new(Phase::Idle);
+        cx.update(|cx| {
+            recording_openers(cx);
+            install_model(&update, cx);
+            init(cx);
+            cx.dispatch_action(&CheckForUpdates);
+        });
+        cx.run_until_parked();
+        assert_eq!(update.calls(), ["check Manual"]);
+        assert!(opened().is_empty(), "the model asks for the window");
+    }
+
+    #[gpui::test]
+    fn check_for_updates_without_an_update_model_does_nothing(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            recording_openers(cx);
+            init(cx);
+            cx.dispatch_action(&CheckForUpdates);
+        });
+        cx.run_until_parked();
+        assert!(opened().is_empty());
     }
 
     #[gpui::test]

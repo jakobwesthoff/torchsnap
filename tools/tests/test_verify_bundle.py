@@ -12,6 +12,7 @@ import stat
 import subprocess
 import tempfile
 import pathlib
+import zipfile
 
 import bundle_fixtures as fx
 
@@ -78,8 +79,46 @@ class StructureTest(VerifyCase):
     def test_a_given_required_resources_file_replaces_the_default(self):
         self.assemble_ok()
         extra = self.scratch / "required.txt"
-        extra.write_text("mascot/images/\nnot-there.bin\n")
+        extra.write_text("mascots.pack\nnot-there.bin\n")
         self.assert_fails_naming(self.verify("--required-resources", extra), "not-there.bin")
+
+
+class MascotPackTest(VerifyCase):
+    """`mascots.pack` is the one shipped file whose content is checked:
+    the app finds each image by the name `mascots.json` implies."""
+
+    def pack(self):
+        return self.app / "Contents/Resources/mascots.pack"
+
+    def replace_pack(self, **kwargs):
+        self.assemble_ok()
+        fx.write_mascot_pack(self.pack(), **kwargs)
+        return self.verify()
+
+    def test_a_pack_that_matches_mascots_json_passes(self):
+        result = self.replace_pack(variants=("original", "snappy-xmas"))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_a_missing_image_fails_and_names_it(self):
+        result = self.replace_pack(drop=("snappy-original-192.webp",))
+        self.assert_fails_naming(result, "snappy-original-192.webp")
+
+    def test_an_image_mascots_json_does_not_list_fails_and_names_it(self):
+        result = self.replace_pack(extra=("snappy-ghost-96.webp",))
+        self.assert_fails_naming(result, "snappy-ghost-96.webp")
+
+    def test_a_missing_data_file_fails_and_names_it(self):
+        result = self.replace_pack(drop=("timezone-coordinates.json",))
+        self.assert_fails_naming(result, "timezone-coordinates.json")
+
+    def test_a_compressed_entry_fails_and_says_so(self):
+        result = self.replace_pack(method=zipfile.ZIP_DEFLATED)
+        self.assert_fails_naming(result, "stored")
+
+    def test_a_file_that_is_no_zip_fails(self):
+        self.assemble_ok()
+        self.pack().write_bytes(b"not a zip")
+        self.assert_fails_naming(self.verify(), "mascots.pack")
 
 
 class PlistTest(VerifyCase):

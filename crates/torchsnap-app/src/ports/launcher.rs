@@ -52,6 +52,8 @@ pub enum EntryIcon {
     AssetIcon(PathBuf),
     /// A single emoji, drawn as text.
     Emoji(String),
+    /// A `data:image/...;base64,` URL that carries the image itself.
+    DataUrl(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -133,6 +135,11 @@ pub enum IconFormat {
     Webp,
     /// Website favicons are often ICO files.
     Ico,
+    Jpeg,
+    /// Only the first frame is drawn.
+    Gif,
+    /// Rasterised at the drawn size.
+    Svg,
 }
 
 impl IconFormat {
@@ -142,6 +149,9 @@ impl IconFormat {
             "png" => Some(Self::Png),
             "webp" => Some(Self::Webp),
             "ico" => Some(Self::Ico),
+            "jpg" | "jpeg" => Some(Self::Jpeg),
+            "gif" => Some(Self::Gif),
+            "svg" => Some(Self::Svg),
             _ => None,
         }
     }
@@ -169,7 +179,7 @@ pub trait LauncherPort: Send + Sync + 'static {
     fn execute(&self, source: &str, entry_id: &str, slot: ActionSlot)
     -> Result<PostAction, String>;
 
-    /// The encoded image behind an `EntryIcon::AssetIcon`. `None` when it
+    /// The encoded image behind an `EntryIcon::AssetIcon` or `DataUrl`. `None` when it
     /// cannot be read; the row then shows the fallback icon.
     fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes>;
 

@@ -390,12 +390,18 @@ them in themselves.
 ```rust
 pub enum EntryIcon {
     HeroIcon(String),    // Heroicon outline name, e.g. "bolt"
-    DataUrl(String),     // Inline base64 data URL
+    DataUrl(String),     // Inline base64 data URL (PNG, WebP, ICO, JPEG, GIF or SVG)
     AssetIcon(String),   // Gadget-relative path to a bundled asset
     Emoji(String),       // Single Unicode emoji
     AppIcon(String),     // Installed application's own icon
 }
 ```
+
+`DataUrl` and `AssetIcon` follow the limits of the manifest icon: a PNG,
+WebP, ICO, JPEG, GIF or SVG image of at most 1 MiB, and at most 1024
+pixels a side for the pixel formats. Anything else,
+a missing file and an `AssetIcon` path that is absolute or leaves the
+gadget archive show the default icon, and the app logs why.
 
 `AppIcon` carries a platform-native application identifier (a
 bundle identifier on macOS, e.g. `com.if.Amphetamine`) and the
@@ -804,7 +810,7 @@ name        = "My Gadget"
 description = "Short one-liner"
 version     = "0.1.0"
 wasm        = "mygadget_gadget.wasm" # gadget-relative path to the component
-icon        = "heroicons:bolt"       # or a gadget-relative path to a WebP image
+icon        = "heroicons:bolt"       # or "emoji:🧮", a data URL, or a gadget-relative path to a WebP image
 prefixes    = ["="]                  # optional — exclusive query routing
 api         = "0.3"                  # optional — written by `just build-gadget`
 ```
@@ -822,13 +828,16 @@ message. `just build-gadget` writes the value of the WIT package into
 `manifest.toml` before it packs the archive. A value that is not
 `major.minor` fails the manifest load.
 
-An `icon` that is a path shows that image in the settings sidebar and on
-the Gadgets page. The path is relative to the gadget root and names a file
-inside the gadget archive. The app decodes PNG, WebP and ICO, and WebP is
-the format the manifest names. It scales the picture to a square, so a
-picture that is not square is stretched. A file larger than 1 MiB, a
+An `icon` is one of four forms: `heroicons:<name>`, `emoji:<character>`
+(the character is drawn as text), a `data:image/<type>` URL, or a path to an image file. It shows in the settings sidebar and on
+the Gadgets page. A data URL carries the image itself, base64 or percent
+encoded, and a URL longer than the base64 form of a 1 MiB file keeps the
+default icon. The path is relative to the gadget root and names a file
+inside the gadget archive. The app decodes PNG, WebP, ICO, JPEG, GIF (first frame) and SVG, and
+WebP is the format the manifest names. It scales the picture to a
+square, so a picture that is not square is stretched. A file larger than 1 MiB, a
 picture with a side longer than 1024 pixels, a missing file and a file
-that is none of the three formats keep the default icon. The image is
+that is none of these formats keep the default icon. The image is
 read and decoded off the main thread, and the default icon shows until it
 is ready.
 

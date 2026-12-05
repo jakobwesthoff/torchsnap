@@ -176,8 +176,6 @@ impl HostServices for GpuiHostServices {
             registry::open(OpenRequest::Settings { section }, cx).ok();
         });
     }
-    // TODO: open the console and gadget-view windows through
-    // `registry::open` once they exist (WC).
     fn show_devtools(&self) {
         self.main_thread.post(|cx| {
             // A refusal is logged by the registry: the console opens only
@@ -185,6 +183,8 @@ impl HostServices for GpuiHostServices {
             registry::open(crate::shell::spec::OpenRequest::Console, cx).ok();
         });
     }
+    // Gadget views have no host (ADR 0078): the request is logged and the
+    // launcher stays as it is.
     fn show_launcher_with_gadget_view(
         &self,
         gadget_id: &str,

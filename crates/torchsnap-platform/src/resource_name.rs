@@ -8,33 +8,30 @@
 /// A directory below `Contents/Resources` that the app reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResourceName {
-    /// The mascot WebP files.
-    MascotImages,
-    /// `mascots.json`, `mascot-groups.json` and the time-zone table.
-    MascotDerived,
+    /// The mascot set: the pack `mascots.pack` in a bundle, the directory
+    /// `assets/mascot/` in a checkout. `MascotStore` opens either.
+    Mascots,
     /// The bundled gadget archives.
     Gadgets,
 }
 
 impl ResourceName {
-    pub const ALL: [ResourceName; 3] = [Self::MascotImages, Self::MascotDerived, Self::Gadgets];
+    pub const ALL: [ResourceName; 2] = [Self::Mascots, Self::Gadgets];
 
     /// The place below `Contents/Resources`, as `tools/bundle-app` copies it
     /// (`packaging/macos/resources.manifest`).
     pub const fn bundle_path(self) -> &'static str {
         match self {
-            Self::MascotImages => "mascot/images",
-            Self::MascotDerived => "mascot/derived",
+            Self::Mascots => "mascots.pack",
             Self::Gadgets => "gadgets",
         }
     }
 
-    /// The place below the repository root in a checkout. The mascot images
-    /// and their data files share `assets/mascot/`.
+    /// The place below the repository root in a checkout. Debug builds read
+    /// the mascot files from there without building a pack.
     pub const fn checkout_path(self) -> &'static str {
         match self {
-            Self::MascotImages => "assets/mascot",
-            Self::MascotDerived => "assets/mascot",
+            Self::Mascots => "assets/mascot",
             Self::Gadgets => "target/bundled-gadgets",
         }
     }
@@ -48,10 +45,7 @@ pub const REQUIRED_RESOURCES: &[&str] = &[
     "Assets.car",
     "gadget-document.icns",
     "gadgets/",
-    "mascot/images/",
-    "mascot/derived/mascots.json",
-    "mascot/derived/mascot-groups.json",
-    "mascot/derived/timezone-coordinates.json",
+    "mascots.pack",
     "licenses/Inter-OFL.txt",
 ];
 

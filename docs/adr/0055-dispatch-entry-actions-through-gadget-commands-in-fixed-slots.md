@@ -20,6 +20,8 @@ Amended by [56. Version the WIT contract and both gadget SDKs in lockstep](0056-
 
 Amended by [62. Show failed launcher actions in the footer](0062-show-failed-launcher-actions-in-the-footer.md)
 
+Amended by [75. Bind every key from one table and draw shown keys from it](0075-bind-every-key-from-one-table-and-draw-shown-keys-from-it.md)
+
 ## Context
 
 Each action on a result entry has an `ActionId` and a label. The

@@ -1,4 +1,4 @@
-# 92. Declare the gadget API in the manifest and check it before a gadget starts
+# 93. Declare the gadget API in the manifest and check it before a gadget starts
 
 Date: 2026-11-16
 

@@ -598,14 +598,11 @@ fn reduce_motion_shows_a_page_in_place_at_once(cx: &mut TestAppContext) {
 fn snappy_stands_on_the_last_page_when_the_export_is_there(cx: &mut TestAppContext) {
     let rig = app(&[], &[], cx);
     let resources = tempfile::tempdir().expect("tempdir");
-    let images = resources.path().join("mascot/images");
-    std::fs::create_dir_all(&images).expect("mkdir");
-    std::fs::create_dir_all(resources.path().join("mascot/derived")).expect("mkdir");
-    let export = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/mascot");
-    for size in [96, 192, 384] {
-        let file = format!("snappy-original-{size}.webp");
-        std::fs::copy(export.join(&file), images.join(&file)).expect("the export has the file");
-    }
+    std::fs::copy(
+        crate::test_support::mascot_set::pack_path(),
+        resources.path().join("mascots.pack"),
+    )
+    .expect("copy the pack");
     rig.platform.state().resource_dir = Some(resources.path().to_path_buf());
 
     let (handle, mut visual) = open(cx);

@@ -6,11 +6,13 @@
 # resource tree that satisfies the repository's real manifest, so the
 # tests exercise `packaging/macos/` as it is tracked.
 
+import json
 import pathlib
 import shutil
 import subprocess
 import tempfile
 import unittest
+import zipfile
 
 REPO = pathlib.Path(__file__).resolve().parent.parent.parent
 BUNDLE_APP = REPO / "tools/bundle-app"
@@ -31,6 +33,29 @@ def manifest_entries(path=MANIFEST):
     return entries
 
 
+MASCOT_PACK_SOURCE = "target/mascot/mascots.pack"
+
+
+def write_mascot_pack(path, variants=("original",), drop=(), extra=(), method=zipfile.ZIP_STORED):
+    """A mascot pack in miniature: three sizes of every variant and the
+    three data files, as `tools/build-mascot-pack` writes them.
+
+    `drop` names entries to leave out, `extra` entries to add, `method`
+    the compression of every entry.
+    """
+    names = [f"snappy-{v}-{size}.webp" for v in variants for size in (96, 192, 384)]
+    data = {
+        "mascots.json": json.dumps({v: {} for v in variants}),
+        "mascot-groups.json": "{}",
+        "timezone-coordinates.json": "{}",
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, "w", method) as pack:
+        for name in [*names, *data, *extra]:
+            if name not in drop:
+                pack.writestr(name, data.get(name, "webp " + name))
+
+
 def populate_source_tree(root, skip=()):
     """Create a file for every manifest source below `root`.
 
@@ -45,6 +70,9 @@ def populate_source_tree(root, skip=()):
     ]
     for source, destination in manifest_entries():
         if source in skip:
+            continue
+        if source == MASCOT_PACK_SOURCE:
+            write_mascot_pack(root / source)
             continue
         if "*" in source:
             # Name the matches after the required files that land in the

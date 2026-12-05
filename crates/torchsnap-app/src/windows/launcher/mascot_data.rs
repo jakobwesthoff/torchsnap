@@ -5,7 +5,7 @@
 //! The mascot export read into memory, and the draw over it.
 //!
 //! The export is `mascots.json`, `mascot-groups.json` and
-//! `timezone-coordinates.json` in the derived directory, plus
+//! `timezone-coordinates.json` in the mascot store, plus
 //! `occasions.json`, which ships inside the binary because it is code-side
 //! configuration of the draw (it names the conditions of
 //! `torchsnap_core::mascot::conditions`). The draw itself is core's
@@ -13,7 +13,6 @@
 //! system's time zone.
 
 use std::collections::BTreeMap;
-use std::path::Path;
 
 use anyhow::{Context as _, Result};
 use chrono::{DateTime, FixedOffset};
@@ -23,6 +22,7 @@ use torchsnap_core::mascot::pools::{
     self, GroupInfo, MascotInfo as PoolInfo, ORIGINAL_MASCOT, build_mascot_pools, facts_of,
 };
 use torchsnap_core::mascot::selection::{DrawInput, MascotDraw, MascotFacts, MascotPools};
+use torchsnap_platform::MascotStore;
 
 use crate::shared::launcher_parts::mascot::MascotInfo;
 
@@ -46,10 +46,13 @@ pub struct MascotData {
 }
 
 impl MascotData {
-    pub fn load(derived_dir: &Path) -> Result<Self> {
+    pub fn load(store: &MascotStore) -> Result<Self> {
         let read = |file: &str| {
-            std::fs::read_to_string(derived_dir.join(file))
-                .with_context(|| format!("while attempting to read {file}"))
+            let bytes = store
+                .read(file)
+                .with_context(|| format!("while attempting to read {file}"))?;
+            String::from_utf8(bytes.into_owned())
+                .with_context(|| format!("while attempting to decode {file} as UTF-8"))
         };
         Self::from_json(
             &read("mascots.json")?,
@@ -137,7 +140,7 @@ impl MascotData {
             now,
             location: system_location(&self.time_zones),
         };
-        torchsnap_core::mascot::selection::draw_mascot(DrawInput {
+        let draw = torchsnap_core::mascot::selection::draw_mascot(DrawInput {
             pools: &self.pools,
             mascots: &self.facts,
             holds: &|name| holds(name, &context),
@@ -145,23 +148,68 @@ impl MascotData {
             allow_nsfw,
             recent,
             random,
-        })
+        });
+        log_draw(&draw, recent);
+        draw
     }
+}
+
+/// Writes the draw as one debug record, so the developer console shows
+/// why the launcher wears this costume: the pool and its share, the
+/// conditions that held and the characters left out as recently shown.
+fn log_draw(draw: &MascotDraw, recent: &[String]) {
+    let share = draw
+        .shares
+        .iter()
+        .find(|share| share.pool == draw.pool)
+        .map_or(0.0, |share| share.share);
+    log::debug!(
+        target: "torchsnap_app::mascot",
+        time = draw.now.to_rfc3339().as_str(),
+        pool = draw.pool.as_str(),
+        share = share,
+        character = draw.character.as_str(),
+        variant = draw.variant.as_str(),
+        occasions = draw.conditions_held.join(", ").as_str(),
+        recent = recent.join(", ").as_str(),
+        excluded = draw.excluded;
+        "drew mascot {}",
+        draw.variant
+    );
 }
 
 #[cfg(test)]
 mod tests {
     use chrono::TimeZone;
-    use torchsnap_platform::macos::resources::MacResources;
 
     use super::*;
-    use crate::shared::launcher_parts::mascot::{MascotDirs, MascotMode, place};
+    use crate::shared::launcher_parts::mascot::{MascotMode, place};
+    use crate::test_support::mascot_set::{dir_store, pack_store};
     use crate::windows::launcher::{CARD_TOP_OFFSET, CARD_WIDTH, SHADOW_PADDING};
 
     fn shipped() -> MascotData {
-        let dirs =
-            MascotDirs::from_resources(&MacResources::new()).expect("the checkout has the export");
-        MascotData::load(&dirs.derived).expect("the export parses")
+        MascotData::load(&dir_store()).expect("the export parses")
+    }
+
+    #[test]
+    fn the_data_of_the_pack_equals_the_data_of_the_directory() {
+        let from_pack = MascotData::load(&pack_store()).expect("the pack parses");
+        let from_dir = shipped();
+        let variants = |data: &MascotData| {
+            data.variants()
+                .map(|(variant, info)| (variant.clone(), info.character.clone(), info.nsfw))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(variants(&from_pack), variants(&from_dir));
+        assert!(variants(&from_pack).len() > 100);
+    }
+
+    #[test]
+    fn a_store_without_the_data_files_fails_to_load_and_names_the_file() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let store = MascotStore::open(tmp.path()).expect("an empty directory opens");
+        let error = MascotData::load(&store).err().expect("no data to read");
+        assert!(format!("{error:#}").contains("mascots.json"), "{error:#}");
     }
 
     fn at(month: u32, day: u32, hour: u32) -> DateTime<FixedOffset> {
@@ -186,6 +234,130 @@ mod tests {
             data.info(&draw.variant).map(|info| info.group.as_str()),
             Some("Christmas")
         );
+    }
+
+    // =========================================================
+    // The draw's log record
+    // =========================================================
+
+    /// A record of the `log` crate as the console would receive it.
+    #[derive(Debug, Clone)]
+    struct Captured {
+        level: log::Level,
+        target: String,
+        message: String,
+        fields: Vec<(String, String)>,
+    }
+
+    impl Captured {
+        fn field(&self, key: &str) -> &str {
+            self.fields
+                .iter()
+                .find(|(name, _)| name == key)
+                .map(|(_, value)| value.as_str())
+                .unwrap_or_else(|| panic!("no field {key} in {:?}", self.fields))
+        }
+    }
+
+    thread_local! {
+        static CAPTURED: std::cell::RefCell<Vec<Captured>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    struct Pairs(Vec<(String, String)>);
+
+    impl<'kvs> log::kv::VisitSource<'kvs> for Pairs {
+        fn visit_pair(
+            &mut self,
+            key: log::kv::Key<'kvs>,
+            value: log::kv::Value<'kvs>,
+        ) -> Result<(), log::kv::Error> {
+            self.0.push((key.to_string(), value.to_string()));
+            Ok(())
+        }
+    }
+
+    /// Keeps the app's own records per thread, so parallel tests read
+    /// only what their own thread logged.
+    struct CapturingLogger;
+
+    impl log::Log for CapturingLogger {
+        fn enabled(&self, metadata: &log::Metadata) -> bool {
+            metadata.target().starts_with("torchsnap_app")
+        }
+
+        fn log(&self, record: &log::Record) {
+            if !self.enabled(record.metadata()) {
+                return;
+            }
+            let mut pairs = Pairs(Vec::new());
+            record.key_values().visit(&mut pairs).ok();
+            CAPTURED.with(|captured| {
+                captured.borrow_mut().push(Captured {
+                    level: record.level(),
+                    target: record.target().to_owned(),
+                    message: record.args().to_string(),
+                    fields: pairs.0,
+                });
+            });
+        }
+
+        fn flush(&self) {}
+    }
+
+    /// The records this thread logged while `run` ran.
+    fn logged_during(run: impl FnOnce()) -> Vec<Captured> {
+        static LOGGER: CapturingLogger = CapturingLogger;
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| {
+            log::set_logger(&LOGGER).expect("no other logger in the app's test binary");
+            log::set_max_level(log::LevelFilter::Debug);
+        });
+        CAPTURED.with(|captured| captured.borrow_mut().clear());
+        run();
+        CAPTURED.with(|captured| captured.borrow_mut().drain(..).collect())
+    }
+
+    #[test]
+    fn a_draw_logs_exactly_one_debug_record_with_what_led_to_it() {
+        let data = shipped();
+        let recent = vec!["snappy".to_owned(), "other".to_owned()];
+        let mut draw = None;
+        let records = logged_during(|| {
+            // The first number takes Christmas, then character and variant.
+            let mut randoms = [0.0, 0.0, 0.0].into_iter();
+            draw = Some(data.draw(at(12, 24, 12), true, &recent, &mut || {
+                randoms.next().unwrap_or(0.0)
+            }));
+        });
+        let draw = draw.expect("the closure ran");
+
+        assert_eq!(records.len(), 1, "{records:?}");
+        let record = &records[0];
+        assert_eq!(record.level, log::Level::Debug);
+        assert_eq!(record.target, "torchsnap_app::mascot");
+        assert!(record.message.contains(&draw.variant), "{}", record.message);
+        assert_eq!(record.field("time"), "2026-12-24T12:00:00+00:00");
+        assert_eq!(record.field("pool"), "Christmas");
+        assert_eq!(record.field("share"), "0.4");
+        assert_eq!(record.field("character"), draw.character);
+        assert_eq!(record.field("variant"), draw.variant);
+        assert!(record.field("occasions").contains("christmas"));
+        assert_eq!(record.field("recent"), "snappy, other");
+        assert_eq!(record.field("excluded"), draw.excluded.to_string());
+    }
+
+    #[test]
+    fn an_all_year_draw_logs_the_all_year_pool_with_its_remaining_share() {
+        let data = shipped();
+        let records = logged_during(|| {
+            data.draw(at(7, 10, 13), true, &[], &mut || 0.0);
+        });
+
+        assert_eq!(records.len(), 1, "{records:?}");
+        assert_eq!(records[0].field("pool"), "all-year");
+        assert_eq!(records[0].field("share"), "1");
+        assert_eq!(records[0].field("occasions"), "");
+        assert_eq!(records[0].field("recent"), "");
     }
 
     #[test]

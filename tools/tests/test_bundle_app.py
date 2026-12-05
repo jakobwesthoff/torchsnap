@@ -38,8 +38,7 @@ class LayoutTest(fx.BundleCase):
         self.assertTrue((res / "Assets.car").is_file())
         self.assertTrue((res / "gadget-document.icns").is_file())
         self.assertTrue(any((res / "gadgets").glob("*.torchsnap")))
-        self.assertTrue((res / "mascot/images/sample.webp").is_file())
-        self.assertTrue((res / "mascot/derived/mascots.json").is_file())
+        self.assertTrue((res / "mascots.pack").is_file())
 
     def test_the_real_manifest_satisfies_the_required_resources(self):
         self.assemble_ok()

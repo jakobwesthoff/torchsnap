@@ -25,6 +25,7 @@ pub mod fake;
 pub mod geometry;
 #[cfg(target_os = "macos")]
 pub mod macos;
+pub mod mascot_store;
 mod resource_name;
 pub mod unsupported;
 
@@ -39,6 +40,7 @@ pub use global_hotkey::hotkey::HotKey;
 pub use raw_window_handle::RawWindowHandle;
 
 pub use geometry::{Rect, Screen, screen_at};
+pub use mascot_store::{MascotStore, MascotStoreError};
 pub use resource_name::{REQUIRED_RESOURCES, ResourceName};
 
 // =========================================================

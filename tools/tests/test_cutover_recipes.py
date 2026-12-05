@@ -45,6 +45,21 @@ class FullcycleTest(unittest.TestCase):
         self.assertIn("bundle-smoke", just_summary())
 
 
+class ReleaseLintTest(unittest.TestCase):
+    """Release builds warn about code and imports that debug builds use."""
+
+    def setUp(self):
+        self.source = text("just/rewrite.just")
+
+    def test_lint_workspace_includes_the_release_lint(self):
+        match = re.search(r"^lint-workspace:([^\n]*)$", self.source, re.MULTILINE)
+        self.assertIn("lint-workspace-release", match.group(1).split())
+
+    def test_the_release_lint_denies_warnings_of_the_release_profile(self):
+        body = recipe_body(self.source, "lint-workspace-release")
+        self.assertIn("cargo clippy --workspace --release -- -D warnings", body)
+
+
 class BundleSmokeTest(unittest.TestCase):
     def setUp(self):
         self.body = recipe_body(text("just/bundle.just"), "bundle-smoke")
@@ -200,11 +215,11 @@ class CiWorkflowTest(unittest.TestCase):
 
     def test_the_jobs_are_fullcycle_and_the_cross_platform_check(self):
         jobs = re.findall(r"^  ([a-z-]+):\n    (?:#.*\n    )*(?:if|runs-on|strategy)", self.source, re.MULTILINE)
-        self.assertEqual(jobs, ["fullcycle", "xplat"])
+        self.assertEqual(jobs, ["fullcycle", "portable"])
 
     def test_the_cross_platform_check_compiles_core_and_platform_on_linux_and_windows(self):
         self.assertRegex(self.source, r"os: \[ubuntu-latest, windows-latest\]")
-        self.assertIn("cargo check --locked -p torchsnap-core -p torchsnap-platform", self.source)
+        self.assertIn("cargo check --locked --tests -p torchsnap-core -p torchsnap-platform", self.source)
 
     def test_it_installs_what_the_recipes_call(self):
         self.assertRegex(self.source, r"brew install .*imagemagick")

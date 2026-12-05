@@ -62,7 +62,9 @@ Other rules the test checks:
 ## Lints
 
 `just lint-workspace` runs `cargo clippy --workspace --all-targets -- -D
-warnings`, then a scan for colour literals.
+warnings`, then `cargo clippy --workspace --release -- -D warnings` (a
+release build has no `debug_assertions`, so it can warn where a debug
+build does not), then a scan for colour literals.
 
 - `torchsnap-platform`, `torchsnap-ui` and `torchsnap-app` each have a
   `clippy.toml` next to their manifest. Clippy reads it for that crate
@@ -142,6 +144,18 @@ in three places:
    resolves by name. It has the place in the bundle (`bundle_path`) and
    in a checkout (`checkout_path`), and a test checks that every name has
    a manifest destination and a required path.
+
+The mascot set is the exception to the one-file-per-line rule: the
+bundle holds it as the single file `mascots.pack` (ADR 92). `just
+stage-mascot-pack` builds it from `assets/mascot/` with
+`tools/build-mascot-pack` into `target/mascot/mascots.pack`, and `just
+bundle` and `just bundle-smoke` run that recipe first. The pack holds
+the `snappy-*.webp` images, `mascots.json`, `mascot-groups.json` and
+`timezone-coordinates.json`, all stored uncompressed.
+`tools/verify-bundle` fails when an image `mascots.json` implies is
+missing or one it does not list is present. A debug build outside a
+bundle reads `assets/mascot/` directly, so changing a mascot file needs
+no pack build there.
 
 ## Bundle and release files
 

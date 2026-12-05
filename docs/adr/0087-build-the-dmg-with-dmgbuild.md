@@ -22,10 +22,10 @@ instead of scripting Finder.
 ## Decision
 
 `tools/build-dmg` builds the DMG of an app bundle with dmgbuild. It is a
-`uv` script like `tools/flatten-emblem` and pins `dmgbuild==1.6.7`,
-`ds-store==1.3.3` and `mac-alias==2.2.3` in its inline metadata. All
+`uv` script like `tools/flatten-emblem` and pins `dmgbuild==2.0.0`,
+`ds-store==1.3.4` and `mac-alias==2.2.4` in its inline metadata. All
 three are MIT licensed (the `License-Expression` and `LICENSE` file of
-each installed distribution, checked 2026-11-15). dmgbuild depends on
+each installed distribution, checked 2026-11-16). dmgbuild depends on
 the other two; its optional `badge-icons` extra, which needs
 `pyobjc-framework-Quartz`, is not installed. Raising a pin needs a new
 licence check.
@@ -35,7 +35,11 @@ of `bundle.macOS.dmg` in `src-tauri/tauri.conf.json`: a 640 x 500
 window, the app icon centred at (150, 250) and the `Applications`
 symlink at (490, 250). It shows no toolbar, status bar, path bar or
 sidebar. The image is a compressed read-only `UDZO` image with an HFS+
-volume. Icon size 128 and text size 16 are dmgbuild's defaults, set
+volume. dmgbuild 2 defaults to `ULFO`, so the settings name `UDZO`
+explicitly. With the installed Torchsnap.app `ULFO` came out 0.5 % smaller
+(60.1 MB against 60.4 MB), which does not justify a second format.
+The settings set neither `compression_level`, which dmgbuild 2 ignores
+with a warning, nor `license`, which it deprecates. Icon size 128 and text size 16 are dmgbuild's defaults, set
 explicitly. Tauri's own sizes were not read from this repository, so
 the first DMG is compared with a 0.16.x one by eye.
 
@@ -53,8 +57,9 @@ afterwards.
 `tools/tests/test_build_dmg.py` builds an image from a stub app, mounts
 it and reads its `.DS_Store` with `ds-store` and `mac-alias`. It asserts
 the window size, icon positions, background alias, icon view settings
-and the `Applications` symlink. It needs macOS, `uv` and `hdiutil` and
-is skipped elsewhere. No Finder or screen is involved.
+and the `Applications` symlink. It needs macOS, `uv` and `hdiutil` (to mount the
+image) and is skipped elsewhere. A second test keeps the versions the
+reader installs equal to the pins of `tools/build-dmg`. No Finder or screen is involved.
 
 ## Consequences
 
@@ -62,9 +67,9 @@ Building the DMG opens no Finder windows, and the icon size, label size
 and background are written whether or not Finder scripting is allowed.
 
 Release builds need `uv`, and network access to a Python package index
-on the first run (`uv` caches afterwards). `hdiutil` prints deprecation
-warnings for the commands dmgbuild uses. They are harmless today and
-become a build failure if Apple removes those commands.
+on the first run (`uv` caches afterwards). dmgbuild 2.0.0 creates,
+attaches and converts the image with `diskutil` instead of `hdiutil`,
+whose commands Apple deprecates.
 
 The tests read the `.DS_Store`, not Finder's rendering, so the DMG
 window is still looked at in Finder once per release.

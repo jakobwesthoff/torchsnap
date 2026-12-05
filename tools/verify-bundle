@@ -14,6 +14,8 @@
 # - The executable exists, is arm64 only, and its `minos` equals
 #   `LSMinimumSystemVersion` and `packaging/macos/min-macos`.
 # - Every path of `packaging/macos/required-resources.txt` exists.
+# - `mascots.pack`, when present, is a zip of stored entries that holds
+#   the three data files and exactly the images `mascots.json` implies.
 # - No `._*` file anywhere in the bundle.
 #
 # With `--signed`: the signature verifies deeply and strictly, the
@@ -37,9 +39,11 @@ import argparse
 import os
 import pathlib
 import plistlib
+import json
 import re
 import subprocess
 import sys
+import zipfile
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 PACKAGING = REPO / "packaging/macos"
@@ -183,6 +187,51 @@ def check_resources(app, required_file):
             check(path.is_file(), f"{entry} exists", f"{entry} is missing")
 
 
+# The files the app reads from the pack besides the images, and the
+# pixel sizes each variant exists in (`file_size_for` in the app).
+PACK_DATA_FILES = ("mascots.json", "mascot-groups.json", "timezone-coordinates.json")
+PACK_IMAGE_SIZES = (96, 192, 384)
+
+
+def check_mascot_pack(app):
+    """The pack is read by name and through a memory map, so it must hold
+    stored entries and exactly the files `mascots.json` lists: a missing
+    image shows no mascot, a stale one is shipped weight."""
+    pack = app / "Contents/Resources/mascots.pack"
+    if not pack.is_file():
+        return  # The required-resources check reports it.
+    try:
+        with zipfile.ZipFile(pack) as archive:
+            infos = [i for i in archive.infolist() if not i.is_dir()]
+            names = {i.filename for i in infos}
+            compressed = sorted(i.filename for i in infos if i.compress_type != zipfile.ZIP_STORED)
+            variants = sorted(json.loads(archive.read("mascots.json"))) if "mascots.json" in names else []
+    except (zipfile.BadZipFile, ValueError) as error:
+        fail(f"mascots.pack is unreadable: {error}")
+        return
+    check(
+        not compressed,
+        "mascots.pack entries are stored",
+        "mascots.pack holds compressed entries, they must be stored: " + ", ".join(compressed[:5]),
+    )
+    missing_data = [n for n in PACK_DATA_FILES if n not in names]
+    check(
+        not missing_data,
+        "mascots.pack holds the data files",
+        "mascots.pack lacks " + ", ".join(missing_data),
+    )
+    expected = {f"snappy-{v}-{size}.webp" for v in variants for size in PACK_IMAGE_SIZES}
+    actual = {n for n in names if n not in PACK_DATA_FILES}
+    absent, stray = sorted(expected - actual), sorted(actual - expected)
+    check(
+        not absent and not stray,
+        f"mascots.pack holds the {len(expected)} images of mascots.json",
+        "mascots.pack differs from mascots.json:"
+        + (" missing " + ", ".join(absent[:5]) if absent else "")
+        + (" unlisted " + ", ".join(stray[:5]) if stray else ""),
+    )
+
+
 def check_no_apple_double(app):
     strays = sorted(str(p.relative_to(app)) for p in app.rglob("._*"))
     check(not strays, "no ._* files", f"AppleDouble files in the bundle: {strays}")
@@ -278,6 +327,7 @@ def main():
     check_plist(plist)
     check_executable(binary, plist, args.min_macos)
     check_resources(app, args.required_resources)
+    check_mascot_pack(app)
     check_no_apple_double(app)
     if args.signed:
         check_signed(app)

@@ -357,6 +357,9 @@ fn resolve_request(allowlist: &FsAllowlist, path: &str) -> Result<PathBuf, Files
 #[cfg(test)]
 mod tests {
     use super::*;
+    // Creating a symlink needs a privilege on Windows, so the tests that
+    // build one run on unix only.
+    #[cfg(unix)]
     use std::os::unix::fs::symlink;
     use tempfile::TempDir;
 
@@ -444,6 +447,7 @@ mod tests {
 
     // ─── canonicalize_pattern ──────────────────────────────
 
+    #[cfg(unix)]
     #[test]
     fn canonicalize_pattern_resolves_existing_path() {
         let tmp = TempDir::new().expect("tempdir");
@@ -624,6 +628,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn resolve_request_follows_symlink_target_through_allowlist() {
         let tmp = TempDir::new().expect("tempdir");
@@ -645,6 +650,7 @@ mod tests {
         resolve_request(&allowlist, link.to_str().unwrap()).expect("symlink-to-allowed");
     }
 
+    #[cfg(unix)]
     #[test]
     fn resolve_request_denies_symlink_pointing_outside_allowlist() {
         let tmp = TempDir::new().expect("tempdir");
