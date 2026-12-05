@@ -7525,6 +7525,7 @@ name = "torchsnap-app"
 version = "0.16.0"
 dependencies = [
  "anyhow",
+ "chrono",
  "futures",
  "gpui",
  "gpui_apple",
