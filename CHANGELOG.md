@@ -232,6 +232,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the Tauri updater. It reads the same feed at
   `https://torchsnap.app/updates/latest.json`, checks the signature of
   the archive and the version it names, and then replaces the app.
+- The shortcut recorder shows punctuation keys as their character (`,`
+  instead of `Comma`), as the launcher's key hints do. A screen reader
+  says `Escape`, `Page Up`, `Page Down` and `Comma` for those keys.
 
 ### Removed
 

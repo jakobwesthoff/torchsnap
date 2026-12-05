@@ -17,7 +17,6 @@
 
 mod card;
 pub mod icons;
-mod key_binding_pill;
 mod launcher_footer;
 mod launcher_mascot;
 mod launcher_notice;
@@ -29,7 +28,6 @@ mod search_row;
 pub mod slots;
 
 pub use card::Card;
-pub use key_binding_pill::KeyBindingPill;
 pub use launcher_footer::LauncherFooter;
 pub use launcher_mascot::LauncherMascot;
 pub use launcher_notice::LauncherNotice;

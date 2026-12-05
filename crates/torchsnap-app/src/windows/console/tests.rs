@@ -6,7 +6,6 @@ use gpui::{ClipboardItem, KeyBinding, TestAppContext, VisualTestContext, WindowH
 use torchsnap_core::console::Record;
 
 use super::*;
-use crate::shared::launcher_parts::slots::KeyCombo;
 use crate::shell::spec::ShellError;
 use crate::test_support::console::FakeConsole;
 use torchsnap_ui::theme::Palette;
@@ -640,7 +639,13 @@ fn a_row_is_filled_by_its_selection_then_its_hover_and_otherwise_not_at_all() {
 fn table_keystrokes() -> Vec<String> {
     keys::table()
         .iter()
-        .flat_map(|group| group.keys.iter().map(|key| key.combo.keystroke()))
+        .flat_map(|group| {
+            group.keys.iter().map(|key| {
+                key.combo
+                    .keystroke()
+                    .expect("the table keys have GPUI names")
+            })
+        })
         .collect()
 }
 
@@ -677,7 +682,11 @@ fn every_key_of_the_table_has_a_hint_and_every_hint_a_key() {
     let hints = keys::hints(true);
     let hinted: Vec<String> = hints
         .iter()
-        .flat_map(|hint| hint.combos.iter().map(KeyCombo::keystroke))
+        .flat_map(|hint| {
+            hint.combos
+                .iter()
+                .map(|combo| combo.keystroke().expect("the hinted keys have GPUI names"))
+        })
         .collect();
     let mut hinted_sorted = hinted.clone();
     hinted_sorted.sort();

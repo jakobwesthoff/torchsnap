@@ -26,6 +26,7 @@ use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::actions::{FocusNext, FocusPrev, focus_ring, move_focus};
 use torchsnap_ui::controls::select::{Select, SelectOption};
 use torchsnap_ui::controls::{Button, ButtonSize, ButtonVariant, FilterPill, KeyCap, ShortcutKeys};
+use torchsnap_ui::keys::Combo;
 use torchsnap_ui::scroll::columns::widest;
 use torchsnap_ui::scroll::{
     ColumnHeader, ColumnLayout, ColumnSpec, Resize, VirtualList, VirtualListEvent,
@@ -39,7 +40,6 @@ pub use self::rows::ClockZone;
 use crate::app_state;
 use crate::models::gadgets::GadgetsModel;
 use crate::ports::console::ConsolePort;
-use crate::shared::launcher_parts::slots::KeyCombo;
 use crate::shell::registry;
 use crate::shell::spec::{OpenRequest, Presentation, WindowId, WindowSpec};
 
@@ -497,7 +497,7 @@ fn new_rows_label(pending: usize) -> String {
 /// The key caps and the label are drawn text no reader sees, so the
 /// group spells out both: "Command K, Clear".
 fn hint_accessible(hint: &keys::Hint) -> Accessible {
-    let combos: Vec<String> = hint.combos.iter().map(KeyCombo::spoken).collect();
+    let combos: Vec<String> = hint.combos.iter().map(Combo::spoken).collect();
     Accessible::labelled(
         Role::Group,
         format!("{}, {}", combos.join(" and "), hint.label),

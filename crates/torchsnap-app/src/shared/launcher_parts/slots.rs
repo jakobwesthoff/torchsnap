@@ -8,116 +8,7 @@
 //! (macOS glyphs only).
 
 use crate::ports::launcher::{Action, ActionSlot};
-
-/// A modifier of a slot key, in the order macOS menus show them (⇧⌘;
-/// no slot uses ⌃ or ⌥).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Modifier {
-    Shift,
-    Command,
-}
-
-impl Modifier {
-    fn glyph(self) -> &'static str {
-        match self {
-            Modifier::Shift => "⇧",
-            Modifier::Command => "⌘",
-        }
-    }
-
-    fn word(self) -> &'static str {
-        match self {
-            Modifier::Shift => "Shift",
-            Modifier::Command => "Command",
-        }
-    }
-
-    /// The modifier's name in a GPUI keystroke.
-    fn keystroke_name(self) -> &'static str {
-        match self {
-            Modifier::Shift => "shift",
-            Modifier::Command => "cmd",
-        }
-    }
-}
-
-/// A key combination as the footer draws it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct KeyCombo {
-    pub modifiers: Vec<Modifier>,
-    /// Key name as the React launcher spells it (`Enter`, `Backspace`, `c`).
-    pub key: &'static str,
-}
-
-impl KeyCombo {
-    /// One key cap per modifier, in menu order, then one for the key.
-    pub fn caps(&self) -> Vec<&'static str> {
-        let mut modifiers = self.modifiers.clone();
-        modifiers.sort();
-        modifiers.dedup();
-        let mut caps: Vec<&'static str> = modifiers.into_iter().map(Modifier::glyph).collect();
-        caps.push(key_glyph(self.key));
-        caps
-    }
-
-    /// The combination in words for a screen reader, since the glyphs are
-    /// drawn text it does not read: `Command Shift R`, `Return`.
-    pub fn spoken(&self) -> String {
-        let mut modifiers = self.modifiers.clone();
-        modifiers.sort();
-        modifiers.dedup();
-        let mut words: Vec<&str> = modifiers.into_iter().map(Modifier::word).collect();
-        words.push(match self.key {
-            "Enter" => "Return",
-            "Backspace" => "Delete",
-            "," => "Comma",
-            "Up" => "Up Arrow",
-            "Down" => "Down Arrow",
-            "PageUp" => "Page Up",
-            "PageDown" => "Page Down",
-            "c" => "C",
-            "f" => "F",
-            "k" => "K",
-            "o" => "O",
-            "r" => "R",
-            "s" => "S",
-            other => other,
-        });
-        words.join(" ")
-    }
-
-    /// The combination as a GPUI keystroke (`cmd-shift-r`), for key
-    /// bindings. GPUI's key names are the React names in lower case
-    /// (`enter`, `backspace`, `escape`).
-    pub fn keystroke(&self) -> String {
-        let mut parts: Vec<String> = self
-            .modifiers
-            .iter()
-            .map(|modifier| modifier.keystroke_name().to_owned())
-            .collect();
-        parts.push(self.key.to_ascii_lowercase());
-        parts.join("-")
-    }
-}
-
-fn key_glyph(key: &'static str) -> &'static str {
-    match key {
-        "Enter" => "↵",
-        "Backspace" => "⌫",
-        "Escape" => "Esc",
-        "Up" => "↑",
-        "Down" => "↓",
-        "PageUp" => "PgUp",
-        "PageDown" => "PgDn",
-        "c" => "C",
-        "f" => "F",
-        "k" => "K",
-        "o" => "O",
-        "r" => "R",
-        "s" => "S",
-        other => other,
-    }
-}
+use torchsnap_ui::keys::{Combo, Modifiers};
 
 /// Every slot, in the order the host defines them.
 pub const ALL_SLOTS: [ActionSlot; 6] = [
@@ -130,17 +21,21 @@ pub const ALL_SLOTS: [ActionSlot; 6] = [
 ];
 
 /// The key that runs each slot's action.
-pub fn slot_key(slot: ActionSlot) -> KeyCombo {
-    use Modifier::{Command, Shift};
-    let (modifiers, key) = match slot {
-        ActionSlot::Primary => (vec![], "Enter"),
-        ActionSlot::Secondary => (vec![Command], "Enter"),
-        ActionSlot::Copy => (vec![Command], "c"),
-        ActionSlot::Reveal => (vec![Command, Shift], "r"),
-        ActionSlot::Delete => (vec![Command], "Backspace"),
-        ActionSlot::OpenSettings => (vec![Command], ","),
+pub fn slot_key(slot: ActionSlot) -> Combo {
+    let command_shift = Modifiers {
+        command: true,
+        shift: true,
+        ..Modifiers::NONE
     };
-    KeyCombo { modifiers, key }
+    let (modifiers, key) = match slot {
+        ActionSlot::Primary => (Modifiers::NONE, "Enter"),
+        ActionSlot::Secondary => (Modifiers::COMMAND, "Enter"),
+        ActionSlot::Copy => (Modifiers::COMMAND, "C"),
+        ActionSlot::Reveal => (command_shift, "R"),
+        ActionSlot::Delete => (Modifiers::COMMAND, "Backspace"),
+        ActionSlot::OpenSettings => (Modifiers::COMMAND, "Comma"),
+    };
+    Combo::new(modifiers, key)
 }
 
 /// The key-context key the launcher sets while the selected entry fills
@@ -184,7 +79,7 @@ pub fn action_label(action: &Action, entry_title: &str) -> String {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hint {
-    pub combo: KeyCombo,
+    pub combo: Combo,
     pub label: String,
 }
 
@@ -300,27 +195,6 @@ mod tests {
         assert_eq!(slot_key(ActionSlot::Reveal).caps(), ["⇧", "⌘", "R"]);
         assert_eq!(slot_key(ActionSlot::Delete).caps(), ["⌘", "⌫"]);
         assert_eq!(slot_key(ActionSlot::OpenSettings).caps(), ["⌘", ","]);
-        let repeated = KeyCombo {
-            modifiers: vec![Modifier::Command, Modifier::Shift, Modifier::Command],
-            key: "Escape",
-        };
-        assert_eq!(repeated.caps(), ["⇧", "⌘", "Esc"]);
-    }
-
-    #[test]
-    fn navigation_keys_have_glyphs_and_spoken_names() {
-        let key = |key| KeyCombo {
-            modifiers: vec![],
-            key,
-        };
-        assert_eq!(key("Up").caps(), ["↑"]);
-        assert_eq!(key("PageDown").caps(), ["PgDn"]);
-        assert_eq!(key("PageUp").caps(), ["PgUp"]);
-        assert_eq!(key("Home").caps(), ["Home"]);
-        assert_eq!(key("Up").spoken(), "Up Arrow");
-        assert_eq!(key("PageUp").spoken(), "Page Up");
-        assert_eq!(key("k").spoken(), "K");
-        assert_eq!(key("PageUp").keystroke(), "pageup");
     }
 
     #[test]
@@ -351,27 +225,22 @@ mod tests {
     }
 
     #[test]
-    fn keystrokes_use_gpui_names_in_declared_order() {
-        let keystrokes: Vec<String> = ALL_SLOTS
+    fn keystrokes_use_gpui_names() {
+        let keystrokes: Vec<Option<String>> = ALL_SLOTS
             .iter()
             .map(|slot| slot_key(*slot).keystroke())
             .collect();
         assert_eq!(
             keystrokes,
             [
-                "enter",
-                "cmd-enter",
-                "cmd-c",
-                "cmd-shift-r",
-                "cmd-backspace",
-                "cmd-,"
+                Some("enter".to_owned()),
+                Some("cmd-enter".to_owned()),
+                Some("cmd-c".to_owned()),
+                Some("shift-cmd-r".to_owned()),
+                Some("cmd-backspace".to_owned()),
+                Some("cmd-,".to_owned()),
             ]
         );
-        let escape = KeyCombo {
-            modifiers: Vec::new(),
-            key: "Escape",
-        };
-        assert_eq!(escape.keystroke(), "escape");
     }
 
     #[test]
@@ -391,10 +260,5 @@ mod tests {
                 "Command Comma"
             ]
         );
-        let escape = KeyCombo {
-            modifiers: Vec::new(),
-            key: "Escape",
-        };
-        assert_eq!(escape.spoken(), "Escape");
     }
 }

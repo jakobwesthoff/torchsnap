@@ -8,9 +8,9 @@
 
 use gpui::{App, Div, ElementId, SharedString, Stateful, Window, div, prelude::*, px, svg};
 
-use super::KeyBindingPill;
 use crate::shared::launcher_parts::slots::{FooterState, Hint};
 use torchsnap_ui::a11y::{Accessible, Role};
+use torchsnap_ui::controls::ShortcutKeys;
 use torchsnap_ui::overlay::tooltip::Tooltip;
 use torchsnap_ui::theme::{self, Palette};
 
@@ -32,13 +32,13 @@ enum FooterContent {
 
 impl LauncherFooter {
     /// `border-t py-2.5` around a row of key caps.
-    pub const HEIGHT: f32 = 1.0 + 10.0 + KeyBindingPill::HEIGHT + 10.0;
+    pub const HEIGHT: f32 = 1.0 + 10.0 + ShortcutKeys::HEIGHT + 10.0;
 
     /// The footer's height with hints on [`MAX_LINES`] lines, which is
     /// the room a card reserves for it.
     pub const MAX_HEIGHT: f32 = 1.0
         + 10.0
-        + MAX_LINES as f32 * KeyBindingPill::HEIGHT
+        + MAX_LINES as f32 * ShortcutKeys::HEIGHT
         + (MAX_LINES - 1) as f32 * LINE_GAP
         + 10.0;
 
@@ -137,7 +137,11 @@ fn hint(id: ElementId, hint: Hint, palette: &Palette) -> impl IntoElement {
         .text_color(palette.text_muted)
         .max_w_full()
         .debug_selector(|| selector)
-        .child(div().flex_none().child(KeyBindingPill::new(&hint.combo)))
+        .child(
+            div()
+                .flex_none()
+                .child(ShortcutKeys::new(hint.combo.caps())),
+        )
         // A label wider than the whole footer is the one case that is cut.
         .child(
             div()

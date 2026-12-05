@@ -7,9 +7,9 @@
 
 use gpui::{AnyElement, App, Div, Stateful, Window, div, prelude::*, px, svg};
 
-use super::KeyBindingPill;
-use crate::shared::launcher_parts::slots::KeyCombo;
 use torchsnap_ui::a11y::{Accessible, Role};
+use torchsnap_ui::controls::ShortcutKeys;
+use torchsnap_ui::keys::Combo;
 use torchsnap_ui::theme;
 
 /// The slot of the Escape pill. The pill's caps are drawn text no reader
@@ -82,10 +82,7 @@ impl RenderOnce for SearchRow {
                 escape_hint()
                     .flex_none()
                     .when_some(pill_margin, |pill, margin| pill.mr(px(margin)))
-                    .child(KeyBindingPill::new(&KeyCombo {
-                        modifiers: Vec::new(),
-                        key: "Escape",
-                    })),
+                    .child(ShortcutKeys::new(Combo::key("Escape").caps())),
             )
     }
 }

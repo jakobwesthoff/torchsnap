@@ -8,12 +8,12 @@
 
 use gpui::KeyBinding;
 use torchsnap_ui::actions::focus_bindings;
+use torchsnap_ui::keys::{Combo, Modifiers};
 
 use super::{
     CONTEXT, Clear, CopyRecord, FilterByOperation, FilterBySource, FocusFilter, LIST_CONTEXT,
     SelectFirst, SelectLast, SelectNext, SelectPageNext, SelectPagePrevious, SelectPrevious,
 };
-use crate::shared::launcher_parts::slots::{KeyCombo, Modifier};
 
 /// Keys that share one hint, such as the two arrow keys of "Select".
 pub struct KeyGroup {
@@ -26,7 +26,7 @@ pub struct KeyGroup {
 
 /// One key and the action it runs.
 pub struct ConsoleKey {
-    pub combo: KeyCombo,
+    pub combo: Combo,
     command: Command,
 }
 
@@ -69,20 +69,14 @@ impl Command {
 
 fn plain(key: &'static str, command: Command) -> ConsoleKey {
     ConsoleKey {
-        combo: KeyCombo {
-            modifiers: vec![],
-            key,
-        },
+        combo: Combo::key(key),
         command,
     }
 }
 
 fn with_command(key: &'static str, command: Command) -> ConsoleKey {
     ConsoleKey {
-        combo: KeyCombo {
-            modifiers: vec![Modifier::Command],
-            key,
-        },
+        combo: Combo::new(Modifiers::COMMAND, key),
         command,
     }
 }
@@ -94,8 +88,8 @@ pub fn table() -> Vec<KeyGroup> {
             label: "Select",
             needs_record: false,
             keys: vec![
-                plain("Up", Command::SelectPrevious),
-                plain("Down", Command::SelectNext),
+                plain("ArrowUp", Command::SelectPrevious),
+                plain("ArrowDown", Command::SelectNext),
             ],
         },
         KeyGroup {
@@ -117,27 +111,27 @@ pub fn table() -> Vec<KeyGroup> {
         KeyGroup {
             label: "Only this source",
             needs_record: true,
-            keys: vec![plain("s", Command::FilterBySource)],
+            keys: vec![plain("S", Command::FilterBySource)],
         },
         KeyGroup {
             label: "Only this operation",
             needs_record: true,
-            keys: vec![plain("o", Command::FilterByOperation)],
+            keys: vec![plain("O", Command::FilterByOperation)],
         },
         KeyGroup {
             label: "Copy record",
             needs_record: true,
-            keys: vec![plain("c", Command::CopyRecord)],
+            keys: vec![plain("C", Command::CopyRecord)],
         },
         KeyGroup {
             label: "Clear",
             needs_record: false,
-            keys: vec![with_command("k", Command::Clear)],
+            keys: vec![with_command("K", Command::Clear)],
         },
         KeyGroup {
             label: "Filter",
             needs_record: false,
-            keys: vec![with_command("f", Command::FocusFilter)],
+            keys: vec![with_command("F", Command::FocusFilter)],
         },
     ]
 }
@@ -145,12 +139,13 @@ pub fn table() -> Vec<KeyGroup> {
 /// The window's own bindings, without the text field's.
 pub fn bindings() -> Vec<KeyBinding> {
     let mut bindings = focus_bindings(CONTEXT);
-    bindings.extend(
-        table()
-            .iter()
-            .flat_map(|group| &group.keys)
-            .map(|key| key.command.binding(&key.combo.keystroke())),
-    );
+    bindings.extend(table().iter().flat_map(|group| &group.keys).map(|key| {
+        let keystroke = key
+            .combo
+            .keystroke()
+            .expect("every key of the console table has a GPUI name");
+        key.command.binding(&keystroke)
+    }));
     bindings
 }
 
@@ -158,7 +153,7 @@ pub fn bindings() -> Vec<KeyBinding> {
 pub struct Hint {
     /// The group's position in the table, which names its node.
     pub index: usize,
-    pub combos: Vec<KeyCombo>,
+    pub combos: Vec<Combo>,
     pub label: &'static str,
 }
 

@@ -108,7 +108,9 @@ pub fn bindings() -> Vec<KeyBinding> {
     ]);
     bindings.extend(ALL_SLOTS.map(|slot| {
         KeyBinding::new(
-            &slots::slot_key(slot).keystroke(),
+            &slots::slot_key(slot)
+                .keystroke()
+                .expect("every slot key has a GPUI name"),
             RunSlot(slot),
             Some(&slot_binding_context(slot)),
         )
