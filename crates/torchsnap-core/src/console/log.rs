@@ -766,6 +766,25 @@ mod tests {
     }
 
     #[test]
+    fn an_info_end_of_an_inert_operation_reaches_the_file_at_level_info_with_its_fields() {
+        let (collector, seen) = file_mirrored(false);
+        collector.set_file_level(Level::Info);
+        let log = collector.log();
+
+        let op = log.op("gadget.search");
+        op.field("count", 3);
+        op.finish("found");
+        log.op("gadget.search").discard();
+        log.op("gadget.search").finish_at(Level::Debug, "below");
+
+        let records = written(&seen);
+        assert_eq!(records.len(), 1, "{records:?}");
+        assert_eq!(records[0].message, "found");
+        assert_eq!(records[0].fields, [("count".to_owned(), "3".to_owned())]);
+        assert!(records[0].duration.is_some());
+    }
+
+    #[test]
     fn a_warn_end_of_an_inert_operation_reaches_the_file_but_info_and_discard_do_not() {
         let (collector, seen) = file_mirrored(false);
         let log = collector.log();

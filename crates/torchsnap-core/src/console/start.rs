@@ -8,6 +8,7 @@
 use serde_json::json;
 
 use crate::settings::SettingsStore;
+use crate::settings::keys::{self, LogFileLevel, SettingKey as _};
 use crate::settings::notifier::SettingsNotifier;
 
 use super::Collector;
@@ -29,6 +30,8 @@ pub fn start(store: &dyn SettingsStore, notifier: &SettingsNotifier) -> Collecto
         .and_then(|value| value.as_bool())
         .unwrap_or(false);
     let collector = Collector::new(stored);
+    let stored_level = store.get(LogFileLevel::KEY);
+    collector.set_file_level(file_level(stored_level.as_ref()));
 
     let mut watch = notifier.watch_with_initial::<bool>(SETTING_KEY, json!(stored));
     let followed = collector.clone();
@@ -37,8 +40,37 @@ pub fn start(store: &dyn SettingsStore, notifier: &SettingsNotifier) -> Collecto
             followed.set_enabled(enabled);
         }
     });
+    // The level is watched as plain JSON: a typed watch panics on a value
+    // it cannot read, which would end this task for the rest of the run.
+    let mut level_watch = notifier.watch_with_initial::<serde_json::Value>(
+        LogFileLevel::KEY,
+        stored_level.unwrap_or(serde_json::Value::Null),
+    );
+    let level_followed = collector.clone();
+    crate::runtime::spawn(async move {
+        while let Some(value) = level_watch.changed().await {
+            level_followed.set_file_level(file_level(Some(&value)));
+        }
+    });
     collector.spawn_watchdog();
     collector
+}
+
+/// The level a stored value names. A value that is no level reads as the
+/// default, and the first read of it is reported.
+fn file_level(stored: Option<&serde_json::Value>) -> super::Level {
+    match keys::read::<LogFileLevel>(stored) {
+        Ok(level) => level.into(),
+        Err((level, wrong)) => {
+            log::warn!(
+                "the setting {} holds {}, which is no log level: using {}",
+                wrong.key,
+                wrong.found,
+                level.label()
+            );
+            level.into()
+        }
+    }
 }
 
 #[cfg(test)]
@@ -91,6 +123,60 @@ mod tests {
             assert_eq!(collector.len(), 0, "{stored:?}");
             assert!(!collector.holds_buffer());
         }
+    }
+
+    use crate::console::Level as FileLevel;
+
+    #[test]
+    fn the_stored_log_file_level_is_the_collectors_and_warn_without_one() {
+        let (_dir, store) = store_with(None);
+        let collector = start(&store, &SettingsNotifier::new());
+        assert_eq!(collector.file_level(), FileLevel::Warn);
+
+        store.set("logFile.level", json!("trace"));
+        let collector = start(&store, &SettingsNotifier::new());
+        assert_eq!(collector.file_level(), FileLevel::Trace);
+    }
+
+    #[test]
+    fn a_stored_log_file_level_nobody_knows_starts_as_warn() {
+        let (_dir, store) = store_with(None);
+        store.set("logFile.level", json!("verbose"));
+
+        let collector = start(&store, &SettingsNotifier::new());
+
+        assert_eq!(collector.file_level(), FileLevel::Warn);
+    }
+
+    async fn until_level(collector: &Collector, level: FileLevel) {
+        for _ in 0..200 {
+            if collector.file_level() == level {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!(
+            "the file level never became {level:?}, it is {:?}",
+            collector.file_level()
+        );
+    }
+
+    #[tokio::test]
+    async fn the_log_file_level_follows_its_setting_and_survives_a_bad_value() {
+        let (_dir, store) = store_with(None);
+        let notifier = SettingsNotifier::new();
+        let collector = start(&store, &notifier);
+
+        notifier.notify("logFile.level", json!("debug"));
+        until_level(&collector, FileLevel::Debug).await;
+        notifier.notify("logFile.level", json!("verbose"));
+        until_level(&collector, FileLevel::Warn).await;
+        notifier.notify("logFile.level", json!("info"));
+        until_level(&collector, FileLevel::Info).await;
+        notifier.notify("logFile.level", serde_json::Value::Null);
+        until_level(&collector, FileLevel::Warn).await;
+        notifier.notify("logFile.level", json!("error"));
+        until_level(&collector, FileLevel::Error).await;
     }
 
     async fn until(collector: &Collector, enabled: bool) {

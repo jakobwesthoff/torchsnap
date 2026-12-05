@@ -65,22 +65,25 @@ struct Bucket {
 
 #[derive(Default)]
 pub(super) struct FileLimiter {
-    buckets: HashMap<(String, LimitClass), Bucket>,
+    buckets: HashMap<(String, LimitClass, bool), Bucket>,
 }
 
 impl FileLimiter {
-    /// Counts a line of `bytes` bytes of `gadget` at `now`. The buckets
+    /// Counts a line of `bytes` bytes of `gadget` at `now`. Warnings and
+    /// errors (`important`) have a budget apart from the lines below them,
+    /// so a verbose level does not push a gadget's errors out. The buckets
     /// are bounded by the installed gadgets, since a gadget id is the key.
     pub(super) fn admit(
         &mut self,
         gadget: &str,
         class: LimitClass,
+        important: bool,
         bytes: usize,
         now: Instant,
     ) -> Admit {
         let bucket = self
             .buckets
-            .entry((gadget.to_owned(), class))
+            .entry((gadget.to_owned(), class, important))
             .or_insert_with(|| Bucket {
                 window_start: now,
                 lines: 0,
@@ -152,16 +155,16 @@ mod tests {
         let start = Instant::now();
         for _ in 0..FILE_LINES_PER_WINDOW {
             assert_eq!(
-                limiter.admit("g", LimitClass::Guest, 10, start),
+                limiter.admit("g", LimitClass::Guest, true, 10, start),
                 Admit::Admitted { resumed: 0 }
             );
         }
         assert_eq!(
-            limiter.admit("g", LimitClass::Guest, 10, start),
+            limiter.admit("g", LimitClass::Guest, true, 10, start),
             Admit::FirstDropped
         );
         assert_eq!(
-            limiter.admit("g", LimitClass::Guest, 10, start),
+            limiter.admit("g", LimitClass::Guest, true, 10, start),
             Admit::Dropped
         );
     }
@@ -171,11 +174,11 @@ mod tests {
         let mut limiter = FileLimiter::default();
         let start = Instant::now();
         assert_eq!(
-            limiter.admit("g", LimitClass::Guest, FILE_BYTES_PER_WINDOW, start),
+            limiter.admit("g", LimitClass::Guest, true, FILE_BYTES_PER_WINDOW, start),
             Admit::Admitted { resumed: 0 }
         );
         assert_eq!(
-            limiter.admit("g", LimitClass::Guest, 1, start),
+            limiter.admit("g", LimitClass::Guest, true, 1, start),
             Admit::FirstDropped
         );
     }
@@ -185,16 +188,36 @@ mod tests {
         let mut limiter = FileLimiter::default();
         let start = Instant::now();
         for _ in 0..FILE_LINES_PER_WINDOW + 2 {
-            limiter.admit("g", LimitClass::Guest, 10, start);
+            limiter.admit("g", LimitClass::Guest, true, 10, start);
         }
 
         assert_eq!(
-            limiter.admit("g", LimitClass::Guest, 10, at(start, 60)),
+            limiter.admit("g", LimitClass::Guest, true, 10, at(start, 60)),
             Admit::Admitted { resumed: 2 }
         );
         assert_eq!(
-            limiter.admit("g", LimitClass::Guest, 10, at(start, 61)),
+            limiter.admit("g", LimitClass::Guest, true, 10, at(start, 61)),
             Admit::Admitted { resumed: 0 }
+        );
+    }
+
+    #[test]
+    fn warnings_and_errors_have_a_budget_apart_from_info_and_below() {
+        let mut limiter = FileLimiter::default();
+        let start = Instant::now();
+        for _ in 0..=FILE_LINES_PER_WINDOW {
+            limiter.admit("g", LimitClass::Guest, false, 10, start);
+        }
+
+        assert_eq!(
+            limiter.admit("g", LimitClass::Guest, false, 10, start),
+            Admit::Dropped,
+            "the verbose budget is spent"
+        );
+        assert_eq!(
+            limiter.admit("g", LimitClass::Guest, true, 10, start),
+            Admit::Admitted { resumed: 0 },
+            "an error still passes"
         );
     }
 
@@ -203,14 +226,14 @@ mod tests {
         let mut limiter = FileLimiter::default();
         let start = Instant::now();
         for _ in 0..=FILE_LINES_PER_WINDOW {
-            limiter.admit("g", LimitClass::Guest, 10, start);
+            limiter.admit("g", LimitClass::Guest, true, 10, start);
         }
         assert_eq!(
-            limiter.admit("other", LimitClass::Guest, 10, start),
+            limiter.admit("other", LimitClass::Guest, true, 10, start),
             Admit::Admitted { resumed: 0 }
         );
         assert_eq!(
-            limiter.admit("g", LimitClass::Capability, 10, start),
+            limiter.admit("g", LimitClass::Capability, true, 10, start),
             Admit::Admitted { resumed: 0 }
         );
     }
@@ -220,7 +243,13 @@ mod tests {
         let mut limiter = FileLimiter::default();
         let start = Instant::now();
         assert_eq!(
-            limiter.admit("g", LimitClass::Guest, FILE_BYTES_PER_WINDOW + 1, start),
+            limiter.admit(
+                "g",
+                LimitClass::Guest,
+                true,
+                FILE_BYTES_PER_WINDOW + 1,
+                start
+            ),
             Admit::Admitted { resumed: 0 },
             "the first line of a window always fits"
         );

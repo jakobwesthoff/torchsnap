@@ -108,6 +108,60 @@ setting_key!(
     false
 );
 
+/// The most verbose level the log file records.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FileLevel {
+    Error,
+    Warn,
+    Info,
+    Debug,
+    Trace,
+}
+
+impl FileLevel {
+    /// The levels in the order the Developer page lists them, the least
+    /// verbose first.
+    pub const ALL: [FileLevel; 5] = [
+        FileLevel::Error,
+        FileLevel::Warn,
+        FileLevel::Info,
+        FileLevel::Debug,
+        FileLevel::Trace,
+    ];
+
+    /// The word the page shows and the settings file stores.
+    pub fn label(self) -> &'static str {
+        match self {
+            FileLevel::Error => "error",
+            FileLevel::Warn => "warn",
+            FileLevel::Info => "info",
+            FileLevel::Debug => "debug",
+            FileLevel::Trace => "trace",
+        }
+    }
+}
+
+impl From<FileLevel> for crate::console::Level {
+    fn from(level: FileLevel) -> Self {
+        match level {
+            FileLevel::Error => Self::Error,
+            FileLevel::Warn => Self::Warn,
+            FileLevel::Info => Self::Info,
+            FileLevel::Debug => Self::Debug,
+            FileLevel::Trace => Self::Trace,
+        }
+    }
+}
+
+setting_key!(
+    /// The most verbose level the log file records (ADR 0111).
+    LogFileLevel,
+    "logFile.level",
+    FileLevel,
+    FileLevel::Warn
+);
+
 /// A stored value that does not have its key's type.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WrongType {
@@ -176,6 +230,42 @@ mod tests {
         assert_eq!(read::<FrecencyEnabled>(None), Ok(true));
         assert_eq!(read::<FrecencyEnabled>(Some(&Value::Null)), Ok(true));
         assert_eq!(read::<UpdatesAutomaticChecks>(None), Ok(None));
+    }
+
+    #[test]
+    fn the_log_file_level_defaults_to_warn_and_reads_what_is_stored() {
+        assert_eq!(read::<LogFileLevel>(None), Ok(FileLevel::Warn));
+        for level in FileLevel::ALL {
+            let stored = to_stored::<LogFileLevel>(&level);
+            assert_eq!(stored, json!(level.label()));
+            assert_eq!(read::<LogFileLevel>(Some(&stored)), Ok(level));
+        }
+    }
+
+    #[test]
+    fn a_log_file_level_nobody_knows_reads_as_warn_and_is_reported() {
+        for bad in [json!("verbose"), json!("Debug"), json!(3), json!(true)] {
+            let (value, wrong) = read::<LogFileLevel>(Some(&bad)).expect_err("a bad level");
+            assert_eq!(value, FileLevel::Warn);
+            assert_eq!(wrong.key, "logFile.level");
+            assert_eq!(wrong.found, bad);
+        }
+    }
+
+    #[test]
+    fn the_levels_map_onto_the_consoles_in_the_same_order() {
+        use crate::console::Level;
+        let mapped = FileLevel::ALL.map(Level::from);
+        assert_eq!(
+            mapped,
+            [
+                Level::Error,
+                Level::Warn,
+                Level::Info,
+                Level::Debug,
+                Level::Trace
+            ]
+        );
     }
 
     #[test]

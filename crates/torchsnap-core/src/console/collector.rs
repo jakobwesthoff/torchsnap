@@ -8,7 +8,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::io::Write as _;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
@@ -290,6 +290,9 @@ pub(super) struct Shared {
     file_mirror: OnceLock<FileMirror>,
     /// What each gadget may add to the log file.
     file_limiter: Mutex<FileLimiter>,
+    /// The most verbose level the log file takes, as a [`Level::index`].
+    /// Changed at run time by the Developer page's setting.
+    file_level: AtomicU8,
     /// How many stacks the host's records may capture per second.
     capture: CaptureBudget,
 }
@@ -345,6 +348,7 @@ impl Collector {
                 mirror,
                 file_mirror: OnceLock::new(),
                 file_limiter: Mutex::new(FileLimiter::default()),
+                file_level: AtomicU8::new(Level::Warn.index() as u8),
                 capture: CaptureBudget::new(),
             }),
         };
@@ -360,10 +364,27 @@ impl Collector {
     }
 
     /// Whether a record of `level` written by the host is taken: by the
-    /// console while it collects, by the log file for warn and above.
+    /// console while it collects, by the log file down to its level.
     /// The host asks before it formats.
     pub fn wants(&self, level: Level) -> bool {
-        self.is_enabled() || (self.shared.file_mirror.get().is_some() && level.is_important())
+        self.is_enabled() || (self.shared.file_mirror.get().is_some() && self.file_takes(level))
+    }
+
+    /// Sets the most verbose level the log file takes. Warn is the default.
+    pub fn set_file_level(&self, level: Level) {
+        self.shared
+            .file_level
+            .store(level.index() as u8, Ordering::Relaxed);
+    }
+
+    /// The most verbose level the log file takes.
+    pub fn file_level(&self) -> Level {
+        Level::ALL[usize::from(self.shared.file_level.load(Ordering::Relaxed))]
+    }
+
+    /// Whether the log file takes a record of `level`.
+    fn file_takes(&self, level: Level) -> bool {
+        level >= self.file_level()
     }
 
     /// Hands the warn and error records of the host and of gadgets to
@@ -404,7 +425,7 @@ impl Collector {
             duration,
             stack,
         } = entry;
-        if !level.is_important() {
+        if !self.file_takes(level) {
             return;
         }
         let Some(mirror) = self.shared.file_mirror.get() else {
@@ -448,7 +469,7 @@ impl Collector {
                 .file_limiter
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .admit(gadget, class, bytes, Instant::now());
+                .admit(gadget, class, level.is_important(), bytes, Instant::now());
             match admit {
                 Admit::Dropped => return,
                 Admit::FirstDropped => {
@@ -2189,6 +2210,140 @@ mod tests {
         assert_eq!(warns.len(), 1, "{warns:?}");
         assert_eq!(warns[0].op, None);
         assert_eq!(still_running(&seen).len(), 1);
+    }
+
+    // ---- the level of the log file --------------------------------
+
+    fn takes(collector: &Collector) -> [bool; 5] {
+        Level::ALL.map(|level| collector.wants(level))
+    }
+
+    #[test]
+    fn the_file_takes_warn_and_error_until_a_level_is_set() {
+        let (collector, _seen) = host_mirrored(false);
+
+        assert_eq!(collector.file_level(), Level::Warn);
+        assert_eq!(takes(&collector), [false, false, false, true, true]);
+    }
+
+    #[test]
+    fn each_level_takes_itself_and_everything_above_it() {
+        let (collector, _seen) = host_mirrored(false);
+        let expected = [
+            (Level::Error, [false, false, false, false, true]),
+            (Level::Warn, [false, false, false, true, true]),
+            (Level::Info, [false, false, true, true, true]),
+            (Level::Debug, [false, true, true, true, true]),
+            (Level::Trace, [true, true, true, true, true]),
+        ];
+
+        for (level, table) in expected {
+            collector.set_file_level(level);
+            assert_eq!(takes(&collector), table, "{level:?}");
+            assert_eq!(
+                Level::ALL.map(|asked| collector.wants_guest_record(asked)),
+                table,
+                "a gadget asks the same: {level:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_host_info_reaches_the_file_at_level_info_and_not_at_warn() {
+        let (collector, seen) = host_mirrored(false);
+        let log = collector.log();
+
+        crate::record!(log, Info, "t", n = 1; "at warn");
+        collector.set_file_level(Level::Info);
+        crate::record!(log, Info, "t", n = 2; "at info");
+        crate::record!(log, Debug, "t"; "below");
+
+        let records = taken(&seen);
+        assert_eq!(records.len(), 1, "{records:?}");
+        assert_eq!(records[0].message, "at info");
+        assert_eq!(records[0].fields, [("n".to_owned(), "2".to_owned())]);
+        assert!(!collector.holds_buffer());
+    }
+
+    #[test]
+    fn a_warn_stays_out_of_the_file_at_level_error() {
+        let (collector, seen) = host_mirrored(false);
+        collector.set_file_level(Level::Error);
+
+        collector
+            .log()
+            .write(Level::Warn, "t", "slow", vec![], None);
+        collector.record_guest("g", None, Level::Warn, "slow".into(), vec![], None);
+        collector
+            .log()
+            .write(Level::Error, "t", "failed", vec![], None);
+
+        let records = taken(&seen);
+        assert_eq!(records.len(), 1, "{records:?}");
+        assert_eq!(records[0].message, "failed");
+    }
+
+    #[test]
+    fn a_gadget_debug_record_reaches_the_file_at_level_debug() {
+        let (collector, seen) = host_mirrored(false);
+        collector.set_file_level(Level::Debug);
+
+        collector.record_guest("g", None, Level::Debug, "chatty".into(), vec![], None);
+        collector.record_guest("g", None, Level::Trace, "too much".into(), vec![], None);
+
+        let records = taken(&seen);
+        assert_eq!(records.len(), 1, "{records:?}");
+        assert_eq!(records[0].message, "chatty");
+        assert_eq!(records[0].level, Level::Debug);
+    }
+
+    #[test]
+    fn verbose_levels_carry_no_stack() {
+        let _serial = serial();
+        let (collector, seen) = host_mirrored(false);
+        collector.set_file_level(Level::Trace);
+        let before = Stack::captured_by_this_thread();
+
+        for level in [Level::Trace, Level::Debug, Level::Info] {
+            collector.log().write(level, "t", "m", vec![], None);
+        }
+
+        assert_eq!(stacks_of(&seen), [false, false, false]);
+        assert_eq!(Stack::captured_by_this_thread(), before);
+    }
+
+    #[test]
+    fn a_gadget_that_floods_debug_lines_still_gets_its_error_into_the_file() {
+        let (collector, seen) = host_mirrored(false);
+        collector.set_file_level(Level::Debug);
+
+        for n in 0..FILE_LINES_PER_WINDOW * 2 {
+            collector.record_guest(
+                "g",
+                None,
+                Level::Debug,
+                format!("chatter {n}"),
+                vec![],
+                None,
+            );
+        }
+        collector.record_guest(
+            "g",
+            None,
+            Level::Error,
+            "the real problem".into(),
+            vec![],
+            None,
+        );
+
+        let records = taken(&seen);
+        assert!(
+            records.iter().any(|r| r.message == "the real problem"),
+            "{} records",
+            records.len()
+        );
+        let chatter = records.iter().filter(|r| r.level == Level::Debug).count();
+        assert_eq!(chatter, FILE_LINES_PER_WINDOW as usize, "the flood is cut");
     }
 
     // ---- stacks of host records ----------------------------------
