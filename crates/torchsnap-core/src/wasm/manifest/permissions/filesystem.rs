@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::super::error::PermissionError;
 use crate::paths::{ParseTimeResolver, PathResolver};
 
 /// `[permissions.filesystem]` — declares read-only filesystem paths
@@ -52,12 +53,9 @@ impl From<FsPermissionsDef> for crate::caps::CapRequest {
 impl FsPermissionsDef {
     /// Reject an empty read list and validate each pattern for
     /// traversal attempts and unknown substitution variables.
-    pub(super) fn validate(self) -> anyhow::Result<Self> {
+    pub(super) fn validate(self) -> Result<Self, PermissionError> {
         if self.read.is_empty() {
-            anyhow::bail!(
-                "`[permissions.filesystem]` declared with an empty `read` list — \
-                 either add at least one path pattern or remove the section"
-            );
+            return Err(PermissionError::EmptyReadList);
         }
         for (index, pattern) in self.read.iter().enumerate() {
             validate_fs_pattern(pattern, index)?;
@@ -74,12 +72,9 @@ impl FsPermissionsDef {
 /// `host::fs::compile_fs_patterns`, where it runs against the
 /// post-substitution pattern — substitution variable braces
 /// are then naturally distinguishable from glob braces.
-fn validate_fs_pattern(pattern: &str, index: usize) -> anyhow::Result<()> {
+fn validate_fs_pattern(pattern: &str, index: usize) -> Result<(), PermissionError> {
     if pattern.is_empty() {
-        anyhow::bail!(
-            "`[permissions.filesystem]` read[{index}]: empty pattern; \
-             remove the entry or supply a real path"
-        );
+        return Err(PermissionError::EmptyReadPattern { index });
     }
 
     // Every substitution variable resolves to an absolute directory, so a
@@ -91,25 +86,24 @@ fn validate_fs_pattern(pattern: &str, index: usize) -> anyhow::Result<()> {
         && bytes[1] == b':'
         && matches!(bytes[2], b'\\' | b'/');
     if !(pattern.starts_with('/') || pattern.starts_with("${") || is_drive_path) {
-        anyhow::bail!(
-            "`[permissions.filesystem]` read[{index}]: pattern `{pattern}` \
-             is not absolute; start it with `/` or a `${{...}}` variable"
-        );
+        return Err(PermissionError::ReadPatternNotAbsolute {
+            index,
+            pattern: pattern.to_string(),
+        });
     }
 
     for segment in pattern.split('/') {
         if segment == ".." {
-            anyhow::bail!(
-                "`[permissions.filesystem]` read[{index}]: pattern `{pattern}` \
-                 contains a `..` traversal segment; declare absolute \
-                 paths only"
-            );
+            return Err(PermissionError::ReadPatternTraversal {
+                index,
+                pattern: pattern.to_string(),
+            });
         }
     }
 
     ParseTimeResolver
         .validate_variable_references(pattern)
-        .map_err(|e| anyhow::anyhow!("permissions.filesystem.read[{index}]: {e}"))?;
+        .map_err(|source| PermissionError::UnknownVariableInReadPattern { index, source })?;
 
     Ok(())
 }
@@ -202,7 +196,7 @@ mod tests {
                read = ["${nope}/foo"]"#,
         ))
         .unwrap_err();
-        assert!(err.to_string().contains("unknown variable"));
+        assert!(format!("{err:#}").contains("unknown variable"));
     }
 
     #[test]

@@ -18,6 +18,10 @@ use serde::{Deserialize, Serialize};
 
 pub mod api;
 
+mod error;
+pub(crate) use error::located;
+pub use error::{ConstraintSite, PermissionError, ValueSpot};
+
 pub(crate) mod permissions;
 pub use permissions::{ArgvConstraint, CommandPermissionDef, PermissionsDef};
 
@@ -28,6 +32,9 @@ pub(crate) mod storage;
 pub use storage::StorageDef;
 
 mod paths;
+
+#[cfg(test)]
+mod error_texts;
 
 pub(crate) mod settings_page;
 

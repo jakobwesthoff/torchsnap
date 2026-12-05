@@ -48,17 +48,23 @@ pub trait PathResolver {
 
     /// Parse-time check: every `${name}` token in `s` must
     /// use a name recognized by this resolver.
-    fn validate_variable_references(&self, s: &str) -> anyhow::Result<()> {
+    fn validate_variable_references(&self, s: &str) -> Result<(), VariableError> {
         for token in iter_variable_tokens(s) {
             match token {
                 Ok(Token::Variable(name)) => {
                     if !self.is_recognized(name) {
-                        anyhow::bail!("unknown variable `${{{name}}}` in `{s}`");
+                        return Err(VariableError::Unknown {
+                            name: name.to_string(),
+                            text: s.to_string(),
+                        });
                     }
                 }
                 Ok(Token::Literal(_)) => {}
                 Err(TokenizeError::Unterminated(rest)) => {
-                    anyhow::bail!("unterminated `${{...}}` reference at `{rest}` in `{s}`");
+                    return Err(VariableError::Unterminated {
+                        rest,
+                        text: s.to_string(),
+                    });
                 }
             }
         }
@@ -98,6 +104,18 @@ pub enum ResolveError {
 
     #[error("unterminated `${{...}}` reference at `{0}`")]
     Unterminated(String),
+}
+
+/// A `${...}` reference a manifest value cannot use, found while
+/// parsing. `text` is the whole value, so the message shows the
+/// reference in its place.
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum VariableError {
+    #[error("unknown variable `${{{name}}}` in `{text}`")]
+    Unknown { name: String, text: String },
+
+    #[error("unterminated `${{...}}` reference at `{rest}` in `{text}`")]
+    Unterminated { rest: String, text: String },
 }
 
 // =========================================================

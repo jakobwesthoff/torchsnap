@@ -1,0 +1,274 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! What a manifest validator reports: the problem together with where
+//! in the manifest it sits.
+//!
+//! The location is part of the error's own message, so the text of the
+//! error that sits at the root of a gadget's load failure already tells
+//! the author which rule or entry to fix. A foreign cause (a regex that
+//! does not compile, a URL that does not parse) is the error's
+//! `source`, never part of its message.
+
+use std::fmt;
+
+use crate::paths::VariableError;
+
+/// A `[permissions]` entry that fails validation. Every variant names
+/// the rule or entry it belongs to.
+///
+/// The wording of the commands' messages comes in three families
+/// (`` `[[permissions.command]]` rule N ``, `Command rule N:` and
+/// `rule N <where>`). Gadget authors search for these texts, so each
+/// variant keeps the family it always had.
+#[derive(Debug, thiserror::Error)]
+pub enum PermissionError {
+    // ----- `[[permissions.command]]`: the rule ------------------------
+    #[error("`[[permissions.command]]` rule {rule} has empty `binary`")]
+    EmptyBinary { rule: usize },
+    #[error("`[[permissions.command]]` rule {rule} `binary` contains a NUL byte")]
+    BinaryContainsNul { rule: usize },
+    #[error(
+        "Command rule {rule}: the binary \"{binary}\" must be an absolute path or a bare \
+         program name"
+    )]
+    BinaryNeitherAbsoluteNorBare { rule: usize, binary: String },
+    #[error(
+        "`[[permissions.command]]` rule {rule} declares an argv constraint at position \
+         {position} after a `rest` constraint \u{2014} `rest` must be the trailing position"
+    )]
+    ArgvAfterRest { rule: usize, position: usize },
+    #[error(
+        "`[[permissions.command]]` rule {rule} `{field}` is 0, which allows no invocation to \
+         succeed; use a positive limit or remove the key"
+    )]
+    ZeroCeiling { rule: usize, field: &'static str },
+    #[error(
+        "`[[permissions.command]]` rules {first} and {second} both grant `{binary}` and accept \
+         potentially-overlapping argv shapes \u{2014} split or merge them so each invocation \
+         matches exactly one rule"
+    )]
+    OverlappingRules {
+        first: usize,
+        second: usize,
+        binary: String,
+    },
+
+    // ----- `[[permissions.command]]`: one constraint ------------------
+    #[error("{site}.{part}")]
+    UnknownVariable {
+        site: ConstraintSite,
+        /// The constraint field that holds the reference: `value`,
+        /// `values` or `root`.
+        part: &'static str,
+        #[source]
+        source: VariableError,
+    },
+    #[error("{site} `enum` constraint has empty `values` list")]
+    EmptyEnum { site: ConstraintSite },
+    #[error("{site} `glob` constraint has empty `pattern`")]
+    EmptyGlob { site: ConstraintSite },
+    #[error("{site} `glob` pattern `{pattern}` does not compile")]
+    GlobDoesNotCompile {
+        site: ConstraintSite,
+        pattern: String,
+        #[source]
+        source: globset::Error,
+    },
+    #[error("{site} `regex` pattern `{pattern}` does not compile")]
+    RegexDoesNotCompile {
+        site: ConstraintSite,
+        pattern: String,
+        #[source]
+        source: regex::Error,
+    },
+    #[error("{site} `path-under` constraint has empty `root`")]
+    EmptyPathUnderRoot { site: ConstraintSite },
+    #[error(
+        "{site} declares a `rest` constraint nested inside another `rest` \u{2014} `rest` may \
+         only appear at the top level"
+    )]
+    NestedRest { site: ConstraintSite },
+
+    // ----- `[[permissions.command]]`: where a value points ------------
+    #[error(
+        "Command rule {rule}: {spot} \"{value}\" uses {variable}, an area the gadget can write"
+    )]
+    WritableVariable {
+        rule: usize,
+        spot: ValueSpot,
+        value: String,
+        variable: &'static str,
+    },
+    #[error("Command rule {rule}: {spot} \"{value}\" contains a path with \"..\"")]
+    ParentSegmentInValue {
+        rule: usize,
+        spot: ValueSpot,
+        value: String,
+    },
+    #[error("Command rule {rule}: {spot} is empty")]
+    EmptyRoot { rule: usize, spot: ValueSpot },
+    #[error(
+        "Command rule {rule}: {spot} \"{root}\" is not absolute; start it with / or a ${{...}} \
+         variable"
+    )]
+    RootNotAbsolute {
+        rule: usize,
+        spot: ValueSpot,
+        root: String,
+    },
+    #[error("Command rule {rule}: {spot} \"{root}\" contains \"..\"")]
+    ParentSegmentInRoot {
+        rule: usize,
+        spot: ValueSpot,
+        root: String,
+    },
+    #[error("rule {rule} {spot}")]
+    UnknownVariableInRoot {
+        rule: usize,
+        spot: ValueSpot,
+        #[source]
+        source: VariableError,
+    },
+
+    // ----- `[[permissions.command]]`: environment ---------------------
+    #[error("Command rule {rule}: an environment variable has an empty name")]
+    EmptyEnvName { rule: usize },
+    #[error("Command rule {rule}: the environment variable name \"{key}\" contains a NUL byte")]
+    EnvNameContainsNul { rule: usize, key: String },
+    #[error("Command rule {rule}: the environment variable name \"{key}\" contains \"=\"")]
+    EnvNameContainsEquals { rule: usize, key: String },
+    #[error(
+        "Command rule {rule}: the environment variable {key} cannot be declared, since it \
+         makes the program load or run other code"
+    )]
+    EnvKeyRejected { rule: usize, key: String },
+    #[error("Command rule {rule}: rest is not a value constraint, as used for {key}")]
+    EnvValueIsRest { rule: usize, key: String },
+    #[error(
+        "Command rule {rule}: environment variable {key}: the value \"{value}\" contains the \
+         relative path \"{token}\"; use an absolute path or a ${{...}} variable"
+    )]
+    EnvValueHasRelativePath {
+        rule: usize,
+        key: String,
+        value: String,
+        token: String,
+    },
+
+    // ----- `[permissions.filesystem]` ---------------------------------
+    #[error(
+        "`[permissions.filesystem]` declared with an empty `read` list \u{2014} either add at \
+         least one path pattern or remove the section"
+    )]
+    EmptyReadList,
+    #[error(
+        "`[permissions.filesystem]` read[{index}]: empty pattern; remove the entry or supply a \
+         real path"
+    )]
+    EmptyReadPattern { index: usize },
+    #[error(
+        "`[permissions.filesystem]` read[{index}]: pattern `{pattern}` is not absolute; start it \
+         with `/` or a `${{...}}` variable"
+    )]
+    ReadPatternNotAbsolute { index: usize, pattern: String },
+    #[error(
+        "`[permissions.filesystem]` read[{index}]: pattern `{pattern}` contains a `..` \
+         traversal segment; declare absolute paths only"
+    )]
+    ReadPatternTraversal { index: usize, pattern: String },
+    #[error("permissions.filesystem.read[{index}]")]
+    UnknownVariableInReadPattern {
+        index: usize,
+        #[source]
+        source: VariableError,
+    },
+
+    // ----- `[permissions.http]` ---------------------------------------
+    #[error(
+        "`[permissions.http]` declared with an empty `origins` list \u{2014} either add at least \
+         one origin (or `\"*\"`) or remove the section"
+    )]
+    EmptyOrigins,
+    #[error("`[permissions.http]` origin `{origin}` is not a valid URL")]
+    OriginNotAUrl {
+        origin: String,
+        #[source]
+        source: url::ParseError,
+    },
+    #[error(
+        "`[permissions.http]` origin `{origin}` has no scheme and host; write an origin such as \
+         `https://api.example.com`"
+    )]
+    OriginWithoutHost { origin: String },
+    #[error(
+        "`[permissions.http]` origin `{origin}` has a path, query or fragment; an origin grants \
+         its whole host, so write only scheme, host and port"
+    )]
+    OriginWithPath { origin: String },
+
+    // ----- `[permissions.opener]` -------------------------------------
+    #[error(
+        "`[permissions.opener]` declared without granting any capability \u{2014} add at least \
+         one scheme or set `open-path` / `reveal-path` to `true`"
+    )]
+    OpenerGrantsNothing,
+    #[error(
+        "`[permissions.opener]` schemes[{index}]: `{scheme}` is not a valid URL scheme; write \
+         the bare name, such as `https`, or `*` for any scheme"
+    )]
+    InvalidScheme { index: usize, scheme: String },
+}
+
+/// Where in a command rule a constraint sits: an argv position or the
+/// value of a declared environment variable. It words the front of the
+/// constraint messages.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConstraintSite {
+    Argv { rule: usize, index: usize },
+    Env { rule: usize, key: String },
+}
+
+impl fmt::Display for ConstraintSite {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Argv { rule, index } => write!(f, "rule {rule} argv[{index}]"),
+            Self::Env { rule, key } => {
+                write!(f, "Command rule {rule}: environment variable {key}")
+            }
+        }
+    }
+}
+
+/// The value of a command rule a location check names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ValueSpot {
+    WorkingDirectory,
+    Argument(usize),
+    ArgumentRoot(usize),
+    EnvValue(String),
+    EnvRoot(String),
+}
+
+impl fmt::Display for ValueSpot {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::WorkingDirectory => f.write_str("the working directory"),
+            Self::Argument(index) => write!(f, "argument {index}"),
+            Self::ArgumentRoot(index) => write!(f, "the path-under root of argument {index}"),
+            Self::EnvValue(key) => write!(f, "the value of {key}"),
+            Self::EnvRoot(key) => write!(f, "the path-under root of {key}"),
+        }
+    }
+}
+
+/// The error of a failed gadget load that tells where in the manifest
+/// the problem sits, if the chain holds one. Its own message names the
+/// location and its sources hold the cause, so the whole of it, not the
+/// root cause, is what an author needs to read.
+pub(crate) fn located<'a>(
+    error: &'a (dyn std::error::Error + 'static),
+) -> Option<&'a (dyn std::error::Error + 'static)> {
+    crate::error::find_source::<PermissionError>(error).map(|found| found as _)
+}

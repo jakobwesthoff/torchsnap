@@ -39,7 +39,7 @@ use crate::commands::types::{
 };
 use crate::console::{Collector, Log};
 use crate::entry_store::{EntryStore, SearchGeneration};
-use crate::error::SharedError;
+use crate::error::{Chain, SharedError};
 use crate::frecency::FrecencyStore;
 use crate::gadget_status::{EnableFailures, apply_enabled_setting, enable_gadget, retry_with};
 use crate::gadgets::Gadget;
@@ -372,12 +372,18 @@ impl LoadFailure {
         }
     }
 
-    /// One line on what went wrong: the root cause's first line. The
-    /// context chain names loader steps the user cannot act on, and a
-    /// parser error can span several lines.
+    /// One line on what went wrong. A manifest validation error is
+    /// rendered whole, location and cause, from where it sits in the
+    /// chain; anything else gives its root cause. The context chain
+    /// names loader steps the user cannot act on, and a parser error can
+    /// span several lines, so only the first line counts.
     pub fn reason(&self) -> String {
-        let cause = self.error.root_cause().to_string();
-        cause.lines().next().unwrap_or_default().trim().to_owned()
+        let error: &(dyn std::error::Error + 'static) = &**self.error;
+        let text = match crate::wasm::manifest::located(error) {
+            Some(located) => Chain(located).to_string(),
+            None => self.error.root_cause().to_string(),
+        };
+        text.lines().next().unwrap_or_default().trim().to_owned()
     }
 }
 

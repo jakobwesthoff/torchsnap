@@ -4,6 +4,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::super::error::PermissionError;
+
 /// `[permissions.http]` — declares which origins the gadget
 /// is allowed to reach via `http::fetch`.
 ///
@@ -50,12 +52,9 @@ impl HttpPermissionsDef {
     /// Reject an empty origins list; normalize all other
     /// entries to `ascii_serialization()` form so runtime
     /// checks are plain string equality.
-    pub(super) fn validate(mut self) -> anyhow::Result<Self> {
+    pub(super) fn validate(mut self) -> Result<Self, PermissionError> {
         if self.origins.is_empty() {
-            anyhow::bail!(
-                "`[permissions.http]` declared with an empty `origins` list — \
-                 either add at least one origin (or `\"*\"`) or remove the section"
-            );
+            return Err(PermissionError::EmptyOrigins);
         }
 
         // Normalize each declared origin to ascii_serialization().
@@ -68,29 +67,23 @@ impl HttpPermissionsDef {
                 if origin == "*" {
                     return Ok(origin);
                 }
-                let parsed = url::Url::parse(&origin).map_err(|e| {
-                    anyhow::anyhow!(
-                        "`[permissions.http]` origin `{origin}` is not a valid URL: {e}"
-                    )
-                })?;
+                let parsed =
+                    url::Url::parse(&origin).map_err(|source| PermissionError::OriginNotAUrl {
+                        origin: origin.clone(),
+                        source,
+                    })?;
                 // An opaque origin (`file:`, `data:`, ...) serializes as
                 // `null`, and a path would drop silently. Grants are per
                 // scheme, host and port only.
                 if !parsed.origin().is_tuple() {
-                    anyhow::bail!(
-                        "`[permissions.http]` origin `{origin}` has no scheme and host; \
-                         write an origin such as `https://api.example.com`"
-                    );
+                    return Err(PermissionError::OriginWithoutHost { origin });
                 }
                 if parsed.path() != "/" || parsed.query().is_some() || parsed.fragment().is_some() {
-                    anyhow::bail!(
-                        "`[permissions.http]` origin `{origin}` has a path, query or fragment; \
-                         an origin grants its whole host, so write only scheme, host and port"
-                    );
+                    return Err(PermissionError::OriginWithPath { origin });
                 }
                 Ok(parsed.origin().ascii_serialization())
             })
-            .collect::<anyhow::Result<Vec<_>>>()?;
+            .collect::<Result<Vec<_>, PermissionError>>()?;
         self.origins = origins;
         Ok(self)
     }
