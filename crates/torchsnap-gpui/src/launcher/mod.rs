@@ -86,8 +86,8 @@ pub struct Launcher {
     icons: IconCache,
     /// Last height asked of the window, to resize only on change.
     requested_height: Option<f32>,
-    /// A frame was rendered since the last show. The control channel's
-    /// `contentVisible` waits for it.
+    /// A frame was drawn since the last `prepare_show`. The control
+    /// channel's `contentVisible` waits for it.
     rendered_since_show: bool,
     _subscriptions: Vec<Subscription>,
 }
@@ -171,6 +171,12 @@ impl Launcher {
     /// keeps.
     pub fn prepare_show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.rendered_since_show = false;
+        // GPUI runs next-frame callbacks at the start of the next frame
+        // request and draws that frame in the same main-thread turn, and
+        // the notify below makes sure it draws. The control channel answers
+        // from a later turn, so it sees the flag only once that frame is on
+        // screen.
+        cx.on_next_frame(window, |this, _, _| this.rendered_since_show = true);
         window.focus(&self.input.focus_handle(cx), cx);
         self.sync_window_height(window);
         cx.notify();
@@ -395,9 +401,6 @@ impl Launcher {
 impl Render for Launcher {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = theme::palette(cx);
-        if shell::is_visible(cx) {
-            self.rendered_since_show = true;
-        }
 
         let mascot = shell::shell(cx).mascot.clone();
         let mascot_placement = mascot
@@ -1155,6 +1158,45 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(notifications.get(), 1);
         assert_height(window_height(cx), EMPTY_WINDOW + DIVIDER + ROW + FOOTER);
+    }
+
+    // ---- frame signal ----
+
+    fn content_visible(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> bool {
+        launcher.update_in(cx, |launcher, window, cx| {
+            launcher.snapshot(true, window, cx).content_visible
+        })
+    }
+
+    #[gpui::test]
+    fn content_becomes_visible_with_the_first_frame_after_show(cx: &mut TestAppContext) {
+        let (launcher, cx) = launcher(backend(Vec::new()), cx);
+        launcher.update_in(cx, |launcher, window, cx| launcher.prepare_show(window, cx));
+        // The test platform draws on every flush but delivers frames only
+        // on request, so a draw alone does not count as a frame.
+        cx.run_until_parked();
+        assert!(!content_visible(&launcher, cx));
+
+        let delivered = cx.update(|window, cx| window.simulate_next_frame(cx));
+        assert_eq!(delivered, 1);
+        assert!(content_visible(&launcher, cx));
+
+        // The next show waits for its own frame.
+        launcher.update_in(cx, |launcher, window, cx| launcher.prepare_show(window, cx));
+        assert!(!content_visible(&launcher, cx));
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+        assert!(content_visible(&launcher, cx));
+    }
+
+    #[gpui::test]
+    fn a_hidden_launcher_reports_no_content(cx: &mut TestAppContext) {
+        let (launcher, cx) = launcher(backend(Vec::new()), cx);
+        launcher.update_in(cx, |launcher, window, cx| launcher.prepare_show(window, cx));
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+        let hidden = launcher.update_in(cx, |launcher, window, cx| {
+            launcher.snapshot(false, window, cx).content_visible
+        });
+        assert!(!hidden);
     }
 
     // ---- highlights ----
