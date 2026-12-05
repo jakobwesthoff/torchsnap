@@ -169,36 +169,31 @@ older host refuses a gadget that uses a newer item type.
   and write it on Enter, when they lose focus and when the page is
   left. An invalid draft shows a note under the field, and Escape
   restores the stored value.
-- Stats and actions go through the gadget's messaging channel, with
-  the item's `message` as method name. The payload names the kind of
-  item, `{"kind":"stats"}` or `{"kind":"action"}`, since both kinds
-  share the method names. Method names that start with `settings_` are
-  reserved for these calls. No WIT export exists for them. The Rust
-  SDK turns a stats call into `Gadget::stats` and an action call into
-  `GadgetEvent::SettingsAction`, and writes the reply shapes below.
-- A stats reply is `{"rows": [{"label": "..", "value": ".."}]}`, with
-  values the gadget has formatted as strings. Stats load when the page
-  appears, after every action and on refresh.
-- An action reply is `null`, `{}` or `{"message": ".."}`. The message
-  shows under the row, and so does a gadget error. A call without an
-  answer after 10 seconds counts as failed. The Rust SDK answers `{}`
-  for an action that worked and fails the call with the text of its
-  `show_message` for one that did not.
+- Stats and actions go to the gadget by the item's `message`. A stats
+  item calls the gadget's `gadget-events.stats(item)`, which answers rows
+  of label and value, with values the gadget has formatted as strings.
+  An action item delivers the `settings-action(item)` event to
+  `gadget-events.update`. Item names that start with `settings_` are
+  reserved for these calls. The Rust SDK turns the first into
+  `Gadget::stats` and the second into `GadgetEvent::SettingsAction`.
+  Stats load when the page appears, after every action and on refresh.
+- A settings action that worked has no `show-message` effect. The first
+  `show-message` effect of an action is its failure: the page shows the
+  text in red under the row, and it stays until the next run. A blank
+  text becomes "The settings action failed". A gadget error shows the
+  same way. A call without an answer after 10 seconds counts as failed.
 - The button of an action item says its `button` text, or "Run" when
   the item sets none. The same text is the button's accessible name.
 
 ### Shortcut presses
 
-A press of a shortcut declared in `[shortcuts]` calls the guest export
-`lifecycle.shortcut-pressed(id) -> result<post-action, string>` with
-the shortcut's id. The host carries out the returned `post-action`
-like the one of a search entry's `execute`; `open-settings` opens the
-gadget's section in Settings, and `nothing`, `dismiss` and `keep-open`
-do nothing, since a press has no open launcher to change. A gadget
-error is logged. The `post-action` enum is defined in the `types`
-interface, which `lifecycle` and `search` both use. The Rust SDK's
-`Lifecycle` trait gives `shortcut_pressed` a default that answers with
-an error, so a gadget without shortcuts implements nothing.
+A press of a shortcut declared in `[shortcuts]` delivers the
+`shortcut(id)` event to `gadget-events.update`, with the shortcut's id.
+The host honours the `open-view`, `open-settings`, `refresh-search` and
+`report-problem` effects of the answer; `open-settings` opens the
+gadget's section in Settings, and the other effects, which need an open
+launcher, are dropped with a warn record. A gadget error is logged. A
+gadget without shortcuts handles no `shortcut` event.
 
 ### Out of the schema
 

@@ -247,6 +247,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   looks out of order. The line reads "Date changed: 2026-11-18" on a
   tinted band, and a screen reader reads it the same way. The Time column
   still shows the time only.
+- Gadgets can wait for a web request, a command, a website lookup or a
+  timer without holding up their own searches. A gadget starts a task, and
+  its message reaches the gadget when the request ends. A gadget can
+  subscribe to timers (at most 16, at least 50 ms apart). When a request
+  that a key press started ends within 10 seconds of the press, and
+  nothing else happened in the launcher since, the gadget can close the
+  launcher or show a line in its footer, headed by the gadget's name.
+- A gadget can ask the launcher to search again for its part of the
+  results, so a row appears when a lookup ends without another key press.
+  A gadget does this at most once per 250 ms. When that changes the
+  selected row, an Enter within 400 ms is ignored and the footer says
+  "Changed, press again".
+- A gadget can report a problem. Settings show it under the gadget's
+  switch until the gadget is turned off, crashes or starts again.
+- A gadget's page in Settings lists the search prefixes the gadget answers
+  to. A prefix that another gadget owns is listed with that gadget's name:
+  a gadget that ships with Torchsnap owns it, else the one that started
+  first, and the other gadget keeps its other prefixes.
+- For gadget authors: the gadget API is version 0.5.0. A gadget answers
+  actions, shortcuts, setting changes, scheduled tasks and settings
+  actions in `gadget-events.update`, names its prefixes in
+  `gadget-events.describe`, and answers stats in `gadget-events.stats`.
+  The test harness answers requests (`answer_http`, `answer_command`,
+  `answer_metadata`), lets time pass (`elapse`) and fires timers (`tick`).
 
 ### Changed
 
@@ -475,6 +499,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Quitting no longer calls `disable()` of a gadget that is not running, and
   does not wait for gadgets that have nothing to disable. A gadget whose
   `enable()` is still running is waited for before its `disable()` runs.
+- A gadget that is turned off or quit while a call blocks, in a loop, a
+  wait for the system or an SQL statement, is cut. Turning a gadget off
+  waits for its running call for at most 3 seconds, then stops it and waits
+  1 second more. A call that has run for more than 2 seconds is not waited
+  for. While a gadget's call has run for more than 2 seconds, searches skip
+  that gadget, and after 250 ms the gadget's catalog entries are the ones
+  it answered last.
+- The text of a settings action that fails shows as a red error under the
+  item and stays until the next run.
+- For gadget authors: a gadget's website lookup of a domain that is not
+  cached answers `pending` and starts no fetch; `lookup_async` fetches.
 
 ### Removed
 
@@ -823,6 +858,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Switching a gadget off while it starts no longer runs its `disable()`
   during its `enable()`. Quitting while a gadget starts no longer leaves it
   enabled without its `disable()` having run.
+- A gadget that does not answer no longer holds up turning it off or
+  quitting Torchsnap for 30 seconds or more.
 
 ## [0.16.0] - 2026-11-06
 

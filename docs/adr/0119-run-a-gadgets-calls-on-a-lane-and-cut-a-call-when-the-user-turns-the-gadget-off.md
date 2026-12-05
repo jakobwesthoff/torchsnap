@@ -1,0 +1,137 @@
+# 119. Run a gadget's calls on a lane and cut a call when the user turns the gadget off
+
+Date: 2026-11-20
+
+## Status
+
+Accepted
+
+Builds on [116. Run gadget async work in tasks over request
+imports](0116-run-gadget-async-work-in-tasks-over-request-imports.md) and
+[118. Bound what a gadget guest may
+use](0118-bound-what-a-gadget-guest-may-use.md).
+
+## Context
+
+A gadget's async work runs in tasks over the `requests` imports (ADR 116).
+Task messages, timer ticks, setting changes and scheduled tasks reach the
+gadget without a user event beside them, from several threads, and a user
+action can wait on any of them. A gadget that is turned off while one of its
+calls runs would otherwise wait for the call's whole limit, which ADR 118
+puts at 32 or 40 seconds when the call is blocked in a WASI wait.
+
+## Decision
+
+All values are first values.
+
+**One lane per gadget.** A gadget's calls into `gadget-events` (`update` and
+`stats`) run one at a time on its lane. An action, a settings action, a
+shortcut press and a scheduled task each run alone in their own `update`
+call. Ticks, setting changes and request completions that wait together run
+in one `update` call, oldest first. A completion ends a batch: events after
+it run in the next call. `search` and `entries` are direct calls and do not
+go through the lane.
+
+A caller that waits for a lane call waits at most 3 seconds for the call to
+start; a call that has not started by then is removed and never runs. Once it
+has started, the caller waits for the call's limit plus 2 seconds. A call
+whose caller gave up keeps running, and its effects are dropped.
+
+A gadget that asks to be called again (`wake-gadget`) is called no earlier
+than 50 ms after its last call returned. After 200 such calls in a row the
+host writes one warn record.
+
+**Class of the calls.** `describe`, `update` and `stats` get the 10 second
+limit of ADR 118. A looping action handler is therefore cut at 10 seconds,
+not at the 2 seconds `execute` had.
+
+**Stamps.** Every event a user caused (an action, a settings action, a
+shortcut press) carries the number of that interaction. A request starts with
+the stamp of the call that starts it, and its completion carries the stamp
+until 10 seconds after the interaction. A sleep's completion, a tick, a
+setting change and a scheduled task carry none. The host checks the
+expiry when a completion is queued, when it is drained and when its effects
+are applied.
+
+A tick batched with a stamped completion runs under that stamp.
+
+**Effects.** The host honours `show-message`, `refresh-search` and
+`report-problem` from a settings action, and drops the others with one
+`gadget.effect` warn per kind. A background call without a stamp honours
+`refresh-search` and `report-problem`. With a live stamp it also honours
+`dismiss` and `show-message`. `close`, `set-query` and `select` are always
+dropped at gadget scope, and `open-view` and `open-settings` need a stamp of
+a direct call. The launcher acts on a `dismiss` only while it is shown and
+no interaction happened since the stamp; it shows a `show-message` in its
+footer under the gadget's name.
+
+**Settings action.** The `show-message` effect of a settings action is the
+action's failure: Settings show it as a red error under the item that stays
+until the next run.
+
+**Busy lane.** While a lane call has run for more than 2 seconds, `search` of
+that gadget is skipped. While it has run for more than 250 ms, `entries()`
+answers the last list it returned.
+
+**Turning a gadget off.** A turn-off closes the lane: queued calls are
+dropped, timers stop and the open requests are cancelled. The host then waits
+up to 3 seconds for the running call. A call that is still running is cut: an
+abort flag stops a guest loop at the next 50 ms epoch tick, a WASI wait and a
+SQL statement end on it, and the host waits 1 second more. A gadget that did
+not stop in time is turned off with one warn record, and its capabilities are
+released on a thread the host does not wait for. A user disable therefore
+waits at most 3 seconds, one tick and 1 second. A call that has run for more
+than 2 seconds is not waited for: the abort goes out at once, for a user
+disable as for quit. The thread that delivers a settings change is blocked
+for that time.
+
+Quit begins the shutdown of every gadget first, then waits for all of them
+under one shared deadline of 3 seconds.
+
+A call that ends after the lane closed settles nothing and arms no timer.
+
+**Effects of the first calls.** `describe` runs after `enable`, then the
+first `update` with no events, and the lane opens after it. Events and
+completions that arrive before it opens wait in the lane. The effects of
+`start` and of tasks that finish while it runs return with that first
+`update`, judged as `start`: only `refresh-search` and `report-problem` stay.
+
+**Prefixes.** The prefixes the host routes by are the ones the gadget
+describes. A prefix list in the manifest that differs from the described one
+writes one warn record. Two running gadgets that claim the same prefix: a
+bundled gadget owns it, else the one that started first, and the other keeps
+its other prefixes. At launch gadgets rank by the order the loader listed
+them, and a gadget turned on later ranks after every running one. A gadget
+that does not ship with the app may not claim a prefix that starts with one a
+bundled gadget claims in its manifest or has described since the app started.
+A bundled gadget's prefix that only `describe` names, not its manifest, binds
+user gadgets from their next start. Settings list each prefix of a running
+gadget, with the gadget that owns it when it lost it.
+
+**Refresh and problems.** A gadget that asks for `refresh-search` gets its
+`search` run again with the arguments of its last keystroke batch. A gadget
+refreshes at most once per 250 ms; an ask inside the window runs at its end,
+and later asks fold into it. A refresh does not run while that gadget answers
+a keystroke, and it is dropped when a newer search began, the gadget is off
+or the search ended. The answer reaches the launcher as a `Refreshed`
+message that replaces that gadget's rows. When a refresh changes the selected
+row, an Enter within 400 ms is dropped and the footer says "Changed, press
+again". A reported problem shows under the gadget's switch in Settings, as
+text cleaned and cut at 500 characters, until the gadget is turned off,
+crashes or starts again.
+
+**Website metadata.** The blocking `lookup` answers `pending` on a cold cache
+and starts no fetch; `start-metadata` is the only call that fetches. This
+changes the comment on `website-metadata.lookup` in the interface design.
+
+## Consequences
+
+A looping `update` of a gadget runs until the 10 second limit while a
+shortcut or action waits behind it, and the awaiting caller gives up after 3
+seconds when it has not started.
+
+A user disable of a stuck gadget keeps the thread that delivers settings
+changes busy for up to 3 seconds, one tick and 1 second.
+
+`start-metadata` cannot be aborted: a cancelled lookup that has started keeps
+a blocking-pool thread until its fetch ends.

@@ -6,6 +6,9 @@ Date: 2026-11-20
 
 Accepted
 
+Amended by [119. Run a gadget's calls on a lane and cut a call when the user
+turns the gadget off](0119-run-a-gadgets-calls-on-a-lane-and-cut-a-call-when-the-user-turns-the-gadget-off.md)
+
 ## Context
 
 A gadget guest ran with no limit on time, memory or the data the host copies
@@ -33,21 +36,20 @@ All values are first values.
 increments the engine's epoch every 50 ms while a guest call runs and sleeps
 while none does. Before instantiating and before every export call, on
 whichever thread makes it, the host sets the deadline. A call gets 2 seconds
-for `search`, `execute`, `entries`, `shortcut-pressed`, `on-setting-changed`
-and `disable`, and 10 seconds for `enable`, `run-task` and `handle-message`.
+for `search`, `entries` and `disable`, and 10 seconds for `enable`,
+`describe`, `update`, `stats` and `handle-message`.
 Instantiating a component also gets 10 seconds. A call that has had its limit
 stops, and the gadget is turned off like one that crashed.
 
-**Time in the host.** The limit counts the guest's own compute. An import
-that waits does not charge its time to the limit, since the guest is not
-computing: `http.fetch`, `command.run`, the WASI `poll` and `pollable.block`
-calls and a `website-metadata` lookup. Every other host call counts as guest
-compute: a copy of a large argument, and a SQL statement, which runs on the
-host's CPU for the guest. The
-waiting time is charged to a ceiling of the limit plus 30 seconds, and a call
-that reaches the ceiling stops. A request or command timeout the guest asks
-for is lowered to what is left of the ceiling. The WASI `poll` and
-`pollable.block` calls are replaced by versions that end at the ceiling.
+**Time in the host.** The limit counts the guest's own compute. The WASI
+`poll` and `pollable.block` calls wait without charging their time to the
+limit, since the guest is not computing. Every other host call counts as
+guest compute: a copy of a large argument, and a SQL statement, which runs on
+the host's CPU for the guest. The waiting time is charged to a ceiling of the
+limit plus 30 seconds, and a call that reaches the ceiling stops. The WASI
+`poll` and `pollable.block` calls are replaced by versions that end at the
+ceiling. A request, a command or a lookup a gadget starts runs outside the
+call, over the `requests` imports, and costs the call nothing.
 
 **Commands.** Writing a command's stdin, waiting for it and draining its
 stdout and stderr share the command's timeout. When the timeout passes, the
@@ -104,12 +106,13 @@ ceiling or the memory limit.
 The values are not measured against real gadgets. The lateness of the epoch
 ticker on a resident app is not measured.
 
-A disable or quit that meets a stuck call waits at most until that call's
+A disable or quit that meets a stuck call cuts it, as [119. Run a gadget's
+calls on a lane and cut a call when the user turns the gadget off](0119-run-a-gadgets-calls-on-a-lane-and-cut-a-call-when-the-user-turns-the-gadget-off.md)
+says. A call blocked where no abort reaches it waits at most until its
 ceiling: 32 seconds for a call with the 2 second limit and 40 seconds for one
-with the 10 second limit. Three things this decision does not shorten to the
+with the 10 second limit. Two things this decision does not shorten to the
 ceiling:
 
-- a blocking `website-metadata` lookup;
 - a write to a full stdout or stderr pipe;
 - one call of a built-in SQLite function (`instr`, `replace`, `like`, `glob`)
   over values up to 16 MiB, which is a single instruction of SQLite's virtual
