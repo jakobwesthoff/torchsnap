@@ -224,6 +224,6 @@ fn each_kind_of_view_event_is_written_as_its_kind_and_its_identifying_part() {
         text(QueuedEvent::Ui(UiEvent::Message("hello".into()))),
         "message hello"
     );
-    assert_eq!(text(QueuedEvent::Completed(12)), "completed #12");
+    assert_eq!(text(QueuedEvent::Completed(12)), "completed");
     assert_eq!(text(QueuedEvent::TaskDone(3)), "task #3");
 }

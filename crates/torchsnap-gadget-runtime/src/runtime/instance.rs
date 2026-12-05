@@ -29,7 +29,7 @@ use super::exports::{GadgetExports, missing_export};
 use super::into_anyhow;
 use super::lane::{Event, Queued, call_stamp};
 use super::limits::{CallClass, GuestExport};
-use super::requests::{RequestAccess, RequestOwner, RequestTable};
+use super::requests::{RequestAccess, RequestOwner, RequestTable, request_thread};
 use super::slow::{Ended, SlowCallReport};
 use super::state::GadgetState;
 use crate::bindings::exports::torchsnap::gadget::gadget_events as wit_events;
@@ -596,12 +596,11 @@ impl Drop for GuestCall<'_> {
         state.current_export = None;
         state.current_owner = None;
         state.call_stamp = None;
-        // Written before the caller finishes the operation, which is after
-        // the call is dropped, so the request numbers are on its record.
-        let started = std::mem::take(&mut state.started_requests);
-        if !started.is_empty() {
-            let numbers: Vec<String> = started.iter().map(|id| format!("#{id}")).collect();
-            self.op.field("requests", numbers.join(", "));
+        // Added before the caller finishes the operation, which is after
+        // the call is dropped, so the record is in the thread of each
+        // request the call started.
+        for id in std::mem::take(&mut state.started_requests) {
+            self.op.add_thread(request_thread(id));
         }
         // The outcomes this call was told of and did not take go.
         if let Some(requests) = &state.requests {
@@ -761,6 +760,11 @@ impl WasmGadgetInstance {
                 "events",
                 event_list(told.iter().map(|queued| &queued.event)),
             );
+        }
+        for queued in &told {
+            if let Event::Completed(id) = queued.event {
+                op.add_thread(request_thread(id));
+            }
         }
         call.data_mut().call_stamp = call_stamp(&told);
         let wit: Vec<wit_events::GadgetEvent> =
@@ -961,6 +965,11 @@ impl WasmGadgetInstance {
                 "events",
                 event_list(told.iter().map(|queued| &queued.event)),
             );
+        }
+        for queued in &told {
+            if let QueuedEvent::Completed(request) = queued.event {
+                op.add_thread(request_thread(request));
+            }
         }
         // The requests the call starts inherit the newest stamp among its
         // events, completions included.

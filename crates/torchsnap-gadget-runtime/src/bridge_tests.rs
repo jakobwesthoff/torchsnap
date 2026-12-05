@@ -327,7 +327,7 @@ fn warnings(collector: &torchsnap_console::Collector) -> Vec<String> {
     collector
         .records()
         .iter()
-        .filter(|record| record.level == Level::Warn)
+        .filter(|record| record.level == torchsnap_console::Level::Warn)
         .map(|record| record.message.clone())
         .collect()
 }
@@ -821,7 +821,9 @@ fn effect_warnings(collector: &torchsnap_console::Collector) -> Vec<String> {
     collector
         .records()
         .iter()
-        .filter(|record| record.level == Level::Warn && record.target == "gadget.effect")
+        .filter(|record| {
+            record.level == torchsnap_console::Level::Warn && record.target == "gadget.effect"
+        })
         .map(|record| record.message.clone())
         .collect()
 }
@@ -2379,6 +2381,54 @@ fn a_tick_for_a_component_without_gadget_events_warns_with_its_timer_key() {
 }
 
 #[test]
+fn the_warning_for_a_completion_the_gadget_could_not_take_is_in_the_thread_of_its_request() {
+    let rig = target_rig("minimal-gadget", true);
+    let events = [
+        Queued {
+            event: Event::Completed(7),
+            stamp: None,
+        },
+        Queued {
+            event: Event::Completed(8),
+            stamp: None,
+        },
+    ];
+
+    rig.target.settle(&events, &Err("it trapped".to_owned()));
+
+    let warned: Vec<_> = rig
+        .collector
+        .records()
+        .into_iter()
+        .filter(|record| record.target == "gadget.lane")
+        .collect();
+    assert_eq!(warned.len(), 1, "{warned:?}");
+    assert_eq!(warned[0].threads, [request_thread(7), request_thread(8)]);
+    assert!(
+        !warned[0].message.contains('7') && !warned[0].message.contains('8'),
+        "{}",
+        warned[0].message
+    );
+}
+
+#[test]
+fn the_warning_for_a_failed_background_event_that_is_no_completion_is_in_no_thread() {
+    let rig = target_rig("minimal-gadget", true);
+
+    rig.target
+        .settle(&[setting_event()], &Err("it trapped".to_owned()));
+
+    let warned: Vec<_> = rig
+        .collector
+        .records()
+        .into_iter()
+        .filter(|record| record.target == "gadget.lane")
+        .collect();
+    assert_eq!(warned.len(), 1, "{warned:?}");
+    assert_eq!(warned[0].threads, []);
+}
+
+#[test]
 fn a_component_with_only_lifecycle_and_query_answers_searches_and_actions() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let bridge = enabled_bridge("query-only-gadget", tmp.path());
@@ -3529,11 +3579,14 @@ fn async_action(mode: &str) -> Queued {
     act(&serde_json::json!({ "Do": mode }).to_string())
 }
 
-/// The number a request is searched for by: the same text in the record of
-/// the call that started it (`requests=#12`) and in the one that took its
-/// completion (`events=completed #12`).
+fn request_thread(number: u64) -> torchsnap_console::ThreadKey {
+    torchsnap_console::ThreadKey::new(torchsnap_console::ThreadKind::Request, number)
+}
+
+/// The thread `request:<n>` is how a request is found: the record of the
+/// call that started it and the one that took its completion are both in it.
 #[test]
-fn a_request_is_named_on_the_record_of_the_call_that_started_it_and_by_its_completion() {
+fn a_request_is_in_a_thread_on_the_record_of_the_call_that_started_it_and_on_its_completion() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (context, collector) = collecting_console();
     let (bridge, receiver) = async_bridge_in(tmp.path(), context);
@@ -3545,21 +3598,23 @@ fn a_request_is_named_on_the_record_of_the_call_that_started_it_and_by_its_compl
         .expect("the refresh of the finished task arrives");
     assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
 
-    let started = text_field(
-        &update_taking(&collector, "{\"Do\":\"sleep-refresh\"}"),
-        "requests",
-    )
-    .expect("the call that started a request names it");
-    assert!(started.starts_with('#'), "{started}");
+    let started = update_taking(&collector, "{\"Do\":\"sleep-refresh\"}");
+    assert_eq!(started.threads.len(), 1, "{:?}", started.threads);
+    let thread = started.threads[0].clone();
+    assert_eq!(text_field(&started, "requests"), None);
     let completed = update_records(&collector)
         .into_iter()
-        .filter_map(|record| text_field(&record, "events"))
-        .any(|events| events.contains(&format!("completed {started}")));
-    assert!(completed, "a later update took `completed {started}`");
+        .find(|record| {
+            text_field(record, "events").is_some_and(|events| events.contains("completed"))
+        })
+        .expect("a later update took the completion");
+    assert_eq!(completed.threads, [thread]);
+    let events = text_field(&completed, "events").expect("the update lists its events");
+    assert!(!events.contains('#'), "{events}");
 }
 
 #[test]
-fn two_requests_started_in_one_call_are_both_named_in_order() {
+fn two_requests_started_in_one_call_are_two_threads_of_its_record_in_order() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (context, collector) = collecting_console();
     let (bridge, _receiver) = async_bridge_in(tmp.path(), context);
@@ -3568,21 +3623,17 @@ fn two_requests_started_in_one_call_are_both_named_in_order() {
     lane.enqueue(async_action("sleeps:2"));
     assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
 
-    let requests = text_field(
-        &update_taking(&collector, "{\"Do\":\"sleeps:2\"}"),
-        "requests",
-    )
-    .expect("the call names its requests");
-    let numbers: Vec<u64> = requests
-        .split(", ")
-        .map(|number| number.trim_start_matches('#').parse().expect("a number"))
-        .collect();
-    assert_eq!(numbers.len(), 2, "{requests}");
-    assert_eq!(numbers[1], numbers[0] + 1, "{requests}");
+    let record = update_taking(&collector, "{\"Do\":\"sleeps:2\"}");
+    let [first, second] = record.threads.as_slice() else {
+        panic!("expected two threads, got {:?}", record.threads);
+    };
+    let number: u64 = first.id.parse().expect("a request number");
+    assert_eq!(*first, request_thread(number));
+    assert_eq!(*second, request_thread(number + 1));
 }
 
 #[test]
-fn a_call_that_starts_nothing_names_no_request_after_a_call_that_did() {
+fn a_call_that_starts_nothing_is_in_no_request_thread_after_a_call_that_did() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (context, collector) = collecting_console();
     let (bridge, _receiver) = async_bridge_in(tmp.path(), context);
@@ -3599,7 +3650,7 @@ fn a_call_that_starts_nothing_names_no_request_after_a_call_that_did() {
             text_field(record, "events").is_some_and(|text| text.contains("setting theme"))
         })
         .expect("the setting change wrote its record");
-    assert_eq!(text_field(&later, "requests"), None);
+    assert_eq!(later.threads, []);
 }
 
 #[test]
@@ -4358,7 +4409,9 @@ fn a_late_action_answer_shows_its_line_and_drops_what_needs_its_caller() {
     let lane_warnings: Vec<String> = collector
         .records()
         .into_iter()
-        .filter(|record| record.target == "gadget.lane" && record.level == Level::Warn)
+        .filter(|record| {
+            record.target == "gadget.lane" && record.level == torchsnap_console::Level::Warn
+        })
         .map(|record| record.message.clone())
         .collect();
     assert!(
@@ -5730,7 +5783,9 @@ fn a_rolled_back_transaction_leaves_a_warning_about_the_gadget() {
     let warnings: Vec<_> = collector
         .records()
         .into_iter()
-        .filter(|record| record.level == Level::Warn && record.target == "gadget.cap.sql")
+        .filter(|record| {
+            record.level == torchsnap_console::Level::Warn && record.target == "gadget.cap.sql"
+        })
         .map(|record| (record.gadget.clone(), record.message.clone()))
         .collect();
     assert_eq!(
@@ -7211,11 +7266,7 @@ fn a_dropped_completion_cancels_its_request() {
     let id = rig
         .table
         .start(
-            Work {
-                kind: Kind::Sleep,
-                future: Box::pin(std::future::pending::<Outcome>()),
-                stop: Stop::Drop,
-            },
+            Work::new(Kind::Sleep, std::future::pending::<Outcome>(), Stop::Drop),
             None,
             RequestOwner::Gadget,
         )

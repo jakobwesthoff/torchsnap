@@ -65,14 +65,14 @@ impl Host for GadgetState {
     fn start_sleep(&mut self, duration_ms: u32) -> Result<RequestId, StartError> {
         let (table, owner) = self.table_for_start()?;
         let wait = Duration::from_millis(u64::from(duration_ms.max(MIN_SLEEP_MS)));
-        let work = Work {
-            kind: Kind::Sleep,
-            future: Box::pin(async move {
+        let work = Work::new(
+            Kind::Sleep,
+            async move {
                 tokio::time::sleep(wait).await;
                 Outcome::Slept
-            }),
-            stop: Stop::Drop,
-        };
+            },
+            Stop::Drop,
+        );
         self.start_request(&table, work, owner)
     }
 

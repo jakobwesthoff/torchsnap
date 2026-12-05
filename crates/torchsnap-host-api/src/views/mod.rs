@@ -144,7 +144,8 @@ impl QueuedEvent {
 
 /// The text of an event in the console's `events` field: its kind word and
 /// its identifying part, as the view got them. The kinds that a gadget's
-/// own lane also knows read the same there.
+/// own lane also knows read the same there. A completion's request is the
+/// thread `request:<id>` of the record, not part of the text.
 impl std::fmt::Display for QueuedEvent {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -159,7 +160,7 @@ impl std::fmt::Display for QueuedEvent {
                 write!(f, "setting {key}={value}")
             }
             QueuedEvent::Ui(UiEvent::Message(text)) => write!(f, "message {text}"),
-            QueuedEvent::Completed(id) => write!(f, "completed #{id}"),
+            QueuedEvent::Completed(_) => f.write_str("completed"),
             QueuedEvent::TaskDone(id) => write!(f, "task #{id}"),
         }
     }

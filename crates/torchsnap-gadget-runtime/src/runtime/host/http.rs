@@ -57,13 +57,11 @@ impl Host for GadgetState {
             Ok(future) => future,
             Err(error) => return Err(start_error(&error)),
         };
-        let work = Work {
-            kind: Kind::Http,
-            future: Box::pin(async move {
-                Outcome::Http(future.await.map(Into::into).map_err(HttpError::from))
-            }),
-            stop: Stop::Drop,
-        };
+        let work = Work::new(
+            Kind::Http,
+            async move { Outcome::Http(future.await.map(Into::into).map_err(HttpError::from)) },
+            Stop::Drop,
+        );
         self.start_request(&table, work, owner)
     }
 

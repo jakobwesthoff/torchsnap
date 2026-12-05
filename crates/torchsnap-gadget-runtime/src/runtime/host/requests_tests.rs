@@ -15,7 +15,7 @@ use crate::bindings::torchsnap::host::http::{
 use crate::runtime::clock::FakeClock;
 use crate::runtime::requests::RequestAccess;
 use torchsnap_caps::{CommandCap, HttpCap};
-use torchsnap_console::{Collector, FileRecord, Level};
+use torchsnap_console::{Collector, FileRecord, Level, ThreadKey, ThreadKind};
 use torchsnap_gadget_source::argv_matcher::{CompiledArgvConstraint, CompiledCommandRule};
 
 /// A state allowed to start requests whose console is off and whose
@@ -259,11 +259,7 @@ async fn a_start_past_the_network_cap_arrives_as_busy_with_the_caps_text() {
     let table = state.requests.clone().expect("the state has a table");
     // 4 run and 32 wait; none of them ever finishes.
     for n in 0..36 {
-        let work = Work {
-            kind: Kind::Http,
-            future: Box::pin(std::future::pending()),
-            stop: Stop::Drop,
-        };
+        let work = Work::new(Kind::Http, std::future::pending(), Stop::Drop);
         table
             .start(work, None, RequestOwner::Gadget)
             .unwrap_or_else(|refusal| panic!("request {n} is refused: {refusal}"));
@@ -351,6 +347,58 @@ async fn a_start_refusal_arrives_typed_when_the_gadget_is_turning_off() {
         matches!(&error, StartError::Busy(text) if text == "the gadget is being turned off"),
         "{error:?}"
     );
+}
+
+// ----- the thread of a request -----
+
+/// Polls until the console holds the audit record of a command that ran,
+/// which the command's own task writes some time after the start.
+async fn command_audit_records(collector: &Collector) -> Vec<Arc<torchsnap_console::Record>> {
+    for _ in 0..400 {
+        let found: Vec<_> = collector
+            .records()
+            .into_iter()
+            .filter(|record| record.target == COMMAND_TARGET)
+            .collect();
+        if !found.is_empty() {
+            return found;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("no audit record of the command arrived");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_audit_record_of_a_command_that_ran_is_in_the_thread_of_its_request() {
+    let collector = Collector::new(true);
+    let (mut state, _) = state_with_file_mirror(&collector);
+
+    let id = CommandHost::start(&mut state, "/bin/echo".into(), echo_options(&["hi"]))
+        .expect("the rule accepts it");
+
+    let records = command_audit_records(&collector).await;
+    assert_eq!(records.len(), 1);
+    assert_eq!(
+        records[0].threads,
+        [ThreadKey::new(ThreadKind::Request, id)]
+    );
+}
+
+#[test]
+fn the_audit_record_of_a_command_the_rules_refuse_is_in_no_thread() {
+    let collector = Collector::new(true);
+    let (mut state, _) = state_with_file_mirror(&collector);
+
+    CommandHost::start(&mut state, "/bin/cat".into(), echo_options(&[]))
+        .expect_err("no rule names /bin/cat");
+
+    let records: Vec<_> = collector
+        .records()
+        .into_iter()
+        .filter(|record| record.target == COMMAND_TARGET)
+        .collect();
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].threads, []);
 }
 
 // ----- taking what a start began -----
@@ -442,11 +490,11 @@ async fn a_fetch_outcome_is_taken_by_take_fetch_and_by_no_other_take() {
     };
     let id = table
         .start(
-            Work {
-                kind: Kind::Metadata,
-                future: Box::pin(async { Outcome::Metadata(Ok(WitLookup::Unreachable)) }),
-                stop: Stop::RunsOn,
-            },
+            Work::new(
+                Kind::Metadata,
+                async { Outcome::Metadata(Ok(WitLookup::Unreachable)) },
+                Stop::RunsOn,
+            ),
             None,
             RequestOwner::Gadget,
         )
@@ -564,14 +612,14 @@ async fn a_foreign_request_id_behaves_like_a_made_up_one() {
     };
     let foreign = other
         .start(
-            Work {
-                kind: Kind::Sleep,
-                future: Box::pin(async {
+            Work::new(
+                Kind::Sleep,
+                async {
                     tokio::time::sleep(Duration::from_secs(60)).await;
                     Outcome::Slept
-                }),
-                stop: Stop::Drop,
-            },
+                },
+                Stop::Drop,
+            ),
             None,
             RequestOwner::Gadget,
         )

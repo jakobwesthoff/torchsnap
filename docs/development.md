@@ -351,8 +351,9 @@ writes records follows these points.
   to `[A-Za-z0-9_.-]` and a record shows every field.
 - A host import that starts a request goes through
   `GadgetState::start_request`. It notes the id, and the record of the
-  guest call that started it gets the field `requests=#<id>`, which a
-  later `completed #<id>` in a `gadget.update` record names again.
+  guest call that started it is put into the thread `request:<id>`. So
+  are the update call that takes the completion and the audit record of a
+  command, which `Work::with_id` builds from the id the table mints.
 - A record can be in threads (ADR 0120): the records of one thing across
   calls, such as a request or an install, where an operation is one call.
   Code that knows the console writes through `Log::with_thread(key)` or

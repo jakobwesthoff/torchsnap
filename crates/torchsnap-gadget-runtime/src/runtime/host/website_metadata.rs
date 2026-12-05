@@ -70,18 +70,18 @@ impl bindings::torchsnap::host::website_metadata::Host for GadgetState {
                 return Err(StartError::InvalidArgument(error.to_string()));
             }
         };
-        let work = Work {
-            kind: Kind::Metadata,
-            future: Box::pin(async move {
+        let work = Work::new(
+            Kind::Metadata,
+            async move {
                 Outcome::Metadata(
                     future
                         .await
                         .map(bindings::torchsnap::host::website_metadata::LookupResult::from)
                         .map_err(WitError::from),
                 )
-            }),
-            stop: Stop::RunsOn,
-        };
+            },
+            Stop::RunsOn,
+        );
         self.start_request(&table, work, owner)
     }
 

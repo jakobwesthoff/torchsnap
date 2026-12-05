@@ -74,8 +74,8 @@ pub enum Event {
 }
 
 /// The text of an event in the console's `events` field: its kind word and
-/// its identifying part, as the gadget got them. A completion names the
-/// request by its id.
+/// its identifying part, as the gadget got them. A completion's request is
+/// the thread `request:<id>` of the record, not part of the text.
 impl std::fmt::Display for Event {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -84,7 +84,7 @@ impl std::fmt::Display for Event {
             Event::Setting { key, value } => write!(f, "setting {key}={value}"),
             Event::Shortcut(id) => write!(f, "shortcut {id}"),
             Event::Scheduled(id) => write!(f, "scheduled {id}"),
-            Event::Completed(id) => write!(f, "completed #{id}"),
+            Event::Completed(_) => f.write_str("completed"),
             Event::Tick(id) => write!(f, "tick {id}"),
         }
     }

@@ -77,8 +77,9 @@ stays a later step
 
 ## Consequences
 
-- No producer sets a thread yet. The console shows and filters threads from
-  records of tests only until producers attach them.
+- Gadget requests set the thread `request:<n>`. The other producers do not
+  set a thread yet, and the console shows and filters their threads from
+  records of tests only until they attach them.
 - Adding a kind touches `ThreadKind` only, and the console, the log file and
   the filter take it unchanged.
 - A record with many threads has a long line of fields. The row shows

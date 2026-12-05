@@ -19,7 +19,7 @@ use torchsnap_caps::{CommandCapError, CommandOptions, CommandResult};
 use torchsnap_console::{Level, Log, Value};
 
 use super::super::GadgetState;
-use super::super::requests::{Kind, Outcome, Stop, Work};
+use super::super::requests::{Kind, Outcome, Stop, Work, request_thread};
 
 // =========================================================
 // From impls: WIT → Cap (inputs)
@@ -143,9 +143,11 @@ impl Host for GadgetState {
                 return Err(refused);
             }
         };
-        let work = Work {
-            kind: Kind::Command,
-            future: Box::pin(async move {
+        let work = Work::with_id(
+            Kind::Command,
+            move |request| async move {
+                // The refusal above has no request and so no thread.
+                let console = console.with_thread(request_thread(request));
                 let outcome = future.await;
                 let chain = outcome.as_ref().err().map(CommandCapError::log_text);
                 let output_incomplete = outcome.as_ref().is_ok_and(|done| done.output_incomplete);
@@ -165,9 +167,9 @@ impl Host for GadgetState {
                     began,
                 );
                 Outcome::Command(wit)
-            }),
-            stop: Stop::Kill(kill),
-        };
+            },
+            Stop::Kill(kill),
+        );
         self.start_request(&table, work, owner)
     }
 

@@ -647,6 +647,50 @@ fn an_operation_dropped_without_an_end_still_writes_its_threads() {
 }
 
 #[test]
+fn an_operation_joins_a_thread_through_a_shared_reference_and_a_repeat_counts_once() {
+    let collector = on();
+    let op = collector.log().with_thread(request(12)).op("gadget.update");
+    let borrowed = &op;
+
+    borrowed.add_thread(session(3));
+    borrowed.add_thread(request(13));
+    borrowed.add_thread(session(3));
+    borrowed.add_thread(request(12));
+    op.finish("done");
+
+    assert_eq!(
+        last(&collector).threads,
+        [request(12), session(3), request(13)]
+    );
+}
+
+#[test]
+fn a_thread_added_to_an_operation_reaches_the_file_when_the_console_is_off() {
+    let (collector, seen) = file_mirrored(false);
+    let op = collector.log().op("gadget.update");
+
+    op.add_thread(request(12));
+    op.fail("failed", &"why");
+
+    let fields = written(&seen)[0].fields.clone();
+    assert!(
+        fields.contains(&("thread".to_owned(), "request:12".to_owned())),
+        "{fields:?}"
+    );
+}
+
+#[test]
+fn a_thread_added_to_an_operation_is_written_when_it_is_dropped_without_an_end() {
+    let collector = on();
+    let op = collector.log().op("gadget.update");
+
+    op.add_thread(request(12));
+    drop(op);
+
+    assert_eq!(last(&collector).threads, [request(12)]);
+}
+
+#[test]
 fn the_threads_of_a_record_reach_the_file_as_one_field_after_the_others() {
     let (collector, seen) = file_mirrored(true);
     let log = collector

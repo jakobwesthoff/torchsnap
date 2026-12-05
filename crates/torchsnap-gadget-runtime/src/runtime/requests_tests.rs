@@ -96,13 +96,13 @@ fn gated(kind: Kind, stop: Stop) -> (Work, Probe) {
     let (started_tx, started) = mpsc::channel();
     let (ended_tx, ended) = mpsc::channel();
     let (release, released) = oneshot::channel();
-    let future = Box::pin(async move {
+    let future = async move {
         let _end = EndGuard(ended_tx);
         started_tx.send(()).expect("the test listens");
         released.await.expect("the test lets the work finish")
-    });
+    };
     (
-        Work { kind, future, stop },
+        Work::new(kind, future, stop),
         Probe {
             started,
             ended,
@@ -121,9 +121,12 @@ fn gated_reporting(
     let (mut work, probe) = gated(kind, stop);
     let inner = work.future;
     let started = started.clone();
-    work.future = Box::pin(async move {
-        started.send(number).expect("the test listens");
-        inner.await
+    work.future = Box::new(move |id| {
+        let inner = inner(id);
+        Box::pin(async move {
+            started.send(number).expect("the test listens");
+            inner.await
+        })
     });
     (work, probe)
 }
@@ -135,20 +138,16 @@ fn killable_command() -> (Work, Probe) {
     let (ended_tx, ended) = mpsc::channel();
     let (release, released) = oneshot::channel::<Outcome>();
     let (kill, killed) = oneshot::channel();
-    let future = Box::pin(async move {
+    let future = async move {
         let _end = EndGuard(ended_tx);
         started_tx.send(()).expect("the test listens");
         tokio::select! {
             outcome = released => outcome.expect("the test lets the work finish"),
             _ = killed => Outcome::Command(Err(CommandError::SpawnFailed("killed".into()))),
         }
-    });
+    };
     (
-        Work {
-            kind: Kind::Command,
-            future,
-            stop: Stop::Kill(kill),
-        },
+        Work::new(Kind::Command, future, Stop::Kill(kill)),
         Probe {
             started,
             ended,
@@ -158,11 +157,7 @@ fn killable_command() -> (Work, Probe) {
 }
 
 fn immediate(kind: Kind, outcome: Outcome) -> Work {
-    Work {
-        kind,
-        future: Box::pin(async move { outcome }),
-        stop: Stop::Drop,
-    }
+    Work::new(kind, async move { outcome }, Stop::Drop)
 }
 
 fn pending_lookup() -> Outcome {
@@ -226,6 +221,55 @@ async fn ids_start_at_one() {
     );
 
     assert_eq!((first, second), (Ok(1), Ok(2)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn work_built_from_its_id_gets_the_id_the_table_mints() {
+    let h = harness();
+    let (told, heard) = mpsc::channel();
+    let work = Work::with_id(
+        Kind::Sleep,
+        move |id| {
+            told.send(id).expect("the test listens");
+            async { Outcome::Slept }
+        },
+        Stop::Drop,
+    );
+
+    h.table
+        .start(
+            immediate(Kind::Sleep, Outcome::Slept),
+            None,
+            RequestOwner::Gadget,
+        )
+        .expect("starts");
+    let minted = h
+        .table
+        .start(work, None, RequestOwner::Gadget)
+        .expect("starts");
+
+    assert_eq!(minted, 2);
+    assert_eq!(heard.recv_timeout(WAIT_TIMEOUT), Ok(minted));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn work_the_table_refuses_is_never_built() {
+    let h = harness();
+    h.table.cancel_all();
+    let (told, heard) = mpsc::channel();
+    let work = Work::with_id(
+        Kind::Sleep,
+        move |id| {
+            told.send(id).expect("the test listens");
+            async { Outcome::Slept }
+        },
+        Stop::Drop,
+    );
+
+    let refused = h.table.start(work, None, RequestOwner::Gadget);
+
+    assert_eq!(refused, Err(StartRefusal::TurningOff));
+    assert!(heard.try_recv().is_err(), "the table built refused work");
 }
 
 #[tokio::test(flavor = "multi_thread")]

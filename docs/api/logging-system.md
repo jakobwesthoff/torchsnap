@@ -334,22 +334,25 @@ word and its identifying part, written as it arrived and not redacted:
 | Setting of the gadget changed | `setting <key>=<value>` |
 | Shortcut | `shortcut <id>` |
 | Scheduled task | `scheduled <id>` |
-| Finished request | `completed #<request id>` |
+| Finished request | `completed` |
 | Timer | `tick <id>` |
 
 For example: `action open:42, setting manual_token=abc, tick refresh,
-completed #12`. A value that holds `, ` reads like the start of another
+completed`. A value that holds `, ` reads like the start of another
 event, which the kind words tell apart. The text is escaped and cut like
 every other field. The `gadget.ui.update` record of a view lists its events
 the same way, with `query <text>`, `selection <key>` (or `selection none`),
 `message <text>` and `task #<id>` besides.
 
-A call that started requests (an HTTP request, a command, a website lookup
-or a sleep) names them in the field `requests` of its own record, in the
-order it started them, for example `requests=#12, #13`. A later
-`completed #12` in the `events` field of the update that takes the outcome
-carries the same number, so a search for `#12` finds both records. A call
-that started none has no `requests` field.
+Every record about a request of the gadget (an HTTP request, a command, a
+website lookup or a sleep) is in the thread `request:<n>`, `<n>` being the
+request's number: the record of the call that started it, the audit record
+of a command that ran (`gadget.cap.command`), and the record of the update
+that takes the completion. A call that started several requests is in one
+thread per request, and so is an update that takes several completions. A
+`completed` in the `events` field does not repeat the number, so the threads
+of the record say which requests finished. Filter by `request:12` to see
+them all. A start that the host refuses has no number and no thread.
 
 ---
 

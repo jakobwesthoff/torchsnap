@@ -154,6 +154,7 @@ impl Log {
                     ..Cold::default()
                 }),
                 watched: self.collector.watch_inert_for_file(target, self.gadget()),
+                later_threads: Mutex::default(),
                 ended: false,
             };
         }
@@ -169,6 +170,7 @@ impl Log {
             }),
             cold: Mutex::new(Cold::default()),
             watched: None,
+            later_threads: Mutex::default(),
             ended: false,
         }
     }
@@ -279,6 +281,9 @@ pub struct Operation {
     cold: Mutex<Cold>,
     /// The id under which an inert operation is watched for the log file.
     watched: Option<OpId>,
+    /// Threads added by [`Operation::add_thread`], joined to the handle's
+    /// when the end record is written.
+    later_threads: Mutex<Vec<ThreadKey>>,
     ended: bool,
 }
 
@@ -294,6 +299,23 @@ impl Operation {
     pub fn with_thread(mut self, key: ThreadKey) -> Self {
         self.log = self.log.with_thread(key);
         self
+    }
+
+    /// The operation's end record is also in this thread, for a thread
+    /// that is known only while the operation runs. Added through a shared
+    /// reference, like [`field`](Self::field), so a call that borrows the
+    /// operation can still name what it started. A repeat counts once.
+    pub fn add_thread(&self, key: ThreadKey) {
+        let mut later = self.later_threads();
+        if !later.contains(&key) {
+            later.push(key);
+        }
+    }
+
+    fn later_threads(&self) -> std::sync::MutexGuard<'_, Vec<ThreadKey>> {
+        self.later_threads
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     /// A handle that stamps this operation's id on its records.
@@ -405,6 +427,10 @@ impl Operation {
     /// and the file. An inert one writes to the file only.
     fn write_end(&mut self, level: Level, message: String) {
         self.ended = true;
+        let later = std::mem::take(&mut *self.later_threads());
+        for key in later {
+            self.log = self.log.with_thread(key);
+        }
         // Before the end line, so the watchdog cannot report a call that
         // has already ended.
         self.unwatch();

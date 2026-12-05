@@ -36,6 +36,12 @@ use torchsnap_host_api::views::SessionId;
 
 pub(crate) type RequestId = u64;
 
+/// The console thread of a request: every record about the request is in it,
+/// whichever call writes the record.
+pub(crate) fn request_thread(id: RequestId) -> torchsnap_console::ThreadKey {
+    torchsnap_console::ThreadKey::new(torchsnap_console::ThreadKind::Request, id)
+}
+
 /// Who a request belongs to. Requests are looked up by id only: the
 /// gadget is one trust domain, and its executor is shared by all owners.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -85,10 +91,48 @@ pub(crate) enum Stop {
     RunsOn,
 }
 
+/// The future of a request, made once the table has minted the request's
+/// id.
+pub(crate) type Job =
+    Box<dyn FnOnce(RequestId) -> Pin<Box<dyn Future<Output = Outcome> + Send>> + Send>;
+
 pub(crate) struct Work {
     pub(crate) kind: Kind,
-    pub(crate) future: Pin<Box<dyn Future<Output = Outcome> + Send>>,
+    pub(crate) future: Job,
     pub(crate) stop: Stop,
+}
+
+impl Work {
+    /// Work that does not need to know its request's number.
+    pub(crate) fn new(
+        kind: Kind,
+        future: impl Future<Output = Outcome> + Send + 'static,
+        stop: Stop,
+    ) -> Self {
+        Self {
+            kind,
+            future: Box::new(move |_| Box::pin(future)),
+            stop,
+        }
+    }
+
+    /// Work that writes records of its own and puts them in the thread of
+    /// its request, so it is built from the id the table mints. A start the
+    /// table refuses never calls `build`.
+    pub(crate) fn with_id<F>(
+        kind: Kind,
+        build: impl FnOnce(RequestId) -> F + Send + 'static,
+        stop: Stop,
+    ) -> Self
+    where
+        F: Future<Output = Outcome> + Send + 'static,
+    {
+        Self {
+            kind,
+            future: Box::new(move |id| Box::pin(build(id))),
+            stop,
+        }
+    }
 }
 
 /// A request that finished, for the lane.
@@ -250,7 +294,11 @@ impl RequestTable {
         stamp: Option<Stamp>,
         owner: RequestOwner,
     ) -> Result<RequestId, StartRefusal> {
-        let Work { kind, future, stop } = work;
+        let Work {
+            kind,
+            future: build,
+            stop,
+        } = work;
         let ends_by_drop = matches!(stop, Stop::Drop);
         let (cancel, cancelled) = watch::channel(false);
 
@@ -285,6 +333,7 @@ impl RequestTable {
             id
         };
 
+        let future = build(id);
         torchsnap_base::runtime::spawn(run(
             Arc::clone(&self.shared),
             id,

@@ -17,7 +17,10 @@ fn a_warning_names_each_background_event_by_its_kind_and_identity() {
         }),
         Some("setting \"theme\"".to_owned())
     );
-    assert_eq!(label(Event::Completed(7)), Some("request 7".to_owned()));
+    assert_eq!(
+        label(Event::Completed(7)),
+        Some("completion of a request".to_owned())
+    );
     assert_eq!(
         label(Event::Tick("fast".into())),
         Some("timer \"fast\"".to_owned())

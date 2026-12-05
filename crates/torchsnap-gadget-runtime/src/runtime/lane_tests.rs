@@ -3350,7 +3350,7 @@ fn each_kind_of_event_is_written_as_its_kind_and_its_identifying_part() {
         text(Event::Scheduled("nightly".into())),
         "scheduled nightly"
     );
-    assert_eq!(text(Event::Completed(12)), "completed #12");
+    assert_eq!(text(Event::Completed(12)), "completed");
     assert_eq!(text(Event::Tick("refresh".into())), "tick refresh");
 }
 

@@ -30,7 +30,7 @@ use super::runtime::clock::Clock;
 use super::runtime::lane::{
     Event, GadgetLane, LaneTarget, Queued, TimerCancel, Timers, call_stamp,
 };
-use super::runtime::requests::{Completion, RequestId, RequestOwner, RequestTable};
+use super::runtime::requests::{Completion, RequestId, RequestOwner, RequestTable, request_thread};
 use super::timer_set::{Fire, TimerSet};
 use super::ui_tree::convert_view;
 use torchsnap_gadget_ui::wire::TreeJson;
@@ -204,8 +204,17 @@ impl GuestTarget {
         }
         let name = self.instance.gadget_name();
         let described = described.join(", ");
+        // The warning is one of the records of each request whose
+        // completion the gadget could not take.
+        let console = events
+            .iter()
+            .filter_map(|queued| match queued.event {
+                Event::Completed(id) => Some(request_thread(id)),
+                _ => None,
+            })
+            .fold(self.console.clone(), |log, thread| log.with_thread(thread));
         torchsnap_console::record!(
-            self.console,
+            console,
             Warn,
             "gadget.lane",
             error = message;
@@ -402,7 +411,7 @@ fn background_label(event: &Event) -> Option<String> {
         Event::Action(_) | Event::SettingsAction(_) | Event::Shortcut(_) => None,
         Event::Scheduled(_) => None,
         Event::Setting { key, .. } => Some(format!("setting \"{key}\"")),
-        Event::Completed(id) => Some(format!("request {id:?}")),
+        Event::Completed(_) => Some("completion of a request".to_owned()),
         Event::Tick(key) => Some(format!("timer \"{key}\"")),
     }
 }

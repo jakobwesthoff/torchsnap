@@ -17,7 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   then by each next one. The line of a copied record and a line of
   `torchsnap.log` carry `thread=request:12,session:3`. Code that uses the
   `log` crate sets threads with `log::warn!(thread = "install:abc"; "...")`.
-  No part of Torchsnap puts a record into a thread yet.
+  The records of a gadget's request are in the thread `request:<n>`:
+  the call that started it, the finished command's `gadget.cap.command`
+  record and the update that took its completion. No other part of Torchsnap
+  puts a record into a thread yet.
 
 - Settings, Developer, has a log level "off". It writes nothing to the log
   file and does not create it; a file that exists stays. Switching the level
@@ -661,10 +664,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it is given, where it was 4 points narrower.
 - The developer console's `gadget.update` record lists the events the
   gadget took, for example `action open:42, setting manual_token=abc, tick
-  refresh, completed #12`, and the `gadget.ui.update` record of a view does
-  the same. Commands and setting values appear as written. The record of a
-  call that starts requests names them, for example `requests=#12, #13`, so
-  a `completed #12` can be traced to the call that started it.
+  refresh, completed`, and the `gadget.ui.update` record of a view does
+  the same. Commands and setting values appear as written.
 - The developer console and the log file no longer remove the userinfo,
   query and fragment of URLs, and the log file no longer replaces the
   values of the fields `query`, `command` and `argv` with `<hidden>`.
