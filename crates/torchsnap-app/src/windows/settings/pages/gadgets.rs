@@ -15,11 +15,15 @@
 
 use std::collections::HashMap;
 use torchsnap_ui::flex::{h_flex, v_flex};
+use torchsnap_ui::layout::permission_list::{
+    PermissionEntry as UiEntry, PermissionGroup as UiGroup, PermissionLine as UiLine,
+    PermissionList,
+};
 use torchsnap_ui::text::label::{Label, LabelTone, StepStyled, TextStep};
 
 use gpui::{
-    AnyElement, App, Context, ElementId, Entity, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, SharedString, StatefulInteractiveElement, Styled, Text, Window, div, px,
+    AnyElement, App, Context, ElementId, Entity, InteractiveElement, IntoElement, ParentElement,
+    SharedString, StatefulInteractiveElement, Styled, Text, Window, div, px,
 };
 use serde_json::json;
 use torchsnap_core::gadget_source::source::GadgetSourceKind;
@@ -489,7 +493,7 @@ fn render_row(
         );
     }
     if row.loaded {
-        text = text.child(permission_line(row, cx));
+        text = text.child(permission_line(row));
     }
 
     let switch = {
@@ -623,7 +627,7 @@ fn trailing_control(row: &GadgetRow, installs: Option<&Entity<InstallModel>>) ->
 
 /// The quiet line under a gadget that opens into its grouped
 /// permissions.
-fn permission_line(row: &GadgetRow, cx: &App) -> AnyElement {
+fn permission_line(row: &GadgetRow) -> AnyElement {
     let groups = group_permissions(&row.permissions, &[], Platform::current());
     let quiet = |text: &'static str| {
         row_label(&row.id, "permissions", text, TextStep::Xs, LabelTone::Muted)
@@ -639,7 +643,7 @@ fn permission_line(row: &GadgetRow, cx: &App) -> AnyElement {
                 label.push_str(" · broad access");
             }
             Disclosure::new(SharedString::from(format!("permissions-{}", row.id)), label)
-                .child(permission_list(&row.id, &groups, cx))
+                .child(permission_list(&row.id, &groups))
                 .into_any_element()
         }
     }
@@ -647,53 +651,38 @@ fn permission_line(row: &GadgetRow, cx: &App) -> AnyElement {
 
 /// The grants of each group, one line each, with the lines of a grant
 /// (folder, variables, limits) under it.
-fn permission_list(row_id: &str, groups: &[PermissionGroup], cx: &App) -> AnyElement {
-    let palette = theme::palette(cx);
-    let mut list = v_flex().gap(px(8.)).pl(px(16.)).pb(px(4.));
-    for (group_index, group) in groups.iter().enumerate() {
-        let mut block = v_flex().child(
-            div()
-                .text_step(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(palette.text_secondary)
-                .child(row_text(
-                    row_id,
-                    format!("group-{group_index}"),
-                    group.title,
-                )),
-        );
-        for (entry_index, entry) in group.entries.iter().enumerate() {
-            block = block.child(
-                div()
-                    .text_step(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
-                    .text_color(palette.text_muted)
-                    .child(row_text(
-                        row_id,
-                        format!("group-{group_index}-entry-{entry_index}"),
-                        entry.text.clone(),
-                    )),
-            );
-            for (line_index, line) in entry.lines.iter().enumerate() {
-                let selector = format!(
-                    "gadget-permission-line-{row_id}-{group_index}-{entry_index}-{line_index}"
-                );
-                block = block.child(
-                    div()
-                        .pl(px(12.))
-                        .text_step(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
-                        .text_color(palette.text_muted)
-                        .debug_selector(move || selector.clone())
-                        .child(row_text(
-                            row_id,
-                            format!("group-{group_index}-entry-{entry_index}-line-{line_index}"),
-                            line.text.clone(),
-                        )),
-                );
-            }
-        }
-        list = list.child(block);
-    }
-    list.into_any_element()
+fn permission_list(row_id: &str, groups: &[PermissionGroup]) -> AnyElement {
+    let groups = groups
+        .iter()
+        .map(|group| {
+            let entries = group
+                .entries
+                .iter()
+                .map(|entry| UiEntry {
+                    lines: entry
+                        .lines
+                        .iter()
+                        .map(|line| UiLine::new(line.text.clone()))
+                        .collect(),
+                    ..UiEntry::new(entry.text.clone())
+                })
+                .collect();
+            UiGroup::new(group.title, entries)
+        })
+        .collect();
+    let owner = row_owner(row_id);
+    v_flex()
+        .pl(px(16.))
+        .pb(px(4.))
+        .child(
+            PermissionList::new(
+                SharedString::from(format!("permission-list-{row_id}")),
+                groups,
+            )
+            .node_ids(move |_, part| (owner.clone(), SharedString::from(part.to_owned())).into())
+            .line_selector(format!("gadget-permission-line-{row_id}")),
+        )
+        .into_any_element()
 }
 
 /// The card under a row whose gadget failed to start, with Retry. While

@@ -5,22 +5,25 @@
 //! The install review as a modal over the settings window.
 
 use std::cell::Cell;
+use std::rc::Rc;
 use torchsnap_ui::flex::{h_flex, v_flex};
 use torchsnap_ui::text::label::{StepStyled, TextStep};
 
 use gpui::{
     AnyElement, App, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled, Text, div, px, svg,
+    SharedString, StatefulInteractiveElement, Styled, Text, div, px,
 };
 use torchsnap_install::permission_groups::{EntryTag, GroupEntry, PermissionGroup};
 use torchsnap_install::review::Change;
 use torchsnap_ui::a11y::{Accessible, Role};
-use torchsnap_ui::a11y_text;
+use torchsnap_ui::controls::Tone;
 use torchsnap_ui::controls::button::{Button, ButtonVariant};
 use torchsnap_ui::controls::copy_button::CopyButton;
-use torchsnap_ui::controls::disclosure::Disclosure;
-use torchsnap_ui::controls::tag::Tag;
 use torchsnap_ui::focus_ring::REACH;
+use torchsnap_ui::layout::permission_list::{
+    Node, OtherSystems, PermissionEntry as UiEntry, PermissionGroup as UiGroup,
+    PermissionLine as UiLine, PermissionList, PermissionTag,
+};
 use torchsnap_ui::overlay::modal::Modal;
 use torchsnap_ui::prelude::*;
 use torchsnap_ui::theme;
@@ -31,11 +34,12 @@ use crate::install;
 /// Hands out the text nodes of one review. The review has far more
 /// strings than a fixed name could tell apart, so each gets the next
 /// number below the request's id.
+#[derive(Clone)]
 struct Nodes {
     owner: ElementId,
     /// The request's text-node prefix, which ids of other parts share.
     prefix: SharedString,
-    next: Cell<usize>,
+    next: Rc<Cell<usize>>,
 }
 
 impl Nodes {
@@ -44,11 +48,11 @@ impl Nodes {
         Self {
             owner: prefix.clone().into(),
             prefix,
-            next: Cell::new(0),
+            next: Rc::new(Cell::new(0)),
         }
     }
 
-    /// An id for a [`Tag`], numbered from the same counter as the texts so
+    /// An id for a tag, numbered from the same counter as the texts so
     /// two tags with the same label never share one.
     fn tag_id(&self) -> ElementId {
         let n = self.next.get();
@@ -56,10 +60,15 @@ impl Nodes {
         SharedString::from(format!("{}-tag-{n}", self.prefix)).into()
     }
 
-    fn text(&self, string: impl Into<SharedString>) -> Text {
+    /// An id for a text, numbered from the same counter as the tags.
+    fn text_id(&self) -> ElementId {
         let n = self.next.get();
         self.next.set(n + 1);
-        a11y_text::text(&self.owner, format!("text-{n}"), string)
+        (self.owner.clone(), SharedString::from(format!("text-{n}"))).into()
+    }
+
+    fn text(&self, string: impl Into<SharedString>) -> Text {
+        Text::new(self.text_id(), string.into())
     }
 }
 
@@ -273,120 +282,78 @@ fn reviewed_block(
                 .child(nodes.text("This gadget asks for no permissions.")),
         );
     }
-    for group in &reviewed.groups {
-        column = column.child(group_block(group, reviewed.show_changes, nodes, cx));
-    }
-    column
+    let groups = reviewed
+        .groups
+        .iter()
+        .map(|group| group_view(group, reviewed.show_changes))
+        .collect();
+    let nodes = nodes.clone();
+    column.child(
+        PermissionList::new("install-review-permissions", groups)
+            .gap(12.)
+            .node_ids(move |node, _| match node {
+                Node::Text => nodes.text_id(),
+                Node::Tag => nodes.tag_id(),
+            }),
+    )
 }
 
-fn group_block(group: &PermissionGroup, show_changes: bool, nodes: &Nodes, cx: &App) -> AnyElement {
-    let palette = theme::palette(cx);
-    let icon = group
-        .icon
-        .strip_prefix("heroicons:")
-        .map_or_else(|| None, |name| Some(format!("heroicons/{name}.svg")));
-    let mut heading = h_flex().items_center().gap(px(6.)).child(
-        div()
-            .text_step(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(palette.text_secondary)
-            .child(nodes.text(group.title)),
-    );
-    if group.broad {
-        heading = heading.child(tag("Broad access", palette.warning, nodes));
+/// The review's groups in the form the permission list draws.
+fn group_view(group: &PermissionGroup, show_changes: bool) -> UiGroup {
+    let entries = |entries: &[GroupEntry]| -> Vec<UiEntry> {
+        entries
+            .iter()
+            .map(|entry| entry_view(entry, show_changes))
+            .collect()
+    };
+    UiGroup {
+        icon: group
+            .icon
+            .strip_prefix("heroicons:")
+            .map(|name| SharedString::from(format!("heroicons/{name}.svg"))),
+        note: group.note.map(SharedString::from),
+        tag: group
+            .broad
+            .then(|| PermissionTag::new("Broad access", Tone::Warning)),
+        other_systems: (!group.other_systems.is_empty()).then(|| OtherSystems {
+            label: format!("+{} for other systems", group.other_systems.len()).into(),
+            entries: entries(&group.other_systems),
+        }),
+        ..UiGroup::new(group.title, entries(&group.entries))
     }
-    let mut lines = v_flex().gap(px(2.)).min_w_0().child(heading);
-    if let Some(note) = group.note {
-        lines = lines.child(
-            div()
-                .text_step(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
-                .text_color(palette.text_muted)
-                .child(nodes.text(note)),
-        );
-    }
-    for entry in &group.entries {
-        lines = lines.child(entry_block(entry, show_changes, nodes, cx));
-    }
-    if !group.other_systems.is_empty() {
-        // Grants for paths that exist on another system only stay out of
-        // the way, but a reviewer can still read them.
-        let mut other = Disclosure::new(
-            SharedString::from(format!("other-systems-{}", group.title)),
-            format!("+{} for other systems", group.other_systems.len()),
-        );
-        for entry in &group.other_systems {
-            other = other.child(entry_block(entry, show_changes, nodes, cx));
-        }
-        lines = lines.child(other);
-    }
-    let mut row = div()
-        .id(SharedString::from(format!(
-            "permission-group-{}",
-            group.title
-        )))
-        .flex()
-        .gap(px(8.));
-    if let Some(path) = icon {
-        row = row.child(
-            svg()
-                .path(SharedString::from(path))
-                .size(px(14.))
-                .mt(px(1.))
-                .flex_none()
-                .text_color(palette.text_muted),
-        );
-    }
-    Accessible::labelled(Role::Group, group.title)
-        .apply(row.child(lines))
-        .into_any_element()
 }
 
-fn entry_block(entry: &GroupEntry, show_changes: bool, nodes: &Nodes, cx: &App) -> AnyElement {
-    let palette = theme::palette(cx);
-    let removed = entry.change == Change::Removed;
-    let line = |text: String, tags: &[EntryTag], marker: Option<&'static str>| {
-        let mut row = h_flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(4.))
-            .text_step(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
-            .text_color(palette.text_muted)
-            .child(if removed {
-                div().line_through().child(nodes.text(text))
-            } else {
-                div().child(nodes.text(text))
-            });
-        for entry_tag in tags {
-            row = row.child(tag(entry_tag.label, palette.warning, nodes));
-        }
-        if let Some(marker) = marker {
-            row = row.child(tag(marker, palette.accent, nodes));
-        }
-        row
+fn entry_view(entry: &GroupEntry, show_changes: bool) -> UiEntry {
+    let tags = |tags: &[EntryTag]| -> Vec<PermissionTag> {
+        tags.iter()
+            .map(|tag| PermissionTag::new(tag.label, Tone::Warning))
+            .collect()
     };
     let marker = match (show_changes, entry.change) {
         (true, Change::Added) => Some("New"),
         (true, Change::Removed) => Some("Removed"),
         _ => None,
     };
-    let first = match &entry.detail {
+    let text = match &entry.detail {
         Some(detail) => format!("{} {detail}", entry.text),
         None => entry.text.clone(),
     };
-    let mut block = v_flex().child(line(first, &entry.tags, marker));
-    for extra in &entry.lines {
-        block = block.child(
-            div()
-                .pl(px(12.))
-                .child(line(extra.text.clone(), &extra.tags, None)),
-        );
+    UiEntry {
+        removed: entry.change == Change::Removed,
+        tags: tags(&entry.tags)
+            .into_iter()
+            .chain(marker.map(|marker| PermissionTag::new(marker, Tone::Accent)))
+            .collect(),
+        lines: entry
+            .lines
+            .iter()
+            .map(|line| UiLine {
+                text: line.text.clone().into(),
+                tags: tags(&line.tags),
+            })
+            .collect(),
+        ..UiEntry::new(text)
     }
-    block.into_any_element()
-}
-
-/// A small label, such as "Broad access" or "New".
-fn tag(label: &'static str, color: gpui::Hsla, nodes: &Nodes) -> AnyElement {
-    Tag::filled(nodes.tag_id(), label, color).into_any_element()
 }
 
 #[cfg(test)]

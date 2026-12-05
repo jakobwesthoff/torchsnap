@@ -10,6 +10,7 @@ pub mod card;
 pub mod detail_pane;
 pub mod empty_state;
 pub mod hint_bar;
+pub mod permission_list;
 pub mod row;
 pub mod row_note;
 mod search_row;
