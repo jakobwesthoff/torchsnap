@@ -12,13 +12,15 @@
 
 use crate::commands::types::{CatalogEntry, EntryIcon, NativeOutcome};
 use crate::gadgets::system_commands::{RunCommand, SystemCommand, run_on_enter};
-use crate::platform::macos::osascript;
+use std::sync::Arc;
+
+use crate::platform::scripts::ScriptRunner;
 
 // =========================================================
 // Toggle Dark / Light Mode
 // =========================================================
 
-pub struct ToggleAppearance;
+pub struct ToggleAppearance(pub Arc<dyn ScriptRunner>);
 
 impl SystemCommand for ToggleAppearance {
     fn id(&self) -> &str {
@@ -49,7 +51,7 @@ impl SystemCommand for ToggleAppearance {
     }
 
     fn execute(&self) -> anyhow::Result<NativeOutcome> {
-        osascript::run(
+        self.0.run_script(
             r#"tell application "System Events" to tell appearance preferences to set dark mode to not dark mode"#,
         )?;
         Ok(NativeOutcome::dismiss())

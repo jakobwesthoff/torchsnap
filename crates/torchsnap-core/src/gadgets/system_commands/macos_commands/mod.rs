@@ -13,10 +13,12 @@ mod power;
 mod utilities;
 
 use std::process::Command;
+use std::sync::Arc;
 
 use anyhow::Context;
 
 use super::SystemCommand;
+use crate::platform::scripts::ScriptRunner;
 
 /// Run a system tool to completion and fail on a non-zero exit, with the
 /// tool's stderr in the error, so `execute` does not dismiss the
@@ -35,15 +37,15 @@ fn run_tool(command: &mut Command, description: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub fn system_commands() -> Vec<Box<dyn SystemCommand>> {
+pub fn system_commands(scripts: Arc<dyn ScriptRunner>) -> Vec<Box<dyn SystemCommand>> {
     vec![
         Box::new(power::LockScreen),
-        Box::new(power::Sleep),
-        Box::new(power::Restart),
-        Box::new(power::Shutdown),
-        Box::new(power::LogOut),
-        Box::new(appearance::ToggleAppearance),
-        Box::new(utilities::EmptyTrash),
+        Box::new(power::Sleep(Arc::clone(&scripts))),
+        Box::new(power::Restart(Arc::clone(&scripts))),
+        Box::new(power::Shutdown(Arc::clone(&scripts))),
+        Box::new(power::LogOut(Arc::clone(&scripts))),
+        Box::new(appearance::ToggleAppearance(Arc::clone(&scripts))),
+        Box::new(utilities::EmptyTrash(scripts)),
         Box::new(utilities::StartScreenSaver),
         Box::new(utilities::EjectDisc),
     ]

@@ -43,6 +43,8 @@ use torchsnap_core::host::{HostError, HostEvent, HostServices, OpenLimit, Shortc
 use torchsnap_core::icons::IconCache;
 use torchsnap_core::network::website_metadata::WebsiteMetadataService;
 use torchsnap_core::platform::app_discovery::{AppDiscovery, AppDiscoveryError, DiscoveredApp};
+use torchsnap_core::platform::clipboard::ClipboardPlatform;
+use torchsnap_core::platform::scripts::ScriptRunner;
 use torchsnap_core::platform::settings_discovery::{
     SettingsDiscovery, SettingsDiscoveryError, SettingsPane,
 };
@@ -61,6 +63,26 @@ impl AppDiscovery for NoDesktop {
 
     fn icon(&self, _app: &DiscoveredApp) -> Result<Option<image::DynamicImage>, AppDiscoveryError> {
         Ok(None)
+    }
+}
+
+impl ClipboardPlatform for NoDesktop {
+    fn is_sensitive(&self) -> bool {
+        false
+    }
+
+    fn is_self_written(&self) -> bool {
+        false
+    }
+
+    fn ownership_marker_type(&self) -> Option<&str> {
+        None
+    }
+}
+
+impl ScriptRunner for NoDesktop {
+    fn run_script(&self, _script: &str) -> anyhow::Result<()> {
+        anyhow::bail!("a process without a desktop runs no scripts")
     }
 }
 
@@ -340,7 +362,14 @@ fn main() -> anyhow::Result<()> {
         )),
         metadata_service,
     };
-    gadget_loader::register_builtin_gadgets(&mut host, &context, NoDesktop, NoDesktop);
+    gadget_loader::register_builtin_gadgets(
+        &mut host,
+        &context,
+        NoDesktop,
+        NoDesktop,
+        NoDesktop,
+        Arc::new(NoDesktop),
+    );
     let source_registry = gadget_source::source_registry::new_registry();
     let loaded = gadget_loader::load_wasm_gadgets(
         &mut host,

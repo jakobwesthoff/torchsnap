@@ -37,8 +37,8 @@ impl ClipboardPlatform for MarkingClipboard {
         false
     }
 
-    fn ownership_marker(&self) -> Option<ClipboardContent> {
-        Some(ClipboardContent::Other("test.marker".into(), vec![1]))
+    fn ownership_marker_type(&self) -> Option<&str> {
+        Some("test.marker")
     }
 }
 
@@ -53,7 +53,7 @@ impl ClipboardPlatform for QuietClipboard {
         false
     }
 
-    fn ownership_marker(&self) -> Option<ClipboardContent> {
+    fn ownership_marker_type(&self) -> Option<&str> {
         None
     }
 }
@@ -1231,7 +1231,7 @@ fn paste_adds_the_platforms_ownership_marker_after_the_contents() {
         matches!(
             &pasted[0][..],
             [ClipboardContent::Text(text), ClipboardContent::Other(format, bytes)]
-                if text == "apple" && format == "test.marker" && bytes == &[1]
+                if text == "apple" && format == "test.marker" && bytes.is_empty()
         ),
         "{} items",
         pasted[0].len()

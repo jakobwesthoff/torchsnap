@@ -38,7 +38,7 @@ operating system, so this crate contains no platform code.
 2. Build the icon cache over a directory and hand it the platform's answers.
 
    ```rust
-   let cache = IconCache::new(base_dir).with_app_lookup(Arc::new(PlatformAppLookup));
+   let cache = IconCache::new(cache_dir.join("icons")).with_app_lookup(app_lookup);
    let resolver = AppIconResolver::new(Arc::new(cache));
    ```
 

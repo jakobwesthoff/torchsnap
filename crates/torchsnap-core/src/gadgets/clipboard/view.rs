@@ -256,8 +256,8 @@ impl ClipboardViews {
         if contents.is_empty() {
             return Ok(());
         }
-        if let Some(marker) = self.platform.ownership_marker() {
-            contents.push(marker);
+        if let Some(marker_type) = self.platform.ownership_marker_type() {
+            contents.push(ClipboardContent::Other(marker_type.to_owned(), Vec::new()));
         }
         (self.write)(contents);
         Ok(())

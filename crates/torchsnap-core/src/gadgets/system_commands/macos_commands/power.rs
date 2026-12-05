@@ -12,7 +12,9 @@ use std::process::Command;
 
 use crate::commands::types::{CatalogEntry, EntryIcon, NativeOutcome, Slot};
 use crate::gadgets::system_commands::{RunCommand, SystemCommand, run_on_enter};
-use crate::platform::macos::osascript;
+use std::sync::Arc;
+
+use crate::platform::scripts::ScriptRunner;
 
 use super::run_tool;
 
@@ -59,7 +61,7 @@ impl SystemCommand for LockScreen {
 // Sleep
 // =========================================================
 
-pub struct Sleep;
+pub struct Sleep(pub Arc<dyn ScriptRunner>);
 
 impl SystemCommand for Sleep {
     fn id(&self) -> &str {
@@ -82,7 +84,8 @@ impl SystemCommand for Sleep {
     }
 
     fn execute(&self) -> anyhow::Result<NativeOutcome> {
-        osascript::run(r#"tell application "System Events" to sleep"#)?;
+        self.0
+            .run_script(r#"tell application "System Events" to sleep"#)?;
         Ok(NativeOutcome::dismiss())
     }
 }
@@ -91,7 +94,7 @@ impl SystemCommand for Sleep {
 // Restart
 // =========================================================
 
-pub struct Restart;
+pub struct Restart(pub Arc<dyn ScriptRunner>);
 
 impl SystemCommand for Restart {
     fn id(&self) -> &str {
@@ -114,7 +117,8 @@ impl SystemCommand for Restart {
     }
 
     fn execute(&self) -> anyhow::Result<NativeOutcome> {
-        osascript::run(r#"tell application "System Events" to restart"#)?;
+        self.0
+            .run_script(r#"tell application "System Events" to restart"#)?;
         Ok(NativeOutcome::dismiss())
     }
 }
@@ -123,7 +127,7 @@ impl SystemCommand for Restart {
 // Shutdown
 // =========================================================
 
-pub struct Shutdown;
+pub struct Shutdown(pub Arc<dyn ScriptRunner>);
 
 impl SystemCommand for Shutdown {
     fn id(&self) -> &str {
@@ -146,7 +150,8 @@ impl SystemCommand for Shutdown {
     }
 
     fn execute(&self) -> anyhow::Result<NativeOutcome> {
-        osascript::run(r#"tell application "System Events" to shut down"#)?;
+        self.0
+            .run_script(r#"tell application "System Events" to shut down"#)?;
         Ok(NativeOutcome::dismiss())
     }
 }
@@ -155,7 +160,7 @@ impl SystemCommand for Shutdown {
 // Log Out
 // =========================================================
 
-pub struct LogOut;
+pub struct LogOut(pub Arc<dyn ScriptRunner>);
 
 impl SystemCommand for LogOut {
     fn id(&self) -> &str {
@@ -178,7 +183,8 @@ impl SystemCommand for LogOut {
     }
 
     fn execute(&self) -> anyhow::Result<NativeOutcome> {
-        osascript::run(r#"tell application "System Events" to log out"#)?;
+        self.0
+            .run_script(r#"tell application "System Events" to log out"#)?;
         Ok(NativeOutcome::dismiss())
     }
 }

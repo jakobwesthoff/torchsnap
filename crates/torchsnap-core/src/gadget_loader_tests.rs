@@ -41,6 +41,29 @@ impl crate::platform::app_discovery::AppDiscovery for NoApps {
     }
 }
 
+/// Registration needs a clipboard platform and a script runner too.
+struct NoSystem;
+
+impl crate::platform::clipboard::ClipboardPlatform for NoSystem {
+    fn is_sensitive(&self) -> bool {
+        false
+    }
+
+    fn is_self_written(&self) -> bool {
+        false
+    }
+
+    fn ownership_marker_type(&self) -> Option<&str> {
+        None
+    }
+}
+
+impl crate::platform::scripts::ScriptRunner for NoSystem {
+    fn run_script(&self, script: &str) -> anyhow::Result<()> {
+        anyhow::bail!("no script expected, got {script}")
+    }
+}
+
 struct NoPanes;
 
 impl crate::platform::settings_discovery::SettingsDiscovery for NoPanes {
@@ -233,7 +256,14 @@ fn the_bundled_ids_are_the_ones_of_the_embedded_list() {
 fn the_native_gadgets_register_as_builtin() {
     let mut fixture = fixture();
 
-    register_builtin_gadgets(&mut fixture.host, &fixture.context, NoApps, NoPanes);
+    register_builtin_gadgets(
+        &mut fixture.host,
+        &fixture.context,
+        NoApps,
+        NoPanes,
+        NoSystem,
+        Arc::new(NoSystem),
+    );
 
     let sources = fixture.host.gadget_sources();
     let mut ids: Vec<&str> = sources.keys().map(String::as_str).collect();
@@ -269,7 +299,14 @@ fn a_native_gadget_that_fails_to_register_is_reported_not_a_panic() {
         ..fixture.context
     };
 
-    register_builtin_gadgets(&mut fixture.host, &context, NoApps, NoPanes);
+    register_builtin_gadgets(
+        &mut fixture.host,
+        &context,
+        NoApps,
+        NoPanes,
+        NoSystem,
+        Arc::new(NoSystem),
+    );
 
     let sources = fixture.host.gadget_sources();
     assert!(
@@ -311,7 +348,14 @@ fn a_failed_native_registration_writes_one_error_record_with_its_chain() {
         ..fixture.context
     };
 
-    register_builtin_gadgets(&mut fixture.host, &context, NoApps, NoPanes);
+    register_builtin_gadgets(
+        &mut fixture.host,
+        &context,
+        NoApps,
+        NoPanes,
+        NoSystem,
+        Arc::new(NoSystem),
+    );
 
     let records: Vec<_> = collector
         .records()
@@ -355,7 +399,14 @@ fn a_failed_registration_names_the_gadget_and_the_provisioning_step() {
         ..fixture.context
     };
 
-    register_builtin_gadgets(&mut fixture.host, &context, NoApps, NoPanes);
+    register_builtin_gadgets(
+        &mut fixture.host,
+        &context,
+        NoApps,
+        NoPanes,
+        NoSystem,
+        Arc::new(NoSystem),
+    );
 
     let failures = fixture.host.load_failures();
     let failure = failures

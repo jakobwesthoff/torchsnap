@@ -24,6 +24,8 @@ pub fn register_builtin_gadgets(
     prov_ctx: &crate::gadget_host::ProvisioningContext,
     app_discovery: impl crate::platform::app_discovery::AppDiscovery + 'static,
     settings_discovery: impl crate::platform::settings_discovery::SettingsDiscovery + 'static,
+    clipboard: impl crate::platform::clipboard::ClipboardPlatform + 'static,
+    scripts: std::sync::Arc<dyn crate::platform::scripts::ScriptRunner>,
 ) {
     // The name Settings lists, where the gadget has one.
     let mut outcomes = Vec::new();
@@ -49,7 +51,7 @@ pub fn register_builtin_gadgets(
             None,
             |caps| {
                 Ok(crate::gadgets::system_commands::SystemCommandsGadget::new(
-                    caps,
+                    caps, scripts,
                 ))
             },
             crate::gadget_source::source::GadgetSourceKind::Builtin,
@@ -101,8 +103,7 @@ pub fn register_builtin_gadgets(
             None,
             |caps| {
                 Ok(crate::gadgets::clipboard::ClipboardGadget::new(
-                    caps,
-                    crate::platform::PlatformClipboard,
+                    caps, clipboard,
                 ))
             },
             crate::gadget_source::source::GadgetSourceKind::Builtin,

@@ -12,7 +12,9 @@ use std::process::Command;
 
 use crate::commands::types::{CatalogEntry, EntryIcon, NativeOutcome, Slot};
 use crate::gadgets::system_commands::{RunCommand, SystemCommand, run_on_enter};
-use crate::platform::macos::osascript;
+use std::sync::Arc;
+
+use crate::platform::scripts::ScriptRunner;
 
 use super::run_tool;
 
@@ -20,7 +22,7 @@ use super::run_tool;
 // Empty Trash
 // =========================================================
 
-pub struct EmptyTrash;
+pub struct EmptyTrash(pub Arc<dyn ScriptRunner>);
 
 impl SystemCommand for EmptyTrash {
     fn id(&self) -> &str {
@@ -48,7 +50,8 @@ impl SystemCommand for EmptyTrash {
     }
 
     fn execute(&self) -> anyhow::Result<NativeOutcome> {
-        osascript::run(r#"tell application "Finder" to empty trash"#)?;
+        self.0
+            .run_script(r#"tell application "Finder" to empty trash"#)?;
         Ok(NativeOutcome::dismiss())
     }
 }

@@ -1116,6 +1116,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The icons of applications that gadgets show are sharp and in the colours
+  Finder shows them. They were scaled up from 64 pixels and drawn more
+  saturated.
 - A gadget's SQL cannot index an internal table of a full-text table, such
   as `notes_data` of the FTS5 table `notes`. An FTS5 rebuild over an
   expression index there recursed without end and aborted the app. A

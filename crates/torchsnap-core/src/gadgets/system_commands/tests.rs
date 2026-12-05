@@ -5,6 +5,15 @@
 use super::*;
 use crate::commands::types::{Action, EntryIcon};
 
+/// A script runner for tests that never reach a script.
+struct NoScripts;
+
+impl ScriptRunner for NoScripts {
+    fn run_script(&self, script: &str) -> anyhow::Result<()> {
+        anyhow::bail!("no script expected, got {script}")
+    }
+}
+
 struct FakeCommand {
     available: bool,
 }
@@ -68,7 +77,7 @@ fn run_on_enter_puts_the_command_id_in_the_primary_slot() {
 #[cfg(target_os = "macos")]
 #[test]
 fn the_commands_that_cannot_be_undone_are_destructive() {
-    let mut destructive: Vec<String> = system_commands()
+    let mut destructive: Vec<String> = system_commands(Arc::new(NoScripts))
         .iter()
         .filter(|command| {
             command

@@ -32,11 +32,10 @@ pub trait ClipboardPlatform: Send + Sync {
     /// duplicating paste-back operations.
     fn is_self_written(&self) -> bool;
 
-    /// Return a `ClipboardContent::Other` item that marks the
-    /// clipboard as written by Torchsnap. Include this in the
-    /// content list passed to `ctx.set()` so the marker is
-    /// written atomically with the content — avoids the race
-    /// where the watcher detects the change before a separate
-    /// `mark_self_written()` call runs.
-    fn ownership_marker(&self) -> Option<clipboard_rs::ClipboardContent>;
+    /// The pasteboard type that marks the clipboard as written by
+    /// Torchsnap. The paste writes an empty item of this type together
+    /// with the content, so the marker lands atomically with it and the
+    /// watcher cannot see the change before the marker is there. `None`
+    /// when the platform has no such marker.
+    fn ownership_marker_type(&self) -> Option<&str>;
 }

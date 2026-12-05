@@ -44,6 +44,7 @@ use super::launcher::CoreLauncher;
 use super::maintenance::CoreMaintenance;
 use super::settings::CoreSettings;
 use super::shortcuts::CoreShortcuts;
+use super::system::{PasteboardMarks, PlatformAppLookup, PlatformScripts};
 use super::welcome::CoreWelcome;
 use crate::app_state::Shutdown;
 use crate::bridge::main_thread::MainThread;
@@ -55,6 +56,7 @@ use crate::ports::maintenance::MaintenancePort;
 use crate::ports::settings::SettingsPort;
 use crate::ports::shortcuts::ShortcutsPort;
 use crate::ports::welcome::WelcomePort;
+use torchsnap_core::platform::scripts::ScriptRunner;
 
 /// The bundle identifier whose directories the Tauri build uses.
 pub(crate) const APP_IDENTIFIER: &str = "app.torchsnap";
@@ -298,6 +300,13 @@ pub fn start(
         Arc::clone(&platform.settings_discovery),
         Arc::clone(&platform.icons),
     );
+    let clipboard_marks = PasteboardMarks::new(Arc::clone(&platform.clipboard));
+    let scripts: Arc<dyn ScriptRunner> =
+        Arc::new(PlatformScripts::new(Arc::clone(&platform.scripts)));
+    let app_lookup = Arc::new(PlatformAppLookup::new(
+        Arc::clone(&platform.applications),
+        Arc::clone(&platform.icons),
+    ));
     let (host_events, _) = broadcast::channel::<HostEvent>(HOST_EVENT_CAPACITY);
 
     // The launcher window counts the user's interactions, and the host
@@ -341,10 +350,7 @@ pub fn start(
     ));
     // The launcher judges which icons the host made against this very
     // cache, the one the gadgets write into.
-    let icon_cache = Arc::new(
-        IconCache::new(cache_dir.join("icons"))
-            .with_app_lookup(Arc::new(torchsnap_core::platform::PlatformAppLookup)),
-    );
+    let icon_cache = Arc::new(IconCache::new(cache_dir.join("icons")).with_app_lookup(app_lookup));
     let context = ProvisioningContext {
         services: Arc::clone(&services),
         store: Arc::clone(&settings),
@@ -352,7 +358,14 @@ pub fn start(
         icon_cache: Arc::clone(&icon_cache),
         metadata_service: Arc::clone(&metadata_service),
     };
-    gadget_loader::register_builtin_gadgets(&mut host, &context, app_discovery, settings_discovery);
+    gadget_loader::register_builtin_gadgets(
+        &mut host,
+        &context,
+        app_discovery,
+        settings_discovery,
+        clipboard_marks,
+        scripts,
+    );
     let source_registry = gadget_source::source_registry::new_registry();
     if let Err(error) = gadget_loader::load_wasm_gadgets(
         &mut host,

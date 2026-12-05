@@ -125,7 +125,7 @@ impl core_panes::SettingsDiscovery for PlatformPanes {
 }
 
 /// The icon Finder shows for `path`, decoded for core's icon cache.
-fn file_icon(icons: &dyn Icons, path: &Path) -> anyhow::Result<DynamicImage> {
+pub(super) fn file_icon(icons: &dyn Icons, path: &Path) -> anyhow::Result<DynamicImage> {
     let png = icons
         .file_icon_png(path, ICON_SIZE)
         .with_context(|| format!("draw the icon of {}", path.display()))?;

@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::commands::types::{CatalogEntry, EntryActions, NativeOutcome};
 use crate::gadget_contract::{Gadget, Search};
+use crate::platform::scripts::ScriptRunner;
 
 // =========================================================
 // SystemCommand Trait
@@ -63,7 +64,7 @@ mod macos_commands;
 use macos_commands::system_commands;
 
 #[cfg(not(target_os = "macos"))]
-fn system_commands() -> Vec<Box<dyn SystemCommand>> {
+fn system_commands(_scripts: Arc<dyn ScriptRunner>) -> Vec<Box<dyn SystemCommand>> {
     vec![]
 }
 
@@ -82,10 +83,10 @@ impl SystemCommandsGadget {
         vec![]
     }
 
-    pub fn new(caps: Arc<ProvisionedCaps>) -> Self {
+    pub fn new(caps: Arc<ProvisionedCaps>, scripts: Arc<dyn ScriptRunner>) -> Self {
         Self {
             caps,
-            commands: system_commands(),
+            commands: system_commands(scripts),
         }
     }
 }

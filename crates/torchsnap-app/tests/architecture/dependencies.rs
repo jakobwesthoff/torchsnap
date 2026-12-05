@@ -121,13 +121,19 @@ const CORE_FAMILY_BANS: &[&str] = &[
     "torchsnap-app",
 ];
 
+/// What the crates of the core family may not link themselves: the
+/// operating system's frameworks come in through `torchsnap-platform`
+/// and the app (ADR 133). `gpui` depends on `objc2` itself, which is why
+/// this is a direct ban.
+const CORE_FAMILY_DIRECT_BANS: &[&str] = &["objc2*"];
+
 /// Table 4.1 of the architecture and ADR 73. `gpui` itself depends on
 /// `objc2`, so `objc2` is banned only as a direct dependency.
 const CRATE_RULES: &[CrateRule] = &[
     CrateRule {
         name: "torchsnap-core",
         transitive_bans: CORE_FAMILY_BANS,
-        direct_bans: &[],
+        direct_bans: CORE_FAMILY_DIRECT_BANS,
     },
     CrateRule {
         name: "torchsnap-platform",
@@ -269,62 +275,62 @@ const CRATE_RULES: &[CrateRule] = &[
     CrateRule {
         name: "torchsnap-updates",
         transitive_bans: CORE_FAMILY_BANS,
-        direct_bans: &[],
+        direct_bans: CORE_FAMILY_DIRECT_BANS,
     },
     CrateRule {
         name: "torchsnap-control",
         transitive_bans: CORE_FAMILY_BANS,
-        direct_bans: &[],
+        direct_bans: CORE_FAMILY_DIRECT_BANS,
     },
     CrateRule {
         name: "torchsnap-install",
         transitive_bans: CORE_FAMILY_BANS,
-        direct_bans: &[],
+        direct_bans: CORE_FAMILY_DIRECT_BANS,
     },
     CrateRule {
         name: "torchsnap-base",
         transitive_bans: CORE_FAMILY_BANS,
-        direct_bans: &[],
+        direct_bans: CORE_FAMILY_DIRECT_BANS,
     },
     CrateRule {
         name: "torchsnap-console",
         transitive_bans: CORE_FAMILY_BANS,
-        direct_bans: &[],
+        direct_bans: CORE_FAMILY_DIRECT_BANS,
     },
     CrateRule {
         name: "torchsnap-storage",
         transitive_bans: CORE_FAMILY_BANS,
-        direct_bans: &[],
+        direct_bans: CORE_FAMILY_DIRECT_BANS,
     },
     CrateRule {
         name: "torchsnap-settings",
         transitive_bans: CORE_FAMILY_BANS,
-        direct_bans: &[],
+        direct_bans: CORE_FAMILY_DIRECT_BANS,
     },
     CrateRule {
         name: "torchsnap-host-api",
         transitive_bans: CORE_FAMILY_BANS,
-        direct_bans: &[],
+        direct_bans: CORE_FAMILY_DIRECT_BANS,
     },
     CrateRule {
         name: "torchsnap-images",
         transitive_bans: CORE_FAMILY_BANS,
-        direct_bans: &[],
+        direct_bans: CORE_FAMILY_DIRECT_BANS,
     },
     CrateRule {
         name: "torchsnap-network",
         transitive_bans: CORE_FAMILY_BANS,
-        direct_bans: &[],
+        direct_bans: CORE_FAMILY_DIRECT_BANS,
     },
     CrateRule {
         name: "torchsnap-gadget-source",
         transitive_bans: CORE_FAMILY_BANS,
-        direct_bans: &[],
+        direct_bans: CORE_FAMILY_DIRECT_BANS,
     },
     CrateRule {
         name: "torchsnap-caps",
         transitive_bans: CORE_FAMILY_BANS,
-        direct_bans: &[],
+        direct_bans: CORE_FAMILY_DIRECT_BANS,
     },
 ];
 
@@ -545,6 +551,15 @@ mod planted {
     fn a_normal_dependency_on_test_support_is_caught() {
         let graph = graph(&[("torchsnap-storage", "torchsnap-test-support")]);
         assert_eq!(test_support_users(&graph).len(), 1);
+    }
+
+    #[test]
+    fn a_core_family_crate_linking_objc2_directly_is_caught() {
+        let graph = graph(&[("torchsnap-caps", "objc2-app-kit")]);
+        assert_eq!(
+            dependency_violations(&graph, CRATE_RULES),
+            ["torchsnap-caps depends directly on objc2-app-kit (banned: objc2*)"]
+        );
     }
 
     #[test]
