@@ -176,6 +176,9 @@ interface ui-types {
     setting-changed(setting-change),
     /// Queued by `ui-host.notify`.
     message(string),
+    /// A request a task of this session started is done; read it with
+    /// `requests.take-*`. A `torchsnap:host` request id.
+    completed(u64),
     extension(extension),
   }
 

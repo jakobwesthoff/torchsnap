@@ -480,6 +480,26 @@ fn an_undecodable_action_or_notify_is_dropped_with_a_warning() {
 }
 
 #[test]
+fn a_completed_event_is_not_an_author_event() {
+    started();
+    <NotesWiring as UiGuest>::open(1, request("list", "")).expect("opens");
+    log();
+    Fakes::current().take_logs();
+
+    // No request of the session waits on this id.
+    update(
+        1,
+        vec![WitEvent::Completed(7), WitEvent::QueryChanged("b".into())],
+    );
+
+    assert_eq!(log(), ["update:Query(\"b\")", "view"]);
+    assert!(
+        Fakes::current().take_logs().is_empty(),
+        "a completion is no event to warn about"
+    );
+}
+
+#[test]
 fn a_second_open_of_one_session_is_refused() {
     started();
     <NotesWiring as UiGuest>::open(1, request("list", "")).expect("opens");

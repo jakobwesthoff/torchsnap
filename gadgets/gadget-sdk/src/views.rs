@@ -611,6 +611,12 @@ fn event<V: View>(model: &V, event: wit::Event) -> Option<Event<V::Msg>> {
                 }
             }
         }
+        // The executor takes the outcome and wakes the task that waits on
+        // it; the view's `update` hears what the task returns, not this.
+        wit::Event::Completed(request) => {
+            crate::executor::deliver(request);
+            return None;
+        }
         wit::Event::Extension(extension) => {
             let kind = extension.kind;
             crate::warn!(kind = kind.as_str(); "Dropped the view event of kind `{kind}`: this SDK does not know it");
