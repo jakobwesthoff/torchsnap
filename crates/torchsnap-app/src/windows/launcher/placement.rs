@@ -46,10 +46,14 @@ mod tests {
             Screen {
                 frame: Rect::new(0.0, 0.0, 1512.0, 982.0),
                 work_area: Rect::new(0.0, 0.0, 1512.0, 949.0),
+                scale: 2.0,
+                display_id: 1,
             },
             Screen {
                 frame: Rect::new(1512.0, 0.0, 2560.0, 1440.0),
                 work_area: Rect::new(1512.0, 70.0, 2560.0, 1345.0),
+                scale: 1.0,
+                display_id: 2,
             },
         ]
     }

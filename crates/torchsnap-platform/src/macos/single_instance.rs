@@ -2,7 +2,797 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The single-instance endpoint in the data directory: acquire,
-//! forward argv and cwd, take over a stale endpoint.
+//! One running Torchsnap per user, decided by a Unix socket.
 //!
-//! TODO: F8a fills this module.
+//! The first process binds the endpoint and serves it. Every later
+//! process finds an answering peer, sends it argv and the working
+//! directory as one JSON line and exits. The endpoint is a file in the
+//! app's data directory, or in a short `/tmp/torchsnap-<uid>-<hash>/`
+//! directory when `TORCHSNAP_PROFILE_DIR` names a throw-away profile or
+//! the data directory path is too long for a socket (`sun_path` holds
+//! 104 bytes including the terminating NUL).
+//!
+//! The endpoint name differs from the one the Tauri build's plugin used
+//! (`/tmp/app_torchsnap_si.sock`), so a 0.16 instance and this build do
+//! not mistake each other for the primary.
+//!
+//! The guard runs before GPUI exists, so launches that arrive before the
+//! app attaches its sink wait in a buffer that [`MacSingleInstance::attach`]
+//! drains in arrival order.
+
+use std::fs::{self, File, Permissions};
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+
+use crate::{ForwardedLaunch, InstanceRole, PlatformError, PlatformResult, SingleInstance};
+
+/// The bundle identifier, which names the app's data directory.
+const IDENTIFIER: &str = "app.torchsnap";
+const ENDPOINT_FILE: &str = "single-instance.sock";
+/// The longest socket path `bind` accepts: `sun_path` is 104 bytes and
+/// the last one is the NUL.
+const MAX_SOCKET_PATH: usize = 103;
+const PROFILE_DIR_ENV: &str = "TORCHSNAP_PROFILE_DIR";
+/// A request or its reply is one short line. The cap stops a stray
+/// client from making the primary buffer without end.
+const MAX_LINE: u64 = 1024 * 1024;
+
+// =========================================================
+// Endpoint location
+// =========================================================
+
+/// FNV-1a over the path's bytes. `DefaultHasher` makes no promise to
+/// give the same hash in two builds, and two processes must agree on the
+/// directory name.
+fn short_hash(path: &Path) -> u32 {
+    path.as_os_str()
+        .as_encoded_bytes()
+        .iter()
+        .fold(0x811c_9dc5_u32, |hash, byte| {
+            (hash ^ u32::from(*byte)).wrapping_mul(0x0100_0193)
+        })
+}
+
+fn short_dir(uid: u32, anchor: &Path) -> PathBuf {
+    PathBuf::from(format!("/tmp/torchsnap-{uid}-{:08x}", short_hash(anchor)))
+}
+
+/// Where the endpoint of a profile lives. `profile_override` is the value
+/// of `TORCHSNAP_PROFILE_DIR`; `data_dir` is the app's data directory.
+/// Pure: [`prepare_endpoint_dir`] creates the directory.
+pub fn endpoint_path(profile_override: Option<&Path>, data_dir: &Path, uid: u32) -> PathBuf {
+    if let Some(profile) = profile_override {
+        return short_dir(uid, profile).join(ENDPOINT_FILE);
+    }
+    let in_data_dir = data_dir.join(ENDPOINT_FILE);
+    if in_data_dir.as_os_str().len() <= MAX_SOCKET_PATH {
+        in_data_dir
+    } else {
+        short_dir(uid, data_dir).join(ENDPOINT_FILE)
+    }
+}
+
+/// Creates the endpoint's directory. A directory under `/tmp` has a name
+/// anyone can predict, so it is created private (0700) and refused when
+/// another user owns it or the group or others can enter it.
+fn prepare_endpoint_dir(endpoint: &Path, uid: u32) -> PlatformResult<()> {
+    let fail = |message: String| PlatformError::failed("SingleInstance::acquire", message);
+    let dir = endpoint
+        .parent()
+        .ok_or_else(|| fail(format!("endpoint {} has no directory", endpoint.display())))?;
+    match fs::DirBuilder::new().mode(0o700).create(dir) {
+        Ok(()) => return Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+        // The data directory has parents that may not exist yet; they
+        // are the user's own, so the umask-derived mode is fine there.
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return fs::create_dir_all(dir)
+                .map_err(|error| fail(format!("cannot create {}: {error}", dir.display())));
+        }
+        Err(error) => return Err(fail(format!("cannot create {}: {error}", dir.display()))),
+    }
+    if !dir.starts_with("/tmp") {
+        return Ok(());
+    }
+    let meta = fs::metadata(dir)
+        .map_err(|error| fail(format!("cannot inspect {}: {error}", dir.display())))?;
+    if meta.uid() != uid || meta.mode() & 0o077 != 0 {
+        return Err(fail(format!(
+            "{} is not a private directory of this user (owner {}, mode {:o})",
+            dir.display(),
+            meta.uid(),
+            meta.mode() & 0o777
+        )));
+    }
+    Ok(())
+}
+
+// =========================================================
+// Wire format
+// =========================================================
+
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum Request {
+    /// Asks whether a live primary serves the endpoint.
+    Ping,
+    Launch {
+        args: Vec<String>,
+        cwd: String,
+    },
+}
+
+const REPLY_OK: &str = "ok";
+
+fn read_line(stream: &UnixStream) -> io::Result<String> {
+    let mut line = String::new();
+    BufReader::new(stream.take(MAX_LINE)).read_line(&mut line)?;
+    Ok(line)
+}
+
+/// Sends `request` and waits for the primary's answer for up to `wait`.
+fn exchange(path: &Path, request: &Request, wait: Duration) -> io::Result<String> {
+    let mut stream = UnixStream::connect(path)?;
+    stream.set_read_timeout(Some(wait))?;
+    stream.set_write_timeout(Some(wait))?;
+    let mut line = serde_json::to_vec(request).map_err(io::Error::other)?;
+    line.push(b'\n');
+    stream.write_all(&line)?;
+    read_line(&stream).map(|reply| reply.trim().to_owned())
+}
+
+// =========================================================
+// Delivery to the app
+// =========================================================
+
+type Sink = Arc<dyn Fn(ForwardedLaunch) + Send + Sync>;
+
+/// Launches wait here until the app has a sink, so none is lost between
+/// the guard and the app's start.
+enum Delivery {
+    Buffering(Vec<ForwardedLaunch>),
+    Attached(Sink),
+}
+
+struct Shared {
+    delivery: Mutex<Delivery>,
+    stopped: AtomicBool,
+}
+
+impl Shared {
+    fn delivery(&self) -> MutexGuard<'_, Delivery> {
+        // A sink that panicked has not corrupted the buffer or the sink
+        // handle, so the next launch may still use them.
+        self.delivery
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn deliver(&self, launch: ForwardedLaunch) {
+        let mut delivery = self.delivery();
+        match &mut *delivery {
+            Delivery::Buffering(buffer) => buffer.push(launch),
+            Delivery::Attached(sink) => {
+                let sink = sink.clone();
+                drop(delivery);
+                sink(launch);
+            }
+        }
+    }
+
+    fn serve_connection(&self, stream: UnixStream) {
+        let handled = (|| -> io::Result<()> {
+            // A client that connects and stays silent must not hold a
+            // thread of the primary for long.
+            stream.set_read_timeout(Some(Duration::from_secs(2)))?;
+            stream.set_write_timeout(Some(Duration::from_secs(2)))?;
+            let request: Request =
+                serde_json::from_str(&read_line(&stream)?).map_err(io::Error::other)?;
+            if let Request::Launch { args, cwd } = request {
+                self.deliver(ForwardedLaunch {
+                    args,
+                    cwd: PathBuf::from(cwd),
+                });
+            }
+            (&stream).write_all(format!("{REPLY_OK}\n").as_bytes())
+        })();
+        if let Err(error) = handled {
+            log::warn!("single instance: a connection failed: {error}");
+        }
+    }
+}
+
+// =========================================================
+// The service
+// =========================================================
+
+/// How long each step of the protocol waits.
+#[derive(Debug, Clone, Copy)]
+pub struct Timing {
+    /// A busy primary is retried for this long, and a primary that stays
+    /// silent this long is taken over.
+    pub retry_window: Duration,
+    /// How long a ping waits for its answer.
+    pub ping_wait: Duration,
+    /// Pause between two attempts.
+    pub poll: Duration,
+}
+
+impl Default for Timing {
+    fn default() -> Self {
+        Self {
+            retry_window: Duration::from_secs(5),
+            ping_wait: Duration::from_secs(1),
+            poll: Duration::from_millis(50),
+        }
+    }
+}
+
+/// The pause between two attempts. The guard and the forwarding second
+/// start run before GPUI exists and on no executor, so a blocking sleep
+/// is the only wait there is.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the guard runs before GPUI starts, so there is no timer to wait on"
+)]
+fn pause(duration: Duration) {
+    thread::sleep(duration);
+}
+
+enum Probe {
+    /// A primary answered.
+    Alive,
+    /// Nobody listens: the file is left over from a process that died.
+    Dead,
+    /// Something listens or listened but did not answer in time.
+    Silent,
+}
+
+pub struct MacSingleInstance {
+    endpoint: PathBuf,
+    uid: u32,
+    timing: Timing,
+    shared: Arc<Shared>,
+    primary: AtomicBool,
+}
+
+static PROCESS_INSTANCE: OnceLock<PlatformResult<Arc<MacSingleInstance>>> = OnceLock::new();
+
+/// The instance of this process, shared by the guard that runs before
+/// GPUI and the `Platform` that `main_thread` builds later. Its endpoint
+/// follows `TORCHSNAP_PROFILE_DIR`.
+pub fn process_instance() -> PlatformResult<Arc<MacSingleInstance>> {
+    PROCESS_INSTANCE
+        .get_or_init(|| {
+            let data_dir = dirs::data_dir()
+                .ok_or_else(|| {
+                    PlatformError::failed(
+                        "SingleInstance::acquire",
+                        "the data directory is unknown",
+                    )
+                })?
+                .join(IDENTIFIER);
+            let profile = std::env::var_os(PROFILE_DIR_ENV).map(PathBuf::from);
+            // SAFETY: `getuid` has no preconditions and cannot fail.
+            let uid = unsafe { libc::getuid() };
+            let endpoint = endpoint_path(profile.as_deref(), &data_dir, uid);
+            Ok(Arc::new(MacSingleInstance::new(
+                endpoint,
+                uid,
+                Timing::default(),
+            )))
+        })
+        .clone()
+}
+
+impl MacSingleInstance {
+    pub fn new(endpoint: PathBuf, uid: u32, timing: Timing) -> Self {
+        Self {
+            endpoint,
+            uid,
+            timing,
+            shared: Arc::new(Shared {
+                delivery: Mutex::new(Delivery::Buffering(Vec::new())),
+                stopped: AtomicBool::new(false),
+            }),
+            primary: AtomicBool::new(false),
+        }
+    }
+
+    /// Hands every launch that waited in the buffer to `sink`, in arrival
+    /// order, and sends all later ones to it directly. Attaching again
+    /// replaces the sink.
+    pub fn attach(&self, sink: Sink) {
+        let mut delivery = self.shared.delivery();
+        if let Delivery::Buffering(buffer) = &mut *delivery {
+            for launch in std::mem::take(buffer) {
+                sink(launch);
+            }
+        }
+        *delivery = Delivery::Attached(sink);
+    }
+
+    fn probe(&self) -> Probe {
+        // A listener whose backlog is full refuses like a dead socket on
+        // macOS, so a refusal counts only when three tries in a row see it.
+        let mut refusals = 0;
+        loop {
+            match exchange(&self.endpoint, &Request::Ping, self.timing.ping_wait) {
+                Ok(reply) if reply == REPLY_OK => return Probe::Alive,
+                Ok(_) => return Probe::Silent,
+                Err(error) => match error.kind() {
+                    io::ErrorKind::NotFound => return Probe::Dead,
+                    io::ErrorKind::ConnectionRefused => {
+                        refusals += 1;
+                        if refusals == 3 {
+                            return Probe::Dead;
+                        }
+                        pause(self.timing.poll);
+                    }
+                    _ => return Probe::Silent,
+                },
+            }
+        }
+    }
+
+    fn serve(&self, listener: UnixListener) {
+        let shared = self.shared.clone();
+        thread::Builder::new()
+            .name("single-instance".into())
+            .spawn(move || {
+                for stream in listener.incoming() {
+                    if shared.stopped.load(Ordering::Acquire) {
+                        return;
+                    }
+                    match stream {
+                        Ok(stream) => {
+                            let shared = shared.clone();
+                            // A connection may stall for its read timeout;
+                            // the accept loop must not wait for it.
+                            thread::spawn(move || shared.serve_connection(stream));
+                        }
+                        Err(error) => log::warn!("single instance: accept failed: {error}"),
+                    }
+                }
+            })
+            .expect("the operating system starts a thread");
+    }
+
+    /// Serializes concurrent starts: without it, two processes that both
+    /// find the endpoint stale could remove each other's fresh socket.
+    fn lock_endpoint(&self) -> PlatformResult<File> {
+        let fail = |error: io::Error| {
+            PlatformError::failed(
+                "SingleInstance::acquire",
+                format!("cannot lock the endpoint: {error}"),
+            )
+        };
+        let file = File::create(self.endpoint.with_extension("lock")).map_err(fail)?;
+        file.lock().map_err(fail)?;
+        Ok(file)
+    }
+}
+
+impl Drop for MacSingleInstance {
+    fn drop(&mut self) {
+        if !self.primary.load(Ordering::Acquire) {
+            return;
+        }
+        fs::remove_file(&self.endpoint).ok();
+        // The accept loop sleeps in `accept`; a connection wakes it to
+        // see the flag.
+        self.shared.stopped.store(true, Ordering::Release);
+        UnixStream::connect(&self.endpoint).ok();
+    }
+}
+
+impl SingleInstance for MacSingleInstance {
+    fn acquire(&self) -> PlatformResult<InstanceRole> {
+        let fail = |message: String| PlatformError::failed("SingleInstance::acquire", message);
+        prepare_endpoint_dir(&self.endpoint, self.uid)?;
+        let _lock = self.lock_endpoint()?;
+        let deadline = Instant::now() + self.timing.retry_window;
+        loop {
+            match UnixListener::bind(&self.endpoint) {
+                Ok(listener) => {
+                    fs::set_permissions(&self.endpoint, Permissions::from_mode(0o600))
+                        .map_err(|error| fail(format!("cannot restrict the endpoint: {error}")))?;
+                    self.primary.store(true, Ordering::Release);
+                    self.serve(listener);
+                    return Ok(InstanceRole::Primary);
+                }
+                Err(error) if error.kind() == io::ErrorKind::AddrInUse => {}
+                Err(error) => {
+                    return Err(fail(format!(
+                        "cannot bind {}: {error}",
+                        self.endpoint.display()
+                    )));
+                }
+            }
+            match self.probe() {
+                Probe::Alive => return Ok(InstanceRole::Secondary),
+                Probe::Dead => self.remove_endpoint()?,
+                Probe::Silent if Instant::now() >= deadline => {
+                    log::warn!(
+                        "single instance: taking over {}, its owner stayed silent",
+                        self.endpoint.display()
+                    );
+                    self.remove_endpoint()?;
+                }
+                Probe::Silent => pause(self.timing.poll),
+            }
+        }
+    }
+
+    fn forward(&self, launch: &ForwardedLaunch) -> PlatformResult<()> {
+        let fail = |message: String| PlatformError::failed("SingleInstance::forward", message);
+        let request = Request::Launch {
+            args: launch.args.clone(),
+            cwd: launch.cwd.to_string_lossy().into_owned(),
+        };
+        let deadline = Instant::now() + self.timing.retry_window;
+        loop {
+            // The primary may still be starting, so a refused connection
+            // is retried until the window ends. A missing reply is not,
+            // since the primary may have acted on the request.
+            match exchange(&self.endpoint, &request, self.timing.retry_window) {
+                Ok(reply) if reply == REPLY_OK => return Ok(()),
+                Ok(reply) => return Err(fail(format!("the primary replied {reply:?}"))),
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound
+                    ) && Instant::now() < deadline =>
+                {
+                    pause(self.timing.poll);
+                }
+                Err(error) => return Err(fail(format!("cannot reach the primary: {error}"))),
+            }
+        }
+    }
+}
+
+impl MacSingleInstance {
+    fn remove_endpoint(&self) -> PlatformResult<()> {
+        match fs::remove_file(&self.endpoint) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(PlatformError::failed(
+                "SingleInstance::acquire",
+                format!(
+                    "cannot remove the stale {}: {error}",
+                    self.endpoint.display()
+                ),
+            )),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+
+    use super::*;
+
+    /// `prepare_endpoint_dir` compares against the owner of the test
+    /// directories, which is the user running the tests.
+    fn uid() -> u32 {
+        // SAFETY: `getuid` has no preconditions and cannot fail.
+        unsafe { libc::getuid() }
+    }
+
+    const UID: u32 = 501;
+
+    /// A fresh directory under `/tmp` that only this user can enter, the
+    /// way `prepare_endpoint_dir` demands it. Not `std::env::temp_dir`:
+    /// its path is too long for a socket.
+    fn private_tmp() -> tempfile::TempDir {
+        let dir = tempfile::tempdir_in("/tmp").expect("tmp is writable");
+        fs::set_permissions(dir.path(), Permissions::from_mode(0o700)).expect("owner can chmod");
+        dir
+    }
+
+    fn quick() -> Timing {
+        Timing {
+            retry_window: Duration::from_millis(600),
+            ping_wait: Duration::from_millis(150),
+            poll: Duration::from_millis(10),
+        }
+    }
+
+    fn instance(endpoint: &Path) -> MacSingleInstance {
+        MacSingleInstance::new(endpoint.to_owned(), uid(), quick())
+    }
+
+    fn launch(args: &[&str]) -> ForwardedLaunch {
+        ForwardedLaunch {
+            args: args.iter().map(|arg| (*arg).to_owned()).collect(),
+            cwd: PathBuf::from("/work"),
+        }
+    }
+
+    /// The next delivered launch, within two seconds.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a test thread waits for another thread's delivery, bounded by a deadline"
+    )]
+    fn next(received: &mpsc::Receiver<ForwardedLaunch>) -> ForwardedLaunch {
+        received
+            .recv_timeout(Duration::from_secs(2))
+            .expect("a launch is delivered")
+    }
+
+    fn collecting(instance: &MacSingleInstance) -> mpsc::Receiver<ForwardedLaunch> {
+        let (sender, receiver) = mpsc::channel();
+        let sender = Mutex::new(sender);
+        instance.attach(Arc::new(move |launch| {
+            sender
+                .lock()
+                .expect("the test owns the lock")
+                .send(launch)
+                .expect("the test reads");
+        }));
+        receiver
+    }
+
+    // ---------- endpoint location ----------
+
+    #[test]
+    fn the_endpoint_lives_in_the_data_directory() {
+        let path = endpoint_path(
+            None,
+            Path::new("/Users/a/Library/Application Support/app.torchsnap"),
+            UID,
+        );
+        assert_eq!(
+            path,
+            Path::new("/Users/a/Library/Application Support/app.torchsnap/single-instance.sock")
+        );
+    }
+
+    #[test]
+    fn a_profile_override_moves_the_endpoint_to_a_short_tmp_directory() {
+        let profile = Path::new(
+            "/private/var/folders/zz/zyxwvutsrqponmlkjihgfedcba/T/a-rather-long-test-profile-name/profile",
+        );
+        let path = endpoint_path(Some(profile), Path::new("/ignored"), UID);
+        assert!(
+            path.to_string_lossy().starts_with("/tmp/torchsnap-501-"),
+            "{path:?}"
+        );
+        assert!(path.as_os_str().len() <= MAX_SOCKET_PATH);
+        assert_eq!(
+            path.file_name().and_then(|n| n.to_str()),
+            Some("single-instance.sock")
+        );
+    }
+
+    #[test]
+    fn two_profiles_get_two_endpoints_and_one_profile_always_the_same() {
+        let a = endpoint_path(Some(Path::new("/p/a")), Path::new("/d"), UID);
+        let b = endpoint_path(Some(Path::new("/p/b")), Path::new("/d"), UID);
+        assert_ne!(a, b);
+        assert_eq!(
+            a,
+            endpoint_path(Some(Path::new("/p/a")), Path::new("/d"), UID)
+        );
+    }
+
+    #[test]
+    fn a_data_directory_too_long_for_a_socket_falls_back_to_tmp() {
+        let long = PathBuf::from(format!("/Users/{}/app.torchsnap", "x".repeat(90)));
+        let path = endpoint_path(None, &long, UID);
+        assert!(
+            path.to_string_lossy().starts_with("/tmp/torchsnap-501-"),
+            "{path:?}"
+        );
+    }
+
+    #[test]
+    fn the_endpoint_never_is_the_tauri_plugins_socket() {
+        for profile in [None, Some(Path::new("/p"))] {
+            let path = endpoint_path(profile, Path::new("/d"), UID);
+            assert_ne!(path, Path::new("/tmp/app_torchsnap_si.sock"));
+        }
+    }
+
+    // ---------- protocol ----------
+
+    #[test]
+    fn the_first_process_is_primary_and_the_second_secondary() {
+        let dir = private_tmp();
+        let endpoint = dir.path().join("si.sock");
+        let first = instance(&endpoint);
+        let second = instance(&endpoint);
+
+        assert_eq!(
+            first.acquire().expect("first acquires"),
+            InstanceRole::Primary
+        );
+        assert_eq!(
+            second.acquire().expect("second acquires"),
+            InstanceRole::Secondary
+        );
+    }
+
+    #[test]
+    fn a_forwarded_launch_reaches_the_primarys_sink_with_args_and_cwd() {
+        let dir = private_tmp();
+        let endpoint = dir.path().join("si.sock");
+        let primary = instance(&endpoint);
+        primary.acquire().expect("primary acquires");
+        let received = collecting(&primary);
+
+        let second = instance(&endpoint);
+        second
+            .forward(&launch(&["a.tgz", "b.tgz"]))
+            .expect("forwards");
+
+        let got = next(&received);
+        assert_eq!(got, launch(&["a.tgz", "b.tgz"]));
+    }
+
+    #[test]
+    fn launches_before_the_sink_attaches_are_delivered_in_order_on_attach() {
+        let dir = private_tmp();
+        let endpoint = dir.path().join("si.sock");
+        let primary = instance(&endpoint);
+        primary.acquire().expect("primary acquires");
+
+        let second = instance(&endpoint);
+        second.forward(&launch(&["one"])).expect("forwards");
+        second.forward(&launch(&["two"])).expect("forwards");
+        let received = collecting(&primary);
+
+        assert_eq!(received.try_recv().expect("buffered"), launch(&["one"]));
+        assert_eq!(received.try_recv().expect("buffered"), launch(&["two"]));
+    }
+
+    #[test]
+    fn a_stale_socket_file_is_taken_over() {
+        let dir = private_tmp();
+        let endpoint = dir.path().join("si.sock");
+        // A socket file nobody listens on, as a killed process leaves it.
+        drop(UnixListener::bind(&endpoint).expect("binds"));
+        assert!(endpoint.exists());
+
+        let fresh = instance(&endpoint);
+        assert_eq!(fresh.acquire().expect("takes over"), InstanceRole::Primary);
+        let second = instance(&endpoint);
+        assert_eq!(
+            second.acquire().expect("sees the new primary"),
+            InstanceRole::Secondary
+        );
+    }
+
+    #[test]
+    fn a_predecessor_that_never_answers_is_taken_over_after_the_retry_window() {
+        let dir = private_tmp();
+        let endpoint = dir.path().join("si.sock");
+        // The fake predecessor listens and accepts nothing, like a
+        // wedged process.
+        let predecessor = UnixListener::bind(&endpoint).expect("binds");
+
+        let started = Instant::now();
+        let fresh = instance(&endpoint);
+        assert_eq!(fresh.acquire().expect("takes over"), InstanceRole::Primary);
+        assert!(started.elapsed() >= quick().retry_window);
+        drop(predecessor);
+    }
+
+    #[test]
+    fn a_predecessor_that_answers_late_is_waited_for() {
+        let dir = private_tmp();
+        let endpoint = dir.path().join("si.sock");
+        let predecessor = UnixListener::bind(&endpoint).expect("binds");
+        // Answers the second ping only: the first one times out while the
+        // predecessor is "busy".
+        let answerer = thread::spawn(move || {
+            let (first, _) = predecessor.accept().expect("first ping");
+            let (mut second, _) = predecessor.accept().expect("second ping");
+            drop(first);
+            read_line(&second).expect("reads the ping");
+            second.write_all(b"ok\n").expect("answers");
+        });
+
+        let second = instance(&endpoint);
+        assert_eq!(second.acquire().expect("waits"), InstanceRole::Secondary);
+        answerer.join().expect("answerer finishes");
+    }
+
+    #[test]
+    fn a_bind_failure_is_an_error_not_a_second_instance() {
+        let dir = private_tmp();
+        // Longer than `sun_path`, so `bind` refuses it.
+        let endpoint = dir.path().join("s".repeat(120));
+        let error = instance(&endpoint).acquire().expect_err("cannot bind");
+        assert!(
+            matches!(
+                error,
+                PlatformError::Failed {
+                    operation: "SingleInstance::acquire",
+                    ..
+                }
+            ),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn forwarding_without_a_primary_fails_after_the_retry_window() {
+        let dir = private_tmp();
+        let started = Instant::now();
+        let error = instance(&dir.path().join("none.sock"))
+            .forward(&launch(&["x"]))
+            .expect_err("nobody listens");
+        assert!(started.elapsed() >= quick().retry_window);
+        assert!(matches!(
+            error,
+            PlatformError::Failed {
+                operation: "SingleInstance::forward",
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn dropping_the_primary_removes_its_endpoint() {
+        let dir = private_tmp();
+        let endpoint = dir.path().join("si.sock");
+        let primary = instance(&endpoint);
+        primary.acquire().expect("acquires");
+        assert!(endpoint.exists());
+        drop(primary);
+        assert!(!endpoint.exists());
+    }
+
+    #[test]
+    fn the_endpoint_is_private_to_the_user() {
+        let dir = private_tmp();
+        let endpoint = dir.path().join("si.sock");
+        let primary = instance(&endpoint);
+        primary.acquire().expect("acquires");
+        let mode = fs::metadata(&endpoint).expect("exists").mode() & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+
+    #[test]
+    fn a_tmp_directory_another_user_could_enter_is_refused() {
+        let dir = private_tmp();
+        let shared = dir.path().join("open");
+        fs::create_dir(&shared).expect("creates");
+        fs::set_permissions(&shared, Permissions::from_mode(0o755)).expect("chmod");
+        // The tempdir lives under /tmp, so the check applies.
+        let error = prepare_endpoint_dir(&shared.join("si.sock"), uid()).expect_err("refused");
+        assert!(
+            error.to_string().contains("not a private directory"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn garbage_on_the_socket_does_not_stop_the_primary() {
+        let dir = private_tmp();
+        let endpoint = dir.path().join("si.sock");
+        let primary = instance(&endpoint);
+        primary.acquire().expect("acquires");
+        let received = collecting(&primary);
+
+        let mut stream = UnixStream::connect(&endpoint).expect("connects");
+        stream.write_all(b"not json\n").expect("writes");
+        drop(stream);
+        instance(&endpoint)
+            .forward(&launch(&["still-works"]))
+            .expect("forwards");
+
+        assert_eq!(next(&received), launch(&["still-works"]));
+    }
+}
