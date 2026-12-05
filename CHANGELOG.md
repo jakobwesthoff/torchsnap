@@ -208,6 +208,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The keyboard focus ring stands 2 px outside the control with the control's
+  corners grown by that distance, so the surface shows between control and
+  ring. It is #9c3900 in the light theme (7.0:1 on white) and #ffb86a in
+  the dark theme. The ring round a text field follows the field's frame;
+  the developer console's filter has a frame for it.
+- Muted text and placeholders in the light theme are #6e7787 (4.51:1 on
+  white), the dark theme's placeholder is #818490 (4.57:1) and the light
+  theme's error red is #e7000b (4.77:1 under white text). The white label
+  of the orange primary button and the dark theme's muted text and error
+  colours keep their contrast; the tests in `theme/colors.rs` list the
+  pairs below 4.5:1.
 - A gadget's `open_path` and `reveal_path` refuse a path that is not
   absolute with the error `backend-failure("relative path")` and open
   nothing. A relative path used to resolve against the working directory of

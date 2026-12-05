@@ -20,7 +20,7 @@ State of 2026-11-16, from the QA1 pass over the code (no VoiceOver was used for 
 ## Areas without a todo of their own
 
 - High contrast: test with the macOS "Increase contrast" setting. Borders with low opacity may vanish.
-- Contrast ratios: check that all text meets WCAG AA (4.5:1 for normal text, 3:1 for large text) in the light and the dark palette of `crates/torchsnap-ui/src/theme/`, and the accent colour on surface backgrounds.
+- Contrast ratios: the tests in `crates/torchsnap-ui/src/theme/colors.rs` pin the text, error and focus ring colours of both palettes against WCAG AA (4.5:1 for normal text, 3:1 for the ring). They list the pairs below 4.5:1: the white label on the accent colour, the dark theme's muted text and error colour, and muted text and placeholders on the secondary fills.
 - Colour independence: no information carried by colour alone (an error state needs text or an icon next to the red).
 
 ## Rules for the work
