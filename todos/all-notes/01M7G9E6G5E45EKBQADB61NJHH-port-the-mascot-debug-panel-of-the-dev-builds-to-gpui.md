@@ -1,8 +1,7 @@
 ---
 title: "Port the mascot debug panel of the dev builds to GPUI"
 kind: feature
-component: frontend
-status: blocked
+component: ui
 impact: low
 horizon: someday
 origin: discussion
@@ -18,9 +17,8 @@ A dev-only view of the draw record, either as a launcher overlay or a dev consol
 
 ## Revisit when
 
-The launcher parity step has landed and the dev console exists in GPUI; then decide whether the console should show draw records.
+The launcher parity step and the dev console exist in GPUI (both landed); decide whether the console should show draw records.
 
 ## Relations
 
 - Part of: [Rewrite every UI in GPUI and remove Tauri](01M7G95CQ6PBYQ202RZGBAPNKK-rewrite-every-ui-in-gpui-and-remove-tauri.md)
-- Depends on: [Keep the launcher at parity with seasonal mascots and the overlay](01M7G9BFG1JPGRDBHEB95JA1MK-keep-the-launcher-at-parity-with-seasonal-mascots-and-the-overlay.md)

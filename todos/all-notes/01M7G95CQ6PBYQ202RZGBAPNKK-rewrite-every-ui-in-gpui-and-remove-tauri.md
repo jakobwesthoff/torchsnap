@@ -23,7 +23,7 @@ The planning is outside this repository, in the logbook directory `/Users/jakob/
 - `LOG/plans/rewrite-review-ledger.md`: the adversarial review of the four plans (about 100 findings, all settled, 2026-11-15 around 20:05). Its agreed fixes win over the plan text where they differ, and an editor agent was applying them to the plan files; read the ledger next to a plan file.
 - `LOG/for-jakob.md`: what needs Jakob at the machine, the decisions the lead took for his review, person-only checks.
 - `LOG/plans/rewrite-research-*.md` (launcher, settings, windows, host, release, docs, GPUI gaps), `LOG/plans/spike-{tray,updater,bundle}.md`, `LOG/plans/research-sparkle-rust.md`, `LOG/plans/rw-probe-screenshots.md`, `LOG/plans/rw-pin-raise-log.md`: research and probes behind the plans.
-- Code: branch `gpui-rewrite`, worktree `/Users/jakob/Development/github/jakobwesthoff/torchsnap-rewrite`. It was created from `gpui-ui` (d6f4e7f9, the experiment crate `crates/torchsnap-gpui` and `crates/torchsnap-core`) with `main` merged in, plus the evalexpr fix (5300fee5) and the off-screen screenshot probe (48715292). Nothing is pushed. Other worktrees (`torchsnap-gpui`, `torchsnap-gpui-ui`, `torchsnap-gpui-kit`, `torchsnap-rw-f1`, `torchsnap-rw-pb2b`) hold the experiment, the Kit trial and package work in flight at 2026-11-15 20:00.
+- Code: branch `gpui-rewrite`, worktree `/Users/jakob/Development/github/jakobwesthoff/torchsnap-rewrite`. Nothing is pushed. It was created from `gpui-ui` (d6f4e7f9, the experiment crate `crates/torchsnap-gpui` and `crates/torchsnap-core`) with `main` merged in, plus the evalexpr fix (5300fee5) and the off-screen screenshot probe (48715292). Nothing is pushed. Other worktrees (`torchsnap-gpui`, `torchsnap-gpui-ui`, `torchsnap-gpui-kit`, `torchsnap-rw-f1`, `torchsnap-rw-pb2b`) hold the experiment, the Kit trial and package work in flight at 2026-11-15 20:00.
 - Docs: torchsnap-docs branch `gpui-rewrite` (from `next`) holds 12 doc todos filed from DOCS section 4.5; more follow as behaviour settles.
 
 ## Goal and scope
@@ -60,18 +60,18 @@ Architecture facts the steps rely on (details in ARCH): core owns truth and mode
 
 Changes the review ledger made to the package plan, which a step todo repeats where it matters: the pin raise package (PB1) is gone and F0 folded into F1; the early mascot move (X4) moves to the removal wave; `VisualTestAppContext` is replaced by the headless screenshot harness of probe 48715292; the single-instance guard runs first in `main()`; settings writes go through one ordered writer with per-key coalescing; only `torchsnap-app` carries the release version.
 
-## Steps
+## State (2026-11-16)
 
-The steps are the todos that point at this one with `Part of`; each names its packages by id (PKG) and its plan sections. Doc notes of every step go to `LOG/plans/doc-notes/` with the delivery (ledger S5), the lead files doc todos from them.
+Merged on the integration branch: the four-crate skeleton and gates, the platform services, the bridge, models, window shell and control API, the component library, the update engine, installer and window, logging and the dev console, the settings window with every page, the gadget install flow, the welcome window, the launcher at parity with seasonal mascots, bundle, signing, DMG and archive tools, the removal of Tauri and the React frontend (ADR 0078), the release log file (ADR 0091) and the accessibility passes. The step todos of those parts are closed; their person-only checks moved into the verification todo.
 
-1. "Build the four-crate skeleton and test gates for the GPUI app" comes first and is the critical path (probes, pin gates, crates, theme tokens, headless screenshot tests).
-2. After it, in parallel where the agent and app-run budget allow: "Implement the platform services behind traits", "Build the bridge, models, window shell and control API of the GPUI app", "Build the GPUI component library", "Build the update engine, installer and state machine without Tauri" (engine and installer first, the update window when components, shell and tray exist), "Redesign logging and move the dev console to GPUI" (design first, console window last), and "Assemble, sign and package the GPUI app without the Tauri bundler".
-3. Then the windows that need components and models: "Keep the launcher at parity with seasonal mascots and the overlay" (after the bridge and the components), "Build the Settings window shell, General page and shortcut section", and after it "Declare gadget settings in the manifest and migrate the bundled gadgets", "Rebuild the gadget install flow in GPUI" and "Build the welcome window in GPUI".
-4. "Verify parity, accessibility and memory before the GPUI release" gates the cutover. It needs Jakob at the machine, VoiceOver and a throwaway macOS user account for the update hop. "Decide how gadgets provide UI without a WebView" must be settled before a real release.
-5. "Remove Tauri and the React frontend and cut over the repository" follows, then "Finish the ADRs, repository docs and todo sweep after the rewrite", then the release itself (version decided later, not 0.17.0 yet) and the sibling docs and website.
+Open, as todos that point here with `Part of`:
 
-"Port the mascot debug panel of the dev builds to GPUI" is parked after the launcher step. Further todos for work that comes up later (a Linux build of the GPUI app, the accessibility umbrella and gap todos) are filed when they start or named inside the steps. About 43 existing todos describe React or Tauri code and are deleted or converted at removal (DOCS section 3 lists them by ULID); `01M32PK01MG4YHAX15GZENMYAR` (Tauri 3 tracking) becomes moot.
+- "Verify parity, accessibility and memory before the GPUI release": the checks that need Jakob at the machine (QA2 parity run, the person checks, the update hops R11, a VoiceOver walk).
+- "Cut over the repository to the new recipes and move the mascot assets": R9 and X4, running.
+- "Finish the ADRs, repository docs and todo sweep after the rewrite": X5 backlinks, X7, R12 and X8.
+- "Assemble, sign and package the GPUI app without the Tauri bundler": R5 final release recipes and R12.
+- "Decide how gadgets provide UI without a WebView": must be settled before a real release.
+- "Port the mascot debug panel of the dev builds to GPUI": parked.
+- The accessibility umbrella (`01KMH2C7PEM81PX3TWGQHSZ4TJ`) with its gap todos, the Linux build of the GPUI app and the Homebrew cask todo, filed during the sweep.
 
-## Relations
-
-- Relates to: [Migrate Torchsnap from Tauri 2 to Tauri 3](01M32PK01MG4YHAX15GZENMYAR-migrate-torchsnap-from-tauri-2-to-tauri-3.md), becomes moot when Tauri goes
+The release itself (version decided later, not 0.17.0 yet) and the sibling docs and website follow once the open steps close. The 43 React and Tauri todos were deleted or converted by the sweep (`01M32PK01MG4YHAX15GZENMYAR`, Tauri 3 tracking, went with them).
