@@ -2346,7 +2346,7 @@ own compute (see [Limits](#limits)). Its bounds:
   gadget is turned off, and its database does not open again until the
   given-up statement has ended.
 - A query whose result would take more than 16 MiB fails ("the result is
-  larger than 16777216 bytes"), and a statement has at most 256 columns.
+  larger than 16777216 bytes"), and a statement has at most 2 000 columns.
 - A gadget can neither write nor read a single value over 16 MiB, so a
   larger value stored in another way cannot be read back.
 - Everything SQLite allocates for the gadget's connection counts against
@@ -2356,9 +2356,8 @@ own compute (see [Limits](#limits)). Its bounds:
   more than the 128 MiB of memory its database may use", the call ends,
   and the gadget is turned off. The host's own databases are not counted.
 - Migrations run under the same bounds with 5 minutes as their
-  deadline, so a table with more than 256 columns no longer opens. While
-  they run past 2 seconds, the gadget's console says so every 30 seconds
-  and once more when they end.
+  deadline. While they run past 2 seconds, the gadget's console says so
+  every 30 seconds and once more when they end.
   Turning the gadget off, or quitting, while they run stops them, and
   a start turned off before its database opened opens none.
 - `like` and `glob` are SQLite's own, so a pattern's prefix searches an

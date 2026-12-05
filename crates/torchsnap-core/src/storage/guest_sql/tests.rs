@@ -1562,6 +1562,30 @@ fn every_sqlite_function_is_allowed_or_denied_for_gadgets() {
     );
 }
 
+/// A table of 2 000 columns, SQLite's most, opens for the gadget and
+/// returns all of them.
+#[test]
+fn a_table_of_2000_columns_opens_and_a_statement_selects_them() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let columns = (0..2_000)
+        .map(|column| format!("c{column} DEFAULT {column}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let database = open_migrated(
+        &dir,
+        &[&format!(
+            "CREATE TABLE wide ({columns}); INSERT INTO wide DEFAULT VALUES;"
+        )],
+    )
+    .expect("the wide table is created");
+
+    let rows = run(&database, "SELECT * FROM wide").expect("select every column");
+
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].len(), 2_000);
+    assert_eq!(rows[0][1_999], SqlValue::Integer(1_999));
+}
+
 // =========================================================
 // Functions SQLite computes in quadratic time
 //

@@ -16,8 +16,9 @@ pub const HTTP_BODY_BYTES: u64 = 16 * 1024 * 1024;
 /// one statement may build.
 pub const SQL_RESULT_BYTES: usize = 16 * 1024 * 1024;
 
-/// The most columns one SQL statement of a gadget may have.
-pub const SQL_COLUMNS: usize = 256;
+/// The most columns one SQL statement of a gadget may have: SQLite's own
+/// default, the most its build allows.
+pub const SQL_COLUMNS: usize = 2_000;
 
 /// The largest file a gadget's SQL database may grow to by the gadget's
 /// own writes, and the most its temporary tables may take besides. A write

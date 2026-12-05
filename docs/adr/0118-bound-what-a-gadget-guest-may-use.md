@@ -101,12 +101,11 @@ has left or the ceiling is used up, whichever comes first, and the statement
 fails with an error that names the time limit. A query refuses a result that
 would take more than 16 MiB in memory, counting each cell at the room of a
 value plus the length of its text or blob, and refuses a row before copying
-it. A statement has at most 256 columns. `SQLITE_LIMIT_LENGTH` is 16 MiB for
+it. A statement has at most 2 000 columns, SQLite's default. `SQLITE_LIMIT_LENGTH` is 16 MiB for
 a gadget's statements, so a gadget can neither write nor read a single value
 over 16 MiB: a value the host stored above that cannot be read back by the
 gadget. A gadget's migrations run under the same limits with 5 minutes as
-their deadline, so a database with a table of
-more than 256 columns no longer opens for the gadget. The database opens, and
+their deadline. The database opens, and
 the migrations run, when the gadget starts: on the thread that runs its
 start, before the guest's `enable`, and not while the app loads its gadgets.
 A gadget that is off opens no database, and a migration that reaches its

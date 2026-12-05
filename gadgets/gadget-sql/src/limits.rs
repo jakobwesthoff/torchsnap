@@ -6,8 +6,7 @@
 
 use rusqlite::limits::Limit;
 
-/// The most columns one statement of a gadget may have. A row's size is
-/// checked column by column, so this keeps that check short.
+/// The most columns one statement of a gadget may have.
 pub const MAX_GUEST_COLUMNS: i32 = torchsnap_gadget_ui::limits::SQL_COLUMNS as i32;
 
 /// The most arguments one function call of a gadget may take. A call is one

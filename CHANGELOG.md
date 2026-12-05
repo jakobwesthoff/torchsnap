@@ -174,7 +174,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   after the gadget was turned off, is given up: the call ends at once, the
   gadget is turned off, and its database does not open again until that
   statement has ended. A query returns at most 16 MiB of rows, a statement
-  has at most 256 columns, and a gadget cannot write or read a single value
+  has at most 2 000 columns, and a gadget cannot write or read a single value
   over 16 MiB.
   A gadget's database may hold at most 128 MiB of SQLite's memory; a
   statement that needs more fails, and the gadget is turned off. Torchsnap's
@@ -211,7 +211,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to days, and a statement of many such calls longer, while the gadget is
   turned off and its database does not open until the statement ends.
   A gadget's database migrations stop after 10 seconds, and the 16 MiB and
-  256-column limits apply to them too. A statement of a migration may
+  2 000-column limits apply to them too. A statement of a migration may
   compile to at most 32 768 instructions; past that the start fails with
   "the migration statement compiles to more than 32 768 instructions or
   needs more memory than SQLite could get". The migrations a start runs share
@@ -1038,7 +1038,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   file read over 16 MiB fails with the host's `io` error, an HTTP body
   over the request's `max_body_size` or 16 MiB reaches the gadget as the
   host's `http-error`, and the SQL fake refuses a value over 16 MiB, more
-  than 256 columns and a result over 16 MiB. Before, such a test passed
+  than 2 000 columns and a result over 16 MiB. Before, such a test passed
   while the host refused the same call. The limits are in
   `torchsnap_gadget_ui::limits`.
 - The SDK's SQL fake holds a gadget's tests to the host's SQL rules. It

@@ -2051,25 +2051,27 @@ mod tests {
         assert_eq!(row.columns.len(), 3);
     }
 
+    /// The cap is SQLite's own default and the most its build allows, so
+    /// a host statement cannot tell it was restored; the limits beside it
+    /// show that.
     #[test]
-    fn a_statement_with_hundreds_of_columns_is_refused_and_the_limit_is_restored() {
+    fn a_gadget_statement_holds_2000_columns_and_refuses_more() {
         let dir = tempfile::tempdir().expect("create temp dir");
         let storage = items_storage(&dir);
-        let columns = vec!["1"; 300].join(", ");
-        let sql = format!("SELECT {columns}");
+        let select = |columns: usize| format!("SELECT {}", vec!["1"; columns].join(", "));
 
+        let rows = storage
+            .query_map_bounded(&select(2_000), &[], &bounds_in(8_000, 1 << 20), |_| Ok(()))
+            .expect("2 000 columns fit");
         let err = storage
-            .query_map_bounded(&sql, &[], &bounds_in(8_000, 1 << 20), |_| Ok(()))
-            .expect_err("300 columns are over the limit");
+            .query_map_bounded(&select(2_001), &[], &bounds_in(8_000, 1 << 20), |_| Ok(()))
+            .expect_err("2 001 columns are over the limit");
+
+        assert_eq!(rows.len(), 1);
         assert!(
             error_chain(&err).contains("too many columns"),
             "unexpected error: {err:#}"
         );
-
-        let rows: Vec<()> = storage
-            .query_map(&sql, &[], |_| Ok(()))
-            .expect("the host's own statements keep the default limit");
-        assert_eq!(rows.len(), 1);
     }
 
     /// A variadic call does as much work as its arguments, so a gadget's

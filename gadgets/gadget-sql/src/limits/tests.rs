@@ -21,7 +21,7 @@ fn a_statement_and_a_migration_hold_values_columns_and_arguments() {
         codes(&value_limits(16 * 1024 * 1024)),
         [
             (ffi::SQLITE_LIMIT_LENGTH, 16 * 1024 * 1024),
-            (ffi::SQLITE_LIMIT_COLUMN, 256),
+            (ffi::SQLITE_LIMIT_COLUMN, 2_000),
             (ffi::SQLITE_LIMIT_FUNCTION_ARG, 127),
         ]
     );

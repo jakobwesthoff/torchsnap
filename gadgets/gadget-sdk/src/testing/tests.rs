@@ -499,7 +499,7 @@ fn a_value_over_the_hosts_cap_is_refused() {
 }
 
 #[test]
-fn a_statement_of_more_than_256_columns_is_refused() {
+fn a_statement_of_more_than_2000_columns_is_refused() {
     fakes();
     let db = sql_storage::connection();
     let columns = |count: usize| {
@@ -508,10 +508,10 @@ fn a_statement_of_more_than_256_columns_is_refused() {
             .collect::<Vec<_>>()
             .join(", ")
     };
-    sql_storage::query_all(&db, &format!("SELECT {}", columns(256)), &[]).expect("256 columns");
+    sql_storage::query_all(&db, &format!("SELECT {}", columns(2_000)), &[]).expect("2 000 columns");
     let error = refused(sql_storage::query_all(
         &db,
-        &format!("SELECT {}", columns(257)),
+        &format!("SELECT {}", columns(2_001)),
         &[],
     ));
     assert!(error.contains("too many columns"), "{error}");
