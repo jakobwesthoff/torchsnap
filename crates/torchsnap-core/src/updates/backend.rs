@@ -268,7 +268,10 @@ pub enum SignaturePolicy {
 /// `<staging dir>/<Name>.app`, then [`verify_staged`](Self::verify_staged)
 /// and [`install`](Self::install). The engine owns the staging directory
 /// and deletes it, with everything the swap left in it, once `install`
-/// returns, unless a [`SwapError::Replace`] names a kept backup inside it.
+/// returns. After a failed `install` it keeps the directory when a
+/// [`SwapError::Replace`] names a kept backup inside it, when `bundle` is
+/// missing, or when `<staged>.previous` exists, the place a swap that
+/// moves the installed app aside puts it.
 pub trait BundleSwap: Send + Sync {
     /// The `.app` bundle that holds the running executable. Classifying
     /// it (disk image, App Translocation) is `location.rs`'s job.

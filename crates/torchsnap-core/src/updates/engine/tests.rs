@@ -93,6 +93,9 @@ struct FakeSwap {
     /// When set, `install` creates a backup directory next to the staged
     /// bundle and reports it as kept.
     keep_backup: bool,
+    /// When set, `install` leaves the previous app at `<staged>.previous`
+    /// before it answers, as a move that could not be undone does.
+    leave_previous: bool,
     calls: Mutex<Vec<String>>,
 }
 
@@ -104,8 +107,16 @@ impl FakeSwap {
             verify_result: Ok(()),
             install_result: Mutex::new(None),
             keep_backup: false,
+            leave_previous: false,
             calls: Mutex::new(Vec::new()),
         }
+    }
+
+    /// A swap whose installed bundle exists on disk, inside `apps`.
+    fn installed_in(apps: &tempfile::TempDir) -> Self {
+        let bundle = apps.path().join("Torchsnap.app");
+        std::fs::create_dir_all(&bundle).unwrap();
+        Self::at(bundle.to_str().unwrap())
     }
 
     fn calls(&self) -> Vec<String> {
@@ -157,6 +168,11 @@ impl BundleSwap for FakeSwap {
             staged.file_name().unwrap().to_string_lossy(),
             bundle.display()
         ));
+        if self.leave_previous {
+            let mut previous = staged.as_os_str().to_owned();
+            previous.push(".previous");
+            std::fs::create_dir(previous).unwrap();
+        }
         if self.keep_backup {
             let backup = staged.parent().unwrap().join("backup.app");
             std::fs::create_dir(&backup).unwrap();
@@ -770,7 +786,8 @@ fn install_stops_when_the_staged_code_signature_is_invalid() {
 
 #[test]
 fn install_reports_a_cancelled_password_prompt() {
-    let swap = FakeSwap::at("/Applications/Torchsnap.app");
+    let apps = tempfile::tempdir().unwrap();
+    let swap = FakeSwap::installed_in(&apps);
     *swap.install_result.lock().unwrap() = Some(SwapError::AuthorizationCancelled);
     let harness = Harness::with_swap(swap);
     harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
@@ -797,6 +814,56 @@ fn install_keeps_the_staging_directory_holding_a_kept_backup() {
     };
     assert!(backup.is_dir(), "the backup must survive the install call");
     assert!(backup.starts_with(harness.swap.staging_root.path()));
+}
+
+#[test]
+fn install_deletes_the_staging_directory_after_a_failed_swap_that_left_the_app() {
+    let apps = tempfile::tempdir().unwrap();
+    let swap = FakeSwap::installed_in(&apps);
+    *swap.install_result.lock().unwrap() = Some(SwapError::Replace {
+        detail: "mv failed".into(),
+        kept_backup: None,
+    });
+    let harness = Harness::with_swap(swap);
+    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
+    let offer = harness.offer();
+    let (result, _) = harness.install(&offer);
+    assert!(matches!(result, Err(InstallError::Replace { .. })));
+    assert_eq!(harness.swap.staging_entries(), Vec::<PathBuf>::new());
+}
+
+/// The swap failed and the app is gone from its place without a kept
+/// backup named: whatever the swap left may be the previous app.
+#[test]
+fn install_keeps_the_staging_directory_when_the_app_is_missing_after_a_failed_swap() {
+    let apps = tempfile::tempdir().unwrap();
+    let swap = FakeSwap::at(apps.path().join("Torchsnap.app").to_str().unwrap());
+    *swap.install_result.lock().unwrap() = Some(SwapError::Replace {
+        detail: "mv failed".into(),
+        kept_backup: None,
+    });
+    let harness = Harness::with_swap(swap);
+    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
+    let offer = harness.offer();
+    let (result, _) = harness.install(&offer);
+    assert!(matches!(result, Err(InstallError::Replace { .. })));
+    assert_eq!(harness.swap.staging_entries().len(), 1);
+}
+
+#[test]
+fn install_keeps_the_staging_directory_holding_a_previous_app() {
+    let apps = tempfile::tempdir().unwrap();
+    let mut swap = FakeSwap::installed_in(&apps);
+    swap.leave_previous = true;
+    *swap.install_result.lock().unwrap() = Some(SwapError::AuthorizationCancelled);
+    let harness = Harness::with_swap(swap);
+    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
+    let offer = harness.offer();
+    let (result, _) = harness.install(&offer);
+    assert_eq!(result, Err(InstallError::AuthorizationCancelled));
+    let staging = harness.swap.staging_entries();
+    assert_eq!(staging.len(), 1);
+    assert!(staging[0].join("Torchsnap.app.previous").is_dir());
 }
 
 #[test]

@@ -17,8 +17,10 @@
 //! 5. Let the platform check the staged code signature, then swap.
 //!
 //! The staging directory is deleted when the install returns, with
-//! whatever the swap left in it (after an atomic swap, the old app),
-//! unless the swap reports a kept backup inside it.
+//! whatever the swap left in it (after an atomic swap, the old app). A
+//! failed swap keeps it when it may hold the previous app: when the swap
+//! reports a kept backup inside it, when the app is missing from its
+//! place, or when `<staged>.previous` exists.
 
 use std::fmt;
 use std::sync::Arc;
@@ -328,31 +330,43 @@ impl UpdateBackend for FeedBackend {
 
         // The swap.
         progress(Progress::Installing);
-        match self.swap.install(&staged, &bundle, self.signature_policy) {
-            Ok(()) => Ok(()),
-            Err(SwapError::AuthorizationCancelled) => Err(InstallError::AuthorizationCancelled),
-            Err(SwapError::Replace {
+        let error = match self.swap.install(&staged, &bundle, self.signature_policy) {
+            Ok(()) => return Ok(()),
+            Err(error) => error,
+        };
+
+        // Deleting the staging directory must not delete the previous app:
+        // not when the swap names a backup inside it, nor when the app is
+        // gone from its place or sits at `<staged>.previous`, where the
+        // swap moves it before the new one goes in, whatever the error
+        // says.
+        let mut previous = staged.as_os_str().to_owned();
+        previous.push(".previous");
+        let backup_inside = matches!(
+            &error,
+            SwapError::Replace { kept_backup: Some(backup), .. }
+                if backup.starts_with(staging.path())
+        );
+        if backup_inside
+            || std::fs::symlink_metadata(&bundle).is_err()
+            || std::fs::symlink_metadata(&previous).is_ok()
+        {
+            let _ = staging.keep();
+        }
+        Err(match error {
+            SwapError::AuthorizationCancelled => InstallError::AuthorizationCancelled,
+            SwapError::Replace {
                 detail,
                 kept_backup,
-            }) => {
-                if kept_backup
-                    .as_deref()
-                    .is_some_and(|backup| backup.starts_with(staging.path()))
-                {
-                    // Deleting the staging directory would delete the
-                    // previous app.
-                    let _ = staging.keep();
-                }
-                Err(InstallError::Replace {
-                    detail,
-                    kept_backup,
-                })
-            }
-            Err(error) => Err(InstallError::Replace {
-                detail: error.to_string(),
+            } => InstallError::Replace {
+                detail,
+                kept_backup,
+            },
+            other => InstallError::Replace {
+                detail: other.to_string(),
                 kept_backup: None,
-            }),
-        }
+            },
+        })
     }
 
     fn relaunch(&self) -> Result<(), InstallError> {
