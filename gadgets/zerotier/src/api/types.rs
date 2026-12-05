@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 /// requesting configuration from). `id` is the canonical
 /// 16-hex-char network identifier; `name` is the
 /// human-friendly label assigned by the network controller.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Network {
     pub id: String,
@@ -80,7 +80,7 @@ pub enum NetworkStatus {
 /// Managed route entry — pushed by the controller, optionally
 /// installed into the host routing table when
 /// `allow_managed` is true.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Route {
     pub target: String,
@@ -94,7 +94,7 @@ pub struct Route {
 
 /// DNS configuration pushed by the controller. Empty when the
 /// network has no DNS settings.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Dns {
     #[serde(default)]
     pub domain: String,

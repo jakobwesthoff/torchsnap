@@ -5,7 +5,7 @@
 //! Amphetamine.app keep-awake backend.
 //!
 //! Drives Amphetamine through `osascript`. Every piece of the
-//! backend except the single `command::run` call is a pure
+//! backend except the single `command::run_async` call is a pure
 //! function: the AppleScript is a set of constants and one
 //! builder ([`start_script`]), and interpreting the status
 //! output is [`parse_status_output`]. The trait impl composes
@@ -21,19 +21,23 @@
 
 use std::time::Duration;
 
-use torchsnap_gadget_sdk::EntryIcon;
 use torchsnap_gadget_sdk::command::{self, CommandError, CommandResult};
+use torchsnap_gadget_sdk::command_types::CommandOptions;
+use torchsnap_gadget_sdk::{EntryIcon, RequestError};
 
-use super::{AMPHETAMINE_BUNDLE_ID, KeepAwakeBackend, SessionKind, SessionRequest, SessionStatus};
+use super::{
+    AMPHETAMINE_BUNDLE_ID, BackendFuture, KeepAwakeBackend, SessionKind, SessionRequest,
+    SessionStatus,
+};
 
 // =========================================================
 // Timeouts
 // =========================================================
 
-/// Timeout for the status probe. It runs on the per-keystroke
-/// search path, so it must stay well under the search-path
-/// budget; Amphetamine answers a local Apple event in
-/// milliseconds when it is running.
+/// Timeout for the status probe. It runs as a task whenever a
+/// search finds the cached status stale, so a hung Amphetamine must
+/// not hold the task for long; Amphetamine answers a local Apple
+/// event in milliseconds when it is running.
 pub(crate) const STATUS_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Timeout for start/stop. These are deliberate user actions,
@@ -176,18 +180,22 @@ fn parse_bool(value: &str) -> Option<bool> {
 pub(crate) struct AmphetamineBackend;
 
 impl KeepAwakeBackend for AmphetamineBackend {
-    fn status(&self) -> Result<SessionStatus, String> {
-        let result = run_osascript(STATUS_SCRIPT, STATUS_TIMEOUT)?;
-        parse_status_output(&String::from_utf8_lossy(&result.stdout))
+    fn status(&self) -> BackendFuture<'_, Result<SessionStatus, String>> {
+        Box::pin(async {
+            let result = run_osascript(STATUS_SCRIPT, STATUS_TIMEOUT).await?;
+            parse_status_output(&String::from_utf8_lossy(&result.stdout))
+        })
     }
 
-    fn start(&self, req: &SessionRequest) -> Result<(), String> {
-        let script = start_script(req.minutes, req.display_sleep_allowed);
-        run_osascript(&script, ACTION_TIMEOUT).map(|_| ())
+    fn start(&self, req: SessionRequest) -> BackendFuture<'_, Result<(), String>> {
+        Box::pin(async move {
+            let script = start_script(req.minutes, req.display_sleep_allowed);
+            run_osascript(&script, ACTION_TIMEOUT).await.map(|_| ())
+        })
     }
 
-    fn stop(&self) -> Result<(), String> {
-        run_osascript(STOP_SCRIPT, ACTION_TIMEOUT).map(|_| ())
+    fn stop(&self) -> BackendFuture<'_, Result<(), String>> {
+        Box::pin(async { run_osascript(STOP_SCRIPT, ACTION_TIMEOUT).await.map(|_| ()) })
     }
 
     fn entry_icon(&self) -> Option<EntryIcon> {
@@ -198,13 +206,18 @@ impl KeepAwakeBackend for AmphetamineBackend {
 /// Run one `osascript -e <script>` call and return the result
 /// only on a clean exit. Failures are turned into
 /// launcher-subtitle-friendly messages.
-fn run_osascript(script: &str, timeout: Duration) -> Result<CommandResult, String> {
-    let result = command::run("osascript")
-        .arg("-e")
-        .arg(script)
-        .timeout(timeout)
-        .invoke()
-        .map_err(describe_command_error)?;
+async fn run_osascript(script: &str, timeout: Duration) -> Result<CommandResult, String> {
+    let options = CommandOptions {
+        args: vec!["-e".to_string(), script.to_string()],
+        cwd: None,
+        env: Vec::new(),
+        stdin: None,
+        timeout_ms: Some(u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX)),
+        max_output_bytes: None,
+    };
+    let result = command::run_async("osascript", options)
+        .await
+        .map_err(describe_request_error)?;
 
     if result.timed_out {
         return Err("Amphetamine did not respond in time".to_string());
@@ -216,7 +229,17 @@ fn run_osascript(script: &str, timeout: Duration) -> Result<CommandResult, Strin
     }
 }
 
-/// Map a host `command::run` error to a user-facing message.
+/// Map the outcome of a failed command request to a user-facing
+/// message. A refusal means the host did not start the command at all,
+/// which is a manifest problem.
+fn describe_request_error(error: RequestError<CommandError>) -> String {
+    match error {
+        RequestError::Rejected(reason) => format!("osascript is not permitted: {reason}"),
+        RequestError::Failed(error) => describe_command_error(error),
+    }
+}
+
+/// Map a host command error to a user-facing message.
 fn describe_command_error(error: CommandError) -> String {
     match error {
         CommandError::PermissionDenied(detail) => format!("osascript is not permitted: {detail}"),
@@ -503,6 +526,18 @@ mod tests {
     fn exit_failure_reports_signal_when_no_code() {
         let msg = describe_exit_failure(&result_with(None, Some("KILL"), ""));
         assert!(msg.contains("KILL"), "got: {msg}");
+    }
+
+    #[test]
+    fn a_request_the_host_refused_is_reported_as_not_permitted() {
+        let msg = describe_request_error(RequestError::Rejected("no rule matches".into()));
+        assert_eq!(msg, "osascript is not permitted: no rule matches");
+    }
+
+    #[test]
+    fn a_command_that_failed_is_described_like_the_command_error() {
+        let msg = describe_request_error(RequestError::Failed(CommandError::Timeout));
+        assert_eq!(msg, describe_command_error(CommandError::Timeout));
     }
 
     #[test]

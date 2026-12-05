@@ -15,14 +15,29 @@
 //! availability once, at gadget enable, via [`select_backend`].
 //! The only backend today drives Amphetamine.app on macOS
 //! through AppleScript; see [`amphetamine`].
+//!
+//! Status, start and stop wait for a host command, so they are
+//! futures a gadget task awaits.
 
+use std::future::Future;
+use std::pin::Pin;
+use std::rc::Rc;
+
+use serde::{Deserialize, Serialize};
 use torchsnap_gadget_sdk::EntryIcon;
 use torchsnap_gadget_sdk::filesystem;
 use torchsnap_gadget_sdk::platform::{self, Os};
 
 mod amphetamine;
 
+#[cfg(test)]
+pub(crate) use amphetamine::{STATUS_SCRIPT, STOP_SCRIPT, start_script};
+
 use amphetamine::AmphetamineBackend;
+
+/// What a backend call returns: a future that borrows the backend only
+/// while it is polled, boxed so the trait stays usable as `dyn`.
+pub(crate) type BackendFuture<'a, T> = Pin<Box<dyn Future<Output = T> + 'a>>;
 
 // =========================================================
 // Session data model
@@ -43,7 +58,7 @@ pub(crate) struct SessionRequest {
 }
 
 /// What kind of session is currently running.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum SessionKind {
     /// Runs until explicitly stopped.
     Infinite,
@@ -57,7 +72,7 @@ pub(crate) enum SessionKind {
 }
 
 /// The observed state of the keep-awake mechanism.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum SessionStatus {
     /// The backend is reachable but no session is active.
     Inactive,
@@ -81,16 +96,16 @@ pub(crate) enum SessionStatus {
 pub(crate) trait KeepAwakeBackend {
     /// Report the current session state without side effects.
     /// Must not launch a not-running backing application.
-    fn status(&self) -> Result<SessionStatus, String>;
+    fn status(&self) -> BackendFuture<'_, Result<SessionStatus, String>>;
 
     /// Start a session per `req`, replacing any session already
     /// running.
-    fn start(&self, req: &SessionRequest) -> Result<(), String>;
+    fn start(&self, req: SessionRequest) -> BackendFuture<'_, Result<(), String>>;
 
     /// End the current session. A no-op session end is not an
     /// error at this layer; backends surface only genuine
     /// failures.
-    fn stop(&self) -> Result<(), String>;
+    fn stop(&self) -> BackendFuture<'_, Result<(), String>>;
 
     /// Icon shown on the gadget's entries while this backend is
     /// selected. `None` means the gadget's default icon is used.
@@ -114,7 +129,7 @@ const AMPHETAMINE_BUNDLE_ID: &str = "com.if.Amphetamine";
 /// no supported mechanism is available. Probed once at gadget
 /// enable; the gadget stays silent in the launcher when this
 /// returns `None`.
-pub(crate) fn select_backend() -> Option<Box<dyn KeepAwakeBackend>> {
+pub(crate) fn select_backend() -> Option<Rc<dyn KeepAwakeBackend>> {
     // Amphetamine is macOS-only.
     if !matches!(platform::current_os(), Os::Macos) {
         return None;
@@ -129,7 +144,7 @@ pub(crate) fn select_backend() -> Option<Box<dyn KeepAwakeBackend>> {
     // example `~/Applications` or a custom location) is not
     // detected; only the standard install path is probed.
     if filesystem::file_exists(AMPHETAMINE_INFO_PLIST) {
-        Some(Box::new(AmphetamineBackend))
+        Some(Rc::new(AmphetamineBackend))
     } else {
         None
     }

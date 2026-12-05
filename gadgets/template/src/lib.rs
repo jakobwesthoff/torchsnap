@@ -41,22 +41,25 @@
 // - Tests on the host target with the SDK's `testing` feature:
 //   see the `tests` module at the bottom
 //
-// Optional capabilities (see usage snippets at the bottom of
-// this file):
-//
-// - `website-metadata::lookup` — host-shared website metadata
-//   cache. Resolves a domain to its title, description, and
-//   favicon (cached and coalesced across all gadgets). Opt in
-//   via `[permissions]\nwebsite-metadata = true` in
-//   `manifest.toml`.
+// - Work that takes time as a task: `Cmd::task` runs a future,
+//   delivers its output to `update()` as a message and the
+//   message asks the launcher to search again with
+//   `Cmd::refresh_search()`. `search()` itself never waits. The
+//   settle task below shows the pattern with `time::sleep`
 // =========================================================
+
+use std::time::Duration;
 
 use torchsnap_gadget_sdk::prelude::*;
 
-/// The gadget's state. This one keeps none: its data lives in the SQL
-/// table. A gadget with state puts it in fields here, and `start`
-/// builds it.
-struct TemplatePlugin;
+/// The gadget's state. Its data lives in the SQL table, except for the
+/// query the settle task last finished for.
+struct TemplatePlugin {
+    /// The query the user stopped typing at, as the settle task reported
+    /// it. `search` shows the settled row while the query on screen is
+    /// this one.
+    settled: Option<String>,
+}
 
 define_gadget!(TemplatePlugin);
 
@@ -91,7 +94,8 @@ impl Gadget for TemplatePlugin {
 
         // Typed fields sit next to the message in the console.
         info!(greeting = greeting, verbose = verbose; "Template gadget enabled");
-        Ok((TemplatePlugin, Cmd::none()))
+        let plugin = TemplatePlugin { settled: None };
+        Ok((plugin, Cmd::none()))
     }
 
     fn stop(self) {
@@ -112,6 +116,14 @@ impl Gadget for TemplatePlugin {
                 Ok(()) => Cmd::dismiss(),
                 Err(e) => Cmd::show_message(format!("open URL: {e}")),
             },
+
+            // The message of the settle task `search` started. The
+            // model keeps the answer and the launcher searches again, so
+            // the row appears without another keystroke.
+            GadgetEvent::Msg(Command::Settled(query)) => {
+                self.settled = Some(query);
+                Cmd::refresh_search()
+            }
 
             // The host coalesces rapid same-key writes (e.g. a
             // slider being dragged) before this fires, so it is
@@ -188,10 +200,15 @@ impl Gadget for TemplatePlugin {
         // Behind the "tpl:" prefix the gadget has the launcher to
         // itself: whatever it returns is the whole result list.
         if matched_prefix.is_some() {
-            return (
-                SearchResponse::results(vec![echo_entry(query)]),
-                Cmd::none(),
-            );
+            let mut rows = vec![echo_entry(query)];
+            if self.settled.as_deref() == Some(query) {
+                rows.push(settled_entry(query));
+                return (SearchResponse::results(rows), Cmd::none());
+            }
+            // Every search under the same task key replaces the timer
+            // that still runs, so only the query the user stopped at
+            // reaches `update`.
+            return (SearchResponse::results(rows), settle(query));
         }
 
         (SearchResponse::nothing(), Cmd::none())
@@ -245,8 +262,10 @@ fn logged_rows() -> Result<i64, String> {
 enum Command {
     /// The demo catalog entry's primary action.
     Demo,
-    /// Open a website, used by the website-metadata snippet.
+    /// Open a website.
     OpenUrl(String),
+    /// The settle task finished for this query.
+    Settled(String),
 }
 
 /// The row the `tpl:` prefix shows for `query`.
@@ -259,82 +278,39 @@ fn echo_entry(query: &str) -> Scored<Command> {
 }
 
 // =========================================================
-// Snippet: website-metadata host import
+// Settle task
 //
-// Reference examples for gadgets that surface websites in
-// their results. Not wired into this template's runtime
-// search path — copy into your `search()` body when you
-// want enriched URL entries.
-//
-// Manifest opt-in (uncomment in `manifest.toml`):
-//
-// ```toml
-// [permissions]
-// website-metadata = true
-// ```
-//
-// Without that flag every lookup logs an error and falls
-// back to the supplied default — the host enforces the gate
-// before touching the cache.
-//
-// A cache entry carries its favicon as an optional asset
-// reference. `AssetIcon(reference)` turns it into a row icon,
-// and `favicon_or` does that with a fallback in one call.
-//
-// Two demos below: `favicon_or` covers the one-line
-// "give me a favicon or this fallback" case, and
-// `website_metadata_demo` shows the full `Metadata` match
-// for gadgets that also want title/description. The raw
-// WIT bindings remain available under `website_metadata_host`
-// when a gadget needs to distinguish `ReachableNoData` from
-// `Unreachable` or surface the underlying error string.
+// Behind `tpl:` a second row appears once the user has stopped
+// typing for `SETTLE_DELAY`. `search` answers at once and starts a
+// task that sleeps and then reports the query it slept for. Starting
+// a task under the key of a running one drops the running one, which
+// cancels its timer, so each keystroke restarts the wait. A request
+// to the network (`http::fetch_async`, `website_metadata::lookup_async`)
+// is awaited the same way, and needs its permission in
+// `manifest.toml`; `time::sleep` needs none.
 // =========================================================
 
-/// Cache-first favicon-or-fallback — the canonical idiom for a
-/// per-keystroke search loop.
-#[allow(dead_code)]
-fn website_metadata_favicon_demo(domain: &str) -> EntryIcon {
-    website_metadata::favicon_or(domain, EntryIcon::HeroIcon("globe-alt".into()))
+/// How long the query has to stay the same before its row shows.
+const SETTLE_DELAY: Duration = Duration::from_millis(300);
+
+/// The task that waits for `SETTLE_DELAY` and reports `query`.
+fn settle(query: &str) -> Cmd<Command> {
+    let query = query.to_owned();
+    Cmd::task("settle", async move {
+        if let Err(refusal) = time::sleep(SETTLE_DELAY).await {
+            warn!("the settle timer did not run: {refusal:?}");
+        }
+        Command::Settled(query)
+    })
 }
 
-/// Title- and favicon-rich metadata lookup using the wrapper's
-/// flattened `Metadata` enum.
-///
-/// Uses [`website_metadata::lookup_cached`] so the call never
-/// blocks the search loop. On a cold cache `Pending` is
-/// treated the same as "no data yet" — the result is suppressed
-/// for this render, and the next keystroke will see the
-/// populated cache. Gadgets that genuinely need to wait for the
-/// fetch should swap in [`website_metadata::lookup_blocking`].
-#[allow(dead_code)]
-fn website_metadata_demo(domain: &str) -> Option<Scored<Command>> {
-    use website_metadata::Metadata;
-
-    let (title, icon) = match website_metadata::lookup_cached(domain) {
-        Metadata::Found(entry) => {
-            let title = entry.title.unwrap_or_else(|| domain.to_string());
-            let icon = entry
-                .favicon
-                .map_or_else(|| Icon::HeroIcon("globe-alt".into()), Icon::AssetIcon);
-            (title, icon)
-        }
-        // No cached data yet (cold cache, no metadata, unreachable,
-        // or denied permission) — suppress the entry rather than
-        // showing a placeholder. `lookup_cached` has already
-        // scheduled the background fetch if one is warranted.
-        Metadata::NoData | Metadata::Unreachable | Metadata::Pending => return None,
-    };
-
-    Some(
-        ui::item(domain, title)
-            .subtitle(format!("Open {domain}"))
-            .icon(icon)
-            .primary(
-                "Open in Browser",
-                Command::OpenUrl(format!("https://{domain}")),
-            )
-            .scored(500),
-    )
+/// The row for a query the user stopped typing at.
+fn settled_entry(query: &str) -> Scored<Command> {
+    ui::item("template-settled", format!("Settled on \"{query}\""))
+        .subtitle("Shown once typing paused")
+        .icon(Icon::HeroIcon("clock".into()))
+        .primary("Run demo", Command::Demo)
+        .scored(900)
 }
 
 #[cfg(test)]
@@ -539,5 +515,96 @@ mod tests {
             entry.item.actions().primary,
             Some(Action::labeled("Run demo", Command::Demo))
         );
+    }
+
+    // ----- the settle task -----------------------------------
+
+    use std::time::Duration;
+    use torchsnap_gadget_sdk::testing::RequestKind;
+
+    fn row_titles(gadget: &testing::TestGadget<TemplatePlugin>, query: &str) -> Vec<String> {
+        testing::search_with_prefix(gadget, "tpl:", query)
+            .0
+            .rows()
+            .iter()
+            .map(|row| row.item.title_text().to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn the_manifest_asks_for_no_permission_the_pattern_does_not_need() {
+        let manifest = include_str!("../manifest.toml");
+        assert!(!manifest.contains("website-metadata"), "{manifest}");
+    }
+
+    #[test]
+    fn a_search_behind_the_prefix_starts_one_timer_and_shows_the_settled_row_after_it() {
+        let mut gadget = started();
+
+        assert_eq!(row_titles(&gadget, "hello"), ["hello"]);
+        let waiting = testing::pending();
+        assert_eq!(waiting.len(), 1);
+        assert_eq!(waiting[0].kind, RequestKind::Sleep);
+        assert_eq!(waiting[0].target, "300 ms");
+
+        let early = testing::elapse(&mut gadget, Duration::from_millis(299));
+        assert!(early.effects().is_empty());
+        let settled = testing::elapse(&mut gadget, Duration::from_millis(1));
+
+        assert_eq!(settled.effects(), [Effect::RefreshSearch]);
+        assert_eq!(
+            row_titles(&gadget, "hello"),
+            ["hello", "Settled on \"hello\""]
+        );
+        assert!(
+            testing::pending().is_empty(),
+            "a settled query waits for nothing"
+        );
+    }
+
+    #[test]
+    fn typing_on_replaces_the_timer_so_only_the_last_query_settles() {
+        let mut gadget = started();
+        let _ = row_titles(&gadget, "hel");
+        let first = testing::pending()[0].id;
+        let _ = row_titles(&gadget, "hello");
+
+        assert_eq!(Fakes::current().cancelled_requests(), [first]);
+        assert_eq!(testing::pending().len(), 1);
+        let _ = testing::elapse(&mut gadget, Duration::from_millis(300));
+        assert_eq!(
+            row_titles(&gadget, "hello"),
+            ["hello", "Settled on \"hello\""]
+        );
+    }
+
+    #[test]
+    fn a_settled_row_of_an_older_query_is_not_shown_for_a_newer_one() {
+        let mut gadget = started();
+        let _ = row_titles(&gadget, "hello");
+        let _ = testing::elapse(&mut gadget, Duration::from_millis(300));
+
+        assert_eq!(row_titles(&gadget, "hello!"), ["hello!"]);
+        assert_eq!(
+            testing::pending().len(),
+            1,
+            "the new query settles on its own"
+        );
+    }
+
+    #[test]
+    fn a_search_without_the_prefix_or_without_a_query_starts_no_timer() {
+        let gadget = started();
+        let _ = testing::search(&gadget, "hello");
+        let _ = row_titles(&gadget, "");
+        assert!(testing::pending().is_empty());
+    }
+
+    #[test]
+    fn a_settle_message_survives_the_json_the_host_carries_it_in() {
+        let message = Command::Settled("hello".into());
+        let text = serde_json::to_string(&message).expect("encodes");
+        let back: Command = serde_json::from_str(&text).expect("decodes");
+        assert_eq!(back, message);
     }
 }

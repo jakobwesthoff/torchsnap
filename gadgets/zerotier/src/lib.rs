@@ -6,19 +6,23 @@
 //!
 //! Wires the per-gadget host imports to the domain modules:
 //!
-//! * `enable()` resolves the auth token, validates it, opens
-//!   the SQLite history, and (on macOS) merges the official
-//!   UI's `saved_networks.json`.
+//! * `start()` resolves the auth token, opens the SQLite history,
+//!   and (on macOS) merges the official UI's `saved_networks.json`.
+//!   The daemon is asked in tasks: one validates the token, one
+//!   reads the networks.
 //! * `search()` dispatches the per-keystroke query through
-//!   intent detection and the rate-limit cache, joining live
-//!   daemon state with the history table to surface
-//!   Connected / JoinedOffline / KnownOnly entries.
-//! * `execute()` runs an action's `Command`: join or leave
-//!   (decided from live state), copy the id, forget, or open
-//!   the settings.
+//!   intent detection, joining the last list of live networks
+//!   with the history table to surface Connected / JoinedOffline /
+//!   KnownOnly entries. It never waits for the daemon: a list
+//!   older than a second starts the poll task, whose message
+//!   stores the new list and asks the launcher to search again.
+//! * An action runs as a `Command`: join or leave (decided from
+//!   the networks the daemon lists when the task runs), copy the
+//!   id, forget, or open the settings. Join, leave and forget
+//!   dismiss the launcher and run in a task.
 //! * `Messaging::handle()` exposes the messages of the former
-//!   settings panel (refresh, reimport, forget,
-//!   clear-all, validate-token, auth-state, list-known).
+//!   settings panel (refresh, reimport, clear-all,
+//!   validate-token, auth-state, list-known).
 
 use std::cell::RefCell;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -27,7 +31,6 @@ use serde::{Deserialize, Serialize};
 use torchsnap_gadget_sdk::messaging;
 use torchsnap_gadget_sdk::platform::Os;
 use torchsnap_gadget_sdk::prelude::*;
-use torchsnap_gadget_sdk::sql_storage::SqlHandle;
 
 mod actions;
 mod api;
@@ -35,16 +38,16 @@ mod auth;
 mod history;
 mod query;
 
-use torchsnap_gadget_sdk::cache::{DEFAULT_TTL, RateLimitCache};
+use torchsnap_gadget_sdk::cache::DEFAULT_TTL;
 
 use api::{ApiError, Client, Network, NetworkStatus};
 use auth::{ResolvedToken, TokenSource};
 use query::{Intent, NetworkRow, NetworkState, ScoredMatch};
 
 /// The gadget's value. `search` takes `&self` and still has to retry a
-/// failed auth and refresh the network cache, so the runtime sits in a
-/// `RefCell`: every borrow is released before the gadget calls the host
-/// again.
+/// failed auth and start the poll of the networks, so the runtime sits
+/// in a `RefCell`: every borrow is released before the gadget calls the
+/// host again.
 struct ZeroTierPlugin {
     runtime: RefCell<Runtime>,
 }
@@ -56,7 +59,7 @@ define_gadget!(ZeroTierPlugin);
 //
 // The value `start` returns holds one `Runtime`. It sits in a
 // `RefCell` because `search` takes `&self` and still has to retry
-// a failed auth and refresh the network cache.
+// a failed auth and start the poll of the networks.
 // =========================================================
 
 struct Runtime {
@@ -74,10 +77,43 @@ struct Runtime {
     /// the throttled retry in `search()` while `auth_state`
     /// is not `Validated`.
     last_auth_attempt: Option<Instant>,
-    /// Cached `list_networks` result for up to
-    /// `DEFAULT_TTL`. The slot stores the full
-    /// `Result` so cache hits don't lose error context.
-    network_cache: RateLimitCache<Result<Vec<Network>, String>>,
+    /// The last list of live networks and the task that refreshes it.
+    networks: NetworkList,
+}
+
+/// What the gadget knows about the daemon's networks. `search` reads it
+/// and starts a poll when it is stale; the message of the poll task
+/// replaces it.
+#[derive(Default)]
+struct NetworkList {
+    /// The last answer of `GET /network` and when it arrived, or `None`
+    /// before the first one. The slot keeps the full `Result` so a
+    /// failure is not lost.
+    latest: Option<(Instant, Result<Vec<Network>, String>)>,
+    /// A poll task runs. `search` runs on every keystroke and starting a
+    /// task under the key of a running one would restart its request, so
+    /// it starts none while this is set.
+    polling: bool,
+    /// Something happened that the last answer predates (an action ran,
+    /// the token changed, the settings panel asked for a refresh), so
+    /// the list is stale whatever its age.
+    expired: bool,
+}
+
+impl NetworkList {
+    /// Whether a search should start a poll.
+    fn poll_due(&self) -> bool {
+        let aged = self
+            .latest
+            .as_ref()
+            .is_none_or(|(at, _)| at.elapsed() >= DEFAULT_TTL);
+        !self.polling && (self.expired || aged)
+    }
+
+    /// Make the next search poll, however young the list is.
+    fn invalidate(&mut self) {
+        self.expired = true;
+    }
 }
 
 impl Runtime {
@@ -87,7 +123,7 @@ impl Runtime {
             client: None,
             auth_state: AuthState::Unconfigured,
             last_auth_attempt: None,
-            network_cache: RateLimitCache::new(DEFAULT_TTL),
+            networks: NetworkList::default(),
         }
     }
 }
@@ -101,10 +137,10 @@ impl Runtime {
 const AUTH_RETRY_INTERVAL: Duration = Duration::from_secs(5);
 
 /// Whether `search()` should re-run token resolution and
-/// validation. A validated token is never re-checked: the
-/// daemon never rotates it.
+/// validation. A validated token is never re-checked, the daemon
+/// never rotates it, and a check that still runs is not started twice.
 fn auth_retry_due(state: AuthState, last_attempt: Option<Instant>, now: Instant) -> bool {
-    if state == AuthState::Validated {
+    if matches!(state, AuthState::Validated | AuthState::Checking) {
         return false;
     }
     match last_attempt {
@@ -126,12 +162,15 @@ fn should_retry_auth(
         && auth_retry_due(runtime.auth_state, runtime.last_auth_attempt, now)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 enum AuthState {
     /// No token resolved yet, or auto-detection found nothing
     /// and no manual paste is configured.
     #[default]
     Unconfigured,
+    /// Token resolved, and the task that asks the daemon about it has
+    /// not answered yet. No failure entry shows while it runs.
+    Checking,
     /// Token resolved and validated against `GET /status`.
     Validated,
     /// Token resolved but the daemon rejected it.
@@ -142,13 +181,14 @@ enum AuthState {
 }
 
 // =========================================================
-// One-time setup shared by `start` and the manual-token
-// re-resolve path. Resolves the token, validates it, opens
-// the SQLite handle, and merges `saved_networks.json` on
-// macOS.
+// Setup shared by `start` and the manual-token re-resolve
+// path. Resolves the token, builds the client and merges
+// `saved_networks.json` on macOS. The daemon is asked in
+// tasks, so this returns the client that still has to be
+// validated.
 // =========================================================
 
-fn initialize(runtime: &mut Runtime) {
+fn initialize(runtime: &mut Runtime) -> Option<Client> {
     runtime.last_auth_attempt = Some(Instant::now());
     let resolved = auth::resolve();
     runtime.auth = Some(resolved.clone());
@@ -156,17 +196,12 @@ fn initialize(runtime: &mut Runtime) {
     if matches!(resolved.source, TokenSource::None) {
         runtime.auth_state = AuthState::Unconfigured;
         runtime.client = None;
-        return;
+        return None;
     }
 
     let client = Client::new(resolved.token.clone());
-    runtime.auth_state = match client.status() {
-        Ok(_) => AuthState::Validated,
-        Err(ApiError::AuthRejected) => AuthState::Rejected,
-        Err(ApiError::DaemonUnreachable(_)) => AuthState::DaemonUnreachable,
-        Err(_) => AuthState::DaemonUnreachable,
-    };
-    runtime.client = Some(client);
+    runtime.auth_state = AuthState::Checking;
+    runtime.client = Some(client.clone());
 
     // Merge `saved_networks.json` only on macOS — that file
     // is a private cache of the official macOS UI and does
@@ -174,7 +209,59 @@ fn initialize(runtime: &mut Runtime) {
     if matches!(torchsnap_gadget_sdk::platform::current_os(), Os::Macos) {
         let _ = merge_saved_networks();
     }
+    Some(client)
 }
+
+/// Resolve the token anew and start the task that validates it. The
+/// networks listed under the old token are dropped: the poll running for
+/// it is cancelled and the next search polls again.
+fn begin_auth(runtime: &mut Runtime) -> Cmd<Command> {
+    runtime.networks.polling = false;
+    runtime.networks.invalidate();
+    let cancel_poll = Cmd::cancel(POLL_TASK);
+    match initialize(runtime) {
+        Some(client) => Cmd::batch([cancel_poll, check_auth(client)]),
+        None => cancel_poll,
+    }
+}
+
+/// The task that asks the daemon whether it accepts the token.
+fn check_auth(client: Client) -> Cmd<Command> {
+    Cmd::task(AUTH_TASK, async move {
+        let state = match client.status().await {
+            Ok(_) => AuthState::Validated,
+            Err(ApiError::AuthRejected) => AuthState::Rejected,
+            Err(_) => AuthState::DaemonUnreachable,
+        };
+        Command::AuthChecked(state)
+    })
+}
+
+/// The task that reads the networks the daemon is joined to.
+fn poll_networks(client: Client) -> Cmd<Command> {
+    Cmd::task(POLL_TASK, async move {
+        let listed = client
+            .list_networks()
+            .await
+            .map_err(|e| format!("list_networks: {e}"));
+        Command::Polled(listed)
+    })
+}
+
+/// The poll task when the list is stale and a client exists, with the
+/// list marked as being polled.
+fn poll_if_due(runtime: &mut Runtime) -> Option<Cmd<Command>> {
+    let client = runtime.client.clone()?;
+    if !runtime.networks.poll_due() {
+        return None;
+    }
+    runtime.networks.polling = true;
+    Some(poll_networks(client))
+}
+
+/// Task keys. A task started under the key of a running one replaces it.
+const AUTH_TASK: &str = "auth";
+const POLL_TASK: &str = "poll";
 
 fn merge_saved_networks() -> Result<usize, String> {
     let path =
@@ -212,6 +299,13 @@ enum Command {
     /// The fix for a missing or rejected token is the token
     /// field in the settings.
     OpenSettings,
+    /// The message of the token check: what the daemon said.
+    AuthChecked(AuthState),
+    /// The message of the poll task: the list of networks the daemon is
+    /// joined to, or why it could not be read.
+    Polled(Result<Vec<Network>, String>),
+    /// The message of a join, leave or forget task: how it ended.
+    Changed(Result<(), String>),
 }
 
 // Query-only gadget: it keeps no catalog entries.
@@ -220,26 +314,25 @@ impl Gadget for ZeroTierPlugin {
 
     fn start(_ctx: StartContext) -> Result<(Self, Cmd<Command>), String> {
         let mut runtime = Runtime::new();
-        initialize(&mut runtime);
+        let mut tasks = Vec::new();
+        if let Some(client) = initialize(&mut runtime) {
+            runtime.networks.polling = true;
+            tasks.push(check_auth(client.clone()));
+            tasks.push(poll_networks(client));
+        }
         let zerotier = ZeroTierPlugin {
             runtime: RefCell::new(runtime),
         };
-        Ok((zerotier, Cmd::none()))
+        Ok((zerotier, Cmd::batch(tasks)))
     }
 
     fn update(&mut self, event: GadgetEvent<Command>) -> Cmd<Command> {
         match event {
-            GadgetEvent::Msg(command) => match self.run(command) {
-                Ok(cmd) => cmd,
-                Err(failure) => Cmd::show_message(failure),
-            },
+            GadgetEvent::Msg(command) => self.run(command),
             GadgetEvent::Setting { key, .. } if key == "manualToken" => {
                 // The user pasted a new token; re-resolve and
                 // re-validate against the daemon.
-                let runtime = self.runtime.get_mut();
-                runtime.network_cache.invalidate();
-                initialize(runtime);
-                Cmd::none()
+                begin_auth(self.runtime.get_mut())
             }
             _ => Cmd::none(),
         }
@@ -261,12 +354,13 @@ impl Gadget for ZeroTierPlugin {
         let known = load_known_rows();
         let known_rows = merge_live_and_known(&[], &known);
 
+        let mut tasks = Vec::new();
         {
             let mut runtime = self.runtime.borrow_mut();
             if should_retry_auth(&runtime, &intent, &known_rows, Instant::now()) {
-                initialize(&mut runtime);
-                runtime.network_cache.invalidate();
+                tasks.push(begin_auth(&mut runtime));
             }
+            tasks.extend(poll_if_due(&mut runtime));
         }
 
         let runtime = self.runtime.borrow();
@@ -276,7 +370,7 @@ impl Gadget for ZeroTierPlugin {
         } else {
             SearchResponse::results(entries)
         };
-        (response, Cmd::none())
+        (response, Cmd::batch(tasks))
     }
 
     fn handle_message(&mut self, method: &str, payload: &str) -> Result<String, String> {
@@ -285,63 +379,126 @@ impl Gadget for ZeroTierPlugin {
     }
 }
 
-impl ZeroTierPlugin {
-    /// Run the action of a result row.
-    fn run(&self, command: Command) -> Result<Cmd<Command>, String> {
-        match command {
-            Command::OpenSettings => Ok(Cmd::open_settings()),
+/// What a membership task does to a network.
+#[derive(Clone, Copy)]
+enum Change {
+    /// Leave the network if the daemon lists it, join it otherwise.
+    Toggle,
+    /// Leave (if listed) and drop the history row.
+    Forget,
+}
 
-            // Copy is independent of the daemon, network cache,
-            // and history table, so it works even when auth isn't
-            // configured (the user can still copy an id from a
-            // synthetic-Join entry, for example).
-            Command::CopyId(network_id) => {
-                torchsnap_gadget_sdk::clipboard::write_text(&network_id)
-                    .map_err(|e| format!("clipboard write: {e}"))?;
-                Ok(Cmd::dismiss())
-            }
-
-            Command::Toggle(network_id) => {
-                change_membership(&self.runtime, &network_id, |runtime, client, db, joined| {
-                    if joined {
-                        actions::disconnect(client, &network_id)
-                    } else {
-                        let name_hint = lookup_name_hint(runtime, &network_id);
-                        actions::connect(client, db, &network_id, &name_hint, now_ms())
-                    }
-                })
-            }
-
-            Command::Forget(network_id) => {
-                change_membership(&self.runtime, &network_id, |_, client, db, joined| {
-                    actions::forget(client, db, &network_id, joined)
-                })
-            }
+impl Change {
+    fn verb(self) -> &'static str {
+        match self {
+            Change::Toggle => "toggle",
+            Change::Forget => "forget",
         }
     }
 }
 
-/// Run a daemon-side change for one network. Hands `change` the
-/// runtime, the API client, the history database and whether the
-/// network is currently joined, and invalidates the network cache
-/// afterwards so the next search shows the new state.
-fn change_membership(
-    runtime: &RefCell<Runtime>,
-    network_id: &str,
-    change: impl FnOnce(&Runtime, &Client, &SqlHandle, bool) -> Result<(), String>,
-) -> Result<Cmd<Command>, String> {
-    let runtime = runtime.borrow_mut();
-    let Some(client) = runtime.client.as_ref() else {
-        return Err("ZeroTier auth not configured".into());
-    };
-    let client = client.clone();
+impl ZeroTierPlugin {
+    /// Run the action of a result row, or take the message of a task.
+    fn run(&mut self, command: Command) -> Cmd<Command> {
+        match command {
+            Command::OpenSettings => Cmd::open_settings(),
+
+            // Copy is independent of the daemon, network list,
+            // and history table, so it works even when auth isn't
+            // configured (the user can still copy an id from a
+            // synthetic-Join entry, for example).
+            Command::CopyId(network_id) => {
+                match torchsnap_gadget_sdk::clipboard::write_text(&network_id) {
+                    Ok(()) => Cmd::dismiss(),
+                    Err(e) => Cmd::show_message(format!("clipboard write: {e}")),
+                }
+            }
+
+            Command::Toggle(network_id) => self.change_membership(network_id, Change::Toggle),
+            Command::Forget(network_id) => self.change_membership(network_id, Change::Forget),
+
+            Command::AuthChecked(state) => {
+                self.runtime.get_mut().auth_state = state;
+                Cmd::refresh_search()
+            }
+            Command::Polled(listed) => self.store_poll(listed),
+            Command::Changed(outcome) => {
+                if let Err(failure) = outcome {
+                    error!("ZeroTier change failed: {failure}");
+                }
+                // The daemon's networks differ from the list now, so read
+                // them again, and cancel the poll of before the change.
+                let runtime = self.runtime.get_mut();
+                runtime.networks.polling = false;
+                runtime.networks.invalidate();
+                poll_if_due(runtime).unwrap_or_default()
+            }
+        }
+    }
+
+    /// Keep the list a poll read. The launcher searches again only when
+    /// the user can see a difference.
+    fn store_poll(&mut self, listed: Result<Vec<Network>, String>) -> Cmd<Command> {
+        if let Ok(networks) = &listed {
+            // Capture each network's name for the history while the
+            // daemon lists it: `upsert_observed` keeps a name once it has
+            // one, so seeing every poll is safe, and polls come at most
+            // once a second.
+            let db = history::connection();
+            let now = now_ms();
+            for network in networks {
+                let _ = history::upsert_observed(&db, network, now);
+            }
+        }
+        let list = &mut self.runtime.get_mut().networks;
+        list.polling = false;
+        list.expired = false;
+        let changed = list.latest.as_ref().map(|(_, known)| known) != Some(&listed);
+        list.latest = Some((Instant::now(), listed));
+        if changed {
+            Cmd::refresh_search()
+        } else {
+            Cmd::none()
+        }
+    }
+
+    /// Start the task that joins, leaves or forgets `network_id`. The
+    /// launcher closes at once; a failure reaches the console through
+    /// the task's `Changed` message.
+    fn change_membership(&mut self, network_id: String, change: Change) -> Cmd<Command> {
+        let runtime = self.runtime.get_mut();
+        let Some(client) = runtime.client.clone() else {
+            return Cmd::show_message("ZeroTier auth not configured");
+        };
+        // A poll that started before the change would deliver the old
+        // state as if it were new.
+        runtime.networks.polling = false;
+        runtime.networks.invalidate();
+        let key = format!("{}:{network_id}", change.verb());
+        let work = Cmd::task(key, async move {
+            Command::Changed(apply_change(client, &network_id, change).await)
+        });
+        Cmd::batch([Cmd::dismiss(), Cmd::cancel(POLL_TASK), work])
+    }
+}
+
+/// Change one network's membership. The daemon's own list, read now,
+/// says whether the network is joined, so the choice between joining
+/// and leaving is made when the action runs and not when its row was
+/// built. A list that cannot be read counts as empty.
+async fn apply_change(client: Client, network_id: &str, change: Change) -> Result<(), String> {
+    let live = client.list_networks().await.unwrap_or_default();
+    let joined = live.iter().any(|n| n.id.eq_ignore_ascii_case(network_id));
     let db = history::connection();
-    let live = current_live_state(&runtime);
-    let currently_joined = live.iter().any(|n| n.id.eq_ignore_ascii_case(network_id));
-    let result = change(&runtime, &client, &db, currently_joined);
-    runtime.network_cache.invalidate();
-    result?;
-    Ok(Cmd::dismiss())
+    let outcome = match change {
+        Change::Toggle if joined => actions::disconnect(&client, network_id).await,
+        Change::Toggle => {
+            let name_hint = lookup_name_hint(&live, network_id);
+            actions::connect(&client, &db, network_id, &name_hint, now_ms()).await
+        }
+        Change::Forget => actions::forget(&client, &db, network_id, joined).await,
+    };
+    outcome.map_err(|failure| format!("{} {network_id}: {failure}", change.verb()))
 }
 
 // =========================================================
@@ -403,7 +560,7 @@ fn failure_entry(
     // Enter opens the settings; the entry has nothing else to do,
     // so the `open_settings` slot stays empty.
     let (title, opens_settings) = match runtime.auth_state {
-        AuthState::Validated => return None,
+        AuthState::Validated | AuthState::Checking => return None,
         AuthState::Unconfigured => ("ZeroTier token not configured", true),
         AuthState::Rejected => ("ZeroTier authentication failed", true),
         AuthState::DaemonUnreachable => ("ZeroTier daemon not running", false),
@@ -522,32 +679,12 @@ fn scored_match_to_entry(m: &ScoredMatch) -> Scored<Command> {
 // State assembly helpers
 // =========================================================
 
+/// The networks of the last poll. A failed or missing list is empty.
 fn current_live_state(runtime: &Runtime) -> Vec<Network> {
-    let Some(client) = runtime.client.as_ref() else {
-        return Vec::new();
-    };
-    let client = client.clone();
-    // The closure runs only on cache miss (TTL = 1s), so the
-    // SQL upserts below fire at most once per second per
-    // session — not per keystroke. `upsert_observed` itself
-    // preserves any previously-captured name when the current
-    // observation has no name yet, so calling it on every
-    // observation is safe: it captures the name on whatever
-    // refresh first carries one.
-    let result = runtime.network_cache.get_or_fetch(move || {
-        let outcome = client
-            .list_networks()
-            .map_err(|e| format!("list_networks: {e}"));
-        if let Ok(nets) = &outcome {
-            let db = history::connection();
-            let now = now_ms();
-            for net in nets {
-                let _ = history::upsert_observed(&db, net, now);
-            }
-        }
-        outcome
-    });
-    result.unwrap_or_default()
+    match &runtime.networks.latest {
+        Some((_, Ok(networks))) => networks.clone(),
+        _ => Vec::new(),
+    }
 }
 
 fn load_known_rows() -> Vec<history::HistoryRow> {
@@ -577,8 +714,9 @@ fn merge_live_and_known(live: &[Network], known: &[history::HistoryRow]) -> Vec<
     by_id.into_values().collect()
 }
 
-fn lookup_name_hint(runtime: &Runtime, id: &str) -> String {
-    let live = current_live_state(runtime);
+/// The name a network is joined under: the one the daemon lists, else
+/// the one the history remembers, else none.
+fn lookup_name_hint(live: &[Network], id: &str) -> String {
     if let Some(net) = live.iter().find(|n| n.id == id) {
         return net.name.clone();
     }
@@ -628,14 +766,12 @@ struct KnownNetwork {
 #[derive(Debug, serde::Deserialize, PartialEq)]
 #[serde(tag = "method", content = "payload", rename_all = "snake_case")]
 enum Request {
-    /// Drop the cached live network list so the next search
+    /// Mark the live network list stale so the next search
     /// asks the daemon again.
     Refresh,
     /// Merge the networks from the daemon's saved-networks file
     /// into the history.
     Reimport,
-    /// Leave (if joined) and forget one network.
-    Forget { id: String },
     /// Delete the whole history.
     ClearAll,
     /// The current auth state only.
@@ -652,24 +788,13 @@ impl ZeroTierPlugin {
         let runtime = &self.runtime;
         match request {
             Request::Refresh => {
-                runtime.borrow().network_cache.invalidate();
+                runtime.borrow_mut().networks.invalidate();
                 Ok(serde_json::json!({ "ok": true }))
             }
 
             Request::Reimport => {
                 let inserted = merge_saved_networks().map_err(|e| e.to_string())?;
                 Ok(serde_json::json!({ "inserted": inserted }))
-            }
-
-            Request::Forget { id } => {
-                let runtime = runtime.borrow();
-                let Some(client) = runtime.client.as_ref() else {
-                    return Err("ZeroTier auth not configured".into());
-                };
-                let live = current_live_state(&runtime);
-                let joined = live.iter().any(|n| n.id == id);
-                actions::forget(client, &history::connection(), &id, joined)?;
-                Ok(serde_json::json!({ "ok": true }))
             }
 
             Request::ClearAll => {
@@ -735,6 +860,7 @@ fn auth_state_name(state: AuthState) -> &'static str {
         AuthState::Validated => "validated",
         AuthState::Rejected => "rejected",
         AuthState::Unconfigured => "unconfigured",
+        AuthState::Checking => "checking",
         AuthState::DaemonUnreachable => "daemon-unreachable",
     }
 }
@@ -750,49 +876,92 @@ mod tests {
 
     // ----- the gadget against the fakes ----------------------
 
+    use std::time::Duration;
+
     use torchsnap_gadget_sdk::logging::Level;
-    use torchsnap_gadget_sdk::testing::{self, Fakes};
+    use torchsnap_gadget_sdk::testing::{self, Fakes, RequestKind};
     use torchsnap_gadget_sdk::torchsnap::host::filesystem::FsError;
-    use torchsnap_gadget_sdk::torchsnap::host::http_types::{HttpMethod, HttpResponse};
+    use torchsnap_gadget_sdk::torchsnap::host::http_types::{HttpError, HttpMethod, HttpResponse};
 
     const STATUS_URL: &str = "http://localhost:9993/status";
     const NETWORK_URL: &str = "http://localhost:9993/network";
     const JOINED_ID: &str = "8056c2e21c000001";
+    const OTHER_ID: &str = "8056c2e21c000002";
+    const STATUS_BODY: &str = r#"{"address":"abcdef1234","online":true}"#;
 
-    fn answer(status: u16, body: &str) -> HttpResponse {
-        HttpResponse {
+    type Started = testing::TestGadget<ZeroTierPlugin>;
+
+    fn answer(status: u16, body: &str) -> Result<HttpResponse, HttpError> {
+        Ok(HttpResponse {
             status,
             headers: Vec::new(),
             body: body.as_bytes().to_vec(),
-        }
+        })
     }
 
     fn joined_networks() -> String {
         format!(r#"[{{"id":"{JOINED_ID}","name":"home","status":"OK"}}]"#)
     }
 
-    /// A daemon that accepts the manual token and knows one network.
-    fn start_validated() -> testing::TestGadget<ZeroTierPlugin> {
+    fn answer_status(
+        gadget: &mut Started,
+        outcome: Result<HttpResponse, HttpError>,
+    ) -> Cmd<Command> {
+        testing::answer_http(gadget, STATUS_URL, outcome)
+    }
+
+    fn answer_networks(
+        gadget: &mut Started,
+        outcome: Result<HttpResponse, HttpError>,
+    ) -> Cmd<Command> {
+        testing::answer_http(gadget, NETWORK_URL, outcome)
+    }
+
+    /// The URLs of the requests the gadget waits on, oldest first.
+    fn waiting_urls() -> Vec<String> {
+        testing::pending()
+            .into_iter()
+            .map(|request| request.target)
+            .collect()
+    }
+
+    /// A gadget with a manual token: its start asks the daemon for the
+    /// status and for the networks, and nobody has answered yet.
+    fn start_with_token() -> Started {
         testing::start_with::<ZeroTierPlugin>(|fakes| {
             fakes.set_setting("manualToken", "\"secret\"");
-            fakes.respond_http(
-                STATUS_URL,
-                answer(200, r#"{"address":"abcdef1234","online":true}"#),
-            );
-            fakes.respond_http(NETWORK_URL, answer(200, &joined_networks()));
         })
         .expect("zerotier starts")
     }
 
-    fn start_without_token() -> testing::TestGadget<ZeroTierPlugin> {
+    /// A daemon that accepts the manual token and knows one network.
+    fn start_validated() -> Started {
+        let mut gadget = start_with_token();
+        let _ = answer_status(&mut gadget, answer(200, STATUS_BODY));
+        let _ = answer_networks(&mut gadget, answer(200, &joined_networks()));
+        gadget
+    }
+
+    fn start_without_token() -> Started {
         testing::start::<ZeroTierPlugin>().expect("zerotier starts")
     }
 
-    fn auth_state_of(gadget: &mut testing::TestGadget<ZeroTierPlugin>) -> AuthState {
+    fn auth_state_of(gadget: &mut Started) -> AuthState {
         testing::with_gadget(gadget, |zerotier| zerotier.runtime.borrow().auth_state)
     }
 
-    fn titles(gadget: &testing::TestGadget<ZeroTierPlugin>, query: &str) -> Vec<String> {
+    /// Make the list of networks `by` older than it is.
+    fn age_networks(gadget: &mut Started, by: Duration) {
+        testing::with_gadget(gadget, |zerotier| {
+            let mut runtime = zerotier.runtime.borrow_mut();
+            let (at, _) = runtime.networks.latest.as_mut().expect("a list was polled");
+            *at = at
+                .checked_sub(by)
+                .expect("the clock has run for longer than the age");
+        });
+    }
+
+    fn titles(gadget: &Started, query: &str) -> Vec<String> {
         let (response, _) = testing::search(gadget, query);
         response
             .rows()
@@ -801,14 +970,20 @@ mod tests {
             .collect()
     }
 
-    fn errors() -> Vec<String> {
+    fn records_at(level: Level) -> Vec<String> {
         Fakes::current()
             .take_logs()
             .into_iter()
-            .filter(|record| record.level as u8 == Level::Error as u8)
+            .filter(|record| record.level as u8 == level as u8)
             .map(|record| record.message)
             .collect()
     }
+
+    fn errors() -> Vec<String> {
+        records_at(Level::Error)
+    }
+
+    // ----- start and the token check --------------------------
 
     #[test]
     fn without_a_token_the_gadget_starts_unconfigured_and_warns_only_about_zerotier_queries() {
@@ -823,12 +998,36 @@ mod tests {
             Fakes::current().http_requests().is_empty(),
             "no daemon call without a token"
         );
+        assert!(testing::pending().is_empty());
+    }
+
+    #[test]
+    fn starting_with_a_token_asks_the_daemon_for_its_status_and_its_networks() {
+        let mut gadget = start_with_token();
+
+        assert_eq!(waiting_urls(), [STATUS_URL, NETWORK_URL]);
+        assert_eq!(
+            auth_state_of(&mut gadget),
+            AuthState::Checking,
+            "the check has not answered yet"
+        );
+    }
+
+    #[test]
+    fn while_the_token_is_checked_no_failure_entry_shows() {
+        let gadget = start_with_token();
+        assert!(titles(&gadget, "zerotier").is_empty());
     }
 
     #[test]
     fn a_token_the_daemon_accepts_validates() {
-        let mut gadget = start_validated();
+        let mut gadget = start_with_token();
+
+        let cmd = answer_status(&mut gadget, answer(200, STATUS_BODY));
+
+        assert_eq!(cmd.effects(), [Effect::RefreshSearch]);
         assert_eq!(auth_state_of(&mut gadget), AuthState::Validated);
+        let _ = answer_networks(&mut gadget, answer(200, &joined_networks()));
         assert_eq!(
             titles(&gadget, "home"),
             ["home · Disconnect ZeroTier Network"]
@@ -837,11 +1036,11 @@ mod tests {
 
     #[test]
     fn a_token_the_daemon_rejects_is_reported() {
-        let mut gadget = testing::start_with::<ZeroTierPlugin>(|fakes| {
-            fakes.set_setting("manualToken", "\"wrong\"");
-            fakes.respond_http(STATUS_URL, answer(401, ""));
-        })
-        .expect("starts");
+        let mut gadget = start_with_token();
+
+        let cmd = answer_status(&mut gadget, answer(401, ""));
+
+        assert_eq!(cmd.effects(), [Effect::RefreshSearch]);
         assert_eq!(auth_state_of(&mut gadget), AuthState::Rejected);
         assert_eq!(
             titles(&gadget, "zerotier"),
@@ -851,23 +1050,34 @@ mod tests {
 
     #[test]
     fn a_daemon_that_does_not_answer_is_reported_as_not_running() {
-        let mut gadget = testing::start_with::<ZeroTierPlugin>(|fakes| {
-            fakes.set_setting("manualToken", "\"secret\"");
-        })
-        .expect("starts");
+        let mut gadget = start_with_token();
+
+        let _ = answer_status(
+            &mut gadget,
+            Err(HttpError::ConnectionRefused("refused".into())),
+        );
+
         assert_eq!(auth_state_of(&mut gadget), AuthState::DaemonUnreachable);
         assert_eq!(titles(&gadget, "zerotier"), ["ZeroTier daemon not running"]);
     }
 
     #[test]
+    fn a_request_the_host_refuses_leaves_the_daemon_unreachable() {
+        let mut gadget = start_with_token();
+
+        let _ = answer_status(
+            &mut gadget,
+            Err(HttpError::PermissionDenied("origin".into())),
+        );
+
+        assert_eq!(auth_state_of(&mut gadget), AuthState::DaemonUnreachable);
+    }
+
+    #[test]
     fn pasting_a_token_validates_it_without_a_restart() {
         let mut gadget = start_without_token();
-        let fakes = Fakes::current();
-        fakes.set_setting("manualToken", "\"secret\"");
-        fakes.respond_http(
-            STATUS_URL,
-            answer(200, r#"{"address":"abcdef1234","online":true}"#),
-        );
+        Fakes::current().set_setting("manualToken", "\"secret\"");
+
         let cmd = testing::update(
             &mut gadget,
             GadgetEvent::Setting {
@@ -875,12 +1085,185 @@ mod tests {
                 value: serde_json::json!("secret"),
             },
         );
+
         assert!(cmd.effects().is_empty());
+        assert_eq!(auth_state_of(&mut gadget), AuthState::Checking);
+        let checked = answer_status(&mut gadget, answer(200, STATUS_BODY));
+        assert_eq!(checked.effects(), [Effect::RefreshSearch]);
         assert_eq!(auth_state_of(&mut gadget), AuthState::Validated);
     }
 
-    /// The command behind the Forget action of the row titled `title`.
-    fn forget_command_of(gadget: &testing::TestGadget<ZeroTierPlugin>, query: &str) -> Command {
+    #[test]
+    fn a_search_about_zerotier_retries_auth_once_the_interval_has_passed() {
+        let mut gadget = start_with_token();
+        let down = || Err(HttpError::ConnectionRefused("down".into()));
+        let _ = answer_status(&mut gadget, down());
+        let _ = answer_networks(&mut gadget, down());
+        assert_eq!(auth_state_of(&mut gadget), AuthState::DaemonUnreachable);
+
+        // A search inside the interval does not ask the daemon again.
+        let _ = titles(&gadget, "zerotier");
+        assert!(
+            !waiting_urls().contains(&STATUS_URL.to_owned()),
+            "{:?}",
+            waiting_urls()
+        );
+
+        testing::with_gadget(&mut gadget, |zerotier| {
+            let past = Instant::now()
+                .checked_sub(AUTH_RETRY_INTERVAL * 2)
+                .expect("the clock has run for more than the interval");
+            zerotier.runtime.borrow_mut().last_auth_attempt = Some(past);
+        });
+        let _ = titles(&gadget, "zerotier");
+        assert!(waiting_urls().contains(&STATUS_URL.to_owned()));
+        assert_eq!(
+            auth_state_of(&mut gadget),
+            AuthState::Checking,
+            "no failure entry while the retry runs"
+        );
+
+        // A second search while the retry runs does not start another.
+        let _ = titles(&gadget, "zerotier");
+        let status_requests = waiting_urls()
+            .iter()
+            .filter(|url| url.as_str() == STATUS_URL)
+            .count();
+        assert_eq!(status_requests, 1);
+
+        let cmd = answer_status(&mut gadget, answer(200, STATUS_BODY));
+        assert_eq!(cmd.effects(), [Effect::RefreshSearch]);
+        assert_eq!(auth_state_of(&mut gadget), AuthState::Validated);
+        assert!(titles(&gadget, "zerotier").is_empty());
+        let _ = answer_networks(&mut gadget, answer(200, &joined_networks()));
+        assert_eq!(
+            titles(&gadget, "home"),
+            ["home · Disconnect ZeroTier Network"]
+        );
+    }
+
+    // ----- the list of networks as a task ---------------------
+
+    #[test]
+    fn the_answer_to_the_first_poll_shows_the_live_network_and_asks_for_a_new_search() {
+        let mut gadget = start_with_token();
+        let _ = answer_status(&mut gadget, answer(200, STATUS_BODY));
+
+        let cmd = answer_networks(&mut gadget, answer(200, &joined_networks()));
+
+        assert_eq!(cmd.effects(), [Effect::RefreshSearch]);
+        let (response, _) = testing::search(&gadget, "home");
+        assert_eq!(response.rows().len(), 1);
+        assert_eq!(
+            response.rows()[0].item.title_text(),
+            "home · Disconnect ZeroTier Network"
+        );
+    }
+
+    #[test]
+    fn a_poll_records_the_networks_it_saw_in_the_history() {
+        let _gadget = start_validated();
+
+        let remembered = history::list_all(&history::connection()).expect("history reads");
+
+        let row = remembered
+            .iter()
+            .find(|row| row.id == JOINED_ID)
+            .expect("the polled network is remembered");
+        assert_eq!(row.name, "home");
+    }
+
+    #[test]
+    fn a_search_with_a_fresh_list_starts_no_poll() {
+        let gadget = start_validated();
+
+        let _ = titles(&gadget, "home");
+
+        assert!(testing::pending().is_empty());
+    }
+
+    #[test]
+    fn a_search_with_a_stale_list_starts_one_poll_and_keeps_showing_the_old_list() {
+        let mut gadget = start_validated();
+        age_networks(&mut gadget, DEFAULT_TTL);
+
+        assert_eq!(
+            titles(&gadget, "home"),
+            ["home · Disconnect ZeroTier Network"]
+        );
+        let _ = titles(&gadget, "home");
+
+        assert_eq!(
+            waiting_urls(),
+            [NETWORK_URL],
+            "one poll, not one per search"
+        );
+    }
+
+    #[test]
+    fn a_poll_that_changes_nothing_asks_for_no_new_search_and_one_that_does_asks() {
+        let mut gadget = start_validated();
+        age_networks(&mut gadget, DEFAULT_TTL);
+        let _ = titles(&gadget, "home");
+        let same = answer_networks(&mut gadget, answer(200, &joined_networks()));
+        assert!(same.effects().is_empty());
+
+        age_networks(&mut gadget, DEFAULT_TTL);
+        let _ = titles(&gadget, "home");
+        let left = answer_networks(&mut gadget, answer(200, "[]"));
+
+        assert_eq!(left.effects(), [Effect::RefreshSearch]);
+        assert_eq!(
+            titles(&gadget, "home"),
+            ["home · Connect to ZeroTier Network"],
+            "the network is only remembered now"
+        );
+    }
+
+    #[test]
+    fn a_poll_that_fails_shows_the_remembered_networks_and_asks_for_a_search_once() {
+        let mut gadget = start_validated();
+        age_networks(&mut gadget, DEFAULT_TTL);
+        let _ = titles(&gadget, "home");
+
+        let failed = answer_networks(&mut gadget, Err(HttpError::Timeout));
+        assert_eq!(failed.effects(), [Effect::RefreshSearch]);
+        age_networks(&mut gadget, DEFAULT_TTL);
+        let _ = titles(&gadget, "home");
+        let again = answer_networks(&mut gadget, Err(HttpError::Timeout));
+
+        assert!(again.effects().is_empty(), "the same failure is no news");
+        assert_eq!(
+            titles(&gadget, "home"),
+            ["home · Connect to ZeroTier Network"],
+            "a failed list shows the remembered network"
+        );
+    }
+
+    #[test]
+    fn without_a_client_a_search_polls_nothing() {
+        let gadget = start_without_token();
+        let _ = titles(&gadget, "zerotier");
+        assert!(testing::pending().is_empty());
+    }
+
+    #[test]
+    fn the_refresh_message_of_the_settings_panel_makes_the_next_search_poll() {
+        let mut gadget = start_validated();
+        assert_eq!(
+            testing::message(&mut gadget, "refresh", "{}").expect("answers"),
+            r#"{"ok":true}"#
+        );
+
+        let _ = titles(&gadget, "home");
+
+        assert_eq!(waiting_urls(), [NETWORK_URL]);
+    }
+
+    // ----- actions as tasks -----------------------------------
+
+    /// The command behind the Forget action of the first row `query` finds.
+    fn forget_command_of(gadget: &Started, query: &str) -> Command {
         let (response, _) = testing::search(gadget, query);
         response
             .rows()
@@ -895,40 +1278,11 @@ mod tests {
             .expect("a row with a Forget action")
     }
 
-    #[test]
-    fn a_search_about_zerotier_retries_auth_once_the_interval_has_passed() {
-        let mut gadget = testing::start_with::<ZeroTierPlugin>(|fakes| {
-            fakes.set_setting("manualToken", "\"secret\"");
-        })
-        .expect("starts");
-        assert_eq!(auth_state_of(&mut gadget), AuthState::DaemonUnreachable);
-
-        // The daemon comes up. A search inside the interval does not ask
-        // it, one after the interval does.
-        let fakes = Fakes::current();
-        fakes.respond_http(
-            STATUS_URL,
-            answer(200, r#"{"address":"abcdef1234","online":true}"#),
-        );
-        fakes.respond_http(NETWORK_URL, answer(200, &joined_networks()));
-        let _ = titles(&gadget, "zerotier");
-        assert_eq!(auth_state_of(&mut gadget), AuthState::DaemonUnreachable);
-
-        testing::with_gadget(&mut gadget, |zerotier| {
-            let past = Instant::now()
-                .checked_sub(AUTH_RETRY_INTERVAL * 2)
-                .expect("the clock has run for more than the interval");
-            zerotier.runtime.borrow_mut().last_auth_attempt = Some(past);
-        });
-        assert!(
-            titles(&gadget, "zerotier").is_empty(),
-            "no failure entry once the daemon accepts the token"
-        );
-        assert_eq!(auth_state_of(&mut gadget), AuthState::Validated);
-        assert_eq!(
-            titles(&gadget, "home"),
-            ["home · Disconnect ZeroTier Network"]
-        );
+    /// Run an action that needs the daemon. It dismisses at once and
+    /// reads the networks anew before it changes anything.
+    fn run_action(gadget: &mut Started, command: Command) {
+        let cmd = testing::update(gadget, GadgetEvent::Msg(command));
+        assert_eq!(cmd.effects(), [Effect::Dismiss]);
     }
 
     #[test]
@@ -939,37 +1293,67 @@ mod tests {
         let remembered = history::list_all(&history::connection()).expect("history reads");
         assert!(remembered.iter().any(|row| row.id == JOINED_ID));
 
-        let cmd = testing::update(&mut gadget, GadgetEvent::Msg(command));
-        assert_eq!(cmd.effects(), [Effect::Dismiss]);
+        run_action(&mut gadget, command);
+        assert_eq!(waiting_urls(), [NETWORK_URL], "the list is read anew first");
+        let _ = answer_networks(&mut gadget, answer(200, &joined_networks()));
+        let leave_url = format!("{NETWORK_URL}/{JOINED_ID}");
+        assert_eq!(waiting_urls(), std::slice::from_ref(&leave_url));
+        let finished = testing::answer_http(&mut gadget, leave_url.as_str(), answer(200, ""));
+
+        assert!(finished.effects().is_empty());
         let requests = Fakes::current().http_requests();
-        let leave = requests.last().expect("a request");
-        assert_eq!(leave.url, format!("{NETWORK_URL}/{JOINED_ID}"));
+        let leave = requests
+            .iter()
+            .find(|request| request.url == leave_url)
+            .expect("the leave request");
         assert!(matches!(leave.method, HttpMethod::Delete), "{leave:?}");
         let remembered = history::list_all(&history::connection()).expect("history reads");
         assert!(remembered.iter().all(|row| row.id != JOINED_ID));
-    }
-
-    #[test]
-    fn a_file_outside_the_granted_token_paths_is_not_readable() {
-        let _gadget = start_without_token();
-        Fakes::current().put_file("/etc/hosts", b"127.0.0.1 localhost");
-        assert!(matches!(
-            torchsnap_gadget_sdk::filesystem::read_file("/etc/hosts"),
-            Err(FsError::PermissionDenied(_))
-        ));
-    }
-
-    #[test]
-    fn toggling_a_joined_network_leaves_it_and_dismisses() {
-        let mut gadget = start_validated();
-        let cmd = testing::update(
-            &mut gadget,
-            GadgetEvent::Msg(Command::Toggle(JOINED_ID.into())),
+        assert_eq!(
+            waiting_urls(),
+            [NETWORK_URL],
+            "one poll refreshes the list afterwards"
         );
-        assert_eq!(cmd.effects(), [Effect::Dismiss]);
+    }
+
+    #[test]
+    fn forgetting_a_network_that_is_not_joined_only_drops_the_history_row() {
+        let mut gadget = start_validated();
+        let db = history::connection();
+        db.execute(
+            "INSERT INTO networks (id, name, first_seen, last_seen) VALUES ('8056c2e21c000002', 'old', 1, 2)",
+            &[],
+        )
+        .expect("inserts");
+
+        run_action(&mut gadget, Command::Forget(OTHER_ID.into()));
+        let _ = answer_networks(&mut gadget, answer(200, &joined_networks()));
+
+        let remembered = history::list_all(&history::connection()).expect("history reads");
+        assert!(remembered.iter().all(|row| row.id != OTHER_ID));
+        assert!(
+            Fakes::current()
+                .http_requests()
+                .iter()
+                .all(|request| !matches!(request.method, HttpMethod::Delete)),
+            "no leave request for a network the daemon does not list"
+        );
+    }
+
+    #[test]
+    fn toggling_a_joined_network_leaves_it() {
+        let mut gadget = start_validated();
+
+        run_action(&mut gadget, Command::Toggle(JOINED_ID.into()));
+        let _ = answer_networks(&mut gadget, answer(200, &joined_networks()));
+        let leave_url = format!("{NETWORK_URL}/{JOINED_ID}");
+        let _ = testing::answer_http(&mut gadget, leave_url.as_str(), answer(200, ""));
+
         let requests = Fakes::current().http_requests();
-        let [leave] = requests.last_chunk().expect("a request");
-        assert_eq!(leave.url, format!("{NETWORK_URL}/{JOINED_ID}"));
+        let leave = requests
+            .iter()
+            .find(|request| request.url == leave_url)
+            .expect("the leave request");
         assert!(matches!(leave.method, HttpMethod::Delete), "{leave:?}");
         assert!(
             leave
@@ -982,14 +1366,17 @@ mod tests {
     #[test]
     fn toggling_a_network_that_is_not_joined_joins_it_and_records_a_placeholder() {
         let mut gadget = start_validated();
-        let fakes = Fakes::current();
-        let other = "8056c2e21c000002";
-        fakes.respond_http(&format!("{NETWORK_URL}/{other}"), answer(200, "{}"));
-        let cmd = testing::update(&mut gadget, GadgetEvent::Msg(Command::Toggle(other.into())));
-        assert_eq!(cmd.effects(), [Effect::Dismiss]);
-        let requests = fakes.http_requests();
-        let [join] = requests.last_chunk().expect("a request");
-        assert_eq!(join.url, format!("{NETWORK_URL}/{other}"));
+
+        run_action(&mut gadget, Command::Toggle(OTHER_ID.into()));
+        let _ = answer_networks(&mut gadget, answer(200, &joined_networks()));
+        let join_url = format!("{NETWORK_URL}/{OTHER_ID}");
+        let _ = testing::answer_http(&mut gadget, join_url.as_str(), answer(200, "{}"));
+
+        let requests = Fakes::current().http_requests();
+        let join = requests
+            .iter()
+            .find(|request| request.url == join_url)
+            .expect("the join request");
         assert!(matches!(join.method, HttpMethod::Post), "{join:?}");
         assert_eq!(join.body.as_deref(), Some(b"{}".as_slice()));
         assert!(
@@ -1000,7 +1387,7 @@ mod tests {
         let rows = history::list_all(&history::connection()).expect("history reads");
         let row = rows
             .iter()
-            .find(|row| row.id == other)
+            .find(|row| row.id == OTHER_ID)
             .expect("placeholder row");
         assert_eq!(
             row.last_status.as_deref(),
@@ -1009,7 +1396,97 @@ mod tests {
     }
 
     #[test]
-    fn forgetting_a_network_without_a_client_fails_with_that_message_and_no_record_of_its_own() {
+    fn a_toggle_decides_from_the_list_it_reads_when_it_runs() {
+        let mut gadget = start_validated();
+
+        run_action(&mut gadget, Command::Toggle(OTHER_ID.into()));
+        let fresh = format!(r#"[{{"id":"{OTHER_ID}","name":"fresh","status":"OK"}}]"#);
+        let _ = answer_networks(&mut gadget, answer(200, &fresh));
+
+        let leave_url = format!("{NETWORK_URL}/{OTHER_ID}");
+        assert_eq!(
+            waiting_urls(),
+            [leave_url],
+            "the daemon lists it as joined, so the toggle leaves it"
+        );
+    }
+
+    #[test]
+    fn a_toggle_that_cannot_read_the_list_joins_as_for_a_network_that_is_not_listed() {
+        let mut gadget = start_validated();
+
+        run_action(&mut gadget, Command::Toggle(JOINED_ID.into()));
+        let _ = answer_networks(&mut gadget, Err(HttpError::Timeout));
+
+        assert_eq!(waiting_urls(), [format!("{NETWORK_URL}/{JOINED_ID}")]);
+        let join = Fakes::current()
+            .http_requests()
+            .into_iter()
+            .find(|request| request.url == format!("{NETWORK_URL}/{JOINED_ID}"))
+            .expect("a request for the network");
+        assert!(matches!(join.method, HttpMethod::Post), "{join:?}");
+    }
+
+    #[test]
+    fn a_failed_join_is_an_error_record_naming_the_network_and_a_poll_follows() {
+        let mut gadget = start_validated();
+        run_action(&mut gadget, Command::Toggle(OTHER_ID.into()));
+        let _ = answer_networks(&mut gadget, answer(200, &joined_networks()));
+        let join_url = format!("{NETWORK_URL}/{OTHER_ID}");
+
+        let finished = testing::answer_http(
+            &mut gadget,
+            join_url.as_str(),
+            Err(HttpError::ConnectionRefused("down".into())),
+        );
+
+        assert!(finished.effects().is_empty());
+        let logged = errors();
+        assert!(
+            logged
+                .iter()
+                .any(|m| m.contains(OTHER_ID) && m.contains("not reachable")),
+            "{logged:?}"
+        );
+        assert_eq!(waiting_urls(), [NETWORK_URL]);
+        let rows = history::list_all(&history::connection()).expect("history reads");
+        assert!(rows.iter().all(|row| row.id != OTHER_ID), "no placeholder");
+    }
+
+    #[test]
+    fn an_action_cancels_a_poll_that_still_runs() {
+        let mut gadget = start_validated();
+        age_networks(&mut gadget, DEFAULT_TTL);
+        let _ = titles(&gadget, "home");
+        let poll = testing::pending()[0].id;
+
+        run_action(&mut gadget, Command::Toggle(JOINED_ID.into()));
+
+        assert!(Fakes::current().cancelled_requests().contains(&poll));
+        let kinds: Vec<_> = testing::pending().into_iter().map(|r| r.kind).collect();
+        assert_eq!(
+            kinds,
+            [RequestKind::Http],
+            "only the action's own list read"
+        );
+    }
+
+    #[test]
+    fn a_search_during_an_action_polls_and_the_poll_after_the_action_has_the_last_word() {
+        let mut gadget = start_validated();
+        run_action(&mut gadget, Command::Toggle(OTHER_ID.into()));
+
+        let _ = titles(&gadget, "home");
+
+        assert_eq!(
+            waiting_urls(),
+            [NETWORK_URL.to_owned(), NETWORK_URL.to_owned()],
+            "the action's list read and the search's poll"
+        );
+    }
+
+    #[test]
+    fn without_a_client_an_action_fails_with_that_message_and_no_record_of_its_own() {
         let mut gadget = start_without_token();
         for command in [
             Command::Toggle(JOINED_ID.into()),
@@ -1022,6 +1499,52 @@ mod tests {
             );
         }
         assert!(errors().is_empty());
+        assert!(testing::pending().is_empty());
+    }
+
+    #[test]
+    fn the_messages_of_the_tasks_survive_the_json_the_host_carries_them_in() {
+        let network: Network = serde_json::from_str(
+            r#"{"id":"8056c2e21c000001","name":"home","status":"OK","type":"PRIVATE",
+                "assignedAddresses":["10.0.0.2/24"],"routes":[{"target":"10.0.0.0/24"}]}"#,
+        )
+        .expect("a daemon answer");
+        for message in [
+            Command::AuthChecked(AuthState::Validated),
+            Command::Polled(Ok(vec![network])),
+            Command::Polled(Err("list_networks: down".into())),
+            Command::Changed(Ok(())),
+            Command::Changed(Err("join: down".into())),
+        ] {
+            let text = serde_json::to_string(&message).expect("encodes");
+            let back: Command = serde_json::from_str(&text).expect("decodes");
+            assert_eq!(back, message);
+        }
+    }
+
+    #[test]
+    fn the_settings_panel_cannot_reimport_without_a_path_variable() {
+        let mut gadget = start_without_token();
+        let error = testing::message(&mut gadget, "reimport", "{}").expect_err("no path variable");
+        assert!(error.contains("saved_networks"), "{error}");
+    }
+
+    #[test]
+    fn the_settings_panel_no_longer_forgets_networks() {
+        let mut gadget = start_without_token();
+        let error = testing::message(&mut gadget, "forget", r#"{"id":"aaaaaaaaaaaaaaaa"}"#)
+            .expect_err("the row action forgets");
+        assert!(error.contains("forget"), "{error}");
+    }
+
+    #[test]
+    fn a_file_outside_the_granted_token_paths_is_not_readable() {
+        let _gadget = start_without_token();
+        Fakes::current().put_file("/etc/hosts", b"127.0.0.1 localhost");
+        assert!(matches!(
+            torchsnap_gadget_sdk::filesystem::read_file("/etc/hosts"),
+            Err(FsError::PermissionDenied(_))
+        ));
     }
 
     #[test]
@@ -1093,27 +1616,7 @@ mod tests {
     }
 
     #[test]
-    fn the_settings_panel_cannot_forget_or_reimport_without_what_it_needs() {
-        let mut gadget = start_without_token();
-        let error = testing::message(&mut gadget, "forget", r#"{"id":"aaaaaaaaaaaaaaaa"}"#)
-            .expect_err("no client");
-        assert_eq!(error, "ZeroTier auth not configured");
-        let error = testing::message(&mut gadget, "reimport", "{}").expect_err("no path variable");
-        assert!(error.contains("saved_networks"), "{error}");
-        assert_eq!(
-            testing::message(&mut gadget, "refresh", "{}").expect("answers"),
-            r#"{"ok":true}"#
-        );
-    }
-
-    #[test]
     fn settings_requests_decode_from_the_payloads_the_panel_sends() {
-        assert_eq!(
-            messaging::decode_request("forget", r#"{"id":"8056c2e21c000001"}"#),
-            Ok(Request::Forget {
-                id: "8056c2e21c000001".into()
-            })
-        );
         for (method, request) in [
             ("refresh", Request::Refresh),
             ("reimport", Request::Reimport),
@@ -1131,11 +1634,6 @@ mod tests {
     }
 
     #[test]
-    fn forget_without_an_id_is_rejected() {
-        messaging::decode_request::<Request>("forget", "{}").expect_err("id is required");
-    }
-
-    #[test]
     fn auth_state_names_match_the_settings_panel() {
         assert_eq!(auth_state_name(AuthState::Validated), "validated");
         assert_eq!(auth_state_name(AuthState::Rejected), "rejected");
@@ -1144,6 +1642,7 @@ mod tests {
             auth_state_name(AuthState::DaemonUnreachable),
             "daemon-unreachable"
         );
+        assert_eq!(auth_state_name(AuthState::Checking), "checking");
     }
 
     fn runtime_with(state: AuthState) -> Runtime {
@@ -1217,9 +1716,14 @@ mod tests {
     }
 
     #[test]
-    fn validated_auth_shows_no_failure_entry() {
-        let runtime = runtime_with(AuthState::Validated);
-        assert!(failure_entry(&runtime, &id_intent(), &[]).is_none());
+    fn validated_or_checked_auth_shows_no_failure_entry() {
+        for state in [AuthState::Validated, AuthState::Checking] {
+            let runtime = runtime_with(state);
+            assert!(
+                failure_entry(&runtime, &id_intent(), &[]).is_none(),
+                "{state:?}"
+            );
+        }
     }
 
     #[test]
@@ -1342,8 +1846,10 @@ mod tests {
     }
 
     #[test]
-    fn validated_auth_is_never_retried() {
-        assert!(!auth_retry_due(AuthState::Validated, None, Instant::now()));
+    fn validated_auth_is_never_retried_and_one_under_check_waits_for_its_answer() {
+        for state in [AuthState::Validated, AuthState::Checking] {
+            assert!(!auth_retry_due(state, None, Instant::now()), "{state:?}");
+        }
     }
 
     // ---- should_retry_auth -----------------------------------
