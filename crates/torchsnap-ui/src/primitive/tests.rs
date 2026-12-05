@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gpui::{TestAppContext, VisualTestContext, px};
+use gpui::{AppContext, TestAppContext, VisualTestContext, px};
 use torchsnap_ui_kit::primitives::{Layout, Sizing};
 use torchsnap_ui_kit::tokens::{Axis, Fill, Overflow, OverflowMode, TextSize};
 use torchsnap_ui_kit::{Actions, Dimensions, Node, Size, WireUi};
@@ -21,6 +21,8 @@ use crate::theme::{Colors, Metrics};
 struct TestHost {
     ran: RefCell<Vec<String>>,
     selected: Vec<String>,
+    /// Seconds the clock stands past its start.
+    later: std::cell::Cell<i64>,
 }
 
 impl PrimitiveHost<String> for TestHost {
@@ -47,7 +49,7 @@ impl PrimitiveHost<String> for TestHost {
 
     fn now(&self) -> Now {
         Now {
-            unix_seconds: 1_764_201_600,
+            unix_seconds: 1_764_201_600 + self.later.get(),
             utc_offset_seconds: 0,
         }
     }
@@ -465,4 +467,25 @@ fn a_state_look_keeps_what_it_does_not_set() {
         Some(Border::Accent),
         "and keeps the selected edge"
     );
+}
+
+#[gpui::test]
+fn a_relative_time_redraws_once_a_minute_with_the_new_text(cx: &mut TestAppContext) {
+    let host = Rc::new(TestHost::default());
+    let clock = host.clone();
+    let now: Rc<dyn Fn() -> Now> = Rc::new(move || clock.now());
+    let label = cx.new(|cx| LiveTime::new(now, cx));
+    label.update(cx, |label, _| label.unix_seconds = 1_764_201_600 - 5 * 60);
+    assert_eq!(label.read_with(cx, |label, _| label.text()), "5 min ago");
+
+    let redraws = Rc::new(std::cell::Cell::new(0));
+    let counter = redraws.clone();
+    let _subscription =
+        cx.update(|cx| cx.observe(&label, move |_, _| counter.set(counter.get() + 1)));
+    host.later.set(60);
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(61));
+    cx.run_until_parked();
+    assert_eq!(redraws.get(), 1);
+    assert_eq!(label.read_with(cx, |label, _| label.text()), "6 min ago");
 }

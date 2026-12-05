@@ -352,30 +352,40 @@ impl<A: Clone + 'static> Ui for GpuiUi<A> {
 
     fn time(&mut self, props: TimeProps) -> Built {
         let host = self.host.clone();
-        Built::new(move |scope, _, cx| {
+        let id = self.unique_id("time");
+        Built::new(move |scope, window, cx| {
             let props = props.clone();
             let host = host.clone();
             let theme = Theme::of(cx);
             let tone = tone_in(props.tone, &props.tone_in, scope);
             let colour = style::text_colour(tone, &theme.colors);
-            let style = match props.style {
-                TimeStyle::Relative => time_label::TimeStyle::Relative,
-                TimeStyle::Date => time_label::TimeStyle::Date,
-                TimeStyle::DateTime => time_label::TimeStyle::DateTime,
-            };
-            // TODO: redraw a relative time as it ages, as `TimeLabel`
-            // does, once the primitive is drawn in a live view.
-            let written = time_label::format_time(style, props.unix_seconds, host.now());
-            style::text_style(
+            let frame = style::text_style(
                 div(),
                 props.size,
                 props.weight,
                 props.family,
                 colour,
                 &theme,
-            )
-            .child(written)
-            .into_any_element()
+            );
+            let style = match props.style {
+                TimeStyle::Relative => time_label::TimeStyle::Relative,
+                TimeStyle::Date => time_label::TimeStyle::Date,
+                TimeStyle::DateTime => time_label::TimeStyle::DateTime,
+            };
+            if style != time_label::TimeStyle::Relative {
+                let written = time_label::format_time(style, props.unix_seconds, host.now());
+                return frame.child(written).into_any_element();
+            }
+            // A relative time ages, so it is a view of its own that redraws
+            // every minute while it is drawn.
+            let now: Rc<dyn Fn() -> Now> = Rc::new(move || host.now());
+            let label =
+                window.use_keyed_state(id.clone(), cx, |_, cx| LiveTime::new(now.clone(), cx));
+            label.update(cx, |label, _| {
+                label.unix_seconds = props.unix_seconds;
+                label.now = now;
+            });
+            frame.child(label).into_any_element()
         })
     }
 
@@ -609,6 +619,53 @@ impl<A: Clone + 'static> Ui for GpuiUi<A> {
                 }
             }
         })
+    }
+}
+
+/// A relative time that redraws every [`TICK`] while it is drawn, read
+/// from the host's clock and the value of the latest tree.
+struct LiveTime {
+    unix_seconds: i64,
+    now: Rc<dyn Fn() -> Now>,
+    /// Dropped with the label, and the timer with it.
+    _tick: gpui::Task<()>,
+}
+
+/// How often a relative time redraws: the finest step it writes is a
+/// minute.
+const TICK: Duration = Duration::from_secs(60);
+
+impl LiveTime {
+    fn new(now: Rc<dyn Fn() -> Now>, cx: &mut gpui::Context<Self>) -> Self {
+        let tick = cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(TICK).await;
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    break;
+                }
+            }
+        });
+        Self {
+            unix_seconds: 0,
+            now,
+            _tick: tick,
+        }
+    }
+}
+
+impl LiveTime {
+    fn text(&self) -> String {
+        time_label::format_time(
+            time_label::TimeStyle::Relative,
+            self.unix_seconds,
+            (self.now)(),
+        )
+    }
+}
+
+impl gpui::Render for LiveTime {
+    fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+        self.text()
     }
 }
 
