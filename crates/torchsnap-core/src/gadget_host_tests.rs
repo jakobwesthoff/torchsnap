@@ -4,8 +4,8 @@
 
 use super::*;
 use crate::commands::types::{Action, CatalogEntry, EntryActions, NativeOutcome};
+use crate::gadget_contract::ErasedSearch;
 use crate::gadget_install::store::MemorySettings;
-use crate::gadgets::ErasedSearch;
 use global_hotkey::hotkey::HotKey as Shortcut;
 
 // ---- LoadFailure -----------------------------------------

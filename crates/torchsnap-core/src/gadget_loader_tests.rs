@@ -1004,3 +1004,15 @@ fn a_gadget_shadowed_by_an_earlier_root_writes_one_warn_record_about_it() {
             .contains("already loaded from an earlier root")
     );
 }
+
+#[test]
+fn the_protected_native_labels_are_the_labels_the_native_gadgets_report() {
+    let reported = [
+        crate::gadgets::app_launcher::metadata().label,
+        crate::gadgets::clipboard::metadata().label,
+        crate::gadgets::system_preferences::metadata().label,
+        crate::gadgets::commands::LABEL,
+        crate::gadgets::system_commands::LABEL,
+    ];
+    assert_eq!(crate::gadget_name::NATIVE_GADGET_LABELS, reported);
+}

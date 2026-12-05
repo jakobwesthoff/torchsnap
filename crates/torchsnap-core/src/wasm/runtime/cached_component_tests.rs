@@ -523,7 +523,7 @@ fn invalid_component_source(root: &Path) -> Arc<dyn GadgetSource + Send + Sync> 
 
 fn shown_message(error: &anyhow::Error) -> &str {
     &error
-        .downcast_ref::<crate::gadgets::GadgetMessage>()
+        .downcast_ref::<crate::gadget_contract::GadgetMessage>()
         .unwrap_or_else(|| panic!("no GadgetMessage in the chain: {error:#}"))
         .0
 }

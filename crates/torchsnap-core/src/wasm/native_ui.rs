@@ -25,7 +25,7 @@ use super::runtime::clock::{Clock, SystemClock};
 use super::runtime::lane::{GadgetLane, LaneConfig, LaneTarget, Queued};
 use super::runtime::requests::RequestId;
 use crate::console::{Level, Log};
-use crate::gadgets::GadgetEffectSink;
+use crate::gadget_contract::GadgetEffectSink;
 use crate::views::{
     EndReason, ErasedUi, HostView, NativeEvent, NativeReply, OpenView, QueuedEvent, SessionId,
     SessionOutcome, SessionReply, TreeReply, UiQueued, ViewSessions,

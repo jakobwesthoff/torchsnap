@@ -28,7 +28,7 @@ use torchsnap_gadget_ui::ViewInfo;
 
 use crate::commands::types::{CatalogEntry, GadgetResponse, NativeOutcome};
 use crate::entry_store::SearchOrder;
-use crate::gadgets::{ErasedSearch, Gadget, GadgetShortcut};
+use crate::gadget_contract::{ErasedSearch, Gadget, GadgetShortcut};
 use crate::settings::SettingsInit;
 use crate::settings::page::SHORTCUT_KEY_PREFIX;
 
@@ -381,11 +381,11 @@ struct InstanceSlot {
     /// window.
     scheduler_shutdown: Arc<AtomicBool>,
     /// Where the host wants to hear about a crash.
-    crash_hook: std::sync::OnceLock<crate::gadgets::CrashHook>,
+    crash_hook: std::sync::OnceLock<crate::gadget_contract::CrashHook>,
     /// The host's notes about the gadget, for host code of its runtime.
     host_notes: std::sync::OnceLock<crate::gadget_status::HostNotes>,
     /// Where the effects of the gadget's background calls go.
-    effect_sink: std::sync::OnceLock<Arc<dyn crate::gadgets::GadgetEffectSink>>,
+    effect_sink: std::sync::OnceLock<Arc<dyn crate::gadget_contract::GadgetEffectSink>>,
     /// Numbers the requests of every instance this slot builds, so a request
     /// id never repeats and an old instance cannot reach a newer table.
     request_ids: Arc<AtomicU64>,
@@ -717,7 +717,7 @@ impl SlotLinks for InstanceSlot {
 
     fn honour(
         &self,
-        stamp: Option<crate::gadgets::UserStamp>,
+        stamp: Option<crate::gadget_contract::UserStamp>,
         effects: Vec<torchsnap_gadget_ui::Effect>,
     ) {
         match self.effect_sink.get() {
@@ -1292,7 +1292,7 @@ impl WasmGadgetBridge {
         &self,
         call: &str,
         event: Event,
-        stamp: Option<crate::gadgets::UserStamp>,
+        stamp: Option<crate::gadget_contract::UserStamp>,
     ) -> anyhow::Result<GadgetUpdate> {
         let (Some(instance), Some(lane)) = (self.current_instance(), self.slot.lane()) else {
             self.log_dispatched_while_disabled(&format!("{call}()"));
@@ -1766,7 +1766,7 @@ impl Gadget for WasmGadgetBridge {
         self.slot.release_component();
     }
 
-    fn stats(&self, item: &str) -> anyhow::Result<Vec<crate::gadgets::StatLine>> {
+    fn stats(&self, item: &str) -> anyhow::Result<Vec<crate::gadget_contract::StatLine>> {
         let (Some(instance), Some(lane)) = (self.current_instance(), self.slot.lane()) else {
             self.log_dispatched_while_disabled("stats()");
             anyhow::bail!("stats() called on disabled gadget");
@@ -1792,7 +1792,10 @@ impl Gadget for WasmGadgetBridge {
     /// reports. A problem report and a request to search again go to the
     /// host as the effects of a call with no user stamp. The other effects
     /// have no place on a settings page.
-    fn settings_action(&self, item: &str) -> anyhow::Result<crate::gadgets::SettingsActionReply> {
+    fn settings_action(
+        &self,
+        item: &str,
+    ) -> anyhow::Result<crate::gadget_contract::SettingsActionReply> {
         let update = self.run_alone(
             "settings_action",
             Event::SettingsAction(item.to_owned()),
@@ -1821,10 +1824,10 @@ impl Gadget for WasmGadgetBridge {
                 text
             }
         });
-        Ok(crate::gadgets::SettingsActionReply { message })
+        Ok(crate::gadget_contract::SettingsActionReply { message })
     }
 
-    fn set_crash_hook(&self, hook: crate::gadgets::CrashHook) {
+    fn set_crash_hook(&self, hook: crate::gadget_contract::CrashHook) {
         crate::best_effort::discard(
             self.slot.crash_hook.set(hook),
             "the host installs one hook per gadget; a second install is ignored",
@@ -1851,7 +1854,7 @@ impl Gadget for WasmGadgetBridge {
         }
     }
 
-    fn set_effect_sink(&self, sink: Arc<dyn crate::gadgets::GadgetEffectSink>) {
+    fn set_effect_sink(&self, sink: Arc<dyn crate::gadget_contract::GadgetEffectSink>) {
         crate::best_effort::discard(
             self.slot.effect_sink.set(sink),
             "the host installs one sink per gadget; a second install is ignored",
@@ -1897,7 +1900,7 @@ impl Gadget for WasmGadgetBridge {
     fn handle_shortcut_stamped(
         &self,
         shortcut_id: &str,
-        stamp: Option<crate::gadgets::UserStamp>,
+        stamp: Option<crate::gadget_contract::UserStamp>,
     ) -> anyhow::Result<NativeOutcome> {
         let update = self.run_alone(
             "handle_shortcut",
@@ -1964,7 +1967,7 @@ impl ErasedSearch for WasmGadgetBridge {
     fn execute_stamped(
         &self,
         command: &str,
-        stamp: Option<crate::gadgets::UserStamp>,
+        stamp: Option<crate::gadget_contract::UserStamp>,
     ) -> anyhow::Result<NativeOutcome> {
         let update = self.run_alone("execute", Event::Action(command.to_owned()), stamp)?;
         Ok(outcome_of(update.effects, &self.console))

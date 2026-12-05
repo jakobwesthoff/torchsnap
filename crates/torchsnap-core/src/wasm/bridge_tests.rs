@@ -420,15 +420,19 @@ fn enabled_bridge(fixture: &str, dir: &std::path::Path) -> WasmGadgetBridge {
 
 /// Collects what the host would send to the launcher.
 /// A gadget id, the stamp value and the effects one `apply` carried.
-type Applied = (String, Option<crate::gadgets::UserStamp>, Vec<Effect>);
+type Applied = (
+    String,
+    Option<crate::gadget_contract::UserStamp>,
+    Vec<Effect>,
+);
 
 struct RecordingSink(Mutex<std::sync::mpsc::Sender<Applied>>);
 
-impl crate::gadgets::GadgetEffectSink for RecordingSink {
+impl crate::gadget_contract::GadgetEffectSink for RecordingSink {
     fn apply(
         &self,
         gadget_id: &str,
-        stamp: Option<crate::gadgets::UserStamp>,
+        stamp: Option<crate::gadget_contract::UserStamp>,
         effects: Vec<Effect>,
     ) {
         self.0
@@ -519,7 +523,7 @@ fn a_stats_item_answers_the_rows_of_the_gadget() {
 
     assert_eq!(
         rows,
-        vec![crate::gadgets::StatLine {
+        vec![crate::gadget_contract::StatLine {
             label: "0".to_owned(),
             value: "setting theme=\"dark\"".to_owned()
         }]
@@ -686,7 +690,7 @@ fn requests_bridge(
 fn a_stamped_shortcut_lends_its_stamp_to_the_request_it_starts() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, receiver) = requests_bridge("sdk-requests-gadget", tmp.path(), quiet_console());
-    let stamp = crate::gadgets::UserStamp {
+    let stamp = crate::gadget_contract::UserStamp {
         value: 9,
         user_event_at: std::time::Instant::now(),
     };
@@ -845,14 +849,14 @@ fn a_stamped_action_lends_its_stamp_to_the_request_it_starts() {
     });
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, receiver) = async_bridge(tmp.path());
-    let stamp = crate::gadgets::UserStamp {
+    let stamp = crate::gadget_contract::UserStamp {
         value: 7,
         user_event_at: std::time::Instant::now(),
     };
     let command =
         serde_json::json!({ "Do": format!("http-dismiss:{}", server.url("/")) }).to_string();
 
-    crate::gadgets::ErasedSearch::execute_stamped(&bridge, &command, Some(stamp))
+    crate::gadget_contract::ErasedSearch::execute_stamped(&bridge, &command, Some(stamp))
         .expect("the action runs");
 
     let (gadget, applied, effects) = receiver
@@ -1409,7 +1413,7 @@ fn markdown_links_from_the_guest_open_only_as_the_link_rule_and_the_opener_allow
     assert_eq!(target_of("apple"), None);
     assert_eq!(target_of("plain"), None, "the opener grants https only");
 
-    let user = || crate::gadgets::UserStamp {
+    let user = || crate::gadget_contract::UserStamp {
         value: 1,
         user_event_at: std::time::Instant::now(),
     };
@@ -2237,7 +2241,7 @@ fn a_stats_item_answers_the_facts_of_the_tree() {
 
     assert_eq!(
         rows,
-        vec![crate::gadgets::StatLine {
+        vec![crate::gadget_contract::StatLine {
             label: "Count".to_owned(),
             value: "3".to_owned()
         }]
@@ -3031,7 +3035,7 @@ fn guest_enable_failure_carries_the_gadgets_message() {
 
     assert_eq!(
         error
-            .downcast_ref::<crate::gadgets::GadgetMessage>()
+            .downcast_ref::<crate::gadget_contract::GadgetMessage>()
             .map(|m| m.0.as_str()),
         Some("failing-enable-gadget: enable() intentionally fails")
     );
@@ -3834,7 +3838,7 @@ fn a_late_action_answer_shows_its_line_and_drops_what_needs_its_caller() {
         WasmRuntime::with_limits(limits).expect("runtime"),
     );
     let applied = recording_sink(&bridge);
-    let stamp = crate::gadgets::UserStamp {
+    let stamp = crate::gadget_contract::UserStamp {
         value: 7,
         user_event_at: std::time::Instant::now(),
     };
@@ -6223,7 +6227,7 @@ fn eventually(limit: std::time::Duration, mut condition: impl FnMut() -> bool) -
 /// Stands in for the slot: keeps what the target hands it.
 #[derive(Default)]
 struct RecordedLinks {
-    honoured: Mutex<Vec<(Option<crate::gadgets::UserStamp>, Vec<Effect>)>>,
+    honoured: Mutex<Vec<(Option<crate::gadget_contract::UserStamp>, Vec<Effect>)>>,
     failures: Mutex<Vec<String>>,
 }
 
@@ -6235,7 +6239,7 @@ impl SlotLinks for RecordedLinks {
             .push(error.to_string());
     }
 
-    fn honour(&self, stamp: Option<crate::gadgets::UserStamp>, effects: Vec<Effect>) {
+    fn honour(&self, stamp: Option<crate::gadget_contract::UserStamp>, effects: Vec<Effect>) {
         self.honoured
             .lock()
             .expect("not poisoned")
@@ -6254,7 +6258,7 @@ struct TargetRig {
 }
 
 impl TargetRig {
-    fn honoured(&self) -> Vec<(Option<crate::gadgets::UserStamp>, Vec<Effect>)> {
+    fn honoured(&self) -> Vec<(Option<crate::gadget_contract::UserStamp>, Vec<Effect>)> {
         std::mem::take(
             &mut *self
                 .links
@@ -6357,8 +6361,8 @@ fn update_of(
     }
 }
 
-fn fresh_stamp() -> crate::gadgets::UserStamp {
-    crate::gadgets::UserStamp {
+fn fresh_stamp() -> crate::gadget_contract::UserStamp {
+    crate::gadget_contract::UserStamp {
         value: 1,
         user_event_at: std::time::Instant::now(),
     }

@@ -19,7 +19,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use crate::error::{Cause, Chain, SharedError};
-use crate::gadgets::UserStamp;
+use crate::gadget_contract::UserStamp;
 use crate::shortcuts::Shortcut;
 
 /// What a host service could not do. The variant says which service

@@ -40,9 +40,9 @@ use crate::icons::IconCache;
 use crate::platform::app_discovery::{AppDiscovery, DiscoveredApp};
 use crate::storage::StorageKey;
 
-use super::Search;
+use crate::gadget_contract::Search;
 
-use super::Gadget;
+use crate::gadget_contract::Gadget;
 
 /// How long before the cached app list is considered stale and
 /// a background refresh is triggered.
@@ -263,8 +263,8 @@ fn extract_icons(
 }
 
 /// How Settings presents this gadget.
-pub fn metadata() -> super::GadgetMetadata {
-    super::GadgetMetadata {
+pub fn metadata() -> crate::gadget_contract::GadgetMetadata {
+    crate::gadget_contract::GadgetMetadata {
         id: "app-launcher",
         label: "App Launcher",
         description: "Search and launch installed applications",

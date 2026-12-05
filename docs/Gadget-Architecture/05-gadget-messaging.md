@@ -134,7 +134,7 @@ id `stats` and the "Clear history" action with the id `clear-history`.
 
 A native gadget whose settings page has `stats` or `action` items
 overrides `Gadget::stats` and `Gadget::settings_action`
-(`crates/torchsnap-core/src/gadgets/mod.rs`); the clipboard gadget
+(`crates/torchsnap-core/src/gadget_contract.rs`); the clipboard gadget
 answers `stats` and `clear-history` there. The
 defaults answer every item with an error that names it: `the gadget has
 no statistics "<item>"` and `the gadget has no action "<item>"`.

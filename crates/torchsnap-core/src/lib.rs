@@ -20,6 +20,7 @@ pub mod entry_store;
 pub mod error;
 pub mod frecency;
 mod fs_read;
+pub mod gadget_contract;
 pub mod gadget_host;
 pub mod gadget_install;
 pub mod gadget_loader;

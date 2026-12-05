@@ -165,7 +165,7 @@ fn time_text(unix_seconds: i64, style: TimeStyle) -> String {
 /// the error the settings page shows.
 pub(crate) fn convert_stats(
     tree: WireTree,
-) -> Result<(Vec<crate::gadgets::StatLine>, Option<String>), String> {
+) -> Result<(Vec<crate::gadget_contract::StatLine>, Option<String>), String> {
     let checked = validate_stats(&tree, &Caps::HOST).map_err(|refusal| {
         format!("the gadget answered stats with a tree the host refused: {refusal}")
     })?;
@@ -173,7 +173,7 @@ pub(crate) fn convert_stats(
     let rows = checked
         .value
         .into_iter()
-        .map(|(label, value)| crate::gadgets::StatLine {
+        .map(|(label, value)| crate::gadget_contract::StatLine {
             label,
             value: match value {
                 FactValue::Text(text) => text,

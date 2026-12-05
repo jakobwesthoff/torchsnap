@@ -54,7 +54,7 @@ Empty queries short-circuit by sending only `Done`.
 ### Prefix-exclusive routing (ADR 0012)
 
 `find_prefix_match` walks the prefixes of the active gadget slots, as
-`Gadget::search_prefixes()` (`crates/torchsnap-core/src/gadgets/mod.rs`)
+`Gadget::search_prefixes()` (`crates/torchsnap-core/src/gadget_contract.rs`)
 reports them, with one
 owner per prefix. `prefix_owners` picks the owner when two active
 gadgets claim the same prefix: a gadget that ships with the app
@@ -304,7 +304,7 @@ involved in the search-result-bonus path.
 ## Gadget contract
 
 The host holds every gadget as `Arc<dyn Gadget>`
-(`crates/torchsnap-core/src/gadgets/mod.rs`). `Gadget` has the supertrait `ErasedSearch`, in
+(`crates/torchsnap-core/src/gadget_contract.rs`). `Gadget` has the supertrait `ErasedSearch`, in
 which action commands are opaque `String`s. The search-relevant
 entry points:
 

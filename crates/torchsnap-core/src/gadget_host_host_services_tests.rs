@@ -10,7 +10,7 @@ use crate::caps::{CapRequest, OpenerPermissions};
 use crate::commands::types::{
     Action, CatalogEntry, EntryActions, InlineAnswer, InlineOffer, NativeOutcome, ViewRequest,
 };
-use crate::gadgets::{ErasedSearch, GadgetShortcut};
+use crate::gadget_contract::{ErasedSearch, GadgetShortcut};
 use crate::host::testing::RecordingHost;
 use crate::settings::FileSettingsStore;
 use crate::settings::notifier::SettingsNotifier;
@@ -140,7 +140,7 @@ impl Fixture {
 /// A gadget that hands the crash hook the host installed to the test
 /// and reports each `enable()`.
 struct CrashingGadget {
-    hook: Arc<std::sync::Mutex<Option<crate::gadgets::CrashHook>>>,
+    hook: Arc<std::sync::Mutex<Option<crate::gadget_contract::CrashHook>>>,
     notes: Arc<std::sync::Mutex<Option<crate::gadget_status::HostNotes>>>,
     enables: Arc<std::sync::atomic::AtomicUsize>,
     enabled: std::sync::Mutex<std::sync::mpsc::Sender<()>>,
@@ -148,7 +148,7 @@ struct CrashingGadget {
 
 /// What the test keeps of a [`CrashingGadget`] the host owns.
 struct CrashingProbe {
-    hook: Arc<std::sync::Mutex<Option<crate::gadgets::CrashHook>>>,
+    hook: Arc<std::sync::Mutex<Option<crate::gadget_contract::CrashHook>>>,
     notes: Arc<std::sync::Mutex<Option<crate::gadget_status::HostNotes>>>,
     enables: Arc<std::sync::atomic::AtomicUsize>,
     enabled: std::sync::mpsc::Receiver<()>,
@@ -213,7 +213,7 @@ impl Gadget for CrashingGadget {
         Ok(())
     }
 
-    fn set_crash_hook(&self, hook: crate::gadgets::CrashHook) {
+    fn set_crash_hook(&self, hook: crate::gadget_contract::CrashHook) {
         *self.hook.lock().expect("not poisoned") = Some(hook);
     }
 
@@ -726,7 +726,7 @@ impl ErasedSearch for StampGadget {
     fn execute_stamped(
         &self,
         command: &str,
-        stamp: Option<crate::gadgets::UserStamp>,
+        stamp: Option<crate::gadget_contract::UserStamp>,
     ) -> anyhow::Result<NativeOutcome> {
         self.seen
             .lock()
@@ -753,7 +753,7 @@ impl Gadget for StampGadget {
     fn handle_shortcut_stamped(
         &self,
         shortcut_id: &str,
-        stamp: Option<crate::gadgets::UserStamp>,
+        stamp: Option<crate::gadget_contract::UserStamp>,
     ) -> anyhow::Result<NativeOutcome> {
         self.seen.lock().expect("not poisoned").push(format!(
             "shortcut {shortcut_id} {:?}",
@@ -762,13 +762,13 @@ impl Gadget for StampGadget {
         Ok(NativeOutcome::none())
     }
 
-    fn set_effect_sink(&self, sink: Arc<dyn crate::gadgets::GadgetEffectSink>) {
+    fn set_effect_sink(&self, sink: Arc<dyn crate::gadget_contract::GadgetEffectSink>) {
         *self.sink.lock().expect("not poisoned") = Some(sink);
     }
 }
 
 /// Where a [`StampGadget`] keeps the sink the host gave it.
-type SinkSlot = Arc<Mutex<Option<Arc<dyn crate::gadgets::GadgetEffectSink>>>>;
+type SinkSlot = Arc<Mutex<Option<Arc<dyn crate::gadget_contract::GadgetEffectSink>>>>;
 
 fn stamp_fixture() -> (Fixture, Arc<Mutex<Vec<String>>>, SinkSlot) {
     let mut fixture = fixture();
@@ -781,8 +781,8 @@ fn stamp_fixture() -> (Fixture, Arc<Mutex<Vec<String>>>, SinkSlot) {
     (fixture, seen, sink)
 }
 
-fn stamp_of(value: u64, age: std::time::Duration) -> crate::gadgets::UserStamp {
-    crate::gadgets::UserStamp {
+fn stamp_of(value: u64, age: std::time::Duration) -> crate::gadget_contract::UserStamp {
+    crate::gadget_contract::UserStamp {
         value,
         user_event_at: std::time::Instant::now()
             .checked_sub(age)
@@ -875,7 +875,7 @@ fn a_stamp_older_than_its_lifetime_reaches_the_host_as_none() {
         "stamper",
         Some(stamp_of(
             7,
-            crate::gadgets::UserStamp::LIFETIME + std::time::Duration::from_secs(1),
+            crate::gadget_contract::UserStamp::LIFETIME + std::time::Duration::from_secs(1),
         )),
         vec![Effect::Dismiss, Effect::ShowMessage("late".into())],
     );
@@ -900,7 +900,7 @@ fn an_expired_stamp_still_lets_the_other_effects_through() {
         "stamper",
         Some(stamp_of(
             7,
-            crate::gadgets::UserStamp::LIFETIME + std::time::Duration::from_secs(1),
+            crate::gadget_contract::UserStamp::LIFETIME + std::time::Duration::from_secs(1),
         )),
         vec![
             Effect::ShowMessage("late".into()),
@@ -942,7 +942,7 @@ fn a_message_without_any_stamp_is_dropped_like_a_dismiss() {
 fn started_sink(
     fixture: &mut Fixture,
     sink: &SinkSlot,
-) -> Arc<dyn crate::gadgets::GadgetEffectSink> {
+) -> Arc<dyn crate::gadget_contract::GadgetEffectSink> {
     let context = fixture.context();
     fixture.host.initialize_and_start(context);
     sink.lock()
@@ -1295,7 +1295,7 @@ impl Gadget for RefreshGadget {
         Arc::from(["r:".to_owned()])
     }
 
-    fn set_effect_sink(&self, sink: Arc<dyn crate::gadgets::GadgetEffectSink>) {
+    fn set_effect_sink(&self, sink: Arc<dyn crate::gadget_contract::GadgetEffectSink>) {
         *self.sink.lock().expect("not poisoned") = Some(sink);
     }
 }
@@ -1579,17 +1579,20 @@ impl Gadget for NativeGadget {
         self.ui.clone()
     }
 
-    fn stats(&self, item: &str) -> anyhow::Result<Vec<crate::gadgets::StatLine>> {
+    fn stats(&self, item: &str) -> anyhow::Result<Vec<crate::gadget_contract::StatLine>> {
         anyhow::ensure!(item == "totals", "no statistics \"{item}\"");
-        Ok(vec![crate::gadgets::StatLine {
+        Ok(vec![crate::gadget_contract::StatLine {
             label: "Entries".into(),
             value: "3".into(),
         }])
     }
 
-    fn settings_action(&self, item: &str) -> anyhow::Result<crate::gadgets::SettingsActionReply> {
+    fn settings_action(
+        &self,
+        item: &str,
+    ) -> anyhow::Result<crate::gadget_contract::SettingsActionReply> {
         anyhow::ensure!(item == "clear", "no action \"{item}\"");
-        Ok(crate::gadgets::SettingsActionReply {
+        Ok(crate::gadget_contract::SettingsActionReply {
             message: Some("the cache is locked".into()),
         })
     }
@@ -1911,7 +1914,7 @@ fn the_stats_and_actions_of_a_settings_page_go_to_the_gadget_that_owns_them() {
     let lines = host.stats("pager", "totals").expect("the gadget answers");
     assert_eq!(
         lines,
-        [crate::gadgets::StatLine {
+        [crate::gadget_contract::StatLine {
             label: "Entries".into(),
             value: "3".into()
         }]
@@ -2304,7 +2307,7 @@ struct ScriptedGadget {
     prefixes: Vec<String>,
     answers: Mutex<Vec<GadgetResponse>>,
     ran: Arc<Mutex<Vec<String>>>,
-    hook: Mutex<Option<crate::gadgets::CrashHook>>,
+    hook: Mutex<Option<crate::gadget_contract::CrashHook>>,
     gate: Mutex<SearchGate>,
 }
 
@@ -2367,7 +2370,7 @@ impl Gadget for ScriptedGadget {
         Arc::from(self.prefixes.as_slice())
     }
 
-    fn set_crash_hook(&self, hook: crate::gadgets::CrashHook) {
+    fn set_crash_hook(&self, hook: crate::gadget_contract::CrashHook) {
         *self.hook.lock().expect("not poisoned") = Some(hook);
     }
 
@@ -2402,7 +2405,7 @@ impl ErasedSearch for ScriptedGadget {
     fn execute_stamped(
         &self,
         command: &str,
-        _stamp: Option<crate::gadgets::UserStamp>,
+        _stamp: Option<crate::gadget_contract::UserStamp>,
     ) -> anyhow::Result<NativeOutcome> {
         self.ran
             .lock()

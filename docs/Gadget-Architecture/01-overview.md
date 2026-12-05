@@ -22,7 +22,7 @@ A small number of capabilities (clipboard, app launcher, system
 preferences, system commands) still ship as **Builtin** native Rust
 gadgets compiled into the host binary. Everything new is WASM. Both
 kinds implement the same `Gadget` trait
-(`crates/torchsnap-core/src/gadgets/mod.rs`), whose supertrait `ErasedSearch`
+(`crates/torchsnap-core/src/gadget_contract.rs`), whose supertrait `ErasedSearch`
 holds `entries()`, `search()` and `execute()` with action commands
 as opaque strings. `execute()` answers a `NativeOutcome`: the effects
 on the gadget's own UI and an optional share the host carries out

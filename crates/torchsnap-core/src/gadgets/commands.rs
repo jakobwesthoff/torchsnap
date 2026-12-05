@@ -13,8 +13,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{Gadget, Search};
 use crate::commands::types::{CatalogEntry, EntryActions, EntryIcon, NativeOutcome};
+use crate::gadget_contract::{Gadget, Search};
 
 /// The name no WASM gadget may take: the host's own commands (Quit,
 /// Settings, Developer Tools).

@@ -4,7 +4,7 @@
 
 use super::PLUGIN_ID;
 use super::metadata;
-use crate::gadgets::GadgetMetadata;
+use crate::gadget_contract::GadgetMetadata;
 
 #[test]
 fn strings_are_the_ones_settings_lists() {

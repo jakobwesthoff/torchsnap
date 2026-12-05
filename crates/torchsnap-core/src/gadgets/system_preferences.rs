@@ -34,7 +34,7 @@ use crate::icons::IconCache;
 use crate::platform::settings_discovery::{SettingsDiscovery, SettingsPane};
 use crate::storage::StorageKey;
 
-use super::{Gadget, Search};
+use crate::gadget_contract::{Gadget, Search};
 
 pub struct SystemPreferencesGadget {
     caps: Arc<ProvisionedCaps>,
@@ -97,8 +97,8 @@ fn cache_pane_icons(
 }
 
 /// How Settings presents this gadget.
-pub fn metadata() -> super::GadgetMetadata {
-    super::GadgetMetadata {
+pub fn metadata() -> crate::gadget_contract::GadgetMetadata {
+    crate::gadget_contract::GadgetMetadata {
         id: "system-preferences",
         label: "System Settings",
         description: "Search and open macOS System Settings panes",

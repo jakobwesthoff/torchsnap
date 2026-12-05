@@ -189,7 +189,7 @@ dispatcher delivers nothing more to that gadget.
 
 ## Native Gadget API
 
-`Gadget` trait (`crates/torchsnap-core/src/gadgets/mod.rs`):
+`Gadget` trait (`crates/torchsnap-core/src/gadget_contract.rs`):
 
 ```rust
 fn initialize_settings(&self, settings: SettingsInit) -> SettingsInit { settings }

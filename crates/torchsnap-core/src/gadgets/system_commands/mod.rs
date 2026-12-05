@@ -21,7 +21,7 @@ use crate::caps::{CapRequest, ProvisionedCaps};
 use serde::{Deserialize, Serialize};
 
 use crate::commands::types::{CatalogEntry, EntryActions, NativeOutcome};
-use crate::gadgets::{Gadget, Search};
+use crate::gadget_contract::{Gadget, Search};
 
 // =========================================================
 // SystemCommand Trait

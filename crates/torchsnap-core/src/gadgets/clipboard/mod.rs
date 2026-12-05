@@ -55,7 +55,7 @@ use self::storage::SharedState;
 use self::view::{ClipboardViews, HistoryMsg, HistoryView, PreviewBook, StateCell};
 use self::watcher::WatcherHandler;
 
-use super::{Gadget, Search, SettingsActionReply, StatLine};
+use crate::gadget_contract::{Gadget, Search, SettingsActionReply, StatLine};
 
 /// How often the retention cleanup thread wakes to delete expired
 /// entries. Chosen to be infrequent enough to be negligible, but
@@ -326,8 +326,8 @@ fn retention_cleanup_loop(
 // =========================================================
 
 /// How Settings presents this gadget.
-pub fn metadata() -> super::GadgetMetadata {
-    super::GadgetMetadata {
+pub fn metadata() -> crate::gadget_contract::GadgetMetadata {
+    crate::gadget_contract::GadgetMetadata {
         id: PLUGIN_ID,
         label: "Clipboard",
         description: "Clipboard history with search and paste",
@@ -350,8 +350,8 @@ impl Gadget for ClipboardGadget {
             .ensure("shortcut.open-clipboard", "CmdOrCtrl+Shift+V")
     }
 
-    fn shortcuts(&self) -> Vec<super::GadgetShortcut> {
-        vec![super::GadgetShortcut {
+    fn shortcuts(&self) -> Vec<crate::gadget_contract::GadgetShortcut> {
+        vec![crate::gadget_contract::GadgetShortcut {
             id: "open-clipboard".into(),
             label: "Open Clipboard History".into(),
             default_shortcut: "CmdOrCtrl+Shift+V".into(),

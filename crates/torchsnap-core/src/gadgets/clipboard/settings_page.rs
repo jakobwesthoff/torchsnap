@@ -6,7 +6,7 @@
 //! statistics block shows.
 
 use super::schema::ClipboardStats;
-use crate::gadgets::StatLine;
+use crate::gadget_contract::StatLine;
 use crate::settings::page::{
     ActionStyle, Item, SHORTCUT_KEY_PREFIX, Section, SettingsPage, ValueFormat,
 };

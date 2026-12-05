@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 use wasmtime::Store;
 
 use crate::console::{Level, Log, Operation};
-use crate::gadgets::GadgetMessage;
+use crate::gadget_contract::GadgetMessage;
 use crate::wasm::published_catalog::PublishedCatalog;
 
 use super::epoch::{AbortSignal, CallTiming, RunningCall};

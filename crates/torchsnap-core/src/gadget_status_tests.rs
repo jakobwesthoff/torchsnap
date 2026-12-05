@@ -13,7 +13,7 @@ const GATE_TIMEOUT: Duration = Duration::from_secs(10);
 
 use super::*;
 use crate::commands::types::NativeOutcome;
-use crate::gadgets::ErasedSearch;
+use crate::gadget_contract::ErasedSearch;
 
 /// A gadget whose `enable()` fails with `enable_error` when set,
 /// as a native gadget does, or, with `own_message`, as the WASM

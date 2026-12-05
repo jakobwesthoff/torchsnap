@@ -41,12 +41,12 @@ use crate::console::{Collector, Log};
 use crate::entry_store::{EntryStore, InlineUnresolved, SearchGeneration, SearchOrder};
 use crate::error::SharedError;
 use crate::frecency::FrecencyStore;
+use crate::gadget_contract::{CrashHook, Gadget, GadgetEffectSink, PrefixClaim, UserStamp};
 use crate::gadget_notes::GadgetNotes;
 use crate::gadget_status::{
     CrashNotes, EnableFailures, ProblemNotes, StatusAnnouncer, apply_enabled_setting, retry_with,
     start_gadget,
 };
-use crate::gadgets::{CrashHook, Gadget, GadgetEffectSink, PrefixClaim, UserStamp};
 use crate::host::{HostEvent, HostServices, ShortcutRegistration};
 use crate::icons::IconCache;
 use crate::inline_pool::InlinePool;
@@ -2578,7 +2578,11 @@ impl GadgetHost {
     }
 
     /// The rows of a stats item of `source`'s settings page.
-    pub fn stats(&self, source: &str, item: &str) -> anyhow::Result<Vec<crate::gadgets::StatLine>> {
+    pub fn stats(
+        &self,
+        source: &str,
+        item: &str,
+    ) -> anyhow::Result<Vec<crate::gadget_contract::StatLine>> {
         find_dispatch_target(&self.slots, source)?
             .gadget
             .stats(item)
@@ -2589,7 +2593,7 @@ impl GadgetHost {
         &self,
         source: &str,
         item: &str,
-    ) -> anyhow::Result<crate::gadgets::SettingsActionReply> {
+    ) -> anyhow::Result<crate::gadget_contract::SettingsActionReply> {
         find_dispatch_target(&self.slots, source)?
             .gadget
             .settings_action(item)

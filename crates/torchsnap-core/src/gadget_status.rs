@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::console::{Level, Log};
-use crate::gadgets::{Gadget, GadgetMessage};
+use crate::gadget_contract::{Gadget, GadgetMessage};
 
 /// The console target of the records host notes write.
 const HOST_NOTE_TARGET: &str = "gadget.host";

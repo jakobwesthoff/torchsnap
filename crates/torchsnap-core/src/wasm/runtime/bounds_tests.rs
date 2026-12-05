@@ -528,7 +528,7 @@ fn a_looping_enable_reaches_settings_with_the_time_limit() {
         answers_within_ten_seconds(move || instance.enable()).expect_err("enable never returns");
 
     let message = error
-        .downcast_ref::<crate::gadgets::GadgetMessage>()
+        .downcast_ref::<crate::gadget_contract::GadgetMessage>()
         .unwrap_or_else(|| panic!("no gadget message in {error:#}"));
     assert!(message.0.contains("time limit"), "{}", message.0);
 }
