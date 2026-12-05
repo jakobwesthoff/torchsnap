@@ -104,6 +104,7 @@ fn location_problem_name(problem: LocationProblem) -> &'static str {
     match problem {
         LocationProblem::NotInBundle => "notInBundle",
         LocationProblem::DiskImage => "diskImage",
+        LocationProblem::ReadOnlyVolume => "readOnlyVolume",
         LocationProblem::Translocated => "translocated",
     }
 }
@@ -168,6 +169,14 @@ mod tests {
                     "state": "available", "installed": "0.16.0", "version": "0.17.0",
                     "pendingGadgetChanges": 2, "canInstall": false,
                     "locationProblem": "translocated",
+                }),
+            ),
+            (
+                available(Some(LocationProblem::ReadOnlyVolume)),
+                json!({
+                    "state": "available", "installed": "0.16.0", "version": "0.17.0",
+                    "pendingGadgetChanges": 2, "canInstall": false,
+                    "locationProblem": "readOnlyVolume",
                 }),
             ),
             (

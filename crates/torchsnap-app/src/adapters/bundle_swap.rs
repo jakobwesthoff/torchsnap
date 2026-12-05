@@ -85,6 +85,12 @@ impl BundleSwap for PlatformBundleSwap {
             .map_err(|error| SwapError::Volume(Box::new(error)))
     }
 
+    fn volume_is_disk_image(&self, bundle: &Path) -> Result<bool, SwapError> {
+        self.installer
+            .volume_is_disk_image(bundle)
+            .map_err(|error| SwapError::Volume(Box::new(error)))
+    }
+
     fn verify_staged(&self, staged: &Path, policy: CorePolicy) -> Result<(), SwapError> {
         self.installer
             .verify_staged(staged, platform_policy(policy))
@@ -244,6 +250,37 @@ mod tests {
                 "BundleInstaller::volume_is_read_only /Volumes/Torchsnap/Torchsnap.app",
                 "BundleInstaller::volume_is_read_only /Volumes/SSD/Torchsnap.app",
             ]
+        );
+    }
+
+    #[test]
+    fn the_disk_image_question_reaches_the_platform_with_the_bundle_path() {
+        let fake = Fake::new();
+        fake.state().disk_image_volumes = vec![PathBuf::from("/Volumes/Torchsnap")];
+        let swap = swap_over(&fake);
+
+        let image = swap.volume_is_disk_image(Path::new("/Volumes/Torchsnap/Torchsnap.app"));
+        let share = swap.volume_is_disk_image(Path::new("/Volumes/media/Torchsnap.app"));
+
+        assert!(image.expect("answers"));
+        assert!(!share.expect("answers"));
+    }
+
+    #[test]
+    fn a_disk_image_probe_that_fails_is_a_volume_error_with_the_platform_cause() {
+        let fake = Fake::new();
+        let swap = swap_over(&fake);
+        fail(&fake, "BundleInstaller::volume_is_disk_image", || {
+            PlatformError::failed("BundleInstaller::volume_is_disk_image", "diskutil: no disk")
+        });
+        let error = swap
+            .volume_is_disk_image(Path::new("/Volumes/media/Torchsnap.app"))
+            .expect_err("fails");
+        assert!(matches!(error, SwapError::Volume(_)), "{error:?}");
+        assert_eq!(
+            Chain(&error).to_string(),
+            "the volume of the app cannot be read: \
+             BundleInstaller::volume_is_disk_image failed: diskutil: no disk"
         );
     }
 

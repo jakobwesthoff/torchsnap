@@ -707,8 +707,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   back on the Install button.
 - Torchsnap installed on an external or second internal drive (a folder
   under `/Volumes`) updates itself. Only a copy that runs from a
-  read-only volume, such as the mounted disk image, is told to move to
-  the Applications folder or to download the new version.
+  read-only volume is told to move to the Applications folder. The
+  mounted disk image keeps its own sentence; another read-only volume,
+  such as a network share, gets "Torchsnap runs from a read-only volume.
+  Move it to Applications to update."
 - Switching a gadget off while it starts no longer runs its `disable()`
   during its `enable()`. Quitting while a gadget starts no longer leaves it
   enabled without its `disable()` having run.

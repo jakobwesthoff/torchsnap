@@ -24,6 +24,11 @@ impl BundleInstaller for Unsupported {
             operation: "BundleInstaller::volume_is_read_only",
         })
     }
+    fn volume_is_disk_image(&self, _bundle: &Path) -> PlatformResult<bool> {
+        Err(PlatformError::Unsupported {
+            operation: "BundleInstaller::volume_is_disk_image",
+        })
+    }
     fn verify_staged(&self, _staged: &Path, _policy: SignaturePolicy) -> PlatformResult<()> {
         Err(PlatformError::Unsupported {
             operation: "BundleInstaller::verify_staged",

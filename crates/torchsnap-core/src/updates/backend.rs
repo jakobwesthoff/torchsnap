@@ -380,10 +380,13 @@ pub trait BundleSwap: Send + Sync {
     /// which works only within one volume.
     fn staging_root(&self, bundle: &Path) -> Result<PathBuf, SwapError>;
 
-    /// Whether the volume that holds `bundle` is mounted read-only. A
-    /// bundle on a read-only volume under `/Volumes` is taken for one that
-    /// runs from a disk image.
+    /// Whether the volume that holds `bundle` is mounted read-only.
     fn volume_is_read_only(&self, bundle: &Path) -> Result<bool, SwapError>;
+
+    /// Whether the volume that holds `bundle` is a mounted disk image. Asked
+    /// only for a bundle on a read-only volume under `/Volumes`, to word the
+    /// refusal of an update.
+    fn volume_is_disk_image(&self, bundle: &Path) -> Result<bool, SwapError>;
 
     /// Checks the code signature of the staged bundle under `policy`
     /// before anything installed is touched.
@@ -414,7 +417,8 @@ pub enum SwapError {
     /// No directory on the app's volume can hold the staged bundle.
     #[error("no directory on the app's volume can hold the update")]
     NoStagingRoot(#[source] Cause),
-    /// The mount flags of the app's volume cannot be read.
+    /// The mount flags of the app's volume, or whether it is a disk image,
+    /// cannot be read.
     #[error("the volume of the app cannot be read")]
     Volume(#[source] Cause),
     #[error("the code signature of the staged app is invalid")]

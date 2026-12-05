@@ -48,6 +48,7 @@ use crate::{
 const LOCATE: &str = "BundleInstaller::locate";
 const STAGING_ROOT: &str = "BundleInstaller::staging_root";
 const VOLUME_IS_READ_ONLY: &str = "BundleInstaller::volume_is_read_only";
+const VOLUME_IS_DISK_IMAGE: &str = "BundleInstaller::volume_is_disk_image";
 const VERIFY_STAGED: &str = "BundleInstaller::verify_staged";
 const INSTALL: &str = "BundleInstaller::install";
 const RELAUNCH: &str = "BundleInstaller::relaunch";
@@ -209,6 +210,64 @@ fn volume_flags(path: &Path) -> anyhow::Result<u32> {
 
 fn flags_are_read_only(flags: u32) -> bool {
     flags & MNT_RDONLY != 0
+}
+
+/// What the volume that holds `path` is mounted from: a device node such
+/// as `/dev/disk8s1`, or the address of a network share.
+fn volume_source(path: &Path) -> anyhow::Result<String> {
+    let c_path = CString::new(path.as_os_str().as_bytes())
+        .with_context(|| format!("{} has a NUL byte", path.display()))?;
+    // SAFETY: an all-zero `statfs` is a valid value for `statfs` to
+    // overwrite.
+    let mut stat: libc::statfs = unsafe { std::mem::zeroed() };
+    // SAFETY: `c_path` is NUL-terminated and `stat` is a valid `statfs`
+    // to write to.
+    if unsafe { libc::statfs(c_path.as_ptr(), &mut stat) } != 0 {
+        return Err(io::Error::last_os_error()).with_context(|| path.display().to_string());
+    }
+    // SAFETY: `statfs` NUL-terminates `f_mntfromname` inside the array.
+    let source = unsafe { std::ffi::CStr::from_ptr(stat.f_mntfromname.as_ptr()) };
+    Ok(source.to_string_lossy().into_owned())
+}
+
+/// Only a volume mounted from a device node can be a disk image. Asking
+/// `diskutil` about a network share, whose source is an address, could
+/// wait for a server that does not answer.
+fn is_device_node(source: &str) -> bool {
+    source.starts_with("/dev/")
+}
+
+/// Whether `diskutil info -plist` describes a disk image: the system
+/// reports the bus of a mounted image as `Disk Image`.
+fn is_disk_image_plist(plist: &[u8]) -> anyhow::Result<bool> {
+    let value = plist::Value::from_reader(io::Cursor::new(plist))
+        .context("diskutil printed no property list")?;
+    let bus = value
+        .as_dictionary()
+        .and_then(|info| info.get("BusProtocol"))
+        .and_then(plist::Value::as_string);
+    Ok(bus == Some("Disk Image"))
+}
+
+fn volume_is_disk_image(path: &Path) -> anyhow::Result<bool> {
+    let source = volume_source(path)?;
+    if !is_device_node(&source) {
+        return Ok(false);
+    }
+    let output = run_tool(
+        Command::new("/usr/sbin/diskutil")
+            .args(["info", "-plist"])
+            .arg(&source)
+            .stdin(Stdio::null()),
+        "diskutil",
+    )?;
+    if !output.status.success() {
+        anyhow::bail!(
+            "diskutil could not describe {source}: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    is_disk_image_plist(&output.stdout)
 }
 
 // =========================================================
@@ -860,6 +919,15 @@ impl BundleInstaller for MacBundleInstaller {
         volume_flags(bundle)
             .map(flags_are_read_only)
             .map_err(|source| PlatformError::failed(VOLUME_IS_READ_ONLY, source))
+    }
+
+    fn volume_is_disk_image(&self, bundle: &Path) -> PlatformResult<bool> {
+        debug_assert!(
+            !is_main_thread(),
+            "{VOLUME_IS_DISK_IMAGE} belongs off the main thread"
+        );
+        volume_is_disk_image(bundle)
+            .map_err(|source| PlatformError::failed(VOLUME_IS_DISK_IMAGE, source))
     }
 
     fn verify_staged(&self, staged: &Path, policy: SignaturePolicy) -> PlatformResult<()> {
@@ -2045,6 +2113,67 @@ mod tests {
         let dir = tempfile::tempdir().expect("temp dir");
         let installer = MacBundleInstaller::new();
         assert!(!installer.volume_is_read_only(dir.path()).expect("answers"));
+    }
+
+    /// `diskutil info -plist` of a volume, cut down to the keys that matter.
+    fn info_plist(bus: Option<&str>) -> Vec<u8> {
+        let bus = bus
+            .map(|bus| format!("<key>BusProtocol</key><string>{bus}</string>"))
+            .unwrap_or_default();
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>{bus}<key>WritableVolume</key><false/></dict></plist>"#
+        )
+        .into_bytes()
+    }
+
+    #[test]
+    fn a_volume_on_the_disk_image_bus_is_a_disk_image() {
+        assert!(is_disk_image_plist(&info_plist(Some("Disk Image"))).expect("parses"));
+    }
+
+    #[test]
+    fn a_volume_on_another_bus_or_without_one_is_no_disk_image() {
+        assert!(!is_disk_image_plist(&info_plist(Some("Apple Fabric"))).expect("parses"));
+        assert!(!is_disk_image_plist(&info_plist(Some("USB"))).expect("parses"));
+        assert!(!is_disk_image_plist(&info_plist(None)).expect("parses"));
+    }
+
+    #[test]
+    fn output_that_is_no_property_list_is_an_error() {
+        let error = is_disk_image_plist(b"Could not find disk").expect_err("not a plist");
+        assert_eq!(error.to_string(), "diskutil printed no property list");
+    }
+
+    #[test]
+    fn only_a_device_node_is_asked_about() {
+        assert!(is_device_node("/dev/disk8s1"));
+        assert!(!is_device_node("//user@nas._smb._tcp.local/media"));
+        assert!(!is_device_node("map auto_home"));
+    }
+
+    #[test]
+    fn a_real_folder_is_on_no_disk_image() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        assert!(
+            !MacBundleInstaller::new()
+                .volume_is_disk_image(dir.path())
+                .expect("answers")
+        );
+    }
+
+    #[test]
+    fn the_installer_names_the_operation_when_the_disk_image_cannot_be_told() {
+        let error = MacBundleInstaller::new()
+            .volume_is_disk_image(Path::new("/no/such/torchsnap/Torchsnap.app"))
+            .expect_err("nothing there");
+        assert!(matches!(
+            error,
+            PlatformError::Failed {
+                operation: "BundleInstaller::volume_is_disk_image",
+                ..
+            }
+        ));
     }
 
     #[test]

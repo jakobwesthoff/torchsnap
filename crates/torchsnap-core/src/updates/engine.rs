@@ -218,20 +218,37 @@ impl FeedBackend {
     /// Why `bundle` cannot replace itself, asking the platform about its
     /// volume only when the path alone does not settle it. A volume that
     /// cannot be read counts as writable: the install then runs and fails
-    /// with its own error if the volume is read-only after all.
+    /// with its own error if the volume is read-only after all. A read-only
+    /// volume that cannot be told from a disk image counts as no disk image,
+    /// whose sentence is true of every read-only volume.
     fn problem_of(&self, bundle: &Path) -> Option<LocationProblem> {
-        location::install_location_problem(bundle, || {
-            self.swap
-                .volume_is_read_only(bundle)
-                .unwrap_or_else(|error| {
-                    log::warn!(
-                        "the volume of {} cannot be read, so it counts as writable: {}",
-                        bundle.display(),
-                        Chain(&error)
-                    );
-                    false
-                })
-        })
+        location::install_location_problem(
+            bundle,
+            || {
+                self.swap
+                    .volume_is_read_only(bundle)
+                    .unwrap_or_else(|error| {
+                        log::warn!(
+                            "the volume of {} cannot be read, so it counts as writable: {}",
+                            bundle.display(),
+                            Chain(&error)
+                        );
+                        false
+                    })
+            },
+            || {
+                self.swap
+                    .volume_is_disk_image(bundle)
+                    .unwrap_or_else(|error| {
+                        log::warn!(
+                            "the volume of {} cannot be told from a disk image, so it counts as none: {}",
+                            bundle.display(),
+                            Chain(&error)
+                        );
+                        false
+                    })
+            },
+        )
     }
 }
 

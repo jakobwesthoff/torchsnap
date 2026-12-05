@@ -107,6 +107,8 @@ struct FakeSwap {
     leave_previous: bool,
     /// The answer of `volume_is_read_only`; `Err` makes it fail.
     read_only: Result<bool, ()>,
+    /// The answer of `volume_is_disk_image`; `Err` makes it fail.
+    disk_image: Result<bool, ()>,
     calls: Mutex<Vec<String>>,
 }
 
@@ -122,12 +124,21 @@ impl FakeSwap {
             keep_backup: false,
             leave_previous: false,
             read_only: Ok(false),
+            disk_image: Ok(false),
             calls: Mutex::new(Vec::new()),
         }
     }
 
-    /// A swap whose bundle sits on a volume mounted read-only.
+    /// A swap whose bundle sits on a mounted disk image, which is read-only.
     fn on_read_only_volume(bundle: &str) -> Self {
+        let mut swap = Self::at(bundle);
+        swap.read_only = Ok(true);
+        swap.disk_image = Ok(true);
+        swap
+    }
+
+    /// A swap whose bundle sits on a read-only volume that is no disk image.
+    fn on_read_only_share(bundle: &str) -> Self {
         let mut swap = Self::at(bundle);
         swap.read_only = Ok(true);
         swap
@@ -174,6 +185,12 @@ impl BundleSwap for FakeSwap {
         self.record(format!("volume_is_read_only {}", bundle.display()));
         self.read_only
             .map_err(|()| SwapError::Volume("statfs failed".into()))
+    }
+
+    fn volume_is_disk_image(&self, bundle: &Path) -> Result<bool, SwapError> {
+        self.record(format!("volume_is_disk_image {}", bundle.display()));
+        self.disk_image
+            .map_err(|()| SwapError::Volume("diskutil failed".into()))
     }
 
     fn verify_staged(&self, staged: &Path, policy: SignaturePolicy) -> Result<(), SwapError> {
@@ -588,6 +605,70 @@ fn check_names_the_location_problem_of_a_disk_image_copy() {
     assert_eq!(
         harness.offer().location_problem,
         Some(LocationProblem::DiskImage)
+    );
+}
+
+#[test]
+fn check_names_a_read_only_share_as_a_read_only_volume_not_a_disk_image() {
+    let harness = Harness::with_swap(FakeSwap::on_read_only_share("/Volumes/media/Torchsnap.app"));
+    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
+    assert_eq!(
+        harness.offer().location_problem,
+        Some(LocationProblem::ReadOnlyVolume)
+    );
+}
+
+#[test]
+fn a_copy_on_a_read_only_share_shows_the_neutral_sentence_alone() {
+    let harness = Harness::with_swap(FakeSwap::on_read_only_share("/Volumes/media/Torchsnap.app"));
+    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
+    let offer = harness.offer();
+    let (result, _) = harness.install(&offer);
+    let (sentence, detail) = install_texts(&result.unwrap_err());
+    assert_eq!(
+        sentence,
+        "Torchsnap runs from a read-only volume. Move it to Applications to update."
+    );
+    assert_eq!(detail, sentence);
+}
+
+#[test]
+fn a_read_only_volume_that_cannot_be_told_from_a_disk_image_gets_the_neutral_sentence() {
+    let mut swap = FakeSwap::on_read_only_volume("/Volumes/Torchsnap/Torchsnap.app");
+    swap.disk_image = Err(());
+    let harness = Harness::with_swap(swap);
+    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
+
+    let mut problem = None;
+    let records = crate::log_capture::capture(|| problem = harness.offer().location_problem);
+    assert_eq!(problem, Some(LocationProblem::ReadOnlyVolume));
+    let warnings: Vec<_> = records
+        .iter()
+        .filter(|record| record.level == log::Level::Warn)
+        .map(|record| record.message.as_str())
+        .collect();
+    assert_eq!(
+        warnings,
+        [
+            "the volume of /Volumes/Torchsnap/Torchsnap.app cannot be told from a disk image, \
+             so it counts as none: the volume of the app cannot be read: diskutil failed"
+        ]
+    );
+}
+
+#[test]
+fn check_asks_no_disk_image_question_for_a_writable_volume() {
+    let harness = Harness::with_swap(FakeSwap::at("/Volumes/SSD/Applications/Torchsnap.app"));
+    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
+    harness.offer();
+    assert!(
+        !harness
+            .swap
+            .calls()
+            .iter()
+            .any(|call| call.starts_with("volume_is_disk_image")),
+        "{:?}",
+        harness.swap.calls()
     );
 }
 

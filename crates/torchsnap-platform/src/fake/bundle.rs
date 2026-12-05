@@ -55,6 +55,15 @@ impl BundleInstaller for Fake {
             .any(|mount| bundle.starts_with(mount)))
     }
 
+    fn volume_is_disk_image(&self, bundle: &Path) -> PlatformResult<bool> {
+        self.bundle_call("BundleInstaller::volume_is_disk_image", bundle.display())?;
+        Ok(self
+            .state()
+            .disk_image_volumes
+            .iter()
+            .any(|mount| bundle.starts_with(mount)))
+    }
+
     fn verify_staged(&self, staged: &Path, policy: SignaturePolicy) -> PlatformResult<()> {
         self.bundle_call(
             "BundleInstaller::verify_staged",
@@ -137,6 +146,43 @@ mod tests {
                 "BundleInstaller::volume_is_read_only /Volumes/SSD/Applications/Torchsnap.app",
             ]
         );
+    }
+
+    #[test]
+    fn a_bundle_below_a_disk_image_mount_is_on_a_disk_image() {
+        let fake = Fake::new();
+        fake.state().disk_image_volumes = vec![PathBuf::from("/Volumes/Torchsnap")];
+        let bundle = fake.platform().bundle;
+
+        let image = bundle.volume_is_disk_image(Path::new("/Volumes/Torchsnap/Torchsnap.app"));
+        let share = bundle.volume_is_disk_image(Path::new("/Volumes/media/Torchsnap.app"));
+
+        assert!(image.expect("the fake answers"));
+        assert!(!share.expect("the fake answers"));
+        assert_eq!(
+            fake.calls(),
+            [
+                "BundleInstaller::volume_is_disk_image /Volumes/Torchsnap/Torchsnap.app",
+                "BundleInstaller::volume_is_disk_image /Volumes/media/Torchsnap.app",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_disk_image_probe_fails_when_a_test_chose_it() {
+        let fake = Fake::new();
+        fake.fail("BundleInstaller::volume_is_disk_image");
+        let result = fake
+            .platform()
+            .bundle
+            .volume_is_disk_image(Path::new("/Volumes/Torchsnap/Torchsnap.app"));
+        assert!(matches!(
+            result,
+            Err(PlatformError::Failed {
+                operation: "BundleInstaller::volume_is_disk_image",
+                ..
+            })
+        ));
     }
 
     #[test]
