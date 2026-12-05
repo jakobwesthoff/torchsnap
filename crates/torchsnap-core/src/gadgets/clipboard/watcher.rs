@@ -13,7 +13,7 @@
 use std::sync::Arc;
 use std::sync::Mutex;
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use clipboard_rs::{ClipboardContext, ClipboardHandler};
 
 use crate::platform::clipboard::ClipboardPlatform;
@@ -70,11 +70,57 @@ impl WatcherHandler {
             return Ok(());
         }
 
-        let id = ulid::Ulid::generate().to_string().to_lowercase();
-        self.state
-            .store_entry(&id, &result.display_text, &result.formats)?;
-        self.state.refresh_active_query();
+        store_capture(&self.state, &result)
+    }
+}
 
-        Ok(())
+/// Store a capture as a new history entry and push the refreshed
+/// history to the open search.
+fn store_capture(state: &SharedState, capture: &formats::CaptureResult) -> Result<()> {
+    let id = ulid::Ulid::generate().to_string().to_lowercase();
+    state
+        .store_entry(&id, &capture.display_text, &capture.formats)
+        .context("store the captured clipboard entry")?;
+    state.refresh_active_query();
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gadgets::clipboard::formats::CapturedFormat;
+    use crate::gadgets::clipboard::schema::MIGRATION_001;
+    use crate::storage::{FileStorage, SqlStorage};
+
+    #[test]
+    fn a_capture_that_cannot_be_stored_names_the_store_and_keeps_the_database_error() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let state = SharedState {
+            sql: SqlStorage::open(dir.path().join("clipboard.sqlite3"), &[MIGRATION_001])
+                .expect("open the test database"),
+            files: FileStorage::new(dir.path().join("files")),
+            active_query: Mutex::new(None),
+        };
+        state
+            .sql
+            .execute("DROP TABLE clipboard_entries", &[])
+            .expect("drop the table");
+        let capture = formats::CaptureResult {
+            formats: vec![CapturedFormat {
+                format: "text".into(),
+                data: b"hello".to_vec(),
+            }],
+            display_text: "hello".into(),
+        };
+
+        let error = store_capture(&state, &capture).expect_err("the table is gone");
+
+        let chain = format!("{error:#}");
+        assert!(
+            chain.starts_with("store the captured clipboard entry: "),
+            "{chain}"
+        );
+        assert!(chain.contains("no such table"), "{chain}");
     }
 }

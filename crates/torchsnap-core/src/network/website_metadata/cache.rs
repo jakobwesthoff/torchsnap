@@ -9,6 +9,8 @@
 //! by the `FaviconStore`; this module tracks the `favicon_key` and
 //! `favicon_ext` that link a domain to its cached icon file.
 
+use anyhow::Context as _;
+
 use crate::storage::{SqlStorage, SqlValue};
 
 // =========================================================
@@ -129,7 +131,8 @@ pub fn evict_expired(db: &SqlStorage, ttl_days: u32) -> Vec<String> {
 
 /// Remove all cached entries.
 pub fn clear_all(db: &SqlStorage) -> anyhow::Result<()> {
-    db.execute("DELETE FROM website_metadata", &[])?;
+    db.execute("DELETE FROM website_metadata", &[])
+        .context("delete the cached website metadata")?;
     Ok(())
 }
 
@@ -366,5 +369,22 @@ mod tests {
         assert!(entry.favicon_key.is_none());
         assert!(entry.favicon_ext.is_none());
         assert!(entry.reachable);
+    }
+
+    #[test]
+    fn clearing_a_cache_without_its_table_names_the_deletion() {
+        let tmp = TempDir::new().expect("tempdir");
+        let db = open_db(&tmp);
+        db.execute("DROP TABLE website_metadata", &[])
+            .expect("drop the table");
+
+        let error = clear_all(&db).expect_err("the table is gone");
+
+        let chain = format!("{error:#}");
+        assert!(
+            chain.starts_with("delete the cached website metadata: "),
+            "{chain}"
+        );
+        assert!(chain.contains("no such table"), "{chain}");
     }
 }

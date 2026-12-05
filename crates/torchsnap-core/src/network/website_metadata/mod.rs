@@ -422,7 +422,7 @@ impl WebsiteMetadataService {
 
     /// Clear all cached metadata and favicon files.
     pub fn clear_cache(&self) -> anyhow::Result<()> {
-        cache::clear_all(&self.db)?;
+        cache::clear_all(&self.db).context("clear the website metadata cache")?;
         self.favicons.clear();
 
         // Also clear the negative cache so domains can be retried.

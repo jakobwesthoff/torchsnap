@@ -456,7 +456,11 @@ impl HttpResponse {
     /// If `read_chunk()` was called before this, the returned
     /// `Vec` includes those earlier chunks too.
     pub fn bytes(&mut self) -> Result<Vec<u8>> {
-        while self.read_chunk()?.is_some() {}
+        while self
+            .read_chunk()
+            .context("read the response body")?
+            .is_some()
+        {}
         Ok(std::mem::take(&mut self.buffer))
     }
 

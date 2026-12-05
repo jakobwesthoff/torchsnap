@@ -112,7 +112,8 @@ impl SharedState {
                     "SELECT file_key FROM clipboard_content WHERE file_key IS NOT NULL",
                     &[],
                     |row| row.get(0),
-                )?
+                )
+                .context("list the file keys the database references")?
                 .into_iter()
                 .collect();
 
@@ -126,7 +127,9 @@ impl SharedState {
                 if !placed_by_storage || referenced.contains(&*key) {
                     continue;
                 }
-                self.files.delete(&key, &ext)?;
+                self.files
+                    .delete(&key, &ext)
+                    .context("delete an unreferenced file")?;
                 removed += 1;
             }
             Ok(removed)
@@ -161,8 +164,10 @@ impl SharedState {
         // entries among older ones that happen to score higher.
         let entries: Vec<(String, String, String, Option<String>)> =
             match search.and_then(build_fts_query) {
-                Some(fts_query) => self.sql.query_map(
-                    "SELECT e.id, e.captured_at,
+                Some(fts_query) => self
+                    .sql
+                    .query_map(
+                        "SELECT e.id, e.captured_at,
                         COALESCE(d.display_text, ''),
                         GROUP_CONCAT(c.format)
                  FROM clipboard_entries e
@@ -172,11 +177,14 @@ impl SharedState {
                  WHERE clipboard_fts MATCH ?1
                  GROUP BY e.id
                  ORDER BY e.captured_at DESC",
-                    &[SqlValue::from(fts_query)],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-                )?,
-                None => self.sql.query_map(
-                    "SELECT e.id, e.captured_at,
+                        &[SqlValue::from(fts_query)],
+                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                    )
+                    .context("select the history entries matching the search")?,
+                None => self
+                    .sql
+                    .query_map(
+                        "SELECT e.id, e.captured_at,
                         COALESCE(d.display_text, ''),
                         GROUP_CONCAT(c.format)
                  FROM clipboard_entries e
@@ -184,9 +192,10 @@ impl SharedState {
                  LEFT JOIN clipboard_content c ON c.entry_id = e.id
                  GROUP BY e.id
                  ORDER BY e.captured_at DESC",
-                    &[],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-                )?,
+                        &[],
+                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                    )
+                    .context("select the history entries")?,
             };
 
         let result = entries
@@ -219,7 +228,8 @@ impl SharedState {
                  WHERE e.id = ?1",
                 &[SqlValue::from(id)],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )?
+            )
+            .context("load the clipboard entry")?
             .into_iter()
             .next();
 
@@ -354,7 +364,8 @@ impl SharedState {
                     "SELECT id FROM clipboard_entries WHERE content_hash = ?1",
                     &[SqlValue::from(content_hash.as_str())],
                     |row| row.get(0),
-                )?
+                )
+                .context("look up an entry with the same content")?
                 .into_iter()
                 .next();
 
@@ -365,19 +376,22 @@ impl SharedState {
                      SET captured_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
                      WHERE id = ?1",
                     &[SqlValue::from(existing_id.as_str())],
-                )?;
+                )
+                .context("bump the timestamp of the existing entry")?;
                 return Ok(false);
             }
 
             tx.execute(
                 "INSERT INTO clipboard_entries (id, content_hash) VALUES (?1, ?2)",
                 &[SqlValue::from(id), SqlValue::from(content_hash.as_str())],
-            )?;
+            )
+            .context("insert the entry")?;
 
             tx.execute(
                 "INSERT INTO clipboard_display (entry_id, display_text) VALUES (?1, ?2)",
                 &[SqlValue::from(id), SqlValue::from(display_text)],
-            )?;
+            )
+            .context("insert the display text")?;
 
             for fmt in formats {
                 let use_file_storage =
@@ -401,7 +415,8 @@ impl SharedState {
                             SqlValue::from(fmt.format.as_str()),
                             SqlValue::from(key.to_string()),
                         ],
-                    )?;
+                    )
+                    .with_context(|| format!("insert the content of the {} format", fmt.format))?;
                 } else {
                     tx.execute(
                         "INSERT INTO clipboard_content (entry_id, format, data, file_key)
@@ -411,7 +426,8 @@ impl SharedState {
                             SqlValue::from(fmt.format.as_str()),
                             SqlValue::from(fmt.data.clone()),
                         ],
-                    )?;
+                    )
+                    .with_context(|| format!("insert the content of the {} format", fmt.format))?;
                 }
             }
 
@@ -432,21 +448,26 @@ impl SharedState {
 
     /// Delete an entry and its associated FileStorage files.
     pub fn delete_entry(&self, id: &str) -> Result<()> {
-        let files = self.sql.transaction(|tx| {
-            let files = file_rows(
-                tx,
-                "SELECT format, file_key FROM clipboard_content
+        let files = self
+            .sql
+            .transaction(|tx| {
+                let files = file_rows(
+                    tx,
+                    "SELECT format, file_key FROM clipboard_content
                  WHERE entry_id = ?1 AND file_key IS NOT NULL",
-                &[SqlValue::from(id)],
-            )?;
-            // CASCADE deletes clipboard_content rows and FTS triggers
-            // handle the index cleanup.
-            tx.execute(
-                "DELETE FROM clipboard_entries WHERE id = ?1",
-                &[SqlValue::from(id)],
-            )?;
-            Ok(files)
-        })?;
+                    &[SqlValue::from(id)],
+                )
+                .context("collect the files of the entry")?;
+                // CASCADE deletes clipboard_content rows and FTS triggers
+                // handle the index cleanup.
+                tx.execute(
+                    "DELETE FROM clipboard_entries WHERE id = ?1",
+                    &[SqlValue::from(id)],
+                )
+                .context("delete the entry row")?;
+                Ok(files)
+            })
+            .context("delete the clipboard entry")?;
 
         self.delete_files(&files);
         Ok(())
@@ -458,33 +479,39 @@ impl SharedState {
     pub fn delete_expired_entries(&self, retention_days: u32) -> Result<()> {
         let period = format!("-{} days", retention_days.max(1));
 
-        let files = self.sql.transaction(|tx| {
-            // One cutoff for both statements: an entry that crosses
-            // it in between would otherwise lose its row without its
-            // files being collected.
-            let cutoff: String = tx
-                .query_map(
-                    "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?1)",
-                    &[SqlValue::from(period.as_str())],
-                    |row| row.get(0),
-                )?
-                .into_iter()
-                .next()
-                .context("compute the retention cutoff")?;
+        let files = self
+            .sql
+            .transaction(|tx| {
+                // One cutoff for both statements: an entry that crosses
+                // it in between would otherwise lose its row without its
+                // files being collected.
+                let cutoff: String = tx
+                    .query_map(
+                        "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?1)",
+                        &[SqlValue::from(period.as_str())],
+                        |row| row.get(0),
+                    )
+                    .context("query the retention cutoff")?
+                    .into_iter()
+                    .next()
+                    .context("compute the retention cutoff")?;
 
-            let files = file_rows(
-                tx,
-                "SELECT c.format, c.file_key FROM clipboard_content c
+                let files = file_rows(
+                    tx,
+                    "SELECT c.format, c.file_key FROM clipboard_content c
                  JOIN clipboard_entries e ON e.id = c.entry_id
                  WHERE e.captured_at < ?1 AND c.file_key IS NOT NULL",
-                &[SqlValue::from(cutoff.as_str())],
-            )?;
-            tx.execute(
-                "DELETE FROM clipboard_entries WHERE captured_at < ?1",
-                &[SqlValue::from(cutoff)],
-            )?;
-            Ok(files)
-        })?;
+                    &[SqlValue::from(cutoff.as_str())],
+                )
+                .context("collect the files of the expired entries")?;
+                tx.execute(
+                    "DELETE FROM clipboard_entries WHERE captured_at < ?1",
+                    &[SqlValue::from(cutoff)],
+                )
+                .context("delete the expired entry rows")?;
+                Ok(files)
+            })
+            .context("delete the expired entries")?;
 
         self.delete_files(&files);
 
@@ -501,7 +528,8 @@ impl SharedState {
             .sql
             .query_map("SELECT COUNT(*) FROM clipboard_entries", &[], |row| {
                 row.get(0)
-            })?
+            })
+            .context("count the entries")?
             .into_iter()
             .next()
             .unwrap_or(0);
@@ -509,14 +537,17 @@ impl SharedState {
         // Count per primary format. We use the same format-priority
         // logic as the list view: GROUP_CONCAT formats per entry,
         // then pick the primary one in Rust.
-        let rows: Vec<Option<String>> = self.sql.query_map(
-            "SELECT GROUP_CONCAT(c.format)
+        let rows: Vec<Option<String>> = self
+            .sql
+            .query_map(
+                "SELECT GROUP_CONCAT(c.format)
              FROM clipboard_entries e
              LEFT JOIN clipboard_content c ON c.entry_id = e.id
              GROUP BY e.id",
-            &[],
-            |row| row.get(0),
-        )?;
+                &[],
+                |row| row.get(0),
+            )
+            .context("count the entries per format")?;
 
         let mut entries_by_format = std::collections::HashMap::new();
         for formats_csv in &rows {
@@ -531,7 +562,8 @@ impl SharedState {
                 "SELECT COALESCE(SUM(LENGTH(data)), 0) FROM clipboard_content WHERE data IS NOT NULL",
                 &[],
                 |row| row.get(0),
-            )?
+            )
+            .context("sum the size of the inline content")?
             .into_iter()
             .next()
             .unwrap_or(0);
@@ -549,16 +581,21 @@ impl SharedState {
     /// Delete all clipboard history entries and their associated
     /// files on disk. Used by the "clear history" button in settings.
     pub fn clear_all(&self) -> Result<()> {
-        let files = self.sql.transaction(|tx| {
-            let files = file_rows(
-                tx,
-                "SELECT format, file_key FROM clipboard_content
+        let files = self
+            .sql
+            .transaction(|tx| {
+                let files = file_rows(
+                    tx,
+                    "SELECT format, file_key FROM clipboard_content
                  WHERE file_key IS NOT NULL",
-                &[],
-            )?;
-            tx.execute("DELETE FROM clipboard_entries", &[])?;
-            Ok(files)
-        })?;
+                    &[],
+                )
+                .context("collect the files of all entries")?;
+                tx.execute("DELETE FROM clipboard_entries", &[])
+                    .context("delete all entry rows")?;
+                Ok(files)
+            })
+            .context("clear the clipboard history")?;
 
         self.delete_files(&files);
         Ok(())
@@ -568,12 +605,14 @@ impl SharedState {
     /// the top of the chronological history. Used when restoring an
     /// entry from history to the clipboard.
     pub fn touch_entry(&self, id: &str) -> Result<()> {
-        self.sql.execute(
-            "UPDATE clipboard_entries
+        self.sql
+            .execute(
+                "UPDATE clipboard_entries
              SET captured_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
              WHERE id = ?1",
-            &[SqlValue::from(id)],
-        )?;
+                &[SqlValue::from(id)],
+            )
+            .context("bump the timestamp of the entry")?;
         Ok(())
     }
 
@@ -1453,6 +1492,139 @@ mod tests {
                 .search_history(Some("nonexistentterm"))
                 .expect("search")
                 .is_empty()
+        );
+    }
+
+    // ---- failing database --------------------------------
+
+    fn text_format(text: &str) -> CapturedFormat {
+        CapturedFormat {
+            format: "text".to_owned(),
+            data: text.as_bytes().to_vec(),
+        }
+    }
+
+    /// A state whose `table` is gone, so every statement that reads or
+    /// writes it fails.
+    fn state_without(table: &str) -> (SharedState, tempfile::TempDir) {
+        let (state, dir) = test_state();
+        state
+            .sql
+            .execute(&format!("DROP TABLE {table}"), &[])
+            .expect("drop the table");
+        (state, dir)
+    }
+
+    /// Asserts that `error` names `operation` first and carries the
+    /// database's own complaint about the missing table.
+    fn assert_failed_at(operation: &str, error: anyhow::Error) {
+        let chain = format!("{error:#}");
+        assert!(
+            chain.starts_with(&format!("{operation}: ")),
+            "expected the chain to start with `{operation}`: {chain}"
+        );
+        assert!(chain.contains("no such table"), "{chain}");
+    }
+
+    #[test]
+    fn a_failing_history_search_names_the_search() {
+        let (state, _dir) = state_without("clipboard_content");
+
+        assert_failed_at(
+            "select the history entries",
+            state.search_history(None).expect_err("the table is gone"),
+        );
+        assert_failed_at(
+            "select the history entries matching the search",
+            state
+                .search_history(Some("abc"))
+                .expect_err("the table is gone"),
+        );
+    }
+
+    #[test]
+    fn a_failing_entry_lookup_names_the_entry_load() {
+        let (state, _dir) = state_without("clipboard_entries");
+
+        assert_failed_at(
+            "load the clipboard entry",
+            state.load_full_entry("e1").expect_err("the table is gone"),
+        );
+    }
+
+    #[test]
+    fn a_failing_store_names_the_statement_that_failed() {
+        let (state, _dir) = state_without("clipboard_entries");
+        assert_failed_at(
+            "look up an entry with the same content",
+            state
+                .store_entry("e1", "text", &[text_format("hello")])
+                .expect_err("the table is gone"),
+        );
+
+        let (state, _dir) = state_without("clipboard_display");
+        assert_failed_at(
+            "insert the display text",
+            state
+                .store_entry("e1", "text", &[text_format("hello")])
+                .expect_err("the table is gone"),
+        );
+
+        let (state, _dir) = state_without("clipboard_content");
+        assert_failed_at(
+            "insert the content of the text format",
+            state
+                .store_entry("e1", "text", &[text_format("hello")])
+                .expect_err("the table is gone"),
+        );
+    }
+
+    #[test]
+    fn a_failing_delete_names_what_it_was_deleting() {
+        let (state, _dir) = state_without("clipboard_content");
+
+        assert_failed_at(
+            "delete the clipboard entry",
+            state.delete_entry("e1").expect_err("the table is gone"),
+        );
+        assert_failed_at(
+            "delete the expired entries",
+            state
+                .delete_expired_entries(30)
+                .expect_err("the table is gone"),
+        );
+        assert_failed_at(
+            "clear the clipboard history",
+            state.clear_all().expect_err("the table is gone"),
+        );
+        assert_failed_at(
+            "list the file keys the database references",
+            state.remove_orphan_files().expect_err("the table is gone"),
+        );
+    }
+
+    #[test]
+    fn a_failing_statistics_query_names_the_figure_it_computes() {
+        let (state, _dir) = state_without("clipboard_entries");
+        assert_failed_at(
+            "count the entries",
+            state.stats().expect_err("the table is gone"),
+        );
+
+        let (state, _dir) = state_without("clipboard_content");
+        assert_failed_at(
+            "count the entries per format",
+            state.stats().expect_err("the table is gone"),
+        );
+    }
+
+    #[test]
+    fn a_failing_touch_names_the_timestamp_bump() {
+        let (state, _dir) = state_without("clipboard_entries");
+
+        assert_failed_at(
+            "bump the timestamp of the entry",
+            state.touch_entry("e1").expect_err("the table is gone"),
         );
     }
 }

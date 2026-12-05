@@ -615,3 +615,21 @@ fn an_invalid_domain_names_the_domain() {
 
     assert_eq!(error.to_string(), "invalid domain: https://example.com");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failing_cache_clear_names_the_cache_and_keeps_the_database_error() {
+    let env = new_test_env();
+    env.service
+        .db
+        .execute("DROP TABLE website_metadata", &[])
+        .expect("drop the cache table");
+
+    let error = env.service.clear_cache().expect_err("the table is gone");
+
+    let chain = format!("{error:#}");
+    assert!(
+        chain.starts_with("clear the website metadata cache: delete the cached website metadata: "),
+        "{chain}"
+    );
+    assert!(chain.contains("no such table"), "{chain}");
+}
