@@ -20,7 +20,7 @@ pub mod api;
 
 mod error;
 pub(crate) use error::located;
-pub use error::{ConstraintSite, PermissionError, ValueSpot};
+pub use error::{ConstraintSite, ManifestError, PermissionError, ValueSpot};
 
 pub(crate) mod permissions;
 pub use permissions::{ArgvConstraint, CommandPermissionDef, PermissionsDef};
@@ -35,6 +35,9 @@ mod paths;
 
 #[cfg(test)]
 mod error_texts;
+
+#[cfg(test)]
+mod page_error_texts;
 
 pub(crate) mod settings_page;
 

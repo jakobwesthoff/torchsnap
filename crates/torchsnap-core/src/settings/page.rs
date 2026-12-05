@@ -18,6 +18,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde_json::Value;
 
+pub use super::page_error::{
+    CallProblem, Field, KindMismatch, PageLocation, PageProblem, SettingsPageError,
+};
+
 // =========================================================
 // Model
 // =========================================================
@@ -277,7 +281,7 @@ impl ValueFormat {
 }
 
 /// Whole numbers without a fraction (`30`, not `30.0`).
-fn format_number(value: f64) -> String {
+pub(crate) fn format_number(value: f64) -> String {
     if value.fract() == 0.0 && value.abs() < 1e15 {
         format!("{}", value as i64)
     } else {
@@ -311,7 +315,7 @@ pub trait PageNamespace {
     fn is_shortcut_key(&self, key: &str) -> bool;
 
     /// Check a stats source or action name.
-    fn check_call(&self, name: &str) -> Result<(), String>;
+    fn check_call(&self, name: &str) -> Result<(), CallProblem>;
 }
 
 /// The namespace of one gadget: its `[settings]` defaults and its
@@ -344,12 +348,12 @@ impl PageNamespace for GadgetNamespace {
             .is_some_and(|id| self.shortcut_ids.contains(id))
     }
 
-    fn check_call(&self, name: &str) -> Result<(), String> {
+    fn check_call(&self, name: &str) -> Result<(), CallProblem> {
         match name.strip_prefix(GADGET_MESSAGE_PREFIX) {
             Some(rest) if !rest.is_empty() => Ok(()),
-            _ => Err(format!(
-                "message \"{name}\" must start with \"{GADGET_MESSAGE_PREFIX}\" followed by a name"
-            )),
+            _ => Err(CallProblem::MissingPrefix {
+                name: name.to_string(),
+            }),
         }
     }
 }
@@ -358,70 +362,52 @@ impl PageNamespace for GadgetNamespace {
 // Validation
 // =========================================================
 
-/// Where a problem sits, as validation messages name it:
-/// `section 2 "History", item 1 (slider "retentionDays")`. Sections
-/// and items count from 1, in the order the page lists them.
-pub(crate) fn item_context(
-    section: usize,
-    title: Option<&str>,
-    item: usize,
-    type_name: Option<&str>,
-    handle: Option<&str>,
-) -> String {
-    let mut context = section_context(section, title);
-    context.push_str(&format!(", item {}", item + 1));
-    match (type_name, handle) {
-        (Some(type_name), Some(handle)) => {
-            context.push_str(&format!(" ({type_name} \"{handle}\")"))
-        }
-        (Some(type_name), None) => context.push_str(&format!(" ({type_name})")),
-        (None, _) => {}
-    }
-    context
-}
-
-pub(crate) fn section_context(section: usize, title: Option<&str>) -> String {
-    match title {
-        Some(title) => format!("section {} \"{title}\"", section + 1),
-        None => format!("section {}", section + 1),
-    }
-}
-
 impl SettingsPage {
     /// Check the page against `namespace`. The first problem found
-    /// comes back as a message that names the section and the item.
-    pub fn validate(&self, namespace: &dyn PageNamespace) -> Result<(), String> {
+    /// comes back with the section and the item it sits in.
+    pub fn validate(&self, namespace: &dyn PageNamespace) -> Result<(), SettingsPageError> {
         if self.sections.is_empty() {
-            return Err("the page has no sections".into());
+            return Err(SettingsPageError::new(
+                PageLocation::Page,
+                PageProblem::NoSections,
+            ));
         }
 
         // Keys seen so far, with where they were first used, so a
         // second use can point at the first.
-        let mut used_keys: HashMap<&str, String> = HashMap::new();
+        let mut used_keys: HashMap<&str, PageLocation> = HashMap::new();
 
         for (section_index, section) in self.sections.iter().enumerate() {
             let title = section.title.as_deref();
-            let section_at = section_context(section_index, title);
+            let section_at = PageLocation::section(section_index, title);
             if let Some(title) = title {
-                non_empty("title", title).map_err(|e| format!("{section_at}: {e}"))?;
+                non_empty(Field::Title, title)
+                    .map_err(|problem| SettingsPageError::new(section_at.clone(), problem))?;
             }
             if section.items.is_empty() {
-                return Err(format!("{section_at}: the section has no items"));
+                return Err(SettingsPageError::new(section_at, PageProblem::NoItems));
             }
 
             for (item_index, item) in section.items.iter().enumerate() {
-                let at = item_context(
+                let at = PageLocation::item(
                     section_index,
                     title,
                     item_index,
                     Some(item.type_name()),
                     item.handle(),
                 );
-                validate_item(item, namespace).map_err(|e| format!("{at}: {e}"))?;
+                validate_item(item, namespace)
+                    .map_err(|problem| SettingsPageError::new(at.clone(), problem))?;
 
                 if let Some(key) = item.key() {
                     if let Some(first) = used_keys.get(key) {
-                        return Err(format!("{at}: key \"{key}\" is already used by {first}"));
+                        return Err(SettingsPageError::new(
+                            at,
+                            PageProblem::DuplicateKey {
+                                key: key.to_string(),
+                                first: Box::new(first.clone()),
+                            },
+                        ));
                     }
                     used_keys.insert(key, at);
                 }
@@ -431,7 +417,7 @@ impl SettingsPage {
     }
 }
 
-fn validate_item(item: &Item, namespace: &dyn PageNamespace) -> Result<(), String> {
+fn validate_item(item: &Item, namespace: &dyn PageNamespace) -> Result<(), PageProblem> {
     match item {
         Item::Toggle {
             key,
@@ -467,17 +453,13 @@ fn validate_item(item: &Item, namespace: &dyn PageNamespace) -> Result<(), Strin
                 }
             }
             if min >= max {
-                return Err(format!(
-                    "min {} must be less than max {}",
-                    format_number(*min),
-                    format_number(*max)
-                ));
+                return Err(PageProblem::MinNotBelowMax {
+                    min: *min,
+                    max: *max,
+                });
             }
             if *step <= 0.0 {
-                return Err(format!(
-                    "step {} must be greater than 0",
-                    format_number(*step)
-                ));
+                return Err(PageProblem::StepNotPositive { step: *step });
             }
             within(default, Some(*min), Some(*max))?;
             value_format(format, *min, *max)?;
@@ -506,11 +488,10 @@ fn validate_item(item: &Item, namespace: &dyn PageNamespace) -> Result<(), Strin
             if let (Some(min), Some(max)) = (min, max)
                 && min > max
             {
-                return Err(format!(
-                    "min {} must not be greater than max {}",
-                    format_number(*min),
-                    format_number(*max)
-                ));
+                return Err(PageProblem::MinAboveMax {
+                    min: *min,
+                    max: *max,
+                });
             }
             within(default, *min, *max)?;
             conditions(enabled_when, namespace)
@@ -526,7 +507,7 @@ fn validate_item(item: &Item, namespace: &dyn PageNamespace) -> Result<(), Strin
         } => {
             texts(label, description.as_deref())?;
             if let Some(placeholder) = placeholder {
-                non_empty("placeholder", placeholder)?;
+                non_empty(Field::Placeholder, placeholder)?;
             }
             let default = declared(namespace, key)?;
             if !default.is_string() {
@@ -544,26 +525,28 @@ fn validate_item(item: &Item, namespace: &dyn PageNamespace) -> Result<(), Strin
         } => {
             texts(label, description.as_deref())?;
             if options.len() < 2 {
-                return Err(format!(
-                    "a choice needs at least two options, found {}",
-                    options.len()
-                ));
+                return Err(PageProblem::TooFewOptions {
+                    found: options.len(),
+                });
             }
             let mut values = BTreeSet::new();
             for option in options {
-                non_empty("option value", &option.value)?;
-                non_empty("option label", &option.label)?;
+                non_empty(Field::OptionValue, &option.value)?;
+                non_empty(Field::OptionLabel, &option.label)?;
                 if !values.insert(option.value.as_str()) {
-                    return Err(format!("option value \"{}\" appears twice", option.value));
+                    return Err(PageProblem::DuplicateOption {
+                        value: option.value.clone(),
+                    });
                 }
             }
             let default = declared(namespace, key)?;
             match default.as_str() {
                 Some(chosen) if values.contains(chosen) => {}
                 Some(_) => {
-                    return Err(format!(
-                        "default {default} of key \"{key}\" is not one of the option values"
-                    ));
+                    return Err(PageProblem::DefaultNotAnOption {
+                        key: key.clone(),
+                        default: default.clone(),
+                    });
                 }
                 None => return Err(wrong_default(key, default, "a string")),
             }
@@ -577,9 +560,7 @@ fn validate_item(item: &Item, namespace: &dyn PageNamespace) -> Result<(), Strin
         } => {
             texts(label, description.as_deref())?;
             if !namespace.is_shortcut_key(key) {
-                return Err(format!(
-                    "key \"{key}\" does not name a shortcut declared in [shortcuts]"
-                ));
+                return Err(PageProblem::NotAShortcut { key: key.clone() });
             }
             Ok(())
         }
@@ -590,7 +571,7 @@ fn validate_item(item: &Item, namespace: &dyn PageNamespace) -> Result<(), Strin
             refresh: _,
         } => {
             if let Some(label) = label {
-                non_empty("label", label)?;
+                non_empty(Field::Label, label)?;
             }
             call(source, namespace)
         }
@@ -606,19 +587,19 @@ fn validate_item(item: &Item, namespace: &dyn PageNamespace) -> Result<(), Strin
         } => {
             texts(label, description.as_deref())?;
             if let Some(button) = button {
-                non_empty("button", button)?;
+                non_empty(Field::Button, button)?;
             }
             if let Some(confirm) = confirm {
-                non_empty("confirm", confirm)?;
+                non_empty(Field::Confirm, confirm)?;
             }
             call(action, namespace)?;
             conditions(enabled_when, namespace)
         }
 
         Item::Note { text, link } => {
-            non_empty("text", text)?;
+            non_empty(Field::Text, text)?;
             if let Some(link) = link {
-                non_empty("link label", &link.label)?;
+                non_empty(Field::LinkLabel, &link.label)?;
                 web_url(&link.url)?;
             }
             Ok(())
@@ -630,88 +611,96 @@ fn validate_item(item: &Item, namespace: &dyn PageNamespace) -> Result<(), Strin
 // Rules shared by several item types
 // ---------------------------------------------------------
 
-fn non_empty(field: &str, value: &str) -> Result<(), String> {
+fn non_empty(field: Field, value: &str) -> Result<(), PageProblem> {
     if value.trim().is_empty() {
-        return Err(format!("{field} must not be empty"));
+        return Err(PageProblem::Empty { field });
     }
     Ok(())
 }
 
-fn texts(label: &str, description: Option<&str>) -> Result<(), String> {
-    non_empty("label", label)?;
+fn texts(label: &str, description: Option<&str>) -> Result<(), PageProblem> {
+    non_empty(Field::Label, label)?;
     if let Some(description) = description {
-        non_empty("description", description)?;
+        non_empty(Field::Description, description)?;
     }
     Ok(())
 }
 
-fn declared<'a>(namespace: &'a dyn PageNamespace, key: &str) -> Result<&'a Value, String> {
+fn declared<'a>(namespace: &'a dyn PageNamespace, key: &str) -> Result<&'a Value, PageProblem> {
     namespace
         .default_value(key)
-        .ok_or_else(|| format!("key \"{key}\" is not declared in [settings]"))
+        .ok_or_else(|| PageProblem::UndeclaredKey {
+            key: key.to_string(),
+        })
 }
 
-fn wrong_default(key: &str, default: &Value, expected: &str) -> String {
-    format!("default {default} of key \"{key}\" must be {expected}")
+fn wrong_default(key: &str, default: &Value, expected: &'static str) -> PageProblem {
+    PageProblem::WrongDefaultType {
+        key: key.to_string(),
+        default: default.clone(),
+        expected,
+    }
 }
 
 /// The default of a slider or number key as a number. `integer` and
 /// the default's JSON type must agree, or the item would write a type
 /// the default did not have.
-fn number_default(namespace: &dyn PageNamespace, key: &str, integer: bool) -> Result<f64, String> {
+fn number_default(
+    namespace: &dyn PageNamespace,
+    key: &str,
+    integer: bool,
+) -> Result<f64, PageProblem> {
     let default = declared(namespace, key)?;
     let Some(number) = default.as_f64() else {
         return Err(wrong_default(key, default, "a number"));
     };
     let default_is_integer = default.is_i64() || default.is_u64();
     match (integer, default_is_integer) {
-        (true, false) => Err(format!(
-            "default {default} of key \"{key}\" must be an integer, since the item stores integers"
-        )),
-        (false, true) => Err(format!(
-            "default {default} of key \"{key}\" is an integer, but the item stores floats"
-        )),
+        (true, false) => Err(PageProblem::IntegerDefaultRequired {
+            key: key.to_string(),
+            default: default.clone(),
+        }),
+        (false, true) => Err(PageProblem::FloatDefaultRequired {
+            key: key.to_string(),
+            default: default.clone(),
+        }),
         _ => Ok(number),
     }
 }
 
-fn finite(name: &str, value: f64) -> Result<(), String> {
+fn finite(name: &'static str, value: f64) -> Result<(), PageProblem> {
     if !value.is_finite() {
-        return Err(format!("{name} must be a finite number"));
+        return Err(PageProblem::NotFinite { name });
     }
     Ok(())
 }
 
-fn whole(name: &str, value: f64) -> Result<(), String> {
+fn whole(name: &'static str, value: f64) -> Result<(), PageProblem> {
     if value.fract() != 0.0 {
-        return Err(format!(
-            "{name} {value} must be a whole number, since the default is an integer"
-        ));
+        return Err(PageProblem::NotWhole { name, value });
     }
     Ok(())
 }
 
-fn within(value: f64, min: Option<f64>, max: Option<f64>) -> Result<(), String> {
+fn within(value: f64, min: Option<f64>, max: Option<f64>) -> Result<(), PageProblem> {
     let below = min.is_some_and(|min| value < min);
     let above = max.is_some_and(|max| value > max);
     if below || above {
-        let bound = |b: Option<f64>| b.map_or_else(|| "none".to_string(), format_number);
-        return Err(format!(
-            "default {} is outside min {} and max {}",
-            format_number(value),
-            bound(min),
-            bound(max)
-        ));
+        return Err(PageProblem::DefaultOutsideBounds {
+            default: value,
+            min,
+            max,
+        });
     }
     Ok(())
 }
 
-fn value_format(format: &ValueFormat, min: f64, max: f64) -> Result<(), String> {
+fn value_format(format: &ValueFormat, min: f64, max: f64) -> Result<(), PageProblem> {
     if let Some(unit) = &format.unit {
-        non_empty("format.unit", unit)?;
+        non_empty(Field::FormatUnit, unit)?;
     }
     if let Some(plural) = &format.plural {
-        non_empty("format.plural", plural)?;
+        non_empty(Field::FormatPlural, plural)?;
     }
     for (number, text) in &format.labels {
         let value = number
@@ -719,38 +708,48 @@ fn value_format(format: &ValueFormat, min: f64, max: f64) -> Result<(), String> 
             .parse::<f64>()
             .ok()
             .filter(|value| value.is_finite())
-            .ok_or_else(|| format!("format.labels key \"{number}\" is not a number"))?;
+            .ok_or_else(|| PageProblem::LabelKeyNotANumber {
+                number: number.clone(),
+            })?;
         if value < min || value > max {
-            return Err(format!(
-                "format.labels key \"{number}\" is outside min {} and max {}",
-                format_number(min),
-                format_number(max)
-            ));
+            return Err(PageProblem::LabelKeyOutsideBounds {
+                number: number.clone(),
+                min,
+                max,
+            });
         }
-        non_empty(&format!("format.labels \"{number}\""), text)?;
+        non_empty(Field::FormatLabel(number.clone()), text)?;
     }
     Ok(())
 }
 
-fn conditions(conditions: &[Condition], namespace: &dyn PageNamespace) -> Result<(), String> {
+fn conditions(conditions: &[Condition], namespace: &dyn PageNamespace) -> Result<(), PageProblem> {
     for condition in conditions {
         let key = &condition.key;
-        let default = namespace
-            .default_value(key)
-            .ok_or_else(|| format!("enabled-when key \"{key}\" is not declared in [settings]"))?;
+        let default =
+            namespace
+                .default_value(key)
+                .ok_or_else(|| PageProblem::UndeclaredConditionKey {
+                    key: key.to_string(),
+                })?;
         let (test, expected) = match &condition.test {
             Test::Is(value) => ("is", value),
             Test::IsNot(value) => ("is-not", value),
         };
         let Some(kind) = scalar_kind(expected) else {
-            return Err(format!(
-                "enabled-when {test} {expected} must be a boolean, number or string"
-            ));
+            return Err(PageProblem::ConditionNotScalar {
+                test,
+                expected: expected.clone(),
+            });
         };
         if scalar_kind(default) != Some(kind) {
-            return Err(format!(
-                "enabled-when {test} {expected} is a {kind}, but the default of \"{key}\" is {default}"
-            ));
+            return Err(PageProblem::ConditionKindMismatch(Box::new(KindMismatch {
+                test,
+                expected: expected.clone(),
+                kind,
+                key: key.to_string(),
+                default: default.clone(),
+            })));
         }
     }
     Ok(())
@@ -765,16 +764,18 @@ fn scalar_kind(value: &Value) -> Option<&'static str> {
     }
 }
 
-fn call(name: &str, namespace: &dyn PageNamespace) -> Result<(), String> {
-    non_empty("message", name)?;
-    namespace.check_call(name)
+fn call(name: &str, namespace: &dyn PageNamespace) -> Result<(), PageProblem> {
+    non_empty(Field::Message, name)?;
+    Ok(namespace.check_call(name)?)
 }
 
-fn web_url(raw: &str) -> Result<(), String> {
+fn web_url(raw: &str) -> Result<(), PageProblem> {
     let is_web = url::Url::parse(raw)
         .is_ok_and(|url| matches!(url.scheme(), "http" | "https") && url.host().is_some());
     if !is_web {
-        return Err(format!("link url \"{raw}\" must be an http or https URL"));
+        return Err(PageProblem::NotAWebUrl {
+            url: raw.to_string(),
+        });
     }
     Ok(())
 }
@@ -818,6 +819,7 @@ mod tests {
         page_of(vec![item])
             .validate(&namespace())
             .expect_err("the item breaks a rule")
+            .to_string()
     }
 
     /// Change one item before validating it; item variants have no
@@ -986,7 +988,8 @@ mod tests {
     fn page_without_sections_is_rejected() {
         let error = SettingsPage { sections: vec![] }
             .validate(&namespace())
-            .expect_err("no sections");
+            .expect_err("no sections")
+            .to_string();
         assert_eq!(error, "the page has no sections");
     }
 
@@ -1004,7 +1007,10 @@ mod tests {
                 },
             ],
         };
-        let error = page.validate(&namespace()).expect_err("empty section");
+        let error = page
+            .validate(&namespace())
+            .expect_err("empty section")
+            .to_string();
         assert_eq!(error, "section 2: the section has no items");
     }
 
@@ -1016,7 +1022,10 @@ mod tests {
                 items: vec![toggle("historyEnabled")],
             }],
         };
-        let error = page.validate(&namespace()).expect_err("blank title");
+        let error = page
+            .validate(&namespace())
+            .expect_err("blank title")
+            .to_string();
         assert_eq!(error, "section 1 \"  \": title must not be empty");
     }
 
@@ -1047,7 +1056,10 @@ mod tests {
                 },
             ],
         };
-        let error = page.validate(&namespace()).expect_err("duplicate key");
+        let error = page
+            .validate(&namespace())
+            .expect_err("duplicate key")
+            .to_string();
         assert_eq!(
             error,
             "section 2 \"B\", item 2 (toggle \"historyEnabled\"): key \"historyEnabled\" \
@@ -1060,7 +1072,8 @@ mod tests {
         let item = shortcut("shortcut.open-history");
         let error = page_of(vec![item.clone(), item])
             .validate(&namespace())
-            .expect_err("duplicate shortcut");
+            .expect_err("duplicate shortcut")
+            .to_string();
         assert!(
             error.starts_with("section 1 \"Main\", item 2 (shortcut \"open-history\")"),
             "{error}"
@@ -1127,6 +1140,33 @@ mod tests {
         assert!(
             error.ends_with("is an integer, but the item stores floats"),
             "{error}"
+        );
+    }
+
+    #[test]
+    fn the_integer_flag_messages_in_full() {
+        let float_default = edited(slider(), |item| {
+            if let Item::Slider { key, min, max, .. } = item {
+                *key = "ratio".into();
+                *min = 0.0;
+                *max = 1.0;
+            }
+        });
+        assert_eq!(
+            problem(float_default),
+            "section 1 \"Main\", item 1 (slider \"ratio\"): default 0.5 of key \"ratio\" must \
+             be an integer, since the item stores integers"
+        );
+
+        let integer_default = edited(number(None, None), |item| {
+            if let Item::Number { key, .. } = item {
+                *key = "retentionDays".into();
+            }
+        });
+        assert_eq!(
+            problem(integer_default),
+            "section 1 \"Main\", item 1 (number \"retentionDays\"): default 30 of key \
+             \"retentionDays\" is an integer, but the item stores floats"
         );
     }
 
@@ -1396,7 +1436,7 @@ mod tests {
             fn is_shortcut_key(&self, _: &str) -> bool {
                 false
             }
-            fn check_call(&self, _: &str) -> Result<(), String> {
+            fn check_call(&self, _: &str) -> Result<(), CallProblem> {
                 Ok(())
             }
         }

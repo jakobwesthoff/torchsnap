@@ -7,6 +7,7 @@ pub mod dispatch;
 pub mod keys;
 pub mod notifier;
 pub mod page;
+pub mod page_error;
 pub mod store;
 
 pub use store::{FileSettingsStore, SettingChange, SettingsStore, SettingsStoreError};

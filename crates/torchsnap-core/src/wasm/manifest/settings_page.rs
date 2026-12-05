@@ -17,9 +17,10 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::ShortcutDef;
+use super::error::ManifestError;
 use crate::settings::page::{
-    ActionStyle, ChoiceOption, Condition, GadgetNamespace, Item, Link, SHORTCUT_KEY_PREFIX,
-    Section, SettingsPage, Test, ValueFormat, item_context, section_context,
+    ActionStyle, ChoiceOption, Condition, GadgetNamespace, Item, Link, PageLocation, PageProblem,
+    SHORTCUT_KEY_PREFIX, Section, SettingsPage, SettingsPageError, Test, ValueFormat,
 };
 
 // =========================================================
@@ -206,15 +207,21 @@ pub(crate) fn parse_settings_page(
     toml_source: &str,
     settings: &HashMap<String, toml::Value>,
     shortcuts: &HashMap<String, ShortcutDef>,
-) -> anyhow::Result<Option<SettingsPage>> {
-    let document: PageDocument = toml::from_str(toml_source)
-        .map_err(|e| anyhow::anyhow!("invalid settings page: {}", e.message()))?;
+) -> Result<Option<SettingsPage>, ManifestError> {
+    let invalid = |source| ManifestError::InvalidSettingsPage { source };
+    let document: PageDocument = toml::from_str(toml_source).map_err(|e| {
+        invalid(SettingsPageError::new(
+            PageLocation::Page,
+            PageProblem::Unreadable {
+                message: e.message().to_string(),
+            },
+        ))
+    })?;
     let Some(raw) = document.settings_page else {
         return Ok(None);
     };
 
-    let page = build_page(raw, settings, shortcuts)
-        .map_err(|e| anyhow::anyhow!("invalid settings page: {e}"))?;
+    let page = build_page(raw, settings, shortcuts).map_err(invalid)?;
 
     // A `[settings]` value that has no JSON form (a TOML datetime) is
     // left out, so an item on that key reports it as undeclared.
@@ -223,8 +230,7 @@ pub(crate) fn parse_settings_page(
         .filter_map(|(key, value)| Some((key.clone(), toml_to_json(value)?)))
         .collect();
     let namespace = GadgetNamespace::new(defaults, shortcuts.keys().cloned());
-    page.validate(&namespace)
-        .map_err(|e| anyhow::anyhow!("invalid settings page: {e}"))?;
+    page.validate(&namespace).map_err(invalid)?;
 
     Ok(Some(page))
 }
@@ -233,22 +239,20 @@ fn build_page(
     raw: RawPage,
     settings: &HashMap<String, toml::Value>,
     shortcuts: &HashMap<String, ShortcutDef>,
-) -> Result<SettingsPage, String> {
+) -> Result<SettingsPage, SettingsPageError> {
     let mut sections = Vec::with_capacity(raw.section.len());
     for (section_index, raw_section) in raw.section.into_iter().enumerate() {
         let title = raw_section.title;
         let mut items = Vec::with_capacity(raw_section.item.len());
         for (item_index, table) in raw_section.item.into_iter().enumerate() {
-            let at = |type_name: Option<&str>| {
-                item_context(section_index, title.as_deref(), item_index, type_name, None)
-            };
-            let item = build_item(table, settings, shortcuts, &at)?;
+            let at = PageLocation::item(section_index, title.as_deref(), item_index, None, None);
+            let item = build_item(table, settings, shortcuts, at)?;
             items.push(item);
         }
         if items.is_empty() {
-            return Err(format!(
-                "{}: the section has no items",
-                section_context(section_index, title.as_deref())
+            return Err(SettingsPageError::new(
+                PageLocation::section(section_index, title.as_deref()),
+                PageProblem::NoItems,
             ));
         }
         sections.push(Section { title, items });
@@ -257,26 +261,27 @@ fn build_page(
 }
 
 /// Turn one `[[settings-page.section.item]]` table into an [`Item`].
-/// `at` names the item for messages, with its type once known.
+/// `at` names the item for messages; its type is filled in once known.
 fn build_item(
     mut table: toml::Table,
     settings: &HashMap<String, toml::Value>,
     shortcuts: &HashMap<String, ShortcutDef>,
-    at: &dyn Fn(Option<&str>) -> String,
-) -> Result<Item, String> {
+    at: PageLocation,
+) -> Result<Item, SettingsPageError> {
     let type_name = match table.remove("type") {
         Some(toml::Value::String(type_name)) => type_name,
         Some(other) => {
-            return Err(format!(
-                "{}: type must be a string, found {}",
-                at(None),
-                other.type_str()
+            return Err(SettingsPageError::new(
+                at,
+                PageProblem::TypeNotAString {
+                    found: other.type_str(),
+                },
             ));
         }
-        None => return Err(format!("{}: the item has no type", at(None))),
+        None => return Err(SettingsPageError::new(at, PageProblem::MissingType)),
     };
-    let here = at(Some(&type_name));
-    let fail = |problem: String| format!("{here}: {problem}");
+    let here = typed(&at, Some(&type_name), None);
+    let fail = |problem: PageProblem| SettingsPageError::new(here.clone(), problem);
 
     // A slider or number stores integers when its default is a TOML
     // integer; a missing key is reported by the validation later.
@@ -353,10 +358,11 @@ fn build_item(
         "shortcut" => {
             let raw: RawShortcut = fields(table).map_err(fail)?;
             let Some(declared) = shortcuts.get(&raw.shortcut) else {
-                return Err(format!(
-                    "{}: shortcut \"{}\" is not declared in [shortcuts]",
-                    at(Some(&format!("shortcut \"{}\"", raw.shortcut))),
-                    raw.shortcut
+                return Err(SettingsPageError::new(
+                    typed(&at, Some("shortcut"), Some(&raw.shortcut)),
+                    PageProblem::UndeclaredShortcut {
+                        shortcut: raw.shortcut,
+                    },
                 ));
             };
             Item::Shortcut {
@@ -402,73 +408,92 @@ fn build_item(
         // dropping the item (ADR 77): a host refuses a gadget that uses
         // an item type added in a later version.
         unknown => {
-            return Err(format!("{}: unknown item type \"{unknown}\"", at(None)));
+            return Err(SettingsPageError::new(
+                at,
+                PageProblem::UnknownItemType {
+                    name: unknown.to_string(),
+                },
+            ));
         }
     };
     Ok(item)
 }
 
+/// `at` with its type, and the handle a message may name.
+fn typed(at: &PageLocation, type_name: Option<&str>, handle: Option<&str>) -> PageLocation {
+    match at {
+        PageLocation::Item {
+            section,
+            title,
+            item,
+            ..
+        } => PageLocation::item(*section, title.as_deref(), *item, type_name, handle),
+        other => other.clone(),
+    }
+}
+
 /// Deserialize the fields of an item, its `type` already removed.
-fn fields<T: DeserializeOwned>(table: toml::Table) -> Result<T, String> {
+fn fields<T: DeserializeOwned>(table: toml::Table) -> Result<T, PageProblem> {
     toml::Value::Table(table)
         .try_into()
-        .map_err(|e: toml::de::Error| e.message().trim().to_string())
+        .map_err(|e: toml::de::Error| PageProblem::InvalidFields {
+            message: e.message().trim().to_string(),
+        })
 }
 
 /// `enabled-when` is one condition table or an array of them.
-fn conditions(raw: Option<toml::Value>) -> Result<Vec<Condition>, String> {
+fn conditions(raw: Option<toml::Value>) -> Result<Vec<Condition>, PageProblem> {
     let tables = match raw {
         None => return Ok(vec![]),
         Some(toml::Value::Table(table)) => vec![table],
         Some(toml::Value::Array(entries)) => {
             if entries.is_empty() {
-                return Err("enabled-when must list at least one condition".into());
+                return Err(PageProblem::NoConditions);
             }
             entries
                 .into_iter()
                 .map(|entry| match entry {
                     toml::Value::Table(table) => Ok(table),
-                    other => Err(format!(
-                        "enabled-when entries must be tables, found {}",
-                        other.type_str()
-                    )),
+                    other => Err(PageProblem::ConditionNotATable {
+                        found: other.type_str(),
+                    }),
                 })
                 .collect::<Result<_, _>>()?
         }
         Some(other) => {
-            return Err(format!(
-                "enabled-when must be a table or an array of tables, found {}",
-                other.type_str()
-            ));
+            return Err(PageProblem::ConditionsNotTables {
+                found: other.type_str(),
+            });
         }
     };
 
     tables
         .into_iter()
         .map(|table| {
-            let raw: RawCondition =
-                fields(table).map_err(|e| format!("enabled-when: {e}"))?;
+            let raw: RawCondition = fields(table).map_err(|problem| match problem {
+                PageProblem::InvalidFields { message } => {
+                    PageProblem::InvalidConditionFields { message }
+                }
+                other => other,
+            })?;
             let (test_name, value, test): (_, _, fn(Value) -> Test) = match (raw.is, raw.is_not) {
                 (Some(value), None) => ("is", value, Test::Is),
                 (None, Some(value)) => ("is-not", value, Test::IsNot),
                 _ => {
-                    return Err(format!(
-                        "enabled-when on \"{}\" needs exactly one of is and is-not",
-                        raw.key
-                    ));
+                    return Err(PageProblem::ConditionTestCount { key: raw.key });
                 }
             };
             let value = match &value {
-                toml::Value::Boolean(_) | toml::Value::Integer(_) | toml::Value::Float(_)
+                toml::Value::Boolean(_)
+                | toml::Value::Integer(_)
+                | toml::Value::Float(_)
                 | toml::Value::String(_) => toml_to_json(&value),
                 _ => None,
             }
-            .ok_or_else(|| {
-                format!(
-                    "enabled-when {test_name} on \"{}\" must be a boolean, number or string, found {}",
-                    raw.key,
-                    value.type_str()
-                )
+            .ok_or_else(|| PageProblem::ConditionValueType {
+                test: test_name,
+                key: raw.key.clone(),
+                found: value.type_str(),
             })?;
             Ok(Condition {
                 key: raw.key,

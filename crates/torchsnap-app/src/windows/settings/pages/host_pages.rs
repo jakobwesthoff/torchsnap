@@ -342,7 +342,7 @@ mod tests {
         AppContext as _, Context, IntoElement, Modifiers, MouseButton, ParentElement as _, Render,
         Styled as _, TestAppContext, VisualTestContext, WindowHandle, div, point, px,
     };
-    use torchsnap_core::settings::page::PageNamespace;
+    use torchsnap_core::settings::page::{CallProblem, PageNamespace};
 
     use super::*;
     use crate::models::settings::SettingsModel;
@@ -367,7 +367,7 @@ mod tests {
             false
         }
 
-        fn check_call(&self, name: &str) -> Result<(), String> {
+        fn check_call(&self, name: &str) -> Result<(), CallProblem> {
             let known = [
                 FRECENCY_STATS,
                 FRECENCY_CLEAR,
@@ -377,7 +377,9 @@ mod tests {
             known
                 .contains(&name)
                 .then_some(())
-                .ok_or_else(|| format!("no host call \"{name}\""))
+                .ok_or_else(|| CallProblem::UnknownHostCall {
+                    name: name.to_string(),
+                })
         }
     }
 

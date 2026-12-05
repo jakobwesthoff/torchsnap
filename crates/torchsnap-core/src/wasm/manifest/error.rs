@@ -14,6 +14,19 @@
 use std::fmt;
 
 use crate::paths::VariableError;
+use crate::settings::page::SettingsPageError;
+
+/// Why a manifest is rejected. Each variant words only its own part;
+/// the problem a page or a permission carries is its source, and
+/// `located` finds the whole of it for a reader.
+#[derive(Debug, thiserror::Error)]
+pub enum ManifestError {
+    #[error("invalid settings page")]
+    InvalidSettingsPage {
+        #[source]
+        source: SettingsPageError,
+    },
+}
 
 /// A `[permissions]` entry that fails validation. Every variant names
 /// the rule or entry it belongs to.
@@ -270,5 +283,7 @@ impl fmt::Display for ValueSpot {
 pub(crate) fn located<'a>(
     error: &'a (dyn std::error::Error + 'static),
 ) -> Option<&'a (dyn std::error::Error + 'static)> {
-    crate::error::find_source::<PermissionError>(error).map(|found| found as _)
+    crate::error::find_source::<ManifestError>(error)
+        .map(|found| found as _)
+        .or_else(|| crate::error::find_source::<PermissionError>(error).map(|found| found as _))
 }
