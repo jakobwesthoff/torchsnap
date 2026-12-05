@@ -23,7 +23,7 @@ use crate::layout::{Handler, tab_stop_button};
 use crate::theme;
 
 /// Receives the new open state after each toggle.
-type ToggleHandler = Rc<dyn Fn(bool, &mut Window, &mut App)>;
+type ToggleHandler = Rc<dyn Fn(&bool, &mut Window, &mut App)>;
 
 #[derive(IntoElement)]
 pub struct Disclosure {
@@ -57,7 +57,7 @@ impl Disclosure {
 
     /// Runs after each toggle with the new state.
     #[must_use]
-    pub fn on_toggle(mut self, handler: impl Fn(bool, &mut Window, &mut App) + 'static) -> Self {
+    pub fn on_toggle(mut self, handler: impl Fn(&bool, &mut Window, &mut App) + 'static) -> Self {
         self.on_toggle = Some(Rc::new(handler));
         self
     }
@@ -101,7 +101,7 @@ impl RenderOnce for Disclosure {
                     *open
                 });
                 if let Some(on_toggle) = &on_toggle {
-                    on_toggle(now_open, window, cx);
+                    on_toggle(&now_open, window, cx);
                 }
             }
         });
@@ -205,7 +205,7 @@ mod tests {
             move || {
                 let toggles = toggles.clone();
                 Disclosure::new("d", "Permissions")
-                    .on_toggle(move |open, _, _| toggles.borrow_mut().push(open))
+                    .on_toggle(move |open, _, _| toggles.borrow_mut().push(*open))
                     .child(body())
                     .into_any_element()
             }
