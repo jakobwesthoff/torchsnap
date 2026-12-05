@@ -45,24 +45,20 @@
 //   delivers its output to `update()` as a message and the
 //   message asks the launcher to search again with
 //   `Cmd::refresh_search()`. `search()` itself never waits. The
-//   website lookup below shows the pattern with
-//   `website_metadata::lookup_async`, which needs
-//   `[permissions] website-metadata = true` in `manifest.toml`
+//   settle task below shows the pattern with `time::sleep`
 // =========================================================
 
-use std::collections::HashMap;
+use std::time::Duration;
 
 use torchsnap_gadget_sdk::prelude::*;
-use torchsnap_gadget_sdk::website_metadata::{self, Metadata};
 
-/// The gadget's state. Its data lives in the SQL table, except for what
-/// the website lookups found: those answers are kept here so that
-/// `search` can show them without waiting.
+/// The gadget's state. Its data lives in the SQL table, except for the
+/// query the settle task last finished for.
 struct TemplatePlugin {
-    /// What the host knows about the domains `search` asked for, by
-    /// domain. A domain without an entry is not answered yet, or has no
-    /// usable answer.
-    sites: HashMap<String, Found>,
+    /// The query the user stopped typing at, as the settle task reported
+    /// it. `search` shows the settled row while the query on screen is
+    /// this one.
+    settled: Option<String>,
 }
 
 define_gadget!(TemplatePlugin);
@@ -98,9 +94,7 @@ impl Gadget for TemplatePlugin {
 
         // Typed fields sit next to the message in the console.
         info!(greeting = greeting, verbose = verbose; "Template gadget enabled");
-        let plugin = TemplatePlugin {
-            sites: HashMap::new(),
-        };
+        let plugin = TemplatePlugin { settled: None };
         Ok((plugin, Cmd::none()))
     }
 
@@ -123,18 +117,13 @@ impl Gadget for TemplatePlugin {
                 Err(e) => Cmd::show_message(format!("open URL: {e}")),
             },
 
-            // The message of the lookup task `search` started. A site
-            // that gives a row is stored and the launcher searches
-            // again so the row appears without another keystroke; any
-            // other answer changes nothing the user could see.
-            GadgetEvent::Msg(Command::LookedUp {
-                domain,
-                found: Some(found),
-            }) => {
-                self.sites.insert(domain, found);
+            // The message of the settle task `search` started. The
+            // model keeps the answer and the launcher searches again, so
+            // the row appears without another keystroke.
+            GadgetEvent::Msg(Command::Settled(query)) => {
+                self.settled = Some(query);
                 Cmd::refresh_search()
             }
-            GadgetEvent::Msg(Command::LookedUp { found: None, .. }) => Cmd::none(),
 
             // The host coalesces rapid same-key writes (e.g. a
             // slider being dragged) before this fires, so it is
@@ -212,20 +201,14 @@ impl Gadget for TemplatePlugin {
         // itself: whatever it returns is the whole result list.
         if matched_prefix.is_some() {
             let mut rows = vec![echo_entry(query)];
-            let Some(domain) = bare_domain(query) else {
+            if self.settled.as_deref() == Some(query) {
+                rows.push(settled_entry(query));
                 return (SearchResponse::results(rows), Cmd::none());
-            };
-            // A domain the host has not answered yet shows no row and
-            // starts the lookup. Typing the same domain again replaces the
-            // running task under its key, and the host coalesces the
-            // request.
-            return match self.sites.get(domain) {
-                Some(found) => {
-                    rows.push(site_entry(domain, found));
-                    (SearchResponse::results(rows), Cmd::none())
-                }
-                None => (SearchResponse::results(rows), lookup(domain)),
-            };
+            }
+            // Every search under the same task key replaces the timer
+            // that still runs, so only the query the user stopped at
+            // reaches `update`.
+            return (SearchResponse::results(rows), settle(query));
         }
 
         (SearchResponse::nothing(), Cmd::none())
@@ -279,14 +262,10 @@ fn logged_rows() -> Result<i64, String> {
 enum Command {
     /// The demo catalog entry's primary action.
     Demo,
-    /// Open a website, the primary action of a site row.
+    /// Open a website.
     OpenUrl(String),
-    /// What the lookup task of `domain` found, `None` when the site gives
-    /// no row.
-    LookedUp {
-        domain: String,
-        found: Option<Found>,
-    },
+    /// The settle task finished for this query.
+    Settled(String),
 }
 
 /// The row the `tpl:` prefix shows for `query`.
@@ -299,73 +278,39 @@ fn echo_entry(query: &str) -> Scored<Command> {
 }
 
 // =========================================================
-// Website lookup
+// Settle task
 //
-// Behind `tpl:` a bare domain such as `example.org` also gets a
-// row with the site's title and favicon. The host knows sites from
-// a cache shared by all gadgets and fetches the ones it does not
-// know, which takes as long as the network does, so the lookup is
-// a task. `lookup_async` returns the answer once the host has it,
-// and the task's message `Command::LookedUp` arrives in `update`.
-//
-// The grant `website-metadata = true` in `manifest.toml`'s
-// `[permissions]` is what lets the host take the request; without
-// it `lookup_async` returns `RequestError::Rejected`.
+// Behind `tpl:` a second row appears once the user has stopped
+// typing for `SETTLE_DELAY`. `search` answers at once and starts a
+// task that sleeps and then reports the query it slept for. Starting
+// a task under the key of a running one drops the running one, which
+// cancels its timer, so each keystroke restarts the wait. A request
+// to the network (`http::fetch_async`, `website_metadata::lookup_async`)
+// is awaited the same way, and needs its permission in
+// `manifest.toml`; `time::sleep` needs none.
 // =========================================================
 
-/// A site the host reached and knows a title or a favicon for.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-struct Found {
-    /// The page title, or the domain when the page has none.
-    title: String,
-    /// The favicon as the asset reference `Icon::AssetIcon` takes.
-    favicon: Option<String>,
-}
+/// How long the query has to stay the same before its row shows.
+const SETTLE_DELAY: Duration = Duration::from_millis(300);
 
-/// `query` when it reads as a bare domain: letters, digits, `-` and
-/// dots, with a dot inside it.
-fn bare_domain(query: &str) -> Option<&str> {
-    let characters_fit = query
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.');
-    let dot_inside = query.contains('.') && !query.starts_with('.') && !query.ends_with('.');
-    (characters_fit && dot_inside).then_some(query)
-}
-
-/// The task that asks the host about `domain` and reports what it found.
-fn lookup(domain: &str) -> Cmd<Command> {
-    let domain = domain.to_owned();
-    Cmd::task(format!("lookup:{domain}"), async move {
-        let found = match website_metadata::lookup_async(&domain).await {
-            Ok(Metadata::Found(entry)) => Some(Found {
-                title: entry.title.unwrap_or_else(|| domain.clone()),
-                favicon: entry.favicon,
-            }),
-            // A site without data or out of reach gets no row.
-            Ok(Metadata::NoData | Metadata::Unreachable | Metadata::Pending) => None,
-            Err(refusal) => {
-                warn!("website lookup of {domain} failed: {refusal:?}");
-                None
-            }
-        };
-        Command::LookedUp { domain, found }
+/// The task that waits for `SETTLE_DELAY` and reports `query`.
+fn settle(query: &str) -> Cmd<Command> {
+    let query = query.to_owned();
+    Cmd::task("settle", async move {
+        if let Err(refusal) = time::sleep(SETTLE_DELAY).await {
+            warn!("the settle timer did not run: {refusal:?}");
+        }
+        Command::Settled(query)
     })
 }
 
-/// The row for a site the lookup found.
-fn site_entry(domain: &str, found: &Found) -> Scored<Command> {
-    let icon = found
-        .favicon
-        .clone()
-        .map_or_else(|| Icon::HeroIcon("globe-alt".into()), Icon::AssetIcon);
-    ui::item(domain, found.title.clone())
-        .subtitle(format!("Open {domain}"))
-        .icon(icon)
-        .primary(
-            "Open in Browser",
-            Command::OpenUrl(format!("https://{domain}")),
-        )
-        .scored(500)
+/// The row for a query the user stopped typing at.
+fn settled_entry(query: &str) -> Scored<Command> {
+    ui::item("template-settled", format!("Settled on \"{query}\""))
+        .subtitle("Shown once typing paused")
+        .icon(Icon::HeroIcon("clock".into()))
+        .primary("Run demo", Command::Demo)
+        .scored(900)
 }
 
 #[cfg(test)]
@@ -572,20 +517,10 @@ mod tests {
         );
     }
 
-    // ----- the website lookup task ---------------------------
+    // ----- the settle task -----------------------------------
 
+    use std::time::Duration;
     use torchsnap_gadget_sdk::testing::RequestKind;
-    use torchsnap_gadget_sdk::torchsnap::host::website_metadata::{
-        CacheEntry, LookupResult, WebsiteMetadataError,
-    };
-
-    fn hit(title: Option<&str>, favicon: Option<&str>) -> LookupResult {
-        LookupResult::Hit(CacheEntry {
-            title: title.map(str::to_owned),
-            description: None,
-            favicon: favicon.map(str::to_owned),
-        })
-    }
 
     fn row_titles(gadget: &testing::TestGadget<TemplatePlugin>, query: &str) -> Vec<String> {
         testing::search_with_prefix(gadget, "tpl:", query)
@@ -597,120 +532,77 @@ mod tests {
     }
 
     #[test]
-    fn a_bare_domain_starts_one_lookup_and_shows_its_row_only_once_it_answers() {
+    fn the_manifest_asks_for_no_permission_the_pattern_does_not_need() {
+        let manifest = include_str!("../manifest.toml");
+        assert!(!manifest.contains("website-metadata"), "{manifest}");
+    }
+
+    #[test]
+    fn a_search_behind_the_prefix_starts_one_timer_and_shows_the_settled_row_after_it() {
         let mut gadget = started();
 
-        assert_eq!(row_titles(&gadget, "example.org"), ["example.org"]);
+        assert_eq!(row_titles(&gadget, "hello"), ["hello"]);
         let waiting = testing::pending();
         assert_eq!(waiting.len(), 1);
-        assert_eq!(waiting[0].kind, RequestKind::Metadata);
-        assert_eq!(waiting[0].target, "example.org");
+        assert_eq!(waiting[0].kind, RequestKind::Sleep);
+        assert_eq!(waiting[0].target, "300 ms");
 
-        let cmd = testing::answer_metadata(
-            &mut gadget,
-            "example.org",
-            Ok(hit(
-                Some("Example Domain"),
-                Some("torchsnap-favicon://x/e.png"),
-            )),
-        );
+        let early = testing::elapse(&mut gadget, Duration::from_millis(299));
+        assert!(early.effects().is_empty());
+        let settled = testing::elapse(&mut gadget, Duration::from_millis(1));
 
-        assert_eq!(cmd.effects(), [Effect::RefreshSearch]);
+        assert_eq!(settled.effects(), [Effect::RefreshSearch]);
         assert_eq!(
-            row_titles(&gadget, "example.org"),
-            ["example.org", "Example Domain"]
+            row_titles(&gadget, "hello"),
+            ["hello", "Settled on \"hello\""]
         );
         assert!(
             testing::pending().is_empty(),
-            "an answered domain is not asked again"
+            "a settled query waits for nothing"
         );
     }
 
     #[test]
-    fn a_site_without_a_title_shows_its_domain_and_the_row_opens_it() {
+    fn typing_on_replaces_the_timer_so_only_the_last_query_settles() {
         let mut gadget = started();
-        let _ = row_titles(&gadget, "example.org");
-        let _ = testing::answer_metadata(&mut gadget, 0, Ok(hit(None, None)));
+        let _ = row_titles(&gadget, "hel");
+        let first = testing::pending()[0].id;
+        let _ = row_titles(&gadget, "hello");
 
-        let (response, _) = testing::search_with_prefix(&gadget, "tpl:", "example.org");
-
-        let row = &response.rows()[1].item;
-        assert_eq!(row.title_text(), "example.org");
+        assert_eq!(Fakes::current().cancelled_requests(), [first]);
+        assert_eq!(testing::pending().len(), 1);
+        let _ = testing::elapse(&mut gadget, Duration::from_millis(300));
         assert_eq!(
-            row.actions().primary,
-            Some(Action::labeled(
-                "Open in Browser",
-                Command::OpenUrl("https://example.org".into())
-            ))
+            row_titles(&gadget, "hello"),
+            ["hello", "Settled on \"hello\""]
         );
     }
 
     #[test]
-    fn an_unreachable_or_empty_domain_stays_hidden_and_asks_for_no_refresh() {
-        for answer in [LookupResult::Unreachable, LookupResult::ReachableNoData] {
-            let mut gadget = started();
-            let _ = row_titles(&gadget, "example.org");
-
-            let cmd = testing::answer_metadata(&mut gadget, 0, Ok(answer));
-
-            assert!(cmd.effects().is_empty());
-            assert_eq!(row_titles(&gadget, "example.org"), ["example.org"]);
-        }
-    }
-
-    #[test]
-    fn a_lookup_the_host_refuses_is_a_warn_record_and_shows_no_row() {
+    fn a_settled_row_of_an_older_query_is_not_shown_for_a_newer_one() {
         let mut gadget = started();
-        let _ = row_titles(&gadget, "example.org");
+        let _ = row_titles(&gadget, "hello");
+        let _ = testing::elapse(&mut gadget, Duration::from_millis(300));
 
-        let cmd = testing::answer_metadata(
-            &mut gadget,
-            0,
-            Err(WebsiteMetadataError::InvalidDomain("bad".into())),
-        );
-
-        assert!(cmd.effects().is_empty());
-        assert_eq!(row_titles(&gadget, "example.org"), ["example.org"]);
-        let warnings = records_at(Level::Warn);
-        assert!(
-            warnings.iter().any(|m| m.contains("example.org")),
-            "{warnings:?}"
+        assert_eq!(row_titles(&gadget, "hello!"), ["hello!"]);
+        assert_eq!(
+            testing::pending().len(),
+            1,
+            "the new query settles on its own"
         );
     }
 
     #[test]
-    fn a_query_that_is_no_bare_domain_starts_no_lookup() {
+    fn a_search_without_the_prefix_or_without_a_query_starts_no_timer() {
         let gadget = started();
-        for query in [
-            "hello",
-            "hello world",
-            "a.b c",
-            ".org",
-            "example.",
-            "https://x.org",
-        ] {
-            let _ = row_titles(&gadget, query);
-        }
+        let _ = testing::search(&gadget, "hello");
+        let _ = row_titles(&gadget, "");
         assert!(testing::pending().is_empty());
     }
 
     #[test]
-    fn the_same_domain_typed_twice_keeps_one_lookup_pending() {
-        let gadget = started();
-        let _ = row_titles(&gadget, "example.org");
-        let _ = row_titles(&gadget, "example.org");
-        assert_eq!(testing::pending().len(), 1);
-    }
-
-    #[test]
-    fn a_lookup_message_survives_the_json_the_host_carries_it_in() {
-        let message = Command::LookedUp {
-            domain: "example.org".into(),
-            found: Some(Found {
-                title: "Example Domain".into(),
-                favicon: Some("torchsnap-favicon://x/e.png".into()),
-            }),
-        };
+    fn a_settle_message_survives_the_json_the_host_carries_it_in() {
+        let message = Command::Settled("hello".into());
         let text = serde_json::to_string(&message).expect("encodes");
         let back: Command = serde_json::from_str(&text).expect("decodes");
         assert_eq!(back, message);
