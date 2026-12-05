@@ -13,10 +13,10 @@
 //! A body is read into memory, as the Tauri updater does, and the read
 //! stops at a caller-given limit: an announced `Content-Length` above it
 //! fails before anything is read, a longer stream fails once it passes
-//! it.
+//! it. A body that arrives slower than a minimum throughput fails too.
 
 use std::fmt;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use reqwest::header::ACCEPT;
 use reqwest::redirect;
@@ -29,6 +29,12 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 /// download fails while a slow one keeps going.
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_REDIRECTS: usize = 10;
+/// A server that sends a byte now and then never trips [`READ_TIMEOUT`],
+/// so past this grace period a download must average at least
+/// [`MIN_THROUGHPUT`] bytes per second. At that floor the 0.16.0 archive
+/// takes about four hours.
+const THROUGHPUT_GRACE: Duration = Duration::from_secs(120);
+const MIN_THROUGHPUT: u64 = 4 * 1024;
 
 /// A successful (2xx) response. 204 arrives here with an empty body.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -147,9 +153,10 @@ impl Downloader for HttpDownloader {
             if !(200..300).contains(&status) {
                 return Err(DownloadError::Status(status));
             }
+            let started = Instant::now();
             let mut body = CappedBody::new(response.content_length(), limit)?;
             while let Some(chunk) = response.chunk().await.map_err(transport)? {
-                body.push(&chunk, progress)?;
+                body.push(&chunk, started.elapsed(), progress)?;
             }
             Ok(Response {
                 status,
@@ -181,12 +188,20 @@ impl CappedBody {
     fn push(
         &mut self,
         chunk: &[u8],
+        elapsed: Duration,
         progress: &mut dyn FnMut(u64, Option<u64>),
     ) -> Result<(), DownloadError> {
         if self.body.len() as u64 + chunk.len() as u64 > self.limit {
             return Err(DownloadError::TooLarge { limit: self.limit });
         }
         self.body.extend_from_slice(chunk);
+        if elapsed > THROUGHPUT_GRACE
+            && (self.body.len() as u64) < MIN_THROUGHPUT.saturating_mul(elapsed.as_secs())
+        {
+            return Err(DownloadError::Transport(format!(
+                "the download is slower than {MIN_THROUGHPUT} bytes per second"
+            )));
+        }
         progress(self.body.len() as u64, self.content_length);
         Ok(())
     }
@@ -228,7 +243,7 @@ mod tests {
             if read == 0 {
                 return body.finish();
             }
-            body.push(&chunk[..read], progress)?;
+            body.push(&chunk[..read], Duration::ZERO, progress)?;
         }
     }
 
@@ -292,6 +307,36 @@ mod tests {
                 panic!("nothing is read")
             }),
             Err(DownloadError::TooLarge { limit: 4096 })
+        );
+    }
+
+    #[test]
+    fn a_download_below_the_minimum_throughput_fails_after_the_grace_period() {
+        let mut body = CappedBody::new(None, 1024 * 1024).unwrap();
+        let chunk = [0_u8; 1024];
+        assert_eq!(
+            body.push(&chunk, THROUGHPUT_GRACE, &mut |_, _| {}),
+            Ok(()),
+            "slow, but within the grace period"
+        );
+        let late = THROUGHPUT_GRACE + Duration::from_secs(1);
+        assert!(
+            matches!(
+                body.push(&chunk, late, &mut |_, _| {}),
+                Err(DownloadError::Transport(_))
+            ),
+            "2 KiB in over two minutes is below the floor"
+        );
+    }
+
+    #[test]
+    fn a_download_at_the_minimum_throughput_goes_on() {
+        let seconds = THROUGHPUT_GRACE.as_secs() * 2;
+        let mut body = CappedBody::new(None, u64::MAX).unwrap();
+        let chunk = vec![0_u8; (MIN_THROUGHPUT * seconds) as usize];
+        assert_eq!(
+            body.push(&chunk, Duration::from_secs(seconds), &mut |_, _| {}),
+            Ok(())
         );
     }
 
