@@ -9,7 +9,7 @@ root. Setting up a checkout and the common recipes are in the
 
 The app is four crates and the Markdown parser they share (ADR 0073).
 `gadgets/` is a second workspace with its own lockfile. The fixture
-crates in `crates/torchsnap-core/tests/fixtures` are standalone wasm
+crates in `crates/torchsnap-gadget-runtime/tests/fixtures` are standalone wasm
 crates, each with a `[workspace]` of its own. The root workspace has two
 more members, both tools: `tools/sign-update`, the release signing tool,
 and `tools/gadget-tool`, the gadget author tool (`cargo torchsnap build`
@@ -27,6 +27,7 @@ and `cargo torchsnap pack`).
 | `torchsnap-network` | The guarded HTTP client and the website metadata service. |
 | `torchsnap-gadget-source` | Where a gadget's files come from (archive or directory), path safety and the argument rules of commands. |
 | `torchsnap-caps` | The capabilities a gadget can be granted: opener, HTTP, filesystem, command, clipboard, SQL storage and the others. |
+| `torchsnap-gadget-runtime` | The runtime for WASM gadgets: wasmtime host, host API, lanes, bridge and the fixtures its tests load. |
 | `torchsnap-install` | Gadget installation: the queue, staging, the permission review, replace, undo and uninstall. |
 | `torchsnap-control` | The control server: JSON-RPC over a Unix socket that drives a running app. |
 | `torchsnap-updates` | The updater (feed, download, signature check, extraction, update state machine) and the welcome state. |
@@ -55,6 +56,7 @@ where to start. Gadget authors find one in each gadget directory too.
 - [`torchsnap-network`](../crates/torchsnap-network/README.md)
 - [`torchsnap-gadget-source`](../crates/torchsnap-gadget-source/README.md)
 - [`torchsnap-caps`](../crates/torchsnap-caps/README.md)
+- [`torchsnap-gadget-runtime`](../crates/torchsnap-gadget-runtime/README.md)
 - [`torchsnap-install`](../crates/torchsnap-install/README.md)
 - [`torchsnap-gadget-ui`](../gadgets/gadget-ui/README.md)
 - [`torchsnap-gadget-sdk`](../gadgets/gadget-sdk/README.md)
@@ -479,7 +481,7 @@ pixel as the reference.
 
 `torchsnap-core`'s interface gate
 (`every_built_workspace_gadget_loads_on_the_hosts_track`) and
-`crates/torchsnap-core/tests/bundled_gadget_wasm.rs` load the gadgets as
+`crates/torchsnap-gadget-runtime/tests/bundled_gadget_wasm.rs` load the gadgets as
 `gadgets/target/wasm32-wasip2/release/` and `target/bundled-gadgets/`
 hold them. `just test` (through `just test-workspace`) runs
 `just build-gadgets` and `just stage-bundled-gadgets` first, so they

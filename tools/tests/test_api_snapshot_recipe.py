@@ -36,7 +36,7 @@ LIVE = {
     "gadgets/gadget-manifest/tests/all-keys.toml": "# every key\n",
     "gadgets/alpha/manifest.toml": "# alpha\n",
     "gadgets/gadget-sdk/Cargo.toml": "# not a gadget\n",
-    "crates/torchsnap-core/tests/fixtures/beta-gadget/manifest.toml": "# beta\n",
+    "crates/torchsnap-gadget-runtime/tests/fixtures/beta-gadget/manifest.toml": "# beta\n",
     "gadgets/gadget-sdk/tests/fixtures/gamma/manifest.toml": "# gamma\n",
     "gadgets/gadget-sdk/tests/fixtures/bundled-prefixes/listed/manifest.toml": "# nested\n",
     "gadgets/gadget-sdk/tests/fixtures/manifest-prefixes/manifest.toml": "# refused by design\n",

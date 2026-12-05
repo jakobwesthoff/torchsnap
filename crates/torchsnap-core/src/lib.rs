@@ -16,6 +16,7 @@ pub use torchsnap_base::{app_dirs, best_effort, error, panics, paths, runtime, u
 pub use torchsnap_caps as caps;
 pub use torchsnap_console as console;
 pub use torchsnap_console::record;
+pub use torchsnap_gadget_runtime as wasm;
 pub use torchsnap_gadget_source as gadget_source;
 use torchsnap_host_api::inline_pool;
 pub use torchsnap_host_api::{
@@ -32,6 +33,3 @@ pub mod gadget_loader;
 pub mod gadgets;
 pub mod mascot;
 pub mod platform;
-#[cfg(test)]
-mod test_support;
-pub mod wasm;

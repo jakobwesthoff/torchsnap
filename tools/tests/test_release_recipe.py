@@ -326,7 +326,7 @@ class ReleaseCase(unittest.TestCase):
             "gadgets/gadget-manifest/manifest-schema.json": "{}",
             "gadgets/gadget-manifest/tests/all-keys.toml": "[gadget]\n",
             "gadgets/alpha/manifest.toml": "[gadget]\nid = \"alpha\"\n",
-            "crates/torchsnap-core/tests/fixtures/beta-gadget/manifest.toml": "[gadget]\nid = \"beta\"\n",
+            "crates/torchsnap-gadget-runtime/tests/fixtures/beta-gadget/manifest.toml": "[gadget]\nid = \"beta\"\n",
             "gadgets/gadget-sdk/tests/fixtures/gamma/manifest.toml": "[gadget]\nid = \"gamma\"\n",
             "gadgets/gadget-sdk/tests/fixtures/manifest-prefixes/manifest.toml": "[gadget]\nprefixes = []\n",
         }

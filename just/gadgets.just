@@ -139,7 +139,7 @@ check-gadget name:
     cd gadgets && cargo check --manifest-path "{{ name }}/Cargo.toml"
 
 # Each fixture is a standalone wasm32-wasip2 crate under
-# `crates/torchsnap-core/tests/fixtures/`; this recipe compiles them and copies the
+# `crates/torchsnap-gadget-runtime/tests/fixtures/`; this recipe compiles them and copies the
 # `.wasm` artifact to the gadget root directory (next to the fixture's
 # Cargo.toml / README) where the tests look for it.
 #
@@ -148,11 +148,11 @@ check-gadget name:
 # shared WIT world is updated. CI runs the Rust test suite against the
 # committed `.wasm`.
 
-# Build the WASM test fixtures used by the torchsnap-core Rust tests
+# Build the WASM test fixtures used by the torchsnap-gadget-runtime Rust tests
 build-test-fixtures:
     #!/usr/bin/env bash
     set -euo pipefail
-    for dir in crates/torchsnap-core/tests/fixtures/*/; do
+    for dir in crates/torchsnap-gadget-runtime/tests/fixtures/*/; do
         if [ ! -f "$dir/Cargo.toml" ]; then
             continue
         fi
@@ -293,7 +293,7 @@ api-live-set dest:
     for manifest in gadgets/*/manifest.toml; do
         cp "$manifest" "$corpus/gadgets/$(basename "$(dirname "$manifest")").toml"
     done
-    for manifest in crates/torchsnap-core/tests/fixtures/*/manifest.toml; do
+    for manifest in crates/torchsnap-gadget-runtime/tests/fixtures/*/manifest.toml; do
         cp "$manifest" "$corpus/fixtures/$(basename "$(dirname "$manifest")").toml"
     done
     # A fixture that exists to be refused is no manifest of a release.

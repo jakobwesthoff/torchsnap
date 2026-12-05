@@ -155,7 +155,7 @@ After the `JoinSet` drains, the host emits `Done`.
 
 ### Stale-call elision (WASM only)
 
-`crates/torchsnap-core/src/wasm/runtime/instance.rs`.
+`crates/torchsnap-gadget-runtime/src/runtime/instance.rs`.
 
 WASM components are single-threaded by spec, so every guest export
 serializes on the per-instance store mutex. When a guest call runs

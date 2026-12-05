@@ -2041,7 +2041,7 @@ Every table is documented inline there. The host and the SDK's
 `testing` harness parse a manifest with the same code, so a gadget's
 tests refuse what Torchsnap refuses (see [Starting](#starting)). The
 rules for the prefixes a gadget names in code are the host's
-(`crates/torchsnap-core/src/wasm/manifest/prefix_rules.rs`).
+(`crates/torchsnap-gadget-runtime/src/manifest/prefix_rules.rs`).
 
 A key at the top of the manifest or in its `[gadget]` table that
 Torchsnap does not read, such as a misspelt `prefixs` or a `[permission]`

@@ -25,11 +25,11 @@ test-tools:
 test-tools-all:
     PYTHONDONTWRITEBYTECODE=1 uv run --quiet --with skia-pathops --with fonttools python -m unittest discover -s tools/tests -p 'test_*.py'
 
-# `torchsnap-core`'s unit and integration tests run in `test-workspace`
-# (`rewrite.just`). The integration tests under
-# `crates/torchsnap-core/tests/` load the committed `.wasm` fixtures from
-# `tests/fixtures/`, so run `just build-test-fixtures` first if you've
-# edited any fixture source.
+# The unit and integration tests of the crates run in `test-workspace`
+# (`rewrite.just`). The tests of `torchsnap-gadget-runtime`, under its
+# `src/` and `tests/`, load the committed `.wasm` fixtures from
+# `crates/torchsnap-gadget-runtime/tests/fixtures/`, so run `just
+# build-test-fixtures` first if you've edited any fixture source.
 
 # The gadgets/ workspace defaults to wasm32-wasip2 via
 # `.cargo/config.toml`, but `cargo test` must produce a host-native
@@ -141,7 +141,7 @@ check-portable:
     done
     for target in $targets; do
         echo "check-portable: $target"
-        RUSTFLAGS="-D warnings" cargo check --tests -p torchsnap-base -p torchsnap-console -p torchsnap-storage -p torchsnap-settings -p torchsnap-host-api -p torchsnap-images -p torchsnap-network -p torchsnap-gadget-source -p torchsnap-caps -p torchsnap-core -p torchsnap-updates -p torchsnap-control -p torchsnap-install -p torchsnap-platform --target "$target"
+        RUSTFLAGS="-D warnings" cargo check --tests -p torchsnap-base -p torchsnap-console -p torchsnap-storage -p torchsnap-settings -p torchsnap-host-api -p torchsnap-images -p torchsnap-network -p torchsnap-gadget-source -p torchsnap-caps -p torchsnap-gadget-runtime -p torchsnap-core -p torchsnap-updates -p torchsnap-control -p torchsnap-install -p torchsnap-platform --target "$target"
     done
 
 # Lint everything (Rust + rustdoc + WASM gadgets + shell scripts)
@@ -205,7 +205,7 @@ audit: audit-crates
 
 # The root workspace's lockfile and the gadget workspace lockfile cover
 # the code that ships. The fixture crates under
-# `crates/torchsnap-core/tests/fixtures/` only produce test inputs and
+# `crates/torchsnap-gadget-runtime/tests/fixtures/` only produce test inputs and
 # are not audited.
 
 # Check the root and gadget Cargo lockfiles against the RustSec database

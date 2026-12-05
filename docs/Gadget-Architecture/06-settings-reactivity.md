@@ -207,7 +207,7 @@ relative keys.
 
 ### Bridge wiring
 
-`WasmGadgetBridge` (`crates/torchsnap-core/src/wasm/bridge.rs`):
+`WasmGadgetBridge` (`crates/torchsnap-gadget-runtime/src/bridge.rs`):
 
 - `initialize_settings` reads `[settings]` from the manifest
   (`manifest.toml`) and calls `settings.ensure(key, json_value)` for
@@ -365,7 +365,7 @@ pub struct GadgetShortcut {
 WASM gadget manifests declare `[shortcuts]` as a map of shortcut
 IDs to `ShortcutDef { label, default }`. `WasmGadgetBridge` implements
 `shortcuts()` and `handle_shortcut_stamped()` over them
-(`crates/torchsnap-core/src/wasm/bridge.rs`): a press runs alone on the
+(`crates/torchsnap-gadget-runtime/src/bridge.rs`): a press runs alone on the
 gadget's lane as the `shortcut(id)` event of `gadget-events.update`.
 
 ### Registration

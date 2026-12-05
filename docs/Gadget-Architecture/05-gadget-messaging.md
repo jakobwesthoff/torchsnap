@@ -50,7 +50,7 @@ message as a red error under the item until the action runs again
 
 ## WASM bridge
 
-`WasmGadgetBridge::stats` (`crates/torchsnap-core/src/wasm/bridge.rs`)
+`WasmGadgetBridge::stats` (`crates/torchsnap-gadget-runtime/src/bridge.rs`)
 runs `gadget-events.stats(stats-request)` on the gadget's lane
 (`run_stats`) under the call's time limit. The answer is a tree of one
 `ts.facts` node; `convert_stats` (`wasm/ui_tree.rs`) validates it and maps

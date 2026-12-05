@@ -597,9 +597,9 @@ fn every_connection_opens_through_the_storage() {
     assert_eq!(
         found,
         [
-            std::path::PathBuf::from("torchsnap-core/tests/bundled_gadget_wasm.rs"),
-            std::path::PathBuf::from("torchsnap-core/tests/sql_gadget_memory.rs"),
+            std::path::PathBuf::from("torchsnap-gadget-runtime/tests/bundled_gadget_wasm.rs"),
             std::path::PathBuf::from("torchsnap-storage/src/sql_storage.rs"),
+            std::path::PathBuf::from("torchsnap-storage/tests/sql_gadget_memory.rs"),
         ],
         "open SQLite through the storage, or call `ensure_installed` first"
     );

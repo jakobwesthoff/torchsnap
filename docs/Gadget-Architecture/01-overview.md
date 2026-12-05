@@ -30,7 +30,7 @@ itself (quit, open Settings, open the developer console). Native
 gadgets implement `Gadget` plus the typed `Search` trait, and a blanket
 impl turns `Search` into `ErasedSearch`. For WASM gadgets, both traits
 are implemented by `WasmGadgetBridge`
-(`crates/torchsnap-core/src/wasm/bridge.rs`), which forwards `search()`
+(`crates/torchsnap-gadget-runtime/src/bridge.rs`), which forwards `search()`
 to the `query.answer` export and `execute()` as the `action` event of
 `gadget-events.update`, answers `entries()` from the catalog the gadget
 published, and passes command strings through unchanged.
@@ -48,10 +48,10 @@ published, and passes command strings through unchanged.
 - **Engine:** `wasmtime` with the component model, using the
   **Winch** baseline compiler (ADR 0043) for reduced memory footprint
   (~110 MB idle RSS vs ~242 MB with Cranelift for 7 gadgets). A
-  single `WasmRuntime` (`crates/torchsnap-core/src/wasm/runtime/engine.rs`) is a
+  single `WasmRuntime` (`crates/torchsnap-gadget-runtime/src/runtime/engine.rs`) is a
   **stateless** compile/instantiate service that owns the shared
   `Engine`. Per-gadget `CachedComponent`
-  (`crates/torchsnap-core/src/wasm/runtime/cached_component.rs`) wraps compilation
+  (`crates/torchsnap-gadget-runtime/src/runtime/cached_component.rs`) wraps compilation
   with a **disk-backed cache** (ADR 0044): compiled artifacts are
   serialized to disk and re-loaded via `deserialize_file`
   (mmap-backed, OS-pageable), reducing idle RSS further to ~52 MB
@@ -262,7 +262,7 @@ The host splits load and run into two phases so disabled gadgets cost
 only a disk-cached compiled artifact, not a live store.
 
 1. **Compile at load.** `WasmGadgetBridge::new`
-   (`crates/torchsnap-core/src/wasm/bridge.rs`) reads the manifest, reads the
+   (`crates/torchsnap-gadget-runtime/src/bridge.rs`) reads the manifest, reads the
    gadget's WASM bytes via the `GadgetSource`, and creates a
    `CachedComponent` that compiles the bytes, serializes the compiled
    artifact to disk at
@@ -276,7 +276,7 @@ only a disk-cached compiled artifact, not a live store.
    manifest's `api` and `level`. It then instantiates the component: the interface gate
    (`wasm/interface_gate.rs`) checks every import against the
    provisioned capabilities first, and the bridge builds a fresh
-   `WasmGadgetInstance` (`crates/torchsnap-core/src/wasm/runtime/instance.rs`) with
+   `WasmGadgetInstance` (`crates/torchsnap-gadget-runtime/src/runtime/instance.rs`) with
    its own wasmtime `Store`, materializes the SQL database (creating
    files and running `[storage.sql]` migrations the first time) and
    wires up capability state from the manifest's permissions. After

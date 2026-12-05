@@ -87,4 +87,4 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - run: cargo check --locked --tests -p torchsnap-base -p torchsnap-console -p torchsnap-storage -p torchsnap-settings -p torchsnap-host-api -p torchsnap-images -p torchsnap-network -p torchsnap-gadget-source -p torchsnap-caps -p torchsnap-core -p torchsnap-updates -p torchsnap-control -p torchsnap-install -p torchsnap-platform
+      - run: cargo check --locked --tests -p torchsnap-base -p torchsnap-console -p torchsnap-storage -p torchsnap-settings -p torchsnap-host-api -p torchsnap-images -p torchsnap-network -p torchsnap-gadget-source -p torchsnap-caps -p torchsnap-gadget-runtime -p torchsnap-core -p torchsnap-updates -p torchsnap-control -p torchsnap-install -p torchsnap-platform

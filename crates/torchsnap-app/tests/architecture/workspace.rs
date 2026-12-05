@@ -64,6 +64,7 @@ pub(crate) const CRATES: &[&str] = &[
     "torchsnap-network",
     "torchsnap-gadget-source",
     "torchsnap-caps",
+    "torchsnap-gadget-runtime",
     "torchsnap-markdown",
     "torchsnap-ui",
     "torchsnap-app",

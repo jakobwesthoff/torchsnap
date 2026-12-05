@@ -113,7 +113,7 @@ reference is a `torchsnap-favicon://` URL or a path the host serves:
 `app-icon` requires the `app-icons` permission in the manifest; the
 host resolves it to an `asset-icon` pointing at the cached image, or
 drops the icon if the application cannot be found or the permission is
-missing (`resolve_entry_icon` in `crates/torchsnap-core/src/wasm/bindings.rs`).
+missing (`resolve_entry_icon` in `crates/torchsnap-gadget-runtime/src/bindings.rs`).
 `app-icon` never reaches the launcher as its own variant.
 
 ### Actions

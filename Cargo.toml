@@ -21,6 +21,7 @@ members = [
     "crates/torchsnap-network",
     "crates/torchsnap-gadget-source",
     "crates/torchsnap-caps",
+    "crates/torchsnap-gadget-runtime",
     "crates/torchsnap-platform",
     "crates/torchsnap-markdown",
     "crates/torchsnap-ui",
@@ -28,7 +29,7 @@ members = [
     "tools/gadget-tool",
     "tools/sign-update",
 ]
-exclude = ["gadgets", "crates/torchsnap-core/tests/fixtures"]
+exclude = ["gadgets", "crates/torchsnap-gadget-runtime/tests/fixtures"]
 
 # The lints every crate without a stricter table of its own takes with
 # `[lints] workspace = true`.

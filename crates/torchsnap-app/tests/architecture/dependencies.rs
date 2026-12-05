@@ -166,6 +166,7 @@ const CRATE_RULES: &[CrateRule] = &[
             "torchsnap-network",
             "torchsnap-gadget-source",
             "torchsnap-caps",
+            "torchsnap-gadget-runtime",
             "torchsnap-core",
             "torchsnap-platform",
             "torchsnap-app",
@@ -209,6 +210,7 @@ const CRATE_RULES: &[CrateRule] = &[
             "torchsnap-network",
             "torchsnap-gadget-source",
             "torchsnap-caps",
+            "torchsnap-gadget-runtime",
             "torchsnap-core",
             "torchsnap-platform",
             "torchsnap-ui",
@@ -249,6 +251,7 @@ const CRATE_RULES: &[CrateRule] = &[
             "torchsnap-network",
             "torchsnap-gadget-source",
             "torchsnap-caps",
+            "torchsnap-gadget-runtime",
             "torchsnap-core",
             "torchsnap-platform",
             "torchsnap-ui",
@@ -331,6 +334,11 @@ const CRATE_RULES: &[CrateRule] = &[
         name: "torchsnap-caps",
         transitive_bans: CORE_FAMILY_BANS,
         direct_bans: CORE_FAMILY_DIRECT_BANS,
+    },
+    CrateRule {
+        name: "torchsnap-gadget-runtime",
+        transitive_bans: CORE_FAMILY_BANS,
+        direct_bans: &[],
     },
 ];
 

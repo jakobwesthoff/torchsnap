@@ -5,7 +5,7 @@
 //! The trees of the `hostile-ui-gadget` fixture that the host accepts,
 //! drawn on the GPUI test platform: none of them panics the renderer, and
 //! the caps the host holds them to keep the drawn view finite. The wire
-//! trees are the fixture's (`crates/torchsnap-core/tests/fixtures/
+//! trees are the fixture's (`crates/torchsnap-gadget-runtime/tests/fixtures/
 //! hostile-ui-gadget`), written here again since the fixture is a wasm
 //! crate; the tests of the host that load it are `hostile_tests` in
 //! `torchsnap-core`.

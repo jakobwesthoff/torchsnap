@@ -5,8 +5,8 @@
 use std::sync::Mutex;
 
 use super::*;
-use crate::test_support::FakeClock;
 use crate::wasm::runtime::lane::TimerCancel;
+use torchsnap_gadget_runtime::runtime::clock::FakeClock;
 
 type TimerJob = Box<dyn FnOnce() + Send>;
 

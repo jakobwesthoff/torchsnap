@@ -8,7 +8,7 @@
 # native triple, and the two toolchains should not share a
 # lockfile or build directory.
 #
-# WIT test fixtures under `crates/torchsnap-core/tests/fixtures/`
+# WIT test fixtures under `crates/torchsnap-gadget-runtime/tests/fixtures/`
 # intentionally remain outside this workspace: they are
 # standalone crates used to exercise edge cases of the host
 # loader and must be buildable in isolation.

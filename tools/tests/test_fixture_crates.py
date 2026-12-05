@@ -15,7 +15,7 @@ import subprocess
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parent.parent.parent
-FIXTURES = REPO / "crates/torchsnap-core/tests/fixtures"
+FIXTURES = REPO / "crates/torchsnap-gadget-runtime/tests/fixtures"
 MANIFESTS = sorted(FIXTURES.glob("*/Cargo.toml"))
 
 

@@ -9,16 +9,16 @@
 
 use std::path::{Path, PathBuf};
 
-/// The paths under `src/` that belong to the gadget runtime. Of
+/// The paths below `crates/` that belong to the gadget runtime. Of
 /// `gadget_host/` only `mod.rs` counts: its lifecycle and settings
 /// dispatch files hold host code that logs through `log` like the rest
 /// of core.
 const HANDLE_PATHS: &[&str] = &[
-    "wasm",
-    "gadget_loader.rs",
-    "gadget_host/mod.rs",
-    "gadget_source",
-    "caps",
+    "torchsnap-gadget-runtime/src",
+    "torchsnap-core/src/gadget_loader.rs",
+    "torchsnap-core/src/gadget_host/mod.rs",
+    "torchsnap-gadget-source/src",
+    "torchsnap-caps/src",
 ];
 
 fn rust_files(path: &Path, files: &mut Vec<PathBuf>) {
@@ -32,7 +32,7 @@ fn rust_files(path: &Path, files: &mut Vec<PathBuf>) {
 }
 
 fn handle_path_files() -> Vec<PathBuf> {
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut files = Vec::new();
     for path in HANDLE_PATHS {
         rust_files(&src.join(path), &mut files);
