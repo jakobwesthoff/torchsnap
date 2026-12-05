@@ -52,3 +52,7 @@ Found by Fable in the review of 2026-11-29 (simplification).
 - Holds, with one cost the todo misses: none of the 37 fixture manifests under `crates/torchsnap-gadget-runtime/tests/fixtures/` declares `api` (`minimal-gadget` included), so all of them gain the line, plus the `torchsnap-gadget-source` test helpers. Effort is medium for that reason, still mechanical.
 - Leave the 1.0 rules out of `judge` until 1.0, as proposed. Removes the fixtures `old-api-gadget` and `newer-api-gadget`, which also helps 01M8MJKY64.
 - Check the minimal manifests of `torchsnap-gadget-source::test_helpers` and the released-api manifest fixtures: all need the line. Amend ADR 0088.
+
+## Found in the check of 2026-11-29 (verify batch 02)
+
+None of the 37 fixture manifests under `crates/torchsnap-gadget-runtime/tests/fixtures` declares `api`, so requiring it breaks every fixture loaded through the manifest parser, not only the two api fixtures. The gadget-source test fixtures were not checked.

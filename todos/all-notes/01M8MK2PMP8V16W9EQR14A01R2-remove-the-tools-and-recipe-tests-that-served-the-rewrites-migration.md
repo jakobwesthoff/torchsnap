@@ -46,6 +46,10 @@ The tests pair filed the test files of this finding on their own (see Relations)
 - Verdict: refine. Effort: small.
 - Holds, with a conflict the todo misses: `tools/bench-memory-windows` and `tools/png-check` are planned to be extended by the open todo `01M7H1W2BG` (build the GPUI app on Linux), and the release checklist todo on memory names the measurement. Keep those two until that is settled; delete `count-gadget-ui-code` (its number is in the plan since `fcc6a9e46`, so nothing waits) and rename `just/rewrite.just`.
 
+## Found in the check of 2026-11-29 (verify batch 02)
+
+`bench-memory-windows` is the only caller of `png-check`, and the open todo 01M7H1W2BG (build the GPUI app on Linux) plans to extend both tools and `test_png_check.py`; deleting them conflicts with it.
+
 ## Relations
 
 - Relates to: [Remove the tests that only check a removed thing stays removed](01M8MJTA2SAR17T0DH7HM6P6SZ-remove-the-tests-that-only-check-a-removed-thing-stays-removed.md)

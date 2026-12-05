@@ -37,3 +37,7 @@ Small. Check `crates/torchsnap-install` tests, the app's install model and port 
 - Before naming step N9b (same types).
 
 Found by Opus in the review of 2026-11-29 (simplification).
+
+## Found in the check of 2026-11-29 (verify batch 02)
+
+`manifest_on_disk` cannot go: the `PendingChange::Installed` arm of `undo` uses it for `pending.record_install`. Only `restored_version` can. The "undo fails after success" hazard is real: `restored_version(..)?` runs after the files have moved.

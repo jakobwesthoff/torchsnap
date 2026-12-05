@@ -44,3 +44,7 @@ Found by Opus in the review of 2026-11-29 (simplification).
 - Holds. The runtime caller of `argv_matcher::matches` is `torchsnap-caps/src/command.rs:406` (`let Ok(rule) = ... else`); it changes with the matcher.
 - The install review's promise holds: the approved rules do not change, only an ambiguous call is refused. Add the SDK harness check the todo asks for, so authors meet the refusal in their own tests.
 - Depends on the decision of 01M8MKH7DV (the rule shape it matches); do after it. Lets awake go back to readable rules.
+
+## Found in the check of 2026-11-29 (verify batch 02)
+
+The runtime caller of `matches` that has to change too is `crates/torchsnap-caps/src/command.rs:406`.

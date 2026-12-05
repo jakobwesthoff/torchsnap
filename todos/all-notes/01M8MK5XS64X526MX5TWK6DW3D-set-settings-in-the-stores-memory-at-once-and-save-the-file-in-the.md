@@ -111,3 +111,7 @@ Found by Opus in the review of 2026-11-29 (rendering).
 - Verdict: do. Effort: medium, concurrency-sensitive.
 - Holds. Keep `write`'s handling of `Null` as `store.delete` in the new `set`. Keep the echo, quit, failure and Retry tests.
 - Relates to 01M8MK2HFY (same store's change stream); either order works, but not in parallel.
+
+## Found in the check of 2026-11-29 (verify batch 02)
+
+`adapters/settings.rs` `write` maps a `Null` value to `store.delete`; the proposed `set(changes)` must keep that.
