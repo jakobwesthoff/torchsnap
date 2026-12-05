@@ -565,8 +565,7 @@ the recipe needs a Mac with Metal. No window opens and a locked screen
 does not matter.
 The visual tests of both crates sit behind a `visual-tests` feature, so
 `cargo test --workspace` skips them, and the recipe is not part of `just
-fullcycle`. `just check` and `just lint` compile and lint them with the
-feature on.
+fullcycle`. `just lint` compiles and lints them with the feature on.
 
 After you change a component, run `just test-visual-update`, look at the
 changed PNGs and commit them with the change. The recipe also deletes

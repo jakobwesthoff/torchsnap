@@ -87,8 +87,14 @@ coverage-crates: build-gadgets stage-bundled-gadgets
     cargo llvm-cov report --html --output-dir target/coverage/crates
     cargo llvm-cov report --lcov --output-path target/coverage/crates/lcov.info
 
-# Check compilation (Rust + WIT + WASM gadgets)
-check: check-workspace check-wit check-gadgets
+# The root workspace's compile check is `lint-workspace-clippy` in `just
+# lint`: clippy compiles everything `cargo check` does, with the same
+# targets and features, and running both makes each rebuild the
+# workspace crates' metadata after the other. `check-workspace` stays as
+# a recipe of its own for a quick compile without lints.
+
+# Check compilation (WIT + WASM gadgets)
+check: check-wit check-gadgets
 
 # `torchsnap-core` and `torchsnap-platform` have no UI toolkit and no
 # macOS-only code outside `cfg(target_os = "macos")`, so they must
