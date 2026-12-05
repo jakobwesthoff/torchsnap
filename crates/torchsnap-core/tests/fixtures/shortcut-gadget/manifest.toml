@@ -1,0 +1,11 @@
+[gadget]
+id = "shortcut-gadget"
+name = "Shortcut Test Gadget"
+description = "Test-only fixture that records the shortcut presses it receives"
+version = "0.0.0"
+wasm = "shortcut_gadget.wasm"
+icon = "heroicons:beaker"
+
+[shortcuts]
+open-history = { label = "Open History", default = "CmdOrCtrl+Shift+H" }
+refuse = { label = "Refuse", default = "Alt+R" }

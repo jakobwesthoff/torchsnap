@@ -11,8 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A WASM gadget's `[shortcuts]` manifest section registers its global
   shortcuts. The manifest was parsed but the host never registered it.
-  Pressing such a shortcut does nothing yet, as a gadget has no way to
-  receive the press.
+  A press reaches the gadget as the `shortcut_pressed` message with the
+  payload `{"id": "<shortcut id>"}`.
 
 ### Changed
 

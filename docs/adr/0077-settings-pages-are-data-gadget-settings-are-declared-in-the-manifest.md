@@ -179,6 +179,15 @@ older host refuses a gadget that uses a newer item type.
   shows under the row, and so does a gadget error. A call without an
   answer after 10 seconds counts as failed.
 
+### Shortcut presses
+
+A press of a shortcut declared in `[shortcuts]` reaches a WASM gadget
+as `handle-message` with the method `shortcut_pressed` and the payload
+`{"id": "<shortcut id>"}`. Method names that start with `shortcut_`
+are reserved for the host, like `settings_`. The reply is a JSON
+value the host ignores: a press does not return a `PostAction`. A
+gadget error is logged. The WIT interface does not change.
+
 ### Out of the schema
 
 Lists with an action per row, and anything a gadget draws itself. A

@@ -565,6 +565,10 @@ impl WasmGadgetBridge {
     }
 }
 
+/// The message a shortcut press arrives as. Names starting with
+/// `shortcut_` belong to the host, like `settings_`.
+const SHORTCUT_PRESSED_MESSAGE: &str = "shortcut_pressed";
+
 impl Gadget for WasmGadgetBridge {
     fn id(&self) -> &str {
         self.manifest.gadget.id.as_str()
@@ -669,6 +673,24 @@ impl Gadget for WasmGadgetBridge {
                 format!("on_setting_changed({key}) failed: {e:#}"),
             );
         }
+    }
+
+    /// Delivers the press as the host-reserved message
+    /// `shortcut_pressed` with payload `{"id": "<shortcut id>"}`
+    /// (ADR 77). The guest's reply is a JSON value, which carries no
+    /// `PostAction`, so a delivered press always ends in
+    /// `PostAction::Nothing`.
+    fn handle_shortcut(&self, shortcut_id: &str) -> anyhow::Result<PostAction> {
+        let Some(instance) = self.current_instance() else {
+            self.log_dispatched_while_disabled(&format!("handle_shortcut({shortcut_id})"));
+            anyhow::bail!("handle_shortcut() called on disabled gadget");
+        };
+        let payload = serde_json::json!({ "id": shortcut_id }).to_string();
+        instance
+            .handle_message(SHORTCUT_PRESSED_MESSAGE, &payload)
+            .context("invoke guest handle-message")?
+            .map_err(|e| anyhow::anyhow!("gadget error: {e}"))?;
+        Ok(PostAction::Nothing)
     }
 
     fn search_prefixes(&self) -> &[String] {
@@ -1068,14 +1090,49 @@ mod tests {
         );
     }
 
+    /// What the shortcut fixture's guest last received as a
+    /// `shortcut_pressed` message, as `method:payload`.
+    fn last_press_seen_by_guest(bridge: &WasmGadgetBridge) -> serde_json::Value {
+        let sink: Arc<dyn crate::sinks::MessageSink> = Arc::new(|_| Ok(()));
+        Gadget::handle_message(bridge, "last", serde_json::Value::Null, sink)
+            .expect("the fixture answers `last`")
+    }
+
     #[test]
-    fn a_shortcut_press_is_accepted_without_effect() {
+    fn a_shortcut_press_reaches_the_gadget_as_a_shortcut_pressed_message() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let bridge = bridge_with_manifest_extra(TWO_SHORTCUTS, tmp.path());
-        assert!(matches!(
-            Gadget::handle_shortcut(&bridge, "open-history"),
-            Ok(PostAction::Nothing)
-        ));
+        let bridge = test_bridge("shortcut-gadget", tmp.path()).expect("bridge construction");
+        bridge.ensure_instance().expect("instantiate");
+        assert_eq!(last_press_seen_by_guest(&bridge), "none");
+
+        let post_action =
+            Gadget::handle_shortcut(&bridge, "open-history").expect("the press is delivered");
+
+        assert!(matches!(post_action, PostAction::Nothing));
+        assert_eq!(
+            last_press_seen_by_guest(&bridge),
+            r#"shortcut_pressed:{"id":"open-history"}"#
+        );
+    }
+
+    #[test]
+    fn a_gadget_error_on_a_press_is_returned() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = test_bridge("shortcut-gadget", tmp.path()).expect("bridge construction");
+        bridge.ensure_instance().expect("instantiate");
+
+        let error = Gadget::handle_shortcut(&bridge, "refuse")
+            .expect_err("the guest refuses this shortcut");
+
+        assert!(format!("{error:#}").contains("refused"), "{error:#}");
+    }
+
+    #[test]
+    fn a_press_on_a_disabled_gadget_is_an_error() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = test_bridge("shortcut-gadget", tmp.path()).expect("bridge construction");
+
+        assert!(Gadget::handle_shortcut(&bridge, "open-history").is_err());
     }
 
     #[test]
