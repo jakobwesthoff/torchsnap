@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The General page: launch at login, the launcher shortcut, updates, the
+//! The General page: launch at login, Show in Dock, the launcher shortcut, updates, the
 //! About section with the acknowledgements, and below them the emblem, which links to
 //! torchsnap.app, with the build line.
 //!
@@ -25,7 +25,9 @@ use gpui::{
     Subscription, Window, div, px,
 };
 use torchsnap_core::control::host::BuildInfo;
-use torchsnap_core::settings::keys::{GlobalShortcut, SettingKey as _, UpdatesAutomaticChecks};
+use torchsnap_core::settings::keys::{
+    GlobalShortcut, SettingKey as _, ShowInDock, UpdatesAutomaticChecks,
+};
 use torchsnap_platform::{MainThreadPlatform, ResourceName, Resources};
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::button::{Button, ButtonVariant};
@@ -57,6 +59,10 @@ const ACKNOWLEDGEMENTS_DESCRIPTION: &str = "The licences of the software Torchsn
 /// The name of the Open button for assistive technology: the row's label
 /// and description are not part of the button.
 const ACKNOWLEDGEMENTS_OPEN: &str = "Open acknowledgements";
+
+/// Under the Show in Dock switch.
+const DOCK_DESCRIPTION: &str = "Keeps the Torchsnap icon in the Dock and the app switcher, \
+                                and shows a menu bar.";
 
 /// Under the automatic-checks switch.
 const PRIVACY: &str = "Once a day, Torchsnap asks torchsnap.app for the newest version. \
@@ -296,9 +302,31 @@ impl Render for General {
             ))
             .disabled(!ready)
             .on_label_click(move |_, cx| toggle_login(!launch, cx));
+        // The Dock icon follows the key at once (`dock.rs` observes the
+        // settings model), so the page only writes it.
+        let in_dock = settings.read(cx).get::<ShowInDock>();
+        let write_in_dock = {
+            let settings = settings.clone();
+            move |enabled: bool, cx: &mut App| {
+                settings.update(cx, |settings, cx| {
+                    settings.set::<ShowInDock>(enabled, cx);
+                });
+            }
+        };
+        let dock_row = Row::new("general-dock-row", "Show in Dock")
+            .description(DOCK_DESCRIPTION)
+            .control(selectable(
+                "general-show-in-dock",
+                Switch::new("general-dock-switch", in_dock, "Show in Dock").on_change({
+                    let write = write_in_dock.clone();
+                    move |enabled, _, cx| write(*enabled, cx)
+                }),
+            ))
+            .on_label_click(move |_, cx| write_in_dock(!in_dock, cx));
         let startup = Section::new("general-startup")
             .title("Startup")
             .child(login_row)
+            .child(dock_row)
             .children(self.login_error(cx).map(|error| {
                 login_error_line(&error)
                     .debug_selector(|| "general-launch-error".to_owned())
@@ -776,6 +804,42 @@ mod tests {
         );
     }
 
+    #[gpui::test]
+    fn show_in_dock_is_off_until_the_user_asks(cx: &mut TestAppContext) {
+        let (rig, cx) = rig(Fake::new(), &[], cx);
+        cx.run_until_parked();
+
+        click(cx, "general-show-in-dock");
+        settle(cx);
+
+        assert_eq!(rig.settings.stored("showInDock"), Some(json!(true)));
+    }
+
+    #[gpui::test]
+    fn show_in_dock_turns_off_by_a_stored_true(cx: &mut TestAppContext) {
+        let (rig, cx) = rig(Fake::new(), &[("showInDock", json!(true))], cx);
+        cx.run_until_parked();
+
+        click(cx, "general-show-in-dock");
+        settle(cx);
+
+        assert_eq!(rig.settings.stored("showInDock"), Some(json!(false)));
+    }
+
+    #[gpui::test]
+    fn the_dock_switch_sits_under_launch_at_login(cx: &mut TestAppContext) {
+        let (_rig, cx) = rig(Fake::new(), &[], cx);
+        cx.run_until_parked();
+
+        let login = cx
+            .debug_bounds("general-launch-at-login")
+            .expect("the login switch");
+        let dock = cx
+            .debug_bounds("general-show-in-dock")
+            .expect("the dock switch");
+        assert!(login.bottom() <= dock.top());
+    }
+
     // =========================================================
     // Actions and footer
     // =========================================================
@@ -1011,9 +1075,9 @@ mod tests {
         let mut backward = tab_order(cx, false);
         backward.reverse();
 
-        // Launch at login, the shortcut recorder, automatic checks, Show
-        // Welcome, Check for Updates, the emblem link.
-        assert_eq!(forward.len(), 6);
+        // Launch at login, Show in Dock, the shortcut recorder, automatic
+        // checks, Show Welcome, Check for Updates, the emblem link.
+        assert_eq!(forward.len(), 7);
         assert_eq!(forward, backward);
     }
 
@@ -1031,9 +1095,9 @@ mod tests {
                 page.emblem.read(cx).focus_handle().clone(),
             )
         });
-        assert_eq!(order.len(), 7);
-        assert_eq!(order[5], open, "Open follows Check for Updates");
-        assert_eq!(order[6], emblem, "the emblem comes last");
+        assert_eq!(order.len(), 8);
+        assert_eq!(order[6], open, "Open follows Check for Updates");
+        assert_eq!(order[7], emblem, "the emblem comes last");
     }
 
     #[gpui::test]
@@ -1061,7 +1125,7 @@ mod tests {
         let (rig, cx) = rig(Fake::new(), &[], cx);
         cx.run_until_parked();
         rig.change(true, cx);
-        assert_eq!(tab_order(cx, true).len(), 5);
+        assert_eq!(tab_order(cx, true).len(), 6);
     }
 
     #[gpui::test]

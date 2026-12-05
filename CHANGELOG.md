@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Settings > General has a "Show in Dock" switch, off by default. On,
+  Torchsnap is a regular app with a Dock icon, a Cmd+Tab entry and a menu
+  bar (Torchsnap, Launcher, Edit and Window menus, with About, Settings,
+  Check for Updates, Hide and Quit). It applies at once, without a restart. The Dock icon's menu offers
+  Open Launcher, Settings and, while the developer console is on, Developer
+  Tools. With no Torchsnap window open, a click on the Dock icon shows the
+  launcher.
 - Error and warning rows of the developer console can carry a stack: a
   chip named `stack` after the row's fields marks it. The row's copy
   button and the `c` key copy the line followed by the stack, and "Copy

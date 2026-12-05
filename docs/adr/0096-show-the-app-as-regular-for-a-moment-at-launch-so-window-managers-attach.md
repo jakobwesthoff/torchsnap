@@ -31,12 +31,26 @@ windows.
 
 ## Decision
 
-The app stays Accessory: no Dock icon and no Cmd+Tab entry. During
-startup it shows itself as a Regular app for a moment and then returns
-to Accessory, so window managers that observe only Regular apps attach to
-it. `NativeWindow::set_regular_activation` switches the policy, and the
-platform step of the start order turns Regular on and, 100 ms later,
-Accessory off again.
+By default the app stays Accessory: no Dock icon and no Cmd+Tab entry.
+During startup it shows itself as a Regular app for a moment and then
+returns to Accessory, so window managers that observe only Regular apps
+attach to it. `NativeWindow::set_regular_activation` switches the policy,
+and the platform step of the start order turns Regular on and, 100 ms
+later, ends the phase in the state `dock::shown` holds.
+
+The `showInDock` setting (off by default, "Show in Dock" on the General
+page) makes the app a Regular app. It applies at once: switching it on
+sets Regular and activates the app, switching it off sets Accessory.
+With it on at start, `dock::init` keeps the app Regular after the phase.
+With it off at start, `dock::init` makes no call, so the 100 ms phase is
+not cut short.
+
+A Regular app has a menu bar and a Dock menu, both set by `dock.rs`
+(Torchsnap, Launcher, Edit and Window menus; Open Launcher, Settings and,
+while the developer console is on, Developer Tools in the Dock menu). An
+Accessory app has no menu bar. A click on the Dock icon shows the
+launcher; AppKit reports that click only while no Torchsnap window is
+open.
 
 ## Consequences
 
