@@ -559,6 +559,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A gadget built for a newer gadget API or level gets "<Gadget> needs a
+  newer version of Torchsnap. Update Torchsnap." in Settings and in the
+  install review even when its manifest uses something this version does
+  not know, such as a new kind of argument rule or schedule. Before, it
+  failed to load with a manifest error. Of such a manifest Torchsnap reads
+  only the `[gadget]` table.
 - A result action that answers with more than one `show-message`, or
   with a message beside a dismiss or a view request, writes one warning
   with the count to the gadget's console. Before, each such message
