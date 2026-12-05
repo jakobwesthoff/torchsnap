@@ -199,6 +199,7 @@ mod tests {
         let req = CapRequest::Http {
             permissions: HttpPermissions {
                 origins: vec!["https://example.com".into()],
+                local_network: vec![],
             },
         };
         match req {

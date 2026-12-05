@@ -47,6 +47,11 @@ pub enum Permission {
     HttpOrigin {
         origin: String,
     },
+    /// An origin whose name may resolve to an address on the local
+    /// network (`local-network`). Also listed as an `HttpOrigin`.
+    HttpLocalNetwork {
+        origin: String,
+    },
     OpenerOpenPath,
     OpenerScheme {
         scheme: String,
@@ -170,6 +175,11 @@ fn declared_permissions(declared: Option<&PermissionsDef>) -> Vec<Permission> {
                 origin: origin.clone(),
             });
         }
+        for origin in http.local_network.iter().flatten() {
+            permissions.push(Permission::HttpLocalNetwork {
+                origin: origin.clone(),
+            });
+        }
     }
     if let Some(opener) = &declared.opener {
         if opener.open_path {
@@ -218,6 +228,9 @@ pub fn severity(permission: &Permission) -> Severity {
     match permission {
         Permission::Command { .. } | Permission::OpenerOpenPath => Severity::Warning,
         Permission::HttpOrigin { origin } if origin == "*" => Severity::Warning,
+        // Whoever controls the name's DNS can point it at any device on
+        // the local network.
+        Permission::HttpLocalNetwork { .. } => Severity::Warning,
         Permission::HttpOrigin { .. }
         | Permission::OpenerScheme { .. }
         | Permission::OpenerRevealPath
@@ -453,6 +466,35 @@ mod tests {
         let (items, removed) = permission_items(&manifest("1.0.0", ""), None);
         assert!(items.is_empty());
         assert!(removed.is_empty());
+    }
+
+    #[test]
+    fn a_local_network_origin_is_its_own_warning_item() {
+        let (items, _) = permission_items(
+            &manifest(
+                "1.0.0",
+                r#"
+                [permissions.http]
+                origins = ["http://nas.lan:8123"]
+                local-network = ["http://nas.lan:8123"]
+                "#,
+            ),
+            None,
+        );
+
+        let local = Permission::HttpLocalNetwork {
+            origin: "http://nas.lan:8123".to_string(),
+        };
+        assert_eq!(
+            kinds(&items),
+            vec![
+                &Permission::HttpOrigin {
+                    origin: "http://nas.lan:8123".to_string()
+                },
+                &local,
+            ]
+        );
+        assert_eq!(severity(&local), Severity::Warning);
     }
 
     #[test]

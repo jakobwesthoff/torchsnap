@@ -109,28 +109,41 @@ pub(crate) fn system_lookup() -> Lookup {
     })
 }
 
-/// A reqwest resolver that returns only the public addresses of a name.
+/// A reqwest resolver that returns only the public addresses of a name,
+/// apart from the names a grant puts on the local network.
 pub(crate) struct GuardedResolver {
     /// The grant names `localhost`, so it resolves to the loopback
     /// addresses.
     localhost: bool,
+    /// Names whose answers are handed out whole, private addresses too.
+    local_names: Arc<[String]>,
     lookup: Lookup,
 }
 
 impl GuardedResolver {
-    pub(crate) fn new(localhost: bool, lookup: Lookup) -> Self {
-        Self { localhost, lookup }
+    pub(crate) fn new(localhost: bool, local_names: Vec<String>, lookup: Lookup) -> Self {
+        Self {
+            localhost,
+            local_names: local_names.into(),
+            lookup,
+        }
     }
 }
 
 /// The addresses of `host` the connector may use.
 ///
 /// `localhost` always means the loopback addresses and never goes to DNS;
-/// it resolves only when the grant names it. Any other name keeps the
-/// public addresses of its answer. A refusal is the error itself, not
-/// wrapped: a wrapping `io::Error` would hide it from a search through the
-/// sources.
-async fn vetted(host: String, localhost: bool, lookup: Lookup) -> Result<Vec<IpAddr>, Cause> {
+/// it resolves only when the grant names it. A `local_name` (a name the
+/// grant puts on the local network) keeps its whole answer. Any other
+/// name keeps the public addresses of its answer. A refusal is the error
+/// itself, not wrapped: a wrapping `io::Error` would hide it from a search
+/// through the sources.
+async fn vetted(
+    host: String,
+    localhost: bool,
+    local_name: bool,
+    lookup: Lookup,
+) -> Result<Vec<IpAddr>, Cause> {
     if host == "localhost" {
         return if localhost {
             Ok(vec![Ipv4Addr::LOCALHOST.into(), Ipv6Addr::LOCALHOST.into()])
@@ -146,6 +159,9 @@ async fn vetted(host: String, localhost: bool, lookup: Lookup) -> Result<Vec<IpA
     let Some(&first) = answers.first() else {
         return Err(format!("no addresses for {host}").into());
     };
+    if local_name {
+        return Ok(answers);
+    }
     let public: Vec<IpAddr> = answers
         .into_iter()
         .filter(|address| !is_private(*address))
@@ -163,9 +179,10 @@ impl reqwest::dns::Resolve for GuardedResolver {
     fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
         let host = name.as_str().to_owned();
         let localhost = self.localhost;
+        let local_name = self.local_names.contains(&host);
         let lookup = Arc::clone(&self.lookup);
         Box::pin(async move {
-            let addresses = vetted(host, localhost, lookup).await?;
+            let addresses = vetted(host, localhost, local_name, lookup).await?;
             // Port 0: the connector puts in the URL's port.
             let addresses: reqwest::dns::Addrs = Box::new(
                 addresses
@@ -276,7 +293,7 @@ mod tests {
         let (lookup, _) =
             fake_lookup(&["10.0.0.1", "93.184.216.34", "::1", "2606:4700:4700::1111"]);
 
-        let addresses = vetted("mixed.test".into(), false, lookup)
+        let addresses = vetted("mixed.test".into(), false, false, lookup)
             .await
             .expect("public addresses remain");
 
@@ -290,7 +307,7 @@ mod tests {
     async fn an_all_private_answer_is_refused_naming_the_first_address() {
         let (lookup, _) = fake_lookup(&["192.168.1.1", "127.0.0.1"]);
 
-        let error = vetted("rebind.test".into(), false, lookup)
+        let error = vetted("rebind.test".into(), false, false, lookup)
             .await
             .expect_err("no public address remains");
 
@@ -306,15 +323,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_local_network_name_keeps_its_private_answers() {
+        use reqwest::dns::Resolve;
+
+        let (lookup, _) = fake_lookup(&["192.168.1.20", "100.101.102.103"]);
+        let resolver = GuardedResolver::new(false, vec!["nas.lan".into()], lookup);
+
+        let local: Vec<SocketAddr> = resolver
+            .resolve("nas.lan".parse().expect("a valid name"))
+            .await
+            .expect("a local name resolves privately")
+            .collect();
+        assert_eq!(
+            local,
+            vec![
+                SocketAddr::new(ip("192.168.1.20"), 0),
+                SocketAddr::new(ip("100.101.102.103"), 0)
+            ]
+        );
+
+        let other = resolver
+            .resolve("other.lan".parse().expect("a valid name"))
+            .await;
+        assert!(other.is_err(), "another name is still filtered");
+    }
+
+    #[tokio::test]
     async fn localhost_never_reaches_the_lookup() {
         let (lookup, calls) = fake_lookup(&["93.184.216.34"]);
 
-        let granted = vetted("localhost".into(), true, Arc::clone(&lookup))
+        let granted = vetted("localhost".into(), true, false, Arc::clone(&lookup))
             .await
             .expect("a granted localhost resolves");
         assert_eq!(granted, vec![ip("127.0.0.1"), ip("::1")]);
 
-        let error = vetted("localhost".into(), false, lookup)
+        let error = vetted("localhost".into(), false, false, lookup)
             .await
             .expect_err("localhost without the grant is refused");
         assert!(
@@ -329,7 +372,7 @@ mod tests {
     async fn an_empty_answer_is_an_error() {
         let (lookup, _) = fake_lookup(&[]);
 
-        let error = vetted("empty.test".into(), false, lookup)
+        let error = vetted("empty.test".into(), false, false, lookup)
             .await
             .expect_err("no address at all");
 
@@ -342,7 +385,7 @@ mod tests {
             Box::pin(async { Err(io::Error::other("failed to lookup address information")) })
         });
 
-        let error = vetted("broken.test".into(), false, lookup)
+        let error = vetted("broken.test".into(), false, false, lookup)
             .await
             .expect_err("the lookup failed");
 
@@ -354,7 +397,7 @@ mod tests {
         use reqwest::dns::Resolve;
 
         let (lookup, _) = fake_lookup(&["93.184.216.34"]);
-        let resolver = GuardedResolver::new(false, lookup);
+        let resolver = GuardedResolver::new(false, Vec::new(), lookup);
 
         let addresses: Vec<SocketAddr> = resolver
             .resolve("public.test".parse().expect("a valid name"))

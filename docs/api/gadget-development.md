@@ -1906,6 +1906,39 @@ form. HTTP status codes (`4xx`, `5xx`) are **not errors**:
 `InvalidUrl`, `Other`, `PermissionDenied`), which arrive as
 `RequestError::Failed`.
 
+Only `http` and `https` URLs with a host are allowed, also under `"*"`.
+Torchsnap follows a redirect only to an origin the list grants; a
+redirect elsewhere fails with `PermissionDenied` naming that origin.
+
+A request never reaches a private address (loopback, `10.0.0.0/8`,
+`172.16.0.0/12`, `192.168.0.0/16`, link-local with `169.254.169.254`,
+the shared range `100.64.0.0/10`, their IPv6 counterparts), also under
+`"*"` and also when a listed name resolves to one. The check holds for
+the address Torchsnap connects to. Two ways open a private address:
+
+- An origin that names `localhost` or the IP literal, such as
+  `http://localhost:9993`, reaches exactly that address and port.
+  `localhost` means `127.0.0.1` and `::1` without asking DNS.
+- `local-network` lists origins whose names may resolve to private
+  addresses, for a service found by name (a NAS, a tailnet name):
+
+  ```toml
+  [permissions.http]
+  origins = ["http://nas.lan:8123"]
+  local-network = ["http://nas.lan:8123"]
+  ```
+
+  Each entry must also be in `origins`, and `"*"` is not allowed there.
+  The install review shows each as "on your local network". The name's
+  DNS decides where the request goes, so whoever controls that DNS can
+  point it at any device on the network.
+
+A redirect from a public server never leads into a private destination,
+with or without these grants. A private destination in the request's own
+URL is refused when it starts (`RequestError::Rejected`); one reached by
+a redirect or a DNS answer fails with `PermissionDenied`. Gadget requests
+ignore the proxy environment variables.
+
 A request without `timeout_ms` gets 10 seconds. A response is capped at
 16 MiB; `max_body_size` can lower the cap, never raise it, and a longer
 body is an `HttpError`.

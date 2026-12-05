@@ -18,6 +18,8 @@
 // checked by `check_hop`; a name is resolved by the
 // `GuardedResolver`, which hands the connector only public
 // addresses, so the check holds for the address connected to.
+// The names of `local-network` origins keep their private
+// answers; the user accepted at install that their DNS decides.
 //
 // Two clients are maintained: a default one and a lazily
 // initialized insecure-TLS variant for `insecure_tls`
@@ -178,6 +180,9 @@ impl HttpCapError {
 /// Permission configuration for constructing an `HttpCap`.
 pub struct HttpPermissions {
     pub origins: Vec<String>,
+    /// The origins whose names may resolve to private addresses
+    /// (`local-network` in the manifest); each is also in `origins`.
+    pub local_network: Vec<String>,
 }
 
 // =========================================================
@@ -194,6 +199,12 @@ struct Grant {
     any_origin: bool,
     /// The private destinations entries other than `"*"` name literally.
     private: Vec<PrivateGrant>,
+    /// The `local-network` entries: origins whose names may resolve to
+    /// private addresses.
+    local_origins: Vec<String>,
+    /// The host names of `local_origins`, which the resolver lets resolve
+    /// to private addresses.
+    local_names: Vec<String>,
     /// Whether private destinations are checked at all; `false` only for
     /// tests that serve on loopback under `"*"`.
     check_addresses: bool,
@@ -250,7 +261,7 @@ impl From<Refusal> for HttpCapError {
 }
 
 impl Grant {
-    fn new(origins: Vec<String>, check_addresses: bool) -> Self {
+    fn new(origins: Vec<String>, local_origins: Vec<String>, check_addresses: bool) -> Self {
         let any_origin = origins.iter().any(|origin| origin == "*");
         let private = origins
             .iter()
@@ -263,10 +274,20 @@ impl Grant {
                 })
             })
             .collect();
+        let local_names = local_origins
+            .iter()
+            .filter_map(|origin| Url::parse(origin).ok())
+            .filter_map(|url| match url.host() {
+                Some(Host::Domain(name)) if name != "localhost" => Some(name.to_owned()),
+                _ => None,
+            })
+            .collect();
         Self {
             origins,
             any_origin,
             private,
+            local_origins,
+            local_names,
             check_addresses,
         }
     }
@@ -295,9 +316,11 @@ impl Grant {
     }
 
     /// A private destination is reached only when an entry names it for
-    /// this scheme and port, and a redirect leads there only from another
-    /// private destination, so a server on the internet cannot steer a
-    /// request into a local service.
+    /// this scheme and port, and a redirect leads there only from the
+    /// local side, so a server on the internet cannot steer a request
+    /// into a local service. A `local-network` name counts as a private
+    /// destination: the resolver lets it resolve privately on any port,
+    /// so only its listed origins may reach it.
     fn check_private(
         &self,
         url: &Url,
@@ -307,24 +330,38 @@ impl Grant {
         if !self.check_addresses {
             return Ok(());
         }
-        let Some(host) = private_host(url) else {
+        let granted = if let Some(host) = private_host(url) {
+            url.port_or_known_default().is_some_and(|port| {
+                self.private.contains(&PrivateGrant {
+                    scheme: url.scheme().to_owned(),
+                    host,
+                    port,
+                })
+            })
+        } else if url
+            .host_str()
+            .is_some_and(|name| self.local_names.iter().any(|local| local == name))
+        {
+            self.local_origins.contains(&origin)
+        } else {
             return Ok(());
         };
-        let named = url.port_or_known_default().is_some_and(|port| {
-            self.private.contains(&PrivateGrant {
-                scheme: url.scheme().to_owned(),
-                host,
-                port,
-            })
-        });
-        // A hop from a name is a hop from a public destination: a name
-        // never resolves to a private address here.
-        let from_private = answered_by.is_none_or(|previous| private_host(previous).is_some());
-        if named && from_private {
+        let from_local_side = answered_by.is_none_or(|previous| self.is_local_side(previous));
+        if granted && from_local_side {
             Ok(())
         } else {
             Err(Refusal::PrivateHost { origin })
         }
+    }
+
+    /// Whether a hop at `url` was on the local side: a private literal,
+    /// `localhost`, or a `local-network` origin. Any other name is a public
+    /// destination, as it never resolves to a private address here.
+    fn is_local_side(&self, url: &Url) -> bool {
+        private_host(url).is_some()
+            || self
+                .local_origins
+                .contains(&url.origin().ascii_serialization())
     }
 }
 
@@ -391,6 +428,7 @@ fn build_client(settings: &ClientSettings, accept_invalid_certs: bool) -> anyhow
     if settings.grant.check_addresses {
         builder = builder.guarded_resolver(GuardedResolver::new(
             settings.grant.lists_localhost(),
+            settings.grant.local_names.clone(),
             Arc::clone(&settings.lookup),
         ));
     }
@@ -405,7 +443,19 @@ fn build_insecure_client(settings: &ClientSettings) -> anyhow::Result<Http> {
 impl HttpCap {
     pub fn new(origins: Vec<String>) -> Self {
         Self::from_settings(ClientSettings {
-            grant: Arc::new(Grant::new(origins, true)),
+            grant: Arc::new(Grant::new(origins, Vec::new(), true)),
+            lookup: system_lookup(),
+        })
+    }
+
+    /// The cap for a gadget's `[permissions.http]`.
+    pub fn from_permissions(permissions: &HttpPermissions) -> Self {
+        Self::from_settings(ClientSettings {
+            grant: Arc::new(Grant::new(
+                permissions.origins.clone(),
+                permissions.local_network.clone(),
+                true,
+            )),
             lookup: system_lookup(),
         })
     }
@@ -427,7 +477,21 @@ impl HttpCap {
     #[cfg(test)]
     fn with_lookup(origins: Vec<String>, lookup: Lookup) -> Self {
         Self::from_settings(ClientSettings {
-            grant: Arc::new(Grant::new(origins, true)),
+            grant: Arc::new(Grant::new(origins, Vec::new(), true)),
+            lookup,
+        })
+    }
+
+    /// A cap with `local_network` entries that looks names up with
+    /// `lookup`.
+    #[cfg(test)]
+    fn with_local_network(
+        origins: Vec<String>,
+        local_network: Vec<String>,
+        lookup: Lookup,
+    ) -> Self {
+        Self::from_settings(ClientSettings {
+            grant: Arc::new(Grant::new(origins, local_network, true)),
             lookup,
         })
     }
@@ -438,7 +502,7 @@ impl HttpCap {
     #[cfg(test)]
     pub(crate) fn open_to_private_addresses(origins: Vec<String>) -> Self {
         Self::from_settings(ClientSettings {
-            grant: Arc::new(Grant::new(origins, false)),
+            grant: Arc::new(Grant::new(origins, Vec::new(), false)),
             lookup: system_lookup(),
         })
     }
@@ -572,7 +636,7 @@ mod tests {
     /// it, then check it against the grant.
     fn check_origin(allowed: &[String], url: &str) -> Result<(), HttpCapError> {
         let url = Url::parse(url).map_err(HttpCapError::InvalidUrl)?;
-        Ok(Grant::new(allowed.to_vec(), true).check_hop(&url, None)?)
+        Ok(Grant::new(allowed.to_vec(), Vec::new(), true).check_hop(&url, None)?)
     }
 
     // ─── Origin checking ─────────────────────────────────────
@@ -694,6 +758,7 @@ mod tests {
     fn http_permissions_stores_origins() {
         let perms = HttpPermissions {
             origins: vec!["https://example.com".into(), "https://other.com".into()],
+            local_network: vec![],
         };
         assert_eq!(perms.origins.len(), 2);
         assert_eq!(perms.origins[0], "https://example.com");
@@ -701,7 +766,10 @@ mod tests {
 
     #[test]
     fn http_permissions_empty_origins() {
-        let perms = HttpPermissions { origins: vec![] };
+        let perms = HttpPermissions {
+            origins: vec![],
+            local_network: vec![],
+        };
         assert!(perms.origins.is_empty());
     }
 
@@ -709,6 +777,7 @@ mod tests {
     fn http_permissions_wildcard_origin() {
         let perms = HttpPermissions {
             origins: vec!["*".into()],
+            local_network: vec![],
         };
         assert_eq!(perms.origins[0], "*");
     }
@@ -1512,7 +1581,7 @@ mod tests {
             ),
         ];
         for (entries, next, answered_by) in permitted {
-            let grant = Grant::new(origins(entries), true);
+            let grant = Grant::new(origins(entries), Vec::new(), true);
             let previous = answered_by.map(url);
             assert!(
                 grant.check_hop(&url(next), previous.as_ref()).is_ok(),
@@ -1533,7 +1602,7 @@ mod tests {
             ),
         ];
         for (entries, next, answered_by) in refused {
-            let grant = Grant::new(origins(entries), true);
+            let grant = Grant::new(origins(entries), Vec::new(), true);
             let previous = answered_by.map(url);
             assert!(
                 matches!(
@@ -1547,7 +1616,11 @@ mod tests {
 
     #[test]
     fn the_redirect_check_of_a_cap_refuses_a_public_hop_into_a_listed_private_one() {
-        let grant = Arc::new(Grant::new(origins(&["*", "http://127.0.0.1:9"]), true));
+        let grant = Arc::new(Grant::new(
+            origins(&["*", "http://127.0.0.1:9"]),
+            Vec::new(),
+            true,
+        ));
         let check = hop_check(&grant);
 
         let refusal = check(
@@ -1944,6 +2017,123 @@ mod tests {
         let proxied = std::iter::from_fn(|| proxy.accept().ok()).count();
         assert_eq!(proxied, 0, "the gadget request went through the proxy");
         assert!(status.success(), "the child test failed: {status}");
+    }
+
+    // ─── The local-network grant ─────────────────────────────
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_local_network_name_that_resolves_private_is_reached() {
+        let server = httpmock::MockServer::start();
+        let target = page(&server, "/x");
+        let nas = format!("http://nas.test:{}", server.port());
+        let (lookup, _) = lookup_to("127.0.0.1");
+        let cap = HttpCap::with_local_network(vec![nas.clone()], vec![nas.clone()], lookup);
+
+        let response = cap
+            .fetch(get(format!("{nas}/x"), None))
+            .expect("the local name reaches its private address");
+
+        assert_eq!(response.status, 200);
+        assert_eq!(target.calls(), 1);
+    }
+
+    #[test]
+    fn a_local_network_host_on_another_origin_is_refused_at_start() {
+        let (lookup, _) = lookup_to("127.0.0.1");
+        let cap = HttpCap::with_local_network(
+            origins(&["*", "http://nas.test:8123"]),
+            origins(&["http://nas.test:8123"]),
+            lookup,
+        );
+
+        for request_url in ["http://nas.test:9000/", "https://nas.test:8123/"] {
+            assert!(
+                matches!(
+                    start_error(&cap, request_url),
+                    HttpCapError::PrivateAddress(_)
+                ),
+                "{request_url}"
+            );
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_wildcard_with_the_grant_opens_no_unlisted_name() {
+        let server = httpmock::MockServer::start();
+        let target = page(&server, "/x");
+        let (lookup, _) = lookup_to("127.0.0.1");
+        let cap = HttpCap::with_local_network(
+            origins(&["*", "http://nas.test:8123"]),
+            origins(&["http://nas.test:8123"]),
+            lookup,
+        );
+
+        let result = cap.fetch(get(format!("http://other.test:{}/x", server.port()), None));
+
+        assert!(
+            matches!(result, Err(HttpCapError::PrivateAddress(_))),
+            "{result:?}"
+        );
+        assert_eq!(
+            target.calls(),
+            0,
+            "the unlisted name reached a private address"
+        );
+    }
+
+    #[test]
+    fn check_hop_with_the_local_network_grant() {
+        let grant = Grant::new(
+            origins(&[
+                "https://api.example.com",
+                "http://nas.test:8123",
+                "http://hass.test:8123",
+            ]),
+            origins(&["http://nas.test:8123", "http://hass.test:8123"]),
+            true,
+        );
+        let permitted = [
+            ("http://nas.test:8123/", None),
+            ("http://nas.test:8123/", Some("http://hass.test:8123/")),
+            ("http://nas.test:8123/", Some("http://192.168.1.5/")),
+            ("https://api.example.com/x", Some("http://nas.test:8123/")),
+        ];
+        for (next, answered_by) in permitted {
+            let previous = answered_by.map(url);
+            assert!(
+                grant.check_hop(&url(next), previous.as_ref()).is_ok(),
+                "{next} from {answered_by:?} must pass"
+            );
+        }
+
+        let previous = url("https://api.example.com/");
+        assert!(
+            matches!(
+                grant.check_hop(&url("http://nas.test:8123/"), Some(&previous)),
+                Err(Refusal::PrivateHost { .. })
+            ),
+            "a public server may not lead into a local-network origin"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_redirect_between_local_network_origins_is_followed() {
+        let a = httpmock::MockServer::start();
+        let b = httpmock::MockServer::start();
+        let nas = format!("http://nas.test:{}", a.port());
+        let hass = format!("http://hass.test:{}", b.port());
+        let _hop = redirect(&a, "/start", &format!("{hass}/x"));
+        let target = page(&b, "/x");
+        let (lookup, _) = lookup_to("127.0.0.1");
+        let local = vec![nas.clone(), hass];
+        let cap = HttpCap::with_local_network(local.clone(), local, lookup);
+
+        let response = cap
+            .fetch(get(format!("{nas}/start"), None))
+            .expect("both hops are on the local network");
+
+        assert_eq!(response.status, 200);
+        assert_eq!(target.calls(), 1);
     }
 
     #[test]

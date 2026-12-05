@@ -346,6 +346,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gadget workspaces, private items included, with warnings denied
   (`just lint-workspace-docs`, `just lint-gadgets-docs`), so a broken doc
   link fails the gate.
+- A gadget can list origins under `[permissions.http] local-network`, such
+  as `http://nas.lan:8123`; their names may then resolve to addresses on
+  the local network (a NAS, a `.local` name, a tailnet name). Each entry
+  must also be in `origins`. The install review and the gadget's card
+  show each as "on your local network", marked as a warning.
 
 ### Changed
 
@@ -1138,8 +1143,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `http://localhost:9993`, still reaches exactly that address and port,
   but not through a redirect from a public address. A name whose DNS
   answer is such an address (a Tailscale MagicDNS name, a name on a
-  company's internal DNS, `nas.local`) is refused. A refusal reaches the
-  gadget as `permission-denied`.
+  company's internal DNS, `nas.local`) is refused unless the manifest
+  lists its origin under `local-network`. A refusal reaches the gadget as
+  `permission-denied`.
 
 ## [0.16.0] - 2026-11-06
 

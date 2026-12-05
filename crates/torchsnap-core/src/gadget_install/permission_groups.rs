@@ -244,6 +244,11 @@ fn describe(item: &PermissionItem) -> Described<'_> {
             let text = if origin == "*" { "any website" } else { origin };
             (GroupId::Network, plain(item, text), None)
         }
+        Permission::HttpLocalNetwork { origin } => (
+            GroupId::Network,
+            plain(item, format!("{origin} on your local network")),
+            None,
+        ),
         Permission::OpenerOpenPath => (GroupId::Files, plain(item, "open files and folders"), None),
         Permission::OpenerRevealPath => (
             GroupId::Files,
@@ -500,6 +505,24 @@ mod tests {
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0].id, GroupId::Clipboard);
         assert!(group_permissions(&[], &[], Platform::MacOs).is_empty());
+    }
+
+    #[test]
+    fn a_local_network_origin_reads_as_on_the_local_network() {
+        let groups = group_permissions(
+            &[warning(Permission::HttpLocalNetwork {
+                origin: "http://nas.lan:8123".to_string(),
+            })],
+            &[],
+            Platform::MacOs,
+        );
+
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].id, GroupId::Network);
+        assert_eq!(
+            groups[0].entries[0].text,
+            "http://nas.lan:8123 on your local network"
+        );
     }
 
     #[test]

@@ -1228,7 +1228,7 @@ impl GadgetHost {
                     )));
                 }
                 CapRequest::Http { permissions } => {
-                    caps.http = Some(Arc::new(HttpCap::new(permissions.origins.clone())));
+                    caps.http = Some(Arc::new(HttpCap::from_permissions(permissions)));
                 }
                 CapRequest::Filesystem { permissions } => {
                     let paths = gadget_paths

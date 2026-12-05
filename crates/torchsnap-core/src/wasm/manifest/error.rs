@@ -337,6 +337,21 @@ pub enum PermissionError {
          its whole host, so write only scheme, host and port"
     )]
     OriginWithPath { origin: String },
+    #[error(
+        "`[permissions.http]` declared with an empty `local-network` list; list the origins \
+         whose names may resolve to the local network, or remove the key"
+    )]
+    EmptyLocalNetwork,
+    #[error(
+        "`[permissions.http]` `local-network` cannot hold `\"*\"`; list each origin on the local \
+         network"
+    )]
+    LocalNetworkWildcard,
+    #[error(
+        "`[permissions.http]` `local-network` origin `{origin}` is not in `origins`; list it \
+         there too"
+    )]
+    LocalNetworkNotInOrigins { origin: String },
 
     // ----- `[permissions.opener]` -------------------------------------
     #[error(
