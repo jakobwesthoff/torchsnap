@@ -11,6 +11,8 @@ use torchsnap_platform::{MainThreadPlatform, Platform, PlatformSinks};
 
 use crate::adapters::host_services::HotkeyHandlers;
 use crate::app_state::AppState;
+use crate::bridge::main_thread::MainThread;
+use crate::tray;
 
 /// The hotkey handlers the press sink runs, shared with the host
 /// services adapter that registers them.
@@ -23,10 +25,13 @@ impl Global for Hotkeys {}
 pub fn init(cx: &mut App) {
     let handlers = Arc::new(HotkeyHandlers::default());
     let press = handlers.clone();
-    // TODO: route tray events and forwarded launches to the main thread
-    // (F8c, F8a).
+    let main_thread = cx.global::<MainThread>().clone();
+    // TODO: route forwarded launches to the main thread (F8a).
     let sinks = PlatformSinks {
         on_hotkey: Arc::new(move |id| press.press(id)),
+        // The status item calls from inside an AppKit callback, so the
+        // click only queues its work for the foreground.
+        on_tray: Arc::new(move |event| main_thread.post(move |cx| tray::handle(event, cx))),
         ..PlatformSinks::discard()
     };
     let (platform, main_thread) = build(&sinks);
