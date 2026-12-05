@@ -38,3 +38,5 @@ torchsnap-core = { version = "0.16.0", path = "../torchsnap-core" }
 
 [dev-dependencies]
 gpui = { git = "https://github.com/zed-industries/zed", rev = "faf8f0b6980205ca2659af174790a212ae3c416a", features = ["test-support"] }
+gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "faf8f0b6980205ca2659af174790a212ae3c416a", features = ["font-kit", "test-support"] }
+gpui_apple = { git = "https://github.com/zed-industries/zed", rev = "faf8f0b6980205ca2659af174790a212ae3c416a", features = ["font-kit"] }
