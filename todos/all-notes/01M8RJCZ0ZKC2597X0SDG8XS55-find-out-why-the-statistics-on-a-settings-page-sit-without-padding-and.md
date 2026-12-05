@@ -11,6 +11,14 @@ tags: [ux, rendering, gpui-rewrite]
 
 Jakob, 2026-12-01, using the rewrite on the Mac: the statistics on the Website Metadata settings page look wrong, as they have no padding; the same on the bangs gadget's settings page (its database statistics); and the fonts in those sections are off as well. Find out why, then discuss with Jakob and choose the fix together. The question to answer first: is this a general problem of the kit's components inside a settings section, or a misconfiguration of this one item?
 
+## Jakob's screenshots (Mac, dark, 2026-12-01)
+
+- [Website Metadata](_assets/01M8RJCZ0ZKC2597X0SDG8XS55-find-out-why-the-statistics-on-a-settings-page-sit-without-padding-and/stats-1.png): "Cached domains 18", "Favicon storage 782.5 KB".
+- [Bangs](_assets/01M8RJCZ0ZKC2597X0SDG8XS55-find-out-why-the-statistics-on-a-settings-page-sit-without-padding-and/stats-2.png): "Total bangs", "Unique services", "Source", "Imported".
+- The calculator's statistics show the same (Jakob, same day, no picture): it is a general problem of every stats item on a settings page, not one page's configuration.
+
+What they show: the facts start at the section's left border, where every other row's text starts at the row inset (about 14 pt in); they touch the bottom border; there is no row padding above them under the divider; labels and values are set in a larger size than the rows' secondary lines and closer to the titles' size, with the label in the secondary colour. A second thing on the Bangs page, outside this todo's question but in the same picture: the link `duckduckgo.com/bangs` in the note below sits indented against the note's text.
+
 ## What the code shows (read 2026-12-01, not yet checked against a picture)
 
 - The page's stats item is drawn by `stats_elements` in `crates/torchsnap-app/src/windows/settings/page_view.rs` (around line 1043). Its header ("Statistics" and the Refresh button) is a host `Row`, which brings the row's own insets. The statistics themselves are a primitive tree pushed into the section as they are (`TreeElement::new(...)`, around line 1078), with no row or inset around it.
