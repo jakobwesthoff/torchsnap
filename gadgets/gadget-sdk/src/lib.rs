@@ -56,6 +56,11 @@ pub use bindings::exports;
 #[doc(hidden)]
 pub use bindings::torchsnap;
 
+// The macro that writes the author-facing mirrors of the host's errors; the
+// modules below use it, so it is declared first.
+#[macro_use]
+mod wit_error;
+
 #[doc(hidden)]
 pub mod adapter;
 pub mod assets;

@@ -5,90 +5,55 @@
 //! Read-only access to the files the manifest's `[permissions.filesystem]`
 //! allows.
 
-use std::fmt;
-
 use crate::torchsnap::host::filesystem as wit;
 
-/// Why a file call failed.
-///
-/// A later host may name another reason, so a gadget's `match` needs an
-/// arm for the rest. This lists every case and still does not compile,
-/// since the enum is `#[non_exhaustive]` (error E0004):
-///
-/// ```compile_fail
-/// use torchsnap_gadget_sdk::filesystem::FsError;
-///
-/// fn name(error: FsError) -> &'static str {
-///     match error {
-///         FsError::PermissionDenied(_) => "permission-denied",
-///         FsError::InvalidPath(_) => "invalid-path",
-///         FsError::NotFound => "not-found",
-///         FsError::NotDownloaded => "not-downloaded",
-///         FsError::TooLarge(_) => "too-large",
-///         FsError::NotAFile => "not-a-file",
-///         FsError::Io(_) => "io",
-///         FsError::Other(_) => "other",
-///     }
-/// }
-/// ```
-#[non_exhaustive]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum FsError {
-    /// The path is not covered by the manifest's allowlist.
-    PermissionDenied(String),
-    /// The path is empty, relative, or has `..`, `.` or `//` segments.
-    InvalidPath(String),
-    /// No such file.
-    NotFound,
-    /// The file is in iCloud and not on this Mac. Only a view's call gets
-    /// this; any other call waits for the download.
-    NotDownloaded,
-    /// The file is longer than the host reads. The number is the limit in
-    /// bytes.
-    TooLarge(u64),
-    /// The path names a directory, a FIFO or a device.
-    NotAFile,
-    /// The filesystem layer failed. The text is its diagnostic.
-    Io(String),
-    /// A failure no case above names.
-    Other(String),
-}
-
-impl From<wit::FsError> for FsError {
-    fn from(error: wit::FsError) -> Self {
-        match error {
-            wit::FsError::PermissionDenied(why) => Self::PermissionDenied(why),
-            wit::FsError::InvalidPath(why) => Self::InvalidPath(why),
-            wit::FsError::NotFound => Self::NotFound,
-            wit::FsError::NotDownloaded => Self::NotDownloaded,
-            wit::FsError::TooLarge(limit) => Self::TooLarge(limit),
-            wit::FsError::NotAFile => Self::NotAFile,
-            wit::FsError::Io(why) => Self::Io(why),
-            wit::FsError::Other(why) => Self::Other(why),
-        }
+wit_error! {
+    mirrors wit::FsError;
+    /// Why a file call failed.
+    ///
+    /// A later host may name another reason, so a gadget's `match` needs an
+    /// arm for the rest. This lists every case and still does not compile,
+    /// since the enum is `#[non_exhaustive]` (error E0004):
+    ///
+    /// ```compile_fail
+    /// use torchsnap_gadget_sdk::filesystem::FsError;
+    ///
+    /// fn name(error: FsError) -> &'static str {
+    ///     match error {
+    ///         FsError::PermissionDenied(_) => "permission-denied",
+    ///         FsError::InvalidPath(_) => "invalid-path",
+    ///         FsError::NotFound => "not-found",
+    ///         FsError::NotDownloaded => "not-downloaded",
+    ///         FsError::TooLarge(_) => "too-large",
+    ///         FsError::NotAFile => "not-a-file",
+    ///         FsError::Io(_) => "io",
+    ///         FsError::Other(_) => "other",
+    ///     }
+    /// }
+    /// ```
+    #[non_exhaustive]
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub enum FsError {
+        /// The path is not covered by the manifest's allowlist.
+        PermissionDenied(path: String) => "path not permitted: {path}",
+        /// The path is empty, relative, or has `..`, `.` or `//` segments.
+        InvalidPath(why: String) => "invalid path: {why}",
+        /// No such file.
+        NotFound => "not found",
+        /// The file is in iCloud and not on this Mac. Only a view's call gets
+        /// this; any other call waits for the download.
+        NotDownloaded => "the file is in iCloud and not downloaded; read it in a task of the gadget, which a view starts through to_gadget",
+        /// The file is longer than the host reads. The number is the limit in
+        /// bytes.
+        TooLarge(limit: u64) => "the file is longer than the {limit}-byte read limit",
+        /// The path names a directory, a FIFO or a device.
+        NotAFile => "not a regular file",
+        /// The filesystem layer failed. The text is its diagnostic.
+        Io(why: String) => "io error: {why}",
+        /// A failure no case above names.
+        Other(why: String) => "{why}",
     }
 }
-
-impl fmt::Display for FsError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::PermissionDenied(path) => write!(f, "path not permitted: {path}"),
-            Self::InvalidPath(why) => write!(f, "invalid path: {why}"),
-            Self::NotFound => f.write_str("not found"),
-            Self::NotDownloaded => f.write_str(
-                "the file is in iCloud and not downloaded; read it in a task of the gadget, which a view starts through to_gadget",
-            ),
-            Self::TooLarge(limit) => {
-                write!(f, "the file is longer than the {limit}-byte read limit")
-            }
-            Self::NotAFile => f.write_str("not a regular file"),
-            Self::Io(why) => write!(f, "io error: {why}"),
-            Self::Other(why) => f.write_str(why),
-        }
-    }
-}
-
-impl std::error::Error for FsError {}
 
 /// What the host knows about a file.
 #[non_exhaustive]

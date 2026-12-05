@@ -27,8 +27,6 @@
 
 use std::time::Duration;
 
-use std::fmt;
-
 use crate::executor::{RequestError, awaited, settled};
 use crate::imports::http;
 use crate::torchsnap::host::http as wit;
@@ -124,65 +122,27 @@ impl From<HttpResponse> for wit::HttpResponse {
     }
 }
 
-/// Why no HTTP response came: the transport failed.
-#[non_exhaustive]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum HttpError {
-    /// A redirect or a DNS answer led off the allowed origins or to a
-    /// private address.
-    PermissionDenied(String),
-    /// The connection was refused: the daemon does not listen.
-    ConnectionRefused(String),
-    /// The request ran past its timeout.
-    Timeout,
-    /// The host name did not resolve.
-    DnsFailed(String),
-    /// The TLS handshake or the certificate check failed.
-    TlsFailed(String),
-    /// Another transport failure.
-    Other(String),
-}
-
-impl From<wit::HttpError> for HttpError {
-    fn from(error: wit::HttpError) -> Self {
-        match error {
-            wit::HttpError::PermissionDenied(why) => Self::PermissionDenied(why),
-            wit::HttpError::ConnectionRefused(why) => Self::ConnectionRefused(why),
-            wit::HttpError::Timeout => Self::Timeout,
-            wit::HttpError::DnsFailed(why) => Self::DnsFailed(why),
-            wit::HttpError::TlsFailed(why) => Self::TlsFailed(why),
-            wit::HttpError::Other(why) => Self::Other(why),
-        }
+wit_error! {
+    mirrors wit::HttpError;
+    /// Why no HTTP response came: the transport failed.
+    #[non_exhaustive]
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub enum HttpError {
+        /// A redirect or a DNS answer led off the allowed origins or to a
+        /// private address.
+        PermissionDenied(why: String) => "not permitted: {why}",
+        /// The connection was refused: the daemon does not listen.
+        ConnectionRefused(why: String) => "connection refused: {why}",
+        /// The request ran past its timeout.
+        Timeout => "the request timed out",
+        /// The host name did not resolve.
+        DnsFailed(why: String) => "dns failed: {why}",
+        /// The TLS handshake or the certificate check failed.
+        TlsFailed(why: String) => "tls failed: {why}",
+        /// Another transport failure.
+        Other(why: String) => "{why}",
     }
 }
-
-impl From<HttpError> for wit::HttpError {
-    fn from(error: HttpError) -> Self {
-        match error {
-            HttpError::PermissionDenied(why) => Self::PermissionDenied(why),
-            HttpError::ConnectionRefused(why) => Self::ConnectionRefused(why),
-            HttpError::Timeout => Self::Timeout,
-            HttpError::DnsFailed(why) => Self::DnsFailed(why),
-            HttpError::TlsFailed(why) => Self::TlsFailed(why),
-            HttpError::Other(why) => Self::Other(why),
-        }
-    }
-}
-
-impl fmt::Display for HttpError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::PermissionDenied(why) => write!(f, "not permitted: {why}"),
-            Self::ConnectionRefused(why) => write!(f, "connection refused: {why}"),
-            Self::Timeout => f.write_str("the request timed out"),
-            Self::DnsFailed(why) => write!(f, "dns failed: {why}"),
-            Self::TlsFailed(why) => write!(f, "tls failed: {why}"),
-            Self::Other(why) => f.write_str(why),
-        }
-    }
-}
-
-impl std::error::Error for HttpError {}
 
 /// An HTTP request to send. Each builder method returns the request, so
 /// calls chain.

@@ -39,8 +39,6 @@
 //! );
 //! ```
 
-use std::fmt;
-
 use crate::Icon;
 use crate::executor::{RequestError, awaited, settled};
 use crate::imports::website_metadata as host;
@@ -90,44 +88,18 @@ impl From<CacheEntry> for wit::CacheEntry {
     }
 }
 
-/// Why a lookup or a fetch gave no answer.
-#[non_exhaustive]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum WebsiteMetadataError {
-    /// The domain is empty, oversized or not a bare host name.
-    InvalidDomain(String),
-    /// A failure no case above names.
-    Other(String),
-}
-
-impl From<wit::WebsiteMetadataError> for WebsiteMetadataError {
-    fn from(error: wit::WebsiteMetadataError) -> Self {
-        match error {
-            wit::WebsiteMetadataError::InvalidDomain(why) => Self::InvalidDomain(why),
-            wit::WebsiteMetadataError::Other(why) => Self::Other(why),
-        }
+wit_error! {
+    mirrors wit::WebsiteMetadataError;
+    /// Why a lookup or a fetch gave no answer.
+    #[non_exhaustive]
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub enum WebsiteMetadataError {
+        /// The domain is empty, oversized or not a bare host name.
+        InvalidDomain(why: String) => "invalid domain: {why}",
+        /// A failure no case above names.
+        Other(why: String) => "{why}",
     }
 }
-
-impl From<WebsiteMetadataError> for wit::WebsiteMetadataError {
-    fn from(error: WebsiteMetadataError) -> Self {
-        match error {
-            WebsiteMetadataError::InvalidDomain(why) => Self::InvalidDomain(why),
-            WebsiteMetadataError::Other(why) => Self::Other(why),
-        }
-    }
-}
-
-impl fmt::Display for WebsiteMetadataError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidDomain(why) => write!(f, "invalid domain: {why}"),
-            Self::Other(why) => f.write_str(why),
-        }
-    }
-}
-
-impl std::error::Error for WebsiteMetadataError {}
 
 // =========================================================
 // Metadata — flattened lookup result

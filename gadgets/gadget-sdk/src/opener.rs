@@ -6,47 +6,24 @@
 //!
 //! The manifest's `[permissions.opener]` section grants each of the calls.
 
-use std::fmt;
-
 use crate::torchsnap::host::opener as wit;
 
-/// Why an open or a reveal failed.
-#[non_exhaustive]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum OpenerError {
-    /// The manifest does not grant the call; the text says which grant.
-    PermissionDenied(String),
-    /// The URL does not parse.
-    InvalidUrl(String),
-    /// The path is not absolute.
-    InvalidPath(String),
-    /// The system's opener failed. The text is its diagnostic.
-    Other(String),
-}
-
-impl From<wit::OpenerError> for OpenerError {
-    fn from(error: wit::OpenerError) -> Self {
-        match error {
-            wit::OpenerError::PermissionDenied(why) => Self::PermissionDenied(why),
-            wit::OpenerError::InvalidUrl(why) => Self::InvalidUrl(why),
-            wit::OpenerError::InvalidPath(why) => Self::InvalidPath(why),
-            wit::OpenerError::Other(why) => Self::Other(why),
-        }
+wit_error! {
+    mirrors wit::OpenerError;
+    /// Why an open or a reveal failed.
+    #[non_exhaustive]
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub enum OpenerError {
+        /// The manifest does not grant the call; the text says which grant.
+        PermissionDenied(why: String) => "not permitted: {why}",
+        /// The URL does not parse.
+        InvalidUrl(why: String) => "invalid URL: {why}",
+        /// The path is not absolute.
+        InvalidPath(why: String) => "invalid path: {why}",
+        /// The system's opener failed. The text is its diagnostic.
+        Other(why: String) => "{why}",
     }
 }
-
-impl fmt::Display for OpenerError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::PermissionDenied(why) => write!(f, "not permitted: {why}"),
-            Self::InvalidUrl(why) => write!(f, "invalid URL: {why}"),
-            Self::InvalidPath(why) => write!(f, "invalid path: {why}"),
-            Self::Other(why) => f.write_str(why),
-        }
-    }
-}
-
-impl std::error::Error for OpenerError {}
 
 /// Open `url` with the system's handler for its scheme.
 pub fn open_url(url: &str) -> Result<(), OpenerError> {

@@ -7,43 +7,22 @@
 //! Reading it is not offered: a gadget that could read the clipboard could
 //! read what the user copied in other apps.
 
-use std::fmt;
-
 use crate::torchsnap::host::clipboard as wit;
 
-/// Why a write to the clipboard failed.
-#[non_exhaustive]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ClipboardError {
-    /// A rule of the host forbids the write. Reserved for the user-activation
-    /// rule (a write outside the window after a key press); this host does
-    /// not give it yet.
-    PermissionDenied(String),
-    /// The clipboard backend failed. The text is its diagnostic.
-    Other(String),
-}
-
-impl From<wit::ClipboardError> for ClipboardError {
-    fn from(error: wit::ClipboardError) -> Self {
-        match error {
-            wit::ClipboardError::PermissionDenied(why) => Self::PermissionDenied(why),
-            wit::ClipboardError::Other(why) => Self::Other(why),
-        }
+wit_error! {
+    mirrors wit::ClipboardError;
+    /// Why a write to the clipboard failed.
+    #[non_exhaustive]
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub enum ClipboardError {
+        /// A rule of the host forbids the write. Reserved for the user-activation
+        /// rule (a write outside the window after a key press); this host does
+        /// not give it yet.
+        PermissionDenied(why: String) => "the clipboard write is not permitted: {why}",
+        /// The clipboard backend failed. The text is its diagnostic.
+        Other(why: String) => "{why}",
     }
 }
-
-impl fmt::Display for ClipboardError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::PermissionDenied(why) => {
-                write!(f, "the clipboard write is not permitted: {why}")
-            }
-            Self::Other(why) => f.write_str(why),
-        }
-    }
-}
-
-impl std::error::Error for ClipboardError {}
 
 /// Put `text` on the clipboard.
 pub fn write_text(text: &str) -> Result<(), ClipboardError> {

@@ -22,8 +22,6 @@
 //! a future iteration once gadget authors actually motivate
 //! them.
 
-use std::fmt;
-
 use crate::imports::sql_storage as host;
 use crate::torchsnap::host::sql_storage as wit;
 
@@ -65,80 +63,40 @@ impl From<SqlValue> for wit::SqlValue {
     }
 }
 
-/// Why a statement or a connection failed. A statement the host had to give
-/// up because it did not stop at its time limit, and a database that needed
-/// more memory than a gadget may use, are no case of this: they end the call.
-/// A statement that stopped at its time limit, an FTS5 rebuild that used up
-/// its time and one stopped because the gadget is being turned off come back
-/// as `Other` with the reason, and the call goes on. A text is cut to 4 KiB.
-#[non_exhaustive]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SqlError {
-    /// The database has no room left: the disk is full, or the gadget's
-    /// size bound is reached.
-    Full,
-    /// A value, a row or a result is longer than SQLite or the host
-    /// allows, or the statement compiles to more instructions than a
-    /// statement may.
-    TooLarge,
-    /// Another connection holds the database and the statement waited as
-    /// long as it may.
-    Busy,
-    /// A constraint failed. The text names the call and gives SQLite's
-    /// words, which name the constraint.
-    Constraint(String),
-    /// The statement does not parse, names what does not exist, is more
-    /// than one statement, has the wrong number of parameters, goes past one
-    /// of SQLite's limits on its shape (columns, function arguments,
-    /// variables, the depth of an expression or of triggers), is a SELECT
-    /// sent to `execute`, or is one the host does not run for a gadget.
-    InvalidStatement(String),
-    /// A failure no case above names, with its text.
-    Other(String),
-}
-
-impl From<wit::SqlError> for SqlError {
-    fn from(error: wit::SqlError) -> Self {
-        match error {
-            wit::SqlError::Full => Self::Full,
-            wit::SqlError::TooLarge => Self::TooLarge,
-            wit::SqlError::Busy => Self::Busy,
-            wit::SqlError::Constraint(text) => Self::Constraint(text),
-            wit::SqlError::InvalidStatement(text) => Self::InvalidStatement(text),
-            wit::SqlError::Other(text) => Self::Other(text),
-        }
+wit_error! {
+    mirrors wit::SqlError;
+    /// Why a statement or a connection failed. A statement the host had to give
+    /// up because it did not stop at its time limit, and a database that needed
+    /// more memory than a gadget may use, are no case of this: they end the call.
+    /// A statement that stopped at its time limit, an FTS5 rebuild that used up
+    /// its time and one stopped because the gadget is being turned off come back
+    /// as `Other` with the reason, and the call goes on. A text is cut to 4 KiB.
+    #[non_exhaustive]
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub enum SqlError {
+        /// The database has no room left: the disk is full, or the gadget's
+        /// size bound is reached.
+        Full => "the database is full",
+        /// A value, a row or a result is longer than SQLite or the host
+        /// allows, or the statement compiles to more instructions than a
+        /// statement may.
+        TooLarge => "the statement or its result is larger than a gadget's database may take",
+        /// Another connection holds the database and the statement waited as
+        /// long as it may.
+        Busy => "the database is busy",
+        /// A constraint failed. The text names the call and gives SQLite's
+        /// words, which name the constraint.
+        Constraint(text: String) => "{text}",
+        /// The statement does not parse, names what does not exist, is more
+        /// than one statement, has the wrong number of parameters, goes past one
+        /// of SQLite's limits on its shape (columns, function arguments,
+        /// variables, the depth of an expression or of triggers), is a SELECT
+        /// sent to `execute`, or is one the host does not run for a gadget.
+        InvalidStatement(text: String) => "{text}",
+        /// A failure no case above names, with its text.
+        Other(text: String) => "{text}",
     }
 }
-
-impl From<SqlError> for wit::SqlError {
-    fn from(error: SqlError) -> Self {
-        match error {
-            SqlError::Full => Self::Full,
-            SqlError::TooLarge => Self::TooLarge,
-            SqlError::Busy => Self::Busy,
-            SqlError::Constraint(text) => Self::Constraint(text),
-            SqlError::InvalidStatement(text) => Self::InvalidStatement(text),
-            SqlError::Other(text) => Self::Other(text),
-        }
-    }
-}
-
-impl fmt::Display for SqlError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Full => f.write_str("the database is full"),
-            Self::TooLarge => f.write_str(
-                "the statement or its result is larger than a gadget's database may take",
-            ),
-            Self::Busy => f.write_str("the database is busy"),
-            Self::Constraint(text) | Self::InvalidStatement(text) | Self::Other(text) => {
-                f.write_str(text)
-            }
-        }
-    }
-}
-
-impl std::error::Error for SqlError {}
 
 // =========================================================
 // The connection

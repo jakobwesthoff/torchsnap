@@ -162,6 +162,14 @@ fn closes_block(raw: &str, indent: &str) -> bool {
         .is_some_and(|rest| matches!(rest, "}" | "};" | ");"))
 }
 
+/// `variant` without the text `wit_error!` takes as its `Display`: what
+/// the error says is no type, and may use any word.
+fn without_display_text(variant: &str) -> &str {
+    variant
+        .split_once(" => \"")
+        .map_or(variant, |(declaration, _)| declaration)
+}
+
 /// The public items of `source` that show a generated type, each as the
 /// text up to its body. What a `#[cfg(test)]` marks is left out, and so is
 /// an item marked `#[doc(hidden)]`.
@@ -233,7 +241,7 @@ pub(crate) fn exposed(source: &str) -> Vec<String> {
                     statement.push_str(next.trim());
                 }
             }
-            if raw_in(&statement) && !hidden {
+            if raw_in(without_display_text(&statement)) && !hidden {
                 found.push(statement.clone());
             }
             // The body of a method with a default is not a signature.
@@ -367,6 +375,15 @@ fn the_variants_of_a_public_enum_and_the_methods_of_a_public_trait_are_found() {
 }
 
 #[test]
+fn the_display_text_of_a_mirror_case_is_no_type_but_its_fields_are() {
+    let imports = "use crate::torchsnap::host::command as wit;\nuse crate::imports::command;\n";
+    let text = format!("{imports}pub enum E {{\n    Timeout => \"the command timed out\",\n}}\n");
+    assert_eq!(exposed(&text), Vec::<String>::new());
+    let field = format!("{imports}pub enum E {{\n    Failed(why: wit::X) => \"it failed\",\n}}\n");
+    assert_eq!(exposed(&field).len(), 1);
+}
+
+#[test]
 fn only_the_item_after_a_cfg_test_is_left_out() {
     let source = "#[cfg(test)]\nmod a;\npub fn f() -> wit::X {\n}\n";
     assert_eq!(exposed(source).len(), 1);
@@ -444,7 +461,10 @@ const TESTING_SOURCES: [(&str, &str); 6] = [
 
 /// Modules a scanned file declares that no gadget sees as such, as the
 /// file that declares them and the module name.
-const NOT_SCANNED: [(&str, &str); 2] = [
+const NOT_SCANNED: [(&str, &str); 3] = [
+    // Private: it declares the macro that writes the mirrors of the host's
+    // errors.
+    ("lib.rs", "wit_error"),
     // `#[doc(hidden)]`: the macros call it with the generated types.
     ("lib.rs", "adapter"),
     // `pub(crate)`: the fakes the generated paths resolve to in tests.

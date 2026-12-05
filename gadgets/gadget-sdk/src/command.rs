@@ -91,58 +91,24 @@ impl From<CommandResult> for wit::CommandResult {
     }
 }
 
-/// Why a started command did not finish with a result.
-#[non_exhaustive]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CommandError {
-    /// The process could not be spawned: no such binary, or the system
-    /// refused.
-    SpawnFailed(String),
-    /// The timeout fired and the host killed the process.
-    Timeout,
-    /// An output stream reached its cap and the host killed the process.
-    /// The bytes captured up to the cap are `(stdout, stderr)`.
-    OutputTooLarge(Vec<u8>, Vec<u8>),
-    /// A failure no case above names.
-    Other(String),
-}
-
-impl From<wit::CommandError> for CommandError {
-    fn from(error: wit::CommandError) -> Self {
-        match error {
-            wit::CommandError::SpawnFailed(why) => Self::SpawnFailed(why),
-            wit::CommandError::Timeout => Self::Timeout,
-            wit::CommandError::OutputTooLarge((stdout, stderr)) => {
-                Self::OutputTooLarge(stdout, stderr)
-            }
-            wit::CommandError::Other(why) => Self::Other(why),
-        }
+wit_error! {
+    mirrors wit::CommandError;
+    /// Why a started command did not finish with a result.
+    #[non_exhaustive]
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub enum CommandError {
+        /// The process could not be spawned: no such binary, or the system
+        /// refused.
+        SpawnFailed(why: String) => "could not spawn the process: {why}",
+        /// The timeout fired and the host killed the process.
+        Timeout => "the command timed out",
+        /// An output stream reached its cap and the host killed the process.
+        /// The bytes captured up to the cap are `(stdout, stderr)`.
+        OutputTooLarge(stdout: Vec<u8>, stderr: Vec<u8>) as tuple => "the command wrote more than the output cap",
+        /// A failure no case above names.
+        Other(why: String) => "{why}",
     }
 }
-
-impl From<CommandError> for wit::CommandError {
-    fn from(error: CommandError) -> Self {
-        match error {
-            CommandError::SpawnFailed(why) => Self::SpawnFailed(why),
-            CommandError::Timeout => Self::Timeout,
-            CommandError::OutputTooLarge(stdout, stderr) => Self::OutputTooLarge((stdout, stderr)),
-            CommandError::Other(why) => Self::Other(why),
-        }
-    }
-}
-
-impl std::fmt::Display for CommandError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::SpawnFailed(why) => write!(f, "could not spawn the process: {why}"),
-            Self::Timeout => f.write_str("the command timed out"),
-            Self::OutputTooLarge(..) => f.write_str("the command wrote more than the output cap"),
-            Self::Other(why) => f.write_str(why),
-        }
-    }
-}
-
-impl std::error::Error for CommandError {}
 
 /// The options of one command start, as the host reads them.
 #[non_exhaustive]

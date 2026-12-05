@@ -4,47 +4,24 @@
 
 //! The files inside the gadget's own archive.
 
-use std::fmt;
-
 use crate::torchsnap::host::assets as wit;
 
-/// Why an asset call failed.
-#[non_exhaustive]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum AssetsError {
-    /// The path leaves the gadget root or is malformed.
-    InvalidPath(String),
-    /// No such file in the gadget.
-    NotFound,
-    /// The archive or the filesystem failed. The text is the diagnostic.
-    Io(String),
-    /// A failure no case above names.
-    Other(String),
-}
-
-impl From<wit::AssetsError> for AssetsError {
-    fn from(error: wit::AssetsError) -> Self {
-        match error {
-            wit::AssetsError::InvalidPath(why) => Self::InvalidPath(why),
-            wit::AssetsError::NotFound => Self::NotFound,
-            wit::AssetsError::Io(why) => Self::Io(why),
-            wit::AssetsError::Other(why) => Self::Other(why),
-        }
+wit_error! {
+    mirrors wit::AssetsError;
+    /// Why an asset call failed.
+    #[non_exhaustive]
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub enum AssetsError {
+        /// The path leaves the gadget root or is malformed.
+        InvalidPath(why: String) => "invalid path: {why}",
+        /// No such file in the gadget.
+        NotFound => "not found",
+        /// The archive or the filesystem failed. The text is the diagnostic.
+        Io(why: String) => "io error: {why}",
+        /// A failure no case above names.
+        Other(why: String) => "{why}",
     }
 }
-
-impl fmt::Display for AssetsError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidPath(why) => write!(f, "invalid path: {why}"),
-            Self::NotFound => f.write_str("not found"),
-            Self::Io(why) => write!(f, "io error: {why}"),
-            Self::Other(why) => f.write_str(why),
-        }
-    }
-}
-
-impl std::error::Error for AssetsError {}
 
 /// The contents of the file at `path`, relative to the gadget root.
 pub fn read(path: &str) -> Result<Vec<u8>, AssetsError> {
