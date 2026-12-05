@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use futures::StreamExt as _;
 use gpui::{Context, EventEmitter, Task};
-use torchsnap_core::console::{Batch, Level, OpId, Row, Source, View};
+use torchsnap_core::console::{Batch, Level, OpId, Record, Row, Source, View};
 
 use crate::ports::console::{ConsolePort, CrashNote};
 
@@ -41,6 +41,20 @@ pub enum ConsoleEvent {
 
 impl EventEmitter<ConsoleEvent> for ConsoleModel {}
 
+/// How many records Page Up and Page Down move the selection by.
+pub const PAGE_ROWS: usize = 10;
+
+/// Where a key moves the selection to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    Previous,
+    Next,
+    PagePrevious,
+    PageNext,
+    First,
+    Last,
+}
+
 /// Where the crash note is on its way to the screen. `crash.seen` is
 /// written once the note was both prepared by the port and displayed.
 #[derive(Default)]
@@ -58,6 +72,11 @@ pub struct ConsoleModel {
     open: bool,
     /// The row under the pointer, which shows its copy button.
     hovered: Option<u64>,
+    /// The record the keyboard selected, by sequence number. A position
+    /// would point at another record after rows arrive, leave the front or
+    /// a filter changes. Gap markers carry no number and are never
+    /// selected.
+    selected: Option<u64>,
     crash: CrashProgress,
     _pump: Task<()>,
     _crash_task: Task<()>,
@@ -104,6 +123,7 @@ impl ConsoleModel {
             visible: VecDeque::new(),
             open,
             hovered: None,
+            selected: None,
             crash: CrashProgress::default(),
             _pump: pump_task,
             _crash_task: crash_task,
@@ -154,6 +174,73 @@ impl ConsoleModel {
         }
     }
 
+    pub fn selected(&self) -> Option<u64> {
+        self.selected
+    }
+
+    /// The position of the selected record in the visible rows.
+    pub fn selected_index(&self) -> Option<usize> {
+        let seq = self.selected?;
+        self.visible
+            .iter()
+            .position(|row| matches!(row, Row::Record(record) if record.seq == seq))
+    }
+
+    pub fn selected_record(&self) -> Option<Arc<Record>> {
+        match self.visible.get(self.selected_index()?)? {
+            Row::Record(record) => Some(record.clone()),
+            Row::Gap { .. } => None,
+        }
+    }
+
+    /// Moves the selection and answers with the row to scroll into view.
+    /// With nothing selected, forward steps start at the first record and
+    /// backward steps at the last. The answer is `None` when no record is
+    /// visible.
+    pub fn select(&mut self, step: Step, cx: &mut Context<Self>) -> Option<usize> {
+        let records: Vec<(usize, u64)> = self
+            .visible
+            .iter()
+            .enumerate()
+            .filter_map(|(ix, row)| match row {
+                Row::Record(record) => Some((ix, record.seq)),
+                Row::Gap { .. } => None,
+            })
+            .collect();
+        let last = records.len().checked_sub(1)?;
+        let current = self
+            .selected
+            .and_then(|seq| records.iter().position(|&(_, other)| other == seq));
+        let target = match (step, current) {
+            (Step::First, _) => 0,
+            (Step::Last, _) => last,
+            (Step::Next | Step::PageNext, None) => 0,
+            (Step::Previous | Step::PagePrevious, None) => last,
+            (Step::Next, Some(at)) => (at + 1).min(last),
+            (Step::Previous, Some(at)) => at.saturating_sub(1),
+            (Step::PageNext, Some(at)) => (at + PAGE_ROWS).min(last),
+            (Step::PagePrevious, Some(at)) => at.saturating_sub(PAGE_ROWS),
+        };
+        let (ix, seq) = records[target];
+        self.selected = Some(seq);
+        cx.notify();
+        Some(ix)
+    }
+
+    pub fn clear_selection(&mut self, cx: &mut Context<Self>) {
+        if self.selected.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// Drops the selection when its record is no longer in the visible
+    /// rows, because it was evicted or a filter hides it.
+    fn drop_selection_if_gone(&mut self) {
+        if self.selected.is_some() && self.selected_index().is_none() {
+            self.selected = None;
+        }
+    }
+
     // ---- feeding ------------------------------------------------
 
     fn apply(&mut self, batch: Batch, cx: &mut Context<Self>) {
@@ -170,6 +257,9 @@ impl ConsoleModel {
         }
         let appended = applied.added.len();
         self.visible.extend(applied.added);
+        if applied.removed_front > 0 {
+            self.drop_selection_if_gone();
+        }
         cx.emit(ConsoleEvent::Rows {
             removed_front: applied.removed_front,
             appended,
@@ -206,6 +296,7 @@ impl ConsoleModel {
 
     fn refilter(&mut self, cx: &mut Context<Self>) {
         self.visible = self.view.visible_rows().into_iter().cloned().collect();
+        self.drop_selection_if_gone();
         cx.emit(ConsoleEvent::Reset);
         cx.notify();
     }
@@ -445,6 +536,201 @@ mod tests {
         cx.run_until_parked();
 
         assert_eq!(fake.open_streams(), 0);
+    }
+
+    // ---- the selection ---------------------------------------------
+
+    /// Records with distinct sequence numbers, which the selection is
+    /// keyed by and the fake port does not assign.
+    fn numbered(seqs: std::ops::RangeInclusive<u64>) -> Vec<Arc<torchsnap_core::console::Record>> {
+        seqs.map(|seq| {
+            let mut record = torchsnap_core::console::Record::new(
+                Level::Info,
+                torchsnap_core::console::Origin::Host,
+                "test",
+                format!("record {seq}"),
+            );
+            record.seq = seq;
+            Arc::new(record)
+        })
+        .collect()
+    }
+
+    fn select(model: &Entity<ConsoleModel>, step: Step, cx: &mut TestAppContext) -> Option<usize> {
+        model.update(cx, |model, cx| model.select(step, cx))
+    }
+
+    fn selected(model: &Entity<ConsoleModel>, cx: &mut TestAppContext) -> Option<u64> {
+        model.read_with(cx, |model, _| model.selected())
+    }
+
+    #[gpui::test]
+    fn nothing_is_selected_until_a_key_selects(cx: &mut TestAppContext) {
+        let fake = FakeConsole::new();
+        let model = model(&fake, cx);
+        fake.send(numbered(1..=3), 0);
+        cx.run_until_parked();
+        assert_eq!(selected(&model, cx), None);
+        assert_eq!(select(&model, Step::First, cx), Some(0));
+        assert_eq!(selected(&model, cx), Some(1));
+    }
+
+    #[gpui::test]
+    fn the_first_step_from_nothing_enters_the_list_at_the_end_it_points_to(
+        cx: &mut TestAppContext,
+    ) {
+        let fake = FakeConsole::new();
+        let model = model(&fake, cx);
+        fake.send(numbered(1..=3), 0);
+        cx.run_until_parked();
+        assert_eq!(select(&model, Step::Previous, cx), Some(2));
+        model.update(cx, |model, cx| model.clear_selection(cx));
+        assert_eq!(select(&model, Step::Next, cx), Some(0));
+        model.update(cx, |model, cx| model.clear_selection(cx));
+        assert_eq!(select(&model, Step::PagePrevious, cx), Some(2));
+        model.update(cx, |model, cx| model.clear_selection(cx));
+        assert_eq!(select(&model, Step::PageNext, cx), Some(0));
+    }
+
+    #[gpui::test]
+    fn steps_stop_at_both_ends(cx: &mut TestAppContext) {
+        let fake = FakeConsole::new();
+        let model = model(&fake, cx);
+        fake.send(numbered(1..=3), 0);
+        cx.run_until_parked();
+        select(&model, Step::First, cx);
+        assert_eq!(select(&model, Step::Previous, cx), Some(0));
+        select(&model, Step::Last, cx);
+        assert_eq!(select(&model, Step::Next, cx), Some(2));
+        assert_eq!(selected(&model, cx), Some(3));
+    }
+
+    #[gpui::test]
+    fn steps_skip_gap_markers_and_report_the_row_index(cx: &mut TestAppContext) {
+        let fake = FakeConsole::new();
+        let model = model(&fake, cx);
+        fake.send(numbered(1..=1), 0);
+        fake.send(numbered(2..=2), 4);
+        cx.run_until_parked();
+        // Rows: record 1, gap, record 2.
+        select(&model, Step::First, cx);
+        assert_eq!(select(&model, Step::Next, cx), Some(2));
+        assert_eq!(selected(&model, cx), Some(2));
+        assert_eq!(select(&model, Step::Previous, cx), Some(0));
+    }
+
+    #[gpui::test]
+    fn a_page_moves_by_a_page_of_records_and_stops_at_the_end(cx: &mut TestAppContext) {
+        let fake = FakeConsole::new();
+        let model = model(&fake, cx);
+        fake.send(numbered(1..=25), 0);
+        cx.run_until_parked();
+        select(&model, Step::First, cx);
+        assert_eq!(select(&model, Step::PageNext, cx), Some(PAGE_ROWS));
+        select(&model, Step::PageNext, cx);
+        assert_eq!(select(&model, Step::PageNext, cx), Some(24));
+        assert_eq!(select(&model, Step::PagePrevious, cx), Some(14));
+    }
+
+    #[gpui::test]
+    fn an_empty_list_has_nothing_to_select(cx: &mut TestAppContext) {
+        let fake = FakeConsole::new();
+        let model = model(&fake, cx);
+        cx.run_until_parked();
+        assert_eq!(select(&model, Step::Next, cx), None);
+        assert_eq!(selected(&model, cx), None);
+    }
+
+    #[gpui::test]
+    fn the_selection_stays_on_its_record_while_records_arrive(cx: &mut TestAppContext) {
+        let fake = FakeConsole::new();
+        let model = model(&fake, cx);
+        fake.send(numbered(1..=3), 0);
+        cx.run_until_parked();
+        select(&model, Step::Previous, cx);
+        select(&model, Step::Previous, cx);
+        assert_eq!(selected(&model, cx), Some(2));
+
+        fake.send(numbered(4..=6), 0);
+        cx.run_until_parked();
+
+        assert_eq!(selected(&model, cx), Some(2));
+        assert_eq!(
+            model.read_with(cx, |model, _| model.selected_index()),
+            Some(1)
+        );
+    }
+
+    #[gpui::test]
+    fn the_selection_ends_when_its_record_is_evicted(cx: &mut TestAppContext) {
+        let fake = FakeConsole::new();
+        let model = model(&fake, cx);
+        fake.send(numbered(1..=3), 0);
+        cx.run_until_parked();
+        select(&model, Step::First, cx);
+
+        let max = torchsnap_core::console::MAX_ROWS as u64;
+        fake.send(numbered(4..=3 + max), 0);
+        cx.run_until_parked();
+
+        assert_eq!(selected(&model, cx), None);
+    }
+
+    #[gpui::test]
+    fn the_selection_survives_a_filter_that_keeps_its_record(cx: &mut TestAppContext) {
+        let fake = FakeConsole::new();
+        let model = model(&fake, cx);
+        fake.send(numbered(1..=3), 0);
+        cx.run_until_parked();
+        select(&model, Step::Last, cx);
+
+        model.update(cx, |model, cx| model.set_text("record 3", cx));
+
+        assert_eq!(selected(&model, cx), Some(3));
+        assert_eq!(
+            model.read_with(cx, |model, _| model.selected_index()),
+            Some(0)
+        );
+    }
+
+    #[gpui::test]
+    fn the_selection_ends_when_a_filter_hides_its_record(cx: &mut TestAppContext) {
+        let fake = FakeConsole::new();
+        let model = model(&fake, cx);
+        fake.send(numbered(1..=3), 0);
+        cx.run_until_parked();
+        select(&model, Step::First, cx);
+
+        model.update(cx, |model, cx| model.set_text("record 3", cx));
+
+        assert_eq!(selected(&model, cx), None);
+    }
+
+    #[gpui::test]
+    fn clearing_the_buffer_ends_the_selection(cx: &mut TestAppContext) {
+        let fake = FakeConsole::new();
+        let model = model(&fake, cx);
+        fake.send(numbered(1..=3), 0);
+        cx.run_until_parked();
+        select(&model, Step::First, cx);
+
+        model.update(cx, |model, cx| model.clear(cx));
+
+        assert_eq!(selected(&model, cx), None);
+    }
+
+    #[gpui::test]
+    fn the_selected_record_is_there_to_copy_and_filter_by(cx: &mut TestAppContext) {
+        let fake = FakeConsole::new();
+        let model = model(&fake, cx);
+        fake.send(numbered(1..=3), 0);
+        cx.run_until_parked();
+        assert!(model.read_with(cx, |model, _| model.selected_record().is_none()));
+        select(&model, Step::Last, cx);
+        let message = model.read_with(cx, |model, _| {
+            model.selected_record().map(|record| record.message.clone())
+        });
+        assert_eq!(message.as_deref(), Some("record 3"));
     }
 
     // ---- the crash note --------------------------------------------
