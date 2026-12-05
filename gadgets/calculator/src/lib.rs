@@ -361,6 +361,7 @@ impl CalcView {
 
 impl View for CalcView {
     const NAME: &'static str = "calc";
+    const TITLE: Option<&'static str> = Some("Calculator");
     /// The host reads this through `ui.describe` after `start`, and from
     /// then on routes every query starting with `=` here.
     const PREFIX: Option<&'static str> = Some("=");
@@ -1845,6 +1846,16 @@ mod tests {
         let _ = session.setting("historyEnabled", json!(false));
 
         assert!(session.item_keys().is_empty());
+    }
+
+    #[test]
+    fn the_calc_view_is_called_calculator() {
+        use torchsnap_gadget_sdk::ViewInfo;
+        assert_eq!(
+            ViewInfo::of::<CalcView>().shown_name(),
+            "Calculator",
+            "the Settings page names the view by it"
+        );
     }
 
     /// The empty list's title and description, as the view draws them.

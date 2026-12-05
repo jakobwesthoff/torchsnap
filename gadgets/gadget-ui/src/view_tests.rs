@@ -16,6 +16,7 @@ struct CalcView;
 
 impl View for CalcView {
     const NAME: &'static str = "calc";
+    const TITLE: Option<&'static str> = Some("Calculator");
     const PREFIX: Option<&'static str> = Some("=");
     const RECORD_FRECENCY: bool = true;
     type Context = Calculator;
@@ -84,12 +85,19 @@ fn an_open_request_carries_argument_and_query() {
 fn a_view_info_reports_the_constants_of_its_view() {
     assert_eq!(
         ViewInfo::of::<CalcView>(),
-        ViewInfo::new("calc", Some("=".to_owned()), true)
+        ViewInfo::new("calc", Some("=".to_owned()), true).with_title(Some("Calculator".to_owned()))
     );
     let entry = ViewInfo::of::<EntryView>();
     assert_eq!(entry.name, "entry");
+    assert_eq!(entry.title, None);
     assert_eq!(entry.prefix, None);
     assert!(!entry.record_frecency);
+}
+
+#[test]
+fn a_view_is_shown_by_its_title_and_without_one_by_its_name() {
+    assert_eq!(ViewInfo::of::<CalcView>().shown_name(), "Calculator");
+    assert_eq!(ViewInfo::of::<EntryView>().shown_name(), "entry");
 }
 
 #[test]

@@ -163,6 +163,7 @@ impl FakeGadgets {
                     prefix: (*prefix).to_owned(),
                     lost_to: lost_to.map(str::to_owned),
                     view: None,
+                    view_title: None,
                 })
                 .collect(),
         );
@@ -180,6 +181,7 @@ impl FakeGadgets {
             prefix: (*prefix).to_owned(),
             lost_to: lost_to.map(str::to_owned),
             view: Some((*view).to_owned()),
+            view_title: None,
         }));
         drop(state);
         self.announce(GadgetsChange::StatusChanged);

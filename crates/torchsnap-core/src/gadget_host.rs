@@ -2935,6 +2935,13 @@ fn prefix_claims(slots: &[GadgetSlot], id: &str) -> Vec<PrefixClaim> {
         return Vec::new();
     }
     let owners = prefix_owners(slots);
+    let views = slots[own].views();
+    let title_of = |name: &str| {
+        views
+            .iter()
+            .find(|view| view.name == name)
+            .and_then(|view| view.title.clone())
+    };
     claimed_prefixes(&slots[own])
         .into_iter()
         .map(|(prefix, target)| PrefixClaim {
@@ -2943,6 +2950,10 @@ fn prefix_claims(slots: &[GadgetSlot], id: &str) -> Vec<PrefixClaim> {
                 .filter(|&&(owner, _)| owner != own)
                 .map(|&(owner, _)| slots[owner].gadget.id().to_owned()),
             prefix,
+            view_title: match &target {
+                PrefixTarget::Search => None,
+                PrefixTarget::View(view) => title_of(view),
+            },
             view: match target {
                 PrefixTarget::Search => None,
                 PrefixTarget::View(view) => Some(view),
@@ -3578,6 +3589,21 @@ pub(super) mod tests {
         )
     }
 
+    #[test]
+    fn a_view_prefix_claim_carries_what_people_call_the_view() {
+        let gadget = MockGadget::new("calc").with_views(&[("calc", Some("="))]);
+        let mut gadget = gadget;
+        gadget.views[0] = gadget.views[0]
+            .clone()
+            .with_title(Some("Calculator".into()));
+        let slots = vec![test_slot(Arc::new(gadget), GadgetSourceKind::System)];
+
+        let claims = prefix_claims(&slots, "calc");
+
+        assert_eq!(claims[0].view.as_deref(), Some("calc"));
+        assert_eq!(claims[0].view_title.as_deref(), Some("Calculator"));
+    }
+
     fn view_route(gadget: &str, view: &str, prefix: &str) -> Route {
         Route::View {
             gadget: gadget.to_owned(),
@@ -3649,6 +3675,7 @@ pub(super) mod tests {
                 prefix: "=".into(),
                 lost_to: Some("calc".into()),
                 view: Some("mine".into()),
+                view_title: None,
             }]
         );
         assert_eq!(prefix_claims(&slots, "calc")[0].lost_to, None);

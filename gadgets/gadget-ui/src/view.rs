@@ -25,6 +25,10 @@ pub trait View: Sized + 'static {
     /// The view's name; [`ViewRequest`] and the host's routing use it.
     const NAME: &'static str;
 
+    /// What people call the view, such as "Calculator": the gadget's
+    /// Settings page names the view by it. Without one it shows `NAME`.
+    const TITLE: Option<&'static str> = None;
+
     /// Typing this prefix opens the view. The host reads it once after the
     /// gadget is enabled, before any query, and checks it against the same
     /// rules as the gadget's search prefixes.
@@ -72,14 +76,15 @@ pub trait View: Sized + 'static {
     fn close(self, _context: &Self::Context) {}
 }
 
-/// One view as the gadget reports it to the host: its name, the prefix
-/// that opens it and whether the host records frecency for its items.
-/// Owned text, because the host also builds it from what a WASM gadget
-/// sends.
+/// One view as the gadget reports it to the host: its name, what people
+/// call it, the prefix that opens it and whether the host records
+/// frecency for its items. Owned text, because the host also builds it
+/// from what a WASM gadget sends.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ViewInfo {
     pub name: String,
+    pub title: Option<String>,
     pub prefix: Option<String>,
     pub record_frecency: bool,
 }
@@ -88,14 +93,27 @@ impl ViewInfo {
     pub fn new(name: impl Into<String>, prefix: Option<String>, record_frecency: bool) -> Self {
         Self {
             name: name.into(),
+            title: None,
             prefix,
             record_frecency,
         }
     }
 
+    /// The same view with what people call it.
+    #[must_use]
+    pub fn with_title(self, title: Option<String>) -> Self {
+        Self { title, ..self }
+    }
+
+    /// The name the host shows people: the title, else the name.
+    pub fn shown_name(&self) -> &str {
+        self.title.as_deref().unwrap_or(&self.name)
+    }
+
     /// The constants of `V`.
     pub fn of<V: View>() -> Self {
         Self::new(V::NAME, V::PREFIX.map(str::to_owned), V::RECORD_FRECENCY)
+            .with_title(V::TITLE.map(str::to_owned))
     }
 }
 

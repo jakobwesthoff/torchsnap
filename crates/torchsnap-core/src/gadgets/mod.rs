@@ -331,6 +331,8 @@ pub struct PrefixClaim {
     /// The view the prefix opens; `None` for a prefix behind which the
     /// gadget's `search` answers.
     pub view: Option<String>,
+    /// What people call that view, when the gadget names it.
+    pub view_title: Option<String>,
 }
 
 /// One row of a stats item on a gadget's settings page.

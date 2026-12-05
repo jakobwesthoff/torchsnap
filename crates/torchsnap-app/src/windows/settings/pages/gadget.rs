@@ -16,6 +16,7 @@ use gpui::{
     ParentElement as _, SharedString, Styled as _, Window, div, px,
 };
 use serde_json::json;
+use torchsnap_core::gadgets::PrefixClaim;
 use torchsnap_core::settings::page::Item;
 use torchsnap_platform::MainThreadPlatform;
 use torchsnap_ui::a11y_text;
@@ -174,8 +175,7 @@ fn prefix_sections(id: &str, gadgets: &Entity<GadgetsModel>, cx: &App) -> Vec<An
     if !views.is_empty() {
         let rows = views.iter().map(|claim| {
             let owner = claim.lost_to.as_deref().map(owner_name);
-            let view = claim.view.as_deref().unwrap_or_default();
-            let description = view_prefix_text(view, owner.as_deref());
+            let description = view_prefix_text(shown_view_name(claim), owner.as_deref());
             prefix_row(
                 id,
                 "gadget-view-prefix",
@@ -192,6 +192,16 @@ fn prefix_sections(id: &str, gadgets: &Entity<GadgetsModel>, cx: &App) -> Vec<An
         ));
     }
     sections
+}
+
+/// The name a view prefix's row gives the view it opens: what people call
+/// it, else its name.
+pub(crate) fn shown_view_name(claim: &PrefixClaim) -> &str {
+    claim
+        .view_title
+        .as_deref()
+        .or(claim.view.as_deref())
+        .unwrap_or_default()
 }
 
 /// What a view prefix's row says under the prefix: the view it opens, and

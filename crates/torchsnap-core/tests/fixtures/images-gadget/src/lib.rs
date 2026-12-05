@@ -208,6 +208,7 @@ impl UiGuest for Images {
             .into_iter()
             .map(|name| ViewInfo {
                 name: name.to_owned(),
+                title: None,
                 prefix: None,
                 record_frecency: false,
                 props: Vec::new(),

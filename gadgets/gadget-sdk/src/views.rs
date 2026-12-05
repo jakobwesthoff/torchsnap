@@ -826,6 +826,7 @@ pub fn describe<G: GadgetViews>() -> Vec<wit::ViewInfo> {
         .into_iter()
         .map(|info| wit::ViewInfo {
             name: info.name,
+            title: info.title,
             prefix: info.prefix,
             record_frecency: info.record_frecency,
             props: Vec::new(),

@@ -63,20 +63,20 @@ From `torchsnap-gadget.wit`:
 
 ```
 world gadget {
-  import torchsnap:host/logging@0.9.0;
-  import torchsnap:host/clipboard@0.9.0;
-  import torchsnap:host/sql-storage@0.9.0;
-  import torchsnap:host/frecency@0.9.0;
-  import torchsnap:host/settings@0.9.0;
-  import torchsnap:host/opener@0.9.0;
-  import torchsnap:host/http-types@0.9.0;
-  import torchsnap:host/filesystem@0.9.0;
-  import torchsnap:host/assets@0.9.0;
-  import torchsnap:host/command-types@0.9.0;
-  import torchsnap:host/platform@0.9.0;
-  import torchsnap:host/path-resolver@0.9.0;
-  import torchsnap:host/website-metadata@0.9.0;
-  import torchsnap:host/requests@0.9.0;
+  import torchsnap:host/logging@0.10.0;
+  import torchsnap:host/clipboard@0.10.0;
+  import torchsnap:host/sql-storage@0.10.0;
+  import torchsnap:host/frecency@0.10.0;
+  import torchsnap:host/settings@0.10.0;
+  import torchsnap:host/opener@0.10.0;
+  import torchsnap:host/http-types@0.10.0;
+  import torchsnap:host/filesystem@0.10.0;
+  import torchsnap:host/assets@0.10.0;
+  import torchsnap:host/command-types@0.10.0;
+  import torchsnap:host/platform@0.10.0;
+  import torchsnap:host/path-resolver@0.10.0;
+  import torchsnap:host/website-metadata@0.10.0;
+  import torchsnap:host/requests@0.10.0;
   import tree;             // type-only
   import ui-types;         // type-only
   import catalog;          // publish (the gadget's always-on entries)

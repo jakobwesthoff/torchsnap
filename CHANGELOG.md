@@ -555,6 +555,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A gadget view that is taller than the launcher shows a scrollbar beside
   it, which can be dragged or clicked. One step of the mouse wheel scrolls
   the view by one row of its list, or one row of cells of its grid.
+- For gadget authors: the gadget API is 0.10. A view names itself for
+  people with `View::TITLE` (`view-info.title`), and a gadget's Settings
+  page says "Opens the Calculator view" by it instead of the view's
+  internal name. Gadgets built for API 0.9 must be rebuilt.
 - For gadget authors: the gadget API is 0.9. The world gains the `ui`
   export, through which a gadget will describe and run its views, and the
   `ui-host` import; `define_gadget!` answers `ui` for a gadget without

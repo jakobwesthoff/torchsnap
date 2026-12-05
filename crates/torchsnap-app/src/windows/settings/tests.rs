@@ -419,6 +419,20 @@ fn the_page_of_a_gadget_lists_its_view_prefixes_apart_with_their_views(cx: &mut 
 }
 
 #[test]
+fn a_view_prefix_row_names_its_view_by_its_title_and_without_one_by_its_name() {
+    use super::pages::gadget::shown_view_name;
+    use torchsnap_core::gadgets::PrefixClaim;
+    let claim = |title: Option<&str>| PrefixClaim {
+        prefix: "=".into(),
+        lost_to: None,
+        view: Some("calc".into()),
+        view_title: title.map(str::to_owned),
+    };
+    assert_eq!(shown_view_name(&claim(Some("Calculator"))), "Calculator");
+    assert_eq!(shown_view_name(&claim(None)), "calc");
+}
+
+#[test]
 fn a_view_prefix_row_names_its_view_and_the_owner_it_lost_to() {
     use super::pages::gadget::view_prefix_text;
     assert_eq!(view_prefix_text("calc", None), "Opens the calc view");

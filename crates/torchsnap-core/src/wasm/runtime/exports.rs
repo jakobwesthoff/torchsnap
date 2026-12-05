@@ -27,7 +27,7 @@ use super::state::GadgetState;
 /// The version in the names of the gadget package's exports. It is the
 /// package version in `gadget-sdk/wit/torchsnap-gadget.wit`.
 const GADGET_PACKAGE: &str = "torchsnap:gadget";
-const WIT_VERSION: &str = "0.9.0";
+const WIT_VERSION: &str = "0.10.0";
 
 /// The typed guests of one component.
 pub(crate) struct GadgetExports {
@@ -163,13 +163,13 @@ mod tests {
     fn an_export_of_another_track_of_the_gadget_package_is_an_api_mismatch() {
         for name in [
             "torchsnap:gadget/lifecycle@0.3.0",
-            "torchsnap:gadget/search@0.10.0",
+            "torchsnap:gadget/search@0.11.0",
             "torchsnap:gadget/tasks@0.1.0",
         ] {
             let mismatch = foreign_api_export(["wasi:cli/run@0.2.0", name]);
             assert!(mismatch.is_some(), "{name}");
         }
-        let newer = foreign_api_export(["torchsnap:gadget/lifecycle@0.10.0"]).expect("newer");
+        let newer = foreign_api_export(["torchsnap:gadget/lifecycle@0.11.0"]).expect("newer");
         assert!(newer.to_string().contains("update Torchsnap"), "{newer}");
         let older = foreign_api_export(["torchsnap:gadget/lifecycle@0.3.0"]).expect("older");
         assert!(older.to_string().contains("rebuild"), "{older}");
@@ -178,9 +178,9 @@ mod tests {
     #[test]
     fn exports_of_the_hosts_track_and_of_other_packages_are_no_mismatch() {
         for name in [
-            "torchsnap:gadget/lifecycle@0.9.0",
-            "torchsnap:gadget/lifecycle@0.9.1",
-            "torchsnap:gadget/lifecycle@0.9.0-rc.1",
+            "torchsnap:gadget/lifecycle@0.10.0",
+            "torchsnap:gadget/lifecycle@0.10.1",
+            "torchsnap:gadget/lifecycle@0.10.0-rc.1",
             "torchsnap:host/lifecycle@0.3.0",
             "xtorchsnap:gadget/lifecycle@0.3.0",
             "other:pkg/lifecycle@0.3.0",
@@ -194,7 +194,7 @@ mod tests {
     fn the_export_names_carry_the_package_and_its_version() {
         assert_eq!(
             export_name("search"),
-            "torchsnap:gadget/search@0.9.0".to_owned()
+            "torchsnap:gadget/search@0.10.0".to_owned()
         );
     }
 
@@ -202,7 +202,7 @@ mod tests {
     fn a_missing_export_error_names_the_interface() {
         assert_eq!(
             missing_export("search").to_string(),
-            "the gadget does not export torchsnap:gadget/search@0.9.0"
+            "the gadget does not export torchsnap:gadget/search@0.10.0"
         );
     }
 

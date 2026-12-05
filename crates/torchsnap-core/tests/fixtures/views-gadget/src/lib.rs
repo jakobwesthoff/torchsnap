@@ -72,6 +72,7 @@ enum ListMsg {
 
 impl View for ListView {
     const NAME: &'static str = "list";
+    const TITLE: Option<&'static str> = Some("Notes");
     const PREFIX: Option<&'static str> = Some("v ");
     const RECORD_FRECENCY: bool = true;
     type Context = ViewsGadget;

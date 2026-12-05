@@ -6,7 +6,7 @@
 /// types both sides share. The services a gadget calls live in the
 /// package `torchsnap:host` (`deps/host/host.wit`). Only `lifecycle` is
 /// required; the host treats every other export as optional.
-package torchsnap:gadget@0.9.0;
+package torchsnap:gadget@0.10.0;
 
 /// The generic property list the UI model builds on.
 interface tree {
@@ -123,6 +123,8 @@ interface ui-types {
   /// One view, as `ui.describe` reports it.
   record view-info {
     name: string,
+    /// What people call the view; the host shows `name` without it.
+    title: option<string>,
     /// Typing this prefix opens the view.
     prefix: option<string>,
     /// The host records frecency for the view's items when their actions
@@ -357,20 +359,20 @@ interface ui-host {
 
 /// ─── The gadget world ───────────────────────────────────
 world gadget {
-  import torchsnap:host/logging@0.9.0;
-  import torchsnap:host/clipboard@0.9.0;
-  import torchsnap:host/sql-storage@0.9.0;
-  import torchsnap:host/frecency@0.9.0;
-  import torchsnap:host/settings@0.9.0;
-  import torchsnap:host/opener@0.9.0;
-  import torchsnap:host/http-types@0.9.0;
-  import torchsnap:host/filesystem@0.9.0;
-  import torchsnap:host/assets@0.9.0;
-  import torchsnap:host/command-types@0.9.0;
-  import torchsnap:host/platform@0.9.0;
-  import torchsnap:host/path-resolver@0.9.0;
-  import torchsnap:host/website-metadata@0.9.0;
-  import torchsnap:host/requests@0.9.0;
+  import torchsnap:host/logging@0.10.0;
+  import torchsnap:host/clipboard@0.10.0;
+  import torchsnap:host/sql-storage@0.10.0;
+  import torchsnap:host/frecency@0.10.0;
+  import torchsnap:host/settings@0.10.0;
+  import torchsnap:host/opener@0.10.0;
+  import torchsnap:host/http-types@0.10.0;
+  import torchsnap:host/filesystem@0.10.0;
+  import torchsnap:host/assets@0.10.0;
+  import torchsnap:host/command-types@0.10.0;
+  import torchsnap:host/platform@0.10.0;
+  import torchsnap:host/path-resolver@0.10.0;
+  import torchsnap:host/website-metadata@0.10.0;
+  import torchsnap:host/requests@0.10.0;
   import tree;
   import ui-types;
   import catalog;

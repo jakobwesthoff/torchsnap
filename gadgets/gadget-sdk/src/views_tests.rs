@@ -93,6 +93,7 @@ enum ListMsg {
 
 impl View for ListView {
     const NAME: &'static str = "list";
+    const TITLE: Option<&'static str> = Some("Notes");
     const PREFIX: Option<&'static str> = Some("n ");
     const RECORD_FRECENCY: bool = true;
     type Context = Notes;
@@ -235,7 +236,7 @@ fn define_gadget_emits_gadget_views_with_each_view_info() {
     assert_eq!(
         <Notes as GadgetViews>::views(),
         [
-            ViewInfo::new("list", Some("n ".into()), true),
+            ViewInfo::new("list", Some("n ".into()), true).with_title(Some("Notes".into())),
             ViewInfo::new("other", None, false)
         ]
     );
@@ -245,12 +246,19 @@ fn define_gadget_emits_gadget_views_with_each_view_info() {
         .map(|info| {
             (
                 info.name.as_str(),
+                info.title.as_deref(),
                 info.prefix.as_deref(),
                 info.record_frecency,
             )
         })
         .collect();
-    assert_eq!(names, [("list", Some("n "), true), ("other", None, false)]);
+    assert_eq!(
+        names,
+        [
+            ("list", Some("Notes"), Some("n "), true),
+            ("other", None, None, false)
+        ]
+    );
 }
 
 #[test]
