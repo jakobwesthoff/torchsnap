@@ -19,12 +19,16 @@ use torchsnap_ui::theme;
 
 use super::actions::CONTENT_FOCUS;
 use super::gadget_view::{self, InlineIcon, ViewSurface};
+use super::results_panel::ScrollHandler;
 use super::{
     FooterLevel, FooterLine, Launcher, confirmation_footer, elided_host, session, slots, view,
 };
 use crate::ports::launcher::{ActionSlot, EntryIcon};
 use crate::shared::launcher_parts::LauncherFooter;
 use crate::shared::launcher_parts::icons::{IconKey, IconState};
+
+/// What runs with the height the view's area was laid out at.
+pub(super) type ViewportHandler = Rc<dyn Fn(f32, &mut Window, &mut App)>;
 
 /// What the card shows while a view is open: the view in the height the
 /// card leaves, which is what the card's fixed height holds besides the
@@ -39,8 +43,8 @@ pub(super) struct ViewPanel {
     pub(super) busy: Option<ProgressBar>,
     pub(super) caption: Option<AnyElement>,
     pub(super) footer: Option<LauncherFooter>,
-    pub(super) on_wheel: Rc<dyn Fn(&ScrollEvent, &mut Window, &mut App)>,
-    pub(super) on_viewport: Rc<dyn Fn(f32, &mut Window, &mut App)>,
+    pub(super) on_wheel: ScrollHandler,
+    pub(super) on_viewport: ViewportHandler,
 }
 
 impl RenderOnce for ViewPanel {

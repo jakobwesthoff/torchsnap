@@ -35,8 +35,11 @@ pub(super) struct ResultsPanel {
     inline: Option<InlineFrame<EntryIcon>>,
     rows: Vec<ListRow>,
     footer: Option<LauncherFooter>,
-    on_scroll: Rc<dyn Fn(&ScrollEvent, &mut Window, &mut App)>,
+    on_scroll: ScrollHandler,
 }
+
+/// What a wheel over a panel runs.
+pub(super) type ScrollHandler = Rc<dyn Fn(&ScrollEvent, &mut Window, &mut App)>;
 
 /// The list the rows belong to, which gives their options a context.
 pub(super) fn results_accessible() -> Accessible {
