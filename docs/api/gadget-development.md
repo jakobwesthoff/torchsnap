@@ -318,9 +318,9 @@ keeps that state behind a `RefCell`: the zerotier gadget does for its
 runtime (the authentication state and the network list), and open-url for
 the domain its lookup task runs for.
 
-Every method returns a `Cmd`: the [effects](#effects) the gadget asks
-the host for and the [tasks](#work-that-takes-time) it starts. A `Cmd`
-is a value, so a test asserts on it.
+`start`, `update` and `query` return a `Cmd`: the [effects](#effects) the
+gadget asks the host for and the [tasks](#work-that-takes-time) it
+starts. A `Cmd` is a value, so a test asserts on it.
 
 `Gadget` is the only way to write a gadget with the SDK: actions,
 settings actions, setting changes, shortcuts and scheduled work all
@@ -507,15 +507,15 @@ let view = ui::inline("result", "4", content)
 `ui::inline(key, title, content)` takes a key, the title a screen
 reader and the footer name the view by, and the content. Its action
 slots are those of a row, and their messages reach `update` as
-`GadgetEvent::Msg`. The content is a `ui::Content`, which holds display
-nodes only: `ui::vstack`, `hstack`, `divider`, `spacer`, `text` (with a
+`GadgetEvent::Msg`. The content is built from display nodes only:
+`ui::vstack`, `hstack`, `divider`, `spacer`, `text` (with a
 style such as `display` or `caption`, a tone such as `muted` or
 `accent`, and `max_lines`), `icon`, `badge`, `facts`, `progress`, `time`,
 and `code`, `markdown` and `image` (see
 [Scroll areas, groups, code, markdown and status](#scroll-areas-groups-code-markdown-and-status)
 and [Images](#images)). Scroll areas, groups and the nodes that only a
 view has (lists, split, detail) are refused in an inline view. A
-`ui::Content` cannot hold an action, so a button inside the
+Content cannot hold an action, so a button inside the
 view does not compile. `ui::content::value(value, caption)` and
 `ui::content::error(message, caption)` build the common shapes.
 
@@ -796,8 +796,10 @@ fn network_row(network_id: &str, name: &str, label: &str) -> ui::Item<Command> {
 ```
 
 A second builder call for the same slot replaces the first.
-`Actions` also has public fields and `Default`, so a struct literal
-with `..Default::default()` works too. `Actions::iter()` yields the
+The fields of `Actions` are public, so a gadget reads them and sets them
+on a value from `Actions::new()` or `Default::default()`. A struct
+literal does not compile outside the model crate, as `Actions` and
+`Action` are `#[non_exhaustive]`. `Actions::iter()` yields the
 filled slots as `(Slot, &Action<C>)` in the order of the table above.
 
 The same message may fill several slots. The calculator's history
@@ -1290,8 +1292,8 @@ it. An image with no horizontal stack above it spans its column.
 |---|---|
 | One image's bytes | 8 MiB (`IMAGE_BYTES`). A longer one is never sent, shows the tinted box, and the SDK writes a warn record. |
 | Bytes the host keeps per session | 32 MiB (`LIVE_IMAGE_BYTES`), the bytes of every key the trees from the shown one to the newest name. A key that does not fit stays unsent, and a later call sends it when it fits. |
-| Image sources per tree | 256 (`MAX_IMAGES`). The rest keep their place and show the tinted box. |
-| A raster picture's size | 4 096 pixels a side and 64 MiB to decode (`MAX_DECODE_SIDE`, `MAX_DECODE_BYTES`), checked from the file's header. |
+| Image sources per tree | 256. The rest keep their place and show the tinted box. |
+| A raster picture's size | 4 096 pixels a side and 64 MiB to decode, host limits checked from the file's header. |
 | Decoded pictures per gadget | 64 MiB held for drawing, and 32 million decoded pixels a second. |
 
 The SDK sends the bytes of visible items first, then those below them,

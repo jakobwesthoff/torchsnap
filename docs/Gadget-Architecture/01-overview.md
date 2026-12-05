@@ -135,7 +135,8 @@ contract with it (`crates/torchsnap-core/tests/api_compatibility`). The
 rules the check applies are R1 to R6, V1 to V4 and M1 to M4, listed in
 `gadgets/released-api/README.md` with the way to accept a break on purpose:
 an entry with a reason in `gadgets/released-api/accepted-breaks.toml`. A
-lint on the live WIT, R7, has no exception: every variant of the host
+lint on the live WIT (`lint.rs` of the check, R7 in ADR 0126) has no
+exception: every variant of the host
 package whose name ends in `-error` has a case `other(string)`.
 `just api-snapshot` replaces the copy, and `release-build` refuses a copy
 that differs from the live contract.
@@ -316,7 +317,7 @@ only a disk-cached compiled artifact, not a live store.
    in one call, oldest first. `gadget-events.stats` runs on the lane
    too. `query.answer` is a direct call and does not go through it, and
    the catalog needs no call. A caller that waits for a lane call waits at most 3 seconds for
-   it to start, then the call's limit plus 2 seconds.
+   it to start, then the call's slow time (10 seconds) plus 2 seconds.
 6. **Setting changes** flow through a host-side
    `CoalescingDispatcher` (ADR 0026) that deduplicates rapid writes
    to the same key, then reach the lane as a setting event, which the
