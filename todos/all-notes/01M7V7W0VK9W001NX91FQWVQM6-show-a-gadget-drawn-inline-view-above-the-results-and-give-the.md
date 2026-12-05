@@ -87,7 +87,6 @@ None to decide. Unverified and to check during the work (architecture 17): that 
 
 - Part of: [Rebuild the gadget API and gadget UI on one declarative model](01M7V7NPYBDJYBJDA0HGQHS6R5-rebuild-the-gadget-api-and-gadget-ui-on-one-declarative-model.md)
 - Depends on: [Bound guest fuel, memory, time and file reads before gadgets draw UI](01M7V7QX7243H0YRG54TK7RH9Z-bound-guest-fuel-memory-time-and-file-reads-before-gadgets-draw-ui.md)
-- Depends on: [Move gadget state into one value with a single Gadget trait](01M7V7QT1TFQRDAY6DMGVH9TNZ-move-gadget-state-into-one-value-with-a-single-gadget-trait.md), in the recommended order; under "UI first" (architecture 14.1) U3 runs on the interim shape and needs nothing from R1
 - Relates to: ADR 0114, the decision this step starts to carry out
 - Relates to: [Check gadget display names, link hosts and parent segments in asset paths](01M7TY9C88NCKG34QE7NA8QSA5-check-gadget-display-names-link-hosts-and-parent-segments-in-asset-paths.md), this step takes its link host rule and display-name check with the validator (the `..` path rule of that todo is not part of this step unless the image paths arrive here); closing or rewriting that todo is the lead's call
 - Relates to: [Make Torchsnap's GPUI windows accessible](01KMH2C7PEM81PX3TWGQHSZ4TJ-make-torchsnaps-gpui-windows-accessible.md), the inline's accessible name

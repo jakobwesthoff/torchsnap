@@ -2,7 +2,6 @@
 title: "Run settings actions and stats through the Gadget trait instead of messaging"
 kind: refactor
 component: gadget-sdk
-status: blocked
 origin: discussion
 tags: [gpui-rewrite, api-design, migration]
 ---
@@ -42,4 +41,3 @@ None. Architecture 14.2 lists nothing open for R2.
 ## Relations
 
 - Part of: [Rebuild the gadget API and gadget UI on one declarative model](01M7V7NPYBDJYBJDA0HGQHS6R5-rebuild-the-gadget-api-and-gadget-ui-on-one-declarative-model.md)
-- Depends on: [Move gadget state into one value with a single Gadget trait](01M7V7QT1TFQRDAY6DMGVH9TNZ-move-gadget-state-into-one-value-with-a-single-gadget-trait.md)

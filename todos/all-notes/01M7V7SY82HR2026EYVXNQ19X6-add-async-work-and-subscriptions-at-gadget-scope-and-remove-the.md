@@ -115,7 +115,6 @@ Both packages' next minor, lockstep; a gadget built against the previous minor s
 ## Relations
 
 - Part of: [Rebuild the gadget API and gadget UI on one declarative model](01M7V7NPYBDJYBJDA0HGQHS6R5-rebuild-the-gadget-api-and-gadget-ui-on-one-declarative-model.md)
-- Depends on: [Move gadget state into one value with a single Gadget trait](01M7V7QT1TFQRDAY6DMGVH9TNZ-move-gadget-state-into-one-value-with-a-single-gadget-trait.md)
 - Depends on: [Spike the open technical questions of the gadget API rebuild](01M7V7PC1ZG5TZC4MGAA1H4KR6-spike-the-open-technical-questions-of-the-gadget-api-rebuild.md), for the executor build and the package split result
 - Relates to: [Add host-side cancellation to blocking host imports](01KQF7H3R969ZKC9G2QMK7FBSR-add-host-side-cancellation-to-blocking-host-imports.md), the blocking imports it wants to cancel go away here
 - Relates to: [Find out whether a slow gadget blocks the whole result list or only its own row](01KQF7H3R969ZKC9G2QMK7FBSQ-find-out-whether-a-slow-gadget-blocks-the-whole-result-list-or-only-its.md), the same open-url stall

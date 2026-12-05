@@ -249,6 +249,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Settings show the reason.
 - A gadget import that Torchsnap does not know is refused when the gadget
   loads, whatever package it names.
+- A gadget keeps its state in one value. It implements the SDK's `Gadget`
+  trait on the type that holds the state: `start` builds the value and the
+  SDK hands it to every later call, `stop` takes it back, `update`
+  receives an action on a result, a setting change, a shortcut press or a
+  scheduled task as a `GadgetEvent`, and `search` and `stats` answer from
+  it. `define_gadget!` wires the type, so no `thread_local!` is needed and
+  nothing needs a stub for what the gadget does not use. A failed action
+  returns `Cmd::show_message` and the launcher shows it as the action's
+  error. The old `Lifecycle`, `Search` and `Messaging` traits still work
+  behind `define_legacy_gadget!` for now, and every gadget in the
+  repository uses `Gadget`.
+- The SDK has a `testing` feature that answers every host service from a
+  fake on the host target. `testing::start` starts a gadget on fresh fakes
+  with the manifest's settings and SQL migrations, and `testing::search`,
+  `update` and `stats` drive it. A test fails when the gadget asks for an
+  effect the host would drop at that point, or when a message of the
+  gadget does not survive its JSON. The fakes keep their state per test
+  thread.
 - Installing a gadget refuses an archive that holds a file declaring more
   than 32 MiB uncompressed (64 MiB for the gadget's component), naming the
   file. Before, the file was refused only when the gadget read it.
