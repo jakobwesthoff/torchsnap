@@ -9,45 +9,22 @@
 // catalog and query search modes:
 //
 // - Catalog: returns a single "Say Hello" entry
-// - Query:   generates 50,000 petname entries on enable()
+// - Query:   generates 50,000 petname entries when it starts
 //            and fuzzy-matches them using nucleo-matcher
 // =========================================================
-
-use std::cell::RefCell;
 
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_sdk::prelude::*;
 
 mod petnames;
 
-struct HelloWorld;
-define_legacy_gadget!(HelloWorld);
-
-// =========================================================
-// Petname Storage
-//
-// WASM is single-threaded, so RefCell is safe. The entries
-// are generated once in enable() and read in search().
-// =========================================================
-
-thread_local! {
-    static PETNAMES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+/// The corpus is generated once, when the gadget starts, and searched on
+/// every keystroke without a prefix.
+struct HelloWorld {
+    petnames: Vec<String>,
 }
 
-impl Lifecycle for HelloWorld {
-    fn enable() -> Result<(), String> {
-        let op = logging::op("Generated petnames");
-        let names = petnames::generate_petnames(50_000);
-        op.field("count", names.len()).finish();
-        PETNAMES.with(|cell| *cell.borrow_mut() = names);
-        Ok(())
-    }
-
-    fn disable() {
-        PETNAMES.with(|cell| cell.borrow_mut().clear());
-        info!("Hello World gadget disabled");
-    }
-}
+define_gadget!(HelloWorld);
 
 /// What the gadget's actions do.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -58,10 +35,64 @@ enum Command {
     CopyName(String),
 }
 
-impl Search for HelloWorld {
-    type Command = Command;
+impl Gadget for HelloWorld {
+    type Msg = Command;
+    const PREFIXES: &'static [&'static str] = &["!"];
 
-    fn entries() -> Vec<CatalogEntry<Command>> {
+    fn start(_ctx: StartContext) -> Result<(Self, Cmd<Command>), String> {
+        let op = logging::op("Generated petnames");
+        let petnames = petnames::generate_petnames(50_000);
+        op.field("count", petnames.len()).finish();
+        Ok((HelloWorld { petnames }, Cmd::none()))
+    }
+
+    fn stop(self) {
+        info!("Hello World gadget disabled");
+    }
+
+    fn update(&mut self, event: GadgetEvent<Command>) -> Cmd<Command> {
+        match event {
+            GadgetEvent::Msg(Command::Greet) => {
+                info!("Hello from the WASM gadget");
+                Cmd::dismiss()
+            }
+            GadgetEvent::Msg(Command::CopyName(name)) => match clipboard::write_text(&name) {
+                Ok(()) => Cmd::dismiss(),
+                Err(error) => Cmd::show_message(format!("copy to clipboard: {error}")),
+            },
+            _ => Cmd::none(),
+        }
+    }
+
+    fn search(
+        &self,
+        query: &str,
+        matched_prefix: Option<&str>,
+    ) -> (SearchResponse<Command>, Cmd<Command>) {
+        if query.is_empty() {
+            return (SearchResponse::nothing(), Cmd::none());
+        }
+
+        // Behind the "!" prefix the gadget takes the query for itself
+        // and answers with no rows, which exercises the host's
+        // handling of an empty claimed query.
+        if matched_prefix.is_some() {
+            return (SearchResponse::results(vec![]), Cmd::none());
+        }
+
+        // Without a prefix, fuzzy-search the petname corpus.
+        let results = petnames::fuzzy_search(query, &self.petnames);
+        trace!(query = query, count = results.len(); "fuzzy search over the petnames");
+
+        let response = if results.is_empty() {
+            SearchResponse::nothing()
+        } else {
+            SearchResponse::results(results)
+        };
+        (response, Cmd::none())
+    }
+
+    fn catalog(&self) -> Vec<CatalogEntry<Command>> {
         vec![CatalogEntry {
             id: "greet".into(),
             title: "Say Hello".into(),
@@ -71,58 +102,109 @@ impl Search for HelloWorld {
             actions: Actions::new().primary("Run", Command::Greet),
         }]
     }
-
-    fn search(query: String, matched_prefix: Option<String>) -> SearchResponse<Command> {
-        if query.is_empty() {
-            return SearchResponse::nothing();
-        }
-
-        // Behind the "!" prefix the gadget takes the query for itself
-        // and answers with no rows, which exercises the host's
-        // handling of an empty claimed query.
-        if matched_prefix.is_some() {
-            return SearchResponse::results(vec![]);
-        }
-
-        // Without a prefix, fuzzy-search the petname corpus.
-        let results = PETNAMES.with(|cell| {
-            let names = cell.borrow();
-            petnames::fuzzy_search(&query, &names)
-        });
-
-        trace!(query = query, count = results.len(); "fuzzy search over the petnames");
-
-        if results.is_empty() {
-            SearchResponse::nothing()
-        } else {
-            SearchResponse::results(results)
-        }
-    }
-
-    fn execute(command: Command) -> Result<Cmd<Never>, String> {
-        match command {
-            Command::Greet => {
-                info!("Hello from the WASM gadget");
-            }
-            Command::CopyName(name) => {
-                clipboard::write_text(&name).map_err(|e| format!("copy to clipboard: {e}"))?;
-            }
-        }
-        Ok(Cmd::dismiss())
-    }
 }
-
-// Hello-world receives no messages and declares no
-// scheduled tasks in its manifest; the SDK no-op macros
-// satisfy the mandatory WIT exports without hand-rolled
-// stubs. Any misrouted call surfaces as a clear error in
-// host logs.
-impl_noop_messaging!(HelloWorld);
-impl_noop_tasks!(HelloWorld);
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use torchsnap_gadget_sdk::testing::{self, Fakes};
+
+    fn started() -> testing::TestGadget<HelloWorld> {
+        testing::start::<HelloWorld>().expect("hello-world starts")
+    }
+
+    #[test]
+    fn start_generates_the_petnames_the_search_finds() {
+        let mut gadget = started();
+        let name = testing::with_gadget(&mut gadget, |hello| hello.petnames[0].clone());
+        let (response, _) = testing::search(&gadget, &name);
+        assert!(
+            response.rows().iter().any(|row| row.item.key() == name),
+            "the first petname is among the rows for itself"
+        );
+    }
+
+    #[test]
+    fn an_empty_query_takes_no_part_in_the_search() {
+        let gadget = started();
+        assert!(testing::search(&gadget, "").0.is_nothing());
+    }
+
+    #[test]
+    fn behind_the_bang_prefix_the_gadget_answers_with_no_rows() {
+        let gadget = started();
+        let (response, _) = testing::search_with_prefix(&gadget, "!", "x");
+        assert!(!response.is_nothing());
+        assert!(response.rows().is_empty());
+    }
+
+    #[test]
+    fn the_catalog_holds_the_greeting_entry() {
+        let mut gadget = started();
+        let entries = testing::with_gadget(&mut gadget, |hello| hello.catalog());
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].id, "greet");
+        assert_eq!(
+            entries[0].actions.primary,
+            Some(Action::labeled("Run", Command::Greet))
+        );
+    }
+
+    #[test]
+    fn greeting_dismisses_the_launcher() {
+        let mut gadget = started();
+        let cmd = testing::update(&mut gadget, GadgetEvent::Msg(Command::Greet));
+        assert_eq!(cmd.effects(), [Effect::Dismiss]);
+    }
+
+    #[test]
+    fn copying_a_name_writes_it_to_the_clipboard_and_dismisses() {
+        let mut gadget = started();
+        let cmd = testing::update(
+            &mut gadget,
+            GadgetEvent::Msg(Command::CopyName("brave-otter".into())),
+        );
+        assert_eq!(cmd.effects(), [Effect::Dismiss]);
+        assert_eq!(testing::clipboard_text().as_deref(), Some("brave-otter"));
+    }
+
+    #[test]
+    fn a_failing_clipboard_shows_the_error_as_the_host_shows_a_failed_action() {
+        let mut gadget = started();
+        Fakes::current().fail_clipboard(true);
+        let cmd = testing::update(
+            &mut gadget,
+            GadgetEvent::Msg(Command::CopyName("brave-otter".into())),
+        );
+        match cmd.effects() {
+            [Effect::ShowMessage(text)] => {
+                assert!(text.starts_with("copy to clipboard: "), "{text}")
+            }
+            other => panic!("expected the failure message, got {other:?}"),
+        }
+        let errors = Fakes::current()
+            .take_logs()
+            .into_iter()
+            .filter(|record| matches!(record.level, torchsnap_gadget_sdk::logging::Level::Error))
+            .count();
+        assert_eq!(errors, 0, "the host records the failed action itself");
+    }
+
+    #[test]
+    fn stopping_the_gadget_says_so_in_the_console() {
+        let mut gadget = started();
+        testing::restart(&mut gadget).expect("restarts");
+        let messages: Vec<String> = Fakes::current()
+            .take_logs()
+            .into_iter()
+            .map(|record| record.message)
+            .collect();
+        assert!(
+            messages.iter().any(|m| m.contains("disabled")),
+            "{messages:?}"
+        );
+    }
 
     #[test]
     fn petname_copies_on_enter_and_on_cmd_c() {
@@ -153,21 +235,6 @@ mod tests {
         assert_eq!(item.subtitle_text(), Some("Petname (WASM fuzzy search)"));
         assert_eq!(item.icon_ref(), Some(&Icon::Emoji("🐾".into())));
         assert_eq!(item.title_highlight_offsets(), &[6, 7, 8, 9, 10]);
-    }
-
-    #[test]
-    fn an_empty_query_takes_no_part() {
-        assert!(
-            <HelloWorld as Search>::search(String::new(), None)
-                .results
-                .is_none()
-        );
-    }
-
-    #[test]
-    fn the_bang_prefix_claims_the_query_with_no_rows() {
-        let response = <HelloWorld as Search>::search("x".into(), Some("!".into()));
-        assert_eq!(response.results, Some(vec![]));
     }
 
     #[test]
