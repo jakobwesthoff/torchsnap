@@ -105,10 +105,6 @@ fn the_mono_faces_cover_regular_and_semibold_upright_and_italic() {
 /// system-installed font of the same name cannot answer for a broken
 /// embed. The advance of Geist Mono is 0.6 em in every face.
 #[test]
-#[cfg_attr(
-    not(target_os = "macos"),
-    ignore = "needs the macOS screenshot harness, see 01M8AC4Q09H5QT3HCNJJA67E5C-run-the-screenshot-harness-and-its-tests-on-linux.md"
-)]
 fn gpui_selects_each_mono_face_and_the_family_is_monospace_at_0_6_em() {
     let text_system = crate::test_support::screenshot::text_system();
     text_system
@@ -238,10 +234,6 @@ fn every_weight_and_style_the_ui_asks_for_has_a_face() {
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "macos"),
-    ignore = "needs the macOS screenshot harness, see 01M8AC4Q09H5QT3HCNJJA67E5C-run-the-screenshot-harness-and-its-tests-on-linux.md"
-)]
 fn gpui_selects_each_face_for_its_weight_and_style() {
     let text_system = crate::test_support::screenshot::text_system();
     text_system

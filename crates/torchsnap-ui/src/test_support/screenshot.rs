@@ -2,19 +2,23 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Screenshot tests: a window is drawn by GPUI's real Metal renderer into
-//! an off-screen texture and compared with a reference PNG. No NSWindow
-//! exists, so nothing appears on screen and neither `screencapture` nor an
-//! unlocked screen is involved.
+//! Screenshot tests: a window is drawn by GPUI's real renderer into an
+//! off-screen texture and compared with a reference PNG. No window of the
+//! operating system exists, so nothing appears on screen, and on Linux no
+//! display server is needed.
 //!
 //! The context is `HeadlessAppContext`: a `TestPlatform` (deterministic
-//! scheduling, scripted input) with the macOS text system and
-//! `MetalHeadlessRenderer` plugged in, so glyphs and pixels are the real
-//! ones. `TestAppContext` cannot be used for this, since its text system
+//! scheduling, scripted input) with a real text system and a real headless
+//! renderer plugged in, so glyphs and pixels are the real ones. On macOS
+//! these are the macOS text system and `MetalHeadlessRenderer`; on Linux
+//! `CosmicTextSystem` and `WgpuHeadlessRenderer`, which needs a Vulkan
+//! driver. `TestAppContext` cannot be used for this, since its text system
 //! is a fake with made-up glyph metrics.
 //!
 //! References live in a directory the calling crate names, usually its
-//! `tests/references/<name>.png`, and are tracked. Each run writes the
+//! `tests/references/<name>.png`, and are tracked. Linux rasterises glyphs
+//! differently from macOS, so its references are in the `linux`
+//! subdirectory of that directory. Each run writes the
 //! actual image to the workspace's `target/screenshots/<name>.png`. To
 //! accept a changed rendering, run the tests with
 //! `TORCHSNAP_UPDATE_REFERENCES=1` and commit the changed PNGs.
@@ -107,13 +111,19 @@ pub(crate) fn text_system() -> std::sync::Arc<dyn gpui::PlatformTextSystem> {
     std::sync::Arc::new(gpui_apple::AppleTextSystem::new())
 }
 
-/// The harness renders on macOS only, so off macOS every test that needs
-/// a real text system is ignored, and nothing reaches this panic.
-// TODO: use GPUI's Linux text system and wgpu renderer, see
-// 01M8AC4Q09H5QT3HCNJJA67E5C-run-the-screenshot-harness-and-its-tests-on-linux.md.
-#[cfg(not(target_os = "macos"))]
+/// On Linux the text system knows only the fonts the harness registers,
+/// so a rendering does not depend on the fonts the machine has installed.
+#[cfg(target_os = "linux")]
 pub(crate) fn text_system() -> std::sync::Arc<dyn gpui::PlatformTextSystem> {
-    unimplemented!("the screenshot harness renders on macOS only")
+    std::sync::Arc::new(gpui_wgpu::CosmicTextSystem::new_without_system_fonts(
+        crate::assets::FONT_FAMILY,
+    ))
+}
+
+/// The harness renders on macOS and Linux only.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub(crate) fn text_system() -> std::sync::Arc<dyn gpui::PlatformTextSystem> {
+    unimplemented!("the screenshot harness renders on macOS and Linux only")
 }
 
 /// Held while a scene is rendered. CoreGraphics rasterises the first glyph
@@ -184,21 +194,31 @@ where
         last = Some(state);
     }
     cx.capture_screenshot(handle.into())
-        .expect("the headless Metal renderer can draw the scene")
+        .expect("the headless renderer can draw the scene")
 }
 
 fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-fn reference_path(references: &Path, name: &str) -> PathBuf {
-    references.join(format!("{name}.png"))
+/// The references of this platform below `references`: macOS keeps its
+/// own in the directory itself, Linux in its `linux` subdirectory.
+pub fn platform_references(references: &Path) -> PathBuf {
+    if cfg!(target_os = "linux") {
+        references.join("linux")
+    } else {
+        references.to_path_buf()
+    }
 }
 
-/// The stems of the PNG files in `references`, sorted. A directory that
-/// does not exist yet has none.
+fn reference_path(references: &Path, name: &str) -> PathBuf {
+    platform_references(references).join(format!("{name}.png"))
+}
+
+/// The stems of this platform's PNG files in `references`, sorted. A
+/// directory that does not exist yet has none.
 pub fn reference_names(references: &Path) -> Vec<String> {
-    let Ok(entries) = std::fs::read_dir(references) else {
+    let Ok(entries) = std::fs::read_dir(platform_references(references)) else {
         return Vec::new();
     };
     let mut names: Vec<String> = entries

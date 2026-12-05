@@ -54,6 +54,7 @@ private_intra_doc_links = "allow"
 gpui = { git = "https://github.com/zed-industries/zed", rev = "faf8f0b6980205ca2659af174790a212ae3c416a" }
 gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "faf8f0b6980205ca2659af174790a212ae3c416a", features = ["font-kit"] }
 gpui_apple = { git = "https://github.com/zed-industries/zed", rev = "faf8f0b6980205ca2659af174790a212ae3c416a", features = ["font-kit"] }
+gpui_wgpu = { git = "https://github.com/zed-industries/zed", rev = "faf8f0b6980205ca2659af174790a212ae3c416a" }
 
 # Test builds on macOS without dsymutil. kache, the rustc wrapper, runs
 # dsymutil on every test executable it stores whose debug info is split

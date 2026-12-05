@@ -13,11 +13,14 @@ fn story(group: &'static str, name: &'static str) -> Story {
     })
 }
 
-/// A reference directory holding empty files of these names, removed when the test ends.
+/// A reference directory holding empty files of these names in its
+/// directory for this platform, removed when the test ends.
 fn references_with(files: &[&str]) -> tempfile::TempDir {
     let dir = tempfile::tempdir().expect("the scratch directory can be created");
+    let platform = torchsnap_ui::test_support::screenshot::platform_references(dir.path());
+    std::fs::create_dir_all(&platform).expect("the platform directory can be created");
     for file in files {
-        std::fs::write(dir.path().join(file), b"").expect("the scratch file can be written");
+        std::fs::write(platform.join(file), b"").expect("the scratch file can be written");
     }
     dir
 }

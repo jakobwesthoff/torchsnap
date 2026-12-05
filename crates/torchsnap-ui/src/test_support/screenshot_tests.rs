@@ -92,10 +92,6 @@ impl gpui::Render for Blank {
 /// one scene at a time through, and this test is what notices when it
 /// stops doing so.
 #[test]
-#[cfg_attr(
-    not(target_os = "macos"),
-    ignore = "needs the macOS screenshot harness, see 01M8AC4Q09H5QT3HCNJJA67E5C-run-the-screenshot-harness-and-its-tests-on-linux.md"
-)]
 fn scenes_are_never_captured_at_the_same_time() {
     let active = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let overlapped = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -147,8 +143,9 @@ fn updating_writes_the_reference_and_the_next_comparison_passes() {
     let scratch = Scratch::new();
     let references = scratch.references();
     compare(&scratch, &flat(4, 4, 9), Tolerance::EXACT, true).expect("updating cannot fail");
-    assert!(references.join("shot.png").exists());
-    let image = image::open(references.join("shot.png"))
+    let reference = super::platform_references(&references).join("shot.png");
+    assert!(reference.exists());
+    let image = image::open(reference)
         .expect("the reference is a PNG")
         .into_rgba8();
     assert_eq!(image, flat(4, 4, 9));
@@ -236,8 +233,9 @@ fn compare_both(
 fn both_appearances_are_compared_with_their_own_reference() {
     let scratch = Scratch::new();
     compare_both(&scratch, window(9, 200), true).expect("updating cannot fail");
-    assert!(scratch.references().join("shot-light.png").exists());
-    assert!(scratch.references().join("shot-dark.png").exists());
+    let references = super::platform_references(&scratch.references());
+    assert!(references.join("shot-light.png").exists());
+    assert!(references.join("shot-dark.png").exists());
     compare_both(&scratch, window(9, 200), false).expect("both match");
 }
 

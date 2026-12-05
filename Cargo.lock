@@ -7944,6 +7944,7 @@ dependencies = [
  "gpui",
  "gpui_apple",
  "gpui_platform",
+ "gpui_wgpu",
  "image",
  "log",
  "resvg",

@@ -615,10 +615,6 @@ fn a_picture_that_cannot_be_made_is_not_retried_every_frame(cx: &mut TestAppCont
 // =========================================================
 
 #[test]
-#[cfg_attr(
-    not(target_os = "macos"),
-    ignore = "needs the macOS screenshot harness, see 01M8AC4Q09H5QT3HCNJJA67E5C-run-the-screenshot-harness-and-its-tests-on-linux.md"
-)]
 fn the_focus_ring_shows_round_the_picture_and_not_under_it() {
     use torchsnap_ui::test_support::screenshot::{Scene, capture};
 

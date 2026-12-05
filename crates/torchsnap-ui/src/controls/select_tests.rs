@@ -480,10 +480,6 @@ fn an_empty_list_opens_and_chooses_nothing(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-#[cfg_attr(
-    not(target_os = "macos"),
-    ignore = "needs the macOS screenshot harness, see 01M8AC4Q09H5QT3HCNJJA67E5C-run-the-screenshot-harness-and-its-tests-on-linux.md"
-)]
 fn a_disabled_select_neither_opens_nor_takes_focus(cx: &mut TestAppContext) {
     let seen = reports();
     let (_, cx) = probe(cx, {
@@ -520,10 +516,6 @@ fn a_disabled_select_never_shows_an_open_list(cx: &mut TestAppContext) {
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "macos"),
-    ignore = "needs the macOS screenshot harness, see 01M8AC4Q09H5QT3HCNJJA67E5C-run-the-screenshot-harness-and-its-tests-on-linux.md"
-)]
 fn the_select_is_a_tab_stop_and_shows_the_focus_ring() {
     let (before, after) = ring_pixels(
         || Select::new("level", "Level", options(3), None).into_any_element(),

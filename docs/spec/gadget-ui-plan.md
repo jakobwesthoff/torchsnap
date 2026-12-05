@@ -56,10 +56,8 @@ released-API check covers only the WIT (R1 to R6) and the manifest schema
 - `TextStep` on the scale `2xs` to `2xl` with `base` at 14 px, with every
   caller in `torchsnap-ui` and `torchsnap-app` moved to the new names.
 - Tests: GPUI tests of the layout defaults (an item does not shrink below
-  its content, a scroll container does) and of the token mapping. The
-  screenshot harness runs on macOS only until todo
-  `01M8AC4Q09H5QT3HCNJJA67E5C-run-the-screenshot-harness-and-its-tests-on-linux.md`
-  is done.
+  its content, a scroll container does) and of the token mapping, and
+  screenshot tests, which run on macOS and on Linux.
 
 ### 1.4 Decoding, checking and the bridge
 

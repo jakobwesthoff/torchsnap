@@ -14,6 +14,7 @@ test-support = [
     "dep:gpui_platform",
     "gpui_platform/test-support",
     "dep:gpui_apple",
+    "dep:gpui_wgpu",
 ]
 
 # The visual tests of `tests/visual/main.rs`, run by `just test-visual`. A
@@ -32,7 +33,8 @@ torchsnap-markdown = { path = "../torchsnap-markdown" }
 # Grapheme clusters and words for cursor moves in text fields.
 unicode-segmentation = "1.13"
 # The screenshot harness: the headless renderer, the macOS text system for
-# real glyphs, and PNG files for references.
+# real glyphs (the Linux one is a target dependency below), and PNG files
+# for references.
 gpui_platform = { workspace = true, optional = true }
 gpui_apple = { workspace = true, optional = true }
 anyhow = "1.0.104"
@@ -42,6 +44,10 @@ resvg = { version = "0.46", default-features = false }
 simplecss = "0.2"
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 
+# The Linux text system of the screenshot harness.
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui_wgpu = { workspace = true, optional = true }
+
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
 gpui_platform = { workspace = true, features = ["test-support"] }
@@ -50,6 +56,9 @@ global-hotkey = "0.8"
 tempfile = "3.27.0"
 flate2 = "1.1"
 base64 = "0.22"
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+gpui_wgpu.workspace = true
 
 [lints.clippy]
 unwrap_used = "deny"

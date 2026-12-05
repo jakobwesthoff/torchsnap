@@ -21,9 +21,9 @@ kinds are gone.
 ## Steps
 
 Phase 0, the removal of the tree vocabulary from the released-API check,
-was done before the steps were filed. Then, in this order: run the
-screenshot harness on Linux; count the gadget UI code and measure a long
-text; create `torchsnap-ui-kit`; build the GPUI backend of the primitives;
+was done before the steps were filed, and the screenshot harness runs on
+Linux (only its emoji wait for a font). Then, in this order: count the
+gadget UI code and measure a long text; create `torchsnap-ui-kit`; build the GPUI backend of the primitives;
 decode, check and bridge trees of primitives; keep the state of primitives
 by key path; collect tab stops and route the keys of the search field;
 write the shared components. Phase 2 switches over the host's own UI, the
