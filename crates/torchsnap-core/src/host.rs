@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::error::{Cause, Chain};
+use crate::error::{Cause, Chain, SharedError};
 use crate::shortcuts::Shortcut;
 
 /// What a host service could not do. The variant says which service
@@ -128,12 +128,12 @@ pub trait HostServices: Send + Sync + 'static {
 
     /// Make exactly `registrations` the registered global shortcuts:
     /// drop the earlier ones, register these one by one. Returns the
-    /// settings key and the reason for each shortcut the OS refused, so
+    /// settings key and the error for each shortcut the OS refused, so
     /// that one refused combo costs only itself.
     fn register_shortcuts(
         &self,
         registrations: Vec<ShortcutRegistration>,
-    ) -> BTreeMap<String, String>;
+    ) -> BTreeMap<String, SharedError>;
 
     fn emit(&self, event: HostEvent);
 }
@@ -322,7 +322,7 @@ pub(crate) mod testing {
         fn register_shortcuts(
             &self,
             registrations: Vec<ShortcutRegistration>,
-        ) -> BTreeMap<String, String> {
+        ) -> BTreeMap<String, SharedError> {
             let refuse = self.refuse.lock().expect("not poisoned").clone();
             let mut rejected = BTreeMap::new();
             let mut stored = self.registrations.lock().expect("not poisoned");
@@ -330,7 +330,8 @@ pub(crate) mod testing {
             for registration in registrations {
                 match refuse.get(&registration.settings_key) {
                     Some(reason) => {
-                        rejected.insert(registration.settings_key, reason.clone());
+                        rejected
+                            .insert(registration.settings_key, SharedError::msg(reason.clone()));
                     }
                     None => stored.push((registration.settings_key, registration.on_press)),
                 }

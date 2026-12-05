@@ -73,6 +73,14 @@ impl SharedError {
     }
 }
 
+impl SharedError {
+    /// Share a failure that has only a message, such as a refusal the OS
+    /// words itself.
+    pub fn msg(message: impl fmt::Display + fmt::Debug + Send + Sync + 'static) -> Self {
+        Self(Arc::new(anyhow::Error::msg(message)))
+    }
+}
+
 impl From<anyhow::Error> for SharedError {
     fn from(error: anyhow::Error) -> Self {
         Self(Arc::new(error))
@@ -182,6 +190,13 @@ mod tests {
         let second = SharedError::new(missing());
         assert_eq!(first, first.clone());
         assert_ne!(first, second);
+    }
+
+    #[test]
+    fn a_message_only_failure_displays_its_message() {
+        let error = SharedError::msg("HotKey already registered");
+        assert_eq!(error.to_string(), "HotKey already registered");
+        assert_eq!(error, error.clone());
     }
 
     #[test]

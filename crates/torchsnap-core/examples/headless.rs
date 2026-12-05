@@ -33,6 +33,7 @@ use torchsnap_core::commands::types::{ResultSource, SearchMessage};
 use torchsnap_core::control::handler::ControlError;
 use torchsnap_core::control::host::{BuildInfo, ControlHost, HostInfo, StatusReport, WindowInfo};
 use torchsnap_core::control::snapshot::{LauncherSnapshot, SnapshotEntry};
+use torchsnap_core::error::SharedError;
 use torchsnap_core::frecency::FrecencyStore;
 use torchsnap_core::gadget_host::{GadgetHost, ProvisioningContext};
 use torchsnap_core::host::{HostError, HostEvent, HostServices, ShortcutRegistration};
@@ -146,7 +147,7 @@ impl HostServices for HeadlessServices {
     fn register_shortcuts(
         &self,
         _registrations: Vec<ShortcutRegistration>,
-    ) -> BTreeMap<String, String> {
+    ) -> BTreeMap<String, SharedError> {
         BTreeMap::new()
     }
     fn emit(&self, _event: HostEvent) {}

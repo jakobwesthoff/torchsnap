@@ -827,8 +827,8 @@ impl GadgetHost {
             })
             .collect();
 
-        for (settings_key, reason) in services.register_shortcuts(registrations) {
-            problems.insert(settings_key, ShortcutProblem::Rejected { reason });
+        for (settings_key, error) in services.register_shortcuts(registrations) {
+            problems.insert(settings_key, ShortcutProblem::Rejected { error });
         }
 
         for (settings_key, problem) in &problems {
@@ -3555,15 +3555,13 @@ mod host_services_tests {
         fixture.host.register_all_shortcuts(&fixture.services());
 
         assert_eq!(registered_keys(&fixture.services), vec!["globalShortcut"]);
-        assert_eq!(
+        assert!(matches!(
             fixture
                 .host
                 .shortcut_problems()
                 .get("gadgets.things.openShortcut"),
-            Some(&ShortcutProblem::Rejected {
-                reason: "held by another app".to_string()
-            })
-        );
+            Some(ShortcutProblem::Rejected { error }) if error.to_string() == "held by another app"
+        ));
     }
 
     #[test]

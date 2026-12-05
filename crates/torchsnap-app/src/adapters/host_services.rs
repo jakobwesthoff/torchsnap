@@ -22,7 +22,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use torchsnap_core::error::Chain;
+use torchsnap_core::error::SharedError;
 
 use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
@@ -92,14 +92,14 @@ fn replace_hotkeys(
     platform: Option<MainThreadPlatform>,
     handlers: &HotkeyHandlers,
     registrations: Vec<ShortcutRegistration>,
-) -> BTreeMap<String, String> {
+) -> BTreeMap<String, SharedError> {
     let Some(platform) = platform else {
         return registrations
             .into_iter()
             .map(|registration| {
                 (
                     registration.settings_key,
-                    "no main-thread platform services".to_owned(),
+                    SharedError::msg("no main-thread platform services"),
                 )
             })
             .collect();
@@ -121,16 +121,18 @@ fn replace_hotkeys(
         .hotkeys
         .replace(bindings)
         .into_iter()
-        .map(|(key, error)| (key, refusal_reason(&error)))
+        .map(|(key, error)| (key, refusal(error)))
         .collect()
 }
 
 /// What Settings shows for a refused shortcut: the OS's reason without
 /// the platform call's name, or the error itself when it has no cause.
-fn refusal_reason(error: &PlatformError) -> String {
-    match std::error::Error::source(error) {
-        Some(cause) => Chain(cause).to_string(),
-        None => error.to_string(),
+fn refusal(error: PlatformError) -> SharedError {
+    match error {
+        PlatformError::Failed { source, .. } | PlatformError::NotReplaced { source, .. } => {
+            SharedError::from(anyhow::Error::from_boxed(source))
+        }
+        other => SharedError::new(other),
     }
 }
 
@@ -227,7 +229,7 @@ impl HostServices for GpuiHostServices {
     fn register_shortcuts(
         &self,
         registrations: Vec<ShortcutRegistration>,
-    ) -> BTreeMap<String, String> {
+    ) -> BTreeMap<String, SharedError> {
         if self.main_thread.is_current() {
             return replace_hotkeys(MainThreadPlatform::current(), &self.hotkeys, registrations);
         }
@@ -239,9 +241,8 @@ impl HostServices for GpuiHostServices {
         self.main_thread
             .ask(move |_| replace_hotkeys(MainThreadPlatform::current(), &handlers, registrations))
             .unwrap_or_else(|error| {
-                keys.into_iter()
-                    .map(|key| (key, error.to_string()))
-                    .collect()
+                let shared = SharedError::new(error);
+                keys.into_iter().map(|key| (key, shared.clone())).collect()
             })
     }
 
@@ -549,7 +550,7 @@ mod tests {
             assert!(
                 torchsnap_core::error::find_source::<PlatformError>(error).is_some(),
                 "{}",
-                Chain(error)
+                torchsnap_core::error::Chain(error)
             );
         }
     }
@@ -592,8 +593,8 @@ mod tests {
         )]);
 
         assert_eq!(
-            refused.get("globalShortcut").map(String::as_str),
-            Some("HotKey already registered")
+            refused.get("globalShortcut").map(ToString::to_string),
+            Some("HotKey already registered".to_owned())
         );
     }
 
@@ -623,13 +624,24 @@ mod tests {
         main_thread.begin_closing();
         let (services, _events) = services(&fake, main_thread);
         let presses = Arc::new(AtomicUsize::new(0));
-        let registrations = vec![registration("globalShortcut", "Alt+Space", &presses)];
+        let registrations = vec![
+            registration("globalShortcut", "Alt+Space", &presses),
+            registration("gadgets.notes.shortcut.new", "Alt+KeyN", &presses),
+        ];
 
         let refused = std::thread::spawn(move || services.register_shortcuts(registrations))
             .join()
             .expect("the caller did not panic");
 
-        assert_eq!(refused.keys().collect::<Vec<_>>(), ["globalShortcut"]);
+        assert_eq!(
+            refused.keys().collect::<Vec<_>>(),
+            ["gadgets.notes.shortcut.new", "globalShortcut"]
+        );
+        // One bridge failure covers every key, so the keys share it.
+        assert_eq!(
+            refused["globalShortcut"],
+            refused["gadgets.notes.shortcut.new"]
+        );
         assert_eq!(cx.update(|cx| recorder.run_pending(cx)), 0);
     }
 
