@@ -95,6 +95,15 @@ fn start_with(
     false
 }
 
+/// What the host holds about a gadget besides its enable failures, and
+/// what a start or stop of the gadget brings up to date.
+pub(super) struct StartRecords<'a> {
+    /// Where a start frees the places the gadget's hung decodes held.
+    pub(super) pool: &'a torchsnap_images::image_pool::ImagePool,
+    pub(super) crashes: &'a CrashNotes,
+    pub(super) problems: &'a ProblemNotes,
+}
+
 /// Apply a change of the stored `enabled.<id>` setting to the gadget:
 /// turning it on starts a gadget that does not run, turning a running
 /// gadget off stops it. A gadget that is off is not failed, whether or not
@@ -106,10 +115,14 @@ pub(super) fn apply_enabled_setting(
     active: &AtomicBool,
     running: &AtomicBool,
     failures: &EnableFailures,
-    crashes: &CrashNotes,
-    problems: &ProblemNotes,
+    records: &StartRecords,
     new_enabled: bool,
 ) {
+    let StartRecords {
+        pool,
+        crashes,
+        problems,
+    } = records;
     active.store(new_enabled, Ordering::SeqCst);
     if new_enabled {
         if !running.load(Ordering::SeqCst) {
@@ -117,7 +130,7 @@ pub(super) fn apply_enabled_setting(
             problems.clear(gadget.id());
             // The pool first, so a note it brings up to date after the
             // start finds no hung decode in the gadget's places.
-            torchsnap_images::image_pool::ImagePool::shared().gadget_started(gadget.id());
+            pool.gadget_started(gadget.id());
             problems.clear_host_notes_on_start(gadget.id());
             start_gadget(gadget, active, running, failures);
         }

@@ -63,7 +63,7 @@ use torchsnap_network::website_metadata::WebsiteMetadataService;
 use torchsnap_settings::coalescing_dispatcher::CoalescingDispatcher;
 use torchsnap_settings::{SettingsInit, SettingsStore};
 
-use lifecycle::{apply_enabled_setting, retry_with, start_gadget};
+use lifecycle::{StartRecords, apply_enabled_setting, retry_with, start_gadget};
 use search_refresh::{RefreshHub, Searched};
 
 mod lifecycle;
@@ -760,8 +760,11 @@ impl GadgetSlot {
                             &self.enabled,
                             &self.running,
                             &self.failures,
-                            &self.crashes,
-                            &self.problems,
+                            &StartRecords {
+                                pool: torchsnap_images::image_pool::ImagePool::shared(),
+                                crashes: &self.crashes,
+                                problems: &self.problems,
+                            },
                             new_enabled,
                         );
 

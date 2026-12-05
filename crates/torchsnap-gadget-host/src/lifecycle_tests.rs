@@ -18,6 +18,12 @@ use torchsnap_host_api::gadget_contract::ErasedSearch;
 use torchsnap_host_api::gadget_status::HostNoteKind;
 use torchsnap_host_api::gadget_status::notes_of;
 
+/// A pool of its own, so that a test never shares places or hung decodes
+/// with a test running at the same time.
+fn idle_pool() -> torchsnap_images::image_pool::ImagePool {
+    torchsnap_images::image_pool::ImagePool::new(torchsnap_images::image_pool::IMAGE_DECODE_THREADS)
+}
+
 /// A gadget whose `enable()` fails with `enable_error` when set,
 /// as a native gadget does, or, with `own_message`, as the WASM
 /// bridge reports a guest's `Err`. With a gate, `enable()` first
@@ -233,8 +239,11 @@ fn turning_a_gadget_off_while_its_enable_fails_records_nothing() {
         &active,
         &AtomicBool::new(false),
         &failures,
-        &CrashNotes::default(),
-        &ProblemNotes::default(),
+        &StartRecords {
+            pool: &idle_pool(),
+            crashes: &CrashNotes::default(),
+            problems: &ProblemNotes::default(),
+        },
         false,
     );
     release.send(()).expect("enable waits");
@@ -262,8 +271,11 @@ fn turning_a_failed_gadget_off_clears_the_failure_without_disable() {
         &active,
         &running,
         &failures,
-        &CrashNotes::default(),
-        &ProblemNotes::default(),
+        &StartRecords {
+            pool: &idle_pool(),
+            crashes: &CrashNotes::default(),
+            problems: &ProblemNotes::default(),
+        },
         false,
     );
 
@@ -273,9 +285,9 @@ fn turning_a_failed_gadget_off_clears_the_failure_without_disable() {
 
 #[test]
 fn turning_a_gadget_on_gives_it_the_picture_places_its_hung_decodes_held() {
-    use torchsnap_images::image_pool::{DecodeSource, ImagePool, PoolRefused};
+    use torchsnap_images::image_pool::{DecodeSource, PoolRefused};
     let gadget = TestGadget::new();
-    let pool = ImagePool::shared();
+    let pool = idle_pool();
     let source = DecodeSource::Gadget(gadget.id().to_owned());
     let (entered, entered_at) = mpsc::channel();
     let (gate, at) = mpsc::channel::<()>();
@@ -312,14 +324,74 @@ fn turning_a_gadget_on_gives_it_the_picture_places_its_hung_decodes_held() {
         &AtomicBool::new(false),
         &AtomicBool::new(false),
         &EnableFailures::default(),
-        &CrashNotes::default(),
-        &ProblemNotes::default(),
+        &StartRecords {
+            pool: &pool,
+            crashes: &CrashNotes::default(),
+            problems: &ProblemNotes::default(),
+        },
         true,
     );
 
     assert!(
         pool.spawn_for(source, || ()).is_ok(),
         "the start freed no place"
+    );
+    drop(gate);
+    for job in jobs {
+        torchsnap_base::runtime::block_on(job).expect("the job ends");
+    }
+}
+
+#[test]
+fn turning_a_gadget_on_leaves_the_hung_decodes_of_another_pool_held() {
+    use torchsnap_images::image_pool::{DecodeSource, PoolRefused};
+    let gadget = TestGadget::new();
+    let pool = idle_pool();
+    let source = DecodeSource::Gadget(gadget.id().to_owned());
+    let (entered, entered_at) = mpsc::channel();
+    let (gate, at) = mpsc::channel::<()>();
+    let at = Arc::new(Mutex::new(at));
+    let jobs: Vec<_> = (0..2)
+        .map(|_| {
+            let (entered, at) = (entered.clone(), Arc::clone(&at));
+            pool.spawn_for(source.clone(), move || {
+                torchsnap_base::best_effort::discard(entered.send(()), "the test may be over");
+                let at = at.lock().expect("not poisoned");
+                torchsnap_base::best_effort::discard(
+                    at.recv_timeout(GATE_TIMEOUT),
+                    "an opened gate",
+                );
+            })
+            .expect("room")
+        })
+        .collect();
+    for _ in 0..2 {
+        entered_at
+            .recv_timeout(GATE_TIMEOUT)
+            .expect("the job starts");
+    }
+    for id in pool.running_ids(&source) {
+        pool.mark_job(&source, id);
+    }
+
+    // A gadget with the same id starts against another pool, as it does in
+    // any other test of this module running at the same time.
+    apply_enabled_setting(
+        &TestGadget::new(),
+        &AtomicBool::new(false),
+        &AtomicBool::new(false),
+        &EnableFailures::default(),
+        &StartRecords {
+            pool: &idle_pool(),
+            crashes: &CrashNotes::default(),
+            problems: &ProblemNotes::default(),
+        },
+        true,
+    );
+
+    assert!(
+        matches!(pool.spawn_for(source, || ()), Err(PoolRefused)),
+        "another start freed this pool's places"
     );
     drop(gate);
     for job in jobs {
@@ -341,8 +413,11 @@ fn turning_a_failed_gadget_on_again_retries_enable() {
         &active,
         &running,
         &failures,
-        &CrashNotes::default(),
-        &ProblemNotes::default(),
+        &StartRecords {
+            pool: &idle_pool(),
+            crashes: &CrashNotes::default(),
+            problems: &ProblemNotes::default(),
+        },
         false,
     );
     apply_enabled_setting(
@@ -350,8 +425,11 @@ fn turning_a_failed_gadget_on_again_retries_enable() {
         &active,
         &running,
         &failures,
-        &CrashNotes::default(),
-        &ProblemNotes::default(),
+        &StartRecords {
+            pool: &idle_pool(),
+            crashes: &CrashNotes::default(),
+            problems: &ProblemNotes::default(),
+        },
         true,
     );
 
@@ -372,8 +450,11 @@ fn turning_a_failed_gadget_on_again_records_a_new_failure() {
         &active,
         &running,
         &failures,
-        &CrashNotes::default(),
-        &ProblemNotes::default(),
+        &StartRecords {
+            pool: &idle_pool(),
+            crashes: &CrashNotes::default(),
+            problems: &ProblemNotes::default(),
+        },
         true,
     );
 
@@ -396,8 +477,11 @@ fn turning_a_running_gadget_off_calls_disable() {
         &active,
         &running,
         &failures,
-        &CrashNotes::default(),
-        &ProblemNotes::default(),
+        &StartRecords {
+            pool: &idle_pool(),
+            crashes: &CrashNotes::default(),
+            problems: &ProblemNotes::default(),
+        },
         false,
     );
 
@@ -417,8 +501,11 @@ fn turning_on_an_already_active_gadget_does_nothing() {
         &active,
         &running,
         &failures,
-        &CrashNotes::default(),
-        &ProblemNotes::default(),
+        &StartRecords {
+            pool: &idle_pool(),
+            crashes: &CrashNotes::default(),
+            problems: &ProblemNotes::default(),
+        },
         true,
     );
 
@@ -525,8 +612,11 @@ fn turning_a_crashed_gadget_on_drops_the_note_of_its_crash() {
         &active,
         &running,
         &failures,
-        &crashes,
-        &ProblemNotes::default(),
+        &StartRecords {
+            pool: &idle_pool(),
+            crashes: &crashes,
+            problems: &ProblemNotes::default(),
+        },
         true,
     );
 
@@ -548,8 +638,11 @@ fn turning_a_crashed_gadget_off_keeps_the_note_of_its_crash() {
         &active,
         &running,
         &failures,
-        &crashes,
-        &ProblemNotes::default(),
+        &StartRecords {
+            pool: &idle_pool(),
+            crashes: &crashes,
+            problems: &ProblemNotes::default(),
+        },
         false,
     );
 
@@ -572,8 +665,11 @@ fn turning_a_gadget_on_or_off_drops_its_problem_note() {
             &active,
             &running,
             &failures,
-            &CrashNotes::default(),
-            &problems,
+            &StartRecords {
+                pool: &idle_pool(),
+                crashes: &CrashNotes::default(),
+                problems: &problems,
+            },
             new_enabled,
         );
 
@@ -595,8 +691,11 @@ fn a_gadget_that_keeps_running_keeps_its_problem_note() {
         &active,
         &running,
         &failures,
-        &CrashNotes::default(),
-        &problems,
+        &StartRecords {
+            pool: &idle_pool(),
+            crashes: &CrashNotes::default(),
+            problems: &problems,
+        },
         true,
     );
 
@@ -697,7 +796,16 @@ fn a_start_clears_the_host_notes_a_restart_ends_and_turning_off_keeps_them() {
     let crashes = CrashNotes::default();
 
     apply_enabled_setting(
-        &gadget, &active, &running, &failures, &crashes, &notes, false,
+        &gadget,
+        &active,
+        &running,
+        &failures,
+        &StartRecords {
+            pool: &idle_pool(),
+            crashes: &crashes,
+            problems: &notes,
+        },
+        false,
     );
     assert_eq!(
         notes_of(&notes, "broken").len(),
@@ -706,7 +814,16 @@ fn a_start_clears_the_host_notes_a_restart_ends_and_turning_off_keeps_them() {
     );
 
     apply_enabled_setting(
-        &gadget, &active, &running, &failures, &crashes, &notes, true,
+        &gadget,
+        &active,
+        &running,
+        &failures,
+        &StartRecords {
+            pool: &idle_pool(),
+            crashes: &crashes,
+            problems: &notes,
+        },
+        true,
     );
     assert_eq!(
         notes_of(&notes, "broken"),
