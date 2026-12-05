@@ -575,6 +575,7 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
             stops: true,
             state: self.state.clone(),
             room: self.room,
+            in_detail_column: false,
             markdown: &self.markdown,
             on_link: self.on_link.clone(),
             link_focus: self.link_focus.clone(),

@@ -360,6 +360,9 @@ pub(super) struct Drawer<'a, I> {
     /// The surface's visible height, which a code or scroll area grows to
     /// at most.
     pub(super) room: f32,
+    /// Whether the nodes drawn are in the detail pane's column of vertical
+    /// stacks, where wrapped code fills the room.
+    pub(super) in_detail_column: bool,
     /// The host's parse of each markdown node, by node path.
     pub(super) markdown: &'a HashMap<String, Arc<Document>>,
     /// Opens a markdown link by its address, `<node path>#link<n>`; without
@@ -398,6 +401,7 @@ impl<'a, I: Eq + Hash> Drawer<'a, I> {
             stops: self.stops,
             state,
             room: self.room,
+            in_detail_column: self.in_detail_column,
             markdown: self.markdown,
             on_link: self.on_link.clone(),
             link_focus: self.link_focus.clone(),
@@ -412,6 +416,14 @@ impl<'a, I: Eq + Hash> Drawer<'a, I> {
     pub(super) fn with_room(&self, room: f32) -> Drawer<'a, I> {
         let mut drawer = self.keyed(self.state.clone());
         drawer.room = room;
+        drawer
+    }
+
+    /// The same drawer for nodes in the detail column or, with `false`,
+    /// outside it, see [`Drawer::in_detail_column`].
+    pub(super) fn in_detail_column(&self, inside: bool) -> Drawer<'a, I> {
+        let mut drawer = self.keyed(self.state.clone());
+        drawer.in_detail_column = inside;
         drawer
     }
 
@@ -515,14 +527,19 @@ impl<I: Eq + Hash> Drawer<'_, I> {
             } => self.stack(*axis, *gap, *align, children, window, cx),
             ValidKind::Group {
                 title, children, ..
-            } => Section::new(child_id(node, "group"))
-                .title(title.clone())
-                .children(
-                    children
-                        .iter()
-                        .map(|child| self.node(child, Axis::Vertical, window, cx)),
-                )
-                .into_any_element(),
+            } => {
+                // The section pads its children, so they are not the
+                // column's.
+                let inside = self.in_detail_column(false);
+                Section::new(child_id(node, "group"))
+                    .title(title.clone())
+                    .children(
+                        children
+                            .iter()
+                            .map(|child| inside.node(child, Axis::Vertical, window, cx)),
+                    )
+                    .into_any_element()
+            }
             ValidKind::Divider { .. } => match parent_axis {
                 Axis::Vertical => div().w_full().h(px(HOST.divider)),
                 _ => div().w(px(HOST.divider)).h(px(HOST.text_body)),
@@ -592,10 +609,18 @@ impl<I: Eq + Hash> Drawer<'_, I> {
         // and the others the rest, so the text beside a picture wraps in
         // what is left instead of running down a sliver.
         let row_with_image = axis == Axis::Horizontal && children.iter().any(holds_image);
+        // Only a vertical stack keeps its children in the detail column.
+        let row;
+        let this = if axis == Axis::Vertical {
+            self
+        } else {
+            row = self.in_detail_column(false);
+            &row
+        };
         let children: Vec<AnyElement> = children
             .iter()
             .map(|child| {
-                let drawn = self.node(child, axis, window, cx);
+                let drawn = this.node(child, axis, window, cx);
                 if !row_with_image {
                     drawn
                 } else if holds_image(child) {
@@ -718,7 +743,11 @@ impl<I: Eq + Hash> Drawer<'_, I> {
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
-        let drawn = self.node(child, Axis::Vertical, window, cx);
+        // What a scroll area holds is as tall as it is, so code in it does
+        // not fill the room.
+        let drawn = self
+            .in_detail_column(false)
+            .node(child, Axis::Vertical, window, cx);
         let mut view = ScrollView::new(ElementId::from(self.state_id("scroll", node))).child(drawn);
         let path = node.path().to_owned();
         let area = div()
@@ -755,9 +784,13 @@ impl<I: Eq + Hash> Drawer<'_, I> {
             .into_any_element()
     }
 
-    /// Code: as tall as its lines up to the room. Only the lines in view
-    /// are laid out; the list of lines is kept across frames while the text
-    /// stays the same.
+    /// Code: as tall as its lines up to the room. Wrapped code in the
+    /// detail column fills the room instead: the rows its text wraps into
+    /// are known only for the rows in view, and a text that takes a few of
+    /// them would sit in a strip of the pane with the rest empty. A short
+    /// text then has room below it; a long one scrolls inside the room.
+    /// Only the lines in view are laid out; the list of lines is kept
+    /// across frames while the text stays the same.
     fn code(
         &self,
         node: &ValidNode<I>,
@@ -783,9 +816,12 @@ impl<I: Eq + Hash> Drawer<'_, I> {
         let area = div()
             .debug_selector(move || format!("view-code:{path}"))
             .w_full();
-        // With wrapping the line count is the least height; what wraps
-        // further scrolls inside.
-        let area = area.h(px((lines as f32 * CODE_LINE_HEIGHT).min(self.room)));
+        let height = if wrap && self.in_detail_column {
+            self.room
+        } else {
+            (lines as f32 * CODE_LINE_HEIGHT).min(self.room)
+        };
+        let area = area.h(px(height));
         if self.stops
             && let Some(sink) = self.code_lists
         {

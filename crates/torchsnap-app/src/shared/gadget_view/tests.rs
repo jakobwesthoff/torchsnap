@@ -1670,6 +1670,100 @@ fn a_long_text_scrolls_inside_the_body_and_the_facts_stay_in_view(cx: &mut TestA
     assert!(scroll.borrow().code.is_some(), "the code's list is unknown");
 }
 
+// ----- a wrapped code block in a detail pane -------------------------------
+
+/// A paragraph of `words` words without a line break, which wraps in a pane.
+fn paragraph(words: usize) -> String {
+    (0..words)
+        .map(|word| format!("word{word}"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The wrapped code of a detail drawn in `DETAIL_ROOM`: its box, the facts'
+/// box and the metrics of its list, which hold every row's real height
+/// once all rows are in view.
+fn wrapped_code_of(
+    cx: &mut TestAppContext,
+    text: &str,
+) -> (
+    gpui::Bounds<gpui::Pixels>,
+    gpui::Bounds<gpui::Pixels>,
+    torchsnap_ui::scroll::scrollbar::Metrics,
+) {
+    let (cx, scroll) = detail_room(cx, code_of(text));
+    let code = cx
+        .debug_bounds("view-code:/#1/body/#0")
+        .expect("the body's code");
+    let facts = cx.debug_bounds("view-facts:/#1/body/facts").expect("facts");
+    let list = scroll.borrow().code.clone().expect("the code's list");
+    let metrics = cx.update(|_, cx| list.read(cx).metrics());
+    (code, facts, metrics)
+}
+
+/// The space between the end of the body's code and the facts: the stack's
+/// gap, the divider and the gap after it.
+fn body_to_facts() -> f32 {
+    let gap = Gap::Medium.points();
+    gap + HOST.divider + gap
+}
+
+#[gpui::test]
+fn a_wrapped_text_fills_the_room_down_to_the_facts(cx: &mut TestAppContext) {
+    // A short text, a paragraph that wraps into a few rows and a line the
+    // wrapper breaks inside the word all take the whole room, which a
+    // short one does not use up with its rows.
+    let url = format!("https://example.org/{}", "path/".repeat(40));
+    for (name, text) in [
+        ("short", "one\ntwo".to_owned()),
+        ("paragraph", paragraph(40)),
+        ("url", url),
+    ] {
+        let (code, facts, metrics) = wrapped_code_of(cx, &text);
+        assert_eq!(
+            f32::from(facts.top() - code.bottom()),
+            body_to_facts(),
+            "{name}: {code:?} {facts:?}"
+        );
+        assert!(code.size.height > px(60.0), "{name}: {code:?}");
+        assert!(!metrics.is_scrollable(), "{name}: the code scrolls");
+    }
+}
+
+#[gpui::test]
+fn a_wrapped_paragraph_taller_than_the_room_stops_at_the_facts_and_scrolls(
+    cx: &mut TestAppContext,
+) {
+    let (code, facts, metrics) = wrapped_code_of(cx, &paragraph(2000));
+    assert!(metrics.is_scrollable(), "{metrics:?}");
+    assert_eq!(
+        f32::from(facts.top() - code.bottom()),
+        body_to_facts(),
+        "{code:?} {facts:?}"
+    );
+}
+
+#[gpui::test]
+fn unwrapped_code_in_a_detail_keeps_the_height_of_its_lines(cx: &mut TestAppContext) {
+    let (cx, _) = detail_room(cx, ui::code(paragraph(2000)).wrap(false).into());
+    let code = cx
+        .debug_bounds("view-code:/#1/body/#0")
+        .expect("the body's code");
+    assert_eq!(f32::from(code.size.height), 20.0);
+}
+
+#[gpui::test]
+fn wrapped_code_without_a_pane_width_keeps_the_height_of_its_lines(cx: &mut TestAppContext) {
+    let node: ui::Node<String> = ui::vstack()
+        .child(ui::code(paragraph(2000)).wrap(true).key("code"))
+        .into();
+    let cx = drawn_view(cx, node, 6.0 * ROW_HEIGHT);
+    let code = cx
+        .debug_bounds("view-code:/code")
+        .expect("the code is drawn");
+    assert_eq!(f32::from(code.size.height), 20.0);
+}
+
 // ----- the loading state of the detail pane ----------------------------------------
 
 /// Lets the clock pass by `by` and draws what the timers due ask for.

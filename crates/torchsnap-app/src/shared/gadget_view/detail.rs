@@ -248,6 +248,7 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
                 let code_lists = RefCell::new(Vec::new());
                 let keyed = drawer
                     .keyed(SharedString::from(format!("{}:detail:{item}", self.state)))
+                    .in_detail_column(true)
                     .collecting_code(&code_lists);
                 let pane = match tail(node, inner_width) {
                     Some(tail) => {

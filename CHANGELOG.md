@@ -1606,6 +1606,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On macOS, an interrupted wait in wasmtime's handler for gadget crashes
   could abort Torchsnap. Gadgets run on wasmtime 51, which resumes the
   wait instead.
+- A wrapped text in a detail pane, such as a copied paragraph in the
+  clipboard history, scrolled in a strip of three lines while the pane
+  below stayed empty. The text now fills the room down to the facts and
+  scrolls inside it when it is taller than that.
 
 ### Security
 

@@ -409,6 +409,9 @@ enum ViewScene {
     CalcError,
     /// Notes beside the detail of the selected one: its text in code.
     SplitText,
+    /// Notes beside the detail of the selected one: a long wrapped text in
+    /// code above its facts.
+    SplitWrapped,
     /// Photos beside the detail of the selected one: its picture.
     SplitImage,
 }
@@ -426,6 +429,7 @@ fn scene_query(scene: ViewScene) -> &'static str {
         | ViewScene::Placeholders
         | ViewScene::RowsDouble
         | ViewScene::SplitText
+        | ViewScene::SplitWrapped
         | ViewScene::SplitImage => "notes ",
     }
 }
@@ -610,7 +614,7 @@ fn scene_tree(scene: ViewScene) -> Arc<crate::ports::launcher::ViewTree> {
                 .into()
         }
         ViewScene::CalcHint => calculator_tree(None),
-        ViewScene::SplitText | ViewScene::SplitImage => split_tree(scene),
+        ViewScene::SplitText | ViewScene::SplitWrapped | ViewScene::SplitImage => split_tree(scene),
         ViewScene::CalcError => calculator_tree(Some(
             "Variable identifier is not bound to anything by context: \"s\".",
         )),
@@ -646,6 +650,28 @@ fn split_tree(scene: ViewScene) -> torchsnap_gadget_ui::ui::Node<String> {
                     ui::Alt::text("A gradient"),
                 ))
                 .child(ui::facts([("Size", "64 x 48")])),
+        ),
+        ViewScene::SplitWrapped => ui::detail(
+            "Meeting notes",
+            ui::vstack()
+                .gap(ui::Gap::Medium)
+                .child(
+                    ui::code(
+                        "The agenda for the planning meeting has three parts. First we go \
+                         through what shipped last week and what is still open, then we \
+                         decide what the team takes on next, and last we agree on who \
+                         answers the questions that came up in the review. Bring the \
+                         numbers from your own area, since the notes of the last meeting \
+                         were thin and nobody could say afterwards why the second item \
+                         was dropped. The room is booked for an hour, so the three parts \
+                         get twenty minutes each and anything left over moves to the \
+                         channel.",
+                    )
+                    .wrap(true)
+                    .key("text"),
+                )
+                .child(ui::divider())
+                .child(ui::facts([("Type", "Text"), ("Copied", "2 minutes ago")])),
         ),
         _ => ui::detail(
             "Meeting notes",
@@ -781,7 +807,8 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
                 | ViewScene::RowsDouble
                 | ViewScene::CalcHint
                 | ViewScene::CalcError
-                | ViewScene::SplitText => {
+                | ViewScene::SplitText
+                | ViewScene::SplitWrapped => {
                     backend.deliver(scene_update(1, Some(scene_tree(scene)), None, 0));
                 }
                 ViewScene::SplitImage => {
@@ -1848,6 +1875,26 @@ fn launcher_view_split_text_dark() {
         &references(),
         "launcher-view-split-text-dark",
         &launcher_view(WindowAppearance::Dark, ViewScene::SplitText),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_view_split_wrapped_light() {
+    assert_matches_reference(
+        &references(),
+        "launcher-view-split-wrapped-light",
+        &launcher_view(WindowAppearance::Light, ViewScene::SplitWrapped),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_view_split_wrapped_dark() {
+    assert_matches_reference(
+        &references(),
+        "launcher-view-split-wrapped-dark",
+        &launcher_view(WindowAppearance::Dark, ViewScene::SplitWrapped),
         Tolerance::EXACT,
     );
 }
