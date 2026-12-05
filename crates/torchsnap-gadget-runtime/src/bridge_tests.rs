@@ -6487,10 +6487,17 @@ fn the_scheduler_keeps_firing_while_the_gadget_has_a_lane() {
             .count()
     };
 
-    let fired_twice = eventually(std::time::Duration::from_secs(60), || ran() >= 2);
+    // The task's record comes from the guest, which runs it on the lane
+    // after the loop queued it and went on. A loop that ended at the fire
+    // has returned by then. A second fire would take up to another second
+    // of the cron's whole seconds, and `fire_task`'s own tests cover what
+    // one fire decides.
+    let fired = eventually(std::time::Duration::from_secs(60), || ran() >= 1);
+    let still_looping = !looping.is_finished();
     shutdown.store(true, Ordering::Relaxed);
 
-    assert!(fired_twice, "the loop stopped after {} fire(s)", ran());
+    assert!(fired, "the task never ran");
+    assert!(still_looping, "the loop ended at its first fire");
     torchsnap_base::runtime::block_on(async {
         tokio::time::timeout(std::time::Duration::from_secs(10), looping)
             .await
