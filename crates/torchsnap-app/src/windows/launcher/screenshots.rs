@@ -17,7 +17,7 @@ use torchsnap_ui::test_support::screenshot::{Scene, Tolerance, assert_matches_re
 use torchsnap_ui::theme::Theme;
 
 use super::session::LauncherWindow;
-use super::{Launcher, WINDOW_WIDTH, bindings, unplaced_window_height};
+use super::{Launcher, WINDOW_WIDTH, unplaced_window_height};
 use crate::models::launcher_session::LauncherSession;
 use crate::ports::launcher::{
     Action, ActionSlot, EntryIcon, IconBytes, LauncherPort, SearchHandle, SearchMessage,
@@ -100,7 +100,7 @@ fn launcher_scene(
         appearance,
         setup: |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
-            cx.bind_keys(bindings());
+            cx.bind_keys(crate::keymap::all_bindings());
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = super::tests::test_settings(cx);
             cx.set_global(LauncherWindow::new(
@@ -135,7 +135,7 @@ fn launcher_startup_notice(appearance: WindowAppearance) -> RgbaImage {
         appearance,
         setup: |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
-            cx.bind_keys(bindings());
+            cx.bind_keys(crate::keymap::all_bindings());
             let launcher_session = cx.new(|_| LauncherSession::default());
             launcher_session.update(cx, |session, cx| {
                 session.set_settings_recovery(
@@ -170,7 +170,7 @@ fn launcher_faded(appearance: WindowAppearance, alpha: f32) -> RgbaImage {
         appearance,
         setup: |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
-            cx.bind_keys(bindings());
+            cx.bind_keys(crate::keymap::all_bindings());
             let launcher_session = cx.new(|_| LauncherSession::default());
             launcher_session.update(cx, |session, cx| {
                 session.replace_mascot(Some(fixture_mascot()), cx);

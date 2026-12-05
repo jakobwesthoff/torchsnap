@@ -18,7 +18,6 @@ use torchsnap_core::error::SharedError;
 use torchsnap_core::settings::page::{
     ActionStyle, ChoiceOption, Condition, Item, Link, Section, SettingsPage, Test, ValueFormat,
 };
-use torchsnap_ui::text::text_field;
 
 use super::*;
 use crate::models::settings::SettingsModel;
@@ -78,7 +77,7 @@ fn rig_scripted(
 ) -> Rig {
     let store = FakeSettings::new(stored.iter().cloned());
     let settings = cx.update(|cx| {
-        cx.bind_keys(text_field::bindings());
+        cx.bind_keys(crate::keymap::all_bindings());
         settings_model(store, cx)
     });
     let calls = FakeHostCalls::new();
@@ -667,6 +666,38 @@ fn typing_again_clears_the_note(cx: &mut TestAppContext) {
     rig.press("enter");
     rig.type_into((0, 0), "9");
     assert_eq!(rig.problem((0, 0)), None);
+}
+
+/// The table binds Cmd+Backspace in `TextField && !slot_delete`, and no
+/// settings context carries `slot_delete`.
+#[gpui::test]
+fn cmd_backspace_deletes_to_the_start_of_a_settings_field(cx: &mut TestAppContext) {
+    let mut rig = rig(
+        vec![section(vec![number("days", Some(1.0), Some(30.0), true)])],
+        &[("days", json!(5))],
+        cx,
+    );
+    rig.type_into((0, 0), "123");
+    rig.press("cmd-backspace");
+    assert_eq!(rig.text((0, 0)), "");
+}
+
+#[gpui::test]
+fn every_text_field_binding_has_a_handler_in_a_settings_field(cx: &mut TestAppContext) {
+    let mut rig = rig(
+        vec![section(vec![number("days", Some(1.0), Some(30.0), true)])],
+        &[("days", json!(5))],
+        cx,
+    );
+    rig.type_into((0, 0), "1");
+    let field = rig.field((0, 0));
+    rig.cx.update(|window, cx| {
+        crate::shell::testing::assert_bindings_have_handlers(
+            window,
+            &field.focus_handle(cx),
+            &crate::keymap::text_field_bindings(),
+        )
+    });
 }
 
 // =========================================================

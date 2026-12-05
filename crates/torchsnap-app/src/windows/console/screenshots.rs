@@ -23,7 +23,7 @@ use torchsnap_ui::test_support::screenshot::{Scene, Tolerance, assert_matches_re
 use torchsnap_ui::theme::Theme;
 
 use super::model::Step;
-use super::{ClockZone, ConsoleWindow, bind_keys};
+use super::{ClockZone, ConsoleWindow};
 use crate::ports::console::ConsolePort;
 use crate::test_support::console::FakeConsole;
 use crate::test_support::gadgets::install_models;
@@ -144,7 +144,7 @@ fn console_image(appearance: WindowAppearance) -> RgbaImage {
             cx.set_global(ClockZone::Fixed(
                 chrono::FixedOffset::east_opt(0).expect("zero is an offset"),
             ));
-            bind_keys(cx);
+            cx.bind_keys(crate::keymap::all_bindings());
         },
         build: move |window: &mut Window, cx: &mut App| {
             let gadgets = install_models(&["calculator", "clipboard", "emoji-picker"], cx);

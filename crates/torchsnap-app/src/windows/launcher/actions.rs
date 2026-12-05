@@ -9,7 +9,6 @@
 //! (`slots::slot_key`), so a key shown in the footer is the key bound.
 
 use gpui::{Context, InteractiveElement, KeyBinding, Window, actions};
-use torchsnap_ui::text::text_field;
 
 use super::Launcher;
 use super::session;
@@ -70,36 +69,13 @@ fn slot_binding_context(slot: ActionSlot) -> String {
     }
 }
 
-/// The query field's keys with one change. Cmd+Backspace belongs to the
-/// field only while the selected entry has no delete slot: the field's
-/// context is deeper than the launcher's, so its plain binding would win
-/// over the slot's. `!slot_delete` holds while no context on the focus path
-/// carries the key.
-fn query_field_bindings() -> Vec<KeyBinding> {
-    let without_delete_slot = format!(
-        "{} && !{}",
-        text_field::CONTEXT,
-        slots::slot_context_key(ActionSlot::Delete)
-    );
-    text_field::bindings()
-        .into_iter()
-        .filter(|binding| binding.keystrokes()[0].inner().unparse() != "cmd-backspace")
-        .chain([KeyBinding::new(
-            "cmd-backspace",
-            text_field::DeleteToStart,
-            Some(&without_delete_slot),
-        )])
-        .collect()
-}
-
-/// Every key of the launcher window and its search input.
+/// Every key of the launcher window. The search input's keys are the
+/// text field's, from the keymap's component entry.
 pub fn bindings() -> Vec<KeyBinding> {
     let ctx = Some(LAUNCHER_CONTEXT);
-    let mut bindings = query_field_bindings();
-    bindings.extend(
-        Step::BINDINGS
-            .map(|(keystroke, step)| KeyBinding::new(keystroke, MoveSelection(step), ctx)),
-    );
+    let mut bindings: Vec<KeyBinding> = Step::BINDINGS
+        .map(|(keystroke, step)| KeyBinding::new(keystroke, MoveSelection(step), ctx))
+        .into();
     bindings.extend([
         KeyBinding::new("escape", Cancel, ctx),
         // Focus trap: Tab does nothing, so focus never leaves the input.

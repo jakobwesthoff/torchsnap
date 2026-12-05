@@ -10,6 +10,8 @@ Amends [55. Dispatch entry actions through gadget commands in fixed slots](0055-
 
 Amends [10. Use keyboard-first interaction model with frecency ranking](0010-use-keyboard-first-interaction-model-with-frecency-ranking.md)
 
+Amended by [104. Install the console and text-field keys from the key table](0104-install-the-console-and-text-field-keys-from-the-key-table.md)
+
 ## Context
 
 Keys appear in two places: the key map that binds them and the UI that

@@ -32,10 +32,10 @@ use torchsnap_ui::scroll::columns::widest;
 use torchsnap_ui::scroll::{
     ColumnHeader, ColumnLayout, ColumnSpec, Resize, VirtualList, VirtualListEvent,
 };
-use torchsnap_ui::text::text_field::{self, TextField, TextFieldEvent};
+use torchsnap_ui::text::text_field::{TextField, TextFieldEvent};
 use torchsnap_ui::theme;
 
-use self::keys::bindings;
+pub use self::keys::bindings;
 use self::model::{ConsoleEvent, ConsoleModel, Step};
 pub use self::rows::ClockZone;
 use crate::app_state;
@@ -121,17 +121,11 @@ struct ConsolePortGlobal(Arc<dyn ConsolePort>);
 
 impl Global for ConsolePortGlobal {}
 
-pub fn bind_keys(cx: &mut App) {
-    cx.bind_keys(text_field::bindings());
-    cx.bind_keys(bindings());
-}
-
-/// Registers the window and its keys. The window opens only while the
-/// port collects.
+/// Registers the window. The window opens only while the port collects.
+/// Its keys come with the app's key table.
 pub fn init(port: Arc<dyn ConsolePort>, cx: &mut App) {
     cx.set_global(ConsolePortGlobal(port));
     registry::register::<ConsoleWindow>(cx);
-    bind_keys(cx);
 }
 
 pub struct ConsoleWindow {

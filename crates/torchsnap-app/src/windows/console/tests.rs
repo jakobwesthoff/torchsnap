@@ -15,6 +15,7 @@ fn open(fake: &Arc<FakeConsole>, cx: &mut TestAppContext) -> Result<(), ShellErr
     cx.update(|cx| {
         crate::test_support::gadgets::install_models(&[], cx);
         init(port, cx);
+        cx.bind_keys(crate::keymap::all_bindings());
         registry::open(OpenRequest::Console, cx)
     })
 }
@@ -327,6 +328,23 @@ fn every_console_binding_has_a_handler(cx: &mut TestAppContext) {
         .expect("alive");
     visual.update(|window, _| {
         crate::shell::testing::assert_bindings_have_handlers(window, &focus, &bindings())
+    });
+}
+
+#[gpui::test]
+fn every_text_field_binding_has_a_handler_in_the_filter(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    let focus = handle
+        .update(visual, |window, _, cx| window.filter.focus_handle(cx))
+        .expect("alive");
+    visual.update(|window, _| {
+        crate::shell::testing::assert_bindings_have_handlers(
+            window,
+            &focus,
+            &crate::keymap::text_field_bindings(),
+        )
     });
 }
 

@@ -995,6 +995,7 @@ mod tests {
             crate::shortcuts::init(crate::test_support::shortcuts::FakeShortcuts::new([]), cx);
             cx.set_global(crate::models::login_item::PoolOverride::test_executor());
             crate::windows::settings::init(cx);
+            cx.bind_keys(crate::keymap::all_bindings());
             settings
         });
         Rig {

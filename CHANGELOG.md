@@ -296,6 +296,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Cmd+Backspace in the launcher runs the Delete action of the selected
+  entry. The text field's own Cmd+Backspace took the key and deleted
+  the query text instead, whether or not the entry had a delete action.
 - Opening the launcher no longer logs a `RefCell already borrowed`
   error in the developer console. The launcher's placement and show now
   run outside the app update, so the window callbacks AppKit makes

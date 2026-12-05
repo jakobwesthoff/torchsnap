@@ -11,7 +11,11 @@
 
 use gpui::{App, KeyBinding};
 
+use torchsnap_ui::text::text_field;
+
 use crate::actions::{CloseWindow, Minimize, OpenSettings, Quit};
+use crate::ports::launcher::ActionSlot;
+use crate::shared::launcher_parts::slots;
 use crate::windows;
 
 /// The macOS standard keys every window shares. Escape, Return and the
@@ -31,12 +35,40 @@ pub fn app_bindings() -> Vec<KeyBinding> {
     ]
 }
 
+/// The keys of every text field, which each window that shows a field
+/// shares: the launcher's search input, the console's filter, the
+/// settings pages' fields. The readline keys (Ctrl+A, Ctrl+E, Ctrl+U,
+/// Ctrl+K, Ctrl+W) are among them.
+///
+/// Cmd+Backspace belongs to the field only while no context on the focus
+/// path carries the launcher's `slot_delete` key. The field's context is
+/// deeper than the launcher's, so a plain binding would win over the
+/// slot's. `!slot_delete` holds in every window without that key.
+pub fn text_field_bindings() -> Vec<KeyBinding> {
+    let without_delete_slot = format!(
+        "{} && !{}",
+        text_field::CONTEXT,
+        slots::slot_context_key(ActionSlot::Delete)
+    );
+    text_field::bindings()
+        .into_iter()
+        .filter(|binding| binding.keystrokes()[0].inner().unparse() != "cmd-backspace")
+        .chain([KeyBinding::new(
+            "cmd-backspace",
+            text_field::DeleteToStart,
+            Some(&without_delete_slot),
+        )])
+        .collect()
+}
+
 /// Every binding of the app, in the order they are installed. A binding
 /// installed later wins over an earlier one with the same keystroke, so
 /// window keys come after the global ones.
 pub fn all_bindings() -> Vec<KeyBinding> {
     let mut bindings = app_bindings();
+    bindings.extend(text_field_bindings());
     bindings.extend(windows::launcher::bindings());
+    bindings.extend(windows::console::bindings());
     bindings.extend(windows::settings::bindings());
     bindings.extend(windows::welcome::bindings());
     bindings.extend(windows::update::bindings());
@@ -116,6 +148,49 @@ mod tests {
     }
 
     #[test]
+    fn the_table_binds_every_key_of_the_console() {
+        let table: Vec<(String, String)> = all_bindings().iter().map(key_of).collect();
+        for binding in windows::console::bindings() {
+            assert!(
+                table.contains(&key_of(&binding)),
+                "{} is missing from the table",
+                binding.action().name()
+            );
+        }
+    }
+
+    #[test]
+    fn the_table_has_every_key_of_the_text_field_once() {
+        let table: Vec<(String, String)> = all_bindings().iter().map(key_of).collect();
+        for binding in text_field::bindings() {
+            let (keystroke, context) = key_of(&binding);
+            // Cmd+Backspace is the one key bound under another context.
+            let expected = if keystroke == "cmd-backspace" {
+                (keystroke, "TextField && !slot_delete".to_owned())
+            } else {
+                (keystroke, context)
+            };
+            let count = table.iter().filter(|key| **key == expected).count();
+            assert_eq!(count, 1, "{expected:?} is bound {count} times");
+        }
+    }
+
+    #[test]
+    fn no_text_field_key_is_an_app_key() {
+        let app: Vec<String> = app_bindings()
+            .iter()
+            .map(|binding| key_of(binding).0)
+            .collect();
+        for binding in text_field_bindings() {
+            let keystroke = key_of(&binding).0;
+            assert!(
+                !app.contains(&keystroke),
+                "{keystroke} is bound by the app and by the text field"
+            );
+        }
+    }
+
+    #[test]
     fn accelerators_follow_the_tray_menu_notation() {
         assert_eq!(accelerator(QUIT), "CmdOrCtrl+Q");
         assert_eq!(accelerator(OPEN_SETTINGS), "CmdOrCtrl+,");
@@ -123,10 +198,13 @@ mod tests {
     }
 
     #[gpui::test]
-    fn every_app_binding_has_a_handler(cx: &mut TestAppContext) {
+    fn every_binding_without_a_context_has_a_handler(cx: &mut TestAppContext) {
         cx.update(|cx| {
             init(cx);
-            for binding in app_bindings() {
+            for binding in all_bindings()
+                .into_iter()
+                .filter(|binding| binding.predicate().is_none())
+            {
                 assert!(
                     cx.is_action_available(binding.action()),
                     "{} has no handler",

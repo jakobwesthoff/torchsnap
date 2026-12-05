@@ -1156,7 +1156,7 @@ mod tests {
         cx: &mut TestAppContext,
     ) -> (Entity<Launcher>, &mut VisualTestContext) {
         cx.update(|cx| {
-            cx.bind_keys(bindings());
+            cx.bind_keys(crate::keymap::all_bindings());
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = crate::test_support::settings::settings_model(store, cx);
             cx.set_global(LauncherWindow::new(
@@ -1327,6 +1327,56 @@ mod tests {
         cx.simulate_keystrokes("cmd-backspace");
         assert!(executed(&backend).is_empty());
         launcher.read_with(cx, |launcher, _| assert_eq!(launcher.query, ""));
+    }
+
+    /// The app binds every key once, in the keymap step.
+    fn bind_keys_as_the_app_starts(cx: &mut TestAppContext) {
+        cx.update(crate::keymap::init);
+    }
+
+    #[gpui::test]
+    fn cmd_backspace_runs_the_delete_slot_with_the_keys_bound_as_the_app_starts(
+        cx: &mut TestAppContext,
+    ) {
+        bind_keys_as_the_app_starts(cx);
+        let backend = backend(entries(&[("with delete", &[ActionSlot::Delete])]));
+        let (launcher, cx) = launcher(backend.clone(), cx);
+
+        type_query(&launcher, "with delete", cx);
+        cx.simulate_keystrokes("cmd-backspace");
+        assert_eq!(
+            executed(&backend),
+            [("with delete".to_owned(), ActionSlot::Delete)]
+        );
+        launcher.read_with(cx, |launcher, _| {
+            assert_eq!(launcher.query, "with delete");
+        });
+    }
+
+    #[gpui::test]
+    fn cmd_backspace_clears_the_query_without_a_delete_slot_with_the_keys_bound_as_the_app_starts(
+        cx: &mut TestAppContext,
+    ) {
+        bind_keys_as_the_app_starts(cx);
+        let backend = backend(entries(&[("without delete", &[])]));
+        let (launcher, cx) = launcher(backend.clone(), cx);
+
+        type_query(&launcher, "without delete", cx);
+        cx.simulate_keystrokes("cmd-backspace");
+        assert!(executed(&backend).is_empty());
+        launcher.read_with(cx, |launcher, _| assert_eq!(launcher.query, ""));
+    }
+
+    /// The text field's keys are one entry of the key table, shared by
+    /// every window with a field.
+    #[test]
+    fn the_launcher_binds_no_text_field_key_itself() {
+        let text_actions: Vec<&str> = bindings()
+            .iter()
+            .map(|binding| binding.action().name())
+            .filter(|name| name.starts_with("text::"))
+            .collect();
+        assert!(text_actions.is_empty(), "{text_actions:?}");
     }
 
     /// An entry as the real catalog sends it: `source` is the gadget that
@@ -1640,7 +1690,7 @@ mod tests {
         let backend = backend(entries(&[("one", &[])]));
         let handle = fake.clone();
         cx.update(|cx| {
-            cx.bind_keys(bindings());
+            cx.bind_keys(crate::keymap::all_bindings());
             let launcher_session = cx.new(|_| LauncherSession::default());
             if let Some(moved_to) = recovery {
                 launcher_session.update(cx, |session, cx| {
@@ -2029,7 +2079,7 @@ mod tests {
             .map(|(index, title)| entry(index, title, &[ActionSlot::Primary]))
             .collect();
         let (launcher, cx) = cx.add_window_view(|window, cx| {
-            cx.bind_keys(bindings());
+            cx.bind_keys(crate::keymap::all_bindings());
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = test_settings(cx);
             cx.set_global(LauncherWindow::new(
@@ -2443,7 +2493,7 @@ mod tests {
         let fake = torchsnap_platform::fake::Fake::new();
         fake.main_thread().install();
         cx.update(|cx| {
-            cx.bind_keys(bindings());
+            cx.bind_keys(crate::keymap::all_bindings());
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = test_settings(cx);
             cx.set_global(LauncherWindow::new(
@@ -2976,7 +3026,10 @@ mod tests {
         let (launcher, cx) = launcher(backend(Vec::new()), cx);
         launcher.update_in(cx, |launcher, window, cx| {
             let focus = launcher.input.focus_handle(cx);
-            for binding in bindings() {
+            for binding in bindings()
+                .into_iter()
+                .chain(crate::keymap::text_field_bindings())
+            {
                 assert!(
                     window.is_action_available_in(binding.action(), &focus),
                     "{} has no handler in the launcher",
@@ -2988,7 +3041,7 @@ mod tests {
 
     #[test]
     fn the_five_readline_keys_are_bound_in_the_input() {
-        let keys: Vec<(String, String)> = bindings()
+        let keys: Vec<(String, String)> = crate::keymap::text_field_bindings()
             .iter()
             .filter(|binding| binding.keystrokes()[0].inner().modifiers.control)
             .map(|binding| {
