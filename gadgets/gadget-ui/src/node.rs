@@ -122,6 +122,9 @@ pub struct IconNode {
     pub icon: Icon,
     pub size: IconSize,
     pub tone: Tone,
+    /// What a screen reader says for the icon; without one the icon is
+    /// decorative and skipped.
+    pub label: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

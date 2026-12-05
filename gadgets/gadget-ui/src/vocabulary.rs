@@ -237,6 +237,7 @@ pub const KINDS: &[KindDef] = &[
             PropDef::new("icon", PropType::Text).required().must(),
             PropDef::new("size", PropType::Text).one_of("regular", ICON_SIZES),
             PropDef::new("tone", PropType::Text).one_of("normal", TONES),
+            PropDef::new("label", PropType::Text),
         ],
     },
     KindDef {

@@ -35,6 +35,8 @@ mod geometry_tests;
 mod grid_tests;
 #[cfg(test)]
 mod group_tests;
+#[cfg(test)]
+mod icon_tests;
 mod inline;
 mod item;
 pub mod layout;

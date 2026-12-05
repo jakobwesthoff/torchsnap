@@ -86,6 +86,8 @@ pub enum ValidKind<I> {
         icon: Option<I>,
         size: IconSize,
         tone: Tone,
+        /// What a screen reader says; `None` for a decorative icon.
+        label: Option<String>,
     },
     #[non_exhaustive]
     Badge { label: String, tone: Tone },
@@ -194,10 +196,16 @@ impl<I> ValidNode<I> {
                 highlights,
                 max_lines,
             },
-            ValidKind::Icon { icon, size, tone } => ValidKind::Icon {
+            ValidKind::Icon {
+                icon,
+                size,
+                tone,
+                label,
+            } => ValidKind::Icon {
                 icon: icon.and_then(&mut *resolve),
                 size,
                 tone,
+                label,
             },
             ValidKind::Badge { label, tone } => ValidKind::Badge { label, tone },
             ValidKind::Facts { facts } => ValidKind::Facts { facts },
@@ -300,7 +308,8 @@ impl<I> ValidNode<I> {
             ValidKind::Code { text, .. } => text.hash(hasher),
             ValidKind::Markdown { source } => source.hash(hasher),
             ValidKind::Image { alt, .. } => alt.hash(hasher),
-            ValidKind::Divider | ValidKind::Spacer | ValidKind::Icon { .. } => {}
+            ValidKind::Icon { label, .. } => label.hash(hasher),
+            ValidKind::Divider | ValidKind::Spacer => {}
         }
     }
 }
@@ -448,8 +457,14 @@ pub enum ValidAccessory<I> {
         label: String,
         tone: Tone,
     },
-    /// `None` once the icon failed the host's gate: the slot stays empty.
-    Icon(Option<I>),
+    #[non_exhaustive]
+    Icon {
+        /// `None` once the icon failed the host's gate: the slot stays
+        /// empty.
+        icon: Option<I>,
+        /// What a screen reader says; `None` for a decorative icon.
+        label: Option<String>,
+    },
 }
 
 impl<I> ValidAccessory<I> {
@@ -458,7 +473,10 @@ impl<I> ValidAccessory<I> {
             ValidAccessory::Text(text) => ValidAccessory::Text(text),
             ValidAccessory::Time { unix_seconds } => ValidAccessory::Time { unix_seconds },
             ValidAccessory::Badge { label, tone } => ValidAccessory::Badge { label, tone },
-            ValidAccessory::Icon(icon) => ValidAccessory::Icon(icon.and_then(resolve)),
+            ValidAccessory::Icon { icon, label } => ValidAccessory::Icon {
+                icon: icon.and_then(resolve),
+                label,
+            },
         }
     }
 }
@@ -590,7 +608,7 @@ impl<I> ValidItem<I> {
                 ValidAccessory::Text(text) => text.hash(&mut hasher),
                 ValidAccessory::Time { unix_seconds } => unix_seconds.hash(&mut hasher),
                 ValidAccessory::Badge { label, .. } => label.hash(&mut hasher),
-                ValidAccessory::Icon(_) => {}
+                ValidAccessory::Icon { label, .. } => label.hash(&mut hasher),
             }
         }
         if let Some(cell) = &self.cell {

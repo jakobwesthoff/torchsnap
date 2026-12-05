@@ -51,7 +51,12 @@ pub enum Accessory {
         label: String,
         tone: Tone,
     },
-    Icon(Icon),
+    /// An icon, spoken by its label; without one a screen reader skips it.
+    #[non_exhaustive]
+    Icon {
+        icon: Icon,
+        label: Option<String>,
+    },
 }
 
 impl Accessory {
@@ -70,8 +75,18 @@ impl Accessory {
         }
     }
 
+    /// An icon a screen reader skips. An icon that tells something the
+    /// row does not say in words takes [`Accessory::labelled_icon`].
     pub fn icon(icon: Icon) -> Self {
-        Self::Icon(icon)
+        Self::Icon { icon, label: None }
+    }
+
+    /// An icon a screen reader speaks as `label`.
+    pub fn labelled_icon(icon: Icon, label: impl Into<String>) -> Self {
+        Self::Icon {
+            icon,
+            label: Some(label.into()),
+        }
     }
 }
 

@@ -305,14 +305,17 @@ pub struct IconBuilder {
     icon: Icon,
     size: IconSize,
     tone: Tone,
+    label: Option<String>,
 }
 
+/// An icon, decorative unless it gets a [`label`](IconBuilder::label).
 pub fn icon(icon: Icon) -> IconBuilder {
     IconBuilder {
         key: None,
         icon,
         size: IconSize::Regular,
         tone: Tone::Normal,
+        label: None,
     }
 }
 
@@ -322,6 +325,13 @@ impl IconBuilder {
 
     pub fn small(mut self) -> Self {
         self.size = IconSize::Small;
+        self
+    }
+
+    /// What a screen reader says for the icon, for an icon that carries
+    /// meaning of its own, such as a pin that marks an entry pinned.
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
         self
     }
 }
@@ -334,6 +344,7 @@ impl<M> From<IconBuilder> for Node<M> {
                 icon: icon.icon,
                 size: icon.size,
                 tone: icon.tone,
+                label: icon.label,
             }),
         )
     }

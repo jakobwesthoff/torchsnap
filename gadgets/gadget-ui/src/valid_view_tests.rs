@@ -998,7 +998,13 @@ fn map_icons_and_highlights_reach_every_part_of_a_view() {
         .item()
         .expect("an item");
     assert_eq!(item.icon(), Some(&1));
-    assert_eq!(item.accessories(), [ValidAccessory::Icon(Some(1))]);
+    assert_eq!(
+        item.accessories(),
+        [ValidAccessory::Icon {
+            icon: Some(1),
+            label: None
+        }]
+    );
 
     let doubled = mapped
         .map_highlights(&mut |_, offsets| offsets.into_iter().map(|offset| offset + 10).collect());

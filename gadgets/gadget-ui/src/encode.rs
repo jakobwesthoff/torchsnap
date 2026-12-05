@@ -115,6 +115,9 @@ fn push<M>(
             let mut props = icon_props(&icon.icon);
             props.push(text_prop("size", icon.size.wire_name()));
             props.push(text_prop("tone", icon.tone.wire_name()));
+            if let Some(label) = &icon.label {
+                props.push(text_prop("label", label));
+            }
             ("ts.icon", props)
         }
         Kind::Badge(badge) => (
@@ -397,9 +400,12 @@ fn push_accessory(nodes: &mut Vec<WireNode>, accessory: &Accessory) -> u32 {
                 text_prop("tone", tone.wire_name()),
             ],
         ),
-        Accessory::Icon(icon) => {
+        Accessory::Icon { icon, label } => {
             let mut props = icon_props(icon);
             props.push(text_prop("size", "small"));
+            if let Some(label) = label {
+                props.push(text_prop("label", label));
+            }
             ("ts.icon", props)
         }
     };
@@ -623,6 +629,40 @@ impl<M> ScoredInline<M> {
     }
 }
 
+/// An author's check: one warning for the accessory icons of a view's
+/// list that have no label. An icon such as a pin says something the row
+/// does not say in words, and a screen reader skips it without a label.
+/// The host stays silent, since a decorative accessory icon is allowed.
+fn warn_unlabelled_accessory_icons(
+    checked: &mut crate::Checked<crate::valid_view::ValidView<Icon>>,
+) {
+    let Some(collection) = checked.value.collection() else {
+        return;
+    };
+    let mut first = None;
+    let mut count = 0;
+    for item in collection.items().iter().filter_map(|slot| slot.item()) {
+        for accessory in item.accessories() {
+            if matches!(
+                accessory,
+                crate::valid::ValidAccessory::Icon { label: None, .. }
+            ) {
+                first.get_or_insert_with(|| item.path().to_owned());
+                count += 1;
+            }
+        }
+    }
+    if let Some(path) = first {
+        checked.diagnostics.push(crate::Diagnostic {
+            kind: crate::DiagnosticKind::UnlabelledIcon,
+            path,
+            detail: format!(
+                "{count} accessory icons have no label, so a screen reader says nothing for them; give each one with Accessory::labelled_icon"
+            ),
+        });
+    }
+}
+
 impl<M> Node<M> {
     /// Encode and validate as a view's tree with the host's caps, as the
     /// host does after a view's call: the outcome an author's test sees is
@@ -636,6 +676,7 @@ impl<M> Node<M> {
             detail: error.to_string(),
         })?;
         let mut checked = crate::validate::validate_view(&wire, &crate::Caps::HOST)?;
+        warn_unlabelled_accessory_icons(&mut checked);
         // The window keeps a collection's items within 1 000 nodes; the
         // rest of the tree beyond as many leaves the window less room than
         // it asks for, and the SDK shortens it.

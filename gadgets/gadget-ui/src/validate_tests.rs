@@ -859,7 +859,10 @@ fn a_tree_from_every_builder_decodes_with_no_diagnostics() {
     assert_eq!(*max_lines, Some(2));
     assert_eq!(kids[0].path, "/all/title");
 
-    let ValidKind::Icon { icon, size, tone } = &kids[1].kind else {
+    let ValidKind::Icon {
+        icon, size, tone, ..
+    } = &kids[1].kind
+    else {
         panic!("expected an icon");
     };
     assert_eq!(icon, &Some(Icon::Emoji("x".into())));

@@ -738,6 +738,7 @@ impl<'a> Walker<'a> {
                     icon,
                     size: props.named("size", IconSize::from_wire_name, IconSize::Regular),
                     tone: props.named("tone", Tone::from_wire_name, Tone::Normal),
+                    label: self.icon_label(props, path),
                 }
             }
             "ts.badge" => ValidKind::Badge {
@@ -1626,6 +1627,13 @@ impl<'a> Walker<'a> {
         cell
     }
 
+    /// An icon's spoken label, one line; a blank label leaves the icon
+    /// decorative.
+    fn icon_label(&mut self, props: &Props<'a>, path: &str) -> Option<String> {
+        let label = self.line(props.text("label")?, path);
+        (!is_blank(&label)).then_some(label)
+    }
+
     /// The icon a node names through `icon-kind` and `icon`.
     fn icon(&mut self, props: &Props<'a>, path: &str) -> Option<Icon> {
         match (props.text("icon-kind"), props.text("icon")) {
@@ -1686,7 +1694,10 @@ impl<'a> Walker<'a> {
                     label: self.line(label, path),
                     tone: leaf.named("tone", Tone::from_wire_name, Tone::Normal),
                 }),
-                _ => Some(ValidAccessory::Icon(self.icon(&leaf, path))),
+                _ => Some(ValidAccessory::Icon {
+                    icon: self.icon(&leaf, path),
+                    label: self.icon_label(&leaf, path),
+                }),
             };
             let Some(accessory) = accessory else {
                 self.diagnostics.push(

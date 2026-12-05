@@ -147,6 +147,9 @@ pub enum DiagnosticKind {
     EmptySection,
     /// A group holds no child the validator kept; it is dropped.
     EmptyGroup,
+    /// An author's check only: an accessory icon has no label, so a
+    /// screen reader says nothing for it.
+    UnlabelledIcon,
     /// The tree names more images than the host takes; the rest show its
     /// placeholder.
     ImagesCut,

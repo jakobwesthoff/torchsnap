@@ -220,6 +220,15 @@
           ],
           "class": "decorative",
           "since": 1
+        },
+        {
+          "name": "label",
+          "type": "text",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "decorative",
+          "since": 1
         }
       ]
     },

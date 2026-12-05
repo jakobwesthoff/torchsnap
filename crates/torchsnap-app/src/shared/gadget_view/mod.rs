@@ -201,9 +201,9 @@ pub fn view_icons<I>(view: &ValidView<I>) -> Vec<(&I, f32)> {
                     item.accessories()
                         .iter()
                         .filter_map(|accessory| match accessory {
-                            ValidAccessory::Icon(Some(icon)) => {
-                                Some((icon, icon_points(IconSize::Small)))
-                            }
+                            ValidAccessory::Icon {
+                                icon: Some(icon), ..
+                            } => Some((icon, icon_points(IconSize::Small))),
                             _ => None,
                         });
                 item.icon()
@@ -605,7 +605,7 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
                     )
                     .tone(badge_tone(*tone)),
                 ),
-                ValidAccessory::Icon(icon) => row.accessory(drawer.icon(
+                ValidAccessory::Icon { icon, .. } => row.accessory(drawer.icon(
                     icon.as_ref(),
                     IconSize::Small,
                     torchsnap_gadget_ui::ui::Tone::Muted,
