@@ -8,14 +8,17 @@
 //!
 //! Behaviour follows the React launcher (`src/launcher/Launcher.tsx` and
 //! its hooks); the measurements follow its Tailwind classes, noted next to
-//! each block.
+//! each block here and in the components (`crate::components`) the view
+//! is built from. The view's `render` only reads: the window height and
+//! icon decodes follow the content from an observer, and the frame signal
+//! for the control channel comes from a next-frame callback.
 
 use std::ops::Range;
 use std::sync::Arc;
 
 use gpui::{
-    App, BoxShadow, Context, Entity, FocusHandle, Focusable, ImageSource, KeyContext, MouseButton,
-    ScrollEvent, Subscription, Task, Window, div, img, point, prelude::*, px, rgba, size, svg,
+    App, Context, Entity, FocusHandle, Focusable, KeyContext, MouseButton, ScrollEvent,
+    Subscription, Task, Window, div, prelude::*, px, size,
 };
 
 use torchsnap_core::control::snapshot::{LauncherSnapshot, SnapshotEntry};
@@ -23,19 +26,19 @@ use torchsnap_core::control::snapshot::{LauncherSnapshot, SnapshotEntry};
 use crate::backend::{
     ActionSlot, EntryIcon, PostAction, SearchHandle, SearchMessage, SourcedEntry,
 };
-use crate::components::{KeyBindingPill, LauncherFooter, ResultIcon, ResultRow};
+use crate::components::{Card, LauncherFooter, LauncherMascot, ResultIcon, ResultRow, SearchRow};
 use crate::icons::{self, IconCache, IconState};
 use crate::mascot;
 use crate::results::{ListState, PAGE_SIZE, ResultSet};
 use crate::search_input::{SearchInput, SearchInputEvent};
 use crate::shell;
-use crate::slots::{self, FooterState, KeyCombo};
+use crate::slots::{self, FooterState};
 use crate::theme::{self, Palette};
 
 mod actions;
 
+use actions::LAUNCHER_CONTEXT;
 pub use actions::bind_keys;
-use actions::*;
 
 // =========================================================
 // Geometry (analysis section 4.3, `src/launcher/layout.ts`)
@@ -49,8 +52,6 @@ pub const WINDOW_WIDTH: f32 = CARD_WIDTH + 2.0 * SHADOW_PADDING;
 /// Headroom above the card for the 192 px mascot whose feet reach 10.1 px
 /// into the card.
 pub const CARD_TOP_OFFSET: f32 = 192.0 - 10.1;
-/// `px-5 py-4` around an 18/28 input.
-const SEARCH_ROW_HEIGHT: f32 = 16.0 + 28.0 + 16.0;
 
 /// The icon cache holds about four screens of rows.
 const ICON_CACHE_CAPACITY: usize = 4 * PAGE_SIZE;
@@ -352,7 +353,7 @@ impl Launcher {
 
     fn card_height(&self) -> f32 {
         if self.results.is_empty() {
-            return SEARCH_ROW_HEIGHT;
+            return SearchRow::HEIGHT;
         }
         let rows = self.list.visible(self.results.len()).len() as f32;
         let footer = if self.has_footer() {
@@ -360,7 +361,7 @@ impl Launcher {
         } else {
             0.0
         };
-        SEARCH_ROW_HEIGHT + 1.0 + rows * ResultRow::HEIGHT + footer
+        SearchRow::HEIGHT + 1.0 + rows * ResultRow::HEIGHT + footer
     }
 
     /// The window holds the mascot headroom, the card and the shadow pad.
@@ -404,33 +405,20 @@ impl Render for Launcher {
             .as_ref()
             .map(|prepared| mascot::place(prepared.mode, prepared.info.as_ref(), CARD_WIDTH));
 
-        let search_row =
-            self.render_search_row(&palette, mascot_placement.and_then(|p| p.anchor_from_right));
+        let search_row = SearchRow::new(self.input.clone())
+            .pill_anchor_from_right(mascot_placement.and_then(|p| p.anchor_from_right));
         let content = (!self.results.is_empty()).then(|| self.render_content(&palette, cx));
 
-        let card = div()
-            .id("card")
+        let card = Card::new("card")
             .w(px(CARD_WIDTH))
-            .flex()
-            .flex_col()
-            .rounded(px(16.))
-            .bg(palette.surface)
-            .shadow(card_shadow(&palette))
-            .overflow_hidden()
             // Clicks inside the card never reach the dismiss handler.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(search_row)
             .children(content);
 
-        let mascot_element = mascot.zip(mascot_placement).map(|(prepared, placement)| {
-            div()
-                .absolute()
-                .left(px(placement.left))
-                .top(px(placement.top))
-                .size(px(placement.size))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(img(ImageSource::Render(prepared.image)).size_full())
-        });
+        let mascot_element = mascot
+            .zip(mascot_placement)
+            .map(|(prepared, placement)| LauncherMascot::new(prepared.image, placement));
 
         div()
             .id("launcher-window")
@@ -455,48 +443,6 @@ impl Render for Launcher {
 }
 
 impl Launcher {
-    /// `flex items-center gap-3 px-5 py-4`: magnifier, input, Escape pill.
-    fn render_search_row(
-        &self,
-        palette: &Palette,
-        anchor_from_right: Option<f32>,
-    ) -> impl IntoElement + use<> {
-        // In sidekick mode the pill centres under the mascot's anchor: half
-        // the pill's width (about 15.2) plus the row's 20 px padding.
-        let pill_margin = anchor_from_right.map(|anchor| (anchor - 35.2).max(0.0));
-        div()
-            .flex()
-            .items_center()
-            .gap(px(12.))
-            .px(px(20.))
-            .py(px(16.))
-            .child(
-                svg()
-                    .path("heroicons/magnifying-glass.svg")
-                    .size(px(20.))
-                    .flex_none()
-                    .text_color(palette.accent),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(px(18.))
-                    .line_height(px(28.))
-                    .text_color(palette.text_primary)
-                    .child(self.input.clone()),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .when_some(pill_margin, |pill, margin| pill.mr(px(margin)))
-                    .child(KeyBindingPill::new(&KeyCombo {
-                        modifiers: Vec::new(),
-                        key: "Escape",
-                    })),
-            )
-    }
-
     /// Divider, the visible rows, the footer.
     fn render_content(
         &self,
@@ -517,8 +463,8 @@ impl Launcher {
                     .subtitle_matches(entry.subtitle_positions.clone())
                     .icon(self.result_icon(entry.icon.as_ref(), cx))
                     .selected(index == selected)
-                    // Hover selects only after the mouse moved, so a key
-                    // press never loses its selection to a resting pointer.
+                    // Hover selects only after the mouse moved (see
+                    // `ResultRow::on_mouse_move`).
                     .on_mouse_move(cx.listener(move |this, _, _, cx| {
                         if this.list.selected() != index {
                             this.list.select(index, this.results.len());
@@ -620,26 +566,6 @@ impl Launcher {
         })
         .detach();
     }
-}
-
-/// The card's four shadow layers (`CARD_SHADOW` in `layout.ts`), listed in
-/// CSS order: the first paints on top.
-fn card_shadow(palette: &Palette) -> Vec<BoxShadow> {
-    let mut layers = vec![
-        BoxShadow::new(px(0.), px(0.), palette.border).spread_radius(px(1.)),
-        BoxShadow {
-            color: rgba(0xffffff0f).into(),
-            offset: point(px(0.), px(1.)),
-            blur_radius: px(0.),
-            spread_radius: px(0.),
-            inset: true,
-        },
-        BoxShadow::new(px(0.), px(4.), rgba(0x0000001f).into()).blur_radius(px(16.)),
-        BoxShadow::new(px(0.), px(16.), rgba(0x00000029).into()).blur_radius(px(48.)),
-    ];
-    // GPUI paints the list in order, so the bottom layer goes first.
-    layers.reverse();
-    layers
 }
 
 #[cfg(test)]

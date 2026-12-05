@@ -15,15 +15,21 @@
 //! A component with a fixed height exports it as `HEIGHT`, and the
 //! launcher sizes its window from these constants.
 
+mod card;
 mod key_binding_pill;
 mod launcher_footer;
+mod launcher_mascot;
 mod result_icon;
 mod result_row;
+mod search_row;
 
+pub use card::Card;
 pub use key_binding_pill::KeyBindingPill;
 pub use launcher_footer::LauncherFooter;
+pub use launcher_mascot::LauncherMascot;
 pub use result_icon::ResultIcon;
 pub use result_row::ResultRow;
+pub use search_row::SearchRow;
 
 #[cfg(test)]
 pub(crate) mod test_support {
