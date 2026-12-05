@@ -269,6 +269,21 @@ impl RefreshHub {
     pub(crate) fn keystroke(&self, gadget: &str) -> KeystrokeSearch {
         self.gate.keystroke(gadget)
     }
+
+    /// The generation and sink of the search on screen.
+    pub(crate) fn active(&self) -> Option<(SearchGeneration, Arc<dyn ResultSink>)> {
+        self.lock()
+            .as_ref()
+            .map(|active| (active.generation, Arc::clone(&active.sink)))
+    }
+
+    /// `gadget` stopped running: its inline view leaves the search on
+    /// screen. Nothing happens before a host is bound or after it is gone.
+    pub(crate) fn withdraw(&self, gadget: &str) {
+        if let Some(host) = self.host.get().and_then(Weak::upgrade) {
+            host.withdraw_inline(gadget);
+        }
+    }
 }
 
 /// What the gate does after it looked at a gadget.

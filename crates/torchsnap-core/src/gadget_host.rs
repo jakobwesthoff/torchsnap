@@ -443,6 +443,9 @@ struct SlotLinks {
     shortcut_signal: mpsc::Sender<()>,
     /// The ids of `gadgets/bundled.toml`, shared with the host.
     bundled_dev_ids: BundledDevIds,
+    /// The search on screen, where a gadget that stops takes its inline
+    /// view back.
+    refresh: Arc<RefreshHub>,
 }
 
 /// The ids of `gadgets/bundled.toml` a debug build reads: a development
@@ -531,6 +534,10 @@ struct GadgetSlot {
 
     /// The ids of `gadgets/bundled.toml`, for [`GadgetSlot::is_bundled`].
     bundled_dev_ids: BundledDevIds,
+
+    /// The search on screen, where the gadget's inline view leaves once it
+    /// stops running.
+    refresh: Arc<RefreshHub>,
 }
 
 impl GadgetSlot {
@@ -548,6 +555,7 @@ impl GadgetSlot {
             store,
             shortcut_signal,
             bundled_dev_ids,
+            refresh,
         } = links;
         let enabled = Arc::new(AtomicBool::new(true));
         let running = Arc::new(AtomicBool::new(false));
@@ -591,6 +599,7 @@ impl GadgetSlot {
             console,
             native_views_wait: NATIVE_VIEWS_WAIT,
             bundled_dev_ids,
+            refresh,
         }
     }
 
@@ -615,9 +624,12 @@ impl GadgetSlot {
     /// Records whether the gadget runs after a change was applied, and
     /// when it started relative to the others. A gadget that keeps running
     /// keeps its place. A gadget that does not run gives up the place a
-    /// launch reserved for it.
+    /// launch reserved for it, and its inline view leaves the screen: it
+    /// was turned off, crashed (the crash's switch write comes back here
+    /// as a change), or a start that a search reached failed.
     fn note_start(&self) {
         if !self.running.load(Ordering::SeqCst) {
+            self.refresh.withdraw(self.gadget.id());
             self.launch_rank.store(0, Ordering::SeqCst);
             if self.start_order.swap(0, Ordering::SeqCst) != 0 {
                 self.status.announce();
@@ -1150,6 +1162,15 @@ impl GadgetHost {
         if state.generation != Some(generation) {
             return closed;
         }
+        // An answer that was under way when its gadget stopped offers
+        // nothing. Read under the inline lock: either the withdrawal of the
+        // stopped gadget comes after and takes the offer out, or it came
+        // before and the switch reads as off here.
+        let offer = offer.filter(|_| {
+            self.slots
+                .iter()
+                .any(|slot| slot.gadget.id() == source && slot.is_active())
+        });
         state.pool.offer(source, offer);
         let winner = state.pool.winner(|id| self.is_bundled(id)).cloned();
         if winner.as_ref() == state.shown.as_ref().map(|(_, offer)| offer) {
@@ -1184,6 +1205,24 @@ impl GadgetHost {
             }
         };
         closed | sink.send(message).is_err()
+    }
+
+    /// `gadget_id` stopped running: its offer leaves the search on screen,
+    /// and the launcher hears about the winner that follows, as after a
+    /// refresh, since no key press changed it.
+    pub(crate) fn withdraw_inline(&self, gadget_id: &str) {
+        let Some((generation, sink)) = self.refresh.active() else {
+            return;
+        };
+        if self.update_inline(
+            generation,
+            gadget_id,
+            InlineAnswer::None,
+            true,
+            sink.as_ref(),
+        ) {
+            self.refresh.end(&sink);
+        }
     }
 
     /// The search of `generation` is done: the launcher still waits for
@@ -1708,6 +1747,7 @@ impl GadgetHost {
             store: Arc::clone(&self.store),
             shortcut_signal: self.shortcut_signal_tx.clone(),
             bundled_dev_ids: Arc::clone(&self.bundled_dev_ids),
+            refresh: Arc::clone(&self.refresh),
         }
     }
 
@@ -3233,6 +3273,7 @@ pub(super) mod tests {
                 store: Arc::new(MemorySettings::with_keys(&[])),
                 shortcut_signal,
                 bundled_dev_ids: BundledDevIds::default(),
+                refresh: RefreshHub::new(),
             },
             Collector::new(false).log(),
         )
@@ -3900,6 +3941,7 @@ pub(super) mod tests {
                 store: Arc::new(MemorySettings::with_keys(&[])),
                 shortcut_signal,
                 bundled_dev_ids: BundledDevIds::default(),
+                refresh: RefreshHub::new(),
             },
             Collector::new(false).log(),
         );
@@ -3928,6 +3970,7 @@ pub(super) mod tests {
                 store: Arc::new(MemorySettings::with_keys(&[])),
                 shortcut_signal,
                 bundled_dev_ids: BundledDevIds::default(),
+                refresh: RefreshHub::new(),
             },
             Collector::new(false).log(),
         )
@@ -4457,6 +4500,7 @@ pub(super) mod tests {
                     store: Arc::clone(&store) as Arc<dyn SettingsStore>,
                     shortcut_signal,
                     bundled_dev_ids: BundledDevIds::default(),
+                    refresh: RefreshHub::new(),
                 },
                 console,
             );
@@ -5887,6 +5931,7 @@ mod host_services_tests {
                     store: Arc::clone(&self.store),
                     shortcut_signal,
                     bundled_dev_ids: Arc::clone(&self.host.bundled_dev_ids),
+                    refresh: Arc::clone(&self.host.refresh),
                 },
                 Collector::new(false).log(),
             ));
@@ -7416,12 +7461,16 @@ mod host_services_tests {
     }
 
     /// A gadget that answers with the next of its scripted answers and
-    /// repeats the last one, and writes down every command it runs.
+    /// repeats the last one, and writes down every command it runs. It
+    /// keeps the crash hook the host gives it, and its next search can be
+    /// held.
     struct ScriptedGadget {
         id: String,
         prefixes: Vec<String>,
         answers: Mutex<Vec<GadgetResponse>>,
         ran: Arc<Mutex<Vec<String>>>,
+        hook: Mutex<Option<crate::gadgets::CrashHook>>,
+        gate: Mutex<SearchGate>,
     }
 
     impl ScriptedGadget {
@@ -7431,6 +7480,8 @@ mod host_services_tests {
                 prefixes: Vec::new(),
                 answers: Mutex::new(answers),
                 ran: Arc::default(),
+                hook: Mutex::default(),
+                gate: Mutex::default(),
             })
         }
 
@@ -7440,11 +7491,35 @@ mod host_services_tests {
                 prefixes: vec![prefix.to_owned()],
                 answers: Mutex::new(answers),
                 ran: Arc::default(),
+                hook: Mutex::default(),
+                gate: Mutex::default(),
             })
         }
 
         fn ran(&self) -> Vec<String> {
             self.ran.lock().expect("not poisoned").clone()
+        }
+
+        /// Call the hook the host installed, as a crashed gadget does.
+        fn crash(&self) -> bool {
+            let hook = self
+                .hook
+                .lock()
+                .expect("not poisoned")
+                .clone()
+                .expect("the host installed a crash hook");
+            hook("wasm trap: unreachable".to_owned())
+        }
+
+        /// The next `search` announces itself and waits to be released.
+        fn hold_next_search(&self) -> (std::sync::mpsc::Receiver<()>, std::sync::mpsc::Sender<()>) {
+            let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+            let (release_tx, release_rx) = std::sync::mpsc::channel();
+            *self.gate.lock().expect("not poisoned") = SearchGate {
+                entered: Some(entered_tx),
+                release: Some(release_rx),
+            };
+            (entered_rx, release_tx)
         }
     }
 
@@ -7456,10 +7531,23 @@ mod host_services_tests {
         fn search_prefixes(&self) -> Arc<[String]> {
             Arc::from(self.prefixes.as_slice())
         }
+
+        fn set_crash_hook(&self, hook: crate::gadgets::CrashHook) {
+            *self.hook.lock().expect("not poisoned") = Some(hook);
+        }
     }
 
     impl ErasedSearch for ScriptedGadget {
         fn search(&self, _query: &str, _prefix: Option<&str>) -> Option<GadgetResponse> {
+            let gate = std::mem::take(&mut *self.gate.lock().expect("not poisoned"));
+            if let Some(entered) = gate.entered {
+                crate::best_effort::discard(entered.send(()), "the test listens");
+            }
+            if let Some(release) = gate.release {
+                release
+                    .recv_timeout(std::time::Duration::from_secs(10))
+                    .expect("the test releases the search");
+            }
             let mut answers = self.answers.lock().expect("not poisoned");
             if answers.len() > 1 {
                 Some(answers.remove(0))
@@ -7854,6 +7942,231 @@ mod host_services_tests {
         let seen = seen.lock().expect("not poisoned").clone();
         assert!(!seen.is_empty());
         assert!(seen.iter().all(|line| line.ends_with(" held")), "{seen:?}");
+    }
+
+    // ---- an inline view whose gadget stops --------------------
+
+    /// [`inline_host`] whose gadgets also hold a place in the start
+    /// order, as gadgets that started do.
+    fn started_inline_host(
+        gadgets: Vec<(Arc<ScriptedGadget>, GadgetSourceKind)>,
+    ) -> (Arc<GadgetHost>, Arc<RecordingHost>) {
+        let (host, _, services) = inline_host(gadgets);
+        for slot in &host.slots {
+            slot.note_start();
+        }
+        (host, services)
+    }
+
+    fn last_inline(received: &Received) -> Option<String> {
+        only(&messages_of(received), "inline").last().cloned()
+    }
+
+    #[test]
+    fn turning_off_the_gadget_whose_inline_shows_brings_up_the_next_offer() {
+        let first = ScriptedGadget::new("a", vec![offering("a", "k", 900)]);
+        let (host, services) = started_inline_host(vec![
+            (Arc::clone(&first), GadgetSourceKind::User),
+            (
+                ScriptedGadget::new("b", vec![offering("b", "k", 400)]),
+                GadgetSourceKind::User,
+            ),
+        ]);
+        let (received, _) = search_messages(&host, "q");
+        let serial = last_inline_serial(&received).expect("an inline was sent");
+        assert_eq!(last_inline(&received).as_deref(), Some("inline a/k"));
+
+        host.handle_setting_changed("enabled.a", serde_json::json!(false));
+
+        assert_eq!(
+            last_inline(&received).as_deref(),
+            Some("inline b/k (refreshed)")
+        );
+        host.execute_inline("a", "k", serial, Slot::Primary, None, &*services)
+            .expect("a withdrawn inline is dropped quietly");
+        assert!(first.ran().is_empty(), "{:?}", first.ran());
+    }
+
+    #[test]
+    fn a_crashed_gadgets_inline_leaves_the_screen() {
+        let gadget = ScriptedGadget::new("a", vec![offering("a", "k", 900)]);
+        let (host, _) = started_inline_host(vec![(Arc::clone(&gadget), GadgetSourceKind::User)]);
+        let (received, _) = search_messages(&host, "q");
+
+        assert!(gadget.crash(), "the crash turns the gadget off");
+        // The crash hook's write of the switch comes back from the store.
+        host.handle_setting_changed("enabled.a", serde_json::json!(false));
+
+        assert_eq!(last_inline(&received).as_deref(), Some("inline none"));
+    }
+
+    #[test]
+    fn an_answer_that_arrives_after_its_gadget_stopped_offers_nothing() {
+        let gadget = ScriptedGadget::new("a", vec![offering("a", "k", 900)]);
+        let (host, _) = started_inline_host(vec![(Arc::clone(&gadget), GadgetSourceKind::User)]);
+        let (entered, release) = gadget.hold_next_search();
+        let (sink, received, _arrived) = collecting_sink();
+        let searching = Arc::clone(&host);
+        let search = std::thread::spawn(move || {
+            crate::runtime::block_on(searching.search("q", sink));
+        });
+        entered
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the search reaches the gadget");
+
+        host.handle_setting_changed("enabled.a", serde_json::json!(false));
+        release.send(()).expect("the search waits");
+        search.join().expect("the search does not panic");
+
+        let lines = messages_of(&received);
+        assert!(
+            !lines.iter().any(|line| line.starts_with("inline a/")),
+            "{lines:?}"
+        );
+    }
+
+    #[test]
+    fn withdrawing_after_the_search_ended_sends_nothing() {
+        let (host, _) = started_inline_host(vec![(
+            ScriptedGadget::new("a", vec![offering("a", "k", 900)]),
+            GadgetSourceKind::User,
+        )]);
+        let (sink, received, _arrived) = collecting_sink();
+        crate::runtime::block_on(host.search("q", Arc::clone(&sink)));
+        host.end_search(&sink);
+        let sent = messages_of(&received);
+
+        host.handle_setting_changed("enabled.a", serde_json::json!(false));
+
+        assert_eq!(messages_of(&received), sent);
+    }
+
+    #[test]
+    fn a_withdrawal_into_a_closed_sink_ends_the_search() {
+        let (host, _) = started_inline_host(vec![
+            (
+                ScriptedGadget::new("a", vec![offering("a", "k", 900)]),
+                GadgetSourceKind::User,
+            ),
+            (
+                ScriptedGadget::new("b", vec![offering("b", "k", 400)]),
+                GadgetSourceKind::User,
+            ),
+        ]);
+        let open = Arc::new(AtomicBool::new(true));
+        let still_open = Arc::clone(&open);
+        let sink: Arc<dyn ResultSink> = Arc::new(
+            move |_message: SearchMessage| -> Result<(), crate::sinks::SinkClosed> {
+                if still_open.load(Ordering::SeqCst) {
+                    Ok(())
+                } else {
+                    Err(crate::sinks::SinkClosed)
+                }
+            },
+        );
+        crate::runtime::block_on(host.search("q", sink));
+        assert!(
+            host.refresh.ticket("b").is_some(),
+            "the search is on screen"
+        );
+        open.store(false, Ordering::SeqCst);
+
+        host.handle_setting_changed("enabled.a", serde_json::json!(false));
+
+        assert!(host.refresh.ticket("b").is_none(), "the search ended");
+    }
+
+    #[test]
+    fn a_host_that_is_gone_withdraws_nothing() {
+        let (host, _) = started_inline_host(vec![(
+            ScriptedGadget::new("a", vec![offering("a", "k", 900)]),
+            GadgetSourceKind::User,
+        )]);
+        let (received, _) = search_messages(&host, "q");
+        let sent = messages_of(&received);
+        let hub = Arc::clone(&host.refresh);
+        drop(host);
+
+        hub.withdraw("a");
+
+        assert_eq!(messages_of(&received), sent);
+    }
+
+    /// A gadget that offers an inline view to every search, and whose
+    /// `enable()` waits for the test and then fails.
+    struct FailingStart {
+        entered: Mutex<std::sync::mpsc::Sender<()>>,
+        release: Mutex<std::sync::mpsc::Receiver<()>>,
+        ran: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl ErasedSearch for FailingStart {
+        fn search(&self, _query: &str, _prefix: Option<&str>) -> Option<GadgetResponse> {
+            Some(offering("failing", "k", 900))
+        }
+
+        fn execute(&self, command: &str) -> anyhow::Result<NativeOutcome> {
+            self.ran
+                .lock()
+                .expect("not poisoned")
+                .push(command.to_owned());
+            Ok(NativeOutcome::none())
+        }
+    }
+
+    impl Gadget for FailingStart {
+        fn id(&self) -> &str {
+            "failing"
+        }
+
+        fn enable(&self) -> anyhow::Result<()> {
+            crate::best_effort::discard(
+                self.entered.lock().expect("not poisoned").send(()),
+                "the test listens",
+            );
+            self.release
+                .lock()
+                .expect("not poisoned")
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .expect("the test releases the start");
+            anyhow::bail!("the start fails")
+        }
+    }
+
+    #[test]
+    fn an_inline_offered_during_a_start_that_fails_leaves_the_screen() {
+        let (entered_tx, entered) = std::sync::mpsc::channel();
+        let (release, release_rx) = std::sync::mpsc::channel();
+        let ran: Arc<Mutex<Vec<String>>> = Arc::default();
+        let mut fixture = fixture();
+        fixture.add_gadget_of_kind(
+            Arc::new(FailingStart {
+                entered: Mutex::new(entered_tx),
+                release: Mutex::new(release_rx),
+                ran: Arc::clone(&ran),
+            }),
+            GadgetSourceKind::User,
+        );
+        let services = Arc::clone(&fixture.services);
+        let context = fixture.context();
+        fixture.host.initialize_and_start(context);
+        let host = Arc::new(fixture.host);
+        host.refresh.bind(Arc::downgrade(&host));
+        let starting = Arc::clone(&host);
+        let start = std::thread::spawn(move || starting.slots[0].start());
+        entered
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the start began");
+
+        let (received, _) = search_messages(&host, "q");
+        let serial = last_inline_serial(&received).expect("the starting gadget offered");
+        release.send(()).expect("the start waits");
+        start.join().expect("the start does not panic");
+
+        assert_eq!(last_inline(&received).as_deref(), Some("inline none"));
+        host.execute_inline("failing", "k", serial, Slot::Primary, None, &*services)
+            .expect("a withdrawn inline is dropped quietly");
+        assert!(ran.lock().expect("not poisoned").is_empty());
     }
 
     fn last_inline_serial(received: &Received) -> Option<u64> {
