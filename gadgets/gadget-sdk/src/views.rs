@@ -24,7 +24,6 @@
 use std::any::Any;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -185,44 +184,6 @@ impl Answer {
     }
 }
 
-/// The hash of a table, over everything the host reads of it.
-fn tree_hash(tree: &WireTree) -> u64 {
-    fn value(hasher: &mut DefaultHasher, value: &Value) {
-        std::mem::discriminant(value).hash(hasher);
-        match value {
-            Value::Text(text) => text.hash(hasher),
-            Value::Int(int) => int.hash(hasher),
-            Value::Float(float) => float.to_bits().hash(hasher),
-            Value::Flag(flag) => flag.hash(hasher),
-            Value::Nodes(nodes) => nodes.hash(hasher),
-            Value::Texts(texts) => texts.hash(hasher),
-            Value::Ints(ints) => ints.hash(hasher),
-            Value::Floats(floats) => {
-                for float in floats {
-                    float.to_bits().hash(hasher);
-                }
-            }
-            Value::Data(data) => data.hash(hasher),
-        }
-    }
-    let mut hasher = DefaultHasher::new();
-    tree.root.hash(&mut hasher);
-    for prop in &tree.props {
-        prop.name.hash(&mut hasher);
-        value(&mut hasher, &prop.value);
-    }
-    for node in &tree.nodes {
-        node.kind.hash(&mut hasher);
-        node.key.hash(&mut hasher);
-        node.children.hash(&mut hasher);
-        for prop in &node.props {
-            prop.name.hash(&mut hasher);
-            value(&mut hasher, &prop.value);
-        }
-    }
-    hasher.finish()
-}
-
 /// What a view's `Cmd` leaves for the host once the loop took out the
 /// `to_gadget` messages and the tasks.
 struct Split<M> {
@@ -352,7 +313,7 @@ fn render<V: View>(
     }
 
     send_images::<V>(&node, sent, &ask, answer);
-    let hash = tree_hash(&tree);
+    let hash = tree.fingerprint();
     if ask.resend || *last_hash != Some(hash) {
         *last_hash = Some(hash);
         answer.tree = Some(tree);

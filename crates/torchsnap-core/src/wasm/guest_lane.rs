@@ -220,36 +220,45 @@ impl GuestTarget {
         }
     }
 
-    /// Validate a view's tree and write what the validator noticed.
     fn view_tree(&self, tree: &WireTree) -> TreeReply {
-        let converted = convert_view(
-            tree,
-            &self.views.gadget_id,
-            self.views
-                .app_icons
-                .as_ref()
-                .map(|resolver| resolver as &dyn super::bindings::ResolveAppIcon),
-        );
-        for warning in converted.warnings {
-            self.warn(&warning);
-        }
-        for record in converted.ui_records {
-            let is_repair = record.starts_with(super::ui_tree::REPAIR_RECORD_PREFIX);
-            if is_repair
-                && !self
-                    .views
-                    .repairs
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .allow(self.clock.now())
-            {
-                continue;
-            }
-            self.console
-                .write(Level::Warn, "gadget.ui", record, Vec::new(), None);
-        }
-        converted.tree
+        view_tree(&self.views, &*self.clock, &self.console, tree)
     }
+}
+
+/// Validate a view's tree as `views`' gadget sent it, and write what the
+/// validator noticed to `console`: warnings, and repair records within
+/// the gadget's limit. Native views take the same path.
+pub(crate) fn view_tree(
+    views: &ViewTrees,
+    clock: &dyn Clock,
+    console: &Log,
+    tree: &WireTree,
+) -> TreeReply {
+    let converted = convert_view(
+        tree,
+        &views.gadget_id,
+        views
+            .app_icons
+            .as_ref()
+            .map(|resolver| resolver as &dyn super::bindings::ResolveAppIcon),
+    );
+    for warning in converted.warnings {
+        console.write(Level::Warn, "gadget.lane", warning, Vec::new(), None);
+    }
+    for record in converted.ui_records {
+        let is_repair = record.starts_with(super::ui_tree::REPAIR_RECORD_PREFIX);
+        if is_repair
+            && !views
+                .repairs
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .allow(clock.now())
+        {
+            continue;
+        }
+        console.write(Level::Warn, "gadget.ui", record, Vec::new(), None);
+    }
+    converted.tree
 }
 
 /// What a view update carries that this host does not take yet: images,

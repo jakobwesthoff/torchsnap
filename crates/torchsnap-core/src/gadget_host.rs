@@ -516,6 +516,10 @@ struct GadgetSlot {
     /// Where a panic of the gadget while it handles a setting is
     /// recorded.
     console: Log,
+
+    /// The views of a native gadget that has any, with their lane while
+    /// the gadget runs.
+    native: Option<crate::wasm::native_ui::NativeViews>,
 }
 
 impl GadgetSlot {
@@ -549,7 +553,15 @@ impl GadgetSlot {
             shortcut_signal.clone(),
             console.for_gadget(gadget.id()),
         ));
+        let native = gadget.ui().map(|ui| {
+            crate::wasm::native_ui::NativeViews::new(
+                ui,
+                gadget.id(),
+                console.for_gadget(gadget.id()),
+            )
+        });
         Self {
+            native,
             gadget,
             source_kind,
             enabled,
@@ -593,6 +605,40 @@ impl GadgetSlot {
             };
             self.start_order.store(rank, Ordering::SeqCst);
             self.status.announce();
+        }
+    }
+
+    /// The views the running gadget runs: a native gadget's from its
+    /// `ErasedUi`, a WASM gadget's as it described them.
+    fn views(&self) -> Arc<[torchsnap_gadget_ui::ViewInfo]> {
+        match &self.native {
+            Some(native) => native.views(),
+            None => self.gadget.views(),
+        }
+    }
+
+    fn view_sessions(&self) -> Option<Arc<dyn crate::views::ViewSessions>> {
+        match &self.native {
+            Some(native) => native.sessions(),
+            None => self.gadget.view_sessions(),
+        }
+    }
+
+    /// A native gadget's views follow whether it runs: their lane is built
+    /// once it started and closed before it stops.
+    fn follow_native_views(&self) {
+        if let Some(native) = &self.native
+            && self.running.load(Ordering::SeqCst)
+        {
+            native.start();
+        }
+    }
+
+    /// End a native gadget's views before its `disable`, waiting for a
+    /// running call until `deadline` at most.
+    fn stop_native_views(&self, deadline: std::time::Instant) {
+        if let Some(native) = &self.native {
+            native.stop(deadline);
         }
     }
 
@@ -652,6 +698,9 @@ impl GadgetSlot {
                 crate::panics::recovering(|| match change {
                     SlotChange::Enabled => {
                         let new_enabled = value.as_bool().unwrap_or(true);
+                        if !new_enabled {
+                            self.stop_native_views(std::time::Instant::now() + NATIVE_VIEWS_WAIT);
+                        }
                         apply_enabled_setting(
                             &*self.gadget,
                             &self.enabled,
@@ -690,6 +739,7 @@ impl GadgetSlot {
                     SlotChange::Setting(key) => self.gadget.setting_changed(key, value.clone()),
                 })
             }));
+            self.follow_native_views();
             self.note_start();
             if let Err(payload) = outcome {
                 crate::record!(
@@ -1382,12 +1432,16 @@ impl GadgetHost {
             let initialized = slot.gadget.initialize_settings(current);
             initialized.apply(&self.store, &prefix);
 
-            slot.gadget.set_effect_sink(Arc::new(ServicesSink {
+            let sink: Arc<dyn GadgetEffectSink> = Arc::new(ServicesSink {
                 services: Arc::clone(&ctx.services),
                 problems: Arc::clone(&self.problem_notes),
                 refresh: Arc::clone(&self.refresh),
                 console: self.console.clone(),
-            }));
+            });
+            if let Some(native) = &slot.native {
+                native.set_sink(Arc::clone(&sink));
+            }
+            slot.gadget.set_effect_sink(sink);
 
             // Host-managed enabled key: `enabled.<id>`.
             // Defaults to true if no value exists.
@@ -2038,7 +2092,7 @@ impl GadgetHost {
             .slots
             .iter()
             .find(|slot| slot.gadget.id() == gadget && slot.is_active())?;
-        slot.gadget.view_sessions()
+        slot.view_sessions()
     }
 
     /// Open the view `request.view` of `gadget`. Its messages go to `sink`.
@@ -2055,15 +2109,10 @@ impl GadgetHost {
             .iter()
             .find(|slot| slot.gadget.id() == gadget && slot.is_active())
             .ok_or(OpenRefused::Closed)?;
-        if !slot
-            .gadget
-            .views()
-            .iter()
-            .any(|view| view.name == request.view)
-        {
+        if !slot.views().iter().any(|view| view.name == request.view) {
             return Err(OpenRefused::NoSuchView(request.view));
         }
-        let sessions = slot.gadget.view_sessions().ok_or(OpenRefused::Closed)?;
+        let sessions = slot.view_sessions().ok_or(OpenRefused::Closed)?;
         sessions.open(request, sink)
     }
 
@@ -2103,7 +2152,7 @@ impl GadgetHost {
             .slots
             .iter()
             .find(|slot| slot.gadget.id() == gadget)
-            .map(|slot| slot.gadget.views());
+            .map(GadgetSlot::views);
         let records = views
             .iter()
             .flat_map(|views| views.iter())
@@ -2399,6 +2448,10 @@ impl GadgetHost {
     }
 }
 
+/// How long switching a native gadget off waits for a running call of its
+/// views.
+const NATIVE_VIEWS_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// Disable every gadget for the exit of the app.
 ///
 /// Every slot stops taking changes first, so nothing starts while the
@@ -2424,6 +2477,9 @@ fn disable_slots_within(slots: &[GadgetSlot], quit_wait: std::time::Duration) {
     // and all of them share one deadline, so a slow gadget does not add its
     // wait to the next one's.
     for slot in slots {
+        if let Some(native) = &slot.native {
+            native.begin_shutdown();
+        }
         if slot.gadget.has_disable() {
             quit_call(slot, "begin_shutdown", || slot.gadget.begin_shutdown());
         }
@@ -2453,6 +2509,7 @@ fn disable_slots_within(slots: &[GadgetSlot], quit_wait: std::time::Duration) {
             }
         });
         for (slot, disabling) in slots.iter().zip(disabling) {
+            quit_call(slot, "close the views", || slot.stop_native_views(deadline));
             if !slot.gadget.has_disable() {
                 continue;
             }
@@ -2650,13 +2707,14 @@ fn route_of(slots: &[GadgetSlot], query: &str) -> Route {
 
 /// Every prefix a gadget claims, its search prefixes first, with what each
 /// leads to.
-fn claimed_prefixes(gadget: &dyn Gadget) -> Vec<(String, PrefixTarget)> {
-    let search = gadget
+fn claimed_prefixes(slot: &GadgetSlot) -> Vec<(String, PrefixTarget)> {
+    let search = slot
+        .gadget
         .search_prefixes()
         .iter()
         .map(|prefix| (prefix.clone(), PrefixTarget::Search))
         .collect::<Vec<_>>();
-    let views = gadget.views();
+    let views = slot.views();
     let views = views.iter().filter_map(|view| {
         view.prefix
             .clone()
@@ -2695,7 +2753,7 @@ fn prefix_owners(
         if !slot.is_active() {
             continue;
         }
-        for (prefix, target) in claimed_prefixes(&*slot.gadget) {
+        for (prefix, target) in claimed_prefixes(slot) {
             match owners.get(&prefix) {
                 Some(&(owner, _)) if rank(owner) <= rank(index) => {}
                 _ => {
@@ -2717,7 +2775,7 @@ fn prefix_claims(slots: &[GadgetSlot], id: &str) -> Vec<PrefixClaim> {
         return Vec::new();
     }
     let owners = prefix_owners(slots);
-    claimed_prefixes(&*slots[own].gadget)
+    claimed_prefixes(&slots[own])
         .into_iter()
         .map(|(prefix, target)| PrefixClaim {
             lost_to: owners
@@ -4105,6 +4163,8 @@ pub(super) mod tests {
             cut_at: Mutex<Vec<std::time::Instant>>,
             /// Whether the cut was there when the stuck `disable_by` ended.
             ended_cut: AtomicBool,
+            /// Native views the host runs while the gadget runs.
+            ui: Option<Arc<dyn crate::views::ErasedUi>>,
         }
 
         impl Default for RecordingGadget {
@@ -4132,6 +4192,7 @@ pub(super) mod tests {
                     cut: (Mutex::new(false), std::sync::Condvar::new()),
                     cut_at: Mutex::new(Vec::new()),
                     ended_cut: AtomicBool::new(false),
+                    ui: None,
                 }
             }
         }
@@ -4187,6 +4248,11 @@ pub(super) mod tests {
                 (self, control)
             }
 
+            fn with_views(mut self, ui: Arc<dyn crate::views::ErasedUi>) -> Self {
+                self.ui = Some(ui);
+                self
+            }
+
             fn with_setting_gate(mut self) -> (Self, GateControl) {
                 let (gate, control) = gate();
                 self.setting_gate = gate;
@@ -4227,6 +4293,10 @@ pub(super) mod tests {
 
             fn has_disable(&self) -> bool {
                 self.has_disable
+            }
+
+            fn ui(&self) -> Option<Arc<dyn crate::views::ErasedUi>> {
+                self.ui.clone()
             }
 
             fn begin_shutdown(&self) {
@@ -4926,6 +4996,124 @@ pub(super) mod tests {
             assert!(!f.slot.is_active());
             assert_eq!(f.failures.snapshot().len(), 1);
             assert_eq!(f.take_shortcut_signals(), 1);
+        }
+
+        /// A recorder with the test-only notes view, and the view's notes.
+        fn with_notes_view(
+            gadget: RecordingGadget,
+        ) -> (RecordingGadget, Arc<crate::views::native::tests::Notes>) {
+            let notes = crate::views::native::tests::Notes::with(&["milk"]);
+            let host = crate::views::ViewHost::<crate::views::native::tests::NotesView>::new(
+                Arc::clone(&notes),
+            );
+            (gadget.with_views(Arc::new(host)), notes)
+        }
+
+        /// Open the notes view on the slot's lane; its sink's receiver.
+        fn open_notes(
+            slot: &GadgetSlot,
+        ) -> tokio::sync::mpsc::UnboundedReceiver<crate::views::ViewMessage> {
+            let (sink, mut messages) = tokio::sync::mpsc::unbounded_channel();
+            slot.view_sessions()
+                .expect("a running native gadget has sessions")
+                .open(crate::views::native::tests::request("notes", ""), sink)
+                .expect("opens");
+            assert!(matches!(
+                next_view_message(&mut messages),
+                crate::views::ViewMessage::Update { .. }
+            ));
+            messages
+        }
+
+        fn next_view_message(
+            messages: &mut tokio::sync::mpsc::UnboundedReceiver<crate::views::ViewMessage>,
+        ) -> crate::views::ViewMessage {
+            crate::runtime::block_on(async {
+                tokio::time::timeout(GATE_TIMEOUT, messages.recv())
+                    .await
+                    .expect("a message comes")
+                    .expect("the lane keeps the channel open")
+            })
+        }
+
+        #[test]
+        fn a_native_gadgets_views_run_while_it_runs_and_close_before_its_disable() {
+            let (gadget, notes) = with_notes_view(RecordingGadget::default());
+            let f = fixture(gadget, true);
+            assert!(f.slot.views().is_empty(), "no views before the start");
+            assert!(f.slot.view_sessions().is_none());
+
+            f.slot.start();
+            assert_eq!(f.slot.views()[0].name, "notes");
+            assert_eq!(
+                claimed_prefixes(&f.slot).len(),
+                1,
+                "the view's prefix routes"
+            );
+            let mut messages = open_notes(&f.slot);
+            notes.take_log();
+
+            f.slot.submit(SlotChange::Enabled, json!(false));
+
+            assert!(matches!(
+                next_view_message(&mut messages),
+                crate::views::ViewMessage::Ended {
+                    reason: crate::views::EndReason::Disabled,
+                    ..
+                }
+            ));
+            assert_eq!(notes.take_log(), ["close"]);
+            assert_eq!(f.disables(), 1);
+            assert!(f.slot.views().is_empty());
+            assert!(f.slot.view_sessions().is_none());
+        }
+
+        #[test]
+        fn a_native_gadget_that_fails_to_start_gets_no_views() {
+            let (mut gadget, _notes) = with_notes_view(RecordingGadget::default());
+            gadget.fail_enable = true;
+            let f = fixture(gadget, true);
+            f.slot.start();
+            assert!(f.slot.view_sessions().is_none());
+        }
+
+        #[test]
+        fn quit_ends_a_native_gadgets_views_and_closes_them_before_its_disable() {
+            let (gadget, notes) = with_notes_view(RecordingGadget::default());
+            let f = fixture(gadget, true);
+            f.slot.start();
+            let mut messages = open_notes(&f.slot);
+            notes.take_log();
+
+            disable_slots(std::slice::from_ref(&*f.slot));
+
+            assert!(matches!(
+                next_view_message(&mut messages),
+                crate::views::ViewMessage::Ended {
+                    reason: crate::views::EndReason::Disabled,
+                    ..
+                }
+            ));
+            assert_eq!(notes.take_log(), ["close"]);
+            assert_eq!(
+                f.gadget.teardown_calls().len(),
+                2,
+                "begin_shutdown, disable_by"
+            );
+            assert!(f.slot.view_sessions().is_none());
+        }
+
+        #[test]
+        fn quit_closes_the_views_of_a_native_gadget_without_a_disable() {
+            let (gadget, notes) = with_notes_view(RecordingGadget::default().without_disable());
+            let f = fixture(gadget, true);
+            f.slot.start();
+            let _messages = open_notes(&f.slot);
+            notes.take_log();
+
+            disable_slots(std::slice::from_ref(&*f.slot));
+
+            assert_eq!(notes.take_log(), ["close"]);
         }
 
         #[test]

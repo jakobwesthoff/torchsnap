@@ -1,0 +1,305 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// =========================================================
+// The lane of a native gadget's views
+//
+// A native gadget with views gets a `GadgetLane` of its own while it
+// runs, which the host builds when the gadget starts and closes before
+// its `disable`. Only the sessions use it; the gadget's own events do
+// not go through a lane. The target calls the gadget's `ErasedUi` and
+// takes each tree through the same validation as a guest's.
+// =========================================================
+
+use std::sync::atomic::AtomicU64;
+use std::sync::{Arc, Mutex, PoisonError, RwLock, Weak};
+use std::time::Instant;
+
+use torchsnap_gadget_ui::{Effect, ViewInfo};
+
+use super::guest_lane::{RuntimeTimers, ViewTrees, view_tree};
+use super::runtime::clock::{Clock, SystemClock};
+use super::runtime::lane::{GadgetLane, LaneConfig, LaneTarget, Queued};
+use super::runtime::requests::RequestId;
+use crate::console::{Level, Log};
+use crate::gadgets::GadgetEffectSink;
+use crate::views::{
+    EndReason, ErasedUi, NativeReply, OpenView, SessionId, SessionOutcome, SessionReply, TreeReply,
+    UiQueued, ViewSessions,
+};
+use torchsnap_gadget_ui::wire::WireTree;
+
+pub(crate) type NativeLane = GadgetLane<NativeUiTarget>;
+
+pub(crate) struct NativeUiTarget {
+    ui: Arc<dyn ErasedUi>,
+    gadget_id: String,
+    views: ViewTrees,
+    clock: Arc<dyn Clock>,
+    console: Log,
+    /// Where the gadget-wide effects of a view call go: the host's sink
+    /// for the gadget's background effects.
+    sink: Option<Arc<dyn GadgetEffectSink>>,
+}
+
+impl NativeUiTarget {
+    fn outcome(&self, reply: Result<NativeReply, String>) -> SessionOutcome {
+        let reply = reply.map(|native| {
+            for warning in &native.warnings {
+                self.warn(warning);
+            }
+            SessionReply {
+                tree: match &native.tree {
+                    None => TreeReply::Same,
+                    Some(tree) => self.view_tree(tree),
+                },
+                effects: native.effects,
+                subscriptions: native.subscriptions,
+            }
+        });
+        SessionOutcome {
+            reply,
+            wake_gadget: false,
+        }
+    }
+
+    fn view_tree(&self, tree: &WireTree) -> TreeReply {
+        view_tree(&self.views, &*self.clock, &self.console, tree)
+    }
+}
+
+impl LaneTarget for NativeUiTarget {
+    type Update = ();
+    type Stats = ();
+
+    // The lane of a native gadget carries sessions only: nothing queues a
+    // gadget-scope job on it.
+    fn update(&self, _events: &[Queued]) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn stats(&self, _item: &str) -> Result<(), String> {
+        Err("a native gadget's view lane has no stats".into())
+    }
+
+    fn wants_wake(_update: &()) -> bool {
+        false
+    }
+
+    fn settle(&self, _events: &[Queued], _result: &Result<(), String>) {}
+
+    fn deliver(&self, _id: RequestId) -> bool {
+        false
+    }
+
+    fn end_call(&self) {}
+
+    fn open_session(&self, id: SessionId, request: &OpenView) -> SessionOutcome {
+        self.outcome(self.ui.open(id, request))
+    }
+
+    fn update_session(&self, id: SessionId, events: &[UiQueued], resend: bool) -> SessionOutcome {
+        let events: Vec<_> = events.iter().map(|queued| queued.event.clone()).collect();
+        self.outcome(self.ui.update(id, &events, resend))
+    }
+
+    fn close_session(&self, id: SessionId) {
+        self.ui.close(id);
+    }
+
+    fn honour_view_effects(&self, effects: Vec<Effect>) {
+        match &self.sink {
+            // They are gadget-wide, so they carry no stamp.
+            Some(sink) => sink.apply(&self.gadget_id, None, effects),
+            None => {
+                self.debug("the host gave no effect sink; a view's gadget-wide effects are dropped")
+            }
+        }
+    }
+
+    fn warn(&self, message: &str) {
+        self.console.write(
+            Level::Warn,
+            "gadget.lane",
+            message.to_owned(),
+            Vec::new(),
+            None,
+        );
+    }
+
+    fn debug(&self, message: &str) {
+        self.console.write(
+            Level::Debug,
+            "gadget.lane",
+            message.to_owned(),
+            Vec::new(),
+            None,
+        );
+    }
+}
+
+/// Build the lane of a native gadget's views, bound to `ui` for its
+/// `notify_all`, and open it.
+pub(crate) fn native_lane(
+    ui: Arc<dyn ErasedUi>,
+    gadget_id: &str,
+    console: Log,
+    sink: Option<Arc<dyn GadgetEffectSink>>,
+    session_ids: Arc<AtomicU64>,
+    timers: Arc<dyn super::runtime::lane::Timers>,
+) -> Arc<NativeLane> {
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let target = NativeUiTarget {
+        ui: Arc::clone(&ui),
+        gadget_id: gadget_id.to_owned(),
+        views: ViewTrees {
+            gadget_id: gadget_id.to_owned(),
+            ..ViewTrees::default()
+        },
+        clock: Arc::clone(&clock),
+        console,
+        sink,
+    };
+    let lane = Arc::new(GadgetLane::new_held(
+        Arc::new(target),
+        clock,
+        timers,
+        LaneConfig::default(),
+        session_ids,
+    ));
+    let weak: Weak<NativeLane> = Arc::downgrade(&lane);
+    ui.bind(Arc::new(move |session, message| {
+        if let Some(lane) = weak.upgrade() {
+            lane.notify(session, message);
+        }
+    }));
+    lane.open();
+    lane
+}
+
+/// How long a disable waits for a native view's running call before it
+/// leaves the views without their `close`.
+const IDLE_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// The views of one native gadget as its slot in the host keeps them: the
+/// gadget's `ErasedUi`, and the lane while the gadget runs.
+pub(crate) struct NativeViews {
+    ui: Arc<dyn ErasedUi>,
+    gadget_id: String,
+    console: Log,
+    /// The slot's, so the lane of a later start goes on counting.
+    session_ids: Arc<AtomicU64>,
+    sink: Mutex<Option<Arc<dyn GadgetEffectSink>>>,
+    lane: Mutex<Option<Arc<NativeLane>>>,
+    described: RwLock<Arc<[ViewInfo]>>,
+}
+
+impl NativeViews {
+    pub(crate) fn new(ui: Arc<dyn ErasedUi>, gadget_id: &str, console: Log) -> Self {
+        Self {
+            ui,
+            gadget_id: gadget_id.to_owned(),
+            console,
+            session_ids: Arc::default(),
+            sink: Mutex::new(None),
+            lane: Mutex::new(None),
+            described: RwLock::new(Arc::from([])),
+        }
+    }
+
+    /// Where the gadget-wide effects of the views go from the next start on.
+    pub(crate) fn set_sink(&self, sink: Arc<dyn GadgetEffectSink>) {
+        *self.sink.lock().unwrap_or_else(PoisonError::into_inner) = Some(sink);
+    }
+
+    /// The gadget started: read its views and build their lane. A second
+    /// call keeps the running lane.
+    pub(crate) fn start(&self) {
+        let mut lane = self.lane.lock().unwrap_or_else(PoisonError::into_inner);
+        if lane.is_some() {
+            return;
+        }
+        *self
+            .described
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = Arc::from(self.ui.describe());
+        *lane = Some(native_lane(
+            Arc::clone(&self.ui),
+            &self.gadget_id,
+            self.console.clone(),
+            self.sink
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone(),
+            Arc::clone(&self.session_ids),
+            Arc::new(RuntimeTimers),
+        ));
+    }
+
+    /// The app quits: every session ends at once, before any gadget is
+    /// waited for. The lane stays for `stop`, which owes the views their
+    /// `close`.
+    pub(crate) fn begin_shutdown(&self) {
+        if let Some(lane) = &*self.lane.lock().unwrap_or_else(PoisonError::into_inner) {
+            lane.close_with(EndReason::Disabled);
+        }
+    }
+
+    /// The gadget stops: the sessions end, and once no call of theirs runs
+    /// any more, each view whose `open` returned hears its `close`. A call
+    /// still running at `deadline` leaves the views without it.
+    pub(crate) fn stop(&self, deadline: Instant) {
+        let Some(lane) = self
+            .lane
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+        else {
+            return;
+        };
+        *self
+            .described
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = Arc::from([]);
+        lane.close_with(EndReason::Disabled);
+        let wait = deadline
+            .saturating_duration_since(Instant::now())
+            .min(IDLE_WAIT);
+        if !lane.wait_idle(wait) {
+            crate::record!(
+                self.console,
+                Warn,
+                "gadget.disable";
+                "A view of {} did not finish its call in time; its views were not closed",
+                self.gadget_id
+            );
+            return;
+        }
+        for session in lane.take_owed_closes() {
+            self.ui.close(session);
+        }
+    }
+
+    /// The views the running gadget described; none while it does not run.
+    pub(crate) fn views(&self) -> Arc<[ViewInfo]> {
+        Arc::clone(
+            &self
+                .described
+                .read()
+                .unwrap_or_else(PoisonError::into_inner),
+        )
+    }
+
+    pub(crate) fn sessions(&self) -> Option<Arc<dyn ViewSessions>> {
+        self.lane
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+            .map(|lane| lane as Arc<dyn ViewSessions>)
+    }
+}
+
+#[cfg(test)]
+#[path = "native_ui_tests.rs"]
+mod tests;

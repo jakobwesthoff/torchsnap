@@ -79,8 +79,7 @@ pub struct GadgetState {
     pub(crate) notify: Option<Notify>,
 }
 
-/// Queues a `notify` for the gadget's session, or for all of them.
-pub(crate) type Notify = Arc<dyn Fn(Option<crate::views::SessionId>, &str) + Send + Sync>;
+pub(crate) use crate::views::Notify;
 
 impl GadgetState {
     /// Build a fresh `GadgetState` with the given caps.

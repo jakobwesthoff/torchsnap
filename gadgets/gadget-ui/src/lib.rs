@@ -70,6 +70,8 @@ mod window_matcher_tests;
 #[cfg(test)]
 mod window_tests;
 pub mod wire;
+#[cfg(test)]
+mod wire_tests;
 
 pub use actions::{Action, Actions, Slot};
 pub use cmd::{Cmd, Effect, Never, TaskKind, TaskSpec, TaskWork, ViewRequest};

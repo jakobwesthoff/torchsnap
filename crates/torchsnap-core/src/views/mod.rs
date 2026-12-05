@@ -22,6 +22,14 @@ use torchsnap_gadget_ui::{Effect, Slot};
 use crate::commands::types::EntryIcon;
 use crate::gadgets::UserStamp;
 
+pub(crate) mod native;
+
+pub use native::{ErasedUi, NativeReply, ViewHost};
+
+/// Queues a gadget's `notify` for one of its sessions, or for all of them
+/// with `None`.
+pub type Notify = Arc<dyn Fn(Option<SessionId>, &str) + Send + Sync>;
+
 /// The id of one open view, minted per gadget and never reused while the
 /// process runs. The host's key of a session is the gadget's id and this.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -213,7 +221,7 @@ pub(crate) struct SessionReply {
 
 /// One entry of a view's subscription list.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum ViewSubscription {
+pub enum ViewSubscription {
     /// A tick under `key` every `milliseconds`.
     Every { key: String, milliseconds: u32 },
     /// The launcher's selection, as `selection-changed`.

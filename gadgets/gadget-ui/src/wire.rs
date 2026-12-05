@@ -7,8 +7,10 @@
 //! generated types: the SDK and the host each convert to and from their
 //! own bindings.
 
-use crate::Prop;
+use std::hash::{DefaultHasher, Hash, Hasher};
+
 use crate::node::{Align, Axis, Gap, IconSize, TextStyle, TimeStyle, Tone};
+use crate::{Prop, Value};
 
 /// One node of the table.
 #[derive(Debug, Clone, PartialEq)]
@@ -31,6 +33,46 @@ pub struct WireTree {
 }
 
 impl WireTree {
+    /// A hash over everything the host reads of the table, so a view's
+    /// loop can tell an unchanged tree from a new one without keeping the
+    /// last one.
+    pub fn fingerprint(&self) -> u64 {
+        fn value(hasher: &mut DefaultHasher, value: &Value) {
+            std::mem::discriminant(value).hash(hasher);
+            match value {
+                Value::Text(text) => text.hash(hasher),
+                Value::Int(int) => int.hash(hasher),
+                Value::Float(float) => float.to_bits().hash(hasher),
+                Value::Flag(flag) => flag.hash(hasher),
+                Value::Nodes(nodes) => nodes.hash(hasher),
+                Value::Texts(texts) => texts.hash(hasher),
+                Value::Ints(ints) => ints.hash(hasher),
+                Value::Floats(floats) => {
+                    for float in floats {
+                        float.to_bits().hash(hasher);
+                    }
+                }
+                Value::Data(data) => data.hash(hasher),
+            }
+        }
+        let mut hasher = DefaultHasher::new();
+        self.root.hash(&mut hasher);
+        for prop in &self.props {
+            prop.name.hash(&mut hasher);
+            value(&mut hasher, &prop.value);
+        }
+        for node in &self.nodes {
+            node.kind.hash(&mut hasher);
+            node.key.hash(&mut hasher);
+            node.children.hash(&mut hasher);
+            for prop in &node.props {
+                prop.name.hash(&mut hasher);
+                value(&mut hasher, &prop.value);
+            }
+        }
+        hasher.finish()
+    }
+
     /// The nodes the collection's items take: each item and every node it
     /// refers to, its accessories and its cell. 0 without a collection.
     pub fn item_nodes(&self) -> usize {

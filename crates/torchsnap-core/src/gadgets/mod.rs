@@ -284,6 +284,13 @@ pub trait Gadget: ErasedSearch {
         None
     }
 
+    /// The views of a native gadget, which the host runs on a lane of
+    /// their own while the gadget runs; `None` for a gadget without native
+    /// views. Read once, when the host takes the gadget.
+    fn ui(&self) -> Option<std::sync::Arc<dyn crate::views::ErasedUi>> {
+        None
+    }
+
     /// The rows of the stats item `item` of the gadget's settings page. A
     /// gadget that answers the page through `handle_message` (the native
     /// ones) gets `{"kind":"stats"}` there and answers `{"rows":[...]}`.
