@@ -1,0 +1,164 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! What the launcher UI needs from the host, and nothing GPUI-specific.
+//!
+//! The types mirror the host's search protocol (`src-tauri/src/commands/types.rs`)
+//! in the shape the UI consumes: match positions are char indices, the
+//! actions are the filled slots only, and post actions the launcher cannot
+//! show (custom gadget views, settings windows) are folded into the ones it
+//! can.
+
+pub mod mock;
+
+use std::path::PathBuf;
+
+/// The fixed action slots of an entry (ADR 0055). The slot alone decides
+/// the key that runs an action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ActionSlot {
+    Primary,
+    Secondary,
+    Copy,
+    Reveal,
+    Delete,
+    OpenSettings,
+}
+
+/// One filled slot. `label` is the gadget's own label; without one the UI
+/// falls back to the slot's default label or the entry title.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Action {
+    pub slot: ActionSlot,
+    pub label: Option<String>,
+}
+
+impl Action {
+    pub fn labeled(slot: ActionSlot, label: impl Into<String>) -> Self {
+        Self {
+            slot,
+            label: Some(label.into()),
+        }
+    }
+
+    pub fn unlabeled(slot: ActionSlot) -> Self {
+        Self { slot, label: None }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum EntryIcon {
+    /// A Heroicons outline icon by kebab-case name, drawn by the UI.
+    HeroIcon(String),
+    /// An image file the backend can read, such as a cached app icon.
+    AssetIcon(PathBuf),
+    /// A single emoji, drawn as text.
+    Emoji(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourcedEntry {
+    /// The gadget that produced the entry. Together with `id` it addresses
+    /// the entry for `Backend::execute`.
+    pub source: String,
+    pub id: String,
+    pub title: String,
+    pub subtitle: Option<String>,
+    pub icon: Option<EntryIcon>,
+    pub score: u32,
+    /// Char indices into `title` that the query matched.
+    pub title_positions: Vec<usize>,
+    /// Char indices into `subtitle` that the query matched.
+    pub subtitle_positions: Vec<usize>,
+    /// Filled slots in the order the host sent them; the footer shows the
+    /// hints in this order.
+    pub actions: Vec<Action>,
+}
+
+/// One message of a running search.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SearchMessage {
+    /// All current entries of one result source. A later batch of the same
+    /// source replaces this one; an empty batch removes the source.
+    Results {
+        source: String,
+        entries: Vec<SourcedEntry>,
+    },
+    /// Every source has answered.
+    Done,
+}
+
+/// Receives a search's messages, on whatever thread the backend sends
+/// from.
+pub type SearchSink = Box<dyn Fn(SearchMessage) + Send + Sync>;
+
+/// A running search. Dropping it cancels the search; messages the backend
+/// sends after that may still reach the sink and are the caller's to
+/// ignore.
+pub struct SearchHandle {
+    cancel: Option<Box<dyn FnOnce() + Send>>,
+}
+
+impl SearchHandle {
+    pub fn new(cancel: impl FnOnce() + Send + 'static) -> Self {
+        Self {
+            cancel: Some(Box::new(cancel)),
+        }
+    }
+}
+
+impl Drop for SearchHandle {
+    fn drop(&mut self) {
+        if let Some(cancel) = self.cancel.take() {
+            cancel();
+        }
+    }
+}
+
+/// What the launcher does after an action ran.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PostAction {
+    /// Hide the launcher and reset it.
+    Dismiss,
+    /// Leave the launcher as it is.
+    KeepOpen,
+    /// End the process (the "Quit Torchsnap" entry).
+    Quit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IconFormat {
+    Png,
+    Webp,
+}
+
+/// An encoded image as the backend stores it.
+#[derive(Debug, Clone)]
+pub struct IconBytes {
+    pub format: IconFormat,
+    pub bytes: Vec<u8>,
+}
+
+/// The host as the launcher UI sees it.
+///
+/// `execute` and `icon_bytes` block, so the UI calls them on GPUI's
+/// background executor, never on the main thread.
+pub trait Backend: Send + Sync + 'static {
+    /// Starts a search for `query`. Each source's batch and the final
+    /// `Done` go to `sink`.
+    fn search(&self, query: String, sink: SearchSink) -> SearchHandle;
+
+    /// Runs the action in `slot` of the entry `source`/`entry_id` from the
+    /// latest search. The error string is the message the footer shows
+    /// after "<title> failed: ".
+    fn execute(&self, source: &str, entry_id: &str, slot: ActionSlot)
+    -> Result<PostAction, String>;
+
+    /// The encoded image behind an `EntryIcon::AssetIcon`. `None` when it
+    /// cannot be read; the row then shows the fallback icon.
+    fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes>;
+
+    /// One value of the shared `settings.json`, `None` when unset.
+    fn setting(&self, key: &str) -> Option<serde_json::Value>;
+}
