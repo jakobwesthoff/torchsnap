@@ -7,11 +7,14 @@
 //
 // A gadget's connection gets the host's confinement (no attach, no
 // process-wide pragma, defensive mode) and, on top, allowlists that fail
-// closed: a pragma that is not listed here is refused for reading and
-// setting. A pragma can change how much memory or time a connection
-// takes from statement to statement (`temp_store`, `cache_size`,
-// `mmap_size`) or undo a bound (`case_sensitive_like`), and SQLite adds
-// pragmas from version to version.
+// closed: a pragma or function that is not listed here is refused. A
+// pragma can change how much memory or time a connection takes from
+// statement to statement (`temp_store`, `cache_size`, `mmap_size`) or undo
+// a bound (`case_sensitive_like`). A function call is one instruction of
+// SQLite's virtual machine, which nothing interrupts, so only functions
+// whose time grows no faster than their arguments are listed. SQLite adds
+// pragmas and functions from version to version; a test fails for a
+// function that is in neither list.
 // =========================================================
 
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
@@ -77,17 +80,229 @@ fn pragma_allowed(name: &str, value: Option<&str>) -> bool {
     listed(READ_ONLY_PRAGMAS, name) && value.is_none()
 }
 
+// =========================================================
+// Functions
+//
+// Each entry was read in SQLite 3.53.2 at its largest number of
+// arguments. "Linear" means the time grows with the total length of the
+// arguments, which `SQLITE_LIMIT_LENGTH` and `SQLITE_LIMIT_FUNCTION_ARG`
+// bound; what a call allocates counts against the gadget's memory budget.
+// =========================================================
+
+/// Functions a gadget may call.
+const ALLOWED_FUNCTIONS: &[&str] = &[
+    // Scalar functions over one or a few values: linear.
+    "abs",
+    "char",
+    "coalesce",
+    "concat",
+    "concat_ws",
+    "format",
+    "hex",
+    "if",
+    "ifnull",
+    "iif",
+    "length",
+    "likelihood",
+    "likely",
+    "lower",
+    "max",
+    "min",
+    "nullif",
+    "octet_length",
+    "printf",
+    "quote",
+    "random",
+    "randomblob",
+    "round",
+    "sign",
+    "soundex",
+    "substr",
+    "substring",
+    "subtype",
+    "typeof",
+    "unicode",
+    "unistr",
+    "unistr_quote",
+    "unlikely",
+    "upper",
+    "zeroblob",
+    // Super-linear in SQLite; the gadget's connection runs replacements
+    // that stop at the statement's deadline and abort.
+    "glob",
+    "instr",
+    "like",
+    "ltrim",
+    "replace",
+    "rtrim",
+    "trim",
+    // The connection's own counters and SQLite's version: constant.
+    "changes",
+    "last_insert_rowid",
+    "total_changes",
+    "sqlite_source_id",
+    "sqlite_version",
+    // Aggregates: one step per row, each linear in its row.
+    "avg",
+    "count",
+    "group_concat",
+    "string_agg",
+    "sum",
+    "total",
+    // Window functions: one step per row.
+    "cume_dist",
+    "dense_rank",
+    "first_value",
+    "lag",
+    "last_value",
+    "lead",
+    "nth_value",
+    "ntile",
+    "percent_rank",
+    "rank",
+    "row_number",
+    // Date and time: linear in the format and modifiers.
+    "current_date",
+    "current_time",
+    "current_timestamp",
+    "date",
+    "datetime",
+    "julianday",
+    "strftime",
+    "time",
+    "timediff",
+    "unixepoch",
+    // JSON: parsing, building and one walk per path, each linear.
+    "->",
+    "->>",
+    "json",
+    "jsonb",
+    "json_array",
+    "jsonb_array",
+    "json_array_insert",
+    "jsonb_array_insert",
+    "json_array_length",
+    "json_error_position",
+    "json_extract",
+    "jsonb_extract",
+    "json_group_array",
+    "jsonb_group_array",
+    "json_group_object",
+    "jsonb_group_object",
+    "json_insert",
+    "jsonb_insert",
+    "json_object",
+    "jsonb_object",
+    "json_quote",
+    "json_remove",
+    "jsonb_remove",
+    "json_replace",
+    "jsonb_replace",
+    "json_set",
+    "jsonb_set",
+    "json_type",
+    "json_valid",
+    // Full-text search: the MATCH operator and the functions that score or
+    // mark one row's text.
+    "match",
+    "snippet",
+    "offsets",
+    "matchinfo",
+    "bm25",
+    "highlight",
+    "fts5",
+    "fts5_source_id",
+    "fts5_locale",
+    "fts5_get_locale",
+    "fts5_insttoken",
+    // SQLite's own functions for rewriting the schema in `ALTER TABLE`. A
+    // gadget's SQL cannot call them; SQLite asks for them while it runs a
+    // gadget's `ALTER TABLE`. They do not show in `pragma_function_list`.
+    "sqlite_rename_table",
+    "sqlite_rename_test",
+    "sqlite_rename_quotefix",
+    "sqlite_rename_column",
+    "sqlite_drop_column",
+];
+
+/// Functions a gadget may not call, and why. The authorizer refuses every
+/// function that is not allowed; this list lets the test tell a function
+/// refused on purpose from one nobody has looked at.
+#[cfg(test)]
+const DENIED_FUNCTIONS: &[(&str, &str)] = &[
+    (
+        "json_patch",
+        "searches the target object once per key of the patch",
+    ),
+    (
+        "jsonb_patch",
+        "searches the target object once per key of the patch",
+    ),
+    (
+        "json_pretty",
+        "repeats its indent once per level of every line",
+    ),
+    (
+        "unhex",
+        "searches its second argument once per character of the first",
+    ),
+    ("optimize", "merges a whole FTS3 index in one call"),
+    ("rtreecheck", "checks a whole R*Tree index in one call"),
+    (
+        "rtreedepth",
+        "reads R*Tree internals, which a gadget has no use for",
+    ),
+    (
+        "rtreenode",
+        "reads R*Tree internals, which a gadget has no use for",
+    ),
+    ("fts3_tokenizer", "reads or registers tokenizers by pointer"),
+    ("load_extension", "loads native code"),
+    (
+        "sqlite_log",
+        "writes to SQLite's log, which the whole process shares",
+    ),
+    ("sqlite_compileoption_get", "reports how SQLite was built"),
+    ("sqlite_compileoption_used", "reports how SQLite was built"),
+];
+
+/// How many of the two lists name `function`, for the test that keeps
+/// every function of SQLite in exactly one.
+#[cfg(test)]
+pub(super) fn decided_lists(function: &str) -> usize {
+    usize::from(listed(ALLOWED_FUNCTIONS, function))
+        + usize::from(
+            DENIED_FUNCTIONS
+                .iter()
+                .any(|(denied, _)| denied.eq_ignore_ascii_case(function)),
+        )
+}
+
+/// The `dbstat` module walks every page of the database in one instruction
+/// when it sums a table up.
+fn is_dbstat(name: &str) -> bool {
+    name.eq_ignore_ascii_case("dbstat")
+}
+
 /// The authorizer of a gadget's connection: the host's confinement first,
 /// then the allowlists.
 pub(super) fn authorize_guest(ctx: AuthContext<'_>) -> Authorization {
     if super::super::sql_storage::authorize(ctx) == Authorization::Deny {
         return Authorization::Deny;
     }
-    match ctx.action {
+    let allowed = match ctx.action {
         AuthAction::Pragma {
             pragma_name,
             pragma_value,
-        } if !pragma_allowed(pragma_name, pragma_value) => Authorization::Deny,
-        _ => Authorization::Allow,
+        } => pragma_allowed(pragma_name, pragma_value),
+        AuthAction::Function { function_name } => listed(ALLOWED_FUNCTIONS, function_name),
+        AuthAction::Read { table_name, .. } => !is_dbstat(table_name),
+        AuthAction::CreateVtable { module_name, .. } => !is_dbstat(module_name),
+        _ => true,
+    };
+    if allowed {
+        Authorization::Allow
+    } else {
+        Authorization::Deny
     }
 }

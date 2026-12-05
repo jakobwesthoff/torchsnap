@@ -1621,6 +1621,19 @@ keeps working.
   memory or time the connection takes (`temp_store`, `cache_size`,
   `mmap_size`, `threads`), some walk the whole database in one step
   (`integrity_check`).
+- Of SQLite's functions a gadget may call those whose time grows no
+  faster than their arguments: the core, aggregate, window, date and
+  time, JSON and full-text search functions. `json_patch`,
+  `jsonb_patch`, `json_pretty`, `unhex`, `optimize`, `rtreecheck`,
+  `rtreedepth`, `rtreenode`, `fts3_tokenizer`, `load_extension`,
+  `sqlite_log` and the `sqlite_compileoption_*` functions fail with
+  `not authorized to use function`, and so does reading `dbstat` or
+  creating a table of that module. A function a later SQLite adds is
+  refused until the host lists it.
+- A function takes at most 127 arguments. A statement may be at most
+  1 MiB of SQL and compile to at most 25 000 instructions; past that it
+  fails with "out of memory", as SQLite reports it. Migrations have no
+  such limit on their size.
 
 The host's own stores (frecency, website metadata cache,
 clipboard history) open their databases through the same

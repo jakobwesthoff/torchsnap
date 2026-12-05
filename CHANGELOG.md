@@ -63,7 +63,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `application_id`, `foreign_keys`, `defer_foreign_keys`,
   `recursive_triggers` and `query_only`, set `journal_mode` to `wal`, and
   read the schema and the settings Torchsnap chose; every other pragma fails
-  with "not authorized".
+  with "not authorized". Of SQLite's functions, `json_patch`, `json_pretty`,
+  `unhex`, `optimize` and the R*Tree check functions fail with "not
+  authorized" too, as does reading `dbstat`. A function takes at most 127
+  arguments, and a statement at most 1 MiB of SQL that compiles to at most
+  25 000 instructions.
   A gadget's database migrations stop after 10 seconds, and the 16 MiB and
   256-column limits apply to them too.
 - A gadget's memory and tables are limited to 256 MiB together, and the

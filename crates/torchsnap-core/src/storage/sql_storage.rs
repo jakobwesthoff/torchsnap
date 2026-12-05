@@ -653,6 +653,45 @@ pub(super) fn query_map_on<T>(
 /// checked column by column, so this keeps that check short.
 const MAX_GUEST_COLUMNS: i32 = torchsnap_gadget_ui::limits::SQL_COLUMNS as i32;
 
+/// The most arguments one function call of a gadget may take. A call is one
+/// instruction that nothing interrupts, and a variadic JSON call walks its
+/// document once per path argument. SQLite's own default until 3.48.
+const MAX_GUEST_FUNCTION_ARGS: i32 = 127;
+
+/// The most instructions one statement of a gadget may compile to. A
+/// statement without a loop is never looked at by the progress handler, so
+/// this is what keeps its work finite when its caller gave it up.
+const MAX_GUEST_INSTRUCTIONS: i32 = 25_000;
+
+/// The longest SQL text of one statement of a gadget.
+const MAX_GUEST_SQL_BYTES: i32 = 1024 * 1024;
+
+/// Sets each limit of `limits` on `conn` and returns what it was, to put
+/// back with [`restore_limits`]. A limit that fails to set puts back the
+/// ones set before it.
+fn set_limits(conn: &Connection, limits: &[(Limit, i32)]) -> Result<Vec<(Limit, i32)>> {
+    let mut previous = Vec::with_capacity(limits.len());
+    for &(limit, value) in limits {
+        match conn.set_limit(limit, value) {
+            Ok(old) => previous.push((limit, old)),
+            Err(e) => {
+                restore_limits(conn, &previous);
+                return Err(e).with_context(|| format!("set {limit:?}"));
+            }
+        }
+    }
+    Ok(previous)
+}
+
+fn restore_limits(conn: &Connection, previous: &[(Limit, i32)]) {
+    for &(limit, value) in previous.iter().rev() {
+        crate::best_effort::discard(
+            conn.set_limit(limit, value),
+            "restoring a limit to a value the connection had cannot fail",
+        );
+    }
+}
+
 /// Instructions between two looks at the clock while a bounded statement
 /// runs. SQLite counts virtual machine instructions, so the check costs
 /// one clock read per this many of them.
@@ -662,8 +701,7 @@ const PROGRESS_INTERVAL: std::ffi::c_int = 1000;
 /// what to put back. It borrows nothing, so a caller that needs `&mut` to
 /// the connection in between (the migrations) can still hold it.
 struct InstalledBounds {
-    previous_length_limit: i32,
-    previous_column_limit: i32,
+    previous_limits: Vec<(Limit, i32)>,
     interrupted: std::sync::Arc<std::sync::atomic::AtomicBool>,
     abort: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 }
@@ -678,20 +716,14 @@ impl InstalledBounds {
         cut: Option<&std::sync::Arc<std::sync::atomic::AtomicBool>>,
     ) -> Result<Self> {
         let max_length = i32::try_from(bounds.max_result_bytes).unwrap_or(i32::MAX);
-        let previous_length_limit = conn
-            .set_limit(Limit::SQLITE_LIMIT_LENGTH, max_length)
-            .context("limit the length of a value")?;
-        let previous_column_limit =
-            match conn.set_limit(Limit::SQLITE_LIMIT_COLUMN, MAX_GUEST_COLUMNS) {
-                Ok(previous) => previous,
-                Err(e) => {
-                    crate::best_effort::discard(
-                        conn.set_limit(Limit::SQLITE_LIMIT_LENGTH, previous_length_limit),
-                        "the column limit error is the one reported",
-                    );
-                    return Err(e).context("limit the columns of a statement");
-                }
-            };
+        let previous_limits = set_limits(
+            conn,
+            &[
+                (Limit::SQLITE_LIMIT_LENGTH, max_length),
+                (Limit::SQLITE_LIMIT_COLUMN, MAX_GUEST_COLUMNS),
+                (Limit::SQLITE_LIMIT_FUNCTION_ARG, MAX_GUEST_FUNCTION_ARGS),
+            ],
+        )?;
         let interrupted = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let deadline = bounds.deadline;
         let flag = std::sync::Arc::clone(&interrupted);
@@ -714,8 +746,7 @@ impl InstalledBounds {
             }),
         );
         let this = Self {
-            previous_length_limit,
-            previous_column_limit,
+            previous_limits,
             interrupted,
             abort,
         };
@@ -732,14 +763,7 @@ impl InstalledBounds {
             conn.progress_handler(PROGRESS_INTERVAL, None::<fn() -> bool>),
             "a connection that cannot clear its handler fails the next call anyway",
         );
-        crate::best_effort::discard(
-            conn.set_limit(Limit::SQLITE_LIMIT_LENGTH, self.previous_length_limit),
-            "restoring a limit to a value the connection had cannot fail",
-        );
-        crate::best_effort::discard(
-            conn.set_limit(Limit::SQLITE_LIMIT_COLUMN, self.previous_column_limit),
-            "restoring a limit to a value the connection had cannot fail",
-        );
+        restore_limits(conn, &self.previous_limits);
     }
 
     /// Names the deadline as the cause when the statement failed
@@ -762,10 +786,13 @@ impl InstalledBounds {
 }
 
 /// [`InstalledBounds`] for the length of one statement on a connection
-/// that stays borrowed meanwhile.
+/// that stays borrowed meanwhile, with the limits on the size of the
+/// statement itself. Migrations do not get those: a migration that seeds a
+/// table may compile larger than any statement a call sends.
 pub(super) struct BoundsGuard<'conn> {
     conn: &'conn Connection,
     installed: InstalledBounds,
+    previous_limits: Vec<(Limit, i32)>,
 }
 
 impl<'conn> BoundsGuard<'conn> {
@@ -774,9 +801,24 @@ impl<'conn> BoundsGuard<'conn> {
         bounds: &StatementBounds,
         cut: Option<&std::sync::Arc<std::sync::atomic::AtomicBool>>,
     ) -> Result<Self> {
+        let installed = InstalledBounds::install(conn, bounds, cut)?;
+        let previous_limits = match set_limits(
+            conn,
+            &[
+                (Limit::SQLITE_LIMIT_VDBE_OP, MAX_GUEST_INSTRUCTIONS),
+                (Limit::SQLITE_LIMIT_SQL_LENGTH, MAX_GUEST_SQL_BYTES),
+            ],
+        ) {
+            Ok(previous) => previous,
+            Err(e) => {
+                installed.remove(conn);
+                return Err(e);
+            }
+        };
         Ok(Self {
             conn,
-            installed: InstalledBounds::install(conn, bounds, cut)?,
+            installed,
+            previous_limits,
         })
     }
 
@@ -787,6 +829,7 @@ impl<'conn> BoundsGuard<'conn> {
 
 impl Drop for BoundsGuard<'_> {
     fn drop(&mut self) {
+        restore_limits(self.conn, &self.previous_limits);
         self.installed.remove(self.conn);
     }
 }
@@ -2042,6 +2085,58 @@ mod tests {
 
         let rows: Vec<()> = storage
             .query_map(&sql, &[], |_| Ok(()))
+            .expect("the host's own statements keep the default limit");
+        assert_eq!(rows.len(), 1);
+    }
+
+    /// A variadic call does as much work as its arguments, so a gadget's
+    /// statement gets fewer of them than SQLite allows.
+    #[test]
+    fn a_statement_with_too_many_function_arguments_is_refused_and_the_limit_is_restored() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let storage = items_storage(&dir);
+        let call = |arguments: usize| format!("SELECT max({})", vec!["1"; arguments].join(", "));
+
+        storage
+            .query_map_bounded(&call(127), &[], &bounds_in(8_000, 1 << 20), |_| Ok(()))
+            .expect("127 arguments are allowed");
+        let err = storage
+            .query_map_bounded(&call(128), &[], &bounds_in(8_000, 1 << 20), |_| Ok(()))
+            .expect_err("128 arguments are over the limit");
+        assert!(
+            error_chain(&err).contains("too many arguments on function max"),
+            "unexpected error: {err:#}"
+        );
+
+        let rows: Vec<()> = storage
+            .query_map(&call(200), &[], |_| Ok(()))
+            .expect("the host's own statements keep the default limit");
+        assert_eq!(rows.len(), 1);
+    }
+
+    /// The instructions of one statement bound what a statement without a
+    /// loop can do before anything looks at the clock.
+    #[test]
+    fn a_statement_with_too_many_instructions_is_refused_and_the_limit_is_restored() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let storage = items_storage(&dir);
+        let cases = (0..13_000)
+            .map(|i| format!("WHEN {i} THEN {i}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let sql = format!("SELECT CASE length(?) {cases} END");
+        let param = [SqlValue::from("x")];
+
+        let err = storage
+            .query_map_bounded(&sql, &param, &bounds_in(8_000, 1 << 20), |_| Ok(()))
+            .expect_err("the program is over the limit");
+        assert!(
+            error_chain(&err).contains("out of memory"),
+            "unexpected error: {err:#}"
+        );
+
+        let rows: Vec<()> = storage
+            .query_map(&sql, &param, |_| Ok(()))
             .expect("the host's own statements keep the default limit");
         assert_eq!(rows.len(), 1);
     }

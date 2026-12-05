@@ -517,3 +517,159 @@ fn a_migration_that_asks_for_wal_and_foreign_keys_runs() {
 
     assert_eq!(count(&database), [[SqlValue::Integer(0)]]);
 }
+
+// =========================================================
+// Functions and tables
+// =========================================================
+
+#[test]
+fn a_gadget_statement_refuses_json_patch() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    assert_refused(&open_in(&dir), "SELECT json_patch('{}', '{}')");
+}
+
+#[test]
+fn a_gadget_statement_refuses_unhex() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    assert_refused(&open_in(&dir), "SELECT unhex('00')");
+}
+
+#[test]
+fn a_gadget_statement_refuses_a_function_its_lists_do_not_allow() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    assert_refused(&open_in(&dir), "SELECT sqlite_compileoption_get(0)");
+}
+
+#[test]
+fn a_gadget_statement_refuses_fts3_optimize() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+    run(&database, "CREATE VIRTUAL TABLE notes USING fts4(body)").expect("create the index");
+
+    assert_refused(&database, "SELECT optimize(notes) FROM notes LIMIT 1");
+}
+
+#[test]
+fn a_gadget_statement_refuses_reading_dbstat() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    assert_refused(&open_in(&dir), "SELECT count(*) FROM dbstat");
+}
+
+/// A table of that module would be read under its own name.
+#[test]
+fn a_gadget_statement_refuses_a_table_of_the_dbstat_module() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    assert_refused(
+        &open_in(&dir),
+        "CREATE VIRTUAL TABLE pages USING dbstat(main)",
+    );
+}
+
+/// SQLite asks the authorizer about its own functions while it rewrites
+/// the schema for `ALTER TABLE`.
+#[test]
+fn a_migration_that_renames_and_drops_columns_and_tables_runs() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+
+    let database = GuestDatabase::open(
+        &dir.path().join("storage.sqlite3"),
+        vec![
+            "CREATE TABLE old (a, b, c);".to_owned(),
+            "ALTER TABLE old ADD COLUMN d; \
+             ALTER TABLE old RENAME COLUMN a TO e; \
+             ALTER TABLE old DROP COLUMN b; \
+             ALTER TABLE old RENAME TO new;"
+                .to_owned(),
+        ],
+        bounds_in(Duration::from_secs(10)),
+        Arc::default(),
+        GADGET_BUDGET,
+    )
+    .expect("the migrations run");
+
+    let columns = run(&database, "SELECT name FROM pragma_table_info('new')").expect("read");
+    assert_eq!(
+        columns,
+        [
+            [SqlValue::Text("e".into())],
+            [SqlValue::Text("c".into())],
+            [SqlValue::Text("d".into())]
+        ]
+    );
+}
+
+#[test]
+fn a_migration_with_a_strftime_default_and_many_rows_runs() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let rows = (0..2000)
+        .map(|i| format!("({i})"))
+        .collect::<Vec<_>>()
+        .join(", ");
+
+    let database = GuestDatabase::open(
+        &dir.path().join("storage.sqlite3"),
+        vec![format!(
+            "CREATE TABLE log (n INTEGER, at TEXT NOT NULL \
+             DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))); \
+             INSERT INTO log (n) VALUES {rows};"
+        )],
+        bounds_in(Duration::from_secs(10)),
+        Arc::default(),
+        GADGET_BUDGET,
+    )
+    .expect("the migration runs");
+
+    assert_eq!(
+        run(&database, "SELECT count(*) FROM log WHERE at LIKE '2%'").expect("count"),
+        [[SqlValue::Integer(2000)]]
+    );
+}
+
+#[test]
+fn a_gadget_statement_uses_json_and_window_functions() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+    insert(&database, "a");
+    insert(&database, "b");
+
+    let rows = run(
+        &database,
+        "SELECT json_object('name', name, 'rank', row_number() OVER (ORDER BY name)) \
+         FROM items ORDER BY name",
+    )
+    .expect("query");
+
+    assert_eq!(
+        rows,
+        [
+            [SqlValue::Text(r#"{"name":"a","rank":1}"#.into())],
+            [SqlValue::Text(r#"{"name":"b","rank":2}"#.into())]
+        ]
+    );
+}
+/// SQLite's internal functions do not show in its function list, so the
+/// ones the guest lists name are added by hand.
+#[test]
+fn every_sqlite_function_is_allowed_or_denied_for_gadgets() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let conn = crate::storage::raw_connection(&dir.path().join("functions.sqlite3"));
+    let mut statement = conn
+        .prepare("SELECT DISTINCT name FROM pragma_function_list")
+        .expect("prepare");
+    let names: Vec<String> = statement
+        .query_map([], |row| row.get(0))
+        .expect("query")
+        .collect::<Result<_, _>>()
+        .expect("rows");
+
+    let undecided: Vec<&String> = names
+        .iter()
+        .filter(|name| policy::decided_lists(name) != 1)
+        .collect();
+
+    assert!(names.len() > 100, "{names:?}");
+    assert!(
+        undecided.is_empty(),
+        "allow or deny these in `policy.rs`: {undecided:?}"
+    );
+}
