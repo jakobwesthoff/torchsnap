@@ -123,7 +123,7 @@ struct InlineState {
     generation: Option<SearchGeneration>,
     pool: InlinePool,
     /// The winner the launcher was last told about, with its serial.
-    shown: Option<(u64, InlineOffer)>,
+    shown: Option<(u64, Arc<InlineOffer>)>,
     /// A message about the inline was sent in this search.
     sent: bool,
 }

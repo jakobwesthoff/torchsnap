@@ -364,7 +364,9 @@ fn convert_message(message: core_types::SearchMessage) -> Option<SearchMessage> 
 }
 
 fn convert_inline(view: core_types::InlineView) -> InlineView {
-    let offer = view.offer;
+    // The host keeps its own handle on the offer, so this copies it once,
+    // for the launcher's own types.
+    let offer = Arc::unwrap_or_clone(view.offer);
     let mut content = offer.content.map_icons(&mut convert_icon);
     highlights_to_char_indices(&mut content);
     InlineView {
@@ -623,7 +625,7 @@ mod tests {
     ) -> core_types::SearchMessage {
         core_types::SearchMessage::Inline(Some(core_types::InlineView {
             serial,
-            offer: core_types::InlineOffer {
+            offer: Arc::new(core_types::InlineOffer {
                 owner: "calculator".into(),
                 key: "result".into(),
                 title: "4".into(),
@@ -636,7 +638,7 @@ mod tests {
                     ..EntryActions::new().primary("Copy to Clipboard", "copy-4".to_owned())
                 },
                 content,
-            },
+            }),
             refreshed: true,
         }))
     }

@@ -20,6 +20,11 @@ pub struct Caps {
     pub(crate) kind_bytes: usize,
     pub(crate) props_per_node: usize,
     pub(crate) list_elements: usize,
+    /// The elements of every list property of the tree together. Empty
+    /// strings cost no text bytes, so without this a tree of a few
+    /// thousand nodes could carry millions of empty facts.
+    pub(crate) tree_list_elements: usize,
+    pub(crate) facts: usize,
     pub(crate) tree_text_bytes: usize,
     pub(crate) line_graphemes: usize,
     pub(crate) block_chars: usize,
@@ -38,6 +43,8 @@ impl Caps {
         kind_bytes: 64,
         props_per_node: 64,
         list_elements: 4_096,
+        tree_list_elements: 16_384,
+        facts: 64,
         tree_text_bytes: 2 * 1024 * 1024,
         line_graphemes: 256,
         block_chars: 128_000,
@@ -59,6 +66,7 @@ pub enum RefusalKind {
     KindTooLong,
     TooManyProperties,
     ListTooLong,
+    TooManyListElements,
     DataNotSupported,
     TreePropertyHoldsNodes,
     IndexOutOfRange,
@@ -114,6 +122,7 @@ pub enum DiagnosticKind {
     FractionClamped,
     TimeOutOfRange,
     FactsMismatch,
+    FactsCut,
     MisplacedKind,
     ActionTooLarge,
     /// The estimate puts the content above the tallest frame; what

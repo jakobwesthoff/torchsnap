@@ -195,7 +195,7 @@ type MeasureHandler = Box<dyn Fn(f32, &mut Window, &mut App)>;
 
 #[derive(IntoElement)]
 pub(super) struct InlineFrame {
-    view: InlineView,
+    view: Arc<InlineView>,
     selected: bool,
     stale: bool,
     icons: HashMap<EntryIcon, InlineIcon>,
@@ -207,7 +207,7 @@ pub(super) struct InlineFrame {
 
 impl InlineFrame {
     pub(super) fn new(
-        view: InlineView,
+        view: Arc<InlineView>,
         icons: HashMap<EntryIcon, InlineIcon>,
         time_source: Arc<dyn TimeSource>,
     ) -> Self {

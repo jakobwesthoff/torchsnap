@@ -44,7 +44,9 @@ fn value_text_bytes(value: &Value) -> usize {
     }
 }
 
-fn check_list_length(value: &Value, caps: &Caps, at: &str) -> Result<(), Refusal> {
+/// Refuses a list property longer than the cap of one list, and returns
+/// its length for the cap of the whole tree.
+fn check_list_length(value: &Value, caps: &Caps, at: &str) -> Result<usize, Refusal> {
     let length = match value {
         Value::Ints(list) => list.len(),
         Value::Floats(list) => list.len(),
@@ -58,6 +60,19 @@ fn check_list_length(value: &Value, caps: &Caps, at: &str) -> Result<(), Refusal
             format!(
                 "{at}: a list property has {length} elements, the limit is {}",
                 caps.list_elements
+            ),
+        ));
+    }
+    Ok(length)
+}
+
+fn check_list_total(total: usize, caps: &Caps) -> Result<(), Refusal> {
+    if total > caps.tree_list_elements {
+        return Err(refuse(
+            RefusalKind::TooManyListElements,
+            format!(
+                "the list properties of the tree hold more than {} elements together",
+                caps.tree_list_elements
             ),
         ));
     }
@@ -84,6 +99,7 @@ fn check_counts(wire: &WireTree, caps: &Caps) -> Result<(), Refusal> {
     }
 
     let mut text_bytes = 0usize;
+    let mut list_elements = 0usize;
     for prop in &wire.props {
         if matches!(prop.value, Value::Nodes(_)) {
             return Err(refuse(
@@ -97,9 +113,10 @@ fn check_counts(wire: &WireTree, caps: &Caps) -> Result<(), Refusal> {
                 format!("the tree property {:?} holds binary data", prop.name),
             ));
         }
-        check_list_length(&prop.value, caps, "the tree")?;
+        list_elements += check_list_length(&prop.value, caps, "the tree")?;
         text_bytes += prop.name.len() + value_text_bytes(&prop.value);
     }
+    check_list_total(list_elements, caps)?;
 
     for (index, node) in wire.nodes.iter().enumerate() {
         let at = format!("node {index}");
@@ -144,9 +161,10 @@ fn check_counts(wire: &WireTree, caps: &Caps) -> Result<(), Refusal> {
                     format!("{at}: the property {:?} holds binary data", prop.name),
                 ));
             }
-            check_list_length(&prop.value, caps, &at)?;
+            list_elements += check_list_length(&prop.value, caps, &at)?;
             text_bytes += prop.name.len() + value_text_bytes(&prop.value);
         }
+        check_list_total(list_elements, caps)?;
         if text_bytes > caps.tree_text_bytes {
             return Err(refuse(
                 RefusalKind::TooMuchText,
@@ -751,8 +769,18 @@ impl<'a> Walker<'a> {
                 ),
             );
         }
+        let given = labels.len().min(values.len());
+        if given > self.caps.facts {
+            self.diagnostics.push(
+                DiagnosticKind::FactsCut,
+                path,
+                format!("{given} facts, the first {} are kept", self.caps.facts),
+            );
+        }
         let mut facts = Vec::new();
-        for (position, (label, value)) in labels.iter().zip(values).enumerate() {
+        for (position, (label, value)) in
+            labels.iter().zip(values).take(self.caps.facts).enumerate()
+        {
             let kind = kinds.get(position).map_or("text", String::as_str);
             let label = self.line(label, path);
             let value = match kind {

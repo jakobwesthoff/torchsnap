@@ -291,6 +291,66 @@ fn list_properties_are_capped_at_4096_elements() {
     accepted(&ok);
 }
 
+/// A stack of `lists` dividers, each holding a list of `elements` empty
+/// strings: no text bytes, many elements.
+fn empty_lists(lists: usize, elements: usize) -> WireTree {
+    let mut nodes = vec![stack((1..=lists as u32).collect())];
+    nodes.extend((0..lists).map(|_| {
+        node(
+            "ts.divider",
+            vec![p("list", Value::Texts(vec![String::new(); elements]))],
+            vec![],
+        )
+    }));
+    tree(nodes)
+}
+
+#[test]
+fn the_list_elements_of_a_whole_tree_are_capped_at_16384() {
+    // Every list is within its own cap and empty strings cost no text
+    // bytes, so only the total stops a tree of a million empty facts.
+    assert_eq!(
+        refusal(&empty_lists(5, 4_096)),
+        RefusalKind::TooManyListElements
+    );
+    accepted(&empty_lists(4, 4_096));
+    let mut one_more = empty_lists(4, 4_096);
+    one_more.props.push(p("list", Value::Ints(vec![0])));
+    assert_eq!(refusal(&one_more), RefusalKind::TooManyListElements);
+}
+
+/// A facts node of `count` text facts.
+fn facts_node(count: usize) -> WireTree {
+    tree(vec![node(
+        "ts.facts",
+        vec![
+            p(
+                "labels",
+                Value::Texts((0..count).map(|n| format!("label {n}")).collect()),
+            ),
+            p(
+                "values",
+                Value::Texts((0..count).map(|n| format!("value {n}")).collect()),
+            ),
+        ],
+        vec![],
+    )])
+}
+
+#[test]
+fn a_facts_node_keeps_64_facts_and_reports_the_cut() {
+    let checked = accepted(&facts_node(65));
+    let ValidKind::Facts { facts } = &checked.value.kind else {
+        panic!("expected facts");
+    };
+    assert_eq!(facts.len(), 64);
+    assert_eq!(facts[63].0, "label 63");
+    assert_eq!(kinds_of(&checked), [DiagnosticKind::FactsCut]);
+
+    let at_cap = accepted(&facts_node(64));
+    assert!(at_cap.diagnostics.is_empty(), "{:?}", at_cap.diagnostics);
+}
+
 // --- text cleaning and repairs ----------------------------------------
 
 #[test]

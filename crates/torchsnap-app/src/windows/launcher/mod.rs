@@ -157,7 +157,9 @@ struct ActiveSearch {
 /// the frame away; until then the view is `stale` and cannot be selected
 /// or run.
 struct ShownInline {
-    view: InlineView,
+    /// Shared with the frame each render draws, so drawing does not copy
+    /// the content.
+    view: Arc<InlineView>,
     stale: bool,
 }
 
@@ -690,7 +692,10 @@ impl Launcher {
         if !self.inline_measure.as_ref().is_some_and(measured_this) {
             self.inline_measure = None;
         }
-        self.inline = view.map(|view| ShownInline { view, stale: false });
+        self.inline = view.map(|view| ShownInline {
+            view: Arc::new(view),
+            stale: false,
+        });
         self.hover.rows_changed();
     }
 
@@ -738,7 +743,7 @@ impl Launcher {
         self.inline
             .as_ref()
             .filter(|shown| !shown.stale)
-            .map(|shown| &shown.view)
+            .map(|shown| shown.view.as_ref())
     }
 
     fn selected_inline(&self) -> Option<&InlineView> {

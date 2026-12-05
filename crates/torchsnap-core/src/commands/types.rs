@@ -463,7 +463,8 @@ pub struct InlineOffer {
 #[derive(Debug, Clone, PartialEq)]
 pub struct InlineView {
     pub serial: u64,
-    pub offer: InlineOffer,
+    /// Shared with the host's record of the view on screen.
+    pub offer: std::sync::Arc<InlineOffer>,
     /// It replaced a view the user was already looking at, because a
     /// gadget refreshed. A key press right after such a change is held
     /// back, as it is for a row.
