@@ -143,6 +143,34 @@ in three places:
    in a checkout (`checkout_path`), and a test checks that every name has
    a manifest destination and a required path.
 
+## Bundle and release files
+
+`packaging/macos/` holds what `tools/bundle-app` and `tools/verify-bundle`
+read:
+
+- `Info.plist.in` is the template of the bundle's `Info.plist`.
+  `tools/bundle-app` replaces `@VERSION@` (the short and the build
+  version) and `@MIN_MACOS@` (the content of `min-macos`). The template
+  also registers `.torchsnap` archives as a type Torchsnap owns, names the
+  app icon in `Assets.car` and sets `LSUIElement`. A new key goes into the
+  template, and `tools/verify-bundle` checks the keys it knows.
+- `path-allowlist.txt` lists literal path prefixes. `tools/verify-bundle
+  --check-paths` fails on every path below the home directory or the
+  checkout in the release binary's strings, except a path that starts
+  with one of the entries. The file has no entries now. `just bundle`
+  builds with `--remap-path-prefix` for both directories, outside the
+  home directory.
+- `resources.manifest` also copies `crates/torchsnap-ui/assets/fonts/LICENSE.txt`
+  to `licenses/Inter-OFL.txt`. The fonts embedded in the binary are under
+  the SIL Open Font License 1.1, which asks for its text to travel with
+  them, and `required-resources.txt` lists the file.
+
+`.github/workflows/ci.yml` runs `just fullcycle` on every push to `main`,
+on pull requests and on demand, on a `macos-latest` runner. It runs only
+while the repository is public. The workflow has read access to the
+contents and no secrets, since releases are built on a maintainer's Mac.
+A newer push to the same branch cancels a running check.
+
 ## Platform services
 
 Every operating system service is a trait in

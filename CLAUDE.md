@@ -167,7 +167,11 @@ Record decisions in `docs/adr/`:
   `tools/notarize`; it submits nothing for an ad-hoc identity or
   without credentials (ADR 0049, 0080). Variables and checks: README,
   "Signing macOS builds".
-- `tools/build-dmg` builds the DMG with dmgbuild (ADR 0087).
+- `tools/build-dmg` builds the DMG with dmgbuild (ADR 0087). The layout
+  is `packaging/macos/dmg-settings.py`.
+- `packaging/macos/min-macos` is the one source of the minimum macOS: the
+  build's deployment target, `LSMinimumSystemVersion` and the feed's
+  `min_macos` (ADR 0088).
 - Each release ships one arm64 DMG uploaded as `Torchsnap.dmg`; the
   bundle is `Torchsnap.app`, identifier `app.torchsnap` (ADR 0048).
 - Releases are made locally with `just release-build <version>` and
@@ -180,7 +184,10 @@ Record decisions in `docs/adr/`:
 - Next to the DMG, a release uploads the update archive
   `Torchsnap.app.tar.gz`, its `.sig` and `release.json`, the update
   feed written by `tools/release-feed`. torchsnap.app serves the latest
-  `release.json` as `/updates/latest.json` (ADR 0053).
+  `release.json` as `/updates/latest.json` (ADR 0053). The archive is
+  signed with `torchsnap-sign-update` (ADR 0086) and checked with the
+  app's hidden `--verify-update` mode; README, "The update archive and
+  the feed", has the commands.
 - Release order (README "Making a release"): version bump and CHANGELOG
   section committed and pushed, `release-build`, the maintainer tries
   the DMG, `release-publish`, torchsnap-docs `main` fast-forwarded to
@@ -202,7 +209,9 @@ Record decisions in `docs/adr/`:
 - Everyday builds make no update archive. `just rehearse-update` tries
   an update on this Mac with a throwaway key and a feed on 127.0.0.1; it
   needs a build with the `test-update-trust` feature, which no release
-  recipe enables (ADR 0089). `TORCHSNAP_UPDATE_FEED` points an installed
+  recipe enables (ADR 0089). `TORCHSNAP_UPDATE_INTERVAL` (seconds)
+  replaces the 24 hours between automatic update checks.
+  `TORCHSNAP_UPDATE_FEED` points an installed
   build at another https feed; start the app with
   `open --env TORCHSNAP_UPDATE_FEED=<url>`, since `launchctl setenv`
   does not reach apps opened from Finder.

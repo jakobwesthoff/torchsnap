@@ -131,6 +131,13 @@ environment, and switching between them does not recompile the crates
 that build C code. A new minimum macOS version goes into both files;
 `just test-tools` checks that they agree.
 
+The same file is the `LSMinimumSystemVersion` of the bundle's
+`Info.plist`, which `tools/bundle-app` renders from
+`packaging/macos/Info.plist.in`, and `release-build` passes it to
+`tools/release-feed` as `--min-macos`, so it is the feed's `min_macos`.
+`tools/verify-bundle` fails when the binary's `minos`, the plist and the
+file disagree.
+
 `just stage-bundled-gadgets` keeps a staged archive whose content did
 not change (`tools/stage-bundled-archives`). Cargo compares timestamps,
 so a bundle build in which no bundled gadget changed does not recompile
@@ -147,8 +154,12 @@ entitlements in `packaging/macos/Entitlements.plist`, which gadget code
 needs to run under the hardened runtime (ADR 0046). It signs with
 `APPLE_SIGNING_IDENTITY`, or ad-hoc (`-`) when that is not set.
 `just notarize-app` then notarizes the app and staples the ticket.
-`just dmg` builds the styled DMG from the bundle. `just release-build`
-signs it with `codesign` and notarizes it with `tools/notarize`.
+`just dmg` builds the styled DMG from the bundle with `tools/build-dmg`.
+The tool runs dmgbuild through uv, with the versions pinned in the
+script, and neither signs nor notarizes. The window layout is
+`packaging/macos/dmg-settings.py` and the background picture is
+`assets/dmg-background/dmg-background.tiff`. `just release-build` signs
+the DMG with `codesign` and notarizes it with `tools/notarize`.
 
 Sign anything meant for other people. An unsigned bundle fails
 `syspolicy_check distribution` with the fatal error "Code has no
@@ -324,6 +335,71 @@ Its CHANGELOG section is left out of the `releases` notes of later
 feeds.
 
 If the build must change, fix it on `main` and run `release-build` again.
+
+### The update archive and the feed
+
+`release-build` packs the notarized app into `Torchsnap.app.tar.gz` and
+signs the archive with the repository's own tool:
+
+```sh
+cargo run --release -p torchsnap-sign-update -- \
+  --key-file "$TORCHSNAP_UPDATER_KEY_PATH" --version <version> \
+  --file target/release-dist/Torchsnap.app.tar.gz \
+  --pubkey-file packaging/updater/pubkey.txt
+```
+
+The tool writes `Torchsnap.app.tar.gz.sig`, the feed's `signature`. It
+reads the key's password from `TORCHSNAP_UPDATER_KEY_PASSWORD`, else from
+`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and never from an argument. Before
+it writes the file it checks its own output against the public key and
+the version. It also takes the key file the Tauri signer wrote.
+
+Then `release-build` unpacks the archive and runs the app inside it with
+the hidden `--verify-update <archive> <signature file> <version>`
+argument. That run happens before any other start step and opens no
+window. It applies the check an installed app applies to a download: the
+signature against the release key compiled into the binary, the signed
+version and the layout of the archive, including the version in its
+`Info.plist`. It exits with 0 for a valid update, 1 for an invalid one
+and 2 for wrong arguments.
+
+`release.json` carries `min_macos` as one top-level value for the newest
+release, taken from `packaging/macos/min-macos`. The entries of
+`releases` carry none. A Mac below it is told in the update window which
+macOS the update needs and downloads nothing.
+
+### Trying an update on this Mac
+
+`just rehearse-update` runs a whole self-update on this Mac without a
+password, without writing to `/Applications` and without touching the real
+profile. `tools/update-rehearsal` creates a scratch directory with:
+
+- a throwaway key pair (`torchsnap-sign-update --generate-test-key`)
+  instead of the release key,
+- two ad-hoc signed bundles, 9.0.0 and 9.0.1, assembled from one binary
+  built with the `test-update-trust` feature,
+- a feed on `127.0.0.1` that `tools/serve-feed` serves from the scratch
+  directory. The server logs one `METHOD path status` line per request.
+
+It starts the 9.0.0 bundle on a profile in the scratch directory, drives
+it through the control channel with `update.check`, `update.install` and
+`update.status`, and asserts that the new version is in place and signed,
+that the app restarted into the same profile, that the launcher was shown
+once and that nothing was left behind.
+
+The variants `--fail bad-signature`, `--fail wrong-version` and
+`--fail old-os` break one thing each and assert that the update is
+refused and 9.0.0 stays installed. `--binary <path>` takes a prebuilt
+`test-update-trust` binary and `--keep` keeps the scratch directory. No
+release recipe builds with `test-update-trust`.
+
+### How installed apps check
+
+An app with automatic checks on asks the feed 10 seconds after it starts.
+On a first start it waits until the Welcome window is finished. After
+that it looks at the clock every 15 minutes and checks when the last
+successful check is 24 hours old. A failed check is tried again after an
+hour. `TORCHSNAP_UPDATE_INTERVAL=<seconds>` replaces the 24 hours.
 
 ## License
 
