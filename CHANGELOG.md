@@ -558,6 +558,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A result action that answers with more than one `show-message`, or
+  with a message beside a dismiss or a view request, writes one warning
+  with the count to the gadget's console. Before, each such message
+  wrote a line to the log file that did not name the gadget.
 - A gadget icon whose path has a `..` segment is dropped with a warning
   instead of being passed on to the archive check.
 - A file read refuses a path with a symlink in any directory, such as one

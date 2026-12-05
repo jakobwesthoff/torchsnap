@@ -250,20 +250,28 @@ fn ui_slot(slot: Slot) -> ActionSlot {
 /// which the launcher shows in the footer like any action error. A
 /// `Dismiss` closes the launcher and leaves no footer, so the message is
 /// dropped then.
+///
+/// The host hands over only what the launcher acts on and drops the rest
+/// with a record that names the gadget. What this fold ignores anyway is
+/// logged once per kind with its count.
 fn convert_effects(effects: &[Effect]) -> Result<PostAction, String> {
     let mut answer = PostAction::KeepOpen;
     let mut view_requested = false;
     let mut failure: Option<&str> = None;
+    let mut ignored: Vec<(&'static str, usize)> = Vec::new();
     for effect in effects {
         match effect {
             Effect::OpenView(_) => view_requested = true,
             Effect::Dismiss => answer = PostAction::Dismiss,
             Effect::ShowMessage(text) if failure.is_none() => failure = Some(text),
-            other => log::warn!(
-                "Dropped the {} effect: the launcher cannot show it",
-                other.name()
-            ),
+            other => match ignored.iter_mut().find(|(name, _)| *name == other.name()) {
+                Some((_, count)) => *count += 1,
+                None => ignored.push((other.name(), 1)),
+            },
         }
+    }
+    for (name, count) in ignored {
+        log::warn!("Dropped {count} {name} effect(s): the launcher cannot show them");
     }
     if view_requested {
         warn_unused_failure(failure);
@@ -496,6 +504,36 @@ mod tests {
         assert_eq!(warns.len(), 2, "{warns:?}");
         assert!(warns[0].contains("extension"), "{warns:?}");
         assert!(warns[1].contains("show-message"), "{warns:?}");
+    }
+
+    #[test]
+    fn many_effects_the_launcher_cannot_show_write_one_warn_per_kind_with_the_count() {
+        let mut effects = vec![Effect::ShowMessage("first".into())];
+        effects.extend(std::iter::repeat_n(
+            Effect::Extension {
+                kind: "x".into(),
+                args: Vec::new(),
+            },
+            1_000,
+        ));
+        effects.extend(std::iter::repeat_n(Effect::ShowMessage("more".into()), 3));
+        let records = crate::test_support::log_capture::logged_during(|| {
+            assert_eq!(convert_effects(&effects), Err("first".into()));
+        });
+        let warns: Vec<_> = records
+            .iter()
+            .filter(|record| record.level == log::Level::Warn)
+            .map(|record| record.message.as_str())
+            .collect();
+        assert_eq!(warns.len(), 2, "{warns:?}");
+        assert!(
+            warns[0].contains("1000") && warns[0].contains("extension"),
+            "{warns:?}"
+        );
+        assert!(
+            warns[1].contains('3') && warns[1].contains("show-message"),
+            "{warns:?}"
+        );
     }
 
     #[test]

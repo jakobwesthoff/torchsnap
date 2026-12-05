@@ -270,6 +270,11 @@ impl EntryPoint {
 /// action the effects it honours, for a shortcut none, since no launcher
 /// is open. The effects that cannot be honoured are dropped with one warn
 /// about the gadget for each kind.
+///
+/// The launcher's footer shows the first `show-message` of a result
+/// action as the action's failure, and shows none when the launcher
+/// closes or opens a view. Only a message it shows reaches it; the others
+/// are dropped with one warn.
 fn apply_effects(
     services: &dyn HostServices,
     problems: &ProblemNotes,
@@ -281,12 +286,18 @@ fn apply_effects(
 ) -> Vec<Effect> {
     let mut for_launcher = Vec::new();
     let mut drops: Vec<(&'static str, usize)> = Vec::new();
+    let mut message_kept = false;
+    let mut unshown_messages = 0usize;
     for effect in effects {
         match (entry_point, effect) {
             (EntryPoint::Result, kept @ (Effect::Dismiss | Effect::OpenView(_))) => {
                 for_launcher.push(kept);
             }
-            (EntryPoint::Result, kept @ Effect::ShowMessage(_)) => for_launcher.push(kept),
+            (EntryPoint::Result, kept @ Effect::ShowMessage(_)) if !message_kept => {
+                message_kept = true;
+                for_launcher.push(kept);
+            }
+            (EntryPoint::Result, Effect::ShowMessage(_)) => unshown_messages += 1,
             (_, Effect::ReportProblem(text)) => report_problem(problems, gadget_id, text),
             (_, Effect::RefreshSearch) => refresh.ask(gadget_id),
             // Settings sections are keyed by gadget id. Opening Settings
@@ -311,6 +322,31 @@ fn apply_effects(
                 }
             }
         }
+    }
+    let closes_or_opens_a_view = for_launcher
+        .iter()
+        .any(|effect| matches!(effect, Effect::Dismiss | Effect::OpenView(_)));
+    if message_kept && closes_or_opens_a_view {
+        for_launcher.retain(|effect| !matches!(effect, Effect::ShowMessage(_)));
+        unshown_messages += 1;
+    }
+    if unshown_messages == 1 {
+        crate::record!(
+            console.for_gadget(gadget_id),
+            Warn,
+            "gadget.effect",
+            effect = "show-message";
+            "Dropped the show-message effect of {gadget_id} at a result entry point: the launcher shows only the first message, and none when it closes or opens a view"
+        );
+    } else if unshown_messages > 1 {
+        crate::record!(
+            console.for_gadget(gadget_id),
+            Warn,
+            "gadget.effect",
+            effect = "show-message",
+            count = unshown_messages as u64;
+            "Dropped {unshown_messages} show-message effects of {gadget_id} at a result entry point: the launcher shows only the first message, and none when it closes or opens a view"
+        );
     }
     // One record per kind with its count, so a gadget that answers with
     // thousands of effects does not fill the console.
@@ -6383,12 +6419,44 @@ mod host_services_tests {
 
     #[test]
     fn a_result_action_keeps_open_view_and_show_message_for_the_launcher() {
-        let kept = vec![open_view("history"), Effect::ShowMessage("done".into())];
-        let (calls, effects, records) = execute_with(outcome_of(kept.clone()));
+        for kept in [
+            vec![open_view("history")],
+            vec![Effect::ShowMessage("done".into())],
+        ] {
+            let (calls, effects, records) = execute_with(outcome_of(kept.clone()));
 
-        assert!(calls.is_empty());
-        assert_eq!(effects, kept);
-        assert_eq!(records.len(), 0, "{records:#?}");
+            assert!(calls.is_empty());
+            assert_eq!(effects, kept);
+            assert_eq!(records.len(), 0, "{records:#?}");
+        }
+    }
+
+    #[test]
+    fn many_messages_of_a_result_action_reach_the_launcher_as_the_first_with_one_record() {
+        let mut answer = vec![Effect::ShowMessage("first".into())];
+        answer.extend(std::iter::repeat_n(Effect::ShowMessage("more".into()), 999));
+
+        let (_, effects, records) = execute_with(outcome_of(answer));
+
+        assert_eq!(effects, [Effect::ShowMessage("first".into())]);
+        assert_one_drop_warn(&records, "show-message", "result");
+        assert!(records[0].message.contains("999"), "{}", records[0].message);
+    }
+
+    #[test]
+    fn a_message_beside_a_dismiss_or_a_view_is_dropped_with_one_record() {
+        let message = || Effect::ShowMessage("lost".into());
+        for (answer, launcher_gets) in [
+            (vec![message(), Effect::Dismiss], vec![Effect::Dismiss]),
+            (vec![Effect::Dismiss, message()], vec![Effect::Dismiss]),
+            (vec![open_view("v"), message()], vec![open_view("v")]),
+            (vec![message(), Effect::OpenSettings], vec![Effect::Dismiss]),
+        ] {
+            let (_, effects, records) = execute_with(outcome_of(answer.clone()));
+
+            assert_eq!(effects, launcher_gets, "{answer:?}");
+            assert_one_drop_warn(&records, "show-message", "result");
+        }
     }
 
     #[test]
@@ -6414,20 +6482,12 @@ mod host_services_tests {
     #[test]
     fn a_result_action_keeps_the_order_of_what_it_keeps() {
         let (_, effects, records) = execute_with(outcome_of(vec![
-            Effect::ShowMessage("a".into()),
+            open_view("v"),
             Effect::Close,
             Effect::Dismiss,
-            open_view("v"),
         ]));
 
-        assert_eq!(
-            effects,
-            [
-                Effect::ShowMessage("a".into()),
-                Effect::Dismiss,
-                open_view("v")
-            ]
-        );
+        assert_eq!(effects, [open_view("v"), Effect::Dismiss]);
         assert_one_drop_warn(&records, "close", "result");
     }
 
