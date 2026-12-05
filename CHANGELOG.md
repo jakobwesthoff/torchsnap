@@ -16,9 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   spends waiting for Torchsnap (a web request, a command) does not count
   against that limit, but a call that has waited 30 seconds more than its
   limit is stopped too, and a request or command is cut short at that point.
-  A command's input, its wait and its output share the command's timeout.
-  A gadget's SQL statement is interrupted when the call reaches that
-  ceiling, and a query returns at most 16 MiB of rows.
+  A command's input, its wait and its output share the command's timeout,
+  and the processes a command started end with its call. A gadget's SQL
+  statement counts as the gadget's own time and is interrupted when that is
+  used up. A query returns at most 16 MiB of rows, a statement has at most
+  256 columns, and a gadget cannot write or read a single value over 16 MiB.
 - A gadget's memory and tables are limited to 256 MiB together, and the
   host copies at most 48 MiB out of a gadget at once (the arguments of one
   call to the host, or the result of one call to the gadget). A gadget
@@ -495,9 +497,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A gadget icon whose path has a `..` segment is dropped with a warning
   instead of being passed on to the archive check.
-- A file read refuses a path whose directory was swapped for a symlink after
-  the path was checked. Before, only a symlink at the file's own name was
-  refused.
+- A file read refuses a path with a symlink in any directory, such as one
+  swapped in after the path was checked. Before, only a symlink at the
+  file's own name was refused.
 - The focus ring of a sidebar entry in the settings window shows whole
   where the list scrolls the entry to its top or bottom edge, and no
   longer runs under the scrollbar. The entries end 14 px from the

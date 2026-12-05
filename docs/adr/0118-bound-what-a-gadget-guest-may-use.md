@@ -41,8 +41,9 @@ stops, and the gadget is turned off like one that crashed.
 **Time in the host.** The limit counts the guest's own compute. An import
 that waits does not charge its time to the limit, since the guest is not
 computing: `http.fetch`, `command.run`, the WASI `poll` and `pollable.block`
-calls, a `website-metadata` lookup and a SQL statement. Every other host
-call, a copy of a large argument included, counts as guest compute. The
+calls and a `website-metadata` lookup. Every other host call counts as guest
+compute: a copy of a large argument, and a SQL statement, which runs on the
+host's CPU for the guest. The
 waiting time is charged to a ceiling of the limit plus 30 seconds, and a call
 that reaches the ceiling stops. A request or command timeout the guest asks
 for is lowered to what is left of the ceiling. The WASI `poll` and
@@ -50,16 +51,27 @@ for is lowered to what is left of the ceiling. The WASI `poll` and
 
 **Commands.** Writing a command's stdin, waiting for it and draining its
 stdout and stderr share the command's timeout. When the timeout passes, the
-process group is killed and the pipe readers and the stdin writer are
-abandoned, so a process that left the group and keeps the pipes open cannot
-hold the call. A command that exits while another process still holds its
-pipes open ends the call with a timeout 500 ms after the exit, and the group
-is killed.
+process group gets a terminate signal and, after up to 250 ms, a kill signal,
+and the pipe readers and the stdin writer are abandoned, so a process that
+left the group and keeps the pipes open cannot hold the call. That kill
+sequence adds up to 500 ms beyond the timeout. After the command exits, the
+stdin write and the pipe drain each get 500 ms more, inside the timeout. A
+command that exits while another process still holds its pipes open ends the
+call with a timeout, since its output is incomplete. A command does not
+outlive its call: the process group is killed whenever the call ends, so a
+detached background process ends with it.
 
-**SQL.** A gadget's SQL statement is interrupted at what is left of the
-ceiling. A query collects at most 16 MiB of rows, and a statement cannot
-build a value longer than 16 MiB. The host's own stores are not under these
-limits.
+**SQL.** A gadget's SQL statement is interrupted when the guest time the call
+has left or the ceiling is used up, whichever comes first, and the statement
+fails with an error that names the time limit. A query refuses a result that
+would take more than 16 MiB in memory, counting each cell at the room of a
+value plus the length of its text or blob, and refuses a row before copying
+it. A statement has at most 256 columns. `SQLITE_LIMIT_LENGTH` is 16 MiB for
+a gadget's statements, so a gadget can neither write nor read a single value
+over 16 MiB: a value the host stored above that cannot be read back by the
+gadget. A gadget's migrations run under the same limits with the time of the
+longest call, 10 seconds, as their deadline. The host's own stores are not
+under these limits.
 
 **Memory.** All linear memories and tables of one store share 256 MiB. A
 store may declare at most 128 instances, 16 memories and 16 tables.
@@ -71,10 +83,11 @@ to 48 MiB.
 
 **Files.** `filesystem.read_file` reads regular files only. It checks the type
 before opening, opens without blocking and, on Unix, without following a
-symlink at the last component, checks the type of the handle again, and refuses a file over
-16 MiB. On macOS and Linux it also compares the handle's own path with the
-resolved path, which refuses a file whose directory was swapped for a symlink
-after the path was resolved. A refusal reaches the guest as an `io` error that names no path.
+symlink in any component (`O_NOFOLLOW_ANY` on macOS, `openat2` with
+`RESOLVE_NO_SYMLINKS` on Linux, falling back to `O_NOFOLLOW` where `openat2`
+is unavailable), checks the type of the handle again, and refuses a file over
+16 MiB. A directory swapped for a symlink after the path was resolved is
+refused. A refusal reaches the guest as an `io` error that names no path.
 
 **HTTP.** A response to a gadget request is capped at 16 MiB. The guest's
 `max_body_size` can lower the cap and never raises it.
@@ -94,3 +107,8 @@ ceiling: 32 seconds for a call with the 2 second limit and 40 seconds for one
 with the 10 second limit. Two host calls are the exception, since this
 decision does not shorten them to the ceiling: a blocking `website-metadata`
 lookup and a write to a full stdout or stderr pipe.
+
+One call of a built-in SQLite function (`instr`, `replace`, `like`, `glob`)
+over values up to 16 MiB is a single instruction of SQLite's virtual machine,
+so neither the progress handler nor an interrupt stops it, and it can hold the
+store's thread past the ceiling.

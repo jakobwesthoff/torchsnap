@@ -1902,6 +1902,34 @@ mod tests {
         );
     }
 
+    /// The value limit applies to what a gadget reads as well: a value the
+    /// host stored above it cannot be read back through a bounded statement.
+    #[test]
+    fn a_stored_value_over_the_cap_cannot_be_read_by_a_bounded_statement() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let storage = items_storage(&dir);
+        storage
+            .execute(
+                "INSERT INTO items (name) VALUES (?)",
+                &[SqlValue::Text("n".repeat(2_000_000))],
+            )
+            .expect("the host stores a 2 MB value");
+
+        let err = storage
+            .query_map_bounded(
+                "SELECT name FROM items",
+                &[],
+                &bounds_in(8_000, 1 << 20),
+                |_| Ok(()),
+            )
+            .expect_err("the value is over the cap");
+
+        assert!(
+            error_chain(&err).contains("too big"),
+            "unexpected error: {err:#}"
+        );
+    }
+
     #[test]
     fn a_result_under_the_cap_is_returned_whole() {
         let dir = tempfile::tempdir().expect("create temp dir");
