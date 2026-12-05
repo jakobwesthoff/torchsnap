@@ -65,6 +65,8 @@ mod wasi_bounds;
 #[cfg(test)]
 mod bounds_tests;
 #[cfg(test)]
+mod events_tests;
+#[cfg(test)]
 mod request_tests;
 
 pub use cached_component::CachedComponent;
