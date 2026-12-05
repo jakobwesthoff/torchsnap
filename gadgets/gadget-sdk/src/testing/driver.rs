@@ -458,17 +458,10 @@ impl RequestPick for &str {
     }
 }
 
-/// The pending request `pick` names, or a failed test that lists them.
-fn pick_pending(kind: RequestKind, pick: &dyn RequestPick) -> u64 {
-    pick_pending_of(None, kind, pick)
-}
-
-/// [`pick_pending`] among the requests of `session`.
-pub(super) fn pick_pending_of(
-    session: Option<u64>,
-    kind: RequestKind,
-    pick: &dyn RequestPick,
-) -> u64 {
+/// The pending request `pick` names among the gadget's own and, when
+/// `session` is given, those of that view session, or a failed test that
+/// lists them.
+fn pick_pending_of(session: Option<u64>, kind: RequestKind, pick: &dyn RequestPick) -> u64 {
     let all = pending_of(session);
     let of_kind: Vec<PendingRequest> = all
         .iter()
@@ -504,59 +497,129 @@ pub(super) fn deliver_as<G: Gadget>(id: u64, entry: Entry) -> Cmd<G::Msg> {
     drive::<G>(entry)
 }
 
+/// What the driver of the gadget and the session of a view do alike: the
+/// host answers a request, and time passes. The two differ in whose
+/// requests they answer and in how a finished request reaches the code
+/// under test; the rest is here once.
+pub(super) trait Driven {
+    /// What the driven code answers with.
+    type Msg;
+
+    /// The session whose requests the driver answers beside the gadget's,
+    /// or `None` for the gadget's own driver.
+    fn session(&self) -> Option<u64>;
+
+    /// The host finished request `id`: tell the code under test, with the
+    /// stamp the request inherited, if it did.
+    fn answered(&mut self, id: u64) -> Cmd<Self::Msg>;
+
+    /// The sleep `id` ran out: run the task it woke. A sleep carries no
+    /// stamp, as the host judges it.
+    fn woken(&mut self, id: u64) -> Cmd<Self::Msg>;
+
+    /// The host answers the HTTP request `pick` names with `outcome`.
+    fn answer_http(
+        &mut self,
+        pick: impl RequestPick,
+        outcome: Result<HttpResponse, HttpError>,
+    ) -> Cmd<Self::Msg> {
+        let id = pick_pending_of(self.session(), RequestKind::Http, &pick);
+        Fakes::current().finish_http(id, outcome);
+        self.answered(id)
+    }
+
+    /// The host answers the command request `pick` names with `outcome`.
+    fn answer_command(
+        &mut self,
+        pick: impl RequestPick,
+        outcome: Result<CommandResult, CommandError>,
+    ) -> Cmd<Self::Msg> {
+        let id = pick_pending_of(self.session(), RequestKind::Command, &pick);
+        Fakes::current().finish_command(id, outcome);
+        self.answered(id)
+    }
+
+    /// The host answers the website-metadata request `pick` names.
+    fn answer_metadata(
+        &mut self,
+        pick: impl RequestPick,
+        outcome: Result<Metadata, WebsiteMetadataError>,
+    ) -> Cmd<Self::Msg> {
+        let id = pick_pending_of(self.session(), RequestKind::Metadata, &pick);
+        Fakes::current().finish_metadata(id, outcome);
+        self.answered(id)
+    }
+
+    /// Let `duration` pass on the test's clock: every sleep that runs out
+    /// within it finishes, earliest first, and its task runs.
+    fn elapse(&mut self, duration: Duration) -> Cmd<Self::Msg> {
+        let advanced = duration.as_millis().min(u128::from(u64::MAX)) as u64;
+        let target = state::with(|s| s.requests.clock_ms.saturating_add(advanced));
+        let mut effects = Vec::new();
+        // Time moves from sleep to sleep, so a sleep that a woken task starts
+        // runs out within the duration when it fits, as it does in the host.
+        while let Some((due, id)) = earliest_sleep_due_by(target, self.session()) {
+            state::with(|s| s.requests.clock_ms = s.requests.clock_ms.max(due));
+            Fakes::current().finish_sleep(id);
+            effects.push(self.woken(id));
+        }
+        state::with(|s| s.requests.clock_ms = target);
+        Cmd::batch(effects)
+    }
+}
+
+impl<G: Gadget> Driven for TestGadget<G> {
+    type Msg = G::Msg;
+
+    fn session(&self) -> Option<u64> {
+        None
+    }
+
+    fn answered(&mut self, id: u64) -> Cmd<G::Msg> {
+        deliver::<G>(id)
+    }
+
+    fn woken(&mut self, id: u64) -> Cmd<G::Msg> {
+        deliver_as::<G>(id, Entry::Unstamped)
+    }
+}
+
 /// The host answers the HTTP request `pick` names with `outcome`.
 pub fn answer_http<G: Gadget>(
-    _gadget: &mut TestGadget<G>,
+    gadget: &mut TestGadget<G>,
     pick: impl RequestPick,
     outcome: Result<HttpResponse, HttpError>,
 ) -> Cmd<G::Msg> {
-    let id = pick_pending(RequestKind::Http, &pick);
-    Fakes::current().finish_http(id, outcome);
-    deliver::<G>(id)
+    Driven::answer_http(gadget, pick, outcome)
 }
 
 /// The host answers the command request `pick` names with `outcome`.
 pub fn answer_command<G: Gadget>(
-    _gadget: &mut TestGadget<G>,
+    gadget: &mut TestGadget<G>,
     pick: impl RequestPick,
     outcome: Result<CommandResult, CommandError>,
 ) -> Cmd<G::Msg> {
-    let id = pick_pending(RequestKind::Command, &pick);
-    Fakes::current().finish_command(id, outcome);
-    deliver::<G>(id)
+    Driven::answer_command(gadget, pick, outcome)
 }
 
 /// The host answers the website-metadata request `pick` names.
 pub fn answer_metadata<G: Gadget>(
-    _gadget: &mut TestGadget<G>,
+    gadget: &mut TestGadget<G>,
     pick: impl RequestPick,
     outcome: Result<Metadata, WebsiteMetadataError>,
 ) -> Cmd<G::Msg> {
-    let id = pick_pending(RequestKind::Metadata, &pick);
-    Fakes::current().finish_metadata(id, outcome);
-    deliver::<G>(id)
+    Driven::answer_metadata(gadget, pick, outcome)
 }
 
 /// Let `duration` pass on the test's clock: every sleep that runs out
 /// within it finishes, earliest first, and its task runs.
-pub fn elapse<G: Gadget>(_gadget: &mut TestGadget<G>, duration: Duration) -> Cmd<G::Msg> {
-    let advanced = duration.as_millis().min(u128::from(u64::MAX)) as u64;
-    let target = state::with(|s| s.requests.clock_ms.saturating_add(advanced));
-    let mut effects = Vec::new();
-    // Time moves from sleep to sleep, so a sleep that a woken task starts
-    // runs out within the duration when it fits, as it does in the host.
-    while let Some((due, id)) = earliest_sleep_due_by(target, None) {
-        state::with(|s| s.requests.clock_ms = s.requests.clock_ms.max(due));
-        Fakes::current().finish_sleep(id);
-        effects.push(deliver_as::<G>(id, Entry::Unstamped));
-    }
-    state::with(|s| s.requests.clock_ms = target);
-    Cmd::batch(effects)
+pub fn elapse<G: Gadget>(gadget: &mut TestGadget<G>, duration: Duration) -> Cmd<G::Msg> {
+    Driven::elapse(gadget, duration)
 }
 
 /// The pending sleep of the gadget scope or of `session` that runs out
 /// first, when that is at or before `target` on the test's clock.
-pub(super) fn earliest_sleep_due_by(target: u64, session: Option<u64>) -> Option<(u64, u64)> {
+fn earliest_sleep_due_by(target: u64, session: Option<u64>) -> Option<(u64, u64)> {
     let mut sleeps = pending_of(None);
     if session.is_some() {
         sleeps.extend(pending_of(session));

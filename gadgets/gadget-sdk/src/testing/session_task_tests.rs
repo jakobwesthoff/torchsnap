@@ -483,6 +483,22 @@ fn answering_the_session_request_runs_the_task_and_shows_its_message() {
 }
 
 #[test]
+fn a_later_session_answers_its_own_requests_and_leaves_an_earlier_ones_alone() {
+    let gadget = fresh();
+    let first = open_page(&gadget, Some("boot"));
+    let mut second = open_page(&gadget, None);
+    let _ = second.send(PageMsg::Fetch("https://other.test/".into()));
+
+    let _ = second.answer_http(0, testing::http_ok("hello"));
+
+    assert_eq!(status(&second), "hello");
+    assert!(second.pending().is_empty());
+    let waiting = first.pending();
+    assert_eq!(waiting.len(), 1, "{waiting:?}");
+    assert_eq!(waiting[0].target, "https://boot.test/");
+}
+
+#[test]
 fn a_failed_request_reaches_the_task_as_an_error_value() {
     let gadget = fresh();
     let mut page = open_page(&gadget, None);

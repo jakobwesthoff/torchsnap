@@ -23,11 +23,12 @@ torchsnap-gadget-sql = { version = "0.1.0", path = "../gadget-sql", optional = t
 torchsnap-gadget-manifest = { version = "0.1.0", path = "../gadget-manifest", optional = true }
 toml = { version = "1.2", optional = true }
 url = { version = "2.5.8", optional = true }
+globset = { version = "0.4.18", optional = true }
 
 [features]
 # Native fakes for every host service, so a gadget's tests run on the
 # host target. Gadgets turn it on in their own `[dev-dependencies]`.
-testing = ["dep:rusqlite", "dep:toml", "dep:url", "dep:torchsnap-gadget-sql", "dep:torchsnap-gadget-manifest"]
+testing = ["dep:rusqlite", "dep:toml", "dep:url", "dep:globset", "dep:torchsnap-gadget-sql", "dep:torchsnap-gadget-manifest"]
 
 [dev-dependencies]
 # The SDK's own tests run against the same fakes a gadget's tests use.

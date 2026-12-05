@@ -243,6 +243,25 @@ fn an_unknown_or_unterminated_variable_is_an_error_naming_it() {
     ));
 }
 
+#[test]
+fn an_unterminated_variable_reports_the_rest_from_its_dollar_sign_as_the_host_does() {
+    fakes();
+    match path_resolver::resolve("a/${open") {
+        Err(ResolveError::Unterminated(rest)) => assert_eq!(rest, "${open"),
+        other => panic!("expected an unterminated variable, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_dollar_sign_without_a_brace_is_plain_text() {
+    let fakes = fakes();
+    fakes.set_path_variable("home", "/home/u");
+    assert_eq!(
+        path_resolver::resolve("$home/${home}/a$").expect("resolves"),
+        "$home//home/u/a$"
+    );
+}
+
 // ---- the services nobody can answer natively --------------
 
 #[test]

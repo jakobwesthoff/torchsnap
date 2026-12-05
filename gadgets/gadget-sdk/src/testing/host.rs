@@ -13,6 +13,10 @@
 //! target, are never reachable through these modules.
 
 use std::collections::HashMap;
+use std::path::Path;
+
+use globset::GlobBuilder;
+use torchsnap_gadget_manifest::vars::PathResolver;
 
 use super::state::{self, Opened, Permissions};
 use super::{RequestKind, not_faked};
@@ -79,62 +83,46 @@ fn limited<R>(read: impl FnOnce(&Permissions) -> R) -> Option<R> {
     state::with(|s| s.permissions.as_ref().map(read))
 }
 
+/// The path variables a test set, as the manifest's own resolver sees
+/// them. Substituting through it keeps a template's result and its errors
+/// the host's.
+struct Variables<'a>(&'a HashMap<String, String>);
+
+impl PathResolver for Variables<'_> {
+    fn is_recognized(&self, name: &str) -> bool {
+        self.0.contains_key(name)
+    }
+
+    fn resolve(&self, name: &str) -> Option<&Path> {
+        self.0.get(name).map(|value| Path::new(value.as_str()))
+    }
+}
+
 /// Replace each `${name}` of `template` with the value in `variables`.
 fn substitute(
     template: &str,
     variables: &HashMap<String, String>,
 ) -> Result<String, crate::torchsnap::host::path_resolver::ResolveError> {
     use crate::torchsnap::host::path_resolver::ResolveError;
-    let mut resolved = String::with_capacity(template.len());
-    let mut rest = template;
-    while let Some(start) = rest.find("${") {
-        resolved.push_str(&rest[..start]);
-        let after = &rest[start + 2..];
-        let Some(end) = after.find('}') else {
-            return Err(ResolveError::Unterminated(template.to_owned()));
-        };
-        let name = &after[..end];
-        let value = variables
-            .get(name)
-            .ok_or_else(|| ResolveError::UnknownVariable(name.to_owned()))?;
-        resolved.push_str(value);
-        rest = &after[end + 1..];
-    }
-    resolved.push_str(rest);
-    Ok(resolved)
+    use torchsnap_gadget_manifest::vars::ResolveError as Refusal;
+    Variables(variables)
+        .substitute_variables(template)
+        .map_err(|refusal| match refusal {
+            Refusal::UnknownVariable(name) => ResolveError::UnknownVariable(name),
+            Refusal::Unterminated(rest) => ResolveError::Unterminated(rest),
+        })
 }
 
-/// Whether `pattern` covers `path`: `*` matches within one path
-/// segment, a `**` segment matches any number of whole segments, and
-/// everything else matches literally.
+/// Whether `pattern` covers `path`, matched as the host matches the
+/// patterns of `[permissions.filesystem]`: `*` stays within one path
+/// segment, `**` crosses segments, and a backslash is an ordinary
+/// character. A pattern that is no glob matches nothing.
 fn glob_matches(pattern: &str, path: &str) -> bool {
-    fn segments(pattern: &[&str], path: &[&str]) -> bool {
-        match pattern.split_first() {
-            None => path.is_empty(),
-            Some((&"**", rest)) => {
-                // A trailing `**` covers what is inside a directory, so it
-                // needs at least one more segment.
-                let least = usize::from(rest.is_empty());
-                (least..=path.len()).any(|skip| segments(rest, &path[skip..]))
-            }
-            Some((first, rest)) => path
-                .split_first()
-                .is_some_and(|(head, tail)| within_segment(first, head) && segments(rest, tail)),
-        }
-    }
-    fn within_segment(pattern: &str, text: &str) -> bool {
-        match pattern.split_once('*') {
-            None => pattern == text,
-            Some((before, after)) => text.strip_prefix(before).is_some_and(|rest| {
-                (0..=rest.len())
-                    .filter(|at| rest.is_char_boundary(*at))
-                    .any(|at| within_segment(after, &rest[at..]))
-            }),
-        }
-    }
-    let pattern: Vec<&str> = pattern.split('/').collect();
-    let path: Vec<&str> = path.split('/').collect();
-    segments(&pattern, &path)
+    GlobBuilder::new(pattern)
+        .literal_separator(true)
+        .backslash_escape(false)
+        .build()
+        .is_ok_and(|glob| glob.compile_matcher().is_match(path))
 }
 
 /// The `catalog` import of the gadget package: the tree is kept as the
@@ -958,3 +946,7 @@ pub mod sql_storage {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "host_tests.rs"]
+mod tests;

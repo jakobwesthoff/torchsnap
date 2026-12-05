@@ -23,11 +23,9 @@ use torchsnap_gadget_ui::ui;
 use torchsnap_gadget_ui::window::DEFAULT_COUNT;
 use torchsnap_gadget_ui::{Cmd, Effect, Icon, OpenRequest, Slot, Standing, Sub, View};
 
-use super::Fakes;
 use super::driver::{
-    MOST_WAKES, PendingRequest, RequestKind, RequestPick, TestGadget, check_repairs, deliver_as,
-    drive_until_idle, earliest_sleep_due_by, fail_on_drops, fail_on_unknown_views, pending_of,
-    pick_pending_of,
+    Driven, MOST_WAKES, PendingRequest, RequestPick, TestGadget, check_repairs, deliver_as,
+    drive_until_idle, fail_on_drops, fail_on_unknown_views, pending_of,
 };
 use super::state;
 use crate::Gadget;
@@ -239,9 +237,7 @@ where
         pick: impl RequestPick,
         outcome: Result<HttpResponse, HttpError>,
     ) -> Cmd<V::Msg> {
-        let id = pick_pending_of(Some(self.id), RequestKind::Http, &pick);
-        Fakes::current().finish_http(id, outcome);
-        self.answered(id)
+        Driven::answer_http(self, pick, outcome)
     }
 
     /// The host answers the command request `pick` names among the session's.
@@ -250,9 +246,7 @@ where
         pick: impl RequestPick,
         outcome: Result<CommandResult, CommandError>,
     ) -> Cmd<V::Msg> {
-        let id = pick_pending_of(Some(self.id), RequestKind::Command, &pick);
-        Fakes::current().finish_command(id, outcome);
-        self.answered(id)
+        Driven::answer_command(self, pick, outcome)
     }
 
     /// The host answers the website-metadata request `pick` names among
@@ -262,21 +256,7 @@ where
         pick: impl RequestPick,
         outcome: Result<Metadata, WebsiteMetadataError>,
     ) -> Cmd<V::Msg> {
-        let id = pick_pending_of(Some(self.id), RequestKind::Metadata, &pick);
-        Fakes::current().finish_metadata(id, outcome);
-        self.answered(id)
-    }
-
-    /// Tells the view of a finished request, with the stamp the request
-    /// inherited, if it did.
-    fn answered(&mut self, id: u64) -> Cmd<V::Msg> {
-        let inherited = state::with(|s| s.requests.stamped.contains(&id));
-        let cause = if inherited {
-            Cause::Inherited
-        } else {
-            Cause::Background
-        };
-        self.call(cause, wit::Event::Completed(id))
+        Driven::answer_metadata(self, pick, outcome)
     }
 
     /// Let `duration` pass on the test's clock: every sleep of the view or
@@ -284,26 +264,7 @@ where
     /// first, and its task runs. Sleeps are judged as the host judges them:
     /// they carry no stamp.
     pub fn elapse(&mut self, duration: Duration) -> Cmd<V::Msg> {
-        let advanced = duration.as_millis().min(u128::from(u64::MAX)) as u64;
-        let target = state::with(|s| s.requests.clock_ms.saturating_add(advanced));
-        let mut effects = Vec::new();
-        while let Some((due, id)) = earliest_sleep_due_by(target, Some(self.id)) {
-            state::with(|s| s.requests.clock_ms = s.requests.clock_ms.max(due));
-            Fakes::current().finish_sleep(id);
-            let session_owned = state::with(|s| {
-                matches!(
-                    s.requests.owners.get(&id),
-                    Some(executor::Owner::Session(_))
-                )
-            });
-            effects.push(if session_owned {
-                self.call(Cause::Background, wit::Event::Completed(id))
-            } else {
-                Cmd::from_groups(deliver_as::<V::Context>(id, Entry::Unstamped).into_effects())
-            });
-        }
-        state::with(|s| s.requests.clock_ms = target);
-        Cmd::batch(effects)
+        Driven::elapse(self, duration)
     }
 
     /// The call the host makes for a session whose tasks another owner
@@ -551,6 +512,47 @@ fn stamped_call<R>(stamped: bool, call: impl FnOnce() -> R) -> R {
     let result = call();
     state::with(|s| s.call_stamped = false);
     result
+}
+
+impl<V> Driven for TestSession<V>
+where
+    V: View,
+    V::Context: Gadget,
+{
+    type Msg = V::Msg;
+
+    fn session(&self) -> Option<u64> {
+        Some(self.id)
+    }
+
+    /// Tells the view of a finished request, with the stamp the request
+    /// inherited, if it did.
+    fn answered(&mut self, id: u64) -> Cmd<V::Msg> {
+        let inherited = state::with(|s| s.requests.stamped.contains(&id));
+        let cause = if inherited {
+            Cause::Inherited
+        } else {
+            Cause::Background
+        };
+        self.call(cause, wit::Event::Completed(id))
+    }
+
+    /// A task of the view is woken in the view's session; a task of the
+    /// gadget scope runs as a call of the gadget, and its effects are the
+    /// view's answer.
+    fn woken(&mut self, id: u64) -> Cmd<V::Msg> {
+        let session_owned = state::with(|s| {
+            matches!(
+                s.requests.owners.get(&id),
+                Some(executor::Owner::Session(_))
+            )
+        });
+        if session_owned {
+            self.call(Cause::Background, wit::Event::Completed(id))
+        } else {
+            Cmd::from_groups(deliver_as::<V::Context>(id, Entry::Unstamped).into_effects())
+        }
+    }
 }
 
 #[cfg(test)]
