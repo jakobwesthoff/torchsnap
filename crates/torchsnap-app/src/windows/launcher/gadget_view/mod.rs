@@ -220,9 +220,9 @@ pub struct ViewSurface<I: Eq + Hash + Clone + 'static> {
 }
 
 impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
-    /// `room` is the surface's visible height in points: the caller clips
-    /// the surface to it, and the rows outside it and a page around it are
-    /// not built.
+    /// `viewport` is the height of the list's pane in points: the caller
+    /// clips the surface to it, and the rows outside it and a page around it
+    /// are not built.
     pub fn new(
         view: Arc<ValidView<I>>,
         icons: HashMap<I, InlineIcon>,
@@ -468,7 +468,7 @@ impl ListLayout {
 }
 
 /// The line that names `selected` when the view's list is a grid and the
-/// selection is a held item. The caller draws it under the view's room, so
+/// selection is a held item. The caller draws it below the view's area, so
 /// it stays in sight however far the grid scrolls.
 pub fn grid_caption<I>(view: &ValidView<I>, selected: Option<SurfaceStop>) -> Option<GridCaption> {
     let collection = view.collection()?;

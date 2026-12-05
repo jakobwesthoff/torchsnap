@@ -38,9 +38,8 @@ of the box's full size. The children of a detail's stack stand in the
 detail pane's scrolled area itself, so the area is their parent.
 
 A gadget view has the height of the view's area, in every case. Its
-display nodes and its inline keep their own height; a picture, a code
-block or a scroll node gives way to the height the list needs, which keeps
-at least one row. Only the list, when there is one, and `ts.scroll` nodes
+display nodes and its inline take their own height and give way to the
+height the list needs, which keeps at least one row. Only the list, when there is one, and `ts.scroll` nodes
 scroll, and a code block scrolls its own lines. What does not fit is
 clipped: a gadget that wants content larger than the area to scroll puts
 it in a `ts.scroll` node.
@@ -109,5 +108,5 @@ sources of `torchsnap-app`, `torchsnap-ui` and the vocabulary crate
 A new size computed in code fails the architecture test until it has a
 reason on the allowlist. The rules read names and forms, so a value
 passed through a variable escapes them: the minimum heights of the list's
-pane and of wrapped code and detail scroll areas are such values, and the
+pane and of wrapped code are such values, and the
 ADR names them for that reason.

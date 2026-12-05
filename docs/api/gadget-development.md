@@ -1229,9 +1229,8 @@ content or the collection's detail.
   key and holds exactly one child. It is as tall as its child, or as tall
   as the space around it leaves it, and scrolls the rest.
 - A view has the height of the view's area, whatever its shape. Its
-  display nodes and its inline keep their own height. A picture, a code
-  block and a scroll area give way to the height the list needs, which
-  keeps at least one row. Only the list, when there is one, and scroll
+  display nodes and its inline take their own height and give way to the
+  height the list needs, which keeps at least one row. Only the list, when there is one, and scroll
   areas scroll. What does not fit is clipped, so a view without a list
   that can hold more than fits (a long text, a table of lines, a stack
   of pictures) puts that content in a `ui::scroll`.

@@ -199,7 +199,8 @@ fn extent(image: &RgbaImage, matches: impl Fn(&Rgba<u8>) -> bool) -> (u32, u32, 
 }
 
 /// The picture's frame lies whole inside the image box and centred in it
-/// on the axis the box has viewport on, and the picture keeps its shape.
+/// on the axis where the box has space left, and the picture keeps its
+/// shape.
 fn assert_whole_and_centred(image: &RgbaImage, appearance: WindowAppearance, source: (u32, u32)) {
     let palette = match appearance {
         WindowAppearance::Dark => theme::Colors::dark(),
@@ -446,10 +447,10 @@ fn a_captioned_image_and_a_text_in_a_row_decoded_dark() {
     check_row("view-card-decoded-dark", WindowAppearance::Dark, true, true);
 }
 
-/// The viewport that caps the box of a 16:9 picture below the column's width.
+/// The height that caps the box of a 16:9 picture below the column's width.
 const CAPPING_ROOM: f32 = 260.0;
 
-/// A view of a title over one image that the viewport caps, in a column
+/// A view of a title over one image that this height caps, in a column
 /// aligned `align`.
 fn capped_box(name: &str, appearance: WindowAppearance, align: ui::Align) {
     let node: ui::Node<String> = ui::vstack()
