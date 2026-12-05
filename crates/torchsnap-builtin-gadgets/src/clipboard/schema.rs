@@ -14,8 +14,6 @@ use std::sync::LazyLock;
 
 use torchsnap_gadget_manifest::GadgetId;
 
-use serde::Serialize;
-
 // =========================================================
 // Constants
 // =========================================================
@@ -161,21 +159,16 @@ impl BlankText {
 /// - `String`: inline text content, ready to display
 /// - `Json`: inline structured data (e.g. file paths as a parsed array)
 /// - `Asset`: binary or large content in FileStorage, by its file path
-#[derive(Debug, Clone, Serialize)]
-#[serde(tag = "type")]
+#[derive(Debug, Clone)]
 pub enum FormatData {
-    #[serde(rename = "string")]
     String { data: String },
-    #[serde(rename = "json")]
     Json { document: serde_json::Value },
-    #[serde(rename = "asset")]
     Asset { path: String },
 }
 
 /// Full entry returned by `load_full_entry` when the user selects an
 /// entry in the list.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct ClipboardHistoryEntry {
     pub id: String,
     pub captured_at: String,
@@ -190,8 +183,7 @@ pub struct ClipboardHistoryEntry {
 }
 
 /// Statistics about the clipboard history, for the settings page.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct ClipboardStats {
     /// Total number of entries in the history.
     pub total_entries: u64,
