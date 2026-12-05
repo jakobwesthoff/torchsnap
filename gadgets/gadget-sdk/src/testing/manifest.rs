@@ -43,19 +43,12 @@ pub(super) fn load(dir: &Path) -> Result<(), String> {
 }
 
 impl Manifest {
-    /// The prefixes of `[gadget] prefixes`, none when the key is absent.
-    pub(super) fn prefixes(&self) -> Vec<String> {
+    /// The gadget's `[gadget] id`, if the manifest names one.
+    pub(super) fn id(&self) -> Option<&str> {
         self.table
             .get("gadget")
-            .and_then(|gadget| gadget.get("prefixes"))
-            .and_then(toml::Value::as_array)
-            .map(|prefixes| {
-                prefixes
-                    .iter()
-                    .filter_map(|prefix| prefix.as_str().map(str::to_owned))
-                    .collect()
-            })
-            .unwrap_or_default()
+            .and_then(|gadget| gadget.get("id"))
+            .and_then(toml::Value::as_str)
     }
 
     /// The `[permissions]` the host would provision. A manifest without

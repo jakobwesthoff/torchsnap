@@ -5,4 +5,3 @@ description = "Test-only fixture that starts a sleep from the export a test asks
 version = "0.0.0"
 wasm = "requests_gadget.wasm"
 icon = "heroicons:clock"
-prefixes = ["rq:"]

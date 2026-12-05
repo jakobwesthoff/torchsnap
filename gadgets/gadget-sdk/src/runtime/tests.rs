@@ -1233,25 +1233,30 @@ fn a_start_reads_the_manifest_of_the_directory_it_is_given() {
 }
 
 #[test]
-fn prefixes_in_code_must_equal_the_manifest() {
+fn a_bundled_gadget_whose_prefixes_differ_from_bundled_toml_fails_to_start() {
     fakes_fresh();
-    let started = testing::start_from::<Prefixed>(&fixture("prefix-match"));
-    assert!(started.is_ok());
-    stop();
-
-    let error = testing::start_from::<Prefixed>(&fixture("prefix-mismatch"))
+    let error = testing::start_from::<Quiet>(&fixture("bundled-prefixes/listed"))
         .err()
-        .expect("the manifest lists another prefix");
+        .expect("bundled.toml lists `=` for the gadget");
     assert!(
-        error.contains("\"=\"") && error.contains("\":\""),
-        "both lists are named: {error}"
+        error.contains("bundled.toml") && error.contains("\"=\""),
+        "the list and its entry are named: {error}"
     );
 }
 
 #[test]
-fn a_gadget_without_prefixes_is_not_checked_against_a_manifest_that_has_none() {
+fn a_bundled_gadget_whose_prefixes_match_bundled_toml_starts() {
     fakes_fresh();
-    testing::start_from::<Quiet>(&fixture("no-migrations")).expect("starts");
+    testing::start_from::<Prefixed>(&fixture("bundled-prefixes/listed"))
+        .expect("the gadget's PREFIXES are the listed ones");
+    stop();
+}
+
+#[test]
+fn a_gadget_without_a_bundled_list_beside_it_is_not_checked() {
+    fakes_fresh();
+    testing::start_from::<Prefixed>(&fixture("no-migrations"))
+        .expect("nothing lists prefixes for it");
     stop();
 }
 

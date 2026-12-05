@@ -17,3 +17,13 @@ gadgets = [
     "open-url",
     "awake",
 ]
+
+# The search prefixes of the bundled gadgets, by id: what each one's
+# `Gadget::PREFIXES` holds. The host reserves them before any bundled
+# gadget runs, so a gadget of another source may never take a prefix
+# under one of them. A gadget without prefixes has no entry. The
+# gadget's own `cargo test` and core's `bundled_gadget_wasm` test check
+# that the table matches the code.
+[prefixes]
+calculator = ["="]
+emoji-picker = [":"]

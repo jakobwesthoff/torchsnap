@@ -5,7 +5,6 @@ description = "Starting point for new Torchsnap gadgets"
 version = "0.1.0"
 wasm = "template_gadget.wasm"
 icon = "heroicons:puzzle-piece"
-prefixes = ["tpl:"]
 api = "0.7"
 level = 1
 

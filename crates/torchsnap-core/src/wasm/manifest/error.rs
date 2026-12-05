@@ -14,7 +14,6 @@
 use std::fmt;
 
 use super::api::ApiParseError;
-use super::prefix_rules::PrefixProblem;
 use super::tasks::ScheduleError;
 use crate::error::Cause;
 use crate::paths::{ResolveError, VariableError};
@@ -37,8 +36,11 @@ pub enum ManifestError {
     },
     #[error("`level` must be a positive whole number, found {found}")]
     InvalidLevel { found: i64 },
-    #[error(transparent)]
-    Prefix(#[from] PrefixProblem),
+    #[error(
+        "`[gadget] prefixes` is gone from the manifest: list the prefixes in the gadget's code \
+         (`Gadget::PREFIXES`)"
+    )]
+    PrefixesMoved,
     #[error(transparent)]
     Permission(#[from] PermissionError),
     #[error("duplicate scheduled task id `{id}`")]

@@ -490,21 +490,60 @@ use torchsnap_core::gadgets::ErasedSearch;
 /// `gadgets/bundled.toml` fails the guard below until it gets pins here.
 const SEARCH_PINNED: &[&str] = &["calculator", "emoji-picker", "bangs", "open-url", "awake"];
 
-#[test]
-fn every_bundled_gadget_has_a_search_pin() {
-    #[derive(serde::Deserialize)]
-    struct Bundled {
-        gadgets: Vec<String>,
-    }
+/// `gadgets/bundled.toml`: the ids of the bundled gadgets and the search
+/// prefixes the host reserves for each of them.
+#[derive(serde::Deserialize)]
+struct BundledList {
+    gadgets: Vec<String>,
+    #[serde(default)]
+    prefixes: std::collections::BTreeMap<String, Vec<String>>,
+}
+
+fn bundled_list() -> BundledList {
     let text = std::fs::read_to_string(repository_root().join("gadgets/bundled.toml"))
         .expect("the bundled gadget list reads");
-    let mut bundled = toml::from_str::<Bundled>(&text)
-        .expect("the bundled gadget list parses")
-        .gadgets;
+    toml::from_str(&text).expect("the bundled gadget list parses")
+}
+
+#[test]
+fn every_bundled_gadget_has_a_search_pin() {
+    let mut bundled = bundled_list().gadgets;
     bundled.sort();
     let mut pinned: Vec<String> = SEARCH_PINNED.iter().map(|id| (*id).to_owned()).collect();
     pinned.sort();
     assert_eq!(bundled, pinned);
+}
+
+/// The host reserves the prefixes of `bundled.toml` before any bundled
+/// gadget runs, and routes by the ones a gadget describes once it runs.
+/// The two must be the same, or a third-party gadget could take a prefix
+/// under one a bundled gadget answers to. With
+/// `TORCHSNAP_REQUIRE_GADGET_BUILDS=1` a missing build fails the test
+/// instead of skipping the gadget.
+#[test]
+fn the_bundled_prefix_table_equals_what_every_bundled_gadget_describes() {
+    let required = std::env::var("TORCHSNAP_REQUIRE_GADGET_BUILDS").as_deref() == Ok("1");
+    let list = bundled_list();
+    for id in &list.gadgets {
+        if built_gadget(id).is_none() {
+            assert!(!required, "no build of {id} to compare its prefixes with");
+        }
+        let listed: std::collections::BTreeSet<String> = list
+            .prefixes
+            .get(id)
+            .into_iter()
+            .flatten()
+            .cloned()
+            .collect();
+        with_enabled_gadget(id, |bridge| {
+            let described: std::collections::BTreeSet<String> =
+                Gadget::search_prefixes(bridge).iter().cloned().collect();
+            assert_eq!(
+                described, listed,
+                "{id} describes other prefixes than gadgets/bundled.toml lists for it"
+            );
+        });
+    }
 }
 
 fn row_text(entry: &ScoredEntry) -> String {

@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! `[gadget] level`, the order in which the header is judged, and the
-//! prefix rules at parse.
+//! refused `[gadget] prefixes` key behind it.
 
 use super::test_helpers::minimal;
 use super::*;
@@ -95,27 +95,9 @@ fn a_page_error_is_reported_when_the_header_matches() {
 }
 
 #[test]
-fn prefixes_that_break_the_rules_fail_the_parse() {
-    for prefixes in [
-        r#"["g"]"#,
-        r#"["pass"]"#,
-        r#"["1"]"#,
-        r#"[""]"#,
-        r#"[":", ":"]"#,
-    ] {
-        let error =
-            Manifest::parse(&minimal(&format!("prefixes = {prefixes}"))).expect_err(prefixes);
-        assert!(
-            matches!(error, ManifestError::Prefix(_)),
-            "{prefixes}: {error:?}"
-        );
-    }
-}
-
-#[test]
-fn a_prefix_problem_does_not_hide_a_newer_api() {
+fn a_manifest_with_prefixes_and_a_newer_api_reports_the_api() {
     let m = Manifest::parse(&minimal("api = \"0.9\"\nprefixes = [\"g\"]"))
-        .expect("the prefix problem waits behind the api");
+        .expect("the prefixes key waits behind the api");
     let message = m
         .check_gadget_api()
         .expect_err("api 0.9 is newer")
@@ -127,9 +109,9 @@ fn a_prefix_problem_does_not_hide_a_newer_api() {
 }
 
 #[test]
-fn a_prefix_problem_does_not_hide_an_older_api() {
+fn a_manifest_with_prefixes_and_an_older_api_reports_the_api() {
     let m = Manifest::parse(&minimal("api = \"0.3\"\nprefixes = [\"g\"]"))
-        .expect("the prefix problem waits behind the api");
+        .expect("the prefixes key waits behind the api");
     let message = m
         .check_gadget_api()
         .expect_err("api 0.3 is older")
@@ -141,17 +123,10 @@ fn a_prefix_problem_does_not_hide_an_older_api() {
 }
 
 #[test]
-fn a_prefix_problem_does_not_hide_a_newer_level() {
+fn a_manifest_with_prefixes_and_a_newer_level_reports_the_level() {
     let m = Manifest::parse(&minimal("level = 2\nprefixes = [\"g\"]"))
-        .expect("the prefix problem waits behind the level");
+        .expect("the prefixes key waits behind the level");
     assert!(m.check_gadget_api().is_err());
-}
-
-#[test]
-fn prefixes_that_follow_the_rules_parse() {
-    let m =
-        Manifest::parse(&minimal(r#"prefixes = ["=", ":", "!", "gh ", "tpl:"]"#)).expect("parses");
-    assert_eq!(m.gadget.prefixes.len(), 5);
 }
 
 /// Manifest parts that a later gadget API may add or relax and that this
@@ -238,7 +213,6 @@ fn a_refused_manifest_keeps_the_header_and_declares_nothing_else() {
     assert_eq!(m.gadget.name, "Test Gadget");
     assert_eq!(m.gadget.wasm, "test.wasm");
     assert_eq!(m.gadget.api.as_deref(), Some("0.9"));
-    assert!(m.gadget.prefixes.is_empty());
     assert!(m.settings.is_empty());
     assert!(m.shortcuts.is_empty());
     assert!(m.tasks.is_empty());

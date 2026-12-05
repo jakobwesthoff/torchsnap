@@ -57,7 +57,10 @@ pub trait Gadget: Sized + 'static {
     type Msg: Serialize + DeserializeOwned + 'static;
 
     /// Prefixes behind which `search` answers; the matching prefix is
-    /// passed to `search`. They equal the manifest's `[gadget] prefixes`.
+    /// passed to `search`. `describe` reports them to the host. A bundled
+    /// gadget's prefixes also stand in `gadgets/bundled.toml`, which the
+    /// host reads before the gadget runs, and the gadget's tests fail when
+    /// the two differ.
     const PREFIXES: &'static [&'static str] = &[];
 
     /// The host enabled the gadget. Answers at once. `Err` keeps the

@@ -119,19 +119,47 @@ fn crate_dir() -> Result<PathBuf, String> {
         })
 }
 
-/// The prefixes a gadget declares in code are the ones its manifest
-/// declares. A directory without a manifest has nothing to compare.
+/// A bundled gadget's prefixes in code are the ones `bundled.toml` lists
+/// for it, since the host reserves those before the gadget runs. The list
+/// sits beside the gadget's directory, as `gadgets/bundled.toml` does. A
+/// gadget it does not name, or one without such a list or a manifest, has
+/// nothing to compare.
 fn check_prefixes<G: Gadget>(manifest_dir: &Path) -> Result<(), String> {
+    #[derive(serde::Deserialize)]
+    struct Bundled {
+        gadgets: Vec<String>,
+        #[serde(default)]
+        prefixes: std::collections::BTreeMap<String, Vec<String>>,
+    }
+
     let Some(manifest) = manifest::read(manifest_dir)? else {
         return Ok(());
     };
-    let declared = manifest.prefixes();
-    if declared == G::PREFIXES {
+    let Some(id) = manifest.id() else {
+        return Ok(());
+    };
+    let path = manifest_dir.join("../bundled.toml");
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(format!("read {}: {error}", path.display())),
+    };
+    let bundled: Bundled =
+        toml::from_str(&text).map_err(|error| format!("parse {}: {error}", path.display()))?;
+    if !bundled.gadgets.iter().any(|listed| listed == id) {
+        return Ok(());
+    }
+    let mut listed = bundled.prefixes.get(id).cloned().unwrap_or_default();
+    listed.sort();
+    let mut declared: Vec<String> = G::PREFIXES.iter().map(|p| (*p).to_owned()).collect();
+    declared.sort();
+    if declared == listed {
         return Ok(());
     }
     Err(format!(
-        "the gadget's PREFIXES {:?} differ from the manifest's prefixes {declared:?}",
-        G::PREFIXES
+        "the gadget's PREFIXES {:?} differ from the prefixes {listed:?} that {} lists for `{id}`",
+        G::PREFIXES,
+        path.display()
     ))
 }
 

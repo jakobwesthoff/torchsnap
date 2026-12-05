@@ -15,15 +15,16 @@
 use torchsnap_gadget_ui::ui::{clean_text, is_blank};
 use unicode_segmentation::UnicodeSegmentation;
 
-/// The prefixes of the gadgets that ship with the app, filled by the loader
-/// while it loads them and read when a gadget is enabled.
-pub type BundledPrefixes = std::sync::Arc<std::sync::RwLock<Vec<String>>>;
+/// The prefixes of the gadgets that ship with the app, from the table of
+/// `gadgets/bundled.toml`. They are reserved whether or not those gadgets
+/// run.
+pub type BundledPrefixes = std::sync::Arc<[String]>;
 
 /// How a gadget's prefixes relate to the bundled ones.
 #[derive(Debug, Clone)]
 pub enum PrefixContext {
     /// The gadget ships with the app, so it is the reference.
-    Bundled(BundledPrefixes),
+    Bundled,
     /// The gadget does not ship with the app: none of its prefixes may
     /// start with a bundled one.
     Other(BundledPrefixes),

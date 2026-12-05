@@ -5,7 +5,6 @@ description = "Minimal test gadget for validating the WASM gadget pipeline"
 version = "0.1.0"
 wasm = "hello_world_gadget.wasm"
 icon = "heroicons:hand-raised"
-prefixes = ["!"]
 api = "0.7"
 level = 1
 

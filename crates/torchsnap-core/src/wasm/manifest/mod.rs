@@ -165,12 +165,6 @@ pub struct GadgetMeta {
     /// gadget makes no claim.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub level: Option<i64>,
-
-    /// Optional search prefixes for exclusive query routing
-    /// (e.g., `[":"]` for the emoji picker). Omit for catalog
-    /// or always-on query gadgets.
-    #[serde(default)]
-    pub prefixes: Vec<String>,
 }
 
 // =========================================================
@@ -334,8 +328,12 @@ impl Manifest {
     /// install review, which tells the user what to do. Its manifest may
     /// use tables, rule kinds or item types this host does not know, so
     /// nothing past the header is read for it: the manifest holds the
-    /// `[gadget]` table with its paths checked and without prefixes, and
-    /// declares nothing else.
+    /// `[gadget]` table with its paths checked, and declares nothing else.
+    ///
+    /// A gadget for this host's API names its search prefixes in code
+    /// (`Gadget::PREFIXES`), so a `[gadget] prefixes` key is refused rather
+    /// than ignored: the author would otherwise lose the routing without a
+    /// word.
     pub fn parse(toml_source: &str) -> Result<Self, ManifestError> {
         let Header { gadget } =
             toml::from_str(toml_source).map_err(|source| ManifestError::NotToml { source })?;
@@ -352,10 +350,7 @@ impl Manifest {
             return Err(ManifestError::InvalidLevel { found: level });
         }
         let header_only = Manifest {
-            gadget: GadgetMeta {
-                prefixes: Vec::new(),
-                ..gadget
-            },
+            gadget,
             settings: HashMap::new(),
             shortcuts: HashMap::new(),
             storage: None,
@@ -368,6 +363,16 @@ impl Manifest {
             return Ok(header_only);
         }
 
+        let raw: toml::Table =
+            toml::from_str(toml_source).map_err(|source| ManifestError::NotToml { source })?;
+        if raw
+            .get("gadget")
+            .and_then(toml::Value::as_table)
+            .is_some_and(|gadget| gadget.contains_key("prefixes"))
+        {
+            return Err(ManifestError::PrefixesMoved);
+        }
+
         let manifest: Manifest =
             toml::from_str(toml_source).map_err(|source| ManifestError::NotToml { source })?;
 
@@ -376,8 +381,6 @@ impl Manifest {
         // load instead of waiting for the scheduler to
         // crash at runtime.
         tasks::validate_task_definitions(&manifest.tasks)?;
-
-        prefix_rules::check_shape(&manifest.gadget.prefixes)?;
 
         // Validate and normalize `[permissions]` entries.
         // `validate_permissions` consumes the raw value and returns a
@@ -547,7 +550,6 @@ mod tests {
         assert_eq!(m.gadget.version, "0.1.0");
         assert_eq!(m.gadget.wasm, "test.wasm");
         assert!(matches!(m.gadget.icon, GadgetIcon::HeroIcon(ref n) if n == "beaker"));
-        assert!(m.gadget.prefixes.is_empty());
         assert!(m.settings.is_empty());
         assert!(m.shortcuts.is_empty());
     }
@@ -562,7 +564,6 @@ mod tests {
             version = "2.3.1"
             wasm = "clipboard_manager.wasm"
             icon = "heroicons:clipboard-document-list"
-            prefixes = [":"]
 
             [settings]
             retentionDays = 90
@@ -575,7 +576,6 @@ mod tests {
         let m = Manifest::parse(toml).expect("should parse");
         assert_eq!(m.gadget.id.as_str(), "clipboard-manager");
         assert_eq!(m.gadget.version, "2.3.1");
-        assert_eq!(m.gadget.prefixes, vec![":"]);
 
         assert_eq!(
             m.settings.get("retentionDays").and_then(|v| v.as_integer()),
@@ -747,21 +747,15 @@ mod tests {
     // =====================================================
 
     #[test]
-    fn prefixes_default_to_empty() {
-        let m = Manifest::parse(&minimal("")).expect("should parse");
-        assert!(m.gadget.prefixes.is_empty());
-    }
-
-    #[test]
-    fn parse_single_prefix() {
-        let m = Manifest::parse(&minimal(r#"prefixes = [":"]"#)).expect("should parse");
-        assert_eq!(m.gadget.prefixes, vec![":"]);
-    }
-
-    #[test]
-    fn parse_multiple_prefixes() {
-        let m = Manifest::parse(&minimal(r#"prefixes = [":", "=", "!"]"#)).expect("should parse");
-        assert_eq!(m.gadget.prefixes, vec![":", "=", "!"]);
+    fn a_manifest_with_prefixes_is_refused_naming_the_gadget_trait() {
+        for prefixes in [r#"[":"]"#, "[]"] {
+            let error = Manifest::parse(&minimal(&format!("prefixes = {prefixes}")))
+                .expect_err("the prefixes come from the gadget's code");
+            assert!(
+                error.to_string().contains("Gadget::PREFIXES"),
+                "{prefixes}: {error}"
+            );
+        }
     }
 
     // =====================================================

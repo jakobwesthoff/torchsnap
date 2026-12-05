@@ -137,9 +137,8 @@ impl GadgetExports {
     /// A `[[tasks]]` entry sends a `scheduled` event and a `[shortcuts]` entry
     /// a `shortcut` event to `gadget-events`, a settings page `stats` item
     /// asks it for rows and an `action` item sends it a `settings-action`
-    /// event, and a prefix routes queries to `search`. Without the export
-    /// each of them fails on every use, so the enable refuses and Settings
-    /// shows which interface is missing.
+    /// event. Without the export each of them fails on every use, so the
+    /// enable refuses and Settings shows which interface is missing.
     pub(crate) fn check_manifest(&self, manifest: &Manifest) -> anyhow::Result<()> {
         if !manifest.tasks.is_empty() && self.gadget_events.is_none() {
             return Err(missing_export("gadget-events")).context("the manifest declares [[tasks]]");
@@ -157,9 +156,6 @@ impl GadgetExports {
         if page_calls_the_gadget && self.gadget_events.is_none() {
             return Err(missing_export("gadget-events"))
                 .context("the manifest declares settings page stats or action items");
-        }
-        if !manifest.gadget.prefixes.is_empty() && self.search.is_none() {
-            return Err(missing_export("search")).context("the manifest declares prefixes");
         }
         Ok(())
     }

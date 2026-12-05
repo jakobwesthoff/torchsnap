@@ -1,0 +1,6 @@
+# A bundled gadget list beside the gadget directory `listed`, as
+# `gadgets/bundled.toml` sits beside `gadgets/<id>/`.
+gadgets = ["listed"]
+
+[prefixes]
+listed = ["="]
