@@ -413,19 +413,21 @@ fn render_row(
                 .child(row_text(&row.id, "version", version))
         }));
 
+    // The text dims, but the column does not: it holds the permissions
+    // disclosure, and a faded control draws a faded focus ring.
     let mut text = div()
         .flex()
         .flex_col()
         .flex_1()
         .min_w_0()
-        .opacity(dim)
-        .child(name_line)
+        .child(name_line.opacity(dim))
         .child(
             div()
                 .truncate()
                 .text_size(px(12.))
                 .line_height(px(16.))
                 .text_color(palette.text_muted)
+                .opacity(dim)
                 .child(row_text(&row.id, "description", row.description.clone())),
         );
     if let Some(change) = &row.change {
@@ -434,6 +436,7 @@ fn render_row(
                 .text_size(px(12.))
                 .line_height(px(16.))
                 .text_color(palette.accent)
+                .opacity(dim)
                 .child(row_text(&row.id, "change", pending_text(change))),
         );
     }
@@ -671,7 +674,7 @@ fn failure_card(
             banner
         }
     };
-    Some(div().opacity(opacity).child(banner).into_any_element())
+    Some(banner.dimmed(opacity).into_any_element())
 }
 
 /// The card under a row whose gadget crashed and was turned off. It has

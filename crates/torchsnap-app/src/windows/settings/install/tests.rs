@@ -59,9 +59,20 @@ fn open_with(
     queue: Vec<InstallRequestView>,
     pending: Vec<(&'static str, torchsnap_core::gadget_install::PendingGadget)>,
 ) -> (Arc<FakeInstall>, VisualTestContext) {
-    let gadget_fake = FakeGadgets::new(Vec::new());
+    let (install_fake, _, visual) = open_over(cx, Vec::new(), queue, pending);
+    (install_fake, visual)
+}
+
+/// [`open_with`] over the loaded `gadgets`, whose fake the test gets too.
+fn open_over(
+    cx: &mut TestAppContext,
+    gadgets: Vec<crate::ports::gadgets::GadgetDescription>,
+    queue: Vec<InstallRequestView>,
+    pending: Vec<(&'static str, torchsnap_core::gadget_install::PendingGadget)>,
+) -> (Arc<FakeInstall>, Arc<FakeGadgets>, VisualTestContext) {
+    let gadget_fake = FakeGadgets::new(gadgets);
     let install_fake = FakeInstall::new(queue, pending);
-    let (gadget_port, install_port) = (gadget_fake, install_fake.clone());
+    let (gadget_port, install_port) = (gadget_fake.clone(), install_fake.clone());
     cx.update(|cx| {
         let settings = settings_model(FakeSettings::new([]), cx);
         let gadgets = gadgets_model(gadget_port, settings.clone(), cx);
@@ -87,7 +98,7 @@ fn open_with(
         .expect("the window is open");
     let visual = VisualTestContext::from_window(handle.into(), cx);
     visual.run_until_parked();
-    (install_fake, visual)
+    (install_fake, gadget_fake, visual)
 }
 
 fn error_message(cx: &mut VisualTestContext) -> Option<String> {
@@ -414,5 +425,41 @@ fn the_ring_of_the_copy_button_in_the_review_body_is_not_cut_off(cx: &mut TestAp
         ring_is_clipped(&mut cx),
         Some(false),
         "the review body cuts the ring of the copy button off"
+    );
+}
+
+#[gpui::test]
+fn the_ring_of_a_control_in_a_dimmed_gadget_row_is_not_faded(cx: &mut TestAppContext) {
+    use torchsnap_ui::test_support::ring::{keyboard_input, ring_alpha, ring_quad};
+
+    // A reinstall waits for the restart: the row is dimmed, but its switch
+    // and the Retry button of its failed start stay live.
+    let (_, gadgets, mut cx) = open_over(
+        cx,
+        vec![crate::test_support::gadgets::native("weather", "Weather")],
+        Vec::new(),
+        vec![("weather", pending_gadget(PendingKind::Reinstalled))],
+    );
+    gadgets.set_failures([("weather", "no memory")]);
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("banner-action").is_some(), "Retry is shown");
+    keyboard_input(&mut cx);
+    let retry = cx.debug_bounds("banner-action").expect("Retry");
+    for _ in 0..6 {
+        let on_retry = ring_quad(&mut cx).is_some_and(|(ring, _)| ring.contains(&retry.center()));
+        if on_retry {
+            break;
+        }
+        cx.simulate_keystrokes("tab");
+        cx.run_until_parked();
+    }
+    assert!(
+        ring_quad(&mut cx).is_some(),
+        "the focus did not reach Retry"
+    );
+    let alpha = ring_alpha(&mut cx).expect("a ring");
+    assert!(
+        (alpha - 1.0).abs() < 0.001,
+        "the ring of Retry is faded to {alpha}"
     );
 }

@@ -42,6 +42,8 @@ pub struct Banner {
     dismiss: Option<(SharedString, Handler)>,
     /// Prefix of the debug selectors of the buttons.
     selector: &'static str,
+    /// How much of the icon and the message shows.
+    dim: f32,
 }
 
 impl Banner {
@@ -62,7 +64,17 @@ impl Banner {
             action: None,
             dismiss: None,
             selector: "banner",
+            dim: 1.0,
         }
+    }
+
+    /// Shows the icon and the message at `opacity`, for a banner under a
+    /// dimmed row. The buttons stay as they are: a faded button would draw
+    /// a faded focus ring, which the ring's contrast does not allow.
+    #[must_use]
+    pub fn dimmed(mut self, opacity: f32) -> Self {
+        self.dim = opacity;
+        self
     }
 
     /// Names the buttons' debug selectors `<selector>-action` and
@@ -181,8 +193,21 @@ impl RenderOnce for Banner {
                 .text_size(px(14.))
                 .line_height(px(20.))
                 .text_color(palette.text_primary)
-                .child(svg().path(icon).size(px(16.)).flex_none().text_color(tint))
-                .child(div().flex_1().min_w_0().child(self.message))
+                .child(
+                    svg()
+                        .path(icon)
+                        .size(px(16.))
+                        .flex_none()
+                        .text_color(tint)
+                        .opacity(self.dim),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .opacity(self.dim)
+                        .child(self.message),
+                )
                 .children(action)
                 .children(dismiss),
         )
