@@ -852,10 +852,7 @@ mod tests {
                 title: "4".into(),
                 score: 1000,
                 actions: EntryActions {
-                    copy: Some(core_types::Action {
-                        label: None,
-                        command: "copy-4".into(),
-                    }),
+                    copy: Some(core_types::Action::unlabeled("copy-4".into())),
                     ..EntryActions::new().primary("Copy to Clipboard", "copy-4".to_owned())
                 },
                 content,
@@ -1548,10 +1545,7 @@ mod tests {
                     icon: None,
                     keywords: Vec::new(),
                     actions: EntryActions {
-                        primary: Some(Action {
-                            label: None,
-                            command: command.to_owned(),
-                        }),
+                        primary: Some(Action::unlabeled(command.to_owned())),
                         ..EntryActions::default()
                     },
                 })

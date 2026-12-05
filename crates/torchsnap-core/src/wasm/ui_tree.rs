@@ -373,10 +373,7 @@ mod tests {
         );
         assert_eq!(
             entries[0].actions.copy,
-            Some(Action {
-                label: None,
-                command: "copy-b".to_owned()
-            })
+            Some(Action::unlabeled("copy-b".to_owned()))
         );
         assert_eq!(entries[1].id, "a");
         assert_eq!(entries[1].actions.iter().count(), 0);

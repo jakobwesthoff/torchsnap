@@ -524,10 +524,7 @@ mod search_tests {
             Some(GadgetResponse::Results(vec![entry(
                 query,
                 EntryActions {
-                    copy: Some(Action {
-                        label: None,
-                        command: Command::Open(query.into()),
-                    }),
+                    copy: Some(Action::unlabeled(Command::Open(query.into()))),
                     ..EntryActions::new()
                 },
             )]))
@@ -551,10 +548,7 @@ mod search_tests {
                 entry(
                     "bad",
                     EntryActions {
-                        copy: Some(Action {
-                            label: None,
-                            command: Unencodable,
-                        }),
+                        copy: Some(Action::unlabeled(Unencodable)),
                         ..EntryActions::new()
                     },
                 ),

@@ -3263,10 +3263,7 @@ pub(super) mod tests {
     #[test]
     fn resolve_command_returns_the_command_in_the_slot() {
         let store = store_with_entry(EntryActions {
-            copy: Some(Action {
-                label: None,
-                command: "copy".to_string(),
-            }),
+            copy: Some(Action::unlabeled("copy".to_string())),
             ..EntryActions::new().primary("Join", "join".to_string())
         });
         assert_eq!(
@@ -3283,10 +3280,7 @@ pub(super) mod tests {
 
     fn store_with_settings_entry() -> EntryStore {
         store_with_entry(EntryActions {
-            open_settings: Some(Action {
-                label: None,
-                command: "settings".to_string(),
-            }),
+            open_settings: Some(Action::unlabeled("settings".to_string())),
             ..EntryActions::new().primary("Join", "join".to_string())
         })
     }

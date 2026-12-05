@@ -151,6 +151,14 @@ impl<C> Action<C> {
             command,
         }
     }
+
+    /// An action the launcher shows under its slot's default label.
+    pub fn unlabeled(command: C) -> Self {
+        Self {
+            label: None,
+            command,
+        }
+    }
 }
 
 /// The actions of an entry, one optional field per slot. The
@@ -587,10 +595,7 @@ mod scored_entry_tests {
             title_positions: Utf16Positions(vec![0, 1, 2]),
             subtitle_positions: Utf16Positions::empty(),
             actions: EntryActions {
-                copy: Some(Action {
-                    label: None,
-                    command: "secret-copy".to_string(),
-                }),
+                copy: Some(Action::unlabeled("secret-copy".to_string())),
                 ..EntryActions::new().primary("Open", "secret-open".to_string())
             },
         }
@@ -753,10 +758,7 @@ mod entry_actions_tests {
     use super::*;
 
     fn unlabeled(command: u32) -> Option<Action<u32>> {
-        Some(Action {
-            label: None,
-            command,
-        })
+        Some(Action::unlabeled(command))
     }
 
     fn all_slots() -> EntryActions<u32> {

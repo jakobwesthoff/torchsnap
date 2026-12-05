@@ -122,19 +122,10 @@ fn a_published_tree_becomes_entries_with_every_field() {
         EntryActions {
             primary: Some(Action::labeled("Run", "run".to_owned())),
             secondary: Some(Action::labeled("Again", "again".to_owned())),
-            copy: Some(Action {
-                label: None,
-                command: "copy".to_owned()
-            }),
+            copy: Some(Action::unlabeled("copy".to_owned())),
             reveal: Some(Action::labeled("Show", "reveal".to_owned())),
-            delete: Some(Action {
-                label: None,
-                command: "delete".to_owned()
-            }),
-            open_settings: Some(Action {
-                label: None,
-                command: "settings".to_owned()
-            }),
+            delete: Some(Action::unlabeled("delete".to_owned())),
+            open_settings: Some(Action::unlabeled("settings".to_owned())),
         }
     );
     let icons: Vec<Option<EntryIcon>> = entries[1..].iter().map(|e| e.icon.clone()).collect();
