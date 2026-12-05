@@ -7,17 +7,19 @@
 //! group that takes the search field's keys, the neighbour of a member,
 //! and which keys a group takes from the field.
 //!
-//! The tree is not changed for the keyboard; the walk reads it as the
-//! renderer draws it, and names every stop by the same path the renderer
-//! names its element by. The owner of the tree moves the selection and
-//! the focus with what it finds here.
+//! The kit's stop walk (`torchsnap_ui_kit::stops`) decides the stops, as
+//! the host's check refuses what that walk refuses; here they take the
+//! renderer's shape, with each markdown's links counted from its parsed
+//! document. Every stop is named by the same path the renderer names its
+//! element by. The owner of the tree moves the selection and the focus
+//! with what it finds here.
 
 use std::sync::Arc;
 
 use gpui::{Bounds, Pixels, SharedString};
 use torchsnap_markdown::{Block, Document, Inline};
 use torchsnap_ui_kit::Primitive;
-use torchsnap_ui_kit::path::{self, key_of};
+use torchsnap_ui_kit::stops::{Stop, Stops};
 use torchsnap_ui_kit::text;
 
 /// The parsed document of the markdown at a path, as the tree's owner
@@ -51,6 +53,8 @@ pub enum TabStop {
         path: SharedString,
         grid: bool,
         reading: bool,
+        /// The list or grid is marked to take the search field's keys.
+        active: bool,
     },
     /// A scrolling `div`, without members: the arrows scroll it.
     Scroller { path: SharedString },
@@ -63,13 +67,46 @@ pub enum TabStop {
 /// `documents` gives. While the tree shows an overlay, the overlay keeps
 /// the focus inside, so only its stops count.
 pub fn tab_stops<A>(tree: &Primitive<A>, root: &str, documents: Documents<'_>) -> Vec<TabStop> {
-    let mut walk = Walk {
-        stops: Vec::new(),
-        overlay: None,
-        documents,
-    };
-    walk.node(tree, &path::child(root, key_of(tree), 0).into(), None);
-    walk.overlay.unwrap_or(walk.stops)
+    tab_stops_of(&Stops::of(tree, root), documents)
+}
+
+/// The tab stops the kit's walk found, in the renderer's shape.
+pub fn tab_stops_of<A>(walked: &Stops<'_, A>, documents: Documents<'_>) -> Vec<TabStop> {
+    let mut stops = Vec::new();
+    for stop in walked.reachable() {
+        match stop {
+            Stop::Group(group) => stops.push(TabStop::Group {
+                path: group.path.clone().into(),
+                members: group
+                    .members
+                    .iter()
+                    .map(|member| member.path.clone().into())
+                    .collect(),
+                tabgroup: group.tabgroup,
+                active: group.active,
+                initial: group.initial.map(str::to_owned),
+            }),
+            Stop::Collection(collection) => stops.push(TabStop::Collection {
+                path: collection.path.clone().into(),
+                grid: collection.grid,
+                reading: collection.reading,
+                active: collection.active,
+            }),
+            Stop::Scroller { path } => stops.push(TabStop::Scroller {
+                path: path.clone().into(),
+            }),
+            Stop::Markdown { path, source } => {
+                let links =
+                    documents(path, source).map_or(0, |document| count_links(&document.blocks));
+                let path: SharedString = path.clone().into();
+                stops.extend((0..links).map(|index| TabStop::Link {
+                    path: path.clone(),
+                    index,
+                }));
+            }
+        }
+    }
+    stops
 }
 
 /// The path of what Ctrl+D and Ctrl+U scroll from the search field, as
@@ -78,45 +115,7 @@ pub fn tab_stops<A>(tree: &Primitive<A>, root: &str, documents: Documents<'_>) -
 /// have one of, or without one the first list of lines to read
 /// (`reading`), such as unwrapped code.
 pub fn scroll_from_field<A>(tree: &Primitive<A>, root: &str) -> Option<SharedString> {
-    fn find<A>(
-        node: &Primitive<A>,
-        at: &str,
-        wanted: &dyn Fn(&Primitive<A>) -> bool,
-    ) -> Option<SharedString> {
-        if wanted(node) {
-            return Some(at.into());
-        }
-        let below = |child: &Primitive<A>, position: usize| {
-            find(child, &path::child(at, key_of(child), position), wanted)
-        };
-        match node {
-            Primitive::Div(props) => props
-                .children
-                .iter()
-                .enumerate()
-                .find_map(|(position, child)| below(child, position)),
-            Primitive::Actionable(props) => below(&props.child, 0),
-            Primitive::Tabgroup(props) => below(&props.child, 0),
-            Primitive::Overlay(props) => below(&props.child, 0),
-            Primitive::Animate(props) => below(&props.child, 0),
-            // The rows of a list or grid stand in an excerpt that moves, so a
-            // detail pane is never one of them.
-            _ => None,
-        }
-    }
-    let at = path::child(root, key_of(tree), 0);
-    find(
-        tree,
-        &at,
-        &|node| matches!(node, Primitive::Div(props) if props.scroll_from_field),
-    )
-    .or_else(|| {
-        find(
-            tree,
-            &at,
-            &|node| matches!(node, Primitive::VirtualList(props) if props.reading),
-        )
-    })
+    Stops::of(tree, root).scroll_from_field.map(Into::into)
 }
 
 /// The key path the host names the node at `path` by: the keys of its
@@ -131,15 +130,23 @@ pub fn key_path_of(path: &str, root: &str) -> String {
         .join("/")
 }
 
-/// The stop that takes the search field's keys: the first tabgroup marked
-/// `active`, or else the first tabgroup, list or grid in tree order. A
-/// lone actionable never does, so a button above a list leaves the
-/// field's arrows to the list, and neither does a list of lines to read,
-/// such as code, in which nobody chooses a line.
+/// The stop that takes the search field's keys: the first tabgroup, list
+/// or grid marked `active`, or else the first tabgroup, list or grid in
+/// tree order. A lone actionable never does, so a button above a list
+/// leaves the field's arrows to the list, and neither does a list of lines
+/// to read, such as code, in which nobody chooses a line.
 pub fn active_stop(stops: &[TabStop]) -> Option<usize> {
-    let marked = stops
-        .iter()
-        .position(|stop| matches!(stop, TabStop::Group { active: true, .. }));
+    let marked = stops.iter().position(|stop| {
+        matches!(
+            stop,
+            TabStop::Group { active: true, .. }
+                | TabStop::Collection {
+                    active: true,
+                    reading: false,
+                    ..
+                }
+        )
+    });
     marked.or_else(|| {
         stops.iter().position(|stop| {
             matches!(
@@ -148,99 +155,6 @@ pub fn active_stop(stops: &[TabStop]) -> Option<usize> {
             )
         })
     })
-}
-
-struct Walk<'d> {
-    stops: Vec<TabStop>,
-    /// The stops inside the overlay, once the walk met one.
-    overlay: Option<Vec<TabStop>>,
-    documents: Documents<'d>,
-}
-
-impl Walk<'_> {
-    /// Walks `node` at `path`; `group` holds the members of the tabgroup
-    /// the walk is in.
-    fn node<A>(
-        &mut self,
-        node: &Primitive<A>,
-        path: &SharedString,
-        mut group: Option<&mut Vec<SharedString>>,
-    ) {
-        match node {
-            Primitive::Actionable(_) => match group {
-                Some(members) => members.push(path.clone()),
-                None => self.stops.push(TabStop::Group {
-                    path: path.clone(),
-                    members: vec![path.clone()],
-                    tabgroup: false,
-                    active: false,
-                    initial: None,
-                }),
-            },
-            Primitive::Tabgroup(props) => {
-                // The stop goes in before the stops found inside the group,
-                // such as a link in it, which keeps tree order.
-                let at = self.stops.len();
-                let mut members = Vec::new();
-                self.only_child(&props.child, path, Some(&mut members));
-                self.stops.insert(
-                    at,
-                    TabStop::Group {
-                        path: path.clone(),
-                        members,
-                        tabgroup: true,
-                        active: props.active,
-                        initial: props.initial.clone(),
-                    },
-                );
-            }
-            Primitive::Div(props) => {
-                if props.overflow.scrolls() {
-                    self.stops.push(TabStop::Scroller { path: path.clone() });
-                }
-                for (position, child) in props.children.iter().enumerate() {
-                    let child_at = path::child(path, key_of(child), position).into();
-                    self.node(child, &child_at, group.as_deref_mut());
-                }
-            }
-            Primitive::VirtualList(props) => self.stops.push(TabStop::Collection {
-                path: path.clone(),
-                grid: false,
-                reading: props.reading,
-            }),
-            Primitive::VirtualGrid(_) => self.stops.push(TabStop::Collection {
-                path: path.clone(),
-                grid: true,
-                reading: false,
-            }),
-            Primitive::Markdown(props) => {
-                let links = (self.documents)(path, &props.source)
-                    .map_or(0, |document| count_links(&document.blocks));
-                self.stops.extend((0..links).map(|index| TabStop::Link {
-                    path: path.clone(),
-                    index,
-                }));
-            }
-            Primitive::Overlay(props) => {
-                // The overlay's stops are gathered on their own; the host
-                // check lets a tree have one overlay.
-                let outside = std::mem::take(&mut self.stops);
-                self.only_child(&props.child, path, None);
-                self.overlay = Some(std::mem::replace(&mut self.stops, outside));
-            }
-            Primitive::Animate(props) => self.only_child(&props.child, path, group),
-            Primitive::Text(_) | Primitive::Time(_) | Primitive::Icon(_) | Primitive::Image(_) => {}
-        }
-    }
-
-    fn only_child<A>(
-        &mut self,
-        child: &Primitive<A>,
-        path: &str,
-        group: Option<&mut Vec<SharedString>>,
-    ) {
-        self.node(child, &path::child(path, key_of(child), 0).into(), group);
-    }
 }
 
 /// The links of a markdown document, in the reading order its view gives

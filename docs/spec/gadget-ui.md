@@ -245,7 +245,7 @@ pub struct Style {
 | `time` | A point in time with a style (relative, date, date and time), which the host formats and keeps current with its clock; it takes the text props size, weight, family and colour |
 | `icon` | An icon, `sm` 16 px, `md` 20 px, `lg` 28 px or `xl` 36 px; an emoji takes 80 % of a `sm` or `md` side, 24 px at `lg` and the whole side at `xl` |
 | `image` | An image. While its picture is on its way, its box shows the placeholder fill, rounded, which pulses after the loading wait; a picture that does not come, such as one whose bytes the gadget never sent or that does not decode, keeps it, still, with the Heroicon `photo` in the muted text colour in its middle: two fifths of the box's height, 48 points at most, and only in a box at least 48 points wide and high. A picture `icon` does the same in its icon box, which is too small for the glyph |
-| `markdown` | Markdown with links; each link is a tab stop |
+| `markdown` | Markdown with links; each link is a tab stop, except inside an actionable and in a row or cell of a list or grid, where it is clicked only |
 | `virtual_list` | A virtual list, `VirtualList` (see below) |
 | `virtual_grid` | A virtual grid, `VirtualGrid` (see below) |
 | `actionable` | Makes its subtree one entry that can be selected and clicked, with a key, actions and an accessibility label |
@@ -265,11 +265,12 @@ pub struct Style {
   as the widest row it has drawn so far. With `reading` its rows are
   lines to read, such as code, not items to choose: the list is a stop of
   Tab but never the active stop, and Ctrl+D and Ctrl+U scroll it (see
-  "The search field").
+  "The search field"). With `active` a list takes the search field's keys
+  (see "Tab stops"); a list marked `reading` and `active` is refused.
 - A `virtual_grid` declares a minimum cell width and an aspect ratio. The host
   takes as many columns as cells of the minimum width fit, shares the
   width evenly between them and derives the cell height from the aspect
-  ratio.
+  ratio. It takes `active` as a list does.
 - Both scroll by whole rows (a grid by its rows), and a section header
   counts as a row. A wheel moves one row per line; a trackpad's motion
   adds up until it makes a row, so a slow swipe still scrolls and a fast
@@ -334,13 +335,25 @@ Moving the pointer over an actionable in a group selects it.
 
 ### Tab stops
 
-The tree is not changed for the keyboard. For each new tree the owner
-takes up, one walk (`stops::tab_stops`) collects the tab stops in tree
-order, naming each by the path the renderer names its element by, with
-one rule:
+The tree is not changed for the keyboard. One walk, the kit's
+`torchsnap_ui_kit::stops`, decides the tab stops in tree order, naming
+each by the path the renderer names its element by. The host's check
+refuses a tree with the first placement this walk refuses, and the
+renderer builds its stops and hands out its focus handles by what the
+walk yields, so a tree the host accepts behaves as the check read it.
+The walk has one rule for actionables:
 
 > When the walk meets an actionable, the actionable joins the stop of the
 > tabgroup the walk is in. Outside any tabgroup it gets a stop of its own.
+
+The walk goes down through `div`s, `animate`s, tabgroups and the overlay.
+An actionable's child and the rows, cells and placeholder of a list or
+grid are leaves: nothing there is a stop, and the renderer gives nothing
+there a focus handle. A markdown link in a leaf is opened with the
+pointer or by assistive technology, and Tab passes it. What only works as
+a stop is refused in a leaf: a tabgroup, a scrolling `div` (and so the
+`div` marked `scroll_from_field`), a list, a grid and an overlay; inside
+an actionable, an actionable too.
 
 A lone actionable and a tabgroup are the same kind of stop,
 `TabStop::Group`. Inside a stop the arrows move the selection between its
@@ -352,7 +365,7 @@ list:
   rows are no stops of their own;
 - a scrolling `div` is a stop without members, and while it has focus the
   arrows scroll it by a line and PageUp and PageDown by its height;
-- every markdown link is a stop.
+- every markdown link outside a leaf is a stop.
 
 While the tree shows an overlay, the walk returns only the overlay's
 stops.
@@ -376,16 +389,23 @@ Rules for `tabgroup`:
   where its members are: members in one column take up and down, members
   in one row take left and right, all others take all four arrows.
 - A tabgroup without actionables is refused.
-- A tabgroup inside a tabgroup is refused, and so is an actionable inside
-  an actionable, whose click would run both.
-- `active` marks the group that gets the search field's arrows. Without
-  it, the first group in tree order is active, a tabgroup, a list or a
-  grid; a list marked `reading` is never active.
+- A tabgroup holds actionables and the `div`s, `animate`s and markdown
+  around them. A tabgroup, a list, a grid or an overlay inside it is
+  refused: each keeps stops of its own, so the group would hold none of
+  what stands in it. An actionable inside an actionable is refused too,
+  as its click would run both.
+- A scrolling `div` as the tabgroup's child, directly or through
+  `animate`s, is refused: the `div` is a stop of its own and cannot be the
+  group's element too. A `div` around it makes the group's element, and
+  the scrolling `div` inside is the next stop.
+- `active` marks the stop that gets the search field's keys: a tabgroup,
+  a list or a grid, such as the second of two lists (the kit's `active`
+  marks one). Without a marked stop, the first tabgroup, list or grid in
+  tree order is active; a list marked `reading` is never active.
 - `initial` names the key of the member a group selects when it first
   appears and when the host starts its selection over, as after a query
   change. Without it, the first member is selected. A key that names no
-  member of the group is refused; the rows of a list or grid inside it
-  are no members.
+  member of the group is refused.
 
 ### Neighbours
 
@@ -418,7 +438,10 @@ they scroll holds more than it shows.
 
 ### Overlay
 
-An `overlay` sits on view level. One is open at a time. The host draws the
+An `overlay` sits on view level. One is open at a time. An overlay inside
+an actionable, a tabgroup, or a row or cell of a list or grid is refused:
+the stop walk does not take the overlay's stops from there, so nothing
+would keep Tab inside it. The host draws the
 scrim and the frame and keeps focus inside. The scrim darkens the
 launcher's whole card, search row and footer included, wherever the
 overlay sits in the tree, and the dialog stands centred on it. Escape

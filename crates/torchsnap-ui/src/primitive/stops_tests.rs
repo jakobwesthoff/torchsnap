@@ -62,6 +62,7 @@ fn list(key: &str) -> Tree {
         placeholder: text(""),
         scroll_x: false,
         reading: false,
+        active: false,
     })
 }
 
@@ -162,6 +163,7 @@ fn lists_scrolling_divs_and_markdown_links_are_stops_in_tree_order() {
                 path: "view/root/history".into(),
                 grid: false,
                 reading: false,
+                active: false,
             },
             TabStop::Scroller {
                 path: "view/root/detail".into(),
@@ -209,6 +211,48 @@ fn an_open_overlay_keeps_the_stops_to_itself() {
     assert!(matches!(&found[0], TabStop::Group { members, .. } if members.len() == 2));
 }
 
+/// The cases of the kit's `stops_cases.json`, which the host's check
+/// accepts or refuses against the same verdicts.
+fn shared_cases() -> Vec<serde_json::Value> {
+    let file: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../gadgets/ui-kit/src/stops_cases.json"
+    ))
+    .expect("the stop cases are JSON");
+    file["cases"]
+        .as_array()
+        .expect("the file holds a list of cases")
+        .clone()
+}
+
+/// A stop as the case file names it: by its path under `root` without the
+/// root, and a link by its markdown's path, " link " and its index.
+fn case_name(stop: &TabStop, root: &str) -> String {
+    let host = |path: &str| path.strip_prefix(root).unwrap_or(path).to_owned();
+    match stop {
+        TabStop::Group { path, .. }
+        | TabStop::Collection { path, .. }
+        | TabStop::Scroller { path } => host(path),
+        TabStop::Link { path, index } => format!("{} link {index}", host(path)),
+    }
+}
+
+#[test]
+fn every_accepted_shared_case_has_the_stops_its_file_names() {
+    for case in shared_cases() {
+        let Some(expected) = case.get("stops") else {
+            continue;
+        };
+        let name = case["name"].as_str().expect("a named case");
+        let tree: Tree = serde_json::from_value(case["tree"].clone())
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let found: Vec<String> = stops(&tree)
+            .iter()
+            .map(|stop| case_name(stop, "view"))
+            .collect();
+        assert_eq!(&serde_json::json!(found), expected, "{name}");
+    }
+}
+
 // =========================================================
 // The active stop
 // =========================================================
@@ -234,6 +278,46 @@ fn the_marked_tabgroup_is_active_and_else_the_first_group_or_list() {
         "a lone button does not take the field's keys"
     );
     assert_eq!(active_stop(&stops(&entry("settings"))), None);
+}
+
+#[test]
+fn a_list_or_grid_marked_active_is_the_active_stop() {
+    let marked = |grid: bool| {
+        let second = if grid {
+            let Primitive::VirtualList(props) = list("two") else {
+                unreachable!("`list` builds a list");
+            };
+            Tree::from(VirtualGridProps {
+                key: props.key,
+                label: props.label,
+                min_cell_width: 40.0,
+                aspect: 1.0,
+                section_height: None,
+                total: None,
+                offset: 0,
+                cells: props.rows,
+                sections: Vec::new(),
+                placeholder: props.placeholder,
+                active: true,
+            })
+        } else {
+            let Primitive::VirtualList(mut props) = list("two") else {
+                unreachable!("`list` builds a list");
+            };
+            props.active = true;
+            Primitive::VirtualList(props)
+        };
+        stops(&div(
+            None,
+            vec![
+                tabgroup("buttons", false, vec![entry("a")]),
+                list("one"),
+                second,
+            ],
+        ))
+    };
+    assert_eq!(active_stop(&marked(false)), Some(2), "the marked list");
+    assert_eq!(active_stop(&marked(true)), Some(2), "the marked grid");
 }
 
 /// A list keyed `key` of lines to read, such as unwrapped code.

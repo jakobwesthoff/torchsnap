@@ -3,8 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! A `markdown`: the owner's parsed document drawn by the markdown view,
-//! whose links the owner opens. The link that has the keyboard focus goes
-//! to the frame report.
+//! whose links the owner opens. Each link is a tab stop, except in a leaf
+//! and in a tree drawn without stops, where it is clicked only. The link
+//! that has the keyboard focus goes to the frame report.
 
 use std::rc::Rc;
 
@@ -34,7 +35,8 @@ pub(super) fn render<A: Clone + 'static>(
             // would run on it too.
             cx.stop_propagation();
         },
-    );
+    )
+    .link_stops(context.takes_stops());
     let view = match context.report.clone() {
         Some(report) => {
             let path = context.path.clone();

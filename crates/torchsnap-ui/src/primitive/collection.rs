@@ -509,8 +509,9 @@ impl<A: Clone + 'static> Collection<'_, A> {
                         if sent.is_none() {
                             item_context.state.selected = selected == Some(index);
                         }
-                        // The collection is the tab stop of its items.
-                        item_context.in_tabgroup = true;
+                        // The collection is the tab stop of its items,
+                        // which are leaves.
+                        item_context.leaf = true;
                         item_context.fills_cell = true;
                         let cell = draw(item, &item_context, owner, window, cx);
                         let frame = div().w(share).h_full();

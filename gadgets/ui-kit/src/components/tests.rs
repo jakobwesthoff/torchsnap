@@ -1295,3 +1295,42 @@ fn a_grid_holds_its_cells_and_the_cell_placeholder() {
     assert_eq!(props.placeholder, placeholder_cell());
     assert!(checks_clean(&tree));
 }
+
+// =========================================================
+// The active stop
+// =========================================================
+
+#[test]
+fn active_marks_a_list_a_grid_or_a_tabgroup_and_leaves_the_rest() {
+    let marked = |tree: Tree| match active(tree) {
+        Primitive::VirtualList(props) => props.active,
+        Primitive::VirtualGrid(props) => props.active,
+        Primitive::Tabgroup(props) => props.active,
+        other => panic!("not a stop: {other:?}"),
+    };
+    let rows: Vec<Tree> = Vec::new();
+    assert!(marked(list(
+        "rows",
+        line("Rows"),
+        EntrySize::Single,
+        rows.clone(),
+        Vec::new()
+    )));
+    assert!(marked(grid(
+        "cells",
+        line("Cells"),
+        40.0,
+        1.0,
+        rows,
+        Vec::new()
+    )));
+    let group = Primitive::from(crate::primitives::TabgroupProps {
+        key: "buttons".into(),
+        active: false,
+        initial: None,
+        child: spacer(),
+    });
+    assert!(marked(group));
+    let text = Tree::from(TextProps::default());
+    assert_eq!(active(text.clone()), text);
+}

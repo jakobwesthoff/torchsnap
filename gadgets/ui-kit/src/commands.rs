@@ -80,6 +80,7 @@ fn map<A, B, E>(
                 placeholder: map(&props.placeholder, convert, failed),
                 scroll_x: props.scroll_x,
                 reading: props.reading,
+                active: props.active,
             }))
         }
         Primitive::VirtualGrid(props) => {
@@ -95,6 +96,7 @@ fn map<A, B, E>(
                 cells: cells.into(),
                 sections: props.sections.clone(),
                 placeholder: map(&props.placeholder, convert, failed),
+                active: props.active,
             }))
         }
         Primitive::Tabgroup(props) => Primitive::Tabgroup(Box::new(TabgroupProps {

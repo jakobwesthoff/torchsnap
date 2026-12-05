@@ -482,6 +482,7 @@ fn list(_: &mut Window, _: &mut App) -> AnyElement {
         placeholder: placeholder_row(),
         scroll_x: false,
         reading: false,
+        active: false,
     });
     drawn(pane(200.0, list))
 }
@@ -529,6 +530,7 @@ fn grid(_: &mut Window, _: &mut App) -> AnyElement {
         cells,
         sections: Vec::new(),
         placeholder: placeholder_cell(),
+        active: false,
     });
     drawn(pane(160.0, grid))
 }

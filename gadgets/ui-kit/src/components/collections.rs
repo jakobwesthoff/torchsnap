@@ -4,7 +4,8 @@
 
 //! A list of entries and a grid of cells: the two collections a view
 //! scrolls through, with the stand-ins the host draws for the items it has
-//! not been sent yet.
+//! not been sent yet, and the mark that makes one of them take the search
+//! field's keys.
 //!
 //! A gadget passes every item, built or as a [`RowSource`] that builds the
 //! items of a range; the SDK cuts a long collection to the excerpt the host
@@ -42,7 +43,22 @@ pub fn list<A>(
         placeholder: placeholder_entry(size),
         scroll_x: false,
         reading: false,
+        active: false,
     })
+}
+
+/// `stop`, a list, a grid or a tabgroup, marked as the stop that takes the
+/// search field's keys, such as the second of two lists. Without a marked
+/// stop the first tabgroup, list or grid in tree order takes them. Any
+/// other primitive comes back as it is.
+pub fn active<A>(mut stop: Primitive<A>) -> Primitive<A> {
+    match &mut stop {
+        Primitive::VirtualList(props) => props.active = true,
+        Primitive::VirtualGrid(props) => props.active = true,
+        Primitive::Tabgroup(props) => props.active = true,
+        _ => {}
+    }
+    stop
 }
 
 /// `cells` under `key`, as many to a line as cells of `min_cell_width`
@@ -68,5 +84,6 @@ pub fn grid<A>(
         cells: cells.into(),
         sections,
         placeholder: placeholder_cell(),
+        active: false,
     })
 }

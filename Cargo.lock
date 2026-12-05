@@ -7956,6 +7956,7 @@ dependencies = [
  "image",
  "log",
  "resvg",
+ "serde_json",
  "simplecss",
  "smallvec",
  "tempfile",

@@ -109,6 +109,7 @@ pub struct MarkdownView {
     on_focus: Option<OpenLink>,
     label: Option<SharedString>,
     scroll: Option<ScrollHandle>,
+    link_stops: bool,
 }
 
 impl MarkdownView {
@@ -124,7 +125,17 @@ impl MarkdownView {
             on_focus: None,
             label: None,
             scroll: None,
+            link_stops: true,
         }
+    }
+
+    /// Whether Tab stops at the links, as it does by default. Without, a
+    /// link is opened by a click or by assistive technology only, such as
+    /// a link in a row of a list, whose list is the stop.
+    #[must_use]
+    pub fn link_stops(mut self, stops: bool) -> Self {
+        self.link_stops = stops;
+        self
     }
 
     /// Runs with the place and the target of the link that has focus, in
@@ -208,6 +219,7 @@ struct Build {
     on_open: OpenLink,
     on_focus: Option<OpenLink>,
     scroll: Option<ScrollHandle>,
+    link_stops: bool,
     /// Numbers every element that needs an id of its own, so that ids stay
     /// unique within one view.
     next: Cell<usize>,
@@ -312,7 +324,8 @@ impl Build {
     ///
     /// A link is clicked with the pointer through the text itself. For the
     /// keyboard each link also gets a focusable node, in reading order, that
-    /// opens it on Enter or Space. The node has no size in the layout and
+    /// opens it on Enter or Space and that Tab stops at unless the view
+    /// takes no link stops. The node has no size in the layout and
     /// takes the box of the link's text for assistive technology. The text
     /// shows which link has focus. `expose` makes a run of plain text a
     /// node of its own; a heading passes false as its own node already
@@ -420,7 +433,7 @@ impl Build {
                     .top_0()
                     .left_0()
                     .size_0()
-                    .track_focus(&handle.clone().tab_stop(true))
+                    .track_focus(&handle.clone().tab_stop(self.link_stops))
                     .focusable()
                     .on_a11y_action(gpui::AccessibleAction::Click, move |_, window, cx| {
                         on_action(first_link + index, &action_url, window, cx);
@@ -458,6 +471,7 @@ impl RenderOnce for MarkdownView {
             on_open: self.on_open,
             on_focus: self.on_focus,
             scroll: self.scroll,
+            link_stops: self.link_stops,
             next: Cell::new(0),
             next_link: Cell::new(0),
         };

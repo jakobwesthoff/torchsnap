@@ -15,11 +15,14 @@
 //! action whose command is over the payload cap or whose label is blank
 //! or no fit line; an image key that could not name an image; two lists
 //! or grids under the same key path, which the host could not tell apart
-//! when it asks for their excerpts; and what breaks a rule about the nodes
-//! around it: a tab group or an actionable inside one of its own kind, a
-//! tab group without an actionable or whose `initial` names none of its
-//! members, a spin around anything but an icon, a second overlay, a second
-//! `div` scrolled from the search field.
+//! when it asks for their excerpts; a spin around anything but an icon.
+//!
+//! Where a tab stop may stand is the kit's stop walk's to say
+//! (`torchsnap_ui_kit::stops`), which the renderer builds its stops from:
+//! the check refuses the first placement the walk refuses, such as a list
+//! inside a tabgroup, an overlay inside a row, a tabgroup without an
+//! actionable or a second overlay. A tabgroup's `initial` that names none
+//! of its members is a bad value.
 //!
 //! Some content is display only: a stats tree, an inline view's content and
 //! the placeholder of a list or grid. Nothing there runs a command or asks
@@ -33,6 +36,7 @@ use std::collections::HashSet;
 
 use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_ui_kit::primitives::ImageSource;
+use torchsnap_ui_kit::stops::{Placement, Stops};
 use torchsnap_ui_kit::text::Line;
 use torchsnap_ui_kit::tokens::Animation;
 use torchsnap_ui_kit::{Actions, InlineTree, MAX_INLINE_SCORE, Primitive, Report, path};
@@ -90,6 +94,7 @@ impl FromWire for Primitive<String> {
         };
         let node: Primitive<String> = decode(tree, root.name(), caps)?;
         Walk::new(caps).root(&node, display_only)?;
+        stop_placements(&node)?;
         Ok(node)
     }
 }
@@ -138,6 +143,7 @@ impl FromWire for InlineTree<String> {
         }
         actions(&inline.actions, at, caps)?;
         Walk::new(caps).root(&inline.content, true)?;
+        stop_placements(&inline.content)?;
         Ok(inline)
     }
 }
@@ -175,6 +181,22 @@ fn actions(actions: &Actions<String>, path: &str, caps: &Caps) -> Result<(), Ref
     Ok(())
 }
 
+/// The first placement the kit's stop walk refuses. It runs after the
+/// check's own walk, which has bounded the tree's depth and size.
+fn stop_placements(node: &Primitive<String>) -> Result<(), Refusal> {
+    let walked = Stops::of(node, "");
+    match walked.refusals.into_iter().next() {
+        None => Ok(()),
+        Some(misplaced) => {
+            let kind = match misplaced.placement {
+                Placement::UnknownInitial(_) => RefusalKind::BadValue,
+                _ => RefusalKind::MisplacedKind,
+            };
+            Err(refuse(kind, &misplaced.path, misplaced.placement))
+        }
+    }
+}
+
 /// A command stays within the payload cap.
 fn command(command: &str, path: &str, caps: &Caps) -> Result<(), Refusal> {
     if command.len() > caps.action_payload {
@@ -187,12 +209,9 @@ fn command(command: &str, path: &str, caps: &Caps) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// Where the walk stands: inside a tab group or an actionable, which may
-/// not hold one of their own kind, and whether the content is display only.
-#[derive(Debug, Clone, Copy, Default)]
+/// Where the walk stands: whether the content is display only.
+#[derive(Debug, Clone, Copy)]
 struct Within {
-    tabgroup: bool,
-    actionable: bool,
     display_only: bool,
 }
 
@@ -210,10 +229,6 @@ struct Walk<'a> {
     caps: &'a Caps,
     nodes: usize,
     images: usize,
-    /// Whether the walk met an overlay already.
-    overlay: bool,
-    /// Whether the walk met a `div` scrolled from the search field.
-    scroll_from_field: bool,
     /// The key paths of the lists and grids met so far.
     collections: HashSet<String>,
 }
@@ -224,17 +239,12 @@ impl<'a> Walk<'a> {
             caps,
             nodes: 0,
             images: 0,
-            overlay: false,
-            scroll_from_field: false,
             collections: HashSet::new(),
         }
     }
 
     fn root(&mut self, node: &Primitive<String>, display_only: bool) -> Result<(), Refusal> {
-        let within = Within {
-            display_only,
-            ..Within::default()
-        };
+        let within = Within { display_only };
         let place = Place {
             parent: "",
             keys: "",
@@ -291,16 +301,6 @@ impl<'a> Walk<'a> {
         };
         match node {
             Primitive::Div(div) => {
-                if div.scroll_from_field {
-                    if self.scroll_from_field {
-                        return Err(refuse(
-                            RefusalKind::MisplacedKind,
-                            &path,
-                            "a second div with scroll_from_field: the search field scrolls one",
-                        ));
-                    }
-                    self.scroll_from_field = true;
-                }
                 list(
                     div.children.len(),
                     self.caps.container_children,
@@ -326,69 +326,21 @@ impl<'a> Walk<'a> {
                     virtual_list.offset as usize,
                     within,
                 )?;
-                self.placeholder(&virtual_list.placeholder, &below, within)
+                self.placeholder(&virtual_list.placeholder, &below)
             }
             Primitive::VirtualGrid(grid) => {
                 self.collection(&keys, &path)?;
                 list(grid.cells.len(), self.caps.items, &path, "cells")?;
                 list(grid.sections.len(), self.caps.sections, &path, "sections")?;
                 self.children(grid.cells.built(), &below, grid.offset as usize, within)?;
-                self.placeholder(&grid.placeholder, &below, within)
+                self.placeholder(&grid.placeholder, &below)
             }
             Primitive::Actionable(actionable) => {
-                if within.actionable {
-                    return Err(refuse(
-                        RefusalKind::MisplacedKind,
-                        &path,
-                        "an actionable inside an actionable: a click would run both",
-                    ));
-                }
                 actions(&actionable.actions, &path, self.caps)?;
-                let within = Within {
-                    actionable: true,
-                    ..within
-                };
                 self.only_child(&actionable.child, &below, within)
             }
-            Primitive::Tabgroup(group) => {
-                if within.tabgroup {
-                    return Err(refuse(
-                        RefusalKind::MisplacedKind,
-                        &path,
-                        "a tabgroup inside a tabgroup",
-                    ));
-                }
-                if !holds_actionable(&group.child) {
-                    return Err(refuse(
-                        RefusalKind::MisplacedKind,
-                        &path,
-                        "a tabgroup holds no actionable",
-                    ));
-                }
-                if let Some(initial) = &group.initial
-                    && !holds_member(&group.child, initial)
-                {
-                    return Err(refuse(
-                        RefusalKind::BadValue,
-                        &path,
-                        format!("initial: {initial:?} names no member of the tabgroup"),
-                    ));
-                }
-                let within = Within {
-                    tabgroup: true,
-                    ..within
-                };
-                self.only_child(&group.child, &below, within)
-            }
+            Primitive::Tabgroup(group) => self.only_child(&group.child, &below, within),
             Primitive::Overlay(overlay) => {
-                if self.overlay {
-                    return Err(refuse(
-                        RefusalKind::MisplacedKind,
-                        &path,
-                        "a second overlay: one is open at a time",
-                    ));
-                }
-                self.overlay = true;
                 if let Some(dismiss) = &overlay.dismiss {
                     command(dismiss, &path, self.caps)?;
                 }
@@ -513,16 +465,8 @@ impl<'a> Walk<'a> {
 
     /// The placeholder of a list or grid is drawn for every row not sent,
     /// at paths no table of the host holds, so it is display only.
-    fn placeholder(
-        &mut self,
-        child: &Primitive<String>,
-        below: &Place<'_>,
-        within: Within,
-    ) -> Result<(), Refusal> {
-        let within = Within {
-            display_only: true,
-            ..within
-        };
+    fn placeholder(&mut self, child: &Primitive<String>, below: &Place<'_>) -> Result<(), Refusal> {
+        let within = Within { display_only: true };
         self.only_child(child, below, within)
     }
 }
@@ -556,46 +500,6 @@ fn list(length: usize, cap: usize, path: &str, what: &str) -> Result<(), Refusal
         ));
     }
     Ok(())
-}
-
-/// Whether an actionable stands anywhere below `node`.
-fn holds_actionable(node: &Primitive<String>) -> bool {
-    match node {
-        Primitive::Actionable(_) => true,
-        Primitive::Div(div) => div.children.iter().any(holds_actionable),
-        Primitive::VirtualList(virtual_list) => {
-            virtual_list.rows.built().iter().any(holds_actionable)
-        }
-        Primitive::VirtualGrid(grid) => grid.cells.built().iter().any(holds_actionable),
-        Primitive::Tabgroup(group) => holds_actionable(&group.child),
-        Primitive::Overlay(overlay) => holds_actionable(&overlay.child),
-        Primitive::Animate(animate) => holds_actionable(&animate.child),
-        Primitive::Text(_)
-        | Primitive::Time(_)
-        | Primitive::Icon(_)
-        | Primitive::Image(_)
-        | Primitive::Markdown(_) => false,
-    }
-}
-
-/// Whether a member of a tabgroup below `node` is keyed `key`: an
-/// actionable the renderer's walk joins to the group. The rows of a list or
-/// grid are a tab stop of their own, and an actionable holds no other.
-fn holds_member(node: &Primitive<String>, key: &str) -> bool {
-    match node {
-        Primitive::Actionable(actionable) => actionable.key == key,
-        Primitive::Div(div) => div.children.iter().any(|child| holds_member(child, key)),
-        Primitive::Animate(animate) => holds_member(&animate.child, key),
-        Primitive::VirtualList(_)
-        | Primitive::VirtualGrid(_)
-        | Primitive::Tabgroup(_)
-        | Primitive::Overlay(_)
-        | Primitive::Text(_)
-        | Primitive::Time(_)
-        | Primitive::Icon(_)
-        | Primitive::Image(_)
-        | Primitive::Markdown(_) => false,
-    }
 }
 
 #[cfg(test)]

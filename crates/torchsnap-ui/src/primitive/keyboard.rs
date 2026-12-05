@@ -20,6 +20,7 @@ use std::collections::{HashMap, HashSet};
 use gpui::SharedString;
 use torchsnap_ui_kit::Primitive;
 use torchsnap_ui_kit::path::{self, key_of};
+use torchsnap_ui_kit::stops::{Stop, Stops};
 
 use super::report::FrameReport;
 use super::stops::{
@@ -89,7 +90,7 @@ pub struct Keyboard {
     active: Option<usize>,
     groups: HashMap<String, Member>,
     rows: HashMap<String, Row>,
-    /// The key of each actionable of the tree on screen, by path.
+    /// The key of each member of the stops on screen, by path.
     keys: HashMap<SharedString, String>,
     collections: HashMap<SharedString, Collection>,
 }
@@ -113,16 +114,28 @@ impl Keyboard {
     /// changed what the view lists, starts on its first member instead, or
     /// on the tabgroup's `initial` one.
     pub fn settle<A>(&mut self, tree: &Primitive<A>, documents: Documents<'_>, reset: bool) {
-        self.stops = stops::tab_stops(tree, &self.root, documents);
+        let walked = Stops::of(tree, &self.root);
+        self.stops = stops::tab_stops_of(&walked, documents);
         self.active = active_stop(&self.stops);
         self.keys.clear();
         self.collections.clear();
-        index_tree(
-            tree,
-            &path::child(&self.root, key_of(tree), 0),
-            &mut self.keys,
-            &mut self.collections,
-        );
+        for stop in walked.reachable() {
+            match stop {
+                Stop::Group(group) => {
+                    for member in &group.members {
+                        self.keys
+                            .insert(member.path.clone().into(), member.key.to_owned());
+                    }
+                }
+                Stop::Collection(walked) => {
+                    self.collections.insert(
+                        walked.path.clone().into(),
+                        collection(walked.total, walked.offset, walked.items),
+                    );
+                }
+                Stop::Scroller { .. } | Stop::Markdown { .. } => {}
+            }
+        }
         let mut groups = HashMap::new();
         let mut rows = HashMap::new();
         for stop in &self.stops {
@@ -514,55 +527,6 @@ fn stop_path(stop: &TabStop) -> &str {
         | TabStop::Collection { path, .. }
         | TabStop::Scroller { path }
         | TabStop::Link { path, .. } => path,
-    }
-}
-
-/// Records the key of every actionable outside a list or grid by its path,
-/// and every list and grid with the keys of the rows the tree holds.
-fn index_tree<A>(
-    node: &Primitive<A>,
-    at: &str,
-    keys: &mut HashMap<SharedString, String>,
-    collections: &mut HashMap<SharedString, Collection>,
-) {
-    if let Primitive::Actionable(props) = node {
-        keys.insert(at.into(), props.key.clone());
-    }
-    let mut below = |child: &Primitive<A>, position: usize| {
-        index_tree(
-            child,
-            &path::child(at, key_of(child), position),
-            keys,
-            collections,
-        );
-    };
-    match node {
-        Primitive::Actionable(props) => below(&props.child, 0),
-        Primitive::Div(props) => {
-            for (position, child) in props.children.iter().enumerate() {
-                below(child, position);
-            }
-        }
-        Primitive::Tabgroup(props) => below(&props.child, 0),
-        Primitive::Overlay(props) => below(&props.child, 0),
-        Primitive::Animate(props) => below(&props.child, 0),
-        Primitive::VirtualList(props) => {
-            collections.insert(
-                at.into(),
-                collection(props.total, props.offset, props.rows.built()),
-            );
-        }
-        Primitive::VirtualGrid(props) => {
-            collections.insert(
-                at.into(),
-                collection(props.total, props.offset, props.cells.built()),
-            );
-        }
-        Primitive::Text(_)
-        | Primitive::Time(_)
-        | Primitive::Icon(_)
-        | Primitive::Image(_)
-        | Primitive::Markdown(_) => {}
     }
 }
 

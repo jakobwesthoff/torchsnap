@@ -566,6 +566,7 @@ fn disabled_wins_over_focused_and_selected() {
         spin: None,
         selected_item: false,
         in_tabgroup: false,
+        leaf: false,
         fills_cell: false,
         stop_focus: None,
         stops: true,
@@ -868,6 +869,7 @@ fn long_list() -> Primitive<String> {
         placeholder,
         scroll_x: false,
         reading: false,
+        active: false,
     });
     let pane = Sizing {
         size: Dimensions {
@@ -924,6 +926,7 @@ fn grid_of_filled_cells() -> Primitive<String> {
         cells,
         sections: Vec::new(),
         placeholder: keyed("placeholder", width(10.0), Overflow::default(), Vec::new()),
+        active: false,
     });
     let pane = Sizing {
         size: Dimensions {
@@ -1305,6 +1308,160 @@ fn a_tree_drawn_without_stops_takes_no_focus_handle(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_links_of_a_tree_drawn_without_stops_are_no_tab_stops(cx: &mut TestAppContext) {
+    let markdown = Primitive::from(MarkdownProps {
+        source: torchsnap_ui_kit::text::Block::sanitized("[docs](https://example.com)"),
+    });
+    let tree = keyed("note", width(200.0), Overflow::default(), vec![markdown]);
+    let report = report::FrameReport::default();
+    let filled = report.clone();
+    let (_, cx) = probe(cx, move || {
+        let owner = Rc::new(TestHost::default()) as Rc<dyn TreeOwner<String>>;
+        TreeElement::new("test", Rc::new(tree.clone()), owner)
+            .no_stops()
+            .report_to(filled.clone())
+            .into_any_element()
+    });
+    settle(cx);
+    assert!(cx.debug_bounds("note").is_some(), "the tree is drawn");
+    assert_eq!(tab_order(&report, cx), Vec::<String>::new());
+}
+
+// =========================================================
+// Tab stops: the cases the host's check and the kit's walk share
+// =========================================================
+
+/// The cases of the kit's `stops_cases.json`, whose verdicts the host's
+/// check and the kit's walk are tested against too.
+fn shared_cases() -> Vec<(String, serde_json::Value)> {
+    let file: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../gadgets/ui-kit/src/stops_cases.json"
+    ))
+    .expect("the stop cases are JSON");
+    file["cases"]
+        .as_array()
+        .expect("the file holds a list of cases")
+        .iter()
+        .map(|case| {
+            let name = case["name"].as_str().expect("a named case").to_owned();
+            (name, case.clone())
+        })
+        .collect()
+}
+
+fn case_tree(name: &str, case: &serde_json::Value) -> Primitive<String> {
+    serde_json::from_value(case["tree"].clone()).unwrap_or_else(|error| panic!("{name}: {error}"))
+}
+
+/// A path of the tree drawn under "test" as the case file names it.
+fn host_name(path: &str) -> String {
+    path.strip_prefix("test").unwrap_or(path).to_owned()
+}
+
+/// The stops GPUI's Tab visits from the first, once round, as the case
+/// file names them: Tab is the window's `focus_next`, which the launcher
+/// binds it to.
+fn tab_order(report: &report::FrameReport, cx: &mut VisualTestContext) -> Vec<String> {
+    let mut order = Vec::new();
+    for _ in 0..16 {
+        cx.update(|window, cx| window.focus_next(cx));
+        settle(cx);
+        let Some(stop) = cx.update(|window, _| report.focused_stop(window)) else {
+            break;
+        };
+        let name = match stop {
+            report::FocusedStop::Stop(path) => host_name(&path),
+            report::FocusedStop::Link { path, index } => {
+                format!("{} link {index}", host_name(&path))
+            }
+        };
+        if order.first() == Some(&name) {
+            break;
+        }
+        order.push(name);
+    }
+    order
+}
+
+/// Whether the case's tree holds an overlay. Under one, the launcher's
+/// focus trap keeps Tab inside, which the window of a test does not have.
+fn shows_overlay(case: &serde_json::Value) -> bool {
+    case["tree"].to_string().contains("\"overlay\"")
+}
+
+#[gpui::test]
+fn tab_visits_the_stops_of_every_accepted_shared_case_in_the_walk_s_order(cx: &mut TestAppContext) {
+    let mut wrong = Vec::new();
+    for (name, case) in shared_cases() {
+        let Some(expected) = case.get("stops") else {
+            continue;
+        };
+        if shows_overlay(&case) {
+            continue;
+        }
+        let (report, cx) = draw_reporting(cx, Rc::default(), case_tree(&name, &case));
+        let order = serde_json::json!(tab_order(&report, cx));
+        if &order != expected {
+            wrong.push(format!("{name}: {order}"));
+        }
+    }
+    assert_eq!(wrong, Vec::<String>::new());
+}
+
+#[gpui::test]
+fn every_stop_of_the_walk_and_no_other_node_takes_a_focus_handle(cx: &mut TestAppContext) {
+    let mut wrong = Vec::new();
+    for (name, case) in shared_cases() {
+        if shows_overlay(&case) {
+            continue;
+        }
+        let tree = case_tree(&name, &case);
+        let mut walked: Vec<String> = stops::tab_stops(&tree, "test", &|_, source| {
+            Some(Arc::new(torchsnap_markdown::parse(source)))
+        })
+        .iter()
+        .filter_map(|stop| match stop {
+            stops::TabStop::Link { .. } => None,
+            stops::TabStop::Group { path, .. }
+            | stops::TabStop::Collection { path, .. }
+            | stops::TabStop::Scroller { path } => Some(host_name(path)),
+        })
+        .collect();
+        walked.sort();
+        let (report, _) = draw_reporting(cx, Rc::default(), tree);
+        let mut handles: Vec<String> = report
+            .stop_paths()
+            .iter()
+            .map(|path| host_name(path))
+            .collect();
+        handles.sort();
+        if handles != walked {
+            wrong.push(format!("{name}: {handles:?}, the walk {walked:?}"));
+        }
+    }
+    assert_eq!(wrong, Vec::<String>::new());
+}
+
+#[gpui::test]
+fn tab_leaves_a_list_whose_row_holds_a_tabgroup_a_scroller_and_a_link(cx: &mut TestAppContext) {
+    let (name, case) = shared_cases()
+        .into_iter()
+        .find(|(name, _)| name == "a row with a tabgroup, a scroller and a link")
+        .expect("the case is in the file");
+    let (report, cx) = draw_reporting(cx, Rc::default(), case_tree(&name, &case));
+    assert!(cx.debug_bounds("pane").is_some(), "the row is drawn");
+    let list = report.focus("test/r/p/rows").expect("the list is a stop");
+    cx.update(|window, cx| list.focus(window, cx));
+    settle(cx);
+    cx.update(|window, cx| window.focus_next(cx));
+    settle(cx);
+    assert_eq!(
+        cx.update(|window, _| report.focused_stop(window)),
+        Some(report::FocusedStop::Stop("test/r/done".into()))
+    );
+}
+
+#[gpui::test]
 fn a_click_into_a_tree_drawn_without_stops_leaves_the_focus_where_it_was(cx: &mut TestAppContext) {
     let field = cx.update(|cx| cx.focus_handle());
     let host = Rc::new(TestHost::default());
@@ -1427,6 +1584,7 @@ fn the_row_selected_by_index_draws_selected(cx: &mut TestAppContext) {
         placeholder: keyed("placeholder", width(10.0), Overflow::default(), Vec::new()),
         scroll_x: false,
         reading: false,
+        active: false,
     });
     let pane = Sizing {
         size: Dimensions {
@@ -1578,6 +1736,7 @@ fn wide_list(scroll_x: bool) -> Primitive<String> {
         placeholder: keyed("placeholder", width(10.0), Overflow::default(), Vec::new()),
         scroll_x,
         reading: false,
+        active: false,
     });
     let pane = Sizing {
         size: Dimensions {
@@ -1711,6 +1870,7 @@ fn rows_in_pane(
         placeholder: keyed("placeholder", width(10.0), Overflow::default(), Vec::new()),
         scroll_x: false,
         reading: false,
+        active: false,
     });
     let pane = Sizing {
         size: Dimensions {
@@ -1940,6 +2100,7 @@ fn grid_of_cells(total: u32) -> Primitive<String> {
         cells,
         sections: Vec::new(),
         placeholder: keyed("placeholder", width(10.0), Overflow::default(), Vec::new()),
+        active: false,
     });
     let pane = Sizing {
         size: Dimensions {
@@ -2252,6 +2413,7 @@ fn a_selected_row_the_list_has_not_been_sent_draws_its_placeholder_selected(
         placeholder,
         scroll_x: false,
         reading: false,
+        active: false,
     });
     let pane = Sizing {
         size: Dimensions {

@@ -158,6 +158,12 @@ impl FrameReport {
         self.laid_out(path.into(), bounds);
     }
 
+    /// The paths of every stop that took a focus handle in the last frame.
+    #[cfg(test)]
+    pub(super) fn stop_paths(&self) -> Vec<SharedString> {
+        self.0.borrow().focus.keys().cloned().collect()
+    }
+
     // The renderer's side.
 
     pub(super) fn start_frame(&self) {

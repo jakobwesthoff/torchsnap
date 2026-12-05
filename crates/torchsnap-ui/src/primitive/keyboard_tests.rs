@@ -66,6 +66,7 @@ fn list(key: &str, total: u32, offset: u32, keys: &[&str]) -> Tree {
         placeholder: text(""),
         scroll_x: false,
         reading: false,
+        active: false,
     })
 }
 
@@ -119,6 +120,34 @@ fn a_new_keyboard_selects_the_first_member_of_every_stop() {
         (Some("r0"), "root/rows")
     );
     assert_eq!(row.path.as_ref(), "view/root/rows/r0");
+}
+
+#[test]
+fn a_second_list_marked_active_takes_the_field_s_keys_on_its_own_rows() {
+    let Primitive::VirtualList(mut second) = list("second", 10, 0, &["s0", "s1"]) else {
+        unreachable!("`list` builds a list");
+    };
+    second.active = true;
+    let tree = div(
+        Some("root"),
+        vec![
+            list("first", 10, 0, &["f0", "f1"]),
+            Primitive::VirtualList(second),
+        ],
+    );
+    let mut keyboard = settled(&tree);
+    assert_eq!(keyboard.active(), Some(1));
+    let report = FrameReport::default();
+    report.record_collection(
+        "view/root/second",
+        CollectionFrame {
+            columns: 1,
+            visible: 0..2,
+        },
+    );
+    assert!(keyboard.move_in(1, Arrow::Down, &report));
+    assert_eq!(key_of_current(&keyboard, 1).as_deref(), Some("s1"));
+    assert_eq!(key_of_current(&keyboard, 0).as_deref(), Some("f0"));
 }
 
 #[test]
@@ -296,6 +325,7 @@ fn a_grid_walks_its_cells_by_its_columns() {
         cells: keys.iter().map(|key| entry(key)).collect(),
         sections: Vec::new(),
         placeholder: text(""),
+        active: false,
     });
     let mut keyboard = settled(&grid);
     let report = FrameReport::default();

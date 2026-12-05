@@ -1,0 +1,516 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The keyboard's structure of a tree, decided in one place: which nodes
+//! are tab stops and in what order, which actionables a tabgroup holds,
+//! which `div` the search field scrolls, and which placements the keyboard
+//! cannot serve. The host's check refuses a tree with what this walk
+//! refuses, and the renderer builds its stops and hands out focus handles
+//! by what it yields, so the two cannot disagree about a tree
+//! (`docs/spec/gadget-ui.md`, "Tab stops").
+//!
+//! The walk goes down through `div`s, `animate`s, tabgroups and the
+//! overlay. An actionable's child and the rows, cells and placeholder of a
+//! list or grid are leaves: what stands there belongs to the actionable or
+//! the collection, and nothing in a leaf is a stop. The walk still looks
+//! into leaves, to refuse what only works as a stop there.
+//!
+//! Paths are the kit's ([`crate::path`]) below `root`, the start the
+//! caller names: the empty start for the host, the renderer's root segment
+//! for the renderer.
+
+use std::fmt;
+
+use crate::path::{self, key_of};
+use crate::{Primitive, text};
+
+// =========================================================
+// What the walk yields
+// =========================================================
+
+/// The stops of a tree, what the search field scrolls, and the placements
+/// the keyboard cannot serve.
+#[derive(Debug)]
+pub struct Stops<'t, A> {
+    /// The stops outside the overlay, in tree order.
+    pub stops: Vec<Stop<'t, A>>,
+    /// The stops inside the overlay, when the tree shows one.
+    pub overlay: Option<Vec<Stop<'t, A>>>,
+    /// The path of what Ctrl+D and Ctrl+U scroll from the search field: the
+    /// `div` marked `scroll_from_field`, else the first list marked
+    /// `reading`.
+    pub scroll_from_field: Option<String>,
+    /// The placements the keyboard cannot serve, in the order the walk
+    /// met them; a tabgroup's own come after those inside it. A checked
+    /// tree has none.
+    pub refusals: Vec<Misplaced>,
+}
+
+/// One tab stop.
+#[derive(Debug)]
+pub enum Stop<'t, A> {
+    /// A tabgroup, or a lone actionable outside one.
+    Group(Group<'t>),
+    /// A virtual list or grid, whose members are its rows or cells.
+    Collection(Collection<'t, A>),
+    /// A scrolling `div`, which the arrows scroll.
+    Scroller { path: String },
+    /// A markdown whose every link is a stop. The kit parses no markdown,
+    /// so the renderer counts the links.
+    Markdown {
+        path: String,
+        source: &'t text::Block,
+    },
+}
+
+/// A tabgroup or a lone actionable.
+#[derive(Debug)]
+pub struct Group<'t> {
+    pub path: String,
+    /// The actionables, in tree order; a lone actionable is its own one.
+    pub members: Vec<Member<'t>>,
+    /// Whether the stop is a tabgroup rather than a lone actionable.
+    pub tabgroup: bool,
+    /// The tabgroup is marked to take the search field's keys.
+    pub active: bool,
+    /// The key of the member the tabgroup starts on.
+    pub initial: Option<&'t str>,
+}
+
+/// An actionable that is a member of a group.
+#[derive(Debug)]
+pub struct Member<'t> {
+    pub path: String,
+    pub key: &'t str,
+}
+
+/// A virtual list or grid with what the keyboard needs of its excerpt.
+#[derive(Debug)]
+pub struct Collection<'t, A> {
+    pub path: String,
+    pub grid: bool,
+    /// A list of lines to read, such as code, which is never the active
+    /// stop.
+    pub reading: bool,
+    /// The list or grid is marked to take the search field's keys.
+    pub active: bool,
+    pub total: Option<u32>,
+    /// The index in the whole collection of the first of `items`.
+    pub offset: u32,
+    /// The rows or cells the tree holds.
+    pub items: &'t [Primitive<A>],
+}
+
+impl<A> Stop<'_, A> {
+    pub fn path(&self) -> &str {
+        match self {
+            Stop::Group(group) => &group.path,
+            Stop::Collection(collection) => &collection.path,
+            Stop::Scroller { path } | Stop::Markdown { path, .. } => path,
+        }
+    }
+}
+
+impl<'t, A> Stops<'t, A> {
+    /// Walks `tree`, its root a child of `root`.
+    pub fn of(tree: &'t Primitive<A>, root: &str) -> Self {
+        let mut walk = Walk {
+            stops: Vec::new(),
+            overlay: None,
+            overlays: 0,
+            marked: None,
+            first_reading: None,
+            refusals: Vec::new(),
+        };
+        let at = path::child(root, key_of(tree), 0);
+        walk.node(tree, at, &mut Within::Free, false);
+        Stops {
+            stops: walk.stops,
+            overlay: walk.overlay,
+            scroll_from_field: walk.marked.or(walk.first_reading),
+            refusals: walk.refusals,
+        }
+    }
+
+    /// The stops Tab moves between: while the tree shows an overlay, which
+    /// keeps the focus inside, only the overlay's.
+    pub fn reachable(&self) -> &[Stop<'t, A>] {
+        self.overlay.as_deref().unwrap_or(&self.stops)
+    }
+}
+
+// =========================================================
+// Refusals
+// =========================================================
+
+/// A placement the keyboard cannot serve, at the node's path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Misplaced {
+    pub path: String,
+    pub placement: Placement,
+}
+
+/// What is wrong with where a node stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Placement {
+    /// A list, grid, overlay or tabgroup inside a tabgroup: each keeps
+    /// stops of its own, so the group would not hold what stands in it.
+    InTabgroup(Kind),
+    /// A scrolling `div` as the element a tabgroup draws as: the `div` is
+    /// a stop of its own and cannot be the group's too.
+    ScrollingGroupChild,
+    /// What only works as a stop, inside a leaf the walk does not take
+    /// stops from; and an actionable inside an actionable.
+    InLeaf { kind: Kind, leaf: Leaf },
+    /// A tabgroup without a member.
+    EmptyTabgroup,
+    /// A tabgroup's `initial` names none of its members.
+    UnknownInitial(String),
+    /// A second overlay: one is open at a time.
+    SecondOverlay,
+    /// A second `div` marked `scroll_from_field`.
+    SecondScrollFromField,
+}
+
+/// A kind of node a placement rule names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Actionable,
+    Tabgroup,
+    List,
+    Grid,
+    Overlay,
+    ScrollingDiv,
+}
+
+/// A leaf of the walk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Leaf {
+    /// The child of an actionable.
+    Actionable,
+    /// A row or cell of a list or grid, or its placeholder.
+    Item,
+}
+
+impl fmt::Display for Kind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Kind::Actionable => "an actionable",
+            Kind::Tabgroup => "a tabgroup",
+            Kind::List => "a virtual list",
+            Kind::Grid => "a virtual grid",
+            Kind::Overlay => "an overlay",
+            Kind::ScrollingDiv => "a scrolling div",
+        })
+    }
+}
+
+impl fmt::Display for Placement {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Placement::InTabgroup(Kind::Tabgroup) => f.write_str("a tabgroup inside a tabgroup"),
+            Placement::InTabgroup(kind) => write!(
+                f,
+                "{kind} inside a tabgroup: it keeps stops of its own, so the group would not hold what stands in it"
+            ),
+            Placement::ScrollingGroupChild => f.write_str(
+                "a scrolling div as a tabgroup's child: the div is a stop of its own, so the group takes a div around it",
+            ),
+            Placement::InLeaf {
+                kind: Kind::Actionable,
+                leaf: Leaf::Actionable,
+            } => f.write_str("an actionable inside an actionable: a click would run both"),
+            Placement::InLeaf {
+                kind,
+                leaf: Leaf::Actionable,
+            } => write!(
+                f,
+                "{kind} inside an actionable: the keyboard takes no stop from inside an actionable"
+            ),
+            Placement::InLeaf {
+                kind,
+                leaf: Leaf::Item,
+            } => write!(
+                f,
+                "{kind} in a row or cell of a list or grid: the keyboard takes no stop from inside a row"
+            ),
+            Placement::EmptyTabgroup => f.write_str("a tabgroup holds no actionable"),
+            Placement::UnknownInitial(initial) => {
+                write!(f, "initial: {initial:?} names no member of the tabgroup")
+            }
+            Placement::SecondOverlay => f.write_str("a second overlay: one is open at a time"),
+            Placement::SecondScrollFromField => {
+                f.write_str("a second div with scroll_from_field: the search field scrolls one")
+            }
+        }
+    }
+}
+
+// =========================================================
+// The walk
+// =========================================================
+
+/// Where the walk stands.
+enum Within<'m, 't> {
+    /// Outside every tabgroup and leaf: an actionable is a stop of its own.
+    Free,
+    /// Inside a tabgroup, whose members the walk gathers.
+    Group(&'m mut Vec<Member<'t>>),
+    /// Inside a leaf: nothing is a stop.
+    Leaf(Leaf),
+}
+
+struct Walk<'t, A> {
+    stops: Vec<Stop<'t, A>>,
+    overlay: Option<Vec<Stop<'t, A>>>,
+    /// The overlays met so far.
+    overlays: usize,
+    /// The first `div` marked `scroll_from_field`.
+    marked: Option<String>,
+    /// The first list marked `reading`, which the field scrolls without a
+    /// marked `div`.
+    first_reading: Option<String>,
+    refusals: Vec<Misplaced>,
+}
+
+impl<'t, A> Walk<'t, A> {
+    fn refuse(&mut self, path: &str, placement: Placement) {
+        self.refusals.push(Misplaced {
+            path: path.to_owned(),
+            placement,
+        });
+    }
+
+    /// Walks `node` at `path`. `group_child` is set on the node a tabgroup
+    /// draws as, through `animate`s: its element is the group's stop.
+    fn node(
+        &mut self,
+        node: &'t Primitive<A>,
+        path: String,
+        within: &mut Within<'_, 't>,
+        group_child: bool,
+    ) {
+        // What only works as a stop is refused in a leaf; the walk goes on
+        // below it to find the rest.
+        if let Within::Leaf(leaf) = *within
+            && let Some(kind) = stop_kind(node)
+            && !(kind == Kind::Actionable && leaf == Leaf::Item)
+        {
+            self.refuse(&path, Placement::InLeaf { kind, leaf });
+        }
+        match node {
+            Primitive::Actionable(props) => {
+                match within {
+                    Within::Free => self.stops.push(Stop::Group(Group {
+                        members: vec![Member {
+                            path: path.clone(),
+                            key: &props.key,
+                        }],
+                        path: path.clone(),
+                        tabgroup: false,
+                        active: false,
+                        initial: None,
+                    })),
+                    Within::Group(members) => members.push(Member {
+                        path: path.clone(),
+                        key: &props.key,
+                    }),
+                    Within::Leaf(_) => {}
+                }
+                self.only_child(
+                    &props.child,
+                    &path,
+                    &mut Within::Leaf(Leaf::Actionable),
+                    false,
+                );
+            }
+            Primitive::Tabgroup(props) => match within {
+                Within::Free => self.tabgroup(props, path),
+                Within::Group(_) => {
+                    self.refuse(&path, Placement::InTabgroup(Kind::Tabgroup));
+                    self.only_child(&props.child, &path, within, false);
+                }
+                Within::Leaf(_) => self.only_child(&props.child, &path, within, false),
+            },
+            Primitive::Div(props) => {
+                let scrolls = props.overflow.scrolls();
+                if !matches!(within, Within::Leaf(_)) {
+                    if scrolls {
+                        if group_child {
+                            self.refuse(&path, Placement::ScrollingGroupChild);
+                        }
+                        self.stops.push(Stop::Scroller { path: path.clone() });
+                    }
+                    if props.scroll_from_field {
+                        if self.marked.is_some() {
+                            self.refuse(&path, Placement::SecondScrollFromField);
+                        } else {
+                            self.marked = Some(path.clone());
+                        }
+                    }
+                }
+                for (position, child) in props.children.iter().enumerate() {
+                    let at = path::child(&path, key_of(child), position);
+                    self.node(child, at, within, false);
+                }
+            }
+            Primitive::VirtualList(props) => {
+                if props.reading
+                    && self.first_reading.is_none()
+                    && !matches!(within, Within::Leaf(_))
+                {
+                    self.first_reading = Some(path.clone());
+                }
+                let collection = Collection {
+                    path: path.clone(),
+                    grid: false,
+                    reading: props.reading,
+                    active: props.active,
+                    total: props.total,
+                    offset: props.offset,
+                    items: props.rows.built(),
+                };
+                self.collection(collection, &props.placeholder, within, Kind::List);
+            }
+            Primitive::VirtualGrid(props) => {
+                let collection = Collection {
+                    path: path.clone(),
+                    grid: true,
+                    reading: false,
+                    active: props.active,
+                    total: props.total,
+                    offset: props.offset,
+                    items: props.cells.built(),
+                };
+                self.collection(collection, &props.placeholder, within, Kind::Grid);
+            }
+            Primitive::Overlay(props) => {
+                self.overlays += 1;
+                if self.overlays > 1 {
+                    self.refuse(&path, Placement::SecondOverlay);
+                }
+                match within {
+                    Within::Group(_) => self.refuse(&path, Placement::InTabgroup(Kind::Overlay)),
+                    Within::Leaf(_) => {
+                        self.only_child(&props.child, &path, within, false);
+                        return;
+                    }
+                    Within::Free => {}
+                }
+                if self.overlays > 1 {
+                    self.only_child(&props.child, &path, &mut Within::Free, false);
+                    return;
+                }
+                // The overlay's stops are gathered on their own: Tab stays
+                // inside while it shows.
+                let outside = std::mem::take(&mut self.stops);
+                self.only_child(&props.child, &path, &mut Within::Free, false);
+                self.overlay = Some(std::mem::replace(&mut self.stops, outside));
+            }
+            Primitive::Animate(props) => self.only_child(&props.child, &path, within, group_child),
+            Primitive::Markdown(props) => {
+                if !matches!(within, Within::Leaf(_)) {
+                    self.stops.push(Stop::Markdown {
+                        path,
+                        source: &props.source,
+                    });
+                }
+            }
+            Primitive::Text(_) | Primitive::Time(_) | Primitive::Icon(_) | Primitive::Image(_) => {}
+        }
+    }
+
+    fn only_child(
+        &mut self,
+        child: &'t Primitive<A>,
+        path: &str,
+        within: &mut Within<'_, 't>,
+        group_child: bool,
+    ) {
+        self.node(
+            child,
+            path::child(path, key_of(child), 0),
+            within,
+            group_child,
+        );
+    }
+
+    /// A tabgroup outside every other: one stop for the actionables below
+    /// it, which goes in before the stops found inside it, such as a link,
+    /// to keep tree order.
+    fn tabgroup(
+        &mut self,
+        props: &'t crate::primitives::TabgroupProps<Primitive<A>>,
+        path: String,
+    ) {
+        let at = self.stops.len();
+        let mut members = Vec::new();
+        self.only_child(&props.child, &path, &mut Within::Group(&mut members), true);
+        if members.is_empty() {
+            self.refuse(&path, Placement::EmptyTabgroup);
+        } else if let Some(initial) = &props.initial
+            && !members.iter().any(|member| member.key == initial)
+        {
+            self.refuse(&path, Placement::UnknownInitial(initial.clone()));
+        }
+        self.stops.insert(
+            at,
+            Stop::Group(Group {
+                path,
+                members,
+                tabgroup: true,
+                active: props.active,
+                initial: props.initial.as_deref(),
+            }),
+        );
+    }
+
+    /// A list or grid: a stop of its own, whose rows, cells and placeholder
+    /// are leaves. A row takes its index in the whole collection as its
+    /// position, as the renderer names it.
+    fn collection(
+        &mut self,
+        collection: Collection<'t, A>,
+        placeholder: &'t Primitive<A>,
+        within: &mut Within<'_, 't>,
+        kind: Kind,
+    ) {
+        if let Within::Group(_) = within {
+            self.refuse(&collection.path, Placement::InTabgroup(kind));
+        }
+        let path = collection.path.clone();
+        let (items, offset) = (collection.items, collection.offset as usize);
+        if !matches!(within, Within::Leaf(_)) {
+            self.stops.push(Stop::Collection(collection));
+        }
+        let mut leaf = match within {
+            Within::Leaf(leaf) => Within::Leaf(*leaf),
+            _ => Within::Leaf(Leaf::Item),
+        };
+        for (index, item) in items.iter().enumerate() {
+            let at = path::child(&path, key_of(item), offset + index);
+            self.node(item, at, &mut leaf, false);
+        }
+        self.only_child(placeholder, &path, &mut leaf, false);
+    }
+}
+
+/// The kind of `node` when it only works as a stop, or is an actionable.
+fn stop_kind<A>(node: &Primitive<A>) -> Option<Kind> {
+    match node {
+        Primitive::Actionable(_) => Some(Kind::Actionable),
+        Primitive::Tabgroup(_) => Some(Kind::Tabgroup),
+        Primitive::VirtualList(_) => Some(Kind::List),
+        Primitive::VirtualGrid(_) => Some(Kind::Grid),
+        Primitive::Overlay(_) => Some(Kind::Overlay),
+        Primitive::Div(props) if props.overflow.scrolls() || props.scroll_from_field => {
+            Some(Kind::ScrollingDiv)
+        }
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+#[path = "stops_tests.rs"]
+mod tests;

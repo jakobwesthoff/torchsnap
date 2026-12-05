@@ -20,6 +20,7 @@ pub mod primitives;
 mod roots;
 mod row_source;
 mod size;
+pub mod stops;
 pub mod text;
 pub mod tokens;
 mod walk;

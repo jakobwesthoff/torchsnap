@@ -5264,7 +5264,9 @@ fn a_long_host_is_cut_from_the_front() {
 }
 
 #[gpui::test]
-fn the_tab_walk_takes_a_views_links_in_the_order_the_view_shows_them(cx: &mut TestAppContext) {
+fn the_tab_walk_takes_a_views_links_in_the_order_the_view_shows_them_and_passes_an_actionables(
+    cx: &mut TestAppContext,
+) {
     use torchsnap_ui_kit::primitives::{ActionableProps, MarkdownProps};
 
     const HEAD: &str = "[head](https://head.example.net/) above";
@@ -5275,7 +5277,8 @@ fn the_tab_walk_takes_a_views_links_in_the_order_the_view_shows_them(cx: &mut Te
         })
     };
     // A link above a lone actionable whose child holds a link, and the
-    // markdown of `LINKS` below it.
+    // markdown of `LINKS` below it. The actionable's child is a leaf of the
+    // stop walk, so its link is clicked, never tabbed to.
     let docs = Tree::from(ActionableProps {
         key: "docs".into(),
         label: Line::sanitized("Docs"),
@@ -5310,22 +5313,8 @@ fn the_tab_walk_takes_a_views_links_in_the_order_the_view_shows_them(cx: &mut Te
     tab(cx);
     assert_eq!(
         footer_primary(&launcher, cx).as_deref(),
-        Some("Opens docs.example.org"),
-        "then the link inside it"
-    );
-    press_and_release(cx, "enter");
-    let calls = port.calls();
-    assert_eq!(
-        opened_links(&calls),
-        [(1, "/#0/docs/note/#0".to_owned(), 0)]
-    );
-    assert!(activations(&calls).is_empty());
-
-    tab(cx);
-    assert_eq!(
-        footer_primary(&launcher, cx).as_deref(),
         Some("Opens example.com"),
-        "then the view's markdown below it"
+        "then the view's markdown below it, past the link inside the actionable"
     );
 }
 

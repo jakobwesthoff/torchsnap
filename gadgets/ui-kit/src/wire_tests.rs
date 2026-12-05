@@ -107,6 +107,7 @@ fn every_primitive() -> Wire {
         placeholder: placeholder.clone(),
         scroll_x: false,
         reading: false,
+        active: false,
     });
     let grid = Wire::from(VirtualGridProps {
         key: "emoji".into(),
@@ -119,6 +120,7 @@ fn every_primitive() -> Wire {
         cells: vec![text("a"), text("b")].into(),
         sections: Vec::new(),
         placeholder,
+        active: false,
     });
     let panes = Wire::from(DivProps {
         children: vec![list, grid],
@@ -547,6 +549,7 @@ fn check_reports_a_virtual_lists_heights_and_excerpt() {
             placeholder: text(""),
             scroll_x: false,
             reading: false,
+            active: false,
         }))
     };
     assert_eq!(
@@ -583,6 +586,7 @@ fn check_reports_a_virtual_grids_cell_bounds() {
         cells: Vec::new().into(),
         sections: Vec::new(),
         placeholder: text(""),
+        active: false,
     }));
     assert_eq!(fields(&grid), ["min_cell_width", "aspect"]);
 }

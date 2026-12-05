@@ -19,7 +19,7 @@ mod list_with_detail;
 
 pub use badge::{BADGE_HEIGHT, badge};
 pub use code::{CODE_LINE_HEIGHT, code};
-pub use collections::{SECTION_HEIGHT, grid, list};
+pub use collections::{SECTION_HEIGHT, active, grid, list};
 pub use controls::{
     BUTTON_HEIGHT, Button, ButtonKind, ButtonSize, Dialog, DialogAction, EmptyState,
     SMALL_BUTTON_HEIGHT, button, dialog, empty_state,

@@ -63,6 +63,7 @@ pub fn code<A>(
         placeholder: code_line(""),
         scroll_x: true,
         reading: true,
+        active: false,
     })
 }
 

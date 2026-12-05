@@ -519,6 +519,12 @@ pub struct VirtualListProps<N> {
     /// is marked `scroll_from_field`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reading: bool,
+    /// The list takes the search field's keys, as a tabgroup marked
+    /// `active` does. Without a marked stop the first tabgroup, list or
+    /// grid in tree order takes them. A list of lines to read is never
+    /// marked.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub active: bool,
 }
 
 impl<N> VirtualListProps<N> {
@@ -540,6 +546,7 @@ impl<N> VirtualListProps<N> {
             placeholder: convert(self.placeholder),
             scroll_x: self.scroll_x,
             reading: self.reading,
+            active: self.active,
         }
     }
 }
@@ -564,6 +571,9 @@ impl<N: Serialize + DeserializeOwned + Clone> PrimitiveProps for VirtualListProp
             &self.sections,
             self.section_height,
         );
+        if self.active && self.reading {
+            report.problem("active", "a list of lines to read is never the active stop");
+        }
     }
 }
 
@@ -595,6 +605,11 @@ pub struct VirtualGridProps<N> {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sections: Vec<Section>,
     pub placeholder: N,
+    /// The grid takes the search field's keys, as a tabgroup marked
+    /// `active` does. Without a marked stop the first tabgroup, list or
+    /// grid in tree order takes them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub active: bool,
 }
 
 impl<N> VirtualGridProps<N> {
@@ -615,6 +630,7 @@ impl<N> VirtualGridProps<N> {
                 .collect(),
             sections: self.sections,
             placeholder: convert(self.placeholder),
+            active: self.active,
         }
     }
 }
@@ -745,8 +761,9 @@ where
 pub struct TabgroupProps<N> {
     /// Keeps the group's selection from tree to tree.
     pub key: Key,
-    /// The group that takes the search field's arrows. Without one the
-    /// first group in tree order does.
+    /// The group takes the search field's keys, as a list or grid marked
+    /// `active` does. Without a marked stop the first tabgroup, list or
+    /// grid in tree order takes them.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub active: bool,
     /// The key of the member the group selects when it first appears, and

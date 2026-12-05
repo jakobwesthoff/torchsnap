@@ -94,12 +94,62 @@ fn a_tabgroups_initial_names_one_of_its_members() {
         "{detail}"
     );
 
-    // A list's rows are a tab stop of their own, not members of the group.
+    // A list is a stop of its own: the group refuses it before its rows
+    // could be taken for members.
     let rows = json!({ "virtual_list": {
         "key": "rows", "label": "Rows", "row_height": 24.0,
         "rows": [entry("row")], "placeholder": { "text": { "text": "" } }
     } });
-    assert_eq!(refused(group("row", rows)).0, RefusalKind::BadValue);
+    assert_eq!(refused(group("row", rows)).0, RefusalKind::MisplacedKind);
+}
+
+// =========================================================
+// Tab stops: the cases the kit's walk and the renderer share
+// =========================================================
+
+/// The cases of the kit's `stops_cases.json`: the check accepts each tree
+/// the file gives stops for, and refuses the others with the kind and at
+/// the node the file names, as the renderer's tests read the same file.
+#[test]
+fn every_shared_stop_case_is_accepted_or_refused_as_its_file_says() {
+    let file: Value = serde_json::from_str(include_str!("../../ui-kit/src/stops_cases.json"))
+        .expect("the stop cases are JSON");
+    let mut wrong = Vec::new();
+    for case in file["cases"].as_array().expect("a list of cases") {
+        let name = case["name"].as_str().expect("a named case");
+        let checked = check(case["tree"].clone());
+        match (case.get("refused"), checked) {
+            (None, Ok(_)) => {}
+            (None, Err(refusal)) => wrong.push(format!("{name}: refused: {refusal}")),
+            (Some(_), Ok(_)) => wrong.push(format!("{name}: accepted")),
+            (Some(refused), Err(refusal)) => {
+                let kind = match refused["kind"].as_str() {
+                    Some("misplaced_kind") => RefusalKind::MisplacedKind,
+                    Some("bad_value") => RefusalKind::BadValue,
+                    other => panic!("{name}: an unknown kind {other:?}"),
+                };
+                let at = format!("{}: ", refused["path"].as_str().expect("a path"));
+                if refusal.kind != kind || !refusal.detail.starts_with(&at) {
+                    wrong.push(format!("{name}: {:?} {}", refusal.kind, refusal.detail));
+                }
+            }
+        }
+    }
+    assert_eq!(wrong, Vec::<String>::new());
+}
+
+#[test]
+fn a_list_of_lines_to_read_is_never_marked_active() {
+    let list = |reading: bool| {
+        json!({ "virtual_list": {
+            "key": "code", "label": "Code", "row_height": 20.0, "reading": reading, "active": true,
+            "rows": [{ "text": { "text": "fn main() {}" } }], "placeholder": { "text": { "text": "" } }
+        } })
+    };
+    check(list(false)).expect("a list to choose from may be active");
+    let (kind, detail) = refused(list(true));
+    assert_eq!(kind, RefusalKind::BadValue);
+    assert!(detail.starts_with("/code: active:"), "{detail}");
 }
 
 #[test]

@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- For gadget authors: a `virtual_list` or `virtual_grid` marked `active`
+  takes the search field's keys, as a tabgroup marked `active` does, so a
+  view with two lists can give the field to the second. `ui::active`
+  marks a list, a grid or a tabgroup. A list marked `reading` cannot be
+  marked `active`.
+
 - For maintainers: every change of the gadget API (the WIT and the
   manifest schema) is checked against a copy of the last
   release, `gadgets/released-api/`, which `just test` reads. A break is
@@ -584,6 +590,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ui::list_with_detail`, and `StatsReply` builds the stats tree. The
   launcher draws these trees and its own result rows with one renderer. A
   gadget built for API 0.11 is refused at load and must be rebuilt.
+- For gadget authors: the host checks where a view's tab stops stand by
+  the same walk the launcher's keyboard uses, and refuses a tree whose
+  keys it could not serve: a list, a grid, an overlay or a tabgroup
+  inside a tabgroup, a scrolling `div` as a tabgroup's child, and a
+  tabgroup, a scrolling `div`, a list, a grid or an overlay inside an
+  actionable or in a row or cell of a list or grid. A link inside an
+  actionable or a row opens with a click, and Tab passes it.
 - For gadget authors: API 0.11 changed the exports. The `search` export is
   now `query`: `describe` reports the prefixes and `answer` takes a
   request record. `gadget-events.update`, `gadget-events.stats` and

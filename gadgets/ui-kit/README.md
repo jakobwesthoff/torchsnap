@@ -22,7 +22,12 @@ It holds:
 - the shared components in `src/components/`, functions that return a
   tree of primitives, with the heights a gadget lays out by;
 - the actions of a row or an entry (`Action`, `Actions`, `Slot`), `Icon`
-  and `Key`, which the model crate, the host and the SDK import from here.
+  and `Key`, which the model crate, the host and the SDK import from here;
+- the stop walk (`src/stops.rs`), which decides a tree's tab stops, the
+  members of its tabgroups and the placements the keyboard cannot serve.
+  The host's check refuses what it refuses and the renderer builds its
+  stops from it; `src/stops_cases.json` holds the trees the tests of all
+  three hold to the same verdicts.
 
 [The gadget UI specification](../../docs/spec/gadget-ui.md) describes
 the layout, the look and the wire format, and the renderer in

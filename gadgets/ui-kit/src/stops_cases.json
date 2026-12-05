@@ -1,0 +1,167 @@
+{
+  "about": "Trees whose tab stops the host's check, the kit's stop walk and the renderer must agree on. Paths are the host's, under the empty start; a stop of a markdown link is its markdown's path, \" link \" and the link's index. Read by the tests of torchsnap-ui-kit, torchsnap-gadget-ui-host and torchsnap-ui.",
+  "cases": [
+    {
+      "name": "a stop of every kind",
+      "about": "a tabgroup, a lone actionable, a scrolling div with links and a list, in tree order",
+      "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"tabgroup": {"key": "tools", "child": {"div": {"children": [{"actionable": {"key": "a", "label": "a", "child": {"text": {"text": "a"}}}}, {"actionable": {"key": "b", "label": "b", "child": {"text": {"text": "b"}}}}]}}}}, {"actionable": {"key": "lone", "label": "lone", "child": {"text": {"text": "lone"}}}}, {"div": {"key": "pane", "overflow": {"y": "auto"}, "children": [{"markdown": {"source": "See [one](https://a.example) and [two](https://b.example)."}}]}}, {"div": {"key": "p", "sizing": {"size": {"width": {"points": 200.0}, "height": {"points": 100.0}}}, "children": [{"virtual_list": {"key": "history", "label": "Rows", "row_height": 20.0, "rows": [{"actionable": {"key": "row", "label": "row", "child": {"text": {"text": "row"}}}}], "placeholder": {"text": {"text": ""}}}}]}}]}},
+      "stops": ["/r/tools", "/r/lone", "/r/pane", "/r/pane/#0 link 0", "/r/pane/#0 link 1", "/r/p/history"]
+    },
+    {
+      "name": "a scrolling div inside a tabgroup's div",
+      "about": "the div around the scrolling div is the group's element, so Tab reaches the group, then the scroller (O5)",
+      "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"tabgroup": {"key": "g", "child": {"div": {"children": [{"div": {"key": "pane", "overflow": {"y": "auto"}, "children": [{"actionable": {"key": "a", "label": "a", "child": {"text": {"text": "a"}}}}, {"actionable": {"key": "b", "label": "b", "child": {"text": {"text": "b"}}}}]}}]}}}}]}},
+      "stops": ["/r/g", "/r/g/#0/pane"]
+    },
+    {
+      "name": "a tabgroup through an animate",
+      "about": "the animate passes the group's focus on to the div below",
+      "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"tabgroup": {"key": "g", "child": {"animate": {"animation": "pulse", "child": {"div": {"children": [{"actionable": {"key": "a", "label": "a", "child": {"text": {"text": "a"}}}}, {"actionable": {"key": "b", "label": "b", "child": {"text": {"text": "b"}}}}]}}}}}}]}},
+      "stops": ["/r/g"]
+    },
+    {
+      "name": "a link inside a tabgroup",
+      "about": "a link the group holds outside its actionables follows the group stop",
+      "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"tabgroup": {"key": "g", "child": {"div": {"children": [{"actionable": {"key": "a", "label": "a", "child": {"text": {"text": "a"}}}}, {"markdown": {"source": "[docs](https://a.example)"}}]}}}}]}},
+      "stops": ["/r/g", "/r/g/#0/#1 link 0"]
+    },
+    {
+      "name": "a link inside an actionable",
+      "about": "an actionable is a leaf: its link is clicked, never a stop (F9)",
+      "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"actionable": {"key": "a", "label": "a", "child": {"markdown": {"source": "[docs](https://a.example)"}}}}, {"actionable": {"key": "b", "label": "b", "child": {"text": {"text": "b"}}}}]}},
+      "stops": ["/r/a", "/r/b"]
+    },
+    {
+      "name": "links inside rows",
+      "about": "rows are leaves: a link in an actionable row or a row of text is no stop, Tab goes from the list to the next stop (O6)",
+      "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"div": {"key": "p", "sizing": {"size": {"width": {"points": 200.0}, "height": {"points": 100.0}}}, "children": [{"virtual_list": {"key": "rows", "label": "Rows", "row_height": 20.0, "rows": [{"actionable": {"key": "row", "label": "row", "child": {"markdown": {"source": "[docs](https://a.example)"}}}}, {"markdown": {"source": "[docs](https://a.example)"}}], "placeholder": {"text": {"text": ""}}}}]}}, {"actionable": {"key": "done", "label": "done", "child": {"text": {"text": "done"}}}}]}},
+      "stops": ["/r/p/rows", "/r/done"]
+    },
+    {
+      "name": "a second list marked active",
+      "about": "a list marked active takes the field's keys; Tab still goes in tree order (O5)",
+      "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"div": {"key": "p", "sizing": {"size": {"width": {"points": 200.0}, "height": {"points": 100.0}}}, "children": [{"virtual_list": {"key": "one", "label": "Rows", "row_height": 20.0, "rows": [{"actionable": {"key": "a", "label": "a", "child": {"text": {"text": "a"}}}}], "placeholder": {"text": {"text": ""}}}}]}}, {"div": {"key": "q", "sizing": {"size": {"width": {"points": 200.0}, "height": {"points": 100.0}}}, "children": [{"virtual_list": {"key": "two", "label": "Rows", "row_height": 20.0, "rows": [{"actionable": {"key": "b", "label": "b", "child": {"text": {"text": "b"}}}}], "placeholder": {"text": {"text": ""}}, "active": true}}]}}]}},
+      "stops": ["/r/p/one", "/r/q/two"]
+    },
+    {
+      "name": "a grid marked active",
+      "about": "a grid takes active as a list does",
+      "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"actionable": {"key": "lone", "label": "lone", "child": {"text": {"text": "lone"}}}}, {"div": {"key": "p", "sizing": {"size": {"width": {"points": 200.0}, "height": {"points": 100.0}}}, "children": [{"virtual_grid": {"key": "cells", "label": "Cells", "min_cell_width": 40.0, "aspect": 1.0, "cells": [{"actionable": {"key": "a", "label": "a", "child": {"text": {"text": "a"}}}}], "placeholder": {"text": {"text": ""}}, "active": true}}]}}]}},
+      "stops": ["/r/lone", "/r/p/cells"]
+    },
+    {
+      "name": "an overlay keeps the stops",
+      "about": "while the tree shows an overlay, only the overlay's stops count",
+      "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"div": {"key": "p", "sizing": {"size": {"width": {"points": 200.0}, "height": {"points": 100.0}}}, "children": [{"virtual_list": {"key": "history", "label": "Rows", "row_height": 20.0, "rows": [{"actionable": {"key": "a", "label": "a", "child": {"text": {"text": "a"}}}}], "placeholder": {"text": {"text": ""}}}}]}}, {"overlay": {"label": "Dialog", "child": {"tabgroup": {"key": "buttons", "child": {"div": {"children": [{"actionable": {"key": "cancel", "label": "cancel", "child": {"text": {"text": "cancel"}}}}, {"actionable": {"key": "ok", "label": "ok", "child": {"text": {"text": "ok"}}}}]}}}}}}]}},
+      "stops": ["/r/#1/buttons"]
+    },
+    {
+      "name": "a list in a tabgroup",
+      "about": "a list is a stop of its own, so its rows are no members of the group (F7)",
+      "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"tabgroup": {"key": "g", "child": {"div": {"children": [{"div": {"key": "p", "sizing": {"size": {"width": {"points": 200.0}, "height": {"points": 100.0}}}, "children": [{"virtual_list": {"key": "rows", "label": "Rows", "row_height": 20.0, "rows": [{"actionable": {"key": "a", "label": "a", "child": {"text": {"text": "a"}}}}], "placeholder": {"text": {"text": ""}}}}]}}]}}}}]}},
+      "refused": {"kind": "misplaced_kind", "path": "/r/g/#0/p/rows"}
+    },
+    {
+      "name": "a list of no rows in a tabgroup",
+      "about": "the same tree with empty rows is refused for the same reason at the same node (F7)",
+      "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"tabgroup": {"key": "g", "child": {"div": {"children": [{"div": {"key": "p", "sizing": {"size": {"width": {"points": 200.0}, "height": {"points": 100.0}}}, "children": [{"virtual_list": {"key": "rows", "label": "Rows", "row_height": 20.0, "rows": [], "placeholder": {"text": {"text": ""}}}}]}}]}}}}]}},
+      "refused": {"kind": "misplaced_kind", "path": "/r/g/#0/p/rows"}
+    },
+    {
+      "name": "a grid in a tabgroup",
+      "about": "as a list (F7)",
+      "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"tabgroup": {"key": "g", "child": {"div": {"children": [{"div": {"key": "p", "sizing": {"size": {"width": {"points": 200.0}, "height": {"points": 100.0}}}, "children": [{"virtual_grid": {"key": "cells", "label": "Cells", "min_cell_width": 40.0, "aspect": 1.0, "cells": [{"actionable": {"key": "a", "label": "a", "child": {"text": {"text": "a"}}}}], "placeholder": {"text": {"text": ""}}}}]}}]}}}}]}},
+      "refused": {"kind": "misplaced_kind", "path": "/r/g/#0/p/cells"}
+    },
+    {
+      "name": "an overlay in a tabgroup",
+      "about": "an overlay keeps its own stops, so its actionables are no members of the group (F7, F8)",
+      "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"tabgroup": {"key": "g", "child": {"div": {"children": [{"overlay": {"label": "Dialog", "child": {"div": {"children": [{"actionable": {"key": "a", "label": "a", "child": {"text": {"text": "a"}}}}, {"actionable": {"key": "b", "label": "b", "child": {"text": {"text": "b"}}}}]}}}}]}}}}]}},
+      "refused": {"kind": "misplaced_kind", "path": "/r/g/#0/#0"}
+    },
+    {
+      "name": "a tabgroup around a scrolling div",
+      "about": "the scrolling div is a stop of its own and cannot also be the group's element (O5)",
+      "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"tabgroup": {"key": "g", "child": {"div": {"key": "pane", "overflow": {"y": "auto"}, "children": [{"actionable": {"key": "a", "label": "a", "child": {"text": {"text": "a"}}}}, {"actionable": {"key": "b", "label": "b", "child": {"text": {"text": "b"}}}}]}}}}]}},
+      "refused": {"kind": "misplaced_kind", "path": "/r/g/pane"}
+    },
+    {
+      "name": "a tabgroup around an animated scrolling div",
+      "about": "an animate between them changes nothing (O5)",
+      "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"tabgroup": {"key": "g", "child": {"animate": {"animation": "pulse", "child": {"div": {"key": "pane", "overflow": {"y": "auto"}, "children": [{"actionable": {"key": "a", "label": "a", "child": {"text": {"text": "a"}}}}]}}}}}}]}},
+      "refused": {"kind": "misplaced_kind", "path": "/r/g/#0/pane"}
+    },
+    {
+      "name": "an overlay in an actionable",
+      "about": "the walk does not enter an actionable, so nothing would confine Tab to the overlay (F8)",
+      "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"actionable": {"key": "a", "label": "a", "child": {"overlay": {"label": "Dialog", "child": {"text": {"text": "x"}}}}}}]}},
+      "refused": {"kind": "misplaced_kind", "path": "/r/a/#0"}
+    },
+    {
+      "name": "an overlay in a row",
+      "about": "the walk does not enter rows (F8)",
+      "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"div": {"key": "p", "sizing": {"size": {"width": {"points": 200.0}, "height": {"points": 100.0}}}, "children": [{"virtual_list": {"key": "rows", "label": "Rows", "row_height": 20.0, "rows": [{"overlay": {"label": "Dialog", "child": {"text": {"text": "x"}}}}], "placeholder": {"text": {"text": ""}}}}]}}]}},
+      "refused": {"kind": "misplaced_kind", "path": "/r/p/rows/#0"}
+    },
+    {
+      "name": "an overlay in a cell",
+      "about": "the walk does not enter cells (F8)",
+      "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"div": {"key": "p", "sizing": {"size": {"width": {"points": 200.0}, "height": {"points": 100.0}}}, "children": [{"virtual_grid": {"key": "cells", "label": "Cells", "min_cell_width": 40.0, "aspect": 1.0, "cells": [{"overlay": {"label": "Dialog", "child": {"text": {"text": "x"}}}}], "placeholder": {"text": {"text": ""}}}}]}}]}},
+      "refused": {"kind": "misplaced_kind", "path": "/r/p/cells/#0"}
+    },
+    {
+      "name": "a scrolling div in an actionable",
+      "about": "it could only work as a stop, and an actionable is a leaf (F9)",
+      "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"actionable": {"key": "a", "label": "a", "child": {"div": {"key": "pane", "overflow": {"y": "auto"}, "children": [{"text": {"text": "x"}}]}}}}]}},
+      "refused": {"kind": "misplaced_kind", "path": "/r/a/pane"}
+    },
+    {
+      "name": "a list in an actionable",
+      "about": "as a scrolling div (F9)",
+      "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"actionable": {"key": "a", "label": "a", "child": {"div": {"key": "p", "sizing": {"size": {"width": {"points": 200.0}, "height": {"points": 100.0}}}, "children": [{"virtual_list": {"key": "rows", "label": "Rows", "row_height": 20.0, "rows": [{"text": {"text": "x"}}], "placeholder": {"text": {"text": ""}}}}]}}}}]}},
+      "refused": {"kind": "misplaced_kind", "path": "/r/a/p/rows"}
+    },
+    {
+      "name": "a grid in an actionable",
+      "about": "as a scrolling div (F9)",
+      "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"actionable": {"key": "a", "label": "a", "child": {"div": {"key": "p", "sizing": {"size": {"width": {"points": 200.0}, "height": {"points": 100.0}}}, "children": [{"virtual_grid": {"key": "cells", "label": "Cells", "min_cell_width": 40.0, "aspect": 1.0, "cells": [{"text": {"text": "x"}}], "placeholder": {"text": {"text": ""}}}}]}}}}]}},
+      "refused": {"kind": "misplaced_kind", "path": "/r/a/p/cells"}
+    },
+    {
+      "name": "a div scrolled from the field in an actionable",
+      "about": "Ctrl+D and Ctrl+U would scroll a div Tab never reaches (F9)",
+      "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"actionable": {"key": "a", "label": "a", "child": {"div": {"key": "detail", "overflow": {"y": "auto"}, "scroll_from_field": true, "children": [{"text": {"text": "x"}}]}}}}]}},
+      "refused": {"kind": "misplaced_kind", "path": "/r/a/detail"}
+    },
+    {
+      "name": "a tabgroup in a row",
+      "about": "a row is a leaf, so the group would be a stop the owner cannot map (O6)",
+      "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"div": {"key": "p", "sizing": {"size": {"width": {"points": 200.0}, "height": {"points": 100.0}}}, "children": [{"virtual_list": {"key": "rows", "label": "Rows", "row_height": 20.0, "rows": [{"tabgroup": {"key": "g", "child": {"actionable": {"key": "a", "label": "a", "child": {"text": {"text": "a"}}}}}}], "placeholder": {"text": {"text": ""}}}}]}}]}},
+      "refused": {"kind": "misplaced_kind", "path": "/r/p/rows/g"}
+    },
+    {
+      "name": "a scrolling div in a row",
+      "about": "as a tabgroup in a row (O6)",
+      "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"div": {"key": "p", "sizing": {"size": {"width": {"points": 200.0}, "height": {"points": 100.0}}}, "children": [{"virtual_list": {"key": "rows", "label": "Rows", "row_height": 20.0, "rows": [{"div": {"key": "pane", "overflow": {"y": "auto"}, "children": [{"text": {"text": "x"}}]}}], "placeholder": {"text": {"text": ""}}}}]}}]}},
+      "refused": {"kind": "misplaced_kind", "path": "/r/p/rows/pane"}
+    },
+    {
+      "name": "a list in a row",
+      "about": "as a tabgroup in a row (O6)",
+      "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"div": {"key": "p", "sizing": {"size": {"width": {"points": 200.0}, "height": {"points": 100.0}}}, "children": [{"virtual_list": {"key": "rows", "label": "Rows", "row_height": 20.0, "rows": [{"virtual_list": {"key": "inner", "label": "Rows", "row_height": 20.0, "rows": [{"text": {"text": "x"}}], "placeholder": {"text": {"text": ""}}}}], "placeholder": {"text": {"text": ""}}}}]}}]}},
+      "refused": {"kind": "misplaced_kind", "path": "/r/p/rows/inner"}
+    },
+    {
+      "name": "a tabgroup in an actionable",
+      "about": "an actionable is a leaf",
+      "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"actionable": {"key": "a", "label": "a", "child": {"tabgroup": {"key": "g", "child": {"text": {"text": "x"}}}}}}]}},
+      "refused": {"kind": "misplaced_kind", "path": "/r/a/g"}
+    },
+    {
+      "name": "a row with a tabgroup, a scroller and a link",
+      "about": "none of them is a stop, and the renderer gives none of them a focus handle (O6)",
+      "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"div": {"key": "p", "sizing": {"size": {"width": {"points": 200.0}, "height": {"points": 100.0}}}, "children": [{"virtual_list": {"key": "rows", "label": "Rows", "row_height": 20.0, "rows": [{"div": {"children": [{"tabgroup": {"key": "g", "child": {"actionable": {"key": "x", "label": "x", "child": {"text": {"text": "x"}}}}}}, {"div": {"key": "pane", "overflow": {"y": "auto"}, "children": [{"text": {"text": "y"}}]}}, {"markdown": {"source": "[docs](https://a.example)"}}]}}], "placeholder": {"text": {"text": ""}}}}]}}, {"actionable": {"key": "done", "label": "done", "child": {"text": {"text": "done"}}}}]}},
+      "refused": {"kind": "misplaced_kind", "path": "/r/p/rows/#0/g"}
+    }
+  ]
+}

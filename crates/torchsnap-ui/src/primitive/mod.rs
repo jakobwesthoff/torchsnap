@@ -280,10 +280,15 @@ pub struct Context {
     /// Set on the item of a list or grid that the owner selected by
     /// index: the actionable that is the item draws as selected.
     selected_item: bool,
-    /// Set inside a tabgroup and inside an item of a list or grid: the
-    /// group's or the collection's element is the tab stop of its members,
-    /// so an actionable takes a focus handle of its own only outside both.
+    /// Set inside a tabgroup: the group's element is the tab stop of its
+    /// members, so an actionable takes a focus handle of its own only
+    /// outside one.
     in_tabgroup: bool,
+    /// Set below an actionable and in the items of a list or grid, the
+    /// leaves of the kit's stop walk (`torchsnap_ui_kit::stops`): nothing
+    /// there is a tab stop, so no element takes a focus handle and a
+    /// markdown link is clicked, not tabbed to.
+    leaf: bool,
     /// Set on the item of a list or grid, whose frame has the row's or the
     /// cell's size: an actionable that is the item fills it, so a child
     /// sized by a share of its parent takes a share of the cell.
@@ -307,6 +312,7 @@ impl Context {
             spin: None,
             selected_item: false,
             in_tabgroup: false,
+            leaf: false,
             fills_cell: false,
             stop_focus: None,
             stops,
@@ -325,11 +331,11 @@ impl Context {
     }
 
     /// A focus handle kept for this node from frame to frame, under its
-    /// path, that Tab stops at, and none in a tree drawn without stops.
-    /// The handle goes to the frame report, so the owner can move the
-    /// focus to the stop.
+    /// path, that Tab stops at, and none in a tree drawn without stops or
+    /// in a leaf. The handle goes to the frame report, so the owner can
+    /// move the focus to the stop.
     fn stop_handle(&self, window: &mut Window, cx: &mut App) -> Option<FocusHandle> {
-        if !self.stops {
+        if !self.takes_stops() {
             return None;
         }
         let handle = window
@@ -342,6 +348,12 @@ impl Context {
             report.stop_drawn(self.path.clone(), handle.clone());
         }
         Some(handle)
+    }
+
+    /// Whether a stop here takes a focus handle: not in a tree drawn
+    /// without stops, nor in a leaf.
+    fn takes_stops(&self) -> bool {
+        self.stops && !self.leaf
     }
 
     /// The element id of the node, from its path.
