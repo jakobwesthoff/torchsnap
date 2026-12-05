@@ -149,6 +149,9 @@ pub struct ViewHost<V: View> {
     tasks: Arc<Mutex<HashMap<SessionId, SessionTasks>>>,
     /// Where a finished task reports to.
     task_sink: Arc<Mutex<Option<TaskSink>>>,
+    /// The views were stopped: a call still running, which outlasted the
+    /// stop's deadline, starts tasks that are aborted at once.
+    stopped: std::sync::atomic::AtomicBool,
 }
 
 /// What a session's tasks leave in the host.
@@ -180,6 +183,7 @@ where
             notify: Mutex::new(None),
             tasks: Arc::default(),
             task_sink: Arc::default(),
+            stopped: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -312,6 +316,10 @@ where
     /// Records a task under `key`, replacing the one that ran under it,
     /// and returns its id.
     fn register(&self, session: SessionId, key: String, abort: tokio::task::AbortHandle) -> u64 {
+        if self.stopped.load(std::sync::atomic::Ordering::SeqCst) {
+            abort.abort();
+            return 0;
+        }
         let mut tasks = lock(&self.tasks);
         let session_tasks = tasks.entry(session).or_default();
         if let Some(old) = session_tasks.live.remove(&key) {
@@ -522,10 +530,15 @@ where
     }
 
     fn bind_tasks(&self, sink: TaskSink) {
+        // A lane that binds is a gadget that starts again.
+        self.stopped
+            .store(false, std::sync::atomic::Ordering::SeqCst);
         *lock(&self.task_sink) = Some(sink);
     }
 
     fn abort_tasks(&self) {
+        self.stopped
+            .store(true, std::sync::atomic::Ordering::SeqCst);
         for (_, tasks) in lock(&self.tasks).drain() {
             for live in tasks.live.values() {
                 live.abort.abort();

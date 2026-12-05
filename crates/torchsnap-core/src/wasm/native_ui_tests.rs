@@ -402,3 +402,28 @@ fn stopping_the_views_aborts_their_tasks_at_once() {
         "the task was dropped"
     );
 }
+
+#[test]
+fn stop_aborts_the_tasks_of_a_view_whose_call_outlasts_the_deadline() {
+    let rig = rig();
+    let (id, mut messages) = open(&rig);
+    let (entered, release) = rig.notes.hold_next_update();
+    let planned = rig.notes.plan_task(NotesMsg::Tick);
+    sessions(&rig)
+        .send(id, action(&NotesMsg::Hold("k".into())), None)
+        .expect("the session is open");
+    entered
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the update runs");
+
+    // The deadline has passed, so the stop leaves the running call behind.
+    assert!(!rig.views.stop(Instant::now()));
+    release.send(()).unwrap();
+
+    assert_eq!(
+        planned.dropped.recv_timeout(Duration::from_secs(10)),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected),
+        "the task the call started after the stop was aborted at once"
+    );
+    let _ = &mut messages;
+}
