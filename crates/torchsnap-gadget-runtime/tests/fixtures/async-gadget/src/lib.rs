@@ -214,9 +214,9 @@ impl Gadget for AsyncGadget {
         }
     }
 
-    fn subscriptions(&self) -> Subscription<Msg> {
-        let hourly = Subscription::batch((0..self.timers).map(|index| {
-            Subscription::every(
+    fn subscriptions(&self) -> Sub<Msg> {
+        let hourly = Sub::batch((0..self.timers).map(|index| {
+            Sub::every(
                 format!("t{index}"),
                 HOUR,
                 Msg::Done(format!("tick t{index}")),
@@ -225,9 +225,9 @@ impl Gadget for AsyncGadget {
         if self.fast_ms == 0 {
             return hourly;
         }
-        Subscription::batch([
+        Sub::batch([
             hourly,
-            Subscription::every(
+            Sub::every(
                 "fast",
                 Duration::from_millis(u64::from(self.fast_ms)),
                 Msg::FastTick,

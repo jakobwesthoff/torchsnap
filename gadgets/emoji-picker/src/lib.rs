@@ -558,8 +558,8 @@ impl View for PickerView {
     }
 
     /// The selection, which the caption names.
-    fn subscriptions(&self) -> Subscription<PickerMsg> {
-        Subscription::selection()
+    fn subscriptions(&self) -> Sub<PickerMsg> {
+        Sub::selection()
     }
 }
 

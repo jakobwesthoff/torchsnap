@@ -27,12 +27,12 @@ fn page_with_item_id(id: &str) -> String {
 // ----- periodic work -----------------------------------------------------
 
 #[test]
-fn a_schedules_table_is_refused_naming_the_table_and_pointing_to_subscription_every() {
+fn a_schedules_table_is_refused_naming_the_table_and_pointing_to_sub_every() {
     let text = refusal(&minimal("[schedules.heartbeat]\ncron = \"*/5 * * * *\""));
     assert_eq!(
         text,
         "`[schedules]` and `[[tasks]]` are gone from the manifest: a gadget does periodic work \
-         with `Subscription::every` in its `subscriptions`"
+         with `Sub::every` in its `subscriptions`"
     );
 }
 
@@ -42,7 +42,7 @@ fn a_tasks_array_is_refused_with_the_same_pointer() {
         "[[tasks]]\nid = \"heartbeat\"\nschedule = \"* * * * *\"",
     ));
     assert!(
-        text.contains("[[tasks]]") && text.contains("Subscription::every"),
+        text.contains("[[tasks]]") && text.contains("Sub::every"),
         "{text}"
     );
 }

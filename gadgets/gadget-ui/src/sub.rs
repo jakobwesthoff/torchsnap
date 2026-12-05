@@ -10,7 +10,7 @@ use std::time::Duration;
 pub struct Timer<M> {
     key: String,
     interval: Duration,
-    /// Builds the message of one tick. `Subscription::every` takes a `Clone`
+    /// Builds the message of one tick. `Sub::every` takes a `Clone`
     /// message and stores the clone here, so code that only knows
     /// `M` can still deliver every tick its own copy.
     make: Rc<dyn Fn() -> M>,
@@ -58,7 +58,7 @@ impl<M> PartialEq for Timer<M> {
 }
 
 /// One thing a gadget listens to.
-pub enum SubscriptionEntry<M> {
+pub enum SubEntry<M> {
     /// A message every `interval`, under a key.
     Every(Timer<M>),
     /// The selection stops of a view.
@@ -67,32 +67,32 @@ pub enum SubscriptionEntry<M> {
     Setting(String),
 }
 
-impl<M> Clone for SubscriptionEntry<M> {
+impl<M> Clone for SubEntry<M> {
     fn clone(&self) -> Self {
         match self {
-            SubscriptionEntry::Every(timer) => SubscriptionEntry::Every(timer.clone()),
-            SubscriptionEntry::Selection => SubscriptionEntry::Selection,
-            SubscriptionEntry::Setting(key) => SubscriptionEntry::Setting(key.clone()),
+            SubEntry::Every(timer) => SubEntry::Every(timer.clone()),
+            SubEntry::Selection => SubEntry::Selection,
+            SubEntry::Setting(key) => SubEntry::Setting(key.clone()),
         }
     }
 }
 
-impl<M> fmt::Debug for SubscriptionEntry<M> {
+impl<M> fmt::Debug for SubEntry<M> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            SubscriptionEntry::Every(timer) => f.debug_tuple("Every").field(timer).finish(),
-            SubscriptionEntry::Selection => f.write_str("Selection"),
-            SubscriptionEntry::Setting(key) => f.debug_tuple("Setting").field(key).finish(),
+            SubEntry::Every(timer) => f.debug_tuple("Every").field(timer).finish(),
+            SubEntry::Selection => f.write_str("Selection"),
+            SubEntry::Setting(key) => f.debug_tuple("Setting").field(key).finish(),
         }
     }
 }
 
-impl<M> PartialEq for SubscriptionEntry<M> {
+impl<M> PartialEq for SubEntry<M> {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
-            (SubscriptionEntry::Every(a), SubscriptionEntry::Every(b)) => a == b,
-            (SubscriptionEntry::Selection, SubscriptionEntry::Selection) => true,
-            (SubscriptionEntry::Setting(a), SubscriptionEntry::Setting(b)) => a == b,
+            (SubEntry::Every(a), SubEntry::Every(b)) => a == b,
+            (SubEntry::Selection, SubEntry::Selection) => true,
+            (SubEntry::Setting(a), SubEntry::Setting(b)) => a == b,
             _ => false,
         }
     }
@@ -100,11 +100,11 @@ impl<M> PartialEq for SubscriptionEntry<M> {
 
 /// What a gadget keeps receiving. The gadget returns the whole list every
 /// time the host asks, so a subscription ends by leaving the list.
-pub struct Subscription<M> {
-    entries: Vec<SubscriptionEntry<M>>,
+pub struct Sub<M> {
+    entries: Vec<SubEntry<M>>,
 }
 
-impl<M> Subscription<M> {
+impl<M> Sub<M> {
     pub fn none() -> Self {
         Self {
             entries: Vec::new(),
@@ -112,11 +112,11 @@ impl<M> Subscription<M> {
     }
 
     /// All the subscriptions, in order.
-    pub fn batch(subscriptions: impl IntoIterator<Item = Subscription<M>>) -> Self {
+    pub fn batch(subscriptions: impl IntoIterator<Item = Sub<M>>) -> Self {
         Self {
             entries: subscriptions
                 .into_iter()
-                .flat_map(|subscription| subscription.entries)
+                .flat_map(|sub| sub.entries)
                 .collect(),
         }
     }
@@ -129,7 +129,7 @@ impl<M> Subscription<M> {
         M: Clone + 'static,
     {
         Self {
-            entries: vec![SubscriptionEntry::Every(Timer {
+            entries: vec![SubEntry::Every(Timer {
                 key: key.into(),
                 interval,
                 make: Rc::new(move || msg.clone()),
@@ -140,7 +140,7 @@ impl<M> Subscription<M> {
     /// The selection stops of a view. Has no effect at gadget scope.
     pub fn selection() -> Self {
         Self {
-            entries: vec![SubscriptionEntry::Selection],
+            entries: vec![SubEntry::Selection],
         }
     }
 
@@ -148,21 +148,21 @@ impl<M> Subscription<M> {
     /// at gadget scope.
     pub fn setting(key: impl Into<String>) -> Self {
         Self {
-            entries: vec![SubscriptionEntry::Setting(key.into())],
+            entries: vec![SubEntry::Setting(key.into())],
         }
     }
 
     /// The entries, in order.
-    pub fn entries(&self) -> &[SubscriptionEntry<M>] {
+    pub fn entries(&self) -> &[SubEntry<M>] {
         &self.entries
     }
 
-    pub fn into_entries(self) -> Vec<SubscriptionEntry<M>> {
+    pub fn into_entries(self) -> Vec<SubEntry<M>> {
         self.entries
     }
 }
 
-impl<M> Clone for Subscription<M> {
+impl<M> Clone for Sub<M> {
     fn clone(&self) -> Self {
         Self {
             entries: self.entries.clone(),
@@ -170,26 +170,26 @@ impl<M> Clone for Subscription<M> {
     }
 }
 
-impl<M> fmt::Debug for Subscription<M> {
+impl<M> fmt::Debug for Sub<M> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Subscription")
+        f.debug_struct("Sub")
             .field("entries", &self.entries)
             .finish()
     }
 }
 
-impl<M> PartialEq for Subscription<M> {
+impl<M> PartialEq for Sub<M> {
     fn eq(&self, other: &Self) -> bool {
         self.entries == other.entries
     }
 }
 
-impl<M> Default for Subscription<M> {
+impl<M> Default for Sub<M> {
     fn default() -> Self {
         Self::none()
     }
 }
 
 #[cfg(test)]
-#[path = "subscription_tests.rs"]
+#[path = "sub_tests.rs"]
 mod tests;

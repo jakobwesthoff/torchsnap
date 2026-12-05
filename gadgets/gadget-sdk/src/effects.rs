@@ -5,9 +5,7 @@
 //! Encoding of a gadget's [`Cmd`](torchsnap_gadget_ui::Cmd) into the effects of the
 //! WIT boundary.
 
-use torchsnap_gadget_ui::{
-    Effect, ExtensionArg, ExtensionValue, Subscription, SubscriptionEntry, ViewRequest,
-};
+use torchsnap_gadget_ui::{Effect, ExtensionArg, ExtensionValue, Sub, SubEntry, ViewRequest};
 
 use crate::torchsnap::gadget::ui_types as wit;
 
@@ -62,17 +60,16 @@ fn encode_effect(effect: Effect) -> wit::Effect {
 }
 
 /// The subscriptions of the gadget, in the order it listed them.
-pub(crate) fn encode_subscriptions<M>(subscription: Subscription<M>) -> Vec<wit::Subscription> {
-    subscription
-        .into_entries()
+pub(crate) fn encode_subscriptions<M>(sub: Sub<M>) -> Vec<wit::Subscription> {
+    sub.into_entries()
         .into_iter()
         .map(|entry| match entry {
-            SubscriptionEntry::Every(timer) => wit::Subscription::Every(wit::Timer {
+            SubEntry::Every(timer) => wit::Subscription::Every(wit::Timer {
                 key: timer.key().to_owned(),
                 interval_ms: u32::try_from(timer.interval().as_millis()).unwrap_or(u32::MAX),
             }),
-            SubscriptionEntry::Selection => wit::Subscription::Selection,
-            SubscriptionEntry::Setting(key) => wit::Subscription::Setting(key),
+            SubEntry::Selection => wit::Subscription::Selection,
+            SubEntry::Setting(key) => wit::Subscription::Setting(key),
         })
         .collect()
 }

@@ -24,8 +24,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use torchsnap_gadget_ui::excerpt::{self, Asks, ExcerptAsk};
 use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_gadget_ui::{
-    Cmd, Effect, Event, OpenRequest, SelectTarget, SubscriptionEntry, TaskSpec, TaskWork, View,
-    ViewInfo,
+    Cmd, Effect, Event, OpenRequest, SelectTarget, SubEntry, TaskSpec, TaskWork, View, ViewInfo,
 };
 
 use super::{HostView, Notify, OpenView, REMEMBERED_EXCERPT, SessionId, UiEvent, ViewSubscription};
@@ -572,7 +571,7 @@ fn event_of<V: View>(
                 .into_entries()
                 .into_iter()
                 .find_map(|entry| match entry {
-                    SubscriptionEntry::Every(timer) if timer.key() == key => Some(timer.message()),
+                    SubEntry::Every(timer) if timer.key() == key => Some(timer.message()),
                     _ => None,
                 })?,
         ),
@@ -632,12 +631,12 @@ fn render<V: View>(
         .into_entries()
         .into_iter()
         .map(|entry| match entry {
-            SubscriptionEntry::Every(timer) => ViewSubscription::Every {
+            SubEntry::Every(timer) => ViewSubscription::Every {
                 key: timer.key().to_owned(),
                 milliseconds: u32::try_from(timer.interval().as_millis()).unwrap_or(u32::MAX),
             },
-            SubscriptionEntry::Selection => ViewSubscription::Selection,
-            SubscriptionEntry::Setting(key) => ViewSubscription::Setting(key),
+            SubEntry::Selection => ViewSubscription::Selection,
+            SubEntry::Setting(key) => ViewSubscription::Setting(key),
         })
         .collect();
     let encode = |message: &V::Msg| serde_json::to_string(message).map_err(|e| e.to_string());

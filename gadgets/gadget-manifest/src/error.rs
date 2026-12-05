@@ -53,7 +53,7 @@ pub enum ManifestError {
     Permission(#[from] PermissionError),
     #[error(
         "`[schedules]` and `[[tasks]]` are gone from the manifest: a gadget does periodic work \
-         with `Subscription::every` in its `subscriptions`"
+         with `Sub::every` in its `subscriptions`"
     )]
     PeriodicWorkMoved,
     #[error(transparent)]

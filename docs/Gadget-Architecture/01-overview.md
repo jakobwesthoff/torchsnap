@@ -342,7 +342,7 @@ only a disk-cached compiled artifact, not a live store.
    against the result entry point. See
    [02-data-types.md](02-data-types.md#execution) for the type contract
    and the effects.
-8. **Periodic work.** A gadget asks for a timer with `Subscription::every` in
+8. **Periodic work.** A gadget asks for a timer with `Sub::every` in
    `Gadget::subscriptions`. The subscription list comes back with every
    `gadget-events.update` call, and the lane hands it to the gadget's
    `TimerSet`, which arms each timer on the host's runtime. A fire queues a
@@ -500,7 +500,7 @@ has the record model, the host events, the limits and the file formats.
 `torchsnap-gadget-sdk` (`gadgets/gadget-sdk/src/`) re-exports the
 generated bindings and puts its own types in front of the raw WIT
 interfaces. The model types it shares with the host (`Cmd`, `Effect`,
-`Subscription`, `ui::item`, `QueryResponse`) live in the crate
+`Sub`, `ui::item`, `QueryResponse`) live in the crate
 `gadgets/gadget-ui/`, which `torchsnap-core` takes as a path dependency
 too. The primitives, the shared components, `InlineTree`, `Actions` and
 `Icon` live in `gadgets/ui-kit/` (`torchsnap-ui-kit`), and the decoder

@@ -1024,7 +1024,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its edge, as the buttons of the settings window have, instead of an
   accent border on the button.
 - For gadget authors: periodic work is a timer in `subscriptions`
-  (`Subscription::every`) instead of `[[tasks]]`, which is refused. Settings
+  (`Sub::every`) instead of `[[tasks]]`, which is refused. Settings
   page `stats` and `action` items name their `id` instead of `message`.
   Shortcut and settings item ids and view names use lowercase
   letters, digits and inner hyphens. `[storage.sql]` grants the database
@@ -1568,18 +1568,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   version. Torchsnap no longer asks for an administrator password to
   install an update, and no longer moves the old app aside in two steps on
   a disk without the swap.
-- For gadget authors: the `Sub` type of the gadget SDK is now
-  `Subscription`, with the same builders (`Subscription::every`,
-  `none`, `batch`, `selection`, `setting`).
 
 ### Removed
 
 - For gadget authors: the `[schedules.<id>]` table of the manifest, the
   `scheduled` event of `gadget-events` (`GadgetEvent::Scheduled` in the SDK)
   and the console thread `task:<name>`. A manifest that still has the table
-  is refused, and the message points to `Subscription::every`. Periodic work is a
+  is refused, and the message points to `Sub::every`. Periodic work is a
   timer in `Gadget::subscriptions`, for example
-  `Subscription::every("retention-cleanup", Duration::from_secs(30 * 60), Msg::CleanUp)`,
+  `Sub::every("retention-cleanup", Duration::from_secs(30 * 60), Msg::CleanUp)`,
   handled in `update`. A timer fires while the gadget is on, with no view
   open and the launcher hidden. A time of day is an interval the gadget
   computes to the next occurrence. The calculator and the template use

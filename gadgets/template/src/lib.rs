@@ -41,7 +41,7 @@
 //   listing migration files. The host creates the database
 //   and applies migrations before `start` runs
 // - Periodic background work as a timer in `Gadget::subscriptions`
-//   (`Subscription::every`), whose message reaches `update()`
+//   (`Sub::every`), whose message reaches `update()`
 // - Tests on the host target with the SDK's `testing` feature:
 //   see the `tests` module at the bottom; `just test-gadget
 //   template` runs them
@@ -110,8 +110,8 @@ impl Gadget for TemplatePlugin {
     /// The whole list of what the gadget listens to, asked for after
     /// every call. The heartbeat fires every 5 minutes while the gadget
     /// is on, with or without a view open.
-    fn subscriptions(&self) -> Subscription<Command> {
-        Subscription::every("heartbeat", HEARTBEAT_INTERVAL, Command::Heartbeat)
+    fn subscriptions(&self) -> Sub<Command> {
+        Sub::every("heartbeat", HEARTBEAT_INTERVAL, Command::Heartbeat)
     }
 
     fn update(&mut self, event: GadgetEvent<Command>) -> Cmd<Command> {

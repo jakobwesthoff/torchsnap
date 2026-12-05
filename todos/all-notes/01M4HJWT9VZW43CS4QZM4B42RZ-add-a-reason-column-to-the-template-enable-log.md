@@ -12,7 +12,7 @@ A gadget-author developer-experience item surfaced by the post-migration validat
 
 ## #30: Template `enable_log` table mixes two event types
 
-**Where:** `gadgets/template/migrations/001_init.sql` and `gadgets/template/src/lib.rs` (`Gadget::start` and the heartbeat timer, `Subscription::every("heartbeat", HEARTBEAT_INTERVAL, Command::Heartbeat)` in `subscriptions`, every 5 minutes, which arrives as `GadgetEvent::Msg(Command::Heartbeat)` in `update`; checked 2026-12-03).
+**Where:** `gadgets/template/migrations/001_init.sql` and `gadgets/template/src/lib.rs` (`Gadget::start` and the heartbeat timer, `Sub::every("heartbeat", HEARTBEAT_INTERVAL, Command::Heartbeat)` in `subscriptions`, every 5 minutes, which arrives as `GadgetEvent::Msg(Command::Heartbeat)` in `update`; checked 2026-12-03).
 
 **The thing:** the `enable_log` table is written from two places: `start` and the heartbeat timer. No column tells the two event types apart. Gadget authors reading the demo see a table called `enable_log` holding both kinds of events and get confused.
 

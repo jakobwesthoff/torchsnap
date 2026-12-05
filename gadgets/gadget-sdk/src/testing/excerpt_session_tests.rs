@@ -146,8 +146,8 @@ impl View for Letters {
         (index < self.scans).then(|| Arc::from(vec![1u8; self.bytes]))
     }
 
-    fn subscriptions(&self) -> torchsnap_gadget_ui::Subscription<LettersMsg> {
-        torchsnap_gadget_ui::Subscription::selection()
+    fn subscriptions(&self) -> torchsnap_gadget_ui::Sub<LettersMsg> {
+        torchsnap_gadget_ui::Sub::selection()
     }
 }
 
@@ -220,8 +220,8 @@ impl View for Pick {
         })
     }
 
-    fn subscriptions(&self) -> torchsnap_gadget_ui::Subscription<()> {
-        torchsnap_gadget_ui::Subscription::selection()
+    fn subscriptions(&self) -> torchsnap_gadget_ui::Sub<()> {
+        torchsnap_gadget_ui::Sub::selection()
     }
 }
 

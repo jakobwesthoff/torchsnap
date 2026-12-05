@@ -17,7 +17,7 @@ use std::time::Duration;
 use serde_json::Value as Json;
 use torchsnap_gadget_ui::excerpt::MAX_EXCERPT_ITEMS;
 use torchsnap_gadget_ui::ui::{Primitive, primitives::DivProps};
-use torchsnap_gadget_ui::{Cmd, Effect, OpenRequest, Standing, Subscription, Surface, View};
+use torchsnap_gadget_ui::{Cmd, Effect, OpenRequest, Standing, Sub, Surface, View};
 use torchsnap_gadget_ui_host::index::{IndexedCollection, index};
 use torchsnap_gadget_ui_host::model::Caps;
 use torchsnap_gadget_ui_host::{FromWire, Root};
@@ -435,7 +435,7 @@ where
     }
 
     /// What the view listens to now.
-    pub fn subscriptions(&self) -> Subscription<V::Msg> {
+    pub fn subscriptions(&self) -> Sub<V::Msg> {
         views::subscriptions_of::<V>(self.id)
             .unwrap_or_else(|| panic!("the session {} is not open", self.id))
     }
