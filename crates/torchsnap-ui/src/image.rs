@@ -37,6 +37,21 @@ pub fn render_image_from_rgba(mut rgba: RgbaImage) -> RenderImage {
     RenderImage::new(SmallVec::from_elem(Frame::new(rgba), 1))
 }
 
+/// The first frame of `image` as RGBA, the inverse of
+/// [`render_image_from_rgba`]. `None` for an image without a frame.
+pub fn rgba_from_render_image(image: &RenderImage) -> Option<RgbaImage> {
+    let size = image.size(0);
+    let mut bytes = image.as_bytes(0)?.to_vec();
+    for pixel in bytes.as_chunks_mut::<4>().0 {
+        pixel.swap(0, 2);
+    }
+    RgbaImage::from_raw(
+        u32::try_from(size.width.0).ok()?,
+        u32::try_from(size.height.0).ok()?,
+        bytes,
+    )
+}
+
 /// Decodes an image of `format` and scales it to `pixel_size` square. `None`
 /// for bytes that do not decode and for the formats the enabled decoders
 /// lack (BMP, TIFF, PNM). Only the first frame of a GIF is drawn. Runs on a
@@ -353,5 +368,14 @@ mod tests {
             cache.finish(key("stray", 4), decoded(), window, cx);
             assert!(cache.peek(&key("stray", 4)).is_none());
         });
+    }
+
+    #[test]
+    fn pixels_survive_the_trip_through_a_render_image() {
+        let mut rgba = RgbaImage::new(2, 1);
+        rgba.put_pixel(0, 0, image::Rgba([10, 20, 30, 255]));
+        rgba.put_pixel(1, 0, image::Rgba([200, 100, 50, 128]));
+        let render = render_image_from_rgba(rgba.clone());
+        assert_eq!(rgba_from_render_image(&render), Some(rgba));
     }
 }
