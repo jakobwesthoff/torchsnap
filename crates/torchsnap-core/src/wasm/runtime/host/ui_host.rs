@@ -1,0 +1,23 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// =========================================================
+// ui-host import
+//
+// `ui-host.notify` queues a message for the calling gadget's open view
+// sessions. It is open to every gadget and returns at once.
+// =========================================================
+
+use crate::wasm::bindings;
+
+use super::super::GadgetState;
+
+impl bindings::torchsnap::gadget::ui_host::Host for GadgetState {
+    // TODO: deliver to the gadget's sessions once the lane keeps them; until
+    // then no session exists, so every message has nowhere to go.
+    fn notify(&mut self, _session: Option<u64>, _message: String) {
+        let log = self.console.with_op(self.current_op);
+        crate::record!(log, Debug, "gadget.ui"; "no view of the gadget is open, the notify is dropped");
+    }
+}

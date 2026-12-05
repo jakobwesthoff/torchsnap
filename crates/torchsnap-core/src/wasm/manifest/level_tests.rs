@@ -62,12 +62,12 @@ fn a_level_beyond_u32_fails_the_parse_and_the_largest_u32_is_a_newer_level() {
 
 #[test]
 fn the_api_is_judged_before_the_level() {
-    let m = Manifest::parse(&minimal("api = \"0.9\"\nlevel = 2")).expect("parses");
+    let m = Manifest::parse(&minimal("api = \"0.10\"\nlevel = 2")).expect("parses");
     assert!(
         m.check_gadget_api()
             .expect_err("api first")
             .to_string()
-            .contains("API 0.9")
+            .contains("API 0.10")
     );
 }
 
@@ -81,7 +81,7 @@ fn a_page_error_does_not_hide_a_newer_level() {
 
 #[test]
 fn a_page_error_does_not_hide_another_api() {
-    let m = Manifest::parse(&minimal(&format!("api = \"0.9\"\n{UNKNOWN_PAGE_ITEM}")))
+    let m = Manifest::parse(&minimal(&format!("api = \"0.10\"\n{UNKNOWN_PAGE_ITEM}")))
         .expect("the page problem waits behind the api");
     assert_eq!(m.settings_page, None);
     assert!(m.check_gadget_api().is_err());
@@ -96,14 +96,14 @@ fn a_page_error_is_reported_when_the_header_matches() {
 
 #[test]
 fn a_manifest_with_prefixes_and_a_newer_api_reports_the_api() {
-    let m = Manifest::parse(&minimal("api = \"0.9\"\nprefixes = [\"g\"]"))
+    let m = Manifest::parse(&minimal("api = \"0.10\"\nprefixes = [\"g\"]"))
         .expect("the prefixes key waits behind the api");
     let message = m
         .check_gadget_api()
-        .expect_err("api 0.9 is newer")
+        .expect_err("api 0.10 is newer")
         .to_string();
     assert!(
-        message.contains("API 0.9") && message.contains("update Torchsnap"),
+        message.contains("API 0.10") && message.contains("update Torchsnap"),
         "{message}"
     );
 }
@@ -167,7 +167,7 @@ const NEWER_API_PARTS: [(&str, &str); 4] = [
 
 #[test]
 fn a_newer_api_reaches_the_version_refusal_whatever_else_the_manifest_holds() {
-    for header in ["api = \"0.9\"", "level = 2"] {
+    for header in ["api = \"0.10\"", "level = 2"] {
         for (part, toml) in NEWER_API_PARTS {
             let m = Manifest::parse(&minimal(&format!("{header}\n{toml}")))
                 .unwrap_or_else(|error| panic!("{header}, {part}: {error}"));
@@ -193,7 +193,7 @@ fn the_same_parts_fail_the_parse_under_the_hosts_api() {
 #[test]
 fn a_refused_manifest_keeps_the_header_and_declares_nothing_else() {
     let source = minimal(
-        r#"api = "0.9"
+        r#"api = "0.10"
         prefixes = ["g"]
         [settings]
         flag = true
@@ -212,7 +212,7 @@ fn a_refused_manifest_keeps_the_header_and_declares_nothing_else() {
     assert_eq!(m.gadget.id.as_str(), "test-gadget");
     assert_eq!(m.gadget.name, "Test Gadget");
     assert_eq!(m.gadget.wasm, "test.wasm");
-    assert_eq!(m.gadget.api.as_deref(), Some("0.9"));
+    assert_eq!(m.gadget.api.as_deref(), Some("0.10"));
     assert!(m.settings.is_empty());
     assert!(m.shortcuts.is_empty());
     assert!(m.tasks.is_empty());
@@ -231,7 +231,7 @@ fn a_refused_manifest_still_refuses_a_path_outside_the_gadget() {
         version = "0.1.0"
         wasm = "../outside.wasm"
         icon = "heroicons:beaker"
-        api = "0.9"
+        api = "0.10"
     "#;
     let error = Manifest::parse(source).expect_err("the wasm path leaves the gadget");
     assert!(
@@ -245,7 +245,7 @@ fn a_broken_gadget_table_fails_the_parse_even_with_a_newer_api() {
     let source = r#"
         [gadget]
         id = "test-gadget"
-        api = "0.9"
+        api = "0.10"
     "#;
     let error = Manifest::parse(source).expect_err("the name is missing");
     assert!(matches!(error, ManifestError::NotToml { .. }), "{error:?}");

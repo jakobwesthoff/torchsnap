@@ -31,6 +31,7 @@ pub mod platform;
 pub mod requests;
 pub mod settings;
 pub mod sql;
+pub mod ui_host;
 pub mod website_metadata;
 
 use std::fmt::Display;

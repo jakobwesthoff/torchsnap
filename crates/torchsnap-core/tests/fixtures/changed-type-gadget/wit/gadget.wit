@@ -6,7 +6,7 @@
 /// fixture exports. `search.search` answers with a list of records where
 /// the host's interface has a `search-response`, so the export has the
 /// host's name and a different type.
-package torchsnap:gadget@0.8.0;
+package torchsnap:gadget@0.9.0;
 
 interface lifecycle {
   enable: func() -> result<_, string>;

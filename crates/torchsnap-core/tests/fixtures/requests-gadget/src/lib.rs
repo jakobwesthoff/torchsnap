@@ -130,3 +130,27 @@ impl GadgetEventsGuest for RequestsGadget {
         }
     }
 }
+
+// The fixture has no views.
+impl exports::torchsnap::gadget::ui::Guest for RequestsGadget {
+    fn describe() -> Vec<torchsnap::gadget::ui_types::ViewInfo> {
+        Vec::new()
+    }
+
+    fn open(
+        _session: u64,
+        _request: torchsnap::gadget::ui_types::OpenRequest,
+    ) -> Result<torchsnap::gadget::ui_types::ViewUpdate, String> {
+        Err("the fixture has no views".to_owned())
+    }
+
+    fn update(
+        _session: u64,
+        _events: Vec<torchsnap::gadget::ui_types::Event>,
+        _state: torchsnap::gadget::ui_types::HostState,
+    ) -> Result<torchsnap::gadget::ui_types::ViewUpdate, String> {
+        Err("the fixture has no views".to_owned())
+    }
+
+    fn close(_session: u64) {}
+}

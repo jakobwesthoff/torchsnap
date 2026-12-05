@@ -5,7 +5,7 @@
 /// Torchsnap host services: what the host provides to gadgets, each one
 /// gated by the gadget's manifest except the type-only interfaces and
 /// `logging`, `platform` and `assets`.
-package torchsnap:host@0.8.0;
+package torchsnap:host@0.9.0;
 
 /// ─── Host imports (provided by the host to gadgets) ─────
 interface logging {

@@ -15,7 +15,7 @@ use crate::testing::{self, Fakes};
 use crate::wit_ui_types::Effect as WitEffect;
 use crate::{
     Gadget, GadgetEvent, GadgetEventsGuest, LifecycleGuest, SearchGuest, StartContext, StatsReply,
-    adapter,
+    UiGuest, adapter,
 };
 
 thread_local! {
@@ -718,6 +718,35 @@ fn the_wiring_forwards_every_guest_trait_to_the_gadget() {
             .is_some()
     );
     assert_eq!(seen(), ["msg:Bump"]);
+}
+
+#[test]
+fn define_gadget_without_views_describes_none_and_refuses_open() {
+    use crate::wit_ui_types::{HostState, OpenRequest};
+
+    start_counter();
+    assert!(<CounterWiring as UiGuest>::describe().is_empty());
+    let request = OpenRequest {
+        view: "calc".into(),
+        argument: None,
+        query: String::new(),
+        props: Vec::new(),
+    };
+    let opened = <CounterWiring as UiGuest>::open(1, request);
+    assert_eq!(opened.err().as_deref(), Some("the gadget has no views"));
+    let state = HostState {
+        resend: false,
+        collection: None,
+        props: Vec::new(),
+    };
+    let updated = <CounterWiring as UiGuest>::update(1, Vec::new(), state);
+    assert_eq!(updated.err().as_deref(), Some("the gadget has no views"));
+    <CounterWiring as UiGuest>::close(1);
+    assert!(
+        seen().is_empty(),
+        "no call reached the gadget: {:?}",
+        seen()
+    );
 }
 
 // =========================================================

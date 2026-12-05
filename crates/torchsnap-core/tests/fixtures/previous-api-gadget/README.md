@@ -1,7 +1,8 @@
 # previous-api-gadget
 
-Test-only component for the host's refusal of a gadget built for the
-gadget API before its own, which exports interfaces that API still had.
+Test-only component for the host's refusal of a gadget built for an
+older gadget API than its own, which exports interfaces that API still
+had.
 `previous_api_gadget.wasm` is made from `previous_api_gadget.wat` with
 `wasm-tools parse`:
 

@@ -82,6 +82,8 @@ pub use exports::torchsnap::gadget::gadget_events as wit_gadget_events;
 pub use exports::torchsnap::gadget::gadget_events::Guest as GadgetEventsGuest;
 pub use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
 pub use exports::torchsnap::gadget::search::Guest as SearchGuest;
+pub use exports::torchsnap::gadget::ui as wit_ui;
+pub use exports::torchsnap::gadget::ui::Guest as UiGuest;
 
 // =========================================================
 // Search types
@@ -231,6 +233,31 @@ macro_rules! wire_gadget {
             ) -> $crate::wit_search::SearchResponse {
                 $crate::adapter::search::<$gadget>(query, matched_prefix)
             }
+        }
+
+        // A gadget without views describes none and opens none; the host
+        // never opens a view `describe` did not name.
+        impl $crate::UiGuest for $wiring {
+            fn describe() -> Vec<$crate::wit_ui_types::ViewInfo> {
+                Vec::new()
+            }
+
+            fn open(
+                _session: u64,
+                _request: $crate::wit_ui_types::OpenRequest,
+            ) -> Result<$crate::wit_ui_types::ViewUpdate, String> {
+                Err("the gadget has no views".to_owned())
+            }
+
+            fn update(
+                _session: u64,
+                _events: Vec<$crate::wit_ui_types::Event>,
+                _state: $crate::wit_ui_types::HostState,
+            ) -> Result<$crate::wit_ui_types::ViewUpdate, String> {
+                Err("the gadget has no views".to_owned())
+            }
+
+            fn close(_session: u64) {}
         }
     };
 }

@@ -1850,7 +1850,7 @@ mod tests {
         assert_eq!(
             warnings(&collector),
             [
-                "built for gadget API 0.2, this Torchsnap needs 0.8, rebuild the gadget against the current SDK"
+                "built for gadget API 0.2, this Torchsnap needs 0.9, rebuild the gadget against the current SDK"
             ],
             "developers find the versions in the log"
         );
@@ -1859,9 +1859,9 @@ mod tests {
     #[test]
     fn enabling_a_gadget_built_for_a_newer_api_tells_the_user_to_update_torchsnap() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let (bridge, collector) = bridge_declaring_api("0.9", tmp.path());
+        let (bridge, collector) = bridge_declaring_api("0.10", tmp.path());
 
-        let error = Gadget::enable(&bridge).expect_err("0.9 is not the host's API");
+        let error = Gadget::enable(&bridge).expect_err("0.10 is not the host's API");
 
         assert_eq!(
             format!("{error:#}"),
@@ -1869,14 +1869,14 @@ mod tests {
         );
         assert_eq!(
             warnings(&collector),
-            ["built for gadget API 0.9, this Torchsnap supports up to 0.8, update Torchsnap"]
+            ["built for gadget API 0.10, this Torchsnap supports up to 0.9, update Torchsnap"]
         );
     }
 
     #[test]
     fn a_gadget_built_for_the_hosts_api_enables() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let (bridge, collector) = bridge_declaring_api("0.8", tmp.path());
+        let (bridge, collector) = bridge_declaring_api("0.9", tmp.path());
 
         Gadget::enable(&bridge).expect("the API matches");
 
@@ -1910,7 +1910,7 @@ mod tests {
         assert_eq!(
             warnings(&collector),
             [
-                "built for gadget API 0.1, this Torchsnap needs 0.8, rebuild the gadget against the current SDK"
+                "built for gadget API 0.1, this Torchsnap needs 0.9, rebuild the gadget against the current SDK"
             ]
         );
     }
@@ -1933,11 +1933,10 @@ mod tests {
         );
     }
 
-    /// The fixture imports nothing and exports the interfaces of the minor
-    /// before the host's, so the export check refuses it, not the import
-    /// gate.
+    /// The fixture imports nothing and exports the interfaces of an older
+    /// minor, so the export check refuses it, not the import gate.
     #[test]
-    fn a_gadget_built_for_the_previous_minor_is_refused_with_the_rebuild_wording() {
+    fn a_gadget_built_for_an_older_minor_is_refused_with_the_rebuild_wording() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let (bridge, collector) = test_bridge_collecting("previous-api-gadget", tmp.path());
 
@@ -2797,7 +2796,7 @@ mod tests {
         });
         let error = Gadget::enable(&bridge).expect_err("no gadget-events export");
         assert!(
-            format!("{error:#}").contains("torchsnap:gadget/gadget-events@0.8.0"),
+            format!("{error:#}").contains("torchsnap:gadget/gadget-events@0.9.0"),
             "{error:#}"
         );
         assert!(
@@ -2820,7 +2819,7 @@ mod tests {
         });
         let error = Gadget::enable(&bridge).expect_err("no gadget-events export");
         assert!(
-            format!("{error:#}").contains("torchsnap:gadget/gadget-events@0.8.0"),
+            format!("{error:#}").contains("torchsnap:gadget/gadget-events@0.9.0"),
             "{error:#}"
         );
         assert!(!bridge.instance_is_some());
@@ -2835,7 +2834,7 @@ mod tests {
         let error = Gadget::enable(&bridge).expect_err("no search answers `ps:`");
 
         assert!(
-            format!("{error:#}").contains("torchsnap:gadget/search@0.8.0"),
+            format!("{error:#}").contains("torchsnap:gadget/search@0.9.0"),
             "{error:#}"
         );
         assert!(!bridge.instance_is_some());
@@ -2878,7 +2877,7 @@ mod tests {
             let error = Gadget::enable(&bridge).expect_err("no gadget-events export");
             let message = format!("{error:#}");
             assert!(
-                message.contains("torchsnap:gadget/gadget-events@0.8.0")
+                message.contains("torchsnap:gadget/gadget-events@0.9.0")
                     && message.contains("settings page stats or action items"),
                 "{item:?}: {message}"
             );
@@ -2909,13 +2908,13 @@ mod tests {
             ErasedSearch::execute(&bridge, "command").expect_err("no gadget-events export");
         assert!(
             format!("{execute:#}")
-                .contains("the gadget does not export torchsnap:gadget/gadget-events@0.8.0"),
+                .contains("the gadget does not export torchsnap:gadget/gadget-events@0.9.0"),
             "{execute:#}"
         );
         let press = Gadget::handle_shortcut(&bridge, "id").expect_err("no gadget-events export");
         assert!(
             format!("{press:#}")
-                .contains("the gadget does not export torchsnap:gadget/gadget-events@0.8.0"),
+                .contains("the gadget does not export torchsnap:gadget/gadget-events@0.9.0"),
             "{press:#}"
         );
     }
@@ -3028,7 +3027,7 @@ mod tests {
 
         assert!(
             format!("{error:#}")
-                .contains("the gadget does not export torchsnap:gadget/lifecycle@0.8.0"),
+                .contains("the gadget does not export torchsnap:gadget/lifecycle@0.9.0"),
             "{error:#}"
         );
     }
@@ -3042,7 +3041,7 @@ mod tests {
 
         let chain = format!("{error:#}");
         assert!(
-            chain.contains("type-checking export torchsnap:gadget/search@0.8.0"),
+            chain.contains("type-checking export torchsnap:gadget/search@0.9.0"),
             "{chain}"
         );
     }
@@ -3057,7 +3056,7 @@ mod tests {
 
         let chain = format!("{error:#}");
         assert!(
-            chain.contains("type-checking export torchsnap:gadget/lifecycle@0.8.0"),
+            chain.contains("type-checking export torchsnap:gadget/lifecycle@0.9.0"),
             "{chain}"
         );
         assert!(!bridge.instance_is_some());
@@ -3100,11 +3099,11 @@ mod tests {
     fn the_api_message_wins_over_a_prefix_under_a_bundled_one() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let bridge = bridge_with_manifest("requests-gadget", tmp.path(), |manifest| {
-            manifest.gadget.api = Some("0.9".to_owned());
+            manifest.gadget.api = Some("0.10".to_owned());
         })
         .with_prefix_context(bundled(&["rq"]));
 
-        let error = Gadget::enable(&bridge).expect_err("api 0.9 is newer");
+        let error = Gadget::enable(&bridge).expect_err("api 0.10 is newer");
 
         assert!(
             format!("{error:#}").contains("needs a newer version of Torchsnap"),
