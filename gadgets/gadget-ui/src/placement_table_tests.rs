@@ -8,9 +8,10 @@
 //! entry point it builds the tree that puts the kind there and compares the
 //! outcome with the file.
 
+use crate::model;
 use serde_json::{Value as Json, json};
 
-use crate::ui::{self, Caps, DiagnosticKind};
+use crate::model::{Caps, DiagnosticKind};
 use crate::vocabulary::KINDS;
 use crate::wire::{WireNode, WireTree};
 use crate::{Prop, Value};
@@ -187,10 +188,10 @@ fn outcome(
 ) -> Outcome {
     let wire = tree_in(context, kind, key, kids, count);
     match context {
-        "content" => judge(&ui::validate_content(&wire, &Caps::HOST)),
-        "view" => judge(&ui::validate_view(&wire, &Caps::HOST)),
-        "inline" => judge(&ui::validate_inline(&wire, &Caps::HOST)),
-        "results" => judge(&ui::validate_results(&wire, &Caps::HOST)),
+        "content" => judge(&model::validate_content(&wire, &Caps::HOST)),
+        "view" => judge(&model::validate_view(&wire, &Caps::HOST)),
+        "inline" => judge(&model::validate_inline(&wire, &Caps::HOST)),
+        "results" => judge(&model::validate_results(&wire, &Caps::HOST)),
         other => panic!("no entry point for {other}"),
     }
 }
@@ -207,7 +208,7 @@ fn accepted(
 
 /// Whether a validation placed what was put in the tree. A diagnostic that
 /// drops a node, a key or a section means it did not.
-fn judge<T>(outcome: &Result<ui::Checked<T>, ui::Refusal>) -> Outcome {
+fn judge<T>(outcome: &Result<model::Checked<T>, model::Refusal>) -> Outcome {
     match outcome {
         Err(_) => Outcome::Refused,
         Ok(checked) => {
@@ -458,10 +459,11 @@ fn an_item_keeps_at_most_max_accessories_accessories() {
             props: Vec::new(),
         }
     };
-    let kept = ui::validate_view(&accessories(MAX_ACCESSORIES), &Caps::HOST).expect("a valid view");
+    let kept =
+        model::validate_view(&accessories(MAX_ACCESSORIES), &Caps::HOST).expect("a valid view");
     assert_eq!(kept.diagnostics, []);
     let cut =
-        ui::validate_view(&accessories(MAX_ACCESSORIES + 1), &Caps::HOST).expect("a valid view");
+        model::validate_view(&accessories(MAX_ACCESSORIES + 1), &Caps::HOST).expect("a valid view");
     assert!(
         cut.diagnostics
             .iter()

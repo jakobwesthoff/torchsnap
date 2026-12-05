@@ -57,6 +57,8 @@ mod placement_tests;
 mod prop;
 mod report;
 mod sub;
+#[cfg(test)]
+mod surface_tests;
 mod text;
 #[cfg(test)]
 mod tree_tests;
@@ -104,10 +106,6 @@ pub mod ui {
     pub use crate::collection::{
         Collection, Empty, EmptyState, Grid, MAX_SECTIONS, Rows, Status, empty, grid, list, status,
     };
-    pub use crate::dump;
-    pub use crate::encode::{
-        DroppedRow, EncodeError, EncodedResults, encode_catalog, encode_results,
-    };
     pub use crate::filter::rank;
     pub use crate::geometry;
     pub use crate::geometry::{Aspect, CellSize, CollectionLayout, RowSize};
@@ -118,17 +116,33 @@ pub mod ui {
     pub use crate::layout::{Fit, fit};
     pub use crate::link;
     pub use crate::node::{
-        Align, Axis, BadgeNode, CodeNode, CollectionNode, Content, DetailNode, EmptyNode,
-        FactValue, FactsNode, Gap, GroupNode, IconNode, IconSize, ImageNode, Kind, MarkdownNode,
-        Node, ProgressNode, ScrollNode, SectionStart, SplitNode, StackNode, StatusNode, TextNode,
-        TextStyle, TimeNode, TimeStyle, Tone,
+        Align, Axis, FactValue, Gap, IconSize, Node, SectionStart, TextStyle, TimeStyle, Tone,
     };
     pub use crate::panes::{
         Alt, Code, Detail, Image, ImageFit, ImageRef, ImageUse, Markdown, Scroll, Share, Split,
         code, detail, image, image_uses, markdown, scroll, split, with_detail,
     };
-    pub use crate::report::{Caps, Checked, Diagnostic, DiagnosticKind, Refusal, RefusalKind};
     pub use crate::text::{clean_block_text, clean_text, is_blank};
+
+    /// The identity of an item or an inline view within one result list.
+    pub type Key = String;
+}
+
+/// The tree as the host and the SDK's test harness read it: the nodes, the
+/// validators and encoders, what they report and the validated trees. A
+/// gadget builds with [`ui`] and never names these. Nothing here is
+/// promised to stay as it is.
+pub mod model {
+    pub use crate::dump;
+    pub use crate::encode::{
+        DroppedRow, EncodeError, EncodedResults, encode_catalog, encode_results,
+    };
+    pub use crate::node::{
+        BadgeNode, CodeNode, CollectionNode, Content, DetailNode, EmptyNode, FactsNode, GroupNode,
+        IconNode, ImageNode, Kind, MarkdownNode, ProgressNode, ScrollNode, SplitNode, StackNode,
+        StatusNode, TextNode, TimeNode,
+    };
+    pub use crate::report::{Caps, Checked, Diagnostic, DiagnosticKind, Refusal, RefusalKind};
     pub use crate::valid::{
         ImageSource, ValidAccessory, ValidInline, ValidInlineParts, ValidItem, ValidItemParts,
         ValidKind, ValidNode, ValidResults,
@@ -138,7 +152,4 @@ pub mod ui {
         ValidSplit, ValidView,
     };
     pub use crate::validate::{validate_content, validate_inline, validate_results, validate_view};
-
-    /// The identity of an item or an inline view within one result list.
-    pub type Key = String;
 }

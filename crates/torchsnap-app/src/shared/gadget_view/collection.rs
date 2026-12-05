@@ -15,11 +15,12 @@
 use std::ops::Range;
 
 use torchsnap_gadget_ui::filter::Filtered;
+use torchsnap_gadget_ui::model::{ValidCollection, ValidSlot};
 use torchsnap_gadget_ui::ui::geometry::{
     CollectionGeometry, GridGeometry, LayoutGeometry, SectionSpan,
 };
 use torchsnap_gadget_ui::ui::layout::{GRID_INSET, SECTION_HEADER_HEIGHT};
-use torchsnap_gadget_ui::ui::{CollectionLayout, RowSize, ValidCollection, ValidSlot};
+use torchsnap_gadget_ui::ui::{CollectionLayout, RowSize};
 
 /// One section of what the list shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -177,6 +178,8 @@ pub(super) fn layout_geometry<I>(collection: &ValidCollection<I>, width: f32) ->
         CollectionLayout::Grid(size, aspect) => {
             LayoutGeometry::Grid(GridGeometry::fit(width - 2.0 * GRID_INSET, size, aspect))
         }
+        // A layout the host does not know yet reads as the plain list.
+        _ => LayoutGeometry::Rows(RowSize::Single),
     }
 }
 

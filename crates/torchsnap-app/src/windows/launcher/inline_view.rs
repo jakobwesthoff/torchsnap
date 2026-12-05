@@ -59,22 +59,23 @@ pub(super) fn icons(node: &InlineContent) -> Vec<(&EntryIcon, IconSize)> {
 #[cfg(test)]
 mod tests {
     use torchsnap_gadget_ui::Icon;
+    use torchsnap_gadget_ui::model;
     use torchsnap_gadget_ui::ui::{self, Gap, Tone};
 
     use super::*;
 
-    fn text(content: &str, tone: Tone) -> ui::Content {
+    fn text(content: &str, tone: Tone) -> model::Content {
         ui::text(content).tone(tone).into()
     }
 
-    fn stack(children: Vec<ui::Content>) -> ui::Content {
+    fn stack(children: Vec<model::Content>) -> model::Content {
         ui::vstack().gap(Gap::Medium).children(children).into()
     }
 
     /// `content` as the host's validator passes it, with each icon
     /// resolved by `resolve`.
     fn valid(
-        content: ui::Content,
+        content: model::Content,
         resolve: &mut impl FnMut(Icon) -> Option<EntryIcon>,
     ) -> InlineContent {
         content
@@ -84,7 +85,7 @@ mod tests {
             .map_icons(resolve)
     }
 
-    fn view(content: ui::Content) -> InlineView {
+    fn view(content: model::Content) -> InlineView {
         InlineView {
             owner: "calculator".into(),
             key: "result".into(),

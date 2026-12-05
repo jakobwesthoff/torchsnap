@@ -654,7 +654,7 @@ fn first_view_tree(
     bridge: &WasmGadgetBridge,
     view: &str,
     query: &str,
-) -> std::sync::Arc<torchsnap_gadget_ui::ui::ValidView<torchsnap_core::commands::types::EntryIcon>>
+) -> std::sync::Arc<torchsnap_gadget_ui::model::ValidView<torchsnap_core::commands::types::EntryIcon>>
 {
     use torchsnap_core::views::{OpenView, ViewMessage};
     let (sink, mut messages) = tokio::sync::mpsc::unbounded_channel();
@@ -780,7 +780,7 @@ fn the_calculator_view_lists_the_history_newest_first_with_its_actions() {
         );
         assert_eq!(
             collection.filter(),
-            torchsnap_gadget_ui::ui::Filter::Matcher
+            torchsnap_gadget_ui::model::Filter::Matcher
         );
     });
 }
@@ -827,7 +827,7 @@ fn the_emoji_picker_answers_no_search_behind_the_colon_and_its_view_takes_it() {
 
 /// An item of a view as one line: key, title, subtitle and its actions.
 fn view_item_text(
-    item: &torchsnap_gadget_ui::ui::ValidItem<torchsnap_core::commands::types::EntryIcon>,
+    item: &torchsnap_gadget_ui::model::ValidItem<torchsnap_core::commands::types::EntryIcon>,
 ) -> String {
     let actions: Vec<String> = item
         .actions()

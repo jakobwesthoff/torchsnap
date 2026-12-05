@@ -5694,7 +5694,7 @@ migrations = []
         old.with_state_mut(|state| {
             let catalog = state.published.clone().expect("the old store");
             catalog.replace(
-                &torchsnap_gadget_ui::ui::encode_catalog::<&str>(
+                &torchsnap_gadget_ui::model::encode_catalog::<&str>(
                     &[torchsnap_gadget_ui::ui::item("late", "Late")],
                     |m| Ok((*m).to_owned()),
                 )

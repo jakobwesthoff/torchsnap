@@ -6,10 +6,12 @@
 //! long to send whole is filtered by the query where it is built, so the
 //! window holds matches only.
 
+use crate::model;
 use std::cell::Cell;
 
+use crate::model::{Caps, DiagnosticKind, ValidCollection};
 use crate::node::CollectionNode;
-use crate::ui::{self, Caps, DiagnosticKind, ValidCollection};
+use crate::ui;
 use crate::window::{self, WindowRequest};
 use crate::{Icon, Value};
 
@@ -47,7 +49,7 @@ fn node_of(request: WindowRequest, list: ui::Collection<'_, Msg>) -> ui::Node<Ms
 
 fn collection_of(node: &ui::Node<Msg>) -> &CollectionNode<Msg> {
     match node.kind() {
-        ui::Kind::Collection(collection) => collection,
+        model::Kind::Collection(collection) => collection,
         other => panic!("not a collection: {other:?}"),
     }
 }
@@ -60,14 +62,14 @@ fn titles(collection: &CollectionNode<Msg>) -> Vec<&str> {
         .collect()
 }
 
-fn valid(node: &ui::Node<Msg>) -> ui::Checked<ui::ValidView<Icon>> {
+fn valid(node: &ui::Node<Msg>) -> model::Checked<model::ValidView<Icon>> {
     let wire = node
         .encode_with(|message| Ok(message.clone()))
         .expect("encodes");
-    ui::validate_view(&wire, &Caps::HOST).unwrap_or_else(|refusal| panic!("refused: {refusal}"))
+    model::validate_view(&wire, &Caps::HOST).unwrap_or_else(|refusal| panic!("refused: {refusal}"))
 }
 
-fn collection(view: &ui::ValidView<Icon>) -> &ValidCollection<Icon> {
+fn collection(view: &model::ValidView<Icon>) -> &ValidCollection<Icon> {
     view.collection().expect("a collection")
 }
 

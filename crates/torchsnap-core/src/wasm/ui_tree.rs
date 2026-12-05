@@ -19,7 +19,7 @@
 
 use std::time::{Duration, Instant};
 
-use torchsnap_gadget_ui::ui::{
+use torchsnap_gadget_ui::model::{
     Caps, Checked, Diagnostic, validate_inline, validate_results, validate_view,
 };
 use torchsnap_gadget_ui::wire::WireTree;
@@ -86,6 +86,9 @@ pub(crate) fn entry_icon(icon: Icon) -> EntryIcon {
         Icon::AssetIcon(path) => EntryIcon::AssetIcon(path),
         Icon::Emoji(emoji) => EntryIcon::Emoji(emoji),
         Icon::AppIcon(identifier) => EntryIcon::AppIcon(identifier),
+        // `Icon` is open for the model crate to grow, and the host is built
+        // with the model crate it reads, so every icon is one of the above.
+        _ => unreachable!("the host knows every icon of the model crate it is built with"),
     }
 }
 
@@ -304,12 +307,13 @@ pub(crate) fn convert_view(
 mod tests {
     use super::*;
     use torchsnap_gadget_ui::Scored;
+    use torchsnap_gadget_ui::model;
     use torchsnap_gadget_ui::ui;
     use torchsnap_gadget_ui::wire::{WireNode, WireTree};
     use torchsnap_gadget_ui::{Prop, Value};
 
     fn rows_tree(rows: Vec<Scored<&'static str>>) -> WireTree {
-        ui::encode_results(&rows, |command| Ok((*command).to_owned())).tree
+        model::encode_results(&rows, |command| Ok((*command).to_owned())).tree
     }
 
     fn inline_tree(title: &str) -> WireTree {
@@ -663,7 +667,7 @@ mod tests {
                 .icon(Icon::AssetIcon("/etc/passwd".into()))
                 .scored(1),
         ]);
-        let content: ui::Content = ui::vstack()
+        let content: model::Content = ui::vstack()
             .child(ui::icon(Icon::AssetIcon("assets/b.png".into())))
             .child(ui::icon(Icon::AssetIcon("C:\\x.png".into())))
             .into();
@@ -690,14 +694,14 @@ mod tests {
         );
         assert_eq!(entries[1].icon, None);
         assert_eq!(entries[2].icon, None);
-        let torchsnap_gadget_ui::ui::ValidKind::Stack { children, .. } = offer.content.kind()
+        let torchsnap_gadget_ui::model::ValidKind::Stack { children, .. } = offer.content.kind()
         else {
             panic!("expected a stack");
         };
         let icons: Vec<&Option<EntryIcon>> = children
             .iter()
             .map(|child| match child.kind() {
-                torchsnap_gadget_ui::ui::ValidKind::Icon { icon, .. } => icon,
+                torchsnap_gadget_ui::model::ValidKind::Icon { icon, .. } => icon,
                 other => panic!("expected an icon, got {other:?}"),
             })
             .collect();
@@ -747,7 +751,7 @@ mod tests {
         );
         assert!(matches!(
             offer.content.kind(),
-            torchsnap_gadget_ui::ui::ValidKind::Icon {
+            torchsnap_gadget_ui::model::ValidKind::Icon {
                 icon: Some(EntryIcon::AssetIcon(path)),
                 ..
             } if path == "/cache/com.y.png"

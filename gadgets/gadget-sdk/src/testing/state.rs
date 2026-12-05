@@ -13,7 +13,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use torchsnap_gadget_ui::ui::Diagnostic;
+use torchsnap_gadget_ui::model::Diagnostic;
 use torchsnap_gadget_ui::wire::WireTree;
 
 use crate::logging::{Field, Level};

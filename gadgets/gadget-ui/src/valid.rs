@@ -22,8 +22,8 @@ use crate::panes::ImageFit;
 /// // The fields are private, so even with a kind taken from a valid
 /// // tree no code outside the crate can put a node together.
 /// use torchsnap_gadget_ui::ui;
-/// let valid = ui::Content::from(ui::divider()).validate().expect("valid").value;
-/// let _forged = ui::ValidNode {
+/// let valid = model::Content::from(ui::divider()).validate().expect("valid").value;
+/// let _forged = model::ValidNode {
 ///     key: None,
 ///     path: "/".to_owned(),
 ///     key_path: "/".to_owned(),
@@ -49,7 +49,7 @@ pub struct ValidNode<I> {
 /// // A variant marked `#[non_exhaustive]` cannot be built outside its
 /// // crate, so no text skips the validator's cleaning.
 /// use torchsnap_gadget_ui::ui::{self, TextStyle, Tone};
-/// let _forged: ui::ValidKind<()> = ui::ValidKind::Text {
+/// let _forged: model::ValidKind<()> = model::ValidKind::Text {
 ///     content: "\u{202e}unclean".to_owned(),
 ///     style: TextStyle::Body,
 ///     tone: Tone::Normal,
@@ -138,6 +138,7 @@ pub enum ValidKind<I> {
 
 /// Where a valid image's pixels come from.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum ImageSource {
     /// A file of the gadget's package, by its cleaned path.
     Asset(String),
@@ -363,12 +364,13 @@ fn hash_actions(actions: &Actions<String>, hasher: &mut DefaultHasher) {
 /// ```compile_fail
 /// // The fields are private, so no code outside the crate can give a
 /// // valid view the blank title the validator refuses.
-/// use torchsnap_gadget_ui::ui::{self, Caps};
+/// use torchsnap_gadget_ui::ui;
+/// use torchsnap_gadget_ui::model::Caps;
 /// let wire = ui::inline("result", "4", ui::text("4"))
 ///     .scored(900)
 ///     .encode_with(|_: &u8| unreachable!("no actions"))
 ///     .expect("encodes");
-/// let mut valid = ui::validate_inline(&wire, &Caps::HOST).expect("valid").value;
+/// let mut valid = model::validate_inline(&wire, &Caps::HOST).expect("valid").value;
 /// valid.title = String::new();
 /// ```
 #[derive(Debug, Clone, PartialEq)]
@@ -519,7 +521,7 @@ impl<I> ValidAccessory<I> {
 /// // The fields are private, so no code outside the crate can put
 /// // together a row whose title the validator never cleaned.
 /// use torchsnap_gadget_ui::{Actions, Icon, ui};
-/// let _forged: ui::ValidItem<Icon> = ui::ValidItem {
+/// let _forged: model::ValidItem<Icon> = model::ValidItem {
 ///     key: "row".to_owned(),
 ///     title: "\u{202e}unclean".to_owned(),
 ///     subtitle: None,
@@ -713,11 +715,12 @@ impl<I> ValidItem<I> {
 /// ```compile_fail
 /// // The field is private, so no code outside the crate can join the
 /// // rows of two valid results into one that holds the key `a` twice.
-/// use torchsnap_gadget_ui::ui::{self, Caps};
+/// use torchsnap_gadget_ui::ui;
+/// use torchsnap_gadget_ui::model::Caps;
 /// let rows = [ui::item("a", "A").scored(1)];
-/// let encoded = ui::encode_results(&rows, |_: &u8| unreachable!("no actions"));
-/// let valid = || ui::validate_results(&encoded.tree, &Caps::HOST).expect("valid").value;
-/// let _forged = ui::ValidResults {
+/// let encoded = model::encode_results(&rows, |_: &u8| unreachable!("no actions"));
+/// let valid = || model::validate_results(&encoded.tree, &Caps::HOST).expect("valid").value;
+/// let _forged = model::ValidResults {
 ///     items: valid().into_items().into_iter().chain(valid().into_items()).collect(),
 /// };
 /// ```

@@ -6,7 +6,9 @@
 //! icon without one is decorative, and an author's check warns for an
 //! accessory icon a screen reader would skip.
 
-use crate::ui::{self, Accessory, Caps, DiagnosticKind, ValidAccessory, ValidKind};
+use crate::model;
+use crate::model::{Caps, DiagnosticKind, ValidAccessory, ValidKind};
+use crate::ui::{self, Accessory};
 use crate::wire::{WireNode, WireTree};
 use crate::{Icon, Prop, Value};
 
@@ -31,7 +33,7 @@ fn label_of(node: &WireNode) -> Option<&Value> {
 
 /// The label of the icon a one-node view holds.
 fn valid_label(icon: ui::IconBuilder) -> Option<String> {
-    let view = ui::validate_view(&encode(icon), &Caps::HOST).expect("valid");
+    let view = model::validate_view(&encode(icon), &Caps::HOST).expect("valid");
     let [node] = view.value.header() else {
         panic!("one node");
     };
@@ -44,7 +46,7 @@ fn valid_label(icon: ui::IconBuilder) -> Option<String> {
 /// The accessories of the only item of a list.
 fn accessories_of(accessory: Accessory) -> Vec<ValidAccessory<Icon>> {
     let list = ui::list::<Msg>("Notes").item(ui::item("a", "A").accessory(accessory));
-    let view = ui::validate_view(&encode(list), &Caps::HOST).expect("valid");
+    let view = model::validate_view(&encode(list), &Caps::HOST).expect("valid");
     view.value.collection().expect("a list").items()[0]
         .item()
         .expect("an item")
@@ -121,7 +123,7 @@ fn the_author_s_check_warns_for_an_unlabelled_accessory_icon_and_the_host_does_n
     assert_eq!(warned.len(), 1, "one warning for the tree: {warned:?}");
     assert!(warned[0].detail.contains('2'), "{}", warned[0].detail);
 
-    let host = ui::validate_view(&encode(unlabelled.clone()), &Caps::HOST).expect("valid");
+    let host = model::validate_view(&encode(unlabelled.clone()), &Caps::HOST).expect("valid");
     assert!(
         host.diagnostics
             .iter()
@@ -146,7 +148,7 @@ fn a_raw_label_prop_of_the_wrong_type_is_ignored() {
         name: "label".into(),
         value: Value::Int(3),
     });
-    let view = ui::validate_view(&wire, &Caps::HOST).expect("valid");
+    let view = model::validate_view(&wire, &Caps::HOST).expect("valid");
     assert!(
         view.diagnostics
             .iter()

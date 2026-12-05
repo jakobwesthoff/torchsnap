@@ -11,13 +11,15 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
+use torchsnap_gadget_ui::model;
 
 use gpui::{
     App, AppContext as _, Context, HeadlessAppContext, IntoElement as _, ParentElement as _,
     Render, Styled as _, Window, WindowAppearance, WindowHandle, px, size,
 };
 use image::{Rgba, RgbaImage};
-use torchsnap_gadget_ui::ui::{self, ValidView};
+use torchsnap_gadget_ui::model::ValidView;
+use torchsnap_gadget_ui::ui;
 use torchsnap_ui::controls::time_label::SystemClock;
 use torchsnap_ui::test_support::screenshot::{Scene, Tolerance, assert_matches_reference, capture};
 use torchsnap_ui::theme::{self, Theme};
@@ -129,7 +131,7 @@ fn view_scene(
             frames(cx);
             if decoded {
                 for request in asked.borrow().iter() {
-                    let ui::ImageSource::Key(key) = &request.source else {
+                    let model::ImageSource::Key(key) = &request.source else {
                         continue;
                     };
                     let Some((_, (width, height))) = sources.iter().find(|(name, _)| name == key)

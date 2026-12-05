@@ -4,18 +4,20 @@
 
 //! Tests of the matcher that filters a list the gadget sent whole.
 
+use crate::model;
 use std::ops::Range;
 
 use crate::filter::{Filtered, filter_items};
-use crate::ui::{self, Caps, ValidItem};
+use crate::model::{Caps, ValidItem};
+use crate::ui;
 use crate::{Icon, Never};
 
 /// Valid rows built the way the host gets them: encoded, then passed
 /// through the validator.
 fn items(rows: Vec<ui::Item<Never>>) -> Vec<ValidItem<Icon>> {
     let scored: Vec<_> = rows.into_iter().map(|row| row.scored(0)).collect();
-    let encoded = ui::encode_results(&scored, |_| unreachable!("no actions"));
-    ui::validate_results(&encoded.tree, &Caps::HOST)
+    let encoded = model::encode_results(&scored, |_| unreachable!("no actions"));
+    model::validate_results(&encoded.tree, &Caps::HOST)
         .expect("valid rows")
         .value
         .into_items()

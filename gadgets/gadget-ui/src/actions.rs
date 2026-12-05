@@ -3,7 +3,22 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 /// One action on a row.
+///
+/// Fields can be added, so build one with [`Action::new`] or
+/// [`Action::labeled`]; a struct literal outside this crate does not
+/// compile:
+///
+/// ```compile_fail
+/// use torchsnap_gadget_ui::Action;
+///
+/// let _ = Action {
+///     label: None,
+///     command: 1,
+///     destructive: false,
+/// };
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Action<C> {
     /// What the launcher shows. `None` shows the slot's default label,
     /// which exists for every slot but `primary` and `secondary`.
@@ -52,6 +67,7 @@ impl<C> From<C> for Action<C> {
 
 /// The slots of [`Actions`], in the order the launcher lists them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Slot {
     Primary,
     Secondary,
@@ -64,6 +80,7 @@ pub enum Slot {
 /// The actions of a row, one optional field per slot. A second call for
 /// the same slot replaces the first.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Actions<C> {
     pub primary: Option<Action<C>>,
     pub secondary: Option<Action<C>>,

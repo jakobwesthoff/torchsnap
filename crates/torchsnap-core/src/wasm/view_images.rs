@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use torchsnap_gadget_ui::limits::{IMAGE_BYTES, LIVE_IMAGE_BYTES};
-use torchsnap_gadget_ui::ui::{ImageSource, ValidKind, ValidNode, ValidPane, ValidView};
+use torchsnap_gadget_ui::model::{ImageSource, ValidKind, ValidNode, ValidPane, ValidView};
 
 use crate::commands::types::EntryIcon;
 use crate::views::{SessionId, StoreKey};
@@ -380,10 +380,16 @@ fn collect(node: &ValidNode<EntryIcon>, named: &mut HashSet<StoreKey>) {
             source: Some(source),
             ..
         } => {
-            named.insert(match source {
-                ImageSource::Asset(path) => StoreKey::Asset(path.clone()),
-                ImageSource::Key(key) => StoreKey::Bytes(key.clone()),
-            });
+            // A source of a kind this host does not know names no bytes.
+            match source {
+                ImageSource::Asset(path) => {
+                    named.insert(StoreKey::Asset(path.clone()));
+                }
+                ImageSource::Key(key) => {
+                    named.insert(StoreKey::Bytes(key.clone()));
+                }
+                _ => {}
+            }
         }
         ValidKind::Stack { children, .. } | ValidKind::Group { children, .. } => {
             for child in children {
@@ -399,6 +405,7 @@ fn collect(node: &ValidNode<EntryIcon>, named: &mut HashSet<StoreKey>) {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use torchsnap_gadget_ui::model;
 
     use torchsnap_gadget_ui::ui;
 
@@ -591,7 +598,7 @@ mod tests {
         for path in paths {
             stack = stack.child(ui::image(ui::ImageRef::asset(*path), ui::Alt::decorative()));
         }
-        ui::Content::from(stack)
+        model::Content::from(stack)
             .validate()
             .expect("valid inline content")
             .value

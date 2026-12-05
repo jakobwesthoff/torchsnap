@@ -523,6 +523,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Schedule, shortcut and settings item ids and view names use lowercase
   letters, digits and inner hyphens. `[storage.sql]` grants the database
   by itself, and the `icon-cache` permission is now `app-icons`.
+- For gadget authors: the SDK's `ui` module holds builders only. The
+  validators, the encoders and the node structs are in `model`, which
+  promises nothing and is meant for the host and for tests. The enums of
+  the UI model, `Slot`, `Action` and `Actions` can grow: match the enums
+  with a wildcard arm and build an action with `Action::new` or
+  `Action::labeled`.
 - The install review and the gadget cards in Settings no longer list
   reading a gadget's own settings or usage history.
 - Uninstalling a gadget also deletes the usage history Torchsnap kept

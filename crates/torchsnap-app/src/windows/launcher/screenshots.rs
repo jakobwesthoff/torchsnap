@@ -7,6 +7,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use torchsnap_gadget_ui::model;
 
 use gpui::{
     App, AppContext as _, HeadlessAppContext, Window, WindowAppearance, WindowHandle, px, size,
@@ -179,8 +180,8 @@ impl LauncherPort for InlineFixtureBackend {
 
 /// An inline view of the calculator with `content`, as the host's
 /// validator passes it.
-fn fixture_view(title: &str, content: torchsnap_gadget_ui::ui::Content) -> InlineView {
-    use torchsnap_gadget_ui::ui::{Caps, validate_content};
+fn fixture_view(title: &str, content: torchsnap_gadget_ui::model::Content) -> InlineView {
+    use torchsnap_gadget_ui::model::{Caps, validate_content};
     InlineView {
         owner: "calculator".into(),
         key: "result".into(),
@@ -804,7 +805,7 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
                         unreachable!("built as an update");
                     };
                     let images = std::collections::HashMap::from([(
-                        torchsnap_gadget_ui::ui::ImageSource::Key("photo".into()),
+                        torchsnap_gadget_ui::model::ImageSource::Key("photo".into()),
                         std::sync::Arc::<[u8]>::from(gradient_png()),
                     )]);
                     backend.deliver(crate::ports::launcher::ViewMessage::Update {

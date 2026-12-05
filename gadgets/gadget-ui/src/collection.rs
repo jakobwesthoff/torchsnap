@@ -625,6 +625,7 @@ impl Empty {
     /// // An `EmptyState` is no node, so it cannot stand among display
     /// // nodes where Enter never reaches it.
     /// use torchsnap_gadget_ui::ui;
+    /// use torchsnap_gadget_ui::model;
     /// let _: ui::Node<&str> = ui::empty("No notes").action("New Note", "new").into();
     /// ```
     pub fn action<M>(self, label: impl Into<String>, message: M) -> EmptyState<M> {

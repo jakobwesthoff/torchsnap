@@ -603,6 +603,9 @@ pub(super) fn launcher_slot(slot: Slot) -> ActionSlot {
         Slot::Reveal => ActionSlot::Reveal,
         Slot::Delete => ActionSlot::Delete,
         Slot::OpenSettings => ActionSlot::OpenSettings,
+        // The model crate may grow slots; the host is built with the one
+        // it reads, so a slot here is one of the above.
+        _ => unreachable!("the host knows every slot of the model crate it is built with"),
     }
 }
 

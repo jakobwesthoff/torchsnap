@@ -8,9 +8,10 @@
 use std::sync::Arc;
 
 use torchsnap_gadget_ui::Icon;
+use torchsnap_gadget_ui::model::ValidView;
+use torchsnap_gadget_ui::ui;
 use torchsnap_gadget_ui::ui::geometry::{CollectionGeometry, LayoutGeometry, RowSize, SectionSpan};
 use torchsnap_gadget_ui::ui::layout::{ROW_HEIGHT, SECTION_HEADER_HEIGHT};
-use torchsnap_gadget_ui::ui::{self, ValidView};
 
 use super::super::results::ListState;
 use super::*;

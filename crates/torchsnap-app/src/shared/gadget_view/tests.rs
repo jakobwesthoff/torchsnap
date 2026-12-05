@@ -7,12 +7,14 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use torchsnap_gadget_ui::model;
 
 use gpui::{IntoElement, TestAppContext, px};
 use torchsnap_gadget_ui::Icon;
+use torchsnap_gadget_ui::model::{ValidKind, ValidView};
 use torchsnap_gadget_ui::ui::geometry::LayoutGeometry;
 use torchsnap_gadget_ui::ui::layout::{HOST, ROW_HEIGHT, SECTION_HEADER_HEIGHT};
-use torchsnap_gadget_ui::ui::{self, Gap, RowSize, TextStyle, Tone, ValidKind, ValidView};
+use torchsnap_gadget_ui::ui::{self, Gap, RowSize, TextStyle, Tone};
 use torchsnap_gadget_ui::window::{self, WindowRequest};
 use torchsnap_ui::controls::badge::Tone as BadgeTone;
 use torchsnap_ui::controls::time_label::{Now, SystemClock};
@@ -47,7 +49,7 @@ fn view_of(node: ui::Node<String>, count: u32) -> ValidView<String> {
     )
 }
 
-fn content_of(node: ui::Content) -> ValidNode<String> {
+fn content_of(node: model::Content) -> ValidNode<String> {
     node.validate()
         .expect("valid content")
         .value
@@ -120,7 +122,7 @@ fn each_text_style_has_the_line_height_of_the_layout_table() {
 
 #[test]
 fn each_display_node_says_what_it_is_outside_an_inline() {
-    let say = |node: ui::Content| speech(&content_of(node), NOW);
+    let say = |node: model::Content| speech(&content_of(node), NOW);
     assert_eq!(
         say(ui::text("Today").style(TextStyle::Title).into()),
         Speech::Heading("Today".into())
@@ -515,7 +517,7 @@ fn the_display_nodes_of_a_view_start_where_its_inline_content_and_status_line_do
 
 #[test]
 fn a_group_lets_its_children_speak_and_a_labelled_icon_is_an_image() {
-    let say = |node: ui::Content| speech(&content_of(node), NOW);
+    let say = |node: model::Content| speech(&content_of(node), NOW);
     // Content of an inline holds no group, so a view holds this one.
     let grouped: ui::Node<String> = ui::vstack()
         .child(ui::group("Details").child(ui::text("a")))
@@ -965,7 +967,7 @@ fn a_measured_image_asks_for_its_decode_and_draws_it_once_decoded(cx: &mut TestA
     );
     let scale = cx.update(|window, _| window.scale_factor());
     let wanted = ImageRequest {
-        source: ui::ImageSource::Key("photo".into()),
+        source: model::ImageSource::Key("photo".into()),
         box_px: ((648.0 * scale).ceil() as u32, (486.0 * scale).ceil() as u32),
         fit: torchsnap_ui::image::Fit::Cover,
     };
@@ -991,7 +993,7 @@ fn a_measured_image_asks_for_its_decode_and_draws_it_once_decoded(cx: &mut TestA
 fn photo_request(cx: &mut gpui::VisualTestContext) -> ImageRequest {
     let scale = cx.update(|window, _| window.scale_factor());
     ImageRequest {
-        source: ui::ImageSource::Key("photo".into()),
+        source: model::ImageSource::Key("photo".into()),
         box_px: ((648.0 * scale).ceil() as u32, (486.0 * scale).ceil() as u32),
         fit: torchsnap_ui::image::Fit::Cover,
     }
@@ -1059,7 +1061,7 @@ fn a_refused_image_keeps_its_static_box_at_once_and_never_shimmers(cx: &mut Test
 
 /// Inline content of a note keyed `note` above the package picture
 /// `pic.png` keyed `pic`.
-fn note_and_picture() -> ui::Content {
+fn note_and_picture() -> model::Content {
     ui::vstack()
         .child(ui::markdown("the gadget's source").key("note"))
         .child(
@@ -1088,7 +1090,7 @@ fn asked_picture(asked: &Asked) -> Option<ImageRequest> {
     asked.borrow().last().and_then(|requests| {
         requests
             .iter()
-            .find(|request| request.source == ui::ImageSource::Asset("pic.png".into()))
+            .find(|request| request.source == model::ImageSource::Asset("pic.png".into()))
             .cloned()
     })
 }
@@ -2225,7 +2227,7 @@ fn an_image_in_a_column_with_no_row_above_keeps_the_width_of_its_column(cx: &mut
 #[gpui::test]
 fn an_image_in_a_row_of_an_inline_frame_takes_a_third_of_it_too(cx: &mut TestAppContext) {
     cx.update(torchsnap_ui::theme::init);
-    let row: ui::Content = ui::hstack()
+    let row: model::Content = ui::hstack()
         .gap(Gap::Medium)
         .child(ui::image(ui::ImageRef::asset("pic.png"), ui::Alt::text("A photo")).key("img"))
         .child(ui::text(long_text()).key("txt"))
@@ -2316,7 +2318,7 @@ fn a_box_the_inline_room_caps_follows_the_align_of_its_stack(cx: &mut TestAppCon
         (ui::Align::End, column_width - box_width),
     ] {
         cx.update(torchsnap_ui::theme::init);
-        let column: ui::Content = ui::vstack()
+        let column: model::Content = ui::vstack()
             .align(align)
             .child(ui::image(ui::ImageRef::asset("pic.png"), ui::Alt::text("A photo")).key("img"))
             .into();

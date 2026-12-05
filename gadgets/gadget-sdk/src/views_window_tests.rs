@@ -7,10 +7,12 @@
 //! within the session's budget.
 
 use std::sync::Arc;
+use torchsnap_gadget_ui::model;
 
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_ui::limits::{IMAGE_BYTES, LIVE_IMAGE_BYTES};
-use torchsnap_gadget_ui::ui::{self, Caps, ValidCollection, ValidView};
+use torchsnap_gadget_ui::model::{Caps, ValidCollection, ValidView};
+use torchsnap_gadget_ui::ui;
 use torchsnap_gadget_ui::{Cmd, Event, Icon, OpenRequest, Prop, Value, View};
 
 use crate::testing::{self, Fakes};
@@ -171,7 +173,7 @@ fn send(message: &ShelfMsg, state: HostState) -> ViewUpdate {
 
 fn valid(update: &ViewUpdate) -> ValidView<Icon> {
     let tree = crate::tree::from_wit(update.render.as_ref().expect("a tree"));
-    ui::validate_view(&tree, &Caps::HOST)
+    model::validate_view(&tree, &Caps::HOST)
         .unwrap_or_else(|refusal| panic!("refused: {refusal}"))
         .value
 }
@@ -276,7 +278,7 @@ fn a_detail_too_large_beside_the_window_shortens_the_window() {
     let refused = send(&ShelfMsg::Detail(2_100), window(0, 50, None));
     let tree = crate::tree::from_wit(refused.render.as_ref().expect("a tree"));
     assert!(
-        ui::validate_view(&tree, &Caps::HOST).is_err(),
+        model::validate_view(&tree, &Caps::HOST).is_err(),
         "a detail of its own over the cap is refused as before"
     );
 }

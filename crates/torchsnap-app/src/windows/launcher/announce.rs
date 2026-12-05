@@ -191,6 +191,7 @@ mod tests {
     }
 
     fn calculator() -> InlineView {
+        use torchsnap_gadget_ui::model;
         use torchsnap_gadget_ui::ui;
         InlineView {
             owner: "apps".into(),
@@ -199,7 +200,7 @@ mod tests {
             title: "4".into(),
             score: 1000,
             actions: Vec::new(),
-            content: ui::Content::from(ui::text("2+2").caption().muted())
+            content: model::Content::from(ui::text("2+2").caption().muted())
                 .validate()
                 .expect("the content is valid")
                 .value

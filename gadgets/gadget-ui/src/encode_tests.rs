@@ -4,6 +4,7 @@
 
 //! Tests of the encoder into the wire table and of the text dump.
 
+use crate::model;
 use crate::ui::{self, FactValue, Gap};
 use crate::wire::{WireNode, WireTree};
 use crate::{Action, Icon, Never, Prop, Value};
@@ -284,7 +285,7 @@ ts.inline #result title=\"4\" score=1000 action.primary.label=\"Copy to Clipboar
     ts.text text=\"4\" style=\"display\" tone=\"normal\"
     ts.text text=\"2+2\" style=\"caption\" tone=\"muted\"
 ";
-    assert_eq!(ui::dump(&wire), expected);
+    assert_eq!(model::dump(&wire), expected);
 }
 
 #[test]
@@ -308,7 +309,7 @@ fn the_dump_writes_every_value_kind() {
         props: vec![Prop::new("level", Value::Int(1))],
     };
     assert_eq!(
-        ui::dump(&wire),
+        model::dump(&wire),
         "tree level=1\nts.x flag=true float=1.5 nodes=[1, 2] texts=[\"a\", \"b\"] ints=[1, -2] floats=[0.5] data=<3 bytes>\n"
     );
 }
@@ -325,7 +326,7 @@ fn the_dump_survives_a_malformed_table() {
         }],
         props: vec![],
     };
-    let dump = ui::dump(&wire);
+    let dump = model::dump(&wire);
     assert!(dump.contains("ts.stack"), "{dump}");
     assert!(dump.contains("<repeated node 0>"), "{dump}");
     assert!(dump.contains("<missing node 9>"), "{dump}");
@@ -335,7 +336,7 @@ fn the_dump_survives_a_malformed_table() {
         nodes: vec![],
         props: vec![],
     };
-    assert_eq!(ui::dump(&no_root), "<missing node 7>\n");
+    assert_eq!(model::dump(&no_root), "<missing node 7>\n");
 }
 
 // ---- catalog ----------------------------------------------
@@ -351,7 +352,7 @@ fn a_catalog_is_a_results_table_of_items_without_a_score() {
             .copy(2u8),
         ui::item("quit", "Quit"),
     ];
-    let encoded = ui::encode_catalog(&entries, |message| Ok(format!("msg-{message}")));
+    let encoded = model::encode_catalog(&entries, |message| Ok(format!("msg-{message}")));
 
     assert!(encoded.dropped.is_empty());
     let wire = &encoded.tree;
@@ -387,7 +388,7 @@ fn a_catalog_entry_whose_message_fails_is_dropped_and_the_others_stay() {
         ui::item("bad", "Bad").primary("Go", 1u8),
         ui::item("good", "Good").primary("Go", 2u8),
     ];
-    let encoded = ui::encode_catalog(&entries, |message| {
+    let encoded = model::encode_catalog(&entries, |message| {
         if *message == 1 {
             Err("too large".to_owned())
         } else {
@@ -404,7 +405,7 @@ fn a_catalog_entry_whose_message_fails_is_dropped_and_the_others_stay() {
 
 #[test]
 fn an_empty_catalog_is_a_results_root_alone() {
-    let encoded = ui::encode_catalog::<u8>(&[], |_| unreachable!("no entries"));
+    let encoded = model::encode_catalog::<u8>(&[], |_| unreachable!("no entries"));
     assert_eq!(encoded.tree.nodes.len(), 1);
     assert_eq!(encoded.tree.nodes[0].kind, "ts.results");
     assert!(encoded.tree.nodes[0].children.is_empty());
@@ -420,8 +421,8 @@ fn a_catalog_entry_encodes_like_its_row_but_for_the_score() {
             .keywords(["a"])
             .primary("Go", 1u8)
     };
-    let catalog = ui::encode_catalog(&[entry()], |m| Ok(m.to_string())).tree;
-    let mut rows = ui::encode_results(&[entry().scored(7)], |m| Ok(m.to_string())).tree;
+    let catalog = model::encode_catalog(&[entry()], |m| Ok(m.to_string())).tree;
+    let mut rows = model::encode_results(&[entry().scored(7)], |m| Ok(m.to_string())).tree;
     rows.nodes[1].props.retain(|prop| prop.name != "score");
     assert_eq!(catalog, rows);
 }

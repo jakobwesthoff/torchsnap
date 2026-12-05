@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use torchsnap_gadget_ui::link::{self, ValidLink};
-use torchsnap_gadget_ui::ui::{Caps, ValidKind, ValidNode, ValidPane, ValidView};
+use torchsnap_gadget_ui::model::{Caps, ValidKind, ValidNode, ValidPane, ValidView};
 use torchsnap_markdown::{Block, Document, Inline};
 
 use crate::commands::types::EntryIcon;
@@ -252,6 +252,7 @@ fn collect<'v>(node: &'v ValidNode<EntryIcon>, nodes: &mut Vec<(&'v str, &'v str
 mod tests {
     use super::*;
     use std::sync::atomic::Ordering;
+    use torchsnap_gadget_ui::model;
 
     use torchsnap_gadget_ui::ui;
 
@@ -297,7 +298,7 @@ mod tests {
 
     #[test]
     fn an_inline_keeps_the_text_of_each_link_without_its_target() {
-        let content = ui::Content::from(
+        let content = model::Content::from(
             ui::vstack::<torchsnap_gadget_ui::Never>()
                 .child(ui::markdown("See [docs](https://example.com/docs) now").key("note"))
                 .child(

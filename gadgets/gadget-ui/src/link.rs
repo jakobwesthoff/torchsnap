@@ -19,6 +19,7 @@ const MAX_LABEL_BYTES: usize = 63;
 
 /// The rule a link broke.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum LinkError {
     TooLong,
     /// Not `http` or `https` followed by `://`.

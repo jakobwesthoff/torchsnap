@@ -23,7 +23,7 @@ use torchsnap_gadget_ui::Effect;
 use torchsnap_gadget_ui::Slot as ActionSlot;
 use torchsnap_gadget_ui::limits::LIVE_IMAGE_BYTES;
 use torchsnap_gadget_ui::link::ValidLink;
-use torchsnap_gadget_ui::ui::ValidView;
+use torchsnap_gadget_ui::model::ValidView;
 
 use crate::commands::types::EntryIcon;
 use crate::gadget_notes::{GadgetNotes, NOTE_WINDOW};
@@ -2652,10 +2652,13 @@ mod tests {
             props: Vec::new(),
         };
         Arc::new(
-            torchsnap_gadget_ui::ui::validate_view(&wire, &torchsnap_gadget_ui::ui::Caps::HOST)
-                .expect("a valid window")
-                .value
-                .map_icons(&mut |_| None),
+            torchsnap_gadget_ui::model::validate_view(
+                &wire,
+                &torchsnap_gadget_ui::model::Caps::HOST,
+            )
+            .expect("a valid window")
+            .value
+            .map_icons(&mut |_| None),
         )
     }
 

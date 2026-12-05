@@ -64,6 +64,7 @@ impl InlinePool {
 mod tests {
     use super::*;
     use crate::commands::types::EntryActions;
+    use torchsnap_gadget_ui::model;
     use torchsnap_gadget_ui::ui;
 
     fn offer(owner: &str, key: &str, score: u32) -> InlineOffer {
@@ -73,7 +74,7 @@ mod tests {
             title: key.to_owned(),
             score,
             actions: EntryActions::new(),
-            content: ui::Content::from(ui::divider())
+            content: model::Content::from(ui::divider())
                 .validate()
                 .expect("a divider is valid")
                 .value

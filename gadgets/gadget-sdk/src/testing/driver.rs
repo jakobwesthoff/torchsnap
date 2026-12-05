@@ -18,12 +18,14 @@
 
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
+use torchsnap_gadget_ui::model;
 
 use serde::{Serialize, de::DeserializeOwned};
 use std::fmt;
 use std::time::Duration;
 
-use torchsnap_gadget_ui::ui::{self, Caps, Diagnostic};
+use torchsnap_gadget_ui::model::{Caps, Diagnostic};
+use torchsnap_gadget_ui::ui;
 use torchsnap_gadget_ui::{Cmd, Effect, SearchResponse, Sub};
 
 use super::state::{self, Repair, StartedRequest};
@@ -633,7 +635,7 @@ pub fn catalog<G: Gadget>(_gadget: &TestGadget<G>) -> Vec<ui::Item<G::Msg>> {
         }
     }
 
-    let declared = ui::encode_catalog(&entries, data::encode);
+    let declared = model::encode_catalog(&entries, data::encode);
     if let Some(dropped) = declared.dropped.first() {
         panic!(
             "the catalog entry `{}` does not reach the host: {}",
@@ -654,7 +656,7 @@ pub fn catalog<G: Gadget>(_gadget: &TestGadget<G>) -> Vec<ui::Item<G::Msg>> {
     }
 
     if let Some(tree) = &held {
-        match ui::validate_results(tree, &Caps::HOST) {
+        match model::validate_results(tree, &Caps::HOST) {
             Ok(checked) => {
                 check_repairs("the catalog", &checked.diagnostics, checked.omitted);
             }

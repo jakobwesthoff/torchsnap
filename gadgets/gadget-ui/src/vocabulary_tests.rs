@@ -7,6 +7,7 @@
 
 use serde_json::{Value as Json, json};
 
+use crate::model;
 use crate::ui::{self, FactValue};
 use crate::vocabulary::{COMMON_PROPS, HOST_LEVEL, KINDS, KindDef, PropDef};
 use crate::{Action, Icon, Never, Value};
@@ -165,7 +166,7 @@ fn every_kind_of_the_table_has_a_builder_and_every_encoded_property_is_listed() 
     );
     let rows = [ui::item::<Never>("k", "t").scored(1)];
     wire.nodes.extend(
-        ui::encode_results(&rows, |_| unreachable!("no actions"))
+        model::encode_results(&rows, |_| unreachable!("no actions"))
             .tree
             .nodes,
     );

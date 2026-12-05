@@ -13,11 +13,13 @@
 
 use std::marker::PhantomData;
 use std::time::Duration;
+use torchsnap_gadget_ui::model;
 
 use serde_json::Value as Json;
-use torchsnap_gadget_ui::ui::{
-    self, Caps, ValidCollection, ValidItem, ValidPane, ValidSlot, ValidView,
+use torchsnap_gadget_ui::model::{
+    Caps, ValidCollection, ValidItem, ValidPane, ValidSlot, ValidView,
 };
+use torchsnap_gadget_ui::ui;
 use torchsnap_gadget_ui::window::DEFAULT_COUNT;
 use torchsnap_gadget_ui::{Cmd, Effect, Icon, OpenRequest, Slot, Sub, View};
 
@@ -498,7 +500,7 @@ where
             V::NAME
         );
         if let Some(wire) = &answer.tree {
-            match ui::validate_view(wire, &Caps::HOST) {
+            match model::validate_view(wire, &Caps::HOST) {
                 Ok(checked) => {
                     check_repairs(
                         &format!("the tree of the view {}", V::NAME),

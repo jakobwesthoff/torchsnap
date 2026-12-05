@@ -8,7 +8,9 @@
 //! comes and goes does not reset it.
 
 use crate::Icon;
-use crate::ui::{self, Caps, DiagnosticKind, ValidKind, ValidNode, ValidPane};
+use crate::model;
+use crate::model::{Caps, DiagnosticKind, ValidKind, ValidNode, ValidPane};
+use crate::ui;
 use crate::wire::WireTree;
 
 type Msg = &'static str;
@@ -19,8 +21,8 @@ fn encode(node: impl Into<ui::Node<Msg>>) -> WireTree {
         .expect("encodes")
 }
 
-fn view(node: impl Into<ui::Node<Msg>>) -> ui::Checked<ui::ValidView<Icon>> {
-    ui::validate_view(&encode(node), &Caps::HOST)
+fn view(node: impl Into<ui::Node<Msg>>) -> model::Checked<model::ValidView<Icon>> {
+    model::validate_view(&encode(node), &Caps::HOST)
         .unwrap_or_else(|refusal| panic!("refused: {refusal}"))
 }
 
@@ -29,7 +31,7 @@ fn list() -> ui::Collection<'static, Msg> {
 }
 
 /// Every node of a view's display parts and panes, depth first.
-fn nodes(view: &ui::ValidView<Icon>) -> Vec<&ValidNode<Icon>> {
+fn nodes(view: &model::ValidView<Icon>) -> Vec<&ValidNode<Icon>> {
     fn walk<'v>(node: &'v ValidNode<Icon>, out: &mut Vec<&'v ValidNode<Icon>>) {
         out.push(node);
         match node.kind() {
@@ -63,7 +65,7 @@ fn nodes(view: &ui::ValidView<Icon>) -> Vec<&ValidNode<Icon>> {
 }
 
 /// The key path of the only node of `kind_name` in the view.
-fn key_path_of(view: &ui::ValidView<Icon>, is: impl Fn(&ValidKind<Icon>) -> bool) -> String {
+fn key_path_of(view: &model::ValidView<Icon>, is: impl Fn(&ValidKind<Icon>) -> bool) -> String {
     let found: Vec<_> = nodes(view)
         .into_iter()
         .filter(|node| is(node.kind()))
@@ -114,7 +116,7 @@ fn a_sibling_that_comes_and_goes_keeps_the_key_path() {
         key_path_of(&shown.value, is_scroll),
         key_path_of(&hidden.value, is_scroll)
     );
-    let positional = |checked: &ui::Checked<ui::ValidView<Icon>>| {
+    let positional = |checked: &model::Checked<model::ValidView<Icon>>| {
         nodes(&checked.value)
             .into_iter()
             .find(|node| is_scroll(node.kind()))

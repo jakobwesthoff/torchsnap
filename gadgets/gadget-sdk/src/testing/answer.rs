@@ -6,10 +6,12 @@
 //! checked by the validator the host runs, with the host's caps.
 
 use serde::Serialize;
-use torchsnap_gadget_ui::ui::{
-    self, Caps, Checked, Diagnostic, FactValue, Refusal, RefusalKind, ValidInline, ValidKind,
-    ValidNode, ValidResults,
+use torchsnap_gadget_ui::model;
+use torchsnap_gadget_ui::model::{
+    Caps, Checked, Diagnostic, Refusal, RefusalKind, ValidInline, ValidKind, ValidNode,
+    ValidResults,
 };
+use torchsnap_gadget_ui::ui::{self, FactValue};
 use torchsnap_gadget_ui::{Icon, SearchResponse};
 
 use crate::data;
@@ -70,14 +72,14 @@ pub(super) fn checked_trees<M: Serialize>(
     let rows = match &response.results {
         None => None,
         Some(rows) => {
-            let encoded = ui::encode_results(rows, |message| data::encode(message));
+            let encoded = model::encode_results(rows, |message| data::encode(message));
             if let Some(dropped) = encoded.dropped.first() {
                 return Err(Refusal {
                     kind: RefusalKind::ActionNotEncodable,
                     detail: format!("the row `{}`: {}", dropped.key, dropped.error),
                 });
             }
-            Some(ui::validate_results(&encoded.tree, &Caps::HOST)?)
+            Some(model::validate_results(&encoded.tree, &Caps::HOST)?)
         }
     };
     let inline = match &response.inline {
@@ -92,7 +94,7 @@ pub(super) fn checked_trees<M: Serialize>(
 /// SDK sends. For snapshot tests of a gadget's view.
 pub fn dump<M: Serialize>(inline: &ui::ScoredInline<M>) -> String {
     match inline.encode_with(|message| data::encode(message)) {
-        Ok(tree) => ui::dump(&tree),
+        Ok(tree) => model::dump(&tree),
         Err(error) => format!("<not encodable: {error}>"),
     }
 }

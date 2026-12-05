@@ -7682,7 +7682,7 @@ mod host_services_tests {
             title: format!("{owner} says"),
             score,
             actions: EntryActions::new().primary("Run", format!("{owner}-run")),
-            content: torchsnap_gadget_ui::ui::Content::from(torchsnap_gadget_ui::ui::divider())
+            content: torchsnap_gadget_ui::model::Content::from(torchsnap_gadget_ui::ui::divider())
                 .validate()
                 .expect("a divider is valid")
                 .value

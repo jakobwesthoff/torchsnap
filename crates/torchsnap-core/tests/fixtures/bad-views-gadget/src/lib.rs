@@ -6,6 +6,7 @@
 // describes them.
 
 use torchsnap_gadget_sdk::prelude::*;
+use torchsnap_gadget_sdk::model;
 
 struct BadViews;
 

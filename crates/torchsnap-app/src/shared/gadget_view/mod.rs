@@ -25,12 +25,13 @@ use std::sync::Arc;
 
 use gpui::{AnyElement, App, ElementId, SharedString, Window, canvas, div, prelude::*, px};
 use torchsnap_gadget_ui::filter::Filtered;
+use torchsnap_gadget_ui::model::{
+    ValidAccessory, ValidCollection, ValidItem, ValidNode, ValidView,
+};
 use torchsnap_gadget_ui::ui::geometry::{GridGeometry, LayoutGeometry, split_room};
 use torchsnap_gadget_ui::ui::layout::GRID_INSET;
 use torchsnap_gadget_ui::ui::layout::HOST;
-use torchsnap_gadget_ui::ui::{
-    Axis, IconSize, ValidAccessory, ValidCollection, ValidItem, ValidNode, ValidView,
-};
+use torchsnap_gadget_ui::ui::{Axis, IconSize};
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::controls::badge::Badge;
 use torchsnap_ui::controls::time_label::{self, TimeSource};
@@ -126,7 +127,7 @@ pub type Documents = Arc<HashMap<String, Arc<torchsnap_markdown::Document>>>;
 /// `source`, fitted into a box of `box_px` device pixels as `fit` says.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ImageRequest {
-    pub source: torchsnap_gadget_ui::ui::ImageSource,
+    pub source: torchsnap_gadget_ui::model::ImageSource,
     pub box_px: (u32, u32),
     pub fit: torchsnap_ui::image::Fit,
 }
@@ -526,6 +527,8 @@ fn row_height(size: torchsnap_gadget_ui::ui::RowSize) -> RowHeight {
         torchsnap_gadget_ui::ui::RowSize::Single => RowHeight::Single,
         torchsnap_gadget_ui::ui::RowSize::Double => RowHeight::Double,
         torchsnap_gadget_ui::ui::RowSize::Triple => RowHeight::Triple,
+        // A height the host does not know yet reads as a single row.
+        _ => RowHeight::Single,
     }
 }
 

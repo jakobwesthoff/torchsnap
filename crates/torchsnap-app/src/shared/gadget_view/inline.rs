@@ -20,8 +20,9 @@ use std::hash::Hash;
 use std::sync::Arc;
 
 use gpui::{App, ClickEvent, MouseMoveEvent, SharedString, Window, canvas, div, prelude::*, px};
+use torchsnap_gadget_ui::model::ValidNode;
+use torchsnap_gadget_ui::ui::Axis;
 use torchsnap_gadget_ui::ui::layout::{HOST, INLINE_MAX_HEIGHT, INLINE_MIN_HEIGHT};
-use torchsnap_gadget_ui::ui::{Axis, ValidNode};
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::controls::time_label::TimeSource;
 use torchsnap_ui::theme::Theme;

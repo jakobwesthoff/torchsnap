@@ -25,10 +25,10 @@ use gpui::{
     AnyElement, App, ElementId, FontWeight, HighlightStyle, Hsla, ImageSource, ObjectFit,
     RenderImage, SharedString, StyledText, Window, canvas, div, img, prelude::*, px, relative, svg,
 };
+use torchsnap_gadget_ui::model::{ImageSource as ModelImageSource, ValidKind, ValidNode};
 use torchsnap_gadget_ui::ui::layout::HOST;
 use torchsnap_gadget_ui::ui::{
-    Align, Axis, FactValue, Gap, IconSize, ImageFit, ImageSource as ModelImageSource, TextStyle,
-    TimeStyle, Tone, ValidKind, ValidNode,
+    Align, Axis, FactValue, Gap, IconSize, ImageFit, TextStyle, TimeStyle, Tone,
 };
 use torchsnap_ui::image::Fit;
 
@@ -115,6 +115,8 @@ pub fn icon_points(size: IconSize) -> f32 {
     match size {
         IconSize::Small => HOST.icon_small,
         IconSize::Regular => HOST.icon_regular,
+        // A size the host does not know yet draws at the regular one.
+        _ => HOST.icon_regular,
     }
 }
 
@@ -126,6 +128,8 @@ pub(super) fn text_size(style: TextStyle, metrics: &Metrics) -> TextSize {
         TextStyle::Title => metrics.text_base,
         TextStyle::Body | TextStyle::Mono => metrics.text_sm,
         TextStyle::Caption => metrics.text_xs,
+        // A style the host does not know yet reads as body text.
+        _ => metrics.text_sm,
     }
 }
 
@@ -149,6 +153,8 @@ pub(super) fn tone_colour(tone: Tone, palette: &Palette) -> Hsla {
         Tone::Success => palette.success,
         Tone::Warning => palette.warning,
         Tone::Danger => palette.error,
+        // A tone the host does not know yet reads as normal text.
+        _ => palette.text_primary,
     }
 }
 
@@ -159,6 +165,8 @@ pub(super) fn badge_tone(tone: Tone) -> BadgeTone {
         Tone::Success => BadgeTone::Success,
         Tone::Warning => BadgeTone::Warning,
         Tone::Danger => BadgeTone::Error,
+        // A tone the host does not know yet reads as a neutral badge.
+        _ => BadgeTone::Neutral,
     }
 }
 
@@ -167,6 +175,8 @@ pub(super) fn time_style(style: TimeStyle) -> time_label::TimeStyle {
         TimeStyle::Relative => time_label::TimeStyle::Relative,
         TimeStyle::Date => time_label::TimeStyle::Date,
         TimeStyle::DateTime => time_label::TimeStyle::DateTime,
+        // A style the host does not know yet reads as a relative time.
+        _ => time_label::TimeStyle::Relative,
     }
 }
 
@@ -290,6 +300,9 @@ pub(super) fn speech<I>(node: &ValidNode<I>, now: time_label::Now) -> Speech {
                             unix_seconds,
                             style,
                         } => time_label::format_time(time_style(*style), *unix_seconds, now),
+                        // A fact of a kind the host does not know yet is
+                        // not read out.
+                        _ => String::new(),
                     };
                     format!("{label}, {value}")
                 })
@@ -512,7 +525,7 @@ impl<I: Eq + Hash> Drawer<'_, I> {
                 .into_any_element(),
             ValidKind::Divider { .. } => match parent_axis {
                 Axis::Vertical => div().w_full().h(px(HOST.divider)),
-                Axis::Horizontal => div().w(px(HOST.divider)).h(px(HOST.text_body)),
+                _ => div().w(px(HOST.divider)).h(px(HOST.text_body)),
             }
             .debug_selector({
                 let path = node.path().to_owned();
@@ -612,13 +625,14 @@ impl<I: Eq + Hash> Drawer<'_, I> {
             Axis::Vertical => stack.flex_col().w_full(),
             // The third of a row needs the row's width to be definite.
             Axis::Horizontal if row_with_image => stack.flex_row().w_full(),
-            Axis::Horizontal => stack.flex_row(),
+            _ => stack.flex_row(),
         };
         match align {
             Align::Start => stack.items_start(),
             Align::Center => stack.items_center(),
             Align::End => stack.items_end(),
             Align::Stretch => stack.items_stretch(),
+            _ => stack.items_start(),
         }
         .into_any_element()
     }
@@ -1042,6 +1056,9 @@ impl<I: Eq + Hash> Drawer<'_, I> {
                         window,
                         cx,
                     ),
+                    // A fact of a kind the host does not know yet draws
+                    // nothing.
+                    _ => div().into_any_element(),
                 };
                 let row = div()
                     .id(child_id(node, &format!("fact-row-{index}")))
@@ -1118,6 +1135,9 @@ impl<I: Eq + Hash> Drawer<'_, I> {
                         window,
                         cx,
                     ),
+                    // A fact of a kind the host does not know yet draws
+                    // nothing.
+                    _ => div().into_any_element(),
                 };
                 let path = path.clone();
                 let cell = div()

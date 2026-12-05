@@ -5,12 +5,11 @@
 //! Tests of the split, the detail, scroll, code, markdown and images: how
 //! they are built and encoded, and where the validator lets them stand.
 
+use crate::model;
 use std::sync::Arc;
 
-use crate::ui::{
-    self, Alt, Caps, DiagnosticKind, ImageFit, ImageRef, ImageSource, RefusalKind, Share,
-    ValidKind, ValidPane,
-};
+use crate::model::{Caps, DiagnosticKind, ImageSource, RefusalKind, ValidKind, ValidPane};
+use crate::ui::{self, Alt, ImageFit, ImageRef, Share};
 use crate::wire::{WireNode, WireTree};
 use crate::{Icon, Prop, Value};
 
@@ -33,18 +32,18 @@ fn text(value: &str) -> Value {
     Value::Text(value.into())
 }
 
-fn ok(wire: &WireTree) -> ui::Checked<ui::ValidView<Icon>> {
-    ui::validate_view(wire, &Caps::HOST).unwrap_or_else(|refusal| panic!("refused: {refusal}"))
+fn ok(wire: &WireTree) -> model::Checked<model::ValidView<Icon>> {
+    model::validate_view(wire, &Caps::HOST).unwrap_or_else(|refusal| panic!("refused: {refusal}"))
 }
 
 fn refusal(wire: &WireTree) -> RefusalKind {
-    match ui::validate_view(wire, &Caps::HOST) {
+    match model::validate_view(wire, &Caps::HOST) {
         Ok(checked) => panic!("expected a refusal, got {checked:?}"),
         Err(refusal) => refusal.kind,
     }
 }
 
-fn kinds<T>(checked: &ui::Checked<T>) -> Vec<DiagnosticKind> {
+fn kinds<T>(checked: &model::Checked<T>) -> Vec<DiagnosticKind> {
     checked.diagnostics.iter().map(|d| d.kind).collect()
 }
 
@@ -55,7 +54,7 @@ fn list() -> ui::Collection<'static, Msg> {
 }
 
 /// The only node of the view's header, as a view of display content.
-fn only(view: &ui::ValidView<Icon>) -> &ui::ValidNode<Icon> {
+fn only(view: &model::ValidView<Icon>) -> &model::ValidNode<Icon> {
     let [node] = view.header() else {
         panic!("one node: {:?}", view.header());
     };
@@ -454,7 +453,7 @@ fn the_bytes_of_an_image_stay_with_its_node_for_the_sdk() {
     let bytes: Arc<[u8]> = Arc::from(&b"png"[..]);
     let node: ui::Node<Msg> =
         ui::image(ImageRef::bytes("k", bytes.clone()), Alt::decorative()).into();
-    let ui::Kind::Image(image) = node.kind() else {
+    let model::Kind::Image(image) = node.kind() else {
         panic!("an image");
     };
     assert_eq!(image.source.bytes_ref(), Some(&bytes));
@@ -500,7 +499,7 @@ fn image_refs_past_256_in_a_tree_show_the_placeholder() {
     }
     let checked = ok(&encode(stack));
     let mut sources = Vec::new();
-    fn walk(node: &ui::ValidNode<Icon>, sources: &mut Vec<Option<ImageSource>>) {
+    fn walk(node: &model::ValidNode<Icon>, sources: &mut Vec<Option<ImageSource>>) {
         match node.kind() {
             ValidKind::Stack { children, .. } => children.iter().for_each(|c| walk(c, sources)),
             ValidKind::Image { source, .. } => sources.push(source.clone()),
@@ -532,14 +531,14 @@ fn a_grid_cell_may_show_an_image() {
 
 #[test]
 fn an_inline_holds_code_markdown_and_a_package_image() {
-    let contents: Vec<ui::Content> = vec![
+    let contents: Vec<model::Content> = vec![
         ui::code("let x = 1;").into(),
         ui::markdown("*x*").into(),
         ui::image(ImageRef::asset("a.png"), Alt::text("A")).into(),
     ];
     for content in contents {
         let wire = encode(ui::inline("i", "Title", content.clone()));
-        let checked = ui::validate_inline(&wire, &Caps::HOST);
+        let checked = model::validate_inline(&wire, &Caps::HOST);
         assert!(checked.is_ok(), "{content:?}: {checked:?}");
         assert!(
             content.validate().is_ok(),
@@ -695,7 +694,7 @@ fn text_node(content: &str) -> WireNode {
     }
 }
 
-fn header_texts(view: &ui::ValidView<Icon>) -> Vec<String> {
+fn header_texts(view: &model::ValidView<Icon>) -> Vec<String> {
     view.header()
         .iter()
         .filter_map(|node| match node.kind() {
@@ -763,7 +762,7 @@ fn a_detail_that_cannot_be_used_shows_the_placeholder() {
         wire.nodes[at].props.extend(props);
         wire
     };
-    let placeholder = |checked: &ui::Checked<ui::ValidView<Icon>>| {
+    let placeholder = |checked: &model::Checked<model::ValidView<Icon>>| {
         let ValidPane::Detail(detail) = checked.value.split().expect("a split").second() else {
             panic!("a detail");
         };

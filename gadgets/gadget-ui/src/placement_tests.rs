@@ -5,10 +5,11 @@
 //! Tests of the placement rules for an inline view and a results list,
 //! the rows' encoding and the height check.
 
-use crate::ui::{
-    self, Caps, Checked, DiagnosticKind, FactValue, RefusalKind, ValidInline, ValidKind,
-    ValidResults,
+use crate::model;
+use crate::model::{
+    Caps, Checked, DiagnosticKind, RefusalKind, ValidInline, ValidKind, ValidResults,
 };
+use crate::ui::{self, FactValue};
 use crate::wire::{WireNode, WireTree};
 use crate::{Action, Actions, Icon, Never, Prop, Slot, Value};
 
@@ -53,8 +54,8 @@ fn good_props() -> Vec<Prop> {
     vec![t("title", "4"), p("score", Value::Int(900))]
 }
 
-fn inline_of(wire: &WireTree) -> Result<Checked<ValidInline<Icon>>, ui::Refusal> {
-    ui::validate_inline(wire, &Caps::HOST)
+fn inline_of(wire: &WireTree) -> Result<Checked<ValidInline<Icon>>, model::Refusal> {
+    model::validate_inline(wire, &Caps::HOST)
 }
 
 fn inline_refusal(wire: &WireTree) -> RefusalKind {
@@ -208,7 +209,7 @@ fn falling_back_to(mut props: Vec<Prop>, index: u32) -> Vec<Prop> {
     props
 }
 
-fn text_of(node: &ui::ValidNode<Icon>) -> &str {
+fn text_of(node: &model::ValidNode<Icon>) -> &str {
     match &node.kind {
         ValidKind::Text { content, .. } => content,
         other => panic!("expected a text, got {other:?}"),
@@ -430,7 +431,7 @@ fn an_inline_text_is_block_text_and_is_not_cut_to_a_line() {
 
 #[test]
 fn content_that_the_layout_estimate_puts_over_140_points_gets_a_warning() {
-    let tall: ui::Content = ui::vstack()
+    let tall: model::Content = ui::vstack()
         .children((0..8).map(|n| ui::text(format!("line {n}"))))
         .into();
     let wire = ui::inline::<Never>("k", "t", tall)
@@ -495,7 +496,7 @@ fn map_icons_reaches_the_icons_inside_an_inline() {
 
 #[test]
 fn fit_reports_what_the_room_cuts_and_what_the_minimum_pads() {
-    let tall: ui::Content = ui::vstack()
+    let tall: model::Content = ui::vstack()
         .gap(ui::Gap::None)
         .children((0..7).map(|n| ui::text(format!("line {n}"))))
         .into();
@@ -510,7 +511,7 @@ fn fit_reports_what_the_room_cuts_and_what_the_minimum_pads() {
     assert_eq!(roomy.frame, 164.0);
     assert_eq!(roomy.cut, 0.0);
 
-    let short: ui::Content = ui::text("x").caption().into();
+    let short: model::Content = ui::text("x").caption().into();
     let fit = ui::fit(&short, 140.0);
     assert_eq!(fit.natural, 40.0);
     assert_eq!(fit.frame, 56.0);
@@ -531,8 +532,8 @@ fn item_node(key: &str, title: &str) -> WireNode {
     node("ts.item", Some(key), vec![t("title", title)], vec![])
 }
 
-fn results_of(wire: &WireTree) -> Result<Checked<ValidResults<Icon>>, ui::Refusal> {
-    ui::validate_results(wire, &Caps::HOST)
+fn results_of(wire: &WireTree) -> Result<Checked<ValidResults<Icon>>, model::Refusal> {
+    model::validate_results(wire, &Caps::HOST)
 }
 
 fn results_ok(wire: &WireTree) -> Checked<ValidResults<Icon>> {
@@ -553,7 +554,7 @@ fn rows_survive_encoding_and_validation_field_for_field() {
             .scored(900),
         ui::item("a", "Alpha").scored(0),
     ];
-    let encoded = ui::encode_results(&rows, |message| Ok(message.to_string()));
+    let encoded = model::encode_results(&rows, |message| Ok(message.to_string()));
     assert!(encoded.dropped.is_empty());
     let checked = results_ok(&encoded.tree);
     assert!(checked.diagnostics.is_empty(), "{:?}", checked.diagnostics);
@@ -593,7 +594,7 @@ fn valid_rows_read_through_their_accessors_and_parts() {
             .scored(900),
         ui::item("a", "Alpha").scored(0),
     ];
-    let encoded = ui::encode_results(&rows, |message| Ok(message.to_string()));
+    let encoded = model::encode_results(&rows, |message| Ok(message.to_string()));
     let results = results_ok(&encoded.tree).value;
     let primary = Actions::new().primary("Open", "1".to_owned());
 
@@ -634,7 +635,7 @@ fn valid_rows_read_through_their_accessors_and_parts() {
 
 #[test]
 fn an_empty_results_tree_is_valid_and_empty() {
-    let encoded = ui::encode_results::<u8>(&[], |_| unreachable!("no rows"));
+    let encoded = model::encode_results::<u8>(&[], |_| unreachable!("no rows"));
     assert_eq!(encoded.tree.nodes.len(), 1);
     assert!(results_ok(&encoded.tree).value.items.is_empty());
 }
@@ -646,7 +647,7 @@ fn a_row_whose_message_does_not_encode_is_dropped_and_named() {
         ui::item("bad", "Bad").primary("Go", 2u8).scored(1),
         ui::item("after", "After").scored(1),
     ];
-    let encoded = ui::encode_results(&rows, |message| {
+    let encoded = model::encode_results(&rows, |message| {
         if *message == 2 {
             Err("too large".into())
         } else {
@@ -911,7 +912,7 @@ fn accessories_on_a_result_row_are_ignored_with_a_diagnostic() {
     let rows = [ui::item::<u8>("a", "A")
         .accessory(ui::Accessory::text("x"))
         .scored(1)];
-    let encoded = ui::encode_results(&rows, |_| unreachable!("no actions"));
+    let encoded = model::encode_results(&rows, |_| unreachable!("no actions"));
     let checked = results_ok(&encoded.tree);
     assert_eq!(checked.value.items().len(), 1);
     assert_eq!(kinds(&checked), [DiagnosticKind::ViewOnly]);
@@ -922,7 +923,7 @@ fn a_destructive_flag_on_a_result_row_reaches_the_launcher() {
     let rows = [ui::item("a", "A")
         .delete(Action::new("remove").destructive())
         .scored(1)];
-    let encoded = ui::encode_results(&rows, |message: &&str| Ok(message.to_string()));
+    let encoded = model::encode_results(&rows, |message: &&str| Ok(message.to_string()));
     let checked = results_ok(&encoded.tree);
     let delete = checked.value.items()[0]
         .actions()
@@ -940,7 +941,7 @@ fn accessories_beside_a_destructive_flag_on_a_result_row_still_report() {
         .accessory(ui::Accessory::text("x"))
         .delete(Action::new("remove").destructive())
         .scored(1)];
-    let encoded = ui::encode_results(&rows, |message: &&str| Ok(message.to_string()));
+    let encoded = model::encode_results(&rows, |message: &&str| Ok(message.to_string()));
     let checked = results_ok(&encoded.tree);
     assert_eq!(kinds(&checked), [DiagnosticKind::ViewOnly]);
     assert!(
@@ -987,7 +988,7 @@ fn map_icons_reaches_the_rows_icons() {
             .icon(Icon::Emoji("x".into()))
             .scored(1),
     ];
-    let encoded = ui::encode_results(&rows, |_| unreachable!("no actions"));
+    let encoded = model::encode_results(&rows, |_| unreachable!("no actions"));
     let results = results_ok(&encoded.tree).value;
     let mapped = results.map_icons(&mut |_| None::<u8>);
     assert_eq!(mapped.items[0].icon, None);
@@ -995,7 +996,7 @@ fn map_icons_reaches_the_rows_icons() {
 
 #[test]
 fn a_fact_value_is_text_or_time_in_an_inline_too() {
-    let content: ui::Content = ui::facts([("When", FactValue::from(ui::time(5)))]).into();
+    let content: model::Content = ui::facts([("When", FactValue::from(ui::time(5)))]).into();
     let wire = ui::inline::<Never>("k", "t", content)
         .scored(1)
         .encode_with(|_| unreachable!("no actions"))
@@ -1016,7 +1017,7 @@ fn a_fact_value_is_text_or_time_in_an_inline_too() {
 
 #[test]
 fn the_estimate_agrees_before_and_after_validation() {
-    let content: ui::Content = ui::vstack()
+    let content: model::Content = ui::vstack()
         .gap(ui::Gap::Large)
         .child(ui::text("a").display().max_lines(2))
         .child(

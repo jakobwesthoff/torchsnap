@@ -6,6 +6,7 @@
 //! collection with its sections, items, accessories and empty state, the
 //! status line and an inline that stands in a view.
 
+use crate::model;
 use crate::ui::{self, Accessory, Tone};
 use crate::wire::{WireNode, WireTree};
 use crate::{Action, EncodeError, Icon, Slot, Value};
@@ -165,7 +166,7 @@ fn initial_and_loading_are_written_when_set() {
 fn filter_matcher_writes_the_filter_property_and_holds_the_matcher() {
     let list = ui::list::<Msg>("History").filter_matcher();
     let node: ui::Node<Msg> = list.into();
-    let ui::Kind::Collection(collection) = node.kind() else {
+    let model::Kind::Collection(collection) = node.kind() else {
         panic!("a collection");
     };
     assert!(collection.matcher.is_some());
@@ -222,7 +223,7 @@ fn a_result_row_writes_its_accessories_too() {
     let rows = [ui::item::<Msg>("a", "A")
         .accessory(Accessory::text("x"))
         .scored(1)];
-    let encoded = ui::encode_results(&rows, |message| Ok(message.to_string()));
+    let encoded = model::encode_results(&rows, |message| Ok(message.to_string()));
 
     assert_eq!(kinds(&encoded.tree), ["ts.results", "ts.item", "ts.text"]);
     assert_eq!(encoded.tree.nodes[0].children, [1]);

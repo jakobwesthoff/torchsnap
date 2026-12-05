@@ -10,6 +10,7 @@
 // =========================================================
 
 use std::cell::RefCell;
+use torchsnap_gadget_sdk::model;
 use std::future::Future;
 use std::pin::Pin;
 use std::rc::Rc;

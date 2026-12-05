@@ -6,10 +6,11 @@
 //! collection and the status line may stand, what refuses the tree and
 //! what is repaired.
 
-use crate::ui::{
-    self, Accessory, Caps, Checked, DiagnosticKind, RefusalKind, ValidAccessory, ValidKind,
-    ValidView,
+use crate::model;
+use crate::model::{
+    Caps, Checked, DiagnosticKind, RefusalKind, ValidAccessory, ValidKind, ValidView,
 };
+use crate::ui::{self, Accessory};
 use crate::wire::{WireNode, WireTree};
 use crate::{Action, Icon, Prop, Slot, Value};
 
@@ -21,8 +22,8 @@ fn wire(node: impl Into<ui::Node<Msg>>) -> WireTree {
         .expect("every message encodes")
 }
 
-fn view_of(wire: &WireTree) -> Result<Checked<ValidView<Icon>>, ui::Refusal> {
-    ui::validate_view(wire, &Caps::HOST)
+fn view_of(wire: &WireTree) -> Result<Checked<ValidView<Icon>>, model::Refusal> {
+    model::validate_view(wire, &Caps::HOST)
 }
 
 fn ok(wire: &WireTree) -> Checked<ValidView<Icon>> {
@@ -107,7 +108,7 @@ fn a_calculator_like_view_decodes_without_diagnostics() {
     assert_eq!(view.inline().expect("an inline").title(), "4");
     let collection = view.collection().expect("a collection");
     assert_eq!(collection.label(), "History");
-    assert_eq!(collection.filter(), ui::Filter::Matcher);
+    assert_eq!(collection.filter(), model::Filter::Matcher);
     assert_eq!(item_keys(&view), ["h1", "h2"]);
     assert_eq!(
         collection.empty().expect("an empty state").title(),
@@ -126,7 +127,7 @@ fn display_nodes_split_into_header_and_footer_around_the_list() {
     ))
     .value;
 
-    let texts = |nodes: &[ui::ValidNode<Icon>]| -> Vec<String> {
+    let texts = |nodes: &[model::ValidNode<Icon>]| -> Vec<String> {
         nodes
             .iter()
             .map(|node| match node.kind() {
@@ -227,7 +228,7 @@ fn placement_mistakes_refuse_the_tree() {
 
 #[test]
 fn a_status_or_a_collection_inside_an_inline_is_refused() {
-    let content: ui::Content = ui::vstack().child(ui::status("x")).into();
+    let content: model::Content = ui::vstack().child(ui::status("x")).into();
     let wire_status = wire(ui::inline::<Msg>("i", "t", content));
     assert_eq!(refusal(&wire_status), RefusalKind::MisplacedKind);
 
@@ -479,7 +480,7 @@ fn a_list_item_with_a_blank_title_stays_a_stop_with_its_slots() {
     let rows = crate::encode_results(&[ui::item::<Msg>("blank", " ").scored(1)], |message| {
         Ok(message.to_string())
     });
-    let checked = ui::validate_results(&rows.tree, &ui::Caps::HOST).expect("valid");
+    let checked = model::validate_results(&rows.tree, &model::Caps::HOST).expect("valid");
     assert!(checked.value.items().is_empty(), "a search row is dropped");
 }
 
@@ -926,7 +927,7 @@ fn an_item_path_is_the_collection_path_plus_its_key() {
     );
 }
 
-fn first_item(node: ui::Item<Msg>) -> ui::ValidItem<Icon> {
+fn first_item(node: ui::Item<Msg>) -> model::ValidItem<Icon> {
     ok(&wire(ui::list("L").item(node)))
         .value
         .collection()

@@ -9,9 +9,10 @@ use std::sync::Mutex as StdMutex;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 
-use torchsnap_gadget_ui::ui::{
-    Caps, FactValue, ImageSource, ValidKind, ValidNode, ValidPane, ValidView, validate_view,
+use torchsnap_gadget_ui::model::{
+    Caps, ImageSource, ValidKind, ValidNode, ValidPane, ValidView, validate_view,
 };
+use torchsnap_gadget_ui::ui::FactValue;
 use torchsnap_gadget_ui::{Effect, Icon};
 
 use super::*;
@@ -260,6 +261,7 @@ fn describe(node: &ValidNode<Icon>, lines: &mut Vec<String>) {
                 match value {
                     FactValue::Text(text) => lines.push(format!("fact {label}: {text}")),
                     FactValue::Time { .. } => lines.push(format!("fact {label}: <time>")),
+                    _ => lines.push(format!("fact {label}: <unknown>")),
                 }
             }
         }
@@ -316,7 +318,7 @@ fn open_lists_the_whole_history_newest_first_as_a_window() {
     assert_eq!(first.icon(), Some(&hero("document-text")));
     assert!(matches!(
         first.accessories(),
-        [torchsnap_gadget_ui::ui::ValidAccessory::Time {
+        [torchsnap_gadget_ui::model::ValidAccessory::Time {
             unix_seconds: 1_793_527_599
         }]
     ));

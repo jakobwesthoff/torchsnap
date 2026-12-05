@@ -12,7 +12,7 @@
 
 use std::cell::{Cell, RefCell};
 
-use torchsnap_gadget_ui::ui;
+use torchsnap_gadget_ui::model;
 use torchsnap_gadget_ui::wire::WireTree;
 
 use crate::catalog_import;
@@ -55,7 +55,7 @@ pub(crate) fn sync<G: Gadget>() {
     if entries.is_empty() && host_holds_none {
         return;
     }
-    let encoded = ui::encode_catalog(&entries, data::encode);
+    let encoded = model::encode_catalog(&entries, data::encode);
     for dropped in &encoded.dropped {
         crate::warn!(
             key = dropped.key.as_str();

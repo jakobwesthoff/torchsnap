@@ -4,7 +4,9 @@
 
 //! Tests of the display builders, [`ui::Inline`] and the layout table.
 
-use crate::ui::{self, Align, Axis, FactValue, Gap, IconSize, Kind, TextStyle, Tone};
+use crate::model;
+use crate::model::Kind;
+use crate::ui::{self, Align, Axis, FactValue, Gap, IconSize, TextStyle, Tone};
 use crate::{Action, Icon, Never, SearchResponse, Slot};
 
 fn kind_of<M>(node: &ui::Node<M>) -> &Kind<M> {
@@ -322,10 +324,10 @@ fn value_content_is_84_points_and_error_content_64() {
 #[test]
 fn the_frame_pads_short_content_to_the_minimum_and_clamps_tall_content() {
     use crate::ui::layout;
-    let short: ui::Content = ui::text("x").caption().into();
+    let short: model::Content = ui::text("x").caption().into();
     assert_eq!(layout::frame_height(&short), layout::INLINE_MIN_HEIGHT);
 
-    let tall: ui::Content = ui::vstack()
+    let tall: model::Content = ui::vstack()
         .children((0..20).map(|n| ui::text(format!("line {n}"))))
         .into();
     assert_eq!(layout::frame_height(&tall), layout::INLINE_MAX_HEIGHT);
@@ -334,7 +336,7 @@ fn the_frame_pads_short_content_to_the_minimum_and_clamps_tall_content() {
 #[test]
 fn estimate_follows_the_layout_rules_per_kind() {
     use crate::ui::layout::{self, HOST};
-    let leaf = |node: ui::Content| layout::estimate_height(&node, &HOST);
+    let leaf = |node: model::Content| layout::estimate_height(&node, &HOST);
     assert_eq!(leaf(ui::text("a").display().into()), 36.0);
     assert_eq!(leaf(ui::text("a").title().into()), 24.0);
     assert_eq!(leaf(ui::text("a").body().into()), 20.0);
@@ -353,13 +355,13 @@ fn estimate_follows_the_layout_rules_per_kind() {
     assert_eq!(leaf(ui::spacer().into()), 0.0);
     assert_eq!(leaf(ui::time(0).into()), 20.0);
 
-    let column: ui::Content = ui::vstack()
+    let column: model::Content = ui::vstack()
         .gap(Gap::Medium)
         .child(ui::text("a"))
         .child(ui::text("b"))
         .into();
     assert_eq!(leaf(column), 48.0);
-    let row: ui::Content = ui::hstack()
+    let row: model::Content = ui::hstack()
         .child(ui::text("a").display())
         .child(ui::text("b").caption())
         .into();

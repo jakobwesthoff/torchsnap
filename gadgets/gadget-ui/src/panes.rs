@@ -17,6 +17,7 @@ use crate::ui::Key;
 
 /// How much of the width a split gives its first pane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Share {
     Third,
     TwoFifths,
@@ -196,6 +197,7 @@ impl<M> From<Markdown> for Node<M> {
 
 /// Where an image's pixels come from.
 #[derive(Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ImageRef {
     /// A file of the gadget's package, by its path inside the package.
     Asset(String),
@@ -259,6 +261,7 @@ impl fmt::Debug for ImageRef {
 
 /// What a screen reader says for an image.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Alt {
     Text(String),
     /// The image adds nothing the text around it does not say, so a
@@ -278,6 +281,7 @@ impl Alt {
 
 /// How an image fills its box.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum ImageFit {
     /// Whole, inside the box.
     #[default]

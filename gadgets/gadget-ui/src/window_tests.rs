@@ -6,11 +6,13 @@
 //! the host's request, what the indices on the wire answer, and what the
 //! validator makes of a window.
 
+use crate::model;
 use std::cell::Cell;
 
 use crate::geometry::{CollectionLayout, RowSize};
+use crate::model::{Caps, DiagnosticKind, RefusalKind, ValidCollection};
 use crate::node::CollectionNode;
-use crate::ui::{self, Accessory, Caps, DiagnosticKind, RefusalKind, ValidCollection};
+use crate::ui::{self, Accessory};
 use crate::window::{self, WindowRequest};
 use crate::wire::{WireNode, WireTree};
 use crate::{Icon, Prop, Value};
@@ -45,7 +47,7 @@ fn alone(list: ui::Collection<'_, Msg>) -> CollectionNode<Msg> {
 
 fn collection_of(node: ui::Node<Msg>) -> CollectionNode<Msg> {
     match node.kind() {
-        ui::Kind::Collection(collection) => collection.clone(),
+        model::Kind::Collection(collection) => collection.clone(),
         other => panic!("not a collection: {other:?}"),
     }
 }
@@ -393,11 +395,11 @@ fn encode(node: ui::Node<Msg>) -> WireTree {
         .expect("encodes")
 }
 
-fn valid(wire: &WireTree) -> ui::Checked<ui::ValidView<Icon>> {
-    ui::validate_view(wire, &Caps::HOST).unwrap_or_else(|refusal| panic!("refused: {refusal}"))
+fn valid(wire: &WireTree) -> model::Checked<model::ValidView<Icon>> {
+    model::validate_view(wire, &Caps::HOST).unwrap_or_else(|refusal| panic!("refused: {refusal}"))
 }
 
-fn collection(view: &ui::ValidView<Icon>) -> &ValidCollection<Icon> {
+fn collection(view: &model::ValidView<Icon>) -> &ValidCollection<Icon> {
     view.collection().expect("a collection")
 }
 
@@ -497,7 +499,7 @@ fn by_hand(props: Vec<Prop>, keys: &[&str]) -> WireTree {
 }
 
 fn refusal(wire: &WireTree) -> RefusalKind {
-    match ui::validate_view(wire, &Caps::HOST) {
+    match model::validate_view(wire, &Caps::HOST) {
         Ok(checked) => panic!("expected a refusal, got {checked:?}"),
         Err(refusal) => refusal.kind,
     }

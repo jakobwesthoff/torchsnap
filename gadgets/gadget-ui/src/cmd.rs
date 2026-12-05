@@ -161,6 +161,7 @@ pub enum TaskWork<M> {
 
 /// The kind of a [`TaskWork`], which is all a test can compare.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum TaskKind {
     Message,
     Run,

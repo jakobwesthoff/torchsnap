@@ -7,6 +7,7 @@
 use std::cell::Cell;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use torchsnap_gadget_ui::model;
 
 use torchsnap_gadget_ui::wire::{WireNode, WireTree};
 use torchsnap_gadget_ui::{Action as UiAction, Icon, Prop, Value, ui};
@@ -19,7 +20,7 @@ use crate::wasm::bindings::{ResolveAppIcon, resolve_catalog_entries_asset_icons}
 // ---- helpers ------------------------------------------------
 
 fn tree(entries: &[ui::Item<&'static str>]) -> WireTree {
-    ui::encode_catalog(entries, |message| Ok((*message).to_owned())).tree
+    model::encode_catalog(entries, |message| Ok((*message).to_owned())).tree
 }
 
 fn titled(key: &str) -> ui::Item<&'static str> {
@@ -175,7 +176,7 @@ fn a_store_nothing_was_published_to_is_empty() {
 #[test]
 fn score_and_highlights_of_an_item_are_dropped() {
     let rig = Rig::new();
-    let scored = ui::encode_results(
+    let scored = model::encode_results(
         &[titled("a")
             .subtitle("Sub")
             .title_highlights(vec![0, 1])
@@ -309,7 +310,7 @@ fn data_rules_repair_the_tree_and_keep_the_other_entries() {
         titled("b"),
     ];
     // The command of `big` is one byte over the action cap.
-    let encoded = ui::encode_catalog(&items, |message| {
+    let encoded = model::encode_catalog(&items, |message| {
         Ok(match *message {
             "big" => "x".repeat(4_097),
             other => other.to_owned(),

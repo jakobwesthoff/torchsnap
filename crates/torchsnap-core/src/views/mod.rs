@@ -16,7 +16,7 @@
 
 use std::sync::Arc;
 
-use torchsnap_gadget_ui::ui::ValidView;
+use torchsnap_gadget_ui::model::ValidView;
 use torchsnap_gadget_ui::{Effect, Slot};
 
 use crate::commands::types::EntryIcon;

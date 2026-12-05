@@ -11,6 +11,7 @@
 // =========================================================
 
 use serde::{Deserialize, Serialize};
+use torchsnap_gadget_sdk::model;
 use torchsnap_gadget_sdk::prelude::*;
 
 struct CollectionGadget;

@@ -614,7 +614,7 @@ fn with_content(
                 .iter()
                 .map(|(key, bytes)| {
                     (
-                        torchsnap_gadget_ui::ui::ImageSource::Key((*key).to_owned()),
+                        torchsnap_gadget_ui::model::ImageSource::Key((*key).to_owned()),
                         Arc::<[u8]>::from(*bytes),
                     )
                 })
@@ -3883,19 +3883,21 @@ fn a_question_asked_on_the_painted_tree_ends_when_a_newer_tree_that_changes_the_
     assert!(!waiting(&launcher, cx), "the question ended unanswered");
 }
 
+/// The actions of the book that empties for good.
+fn emptying_actions() -> torchsnap_gadget_ui::Actions<String> {
+    let mut actions = torchsnap_gadget_ui::Actions::default();
+    actions.primary =
+        Some(torchsnap_gadget_ui::Action::labeled("Empty", "empty dune".to_owned()).destructive());
+    actions
+}
+
 /// One book whose Enter empties it for good, under `subtitle`.
 fn emptying_view(subtitle: &str) -> Arc<ViewTree> {
     let node: ui::Node<String> = ui::list("Books")
         .item(
-            ui::item("dune", "dune").subtitle(subtitle).with_actions(
-                torchsnap_gadget_ui::Actions {
-                    primary: Some(
-                        torchsnap_gadget_ui::Action::labeled("Empty", "empty dune".to_owned())
-                            .destructive(),
-                    ),
-                    ..Default::default()
-                },
-            ),
+            ui::item("dune", "dune")
+                .subtitle(subtitle)
+                .with_actions(emptying_actions()),
         )
         .into();
     Arc::new(

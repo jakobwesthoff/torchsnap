@@ -434,6 +434,8 @@ impl OpenedView {
                 )
                 .columns
             }
+            // A layout the host does not know yet reads as a plain list.
+            _ => 1,
         }
     }
 

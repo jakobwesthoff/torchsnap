@@ -36,6 +36,7 @@ impl bindings::torchsnap::gadget::catalog::Host for GadgetState {
 mod tests {
     use std::sync::Arc;
 
+    use torchsnap_gadget_ui::model;
     use torchsnap_gadget_ui::ui;
 
     use super::super::test_support::{OP, failures, state_with_console};
@@ -79,7 +80,7 @@ mod tests {
 
     fn one_entry() -> Tree {
         wit_of(
-            ui::encode_catalog(
+            model::encode_catalog(
                 &[ui::item("greet", "Say Hello").primary("Run", "run")],
                 |m| Ok((*m).to_owned()),
             )

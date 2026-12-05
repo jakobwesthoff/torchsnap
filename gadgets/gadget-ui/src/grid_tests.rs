@@ -6,8 +6,10 @@
 //! what the validator accepts in a cell.
 
 use crate::geometry::{Aspect, CellSize, CollectionLayout, RowSize};
+use crate::model;
+use crate::model::{Caps, DiagnosticKind, RefusalKind, ValidKind};
 use crate::node::CollectionNode;
-use crate::ui::{self, Caps, DiagnosticKind, RefusalKind, ValidKind};
+use crate::ui;
 use crate::window::{self, WindowRequest};
 use crate::wire::{WireNode, WireTree};
 use crate::{Icon, Prop, Value};
@@ -31,18 +33,18 @@ fn text(value: &str) -> Value {
     Value::Text(value.into())
 }
 
-fn view(wire: &WireTree) -> ui::Checked<ui::ValidView<Icon>> {
-    ui::validate_view(wire, &Caps::HOST).unwrap_or_else(|refusal| panic!("refused: {refusal}"))
+fn view(wire: &WireTree) -> model::Checked<model::ValidView<Icon>> {
+    model::validate_view(wire, &Caps::HOST).unwrap_or_else(|refusal| panic!("refused: {refusal}"))
 }
 
 fn refusal(wire: &WireTree) -> RefusalKind {
-    match ui::validate_view(wire, &Caps::HOST) {
+    match model::validate_view(wire, &Caps::HOST) {
         Ok(checked) => panic!("expected a refusal, got {checked:?}"),
         Err(refusal) => refusal.kind,
     }
 }
 
-fn kinds<T>(checked: &ui::Checked<T>) -> Vec<DiagnosticKind> {
+fn kinds<T>(checked: &model::Checked<T>) -> Vec<DiagnosticKind> {
     checked.diagnostics.iter().map(|d| d.kind).collect()
 }
 
@@ -99,7 +101,7 @@ fn a_cell_is_a_subtree_after_its_item() {
 
 #[test]
 fn a_cell_holds_leaves_in_stacks() {
-    let leaves: ui::Content = ui::vstack()
+    let leaves: model::Content = ui::vstack()
         .child(ui::icon(Icon::HeroIcon("photo".into())))
         .child(ui::text("Holiday"))
         .child(ui::badge("New"))
@@ -116,7 +118,7 @@ fn a_cell_holds_leaves_in_stacks() {
 #[test]
 fn a_cell_with_more_than_leaves_refuses_the_tree() {
     for leaf in [
-        ui::Content::from(ui::facts([("a", "b")])),
+        model::Content::from(ui::facts([("a", "b")])),
         ui::progress("Busy").into(),
         ui::divider().into(),
     ] {
@@ -143,8 +145,8 @@ fn a_cell_on_a_row_is_dropped() {
 #[test]
 fn a_result_row_ignores_its_cell() {
     let rows = [emoji("crab", "🦀").scored(1)];
-    let encoded = ui::encode_results(&rows, |message| Ok(message.to_string()));
-    let checked = ui::validate_results(&encoded.tree, &Caps::HOST).expect("valid");
+    let encoded = model::encode_results(&rows, |message| Ok(message.to_string()));
+    let checked = model::validate_results(&encoded.tree, &Caps::HOST).expect("valid");
     assert_eq!(kinds(&checked), [DiagnosticKind::ViewOnly]);
     assert!(checked.value.items()[0].cell().is_none());
 }
@@ -165,7 +167,7 @@ fn a_cell_s_nodes_count_toward_the_window_s_budget() {
         &keys,
         |key| key.as_str(),
         |key| {
-            let leaves: ui::Content = ui::vstack()
+            let leaves: model::Content = ui::vstack()
                 .child(ui::icon(Icon::HeroIcon("photo".into())))
                 .child(ui::text(key.as_str()))
                 .into();
@@ -177,7 +179,7 @@ fn a_cell_s_nodes_count_toward_the_window_s_budget() {
         ..WindowRequest::default()
     };
     let node: ui::Node<Msg> = window::scope(request, || grid.into());
-    let ui::Kind::Collection(CollectionNode { items, .. }) = node.kind() else {
+    let model::Kind::Collection(CollectionNode { items, .. }) = node.kind() else {
         panic!("a collection");
     };
     assert_eq!(

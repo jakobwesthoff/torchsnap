@@ -504,15 +504,15 @@ mod tests {
 
     /// The row a typed URL to `domain` gets, as the host takes it.
     fn validated_key(gadget: &testing::TestGadget<OpenUrlPlugin>, domain: &str) -> String {
-        use torchsnap_gadget_sdk::prelude::ui;
+        use torchsnap_gadget_sdk::model;
 
         Fakes::current().set_website(domain, LookupResult::Unreachable);
         let rows = answer(gadget, &format!("https://{domain}"))
             .results
             .expect("the typed scheme commits to a row");
-        let encoded = ui::encode_results(&rows, |command| Ok(format!("{command:?}")));
+        let encoded = model::encode_results(&rows, |command| Ok(format!("{command:?}")));
         let checked =
-            ui::validate_results(&encoded.tree, &ui::Caps::HOST).expect("the rows validate");
+            model::validate_results(&encoded.tree, &model::Caps::HOST).expect("the rows validate");
         let items = checked.value.items();
         assert_eq!(items.len(), 1, "{:?}", checked.diagnostics);
         items[0].key().to_owned()

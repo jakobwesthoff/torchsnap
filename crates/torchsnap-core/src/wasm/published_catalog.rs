@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::Instant;
 
 use torchsnap_gadget_ui::Refusal;
-use torchsnap_gadget_ui::ui::{Caps, validate_results};
+use torchsnap_gadget_ui::model::{Caps, validate_results};
 use torchsnap_gadget_ui::wire::WireTree;
 
 use super::ui_tree::{UiRecordLimiter, entry_actions, entry_icon, repair_record};

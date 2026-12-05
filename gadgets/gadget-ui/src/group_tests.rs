@@ -6,7 +6,9 @@
 //! how they are built and encoded, and what the validator does with them.
 
 use crate::layout::{HOST, estimate_height};
-use crate::ui::{self, Align, Caps, DiagnosticKind, ImageRef, RefusalKind, ValidKind, ValidNode};
+use crate::model;
+use crate::model::{Caps, DiagnosticKind, RefusalKind, ValidKind, ValidNode};
+use crate::ui::{self, Align, ImageRef};
 use crate::wire::{WireNode, WireTree};
 use crate::{Icon, Never, Prop, Value};
 
@@ -18,18 +20,18 @@ fn encode(node: impl Into<ui::Node<Msg>>) -> WireTree {
         .expect("encodes")
 }
 
-fn ok(wire: &WireTree) -> ui::Checked<ui::ValidView<Icon>> {
-    ui::validate_view(wire, &Caps::HOST).unwrap_or_else(|refusal| panic!("refused: {refusal}"))
+fn ok(wire: &WireTree) -> model::Checked<model::ValidView<Icon>> {
+    model::validate_view(wire, &Caps::HOST).unwrap_or_else(|refusal| panic!("refused: {refusal}"))
 }
 
 fn refusal(wire: &WireTree) -> RefusalKind {
-    match ui::validate_view(wire, &Caps::HOST) {
+    match model::validate_view(wire, &Caps::HOST) {
         Ok(checked) => panic!("expected a refusal, got {checked:?}"),
         Err(refusal) => refusal.kind,
     }
 }
 
-fn kinds<T>(checked: &ui::Checked<T>) -> Vec<DiagnosticKind> {
+fn kinds<T>(checked: &model::Checked<T>) -> Vec<DiagnosticKind> {
     checked.diagnostics.iter().map(|d| d.kind).collect()
 }
 
@@ -47,7 +49,7 @@ fn group_of(node: &ValidNode<Icon>) -> (&str, &[ValidNode<Icon>]) {
 
 /// The children of a view's only node, a stack: a view without a
 /// collection or an inline keeps its root as one display node.
-fn stacked(view: &ui::ValidView<Icon>) -> &[ValidNode<Icon>] {
+fn stacked(view: &model::ValidView<Icon>) -> &[ValidNode<Icon>] {
     let [root] = view.header() else {
         panic!("one root: {:?}", view.header());
     };
@@ -110,7 +112,7 @@ fn a_group_validates_with_its_cleaned_title_and_its_children() {
 fn a_group_stands_in_a_detail() {
     let detail = ui::detail("a", ui::group("About").child(ui::text("y")));
     let view = ok(&encode(ui::with_detail(list(), Some(detail))));
-    let ui::ValidPane::Detail(detail) = view.value.split().expect("a split").second() else {
+    let model::ValidPane::Detail(detail) = view.value.split().expect("a split").second() else {
         panic!("a detail");
     };
     let content = detail.content().expect("the detail's tree");
@@ -203,7 +205,7 @@ fn a_group_refuses_an_inline_view_until_the_inline_draws_it() {
     let wire = inline
         .encode_with(|message: &Msg| Ok(message.to_string()))
         .expect("encodes");
-    let refused = ui::validate_inline(&wire, &Caps::HOST).expect_err("refused");
+    let refused = model::validate_inline(&wire, &Caps::HOST).expect_err("refused");
     assert_eq!(refused.kind, RefusalKind::LaterStep);
 }
 

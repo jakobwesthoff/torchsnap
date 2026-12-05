@@ -694,9 +694,9 @@ fn a_search_answers_rows_with_their_actions_encoded() {
     start_counter();
     let answer = adapter::search::<Counter>("q".into(), Some("=".into()));
     let tree = answer.results.expect("a rows tree");
-    let rows = torchsnap_gadget_ui::ui::validate_results(
+    let rows = torchsnap_gadget_ui::model::validate_results(
         &crate::tree::from_wit(&tree),
-        &torchsnap_gadget_ui::ui::Caps::HOST,
+        &torchsnap_gadget_ui::model::Caps::HOST,
     )
     .expect("the rows pass the host's validator")
     .value

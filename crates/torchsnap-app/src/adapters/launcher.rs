@@ -507,7 +507,7 @@ fn convert_inline(view: core_types::InlineView) -> InlineView {
             offer
                 .images
                 .into_iter()
-                .map(|(path, bytes)| (torchsnap_gadget_ui::ui::ImageSource::Asset(path), bytes))
+                .map(|(path, bytes)| (torchsnap_gadget_ui::model::ImageSource::Asset(path), bytes))
                 .collect(),
         ),
     }
@@ -617,7 +617,7 @@ fn convert_refused(refused: OpenRefused) -> ViewRefused {
 
 /// A view's tree in the launcher's icons, its highlights as char indices
 /// as a row's are.
-fn convert_tree(tree: &torchsnap_gadget_ui::ui::ValidView<core_types::EntryIcon>) -> ViewTree {
+fn convert_tree(tree: &torchsnap_gadget_ui::model::ValidView<core_types::EntryIcon>) -> ViewTree {
     tree.clone()
         .map_icons(&mut convert_icon)
         .map_highlights(&mut |text, offsets| {
@@ -685,11 +685,13 @@ fn convert_view_message(message: core_views::ViewMessage) -> ViewMessage {
 
 /// The source an image node names for the bytes the host keeps under
 /// `key`. The two kinds stay apart, as they do in the host's store.
-fn image_source(key: &core_views::StoreKey) -> torchsnap_gadget_ui::ui::ImageSource {
+fn image_source(key: &core_views::StoreKey) -> torchsnap_gadget_ui::model::ImageSource {
     match key {
-        core_views::StoreKey::Bytes(key) => torchsnap_gadget_ui::ui::ImageSource::Key(key.clone()),
+        core_views::StoreKey::Bytes(key) => {
+            torchsnap_gadget_ui::model::ImageSource::Key(key.clone())
+        }
         core_views::StoreKey::Asset(path) => {
-            torchsnap_gadget_ui::ui::ImageSource::Asset(path.clone())
+            torchsnap_gadget_ui::model::ImageSource::Asset(path.clone())
         }
     }
 }
@@ -831,12 +833,13 @@ mod tests {
     // ---- inline views ----
 
     use torchsnap_gadget_ui::Icon as GadgetIcon;
-    use torchsnap_gadget_ui::ui::{self as gadget_ui, ValidKind, ValidNode};
+    use torchsnap_gadget_ui::model::{ValidKind, ValidNode};
+    use torchsnap_gadget_ui::ui::{self as gadget_ui};
 
     /// `content` as the host's validator passes it, with its icons
     /// resolved in order to `icons`.
     fn valid(
-        content: impl Into<gadget_ui::Content>,
+        content: impl Into<torchsnap_gadget_ui::model::Content>,
         icons: Vec<core_types::EntryIcon>,
     ) -> ValidNode<core_types::EntryIcon> {
         let mut icons = icons.into_iter();
@@ -920,7 +923,7 @@ mod tests {
         };
 
         assert!(Arc::ptr_eq(&view.markdown["/note"], &document));
-        let source = torchsnap_gadget_ui::ui::ImageSource::Asset("pic.png".into());
+        let source = torchsnap_gadget_ui::model::ImageSource::Asset("pic.png".into());
         assert_eq!(view.images.len(), 1);
         assert!(
             Arc::ptr_eq(&view.images[&source], &picture),
@@ -1975,7 +1978,7 @@ mod tests {
 
     /// A view with one item titled "😀 é" whose title matches at the
     /// UTF-16 offset of "é", behind an emoji of two UTF-16 units.
-    fn core_tree() -> Arc<torchsnap_gadget_ui::ui::ValidView<core_types::EntryIcon>> {
+    fn core_tree() -> Arc<torchsnap_gadget_ui::model::ValidView<core_types::EntryIcon>> {
         let node: gadget_ui::Node<String> = gadget_ui::list("Notes")
             .item(
                 gadget_ui::item("c", "😀 é")
@@ -2049,7 +2052,7 @@ mod tests {
 
     #[test]
     fn an_update_carries_its_image_bytes_and_parsed_markdown_by_the_models_names() {
-        use torchsnap_gadget_ui::ui::ImageSource;
+        use torchsnap_gadget_ui::model::ImageSource;
         let document = Arc::new(torchsnap_markdown::parse("[docs](https://example.com)"));
         let mut message = update(4, false);
         if let core_views::ViewMessage::Update {

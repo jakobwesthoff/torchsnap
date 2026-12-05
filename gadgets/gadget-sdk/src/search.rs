@@ -67,7 +67,7 @@ pub(crate) fn encode_response<C: Serialize>(
 
     let results = response.results.map(|rows| {
         let encoded =
-            torchsnap_gadget_ui::ui::encode_results(&rows, |command| data::encode(command));
+            torchsnap_gadget_ui::model::encode_results(&rows, |command| data::encode(command));
         errors.extend(encoded.dropped.iter().map(|row| row.error.to_string()));
         crate::tree::to_wit(encoded.tree)
     });
@@ -104,6 +104,7 @@ pub(crate) fn encode_response<C: Serialize>(
 mod tests {
     use super::*;
     use serde::{Deserialize, Serializer};
+    use torchsnap_gadget_ui::model;
     use torchsnap_gadget_ui::{Icon, Scored};
 
     #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -129,7 +130,7 @@ mod tests {
     }
 
     use crate::torchsnap::gadget::tree as wit_tree;
-    use torchsnap_gadget_ui::ui::{Caps, ValidItem, validate_results};
+    use torchsnap_gadget_ui::model::{Caps, ValidItem, validate_results};
     use torchsnap_gadget_ui::wire::WireTree;
 
     /// The table a gadget sent, as the host reads it.
@@ -265,7 +266,7 @@ mod tests {
         assert!(errors.is_empty());
         assert!(response.results.is_none(), "no rows tree");
         let tree = response.inline.expect("an inline tree");
-        let checked = ui::validate_inline(&wire_of(&tree), &Caps::HOST).expect("valid inline");
+        let checked = model::validate_inline(&wire_of(&tree), &Caps::HOST).expect("valid inline");
         assert_eq!(checked.value.key(), "result");
         assert_eq!(checked.value.title(), "4");
         assert_eq!(checked.value.score(), 1000);

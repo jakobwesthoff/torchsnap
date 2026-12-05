@@ -9,6 +9,7 @@ use crate::{Action, Actions};
 
 /// An icon for a row.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Icon {
     HeroIcon(String),
     DataUrl(String),

@@ -7,7 +7,7 @@
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use torchsnap_gadget_ui::ui::DiagnosticKind;
+use torchsnap_gadget_ui::model::DiagnosticKind;
 use torchsnap_gadget_ui::{Cmd, Effect, Event, OpenRequest, Slot, Sub, View, ui};
 
 use crate::testing;

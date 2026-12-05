@@ -17,7 +17,24 @@ use crate::ui::Key;
 use crate::{Action, Icon};
 
 /// How far apart the children of a stack sit.
+///
+/// The set grows, so a `match` over it outside this crate needs a wildcard
+/// arm:
+///
+/// ```compile_fail
+/// use torchsnap_gadget_ui::ui::Gap;
+///
+/// fn points(gap: Gap) -> u8 {
+///     match gap {
+///         Gap::None => 0,
+///         Gap::Small => 4,
+///         Gap::Medium => 8,
+///         Gap::Large => 16,
+///     }
+/// }
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Gap {
     None,
     Small,
@@ -39,6 +56,7 @@ impl Gap {
 
 /// Where a stack's children line up on the cross axis.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Align {
     Start,
     Center,
@@ -49,6 +67,7 @@ pub enum Align {
 
 /// The direction a stack lays its children out in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Axis {
     Vertical,
     Horizontal,
@@ -56,6 +75,7 @@ pub enum Axis {
 
 /// The typographic role of a text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum TextStyle {
     Body,
     Caption,
@@ -67,6 +87,7 @@ pub enum TextStyle {
 /// The colour role of a text, icon or badge. The host maps it to its
 /// palette, so a gadget never names a colour.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Tone {
     Normal,
     Muted,
@@ -78,6 +99,7 @@ pub enum Tone {
 
 /// How a time is written out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum TimeStyle {
     Relative,
     Date,
@@ -86,6 +108,7 @@ pub enum TimeStyle {
 
 /// The size of an icon node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum IconSize {
     Small,
     Regular,
@@ -93,6 +116,7 @@ pub enum IconSize {
 
 /// The value of one line in a facts node.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum FactValue {
     Text(String),
     Time { unix_seconds: i64, style: TimeStyle },
@@ -310,6 +334,7 @@ pub enum Kind<M> {
 /// // action can reach it. A node of another message type is a
 /// // different type and `inline` rejects it.
 /// use torchsnap_gadget_ui::ui;
+/// use torchsnap_gadget_ui::model;
 /// let node: ui::Node<u8> = ui::text("x").into();
 /// let _ = ui::inline("k", "t", node);
 /// ```

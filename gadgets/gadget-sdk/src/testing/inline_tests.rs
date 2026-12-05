@@ -9,7 +9,8 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use serde::{Deserialize, Serialize};
-use torchsnap_gadget_ui::ui::{self, DiagnosticKind, RefusalKind};
+use torchsnap_gadget_ui::model::{DiagnosticKind, RefusalKind};
+use torchsnap_gadget_ui::ui;
 use torchsnap_gadget_ui::{Cmd, SearchResponse};
 
 use super::*;

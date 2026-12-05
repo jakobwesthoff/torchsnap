@@ -3,12 +3,11 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Tests of the wire rules, the caps, the cleaning and the repairs of
-//! [`ui::validate_content`]. Every rule has a case that fails alone.
+//! [`model::validate_content`]. Every rule has a case that fails alone.
 
-use crate::ui::{
-    self, Caps, Checked, DiagnosticKind, FactValue, Gap, RefusalKind, TextStyle, Tone, ValidKind,
-    ValidNode,
-};
+use crate::model;
+use crate::model::{Caps, Checked, DiagnosticKind, RefusalKind, ValidKind, ValidNode};
+use crate::ui::{self, FactValue, Gap, TextStyle, Tone};
 use crate::wire::{WireNode, WireTree};
 use crate::{Icon, Never, Prop, Value};
 
@@ -50,8 +49,8 @@ fn stack(children: Vec<u32>) -> WireNode {
     node("ts.stack", vec![], children)
 }
 
-fn run(wire: &WireTree) -> Result<Checked<ValidNode<Icon>>, ui::Refusal> {
-    ui::validate_content(wire, &Caps::HOST)
+fn run(wire: &WireTree) -> Result<Checked<ValidNode<Icon>>, model::Refusal> {
+    model::validate_content(wire, &Caps::HOST)
 }
 
 fn refusal(wire: &WireTree) -> RefusalKind {
@@ -1115,7 +1114,7 @@ fn random_tables_never_panic_and_a_rule_breaking_table_is_never_accepted() {
     let mut accepted_count = 0;
     for _ in 0..20_000 {
         let wire = random_table(&mut rng);
-        let result = ui::validate_content(&wire, &Caps::HOST);
+        let result = model::validate_content(&wire, &Caps::HOST);
         if breaks_a_wire_rule(&wire) {
             assert!(
                 result.is_err(),

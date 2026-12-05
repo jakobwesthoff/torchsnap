@@ -8,7 +8,7 @@
 use std::cell::Cell;
 
 use serde::{Deserialize, Serialize, Serializer};
-use torchsnap_gadget_ui::ui::DiagnosticKind;
+use torchsnap_gadget_ui::model::DiagnosticKind;
 use torchsnap_gadget_ui::wire::WireTree;
 use torchsnap_gadget_ui::{Cmd, Icon, Value, ui};
 

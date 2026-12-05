@@ -23,7 +23,7 @@ use crate::valid::{ValidInline, ValidItem, ValidNode};
 /// // The fields are private, so no code outside the crate can put two
 /// // valid lists into one view.
 /// use torchsnap_gadget_ui::ui;
-/// let _forged = ui::ValidView::<torchsnap_gadget_ui::Icon> {
+/// let _forged = model::ValidView::<torchsnap_gadget_ui::Icon> {
 ///     header: Vec::new(),
 ///     inline: None,
 ///     between: Vec::new(),
@@ -215,7 +215,7 @@ impl<I> ValidSplit<I> {
 ///
 /// ```
 /// // A host matches the panes and the slots by their variants.
-/// use torchsnap_gadget_ui::ui::{ValidPane, ValidSlot};
+/// use torchsnap_gadget_ui::model::{ValidPane, ValidSlot};
 /// fn detail_key<I>(pane: &ValidPane<I>) -> Option<&str> {
 ///     match pane {
 ///         ValidPane::Detail(detail) => detail.for_key(),

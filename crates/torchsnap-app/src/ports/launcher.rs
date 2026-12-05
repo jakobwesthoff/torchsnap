@@ -102,7 +102,7 @@ pub struct SourcedEntry {
 /// The content of an inline view: the display tree a gadget drew, as the
 /// host's validator passed it, with the icons the launcher can draw.
 /// Highlights of a text are char indices into it, like a row's matches.
-pub type InlineContent = torchsnap_gadget_ui::ui::ValidNode<EntryIcon>;
+pub type InlineContent = torchsnap_gadget_ui::model::ValidNode<EntryIcon>;
 
 /// The one gadget-drawn view above the rows (ADR 0120). It is a stop of
 /// the selection like a row, with its own actions.
@@ -249,12 +249,12 @@ pub struct IconBytes {
 
 /// A gadget's view as the host's validator passed it, with the icons the
 /// launcher can draw.
-pub type ViewTree = torchsnap_gadget_ui::ui::ValidView<EntryIcon>;
+pub type ViewTree = torchsnap_gadget_ui::model::ValidView<EntryIcon>;
 
 /// The image bytes an open view's session holds, by the source an image
 /// node names: bytes the view sent under a key, or a file of its package.
 pub type ViewImages =
-    Arc<std::collections::HashMap<torchsnap_gadget_ui::ui::ImageSource, Arc<[u8]>>>;
+    Arc<std::collections::HashMap<torchsnap_gadget_ui::model::ImageSource, Arc<[u8]>>>;
 
 /// The parsed markdown of a view's newest tree, by the markdown node's
 /// path. The renderer draws these documents and never parses a source.

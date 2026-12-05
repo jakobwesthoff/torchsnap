@@ -13,9 +13,11 @@
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Mutex;
+use torchsnap_gadget_ui::model;
 
 use gpui::{Modifiers, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point};
-use torchsnap_gadget_ui::ui::{self, Caps, Content};
+use torchsnap_gadget_ui::model::{Caps, Content};
+use torchsnap_gadget_ui::ui;
 
 use super::session::LauncherWindow;
 use super::*;
@@ -154,7 +156,7 @@ fn rows(count: usize) -> Vec<SourcedEntry> {
 /// `content` as the host's validator passes it, without icons.
 fn valid(content: impl Into<Content>) -> InlineContent {
     let content: Content = content.into();
-    ui::validate_content(&content.encode(), &Caps::HOST)
+    model::validate_content(&content.encode(), &Caps::HOST)
         .expect("the content is valid")
         .value
         .map_icons(&mut |_| None)
@@ -193,7 +195,7 @@ fn picture_inline(png: Vec<u8>) -> InlineView {
             .child(ui::markdown("See [docs](https://example.com)").key("note")),
     );
     view.images = Arc::new(std::collections::HashMap::from([(
-        ui::ImageSource::Asset("pic.png".into()),
+        model::ImageSource::Asset("pic.png".into()),
         Arc::from(png),
     )]));
     view.markdown = Arc::new(std::collections::HashMap::from([(
