@@ -568,11 +568,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- For gadget authors: a view's image key names one picture for the whole
-  session. When a view sends other bytes under a key the host holds, the
-  host keeps the first picture and writes one `gadget.ui` warning naming
-  the key, once per key and session. To show a new picture, use a new
-  key.
+- For gadget authors: when a view sends other bytes under an image key
+  the host holds, the new bytes replace the old picture and the view
+  shows the new one. The host writes one `gadget.ui` warning naming the
+  key, once per key and session, which says that the picture was
+  replaced and that a new key for each picture is better practice, as a
+  key whose picture changes is decoded again.
 
 - Muted text, hints and captions are darker and read at 5.8:1 on the
   light window; they share the grey of the secondary text. The

@@ -1620,13 +1620,75 @@ fn a_picture_a_newer_tree_names_again_survives_the_paint_of_that_tree() {
 }
 
 #[test]
-fn bytes_sent_again_for_a_held_key_do_not_replace_the_held_ones() {
+fn equal_bytes_sent_again_for_a_held_key_keep_the_held_allocation() {
     let mut sessions = one_open();
     let first = images_after(&mut sessions, pictures(Some(&["a"]), vec![("a", mib(1))]));
     let again = images_after(&mut sessions, pictures(None, vec![("a", mib(1))]));
 
     let key = ImageSource::Key("a".into());
     assert!(Arc::ptr_eq(&first[&key], &again[&key]));
+}
+
+#[test]
+fn other_bytes_sent_for_a_held_key_replace_the_held_ones() {
+    let mut sessions = one_open();
+    let first = images_after(&mut sessions, pictures(Some(&["a"]), vec![("a", mib(1))]));
+    let other: Arc<[u8]> = Arc::from(vec![2u8; 1024 * 1024]);
+
+    let later = images_after(&mut sessions, pictures(None, vec![("a", other.clone())]));
+
+    let key = ImageSource::Key("a".into());
+    assert!(Arc::ptr_eq(&later[&key], &other));
+    assert_eq!(&*first[&key], &*mib(1), "the earlier snapshot is untouched");
+}
+
+#[test]
+fn a_replacement_keeps_the_key_through_the_paint_of_the_tree_that_named_it() {
+    let mut sessions = one_open();
+    images_after(&mut sessions, pictures(Some(&["a"]), vec![("a", mib(1))]));
+    let other: Arc<[u8]> = Arc::from(vec![2u8; 1024 * 1024]);
+    images_after(&mut sessions, pictures(None, vec![("a", other.clone())]));
+
+    sessions.report_painted(SessionId(1), 1);
+
+    let shown = images_after(&mut sessions, pictures(None, Vec::new()));
+    assert!(Arc::ptr_eq(&shown[&ImageSource::Key("a".into())], &other));
+}
+
+#[test]
+fn a_replacement_counts_for_its_own_size_not_on_top_of_the_old_bytes() {
+    let mut sessions = one_open();
+    // 28 MiB held, and 4 MiB more under the key `b`: the budget is full.
+    images_after(
+        &mut sessions,
+        pictures(Some(&["a", "b"]), vec![("a", mib(28)), ("b", mib(4))]),
+    );
+    let other: Arc<[u8]> = Arc::from(vec![2u8; 28 * 1024 * 1024]);
+
+    let later = images_after(&mut sessions, pictures(None, vec![("a", other.clone())]));
+
+    assert!(Arc::ptr_eq(&later[&ImageSource::Key("a".into())], &other));
+}
+
+#[test]
+fn a_replacement_that_does_not_fit_drops_the_old_picture_and_is_missing() {
+    let mut sessions = one_open();
+    images_after(
+        &mut sessions,
+        pictures(Some(&["a", "b"]), vec![("a", mib(4)), ("b", mib(28))]),
+    );
+    let other: Arc<[u8]> = Arc::from(vec![2u8; 4 * 1024 * 1024 + 1]);
+
+    let later = images_after(&mut sessions, pictures(None, vec![("a", other)]));
+
+    assert_eq!(keys_of(&later), ["b"], "no stale picture is shown");
+    assert!(
+        sessions.slots[&SessionId(1)]
+            .images
+            .missing
+            .contains_key("a"),
+        "the view is asked for it again once there is room"
+    );
 }
 
 // ----- phases the table answers nothing in ----------------------------

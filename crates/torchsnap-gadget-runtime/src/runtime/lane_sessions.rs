@@ -146,8 +146,9 @@ struct Slot {
 /// The image bytes a session holds for the trees the launcher may still
 /// show: the one it painted last and the ones after it. Every entry counts
 /// against the live budget, and an entry leaves only once the launcher
-/// painted a tree newer than the last one that named it, so the bytes in
-/// all published snapshots together stay within the budget.
+/// painted a tree newer than the last one that named it, or when other
+/// bytes replace it, so the bytes in all published snapshots together stay
+/// within the budget.
 #[derive(Debug, Default)]
 struct ImageStore {
     entries: HashMap<ImageSource, StoredImage>,
@@ -186,9 +187,12 @@ impl ImageStore {
     }
 
     /// Keep the bytes the newest tree names while they fit the budget. A
-    /// key held already keeps its bytes. A bytes key that does not fit
-    /// becomes missing; a package file that does not fit shows the
-    /// placeholder until a later call has room.
+    /// key held keeps its bytes when the call sent equal ones and takes the
+    /// new bytes otherwise; the old ones leave the store at once and live on
+    /// only in the snapshots that already carry them. A bytes key that does
+    /// not fit becomes missing, and a replaced picture that does not fit
+    /// goes with it instead of showing stale; a package file that does not
+    /// fit shows the placeholder until a later call has room.
     fn admit(&mut self, images: Vec<(ImageSource, Arc<[u8]>)>, version: u64) {
         let budget = LIVE_IMAGE_BYTES as usize;
         for (key, bytes) in images {
@@ -196,8 +200,13 @@ impl ImageStore {
                 continue;
             }
             if let Some(entry) = self.entries.get_mut(&key) {
-                entry.last_named = entry.last_named.max(version);
-                continue;
+                if Arc::ptr_eq(&entry.bytes, &bytes) || *entry.bytes == *bytes {
+                    entry.last_named = entry.last_named.max(version);
+                    continue;
+                }
+                // The new bytes take the place of the old, so only they
+                // count against the budget.
+                self.entries.remove(&key);
             }
             if self.live() + bytes.len() > budget {
                 if let ImageSource::Key(key) = key {

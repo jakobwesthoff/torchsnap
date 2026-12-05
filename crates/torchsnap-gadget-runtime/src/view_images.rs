@@ -61,7 +61,7 @@ struct IntakeState {
     /// intake handed on for it. A native view sends the same allocation on
     /// every call while an image is unchanged; it is not hashed again.
     sent: HashMap<SessionId, HashMap<String, SentImage>>,
-    /// Per session: the keys that came with a second picture and were
+    /// Per session: the keys whose picture a call replaced and that were
     /// reported already.
     conflicts: HashMap<SessionId, HashSet<String>>,
     /// Per session: the package files its newest tree names, as handed to
@@ -136,24 +136,20 @@ impl ImageIntake {
                     images.push((ImageSource::Key(key), Arc::clone(handed)));
                     continue;
                 }
-                // A key names one picture for the whole session. Different
-                // bytes under it are the gadget's mistake: the first ones
-                // stay, and the console hears of the key once, as a gadget
-                // that resends its trees would repeat it with every call.
-                // The slice comparison checks the length before the bytes.
-                if **handed != *bytes {
-                    if state
+                // Other bytes under a key replace its picture. The console
+                // hears of the key once, as a gadget that resends its
+                // trees would repeat it with every call. The slice
+                // comparison checks the length before the bytes.
+                if **handed != *bytes
+                    && state
                         .conflicts
                         .entry(session)
                         .or_default()
                         .insert(key.clone())
-                    {
-                        warnings.push(format!(
-                            "The image {key:?} of a view came with other bytes than its first picture: a key names one picture for the whole session, so the first stays. Show a new picture under a new key"
-                        ));
-                    }
-                    images.push((ImageSource::Key(key), Arc::clone(handed)));
-                    continue;
+                {
+                    warnings.push(format!(
+                        "The image {key:?} of a view came with other bytes than the picture it held under that key: the new picture replaces the old one. Use a new key for each picture instead, as a key whose picture changes is decoded again"
+                    ));
                 }
             }
             let incoming = Arc::downgrade(&bytes);

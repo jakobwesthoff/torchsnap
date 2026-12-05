@@ -456,6 +456,60 @@ fn pictures_whose_bytes_the_view_no_longer_holds_leave_the_cache(cx: &mut TestAp
     assert_eq!(held(cx), 1, "the old picture stayed");
 }
 
+/// The decoded picture of `request`, when the launcher holds it.
+fn drawn_picture(
+    entity: &Entity<ContentImages>,
+    held: &ViewImages,
+    request: &ImageRequest,
+    cx: &mut VisualTestContext,
+) -> Option<Arc<gpui::RenderImage>> {
+    cx.read_entity(entity, |images, _| {
+        match images.shown("g", held).get(request) {
+            Some(ShownImage::Ready(picture)) => Some(Arc::clone(picture)),
+            _ => None,
+        }
+    })
+}
+
+/// The pixels of the first frame of `picture`.
+fn pixels_of(picture: &gpui::RenderImage) -> Vec<u8> {
+    picture
+        .as_bytes(0)
+        .expect("a decoded picture has a first frame")
+        .to_vec()
+}
+
+#[gpui::test]
+fn other_bytes_under_the_same_key_draw_the_new_picture_and_drop_the_old_decode(
+    cx: &mut TestAppContext,
+) {
+    let (jobs, decodes) = counted_jobs();
+    let (entity, cx) = mount(cx, ContentImages::new(jobs));
+    let (old, new) = (shaded_png(8, 0), shaded_png(8, 200));
+    let before = images(&[("p", &old)]);
+    frame(&entity, "g", &before, &[request("p")], cx);
+    settle_decodes(&entity, cx);
+    let old_pixels = pixels_of(&drawn_picture(&entity, &before, &request("p"), cx).expect("ready"));
+
+    // The session now holds the new bytes under the same key: the old
+    // decode answers for no frame, before the new one is made.
+    let after = images(&[("p", &new)]);
+    assert!(
+        drawn_picture(&entity, &after, &request("p"), cx).is_none(),
+        "the old decode is not the picture of the new bytes"
+    );
+    frame(&entity, "g", &after, &[request("p")], cx);
+    settle_decodes(&entity, cx);
+
+    let drawn = drawn_picture(&entity, &after, &request("p"), cx).expect("ready");
+    assert_ne!(pixels_of(&drawn), old_pixels, "the new bytes are drawn");
+    assert_eq!(decodes.dispatched(), 2);
+    let held = cx.read_entity(&entity, |images, _| {
+        images.caches.get("g").map_or(0, |cache| cache.len())
+    });
+    assert_eq!(held, 1, "the decode of the old bytes is gone");
+}
+
 #[gpui::test]
 fn the_source_bytes_count_toward_a_gadgets_budget(cx: &mut TestAppContext) {
     let (entity, cx) = mount(cx, ContentImages::new(jobs()));

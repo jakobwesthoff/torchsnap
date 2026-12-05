@@ -186,7 +186,7 @@ fn links_past_the_trees_cap_are_a_warning_and_keep_their_text() {
     );
 }
 
-// ----- one key, one picture ------------------------------------------------
+// ----- a key's picture is the newest bytes sent under it -------------------
 
 /// What the lane stores for a call that sent `bytes` under `key`.
 fn take_picture(
@@ -202,7 +202,7 @@ fn take_picture(
 }
 
 #[test]
-fn a_second_picture_under_a_known_key_keeps_the_first_and_is_reported_once() {
+fn a_second_picture_under_a_known_key_replaces_the_first_and_is_reported_once() {
     let collector = Collector::new(true);
     let views = ViewTrees::default();
     let one = SessionId(1);
@@ -211,21 +211,38 @@ fn a_second_picture_under_a_known_key_keeps_the_first_and_is_reported_once() {
     assert!(written(&collector, "gadget.ui").is_empty());
 
     let second = take_picture(&views, &collector, one, "clip-42", b"picture B");
-    assert_eq!(&*second, b"picture A", "the first bytes stay");
-    assert!(Arc::ptr_eq(&first, &second));
+    assert_eq!(&*second, b"picture B", "the new bytes are the picture");
+    assert!(!Arc::ptr_eq(&first, &second));
     let reported = written(&collector, "gadget.ui");
     assert_eq!(reported.len(), 1, "{reported:?}");
     assert_eq!(reported[0].0, Level::Warn);
-    assert!(reported[0].1.contains("clip-42"), "{}", reported[0].1);
+    let text = &reported[0].1;
+    assert!(text.contains("clip-42"), "{text}");
+    assert!(text.contains("replaces"), "{text}");
+    assert!(text.contains("new key"), "{text}");
 
     // A gadget that resends every tree repeats the second picture, in the
-    // same allocation or a new one: neither makes another record.
-    take_picture(&views, &collector, one, "clip-42", b"picture B");
-    take_picture(&views, &collector, one, "clip-42", b"picture B");
-    // The first picture again is the normal resend.
-    let again = take_picture(&views, &collector, one, "clip-42", b"picture A");
-    assert_eq!(&*again, b"picture A");
+    // same allocation or a new one: neither makes another record, and the
+    // allocation handed on stays the same.
+    let again = take_picture(&views, &collector, one, "clip-42", b"picture B");
+    assert!(Arc::ptr_eq(&second, &again));
+    // The first picture again replaces the second, and the key was
+    // reported already.
+    let back = take_picture(&views, &collector, one, "clip-42", b"picture A");
+    assert_eq!(&*back, b"picture A");
     assert_eq!(written(&collector, "gadget.ui").len(), 1);
+}
+
+#[test]
+fn the_same_bytes_under_a_known_key_are_the_silent_resend() {
+    let collector = Collector::new(true);
+    let views = ViewTrees::default();
+    let first = take_picture(&views, &collector, SessionId(1), "k", b"picture");
+
+    let again = take_picture(&views, &collector, SessionId(1), "k", b"picture");
+
+    assert!(Arc::ptr_eq(&first, &again));
+    assert!(written(&collector, "gadget.ui").is_empty());
 }
 
 #[test]
@@ -239,7 +256,8 @@ fn a_changed_picture_is_reported_once_for_each_key() {
         .collect();
 
     for key in ["a", "b", "a", "b"] {
-        take_picture(&views, &collector, one, key, b"new");
+        let shown = take_picture(&views, &collector, one, key, b"new");
+        assert_eq!(&*shown, b"new");
     }
 
     let reported = written(&collector, "gadget.ui");
@@ -248,19 +266,20 @@ fn a_changed_picture_is_reported_once_for_each_key() {
 }
 
 #[test]
-fn a_picture_of_the_same_length_but_other_bytes_is_a_second_picture() {
+fn a_picture_of_the_same_length_but_other_bytes_is_a_replacement() {
     let collector = Collector::new(true);
     let views = ViewTrees::default();
     let held = take_picture(&views, &collector, SessionId(1), "k", b"aaaa");
 
-    let kept = take_picture(&views, &collector, SessionId(1), "k", b"aaab");
+    let replaced = take_picture(&views, &collector, SessionId(1), "k", b"aaab");
 
-    assert!(Arc::ptr_eq(&held, &kept));
+    assert_eq!(&*replaced, b"aaab");
+    assert!(!Arc::ptr_eq(&held, &replaced));
     assert_eq!(written(&collector, "gadget.ui").len(), 1);
 }
 
 #[test]
-fn a_key_is_one_picture_for_each_session_and_a_new_session_starts_afresh() {
+fn a_key_is_reported_for_each_session_and_a_new_session_starts_afresh() {
     let collector = Collector::new(true);
     let views = ViewTrees::default();
     let _a = take_picture(&views, &collector, SessionId(1), "k", b"A");
@@ -269,7 +288,8 @@ fn a_key_is_one_picture_for_each_session_and_a_new_session_starts_afresh() {
     assert_eq!(&*other, b"B");
     assert!(written(&collector, "gadget.ui").is_empty());
 
-    take_picture(&views, &collector, SessionId(1), "k", b"B");
+    let replaced = take_picture(&views, &collector, SessionId(1), "k", b"B");
+    assert_eq!(&*replaced, b"B");
     assert_eq!(written(&collector, "gadget.ui").len(), 1);
     views.images.forget(SessionId(1));
     let _fresh = take_picture(&views, &collector, SessionId(1), "k", b"A");
