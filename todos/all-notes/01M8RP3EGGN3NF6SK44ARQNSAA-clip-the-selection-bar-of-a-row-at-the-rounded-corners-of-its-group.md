@@ -2,7 +2,6 @@
 title: "Clip the selection bar of a row at the rounded corners of its group"
 kind: bug
 component: ui
-status: needs-discussion
 horizon: next
 origin: review
 tags: [rendering, gpui-rewrite]
@@ -48,3 +47,4 @@ Found in the picture review of the macOS references on 2026-12-01 (one agent loo
 
 - 2026-12-01, Jakob, asqr round 106: file it (Todo anlegen). His note: "ja sollte eigentlich abgeschnitten sein, aber ich hätte gerne eine asqr session dazu wie aufwendig es wird das umzusetzen"
 - 2026-12-01, Jakob, asqr round 125: the renderer rule, probe pictures first, the fringe separate and later.
+- 2026-12-01, Jakob, asqr rounds 129 and 130: the probe look approved; the build plan approved (rule, five new internal names, limits, steps; logbook `design/clip-corners/plan.md`).
