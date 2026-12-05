@@ -53,6 +53,8 @@ mod session_tests;
 mod state;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod window_session_tests;
 
 pub use answer::{Validated, content_text, dump, validate};
 pub use driver::*;

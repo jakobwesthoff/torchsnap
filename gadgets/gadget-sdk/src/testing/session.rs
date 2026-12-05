@@ -13,7 +13,10 @@
 use std::marker::PhantomData;
 
 use serde_json::Value as Json;
-use torchsnap_gadget_ui::ui::{self, Caps, ValidItem, ValidSlot, ValidView};
+use torchsnap_gadget_ui::ui::{
+    self, Caps, ValidCollection, ValidItem, ValidPane, ValidSlot, ValidView,
+};
+use torchsnap_gadget_ui::window::DEFAULT_COUNT;
 use torchsnap_gadget_ui::{Cmd, Effect, Icon, OpenRequest, Slot, Sub, View};
 
 use super::driver::{TestGadget, drive_until_idle, fail_on_drops};
@@ -67,12 +70,19 @@ fn honoured(cause: Cause, effect: &Effect) -> bool {
     }
 }
 
-/// An open session of the view `V`.
+/// An open session of the view `V`. It holds what the host holds: the
+/// last tree, the window of the collection it asks for and the key it has
+/// selected.
 pub struct TestSession<V: View> {
     id: u64,
     tree: ValidView<Icon>,
     /// What the host acts on from the open.
     opened: Vec<Effect>,
+    /// The first item and the number of items the host asks for.
+    window: (u32, u32),
+    selected: Option<String>,
+    /// The image keys and byte counts the last call sent.
+    images: Vec<(String, usize)>,
     view: PhantomData<fn() -> V>,
 }
 
@@ -96,6 +106,9 @@ where
         id,
         tree: placeholder(),
         opened: Vec::new(),
+        window: (0, DEFAULT_COUNT),
+        selected: None,
+        images: Vec::new(),
         view: PhantomData,
     };
     let opened_without_tree = answer.tree.is_none();
@@ -173,12 +186,22 @@ where
         self.call(Cause::Action, wit::Event::Action(command))
     }
 
-    /// The selection came to rest on `key`, or on nothing.
+    /// The selection came to rest on `key`, or on nothing. Later calls
+    /// carry the key as the host's selection.
     pub fn select(&mut self, key: Option<&str>) -> Cmd<V::Msg> {
+        self.selected = key.map(str::to_owned);
         self.call(
             Cause::Select,
             wit::Event::SelectionChanged(key.map(str::to_owned)),
         )
+    }
+
+    /// Scroll the collection: the host asks for `count` items from
+    /// `start` in a call without events, as it does when the user scrolls
+    /// near the edge of what it holds.
+    pub fn scroll_to(&mut self, start: u32, count: u32) -> Cmd<V::Msg> {
+        self.window = (start, count);
+        self.call_with(Cause::Background, Vec::new())
     }
 
     /// Fire the view's timer `key`.
@@ -214,6 +237,27 @@ where
     /// The last tree the view sent, as the host validated it.
     pub fn tree(&self) -> &ValidView<Icon> {
         &self.tree
+    }
+
+    /// The view's collection in the last tree: its total, the window it
+    /// carries and the indices it answers.
+    pub fn collection(&self) -> Option<&ValidCollection<Icon>> {
+        self.tree.collection()
+    }
+
+    /// The keys and byte counts of the images the last call sent, in the
+    /// order sent.
+    pub fn images(&self) -> &[(String, usize)] {
+        &self.images
+    }
+
+    /// The key of the item the detail pane shows, `None` without a split
+    /// or while the pane shows the host's placeholder.
+    pub fn detail(&self) -> Option<&str> {
+        match self.tree.split()?.second() {
+            ValidPane::Detail(detail) => detail.for_key(),
+            _ => None,
+        }
     }
 
     /// Every place of the view's list in the gadget's order, an inert slot
@@ -278,12 +322,21 @@ where
     }
 
     fn call(&mut self, cause: Cause, event: wit::Event) -> Cmd<V::Msg> {
+        self.call_with(cause, vec![event])
+    }
+
+    fn call_with(&mut self, cause: Cause, events: Vec<wit::Event>) -> Cmd<V::Msg> {
         let state = wit::HostState {
             resend: false,
-            collection: None,
+            collection: Some(wit::CollectionState {
+                start: self.window.0,
+                count: self.window.1,
+                selected: self.selected.clone(),
+                props: Vec::new(),
+            }),
             props: Vec::new(),
         };
-        let answer = views::update::<V::Context, V>(self.id, vec![event], &state)
+        let answer = views::update::<V::Context, V>(self.id, events, &state)
             .unwrap_or_else(|why| panic!("the call did not reach the view: {why}"));
         self.check(cause, answer)
     }
@@ -292,6 +345,11 @@ where
     /// `to_gadget` asks for a gadget-scope call next, which runs the tasks
     /// it started; their effects follow.
     fn check(&mut self, cause: Cause, answer: Answer) -> Cmd<V::Msg> {
+        self.images = answer
+            .images
+            .iter()
+            .map(|(key, bytes)| (key.clone(), bytes.len()))
+            .collect();
         assert!(
             answer.dropped_tasks.is_empty(),
             "the view {} asked for the tasks {:?}, which a view cannot run: start them in the \
