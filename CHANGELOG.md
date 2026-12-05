@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   1 MiB into `torchsnap.log.1`, and Console.app lists it. Gadgets'
   warnings and errors go into it as `gadget:<id>` lines.
 - Screen readers read the static text of the GPUI build's windows:
-  statistics rows, notes, descriptions and permission lines in settings,
+  statistics rows (label and value), notes, descriptions and permission lines in settings,
   the welcome pages, the update hint, the paragraphs, lists and code of
   the update notes, the gadget install review, badges, tags and the
   launcher mascot's info overlay. Page titles, welcome page titles,
@@ -30,8 +30,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   shows only the selected record's source, `o` only its operation and
   `c` copies its line with a "Copied" confirmation. The selected row is
   marked and shows its Copy button.
-- Statistics rows in the settings window are read by screen readers,
-  label and value, in the GPUI build.
 - Debug builds of the GPUI app write gadget log records of level info
   and above to stderr as `torchsnap WARN gadget:<id>: <message>`, also
   while the developer console is off. Nothing is collected for the
@@ -98,6 +96,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   assistive technology reads the review as a modal dialog and cannot
   reach the sidebar and page behind it.
 
+- Gadget API 0.3.0 (WIT package and Rust SDK): the
+  `logging` interface writes flat records with typed fields and takes no
+  spans. The Rust SDK offers `trace!`, `debug!`, `info!`, `warn!` and
+  `error!` with `key = value; "format {}"` syntax, and `logging::op` for
+  something that takes time. `log_info!` and its siblings, `span_start`
+  and `span_end` are removed. Gadgets built against 0.2.0 no longer load
+  and have to be rebuilt.
+- The developer console collects records only while it is turned on,
+  and then from the start of the process. Host records about a gadget
+  carry the gadget's id, and records written while one call into a
+  gadget ran share an operation id.
+- The calculator uses evalexpr 11.3.1, the last MIT-licensed release,
+  because evalexpr 12.0.0 and later are AGPL-3.0-only. Binary (`0b101`)
+  and octal (`0o17`) literals, which evalexpr 13 added, are not
+  supported. Hexadecimal literals (`0xff`) work as before.
+
 ### Removed
 
 - The Tauri build and its React windows are gone; `just start` runs the
@@ -156,24 +170,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   shortcuts. The manifest was parsed but the host never registered it.
   A press reaches the gadget as the `shortcut_pressed` message with the
   payload `{"id": "<shortcut id>"}`.
-
-### Changed
-
-- Gadget API 0.3.0 (WIT package, Rust SDK and TypeScript SDK): the
-  `logging` interface writes flat records with typed fields and takes no
-  spans. The Rust SDK offers `trace!`, `debug!`, `info!`, `warn!` and
-  `error!` with `key = value; "format {}"` syntax, and `logging::op` for
-  something that takes time. `log_info!` and its siblings, `span_start`
-  and `span_end` are removed. Gadgets built against 0.2.0 no longer load
-  and have to be rebuilt.
-- The developer console collects records only while it is turned on,
-  and then from the start of the process. Host records about a gadget
-  carry the gadget's id, and records written while one call into a
-  gadget ran share an operation id.
-- The calculator uses evalexpr 11.3.1, the last MIT-licensed release,
-  because evalexpr 12.0.0 and later are AGPL-3.0-only. Binary (`0b101`)
-  and octal (`0o17`) literals, which evalexpr 13 added, are not
-  supported. Hexadecimal literals (`0xff`) work as before.
 
 ## [0.16.0] - 2026-11-06
 

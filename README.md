@@ -261,12 +261,18 @@ The steps run in this order; each one checks what the earlier ones left.
    start a new empty `[Unreleased]` section, and add the link definition
    `[<version>]: https://github.com/jakobwesthoff/torchsnap/releases/tag/v<version>`
    at the end of the file. The section becomes the release notes on
-   GitHub and in the app's update window.
+   GitHub and in the app's update window. The window draws headings,
+   paragraphs, nested lists, code blocks, emphasis, strong text, code and
+   links, and drops raw HTML and images. A link keeps its target only
+   when it is an `http` or `https` URL. A test in `torchsnap-ui` checks
+   that every dated section parses.
 3. Commit and push to `main`. The torchsnap-docs changes for the
    release are on its `next` branch and stay unpublished until step 7.
-4. `just release-build <version>` checks all of the above and that the
-   version is greater than the one the live feed serves, runs
-   `just fullcycle`, builds the bundle, signs and notarizes the app,
+4. `just release-build <version>` checks that the working tree is clean
+   and `main` equals `origin/main`, that no tag `v<version>` exists, all
+   of the above, and that the version is greater than the one the live
+   feed serves (`TORCHSNAP_RELEASE_SKIP_FEED_CHECK=1` skips that check).
+   It runs `just fullcycle`, builds the bundle, signs and notarizes the app,
    builds, signs and notarizes the DMG, verifies them and the app
    inside the update archive, and stages in `target/release-dist/`:
    `Torchsnap.dmg`, the update archive `Torchsnap.app.tar.gz` with its
@@ -284,7 +290,8 @@ The steps run in this order; each one checks what the earlier ones left.
    and the DMG's SHA-256. For a stable version it then starts the
    torchsnap-web deploy (`gh workflow run deploy.yml -R
    jakobwesthoff/torchsnap-web`) and waits for the feed to serve the
-   new version (`TORCHSNAP_FEED_POLL_TIMEOUT`, 1200 seconds by default).
+   new version (`TORCHSNAP_FEED_POLL_TIMEOUT`, 1200 seconds by default,
+   asking every `TORCHSNAP_FEED_POLL_INTERVAL`, 30 seconds by default).
    If starting the deploy fails, the release is published anyway; run
    that command by hand. If the feed is late, the recipe reports it and
    does not fail.
