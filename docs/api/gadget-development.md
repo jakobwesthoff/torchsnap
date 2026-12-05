@@ -12,10 +12,9 @@ ergonomic helpers on top. When this guide and the WIT disagree, the
 WIT wins.
 
 The gadget API is at version 0.3.0: the WIT package
-`torchsnap:gadget@0.3.0`, the Rust SDK crate `torchsnap-gadget-sdk`
-and the TypeScript SDK package `@torchsnap/gadget-sdk` share one
-version number. When any of the three changes incompatibly, all three
-move to the same new version (ADR 0056). Gadgets built against 0.2.0
+`torchsnap:gadget@0.3.0` and the Rust SDK crate `torchsnap-gadget-sdk`
+share one version number. When either changes incompatibly, both move
+to the same new version (ADR 0056, ADR 0078). Gadgets built against 0.2.0
 need code changes and a rebuild: the `logging` interface changed and
 the host keeps no compatibility layer (ADR 0084).
 
@@ -27,11 +26,11 @@ the host keeps no compatibility layer (ADR 0084).
 - [Lifecycle and instance management](#lifecycle-and-instance-management)
 - [Search: catalog vs query, prefix routing, response variants](#search-catalog-vs-query-prefix-routing-response-variants)
 - [Actions and execute()](#actions-and-execute)
-- [Messaging (frontend ↔ gadget RPC)](#messaging-frontend--gadget-rpc)
+- [Messaging](#messaging)
+- [Settings page](#settings-page)
 - [Scheduled tasks](#scheduled-tasks)
 - [Manifest (`manifest.toml`)](#manifest-manifesttoml)
 - [Host APIs (WIT imports)](#host-apis-wit-imports)
-- [Frontend components](#frontend-components)
 - [Storage layout on disk](#storage-layout-on-disk)
 - [Discovery, bundling, and distribution](#discovery-bundling-and-distribution)
 - [Worked example: the `calculator` gadget](#worked-example-the-calculator-gadget)
@@ -51,15 +50,15 @@ The component is shipped inside a **`.torchsnap` zip archive**
 containing:
 
 - `manifest.toml` — gadget metadata, settings defaults, declared
-  permissions, scheduled tasks, frontend bundles.
+  permissions, scheduled tasks, the settings page.
 - `<id>_gadget.wasm` (or whatever path `manifest.toml`'s
   `gadget.wasm` field points at) — the compiled component.
 - Optional asset files (SQL migration scripts, JSON seed data,
-  bundled icon images, frontend `dist/` output).
+  bundled icon images).
 
 At launcher startup the host scans three roots
-(`<resource_dir>/gadgets/`, `<CARGO_MANIFEST_DIR>/../gadgets/` in
-debug builds, and `<app_data_dir>/gadgets/`), parses each
+(`<resource_dir>/gadgets/`, the `gadgets/` directory of the checkout
+in debug builds, and `<app_data_dir>/gadgets/`), parses each
 manifest, **compiles** every gadget's component, and stages it.
 Components are **instantiated lazily on enable** — disabled gadgets
 do not pay the per-instance memory cost (ADR 0033). Each enable
@@ -80,7 +79,7 @@ trait surface. A plain `cargo build --release` from the
 The fastest path is to copy `gadgets/template/`. It is a
 working, self-documenting starter that exercises every guest
 export, the SQL store, scheduled tasks, settings, messaging,
-and a custom frontend view.
+and a settings page.
 
 ### Workspace layout
 
@@ -91,8 +90,7 @@ add a new gadget:
 1. Create `gadgets/<your-id>/` with `Cargo.toml`, `manifest.toml`,
    and `src/lib.rs`.
 2. Add `<your-id>` to the `members` list in `gadgets/Cargo.toml`.
-3. (Optional) Add a `frontend/` directory if the gadget ships UI
-   bundles, plus `migrations/` if it uses SQL storage.
+3. (Optional) Add `migrations/` if the gadget uses SQL storage.
 
 ### `Cargo.toml`
 
@@ -115,7 +113,7 @@ serde_json = "1"
 crate-type = ["cdylib"]
 ```
 
-Add any third-party crates you need (`evalexpr`, `regex`,
+Add any third-party crates you need (`regex`,
 `blake3`, `ulid`, etc.) — they are compiled into the WASM
 component like any other dependency. The only constraint is that
 they must build for `wasm32-wasip2` (no `mio`, no `tokio`, no
@@ -223,7 +221,7 @@ blanket impl provides the generated trait for every type that
 implements the typed one, and converts between the gadget's own types
 and the JSON strings the WIT carries (see
 [Actions and `execute()`](#actions-and-execute) and
-[Messaging](#messaging-frontend--gadget-rpc)).
+[Messaging](#messaging)).
 
 `SearchGuest` and `MessagingGuest` are exported from the crate root,
 not from the prelude. A gadget may implement one of them by hand
@@ -326,21 +324,16 @@ Returns a `SearchResponse<Self::Command>` variant (the WIT's
 |-------------------------|----------------------------------------------------------------|
 | `Nothing`               | Gadget contributes nothing this keystroke.                     |
 | `Results(Vec<ScoredEntry<C>>)` | Pre-scored entries merged into the host's list.         |
-| `CustomUi(ViewResponse<C>)`| Host mounts the gadget's named view component, replacing the result list. |
-| `InlineUi(ViewResponse<C>)`| Host renders the gadget's inline view above the result list (only one gadget per search may claim the slot). |
+| `CustomUi(ViewResponse<C>)`| Reserved for a gadget view that replaces the result list. The launcher shows the `results` as rows and draws no view. |
+| `InlineUi(ViewResponse<C>)`| Reserved for a gadget view above the result list. The launcher shows the `results` as rows and draws no view. |
 
-`ViewResponse { view, data, results }`:
+Custom gadget views are out of scope until their UI is designed
+(ADR 0078), so return `Results`. `ViewResponse { view, data, results }`:
 
-- `view` resolves against the manifest's `[frontend.views]` /
-  `[frontend.inline-views]` map.
-- `data` is `Option<String>` carrying a JSON-encoded payload
-  (the WIT has no opaque JSON type — gadgets serialize and
-  deserialize with `serde_json`).
-- `results` is forwarded to the React component as props; use
-  it or ignore it depending on whether the view wants to
-  render its own list. The view runs an action of one of these
-  entries with `onExecute(entryId, slot)` (see
-  [Frontend components](#frontend-components)).
+- `view` and `data` are unused by the launcher. `data` is
+  `Option<String>` carrying a JSON-encoded payload (the WIT has no
+  opaque JSON type).
+- `results` are the entries the launcher shows.
 
 ### Prefix routing (ADR 0012)
 
@@ -443,7 +436,7 @@ it with the entry without inspecting it. When the user runs an
 action, the host passes that string back to the WIT `execute`, and
 the SDK decodes it before calling `Search::execute`. `execute()`
 receives only the command of the triggered action, not the entry id
-and not the slot. Commands never reach the frontend.
+and not the slot. Commands never reach the launcher.
 
 The SDK handles two failures itself:
 
@@ -517,17 +510,14 @@ entry uses it: its `primary` action, labeled "Open settings", carries
 `Command::OpenSettings`, and `execute()` answers that command with
 `PostAction::OpenSettings`.
 
-There is no `ShowCustomUI` variant. A WASM gadget mounts custom UI
-only through `SearchResponse::CustomUi` from `search()`.
+There is no `ShowCustomUI` variant for a WASM gadget.
 
-Returning `Err(string)` rejects the launcher's `search_execute`
-call with `gadget execute() returned error: <string>`. The launcher
-stays open and shows `<entry title> failed: <message>` in its footer,
-or `<gadget name> failed: <message>` when a view ran the action, until
-the user's next key press, action, query or selection change (ADR
-0062).
+Returning `Err(string)` makes the host's execute call fail with
+`gadget execute() returned error: <string>`. The launcher stays open
+and shows `<entry title> failed: <message>` in its footer until the
+user's next key press, action, query or selection change (ADR 0062).
 
-On the host side, the launcher calls `search_execute` with the
+On the host side, the launcher calls `LauncherPort::execute` with the
 entry's source gadget, its id and the slot. The host records the
 selection for frecency, looks up the entry from the current search
 by `(source, id)`, and passes the command in that slot to the
@@ -537,28 +527,30 @@ calling the gadget.
 
 ---
 
-## Messaging (frontend ↔ gadget RPC)
+## Messaging
 
 The WIT `messaging::handle-message` export is the single entry
-point a gadget's frontend components call into when they need
-backend work done. Launcher views and settings panels share this
-one channel.
+point the host calls when it needs backend work from a gadget. Two
+kinds of call arrive: the messages a settings page sends (names
+starting with `settings_`) and the press of a `[shortcuts]` entry,
+which arrives as `shortcut_pressed` with the payload
+`{"id": "<shortcut id>"}`.
 
 Implement the SDK's `Messaging` trait with one `Request` enum that
-lists every method the frontend may call. The SDK decodes each call
+lists every method the host may call. The SDK decodes each call
 into that enum before `handle` runs:
 
 ```rust
-/// Every method the calculator frontend calls through `sendMessage`.
+/// Every message the calculator answers.
 #[derive(Deserialize)]
 #[serde(tag = "method", content = "payload", rename_all = "snake_case")]
 enum Request {
     /// Copy a result to the clipboard and record it in the history.
     Copy(CopyPayload),
-    /// Entry count and database size for the settings panel.
-    Stats,
+    /// Entry count and database size for the settings page.
+    SettingsStats,
     /// Wipe the history table.
-    ClearHistory,
+    SettingsClearHistory,
 }
 
 impl Messaging for CalculatorPlugin {
@@ -567,8 +559,8 @@ impl Messaging for CalculatorPlugin {
     fn handle(request: Request) -> Result<serde_json::Value, String> {
         match request {
             Request::Copy(payload) => copy_method(payload),
-            Request::Stats => stats_method(),
-            Request::ClearHistory => clear_history_method(),
+            Request::SettingsStats => history_entry_count().map(settings_stats_reply),
+            Request::SettingsClearHistory => clear_history().map(|()| json!({})),
         }
     }
 }
@@ -579,18 +571,17 @@ The SDK deserializes `Request` from
 `#[serde(tag = "method", content = "payload")]`, the method name
 selects the variant and the payload fills the variant's fields.
 `rename_all` makes the variant names match the method names the
-frontend sends: `sendMessage("clear_history", {})` reaches
-`Request::ClearHistory`. Methods without arguments are unit
-variants. The frontend sends `{}` for them, and the SDK accepts
-that payload for a unit variant.
+host sends: `settings_clear_history` reaches
+`Request::SettingsClearHistory`. Methods without arguments are unit
+variants. The host sends `{}` for them, and the SDK accepts that
+payload for a unit variant.
 
 The SDK rejects an unknown method, a payload that does not fit its
 variant, or a payload that is not JSON before gadget code runs.
-`handle` returns the JSON value the frontend's `sendMessage`
-promise resolves with, and `Err(string)` rejects the promise.
-`messaging::decode_request::<Request>(method, payload)` runs the
-same decoding, so gadget tests can check their request enum against
-the payloads their frontend sends.
+`handle` returns the JSON value that answers the call, and
+`Err(string)` fails it. `messaging::decode_request::<Request>(method,
+payload)` runs the same decoding, so gadget tests can check their
+request enum against the payloads the host sends.
 
 A gadget can still implement the generated `MessagingGuest` from the
 crate root by hand. `torchsnap_gadget_sdk::messaging::parse_payload`
@@ -598,13 +589,80 @@ and `to_response` cover the JSON for such an impl. Neither is in the
 prelude.
 
 **WASM gadgets cannot stream.** The export is strictly request /
-response. The TypeScript `sendMessage(method, payload, onMessage)`
-overload exists for symmetry with native gadgets, but WASM-backed
-gadgets drop the channel callback silently. See ADR 0030 and the
-`GadgetSendMessage` doc comment in
-`packages/gadget-sdk/src/shims/hooks.ts` for the rationale and the
-future `messaging-stream` sub-interface that would lift the
-restriction.
+response. See ADR 0030 for the rationale and the future
+`messaging-stream` sub-interface that would lift the restriction.
+
+---
+
+## Settings page
+
+A gadget with settings declares a page in `manifest.toml`, and the
+host draws it (ADR 0077). The page is a list of sections, each with
+items. Each item that stores a value names a key of `[settings]`; the
+key's default decides the value type. A manifest whose page names an
+undeclared key, uses an unknown field or has an empty section fails to
+parse, with a message naming the section and the item.
+
+```toml
+[settings]
+greeting = "Hello from Template!"
+verbose  = false
+
+[[settings-page.section]]
+title = "Greeting"                      # optional
+[[settings-page.section.item]]
+type = "text"
+key = "greeting"
+label = "Greeting"
+description = "Logged when the gadget is enabled"
+[[settings-page.section.item]]
+type = "toggle"
+key = "verbose"
+label = "Verbose logging"
+
+[[settings-page.section]]
+title = "Statistics"
+[[settings-page.section.item]]
+type = "stats"
+message = "settings_stats"
+refresh = true
+```
+
+Item types and their fields (`label` and `description` are text
+shown with the item). `toggle`, `slider`, `number`, `text`, `choice`
+and `action` also take `enabled-when`:
+
+| `type` | Fields |
+|---|---|
+| `toggle` | `key`, `label`, `description` |
+| `slider` | `key`, `label`, `description`, `min`, `max`, `step` (default 1), `format = { unit, plural, labels }` |
+| `number` | `key`, `label`, `description`, `min`, `max` |
+| `text` | `key`, `label`, `description`, `placeholder`, `secret` (masks the value) |
+| `choice` | `key`, `label`, `description`, `options = [{ value, label }]` |
+| `shortcut` | `shortcut` (the id of a `[shortcuts]` entry), `label`, `description` |
+| `stats` | `label`, `message`, `refresh` (shows a button that loads the rows again) |
+| `action` | `label`, `description`, `message`, `style` (`normal` or `destructive`), `confirm` (a question asked before the action runs) |
+| `note` | `text`, `link = { label, url }` (`http` or `https`) |
+
+`enabled-when` is one table or an array of tables. Each table has a
+`key` and exactly one of `is` and `is-not`, with a boolean, number or
+string. The item is enabled only while all conditions hold:
+
+```toml
+enabled-when = { key = "historyEnabled", is = true }
+```
+
+A slider or number whose default is a TOML integer stores integers.
+
+`stats` and `action` items name a message of the gadget. The name
+starts with `settings_` and the gadget answers it through
+[Messaging](#messaging). A `stats` message answers
+`{"rows": [{"label": "...", "value": "..."}]}`, an `action` message
+`{}` or `{"message": "..."}`. `Err(string)` shows as the item's error.
+
+The settings page is the only gadget UI the host draws. The
+`[frontend]`, `[frontend.views]`, `[frontend.inline-views]` and
+`[frontend.settings]` tables still parse and are ignored; delete them.
 
 ---
 
@@ -664,8 +722,8 @@ Semantics:
 
 ## Manifest (`manifest.toml`)
 
-The full schema is in the `src-tauri/src/wasm/manifest/` module
-directory (`mod.rs`, `frontend.rs`, `permissions/*.rs`,
+The full schema is in the `crates/torchsnap-core/src/wasm/manifest/` module
+directory (`mod.rs`, `settings_page.rs`, `permissions/*.rs`,
 `storage.rs`, `tasks.rs`, `paths.rs`). Every table is documented
 inline there.
 
@@ -683,9 +741,9 @@ prefixes    = ["="]                  # optional — exclusive query routing
 ```
 
 `id` validation is enforced by `validate_gadget_id` in
-`src-tauri/src/wasm/manifest/mod.rs`; the same string becomes the
+`crates/torchsnap-core/src/wasm/manifest/mod.rs`; the same string becomes the
 SQL namespace, settings prefix, frecency scope, data directory
-name, and frontend registry key.
+name.
 
 ### `[settings]`
 
@@ -727,32 +785,16 @@ Repeat-table form for scheduled background tasks. Fields:
   `run_task`.
 - `schedule` — 5-field POSIX cron expression.
 
-### `[frontend]`
+### `[settings-page]`
 
-Frontend bundle declarations. Omit entirely if the gadget has no
-UI. All paths are gadget-relative.
+The settings page, described in [Settings page](#settings-page).
 
-```toml
-[frontend]
-launcher-bundle = "frontend/dist/launcher.js"
-launcher-css    = "frontend/dist/launcher.css"
-settings-bundle = "frontend/dist/settings.js"
-settings-css    = "frontend/dist/settings.css"
+### `[frontend]` (ignored)
 
-[frontend.views]
-history = "CalculatorView"
-
-[frontend.inline-views]
-result = "CalculatorInline"
-
-[frontend.settings]
-component = "CalculatorSettings"
-```
-
-`[frontend.views]` and `[frontend.inline-views]` map view names
-(used in `SearchResponse::CustomUi { view: "history", … }`) to
-named exports from the launcher bundle. `[frontend.settings]
-component` names the export the settings webview mounts.
+`[frontend]`, `[frontend.views]`, `[frontend.inline-views]` and
+`[frontend.settings]` parse and have no effect: the host reads none of
+the files they name and checks none of their paths (ADR 0078). Delete
+them.
 
 ### `[permissions]`
 
@@ -790,7 +832,7 @@ cwd    = "${home}/projects"
 The argv-constraint vocabulary (`literal`, `enum`, `glob`,
 `regex`, `path-under`, `any-string`, `rest`) is documented on the
 `ArgvConstraint` enum in
-`src-tauri/src/wasm/manifest/permissions/command.rs` and ADR 0040.
+`crates/torchsnap-core/src/wasm/manifest/permissions/command.rs` and ADR 0040.
 `binary` is an absolute path or a bare program name; a relative
 path such as `bin/tool` is rejected. `cwd` is the root of the
 working directories a call may use (see the `command` section
@@ -801,21 +843,20 @@ substitution applies in both `[permissions.filesystem] read` patterns
 and `[[permissions.command]]` `path-under` roots / per-rule
 `cwd`.
 
-### `[shortcuts]` (declarative only — currently inert for WASM)
+### `[shortcuts]`
 
-The `shortcuts` field on `Manifest` in
-`src-tauri/src/wasm/manifest/mod.rs` accepts a `[shortcuts]` table
-but the WIT does not currently expose a `handle-shortcut` guest
-export, so any declared shortcuts are parsed and stored but never
-fire for WASM gadgets. Native (built-in) gadgets still use them.
-Treat this section as reserved for a future API; do not plan
-around it.
+A table of shortcut ids to `{ label, default }`. The combo lives under
+the settings key `shortcut.<id>`, which a `shortcut` item of the
+settings page edits. When the user presses the combo, the host calls
+the gadget's `messaging::handle-message` with the method
+`shortcut_pressed` and the payload `{"id": "<shortcut id>"}`. The reply
+ends in `PostAction::Nothing`: a press cannot dismiss the launcher or
+open a view.
 
 ### Path-safety rules
 
 Every gadget-relative path the manifest references (`wasm`,
-asset `icon`, `frontend.*-bundle`, `frontend.*-css`, every
-migration path) must satisfy `validate_gadget_path`:
+asset `icon`, every migration path) must satisfy `validate_gadget_path`:
 
 - No `..` segments.
 - No leading `/`.
@@ -980,9 +1021,9 @@ frecency::top_items(limit: u32) -> Vec<FrecencyItem>
 ```
 
 Use `top_items` to drive empty-query "most-used first" ordering
-in custom UIs (e.g. the emoji picker's browse mode). There is
+in an empty-query browse mode (e.g. the emoji picker's). There is
 **no `record` operation** in the WIT — gadgets cannot push
-synthetic frecency events from custom UIs.
+synthetic frecency events.
 
 ### `settings`
 
@@ -996,7 +1037,7 @@ let greeting: String = settings::get_or_else("greeting", || "(unset)".into());
 ```
 
 Writes from the gadget side are deliberately not exposed — the
-launcher's settings UI is the single source of mutation. The
+settings window is the single source of mutation. The
 gadget reacts to changes through `LifecycleGuest::on_setting_changed`.
 
 ### `opener`
@@ -1204,7 +1245,7 @@ paths. The manifest is rejected when a key is empty or contains
 `GIT_CONFIG_KEY_*`, `GIT_CONFIG_VALUE_*` and `npm_config_*`
 families, and the interpreter, pager, editor, ssh and git hooks
 listed in `REJECTED_ENV_KEYS` in
-`src-tauri/src/wasm/manifest/permissions/command.rs`.
+`crates/torchsnap-core/src/wasm/manifest/permissions/command.rs`.
 
 `opener`-class binaries (`open`, `xdg-open`, `start`, `cmd /c
 start`) are rejected at manifest parse time — gadgets that want
@@ -1268,144 +1309,6 @@ domain). In a per-keystroke `search()` loop, prefer
 
 ---
 
-## Frontend components
-
-Gadget frontends are React components bundled with Vite and
-loaded into the launcher / settings webviews via dynamic
-`import()` over the host-side `torchsnap-gadget://` URL scheme
-(ADR 0028).
-
-### `@torchsnap/gadget-sdk` package
-
-Gadgets declare a `file:`-protocol dependency on the in-tree
-SDK package at `packages/gadget-sdk/`. Subpath exports
-(`packages/gadget-sdk/package.json`):
-
-| Subpath                            | What it exports                                                |
-|------------------------------------|----------------------------------------------------------------|
-| `@torchsnap/gadget-sdk`            | Type-only: `GadgetViewProps`, `InlineViewProps`, `GadgetSettingsProps`, `ActionSlot`, `Action`, `EntryIcon`, `SourcedEntry`, `FooterHint`, `FooterState`, `Logger`, `LogLevel`, `UsePluginSetting`. |
-| `@torchsnap/gadget-sdk/hooks`      | The four host hooks (see below).                               |
-| `@torchsnap/gadget-sdk/components` | Shared launcher building blocks.                               |
-| `@torchsnap/gadget-sdk/keybindings`| Keybinding helper utilities.                                   |
-| `@torchsnap/gadget-sdk/utils`      | Misc helpers.                                                  |
-| `@torchsnap/gadget-sdk/testing`    | Test-only mocks.                                               |
-| `@torchsnap/gadget-sdk/vite`       | The `torchsnap()` Vite plugin.                                 |
-| `@torchsnap/gadget-sdk/theme.css`  | Shared design-token CSS.                                       |
-
-### `vite.config.ts`
-
-```ts
-import { defineConfig } from "vite";
-import react from "@vitejs/plugin-react";
-import { torchsnap } from "@torchsnap/gadget-sdk/vite";
-
-export default defineConfig({
-  plugins: [torchsnap(), react()],
-  build: {
-    outDir: "dist",
-    lib: { entry: { launcher: "src/launcher.ts", settings: "src/settings.ts" }, formats: ["es"] },
-    rollupOptions: { external: ["react", "react/jsx-runtime"] },
-  },
-});
-```
-
-The `torchsnap()` plugin
-(`packages/gadget-sdk/src/vite/index.ts`) aliases `react` and
-`react/jsx-runtime` to SDK shims that read the host-supplied
-React off `window.__torchsnap.React`. Gadget bundles ship only
-import declarations — the React runtime stays in the host.
-
-### Component contract (ADR 0028)
-
-The host wraps every gadget mount in a `<GadgetContextProvider>`
-that supplies identity, runtime capabilities, launcher actions,
-and reactive setting accessors. Gadget components receive
-**only** per-render data through their props; everything else
-flows through hooks. Sub-components extracted from a gadget
-component can call hooks directly — no prop threading required.
-
-The four hooks (`packages/gadget-sdk/src/shims/hooks.ts`):
-
-```tsx
-import {
-  useGadgetInfo,
-  useGadgetRuntime,
-  useLauncher,
-  useGadgetSetting,
-} from "@torchsnap/gadget-sdk/hooks";
-
-import type { GadgetViewProps } from "@torchsnap/gadget-sdk";
-
-export function MyView({ data, results, query, matchedPrefix }: GadgetViewProps) {
-  const { id, enabled } = useGadgetInfo();              // identity (always)
-  const { sendMessage, logger } = useGadgetRuntime();   // RPC + logging (always)
-  const { dismiss, onExecute, openSettings, showError, onFooterChange } = useLauncher(); // launcher tree only
-  const [retentionDays, setRetentionDays] = useGadgetSetting<number>("retentionDays");
-  // ...
-}
-```
-
-`useLauncher` throws when called from a settings panel; the
-other three are safe everywhere.
-
-A view runs an action of an entry it received in `results` with
-`onExecute(entryId, slot)`, where `slot` is an `ActionSlot`:
-`"primary"`, `"secondary"`, `"copy"`, `"reveal"`, `"delete"` or
-`"openSettings"`. The calculator's history view calls
-`onExecute(entry.id, "copy")` when a history row is clicked.
-`onExecute` only reaches entries of the current search: for an id
-the gadget did not return from that search, the host logs the miss
-and does nothing. `onExecute` returns a promise. When `execute()`
-fails, the launcher shows `<gadget name> failed: <message>` in its
-footer and the promise rejects with the message. The launcher handles
-that rejection itself, so a view may ignore the promise and await it
-only to react, for example to reset a busy state.
-
-A view that acts on its own state calls its backend with
-`sendMessage` and then a launcher action such as `dismiss()`. The
-calculator copies a freshly evaluated result that way. When such an
-action fails, the view passes the message to `showError(message)`,
-which shows it as given in the same footer line. Report only failures
-of something the user did there, not of background loads.
-
-`openSettings()` opens the Settings window on the gadget's own
-section and closes the launcher, the same effect as the
-`open-settings` post-action from `execute()`. When the window cannot
-open, the launcher stays open, shows `Opening <gadget name> settings
-failed: <message>` in its footer, and the promise rejects.
-
-### Per-render props
-
-| Prop kind            | Carries                                                       |
-|----------------------|---------------------------------------------------------------|
-| `GadgetViewProps`    | `results`, `data`, `query`, `matchedPrefix`                   |
-| `InlineViewProps`    | `data`, `query`, `matchedPrefix`, `selected`                  |
-| `GadgetSettingsProps`| (empty — every value comes from hooks)                        |
-
-`data` is whatever the gadget's `search()` set on
-`ViewResponse.data` (a JSON-encoded string the host decodes
-before passing). The gadget defines its own request / response
-shapes.
-
-### `sendMessage` is one-shot for WASM gadgets
-
-```ts
-const result = await sendMessage<Req, Resp>("lookup", { domain: "example.com" });
-```
-
-The `onMessage` streaming callback is silently dropped by the
-WASM bridge (see `GadgetSendMessage` in
-`packages/gadget-sdk/src/shims/hooks.ts`).
-
-### Icons (ADR 0027)
-
-`EntryIcon` is a string-tagged enum on the WIT side. The
-launcher resolves `HeroIcon("bolt")` against the embedded
-Heroicons set; `DataUrl` and `AssetIcon` render directly;
-`Emoji` renders as glyph text.
-
----
-
 ## Storage layout on disk
 
 Per-gadget host-managed state lives under
@@ -1437,8 +1340,8 @@ The host scans three roots at startup, in precedence order:
 1. **System** — `<resource_dir>/gadgets/`. Shipped inside the
    app bundle; populated at build time from
    `gadgets/bundled.toml`.
-2. **Dev** — `<CARGO_MANIFEST_DIR>/../gadgets/`. Debug builds
-   only; release builds never touch this root.
+2. **Dev** — the `gadgets/` directory of the checkout. Debug
+   builds only; release builds never touch this root.
 3. **User** — `<app_data_dir>/gadgets/`. Where user-installed
    `.torchsnap` archives land.
 
@@ -1447,9 +1350,8 @@ claim a given id wins. Inside a single root, an archive
 (`foo.torchsnap`) wins over a sibling directory (`foo/`).
 
 The host tags each loaded gadget with a `GadgetSourceKind`
-(`system`, `dev`, `user`, `builtin`); the Gadgets settings
-panel renders this as a badge and gates the uninstall action
-to `user` only.
+(`system`, `dev`, `user`, `builtin`); only `user` gadgets can
+be uninstalled.
 
 ### Shipping with the app
 
@@ -1458,17 +1360,13 @@ The release bundle includes only gadgets listed in
 
 1. Add the gadget id (a directory name under `gadgets/`) to the
    list.
-2. Run `just build`.
+2. Run `just bundle`.
 
 The `stage-bundled-gadgets` recipe rebuilds each listed gadget,
-packages it as `.torchsnap`, copies it into
-`target/bundled-gadgets/`, and Tauri picks it up via the
-`resources` entry in `tauri.conf.json`.
-
-The repo-root `target/` directory is gitignored and owned
-entirely by this staging flow. Cargo itself uses
-`src-tauri/target/` (host) and `gadgets/target/` (gadget
-workspace) — those are unrelated.
+packages it as `.torchsnap` and copies it into
+`target/bundled-gadgets/`. `tools/bundle-app` copies those archives to
+`Contents/Resources/gadgets/` of `Torchsnap.app`
+(`packaging/macos/resources.manifest`).
 
 ### Sharing a gadget with users
 
@@ -1506,8 +1404,8 @@ revisiting.
 ## Worked example: the `calculator` gadget
 
 `gadgets/calculator/` exercises the full gadget authoring
-surface in one place: prefix routing, custom UI, inline UI,
-SQL persistence, scheduled retention, and reactive settings.
+surface in one place: prefix routing, SQL persistence, scheduled
+retention, a settings page and reactive settings.
 
 ### Manifest
 
@@ -1534,20 +1432,45 @@ migrations = ["migrations/001_init.sql"]
 id       = "retention-cleanup"
 schedule = "*/30 * * * *"                      # every 30 minutes
 
-[frontend]
-launcher-bundle = "frontend/dist/launcher.js"
-launcher-css    = "frontend/dist/launcher.css"
-settings-bundle = "frontend/dist/settings.js"
-settings-css    = "frontend/dist/settings.css"
+[[settings-page.section]]
+[[settings-page.section.item]]
+type = "toggle"
+key = "heuristicEnabled"
+label = "Detect math expressions without prefix"
 
-[frontend.views]
-history = "CalculatorView"                     # SearchResponse::CustomUi
+[[settings-page.section]]
+[[settings-page.section.item]]
+type = "toggle"
+key = "historyEnabled"
+label = "Save calculation history"
 
-[frontend.inline-views]
-result  = "CalculatorInline"                   # SearchResponse::InlineUi
+[[settings-page.section]]
+title = "Retention"
+[[settings-page.section.item]]
+type = "slider"
+key = "retentionDays"
+label = "Keep entries for"
+min = 1
+max = 365
+step = 1
+format = { unit = "day", plural = "days", labels = { "365" = "1 year" } }
+enabled-when = { key = "historyEnabled", is = true }
 
-[frontend.settings]
-component = "CalculatorSettings"
+[[settings-page.section]]
+title = "Statistics"
+[[settings-page.section.item]]
+type = "stats"
+message = "settings_stats"
+refresh = true
+
+[[settings-page.section]]
+[[settings-page.section.item]]
+type = "action"
+label = "Clear history"
+description = "Permanently delete all calculation history"
+message = "settings_clear_history"
+style = "destructive"
+confirm = "Delete all calculation history?"
 ```
 
 ### Gadget code (highlights)
@@ -1588,54 +1511,39 @@ impl LifecycleGuest for CalculatorPlugin {
 
 `search()` dispatches by `matched_prefix`:
 
-- `Some("=")` → render the calculator's full custom UI (history
-  list below the inline result).
+- `Some("=")` → answer with the history rows that match the query.
 - `None` and the query looks like math (heuristic regex match) →
-  render the inline result above the standard list.
+  answer with an `InlineUi` response whose `results` are empty.
 - Otherwise → contribute nothing.
+
+The responses still carry a `view` name and a JSON `data` payload with
+the evaluated expression. The launcher draws no view and shows only
+`results`, so the calculator's computed result is not visible
+(ADR 0078).
 
 ```rust
 fn prefix_mode_search(query: &str) -> SearchResponse<Command> {
-    let payload = match evaluate(query) {
-        Ok(r) => json!({ "expression": query, "result": r.value, "resultType": r.result_type }),
-        Err(error) => json!({ "expression": query, "error": error }),
+    let data = if query.trim().is_empty() {
+        Some(json!({ "expression": query }).to_string())
+    } else {
+        let payload = match evaluate(query) {
+            Ok(r) => json!({ "expression": query, "result": r.value, "resultType": r.result_type }),
+            Err(error) => json!({ "expression": query, "error": error }),
+        };
+        Some(payload.to_string())
     };
-    let history = query_history(&sql_storage::connection(), query);
-    SearchResponse::CustomUi(ViewResponse {
-        view:    "history".into(),
-        data:    Some(payload.to_string()),
-        results: history,
-    })
-}
-
-fn heuristic_mode_search(query: &str) -> SearchResponse<Command> {
-    if !HEURISTIC_ENABLED.with(|c| c.get()) {
-        return SearchResponse::Nothing;
-    }
-    let Some(expr) = try_extract_math(query) else {
-        return SearchResponse::Nothing;
+    let history = if HISTORY_ENABLED.with(Cell::get) {
+        query_history(&sql_storage::connection(), query)
+    } else {
+        vec![]
     };
-    let Ok(result) = evaluate(expr) else {
-        return SearchResponse::Nothing;
-    };
-    SearchResponse::InlineUi(ViewResponse {
-        view:    "result".into(),
-        data:    Some(json!({ "expression": expr, "result": result.value, "resultType": result.result_type }).to_string()),
-        results: vec![],
-    })
+    SearchResponse::CustomUi(ViewResponse { view: "history".into(), data, results: history })
 }
 ```
 
 `evaluate()` returns `Result<EvalResult, String>`, not a value
-`json!` can serialize directly, so both search modes match on it
-and build the payload from the `Ok` and `Err` arms separately.
-`search()` itself dispatches to one of these two functions by
-`matched_prefix` (see [Prefix routing](#prefix-routing-adr-0012)).
-The real `prefix_mode_search` also short-circuits an empty or
-whitespace-only query before calling `evaluate()`, so the
-frontend can render a help screen instead of an error; that
-branch is left out above to keep the excerpt focused on the
-result-matching shape.
+`json!` can serialize directly, so the search matches on it and
+builds the payload from the `Ok` and `Err` arms separately.
 
 The history rows in `results` are `ScoredEntry<Command>` values.
 Each one carries `Command::Copy { expression, result }` in its
@@ -1666,16 +1574,10 @@ impl TasksGuest for CalculatorPlugin {
 }
 ```
 
-On Enter, both launcher views copy the evaluated result with
-`useGadgetRuntime().sendMessage("copy", { expression, result,
-resultType })` and then call `useLauncher().dismiss()`. When the copy
-fails, they keep the launcher open and pass the error to
-`useLauncher().showError()`. Enter on a selected history row, or a click on one, runs that row's `copy`
-action with `useLauncher().onExecute(entry.id, "copy")`. The settings panel
-renders its slider from `useGadgetSetting<number>("retentionDays")`
-and sends `stats` and `clear_history`. The Rust `Messaging` impl
-decodes these calls into its `Request` enum (`Copy`, `Stats`,
-`ClearHistory`).
+The settings page of the calculator sends `settings_stats` and
+`settings_clear_history`. The Rust `Messaging` impl decodes these calls
+and `copy` into its `Request` enum (`Copy`, `SettingsStats`,
+`SettingsClearHistory`).
 
 The full source is at `gadgets/calculator/src/lib.rs`; reading
 it end-to-end is the fastest way to see every piece in

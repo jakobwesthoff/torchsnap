@@ -84,7 +84,7 @@ Error:
 Make the launcher window visible. Positions it on the monitor under the
 cursor, matching the behavior of the keyboard shortcut.
 
-In the GPUI build a `show` that arrives before the launcher is
+A `show` that arrives before the launcher is
 registered (see `status`, `ready`) is queued and answers `{"ok": true}`.
 The launcher shows as soon as it registers. Several early shows count
 as one.
@@ -195,8 +195,8 @@ Report the current launcher state.
 |-------|------|-------------|
 | `visible` | boolean | Whether the launcher window is currently visible |
 | `focused` | boolean | Whether the launcher window has keyboard focus. Some desktops (for example GNOME on Wayland) can refuse focus to a window that just appeared, so read it a moment after `show` |
-| `ready` | boolean | Whether the launcher has reported its layout and its frontend is connected. Until then `show` is queued (GPUI build) and `query` and `dismiss` answer with error `-1` |
-| `shownCount` | number | GPUI build only: how often the launcher was shown since the app started. A script that waits for a show reads it before the command and waits for a higher value |
+| `ready` | boolean | Whether the launcher has reported its layout and its frontend is connected. Until then `show` is queued and `query` and `dismiss` answer with error `-1` |
+| `shownCount` | number | How often the launcher was shown since the app started. A script that waits for a show reads it before the command and waits for a higher value |
 | `targetMonitor` | object or null | The monitor Torchsnap last placed the launcher on, `null` before the first placement (see below) |
 
 `targetMonitor` has `name` (string or null), `x`, `y`, `width`,
@@ -211,7 +211,7 @@ Torchsnap does not learn where the pointer is, so the target is the
 monitor at (0,0), or the primary one, and the compositor decides where
 the window really appears.
 
-In the GPUI build `ready` is `false` from the moment the control socket
+`ready` is `false` from the moment the control socket
 opens until the launcher window is registered, a few start steps later.
 `status` answers in that window with `ready: false`, and `hide`, `toggle`, `dismiss`, `query` and `snapshot` fail with error `-1`
 ("the launcher is not ready yet"). `show` is the exception: it is
@@ -219,10 +219,9 @@ queued and runs when the launcher registers. A script polls `status` until `read
 is `true`. The launcher is a panel that exists only while it is
 visible, so `visible` and the window's existence are the same fact.
 
-`ready` is the backend's view: it stays true while the launcher's page
-reloads, until the new page connects, and it turns true one render
-before the launcher shows real content. A script that needs the
-launcher to have applied a command checks with `snapshot`.
+`ready` turns true one render before the launcher shows real content.
+A script that needs the launcher to have applied a command checks with
+`snapshot`.
 
 **Example:**
 ```bash
@@ -251,9 +250,8 @@ window:
 | `focused` | boolean | Whether the window has keyboard focus |
 
 The settings, developer tools, update and welcome windows exist only
-while they are open. In the Tauri build the launcher always exists. In
-the GPUI build it is listed only while it is shown, and every window
-has an empty `title`.
+while they are open. The launcher is listed only while it is shown, and
+every window has an empty `title`.
 
 **Example:**
 ```bash
@@ -312,7 +310,7 @@ launcher's frontend for these, so the answer can take up to two seconds.
 |-------|------|-------------|
 | `query` | string | Text in the search input. A gadget can change it without a new search, so it can differ from the text the results belong to |
 | `searching` | boolean | The last search started has not finished |
-| `results` | array | The result list on screen, in display order: `source`, `id`, `title`, `subtitle` (string or null) and, in the GPUI build, `icon` (`asset:<path>`, `heroicon:<name>` or `emoji:<text>`, or null) and `actions` (the filled slots, such as `primary` or `reveal`). Empty while a gadget view replaces the list |
+| `results` | array | The result list on screen, in display order: `source`, `id`, `title`, `subtitle` (string or null) and `icon` (`asset:<path>`, `heroicon:<name>` or `emoji:<text>`, or null) and `actions` (the filled slots, such as `primary` or `reveal`). Empty while a gadget view replaces the list |
 | `selectedIndex` | number or null | Index into `results`; `null` when no list is shown, the inline view holds the selection, or nothing is selected |
 | `inlineView` | object or null | The inline gadget view above the list: `gadgetId`, `view` |
 | `inlineViewSelected` | boolean | The inline view holds the selection |
@@ -345,7 +343,7 @@ echo '{"jsonrpc":"2.0","id":1,"method":"snapshot"}' | socat - UNIX-CONNECT:"$SOC
 
 ### `window.open`
 
-Open a window, or bring it forward when it is open. GPUI build only.
+Open a window, or bring it forward when it is open.
 
 **Parameters:**
 
@@ -363,7 +361,7 @@ and counts in `status.shownCount`.
 
 ### `window.close`
 
-Close a window. GPUI build only.
+Close a window.
 
 **Parameters:** `{"id": "<window>"}`, as for `window.open`.
 
@@ -377,7 +375,6 @@ query for the next show.
 ### `window.snapshot`
 
 Report the state of an open window, in the terms of that window.
-GPUI build only.
 
 **Parameters:** `{"id": "<window>"}`, as for `window.open`.
 
@@ -389,7 +386,7 @@ differ. Error `-1` when the window is not open.
 
 ### `window.screenshot`
 
-Write a PNG of an open window. GPUI build only, and only in a build made
+Write a PNG of an open window, only in a build made
 with the `window-screenshot` feature.
 
 **Parameters:**
@@ -413,7 +410,7 @@ screenshots come from such a build.
 
 ### `update.check`, `update.install`, `update.status`
 
-Drive and read the update window's state machine. GPUI build only. Each
+Drive and read the update window's state machine. Each
 command answers with the phase as it is right after the call. A check or
 an install only starts, so poll `update.status` until the phase you wait
 for shows up.

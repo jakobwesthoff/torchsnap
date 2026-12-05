@@ -1,498 +1,257 @@
 # Logging System
 
-Torchsnap's logging system is a single, unified pipeline for structured log
-messages and timing spans produced by WASM gadgets, host-side Rust code, and
-the React frontend. There is one destination: an in-memory ring buffer that
-broadcasts items live to the Developer Tools console window.
+Torchsnap collects flat log records from three kinds of writers: WASM
+gadgets, host code in `torchsnap-core` and the other crates. One
+collector in `torchsnap-core` takes every record and keeps them in a
+bounded in-memory buffer that the developer console reads (ADR 0084).
+A release build also writes warn and error records to a log file
+(ADR 0091).
 
-The system is intentionally narrow:
-
-- No `tracing` / `tracing-subscriber` integration on the host.
-- No log file on disk, no log rotation, no `stderr` writer.
-- No browser-console fan-out from the frontend logger.
-
-Everything that wants to be visible flows through the ring buffer and the
-DevTools window. If the DevTools window is closed, items still accumulate
-and can be inspected when it is opened.
+The collector holds no buffer and takes no record while the developer
+console is off. The setting `devConsole.enabled` is off by default.
 
 ## Contents
 
 - [Architecture](#architecture)
-- [Log Item Model](#log-item-model)
-- [Gadget Authors (WASM Guest)](#gadget-authors-wasm-guest)
-- [Host Developers (Rust)](#host-developers-rust)
-- [Frontend Developers (React)](#frontend-developers-react)
-- [Developer Tools Console](#developer-tools-console)
-- [Tauri Commands](#tauri-commands)
-- [Constants](#constants)
+- [Record model](#record-model)
+- [Gadget authors (WASM guest)](#gadget-authors-wasm-guest)
+- [Host developers (Rust)](#host-developers-rust)
+- [Developer console](#developer-console)
+- [Log file](#log-file)
+- [Limits](#limits)
 
 ---
 
 ## Architecture
 
 ```
-WASM Gadget               Host Rust                 Frontend (React)
-  guest call                Logger / SpanGuard         Logger.info / .spanStart
-       │                          │                          │
-       ▼                          │                          ▼
-GadgetState::log / span_start ────┤                  log worker (singleton)
-GadgetState::span_end             │                  - allocates local span IDs
-       │                          │                  - awaits backend ID
-       │                          │                  - serializes IPC
-       ▼                          ▼                          ▼
-                 LogSender::send(LogItem)  ◄── logger_emit / logger_span_start /
-                          │                    logger_span_end Tauri commands
-                          ▼
-              bounded mpsc channel (CHANNEL_CAPACITY = 1024)
-                          │
-                          ▼
-               logging task (single async task)
-               - assigns monotonic seq numbers
-               - pushes into RingBufferStorage (10k items)
-               - broadcasts to subscribers
-                          │
-                          ▼
-              tokio::sync::broadcast (BROADCAST_CAPACITY = 256)
-                          │
-                          ▼
-               devtools_log_subscribe (per DevTools window)
-               - 16ms batch window, max 500 items per batch
-               - emits DevToolsMessage::Entries / ::Dropped
-                          │
-                          ▼
-                  Developer Tools window
+WASM gadget            gadget runtime in core          app, ui, platform, rest of core
+  logging.log            Log handle / Operation           log crate macros
+       │                        │                              │
+       ▼                        ▼                              ▼
+Collector::record_guest   Log::write                  app logger ─► Collector::record_log
+       └────────────────────────┼──────────────────────────────┘
+                                ▼
+                     Collector (bounded buffer)
+                                │
+                                ▼
+                 subscription: a position in the buffer
+                                │
+                                ▼
+                       developer console window
 ```
 
-All producers — WASM guest calls, host `Logger`, frontend `logger_*` Tauri
-commands — converge on a single `LogSender` that performs `try_send` on a
-bounded mpsc. If the channel is full, the item is dropped silently and a
-counter is incremented. Logging never blocks the caller.
-
-The host does not own a `tracing` subscriber. Native `tracing::info!` calls
-do not appear in the DevTools console — instrumented host code uses the
-`Logger` API directly.
+There is no channel and no broadcast between writers and the buffer.
+Writing a record takes one lock for the time of moving a pointer. It
+does no I/O, calls no gadget and waits for no reader, so any thread may
+write, the main thread included. A subscription is a position in the
+buffer: its first read returns the held records and later reads return
+what came after, both from the same read under the same lock.
 
 Source files:
 
-- `src-tauri/src/wasm/logging/mod.rs` — types and constants
-- `src-tauri/src/wasm/logging/channel.rs` — `LogSender`, `LoggingSystem`,
-  background task
-- `src-tauri/src/wasm/logging/spans.rs` — `SpanRegistry`, `Logger`,
-  `SpanBuilder`, `SpanGuard`
-- `src-tauri/src/wasm/logging/storage.rs` — `LogStorage` trait and
-  `RingBufferStorage`
-- `src-tauri/src/wasm/logging/commands.rs` — Tauri commands
-- `src-tauri/src/wasm/runtime/host/logging.rs` — WIT host-import bridge
-- `gadgets/gadget-sdk/src/logging.rs` — gadget SDK facade and macros
-- `gadgets/gadget-sdk/wit/torchsnap-gadget.wit` — WIT `logging` interface
-- `src/lib/logger.ts`, `src/lib/logWorker.ts` — frontend `Logger` and worker
+- `crates/torchsnap-core/src/console/record.rs`: `Record`, `Level`,
+  `Origin`, `Value` and the size limits.
+- `crates/torchsnap-core/src/console/collector.rs`: `Collector`, the
+  two rings, subscriptions.
+- `crates/torchsnap-core/src/console/log.rs`: the `Log` handle, the
+  `record!` macro and `Operation`.
+- `crates/torchsnap-core/src/console/log_crate.rs`: the entry for the
+  `log` crate.
+- `crates/torchsnap-core/src/console/start.rs`: building the collector
+  from the setting.
+- `crates/torchsnap-core/src/console/view.rs`: rows, filters, counts and
+  copy texts of the console, without a UI toolkit.
+- `crates/torchsnap-app/src/windows/console/`: the console window.
+- `crates/torchsnap-app/src/file_log.rs`: the log file.
+- `gadgets/gadget-sdk/src/logging.rs` and
+  `gadgets/gadget-sdk/wit/torchsnap-gadget.wit`: the gadget side.
 
 ---
 
-## Log Item Model
+## Record model
 
-Every entry in the stream is a `LogItem` with a shared envelope and a
-discriminated payload (`LogItemKind`).
+A record is flat and readable on its own. It has a sequence number, a
+time, a level (`Trace`, `Debug`, `Info`, `Warn`, `Error`), an origin
+(`Host` or `Guest`), an optional gadget id, a target, a message, typed
+fields (text, integer, float, flag, duration), an optional duration and
+an optional operation id.
 
-Envelope:
+Origin says who wrote the record. The gadget id says which gadget the
+record is about. A host record about a gadget carries both `Host` and
+the id.
 
-| Field | Type | Notes |
-|-------|------|-------|
-| `seq` | `u64` | Assigned by the logging task, strictly increasing across the lifetime of the system. Producers send `0`. |
-| `timestamp` | `SystemTime` | Wall-clock time, serialized as milliseconds since Unix epoch. |
-| `source` | `LogSource` | `Gadget(<id>)` or `Host`. |
-| `kind` | `LogItemKind` | One of `Message`, `SpanStart`, `SpanEnd`. |
+There are no span records and no parent links. Something that takes
+time is an operation, and an operation writes exactly one record when
+it ends: Info with the duration and the collected fields on success,
+Error with the error chain on failure, Warn when it was dropped without
+a result. Records written while an operation runs carry its id. An
+operation that has been open for 5 s gets one Warn record saying that
+it is still running.
 
-Payloads:
+A message is cut to 4 KiB, a text value to 512 bytes and a field key to
+64 bytes, and a record keeps at most 16 fields. Cut content keeps its
+head and its tail.
 
-- `Message` — `level`, `message`, `metadata: Vec<(String, String)>`,
-  `span_id: Option<u64>` (associates the message with an active span).
-- `SpanStart` — `span_id`, `name`, `parent_id`, `depth`, `metadata` (start
-  metadata only, captured when the span opens).
-- `SpanEnd` — `span_id`, `name`, `parent_id`, `depth`, `duration_us`,
-  `metadata` (start- and end-metadata merged; end wins on key collision).
-
-Levels are `Trace`, `Debug`, `Info`, `Warn`, `Error`.
-
-### Span lifecycle
-
-A span produces two items in the stream: one `SpanStart` when it opens and
-one `SpanEnd` when it closes. The `SpanStart` carries the depth (computed
-from walking the parent chain) so the frontend doesn't need to resolve it.
-The `SpanEnd` carries the wall-clock duration and the merged metadata.
-
-The `SpanRegistry` (a `Mutex<HashMap<u64, OpenSpan>>` plus an `AtomicU64`
-ID generator) is shared via `Arc` between WASM hosts, the frontend command
-handlers, and host-side `Logger` instances. WASM-, host-, and frontend-
-originated spans coexist in the same registry and share the same ID space.
-
-Maximum nesting depth is `MAX_SPAN_NESTING = 32`. A `span_start` that would
-exceed the limit returns `None` on the host side and `0` to the WASM/frontend
-caller. A subsequent `span_end` for that ID is a no-op (ID not found in the
-registry).
+`Record::target` holds dotted names (`gadget.load`) for records written
+through the handle and module paths for records from the `log` macros.
 
 ---
 
-## Gadget Authors (WASM Guest)
+## Gadget authors (WASM guest)
 
-Gadgets talk to the `logging` WIT interface (defined in
-`gadgets/gadget-sdk/wit/torchsnap-gadget.wit`):
+Gadgets use the `logging` interface of the WIT package
+`torchsnap:gadget@0.3.0`:
 
 ```wit
 interface logging {
-  enum log-level { trace, debug, info, warn, error }
-  type metadata-entry = tuple<string, string>;
+  enum level { trace, debug, info, warn, error }
+  variant value { text(string), int(s64), float(f64), flag(bool), duration(u64) }
+  record field { key: string, value: value }
 
-  log: func(level: log-level, message: string,
-            metadata: list<metadata-entry>, span: option<u64>);
-  span-start: func(name: string, parent: option<u64>,
-                   metadata: list<metadata-entry>) -> u64;
-  span-end: func(span-id: u64, metadata: list<metadata-entry>);
+  enabled: func() -> bool;
+  log: func(level: level, message: string, fields: list<field>, duration: option<u64>);
 }
 ```
 
-The gadget SDK re-exports the generated bindings as `logging` (functions and
-the `LogLevel` enum) and provides convenience macros for the common case.
+Durations are microseconds. The host adds the gadget id, the origin
+`Guest` and the id of the host operation that is calling the gadget. A
+gadget passes no ids.
 
-### Macros (preferred for plain messages)
+The Rust SDK wraps this in macros that ask `enabled()` first and format
+nothing when nothing is collected. `trace!`, `debug!`, `info!`, `warn!`
+and `error!` take `key = value` pairs, a semicolon and a format string:
 
 ```rust
 use torchsnap_gadget_sdk::prelude::*;
 
-log_info!("Gadget initialized");
-log_warn!("Network slow", "host" => "example.com", "rtt_ms" => 1234);
-log_error!("Failed to load index", "error" => err);
-log_debug!("Cache miss", "key" => key);
-log_trace!("Tick", "n" => counter);
+info!("Enabled with {} petnames", names.len());
+warn!(url = url, status = 503; "Fetch failed, keeping the cached list");
 ```
 
-The `key => value` pairs are converted via `ToString`, so scalars
-(`i32`, `bool`, `&str`, `String`) all work without explicit conversion.
-The macros deliberately do not forward span handles — span-scoped logging
-is opt-in via the direct API.
+Field values are integers, floats, `bool`, `Duration`, `&str` and
+`String`. An unsigned integer above `i64::MAX` is written as text.
+Anything else goes through `Display` with `logging::display(&value)`.
 
-### Direct API (full WIT surface)
-
-Use the direct call when you need a `span` handle, or when you already
-have the metadata as a slice:
+Something that takes time is an operation. It writes one record when it
+ends, with the time it took and its fields:
 
 ```rust
-use torchsnap_gadget_sdk::prelude::*;
-
-logging::log(
-    logging::LogLevel::Info,
-    "Search completed",
-    &[
-        ("query".into(), query.clone()),
-        ("result_count".into(), results.len().to_string()),
-    ],
-    None,                  // no parent span
-);
+let names = logging::op("Generated petnames")
+    .field("count", 50_000)
+    .run(|| Ok::<_, String>(generate_petnames(50_000)))?;
 ```
 
-### Spans
+`finish()` writes an Info record, `fail(&error)` an Error record, and
+an operation dropped by an early `return` a Warn record. A panic traps
+the component and the host writes the record for it.
 
-```rust
-let span = logging::span_start(
-    "fuzzy-search",
-    None,                                // parent
-    &[("query".into(), query.clone())],  // start metadata
-);
-
-let results = do_fuzzy_search(&query);
-
-logging::log(
-    logging::LogLevel::Debug,
-    "Scoring complete",
-    &[],
-    Some(span),  // associate this message with the span
-);
-
-logging::span_end(
-    span,
-    &[("result_count".into(), results.len().to_string())],
-);
-```
-
-End-metadata is merged with start-metadata; on key collision, end wins.
-
-Nesting is explicit — pass the parent handle:
-
-```rust
-let outer = logging::span_start("search", None, &[]);
-let inner = logging::span_start("score", Some(outer), &[]);
-logging::span_end(inner, &[]);
-logging::span_end(outer, &[]);
-```
-
-There is no implicit "current span" stack. WASM guest execution is
-single-threaded per instance, so the caller-managed handle is unambiguous
-and avoids the cost of thread-local lookups.
-
-If `span_start` would exceed the depth limit it returns `0`. Passing `0` to
-`span_end` is a safe no-op.
+Gadgets built against 0.2.0 do not load: `span-start`, `span-end`, the
+`span` parameter and string-pair metadata are gone, and `log_info!` and
+its siblings with them. The host keeps no compatibility layer.
 
 ---
 
-## Host Developers (Rust)
+## Host developers (Rust)
 
-Host code uses the `Logger` struct from `wasm::logging::spans`. It bundles a
-`LogSender`, a shared `Arc<SpanRegistry>`, and a `LogSource` so callers don't
-have to thread these through manually.
+Three entries lead into the collector.
 
-```rust
-use crate::wasm::logging::{LogLevel, LogSource};
-use crate::wasm::logging::spans::Logger;
-
-let logger = Logger::new(
-    logging_system.sender(),
-    Arc::clone(&span_registry),
-    LogSource::Host,                  // or LogSource::Gadget("id".into())
-);
-```
-
-`Logger` is `Clone` — clone freely into subsystems. The runtime constructs
-a per-gadget `Logger` with `LogSource::Gadget(<id>)` for use by host-side
-code that operates on behalf of that gadget (compilation, instantiation,
-bridge errors).
-
-### Messages
+**The gadget runtime in core** (`wasm/`, the loader, the gadget host,
+the capabilities) writes through a `Log` handle. `for_gadget(id)`
+returns a handle that puts the gadget on every record. The `record!`
+macro formats nothing while the collector is off:
 
 ```rust
-logger.log(LogLevel::Info, "Gadget loaded");
-
-logger.log_with_meta(
-    LogLevel::Debug,
-    "Cache miss",
-    vec![("key".into(), "favicon-example.com".into())],
-);
-
-logger.log_in_span(LogLevel::Debug, "Scoring candidates", span_id);
+record!(log, Info, "gadget.load", version = v, source = kind; "Loaded {id} {v}");
+record!(log, Warn, "settings.read"; "Cannot read the settings file");
 ```
 
-### Spans (RAII)
+`log.op("target")` starts an `Operation`. It collects fields with
+`field`, times steps with `time` and `try_time`, and ends with
+`finish`, `fail` or `discard`. While the collector is off an operation
+is inert: it reads no clock and takes no id. `crate::record!` replaces
+the `log` macros and `eprintln!` in these paths.
 
-`SpanGuard` ensures the matching `SpanEnd` is always emitted, even on early
-return or panic. `start()` returns `Option<SpanGuard>` — `None` only when
-the nesting limit is exceeded.
+**The app, ui and platform crates and the rest of core** use the `log`
+crate. The app's logger passes records to `Collector::record_log`. The
+key-value `gadget` sets the record's gadget:
 
 ```rust
-let span = logger.span("compile")
-    .meta("gadget_id", gadget_id)
-    .start()
-    .expect("compile span within nesting limit");
-
-let bytes = compile_component(source);
-
-// Consume the guard to attach end-metadata. Without this call the guard
-// ends with empty end-metadata on drop.
-span.end_with_meta(vec![
-    ("artifact_size".into(), bytes.len().to_string()),
-]);
+log::warn!(gadget = id.as_str(); "icon extraction failed");
 ```
 
-`SpanGuard::child()` produces a `SpanBuilder` that auto-parents:
+Targets starting with `torchsnap` pass at every level, other crates'
+records from Warn up.
 
-```rust
-let load = logger.span("load").start();
+**Gadgets** reach the collector through `Collector::record_guest`.
 
-if let Some(load) = load.as_ref() {
-    let _compile = load.child("compile").start();
-    compile_component(source);
-    // _compile drops here, emitting SpanEnd
-}
-
-// load drops at end of scope, encompassing the child's duration
-```
-
-`SpanGuard::log(level, message)` emits a message that is automatically
-associated with that span's ID:
-
-```rust
-let span = logger.span("search").start().expect("nesting");
-span.log(LogLevel::Debug, "Phase 1: candidate generation");
-// ...
-span.log(LogLevel::Debug, "Phase 2: scoring");
-```
-
-### Direct LogSender
-
-For low-level call sites that don't have a `Logger` (the WIT host-import
-implementation in `wasm::runtime::host::logging` and the bridge-level error
-log in `wasm::bridge`), construct `LogItem` values directly:
-
-```rust
-log_sender.send(LogItem {
-    seq: 0,                          // assigned by the logging task
-    timestamp: SystemTime::now(),
-    source: LogSource::Gadget(gadget_id.clone()),
-    kind: LogItemKind::Message {
-        level: LogLevel::Info,
-        message: "...".into(),
-        metadata: vec![],
-        span_id: None,
-    },
-});
-```
-
-Prefer `Logger` for everything else.
-
-### WIT host-import bridge
-
-`GadgetState` carries `log_sender: LogSender` and
-`span_registry: Arc<SpanRegistry>` as foundational fields set at instance
-construction. The `bindings::torchsnap::gadget::logging::Host` impl in
-`wasm/runtime/host/logging.rs` translates the WIT enum into the host
-`LogLevel`, tags every item with `LogSource::Gadget(<gadget_id>)`, and
-forwards to the registry / sender. `span_start` emits the `SpanStart` item
-and returns the registry-assigned ID; `span_end` returns silently if the ID
-is unknown (already ended, or a sentinel `0` from a depth-rejected start).
+`console::start(store, notifier)` builds the collector from the stored
+setting before anything that can log, and follows the setting from then
+on. Call it first, so a start with the setting on holds the records of
+the start itself.
 
 ---
 
-## Frontend Developers (React)
+## Developer console
 
-Frontend code uses the `Logger` class from `src/lib/logger.ts`. Every method
-is fire-and-forget — calls return synchronously while a singleton worker
-drains an internal queue and performs the Tauri IPC.
+The console shows one row per record in the order of writing: time,
+level, gadget or "Torchsnap", a `host` tag on host records about a
+gadget, message, duration and all fields. Rows do not expand.
 
-### Acquiring a logger
-
-Gadget views receive a pre-bound logger via props:
-
-```typescript
-function ClipboardView({ logger, sendMessage, ...props }: GadgetViewProps) {
-  logger.info("Clipboard view mounted");
-}
-```
-
-Deeper components in a gadget tree can use the `useLogger()` hook —
-gadget views are wrapped in `<LoggerProvider source={gadgetId}>` by the
-host:
-
-```typescript
-import { useLogger } from "../hooks/useLogger";
-
-function DeepChild() {
-  const logger = useLogger();
-  logger.debug("Rendering deep child");
-}
-```
-
-Non-gadget (host) UI code creates its own logger directly:
-
-```typescript
-import { createLogger } from "../lib/logger";
-const logger = createLogger("host");
-```
-
-The string `"host"` is the only special source value — `commands::resolve_source`
-maps it to `LogSource::Host`. Any other string is wrapped as
-`LogSource::Gadget(<string>)`.
-
-### Messages and spans
-
-```typescript
-logger.info("Search completed", [
-  ["query", query],
-  ["resultCount", String(results.length)],
-]);
-
-const span = logger.spanStart("fuzzy-search", undefined, [["query", query]]);
-const results = await doSearch(query);
-logger.spanEnd(span, [["resultCount", String(results.length)]]);
-
-// Nesting: pass the parent's local ID
-const inner = logger.spanStart("score", span);
-logger.spanEnd(inner);
-```
-
-`logger.info(msg, metadata, spanId)` accepts a span ID for span-scoped
-messages.
-
-### How the worker maps span IDs
-
-`spanStart()` must return synchronously, but the backend ID is allocated
-asynchronously. The worker (`src/lib/logWorker.ts`) solves this with a
-local-to-backend mapping:
-
-1. `spanStart()` allocates a local ID from a frontend counter and returns it
-   to the caller immediately.
-2. The worker enqueues a `spanStart` command. When it fires, it `await`s
-   `logger_span_start` and stores the returned backend ID in
-   `localToBackendId: Map<number, number>`.
-3. Subsequent `message` and `spanEnd` commands referencing the local ID are
-   resolved to the backend ID before the IPC. Commands are processed in the
-   order they were enqueued, so by the time a child or message references a
-   parent, the parent's mapping is established.
-4. If `logger_span_start` returns `0` (depth exceeded), no mapping is stored
-   — subsequent `spanEnd` calls for that local ID are silently dropped.
-
-Worker errors are caught and logged via `console.warn`; the logging system
-is diagnostic and must not crash the UI.
+- The switch is in Settings, General, group Advanced. While it is off,
+  the tray menu has no "Developer Tools..." item and the launcher has no
+  "Developer Tools" entry.
+- Turning it on starts collecting from that moment and writes a record
+  saying so. Turning it off closes the console window, ends every open
+  subscription and frees the buffer.
+- Filters: a toggle per level with the count of held records (Trace
+  starts off, the others on), a source filter stored as the set of
+  hidden sources, a text filter over message, target, gadget and fields,
+  and a filter for one operation. Filters are gone when the window
+  closes.
+- A row of its own marks where records were dropped before the console
+  read them.
+- Each row has a copy button, and "Copy all" copies every row that
+  passes the filters. Text cannot be selected.
+- After a crash, the next console window that is built shows one Error
+  record with the time of the crash and the path of `crash.log`. A
+  marker file `crash.seen` keeps it from being shown again. While the
+  setting is off the note is not shown and stays pending.
 
 ---
 
-## Developer Tools Console
+## Log file
 
-The DevTools window is opened from the system tray menu. It shows a live,
-filterable, virtualized log of every `LogItem` in the ring buffer in two
-view modes:
+A release build writes the `warn` and `error` records of the `log`
+crate, of every target, to `~/Library/Logs/Torchsnap/torchsnap.log`,
+whether the console is on or off. Gadget records of level warn and
+above are written as well, with the target `gadget:<id>`. Records of
+`info` and below never reach the file. Debug builds write no file and
+log to stderr.
 
-- **Flat view** — chronological stream with depth-based indentation.
-- **Tree view** — spans are collapsible nodes that group their child
-  messages and nested spans.
-
-Span rows show the duration (or an in-progress indicator) and the
-parent/child relationships derived from `parent_id` and `depth`.
-
-### Live streaming
-
-1. On mount, the frontend calls `devtools_log_history(0, 10000)` to load
-   existing items from the ring buffer.
-2. It then calls `devtools_log_subscribe(channel)` to start receiving live
-   updates.
-3. The backend spawns a per-window task that reads from the broadcast
-   channel, batches items over a 16ms window (one frame, capped at 500
-   items per batch), and sends them as `DevToolsMessage::Entries`.
-4. If the subscriber falls behind by more than `BROADCAST_CAPACITY` items,
-   `RecvError::Lagged(n)` is converted into `DevToolsMessage::Dropped { n }`
-   and the frontend can fetch missed items via `devtools_log_history`.
-5. When the DevTools window is destroyed the channel send fails and the
-   task exits.
+- With `TORCHSNAP_PROFILE_DIR` set, the directory is `<profile>/logs`.
+- The file is rotated before a line would take it past 1 MiB: it
+  becomes `torchsnap.log.1`, replacing the older generation.
+- A line is `<RFC 3339 time> <LEVEL> <target>: <message>`. Fields and
+  durations stay with the console.
+- The logger puts each line on a queue of 256 lines and a writer thread
+  does the I/O. A full queue drops the new line.
 
 ---
 
-## Tauri Commands
+## Limits
 
-Registered in `src-tauri/src/lib.rs`:
+| Limit | Value |
+|-------|-------|
+| Records held | 10,000 and 16 MiB of record payload, in two rings |
+| Warn and Error ring | 2,000 records and 4 MiB |
+| Trace, Debug and Info ring | 8,000 records and 12 MiB |
+| Message | 4 KiB |
+| Text value | 512 bytes |
+| Field key | 64 bytes |
+| Fields per record | 16 |
+| "Still running" warning | 5 s |
+| Log file | about 1 MiB, one older generation |
 
-| Command | Parameters | Returns | Purpose |
-|---------|-----------|---------|---------|
-| `devtools_log_history` | `after_seq: u64, limit: usize` | `Vec<LogItem>` | Initial load for DevTools |
-| `devtools_log_subscribe` | `channel: Channel<DevToolsMessage>` | — | Begin live streaming |
-| `devtools_log_clear` | — | — | Clear the ring buffer |
-| `devtools_log_stats` | — | `LogStats` | `count`, `dropped`, `total_pushed` |
-| `logger_emit` | `source, level, message, metadata, spanId` | — | Frontend message emission |
-| `logger_span_start` | `source, name, parentId, metadata` | `u64` | Frontend span start; `0` on depth-limit reject |
-| `logger_span_end` | `spanId, metadata` | — | Frontend span end |
-
-Frontend code should not call `logger_*` directly — use the `Logger` class
-so span ID allocation, ordering, and source binding are handled correctly.
-
----
-
-## Constants
-
-Defined in `src-tauri/src/wasm/logging/mod.rs`:
-
-| Constant | Default | Effect |
-|----------|---------|--------|
-| `DEFAULT_RING_BUFFER_CAPACITY` | 10,000 | Items retained before eviction |
-| `MAX_SPAN_NESTING` | 32 | Maximum parent-chain depth for spans |
-| `CHANNEL_CAPACITY` | 1,024 | Bounded mpsc between producers and the logging task |
-| `BROADCAST_CAPACITY` | 256 | Live broadcast channel; subscribers exceeding this lag |
-
-Each `LogItem` is roughly 200–500 bytes. If `dropped` is consistently
-non-zero in `LogStats`, increase `CHANNEL_CAPACITY`. If the DevTools console
-needs longer scrollback, increase `DEFAULT_RING_BUFFER_CAPACITY`.
+Each ring drops its oldest record first. The values come from
+`Limits::default` and the constants in `record.rs` and `collector.rs`.
