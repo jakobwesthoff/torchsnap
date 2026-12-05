@@ -309,6 +309,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A gadget's SVG icon can no longer make Torchsnap read and draw a file
+  from the disk or tie up the app. An SVG icon (and the SVG favicon of a
+  website) is rebuilt from a subset before it is drawn: `svg`, `g`, `defs`,
+  `path`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`,
+  gradients and `stop`, with presentation attributes, a `style` attribute of
+  presentation properties, and `url(#id)` only to a gradient. An icon that
+  uses anything else (`style` elements and classes, `use`, `symbol`, masks,
+  clip paths, patterns, filters, markers, images, text, an entity, or a
+  compressed file) shows the default icon, and so does one over the size
+  limits or with numbers out of range (an arc with a radius of 1e70, a
+  circle that reaches past what 500000 pixels cover), or without a
+  `viewBox` of four plain numbers or a plain `width` and `height`. An SVG
+  icon is drawn at most 512 pixels square.
 - A panic that Torchsnap recovers from (a gadget that panics in its
   settings handler, a task on the runtime) no longer counts as a crash. It
   no longer writes `crash.log`, no longer replaces the report of a real
