@@ -7,11 +7,30 @@ tags: [gpui-rewrite]
 ---
 # Decode, check and bridge trees of primitives
 
-Step 1.4 of `docs/spec/gadget-ui-plan.md`. `gadgets/gadget-ui-host` decodes and checks trees of primitives (strict decode, `Caps::HOST`, `check` per type, the `tabgroup` rules, `spin` only around an icon); the bridge in the launcher renders them through the GPUI backend, one macro-generated arm per primitive.
+Step 1.4 of `docs/spec/gadget-ui-plan.md`. Landed on 2026-11-27:
+`check_primitives` in `gadgets/gadget-ui-host/src/primitive_check.rs`
+decodes a tree strictly and walks it once. The caps refuse a tree too deep
+or with too many nodes; an actionable, list, grid or tab group without a
+usable key refuses it; keys and texts are cleaned and cut, children and
+items past the caps are cut, and each primitive's `check` repairs its
+values, each repair a diagnostic at the node's path. A tab group inside a
+tab group is refused, one without an actionable draws as its child, a spin
+around anything but an icon draws its child still, and a view keeps one
+overlay and one `div` scrolled from the search field.
+
+## What remains
+
+- Keys that repeat among siblings (ADR 106 keys state by key path), the
+  cap on markdown links and on image sources per tree, as the 0.11
+  validator has them.
+- The bridge in the launcher: a checked tree goes to the GPUI backend
+  through `Node::build`, with a `PrimitiveHost` of the launcher (commands
+  to the gadget session, entry states, images, the clock).
+- One rendered tree per primitive through the bridge.
 
 ## Done when
 
-- The placement rules and diagnostics are tested, and one tree per primitive renders through the bridge.
+- The items above are built and tested.
 
 ## Relations
 

@@ -1102,6 +1102,7 @@ dependencies = [
  "serde_json",
  "serde_path_to_error",
  "torchsnap-gadget-ui",
+ "torchsnap-ui-kit",
 ]
 
 [[package]]

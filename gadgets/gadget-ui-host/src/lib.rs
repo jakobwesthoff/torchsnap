@@ -15,6 +15,7 @@ mod check;
 mod decode;
 mod height;
 pub mod placement;
+mod primitive_check;
 mod report;
 mod valid;
 mod valid_view;
@@ -57,6 +58,7 @@ mod window_tests;
 
 pub use check::{ValidateContent, ValidateInline, ValidateView};
 pub use height::estimate_valid_height;
+pub use primitive_check::check_primitives;
 pub use report::{Caps, Checked, Diagnostic, DiagnosticKind, Refusal, RefusalKind};
 
 /// The validator, the validated trees and what they report, together

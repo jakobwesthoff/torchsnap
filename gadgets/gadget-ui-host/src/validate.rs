@@ -528,7 +528,7 @@ fn icon_value(icon: &Icon) -> &str {
 
 /// `at` is the path of the place whose content nests too deep: the parent
 /// of the node past the cap.
-fn too_deep(at: &str, depth: usize, caps: &Caps) -> Refusal {
+pub(crate) fn too_deep(at: &str, depth: usize, caps: &Caps) -> Refusal {
     refuse(
         RefusalKind::TooDeep,
         format!(
@@ -587,7 +587,7 @@ struct Walker<'a> {
     images: usize,
 }
 
-fn cut_block(text: &str, limit: usize) -> Option<String> {
+pub(crate) fn cut_block(text: &str, limit: usize) -> Option<String> {
     let total = text.chars().count();
     if total <= limit {
         return None;
@@ -1110,7 +1110,11 @@ impl Walker<'_> {
     }
 }
 
-fn node_path(parent: Option<&str>, cleaned_key: Option<&str>, position: usize) -> String {
+pub(crate) fn node_path(
+    parent: Option<&str>,
+    cleaned_key: Option<&str>,
+    position: usize,
+) -> String {
     let segment = match cleaned_key {
         Some(key) if !key.is_empty() => path_segment(key),
         _ => format!("#{position}"),
@@ -1141,7 +1145,7 @@ fn path_segment(key: &str) -> String {
 }
 
 /// A key after cleaning: 1 to 128 bytes, not blank.
-fn usable_key(raw: &str, caps: &Caps) -> Option<String> {
+pub(crate) fn usable_key(raw: &str, caps: &Caps) -> Option<String> {
     let cleaned = clean_text(raw);
     (!cleaned.is_empty() && !is_blank(&cleaned) && cleaned.len() <= caps.key_bytes)
         .then_some(cleaned)
