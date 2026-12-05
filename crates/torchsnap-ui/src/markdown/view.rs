@@ -105,6 +105,7 @@ pub struct MarkdownView {
     id: ElementId,
     document: Arc<Document>,
     on_open: OpenLink,
+    on_focus: Option<OpenLink>,
     label: Option<SharedString>,
     scroll: Option<ScrollHandle>,
 }
@@ -119,9 +120,21 @@ impl MarkdownView {
             id: id.into(),
             document,
             on_open: Rc::new(on_open),
+            on_focus: None,
             label: None,
             scroll: None,
         }
+    }
+
+    /// Runs with the place and the target of the link that has focus, in
+    /// every frame while one has it, so the owner can say where it goes.
+    #[must_use]
+    pub fn on_link_focus(
+        mut self,
+        on_focus: impl Fn(usize, &str, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_focus = Some(Rc::new(on_focus));
+        self
     }
 
     /// Makes the text a document named `label` for assistive technology,
@@ -192,6 +205,7 @@ struct Build {
     theme: Theme,
     base: TextStyle,
     on_open: OpenLink,
+    on_focus: Option<OpenLink>,
     scroll: Option<ScrollHandle>,
     /// Numbers every element that needs an id of its own, so that ids stay
     /// unique within one view.
@@ -365,6 +379,9 @@ impl Build {
         let StyledInlines {
             text, runs, links, ..
         } = styled;
+        if let (Some(index), Some(on_focus)) = (focused_any, &self.on_focus) {
+            on_focus(first_link + index, &links[index].1, window, cx);
+        }
         let text = SharedString::from(text);
         let styled_text = StyledText::new(text.clone()).with_runs(runs);
         // The layout is shared with the text element, which fills it while
@@ -440,6 +457,7 @@ impl RenderOnce for MarkdownView {
             theme,
             base,
             on_open: self.on_open,
+            on_focus: self.on_focus,
             scroll: self.scroll,
             next: Cell::new(0),
             next_link: Cell::new(0),

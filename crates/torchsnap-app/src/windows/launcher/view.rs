@@ -243,6 +243,8 @@ pub(super) struct OpenedView {
     pub(super) scrollbar: ViewScrollbar,
     /// The scroll of the detail the surface shows, for Ctrl+D and Ctrl+U.
     pub(super) detail_scroll: gadget_view::DetailScroll,
+    /// The host of the view's markdown link that has focus.
+    pub(super) link_focus: gadget_view::LinkFocus,
     /// Draws the stand-ins once a place has waited [`STAND_IN_AFTER`].
     stand_in_timer: Option<Task<()>>,
     /// How far the view is scrolled, in points.
@@ -1007,6 +1009,7 @@ impl Launcher {
             missing_since: None,
             scrollbar: ViewScrollbar::default(),
             detail_scroll: gadget_view::DetailScroll::default(),
+            link_focus: gadget_view::LinkFocus::default(),
             stand_in_timer: None,
             scroll: 0.0,
             measure: SurfaceMeasure {

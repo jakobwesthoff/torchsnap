@@ -182,6 +182,8 @@ impl<I: Eq + Hash + 'static> RenderOnce for InlineFrame<I> {
             room: INLINE_MAX_HEIGHT,
             markdown: &self.markdown,
             on_link: self.on_link.clone(),
+            // An inline's links are no stops of Tab, so none has focus.
+            link_focus: None,
             images: &self.images,
             requests: &requests,
         };

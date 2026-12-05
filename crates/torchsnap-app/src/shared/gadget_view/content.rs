@@ -272,6 +272,8 @@ pub(super) struct Drawer<'a, I> {
     /// Opens a markdown link by its address, `<node path>#link<n>`; without
     /// one the links draw and open nothing.
     pub(super) on_link: Option<LinkHandler>,
+    /// Where the host of the link that has focus goes, for the footer.
+    pub(super) link_focus: Option<super::LinkFocus>,
     /// The pictures the launcher decoded, by what they were decoded for.
     pub(super) images: &'a HashMap<ImageRequest, ShownImage>,
     /// Collects the pictures this frame draws, in tree order.
@@ -296,6 +298,7 @@ impl<'a, I: Eq + Hash> Drawer<'a, I> {
             room: self.room,
             markdown: self.markdown,
             on_link: self.on_link.clone(),
+            link_focus: self.link_focus.clone(),
             images: self.images,
             requests: self.requests,
         }
@@ -572,6 +575,16 @@ impl<I: Eq + Hash> Drawer<'_, I> {
                 }
             },
         );
+        let view = match self.link_focus.clone() {
+            Some(link_focus) => view.on_link_focus(move |_, url, _, _| {
+                // The host of a link the host's parse passed; a target it
+                // refused opens nothing and names no host.
+                link_focus.borrow_mut().now = torchsnap_gadget_ui::link::parse(url)
+                    .ok()
+                    .map(|link| link.host().to_owned());
+            }),
+            None => view,
+        };
         div()
             .debug_selector(move || format!("view-markdown:{path}"))
             .w_full()

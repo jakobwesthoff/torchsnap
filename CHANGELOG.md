@@ -487,6 +487,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   such a button has focus, Return presses it and the arrows leave the
   selection alone; Escape takes focus back to the search field first, and
   the Escape hints say "Back to search" until it has.
+- Tab also reaches a gadget view's links, in reading order, and its
+  detail pane. Return opens the focused link, and the footer says where it
+  goes: "Opens example.com". A focused link that the view takes away hands
+  focus back to the search field.
 - While a gadget view's detail pane holds more than it shows, Ctrl+D and
   Ctrl+U scroll it half a pane down and up from the search field, and the
   footer shows "⌃D ⌃U Scroll". Otherwise Ctrl+U deletes to the start of

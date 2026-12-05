@@ -60,6 +60,17 @@ const NO_MATCHES: &str = "No matches";
 const ITEM_NOT_SHOWN: &str = "Item not shown";
 /// Room left of an inert slot's text, where a row's icon starts.
 const INERT_PADDING_X: f32 = 16.0;
+/// The host of the markdown link that has keyboard focus, as the surface's
+/// last frame found it (`now`) and the frame before (`before`). A change
+/// draws the window once more, so its owner's footer follows.
+#[derive(Debug, Default)]
+pub struct LinkFocusState {
+    pub now: Option<String>,
+    before: Option<String>,
+}
+
+pub type LinkFocus = Rc<std::cell::RefCell<LinkFocusState>>;
+
 /// The scroll of the detail a surface last drew with content, which its
 /// owner reads to scroll the detail while focus stays in the field.
 pub type DetailScroll = Rc<std::cell::RefCell<Option<gpui::ScrollHandle>>>;
@@ -143,6 +154,8 @@ pub struct ViewSurface<I: Eq + Hash + Clone + 'static> {
     /// Where the surface leaves the scroll of the detail it draws, for the
     /// owner to scroll it from outside.
     detail_scroll: Option<DetailScroll>,
+    /// Where the surface leaves the host of the focused link.
+    link_focus: Option<LinkFocus>,
     /// What the nodes' state is keyed under; see [`ViewSurface::session`].
     state: SharedString,
     markdown: Documents,
@@ -179,6 +192,7 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
             stand_ins: false,
             list_width: LIST_WIDTH,
             detail_scroll: None,
+            link_focus: None,
             state: SharedString::new_static("view"),
             markdown: Documents::default(),
             on_link: None,
@@ -227,6 +241,14 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
     #[must_use]
     pub fn list_viewport(mut self, scroll: f32, room: f32) -> Self {
         self.list_viewport = Some((scroll.max(0.0), room));
+        self
+    }
+
+    /// Has the surface leave the host of the markdown link that has focus
+    /// in `link_focus`.
+    #[must_use]
+    pub fn link_focus(mut self, link_focus: LinkFocus) -> Self {
+        self.link_focus = Some(link_focus);
         self
     }
 
@@ -483,6 +505,11 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
         if let Some(detail_scroll) = &self.detail_scroll {
             detail_scroll.borrow_mut().take();
         }
+        // A focused link drawn below names its host again.
+        if let Some(link_focus) = &self.link_focus {
+            let mut link_focus = link_focus.borrow_mut();
+            link_focus.before = link_focus.now.take();
+        }
         // The pictures this frame draws, collected while the nodes are
         // built and handed on once the frame is laid out.
         let requests: Rc<std::cell::RefCell<Vec<ImageRequest>>> = Rc::default();
@@ -497,6 +524,7 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
             room: self.room,
             markdown: &self.markdown,
             on_link: self.on_link.clone(),
+            link_focus: self.link_focus.clone(),
             images: &self.images,
             requests: &requests,
         };
@@ -618,9 +646,18 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
         });
         let on_measure = self.on_measure.clone();
         let on_images = self.on_images.clone();
+        let link_focus = self.link_focus.clone();
         let (asked, parts) = (Rc::clone(&requests), Rc::clone(&measured));
         let report = canvas(
             move |bounds, window, cx| {
+                // Focus moved to another link's host or off the links: the
+                // owner, drawn before this frame's links, draws again.
+                if let Some(link_focus) = &link_focus {
+                    let link_focus = link_focus.borrow();
+                    if link_focus.now != link_focus.before {
+                        window.refresh();
+                    }
+                }
                 if let Some(on_images) = &on_images {
                     let asked = std::mem::take(&mut *asked.borrow_mut());
                     on_images(asked, window, cx);

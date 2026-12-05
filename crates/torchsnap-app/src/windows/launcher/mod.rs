@@ -1558,6 +1558,20 @@ impl Render for Launcher {
     }
 }
 
+/// The longest host the footer names in full.
+const FOOTER_HOST_CHARS: usize = 40;
+
+/// `host`, cut from the front to fit the footer, so its end, the part a
+/// reader checks, stays: "…docs.example.com".
+fn elided_host(host: &str) -> String {
+    let count = host.chars().count();
+    if count <= FOOTER_HOST_CHARS {
+        return host.to_owned();
+    }
+    let tail: String = host.chars().skip(count - (FOOTER_HOST_CHARS - 1)).collect();
+    format!("…{tail}")
+}
+
 impl Launcher {
     fn render_notice(&self, cx: &mut Context<Self>) -> Option<LauncherNotice> {
         if let Some(moved_to) = &self.recovery {
@@ -1775,6 +1789,7 @@ impl Launcher {
             ViewSurface::new(Arc::clone(tree), icons, self.time_source.clone(), room)
                 .session(open.session.id)
                 .detail_scroll(open.detail_scroll.clone())
+                .link_focus(open.link_focus.clone())
                 .markdown(Arc::clone(&open.markdown))
                 .on_link({
                     let launcher = cx.weak_entity();
@@ -1918,9 +1933,19 @@ impl Launcher {
             return slots::FooterState::default();
         };
         let mut state = open.footer_state();
-        // Return belongs to a focused control of the card then.
+        // Return belongs to a focused control of the card then; on a link,
+        // it opens the link, and the footer says where it goes.
         if in_content {
-            state.primary = None;
+            state.primary = open
+                .link_focus
+                .borrow()
+                .now
+                .as_deref()
+                .map(|host| slots::Hint {
+                    combo: slots::slot_key(ActionSlot::Primary),
+                    also: None,
+                    label: format!("Opens {}", elided_host(host)),
+                });
         }
         if open.detail_overflows() {
             let ctrl = torchsnap_ui::keys::Modifiers {

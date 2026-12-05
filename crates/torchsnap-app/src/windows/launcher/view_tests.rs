@@ -4860,3 +4860,125 @@ fn the_footer_leaves_ctrl_d_and_ctrl_u_out_while_the_detail_fits(cx: &mut TestAp
     let (_port, launcher, cx) = on_split(false, 1, cx);
     assert!(!has_scroll_hint(&launcher, cx));
 }
+
+// =========================================================
+// Tab through a view's content (C4)
+// =========================================================
+
+/// Tabs once and draws the frames the focus move asks for.
+fn tab(cx: &mut VisualTestContext) {
+    cx.simulate_keystrokes("tab");
+    for _ in 0..2 {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+}
+
+fn footer_primary(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> Option<String> {
+    launcher.update_in(cx, |launcher, window, cx| {
+        let in_content = launcher.content_focused(window, cx);
+        launcher
+            .view_footer(in_content)
+            .primary
+            .map(|hint| hint.label)
+    })
+}
+
+#[gpui::test]
+fn tab_reaches_a_views_links_in_reading_order_and_return_opens_the_focused_one(
+    cx: &mut TestAppContext,
+) {
+    let (port, launcher, cx) = on_link_view(cx);
+    port.calls();
+
+    tab(cx);
+    assert!(in_content(&launcher, cx), "Tab reached the first link");
+    tab(cx);
+    press_and_release(cx, "enter");
+
+    assert_eq!(
+        opened_links(&port.calls()),
+        [(1, "/notes#link1".to_owned())],
+        "the second Tab reached the second link"
+    );
+}
+
+#[gpui::test]
+fn the_footer_says_where_the_focused_link_goes(cx: &mut TestAppContext) {
+    let (_port, launcher, cx) = on_link_view(cx);
+    assert_ne!(
+        footer_primary(&launcher, cx).as_deref(),
+        Some("Opens example.com")
+    );
+
+    tab(cx);
+    assert_eq!(
+        footer_primary(&launcher, cx).as_deref(),
+        Some("Opens example.com")
+    );
+
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_ne!(
+        footer_primary(&launcher, cx).as_deref(),
+        Some("Opens example.com"),
+        "focus left the link"
+    );
+}
+
+#[gpui::test]
+fn a_focused_link_keeps_focus_when_the_next_tree_holds_it_again(cx: &mut TestAppContext) {
+    let (port, launcher, cx) = on_link_view(cx);
+    tab(cx);
+    assert!(in_content(&launcher, cx));
+
+    port.deliver(
+        1,
+        with_content(
+            update(1, 2, Some(link_view("5")), None, None, 0),
+            &[],
+            &[("/notes", LINKS)],
+        ),
+    );
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    assert!(in_content(&launcher, cx), "the link lost focus");
+}
+
+#[gpui::test]
+fn a_focused_link_the_next_tree_drops_hands_focus_to_the_field(cx: &mut TestAppContext) {
+    let (port, launcher, cx) = on_link_view(cx);
+    tab(cx);
+    assert!(in_content(&launcher, cx));
+
+    port.deliver(1, tree_update(1, 2, calc_tree(&["apple"], false), 0));
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    assert!(field_focused(&launcher, cx));
+}
+
+#[gpui::test]
+fn the_detail_pane_is_a_stop_of_tab_and_scrolls_by_line_while_focused(cx: &mut TestAppContext) {
+    let (_port, launcher, cx) = on_split(false, 60, cx);
+    tab(cx);
+    assert!(in_content(&launcher, cx), "Tab reached the detail");
+
+    press_and_release(cx, "down");
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+
+    assert!(detail_scrolled(&launcher, cx) > 0.0);
+}
+
+#[test]
+fn a_long_host_is_cut_from_the_front() {
+    assert_eq!(super::super::elided_host("example.com"), "example.com");
+    let long = format!("{}.example.com", "a".repeat(60));
+    let elided = super::super::elided_host(&long);
+    assert_eq!(elided.chars().count(), 40);
+    assert!(elided.starts_with('…'));
+    assert!(elided.ends_with(".example.com"));
+}
