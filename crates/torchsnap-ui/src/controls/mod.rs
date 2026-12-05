@@ -26,3 +26,16 @@ pub mod switch;
 pub mod tag;
 #[cfg(test)]
 mod testing;
+
+pub use badge::{Badge, Tone};
+pub use button::{Button, ButtonSize, ButtonVariant};
+pub use checkbox::Checkbox;
+pub use confirm_button::ConfirmButton;
+pub use copy_button::CopyButton;
+pub use filter_pill::FilterPill;
+pub use key_cap::KeyCap;
+pub use progress_bar::ProgressBar;
+pub use segmented_control::{SegmentOption, SegmentedControl};
+pub use shortcut_keys::ShortcutKeys;
+pub use switch::Switch;
+pub use tag::Tag;

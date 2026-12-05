@@ -5,3 +5,4 @@
 //! Gallery stories of every component, behind the `gallery` feature.
 //!
 //! TODO: F2a, then each component's owner fills this module.
+pub mod base_controls;
