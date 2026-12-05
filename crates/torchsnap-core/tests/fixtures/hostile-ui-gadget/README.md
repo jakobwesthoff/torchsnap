@@ -21,6 +21,6 @@ Its view `hx` shows the tree its argument names when it opens:
 The search answers `hx:cycle` and `hx:bidi` with an inline view that holds
 that tree; any other query answers nothing.
 
-`ui.update` takes the messages `loop` (it never returns), `http:<url>:<n>`
+`ui.update` takes the messages `storm` (it notifies its own view 200 times), `n` (it counts the notify), `count` (it shows the count) and `loop` (it never returns), `http:<url>:<n>`
 (it starts `n` requests to `url` and does not wait) and `publish:<n>`
 (it publishes a catalog of `n` items and shows what the host told it).

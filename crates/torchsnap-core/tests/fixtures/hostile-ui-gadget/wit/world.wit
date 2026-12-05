@@ -8,6 +8,7 @@ package test:hostile;
 world hostile {
   import torchsnap:host/http@0.11.0;
   import torchsnap:gadget/catalog@0.11.0;
+  import torchsnap:gadget/ui-host@0.11.0;
   export torchsnap:gadget/lifecycle@0.11.0;
   export torchsnap:gadget/gadget-events@0.11.0;
   export torchsnap:gadget/query@0.11.0;

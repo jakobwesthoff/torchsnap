@@ -14,10 +14,17 @@ use exports::torchsnap::gadget::gadget_events::{GadgetUpdate, Guest as GadgetEve
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
 use exports::torchsnap::gadget::query::{Guest as QueryGuest, QueryInfo, QueryRequest, QueryResponse};
 use exports::torchsnap::gadget::ui::Guest as UiGuest;
+use std::cell::Cell;
+
 use torchsnap::gadget::catalog;
 use torchsnap::gadget::tree::{ImageBytes, Node, Prop, Tree, Value};
 use torchsnap::gadget::ui_types::{Event, HostState, OpenRequest, ViewInfo, ViewUpdate};
 use torchsnap::host::http::{HttpMethod, HttpRequest};
+
+thread_local! {
+    /// How many `n` messages the view took.
+    static TAKEN: Cell<usize> = const { Cell::new(0) };
+}
 
 struct Hostile;
 
@@ -247,6 +254,20 @@ fn update_of(render: Option<Tree>, images: Vec<ImageBytes>) -> ViewUpdate {
 
 /// What `update` does for a message of the test.
 fn react(message: &str) -> Option<Tree> {
+    if message == "storm" {
+        for _ in 0..200 {
+            torchsnap::gadget::ui_host::notify(None, "n");
+        }
+        return None;
+    }
+    if message == "n" {
+        TAKEN.with(|taken| taken.set(taken.get() + 1));
+        return None;
+    }
+    if message == "count" {
+        let taken = TAKEN.with(Cell::get);
+        return Some(tree(vec![stack(vec![1]), text_node(&format!("taken={taken}"))]));
+    }
     if message == "loop" {
         #[allow(clippy::empty_loop)]
         loop {}

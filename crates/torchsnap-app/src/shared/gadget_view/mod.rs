@@ -1363,5 +1363,8 @@ fn positions(highlights: &[u32]) -> Vec<usize> {
 mod screenshots;
 
 #[cfg(test)]
+mod hostile_tests;
+
+#[cfg(test)]
 #[path = "tests.rs"]
 mod tests;

@@ -357,6 +357,41 @@ fn a_view_update_that_loops_is_cut_and_the_gadget_is_turned_off() {
 }
 
 #[test]
+fn a_gadget_that_notifies_its_view_two_hundred_times_is_held_to_a_queue_and_told_by_the_log() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (bridge, collector) = default_hostile_bridge(tmp.path());
+    let (id, mut received, _) = open_hostile(&bridge, "nodes:3");
+    let sessions = Gadget::view_sessions(&*bridge).expect("sessions");
+
+    sessions.send(id, crate::views::UiEvent::Message("storm".into()), None);
+    // The notifies of a UI call are held while views run and for
+    // `NOTIFY_HOLD` after, and a view call made meanwhile starts the hold
+    // over, so the test lets the lane be quiet for longer than the hold.
+    std::thread::sleep(crate::wasm::runtime::lane::NOTIFY_HOLD * 6);
+    sessions.send(id, crate::views::UiEvent::Message("count".into()), None);
+    let mut shown = String::new();
+    while !shown.contains("taken=") {
+        shown = format!("{:?}", next_view_message(&mut received));
+    }
+
+    let taken: usize = shown
+        .split("taken=")
+        .nth(1)
+        .and_then(|rest| rest.split(|c: char| !c.is_ascii_digit()).next())
+        .and_then(|digits| digits.parse().ok())
+        .expect("a count");
+    assert_eq!(
+        taken, 64,
+        "a session holds 64 undelivered messages, the rest of the 200 notifies are dropped"
+    );
+    let dropped = gadget_records(&collector)
+        .iter()
+        .filter(|record| record.contains("Dropped a notify"))
+        .count();
+    assert_eq!(dropped, 200 - 64, "one record for each dropped notify");
+}
+
+#[test]
 fn forty_requests_from_a_view_update_start_thirty_six_and_refuse_the_rest() {
     let server = httpmock::MockServer::start();
     let _never = server.mock(|when, then| {
