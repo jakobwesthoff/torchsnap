@@ -616,44 +616,36 @@ fn the_window_follows_a_page_key_like_scroll_to_show() {
 
 #[test]
 fn the_inline_stop_pages_like_a_view_paged_from_its_inline() {
-    // A view's inline scrolls with the list, so its room is the page's rows
-    // and the inline: the rows' share is what the result list's page is.
+    // The inline stands above the list and does not scroll, so the list's
+    // pane is the page's rows and the geometry starts at the first row.
     for count in [0, 1, 2, 5, 8, 9, 20] {
         let (stops, layout) = plain_rows(count, true);
         for page in PAGES {
-            for inline_height in [56.0, 84.0, 140.0] {
-                let geometry = StopGeometry {
-                    stops: &stops,
-                    layout: Some(&layout),
-                    measure: SurfaceMeasure {
-                        list_top: inline_height,
-                        inline: Some((0.0, inline_height)),
-                        height: inline_height + count as f32 * ROW_HEIGHT,
-                        above: 0.0,
-                    },
-                };
-                let target = geometry
-                    .page_down(
-                        &StopKey::Inline("inline".into()),
-                        page as f32 * ROW_HEIGHT + inline_height,
-                    )
-                    .expect("a stop to page to");
+            let geometry = StopGeometry {
+                stops: &stops,
+                layout: Some(&layout),
+                measure: SurfaceMeasure {
+                    list_top: 0.0,
+                    inline: None,
+                    height: count as f32 * ROW_HEIGHT,
+                    above: 56.0,
+                },
+            };
+            let target = geometry
+                .page_down(&StopKey::Inline("inline".into()), page as f32 * ROW_HEIGHT)
+                .expect("a stop to page to");
 
-                // The result list shows the first row and moves down a page
-                // less one.
-                let mut list = ListState::default();
-                list.set_page_size(page, count);
-                list.select_first();
-                list.move_by(page as isize - 1, count);
-                let expected = (count > 0).then(|| list.selected());
-                let reached = stops.list_position(&target);
-                assert_eq!(
-                    reached, expected,
-                    "{count} rows, page {page}, inline {inline_height}"
-                );
-                if count == 0 {
-                    assert_eq!(target, StopKey::Inline("inline".into()), "no rows to enter");
-                }
+            // The result list shows the first row and moves down a page
+            // less one.
+            let mut list = ListState::default();
+            list.set_page_size(page, count);
+            list.select_first();
+            list.move_by(page as isize - 1, count);
+            let expected = (count > 0).then(|| list.selected());
+            let reached = stops.list_position(&target);
+            assert_eq!(reached, expected, "{count} rows, page {page}");
+            if count == 0 {
+                assert_eq!(target, StopKey::Inline("inline".into()), "no rows to enter");
             }
         }
     }

@@ -166,7 +166,8 @@ type MeasureHandler = Rc<dyn Fn(SurfaceMeasure, &mut Window, &mut App)>;
 pub struct SurfaceMeasure {
     /// Where the list starts below the surface's top.
     pub list_top: f32,
-    /// Where the inline frame starts and how tall it is.
+    /// Where the inline frame starts and how tall it is, when it scrolls
+    /// in the column the places count from; `None` where it stands above.
     pub inline: Option<(f32, f32)>,
     /// The whole surface, or with a split the column of the list's pane,
     /// from which `list_top` and `inline` count too.
@@ -638,19 +639,13 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
             fact_cells: false,
         };
         // Where the list and the inline stand comes back from the layout:
-        // a canvas at the list's top, one around the inline, one around the
-        // scrolling column and one over the whole surface report their
-        // bounds after the layout.
+        // a canvas at the list's top, one around the inline where it scrolls
+        // with the list, one around the scrolling column and one over the
+        // whole surface report their bounds after the layout.
         let measured: Rc<std::cell::RefCell<SurfaceParts>> = Rc::default();
-        let inline = self.inline_frame(&requests).map(|frame| {
-            div()
-                .relative()
-                .w_full()
-                .child(frame)
-                .child(marker(&measured, |parts, bounds| {
-                    parts.inline = Some(bounds)
-                }))
-        });
+        let inline = self
+            .inline_frame(&requests)
+            .map(|frame| div().relative().w_full().child(frame));
         let assembly = Assembly {
             inline,
             status: self.view.status().map(status::line),
@@ -862,10 +857,17 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
             .collection()
             .filter(|collection| !self.shows_nothing(collection))
             .map(|collection| self.list(collection, drawer, window, cx));
+        // An inline that stands above the split does not scroll; one in
+        // the list's pane scrolls with the list, so its place is measured.
         let (inline_above, inline) = if above.inline {
             (inline, None)
         } else {
-            (None, inline)
+            (
+                None,
+                inline.map(|inline| {
+                    inline.child(marker(|parts, bounds| parts.inline = Some(bounds)))
+                }),
+            )
         };
         let list = list.map(|list| {
             div()

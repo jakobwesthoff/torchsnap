@@ -6965,6 +6965,53 @@ fn a_scroll_node_keeps_its_offset_when_a_sibling_without_a_key_appears(cx: &mut 
     assert_eq!(after, scrolled);
 }
 
+/// A view of an inline over a list of 30 notes.
+fn on_inline_over_list(
+    cx: &mut TestAppContext,
+) -> (Arc<ViewPort>, Entity<Launcher>, &mut VisualTestContext) {
+    let notes: Vec<String> = (0..30).map(|note| format!("note {note}")).collect();
+    let node: ui::Node<String> = ui::vstack()
+        .child(ui::inline("result", "Result", ui::text("42")))
+        .child(ui::list("Notes").items(
+            &notes,
+            |note| note.as_str(),
+            |note| ui::item(note.as_str(), note.as_str()),
+        ))
+        .into();
+    on_node(node, cx)
+}
+
+#[gpui::test]
+fn page_down_from_the_inline_selects_the_last_row_the_list_pane_shows(cx: &mut TestAppContext) {
+    let (_port, launcher, cx) = on_inline_over_list(cx);
+    assert_eq!(selected(&launcher, cx), Some(inline_stop()));
+    let (_, pane, _, _) = box_of(cx, "view-list-pane");
+    press(cx, "pagedown");
+    settle_frames(cx);
+    let index = launcher.read_with(cx, |launcher, _| {
+        launcher.view.as_ref().and_then(|open| open.selected_index)
+    });
+    let rows = (pane / ROW_HEIGHT).floor() as usize;
+    assert_eq!(
+        index,
+        Some(rows - 1),
+        "the pane of {pane} points holds {rows} rows"
+    );
+}
+
+#[gpui::test]
+fn a_wheel_step_over_a_view_with_an_inline_changes_no_measure(cx: &mut TestAppContext) {
+    let (_port, launcher, cx) = on_inline_over_list(cx);
+    let before = launcher.read_with(cx, |launcher, _| launcher.view.as_ref().map(|o| o.measure));
+    let list = cx.debug_bounds("view-list-pane").expect("the list's pane");
+    wheel_at(list.center(), cx);
+    settle_frames(cx);
+    let scrolled = view_scroll(&launcher, cx);
+    assert!(scrolled > 0.0, "the wheel scrolled the list");
+    let after = launcher.read_with(cx, |launcher, _| launcher.view.as_ref().map(|o| o.measure));
+    assert_eq!(after, before, "scrolling re-measured the view");
+}
+
 // =========================================================
 // Keys and windows with nothing to move to
 // =========================================================

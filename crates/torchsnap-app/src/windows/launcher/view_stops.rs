@@ -8,10 +8,12 @@
 //!
 //! The inline is the first stop when the view has one, the list's items
 //! follow in the order the list shows them, and an empty list's empty
-//! state is a stop of its own. Section titles are no stops. The whole
-//! view scrolls as one, so a stop's place is its height below the view's
-//! top: the inline's as the last layout measured it, a row's from the
-//! list's top and the list's geometry.
+//! state is a stop of its own. Section titles are no stops. Only the list
+//! scrolls, in a pane of its own, so a row's place is its height below the
+//! top of the pane's column, from the list's geometry. An inline that
+//! stands above the list does not scroll and has no place in that column;
+//! one that stands in a split's pane scrolls with the list, and its place
+//! is as the last layout measured it.
 
 use torchsnap_gadget_ui::Slot;
 use torchsnap_gadget_ui::filter::Filtered;
@@ -307,7 +309,8 @@ pub(super) struct StopGeometry<'a> {
 }
 
 impl StopGeometry<'_> {
-    /// The top and the height of `stop`.
+    /// The top and the height of `stop` in the scrolling column. An inline
+    /// that does not scroll with the list is at the column's top.
     pub(super) fn span(&self, stop: &StopKey) -> (f32, f32) {
         let list_top = self.measure.list_top;
         match stop {
