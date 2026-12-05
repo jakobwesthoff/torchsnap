@@ -43,13 +43,16 @@ fn a_request_future_that_delivered_its_outcome_cancels_nothing() {
     testing::fakes();
     let id = start();
     let mut future = Box::pin(Request::<Result<HttpResponse, HttpError>>::started(id));
-    Fakes::current().finish_http(id, Err(HttpError::Timeout));
+    Fakes::current().finish_http(id, Err(HttpError::TimedOut));
     deliver(id);
     let mut cx = Context::from_waker(Waker::noop());
 
     let polled = future.as_mut().poll(&mut cx);
 
-    assert!(matches!(polled, Poll::Ready(Some(Err(HttpError::Timeout)))));
+    assert!(matches!(
+        polled,
+        Poll::Ready(Some(Err(HttpError::TimedOut)))
+    ));
     drop(future);
     assert!(Fakes::current().cancelled_requests().is_empty());
 }
@@ -92,7 +95,7 @@ fn a_task_waits_until_its_completion_is_delivered() {
         "nothing is ready after the wait began"
     );
     assert!(!seen.get());
-    Fakes::current().finish_http(id, Err(HttpError::Timeout));
+    Fakes::current().finish_http(id, Err(HttpError::TimedOut));
     deliver(id);
     run(Owner::Gadget, |_| {});
 
@@ -287,7 +290,7 @@ fn current_owner_is_the_owner_whose_tasks_run_and_none_outside() {
 fn a_rejected_start_keeps_the_error_the_host_gave() {
     let cases = [
         (
-            StartError::PermissionDenied("no grant".to_owned()),
+            StartError::Denied("no grant".to_owned()),
             "request not started: not permitted: no grant",
         ),
         (
@@ -351,8 +354,8 @@ fn a_started_request_the_host_holds_no_outcome_for_is_lost() {
 fn a_wire_start_error_becomes_the_sdk_error_of_the_same_case() {
     use crate::torchsnap::host::requests::StartError as Wit;
     assert_eq!(
-        StartError::from(Wit::PermissionDenied("a".into())),
-        StartError::PermissionDenied("a".into())
+        StartError::from(Wit::Denied("a".into())),
+        StartError::Denied("a".into())
     );
     assert_eq!(
         StartError::from(Wit::InvalidArgument("b".into())),

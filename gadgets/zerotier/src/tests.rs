@@ -185,10 +185,7 @@ fn a_daemon_that_does_not_answer_is_reported_as_not_running() {
 fn a_request_the_host_refuses_leaves_the_daemon_unreachable() {
     let mut gadget = start_with_token();
 
-    let _ = answer_status(
-        &mut gadget,
-        Err(HttpError::PermissionDenied("origin".into())),
-    );
+    let _ = answer_status(&mut gadget, Err(HttpError::Denied("origin".into())));
 
     assert_eq!(auth_state_of(&mut gadget), AuthState::DaemonUnreachable);
 }
@@ -346,11 +343,11 @@ fn a_poll_that_fails_shows_the_remembered_networks_and_asks_for_a_search_once() 
     age_networks(&mut gadget, DEFAULT_TTL);
     let _ = titles(&gadget, "home");
 
-    let failed = answer_networks(&mut gadget, Err(HttpError::Timeout));
+    let failed = answer_networks(&mut gadget, Err(HttpError::TimedOut));
     assert_eq!(failed.effects(), [Effect::RerunQuery]);
     age_networks(&mut gadget, DEFAULT_TTL);
     let _ = titles(&gadget, "home");
-    let again = answer_networks(&mut gadget, Err(HttpError::Timeout));
+    let again = answer_networks(&mut gadget, Err(HttpError::TimedOut));
 
     assert!(again.effects().is_empty(), "the same failure is no news");
     assert_eq!(
@@ -523,7 +520,7 @@ fn a_toggle_that_cannot_read_the_list_joins_as_for_a_network_that_is_not_listed(
     let mut gadget = start_validated();
 
     run_action(&mut gadget, Command::Toggle(JOINED_ID.into()));
-    let _ = answer_networks(&mut gadget, Err(HttpError::Timeout));
+    let _ = answer_networks(&mut gadget, Err(HttpError::TimedOut));
 
     assert_eq!(waiting_urls(), [format!("{NETWORK_URL}/{JOINED_ID}")]);
     let join = Fakes::current()
@@ -642,7 +639,7 @@ fn a_file_outside_the_granted_token_paths_is_not_readable() {
     Fakes::current().put_file("/etc/hosts", b"127.0.0.1 localhost");
     assert!(matches!(
         torchsnap_gadget_sdk::filesystem::read("/etc/hosts"),
-        Err(FsError::PermissionDenied(_))
+        Err(FsError::Denied(_))
     ));
 }
 

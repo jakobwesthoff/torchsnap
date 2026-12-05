@@ -100,7 +100,7 @@ fn a_command_that_failed_after_it_started_is_named_by_its_case() {
     let cases: [(Wit, &str); 4] = [
         (Wit::SpawnFailed("no such file".into()), "spawn-failed"),
         (Wit::Other("an unclassified failure".into()), "other"),
-        (Wit::Timeout, "timeout"),
+        (Wit::TimedOut, "timed-out"),
         (
             Wit::OutputTooLarge((vec![0; 3], vec![0; 2])),
             "output-too-large",
@@ -182,9 +182,9 @@ fn a_denied_command_writes_a_warn_record_with_the_chain_and_the_running_operatio
     assert_eq!(records[0].level, Level::Warn);
     assert_eq!(
         records[0].message,
-        "/bin/ls permission-denied: permission denied: no `[[permissions.command]]` rule accepts `/bin/ls` with the given argv"
+        "/bin/ls denied: permission denied: no `[[permissions.command]]` rule accepts `/bin/ls` with the given argv"
     );
-    assert_eq!(field(&records[0], "status"), "permission-denied");
+    assert_eq!(field(&records[0], "status"), "denied");
     assert_eq!(
         field(&records[0], "error"),
         "permission denied: no `[[permissions.command]]` rule accepts `/bin/ls` with the given argv"
@@ -214,10 +214,7 @@ fn with_the_console_off_the_file_shows_the_reason_and_hides_the_arguments() {
 
     let records = seen.lock().expect("never poisoned").clone();
     assert_eq!(records.len(), 1);
-    assert!(
-        records[0].message.contains("permission-denied"),
-        "{records:?}"
-    );
+    assert!(records[0].message.contains("denied"), "{records:?}");
     let argv = records[0]
         .fields
         .iter()
@@ -243,14 +240,17 @@ fn a_command_cap_error_reaches_the_guest_in_its_own_case() {
     let spawn_message = spawn.guest_message();
     assert!(matches!(Wit::from(spawn), Wit::SpawnFailed(text) if text == spawn_message));
 
-    let denied = CommandCapError::PermissionDenied {
+    let denied = CommandCapError::Denied {
         message: "no rule".into(),
         source: None,
     };
     let denied_message = denied.guest_message();
     assert!(matches!(Wit::from(denied), Wit::SpawnFailed(text) if text == denied_message));
 
-    assert!(matches!(Wit::from(CommandCapError::Timeout), Wit::Timeout));
+    assert!(matches!(
+        Wit::from(CommandCapError::TimedOut),
+        Wit::TimedOut
+    ));
     assert!(matches!(
         Wit::from(CommandCapError::OutputTooLarge(b"out".to_vec(), b"err".to_vec())),
         Wit::OutputTooLarge((stdout, stderr)) if stdout == b"out" && stderr == b"err"

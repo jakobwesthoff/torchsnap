@@ -18,7 +18,7 @@ wit_error! {
         /// A rule of the host forbids the write. Reserved for the user-activation
         /// rule (a write outside the window after a key press); this host does
         /// not give it yet.
-        PermissionDenied(why: String) => "the clipboard write is not permitted: {why}",
+        Denied(why: String) => "the clipboard write is not permitted: {why}",
         /// The clipboard backend failed. The text is its diagnostic.
         Other(why: String) => "{why}",
     }

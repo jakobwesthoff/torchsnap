@@ -15,7 +15,7 @@ wit_error! {
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub enum OpenerError {
         /// The manifest does not grant the call; the text says which grant.
-        PermissionDenied(why: String) => "not permitted: {why}",
+        Denied(why: String) => "not permitted: {why}",
         /// The URL does not parse.
         InvalidUrl(why: String) => "invalid URL: {why}",
         /// The path is not absolute.

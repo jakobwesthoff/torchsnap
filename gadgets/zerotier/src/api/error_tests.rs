@@ -8,7 +8,7 @@ use super::*;
 
 #[test]
 fn a_refused_request_is_a_transport_problem_naming_the_reason() {
-    let error = ApiError::from_request(RequestError::Rejected(StartError::PermissionDenied(
+    let error = ApiError::from_request(RequestError::Rejected(StartError::Denied(
         "no origin rule".into(),
     )));
     assert!(
@@ -26,7 +26,7 @@ fn a_failed_request_maps_like_the_http_error() {
         matches!(refused, ApiError::DaemonUnreachable(_)),
         "{refused:?}"
     );
-    let timeout = ApiError::from_request(RequestError::Failed(HttpError::Timeout));
+    let timeout = ApiError::from_request(RequestError::Failed(HttpError::TimedOut));
     assert!(
         matches!(timeout, ApiError::DaemonUnreachable(_)),
         "{timeout:?}"

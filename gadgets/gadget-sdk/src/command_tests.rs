@@ -28,7 +28,7 @@ fn every_case_of_the_host_error_arrives_as_its_own_and_goes_back() {
             wit::CommandError::SpawnFailed("a".into()),
             CommandError::SpawnFailed("a".into()),
         ),
-        (wit::CommandError::Timeout, CommandError::Timeout),
+        (wit::CommandError::TimedOut, CommandError::TimedOut),
         (
             wit::CommandError::OutputTooLarge((vec![1], vec![2])),
             CommandError::OutputTooLarge(vec![1], vec![2]),
@@ -100,5 +100,5 @@ fn a_host_record_timeout_reads_back_as_a_duration() {
 
 #[test]
 fn a_failure_says_what_went_wrong() {
-    assert_eq!(CommandError::Timeout.to_string(), "the command timed out");
+    assert_eq!(CommandError::TimedOut.to_string(), "the command timed out");
 }

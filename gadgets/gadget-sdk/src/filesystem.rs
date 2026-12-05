@@ -20,7 +20,7 @@ wit_error! {
     ///
     /// fn name(error: FsError) -> &'static str {
     ///     match error {
-    ///         FsError::PermissionDenied(_) => "permission-denied",
+    ///         FsError::Denied(_) => "denied",
     ///         FsError::InvalidPath(_) => "invalid-path",
     ///         FsError::NotFound => "not-found",
     ///         FsError::NotDownloaded => "not-downloaded",
@@ -35,7 +35,7 @@ wit_error! {
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub enum FsError {
         /// The path is not covered by the manifest's allowlist.
-        PermissionDenied(path: String) => "path not permitted: {path}",
+        Denied(path: String) => "path not permitted: {path}",
         /// The path is empty, relative, or has `..`, `.` or `//` segments.
         InvalidPath(why: String) => "invalid path: {why}",
         /// No such file.
@@ -62,7 +62,7 @@ pub struct FileMetadata {
     /// The length in bytes.
     pub size_bytes: u64,
     /// The modification time as Unix epoch milliseconds.
-    pub modified_unix_ms: u64,
+    pub modified_unix_ms: i64,
     /// Whether the path itself is a symlink, looked at before it is
     /// resolved.
     pub is_symlink: bool,

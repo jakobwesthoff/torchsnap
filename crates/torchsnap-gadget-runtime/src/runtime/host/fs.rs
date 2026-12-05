@@ -24,12 +24,12 @@ impl From<FilesystemCapError> for bindings::torchsnap::host::filesystem::FsError
     fn from(e: FilesystemCapError) -> Self {
         use bindings::torchsnap::host::filesystem::FsError;
         match e {
-            FilesystemCapError::PermissionDenied(msg) => FsError::PermissionDenied(msg),
+            FilesystemCapError::Denied(msg) => FsError::Denied(msg),
             FilesystemCapError::InvalidPath(msg) => FsError::InvalidPath(msg),
             FilesystemCapError::NotFound => FsError::NotFound,
             FilesystemCapError::Io(source) => FsError::Io(source.to_string()),
             FilesystemCapError::NotAFile => FsError::NotAFile,
-            FilesystemCapError::TooLarge(limit) => FsError::TooLarge(limit),
+            FilesystemCapError::TooLarge { limit } => FsError::TooLarge(limit),
             FilesystemCapError::Dataless => FsError::NotDownloaded,
         }
     }
@@ -68,7 +68,7 @@ impl bindings::torchsnap::host::filesystem::Host for GadgetState {
     ) -> Result<Vec<u8>, bindings::torchsnap::host::filesystem::FsError> {
         let Some(filesystem) = self.caps().filesystem.as_ref() else {
             self.log_cap_error("gadget.cap.filesystem", "read_file", &NO_PERMISSION);
-            return Err(bindings::torchsnap::host::filesystem::FsError::PermissionDenied(path));
+            return Err(bindings::torchsnap::host::filesystem::FsError::Denied(path));
         };
 
         let read = filesystem.read_file(&path, refuses_dataless(self.current_export));
@@ -93,7 +93,7 @@ impl bindings::torchsnap::host::filesystem::Host for GadgetState {
     > {
         let Some(filesystem) = self.caps().filesystem.as_ref() else {
             self.log_cap_error("gadget.cap.filesystem", "metadata", &NO_PERMISSION);
-            return Err(bindings::torchsnap::host::filesystem::FsError::PermissionDenied(path));
+            return Err(bindings::torchsnap::host::filesystem::FsError::Denied(path));
         };
 
         let metadata = filesystem.metadata(&path);

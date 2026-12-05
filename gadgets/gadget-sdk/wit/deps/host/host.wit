@@ -94,7 +94,7 @@ interface clipboard {
   variant clipboard-error {
     /// Reserved for the user-activation rule: a write outside the window
     /// after a key press. This host does not give it yet.
-    permission-denied(string),
+    denied(string),
     /// The host clipboard backend reported a failure; the string is its
     /// diagnostic.
     other(string),
@@ -281,7 +281,7 @@ interface settings {
 /// Gadgets declare each capability under `[permissions.opener]` in
 /// `manifest.toml`. A gadget that imports `opener` without the section is
 /// refused at load; a scheme, a path or a reveal the section does not grant
-/// is `permission-denied` on the call.
+/// is `denied` on the call.
 ///
 /// ```toml
 /// [permissions.opener]
@@ -307,7 +307,7 @@ interface opener {
     /// `reveal-path = false` for `reveal-path`. The string describes
     /// the missing capability so gadget authors can fix their
     /// manifest.
-    permission-denied(string),
+    denied(string),
     /// The URL passed to `open-url` failed to parse. Only emitted by
     /// `open-url`. The string is the offending URL.
     invalid-url(string),
@@ -322,7 +322,7 @@ interface opener {
   }
 
   /// Open `url` in the OS default handler. Returns
-  /// `permission-denied` if the scheme is not in the gadget's
+  /// `denied` if the scheme is not in the gadget's
   /// declared allowlist, `invalid-url` if `url` is not parseable,
   /// or `other` if the OS-level opener call fails.
   open-url: func(url: string) -> result<_, opener-error>;
@@ -371,7 +371,7 @@ interface opener {
 ///    resolves symlinks all the way to the real target.
 /// 3. Matches the canonicalized real path against the manifest's
 ///    canonicalized `GlobSet`. A match means "allowed"; anything
-///    else is `permission-denied`.
+///    else is `denied`.
 ///
 /// The canonicalization step is what makes "follow symlinks" safe:
 /// a symlink located inside an allowed pattern that points outside
@@ -391,7 +391,7 @@ interface filesystem {
     /// The request path validates and exists, but is not covered by
     /// the gadget's manifest allowlist. Message is the request path
     /// (post-canonicalization) for diagnostics.
-    permission-denied(string),
+    denied(string),
     /// The request path was syntactically rejected before I/O —
     /// non-absolute, contained `..`/`.`/`//` segments, was empty,
     /// or contained a NUL byte. Message includes the offending
@@ -426,7 +426,7 @@ interface filesystem {
   /// it through a symlink rather than a real file.
   record file-metadata {
     size-bytes: u64,
-    modified-unix-ms: u64,
+    modified-unix-ms: s64,
     is-symlink: bool,
     props: list<prop>,
   }
@@ -585,7 +585,7 @@ interface requests {
     /// origin off the allowed list, a private address, a command no rule
     /// accepts, or an argument, working directory, variable or stdin the
     /// rule does not allow. The string says what.
-    permission-denied(string),
+    denied(string),
     /// The input is malformed whatever the manifest says: a URL or method
     /// that does not parse, a domain that is not a bare host.
     invalid-argument(string),
@@ -740,14 +740,14 @@ interface http {
     /// origin, `<origin> is a private address` for a private one) or a
     /// DNS answer was a private address (`<host> resolves to the private
     /// address <address>`). An origin off the list at the start is
-    /// `start-error.permission-denied`, not this.
-    permission-denied(string),
+    /// `start-error.denied`, not this.
+    denied(string),
     /// TCP / Unix-socket connect failed before any HTTP exchange:
     /// daemon not listening, port closed. Message is the underlying
     /// OS-level diagnostic.
     connection-refused(string),
     /// The request exceeded the configured or host-default timeout.
-    timeout,
+    timed-out,
     /// DNS resolution failed for the request URL's host.
     dns-failed(string),
     /// TLS handshake / certificate validation failed. Set
@@ -761,7 +761,7 @@ interface http {
 
   /// Start `request`. `err` means the host did not start it; a URL or
   /// method that does not parse is `invalid-argument`, an origin off the
-  /// list `permission-denied`.
+  /// list `denied`.
   start: func(request: http-request) -> result<request-id, start-error>;
 
   /// The outcome of a request whose `completed` event arrived. `none` when
@@ -774,7 +774,7 @@ interface http {
 /// whose manifest declares at least one `[[permissions.command]]` rule; a
 /// gadget that imports `command` without one is refused at load. Each rule
 /// names a `binary` plus per-position argv constraints; a start must match
-/// exactly one rule or the host answers `start-error.permission-denied`.
+/// exactly one rule or the host answers `start-error.denied`.
 /// The matcher is pure and the manifest validator rejects any pair of rules
 /// whose argv shapes could both accept the same call, so a permission
 /// decision can never silently depend on rule ordering.
@@ -820,7 +820,7 @@ interface command {
     args: list<string>,
     /// Working directory: an absolute path without `..` at or below the
     /// matching rule's `cwd` root that neither lies in nor contains the
-    /// host's data directory, or `permission-denied`. A rule without
+    /// host's data directory, or `denied`. A rule without
     /// `cwd` accepts none. When omitted, the program runs in the
     /// rule's `cwd` root, or without one in an empty directory the host
     /// creates for this one call and removes afterwards.
@@ -830,11 +830,11 @@ interface command {
     /// and `TMPDIR` pointing at empty directories of this one call.
     /// Each key must be declared in the matching rule's
     /// `[permissions.command.env]` and its value must meet the declared
-    /// constraint, or the start fails with `start-error.permission-denied`.
+    /// constraint, or the start fails with `start-error.denied`.
     env: list<tuple<string, string>>,
     /// Bytes written to the child's stdin. More than the matching
     /// rule's `max-stdin-bytes` fails the start with
-    /// `start-error.permission-denied`, before the child starts.
+    /// `start-error.denied`, before the child starts.
     stdin: option<list<u8>>,
     /// Wall-clock timeout in milliseconds, 10 000 when unset. Cut to
     /// the matching rule's `timeout-ms-max` and to 30 minutes.
@@ -866,13 +866,13 @@ interface command {
 
   /// What `take` gives when a started command did not finish with a
   /// result. A start that no `[[permissions.command]]` rule accepts is
-  /// `start-error.permission-denied`, not one of these.
+  /// `start-error.denied`, not one of these.
   variant command-error {
     /// `Command::new(...).spawn()` failed before the child was running
     /// — binary-not-found, permission-denied at the OS layer, etc.
     spawn-failed(string),
     /// The configured timeout fired and the child was killed.
-    timeout,
+    timed-out,
     /// The configured output cap was reached. The child is killed; the
     /// captured `(stdout, stderr)` bytes up to the cap are returned for
     /// debugging.
@@ -883,7 +883,7 @@ interface command {
 
   /// Start `binary` with `options`. `err` means the host did not start it:
   /// a binary, argument vector, working directory, environment or stdin
-  /// that no rule accepts is `permission-denied`.
+  /// that no rule accepts is `denied`.
   start: func(binary: string, options: command-options) -> result<request-id, start-error>;
 
   /// The outcome of a command whose `completed` event arrived. `none` when

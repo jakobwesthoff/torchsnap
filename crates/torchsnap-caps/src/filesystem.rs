@@ -47,7 +47,7 @@ use torchsnap_gadget_manifest::PermissionError;
 #[derive(Debug, thiserror::Error)]
 pub enum FilesystemCapError {
     #[error("path not permitted: {0}")]
-    PermissionDenied(String),
+    Denied(String),
     #[error("invalid path: {0}")]
     InvalidPath(String),
     #[error("not found")]
@@ -59,8 +59,8 @@ pub enum FilesystemCapError {
     #[error("not a regular file")]
     NotAFile,
     /// The file is longer than the read cap.
-    #[error("the file is longer than the {0}-byte read limit")]
-    TooLarge(u64),
+    #[error("the file is longer than the {limit}-byte read limit")]
+    TooLarge { limit: u64 },
     /// A view's call read a file that is not downloaded; reading it would
     /// hold the launcher until the download ends. The gadget's `update`
     /// that `to_gadget` reaches runs inside the same call, so the advice
@@ -83,7 +83,7 @@ const READ_CAP: u64 = torchsnap_gadget_ui::limits::FILE_READ_BYTES;
 #[derive(Debug)]
 pub struct FileMetadata {
     pub size: u64,
-    pub modified_unix_ms: u64,
+    pub modified_unix_ms: i64,
     pub is_symlink: bool,
 }
 
@@ -227,7 +227,7 @@ impl FilesystemCap {
             fs_read::read_regular_file(&canonical, READ_CAP, refuse_dataless).map_err(|error| {
                 match error {
                     FileReadError::NotRegular => FilesystemCapError::NotAFile,
-                    FileReadError::TooLarge { limit } => FilesystemCapError::TooLarge(limit),
+                    FileReadError::TooLarge { limit } => FilesystemCapError::TooLarge { limit },
                     FileReadError::Dataless => FilesystemCapError::Dataless,
                     FileReadError::Io(e) if e.kind() == std::io::ErrorKind::NotFound => {
                         FilesystemCapError::NotFound
@@ -260,9 +260,7 @@ impl FilesystemCap {
                 _ => FilesystemCapError::Io(e),
             })?;
 
-            let modified_unix_ms = meta
-                .modified()
-                .map_or(0, |modified| u64::try_from(unix_ms(modified)).unwrap_or(0));
+            let modified_unix_ms = meta.modified().map_or(0, unix_ms);
 
             Ok(FileMetadata {
                 size: meta.len(),
@@ -456,7 +454,7 @@ fn validate_request_path(path: &str) -> Result<(), FilesystemCapError> {
 /// Validate a request path and resolve it through the
 /// allowlist gate. Returns the canonicalized real path on
 /// success; the variant returned on failure tells the caller
-/// whether to surface `not-found`, `permission-denied`, etc.
+/// whether to surface `not-found`, `denied`, etc.
 fn resolve_request(allowlist: &FsAllowlist, path: &str) -> Result<PathBuf, FilesystemCapError> {
     validate_request_path(path)?;
 
@@ -471,7 +469,7 @@ fn resolve_request(allowlist: &FsAllowlist, path: &str) -> Result<PathBuf, Files
     if !allowlist.globset.is_match(&canonical) {
         // The message names no path: the one a gadget asked for can come from
         // what a person typed, and the text reaches the log file.
-        return Err(FilesystemCapError::PermissionDenied(
+        return Err(FilesystemCapError::Denied(
             "the path is outside the paths the gadget may use".into(),
         ));
     }

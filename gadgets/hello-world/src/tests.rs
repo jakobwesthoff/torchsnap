@@ -170,7 +170,7 @@ fn a_failed_fetch_shows_why() {
     let mut echo = testing::open::<EchoView>(&gadget, OpenRequest::new("hi")).expect("opens");
     let _ = echo.run_slot("echo", Slot::Secondary);
 
-    let _ = echo.answer_http(0, Err(torchsnap_gadget_sdk::http::HttpError::Timeout));
+    let _ = echo.answer_http(0, Err(torchsnap_gadget_sdk::http::HttpError::TimedOut));
 
     let texts = echo.texts();
     assert!(

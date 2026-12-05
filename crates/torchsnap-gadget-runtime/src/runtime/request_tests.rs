@@ -338,7 +338,7 @@ fn an_http_start_for_an_origin_off_the_grant_is_rejected_and_makes_no_request() 
 }
 
 #[test]
-fn a_request_redirected_off_the_grant_fails_with_permission_denied() {
+fn a_request_redirected_off_the_grant_fails_with_denied() {
     let granted = httpmock::MockServer::start();
     let other = httpmock::MockServer::start();
     let _hop = granted.mock(|when, then| {

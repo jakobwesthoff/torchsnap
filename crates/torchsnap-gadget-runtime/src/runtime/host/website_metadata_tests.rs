@@ -150,7 +150,7 @@ async fn fill_cache(state: &GadgetState, domain: &str) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn shim_returns_permission_denied_when_disabled() {
+async fn shim_returns_denied_when_disabled() {
     let mut env = make_env(false);
 
     let mock = env.server.mock(|when, then| {

@@ -37,7 +37,7 @@ fn exact_origin_match_passes() {
 #[test]
 fn non_matching_origin_denied() {
     let err = check_origin(&["https://example.com".into()], "https://other.com/x").unwrap_err();
-    assert!(matches!(err, HttpCapError::PermissionDenied(_)));
+    assert!(matches!(err, HttpCapError::Denied(_)));
 }
 
 #[test]
@@ -79,7 +79,7 @@ fn wrong_port_is_different_origin() {
         "https://example.com:8080/api",
     )
     .unwrap_err();
-    assert!(matches!(err, HttpCapError::PermissionDenied(_)));
+    assert!(matches!(err, HttpCapError::Denied(_)));
 }
 
 #[test]
@@ -133,7 +133,7 @@ fn other_invalid_method() {
 
 #[test]
 fn error_display_includes_message() {
-    let err = HttpCapError::PermissionDenied("test-origin".into());
+    let err = HttpCapError::Denied("test-origin".into());
     assert!(err.to_string().contains("test-origin"));
 
     let err = HttpCapError::InvalidUrl(url::ParseError::RelativeUrlWithoutBase);
@@ -279,7 +279,7 @@ async fn normal_request_does_not_init_insecure_client() {
     );
 }
 
-// ─── Timeout forwarding ──────────────────────────────────
+// ─── Timed-out forwarding ──────────────────────────────────
 
 #[tokio::test(flavor = "multi_thread")]
 async fn timeout_ms_causes_timeout_error_on_slow_server() {
@@ -305,8 +305,8 @@ async fn timeout_ms_causes_timeout_error_on_slow_server() {
     });
 
     assert!(
-        matches!(result, Err(HttpCapError::Timeout)),
-        "expected Timeout error, got {result:?}"
+        matches!(result, Err(HttpCapError::TimedOut)),
+        "expected TimedOut error, got {result:?}"
     );
 }
 
@@ -637,7 +637,7 @@ async fn an_origin_off_the_list_is_refused_before_any_connection() {
     let refused = awaiting_cap(&["https://example.com"]).start(get(server.url("/hello"), None));
 
     assert!(
-        matches!(refused, Err(HttpCapError::PermissionDenied(_))),
+        matches!(refused, Err(HttpCapError::Denied(_))),
         "an origin off the list must fail the start"
     );
     assert_eq!(mock.calls(), 0, "no connection may be made");
@@ -755,7 +755,7 @@ async fn an_awaited_request_without_a_guest_timeout_uses_the_awaited_default() {
         .expect("the request starts")
         .await;
 
-    assert!(matches!(result, Err(HttpCapError::Timeout)), "{result:?}");
+    assert!(matches!(result, Err(HttpCapError::TimedOut)), "{result:?}");
 }
 
 // ─── Redirect hops ───────────────────────────────────────
@@ -802,8 +802,8 @@ async fn a_redirect_to_an_origin_off_the_list_is_refused_and_never_requested() {
     let (result, b_origin, b_calls) = redirect_off_the_list(false);
 
     match result {
-        Err(HttpCapError::PermissionDenied(origin)) => assert_eq!(origin, b_origin),
-        other => panic!("expected PermissionDenied for B, got {other:?}"),
+        Err(HttpCapError::Denied(origin)) => assert_eq!(origin, b_origin),
+        other => panic!("expected Denied for B, got {other:?}"),
     }
     assert_eq!(b_calls, 0, "the refused hop reached its server");
 }
@@ -813,21 +813,21 @@ async fn a_redirect_refusal_holds_on_the_insecure_tls_client() {
     let (result, b_origin, b_calls) = redirect_off_the_list(true);
 
     match result {
-        Err(HttpCapError::PermissionDenied(origin)) => assert_eq!(origin, b_origin),
-        other => panic!("expected PermissionDenied for B, got {other:?}"),
+        Err(HttpCapError::Denied(origin)) => assert_eq!(origin, b_origin),
+        other => panic!("expected Denied for B, got {other:?}"),
     }
     assert_eq!(b_calls, 0, "the refused hop reached its server");
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_redirect_refusal_reaches_the_guest_as_permission_denied_with_the_hop_origin() {
+async fn a_redirect_refusal_reaches_the_guest_as_denied_with_the_hop_origin() {
     let (result, b_origin, _) = redirect_off_the_list(false);
 
     match result {
-        Err(error @ HttpCapError::PermissionDenied(_)) => {
+        Err(error @ HttpCapError::Denied(_)) => {
             assert_eq!(error.guest_message(), b_origin);
         }
-        other => panic!("expected PermissionDenied, got {other:?}"),
+        other => panic!("expected Denied, got {other:?}"),
     }
 }
 
@@ -856,8 +856,8 @@ async fn a_redirect_to_another_scheme_is_refused_by_origin() {
     let result = HttpCap::new(vec![a.base_url()]).fetch(get(a.url("/start"), None));
 
     match result {
-        Err(HttpCapError::PermissionDenied(origin)) => assert_eq!(origin, https_b),
-        other => panic!("expected PermissionDenied for {https_b}, got {other:?}"),
+        Err(HttpCapError::Denied(origin)) => assert_eq!(origin, https_b),
+        other => panic!("expected Denied for {https_b}, got {other:?}"),
     }
 }
 
@@ -911,10 +911,10 @@ fn a_url_without_http_or_a_host_is_refused_at_start_also_under_the_wildcard() {
     ];
     for (url, refused) in cases {
         match cap.start(get(url.into(), None)) {
-            Err(HttpCapError::PermissionDenied(origin)) => {
+            Err(HttpCapError::Denied(origin)) => {
                 assert_eq!(origin, refused, "{url}");
             }
-            Err(other) => panic!("{url}: expected PermissionDenied, got {other:?}"),
+            Err(other) => panic!("{url}: expected Denied, got {other:?}"),
             Ok(_) => panic!("{url}: the start must fail"),
         }
     }
@@ -1373,7 +1373,7 @@ async fn a_name_that_cannot_be_resolved_is_still_a_dns_failure() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_private_address_refusal_reaches_the_guest_as_permission_denied() {
+async fn a_private_address_refusal_reaches_the_guest_as_denied() {
     let (result, _) = fetch_through_rebinding(
         |port| vec![format!("http://rebind.test:{port}")],
         |port| format!("http://rebind.test:{port}/x"),

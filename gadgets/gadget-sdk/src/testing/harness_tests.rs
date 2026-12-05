@@ -256,9 +256,9 @@ fn an_error_answer_reaches_the_task_as_the_capabilitys_own_error() {
     let mut gadget = started();
     send(&mut gadget, Msg::Get("https://a.test/x".into()));
 
-    let cmd = answer_http(&mut gadget, 0, Err(HttpError::Timeout));
+    let cmd = answer_http(&mut gadget, 0, Err(HttpError::TimedOut));
 
-    assert_eq!(shown(&cmd), ["failed: Timeout"]);
+    assert_eq!(shown(&cmd), ["failed: TimedOut"]);
 }
 
 #[test]

@@ -216,10 +216,15 @@ dependencies = [
  "nucleo-matcher",
  "serde",
  "serde_json",
+ "torchsnap-link",
  "torchsnap-ui-kit",
  "unicode-normalization",
  "unicode-segmentation",
 ]
+
+[[package]]
+name = "torchsnap-link"
+version = "0.12.0"
 
 [[package]]
 name = "torchsnap-test-async-gadget"

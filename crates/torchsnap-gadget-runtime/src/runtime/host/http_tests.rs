@@ -6,7 +6,7 @@ use super::*;
 
 #[test]
 fn a_refusal_without_a_case_of_its_own_arrives_as_other_with_the_guest_message() {
-    let timeout = start_error(&HttpCapError::Timeout);
+    let timeout = start_error(&HttpCapError::TimedOut);
     assert!(
         matches!(&timeout, StartError::Other(text) if text == "request timed out"),
         "{timeout:?}"
@@ -24,12 +24,12 @@ fn a_refusal_without_a_case_of_its_own_arrives_as_other_with_the_guest_message()
 #[test]
 fn the_refusals_with_a_case_of_their_own_keep_it() {
     assert!(matches!(
-        start_error(&HttpCapError::PermissionDenied("https://a.test".into())),
-        StartError::PermissionDenied(text) if text == "https://a.test"
+        start_error(&HttpCapError::Denied("https://a.test".into())),
+        StartError::Denied(text) if text == "https://a.test"
     ));
     assert!(matches!(
         start_error(&HttpCapError::PrivateAddress("is private".into())),
-        StartError::PermissionDenied(text) if text == "is private"
+        StartError::Denied(text) if text == "is private"
     ));
     let parse = url::Url::parse("::").expect_err("no URL");
     assert!(matches!(
@@ -47,18 +47,18 @@ fn an_http_cap_error_reaches_the_guest_in_its_own_case_with_its_guest_message() 
     let cause = || -> torchsnap_base::error::Cause { "outer message".into() };
 
     assert!(matches!(
-        Wit::from(HttpCapError::PermissionDenied("http://b".into())),
-        Wit::PermissionDenied(message) if message == "http://b"
+        Wit::from(HttpCapError::Denied("http://b".into())),
+        Wit::Denied(message) if message == "http://b"
     ));
     assert!(matches!(
         Wit::from(HttpCapError::PrivateAddress("a private address".into())),
-        Wit::PermissionDenied(message) if message == "a private address"
+        Wit::Denied(message) if message == "a private address"
     ));
     assert!(matches!(
         Wit::from(HttpCapError::ConnectionRefused(cause())),
         Wit::ConnectionRefused(message) if message == "outer message"
     ));
-    assert!(matches!(Wit::from(HttpCapError::Timeout), Wit::Timeout));
+    assert!(matches!(Wit::from(HttpCapError::TimedOut), Wit::TimedOut));
     assert!(matches!(
         Wit::from(HttpCapError::DnsFailed(cause())),
         Wit::DnsFailed(message) if message == "outer message"

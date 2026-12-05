@@ -1804,7 +1804,7 @@ permission. A clock set before 1970 reads as 0.
 
 Each returns `Result<T, RequestError<E>>`. `RequestError::Rejected(why)`
 means the host did not start the request, and `why` is a `StartError`:
-`PermissionDenied` (an origin off the allowed list, a private address,
+`Denied` (an origin off the allowed list, a private address,
 a command no rule accepts, or an argument, working directory, variable
 or stdin the rule does not allow), `InvalidArgument` (a
 URL, a method or a domain that does not parse), `Busy` (a cap is
@@ -2633,8 +2633,8 @@ A grant can be refused in four ways:
   the manifest does not load.
 - A call asks for more than the grant allows, such as a scheme or a path
   the opener's grant leaves out: the call fails with the service's
-  `PermissionDenied`, and a request the host refuses to start is a
-  `RequestError::Rejected` holding `StartError::PermissionDenied` (see
+  `Denied`, and a request the host refuses to start is a
+  `RequestError::Rejected` holding `StartError::Denied` (see
   [Work that takes time](#work-that-takes-time)).
 - The gadget is built for another gadget API: it does not start, with the
   message of [`[gadget]`](#gadget-required).
@@ -2810,7 +2810,7 @@ are no spans and no handles to carry around.
 
 Needs `[permissions] clipboard = true`. Single operation:
 `clipboard::write_text(text) -> Result<(), ClipboardError>`.
-`ClipboardError::PermissionDenied(String)` is reserved for a rule that
+`ClipboardError::Denied(String)` is reserved for a rule that
 forbids a write outside the window after a key press, which this host
 does not apply yet, and `ClipboardError::Other(String)` is the failure of
 the host's clipboard backend. Read access is intentionally
@@ -3109,7 +3109,7 @@ opener::reveal_path("/Users/me/Documents/report.pdf")?; // requires reveal-path=
 including a relative path and a URL, fails with `InvalidPath` and nothing
 is opened. Use `open_url` for URLs.
 
-Errors come back as `OpenerError`: `PermissionDenied(String)` for a
+Errors come back as `OpenerError`: `Denied(String)` for a
 scheme, an `open-path` or a `reveal-path` the grant leaves out,
 `InvalidUrl(String)`, `InvalidPath(String)` and `Other(String)`, the
 failure of the host's opener backend. The type can grow, so a `match`
@@ -3143,22 +3143,22 @@ async fn instant_answer() -> Result<Vec<u8>, String> {
 A gadget starts it with `Cmd::task` or `Cmd::run`. A gadget that
 imports `http` without `[permissions.http]` does not start, and a
 request for an origin outside the list is refused when it starts
-(`RequestError::Rejected` holding `StartError::PermissionDenied`).
+(`RequestError::Rejected` holding `StartError::Denied`).
 
 Origins are normalized (`url::Origin::ascii_serialization`) at
 manifest parse time, so spelling variants (`https://x/`,
 `HTTPS://X`, `https://x:443`) all collapse to the same canonical
 form. HTTP status codes (`4xx`, `5xx`) are **not errors**:
 `HttpError` covers only the failures where no response came:
-`PermissionDenied` (a redirect hop or a DNS answer left the allowed
-origins or reached a private address), `ConnectionRefused`, `Timeout`,
+`Denied` (a redirect hop or a DNS answer left the allowed
+origins or reached a private address), `ConnectionRefused`, `TimedOut`,
 `DnsFailed`, `TlsFailed` and `Other`, which arrive as
 `RequestError::Failed`. A URL or a method that does not parse is refused
 when the request starts, as `StartError::InvalidArgument`.
 
 Only `http` and `https` URLs with a host are allowed, also under `"*"`.
 Torchsnap follows a redirect only to an origin the list grants; a
-redirect elsewhere fails with `PermissionDenied` naming that origin.
+redirect elsewhere fails with `Denied` naming that origin.
 
 A request never reaches a private address (loopback, `10.0.0.0/8`,
 `172.16.0.0/12`, `192.168.0.0/16`, link-local with `169.254.169.254`,
@@ -3196,7 +3196,7 @@ so the check does not hold under them. Two ways open a private address:
 A redirect from a public server never leads into a private destination,
 with or without these grants. A private destination in the request's own
 URL is refused when it starts (`RequestError::Rejected`); one reached by
-a redirect or a DNS answer fails with `PermissionDenied`. Gadget requests
+a redirect or a DNS answer fails with `Denied`. Gadget requests
 ignore the proxy environment variables.
 
 A request without `.timeout(..)` gets 10 seconds; a timeout above 5
@@ -3246,11 +3246,12 @@ FIFO or a device is `FsError::NotAFile`. A file that iCloud holds and that
 is not on this Mac is `FsError::NotDownloaded` in a call a view makes;
 any other call waits for the download. A path whose directory was swapped
 for a symlink after the path was checked fails with `FsError::Io`. The
-other cases are `PermissionDenied` (the path is outside the allowlist),
+other cases are `Denied` (the path is outside the allowlist),
 `InvalidPath` (not absolute, a `..`, `.` or `//` segment, empty or a NUL
 byte), `NotFound` and `Other`, and the type can grow, so a `match` ends
-in a `_` arm. `metadata` returns `size_bytes`, `modified_unix_ms` and
-`is_symlink`, which is read before the symlink is resolved.
+in a `_` arm. `metadata` returns `size_bytes`, `modified_unix_ms` (an `i64`
+of Unix milliseconds) and `is_symlink`, which is read before the symlink is
+resolved.
 
 ### `assets`
 
@@ -3318,13 +3319,13 @@ A command can end in three ways:
 
 - The host refuses to start it. A binary, an argument vector, a working
   directory, an environment or a stdin that no rule accepts is
-  `RequestError::Rejected(StartError::PermissionDenied(..))`. A working
+  `RequestError::Rejected(StartError::Denied(..))`. A working
   directory inside the rule's root that is no directory, and any other
   failure while the host prepares the start, is
   `RequestError::Rejected(StartError::Other(..))`.
 - The command runs and fails: `CommandError::SpawnFailed` (a bare name
   that no directory of the path holds is accepted at the start and ends
-  here), `Timeout`, `OutputTooLarge` (it carries the captured stdout and
+  here), `TimedOut`, `OutputTooLarge` (it carries the captured stdout and
   stderr) or `Other` arrive as `RequestError::Failed`. The type can grow,
   so a `match` ends in a `_` arm.
 - The command finishes: a `CommandResult` with `exit_code` (`None` for a
@@ -3341,7 +3342,7 @@ A command's timeout is the gadget's own, 10 seconds without one, cut to
 the rule's `timeout-ms-max` and to 30 minutes. Its output is capped at
 4 MiB per stream, or the gadget's own cap, cut to the rule's
 `max-output-bytes` and to 64 MiB. A call that sends more stdin than the
-rule's `max-stdin-bytes` is refused as `StartError::PermissionDenied`.
+rule's `max-stdin-bytes` is refused as `StartError::Denied`.
 
 Writing the command's stdin, waiting for it and reading its output
 share the command's timeout. A process that outlives the command and
@@ -3358,10 +3359,10 @@ Where the program runs depends on the rule's `cwd`:
   (created if missing). A call with `.cwd(path)` must pass an
   absolute path without `..` that resolves to the root or a
   directory below it; any other path is refused with
-  `StartError::PermissionDenied`, and one inside the root that is no
+  `StartError::Denied`, and one inside the root that is no
   directory with `StartError::Other`.
 - Without a rule `cwd`, `.cwd(...)` is refused with
-  `StartError::PermissionDenied`, and the program runs in an empty directory
+  `StartError::Denied`, and the program runs in an empty directory
   the host creates for that one call and removes afterwards.
 
 Nothing a gadget can write may act as configuration for the
@@ -3411,7 +3412,7 @@ GIT_AUTHOR_NAME = { kind = "regex", pattern = "[A-Za-z ]{1,64}" }
 ```
 
 An undeclared key, a value with a NUL byte or a value outside its
-constraint is refused with `StartError::PermissionDenied`. A `regex`, `glob` or
+constraint is refused with `StartError::Denied`. A `regex`, `glob` or
 `any-string` value must not contain `/`; pass a path through a
 `path-under` declaration, which hands the program the canonical
 path. Fixed `literal` and `enum` values may name only absolute
@@ -3426,7 +3427,7 @@ listed in `REJECTED_ENV_KEYS` in
 `opener`-class binaries (`open`, `xdg-open`, `start`) are rejected at
 manifest parse time, by base name in any directory and in any letter
 case. A call whose program is a symbolic link to one of them under
-another name is refused with `StartError::PermissionDenied`. A gadget that wants "open
+another name is refused with `StartError::Denied`. A gadget that wants "open
 with the registered application" uses
 `[permissions.opener] open-path = true` instead.
 

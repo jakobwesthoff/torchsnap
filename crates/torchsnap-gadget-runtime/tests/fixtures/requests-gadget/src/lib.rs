@@ -40,7 +40,7 @@ fn try_sleep() -> String {
         Ok(_) => "started".to_owned(),
         Err(StartError::NotInCall) => "not-in-call".to_owned(),
         Err(
-            StartError::PermissionDenied(text)
+            StartError::Denied(text)
             | StartError::InvalidArgument(text)
             | StartError::Busy(text)
             | StartError::Other(text),

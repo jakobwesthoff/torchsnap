@@ -532,7 +532,7 @@ fn a_failed_request_reaches_the_task_as_an_error_value() {
     let mut page = open_page(&gadget, None);
     let _ = page.send(PageMsg::Fetch("https://a.test/".into()));
 
-    let _ = page.answer_http("https://a.test/", Err(crate::http::HttpError::Timeout));
+    let _ = page.answer_http("https://a.test/", Err(crate::http::HttpError::TimedOut));
 
     assert!(status(&page).starts_with("error:"), "{}", status(&page));
 }

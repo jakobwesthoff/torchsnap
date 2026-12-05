@@ -67,7 +67,7 @@ fn open_url_forbidden_scheme_blocked() {
     let err = cap_with_schemes(&["https"])
         .open_url("ftp://example.com", &OpenLimit::none())
         .unwrap_err();
-    assert!(matches!(err, OpenerCapError::PermissionDenied(_)));
+    assert!(matches!(err, OpenerCapError::Denied(_)));
 }
 
 #[test]
@@ -164,7 +164,7 @@ fn open_path_denied_when_not_granted() {
     let err = cap_with_path_permissions(false, true)
         .open_path("/some/path", &OpenLimit::none())
         .unwrap_err();
-    assert!(matches!(err, OpenerCapError::PermissionDenied(_)));
+    assert!(matches!(err, OpenerCapError::Denied(_)));
 }
 
 #[test]
@@ -183,7 +183,7 @@ fn reveal_path_denied_when_not_granted() {
     let err = cap_with_path_permissions(true, false)
         .reveal_path("/some/path", &OpenLimit::none())
         .unwrap_err();
-    assert!(matches!(err, OpenerCapError::PermissionDenied(_)));
+    assert!(matches!(err, OpenerCapError::Denied(_)));
 }
 
 #[test]
@@ -472,14 +472,8 @@ fn a_missing_grant_is_reported_before_the_path_is_judged() {
         .reveal_path("rel", &OpenLimit::none())
         .expect_err("not granted");
 
-    assert!(
-        matches!(open, OpenerCapError::PermissionDenied(_)),
-        "{open:?}"
-    );
-    assert!(
-        matches!(reveal, OpenerCapError::PermissionDenied(_)),
-        "{reveal:?}"
-    );
+    assert!(matches!(open, OpenerCapError::Denied(_)), "{open:?}");
+    assert!(matches!(reveal, OpenerCapError::Denied(_)), "{reveal:?}");
     assert_eq!(recorded(&calls), Vec::<String>::new());
 }
 
@@ -502,7 +496,7 @@ fn a_relative_path_is_kept_out_of_the_error_text() {
 
 #[test]
 fn error_display_includes_message() {
-    let err = OpenerCapError::PermissionDenied("test".into());
+    let err = OpenerCapError::Denied("test".into());
     assert!(err.to_string().contains("test"));
 
     let err = OpenerCapError::InvalidUrl {

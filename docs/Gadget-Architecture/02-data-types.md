@@ -545,7 +545,7 @@ The interfaces that start work on a capability have their own records, a
 | `website-metadata` | `start-fetch(domain)` | `take-fetch(request)` |
 
 A `start` returns a `request-id` or a `start-error`, which says why the
-host did not start the request: `permission-denied`, `invalid-argument`,
+host did not start the request: `denied`, `invalid-argument`,
 `busy`, `not-in-call` or `other`. After `completed(id)` arrived, `take`
 returns the outcome once; `none` when it was taken already or the call
 that delivered the event has returned. A gadget that imports `http`

@@ -130,7 +130,7 @@ fn the_network_answer_replaces_the_bundled_bangs() {
 fn a_network_error_keeps_the_bundled_bangs_and_warns_naming_the_refresh() {
     let mut gadget = started_offline();
     let _ = records_at(Level::Warn);
-    let cmd = testing::answer_http(&mut gadget, NETWORK_URL, Err(HttpError::Timeout));
+    let cmd = testing::answer_http(&mut gadget, NETWORK_URL, Err(HttpError::TimedOut));
     assert!(
         cmd.effects().is_empty(),
         "a failed download at the start is no problem note: {cmd:?}"
@@ -408,7 +408,7 @@ fn a_refresh_that_cannot_download_reports_a_problem_warns_and_keeps_the_data() {
     let _ = testing::answer_http(&mut gadget, NETWORK_URL, http_ok(BANGS));
     let _ = settings_action(&mut gadget, "refresh");
     let _ = records_at(Level::Warn);
-    let cmd = testing::answer_http(&mut gadget, NETWORK_URL, Err(HttpError::Timeout));
+    let cmd = testing::answer_http(&mut gadget, NETWORK_URL, Err(HttpError::TimedOut));
     assert!(
         matches!(
             cmd.effects().as_slice(),

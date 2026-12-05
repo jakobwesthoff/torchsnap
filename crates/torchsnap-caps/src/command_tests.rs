@@ -184,20 +184,20 @@ fn stdin_over_the_rules_ceiling_is_refused() {
         },
     );
     let Err(error) = prepared else {
-        panic!("expected PermissionDenied, the call was let through");
+        panic!("expected Denied, the call was let through");
     };
     match error {
-        CommandCapError::PermissionDenied { message, .. } => {
+        CommandCapError::Denied { message, .. } => {
             assert!(message.contains("max-stdin-bytes"), "{message}");
         }
-        other => panic!("expected PermissionDenied, got {other:?}"),
+        other => panic!("expected Denied, got {other:?}"),
     }
 }
 
 // ─── permission denied ────────────────────────────────
 
 #[test]
-fn run_with_empty_rules_returns_permission_denied() {
+fn run_with_empty_rules_returns_denied() {
     let cap = CommandCap::from_compiled_rules(vec![], PathBuf::from("/tmp/test"));
     let result = cap.run(
         "/bin/echo",
@@ -211,10 +211,10 @@ fn run_with_empty_rules_returns_permission_denied() {
         },
     );
     match result {
-        Err(CommandCapError::PermissionDenied { message, .. }) => {
+        Err(CommandCapError::Denied { message, .. }) => {
             assert!(message.contains("/bin/echo"));
         }
-        other => panic!("expected PermissionDenied, got {other:?}"),
+        other => panic!("expected Denied, got {other:?}"),
     }
 }
 
@@ -371,7 +371,7 @@ async fn spawn_dirs_are_removed_after_a_timeout() {
     let result = cap.run("/bin/sh", opts);
 
     assert!(
-        matches!(result, Err(CommandCapError::Timeout)),
+        matches!(result, Err(CommandCapError::TimedOut)),
         "{result:?}"
     );
     assert_eq!(entries(&base), Vec::<String>::new());
@@ -474,10 +474,10 @@ async fn a_symlink_to_an_opener_under_another_name_is_denied() {
         let result = cap_granting(root.path(), &binary, COMMAND_PATH).run(&binary, options(&[]));
 
         match result {
-            Err(CommandCapError::PermissionDenied { message, .. }) => {
+            Err(CommandCapError::Denied { message, .. }) => {
                 assert!(message.contains("opener"), "{opener}: {message}");
             }
-            other => panic!("{opener}: expected PermissionDenied, got {other:?}"),
+            other => panic!("{opener}: expected Denied, got {other:?}"),
         }
         assert!(!marker.exists(), "{opener}: the opener ran");
     }
@@ -497,10 +497,10 @@ async fn a_bare_name_that_the_path_resolves_to_an_opener_is_denied() {
         .run("launcher", options(&[]));
 
     match result {
-        Err(CommandCapError::PermissionDenied { message, .. }) => {
+        Err(CommandCapError::Denied { message, .. }) => {
             assert!(message.contains("opener"), "{message}");
         }
-        other => panic!("expected PermissionDenied, got {other:?}"),
+        other => panic!("expected Denied, got {other:?}"),
     }
     assert!(!marker.exists(), "the opener ran");
 }
@@ -682,7 +682,7 @@ async fn denied_call_creates_no_spawn_dir() {
         let result = cap.run("/bin/pwd", opts);
 
         assert!(
-            matches!(result, Err(CommandCapError::PermissionDenied { .. })),
+            matches!(result, Err(CommandCapError::Denied { .. })),
             "{case}: {result:?}"
         );
         assert_eq!(entries(&base), Vec::<String>::new(), "{case}");
@@ -1588,8 +1588,8 @@ fn projects(root: &std::path::Path) -> PathBuf {
 
 fn assert_denied(result: Result<CommandResult, CommandCapError>) {
     assert!(
-        matches!(result, Err(CommandCapError::PermissionDenied { .. })),
-        "expected PermissionDenied, got {result:?}"
+        matches!(result, Err(CommandCapError::Denied { .. })),
+        "expected Denied, got {result:?}"
     );
 }
 
@@ -2012,9 +2012,9 @@ async fn a_guest_cwd_outside_the_rule_root_keeps_the_path_error_and_its_text() {
         .is_some(),
         "{error:?} has no PathError among its sources"
     );
-    // The start refusal the gadget reads is `start-error.permission-denied`
+    // The start refusal the gadget reads is `start-error.denied`
     // with this text.
-    assert!(matches!(error, CommandCapError::PermissionDenied { .. }));
+    assert!(matches!(error, CommandCapError::Denied { .. }));
     let message = error.guest_message();
     assert!(
         message.starts_with("working directory is not inside the rule's cwd: "),
@@ -2194,7 +2194,7 @@ async fn a_child_that_never_reads_stdin_is_stopped_at_the_timeout() {
     let result = run_raw("/bin/sleep", &["20"], Some(stdin), 300, 1024).await;
 
     assert!(
-        matches!(result, Err(CommandCapError::Timeout)),
+        matches!(result, Err(CommandCapError::TimedOut)),
         "{result:?}"
     );
 }
@@ -2530,7 +2530,7 @@ async fn a_timeout_after_the_child_was_reaped_still_ends_its_group() {
     let result = call.await;
 
     assert!(
-        matches!(result, Err(CommandCapError::Timeout)),
+        matches!(result, Err(CommandCapError::TimedOut)),
         "{result:?}"
     );
     assert_eq!(
@@ -2751,7 +2751,7 @@ async fn a_started_command_is_denied_before_its_spawn_dir_exists() {
         let result = cap.start("/bin/pwd", opts);
 
         assert!(
-            matches!(result, Err(CommandCapError::PermissionDenied { .. })),
+            matches!(result, Err(CommandCapError::Denied { .. })),
             "{case}: the start must be refused"
         );
         assert_eq!(entries(&base), Vec::<String>::new(), "{case}");
@@ -2789,7 +2789,7 @@ async fn a_started_command_that_times_out_is_a_timeout_and_leaves_no_dirs() {
     let result = start_and_wait(&cap, "/bin/sh", opts).await;
 
     assert!(
-        matches!(result, Err(CommandCapError::Timeout)),
+        matches!(result, Err(CommandCapError::TimedOut)),
         "{result:?}"
     );
     assert_eq!(entries(&base), Vec::<String>::new());

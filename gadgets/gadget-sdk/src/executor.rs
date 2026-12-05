@@ -516,7 +516,7 @@ pub enum StartError {
     /// the allowed list, a command no rule accepts, an argument, a working
     /// directory, a variable or an input the rule does not allow. The text
     /// says what.
-    PermissionDenied(String),
+    Denied(String),
     /// The input is malformed whatever the manifest says: a URL or method
     /// that does not parse, a domain that is not a bare host.
     InvalidArgument(String),
@@ -535,7 +535,7 @@ impl From<crate::torchsnap::host::requests::StartError> for StartError {
     fn from(error: crate::torchsnap::host::requests::StartError) -> Self {
         use crate::torchsnap::host::requests::StartError as Wit;
         match error {
-            Wit::PermissionDenied(why) => Self::PermissionDenied(why),
+            Wit::Denied(why) => Self::Denied(why),
             Wit::InvalidArgument(why) => Self::InvalidArgument(why),
             Wit::Busy(why) => Self::Busy(why),
             Wit::NotInCall => Self::NotInCall,
@@ -547,7 +547,7 @@ impl From<crate::torchsnap::host::requests::StartError> for StartError {
 impl From<StartError> for crate::torchsnap::host::requests::StartError {
     fn from(error: StartError) -> Self {
         match error {
-            StartError::PermissionDenied(why) => Self::PermissionDenied(why),
+            StartError::Denied(why) => Self::Denied(why),
             StartError::InvalidArgument(why) => Self::InvalidArgument(why),
             StartError::Busy(why) => Self::Busy(why),
             StartError::NotInCall => Self::NotInCall,
@@ -559,7 +559,7 @@ impl From<StartError> for crate::torchsnap::host::requests::StartError {
 impl std::fmt::Display for StartError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::PermissionDenied(why) => write!(f, "not permitted: {why}"),
+            Self::Denied(why) => write!(f, "not permitted: {why}"),
             Self::InvalidArgument(why) => write!(f, "invalid: {why}"),
             Self::Busy(why) => write!(f, "the host is busy: {why}"),
             Self::NotInCall => {

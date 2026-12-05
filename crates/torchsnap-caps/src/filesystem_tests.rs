@@ -239,7 +239,7 @@ fn allows(tmp: &TempDir, patterns: &[&str], path: &Path) -> bool {
     let allowlist = compile_fs_patterns(&patterns, &ctx).expect("patterns compile");
     match resolve_request(&allowlist, path.to_str().expect("utf-8 path")) {
         Ok(_) => true,
-        Err(FilesystemCapError::PermissionDenied(_)) => false,
+        Err(FilesystemCapError::Denied(_)) => false,
         Err(other) => panic!("{}: {other:?}", path.display()),
     }
 }
@@ -387,8 +387,8 @@ fn resolve_request_denies_path_outside_allowlist() {
     let allowlist = compile_fs_patterns(&["${xdg-config}/*.txt".into()], &ctx).expect("compile");
 
     match resolve_request(&allowlist, outside.to_str().unwrap()) {
-        Err(FilesystemCapError::PermissionDenied(_)) => {}
-        other => panic!("expected PermissionDenied, got {other:?}"),
+        Err(FilesystemCapError::Denied(_)) => {}
+        other => panic!("expected Denied, got {other:?}"),
     }
 }
 
@@ -472,8 +472,8 @@ fn resolve_request_denies_symlink_pointing_outside_allowlist() {
     let allowlist = compile_fs_patterns(&["${xdg-config}/*.txt".into()], &ctx).expect("compile");
 
     match resolve_request(&allowlist, link.to_str().unwrap()) {
-        Err(FilesystemCapError::PermissionDenied(_)) => {}
-        other => panic!("expected PermissionDenied (symlink escape), got {other:?}"),
+        Err(FilesystemCapError::Denied(_)) => {}
+        other => panic!("expected Denied (symlink escape), got {other:?}"),
     }
 }
 
@@ -532,6 +532,35 @@ async fn a_rooted_cap_finds_a_permitted_path_below_its_root() {
     assert!(!metadata.is_symlink);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn the_modification_time_is_signed_milliseconds_since_the_epoch() {
+    let tmp = TempDir::new().expect("tempdir");
+    let (cap, dir) = cap_for_dat_files(&tmp);
+    std::fs::write(dir.join("fresh.dat"), b"x").expect("write");
+
+    let fresh = dir.join("fresh.dat");
+    let metadata = cap
+        .metadata(fresh.to_str().expect("utf-8 path"))
+        .expect("metadata");
+
+    let now = torchsnap_base::time::now_unix_ms();
+    assert!(
+        (now - 60_000..=now + 60_000).contains(&metadata.modified_unix_ms),
+        "{} is not near {now}",
+        metadata.modified_unix_ms
+    );
+}
+
+#[test]
+fn a_too_large_refusal_names_the_limit_it_carries() {
+    let refusal = FilesystemCapError::TooLarge { limit: 4_096 };
+
+    assert_eq!(
+        refusal.to_string(),
+        "the file is longer than the 4096-byte read limit"
+    );
+}
+
 /// A pattern's variables name directories on the real disk; in a rooted
 /// cap they name the same directories below the root.
 #[tokio::test(flavor = "multi_thread")]
@@ -585,7 +614,7 @@ async fn a_symlink_below_the_root_cannot_leave_it() {
 
     let result = cap.read_file("/data/link.txt", false);
     assert!(
-        matches!(result, Err(FilesystemCapError::PermissionDenied(_))),
+        matches!(result, Err(FilesystemCapError::Denied(_))),
         "{result:?}"
     );
     assert!(!cap.file_exists("/data/link.txt"));
@@ -897,7 +926,7 @@ async fn a_file_of_exactly_the_cap_is_read_and_one_byte_more_is_refused() {
 
     assert_eq!(bytes.len() as u64, READ_CAP);
     assert!(
-        matches!(refused, Err(FilesystemCapError::TooLarge(limit)) if limit == READ_CAP),
+        matches!(refused, Err(FilesystemCapError::TooLarge { limit }) if limit == READ_CAP),
         "{refused:?}"
     );
 }
@@ -929,7 +958,7 @@ async fn a_refusal_reaches_the_guest_as_its_own_case_without_the_path() {
     let too_large = read(&cap, &over).expect_err("over the cap");
 
     match (not_regular, too_large) {
-        (FilesystemCapError::NotAFile, FilesystemCapError::TooLarge(limit)) => {
+        (FilesystemCapError::NotAFile, FilesystemCapError::TooLarge { limit }) => {
             assert_eq!(limit, READ_CAP);
         }
         other => panic!("expected not-a-file and too-large, got {other:?}"),

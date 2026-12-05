@@ -30,9 +30,7 @@ const NO_ORIGINS: &str = "gadget manifest declares no permissions.http origins";
 fn start_error(error: &HttpCapError) -> StartError {
     let message = error.guest_message();
     match error {
-        HttpCapError::PermissionDenied(_) | HttpCapError::PrivateAddress(_) => {
-            StartError::PermissionDenied(message)
-        }
+        HttpCapError::Denied(_) | HttpCapError::PrivateAddress(_) => StartError::Denied(message),
         HttpCapError::InvalidUrl(_) | HttpCapError::InvalidMethod { .. } => {
             StartError::InvalidArgument(message)
         }
@@ -134,11 +132,9 @@ impl From<HttpCapError> for bindings::torchsnap::host::http::HttpError {
     fn from(e: HttpCapError) -> Self {
         let message = e.guest_message();
         match e {
-            HttpCapError::PermissionDenied(_) | HttpCapError::PrivateAddress(_) => {
-                Self::PermissionDenied(message)
-            }
+            HttpCapError::Denied(_) | HttpCapError::PrivateAddress(_) => Self::Denied(message),
             HttpCapError::ConnectionRefused(_) => Self::ConnectionRefused(message),
-            HttpCapError::Timeout => Self::Timeout,
+            HttpCapError::TimedOut => Self::TimedOut,
             HttpCapError::DnsFailed(_) => Self::DnsFailed(message),
             HttpCapError::TlsFailed(_) => Self::TlsFailed(message),
             // A URL or a method that does not parse is refused at the start,

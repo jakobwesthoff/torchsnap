@@ -73,14 +73,14 @@ fn a_response_for_a_test_is_built_from_a_status_and_a_body() {
 fn every_case_of_the_host_error_arrives_as_its_own_and_goes_back() {
     let cases = [
         (
-            wit::HttpError::PermissionDenied("a".into()),
-            HttpError::PermissionDenied("a".into()),
+            wit::HttpError::Denied("a".into()),
+            HttpError::Denied("a".into()),
         ),
         (
             wit::HttpError::ConnectionRefused("b".into()),
             HttpError::ConnectionRefused("b".into()),
         ),
-        (wit::HttpError::Timeout, HttpError::Timeout),
+        (wit::HttpError::TimedOut, HttpError::TimedOut),
         (
             wit::HttpError::DnsFailed("c".into()),
             HttpError::DnsFailed("c".into()),
@@ -127,7 +127,7 @@ fn a_method_converts_both_ways_and_a_request_reads_back_from_the_host_record() {
 
 #[test]
 fn a_failure_says_what_went_wrong() {
-    assert_eq!(HttpError::Timeout.to_string(), "the request timed out");
+    assert_eq!(HttpError::TimedOut.to_string(), "the request timed out");
     assert_eq!(
         HttpError::ConnectionRefused("down".into()).to_string(),
         "connection refused: down"

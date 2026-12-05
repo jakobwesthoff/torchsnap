@@ -73,11 +73,11 @@ pub struct HttpResponse {
 #[derive(Debug, thiserror::Error)]
 pub enum HttpCapError {
     #[error("origin not permitted: {0}")]
-    PermissionDenied(String),
+    Denied(String),
     #[error("connection refused")]
     ConnectionRefused(#[source] Cause),
     #[error("request timed out")]
-    Timeout,
+    TimedOut,
     #[error("dns lookup failed")]
     DnsFailed(#[source] Cause),
     #[error("tls handshake failed")]
@@ -106,7 +106,7 @@ impl HttpCapError {
     /// The chain below goes to the host's log only.
     pub fn guest_message(&self) -> String {
         match self {
-            Self::PermissionDenied(origin) => origin.clone(),
+            Self::Denied(origin) => origin.clone(),
             Self::PrivateAddress(refusal) => refusal.clone(),
             Self::ConnectionRefused(source)
             | Self::DnsFailed(source)
@@ -116,7 +116,7 @@ impl HttpCapError {
             Self::InvalidMethod { method, source } => {
                 format!("invalid HTTP method `{method}`: {source}")
             }
-            Self::Timeout => self.to_string(),
+            Self::TimedOut => self.to_string(),
         }
     }
 
@@ -136,7 +136,7 @@ impl HttpCapError {
         if let Some(re) = e.downcast_ref::<reqwest::Error>()
             && re.is_timeout()
         {
-            return Self::Timeout;
+            return Self::TimedOut;
         }
 
         let chain: Vec<String> = e.chain().map(|c| c.to_string()).collect();
@@ -144,7 +144,7 @@ impl HttpCapError {
         let any_contains = |needle: &str| chain_lower.iter().any(|s| s.contains(needle));
 
         if any_contains("timed out") || any_contains("deadline has elapsed") {
-            return Self::Timeout;
+            return Self::TimedOut;
         }
         if any_contains("connection refused")
             || any_contains("econnrefused")
@@ -254,7 +254,7 @@ enum Refusal {
 impl From<Refusal> for HttpCapError {
     fn from(refusal: Refusal) -> Self {
         match refusal {
-            Refusal::Origin(origin) => Self::PermissionDenied(origin),
+            Refusal::Origin(origin) => Self::Denied(origin),
             Refusal::PrivateHost { .. } => Self::PrivateAddress(refusal.to_string()),
         }
     }

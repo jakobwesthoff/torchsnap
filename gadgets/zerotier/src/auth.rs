@@ -17,7 +17,7 @@
 //!
 //! Filesystem reads go through the manifest-allowlisted
 //! `filesystem::read` host import; paths the gadget's manifest
-//! does not declare return `permission-denied` and the
+//! does not declare return `denied` and the
 //! resolver falls through to the next candidate.
 
 use torchsnap_gadget_sdk::platform::{self, Os};
@@ -128,7 +128,7 @@ pub fn resolve() -> ResolvedToken {
 /// an unrecognized variable returns the input unchanged so the
 /// caller still has a string to feed into `filesystem::read` (the
 /// fs layer will reject the unsubstituted path with
-/// `permission-denied` and the resolver tries the next
+/// `denied` and the resolver tries the next
 /// candidate).
 fn paths_resolve(template: &str) -> String {
     torchsnap_gadget_sdk::path_resolver::resolve(template).unwrap_or_else(|_| template.to_string())

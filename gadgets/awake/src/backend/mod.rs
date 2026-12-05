@@ -136,7 +136,7 @@ pub(crate) fn select_backend() -> Option<Rc<dyn KeepAwakeBackend>> {
     }
 
     // `exists` conflates every failure reason (missing,
-    // permission-denied, invalid, I/O) into `false`, which is
+    // denied, invalid, I/O) into `false`, which is
     // exactly the signal we want: any of them means the backend
     // is unavailable.
     //

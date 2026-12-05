@@ -136,7 +136,7 @@ impl AsyncGadget {
             "refused-then-task" => Cmd::task("first", async {
                 let result = command::run("/bin/not-allowed").output().await;
                 Msg::Done(match result {
-                    Err(RequestError::Rejected(StartError::PermissionDenied(_))) => {
+                    Err(RequestError::Rejected(StartError::Denied(_))) => {
                         "first rejected".to_owned()
                     }
                     _ => "first ran".to_owned(),

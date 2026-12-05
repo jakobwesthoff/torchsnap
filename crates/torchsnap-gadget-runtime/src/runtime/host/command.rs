@@ -62,10 +62,10 @@ impl From<CommandCapError> for bindings::torchsnap::host::command::CommandError 
         match e {
             // A call a rule or the writable areas refuse never starts, so no
             // finished command has this error.
-            CommandCapError::PermissionDenied { .. } | CommandCapError::SpawnFailed { .. } => {
+            CommandCapError::Denied { .. } | CommandCapError::SpawnFailed { .. } => {
                 Self::SpawnFailed(e.guest_message())
             }
-            CommandCapError::Timeout => Self::Timeout,
+            CommandCapError::TimedOut => Self::TimedOut,
             CommandCapError::OutputTooLarge(stdout, stderr) => {
                 Self::OutputTooLarge((stdout, stderr))
             }
@@ -91,7 +91,7 @@ const NO_RULES: &str = "no `[[permissions.command]]` rules declared";
 fn start_error(error: &CommandCapError) -> StartError {
     let message = error.guest_message();
     match error {
-        CommandCapError::PermissionDenied { .. } => StartError::PermissionDenied(message),
+        CommandCapError::Denied { .. } => StartError::Denied(message),
         _ => StartError::Other(message),
     }
 }
@@ -130,7 +130,7 @@ impl Host for GadgetState {
                 let chain = error.log_text();
                 let refused = start_error(&error);
                 let failure = match &error {
-                    CommandCapError::PermissionDenied { .. } => Failure::Denied,
+                    CommandCapError::Denied { .. } => Failure::Denied,
                     _ => Failure::Finished(error.into()),
                 };
                 emit_command_audit(
@@ -231,19 +231,15 @@ pub(super) fn emit_command_audit(
                 ),
             )
         }
-        Err(Failure::Denied) => (
-            "permission-denied".to_string(),
-            "-".to_string(),
-            "-".to_string(),
-        ),
+        Err(Failure::Denied) => ("denied".to_string(), "-".to_string(), "-".to_string()),
         Err(Failure::Finished(WitErr::SpawnFailed(_))) => {
             ("spawn-failed".to_string(), "-".to_string(), "-".to_string())
         }
         Err(Failure::Finished(WitErr::Other(_))) => {
             ("other".to_string(), "-".to_string(), "-".to_string())
         }
-        Err(Failure::Finished(WitErr::Timeout)) => {
-            ("timeout".to_string(), "-".to_string(), "-".to_string())
+        Err(Failure::Finished(WitErr::TimedOut)) => {
+            ("timed-out".to_string(), "-".to_string(), "-".to_string())
         }
         Err(Failure::Finished(WitErr::OutputTooLarge((stdout, stderr)))) => (
             "output-too-large".to_string(),

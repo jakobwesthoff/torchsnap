@@ -88,14 +88,14 @@ fn a_denied_command_start_reaches_the_log_file_while_the_console_is_off() {
     .expect_err("no rule accepts /bin/ls");
 
     assert!(
-        matches!(&error, StartError::PermissionDenied(text) if text.contains("/bin/ls")),
+        matches!(&error, StartError::Denied(text) if text.contains("/bin/ls")),
         "{error:?}"
     );
     let records = seen.lock().expect("never poisoned").clone();
     assert_eq!(records.len(), 1, "{records:?}");
     assert_eq!(records[0].level, Level::Warn);
     assert_eq!(records[0].target, COMMAND_TARGET);
-    assert_eq!(field(&records[0], "status"), "permission-denied");
+    assert_eq!(field(&records[0], "status"), "denied");
     assert_eq!(field(&records[0], "argv"), "<hidden>");
     assert!(
         !format!("{records:?}").contains("--secret-argument"),
@@ -124,7 +124,7 @@ fn a_denied_http_start_reaches_the_log_file_while_the_console_is_off() {
     .expect_err("the origin is not granted");
 
     assert!(
-        matches!(&error, StartError::PermissionDenied(text) if text.contains("other.test")),
+        matches!(&error, StartError::Denied(text) if text.contains("other.test")),
         "{error:?}"
     );
     let records = seen.lock().expect("never poisoned").clone();
@@ -235,10 +235,7 @@ fn a_start_refusal_arrives_typed_for_an_origin_off_the_list() {
     let (mut state, _) = state_with_file_mirror(&collector);
     let error = HttpHost::start(&mut state, http_get("https://other.test/", WitMethod::Get))
         .expect_err("not granted");
-    assert!(
-        matches!(error, StartError::PermissionDenied(_)),
-        "{error:?}"
-    );
+    assert!(matches!(error, StartError::Denied(_)), "{error:?}");
 }
 
 #[test]
@@ -256,7 +253,7 @@ fn a_start_refusal_arrives_typed_for_a_private_address_under_the_wildcard() {
     .expect_err("a private address is refused at the start under the wildcard");
 
     assert!(
-        matches!(&error, StartError::PermissionDenied(text) if text.contains("is a private address")),
+        matches!(&error, StartError::Denied(text) if text.contains("is a private address")),
         "{error:?}"
     );
 }
@@ -335,10 +332,7 @@ fn a_start_refusal_arrives_typed_for_stdin_over_the_rules_bound() {
     let mut options = echo_options(&[]);
     options.stdin = Some(vec![0; 5]);
     let error = CommandHost::start(&mut state, "/bin/cat".into(), options).expect_err("too much");
-    assert!(
-        matches!(error, StartError::PermissionDenied(_)),
-        "{error:?}"
-    );
+    assert!(matches!(error, StartError::Denied(_)), "{error:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

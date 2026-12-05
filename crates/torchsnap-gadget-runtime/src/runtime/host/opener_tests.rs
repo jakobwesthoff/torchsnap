@@ -188,8 +188,8 @@ fn a_scheme_the_manifest_does_not_allow_is_denied_and_recorded() {
         .expect("the call goes on")
         .expect_err("the scheme is not allowed");
 
-    let Wit::PermissionDenied(message) = error else {
-        panic!("expected PermissionDenied, got {error:?}");
+    let Wit::Denied(message) = error else {
+        panic!("expected Denied, got {error:?}");
     };
     let records = failures(&collector, "gadget.cap.opener");
     assert_eq!(
@@ -479,9 +479,9 @@ fn a_failing_open_within_the_ceiling_reaches_the_gadget() {
 
 #[test]
 fn an_opener_error_reaches_the_guest_in_its_own_case_with_its_guest_message() {
-    let denied = OpenerCapError::PermissionDenied("scheme".into());
+    let denied = OpenerCapError::Denied("scheme".into());
     let denied_message = denied.guest_message();
-    assert!(matches!(Wit::from(denied), Wit::PermissionDenied(text) if text == denied_message));
+    assert!(matches!(Wit::from(denied), Wit::Denied(text) if text == denied_message));
 
     let unparseable = OpenerCapError::InvalidUrl {
         url: "not a url".into(),

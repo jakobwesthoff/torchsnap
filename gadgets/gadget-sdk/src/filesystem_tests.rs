@@ -8,10 +8,7 @@ use crate::torchsnap::host::filesystem::FsError as Wit;
 #[test]
 fn each_case_of_the_host_error_arrives_as_its_own() {
     let cases = [
-        (
-            Wit::PermissionDenied("a".into()),
-            FsError::PermissionDenied("a".into()),
-        ),
+        (Wit::Denied("a".into()), FsError::Denied("a".into())),
         (
             Wit::InvalidPath("b".into()),
             FsError::InvalidPath("b".into()),

@@ -24,7 +24,7 @@ use super::super::GadgetState;
 impl From<OpenerCapError> for bindings::torchsnap::host::opener::OpenerError {
     fn from(e: OpenerCapError) -> Self {
         match e {
-            OpenerCapError::PermissionDenied(_) => Self::PermissionDenied(e.guest_message()),
+            OpenerCapError::Denied(_) => Self::Denied(e.guest_message()),
             OpenerCapError::InvalidUrl { .. } => Self::InvalidUrl(e.guest_message()),
             OpenerCapError::RelativePath => Self::InvalidPath(e.guest_message()),
             OpenerCapError::BackendFailure(_) => Self::Other(e.guest_message()),

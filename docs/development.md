@@ -316,8 +316,8 @@ Variants use these words for limits and denials:
 
 A variant that names its subject (`TooManyNodes`, `ActionTooLarge`,
 `TooManyRequests`) stays where one enum holds several limits of the same
-kind. The variants that mirror the WIT keep the WIT's name
-(`PermissionDenied`, `Timeout`, `OutputTooLarge`) until the WIT changes.
+kind. The variants that mirror the WIT keep the WIT's names (`Denied`,
+`TimedOut`, `OutputTooLarge`, and `TooLarge` with the limit).
 
 ## The log file
 

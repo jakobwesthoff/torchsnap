@@ -28,7 +28,7 @@ fn a_gadget_without_the_capability_is_denied_as_before_and_it_is_recorded() {
     let error = state.read("/x".into()).expect_err("no capability");
 
     assert!(
-        matches!(&error, Wit::PermissionDenied(path) if path == "/x"),
+        matches!(&error, Wit::Denied(path) if path == "/x"),
         "{error:?}"
     );
     let records = failures(&collector, "gadget.cap.filesystem");
@@ -140,7 +140,7 @@ fn a_dataless_file_is_not_downloaded() {
 #[test]
 fn an_oversized_read_is_too_large() {
     assert!(matches!(
-        Wit::from(FilesystemCapError::TooLarge(4_096)),
+        Wit::from(FilesystemCapError::TooLarge { limit: 4_096 }),
         Wit::TooLarge(4_096)
     ));
 }
@@ -204,8 +204,8 @@ fn a_filesystem_error_reaches_the_guest_in_its_own_case() {
     use torchsnap_caps::FilesystemCapError;
 
     assert!(matches!(
-        Wit::from(FilesystemCapError::PermissionDenied("denied".into())),
-        Wit::PermissionDenied(message) if message == "denied"
+        Wit::from(FilesystemCapError::Denied("denied".into())),
+        Wit::Denied(message) if message == "denied"
     ));
     assert!(matches!(
         Wit::from(FilesystemCapError::InvalidPath("bad".into())),
@@ -224,7 +224,7 @@ fn a_filesystem_error_reaches_the_guest_in_its_own_case() {
         Wit::NotAFile
     ));
     assert!(matches!(
-        Wit::from(FilesystemCapError::TooLarge(7)),
+        Wit::from(FilesystemCapError::TooLarge { limit: 7 }),
         Wit::TooLarge(7)
     ));
     assert!(matches!(

@@ -225,7 +225,7 @@ async fn run_osascript(script: &str, timeout: Duration) -> Result<CommandResult,
 /// which is a manifest problem.
 fn describe_request_error(error: RequestError<CommandError>) -> String {
     match error {
-        RequestError::Rejected(StartError::PermissionDenied(reason)) => {
+        RequestError::Rejected(StartError::Denied(reason)) => {
             format!("osascript is not permitted: {reason}")
         }
         RequestError::Rejected(other) => format!("could not start osascript: {other}"),
@@ -238,7 +238,7 @@ fn describe_request_error(error: RequestError<CommandError>) -> String {
 fn describe_command_error(error: CommandError) -> String {
     match error {
         CommandError::SpawnFailed(detail) => format!("could not launch osascript: {detail}"),
-        CommandError::Timeout => "Amphetamine did not respond in time".to_string(),
+        CommandError::TimedOut => "Amphetamine did not respond in time".to_string(),
         CommandError::OutputTooLarge(..) => {
             "Amphetamine returned an unexpectedly large response".to_string()
         }

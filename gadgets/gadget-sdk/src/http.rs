@@ -23,7 +23,7 @@
 //! The host checks the manifest's `[permissions.http]` origins when the
 //! request starts, so a refused origin is a
 //! [`RequestError::Rejected`] holding
-//! [`StartError::PermissionDenied`](crate::StartError::PermissionDenied).
+//! [`StartError::Denied`](crate::StartError::Denied).
 
 use std::time::Duration;
 
@@ -130,11 +130,11 @@ wit_error! {
     pub enum HttpError {
         /// A redirect or a DNS answer led off the allowed origins or to a
         /// private address.
-        PermissionDenied(why: String) => "not permitted: {why}",
+        Denied(why: String) => "not permitted: {why}",
         /// The connection was refused: the daemon does not listen.
         ConnectionRefused(why: String) => "connection refused: {why}",
         /// The request ran past its timeout.
-        Timeout => "the request timed out",
+        TimedOut => "the request timed out",
         /// The host name did not resolve.
         DnsFailed(why: String) => "dns failed: {why}",
         /// The TLS handshake or the certificate check failed.

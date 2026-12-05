@@ -1376,7 +1376,7 @@ fn the_opener_takes_only_the_schemes_the_manifest_lists() {
     let fakes = narrow();
     opener::open_url("https://example.com").expect("https is granted");
     match opener::open_url("http://example.com") {
-        Err(OpenerError::PermissionDenied(text)) => {
+        Err(OpenerError::Denied(text)) => {
             assert_eq!(text, "scheme not permitted: http");
         }
         other => panic!("expected the scheme refusal, got {other:?}"),
@@ -1392,11 +1392,11 @@ fn the_opener_takes_only_the_schemes_the_manifest_lists() {
 fn the_opener_path_calls_need_their_own_grant_and_an_absolute_path() {
     narrow();
     match opener::open_path("/tmp/x") {
-        Err(OpenerError::PermissionDenied(text)) => assert_eq!(text, "open-path not granted"),
+        Err(OpenerError::Denied(text)) => assert_eq!(text, "open-path not granted"),
         other => panic!("expected the open-path refusal, got {other:?}"),
     }
     match opener::reveal_path("/tmp/x") {
-        Err(OpenerError::PermissionDenied(text)) => assert_eq!(text, "reveal-path not granted"),
+        Err(OpenerError::Denied(text)) => assert_eq!(text, "reveal-path not granted"),
         other => panic!("expected the reveal-path refusal, got {other:?}"),
     }
     let fakes = fakes();
@@ -1421,13 +1421,13 @@ fn http_reaches_only_the_origins_the_manifest_lists() {
     // The refusals carry the text of the host (`host/requests.rs` in
     // `torchsnap-core`), which a gadget shows or matches on.
     assert!(
-        matches!(&refused, StartError::PermissionDenied(origin) if origin == "https://example.com"),
+        matches!(&refused, StartError::Denied(origin) if origin == "https://example.com"),
         "{refused:?}"
     );
     let other_scheme = crate::imports::http::start(&request("http://duckduckgo.com/"))
         .expect_err("another scheme is another origin");
     assert!(
-        matches!(&other_scheme, StartError::PermissionDenied(origin) if origin == "http://duckduckgo.com"),
+        matches!(&other_scheme, StartError::Denied(origin) if origin == "http://duckduckgo.com"),
         "{other_scheme:?}"
     );
     let invalid = crate::imports::http::start(&request("::")).expect_err("not a URL");
@@ -1473,7 +1473,7 @@ fn a_read_outside_the_granted_paths_is_refused() {
         "/allowed/info.plist.bak",
     ] {
         match filesystem::read(path) {
-            Err(FsError::PermissionDenied(text)) => {
+            Err(FsError::Denied(text)) => {
                 assert_eq!(text, "the path is outside the paths the gadget may use");
             }
             other => panic!("{path}: expected the refusal, got {other:?}"),
@@ -1481,7 +1481,7 @@ fn a_read_outside_the_granted_paths_is_refused() {
         assert!(!filesystem::exists(path), "{path}");
         assert!(matches!(
             filesystem::metadata(path),
-            Err(FsError::PermissionDenied(_))
+            Err(FsError::Denied(_))
         ));
     }
 }
@@ -1519,11 +1519,11 @@ fn a_manifest_without_permissions_denies_every_service() {
     ));
     assert!(matches!(
         opener::open_url("https://example.com"),
-        Err(OpenerError::PermissionDenied(_))
+        Err(OpenerError::Denied(_))
     ));
     assert!(matches!(
         filesystem::read("/tree/a"),
-        Err(FsError::PermissionDenied(_))
+        Err(FsError::Denied(_))
     ));
     assert!(!filesystem::exists("/tree/a"));
     assert!(matches!(

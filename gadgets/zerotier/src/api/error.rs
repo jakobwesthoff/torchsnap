@@ -59,18 +59,18 @@ impl ApiError {
 
     /// Map a host `http-error` into the gadget's error model.
     /// `connection-refused` is the strong signal for "daemon
-    /// not running", and `permission-denied` here means the
+    /// not running", and `denied` here means the
     /// manifest's origin allowlist rejected the request — that
     /// is a configuration bug, not a runtime failure.
     pub fn from_http(err: HttpError) -> Self {
         match err {
             HttpError::ConnectionRefused(msg) => Self::DaemonUnreachable(msg),
-            HttpError::Timeout => {
+            HttpError::TimedOut => {
                 Self::DaemonUnreachable("zerotier-one did not respond in time".into())
             }
             HttpError::DnsFailed(msg) => Self::Transport(format!("dns: {msg}")),
             HttpError::TlsFailed(msg) => Self::Transport(format!("tls: {msg}")),
-            HttpError::PermissionDenied(msg) => {
+            HttpError::Denied(msg) => {
                 Self::Transport(format!("origin not in manifest allowlist: {msg}"))
             }
             HttpError::Other(msg) => Self::Transport(msg),

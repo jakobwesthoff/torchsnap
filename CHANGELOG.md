@@ -590,6 +590,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- For gadget authors: the error cases of the WIT follow one vocabulary.
+  `permission-denied` is `denied` in `fs-error`, `clipboard-error`,
+  `opener-error`, `http-error` and `start-error`, and `timeout` is
+  `timed-out` in `http-error` and `command-error`. In the SDK that is
+  `FsError::Denied`, `ClipboardError::Denied`, `OpenerError::Denied`,
+  `HttpError::Denied`, `StartError::Denied`, `HttpError::TimedOut` and
+  `CommandError::TimedOut`.
+
+- For gadget authors: `filesystem::FileMetadata::modified_unix_ms` is an
+  `i64`, as the WIT's `modified-unix-ms` now is (`s64`), like every other
+  point in time.
+
 - For gadget authors: `command::CommandOptions::timeout_ms` is now
   `timeout: Option<Duration>`, as `Request::timeout` of the HTTP import
   is. The `CommandBuilder::timeout` call and the host's `timeout-ms` field

@@ -25,7 +25,7 @@ use torchsnap_host_api::host::{HostError, OpenLimit};
 #[derive(Debug, thiserror::Error)]
 pub enum OpenerCapError {
     #[error("permission denied: {0}")]
-    PermissionDenied(String),
+    Denied(String),
     #[error("invalid URL")]
     InvalidUrl {
         url: String,
@@ -55,7 +55,7 @@ impl OpenerCapError {
     /// parse, or what the host reported for a failed backend.
     pub fn guest_message(&self) -> String {
         match self {
-            Self::PermissionDenied(message) => message.clone(),
+            Self::Denied(message) => message.clone(),
             Self::InvalidUrl { url, .. } => url.clone(),
             Self::RelativePath => self.to_string(),
             Self::BackendFailure(cause) => Chain(cause.as_ref()).to_string(),
@@ -133,9 +133,7 @@ impl OpenerCap {
 
     pub fn open_path(&self, path: &str, limit: &OpenLimit) -> Result<(), OpenerCapError> {
         if !self.allow_open_path {
-            return Err(OpenerCapError::PermissionDenied(
-                "open-path not granted".into(),
-            ));
+            return Err(OpenerCapError::Denied("open-path not granted".into()));
         }
         check_absolute(path)?;
         (self.open_path_fn)(path, limit).map_err(OpenerCapError::from)
@@ -143,9 +141,7 @@ impl OpenerCap {
 
     pub fn reveal_path(&self, path: &str, limit: &OpenLimit) -> Result<(), OpenerCapError> {
         if !self.allow_reveal_path {
-            return Err(OpenerCapError::PermissionDenied(
-                "reveal-path not granted".into(),
-            ));
+            return Err(OpenerCapError::Denied("reveal-path not granted".into()));
         }
         check_absolute(path)?;
         (self.reveal_path_fn)(path, limit).map_err(OpenerCapError::from)
@@ -178,7 +174,7 @@ fn check_scheme(allowed: &[String], url: &str) -> Result<(), OpenerCapError> {
     if allowed.iter().any(|s| s.eq_ignore_ascii_case(scheme)) {
         Ok(())
     } else {
-        Err(OpenerCapError::PermissionDenied(format!(
+        Err(OpenerCapError::Denied(format!(
             "scheme not permitted: {scheme}"
         )))
     }

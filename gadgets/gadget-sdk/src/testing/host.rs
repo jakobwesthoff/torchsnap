@@ -279,7 +279,7 @@ pub mod opener {
     ) -> Result<(), OpenerError> {
         match super::limited(|p| p.opener.clone()) {
             None => Ok(()),
-            Some(None) => Err(OpenerError::PermissionDenied(not_declared("opener"))),
+            Some(None) => Err(OpenerError::Denied(not_declared("opener"))),
             Some(Some(grant)) => check(&grant),
         }
     }
@@ -321,7 +321,7 @@ pub mod opener {
             {
                 Ok(())
             } else {
-                Err(OpenerError::PermissionDenied(format!(
+                Err(OpenerError::Denied(format!(
                     "scheme not permitted: {scheme}"
                 )))
             }
@@ -332,9 +332,7 @@ pub mod opener {
     pub fn open_path(path: &str) -> Result<(), OpenerError> {
         permitted(|grant| {
             if !grant.open_path {
-                return Err(OpenerError::PermissionDenied(
-                    "open-path not granted".to_owned(),
-                ));
+                return Err(OpenerError::Denied("open-path not granted".to_owned()));
             }
             absolute(path)
         })?;
@@ -344,9 +342,7 @@ pub mod opener {
     pub fn reveal_path(path: &str) -> Result<(), OpenerError> {
         permitted(|grant| {
             if !grant.reveal_path {
-                return Err(OpenerError::PermissionDenied(
-                    "reveal-path not granted".to_owned(),
-                ));
+                return Err(OpenerError::Denied("reveal-path not granted".to_owned()));
             }
             absolute(path)
         })?;
@@ -381,7 +377,7 @@ pub mod http {
         if origins.contains(&origin) {
             Ok(())
         } else {
-            Err(StartError::PermissionDenied(origin))
+            Err(StartError::Denied(origin))
         }
     }
 
@@ -557,7 +553,7 @@ pub mod filesystem {
                 return Ok(bytes);
             };
             let Some(patterns) = permissions.filesystem.as_ref() else {
-                return Err(FsError::PermissionDenied(path.to_owned()));
+                return Err(FsError::Denied(path.to_owned()));
             };
             let inside = patterns.iter().any(|pattern| {
                 super::substitute(pattern, &s.path_variables)
@@ -566,7 +562,7 @@ pub mod filesystem {
             if inside {
                 Ok(bytes)
             } else {
-                Err(FsError::PermissionDenied(OUTSIDE.to_owned()))
+                Err(FsError::Denied(OUTSIDE.to_owned()))
             }
         })
     }
@@ -656,7 +652,7 @@ pub mod website_metadata {
     use super::{RequestKind, not_faked, requests, state};
 
     /// The result the test set for the domain. The error type has no
-    /// free-form case, so a domain nobody set is `permission-denied`
+    /// free-form case, so a domain nobody set is `denied`
     /// with the not-faked text.
     pub fn lookup(domain: &str) -> Result<LookupResult, WebsiteMetadataError> {
         if super::limited(|p| !p.website_metadata) == Some(true) {

@@ -8,8 +8,8 @@ use crate::torchsnap::host::clipboard::ClipboardError as Wit;
 #[test]
 fn each_case_of_the_host_error_arrives_as_its_own() {
     assert_eq!(
-        ClipboardError::from(Wit::PermissionDenied("no".into())),
-        ClipboardError::PermissionDenied("no".into())
+        ClipboardError::from(Wit::Denied("no".into())),
+        ClipboardError::Denied("no".into())
     );
     assert_eq!(
         ClipboardError::from(Wit::Other("busy".into())),
@@ -21,7 +21,7 @@ fn each_case_of_the_host_error_arrives_as_its_own() {
 fn the_error_says_what_the_host_said() {
     assert_eq!(ClipboardError::Other("busy".into()).to_string(), "busy");
     assert_eq!(
-        ClipboardError::PermissionDenied("later".into()).to_string(),
+        ClipboardError::Denied("later".into()).to_string(),
         "the clipboard write is not permitted: later"
     );
 }

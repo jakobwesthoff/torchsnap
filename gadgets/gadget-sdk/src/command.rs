@@ -101,7 +101,7 @@ wit_error! {
         /// refused.
         SpawnFailed(why: String) => "could not spawn the process: {why}",
         /// The timeout fired and the host killed the process.
-        Timeout => "the command timed out",
+        TimedOut => "the command timed out",
         /// An output stream reached its cap and the host killed the process.
         /// The bytes captured up to the cap are `(stdout, stderr)`.
         OutputTooLarge(stdout: Vec<u8>, stderr: Vec<u8>) as tuple => "the command wrote more than the output cap",
@@ -219,7 +219,7 @@ impl CommandBuilder {
     /// that neither lies in nor contains the host's data
     /// directory.
     /// A rule without `cwd` rejects every working directory with
-    /// [`StartError::PermissionDenied`](crate::StartError::PermissionDenied). When omitted, the
+    /// [`StartError::Denied`](crate::StartError::Denied). When omitted, the
     /// program runs in the rule's `cwd` root, or without one in
     /// an empty directory the host creates for this one call.
     pub fn cwd(mut self, cwd: impl Into<String>) -> Self {
@@ -233,7 +233,7 @@ impl CommandBuilder {
     /// `TMPDIR` directories of this call). The matching rule must
     /// declare `key` in `[permissions.command.env]` and `value`
     /// must meet the declared constraint; otherwise the call fails
-    /// with [`StartError::PermissionDenied`](crate::StartError::PermissionDenied). Repeated calls with
+    /// with [`StartError::Denied`](crate::StartError::Denied). Repeated calls with
     /// the same key keep all entries; the last one wins.
     pub fn env(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
         self.env.push((key.into(), value.into()));

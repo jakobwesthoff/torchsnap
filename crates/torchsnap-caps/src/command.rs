@@ -11,7 +11,7 @@
 // rules in its manifest; the bridge compiles them via
 // `argv_matcher` and passes them here. At runtime, `run()`
 // matches the requested `(binary, argv)` against the compiled
-// rules — no match means `PermissionDenied`.
+// rules — no match means `Denied`.
 //
 // All I/O (spawn, stdin write, stdout/stderr drain) happens
 // inside `tokio::task::block_in_place` so the synchronous-
@@ -101,7 +101,7 @@ fn check_stdin(
 #[derive(Debug, thiserror::Error)]
 pub enum CommandCapError {
     #[error("permission denied: {message}")]
-    PermissionDenied {
+    Denied {
         message: String,
         #[source]
         source: Option<Cause>,
@@ -113,7 +113,7 @@ pub enum CommandCapError {
         source: Option<Cause>,
     },
     #[error("command timed out")]
-    Timeout,
+    TimedOut,
     #[error("output too large")]
     OutputTooLarge(Vec<u8>, Vec<u8>),
 }
@@ -121,7 +121,7 @@ pub enum CommandCapError {
 impl CommandCapError {
     /// A call the rule or the writable areas do not allow.
     fn denied(message: impl Into<String>) -> Self {
-        Self::PermissionDenied {
+        Self::Denied {
             message: message.into(),
             source: None,
         }
@@ -130,7 +130,7 @@ impl CommandCapError {
     /// A denial that follows from `source`, such as a path that escapes
     /// its root.
     fn denied_by(message: impl Into<String>, source: impl Into<Cause>) -> Self {
-        Self::PermissionDenied {
+        Self::Denied {
             message: message.into(),
             source: Some(source.into()),
         }
@@ -157,8 +157,8 @@ impl CommandCapError {
     /// text names the path a gadget chose.
     pub fn log_text(&self) -> String {
         match self {
-            Self::PermissionDenied { message, source } | Self::SpawnFailed { message, source } => {
-                let prefix = if matches!(self, Self::PermissionDenied { .. }) {
+            Self::Denied { message, source } | Self::SpawnFailed { message, source } => {
+                let prefix = if matches!(self, Self::Denied { .. }) {
                     "permission denied"
                 } else {
                     "spawn failed"
@@ -172,7 +172,7 @@ impl CommandCapError {
                     _ => format!("{prefix}: {message}"),
                 }
             }
-            Self::Timeout | Self::OutputTooLarge(..) => self.to_string(),
+            Self::TimedOut | Self::OutputTooLarge(..) => self.to_string(),
         }
     }
 
@@ -181,13 +181,13 @@ impl CommandCapError {
     /// source was kept. The chain below goes to the host's log only.
     pub fn guest_message(&self) -> String {
         match self {
-            Self::PermissionDenied { message, source } | Self::SpawnFailed { message, source } => {
+            Self::Denied { message, source } | Self::SpawnFailed { message, source } => {
                 match source {
                     Some(source) => format!("{message}: {}", guest_cause(source.as_ref())),
                     None => message.clone(),
                 }
             }
-            Self::Timeout | Self::OutputTooLarge(..) => self.to_string(),
+            Self::TimedOut | Self::OutputTooLarge(..) => self.to_string(),
         }
     }
 }
@@ -224,7 +224,7 @@ pub struct CommandOptions {
 /// Result of a command that exited. The WIT `command-result` record is
 /// built from every field, `output_incomplete` included, which the host
 /// also keeps for its own log. A command the timeout stopped is
-/// [`CommandCapError::Timeout`], not a result.
+/// [`CommandCapError::TimedOut`], not a result.
 #[derive(Debug)]
 pub struct CommandResult {
     pub exit_code: Option<i32>,
@@ -1408,7 +1408,7 @@ async fn run_child_with_caps(
                 kill_child_with_grace(&mut child, group).await,
                 "the timeout is the one reported; the kill is cleanup",
             );
-            Err(CommandCapError::Timeout)
+            Err(CommandCapError::TimedOut)
         }
         None => {
             abort_pipes(&stdin_task);

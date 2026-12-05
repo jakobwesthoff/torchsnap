@@ -262,7 +262,7 @@ fn exit_failure_reports_signal_when_no_code() {
 
 #[test]
 fn a_request_the_host_refused_is_reported_as_not_permitted() {
-    let msg = describe_request_error(RequestError::Rejected(StartError::PermissionDenied(
+    let msg = describe_request_error(RequestError::Rejected(StartError::Denied(
         "no rule matches".into(),
     )));
     assert_eq!(msg, "osascript is not permitted: no rule matches");
@@ -278,13 +278,13 @@ fn a_request_the_host_could_not_start_for_another_reason_says_so() {
 
 #[test]
 fn a_command_that_failed_is_described_like_the_command_error() {
-    let msg = describe_request_error(RequestError::Failed(CommandError::Timeout));
-    assert_eq!(msg, describe_command_error(CommandError::Timeout));
+    let msg = describe_request_error(RequestError::Failed(CommandError::TimedOut));
+    assert_eq!(msg, describe_command_error(CommandError::TimedOut));
 }
 
 #[test]
 fn command_error_messages_are_nonempty() {
-    assert!(!describe_command_error(CommandError::Timeout).is_empty());
+    assert!(!describe_command_error(CommandError::TimedOut).is_empty());
     assert!(!describe_command_error(CommandError::SpawnFailed("x".into())).is_empty());
     assert!(
         !describe_command_error(CommandError::OutputTooLarge(Vec::new(), Vec::new())).is_empty()
