@@ -23,7 +23,8 @@
 //! person reads bounds what the rule allows.
 
 use super::review::{
-    ArgvRule, Change, Permission, PermissionItem, PrivatePlace, Severity, private_place,
+    ArgvRule, Change, CommandLimits, Permission, PermissionItem, PrivatePlace, Severity,
+    private_place,
 };
 use crate::paths::is_windows_drive_path;
 
@@ -217,6 +218,62 @@ fn plain(item: &PermissionItem, text: impl Into<String>) -> GroupEntry {
     }
 }
 
+/// `value` in the largest unit that divides it evenly, or in `bytes`.
+fn size_text(value: u64) -> String {
+    const KIB: u64 = 1024;
+    const MIB: u64 = 1024 * KIB;
+    const GIB: u64 = 1024 * MIB;
+    let (count, unit) = if value.is_multiple_of(GIB) {
+        (value / GIB, "GiB")
+    } else if value.is_multiple_of(MIB) {
+        (value / MIB, "MiB")
+    } else if value.is_multiple_of(KIB) {
+        (value / KIB, "KiB")
+    } else if value == 1 {
+        return "1 byte".to_owned();
+    } else {
+        (value, "bytes")
+    };
+    format!("{count} {unit}")
+}
+
+/// `ms` in whole minutes or whole seconds when it is a multiple of
+/// either, else in milliseconds.
+fn duration_text(ms: u64) -> String {
+    let (count, unit) = if ms.is_multiple_of(60_000) {
+        (ms / 60_000, "minute")
+    } else if ms.is_multiple_of(1_000) {
+        (ms / 1_000, "second")
+    } else {
+        return format!("{ms} ms");
+    };
+    let plural = if count == 1 { "" } else { "s" };
+    format!("{count} {unit}{plural}")
+}
+
+/// The one line naming the limits of a command rule that are tighter
+/// than the host's own, `None` when the rule limits nothing beyond them.
+fn limits_text(limits: &CommandLimits) -> Option<String> {
+    let mut parts = Vec::new();
+    if limits.timeout_ms < crate::caps::timeout_ceiling_ms(None) {
+        parts.push(duration_text(limits.timeout_ms));
+    }
+    if limits.output_bytes < crate::caps::output_ceiling_bytes(None) {
+        parts.push(format!(
+            "{} of output per stream",
+            size_text(limits.output_bytes)
+        ));
+    }
+    if let Some(stdin_bytes) = limits.stdin_bytes {
+        parts.push(format!("{} of input", size_text(stdin_bytes)));
+    }
+    let last = parts.pop()?;
+    if parts.is_empty() {
+        return Some(format!("limited to {last}"));
+    }
+    Some(format!("limited to {} and {last}", parts.join(", ")))
+}
+
 /// Where one grant belongs and how it reads.
 fn describe(item: &PermissionItem) -> Described<'_> {
     let (group, entry, path) = match &item.permission {
@@ -225,6 +282,7 @@ fn describe(item: &PermissionItem) -> Described<'_> {
             argv,
             cwd,
             env,
+            limits,
         } => {
             let detail = if argv.is_empty() {
                 "without arguments".to_string()
@@ -247,6 +305,12 @@ fn describe(item: &PermissionItem) -> Described<'_> {
                     } else {
                         Vec::new()
                     },
+                });
+            }
+            if let Some(text) = limits_text(limits) {
+                lines.push(EntryLine {
+                    text,
+                    tags: Vec::new(),
                 });
             }
             let entry = GroupEntry {
@@ -461,6 +525,7 @@ mod tests {
             argv,
             cwd: cwd.map(str::to_string),
             env,
+            limits: CommandLimits::of_rule(None, None, None),
         }
     }
 
@@ -821,6 +886,153 @@ mod tests {
                 "in ~/projects or a folder inside it",
                 "sets GIT_AUTHOR_NAME to text matching /[A-Za-z ]{1,64}/",
                 "sets LC_ALL to one of \"C\", \"en_US.UTF-8\"",
+            ]
+        );
+    }
+
+    /// The lines of a `git` rule with these `timeout-ms-max`,
+    /// `max-output-bytes` and `max-stdin-bytes` keys.
+    fn limit_lines(
+        timeout_ms_max: Option<u32>,
+        max_output_bytes: Option<u64>,
+        max_stdin_bytes: Option<u64>,
+    ) -> Vec<String> {
+        let permission = Permission::Command {
+            binary: "git".to_string(),
+            argv: vec![],
+            cwd: None,
+            env: vec![],
+            limits: CommandLimits::of_rule(timeout_ms_max, max_output_bytes, max_stdin_bytes),
+        };
+        let groups = group_permissions(&[warning(permission)], &[], Platform::MacOs);
+        groups[0].entries[0]
+            .lines
+            .iter()
+            .map(|line| line.text.clone())
+            .collect()
+    }
+
+    const KIB: u64 = 1024;
+    const MIB: u64 = 1024 * KIB;
+
+    #[test]
+    fn a_rule_without_bounds_gets_no_limits_line() {
+        assert!(limit_lines(None, None, None).is_empty());
+    }
+
+    #[test]
+    fn names_a_timeout_in_its_largest_whole_unit() {
+        for (timeout_ms, text) in [
+            (1, "limited to 1 ms"),
+            (999, "limited to 999 ms"),
+            (1_000, "limited to 1 second"),
+            (1_500, "limited to 1500 ms"),
+            (2_000, "limited to 2 seconds"),
+            (59_000, "limited to 59 seconds"),
+            (60_000, "limited to 1 minute"),
+            (61_000, "limited to 61 seconds"),
+            (90_000, "limited to 90 seconds"),
+            (120_000, "limited to 2 minutes"),
+            (1_799_000, "limited to 1799 seconds"),
+        ] {
+            assert_eq!(limit_lines(Some(timeout_ms), None, None), [text]);
+        }
+    }
+
+    #[test]
+    fn names_an_output_bound_in_its_largest_whole_unit_per_stream() {
+        for (bytes, text) in [
+            (1, "limited to 1 byte of output per stream"),
+            (1023, "limited to 1023 bytes of output per stream"),
+            (KIB, "limited to 1 KiB of output per stream"),
+            (1536, "limited to 1536 bytes of output per stream"),
+            (MIB, "limited to 1 MiB of output per stream"),
+            (32 * MIB, "limited to 32 MiB of output per stream"),
+        ] {
+            assert_eq!(limit_lines(None, Some(bytes), None), [text]);
+        }
+    }
+
+    #[test]
+    fn names_a_stdin_bound_as_input() {
+        assert_eq!(
+            limit_lines(None, None, Some(4 * KIB)),
+            ["limited to 4 KiB of input"]
+        );
+        assert_eq!(
+            limit_lines(None, None, Some(1)),
+            ["limited to 1 byte of input"]
+        );
+        assert_eq!(
+            limit_lines(None, None, Some(1024 * MIB)),
+            ["limited to 1 GiB of input"]
+        );
+    }
+
+    #[test]
+    fn joins_the_bounds_of_one_rule_in_one_line() {
+        assert_eq!(
+            limit_lines(Some(60_000), Some(MIB), Some(4 * KIB)),
+            ["limited to 1 minute, 1 MiB of output per stream and 4 KiB of input"]
+        );
+        assert_eq!(
+            limit_lines(Some(60_000), None, Some(4 * KIB)),
+            ["limited to 1 minute and 4 KiB of input"]
+        );
+        assert_eq!(
+            limit_lines(None, Some(MIB), Some(4 * KIB)),
+            ["limited to 1 MiB of output per stream and 4 KiB of input"]
+        );
+    }
+
+    /// A bound at or above the host's own maximum limits nothing the rule
+    /// would not be limited to anyway.
+    #[test]
+    fn leaves_out_a_bound_that_is_no_tighter_than_the_host_ceiling() {
+        assert!(limit_lines(Some(30 * 60 * 1000), Some(64 * MIB), None).is_empty());
+        assert!(limit_lines(Some(7_200_000), Some(1024 * MIB), None).is_empty());
+        assert_eq!(
+            limit_lines(Some(60_000), Some(64 * MIB), None),
+            ["limited to 1 minute"]
+        );
+        assert_eq!(
+            limit_lines(Some(30 * 60 * 1000), Some(MIB), None),
+            ["limited to 1 MiB of output per stream"]
+        );
+    }
+
+    #[test]
+    fn puts_the_limits_line_after_the_folder_and_the_variables() {
+        let permission = Permission::Command {
+            binary: "git".to_string(),
+            argv: vec![],
+            cwd: Some("${home}/projects".to_string()),
+            env: vec![EnvRule {
+                key: "LC_ALL".to_string(),
+                value: ArgvRule::Enum {
+                    values: vec!["C".to_string()],
+                },
+            }],
+            limits: CommandLimits::of_rule(Some(60_000), None, None),
+        };
+
+        let groups = group_permissions(&[warning(permission)], &[], Platform::MacOs);
+
+        assert_eq!(
+            groups[0].entries[0].lines,
+            vec![
+                EntryLine {
+                    text: "in ~/projects or a folder inside it".to_string(),
+                    tags: vec![],
+                },
+                EntryLine {
+                    text: "sets LC_ALL to one of \"C\"".to_string(),
+                    tags: vec![],
+                },
+                EntryLine {
+                    text: "limited to 1 minute".to_string(),
+                    tags: vec![],
+                },
             ]
         );
     }

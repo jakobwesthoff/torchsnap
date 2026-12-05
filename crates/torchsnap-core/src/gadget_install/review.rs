@@ -27,20 +27,21 @@ use crate::wasm::source::GadgetSource;
 // Permissions
 // =========================================================
 
-/// A single grant a gadget asks for. Two permissions are the same
-/// grant exactly when they compare equal, which is what change
-/// detection between versions relies on.
+/// A single grant a gadget asks for. Change detection between versions
+/// goes through `covers` and `same_grant`: equal grants are the same
+/// grant, and a bounded grant (a database, a command rule's limits) is
+/// already allowed when the installed bound is at least as large.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Permission {
     /// Run `binary` with arguments matching `argv`, in `cwd` (the
-    /// rule's root, unresolved) or a directory below it. The rule's
-    /// timeout, output and stdin limits are left out of the review.
+    /// rule's root, unresolved) or a directory below it, within `limits`.
     Command {
         binary: String,
         argv: Vec<ArgvRule>,
         cwd: Option<String>,
         env: Vec<EnvRule>,
+        limits: CommandLimits,
     },
     HttpOrigin {
         origin: String,
@@ -69,6 +70,49 @@ pub enum Permission {
     IconCache,
     PathResolver,
     InlineView,
+}
+
+/// What a call of a command rule can get at most: the rule's bounds cut
+/// to the host's own maximum, so a bound above the maximum reads as the
+/// maximum, as the host enforces it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandLimits {
+    /// The longest a command may run.
+    pub timeout_ms: u64,
+    /// The most output a command may keep per stream (stdout and stderr).
+    pub output_bytes: u64,
+    /// The most input a call may send, `None` when the rule sets no bound.
+    pub stdin_bytes: Option<u64>,
+}
+
+impl CommandLimits {
+    /// The limits of a rule with these `timeout-ms-max`,
+    /// `max-output-bytes` and `max-stdin-bytes` keys.
+    pub fn of_rule(
+        timeout_ms_max: Option<u32>,
+        max_output_bytes: Option<u64>,
+        max_stdin_bytes: Option<u64>,
+    ) -> Self {
+        Self {
+            timeout_ms: crate::caps::timeout_ceiling_ms(timeout_ms_max),
+            output_bytes: crate::caps::output_ceiling_bytes(max_output_bytes),
+            stdin_bytes: max_stdin_bytes,
+        }
+    }
+
+    /// Whether every limit is at most the one of `installed`, a missing
+    /// stdin bound being larger than any.
+    fn within(&self, installed: &CommandLimits) -> bool {
+        let stdin_within = match (self.stdin_bytes, installed.stdin_bytes) {
+            (_, None) => true,
+            (None, Some(_)) => false,
+            (Some(asked), Some(allowed)) => asked <= allowed,
+        };
+        self.timeout_ms <= installed.timeout_ms
+            && self.output_bytes <= installed.output_bytes
+            && stdin_within
+    }
 }
 
 /// An environment variable a command rule lets a call set, with the
@@ -181,6 +225,11 @@ fn declared_permissions(
                     value: ArgvRule::from(constraint),
                 })
                 .collect(),
+            limits: CommandLimits::of_rule(
+                rule.timeout_ms_max,
+                rule.max_output_bytes,
+                rule.max_stdin_bytes,
+            ),
         });
     }
     if let Some(http) = &declared.http {
@@ -349,8 +398,8 @@ pub fn permission_items(
 }
 
 /// Whether the installed grant `previous` already allows `incoming`, so
-/// the update asks for nothing new: an equal grant, or a database bound at
-/// least as large.
+/// the update asks for nothing new: an equal grant, a database bound at
+/// least as large, or the same command rule with no limit raised.
 fn covers(previous: &Permission, incoming: &Permission) -> bool {
     match (previous, incoming) {
         (
@@ -359,17 +408,48 @@ fn covers(previous: &Permission, incoming: &Permission) -> bool {
             },
             Permission::SqlStorage { max_bytes: asked },
         ) => asked <= installed,
+        (
+            Permission::Command {
+                limits: installed, ..
+            },
+            Permission::Command { limits: asked, .. },
+        ) => same_command_rule(previous, incoming) && asked.within(installed),
         _ => previous == incoming,
     }
 }
 
+/// Whether two command rules run the same program with the same
+/// arguments, folder and variables, whatever their limits.
+fn same_command_rule(previous: &Permission, incoming: &Permission) -> bool {
+    match (previous, incoming) {
+        (
+            Permission::Command {
+                binary,
+                argv,
+                cwd,
+                env,
+                ..
+            },
+            Permission::Command {
+                binary: other_binary,
+                argv: other_argv,
+                cwd: other_cwd,
+                env: other_env,
+                ..
+            },
+        ) => binary == other_binary && argv == other_argv && cwd == other_cwd && env == other_env,
+        _ => false,
+    }
+}
+
 /// Whether `previous` and `incoming` are the same grant, a database of any
-/// bound being one.
+/// bound being one and a command rule of any limits.
 fn same_grant(previous: &Permission, incoming: &Permission) -> bool {
     matches!(
         (previous, incoming),
         (Permission::SqlStorage { .. }, Permission::SqlStorage { .. })
-    ) || previous == incoming
+    ) || same_command_rule(previous, incoming)
+        || previous == incoming
 }
 
 /// The grants of one manifest's `[permissions]` table as items for the
@@ -602,6 +682,14 @@ mod tests {
         items.iter().map(|item| &item.permission).collect()
     }
 
+    const MINUTE_MS: u64 = 60 * 1000;
+    const MIB: u64 = 1024 * 1024;
+
+    /// The limits of a rule that sets no bound of its own.
+    fn no_bounds() -> CommandLimits {
+        CommandLimits::of_rule(None, None, None)
+    }
+
     const EVERYTHING: &str = r#"
         [storage.sql]
         migrations = ["migrations/001.sql"]
@@ -690,6 +778,11 @@ mod tests {
                     ],
                     cwd: None,
                     env: vec![],
+                    limits: CommandLimits {
+                        timeout_ms: 1000,
+                        output_bytes: 64 * MIB,
+                        stdin_bytes: None,
+                    },
                 },
                 &Permission::HttpOrigin {
                     origin: "https://api.example.com".to_string()
@@ -765,6 +858,7 @@ mod tests {
                 ],
                 cwd: None,
                 env: vec![],
+                limits: no_bounds(),
             }]
         );
     }
@@ -786,6 +880,7 @@ mod tests {
                 argv: vec![],
                 cwd: Some("${home}/projects".to_string()),
                 env: vec![],
+                limits: no_bounds(),
             }]
         );
     }
@@ -824,6 +919,7 @@ mod tests {
                         },
                     },
                 ],
+                limits: no_bounds(),
             }]
         );
     }
@@ -876,6 +972,7 @@ mod tests {
                     argv: vec![],
                     cwd: None,
                     env: vec![],
+                    limits: no_bounds(),
                 },
                 Severity::Warning,
             ),
@@ -1034,16 +1131,230 @@ mod tests {
         assert_eq!(removed.len(), 1);
     }
 
-    /// Per-rule timeout, output and stdin limits are parsed but not
-    /// enforced, so the review must not present them as guarantees.
-    #[test]
-    fn command_items_carry_no_per_rule_limits() {
-        let (items, _) = permission_items(&manifest("1.0.0", EVERYTHING), None);
-        let command = serde_json::to_value(&items[0]).expect("item serializes");
+    /// A manifest with one `git` rule carrying `bounds`, the lines of its
+    /// limit keys.
+    fn with_command_bounds(version: &str, bounds: &str) -> Manifest {
+        manifest(
+            version,
+            &format!("[[permissions.command]]\nbinary = \"git\"\n{bounds}\n"),
+        )
+    }
 
-        assert!(command.to_string().contains("mdfind"));
-        assert!(!command.to_string().contains("1000"));
-        assert!(!command.to_string().to_lowercase().contains("timeout"));
+    /// The limits of the one command rule of `manifest`.
+    fn command_limits_of(manifest: &Manifest) -> CommandLimits {
+        let (items, _) = permission_items(manifest, None);
+        let Permission::Command { limits, .. } = &items[0].permission else {
+            panic!("the first item is the command rule");
+        };
+        limits.clone()
+    }
+
+    #[test]
+    fn command_items_carry_the_enforced_limits() {
+        let (items, _) = permission_items(&manifest("1.0.0", EVERYTHING), None);
+        let Permission::Command { limits, .. } = &items[0].permission else {
+            panic!("the first item is the command rule");
+        };
+
+        assert_eq!(
+            *limits,
+            CommandLimits {
+                timeout_ms: 1000,
+                output_bytes: 64 * MIB,
+                stdin_bytes: None,
+            }
+        );
+    }
+
+    #[test]
+    fn a_rule_without_bounds_carries_the_host_ceilings() {
+        let limits = command_limits_of(&with_command_bounds("1.0.0", ""));
+
+        assert_eq!(
+            limits,
+            CommandLimits {
+                timeout_ms: 30 * MINUTE_MS,
+                output_bytes: 64 * MIB,
+                stdin_bytes: None,
+            }
+        );
+    }
+
+    #[test]
+    fn each_bound_of_a_rule_is_carried_on_its_own() {
+        let timeout = command_limits_of(&with_command_bounds("1.0.0", "timeout-ms-max = 5000"));
+        assert_eq!(timeout.timeout_ms, 5000);
+        assert_eq!(timeout.output_bytes, 64 * MIB);
+        assert_eq!(timeout.stdin_bytes, None);
+
+        let output = command_limits_of(&with_command_bounds("1.0.0", "max-output-bytes = 1024"));
+        assert_eq!(output.timeout_ms, 30 * MINUTE_MS);
+        assert_eq!(output.output_bytes, 1024);
+        assert_eq!(output.stdin_bytes, None);
+
+        let stdin = command_limits_of(&with_command_bounds("1.0.0", "max-stdin-bytes = 4096"));
+        assert_eq!(stdin.timeout_ms, 30 * MINUTE_MS);
+        assert_eq!(stdin.output_bytes, 64 * MIB);
+        assert_eq!(stdin.stdin_bytes, Some(4096));
+    }
+
+    #[test]
+    fn a_bound_above_the_host_maximum_is_carried_as_the_maximum() {
+        let limits = command_limits_of(&with_command_bounds(
+            "1.0.0",
+            "timeout-ms-max = 7200000\nmax-output-bytes = 1073741824",
+        ));
+
+        assert_eq!(limits.timeout_ms, 30 * MINUTE_MS);
+        assert_eq!(limits.output_bytes, 64 * MIB);
+    }
+
+    #[test]
+    fn the_limits_serialize_with_their_three_fields() {
+        let (items, _) = permission_items(
+            &with_command_bounds("1.0.0", "timeout-ms-max = 1000\nmax-stdin-bytes = 8"),
+            None,
+        );
+
+        let item = serde_json::to_value(&items[0]).expect("item serializes");
+
+        assert_eq!(
+            item["permission"]["limits"],
+            serde_json::json!({
+                "timeoutMs": 1000,
+                "outputBytes": 64 * MIB,
+                "stdinBytes": 8,
+            })
+        );
+    }
+
+    // =========================================================
+    // Command limits in a replace
+    // =========================================================
+
+    /// The change of the `git` rule when a version with `incoming` bounds
+    /// replaces one with `previous` bounds, and the number of removed
+    /// items.
+    fn limits_change(previous: &str, incoming: &str) -> (Change, usize) {
+        let (items, removed) = permission_items(
+            &with_command_bounds("2.0.0", incoming),
+            Some(&with_command_bounds("1.0.0", previous)),
+        );
+        (items[0].change, removed.len())
+    }
+
+    #[test]
+    fn a_raised_command_bound_asks_for_a_new_grant_without_removing_the_old_one() {
+        for (previous, incoming) in [
+            ("timeout-ms-max = 1000", "timeout-ms-max = 2000"),
+            ("max-output-bytes = 1024", "max-output-bytes = 2048"),
+            ("max-stdin-bytes = 1024", "max-stdin-bytes = 2048"),
+            ("timeout-ms-max = 1000", ""),
+            ("max-stdin-bytes = 1024", ""),
+            ("", ""),
+        ] {
+            let expected = if previous == incoming {
+                (Change::Unchanged, 0)
+            } else {
+                (Change::Added, 0)
+            };
+            assert_eq!(
+                limits_change(previous, incoming),
+                expected,
+                "{previous:?} -> {incoming:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_lowered_command_bound_asks_for_nothing_new() {
+        for (previous, incoming) in [
+            ("timeout-ms-max = 2000", "timeout-ms-max = 1000"),
+            ("max-output-bytes = 2048", "max-output-bytes = 1024"),
+            ("max-stdin-bytes = 2048", "max-stdin-bytes = 1024"),
+            ("", "max-stdin-bytes = 1024"),
+            ("", "timeout-ms-max = 1000"),
+        ] {
+            assert_eq!(
+                limits_change(previous, incoming),
+                (Change::Unchanged, 0),
+                "{previous:?} -> {incoming:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_bound_raised_and_another_lowered_asks_for_a_new_grant() {
+        assert_eq!(
+            limits_change(
+                "timeout-ms-max = 1000\nmax-output-bytes = 2048",
+                "timeout-ms-max = 2000\nmax-output-bytes = 1024",
+            ),
+            (Change::Added, 0)
+        );
+    }
+
+    #[test]
+    fn a_bound_raised_beyond_the_host_maximum_changes_nothing_the_host_enforces() {
+        assert_eq!(
+            limits_change("timeout-ms-max = 7200000", "timeout-ms-max = 10800000"),
+            (Change::Unchanged, 0)
+        );
+        assert_eq!(
+            limits_change("", "max-output-bytes = 1073741824"),
+            (Change::Unchanged, 0)
+        );
+    }
+
+    #[test]
+    fn a_stdin_bound_of_any_size_is_below_no_bound_at_all() {
+        assert_eq!(
+            limits_change("max-stdin-bytes = 9223372036854775807", ""),
+            (Change::Added, 0)
+        );
+    }
+
+    #[test]
+    fn a_changed_command_limit_leaves_the_other_rules_unchanged() {
+        let rules = |bound: &str| {
+            manifest(
+                if bound == "old" { "1.0.0" } else { "2.0.0" },
+                &format!(
+                    "[[permissions.command]]\nbinary = \"git\"\n{}\n\
+                     [[permissions.command]]\nbinary = \"ls\"\n",
+                    if bound == "old" {
+                        "timeout-ms-max = 1000"
+                    } else {
+                        "timeout-ms-max = 2000"
+                    }
+                ),
+            )
+        };
+
+        let (items, removed) = permission_items(&rules("new"), Some(&rules("old")));
+
+        assert_eq!(
+            items.iter().map(|item| item.change).collect::<Vec<_>>(),
+            [Change::Added, Change::Unchanged]
+        );
+        assert!(removed.is_empty());
+    }
+
+    #[test]
+    fn a_changed_argv_or_folder_still_lists_the_old_rule_as_removed() {
+        let previous = manifest(
+            "1.0.0",
+            "[[permissions.command]]\nbinary = \"git\"\ntimeout-ms-max = 1000\n",
+        );
+        let incoming = manifest(
+            "2.0.0",
+            "[[permissions.command]]\nbinary = \"git\"\ncwd = \"${home}\"\ntimeout-ms-max = 1000\n",
+        );
+
+        let (items, removed) = permission_items(&incoming, Some(&previous));
+
+        assert_eq!(items[0].change, Change::Added);
+        assert_eq!(removed.len(), 1);
     }
 
     // =========================================================
@@ -1171,7 +1482,12 @@ mod tests {
                             "binary": "git",
                             "argv": [{ "kind": "literal", "value": "log" }],
                             "cwd": "${home}/projects",
-                            "env": [{ "key": "GIT_AUTHOR_NAME", "value": { "kind": "anyString" } }]
+                            "env": [{ "key": "GIT_AUTHOR_NAME", "value": { "kind": "anyString" } }],
+                            "limits": {
+                                "timeoutMs": 1_800_000,
+                                "outputBytes": 64 * 1024 * 1024,
+                                "stdinBytes": null
+                            }
                         },
                         "severity": "warning",
                         "change": "added"
@@ -1182,7 +1498,12 @@ mod tests {
                             "binary": "osascript",
                             "argv": [],
                             "cwd": null,
-                            "env": []
+                            "env": [],
+                            "limits": {
+                                "timeoutMs": 1_800_000,
+                                "outputBytes": 64 * 1024 * 1024,
+                                "stdinBytes": null
+                            }
                         },
                         "severity": "warning",
                         "change": "added"
