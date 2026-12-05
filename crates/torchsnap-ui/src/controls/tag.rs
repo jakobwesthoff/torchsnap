@@ -5,7 +5,8 @@
 //! The `Tag`: a small outlined label, such as a permission.
 
 use gpui::{
-    App, ElementId, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window, div, px,
+    App, ElementId, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Text, Window,
+    div, px,
 };
 
 use super::badge::Tone;
@@ -36,10 +37,18 @@ impl Tag {
     }
 }
 
+impl Tag {
+    /// The text as a node of its own.
+    fn text_node(&self) -> Text {
+        a11y_text::text(&self.id, "text", self.text.clone())
+    }
+}
+
 impl RenderOnce for Tag {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
         let (text, _) = self.tone.colours(&palette);
+        let text_node = self.text_node();
         let outline = match self.tone {
             Tone::Neutral => palette.border,
             Tone::Accent | Tone::Error => text.opacity(0.4),
@@ -57,7 +66,7 @@ impl RenderOnce for Tag {
             .text_size(px(11.))
             .line_height(px(16.))
             .whitespace_nowrap()
-            .child(a11y_text::text(&self.id, "text", self.text))
+            .child(text_node)
     }
 }
 
@@ -82,10 +91,7 @@ mod tests {
     fn tags_with_different_ids_get_different_text_ids() {
         let a = Tag::new("tag-a", "Network");
         let b = Tag::new("tag-b", "Network");
-        let (a, b) = (
-            a11y_text::text(&a.id, "text", a.text.clone()),
-            a11y_text::text(&b.id, "text", b.text.clone()),
-        );
+        let (a, b) = (a.text_node(), b.text_node());
         assert_ne!(a.id(), b.id());
         assert_eq!(a.text().as_ref(), "Network");
     }

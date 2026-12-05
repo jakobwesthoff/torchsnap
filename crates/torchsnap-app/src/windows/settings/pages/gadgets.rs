@@ -672,6 +672,15 @@ mod tests {
     use torchsnap_platform::Platform as AppPlatform;
 
     use super::*;
+    use crate::app_state::{AppState, Models};
+    use crate::models::gadgets::MIN_RETRY_DISPLAY;
+    use crate::models::launcher_session::LauncherSession;
+    use crate::ports::PortError;
+    use crate::shell::registry;
+    use crate::shell::spec::OpenRequest;
+    use crate::test_support::gadgets::{FakeGadgets, gadgets_model, native};
+    use crate::test_support::install::{FakeInstall, install_model, pending_gadget, request};
+    use crate::test_support::settings::{FakeSettings, settings_model};
 
     #[test]
     fn row_texts_are_unique_across_rows_and_parts() {
@@ -690,16 +699,6 @@ mod tests {
             assert!(!ids[i + 1..].contains(id), "text {i} repeats an id");
         }
     }
-
-    use crate::app_state::{AppState, Models};
-    use crate::models::gadgets::MIN_RETRY_DISPLAY;
-    use crate::models::launcher_session::LauncherSession;
-    use crate::ports::PortError;
-    use crate::shell::registry;
-    use crate::shell::spec::OpenRequest;
-    use crate::test_support::gadgets::{FakeGadgets, gadgets_model, native};
-    use crate::test_support::install::{FakeInstall, install_model, pending_gadget, request};
-    use crate::test_support::settings::{FakeSettings, settings_model};
 
     // =========================================================
     // Row data

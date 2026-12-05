@@ -6,7 +6,7 @@
 
 use gpui::{
     App, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement, RenderOnce,
-    SharedString, Styled, Window, div, px,
+    SharedString, Styled, Text, Window, div, px,
 };
 
 use crate::a11y::{Accessible, Role};
@@ -68,6 +68,11 @@ impl Badge {
         self
     }
 
+    /// The text of an undescribed badge as a node of its own.
+    fn text_node(&self) -> Text {
+        a11y_text::text(&self.id, "text", self.text.clone())
+    }
+
     /// What a described badge tells assistive technology. An undescribed
     /// badge is a text node instead, see `render`.
     fn accessible(&self) -> Option<Accessible> {
@@ -80,6 +85,7 @@ impl RenderOnce for Badge {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let (text, tint) = self.tone.colours(&theme::palette(cx));
         let accessible = self.accessible();
+        let text_node = self.text_node();
         let badge = div()
             .h(px(Self::HEIGHT))
             .px(px(6.))
@@ -100,9 +106,7 @@ impl RenderOnce for Badge {
             Some(accessible) => accessible
                 .apply(badge.id(self.id).child(self.text))
                 .into_any_element(),
-            None => badge
-                .child(a11y_text::text(&self.id, "text", self.text))
-                .into_any_element(),
+            None => badge.child(text_node).into_any_element(),
         }
     }
 }
@@ -139,7 +143,7 @@ mod tests {
         let badge = Badge::new("badge-a", "Bundled");
         let other = Badge::new("badge-b", "Bundled");
         assert_ne!(badge.id, other.id);
-        let node = a11y_text::text(&badge.id, "text", badge.text.clone());
+        let node = badge.text_node();
         assert_eq!(
             node.id(),
             Some(&ElementId::from((ElementId::from("badge-a"), "text")))
