@@ -12,8 +12,14 @@
 //! - `TORCHSNAP_GPUI_QUERY=<text>`: type `<text>` after start.
 //! - `TORCHSNAP_REPO_ROOT`: the repository with the mascot export, by
 //!   default the checkout this binary was built from.
+//! - `TORCHSNAP_RESOURCE_DIR`: where bundled gadgets are read from (see
+//!   `core_setup.rs`).
+//! - `TORCHSNAP_GPUI_BACKEND=mock`: search the mock backend instead of
+//!   `torchsnap-core`, without control channel.
 
 mod backend;
+mod bridge;
+mod core_setup;
 mod hotkey;
 mod icons;
 mod launcher;
@@ -32,9 +38,10 @@ use std::sync::Arc;
 
 use gpui::{ActivationPolicy, App};
 
+use crate::backend::Backend;
 use crate::backend::mock::MockBackend;
 use crate::icons::HeroIconAssets;
-use crate::shell::{HideMode, Shell};
+use crate::shell::{HideMode, Shell, Shutdown};
 
 /// The launcher's text font. Its two static instances ship in
 /// `assets/fonts/`, made from the repository's `public/fonts/
@@ -93,17 +100,27 @@ fn main() {
             theme::set_appearance(cx.window_appearance(), cx);
             launcher::bind_keys(cx);
 
-            let backend = Arc::new(MockBackend::new(settings_path()));
-            let shortcut = backend::Backend::setting(backend.as_ref(), "globalShortcut")
-                .and_then(|value| value.as_str().map(str::to_owned))
-                .unwrap_or_else(|| hotkey::DEFAULT_SHORTCUT.to_owned());
+            let use_mock = std::env::var("TORCHSNAP_GPUI_BACKEND").as_deref() == Ok("mock");
+            let (backend, on_quit): (Arc<dyn Backend>, Option<Shutdown>) = if use_mock {
+                (Arc::new(MockBackend::new(settings_path())), None)
+            } else {
+                match core_setup::start(&repo_root(), cx) {
+                    Ok(core) => (core.backend, Some(core.shutdown)),
+                    Err(error) => {
+                        eprintln!("torchsnap-gpui: the core did not start: {error:#}");
+                        std::process::exit(1);
+                    }
+                }
+            };
             let hide_mode = HideMode::from_env();
-            cx.set_global(Shell::new(
-                backend,
+            let mut state = Shell::new(
+                backend.clone(),
                 Arc::new(HeroIconAssets::new(assets_dir.clone())),
                 repo_root(),
                 hide_mode,
-            ));
+            );
+            state.on_quit = on_quit;
+            cx.set_global(state);
             shell::prepare_next_mascot(cx);
 
             // The Tauri build creates its window at start; with `close`
@@ -112,8 +129,16 @@ fn main() {
                 shell::open_window(cx);
             }
 
-            if let Err(error) = hotkey::register(&shortcut, cx) {
-                eprintln!("torchsnap-gpui: {error}");
+            // With the core, the gadget host registers the launcher's
+            // shortcut along with the gadgets' (`bridge.rs`).
+            if use_mock {
+                let shortcut = backend
+                    .setting("globalShortcut")
+                    .and_then(|value| value.as_str().map(str::to_owned))
+                    .unwrap_or_else(|| hotkey::DEFAULT_SHORTCUT.to_owned());
+                if let Err(error) = hotkey::register(&shortcut, cx) {
+                    eprintln!("torchsnap-gpui: {error}");
+                }
             }
 
             if std::env::var_os("TORCHSNAP_GPUI_SHOW").is_some() {

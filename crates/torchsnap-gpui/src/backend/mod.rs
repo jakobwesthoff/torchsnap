@@ -10,6 +10,7 @@
 //! show (custom gadget views, settings windows) are folded into the ones it
 //! can.
 
+pub mod core;
 pub mod mock;
 
 use std::path::PathBuf;
@@ -131,6 +132,20 @@ pub enum PostAction {
 pub enum IconFormat {
     Png,
     Webp,
+    /// Website favicons are often ICO files.
+    Ico,
+}
+
+impl IconFormat {
+    /// The format a file extension names, if the launcher can decode it.
+    pub fn from_extension(extension: &str) -> Option<Self> {
+        match extension.to_ascii_lowercase().as_str() {
+            "png" => Some(Self::Png),
+            "webp" => Some(Self::Webp),
+            "ico" => Some(Self::Ico),
+            _ => None,
+        }
+    }
 }
 
 /// An encoded image as the backend stores it.

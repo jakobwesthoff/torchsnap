@@ -324,11 +324,7 @@ impl Backend for MockBackend {
         if path.extension().is_some_and(|ext| ext == "app") {
             return workspace_icon_png(path);
         }
-        let format = match path.extension()?.to_str()? {
-            "png" => IconFormat::Png,
-            "webp" => IconFormat::Webp,
-            _ => return None,
-        };
+        let format = IconFormat::from_extension(path.extension()?.to_str()?)?;
         Some(IconBytes {
             format,
             bytes: std::fs::read(path).ok()?,

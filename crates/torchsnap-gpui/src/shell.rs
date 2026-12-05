@@ -23,11 +23,18 @@ use gpui::{
     WindowHandle, WindowKind, WindowOptions, point, px, size,
 };
 
+use torchsnap_core::control::host::StatusReport;
+use torchsnap_core::control::snapshot::LauncherSnapshot;
+
 use crate::backend::Backend;
+use crate::bridge::{ControlReply, ControlRequest};
 use crate::icons::HeroIconAssets;
 use crate::launcher::{CARD_TOP_OFFSET, Launcher, WINDOW_WIDTH};
 use crate::mascot::{self, MascotCatalog, MascotMode, RecentCharacters};
 use crate::{native, placement, theme};
+
+/// Work to run once before the process quits.
+pub type Shutdown = Box<dyn FnOnce()>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HideMode {
@@ -62,6 +69,10 @@ pub struct Shell {
     mascots: Option<Arc<MascotCatalog>>,
     recent_mascots: RecentCharacters,
     pub mascot: Option<PreparedMascot>,
+    /// A control-channel query that arrived while no window existed.
+    pending_query: Option<String>,
+    /// Runs once before the process quits (the host's gadget shutdown).
+    pub on_quit: Option<Shutdown>,
 }
 
 impl Global for Shell {}
@@ -90,6 +101,8 @@ impl Shell {
             mascots,
             recent_mascots: RecentCharacters::default(),
             mascot: None,
+            pending_query: None,
+            on_quit: None,
         }
     }
 }
@@ -161,7 +174,11 @@ pub fn show(cx: &mut App) {
         return;
     }
     let handle = launcher_window(cx).unwrap_or_else(|| open_window(cx));
+    let pending_query = cx.global_mut::<Shell>().pending_query.take();
     let shown = handle.update(cx, |launcher, window, cx| {
+        if let Some(query) = pending_query {
+            launcher.set_query(&query, window, cx);
+        }
         theme::set_appearance(window.appearance(), cx);
         launcher.prepare_show(window, cx);
         let Some(ns_window) = native::ns_window(window) else {
@@ -187,18 +204,21 @@ pub fn show(cx: &mut App) {
     }
 }
 
-/// Hides the launcher and resets it for the next show: empty query, first
-/// row, no error. Draws the next mascot.
-pub fn dismiss(cx: &mut App) {
-    if !is_visible(cx) {
-        return;
-    }
+/// Takes the window off screen: ordered out, or removed with `close`
+/// hiding. Returns whether it was visible.
+fn hide_window(reset: bool, cx: &mut App) -> bool {
+    let was_visible = is_visible(cx);
     cx.global_mut::<Shell>().visible = false;
     let hide_mode = shell(cx).hide_mode;
-    if let Some(handle) = launcher_window(cx) {
-        handle
-            .update(cx, |launcher, window, cx| {
+    let Some(handle) = launcher_window(cx) else {
+        return was_visible;
+    };
+    handle
+        .update(cx, |launcher, window, cx| {
+            if reset {
                 launcher.reset(window, cx);
+            }
+            if was_visible {
                 match hide_mode {
                     HideMode::OrderOut => {
                         if let Some(ns_window) = native::ns_window(window) {
@@ -207,13 +227,114 @@ pub fn dismiss(cx: &mut App) {
                     }
                     HideMode::Close => window.remove_window(),
                 }
+            }
+        })
+        .ok();
+    if was_visible && hide_mode == HideMode::Close {
+        cx.global_mut::<Shell>().window = None;
+    }
+    was_visible
+}
+
+/// Hides the launcher and resets it for the next show: empty query, first
+/// row, no error. A hidden launcher is reset too, as the control
+/// channel's `dismiss` expects. Draws the next mascot after a hide.
+pub fn dismiss(cx: &mut App) {
+    cx.global_mut::<Shell>().pending_query = None;
+    if hide_window(true, cx) {
+        prepare_next_mascot(cx);
+    }
+}
+
+/// Hides without resetting (control channel `hide`).
+pub fn hide(cx: &mut App) {
+    hide_window(false, cx);
+}
+
+/// Ends the process after the host shut its gadgets down.
+pub fn quit(cx: &mut App) {
+    if let Some(on_quit) = cx.global_mut::<Shell>().on_quit.take() {
+        on_quit();
+    }
+    cx.quit();
+}
+
+// =========================================================
+// Control channel
+// =========================================================
+
+/// Answers one control request on the main thread.
+pub fn control(request: ControlRequest, cx: &mut App) -> ControlReply {
+    match request {
+        ControlRequest::Status => {
+            let focused = launcher_window(cx)
+                .and_then(|handle| {
+                    handle
+                        .update(cx, |_, window, _| window.is_window_active())
+                        .ok()
+                })
+                .unwrap_or(false);
+            ControlReply::Status(StatusReport {
+                visible: is_visible(cx),
+                focused: is_visible(cx) && focused,
+                ready: true,
+                target_monitor: None,
             })
-            .ok();
-        if hide_mode == HideMode::Close {
-            cx.global_mut::<Shell>().window = None;
+        }
+        ControlRequest::Show => {
+            show(cx);
+            ControlReply::Done
+        }
+        ControlRequest::Hide => {
+            hide(cx);
+            ControlReply::Done
+        }
+        ControlRequest::Toggle => {
+            toggle(cx);
+            ControlReply::Done
+        }
+        ControlRequest::Dismiss => {
+            dismiss(cx);
+            ControlReply::Done
+        }
+        ControlRequest::SetQuery(text) => {
+            // Without a window (`close` hiding) the query waits for the
+            // next show, as it would in the Tauri build's hidden page.
+            match launcher_window(cx) {
+                Some(handle) => {
+                    handle
+                        .update(cx, |launcher, window, cx| {
+                            launcher.set_query(&text, window, cx)
+                        })
+                        .ok();
+                }
+                None => cx.global_mut::<Shell>().pending_query = Some(text),
+            }
+            ControlReply::Done
+        }
+        ControlRequest::Snapshot => {
+            let visible = is_visible(cx);
+            let snapshot = launcher_window(cx).and_then(|handle| {
+                handle
+                    .update(cx, |launcher, window, cx| {
+                        launcher.snapshot(visible, window, cx)
+                    })
+                    .ok()
+            });
+            let pending = shell(cx).pending_query.clone().unwrap_or_default();
+            ControlReply::Snapshot(snapshot.unwrap_or_else(|| LauncherSnapshot {
+                query: pending,
+                searching: false,
+                results: Vec::new(),
+                selected_index: None,
+                inline_view: None,
+                inline_view_selected: false,
+                gadget_view: None,
+                content_visible: false,
+                input_focused: false,
+            }))
         }
     }
-    prepare_next_mascot(cx);
 }
 
 // =========================================================

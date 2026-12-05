@@ -37,6 +37,7 @@ pub fn decode_icon(icon: &IconBytes, pixel_size: u32) -> Option<RenderImage> {
     let format = match icon.format {
         IconFormat::Png => image::ImageFormat::Png,
         IconFormat::Webp => image::ImageFormat::WebP,
+        IconFormat::Ico => image::ImageFormat::Ico,
     };
     let decoded = image::load_from_memory_with_format(&icon.bytes, format).ok()?;
     let rgba = if decoded.width() == pixel_size && decoded.height() == pixel_size {

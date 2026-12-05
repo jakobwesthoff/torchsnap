@@ -20,6 +20,8 @@ use gpui::{
     svg,
 };
 
+use torchsnap_core::control::snapshot::{LauncherSnapshot, SnapshotEntry};
+
 use crate::backend::{
     ActionSlot, EntryIcon, PostAction, SearchHandle, SearchMessage, SourcedEntry,
 };
@@ -136,6 +138,9 @@ pub struct Launcher {
     icons: IconCache,
     /// Last height asked of the window, to resize only on change.
     requested_height: Option<f32>,
+    /// A frame was rendered since the last show. The control channel's
+    /// `contentVisible` waits for it.
+    rendered_since_show: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -189,6 +194,7 @@ impl Launcher {
             action_error: None,
             icons: IconCache::new(ICON_CACHE_CAPACITY),
             requested_height: None,
+            rendered_since_show: false,
             _subscriptions: vec![input_changed, activation, appearance, keystrokes],
         }
     }
@@ -197,6 +203,7 @@ impl Launcher {
 
     /// Runs before the window is ordered front: focus the input.
     pub fn prepare_show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.rendered_since_show = false;
         window.focus(&self.input.focus_handle(cx), cx);
         cx.notify();
     }
@@ -214,6 +221,37 @@ impl Launcher {
     pub fn set_query(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.input
             .update(cx, |input, cx| input.set_text(text, window, cx));
+    }
+
+    /// The control channel's view of the launcher, in the Tauri
+    /// frontend's terms (`src/launcher/snapshot.ts`). Gadget views do not
+    /// exist here, so their fields stay empty.
+    pub fn snapshot(&self, visible: bool, window: &Window, cx: &App) -> LauncherSnapshot {
+        let results: Vec<SnapshotEntry> = self
+            .results
+            .entries()
+            .iter()
+            .map(|entry| SnapshotEntry {
+                source: entry.source.clone(),
+                id: entry.id.clone(),
+                title: entry.title.clone(),
+                subtitle: entry.subtitle.clone(),
+            })
+            .collect();
+        let selected = self.list.selected();
+        LauncherSnapshot {
+            query: self.input.read(cx).text().to_string(),
+            searching: self.searching,
+            selected_index: (selected < results.len()).then_some(selected),
+            results,
+            inline_view: None,
+            inline_view_selected: false,
+            gadget_view: None,
+            content_visible: visible && self.rendered_since_show,
+            input_focused: visible
+                && window.is_window_active()
+                && self.input.focus_handle(cx).is_focused(window),
+        }
     }
 
     // ---- search ----
@@ -411,6 +449,9 @@ impl Launcher {
 impl Render for Launcher {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = theme::palette(cx);
+        if shell::is_visible(cx) {
+            self.rendered_since_show = true;
+        }
 
         let height = self.window_height(cx);
         if self.requested_height != Some(height) {
