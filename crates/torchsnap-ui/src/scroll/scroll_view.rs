@@ -4,8 +4,7 @@
 
 //! A scrolling `div` with a tracked handle and the scrollbar.
 
-use std::sync::Arc;
-
+use super::child_id;
 use super::scrollbar::Scrollbar;
 use gpui::{
     AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement, Refineable,
@@ -51,10 +50,6 @@ impl ParentElement for ScrollView {
     fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
         self.children.extend(elements);
     }
-}
-
-fn child_id(id: &ElementId, name: &'static str) -> ElementId {
-    ElementId::NamedChild(Arc::new(id.clone()), name.into())
 }
 
 impl RenderOnce for ScrollView {
