@@ -902,6 +902,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A view's footer line that the launcher held back, since a view gets
+  one line per 2 seconds, is no longer dropped without a trace: the
+  gadget's console gets a warning with its text, at most one per 2
+  seconds.
 - A command rule's `timeout-ms-max`, `max-output-bytes` and
   `max-stdin-bytes` apply: they cut a gadget's timeout and output cap,
   and a call with more stdin is refused. Before, only the host's own

@@ -244,6 +244,8 @@ struct State<T: LaneTarget> {
     release_armed: bool,
     /// Messages wait for the running view call to end.
     release_after_call: bool,
+    /// The footer lines of the sessions held back and reported.
+    held_lines: sessions::HeldLines,
 }
 
 /// A caller that waits for its job.
@@ -316,6 +318,7 @@ impl<T: LaneTarget> GadgetLane<T> {
                         ui_call_ended: None,
                         release_armed: false,
                         release_after_call: false,
+                        held_lines: sessions::HeldLines::default(),
                     }),
                     changed: Condvar::new(),
                 }
@@ -959,9 +962,13 @@ impl<T: LaneTarget> Shared<T> {
             state.push_wake();
         }
         let gadget_effects = std::mem::take(&mut finished.gadget_effects);
-        let warnings = std::mem::take(&mut finished.warnings);
+        let mut warnings = std::mem::take(&mut finished.warnings);
         if let Some((sink, mut message)) = finished.message {
-            sessions::limit_lines(&self.notes, &mut message);
+            if let Some(held) =
+                sessions::limit_lines(&self.notes, &mut state.held_lines, now, &mut message)
+            {
+                warnings.push(held);
+            }
             crate::best_effort::discard(
                 sink.send(message),
                 "the launcher may have dropped its receiver",
@@ -2832,6 +2839,38 @@ mod tests {
         assert_eq!(
             warns,
             ["Dropped the dismiss effect of a view's rebuild: it has no meaning there"]
+        );
+    }
+
+    /// A view that sends a second footer line inside the note window has
+    /// it held back, and the console says so.
+    #[test]
+    fn a_held_back_footer_line_of_a_view_is_recorded() {
+        use torchsnap_gadget_ui::Effect;
+        let rig = rig();
+        rig.fake.answer_sessions_with(SessionOutcome {
+            reply: Ok(SessionReply {
+                tree: TreeReply::Same,
+                effects: vec![
+                    Effect::ShowMessage("saved".into()),
+                    Effect::ShowMessage("and again".into()),
+                ],
+                subscriptions: Vec::new(),
+                ..SessionReply::default()
+            }),
+            wake_gadget: false,
+        });
+        let (sink, _messages) = tokio::sync::mpsc::unbounded_channel();
+        let mut open = request("list");
+        open.rebuild = true;
+
+        ViewSessions::open(&*rig.lane, open, sink).expect("opens");
+        assert!(rig.lane.wait_idle(WAIT));
+
+        let warns = rig.fake.warns.lock().unwrap().clone();
+        assert!(
+            warns.contains(&"Held back a view's footer line (one per 2 s): and again".to_owned()),
+            "{warns:?}"
         );
     }
 

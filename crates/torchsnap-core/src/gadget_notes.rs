@@ -36,7 +36,7 @@ pub(crate) struct Note {
 }
 
 /// One cleaned line, cut with an ellipsis when it is too long.
-fn line(text: &str) -> String {
+pub(crate) fn line(text: &str) -> String {
     let cleaned = clean_text(text);
     let mut graphemes = cleaned.graphemes(true);
     let kept: Vec<&str> = graphemes.by_ref().take(MAX_NOTE_GRAPHEMES).collect();

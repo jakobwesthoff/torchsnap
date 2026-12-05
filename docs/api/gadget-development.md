@@ -1241,6 +1241,12 @@ An effect that its entry point does not honour is dropped
 with one warn record per kind (`gadget.effect`) naming the effect and
 the entry point.
 
+A view gets at most one footer line per 2 seconds, its failures
+included, so a view that sets a line on every keystroke does not make
+the footer flicker. A `show-message` held back that way writes a warning
+(`gadget.lane`) with its text, at most one per 2 seconds; the next one
+says how many more were held back meanwhile.
+
 `refresh_search`, `report_problem` and `clear_problem` are described
 under [Work that takes time](#work-that-takes-time), the settings page
 action under [Settings page](#settings-page).

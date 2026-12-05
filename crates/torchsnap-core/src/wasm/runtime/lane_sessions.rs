@@ -17,6 +17,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
+use std::time::Instant;
 
 use torchsnap_gadget_ui::Effect;
 use torchsnap_gadget_ui::Slot as ActionSlot;
@@ -25,7 +26,7 @@ use torchsnap_gadget_ui::link::ValidLink;
 use torchsnap_gadget_ui::ui::ValidView;
 
 use crate::commands::types::EntryIcon;
-use crate::gadget_notes::GadgetNotes;
+use crate::gadget_notes::{GadgetNotes, NOTE_WINDOW};
 
 use super::Timers;
 use crate::gadgets::UserStamp;
@@ -1091,7 +1092,18 @@ fn subscribe(
 /// note window, so a view that fails or talks on every keystroke does not
 /// make the launcher's footer flicker; the lines it lets through are
 /// cleaned and cut like any gadget text.
-pub(super) fn limit_lines(notes: &GadgetNotes, message: &mut ViewMessage) {
+///
+/// A `show-message` it holds back is reported: the returned record text,
+/// at most one per session per note window, so a view that sets a line on
+/// every keystroke is named once per window and not once per key. The lines
+/// held after a record are counted into the next one. A held-back failure
+/// line is not reported here, since the failed call wrote its own record.
+pub(super) fn limit_lines(
+    notes: &GadgetNotes,
+    held: &mut HeldLines,
+    now: Instant,
+    message: &mut ViewMessage,
+) -> Option<String> {
     let ViewMessage::Update {
         session,
         failed,
@@ -1099,22 +1111,81 @@ pub(super) fn limit_lines(notes: &GadgetNotes, message: &mut ViewMessage) {
         ..
     } = message
     else {
-        return;
+        return None;
     };
     let key = format!("session {}", session.0);
     if let Some(text) = failed.take() {
         *failed = notes.note(&key, &text).map(|note| note.text);
     }
+    let mut record = None;
+    let mut held_now = Vec::new();
     effects.retain_mut(|effect| match effect {
         Effect::ShowMessage(text) => match notes.note(&key, text) {
             Some(note) => {
                 *text = note.text;
                 true
             }
-            None => false,
+            None => {
+                held_now.push(std::mem::take(text));
+                false
+            }
         },
         _ => true,
     });
+    for text in held_now {
+        if let Some(line) = held.hold(*session, now, &text) {
+            record = Some(line);
+        }
+    }
+    record
+}
+
+/// What each session's held-back footer lines were last reported as.
+#[derive(Default)]
+pub(super) struct HeldLines {
+    sessions: HashMap<SessionId, HeldSince>,
+}
+
+struct HeldSince {
+    /// When the last record about the session's held lines was written.
+    recorded_at: Instant,
+    /// The lines held since then, not named in a record yet.
+    unrecorded: usize,
+}
+
+impl HeldLines {
+    /// Notes one held-back line of `session`; the record text when it is
+    /// the first of a window.
+    fn hold(&mut self, session: SessionId, now: Instant, text: &str) -> Option<String> {
+        // A session that held nothing for a window has nothing to count.
+        self.sessions.retain(|_, since| {
+            since.unrecorded > 0 || now.saturating_duration_since(since.recorded_at) < NOTE_WINDOW
+        });
+        if let Some(since) = self.sessions.get_mut(&session)
+            && now.saturating_duration_since(since.recorded_at) < NOTE_WINDOW
+        {
+            since.unrecorded += 1;
+            return None;
+        }
+        let earlier = self
+            .sessions
+            .insert(
+                session,
+                HeldSince {
+                    recorded_at: now,
+                    unrecorded: 0,
+                },
+            )
+            .map_or(0, |since| since.unrecorded);
+        let line = crate::gadget_notes::line(text);
+        Some(match earlier {
+            0 => format!("Held back a view's footer line (one per 2 s): {line}"),
+            more => format!(
+                "Held back a view's footer line (one per 2 s): {line}; \
+                 {more} more held back since the last record"
+            ),
+        })
+    }
 }
 
 /// Whether the tree answered the window its call carried with every item
@@ -1246,6 +1317,7 @@ pub(super) struct Judged {
 mod tests {
     use super::*;
     use crate::views::SessionReply;
+    use crate::wasm::runtime::clock::Clock as _;
 
     fn quiet() -> ViewSink {
         tokio::sync::mpsc::unbounded_channel().0
@@ -1825,7 +1897,7 @@ mod tests {
             GadgetNotes::new(Arc::clone(&clock) as Arc<dyn crate::wasm::runtime::clock::Clock>);
 
         let mut first = update_saying(1, None, &["saved", "and again"]);
-        limit_lines(&notes, &mut first);
+        limit_lines(&notes, &mut HeldLines::default(), clock.now(), &mut first);
         assert_eq!(
             lines(&first),
             (None, vec!["saved".to_owned()], 2),
@@ -1833,11 +1905,11 @@ mod tests {
         );
 
         let mut failed = update_saying(1, Some("no disk"), &[]);
-        limit_lines(&notes, &mut failed);
+        limit_lines(&notes, &mut HeldLines::default(), clock.now(), &mut failed);
         assert_eq!(lines(&failed), (None, Vec::new(), 1), "held back");
 
         let mut other = update_saying(2, Some("no disk"), &[]);
-        limit_lines(&notes, &mut other);
+        limit_lines(&notes, &mut HeldLines::default(), clock.now(), &mut other);
         assert_eq!(
             lines(&other).0.as_deref(),
             Some("no disk"),
@@ -1846,12 +1918,56 @@ mod tests {
 
         clock.advance(crate::gadget_notes::NOTE_WINDOW);
         let mut later = update_saying(1, Some("no disk"), &["later"]);
-        limit_lines(&notes, &mut later);
+        limit_lines(&notes, &mut HeldLines::default(), clock.now(), &mut later);
         assert_eq!(
             lines(&later),
             (Some("no disk".to_owned()), Vec::new(), 1),
             "the failure takes the new window first"
         );
+    }
+
+    /// A view that talks on every keystroke gets one record per window,
+    /// not one per held line; the lines held after it are counted into the
+    /// next record.
+    #[test]
+    fn held_back_lines_are_recorded_once_per_window() {
+        let clock = crate::wasm::runtime::clock::FakeClock::new();
+        let notes =
+            GadgetNotes::new(Arc::clone(&clock) as Arc<dyn crate::wasm::runtime::clock::Clock>);
+        let mut held = HeldLines::default();
+
+        let mut first = update_saying(1, None, &["one", "two", "three"]);
+        let recorded = limit_lines(&notes, &mut held, clock.now(), &mut first);
+        assert_eq!(
+            recorded.as_deref(),
+            Some("Held back a view's footer line (one per 2 s): two")
+        );
+
+        clock.advance(crate::gadget_notes::NOTE_WINDOW);
+        let mut later = update_saying(1, None, &["four", "five"]);
+        let recorded = limit_lines(&notes, &mut held, clock.now(), &mut later);
+        assert_eq!(
+            recorded.as_deref(),
+            Some(
+                "Held back a view's footer line (one per 2 s): five; \
+                 1 more held back since the last record"
+            )
+        );
+    }
+
+    #[test]
+    fn a_held_back_failure_line_writes_no_record() {
+        let clock = crate::wasm::runtime::clock::FakeClock::new();
+        let notes =
+            GadgetNotes::new(Arc::clone(&clock) as Arc<dyn crate::wasm::runtime::clock::Clock>);
+        let mut held = HeldLines::default();
+        let mut shown = update_saying(1, None, &["saved"]);
+        limit_lines(&notes, &mut held, clock.now(), &mut shown);
+
+        let mut failed = update_saying(1, Some("no disk"), &[]);
+        let recorded = limit_lines(&notes, &mut held, clock.now(), &mut failed);
+
+        assert_eq!(recorded, None, "the failed call wrote its own record");
     }
 
     // ----- the collection window ------------------------------------------
@@ -2001,14 +2117,24 @@ mod tests {
     fn a_lines_text_is_cleaned_and_other_messages_pass_untouched() {
         let notes = GadgetNotes::new(crate::wasm::runtime::clock::FakeClock::new());
         let mut message = update_saying(1, None, &["two\u{202e}words"]);
-        limit_lines(&notes, &mut message);
+        limit_lines(
+            &notes,
+            &mut HeldLines::default(),
+            std::time::Instant::now(),
+            &mut message,
+        );
         assert_eq!(lines(&message).1, ["twowords"], "the bidi control goes");
 
         let mut ended = ViewMessage::Ended {
             session: SessionId(1),
             reason: EndReason::Failed,
         };
-        limit_lines(&notes, &mut ended);
+        limit_lines(
+            &notes,
+            &mut HeldLines::default(),
+            std::time::Instant::now(),
+            &mut ended,
+        );
         assert!(matches!(ended, ViewMessage::Ended { .. }));
     }
 
