@@ -13,7 +13,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use torchsnap_core::commands::types::{self as core_types, Effect, ResultSource, Slot};
+use torchsnap_core::commands::types::{self as core_types, Effect, EntryIcon, ResultSource};
 use torchsnap_core::error::SharedError;
 use torchsnap_core::gadget_host::GadgetHost;
 use torchsnap_core::gadget_source::source_registry::GadgetSourceRegistry;
@@ -29,9 +29,9 @@ use torchsnap_core::{image_pool, runtime};
 use torchsnap_core::views::{self as core_views, OpenRefused, SessionId, UiEvent};
 
 use crate::ports::launcher::{
-    Action, ActionSlot, EntryIcon, IconBytes, InlineView, LauncherPort, OpenViewRequest,
-    PostAction, Route, SearchHandle, SearchMessage, SearchSink, SourcedEntry, ViewAsk, ViewEnd,
-    ViewEntry, ViewInput, ViewMessage, ViewRefused, ViewSession, ViewSink, ViewTree, ViewWindow,
+    Action, ActionSlot, IconBytes, InlineView, LauncherPort, OpenViewRequest, PostAction, Route,
+    SearchHandle, SearchMessage, SearchSink, SourcedEntry, ViewAsk, ViewInput, ViewMessage,
+    ViewSession, ViewSink, ViewTree, ViewWindow,
 };
 use crate::shared::gadget_icon;
 
@@ -106,13 +106,7 @@ impl LauncherPort for CoreLauncher {
     ) -> Result<PostAction, SharedError> {
         let effects = self
             .host
-            .execute(
-                source,
-                entry_id,
-                core_slot(slot),
-                Some(stamp),
-                self.services.as_ref(),
-            )
+            .execute(source, entry_id, slot, Some(stamp), self.services.as_ref())
             .map_err(SharedError::from)?;
         convert_effects(&effects).map_err(SharedError::msg)
     }
@@ -131,7 +125,7 @@ impl LauncherPort for CoreLauncher {
                 owner,
                 key,
                 serial,
-                core_slot(slot),
+                slot,
                 Some(stamp),
                 self.services.as_ref(),
             )
@@ -144,7 +138,7 @@ impl LauncherPort for CoreLauncher {
     }
 
     fn is_host_icon(&self, icon: &EntryIcon) -> bool {
-        matches!(icon, EntryIcon::AssetIcon(path) if is_below(path, self.icon_cache.root()))
+        matches!(icon, EntryIcon::AssetIcon(path) if is_below(Path::new(path), self.icon_cache.root()))
     }
 
     fn decode_source(&self, owner: &str, icon: &EntryIcon) -> image_pool::DecodeSource {
@@ -153,21 +147,7 @@ impl LauncherPort for CoreLauncher {
     }
 
     fn route(&self, query: &str) -> Route {
-        match self.host.route(query) {
-            torchsnap_core::gadget_host::Route::Plain => Route::Plain,
-            torchsnap_core::gadget_host::Route::Search { gadget, prefix } => {
-                Route::Search { gadget, prefix }
-            }
-            torchsnap_core::gadget_host::Route::View {
-                gadget,
-                view,
-                prefix,
-            } => Route::View {
-                gadget,
-                view,
-                prefix,
-            },
-        }
+        self.host.route(query)
     }
 
     fn view_prefix(&self, gadget: &str, view: &str) -> Option<String> {
@@ -178,13 +158,12 @@ impl LauncherPort for CoreLauncher {
         &self,
         request: OpenViewRequest,
         sink: ViewSink,
-    ) -> Result<ViewSession, ViewRefused> {
+    ) -> Result<ViewSession, OpenRefused> {
         let (core_sink, messages) = tokio::sync::mpsc::unbounded_channel();
         let gadget = request.gadget.clone();
         let id = self
             .host
-            .open_view(&gadget, core_open(request), core_sink)
-            .map_err(convert_refused)?;
+            .open_view(&gadget, core_open(request), core_sink)?;
         forward_view_messages(messages, sink);
         Ok(ViewSession { gadget, id: id.0 })
     }
@@ -216,7 +195,7 @@ impl LauncherPort for CoreLauncher {
             SessionId(session.id),
             version,
             path,
-            core_slot(slot),
+            slot,
             activation.stamp(),
         )
     }
@@ -267,7 +246,6 @@ fn favicon_source(icon: &EntryIcon, favicons: &FaviconStore) -> Option<image_poo
     let EntryIcon::AssetIcon(path) = icon else {
         return None;
     };
-    let path = path.to_str()?;
     let stored = path.strip_prefix(HOST_FAVICON_SCHEME)?;
     let website = parse_host_favicon_url(path).and_then(|(key, _)| favicons.website_of(key));
     Some(website.unwrap_or_else(|| image_pool::DecodeSource::Website(stored.to_owned())))
@@ -305,7 +283,6 @@ fn icon_bytes_of(
     let bytes = match icon {
         EntryIcon::DataUrl(url) => gadget_icon::data_url_bytes(url),
         EntryIcon::AssetIcon(path) => {
-            let path = path.to_str()?;
             if path.starts_with(HOST_FAVICON_SCHEME) {
                 read_limited(&resolve_favicon(favicons, path)?)
             } else if let Some(rest) = path.strip_prefix(GADGET_ASSET_SCHEME) {
@@ -316,7 +293,7 @@ fn icon_bytes_of(
                 read_limited(path)
             }
         }
-        EntryIcon::HeroIcon(_) | EntryIcon::Emoji(_) => None,
+        EntryIcon::HeroIcon(_) | EntryIcon::Emoji(_) | EntryIcon::AppIcon(_) => None,
     }?;
     gadget_icon::checked_icon(&bytes)
 }
@@ -368,28 +345,6 @@ fn gadget_asset_bytes(registry: &GadgetSourceRegistry, rest: &str) -> Option<Vec
 // =========================================================
 // Conversion from the core's types
 // =========================================================
-
-fn core_slot(slot: ActionSlot) -> Slot {
-    match slot {
-        ActionSlot::Primary => Slot::Primary,
-        ActionSlot::Secondary => Slot::Secondary,
-        ActionSlot::Copy => Slot::Copy,
-        ActionSlot::Reveal => Slot::Reveal,
-        ActionSlot::Delete => Slot::Delete,
-        ActionSlot::OpenSettings => Slot::OpenSettings,
-    }
-}
-
-fn ui_slot(slot: Slot) -> ActionSlot {
-    match slot {
-        Slot::Primary => ActionSlot::Primary,
-        Slot::Secondary => ActionSlot::Secondary,
-        Slot::Copy => ActionSlot::Copy,
-        Slot::Reveal => ActionSlot::Reveal,
-        Slot::Delete => ActionSlot::Delete,
-        Slot::OpenSettings => ActionSlot::OpenSettings,
-    }
-}
 
 /// Fold the effects the host leaves for the launcher into the one answer
 /// it acts on. Quit and the settings windows already ran through the
@@ -483,16 +438,12 @@ fn convert_inline(view: core_types::InlineView) -> InlineView {
     let offer = Arc::unwrap_or_clone(view.offer);
     // The validator counts highlight offsets in UTF-16 units; the
     // launcher highlights by char index, as it does for rows.
-    let content =
-        offer
-            .content
-            .map_icons(&mut convert_icon)
-            .map_highlights(&mut |text, offsets| {
-                utf16_to_char_indices(text, &offsets)
-                    .into_iter()
-                    .map(|index| u32::try_from(index).unwrap_or(u32::MAX))
-                    .collect()
-            });
+    let content = offer.content.map_highlights(&mut |text, offsets| {
+        utf16_to_char_indices(text, &offsets)
+            .into_iter()
+            .map(|index| u32::try_from(index).unwrap_or(u32::MAX))
+            .collect()
+    });
     InlineView {
         owner: offer.owner,
         key: offer.key,
@@ -519,7 +470,7 @@ fn convert_actions(actions: &core_types::EntryActions) -> Vec<Action> {
     actions
         .iter()
         .map(|(slot, action)| Action {
-            slot: ui_slot(slot),
+            slot,
             label: action.label.clone(),
             destructive: action.destructive,
         })
@@ -540,29 +491,10 @@ fn convert_entry(entry: core_types::SourcedEntry) -> SourcedEntry {
         id: inner.id,
         title: inner.title,
         subtitle: inner.subtitle,
-        icon: inner.icon.and_then(convert_icon),
+        icon: inner.icon,
         score: inner.score,
         title_positions,
         subtitle_positions,
-    }
-}
-
-fn convert_icon(icon: core_types::EntryIcon) -> Option<EntryIcon> {
-    match icon {
-        core_types::EntryIcon::HeroIcon(name) => Some(EntryIcon::HeroIcon(name)),
-        core_types::EntryIcon::AssetIcon(path) => Some(EntryIcon::AssetIcon(path.into())),
-        core_types::EntryIcon::Emoji(emoji) => Some(EntryIcon::Emoji(emoji)),
-        // A payload over the limit never gets as far as the icon cache.
-        core_types::EntryIcon::DataUrl(url) if url.len() <= gadget_icon::MAX_DATA_URL_BYTES => {
-            Some(EntryIcon::DataUrl(url))
-        }
-        core_types::EntryIcon::DataUrl(_) => {
-            log::warn!("a data URL icon over the size limit is dropped");
-            None
-        }
-        // The host rewrites app icons into asset icons before entries
-        // leave it.
-        core_types::EntryIcon::AppIcon(_) => None,
     }
 }
 
@@ -606,26 +538,14 @@ fn forward_view_messages(
     });
 }
 
-fn convert_refused(refused: OpenRefused) -> ViewRefused {
-    match refused {
-        OpenRefused::TooMany(_) => ViewRefused::TooMany,
-        OpenRefused::AlreadyOpen => ViewRefused::AlreadyOpen,
-        OpenRefused::Closed => ViewRefused::Closed,
-        OpenRefused::NoSuchView(_) => ViewRefused::NoSuchView,
-    }
-}
-
-/// A view's tree in the launcher's icons, its highlights as char indices
-/// as a row's are.
-fn convert_tree(tree: &torchsnap_gadget_ui::model::ValidView<core_types::EntryIcon>) -> ViewTree {
-    tree.clone()
-        .map_icons(&mut convert_icon)
-        .map_highlights(&mut |text, offsets| {
-            utf16_to_char_indices(text, &offsets)
-                .into_iter()
-                .map(|index| u32::try_from(index).unwrap_or(u32::MAX))
-                .collect()
-        })
+/// A view's tree with its highlights as char indices, as a row's are.
+fn convert_tree(tree: &torchsnap_gadget_ui::model::ValidView<EntryIcon>) -> ViewTree {
+    tree.clone().map_highlights(&mut |text, offsets| {
+        utf16_to_char_indices(text, &offsets)
+            .into_iter()
+            .map(|index| u32::try_from(index).unwrap_or(u32::MAX))
+            .collect()
+    })
 }
 
 fn convert_view_message(message: core_views::ViewMessage) -> ViewMessage {
@@ -654,18 +574,9 @@ fn convert_view_message(message: core_views::ViewMessage) -> ViewMessage {
             effects,
             stamp,
             gadget_initiated,
-            entry: match entry {
-                core_views::UpdateEntry::OpenUser => ViewEntry::OpenUser,
-                core_views::UpdateEntry::Rebuild => ViewEntry::Rebuild,
-                core_views::UpdateEntry::Update => ViewEntry::Update,
-            },
+            entry,
             subscribes_selection,
-            images: Arc::new(
-                images
-                    .iter()
-                    .map(|(key, bytes)| (image_source(key), Arc::clone(bytes)))
-                    .collect(),
-            ),
+            images,
             markdown,
         },
         core_views::ViewMessage::Failed { session, reason } => ViewMessage::Failed {
@@ -674,25 +585,8 @@ fn convert_view_message(message: core_views::ViewMessage) -> ViewMessage {
         },
         core_views::ViewMessage::Ended { session, reason } => ViewMessage::Ended {
             session: session.0,
-            reason: match reason {
-                core_views::EndReason::Crashed => ViewEnd::Crashed,
-                core_views::EndReason::Disabled => ViewEnd::Disabled,
-                core_views::EndReason::Failed => ViewEnd::Failed,
-            },
+            reason,
         },
-    }
-}
-
-/// The source an image node names for the bytes the host keeps under
-/// `key`. The two kinds stay apart, as they do in the host's store.
-fn image_source(key: &core_views::StoreKey) -> torchsnap_gadget_ui::model::ImageSource {
-    match key {
-        core_views::StoreKey::Bytes(key) => {
-            torchsnap_gadget_ui::model::ImageSource::Key(key.clone())
-        }
-        core_views::StoreKey::Asset(path) => {
-            torchsnap_gadget_ui::model::ImageSource::Asset(path.clone())
-        }
     }
 }
 

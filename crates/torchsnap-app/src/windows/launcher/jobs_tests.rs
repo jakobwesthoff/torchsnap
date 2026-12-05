@@ -127,9 +127,9 @@ impl LauncherPort for Probe {
         &self,
         _: crate::ports::launcher::OpenViewRequest,
         _: crate::ports::launcher::ViewSink,
-    ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::ViewRefused> {
+    ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::OpenRefused> {
         self.view_opens.fetch_add(1, Ordering::SeqCst);
-        Err(crate::ports::launcher::ViewRefused::Closed)
+        Err(crate::ports::launcher::OpenRefused::Closed)
     }
 
     fn send(
@@ -322,7 +322,7 @@ async fn a_panicking_icon_read_leaves_the_fallback_icon(cx: &mut TestAppContext)
         .icon_panics = true;
     setup(port, false, cx);
     let handle = open(cx);
-    let icon = EntryIcon::AssetIcon(PathBuf::from("app.png"));
+    let icon = EntryIcon::AssetIcon("app.png".into());
     let key = cx.update(|cx| {
         handle
             .update(cx, |_, window, _| {
@@ -372,7 +372,7 @@ async fn an_icon_the_pool_refused_is_requested_again_once_it_has_room(cx: &mut T
         cx,
     );
     let handle = open(cx);
-    let icon = EntryIcon::AssetIcon(PathBuf::from("app.png"));
+    let icon = EntryIcon::AssetIcon("app.png".into());
     let key = cx.update(|cx| {
         handle
             .update(cx, |_, window, _| {
@@ -442,7 +442,7 @@ async fn a_row_that_leaves_the_view_drops_its_icon_task_and_loads_again_when_it_
         cx,
     );
     let handle = open(cx);
-    let icon = EntryIcon::AssetIcon(PathBuf::from("app.png"));
+    let icon = EntryIcon::AssetIcon("app.png".into());
     let key = cx.update(|cx| {
         handle
             .update(cx, |_, window, _| {
@@ -501,8 +501,8 @@ async fn a_key_the_cache_evicted_leaves_the_ask_again_set_and_a_loading_one_stay
         handle
             .update(cx, |launcher, window, cx| {
                 let size = icon_pixel_size(window);
-                let evicted = IconKey::new(EntryIcon::AssetIcon(PathBuf::from("gone.png")), size);
-                let loading = IconKey::new(EntryIcon::AssetIcon(PathBuf::from("left.png")), size);
+                let evicted = IconKey::new(EntryIcon::AssetIcon("gone.png".into()), size);
+                let loading = IconKey::new(EntryIcon::AssetIcon("left.png".into()), size);
                 // `loading` is in the cache as loading with no task, as a
                 // row that left the view is; `evicted` is not in the cache.
                 launcher.icons.mark_loading(loading.clone());
@@ -742,7 +742,7 @@ fn a_closed_launcher_starts_no_pending_icon_load(cx: &mut TestAppContext) {
     setup(port.clone(), true, cx);
     let handle = open(cx);
     let mut with_icon = action_entry();
-    with_icon.icon = Some(EntryIcon::AssetIcon(PathBuf::from("app.png")));
+    with_icon.icon = Some(EntryIcon::AssetIcon("app.png".into()));
     cx.update(|cx| {
         handle
             .update(cx, |launcher, _, cx| {

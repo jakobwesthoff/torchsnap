@@ -1285,13 +1285,13 @@ fn image_bytes_from_the_guest_are_kept_within_the_limit_for_one_image() {
         panic!("the first tree");
     };
     assert!(tree.is_some());
-    let small = torchsnap_host_api::views::StoreKey::Bytes("small".into());
+    let small = torchsnap_host_api::views::ImageSource::Key("small".into());
     assert_eq!(
         images.get(&small).map(|bytes| &**bytes),
         Some(&[1u8, 2, 3][..])
     );
     assert!(
-        !images.contains_key(&torchsnap_host_api::views::StoreKey::Bytes("large".into())),
+        !images.contains_key(&torchsnap_host_api::views::ImageSource::Key("large".into())),
         "one byte over 8 MiB is refused"
     );
     let refused = collector

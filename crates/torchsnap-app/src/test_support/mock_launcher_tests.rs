@@ -2,8 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use std::path::PathBuf;
-
 use torchsnap_platform::PlatformSinks;
 use torchsnap_platform::fake::Fake;
 
@@ -116,7 +114,7 @@ fn a_failed_action_keeps_the_platform_error_as_its_cause() {
 fn app_icons_come_from_the_workspace() {
     let platform = torchsnap_platform::macos::platform(&PlatformSinks::discard());
     let backend = MockLauncher::new(platform);
-    let icon = EntryIcon::AssetIcon(PathBuf::from("/System/Applications/Calculator.app"));
+    let icon = EntryIcon::AssetIcon("/System/Applications/Calculator.app".into());
     let bytes = backend.icon_bytes(&icon).expect("Calculator has an icon");
     assert_eq!(bytes.format, IconFormat::Png);
     assert!(crate::shared::launcher_parts::icons::decode_icon(&bytes, 72).is_some());
@@ -220,7 +218,7 @@ fn a_test_drives_a_session_through_its_sink() {
         session.id,
         ViewMessage::Ended {
             session: session.id,
-            reason: crate::ports::launcher::ViewEnd::Disabled
+            reason: crate::ports::launcher::EndReason::Disabled
         }
     ));
 }

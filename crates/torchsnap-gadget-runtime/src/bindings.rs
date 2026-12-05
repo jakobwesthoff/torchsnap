@@ -386,6 +386,15 @@ pub(crate) fn resolve_entry_icon(
         return;
     }
 
+    // A payload over the limit never reaches the icon cache.
+    if let Some(native::EntryIcon::DataUrl(url)) = slot.as_ref()
+        && url.len() > native::MAX_DATA_URL_BYTES
+    {
+        warnings.push("a data URL icon over the size limit is dropped".to_owned());
+        *slot = None;
+        return;
+    }
+
     let path = match slot.as_mut() {
         Some(native::EntryIcon::AssetIcon(path)) => path,
         _ => return,

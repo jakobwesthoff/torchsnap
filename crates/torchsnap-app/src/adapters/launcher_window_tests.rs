@@ -174,7 +174,7 @@ impl LauncherPort for CorePort {
         &self,
         request: crate::ports::launcher::OpenViewRequest,
         sink: ViewSink,
-    ) -> Result<ViewSession, crate::ports::launcher::ViewRefused> {
+    ) -> Result<ViewSession, crate::ports::launcher::OpenRefused> {
         let (sender, inbox) = std::sync::mpsc::channel();
         let session = self.core.open_view(
             request,

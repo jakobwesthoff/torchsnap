@@ -269,6 +269,9 @@ impl Launcher {
                     _ => InlineIcon::Empty,
                 }
             }
+            // The host rewrites an app icon into an asset icon before the
+            // launcher gets it.
+            EntryIcon::AppIcon(_) => InlineIcon::Empty,
         }
     }
 }

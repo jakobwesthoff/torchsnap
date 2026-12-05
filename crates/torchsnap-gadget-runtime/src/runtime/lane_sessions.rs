@@ -32,9 +32,9 @@ use super::Timers;
 use crate::timer_set::{Fire, TimerSet};
 use torchsnap_host_api::user_stamp::UserStamp;
 use torchsnap_host_api::views::{
-    Activated, CallKind, CollectionWindow, EndReason, HostView, LinkRefused, MAX_SESSIONS,
-    MOST_WOKEN, OpenRefused, OpenView, QueuedEvent, SessionId, SessionOutcome, StoreKey, TreeReply,
-    UiEvent, UiQueued, UpdateEntry, ViewImages, ViewMarkdown, ViewMessage, ViewSink,
+    Activated, CallKind, CollectionWindow, EndReason, HostView, ImageSource, LinkRefused,
+    MAX_SESSIONS, MOST_WOKEN, OpenRefused, OpenView, QueuedEvent, SessionId, SessionOutcome,
+    TreeReply, UiEvent, UiQueued, UpdateEntry, ViewImages, ViewMarkdown, ViewMessage, ViewSink,
     judge_view_effects,
 };
 
@@ -216,9 +216,9 @@ struct Slot {
 /// all published snapshots together stay within the budget.
 #[derive(Debug, Default)]
 struct ImageStore {
-    entries: HashMap<StoreKey, StoredImage>,
+    entries: HashMap<ImageSource, StoredImage>,
     /// What the newest valid tree names.
-    named: HashSet<StoreKey>,
+    named: HashSet<ImageSource>,
     /// Bytes keys the newest tree names whose bytes reached the host and
     /// did not fit, with their length.
     missing: BTreeMap<String, usize>,
@@ -240,14 +240,14 @@ impl ImageStore {
 
     /// Tree `version` names `named`: its keys stay, and a missing key it no
     /// longer names is forgotten.
-    fn name(&mut self, named: HashSet<StoreKey>, version: u64) {
+    fn name(&mut self, named: HashSet<ImageSource>, version: u64) {
         for (key, entry) in &mut self.entries {
             if named.contains(key) {
                 entry.last_named = version;
             }
         }
         self.missing
-            .retain(|key, _| named.contains(&StoreKey::Bytes(key.clone())));
+            .retain(|key, _| named.contains(&ImageSource::Key(key.clone())));
         self.named = named;
     }
 
@@ -255,7 +255,7 @@ impl ImageStore {
     /// key held already keeps its bytes. A bytes key that does not fit
     /// becomes missing; a package file that does not fit shows the
     /// placeholder until a later call has room.
-    fn admit(&mut self, images: Vec<(StoreKey, Arc<[u8]>)>, version: u64) {
+    fn admit(&mut self, images: Vec<(ImageSource, Arc<[u8]>)>, version: u64) {
         let budget = LIVE_IMAGE_BYTES as usize;
         for (key, bytes) in images {
             if !self.named.contains(&key) {
@@ -266,12 +266,12 @@ impl ImageStore {
                 continue;
             }
             if self.live() + bytes.len() > budget {
-                if let StoreKey::Bytes(key) = key {
+                if let ImageSource::Key(key) = key {
                     self.missing.insert(key, bytes.len());
                 }
                 continue;
             }
-            if let StoreKey::Bytes(key) = &key {
+            if let ImageSource::Key(key) = &key {
                 self.missing.remove(key);
             }
             self.entries.insert(

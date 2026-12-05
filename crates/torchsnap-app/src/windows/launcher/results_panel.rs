@@ -231,6 +231,9 @@ impl Launcher {
                     _ => InlineIcon::Empty,
                 }
             }
+            // The host rewrites an app icon into an asset icon before the
+            // launcher gets it.
+            EntryIcon::AppIcon(_) => InlineIcon::Empty,
         }
     }
 
@@ -241,6 +244,9 @@ impl Launcher {
                 torchsnap_ui::assets::hero_icon_path(&session::session(cx).hero_icons, name),
             ),
             Some(EntryIcon::Emoji(emoji)) => ListIcon::emoji(emoji.clone()),
+            // The host rewrites an app icon into an asset icon before the
+            // launcher gets it.
+            Some(EntryIcon::AppIcon(_)) => ListIcon::fallback(),
             // An icon nobody asked for yet is requested by the next
             // `request_visible_icons`; until then it shows as loading.
             Some(asset @ (EntryIcon::AssetIcon(_) | EntryIcon::DataUrl(_))) => {

@@ -315,9 +315,17 @@ impl<C> Serialize for EntryActions<C> {
 // Entry Types
 // =========================================================
 
+/// The largest icon file the launcher decodes. An icon is a small
+/// picture; a bigger file is refused instead of decoded.
+pub const MAX_ICON_FILE_BYTES: usize = 1024 * 1024;
+
+/// The longest `EntryIcon::DataUrl` the host passes on: a base64 payload
+/// of [`MAX_ICON_FILE_BYTES`] plus its header.
+pub const MAX_DATA_URL_BYTES: usize = MAX_ICON_FILE_BYTES / 3 * 4 + 4 + 256;
+
 /// Icon specification for result entries. The launcher resolves
 /// these to actual rendered elements.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 #[serde(tag = "type", content = "value", rename_all = "camelCase")]
 pub enum EntryIcon {
     /// Name of a Heroicon (e.g. "x-circle", "cog-6-tooth").

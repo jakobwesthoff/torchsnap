@@ -98,8 +98,8 @@ impl LauncherPort for TestBackend {
         &self,
         _: crate::ports::launcher::OpenViewRequest,
         _: crate::ports::launcher::ViewSink,
-    ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::ViewRefused> {
-        Err(crate::ports::launcher::ViewRefused::Closed)
+    ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::OpenRefused> {
+        Err(crate::ports::launcher::OpenRefused::Closed)
     }
 
     fn send(
@@ -1525,8 +1525,8 @@ impl LauncherPort for TwoGadgetBackend {
         &self,
         _: crate::ports::launcher::OpenViewRequest,
         _: crate::ports::launcher::ViewSink,
-    ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::ViewRefused> {
-        Err(crate::ports::launcher::ViewRefused::Closed)
+    ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::OpenRefused> {
+        Err(crate::ports::launcher::OpenRefused::Closed)
     }
 
     fn send(
@@ -1933,7 +1933,7 @@ fn a_click_on_the_search_row_under_the_mascot_info_closes_it(cx: &mut TestAppCon
 
 #[gpui::test]
 fn icons_are_requested_on_a_change_and_not_by_render(cx: &mut TestAppContext) {
-    let icon = EntryIcon::AssetIcon(PathBuf::from("app.png"));
+    let icon = EntryIcon::AssetIcon("app.png".into());
     let mut with_icon = entry(0, "app", &[]);
     with_icon.icon = Some(icon.clone());
     let (launcher, cx) = launcher(backend(Vec::new()), cx);
@@ -2502,8 +2502,8 @@ impl LauncherPort for HeldSearches {
         &self,
         _: crate::ports::launcher::OpenViewRequest,
         _: crate::ports::launcher::ViewSink,
-    ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::ViewRefused> {
-        Err(crate::ports::launcher::ViewRefused::Closed)
+    ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::OpenRefused> {
+        Err(crate::ports::launcher::OpenRefused::Closed)
     }
 
     fn send(

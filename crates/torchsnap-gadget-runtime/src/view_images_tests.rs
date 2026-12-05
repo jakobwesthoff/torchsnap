@@ -102,7 +102,7 @@ fn an_image_over_8_mib_is_dropped_with_a_warning() {
         &mut warnings,
     );
     assert_eq!(images.len(), 1);
-    assert_eq!(images[0].0, StoreKey::Bytes("small".into()));
+    assert_eq!(images[0].0, ImageSource::Key("small".into()));
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert!(warnings[0].contains("\"big\""), "{}", warnings[0]);
 }
@@ -137,12 +137,12 @@ fn the_package_files_a_tree_names_are_read_once_and_served_after() {
         let (images, named) = intake.take(ONE, Vec::new(), Some(&tree), &mut warnings);
         assert_eq!(
             images,
-            [(StoreKey::Asset("img/a.png".into()), bytes(&[3u8; 100]))]
+            [(ImageSource::Asset("img/a.png".into()), bytes(&[3u8; 100]))]
         );
         assert!(
             named
                 .expect("a tree")
-                .contains(&StoreKey::Asset("img/a.png".into()))
+                .contains(&ImageSource::Asset("img/a.png".into()))
         );
     }
     let (images, named) = intake.take(ONE, Vec::new(), None, &mut warnings);
@@ -315,7 +315,7 @@ fn a_file_the_newest_tree_no_longer_names_is_let_go() {
     );
     assert_eq!(
         images,
-        [(StoreKey::Asset("b.png".into()), bytes(&[3u8; 10]))]
+        [(ImageSource::Asset("b.png".into()), bytes(&[3u8; 10]))]
     );
 }
 
@@ -351,9 +351,9 @@ fn named_keys_reach_cells_details_and_scrolls() {
         ),
     );
     let named = named_keys(&view(ui::with_detail(grid, Some(detail)).into()));
-    let expected: HashSet<StoreKey> = [
-        StoreKey::Bytes("cell".into()),
-        StoreKey::Asset("detail.png".into()),
+    let expected: HashSet<ImageSource> = [
+        ImageSource::Key("cell".into()),
+        ImageSource::Asset("detail.png".into()),
     ]
     .into_iter()
     .collect();
@@ -365,7 +365,7 @@ fn named_keys_reach_into_a_group() {
     let group = ui::group::<String>("Photos")
         .child(ui::image(ui::ImageRef::key("photo"), ui::Alt::decorative()));
     let named = named_keys(&view(ui::vstack().child(group).into()));
-    assert_eq!(named, HashSet::from([StoreKey::Bytes("photo".into())]));
+    assert_eq!(named, HashSet::from([ImageSource::Key("photo".into())]));
 }
 
 #[test]
@@ -377,7 +377,7 @@ fn named_keys_reach_the_content_pane_of_a_split() {
         ui::image(ui::ImageRef::key("pane"), ui::Alt::decorative()),
     );
     let named = named_keys(&view(split.into()));
-    assert_eq!(named, HashSet::from([StoreKey::Bytes("pane".into())]));
+    assert_eq!(named, HashSet::from([ImageSource::Key("pane".into())]));
 }
 
 fn file(n: usize, size: usize) -> (String, Arc<[u8]>) {

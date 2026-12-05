@@ -35,8 +35,8 @@ use super::{
 };
 use crate::ports::launcher::{Action, ActionSlot};
 use crate::ports::launcher::{
-    OpenViewRequest, Route, ViewEnd, ViewImages, ViewInput, ViewMarkdown, ViewMessage, ViewRefused,
-    ViewSession, ViewTree, ViewWindow,
+    EndReason, OpenRefused, OpenViewRequest, Route, ViewImages, ViewInput, ViewMarkdown,
+    ViewMessage, ViewSession, ViewTree, ViewWindow,
 };
 use crate::shared::launcher_parts::slots::{self, FooterState};
 use crate::shell::registry;
@@ -784,12 +784,12 @@ impl OpenedView {
 /// The footer line for a session that ended without the launcher
 /// closing it. A gadget turned off by the user says nothing; a crash the
 /// launcher's notice already names needs no second line.
-pub(super) fn end_line(reason: ViewEnd, name: &str, crash_noticed: bool) -> Option<String> {
+pub(super) fn end_line(reason: EndReason, name: &str, crash_noticed: bool) -> Option<String> {
     match reason {
-        ViewEnd::Crashed if crash_noticed => None,
-        ViewEnd::Crashed => Some(format!("{name}: stopped working")),
-        ViewEnd::Disabled => None,
-        ViewEnd::Failed => Some(format!("{name}: could not continue")),
+        EndReason::Crashed if crash_noticed => None,
+        EndReason::Crashed => Some(format!("{name}: stopped working")),
+        EndReason::Disabled => None,
+        EndReason::Failed => Some(format!("{name}: could not continue")),
     }
 }
 
@@ -930,7 +930,7 @@ impl Launcher {
                 log::warn!("the view {view} of {gadget} did not open: {refused:?}");
                 let name = gadget_effects::gadget_name(&gadget, cx);
                 let line = match refused {
-                    ViewRefused::NoSuchView => format!("{name}: this view is not available"),
+                    OpenRefused::NoSuchView(_) => format!("{name}: this view is not available"),
                     _ => format!("{name}: the view could not open"),
                 };
                 if rebuild || stacks(&activation) {

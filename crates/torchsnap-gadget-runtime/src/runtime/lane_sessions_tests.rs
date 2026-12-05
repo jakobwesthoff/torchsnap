@@ -1280,8 +1280,6 @@ fn the_remembered_key_rides_on_the_open() {
 
 // ----- the image store -------------------------------------------------
 
-use torchsnap_host_api::views::StoreKey;
-
 /// A valid view showing one image per key.
 fn picture_tree(keys: &[&str]) -> Arc<ValidView<EntryIcon>> {
     use torchsnap_gadget_ui::ui;
@@ -1298,9 +1296,9 @@ fn picture_tree(keys: &[&str]) -> Arc<ValidView<EntryIcon>> {
     )
 }
 
-fn named(keys: &[&str]) -> HashSet<StoreKey> {
+fn named(keys: &[&str]) -> HashSet<ImageSource> {
     keys.iter()
-        .map(|key| StoreKey::Bytes((*key).into()))
+        .map(|key| ImageSource::Key((*key).into()))
         .collect()
 }
 
@@ -1314,7 +1312,7 @@ fn pictures(tree_keys: Option<&[&str]>, images: Vec<(&str, Arc<[u8]>)>) -> Sessi
             },
             images: images
                 .into_iter()
-                .map(|(key, bytes)| (StoreKey::Bytes(key.into()), bytes))
+                .map(|(key, bytes)| (ImageSource::Key(key.into()), bytes))
                 .collect(),
             named_images: tree_keys.map(named),
             ..SessionReply::default()
@@ -1347,7 +1345,8 @@ fn keys_of(images: &torchsnap_host_api::views::ViewImages) -> Vec<String> {
     let mut keys: Vec<String> = images
         .keys()
         .map(|key| match key {
-            StoreKey::Bytes(key) | StoreKey::Asset(key) => key.clone(),
+            ImageSource::Key(key) | ImageSource::Asset(key) => key.clone(),
+            other => panic!("a source the test does not know: {other:?}"),
         })
         .collect();
     keys.sort();
@@ -1373,7 +1372,7 @@ fn every_update_hands_on_the_same_bytes_of_a_picture_it_keeps() {
     let mut sessions = one_open();
     let first = images_after(&mut sessions, pictures(Some(&["a"]), vec![("a", mib(1))]));
     let later = images_after(&mut sessions, pictures(None, Vec::new()));
-    let key = StoreKey::Bytes("a".into());
+    let key = ImageSource::Key("a".into());
     assert!(Arc::ptr_eq(&first[&key], &later[&key]));
 }
 
@@ -1409,7 +1408,7 @@ fn the_store_stays_within_the_live_budget_until_a_paint_frees_it() {
     assert!(bytes as u64 <= LIVE_IMAGE_BYTES, "{bytes} bytes held");
     assert_eq!(held.len(), 8, "eight keys of 4 MiB fill 32 MiB");
     assert!(
-        !held.contains_key(&StoreKey::Bytes("k19".into())),
+        !held.contains_key(&ImageSource::Key("k19".into())),
         "refused"
     );
 
@@ -1483,17 +1482,17 @@ fn a_missing_key_that_cannot_fit_now_makes_no_work() {
 fn a_bytes_key_and_an_asset_of_the_same_name_are_two_images() {
     let mut sessions = one_open();
     let mut both = HashSet::new();
-    both.insert(StoreKey::Bytes("asset:a.png".into()));
-    both.insert(StoreKey::Asset("a.png".into()));
+    both.insert(ImageSource::Key("asset:a.png".into()));
+    both.insert(ImageSource::Asset("a.png".into()));
     let outcome = SessionOutcome {
         reply: Ok(SessionReply {
             tree: TreeReply::Valid(picture_tree(&["asset:a.png"])),
             images: vec![
                 (
-                    StoreKey::Bytes("asset:a.png".into()),
+                    ImageSource::Key("asset:a.png".into()),
                     Arc::from(&b"bytes"[..]),
                 ),
-                (StoreKey::Asset("a.png".into()), Arc::from(&b"file"[..])),
+                (ImageSource::Asset("a.png".into()), Arc::from(&b"file"[..])),
             ],
             named_images: Some(both),
             ..SessionReply::default()
@@ -1501,8 +1500,8 @@ fn a_bytes_key_and_an_asset_of_the_same_name_are_two_images() {
         wake_gadget: false,
     };
     let shown = images_after(&mut sessions, outcome);
-    assert_eq!(&*shown[&StoreKey::Bytes("asset:a.png".into())], b"bytes");
-    assert_eq!(&*shown[&StoreKey::Asset("a.png".into())], b"file");
+    assert_eq!(&*shown[&ImageSource::Key("asset:a.png".into())], b"bytes");
+    assert_eq!(&*shown[&ImageSource::Asset("a.png".into())], b"file");
 }
 
 #[test]
@@ -1524,7 +1523,7 @@ fn bytes_sent_again_for_a_held_key_do_not_replace_the_held_ones() {
     let first = images_after(&mut sessions, pictures(Some(&["a"]), vec![("a", mib(1))]));
     let again = images_after(&mut sessions, pictures(None, vec![("a", mib(1))]));
 
-    let key = StoreKey::Bytes("a".into());
+    let key = ImageSource::Key("a".into());
     assert!(Arc::ptr_eq(&first[&key], &again[&key]));
 }
 

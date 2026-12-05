@@ -9,7 +9,7 @@ use torchsnap_core::commands::types::ViewRequest;
 fn an_action_that_cannot_be_undone_reaches_the_launcher_so() {
     let actions = core_types::EntryActions::new()
         .primary("Empty", "empty".to_owned())
-        .destructive(Slot::Primary)
+        .destructive(ActionSlot::Primary)
         .secondary("Show", "show".to_owned());
     assert_eq!(
         convert_actions(&actions),
@@ -232,40 +232,6 @@ fn the_highlights_of_an_inline_text_become_char_indices() {
 }
 
 #[test]
-fn an_inline_icon_the_launcher_cannot_draw_is_dropped_and_its_node_stays() {
-    let message = core_inline(
-        1,
-        valid(
-            gadget_ui::vstack()
-                .child(gadget_ui::icon(GadgetIcon::AppIcon(
-                    "com.apple.Safari".into(),
-                )))
-                .child(gadget_ui::icon(GadgetIcon::Emoji("🧮".into()))),
-            vec![
-                core_types::EntryIcon::AppIcon("com.apple.Safari".into()),
-                core_types::EntryIcon::Emoji("🧮".into()),
-            ],
-        ),
-    );
-
-    let Some(SearchMessage::Inline(Some(view))) = convert_message(message) else {
-        panic!("an inline stays an inline");
-    };
-
-    let ValidKind::Stack { children, .. } = view.content.kind() else {
-        panic!("the root stays a stack");
-    };
-    let icons: Vec<Option<EntryIcon>> = children
-        .iter()
-        .map(|child| match child.kind() {
-            ValidKind::Icon { icon, .. } => icon.clone(),
-            other => panic!("an icon node stays one: {other:?}"),
-        })
-        .collect();
-    assert_eq!(icons, [None, Some(EntryIcon::Emoji("🧮".into()))]);
-}
-
-#[test]
 fn a_note_of_the_core_reaches_the_launcher_with_its_gadget() {
     let message = core_types::SearchMessage::Note {
         gadget: "calculator".into(),
@@ -402,46 +368,6 @@ fn many_effects_the_launcher_cannot_show_write_one_warn_per_kind_with_the_count(
     assert!(
         warns[1].contains('3') && warns[1].contains("show-message"),
         "{warns:?}"
-    );
-}
-
-#[test]
-fn slots_round_trip() {
-    for slot in [
-        ActionSlot::Primary,
-        ActionSlot::Secondary,
-        ActionSlot::Copy,
-        ActionSlot::Reveal,
-        ActionSlot::Delete,
-        ActionSlot::OpenSettings,
-    ] {
-        assert_eq!(ui_slot(core_slot(slot)), slot);
-    }
-}
-
-#[test]
-fn icons_keep_what_the_ui_can_draw() {
-    assert_eq!(
-        convert_icon(core_types::EntryIcon::HeroIcon("star".into())),
-        Some(EntryIcon::HeroIcon("star".into()))
-    );
-    assert_eq!(
-        convert_icon(core_types::EntryIcon::AssetIcon("/tmp/a.webp".into())),
-        Some(EntryIcon::AssetIcon("/tmp/a.webp".into()))
-    );
-    assert_eq!(
-        convert_icon(core_types::EntryIcon::DataUrl(
-            "data:image/png;base64,AAAA".into()
-        )),
-        Some(EntryIcon::DataUrl("data:image/png;base64,AAAA".into()))
-    );
-    assert_eq!(
-        convert_icon(core_types::EntryIcon::Emoji("🧮".into())),
-        Some(EntryIcon::Emoji("🧮".into()))
-    );
-    assert_eq!(
-        convert_icon(core_types::EntryIcon::AppIcon("com.apple.Safari".into())),
-        None
     );
 }
 
@@ -1185,9 +1111,13 @@ fn a_dot_or_dot_dot_segment_leaves_the_host_icons() {
 fn only_an_asset_icon_below_the_cache_root_is_a_host_icon() {
     let (launcher, dir) = launcher_after_a_search();
     let root = dir.path().join("icons");
-    let below = EntryIcon::AssetIcon(root.join("app-launcher/ab/abcdef.webp"));
-    let sibling = EntryIcon::AssetIcon(format!("{}-evil/x.webp", root.display()).into());
-    let dotted = EntryIcon::AssetIcon(root.join("../x.webp"));
+    let below = EntryIcon::AssetIcon(
+        root.join("app-launcher/ab/abcdef.webp")
+            .display()
+            .to_string(),
+    );
+    let sibling = EntryIcon::AssetIcon(format!("{}-evil/x.webp", root.display()));
+    let dotted = EntryIcon::AssetIcon(root.join("../x.webp").display().to_string());
 
     assert!(launcher.is_host_icon(&below));
     assert!(!launcher.is_host_icon(&sibling));
@@ -1198,7 +1128,7 @@ fn only_an_asset_icon_below_the_cache_root_is_a_host_icon() {
 
 // ---- views ----
 
-use crate::ports::launcher::{OpenViewRequest, ViewEnd, ViewEntry, ViewInput, ViewRefused};
+use crate::ports::launcher::{EndReason, OpenRefused, OpenViewRequest, UpdateEntry, ViewInput};
 use torchsnap_core::views as core_views;
 
 fn stamp() -> torchsnap_core::gadgets::UserStamp {
@@ -1236,26 +1166,6 @@ fn the_launchers_inputs_become_the_hosts_events() {
     assert_eq!(
         ui_event(ViewInput::Selected(Some("h1".into()))),
         core_views::UiEvent::Selected(Some("h1".into()))
-    );
-}
-
-#[test]
-fn every_refusal_of_the_host_has_its_launcher_twin() {
-    assert_eq!(
-        convert_refused(core_views::OpenRefused::TooMany(8)),
-        ViewRefused::TooMany
-    );
-    assert_eq!(
-        convert_refused(core_views::OpenRefused::AlreadyOpen),
-        ViewRefused::AlreadyOpen
-    );
-    assert_eq!(
-        convert_refused(core_views::OpenRefused::Closed),
-        ViewRefused::Closed
-    );
-    assert_eq!(
-        convert_refused(core_views::OpenRefused::NoSuchView("x".into())),
-        ViewRefused::NoSuchView
     );
 }
 
@@ -1320,7 +1230,7 @@ fn an_update_reaches_the_launcher_with_its_tree_in_the_launchers_terms() {
     assert_eq!(effects, [torchsnap_gadget_ui::Effect::Dismiss]);
     assert_eq!(stamp.map(|stamp| stamp.value), Some(7));
     assert!(gadget_initiated && subscribes_selection);
-    assert_eq!(entry, ViewEntry::Rebuild);
+    assert_eq!(entry, UpdateEntry::Rebuild);
     let tree = tree.expect("a tree");
     let item = tree.collection().expect("a list").items()[0]
         .item()
@@ -1344,11 +1254,11 @@ fn an_update_carries_its_image_bytes_and_parsed_markdown_by_the_models_names() {
     {
         *images = Arc::new(std::collections::HashMap::from([
             (
-                core_views::StoreKey::Bytes("photo".into()),
+                ImageSource::Key("photo".into()),
                 Arc::<[u8]>::from(&[1u8, 2][..]),
             ),
             (
-                core_views::StoreKey::Asset("photo".into()),
+                ImageSource::Asset("photo".into()),
                 Arc::<[u8]>::from(&[3u8][..]),
             ),
         ]));
@@ -1392,9 +1302,9 @@ fn a_failed_open_and_an_end_reach_the_launcher_with_their_reason() {
         ViewMessage::Failed { session: 2, reason } if reason == "no notes"
     ));
     for (core, ui) in [
-        (core_views::EndReason::Crashed, ViewEnd::Crashed),
-        (core_views::EndReason::Disabled, ViewEnd::Disabled),
-        (core_views::EndReason::Failed, ViewEnd::Failed),
+        (core_views::EndReason::Crashed, EndReason::Crashed),
+        (core_views::EndReason::Disabled, EndReason::Disabled),
+        (core_views::EndReason::Failed, EndReason::Failed),
     ] {
         assert!(matches!(
             convert_view_message(core_views::ViewMessage::Ended {
@@ -1709,7 +1619,7 @@ fn next_view_message(messages: &ViewMessages) -> ViewMessage {
 
 /// The next message, which must be an update: its version, tree, entry
 /// and the number of the last input it covers.
-fn next_update_of(messages: &ViewMessages) -> (u64, Option<Arc<ViewTree>>, ViewEntry, u64) {
+fn next_update_of(messages: &ViewMessages) -> (u64, Option<Arc<ViewTree>>, UpdateEntry, u64) {
     match next_view_message(messages) {
         ViewMessage::Update {
             version,
@@ -1776,11 +1686,11 @@ fn a_view_the_gadget_does_not_run_or_a_gadget_that_is_not_there_opens_nothing() 
 
     assert_eq!(
         launcher.open_view(view_request("views", "nope", ""), sink()),
-        Err(ViewRefused::NoSuchView)
+        Err(OpenRefused::NoSuchView("nope".into()))
     );
     assert_eq!(
         launcher.open_view(view_request("ghost", "items", ""), sink()),
-        Err(ViewRefused::Closed)
+        Err(OpenRefused::Closed)
     );
 }
 
@@ -1792,7 +1702,7 @@ fn an_opened_view_sends_its_first_tree_as_the_open_the_user_asked_for() {
 
     assert_eq!(session.gadget, "views");
     let (version, tree, entry, _) = next_update_of(&messages);
-    assert_eq!(entry, ViewEntry::OpenUser);
+    assert_eq!(entry, UpdateEntry::OpenUser);
     assert!(version >= 1);
     path_of_item(&tree.expect("the first tree"), "milk");
     assert_eq!(heard.lines(), ["open:m"]);
@@ -1809,7 +1719,7 @@ fn an_input_reaches_the_view_and_its_answer_is_an_update() {
         .expect("the open session takes the input");
 
     let (_, tree, entry, covered) = next_update_of(&messages);
-    assert_eq!(entry, ViewEntry::Update);
+    assert_eq!(entry, UpdateEntry::Update);
     assert_eq!(covered, seq);
     path_of_item(&tree.expect("the list narrowed"), "bread");
     assert!(heard.hears("query:br"));
@@ -1893,9 +1803,9 @@ fn a_favicon_decodes_in_its_websites_share_and_any_other_icon_in_its_gadgets() {
 #[test]
 fn every_call_of_a_view_reaches_the_launcher_under_its_own_entry() {
     for (core, ui) in [
-        (core_views::UpdateEntry::OpenUser, ViewEntry::OpenUser),
-        (core_views::UpdateEntry::Rebuild, ViewEntry::Rebuild),
-        (core_views::UpdateEntry::Update, ViewEntry::Update),
+        (core_views::UpdateEntry::OpenUser, UpdateEntry::OpenUser),
+        (core_views::UpdateEntry::Rebuild, UpdateEntry::Rebuild),
+        (core_views::UpdateEntry::Update, UpdateEntry::Update),
     ] {
         let mut message = update(4, false);
         if let core_views::ViewMessage::Update { entry, .. } = &mut message {

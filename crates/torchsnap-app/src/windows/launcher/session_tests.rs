@@ -55,8 +55,8 @@ impl LauncherPort for EmptyPort {
         &self,
         _: crate::ports::launcher::OpenViewRequest,
         _: crate::ports::launcher::ViewSink,
-    ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::ViewRefused> {
-        Err(crate::ports::launcher::ViewRefused::Closed)
+    ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::OpenRefused> {
+        Err(crate::ports::launcher::OpenRefused::Closed)
     }
 
     fn send(

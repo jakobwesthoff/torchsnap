@@ -72,8 +72,8 @@ impl LauncherPort for FixtureBackend {
         &self,
         _: crate::ports::launcher::OpenViewRequest,
         _: crate::ports::launcher::ViewSink,
-    ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::ViewRefused> {
-        Err(crate::ports::launcher::ViewRefused::Closed)
+    ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::OpenRefused> {
+        Err(crate::ports::launcher::OpenRefused::Closed)
     }
 
     fn send(
@@ -148,8 +148,8 @@ impl LauncherPort for InlineFixtureBackend {
         &self,
         _: crate::ports::launcher::OpenViewRequest,
         _: crate::ports::launcher::ViewSink,
-    ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::ViewRefused> {
-        Err(crate::ports::launcher::ViewRefused::Closed)
+    ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::OpenRefused> {
+        Err(crate::ports::launcher::OpenRefused::Closed)
     }
 
     fn send(
@@ -348,7 +348,7 @@ impl LauncherPort for ViewFixtureBackend {
         &self,
         request: crate::ports::launcher::OpenViewRequest,
         sink: crate::ports::launcher::ViewSink,
-    ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::ViewRefused> {
+    ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::OpenRefused> {
         *self.sink.lock().expect("the scene holds the lock alone") = Some(sink);
         Ok(crate::ports::launcher::ViewSession {
             gadget: request.gadget,
@@ -737,7 +737,7 @@ fn scene_update(
         effects: Vec::new(),
         stamp: None,
         gadget_initiated: false,
-        entry: crate::ports::launcher::ViewEntry::OpenUser,
+        entry: crate::ports::launcher::UpdateEntry::OpenUser,
         subscribes_selection: false,
         images: Default::default(),
         markdown: Default::default(),

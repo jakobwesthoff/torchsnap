@@ -21,9 +21,9 @@ use torchsnap_core::error::SharedError;
 use torchsnap_platform::{OpenLimit, Platform};
 
 use crate::ports::launcher::{
-    Action, ActionSlot, EntryIcon, IconBytes, IconFormat, LauncherPort, OpenViewRequest,
-    PostAction, Route, SearchHandle, SearchMessage, SearchSink, SourcedEntry, ViewInput,
-    ViewMessage, ViewRefused, ViewSession, ViewSink, ViewWindow,
+    Action, ActionSlot, EntryIcon, IconBytes, IconFormat, LauncherPort, OpenRefused,
+    OpenViewRequest, PostAction, Route, SearchHandle, SearchMessage, SearchSink, SourcedEntry,
+    ViewInput, ViewMessage, ViewSession, ViewSink, ViewWindow,
 };
 
 /// Folders the app catalog lists, one level deep.
@@ -164,8 +164,8 @@ fn apps() -> Vec<CatalogItem> {
                     .file_stem()
                     .map(|stem| stem.to_string_lossy().into_owned())
                     .unwrap_or_default(),
-                subtitle: Some(path_text),
-                icon: EntryIcon::AssetIcon(path),
+                subtitle: Some(path_text.clone()),
+                icon: EntryIcon::AssetIcon(path_text.clone()),
                 actions: vec![
                     Action::labeled(ActionSlot::Primary, "Open"),
                     Action::labeled(ActionSlot::Secondary, "Reveal in Finder"),
@@ -428,6 +428,7 @@ impl LauncherPort for MockLauncher {
         let EntryIcon::AssetIcon(path) = icon else {
             return None;
         };
+        let path = std::path::Path::new(path);
         if path.extension().is_some_and(|ext| ext == "app") {
             return Some(IconBytes {
                 format: IconFormat::Png,
@@ -463,7 +464,7 @@ impl LauncherPort for MockLauncher {
         &self,
         request: OpenViewRequest,
         sink: ViewSink,
-    ) -> Result<ViewSession, ViewRefused> {
+    ) -> Result<ViewSession, OpenRefused> {
         let mut views = self.views();
         views.next_id += 1;
         let session = ViewSession {

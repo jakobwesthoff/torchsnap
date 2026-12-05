@@ -4,12 +4,12 @@
 
 //! What the launcher UI needs from the host, and nothing GPUI-specific.
 //!
-//! The types mirror the host's search protocol (`torchsnap_core::commands::types`)
-//! in the shape the UI consumes: match positions are char indices, the
-//! actions are the filled slots only, and post actions the launcher cannot
-//! show (settings windows) are folded into the ones it can.
+//! The slots, icons, routes, refusals and view enums are core's own types,
+//! re-exported here (`ActionSlot` is core's `Slot`). The other types are in
+//! the shape the UI consumes: match positions are char indices, the actions
+//! are the filled slots only, and post actions the launcher cannot show
+//! (settings windows) are folded into the ones it can.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use torchsnap_core::error::SharedError;
@@ -20,15 +20,7 @@ use torchsnap_core::image_pool::DecodeSource;
 
 /// The fixed action slots of an entry (ADR 0055). The slot alone decides
 /// the key that runs an action.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ActionSlot {
-    Primary,
-    Secondary,
-    Copy,
-    Reveal,
-    Delete,
-    OpenSettings,
-}
+pub use torchsnap_core::commands::types::Slot as ActionSlot;
 
 /// One filled slot. `label` is the gadget's own label; without one the UI
 /// falls back to the slot's default label or the entry title.
@@ -68,17 +60,7 @@ impl Action {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum EntryIcon {
-    /// A Heroicons outline icon by kebab-case name, drawn by the UI.
-    HeroIcon(String),
-    /// An image file the backend can read, such as a cached app icon.
-    AssetIcon(PathBuf),
-    /// A single emoji, drawn as text.
-    Emoji(String),
-    /// A `data:image/...;base64,` URL that carries the image itself.
-    DataUrl(String),
-}
+pub use torchsnap_core::commands::types::EntryIcon;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourcedEntry {
@@ -251,29 +233,9 @@ pub struct IconBytes {
 /// launcher can draw.
 pub type ViewTree = torchsnap_gadget_ui::model::ValidView<EntryIcon>;
 
-/// The image bytes an open view's session holds, by the source an image
-/// node names: bytes the view sent under a key, or a file of its package.
-pub type ViewImages =
-    Arc<std::collections::HashMap<torchsnap_gadget_ui::model::ImageSource, Arc<[u8]>>>;
+pub use torchsnap_core::views::{ViewImages, ViewMarkdown};
 
-/// The parsed markdown of a view's newest tree, by the markdown node's
-/// path. The renderer draws these documents and never parses a source.
-pub type ViewMarkdown = Arc<std::collections::HashMap<String, Arc<torchsnap_markdown::Document>>>;
-
-/// Where a query goes.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Route {
-    /// No prefix matched: every gadget searches.
-    Plain,
-    /// Behind `prefix`, the gadget's search answers alone.
-    Search { gadget: String, prefix: String },
-    /// Behind `prefix`, the launcher shows the gadget's view `view`.
-    View {
-        gadget: String,
-        view: String,
-        prefix: String,
-    },
-}
+pub use torchsnap_core::gadget_host::Route;
 
 /// One open view: the gadget and the session id the host minted for it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -312,17 +274,7 @@ pub struct ViewWindow {
     pub visible: std::ops::Range<u32>,
 }
 
-/// Why the host opened no view.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ViewRefused {
-    /// The gadget holds the most sessions it may.
-    TooMany,
-    /// A session of the gadget is open already.
-    AlreadyOpen,
-    /// The gadget does not run.
-    Closed,
-    NoSuchView,
-}
+pub use torchsnap_core::views::OpenRefused;
 
 /// What the launcher tells an open view.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -333,26 +285,7 @@ pub enum ViewInput {
     Selected(Option<String>),
 }
 
-/// Which call of the view an update answers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ViewEntry {
-    /// The open the user asked for.
-    OpenUser,
-    /// The open of a view the stack went back to.
-    Rebuild,
-    Update,
-}
-
-/// Why a view's session ended without the launcher closing it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ViewEnd {
-    /// The gadget crashed.
-    Crashed,
-    /// The gadget was turned off, or the app quits.
-    Disabled,
-    /// The host failed in the session's call.
-    Failed,
-}
+pub use torchsnap_core::views::{EndReason, UpdateEntry};
 
 /// What an open view reports.
 #[derive(Debug, Clone)]
@@ -378,7 +311,7 @@ pub enum ViewMessage {
         /// say, also beside the user's events; the launcher holds it to
         /// the dwell.
         gadget_initiated: bool,
-        entry: ViewEntry,
+        entry: UpdateEntry,
         /// The view wants to hear where the selection rests.
         subscribes_selection: bool,
         /// Every image the session holds now; bytes can arrive with an
@@ -396,7 +329,7 @@ pub enum ViewMessage {
     },
     Ended {
         session: u64,
-        reason: ViewEnd,
+        reason: EndReason,
     },
 }
 
@@ -489,7 +422,7 @@ pub trait LauncherPort: Send + Sync + 'static {
         &self,
         request: OpenViewRequest,
         sink: ViewSink,
-    ) -> Result<ViewSession, ViewRefused>;
+    ) -> Result<ViewSession, OpenRefused>;
 
     /// Tells an open view what changed and returns the input's number,
     /// `None` when the session is gone.

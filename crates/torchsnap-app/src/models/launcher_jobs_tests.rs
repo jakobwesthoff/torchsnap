@@ -52,8 +52,8 @@ impl LauncherPort for Unreachable {
         &self,
         _: crate::ports::launcher::OpenViewRequest,
         _: crate::ports::launcher::ViewSink,
-    ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::ViewRefused> {
-        Err(crate::ports::launcher::ViewRefused::Closed)
+    ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::OpenRefused> {
+        Err(crate::ports::launcher::OpenRefused::Closed)
     }
 
     fn send(
@@ -252,8 +252,8 @@ impl LauncherPort for HungIcons {
         &self,
         _: crate::ports::launcher::OpenViewRequest,
         _: crate::ports::launcher::ViewSink,
-    ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::ViewRefused> {
-        Err(crate::ports::launcher::ViewRefused::Closed)
+    ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::OpenRefused> {
+        Err(crate::ports::launcher::OpenRefused::Closed)
     }
 
     fn send(
@@ -294,7 +294,7 @@ fn png(edge: u32) -> Vec<u8> {
 }
 
 fn request(n: u32) -> EntryIcon {
-    EntryIcon::AssetIcon(format!("icon-{n}.png").into())
+    EntryIcon::AssetIcon(format!("icon-{n}.png"))
 }
 
 fn icon(path: &str) -> EntryIcon {
@@ -583,8 +583,8 @@ impl LauncherPort for SomeHung {
         &self,
         _: crate::ports::launcher::OpenViewRequest,
         _: crate::ports::launcher::ViewSink,
-    ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::ViewRefused> {
-        Err(crate::ports::launcher::ViewRefused::Closed)
+    ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::OpenRefused> {
+        Err(crate::ports::launcher::OpenRefused::Closed)
     }
 
     fn send(

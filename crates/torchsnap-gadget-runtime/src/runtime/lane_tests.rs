@@ -1140,8 +1140,8 @@ fn a_window_ask_starts_a_call_without_events_that_carries_it() {
 /// A reply whose valid tree shows one image per key, with `bytes`
 /// for each key in `sent`.
 fn picture_reply(keys: &[&str], sent: &[&str], bytes: &Arc<[u8]>) -> SessionOutcome {
+    use torchsnap_gadget_ui::model::ImageSource;
     use torchsnap_gadget_ui::ui;
-    use torchsnap_host_api::views::StoreKey;
     let mut stack = ui::vstack::<String>();
     for key in keys {
         stack = stack.child(ui::image(ui::ImageRef::key(*key), ui::Alt::decorative()));
@@ -1157,11 +1157,11 @@ fn picture_reply(keys: &[&str], sent: &[&str], bytes: &Arc<[u8]>) -> SessionOutc
             tree: TreeReply::Valid(Arc::new(tree)),
             images: sent
                 .iter()
-                .map(|key| (StoreKey::Bytes((*key).into()), Arc::clone(bytes)))
+                .map(|key| (ImageSource::Key((*key).into()), Arc::clone(bytes)))
                 .collect(),
             named_images: Some(
                 keys.iter()
-                    .map(|key| StoreKey::Bytes((*key).into()))
+                    .map(|key| ImageSource::Key((*key).into()))
                     .collect(),
             ),
             ..SessionReply::default()

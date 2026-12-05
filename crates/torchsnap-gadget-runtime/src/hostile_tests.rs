@@ -227,7 +227,7 @@ fn a_collection_of_the_most_items_is_kept_whole_and_the_next_one_is_cut() {
 
 #[test]
 fn an_image_of_the_most_bytes_is_kept_and_one_byte_more_is_not() {
-    let big = torchsnap_host_api::views::StoreKey::Bytes("big".into());
+    let big = torchsnap_host_api::views::ImageSource::Key("big".into());
     let images = |message: &torchsnap_host_api::views::ViewMessage| {
         let torchsnap_host_api::views::ViewMessage::Update { images, .. } = message else {
             panic!("an update, got {message:?}");

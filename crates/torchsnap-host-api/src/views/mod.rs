@@ -304,10 +304,10 @@ pub struct SessionReply {
     pub subscriptions: Vec<ViewSubscription>,
     /// Image bytes the call brought, checked and shared by content: the
     /// bytes it sent and the package files its tree names.
-    pub images: Vec<(StoreKey, Arc<[u8]>)>,
+    pub images: Vec<(ImageSource, Arc<[u8]>)>,
     /// What a valid tree names, so the session keeps only those bytes.
     /// `None` when the call sent no valid tree.
-    pub named_images: Option<std::collections::HashSet<StoreKey>>,
+    pub named_images: Option<std::collections::HashSet<ImageSource>>,
     /// Other sessions of the gadget, and the session itself, whose tasks
     /// the call woke. At most `MOST_WOKEN` entries are read.
     pub wake: Vec<SessionId>,
@@ -332,17 +332,14 @@ pub enum LinkRefused {
 }
 
 /// Where an image's bytes are kept for a session: bytes a view sent under
-/// a key, or a file of the gadget's package by its path. The two never
-/// meet, so a key that spells a path names other bytes than the file.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum StoreKey {
-    Bytes(String),
-    Asset(String),
-}
+/// a key (`Key`), or a file of the gadget's package by its path
+/// (`Asset`). The two never meet, so a key that spells a path names other
+/// bytes than the file.
+pub use torchsnap_gadget_ui::model::ImageSource;
 
 /// The image bytes a session holds when an update is published, for the
 /// launcher to draw the tree's images from.
-pub type ViewImages = Arc<std::collections::HashMap<StoreKey, Arc<[u8]>>>;
+pub type ViewImages = Arc<std::collections::HashMap<ImageSource, Arc<[u8]>>>;
 
 /// One entry of a view's subscription list.
 #[derive(Debug, Clone, PartialEq, Eq)]

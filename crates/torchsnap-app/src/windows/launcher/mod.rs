@@ -422,9 +422,10 @@ impl Focusable for Launcher {
 fn snapshot_icon(icon: &EntryIcon) -> String {
     match icon {
         EntryIcon::HeroIcon(name) => format!("heroicon:{name}"),
-        EntryIcon::AssetIcon(path) => format!("asset:{}", path.display()),
+        EntryIcon::AssetIcon(path) => format!("asset:{path}"),
         EntryIcon::Emoji(emoji) => format!("emoji:{emoji}"),
         EntryIcon::DataUrl(url) => url.clone(),
+        EntryIcon::AppIcon(identifier) => format!("app-icon:{identifier}"),
     }
 }
 

@@ -729,6 +729,28 @@ fn non_asset_icon_variants_are_untouched() {
 }
 
 #[test]
+fn a_data_url_over_the_size_limit_is_dropped_with_a_warning() {
+    let mut slot = Some(native::EntryIcon::DataUrl(
+        "x".repeat(torchsnap_host_api::commands::types::MAX_DATA_URL_BYTES + 1),
+    ));
+    let mut warnings = Vec::new();
+    resolve_entry_icon(&mut slot, "zerotier", None, &mut warnings);
+    assert_eq!(slot, None);
+    assert_eq!(warnings.len(), 1);
+    assert!(warnings[0].contains("data URL"), "{warnings:?}");
+}
+
+#[test]
+fn a_data_url_at_the_size_limit_passes_unchanged() {
+    let url = "x".repeat(torchsnap_host_api::commands::types::MAX_DATA_URL_BYTES);
+    let mut slot = Some(native::EntryIcon::DataUrl(url.clone()));
+    let mut warnings = Vec::new();
+    resolve_entry_icon(&mut slot, "zerotier", None, &mut warnings);
+    assert_eq!(slot, Some(native::EntryIcon::DataUrl(url)));
+    assert!(warnings.is_empty());
+}
+
+#[test]
 fn host_favicon_url_passes_through_unchanged() {
     // Regression: host-issued favicons travel as
     // `torchsnap-favicon://localhost/<key>.<ext>` URLs from

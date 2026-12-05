@@ -19,16 +19,16 @@ use torchsnap_gadget_ui::limits::{IMAGE_BYTES, LIVE_IMAGE_BYTES};
 use torchsnap_gadget_ui::model::{ImageSource, ValidKind, ValidNode, ValidPane, ValidView};
 
 use torchsnap_host_api::commands::types::EntryIcon;
-use torchsnap_host_api::views::{SessionId, StoreKey};
+use torchsnap_host_api::views::SessionId;
 
 /// Reads a file of the gadget's package, refusing one longer than the cap.
 pub(crate) type AssetFiles = Arc<dyn Fn(&str, u64) -> anyhow::Result<Vec<u8>> + Send + Sync>;
 
 /// The images one call brought, each under its store key.
-pub(crate) type TakenImages = Vec<(StoreKey, Arc<[u8]>)>;
+pub(crate) type TakenImages = Vec<(ImageSource, Arc<[u8]>)>;
 
 /// The images a valid tree names.
-pub(crate) type NamedImages = HashSet<StoreKey>;
+pub(crate) type NamedImages = HashSet<ImageSource>;
 
 /// One session's bytes by content hash.
 type ContentIndex = HashMap<[u8; 32], Vec<Weak<[u8]>>>;
@@ -145,7 +145,7 @@ impl ImageIntake {
                     shared
                 }
             };
-            images.push((StoreKey::Bytes(key), shared));
+            images.push((ImageSource::Key(key), shared));
         }
 
         let named = tree.map(named_keys);
@@ -155,7 +155,7 @@ impl ImageIntake {
         if let Some(held) = state.held.get(&session) {
             images.extend(
                 held.iter()
-                    .map(|(path, bytes)| (StoreKey::Asset(path.clone()), Arc::clone(bytes))),
+                    .map(|(path, bytes)| (ImageSource::Asset(path.clone()), Arc::clone(bytes))),
             );
         }
         (images, named)
@@ -196,14 +196,15 @@ impl ImageIntake {
         &self,
         state: &mut IntakeState,
         session: SessionId,
-        named: &HashSet<StoreKey>,
+        named: &HashSet<ImageSource>,
         warnings: &mut Vec<String>,
     ) {
         let paths: Vec<&str> = named
             .iter()
             .filter_map(|key| match key {
-                StoreKey::Asset(path) => Some(path.as_str()),
-                StoreKey::Bytes(_) => None,
+                ImageSource::Asset(path) => Some(path.as_str()),
+                // Bytes sent under a key name no file of the package.
+                _ => None,
             })
             .collect();
         let mut held = state.held.remove(&session).unwrap_or_default();
@@ -250,8 +251,9 @@ impl ImageIntake {
         let mut paths: Vec<String> = named
             .into_iter()
             .filter_map(|key| match key {
-                StoreKey::Asset(path) => Some(path),
-                StoreKey::Bytes(_) => None,
+                ImageSource::Asset(path) => Some(path),
+                // Bytes sent under a key name no file of the package.
+                _ => None,
             })
             .collect();
         paths.sort_unstable();
@@ -341,7 +343,7 @@ fn cache(cache: &mut VecDeque<(String, Arc<[u8]>)>, path: &str, bytes: &Arc<[u8]
 }
 
 /// The image sources a valid view names, as the session's store keys.
-pub(crate) fn named_keys(view: &ValidView<EntryIcon>) -> HashSet<StoreKey> {
+pub(crate) fn named_keys(view: &ValidView<EntryIcon>) -> HashSet<ImageSource> {
     let mut named = HashSet::new();
     let nodes = view
         .header()
@@ -374,7 +376,7 @@ pub(crate) fn named_keys(view: &ValidView<EntryIcon>) -> HashSet<StoreKey> {
     named
 }
 
-fn collect(node: &ValidNode<EntryIcon>, named: &mut HashSet<StoreKey>) {
+fn collect(node: &ValidNode<EntryIcon>, named: &mut HashSet<ImageSource>) {
     match node.kind() {
         ValidKind::Image {
             source: Some(source),
@@ -383,10 +385,10 @@ fn collect(node: &ValidNode<EntryIcon>, named: &mut HashSet<StoreKey>) {
             // A source of a kind this host does not know names no bytes.
             match source {
                 ImageSource::Asset(path) => {
-                    named.insert(StoreKey::Asset(path.clone()));
+                    named.insert(ImageSource::Asset(path.clone()));
                 }
                 ImageSource::Key(key) => {
-                    named.insert(StoreKey::Bytes(key.clone()));
+                    named.insert(ImageSource::Key(key.clone()));
                 }
                 _ => {}
             }

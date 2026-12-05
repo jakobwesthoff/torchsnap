@@ -23,8 +23,8 @@ use super::super::session::LauncherWindow;
 use super::*;
 use crate::models::launcher_session::LauncherSession;
 use crate::ports::launcher::{
-    Action, ActionSlot, EntryIcon, IconBytes, LauncherPort, PostAction, SearchHandle,
-    SearchMessage, SearchSink, SourcedEntry, ViewEntry, ViewRefused, ViewSink, ViewWindow,
+    Action, ActionSlot, EntryIcon, IconBytes, LauncherPort, OpenRefused, PostAction, SearchHandle,
+    SearchMessage, SearchSink, SourcedEntry, UpdateEntry, ViewSink, ViewWindow,
 };
 use crate::test_support::mock_launcher::ViewCall;
 
@@ -184,19 +184,19 @@ impl LauncherPort for ViewPort {
         &self,
         request: OpenViewRequest,
         sink: ViewSink,
-    ) -> Result<ViewSession, ViewRefused> {
+    ) -> Result<ViewSession, OpenRefused> {
         if self.refuse_opens {
-            return Err(ViewRefused::Closed);
+            return Err(OpenRefused::Closed);
         }
         if self.missing.contains(&request.view) {
-            return Err(ViewRefused::NoSuchView);
+            return Err(OpenRefused::NoSuchView(request.view.clone()));
         }
         let mut state = self.state();
         if state.refusing {
-            return Err(ViewRefused::Closed);
+            return Err(OpenRefused::Closed);
         }
         if self.one_live_session && !state.live.is_empty() {
-            return Err(ViewRefused::AlreadyOpen);
+            return Err(OpenRefused::AlreadyOpen);
         }
         state.next_id += 1;
         let session = ViewSession {
@@ -378,7 +378,7 @@ fn update(
         effects: Vec::new(),
         stamp: None,
         gadget_initiated: false,
-        entry: ViewEntry::Update,
+        entry: UpdateEntry::Update,
         subscribes_selection: false,
         images: Default::default(),
         markdown: Default::default(),
@@ -796,17 +796,17 @@ fn an_open_that_fails_shows_no_view_and_the_gadgets_reason(cx: &mut TestAppConte
 #[test]
 fn an_ended_session_says_what_happened_unless_the_user_did_it() {
     assert_eq!(
-        end_line(ViewEnd::Crashed, "Calculator", false).as_deref(),
+        end_line(EndReason::Crashed, "Calculator", false).as_deref(),
         Some("Calculator: stopped working")
     );
     assert_eq!(
-        end_line(ViewEnd::Crashed, "Calculator", true),
+        end_line(EndReason::Crashed, "Calculator", true),
         None,
         "the notice says it"
     );
-    assert_eq!(end_line(ViewEnd::Disabled, "Calculator", false), None);
+    assert_eq!(end_line(EndReason::Disabled, "Calculator", false), None);
     assert_eq!(
-        end_line(ViewEnd::Failed, "Calculator", false).as_deref(),
+        end_line(EndReason::Failed, "Calculator", false).as_deref(),
         Some("Calculator: could not continue")
     );
 }
@@ -823,7 +823,7 @@ fn an_ended_prefix_view_leaves_the_text_and_shows_the_plain_list_for_it(cx: &mut
         1,
         ViewMessage::Ended {
             session: 1,
-            reason: ViewEnd::Failed,
+            reason: EndReason::Failed,
         },
     );
     cx.run_until_parked();
@@ -1321,7 +1321,7 @@ fn a_view_that_ends_over_a_search_prefix_list_keeps_the_prefix_for_escape(cx: &m
         1,
         ViewMessage::Ended {
             session: 1,
-            reason: ViewEnd::Crashed,
+            reason: EndReason::Crashed,
         },
     );
     cx.run_until_parked();
@@ -1342,7 +1342,7 @@ fn a_view_that_ends_over_a_prefix_view_shows_the_list_for_that_views_text(cx: &m
         2,
         ViewMessage::Ended {
             session: 2,
-            reason: ViewEnd::Crashed,
+            reason: EndReason::Crashed,
         },
     );
     cx.run_until_parked();
@@ -1582,7 +1582,7 @@ fn the_first_tree_of_a_rebuild_without_the_remembered_stop_takes_enter_at_once(
     let (port, launcher, cx) = rebuilding_with_banana_remembered(cx);
     let mut rebuilt = tree_update(3, 1, calc_tree(&["apple"], false), 0);
     if let ViewMessage::Update { entry, .. } = &mut rebuilt {
-        *entry = ViewEntry::Rebuild;
+        *entry = UpdateEntry::Rebuild;
     }
     port.deliver(3, rebuilt);
     cx.run_until_parked();
@@ -1779,7 +1779,7 @@ fn an_ended_action_opened_view_returns_to_its_result_list(cx: &mut TestAppContex
         2,
         ViewMessage::Ended {
             session: 2,
-            reason: ViewEnd::Crashed,
+            reason: EndReason::Crashed,
         },
     );
     cx.run_until_parked();
@@ -1872,7 +1872,7 @@ fn view_update(
         effects,
         stamp,
         gadget_initiated,
-        entry: ViewEntry::Update,
+        entry: UpdateEntry::Update,
         subscribes_selection: false,
         images: Default::default(),
         markdown: Default::default(),
@@ -5484,7 +5484,7 @@ impl LauncherPort for DefaultViewHooks {
         &self,
         request: OpenViewRequest,
         sink: ViewSink,
-    ) -> Result<ViewSession, ViewRefused> {
+    ) -> Result<ViewSession, OpenRefused> {
         self.0.open_view(request, sink)
     }
 
