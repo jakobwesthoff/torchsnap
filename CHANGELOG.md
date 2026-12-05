@@ -32,6 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the bottom of the work area. It shows fewer than 8 result rows when
   they do not fit, scrolls the rest, and PageUp/PageDown move by the
   visible rows.
+- A choice with a few options (a segmented control) in the GPUI build is
+  one Tab stop on the shown option, and the arrow keys, Home and End
+  move to another option and choose it.
 
 ### Fixed
 
