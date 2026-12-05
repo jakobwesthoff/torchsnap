@@ -57,7 +57,12 @@ What remains:
   `settings-stats`), `03fd2690` (statistics in `Sm`), `cf6153ba` (key
   caps in Inter) and the light warning badge (2026-12-01, the badges and
   the install review dialog) and the update window's release notes in
-  every state (2026-12-01, `update-downloading`, `-ready`, `-failed`). Check on the Mac that the key caps' symbols now come
+  every state (2026-12-01, `update-downloading`, `-ready`, `-failed`), `414fd60a`
+  (one-line footer: every `launcher-*` scene 24 pt shorter, new
+  `launcher-hints-open`, story `hint-bar-more` replaces `hint-bar-wrapped`,
+  whose macOS pair is already deleted) and `0fce5c21` (rounded corners:
+  `components-group-*`, new `components-group-selected-at-its-ends` and
+  `primitives-picture-in-a-rounded-box`). Check on the Mac that the key caps' symbols now come
   from Inter, as on Linux.
 - One update from a folder the user may not write (ADR 0111), which must
   show the download offer instead of the swap. Jakob skipped it on
