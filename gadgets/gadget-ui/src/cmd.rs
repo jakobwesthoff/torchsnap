@@ -24,8 +24,11 @@ pub struct ViewRequest {
 }
 
 impl ViewRequest {
-    /// A request by view name. The typed constructor that names a view
-    /// through its type replaces this one when views exist.
+    /// A request by view name. Gadget code names a view through its type
+    /// with [`ViewRequest::new`]; this constructor is for the host, which
+    /// decodes a request by name from the wire, and for native gadgets,
+    /// whose views have no [`View`](crate::View) type yet.
+    #[doc(hidden)]
     pub fn named(view: impl Into<String>) -> Self {
         Self {
             view: view.into(),

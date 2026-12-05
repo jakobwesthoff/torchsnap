@@ -40,6 +40,9 @@ mod valid;
 mod validate;
 #[cfg(test)]
 mod validate_tests;
+mod view;
+#[cfg(test)]
+mod view_tests;
 pub mod vocabulary;
 #[cfg(test)]
 mod vocabulary_tests;
@@ -54,6 +57,7 @@ pub use item::{Icon, ItemParts, Scored, SearchResponse};
 pub use prop::{Prop, Value};
 pub use report::{Caps, Checked, Diagnostic, DiagnosticKind, Refusal, RefusalKind};
 pub use sub::{Sub, SubEntry, Timer};
+pub use view::{Event, OpenRequest, View, ViewInfo};
 
 /// Builders and helpers for the tree model. The tree itself arrives in a
 /// later step; the names the final API uses are fixed here so gadget

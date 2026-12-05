@@ -9,6 +9,5 @@ description = "The model of gadget UI: commands, effects, result rows and the te
 [dependencies]
 unicode-normalization = "0.1.26"
 unicode-segmentation = "1.13"
-
-[dev-dependencies]
+serde = "1"
 serde_json = "1.0.154"
