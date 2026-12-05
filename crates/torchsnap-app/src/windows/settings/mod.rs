@@ -16,8 +16,9 @@
 //! starts on [`Destination::START`].
 
 use gpui::{
-    App, Context, Entity, FocusHandle, Focusable, IntoElement, KeyBinding, ParentElement, Render,
-    ScrollHandle, Styled, Subscription, Window, div, point, prelude::*, px,
+    App, Context, ElementId, Entity, FocusHandle, Focusable, IntoElement, KeyBinding,
+    ParentElement, Render, ScrollHandle, SharedString, Styled, Subscription, Window, div, point,
+    prelude::*, px,
 };
 use torchsnap_ui::actions::{FocusNext, FocusPrev, focus_bindings, keep_focus, move_focus};
 use torchsnap_ui::layout::banner::{Banner, BannerKind};
@@ -28,8 +29,7 @@ use torchsnap_ui::theme;
 use crate::app_state;
 use crate::models::gadgets::{GadgetsModel, crash_banner_text, problem_banner_text};
 use crate::models::install::InstallRequestArrived;
-use crate::models::settings::SettingsModel;
-use crate::ports::PortError;
+use crate::models::settings::{RETRYING_SAVE, SaveState, SettingsModel};
 use crate::shell::registry;
 
 mod destination;
@@ -75,13 +75,23 @@ pub fn init(cx: &mut App) {
     registry::register::<Settings>(cx);
 }
 
+/// The bar above the page about settings that could not be saved.
+#[derive(Debug, Clone, PartialEq)]
+struct SaveBar {
+    id: ElementId,
+    kind: BannerKind,
+    message: SharedString,
+    /// The bar offers Retry; not while one runs.
+    retry: bool,
+}
+
 pub struct Settings {
     destination: Destination,
     gadgets: Entity<GadgetsModel>,
     settings: Entity<SettingsModel>,
-    /// Why the settings could not be written, while they cannot. Copied
+    /// Whether the settings could not be written and a Retry runs. Copied
     /// from the model so the window renders again only when it changes.
-    save_failure: Option<PortError>,
+    save: SaveState,
     focus: FocusHandle,
     scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
@@ -107,13 +117,13 @@ impl Settings {
         };
 
         let settings = app_state::models(cx).settings;
-        let save_failure = settings.read(cx).save_failure().cloned();
+        let save = settings.read(cx).save_state();
         // Every setting of every page is saved through this model, so a
         // failed save is shown by the window, not by a page.
         let on_settings = cx.observe(&settings, |this, settings, cx| {
-            let failure = settings.read(cx).save_failure();
-            if this.save_failure.as_ref() != failure {
-                this.save_failure = failure.cloned();
+            let save = settings.read(cx).save_state();
+            if this.save != save {
+                this.save = save;
                 cx.notify();
             }
         });
@@ -144,7 +154,7 @@ impl Settings {
             destination,
             gadgets,
             settings,
-            save_failure,
+            save,
             focus,
             scroll: ScrollHandle::new(),
             _subscriptions: subscriptions,
@@ -225,18 +235,39 @@ impl Settings {
         )
     }
 
+    /// What the bar for a settings file that cannot be written says.
+    fn save_bar(&self) -> Option<SaveBar> {
+        let error = self.save.failure.as_ref()?;
+        if self.save.retrying {
+            return Some(SaveBar {
+                id: "save-retrying".into(),
+                kind: BannerKind::Notice,
+                message: RETRYING_SAVE.into(),
+                retry: false,
+            });
+        }
+        Some(SaveBar {
+            // A failed Retry brings back the same message. A new id makes
+            // it a new alert node, which assistive technology announces.
+            id: ElementId::NamedInteger("save-failure".into(), self.save.failed_retries),
+            kind: BannerKind::Error,
+            message: error.to_string().into(),
+            retry: true,
+        })
+    }
+
     /// The bar for a settings file that cannot be written. It sits above
     /// the scrolling page so it stays in view on a long page.
     fn save_failure_banner(&self) -> Option<Banner> {
-        let error = self.save_failure.as_ref()?;
+        let bar = self.save_bar()?;
+        let banner = Banner::new(bar.id, bar.kind, bar.message).selector("save-failure");
+        if !bar.retry {
+            return Some(banner);
+        }
         let settings = self.settings.clone();
-        Some(
-            Banner::new("save-failure", BannerKind::Error, error.to_string())
-                .selector("save-failure")
-                .action("Retry", move |_, cx| {
-                    settings.update(cx, |settings, cx| settings.retry_save(cx));
-                }),
-        )
+        Some(banner.action("Retry", move |_, cx| {
+            settings.update(cx, |settings, cx| settings.retry_save(cx));
+        }))
     }
 
     fn move_focus_action(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {

@@ -864,9 +864,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A settings change that cannot be written to `settings.json` is shown
   for every setting, not only for shortcut fields. The Settings window
   shows a banner with the cause and a Retry button, and the launcher
-  shows a notice with Retry and Dismiss. Torchsnap tries again with the
-  next change, on Retry and when it quits; changes that still cannot be
-  saved are lost at quit. Quit used to skip the save when nothing was
+  shows a notice with Retry and Dismiss. While a Retry runs, both say
+  "Retrying to save the settings..." and Retry cannot be pressed again,
+  and a Retry that fails again is announced to VoiceOver again. Torchsnap tries again
+  with the next change, on Retry and when it quits; changes that still
+  cannot be saved are lost at quit. Quit used to skip the save when nothing was
   queued, so settings from an earlier failed save were lost even when the
   disk had recovered.
 - "Check for Updates" while another check runs shows that check's result

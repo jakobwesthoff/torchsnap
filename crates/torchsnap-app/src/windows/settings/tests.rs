@@ -18,7 +18,9 @@ use crate::models::launcher_session::LauncherSession;
 use crate::shell::spec::{OpenRequest, WindowId, WindowSpec};
 use crate::shell::{registry, testing};
 use crate::test_support::gadgets::{FakeGadgets, gadgets_model, native};
-use crate::test_support::settings::{FakeSettings, settings_model};
+use crate::test_support::settings::{
+    FakeSettings, MakeSettings, run_held_writes, settings_model, settings_model_held,
+};
 use crate::test_support::shortcuts::FakeShortcuts;
 
 /// The sidebar items the shell has before any gadget.
@@ -39,9 +41,19 @@ fn app_over(
     gadgets: &[(&str, &str)],
     store: Arc<FakeSettings>,
 ) -> Arc<FakeGadgets> {
+    app_over_on(cx, gadgets, store, settings_model)
+}
+
+/// [`app_over`] with the settings model `make_settings` builds.
+fn app_over_on(
+    cx: &mut TestAppContext,
+    gadgets: &[(&str, &str)],
+    store: Arc<FakeSettings>,
+    make_settings: MakeSettings,
+) -> Arc<FakeGadgets> {
     let fake = FakeGadgets::new(gadgets.iter().map(|(id, name)| native(id, name)).collect());
     cx.update(|cx| {
-        let settings = settings_model(store, cx);
+        let settings = make_settings(store, cx);
         let gadgets = gadgets_model(fake.clone(), settings.clone(), cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
         let mut state = AppState::new(Platform::unsupported());
@@ -561,7 +573,7 @@ fn shown_save_failure(
 ) -> Option<String> {
     handle
         .read_with(cx, |settings, _| {
-            settings.save_failure.as_ref().map(ToString::to_string)
+            settings.save.failure.as_ref().map(ToString::to_string)
         })
         .expect("the window is open")
 }
@@ -752,4 +764,66 @@ fn a_window_opened_after_the_failure_shows_the_banner_at_once(cx: &mut TestAppCo
 
     assert!(shown_save_failure(handle, &mut cx).is_some());
     assert!(cx.debug_bounds("save-failure").is_some());
+}
+
+fn shown_save_bar(handle: WindowHandle<Settings>, cx: &mut VisualTestContext) -> Option<SaveBar> {
+    handle
+        .read_with(cx, |settings, _| settings.save_bar())
+        .expect("the window is open")
+}
+
+/// Runs the settings writes the held model keeps and what follows.
+fn run_writes(cx: &mut VisualTestContext) {
+    run_held_writes();
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_retry_that_fails_again_shows_while_it_runs_and_alerts_again(cx: &mut TestAppContext) {
+    let store = FakeSettings::new([]);
+    app_over_on(cx, &[], store.clone(), settings_model_held);
+    let (handle, mut cx) = open_at(cx, None);
+    store.fail_saves();
+    change_a_setting(&mut cx);
+    run_writes(&mut cx);
+    let failed = shown_save_bar(handle, &mut cx).expect("the bar shows");
+    assert!(failed.retry);
+
+    click_save_retry(&mut cx);
+
+    let running = shown_save_bar(handle, &mut cx).expect("the bar stays");
+    assert_eq!(running.message.as_ref(), RETRYING_SAVE);
+    assert_eq!(running.kind, BannerKind::Notice, "a status, not an alert");
+    assert!(!running.retry);
+    assert!(cx.debug_bounds("save-failure").is_some());
+    assert!(
+        cx.debug_bounds("save-failure-action").is_none(),
+        "no second Retry while one runs"
+    );
+
+    run_writes(&mut cx);
+
+    let again = shown_save_bar(handle, &mut cx).expect("the bar shows");
+    assert_eq!(again.message, failed.message);
+    assert_eq!(again.kind, BannerKind::Error);
+    assert!(cx.debug_bounds("save-failure-action").is_some());
+    assert_ne!(again.id, failed.id, "a new alert, which is announced");
+}
+
+#[gpui::test]
+fn a_retry_that_succeeds_removes_the_bar(cx: &mut TestAppContext) {
+    let store = FakeSettings::new([]);
+    app_over_on(cx, &[], store.clone(), settings_model_held);
+    let (handle, mut cx) = open_at(cx, None);
+    store.fail_saves();
+    change_a_setting(&mut cx);
+    run_writes(&mut cx);
+    store.heal_saves();
+
+    click_save_retry(&mut cx);
+    assert!(shown_save_bar(handle, &mut cx).is_some_and(|bar| !bar.retry));
+    run_writes(&mut cx);
+
+    assert_eq!(shown_save_bar(handle, &mut cx), None);
+    assert!(cx.debug_bounds("save-failure").is_none());
 }
