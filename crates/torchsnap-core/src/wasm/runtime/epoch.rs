@@ -931,6 +931,15 @@ mod tests {
     }
 
     #[test]
+    fn a_call_that_has_not_started_is_stopped_at_any_look() {
+        let (_budget, t0) = budget();
+        let mut idle = CallBudget::new(Duration::from_millis(5));
+
+        assert_eq!(idle.verdict(t0), Verdict::Stop);
+        assert!(!idle.stopped_at_ceiling());
+    }
+
+    #[test]
     fn a_wait_guard_is_open_until_it_drops() {
         let (budget, _t0) = budget();
 

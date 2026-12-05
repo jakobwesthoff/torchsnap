@@ -481,4 +481,34 @@ mod tests {
             "lookup failed: invalid domain: https://example.com"
         );
     }
+
+    #[test]
+    fn only_an_asset_icon_is_a_favicon_reference_for_the_gadget() {
+        let hit = |favicon| {
+            wit::LookupResult::from(LookupResult::Hit(
+                crate::network::website_metadata::WebsiteMetadata {
+                    title: Some("Title".into()),
+                    description: None,
+                    favicon,
+                },
+            ))
+        };
+        let favicon_of = |result: wit::LookupResult| match result {
+            wit::LookupResult::Hit(entry) => entry.favicon,
+            other => panic!("expected Hit, got {other:?}"),
+        };
+
+        assert_eq!(
+            favicon_of(hit(EntryIcon::AssetIcon("torchsnap-favicon://a".into()))).as_deref(),
+            Some("torchsnap-favicon://a")
+        );
+        for stand_in in [
+            EntryIcon::HeroIcon("globe-alt".into()),
+            EntryIcon::DataUrl("data:image/png;base64,AA".into()),
+            EntryIcon::Emoji("x".into()),
+            EntryIcon::AppIcon("com.example.app".into()),
+        ] {
+            assert_eq!(favicon_of(hit(stand_in.clone())), None, "{stand_in:?}");
+        }
+    }
 }

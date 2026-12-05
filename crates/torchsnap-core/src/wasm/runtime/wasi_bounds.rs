@@ -95,3 +95,19 @@ fn wait_within_ceiling<T>(
         None => Err(wasmtime::Trap::Interrupt.into()),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wait_of_a_call_that_cannot_be_turned_off_ends_with_its_result() {
+        let mut state = GadgetState::default_for_test();
+        assert!(state.budget.abort_signal().is_none());
+
+        let ready = wait_within_ceiling(&mut state, |_| Box::pin(async { Ok(7) }))
+            .expect("the wait ends before any ceiling");
+
+        assert_eq!(ready, 7);
+    }
+}

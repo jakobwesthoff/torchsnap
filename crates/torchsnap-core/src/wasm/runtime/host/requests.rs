@@ -672,4 +672,50 @@ mod tests {
         assert_eq!(other.open_requests(), 1, "the other table's request stays");
         assert_eq!(table.open_requests(), 1, "so does the caller's own");
     }
+
+    #[test]
+    fn a_start_refused_for_a_failed_spawn_arrives_as_other_and_is_recorded() {
+        let collector = Collector::new(false);
+        let (mut state, seen) = state_with_file_mirror(&collector);
+        let blocker = tempfile::NamedTempFile::new().expect("create a file");
+        // A rule root below a regular file cannot be created.
+        super::super::test_support::edit_caps(&mut state, |caps| {
+            caps.command = Some(Arc::new(CommandCap::from_compiled_rules(
+                vec![CompiledCommandRule {
+                    binary: "/bin/echo".into(),
+                    argv: vec![CompiledArgvConstraint::AnyString],
+                    cwd: Some(blocker.path().join("root")),
+                    env: vec![],
+                    bounds: Default::default(),
+                }],
+                std::path::PathBuf::from("/nonexistent-app-data"),
+            )));
+        });
+
+        let error = CommandHost::start(&mut state, "/bin/echo".into(), echo_options(&["hi"]))
+            .expect_err("the rule's directory cannot be prepared");
+
+        assert!(
+            matches!(&error, StartError::Other(text) if text.contains("prepare the rule's cwd")),
+            "{error:?}"
+        );
+        let records = seen.lock().expect("never poisoned").clone();
+        assert_eq!(records.len(), 1, "{records:?}");
+        assert_eq!(records[0].level, Level::Warn);
+        assert_eq!(field(&records[0], "status"), "spawn-failed");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_cancel_of_a_call_that_may_not_cancel_leaves_the_request_running() {
+        let (mut state, table) = state_for(Some(RequestOwner::Gadget));
+        let id = state.start_sleep(60_000).expect("the gadget may sleep");
+        state.request_access.cancel = false;
+
+        state.cancel(id);
+        assert_eq!(table.open_requests(), 1, "the request was cancelled");
+
+        state.request_access.cancel = true;
+        state.cancel(id);
+        assert_eq!(table.open_requests(), 0, "the allowed cancel did nothing");
+    }
 }

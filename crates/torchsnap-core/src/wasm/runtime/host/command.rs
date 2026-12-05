@@ -378,8 +378,9 @@ mod tests {
 
     #[test]
     fn a_command_that_failed_after_it_started_is_named_by_its_case() {
-        let cases: [(Wit, &str); 3] = [
+        let cases: [(Wit, &str); 4] = [
             (Wit::SpawnFailed("no such file".into()), "spawn-failed"),
+            (Wit::Other("an unclassified failure".into()), "other"),
             (Wit::Timeout, "timeout"),
             (
                 Wit::OutputTooLarge((vec![0; 3], vec![0; 2])),
@@ -400,6 +401,7 @@ mod tests {
             let records = audit(&collector);
             assert_eq!(records.len(), 1);
             assert_eq!(field(&records[0], "status"), label);
+            assert_eq!(field(&records[0], "exit"), "-");
             assert_eq!(records[0].level, Level::Warn);
         }
     }

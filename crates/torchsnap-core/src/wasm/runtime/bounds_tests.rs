@@ -396,6 +396,37 @@ fn another_thread_gets_its_own_deadline() {
 // What the user is told
 // =========================================================
 
+/// An instantiation the host refuses for a reason that is none of its
+/// bounds says what wasmtime says, under the instantiation's own context.
+#[test]
+fn an_instantiation_that_fails_for_no_bound_names_no_bound() {
+    let runtime = WasmRuntime::with_limits(GuestLimits {
+        memory_bytes: 64 * 1024,
+        ..GuestLimits::default()
+    })
+    .expect("runtime construction succeeds");
+    let component = runtime
+        .compile(BOUNDS_GADGET_WASM)
+        .expect("compile the bounds fixture");
+    let caps = GadgetState::default_for_test().caps().clone();
+
+    let Err(error) = runtime.instantiate(
+        "bounds-gadget",
+        &component,
+        &LogContext::test_context(),
+        caps,
+    ) else {
+        panic!("one page of memory cannot hold the fixture");
+    };
+
+    let text = format!("{error:#}");
+    assert!(text.starts_with("instantiate WASM gadget"), "{text}");
+    assert!(text.contains("memory"), "{text}");
+    for bound in ["time limit", "in all", "turned off", "grew past"] {
+        assert!(!text.contains(bound), "{text}");
+    }
+}
+
 #[test]
 fn a_loop_while_instantiating_is_reported_as_exceeding_the_time_limit() {
     let limits = GuestLimits {
