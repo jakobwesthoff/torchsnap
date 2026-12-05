@@ -129,9 +129,17 @@ impl Launcher {
             }
         });
 
+        // The window's height follows the content. Every change of
+        // results, selection or footer ends in a notify, and GPUI hands a
+        // notify outside a draw to observers, so this one subscription keeps
+        // the window in step without a call at each mutation.
+        let content_changed = cx.observe_in(&cx.entity(), window, |this, _, window, _| {
+            this.sync_window_height(window);
+        });
+
         window.focus(&input.focus_handle(cx), cx);
 
-        Self {
+        let mut launcher = Self {
             focus_handle: cx.focus_handle(),
             input,
             query: String::new(),
@@ -143,16 +151,28 @@ impl Launcher {
             icons: IconCache::new(ICON_CACHE_CAPACITY),
             requested_height: None,
             rendered_since_show: false,
-            _subscriptions: vec![input_changed, activation, appearance, keystrokes],
-        }
+            _subscriptions: vec![
+                input_changed,
+                activation,
+                appearance,
+                keystrokes,
+                content_changed,
+            ],
+        };
+        // No notify precedes the window's first frame.
+        launcher.sync_window_height(window);
+        launcher
     }
 
     // ---- show and hide ----
 
-    /// Runs before the window is ordered front: focus the input.
+    /// Runs before the window is ordered front: focus the input and size
+    /// the window for what the launcher holds, which an `order-out` hide
+    /// keeps.
     pub fn prepare_show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.rendered_since_show = false;
         window.focus(&self.input.focus_handle(cx), cx);
+        self.sync_window_height(window);
         cx.notify();
     }
 
@@ -341,8 +361,19 @@ impl Launcher {
     }
 
     /// The window holds the mascot headroom, the card and the shadow pad.
-    pub fn window_height(&self, _: &App) -> f32 {
+    pub fn window_height(&self) -> f32 {
         CARD_TOP_OFFSET + self.card_height() + SHADOW_PADDING
+    }
+
+    /// Resizes the window when the content's height changed. It only asks
+    /// the window for a size and never notifies, so the observer that calls
+    /// it cannot trigger itself.
+    fn sync_window_height(&mut self, window: &mut Window) {
+        let height = self.window_height();
+        if self.requested_height != Some(height) {
+            self.requested_height = Some(height);
+            window.resize(size(px(WINDOW_WIDTH), px(height)));
+        }
     }
 
     fn key_context(&self) -> KeyContext {
@@ -366,12 +397,6 @@ impl Render for Launcher {
         let palette = theme::palette(cx);
         if shell::is_visible(cx) {
             self.rendered_since_show = true;
-        }
-
-        let height = self.window_height(cx);
-        if self.requested_height != Some(height) {
-            self.requested_height = Some(height);
-            window.resize(size(px(WINDOW_WIDTH), px(height)));
         }
 
         let mascot = shell::shell(cx).mascot.clone();
@@ -817,7 +842,9 @@ pub fn highlight_ranges(
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
     use std::path::PathBuf;
+    use std::rc::Rc;
     use std::sync::Mutex;
 
     use gpui::{TestAppContext, VisualTestContext};
@@ -1085,6 +1112,49 @@ mod tests {
 
         type_query(&launcher, "", cx);
         assert_height(window_height(cx), EMPTY_WINDOW);
+    }
+
+    #[gpui::test]
+    fn a_new_window_has_the_empty_height_before_any_change(cx: &mut TestAppContext) {
+        let (_launcher, cx) = launcher(backend(Vec::new()), cx);
+        assert_height(window_height(cx), EMPTY_WINDOW);
+    }
+
+    #[gpui::test]
+    fn showing_again_keeps_the_height_of_kept_results(cx: &mut TestAppContext) {
+        let (launcher, cx) = launcher(backend(entries(&[("app", &[])])), cx);
+        type_query(&launcher, "app", cx);
+        let with_results = EMPTY_WINDOW + DIVIDER + ROW;
+        assert_height(window_height(cx), with_results);
+
+        // An `order-out` hide keeps the results; the next show sizes for them.
+        launcher.update_in(cx, |launcher, window, cx| launcher.prepare_show(window, cx));
+        cx.run_until_parked();
+        assert_height(window_height(cx), with_results);
+    }
+
+    #[gpui::test]
+    fn the_height_observer_does_not_notify_again(cx: &mut TestAppContext) {
+        let (launcher, cx) = launcher(backend(entries(&[("app", &[ActionSlot::Copy])])), cx);
+        let notifications = Rc::new(Cell::new(0));
+        let _counting = cx.update(|_, cx| {
+            let notifications = notifications.clone();
+            cx.observe(&launcher, move |_, _| {
+                notifications.set(notifications.get() + 1)
+            })
+        });
+
+        // One notify that changes the height (rows and footer appear).
+        launcher.update(cx, |launcher, cx| {
+            launcher.query = "app".into();
+            launcher
+                .results
+                .apply_batch("test".into(), entries(&[("app", &[ActionSlot::Copy])]));
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert_eq!(notifications.get(), 1);
+        assert_height(window_height(cx), EMPTY_WINDOW + DIVIDER + ROW + FOOTER);
     }
 
     // ---- highlights ----

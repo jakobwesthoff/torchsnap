@@ -199,7 +199,7 @@ pub fn show(cx: &mut App) {
         let frame = placement::launcher_frame(
             work_area,
             f64::from(WINDOW_WIDTH),
-            f64::from(launcher.window_height(cx)),
+            f64::from(launcher.window_height()),
             f64::from(CARD_TOP_OFFSET),
         );
         native::set_frame(&ns_window, frame);
