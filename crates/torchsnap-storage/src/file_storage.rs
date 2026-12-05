@@ -57,7 +57,7 @@ impl StorageKey {
     /// application's own database. The caller is responsible for ensuring
     /// the hex string is a valid blake3 hash; text from anywhere else
     /// goes through [`StorageKey::parse`].
-    pub(crate) fn from_raw(hex: String) -> Self {
+    pub fn from_raw(hex: String) -> Self {
         Self(hex)
     }
 }

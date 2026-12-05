@@ -1635,3 +1635,13 @@ fn an_io_error_of_a_gadget_file_passes_through_unchanged() {
         std::io::ErrorKind::PermissionDenied
     );
 }
+
+/// A statement of a migration may be as long as the largest file the host
+/// reads.
+#[test]
+fn a_migration_takes_sql_as_long_as_the_largest_migration_file() {
+    assert_eq!(
+        u64::try_from(torchsnap_gadget_sql::limits::MAX_MIGRATION_SQL_BYTES),
+        Ok(MAX_ASSET_BYTES)
+    );
+}

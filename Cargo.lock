@@ -7525,6 +7525,7 @@ dependencies = [
  "torchsnap-gadget-sql",
  "torchsnap-gadget-ui",
  "torchsnap-markdown",
+ "torchsnap-storage",
  "torchsnap-test-support",
  "ulid",
  "unicode-normalization",
@@ -7651,6 +7652,24 @@ dependencies = [
  "minisign",
  "minisign-verify",
  "tempfile",
+]
+
+[[package]]
+name = "torchsnap-storage"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "blake3",
+ "log",
+ "rusqlite",
+ "rusqlite_migration",
+ "tempfile",
+ "thiserror 2.0.21",
+ "torchsnap-base",
+ "torchsnap-gadget-manifest",
+ "torchsnap-gadget-sql",
+ "torchsnap-gadget-ui",
+ "torchsnap-test-support",
 ]
 
 [[package]]

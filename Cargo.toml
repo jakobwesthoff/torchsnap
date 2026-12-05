@@ -14,6 +14,7 @@ members = [
     "crates/torchsnap-install",
     "crates/torchsnap-base",
     "crates/torchsnap-console",
+    "crates/torchsnap-storage",
     "crates/torchsnap-platform",
     "crates/torchsnap-markdown",
     "crates/torchsnap-ui",

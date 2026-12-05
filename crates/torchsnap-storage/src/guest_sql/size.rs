@@ -51,9 +51,9 @@ pub(super) fn limit_wal(conn: &Connection, limit: u64) -> anyhow::Result<()> {
 }
 
 /// The size bounds as they sit on a connection.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct SizeBounds {
+pub struct SizeBounds {
     pub main_pages: u64,
     pub main_page_size: u64,
     pub temp_pages: u64,
@@ -62,7 +62,7 @@ pub(crate) struct SizeBounds {
 }
 
 /// Reads the bounds of a gadget's connection.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(super) fn read(conn: &Connection) -> anyhow::Result<SizeBounds> {
     as_host(conn, |conn| {
         let value = |schema, pragma| -> anyhow::Result<i64> {

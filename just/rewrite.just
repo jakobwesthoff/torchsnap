@@ -65,31 +65,34 @@ lint-workspace-colours:
         *) exit 2 ;;
     esac
 
-# Core's `test-support` feature builds test seams into capabilities that
-# guard the gadget sandbox (a filesystem cap that reads below a test root,
-# a command cap with a test's search path), so only dev-dependencies may
-# turn it on. `cargo tree` without dev edges resolves features the way a
-# build of the app does, here for every target and with every feature of
-# the other members on, so no feature of theirs may forward core's
-# either. Core itself is left out, since `--all-features` would turn on
-# its own `test-support`.
+# The `test-support` features of `torchsnap-core` and `torchsnap-storage`
+# build test seams into code that guards the gadget sandbox (a filesystem
+# cap that reads below a test root, a command cap with a test's search
+# path, a plain connection past the guards of a gadget's database), so
+# only dev-dependencies may turn them on. `cargo tree` without dev edges
+# resolves features the way a build of the app does, here for every target
+# and with every feature of the other members on, so no feature of theirs
+# may forward one of these either. The crate itself is left out, since
+# `--all-features` would turn on its own `test-support`.
 
-# Fail when a build without dev-dependencies enables torchsnap-core's test-support feature
+# Fail when a build without dev-dependencies enables a crate's test-support feature
 lint-workspace-test-features:
     #!/usr/bin/env bash
     set -euo pipefail
-    tree="$(cargo tree --workspace --exclude torchsnap-core --all-features --edges normal,build --target all --invert torchsnap-core --format '{p} [{f}]' --prefix none)"
-    core="$(sed -n 1p <<<"$tree")"
-    case "$core" in
-        "torchsnap-core "*) ;;
-        *) echo "cargo tree did not list torchsnap-core first: $core" >&2; exit 2 ;;
-    esac
-    # The line ends in the bracketed, comma-separated feature list. The
-    # path before it is the checkout's, which may hold any name.
-    features="${core##* [}"
-    case ",${features%]}," in
-        *,test-support,*) echo "torchsnap-core is built with test-support outside dev-dependencies: $core" >&2; exit 1 ;;
-    esac
+    for crate in torchsnap-core torchsnap-storage; do
+        tree="$(cargo tree --workspace --exclude "$crate" --all-features --edges normal,build --target all --invert "$crate" --format '{p} [{f}]' --prefix none)"
+        first="$(sed -n 1p <<<"$tree")"
+        case "$first" in
+            "$crate "*) ;;
+            *) echo "cargo tree did not list $crate first: $first" >&2; exit 2 ;;
+        esac
+        # The line ends in the bracketed, comma-separated feature list. The
+        # path before it is the checkout's, which may hold any name.
+        features="${first##* [}"
+        case ",${features%]}," in
+            *,test-support,*) echo "$crate is built with test-support outside dev-dependencies: $first" >&2; exit 1 ;;
+        esac
+    done
 
 # Rustdoc reports broken or redundant doc links and malformed doc markup
 # as warnings, which no compile or clippy run shows. Most docs of these

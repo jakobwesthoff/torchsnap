@@ -71,7 +71,7 @@ impl DatabaseLimits {
 /// How long work of a gadget's database that grows with the size of the
 /// database may run without a deadline of a call to keep it short: its
 /// migrations when it opens, and its FTS5 rebuilds within a call.
-pub(crate) const LONG_SQL_TIME: Duration = Duration::from_secs(300);
+pub const LONG_SQL_TIME: Duration = Duration::from_secs(300);
 
 /// How long a caller waits past a statement's deadline, or past the abort,
 /// for the statement to answer: the progress handler stops a loop at its
@@ -184,7 +184,7 @@ pub struct GivenUpWorkers {
 impl GivenUpWorkers {
     /// Sets who hears the changes. The first listener stays.
     pub fn listen(&self, listener: impl Fn(GivenUpChange) + Send + Sync + 'static) {
-        crate::best_effort::discard(
+        torchsnap_base::best_effort::discard(
             self.listener.set(Box::new(listener)),
             "the first listener stays",
         );
@@ -363,11 +363,17 @@ impl GuestDatabase {
                 });
                 let mut conn = match opened {
                     Ok(conn) => {
-                        crate::best_effort::discard(reply.send(Ok(())), "the opener gave up");
+                        torchsnap_base::best_effort::discard(
+                            reply.send(Ok(())),
+                            "the opener gave up",
+                        );
                         conn
                     }
                     Err(error) => {
-                        crate::best_effort::discard(reply.send(Err(error)), "the opener gave up");
+                        torchsnap_base::best_effort::discard(
+                            reply.send(Err(error)),
+                            "the opener gave up",
+                        );
                         return;
                     }
                 };
@@ -530,7 +536,10 @@ impl GuestDatabase {
                 clock,
             };
             let result = charged(&owner, || work(conn, &job_bounds, guest));
-            crate::best_effort::discard(reply.send(result), "the caller gave the statement up");
+            torchsnap_base::best_effort::discard(
+                reply.send(result),
+                "the caller gave the statement up",
+            );
         });
         if jobs.send(job).is_err() {
             self.shared.unusable.store(true, Ordering::SeqCst);
@@ -645,8 +654,8 @@ impl GuestDatabase {
     }
 
     /// The size bounds that sit on the worker's connection.
-    #[cfg(test)]
-    pub(crate) fn size_bounds(&self) -> size::SizeBounds {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn size_bounds(&self) -> size::SizeBounds {
         let bounds = StatementBounds {
             deadline: Instant::now() + HOST_STATEMENT,
             max_result_bytes: 0,
@@ -694,7 +703,7 @@ impl GuestDatabase {
             match *worker {
                 Worker::Working => {
                     *worker = Worker::Abandoned;
-                    crate::best_effort::discard(
+                    torchsnap_base::best_effort::discard(
                         self.shared.given_up_at.set(Instant::now()),
                         "a worker is given up once",
                     );
@@ -730,7 +739,7 @@ impl GuestDatabase {
     #[cfg(test)]
     pub(crate) fn start_unwaited(&self, sql: String) {
         let job: Job = Box::new(move |conn: &mut Connection, _clock: &Arc<ClockSlot>| {
-            crate::best_effort::discard(
+            torchsnap_base::best_effort::discard(
                 conn.query_row(&sql, [], |_| Ok(())),
                 "nobody waits for the answer",
             );
@@ -743,8 +752,8 @@ impl GuestDatabase {
     }
 
     /// Runs a job that panics on the worker.
-    #[cfg(test)]
-    pub(crate) fn run_panicking(&self) -> Result<(), GuestSqlError> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn run_panicking(&self) -> Result<(), GuestSqlError> {
         self.run(
             StatementBounds {
                 deadline: Instant::now() + HOST_STATEMENT,
@@ -757,8 +766,8 @@ impl GuestDatabase {
 
     /// Waits until the worker has ended, for tests that watch a given-up
     /// statement end.
-    #[cfg(test)]
-    pub(crate) fn wait_exited(&self, limit: Duration) -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn wait_exited(&self, limit: Duration) -> bool {
         matches!(
             self.exited
                 .lock()

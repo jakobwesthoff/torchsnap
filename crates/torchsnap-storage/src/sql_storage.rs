@@ -209,7 +209,7 @@ fn value_len(value: rusqlite::types::ValueRef<'_>) -> usize {
 /// collect.
 #[derive(Debug, thiserror::Error)]
 #[error("the result is larger than {0} bytes")]
-pub(crate) struct RowTooLarge(usize);
+pub struct RowTooLarge(usize);
 
 /// How much of a statement's result cap a row may still take.
 #[derive(Clone, Copy)]
@@ -597,7 +597,7 @@ pub(super) fn open_confined(db_path: &std::path::Path) -> Result<Connection> {
     // The memory bound of gadget databases must be in place before SQLite
     // initializes in this process's first open. A host store opens whether
     // or not it could be installed; a gadget database checks it itself.
-    crate::best_effort::discard(
+    torchsnap_base::best_effort::discard(
         super::guest_sql::alloc::ensure_installed(),
         "a gadget database refuses to open without it and says so",
     );
@@ -615,8 +615,8 @@ pub(super) fn open_confined(db_path: &std::path::Path) -> Result<Connection> {
 /// a database as another process would. The memory bound of gadget
 /// databases is installed first, as the first open of SQLite in a process
 /// must do.
-#[cfg(test)]
-pub(crate) fn raw_connection(db_path: &std::path::Path) -> Connection {
+#[cfg(any(test, feature = "test-support"))]
+pub fn raw_connection(db_path: &std::path::Path) -> Connection {
     super::guest_sql::alloc::ensure_installed().expect("the memory bound installs");
     Connection::open(db_path).expect("open the database")
 }
@@ -783,7 +783,7 @@ fn set_limits(conn: &Connection, limits: &[(Limit, i32)]) -> Result<Vec<(Limit, 
 
 fn restore_limits(conn: &Connection, previous: &[(Limit, i32)]) {
     for &(limit, value) in previous.iter().rev() {
-        crate::best_effort::discard(
+        torchsnap_base::best_effort::discard(
             conn.set_limit(limit, value),
             "restoring a limit to a value the connection had cannot fail",
         );
@@ -863,7 +863,7 @@ impl InstalledBounds {
         if let Some(slot) = &self.clock {
             slot.set(None);
         }
-        crate::best_effort::discard(
+        torchsnap_base::best_effort::discard(
             conn.progress_handler(PROGRESS_INTERVAL, None::<fn() -> bool>),
             "a connection that cannot clear its handler fails the next call anyway",
         );

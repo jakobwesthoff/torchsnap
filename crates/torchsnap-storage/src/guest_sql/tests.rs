@@ -37,7 +37,7 @@ fn wait_until(limit: Duration, done: impl Fn() -> bool) -> bool {
 fn bounds_in(limit: Duration) -> StatementBounds {
     StatementBounds {
         deadline: Instant::now() + limit,
-        max_result_bytes: crate::wasm::runtime::host::sql::MAX_RESULT_BYTES,
+        max_result_bytes: torchsnap_gadget_ui::limits::SQL_RESULT_BYTES,
         abort: None,
     }
 }
@@ -308,7 +308,7 @@ fn listened() -> (Arc<GivenUpWorkers>, mpsc::Receiver<GivenUpChange>) {
     let given_up = Arc::new(GivenUpWorkers::default());
     let (sender, changes) = mpsc::channel();
     given_up.listen(move |change| {
-        crate::best_effort::discard(sender.send(change), "the test has ended");
+        torchsnap_base::best_effort::discard(sender.send(change), "the test has ended");
     });
     (given_up, changes)
 }
@@ -492,7 +492,7 @@ fn a_migration_that_indexes_an_internal_table_fails_the_open() {
         text.contains("the index burn on notes_data is not allowed"),
         "{text}"
     );
-    let file = crate::storage::raw_connection(&dir.path().join("storage.sqlite3"));
+    let file = crate::raw_connection(&dir.path().join("storage.sqlite3"));
     let objects: i64 = file
         .query_row("SELECT count(*) FROM sqlite_schema", [], |row| row.get(0))
         .expect("read the schema");
@@ -582,7 +582,7 @@ fn a_look_at_the_schema_that_fails_ends_the_database() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let file = dir.path().join("storage.sqlite3");
     let database = open_in(&dir);
-    crate::storage::sql_storage::failing_looks::fail_for(&file);
+    crate::sql_storage::failing_looks::fail_for(&file);
 
     let failed = database
         .execute(
@@ -842,7 +842,7 @@ fn open_error(dir: &tempfile::TempDir, migrations: &[&str]) -> String {
 
 /// A value of the closed database, read as another process would.
 fn read_back(dir: &tempfile::TempDir, sql: &str) -> i64 {
-    crate::storage::raw_connection(&dir.path().join("storage.sqlite3"))
+    crate::raw_connection(&dir.path().join("storage.sqlite3"))
         .query_row(sql, [], |row| row.get(0))
         .expect("read the database")
 }
@@ -1006,7 +1006,7 @@ fn a_database_with_more_migrations_than_the_gadget_declares_does_not_open() {
 #[test]
 fn a_database_with_a_negative_user_version_does_not_open() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    crate::storage::raw_connection(&dir.path().join("storage.sqlite3"))
+    crate::raw_connection(&dir.path().join("storage.sqlite3"))
         .execute_batch("PRAGMA user_version = -1")
         .expect("set the version");
 
@@ -1192,7 +1192,7 @@ fn a_gadget_is_not_charged_for_pages_a_host_connection_took_over() {
     let scan = "SELECT sum(length(body)) FROM pages";
     run(&gadget, scan).expect("fill the gadget's cache");
     let charged_with_a_full_cache = gadget.memory_used();
-    let host = crate::storage::SqlStorage::open(
+    let host = crate::SqlStorage::open(
         dir.path().join("host.sqlite3"),
         &["CREATE TABLE pages (body BLOB);"],
     )
@@ -1200,9 +1200,9 @@ fn a_gadget_is_not_charged_for_pages_a_host_connection_took_over() {
     // Idle stores, as the app keeps open: each raises how many pages the
     // shared group may hold, so SQLite does not free the pages the host
     // took over.
-    let _idle: Vec<crate::storage::SqlStorage> = (0..2)
+    let _idle: Vec<crate::SqlStorage> = (0..2)
         .map(|index| {
-            crate::storage::SqlStorage::open(
+            crate::SqlStorage::open(
                 dir.path().join(format!("idle-{index}.sqlite3")),
                 &["CREATE TABLE unused (a);"],
             )
@@ -1230,7 +1230,7 @@ fn a_gadget_is_not_charged_for_pages_a_host_connection_took_over() {
 #[test]
 fn sqlite_is_built_with_a_page_cache_of_its_own_per_connection() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let conn = crate::storage::raw_connection(&dir.path().join("plain.sqlite3"));
+    let conn = crate::raw_connection(&dir.path().join("plain.sqlite3"));
 
     let shared: i64 = conn
         .query_row(
@@ -1623,7 +1623,7 @@ unsafe extern "C" fn link_entered(
 #[test]
 fn a_chain_of_loop_free_triggers_stops_when_it_enters_the_next_trigger() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let conn = crate::storage::raw_connection(&dir.path().join("plain.sqlite3"));
+    let conn = crate::raw_connection(&dir.path().join("plain.sqlite3"));
     // SAFETY: the open connection, no data, a callback that only counts.
     let registered = unsafe {
         rusqlite::ffi::sqlite3_create_function_v2(
@@ -1931,16 +1931,6 @@ fn a_migration_statement_past_the_migration_instruction_limit_says_it_is_too_lar
     assert!(!has_table(&dir, "log"));
 }
 
-/// A statement of a migration may be as long as the largest file the host
-/// reads.
-#[test]
-fn a_migration_takes_sql_as_long_as_the_largest_migration_file() {
-    assert_eq!(
-        u64::try_from(torchsnap_gadget_sql::limits::MAX_MIGRATION_SQL_BYTES),
-        Ok(crate::gadget_source::source::MAX_ASSET_BYTES)
-    );
-}
-
 #[test]
 fn a_gadget_statement_uses_json_and_window_functions() {
     let dir = tempfile::tempdir().expect("create temp dir");
@@ -1970,7 +1960,7 @@ fn a_gadget_statement_uses_json_and_window_functions() {
 #[test]
 fn every_sqlite_function_is_allowed_or_denied_for_gadgets() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let conn = crate::storage::raw_connection(&dir.path().join("functions.sqlite3"));
+    let conn = crate::raw_connection(&dir.path().join("functions.sqlite3"));
     let listed: i64 = conn
         .query_row(
             "SELECT count(DISTINCT name) FROM pragma_function_list",
@@ -2146,7 +2136,7 @@ fn insert_rows(rows: usize) -> String {
 /// The instructions `sql` compiles to on a connection without the limit.
 #[cfg(target_os = "macos")]
 fn instructions(dir: &tempfile::TempDir, sql: &str) -> usize {
-    crate::storage::raw_connection(&dir.path().join("storage.sqlite3"))
+    crate::raw_connection(&dir.path().join("storage.sqlite3"))
         .prepare(&format!("EXPLAIN {sql}"))
         .expect("the statement explains")
         .query_map([], |_| Ok(()))
@@ -2189,7 +2179,7 @@ fn a_statement_below_16_384_instructions_runs_and_one_past_them_is_refused() {
 /// Another connection to the same file that holds the write lock until it
 /// is dropped or commits.
 fn hold_the_write_lock(dir: &tempfile::TempDir) -> rusqlite::Connection {
-    let other = crate::storage::raw_connection(&dir.path().join("storage.sqlite3"));
+    let other = crate::raw_connection(&dir.path().join("storage.sqlite3"));
     other
         .execute_batch("BEGIN IMMEDIATE")
         .expect("take the write lock");

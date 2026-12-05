@@ -154,7 +154,7 @@ fn a_host_store_works_while_a_gadget_sits_at_its_budget() {
     let owner = Owner::new(1 << 20);
     let held = as_owner(&owner, || malloc((1 << 20) - 64)).expect("fits");
     let dir = tempfile::tempdir().expect("create temp dir");
-    let store = crate::storage::SqlStorage::open(
+    let store = crate::SqlStorage::open(
         dir.path().join("host.sqlite3"),
         &["CREATE TABLE notes (body BLOB);"],
     )
@@ -163,7 +163,7 @@ fn a_host_store_works_while_a_gadget_sits_at_its_budget() {
     store
         .execute(
             "INSERT INTO notes VALUES (?)",
-            &[crate::storage::SqlValue::Blob(vec![1; 4_000_000])],
+            &[crate::SqlValue::Blob(vec![1; 4_000_000])],
         )
         .expect("the host store writes");
     let lengths: Vec<i64> = store
@@ -520,24 +520,34 @@ fn a_base_allocator_without_hooks_is_charged_as_asked_and_fails_where_it_must() 
 // =========================================================
 // Source scans
 //
-// The scans read core's sources and tests and the sources of
-// `torchsnap-gadget-sql`, which core builds into the same binary. That
-// crate's own tests (its `tests.rs` files) run in the gadgets workspace,
-// in a test binary of their own, so they are left out.
+// The scans read the sources and tests of every crate below `crates/` and
+// the sources of `torchsnap-gadget-sql`, which the app builds into the same
+// binary. That crate's own tests (its `tests.rs` files) run in the gadgets
+// workspace, in a test binary of their own, so they are left out.
 // =========================================================
 
-/// Each Rust file the scans read, by its path below core's directory, with
-/// its text.
+/// Each Rust file the scans read, by its path below the `crates/`
+/// directory, with its text.
 fn scanned_sources() -> Vec<(std::path::PathBuf, String)> {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let sql_rules = root.join("../../gadgets/gadget-sql/src");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let sql_rules = root.join("../gadgets/gadget-sql/src");
     let mut sources = Vec::new();
-    let mut pending = vec![root.join("src"), root.join("tests"), sql_rules.clone()];
+    let mut pending = vec![sql_rules.clone()];
+    for crate_dir in std::fs::read_dir(&root).expect("read the crates directory") {
+        let crate_dir = crate_dir.expect("read a directory entry").path();
+        pending.extend([crate_dir.join("src"), crate_dir.join("tests")]);
+    }
     while let Some(dir) = pending.pop() {
-        for entry in std::fs::read_dir(&dir).expect("read the source directory") {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries {
             let path = entry.expect("read a directory entry").path();
             if path.is_dir() {
-                if path.file_name().is_some_and(|name| name == "fixtures") {
+                if path
+                    .file_name()
+                    .is_some_and(|name| name == "fixtures" || name == "target")
+                {
                     continue;
                 }
                 pending.push(path);
@@ -549,7 +559,7 @@ fn scanned_sources() -> Vec<(std::path::PathBuf, String)> {
                 }
                 let text = std::fs::read_to_string(&path).expect("read a source file");
                 sources.push((
-                    path.strip_prefix(root).expect("below the root").to_owned(),
+                    path.strip_prefix(&root).expect("below the root").to_owned(),
                     text,
                 ));
             }
@@ -587,9 +597,9 @@ fn every_connection_opens_through_the_storage() {
     assert_eq!(
         found,
         [
-            std::path::PathBuf::from("src/storage/sql_storage.rs"),
-            std::path::PathBuf::from("tests/bundled_gadget_wasm.rs"),
-            std::path::PathBuf::from("tests/sql_gadget_memory.rs"),
+            std::path::PathBuf::from("torchsnap-core/tests/bundled_gadget_wasm.rs"),
+            std::path::PathBuf::from("torchsnap-core/tests/sql_gadget_memory.rs"),
+            std::path::PathBuf::from("torchsnap-storage/src/sql_storage.rs"),
         ],
         "open SQLite through the storage, or call `ensure_installed` first"
     );
@@ -628,7 +638,7 @@ fn nothing_asks_sqlite_to_free_memory_of_other_connections() {
     assert_eq!(
         found,
         [(
-            std::path::PathBuf::from("../../gadgets/gadget-sql/src/confine.rs"),
+            std::path::PathBuf::from("../gadgets/gadget-sql/src/confine.rs"),
             ["soft_heap", "_limit"].concat()
         )],
         "SQLite frees no memory on request; see `alloc.rs`"

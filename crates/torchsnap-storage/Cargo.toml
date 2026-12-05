@@ -1,0 +1,33 @@
+[package]
+name = "torchsnap-storage"
+version = "0.0.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+description = "Torchsnap's storage: file and SQL storage of gadgets and the guarded SQLite connection of a gadget's database"
+
+[features]
+# Test seams of the guarded SQLite connection: a plain connection to a
+# database file, the size bounds on a gadget's connection and handles to
+# watch a worker end or panic, for the tests of crates that depend on this
+# one. Only dev-dependencies may enable it.
+test-support = []
+
+[dependencies]
+torchsnap-base = { path = "../torchsnap-base" }
+torchsnap-gadget-manifest = { version = "0.1.0", path = "../../gadgets/gadget-manifest" }
+torchsnap-gadget-sql = { version = "0.1.0", path = "../../gadgets/gadget-sql" }
+anyhow = "1"
+blake3 = "1.8.3"
+log = { version = "0.4.35", features = ["kv"] }
+rusqlite = { version = "0.40", features = ["bundled", "hooks", "limits"] }
+rusqlite_migration = "2.6"
+thiserror = "2"
+
+[dev-dependencies]
+torchsnap-gadget-ui = { version = "0.11.0", path = "../../gadgets/gadget-ui" }
+torchsnap-test-support = { path = "../torchsnap-test-support" }
+tempfile = "3.27.0"
+
+[lints]
+workspace = true

@@ -9,12 +9,12 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::storage::{DatabaseLimits, GuestDatabase, GuestSqlError, StatementBounds};
+use crate::{DatabaseLimits, GuestDatabase, GuestSqlError, StatementBounds};
 
 fn bounds() -> StatementBounds {
     StatementBounds {
         deadline: Instant::now() + Duration::from_secs(10),
-        max_result_bytes: crate::wasm::runtime::host::sql::MAX_RESULT_BYTES,
+        max_result_bytes: torchsnap_gadget_ui::limits::SQL_RESULT_BYTES,
         abort: None,
     }
 }
@@ -41,7 +41,7 @@ fn execute(database: &GuestDatabase, sql: &str) -> Result<usize, GuestSqlError> 
 /// Writes `schema` into the gadget's database file as an older host, which
 /// allowed every function, could have.
 fn written_before(dir: &tempfile::TempDir, schema: &str) {
-    crate::storage::raw_connection(&database_path(dir))
+    crate::raw_connection(&database_path(dir))
         .execute_batch(schema)
         .expect("write the schema");
 }
@@ -187,8 +187,8 @@ fn a_default_runs_unhex_and_json_patch() {
             .query("SELECT b, c FROM defaults".to_owned(), vec![], bounds())
             .expect("read"),
         [[
-            crate::storage::SqlValue::Blob(vec![0x0a]),
-            crate::storage::SqlValue::Text("{\"x\":1,\"y\":2}".into())
+            crate::SqlValue::Blob(vec![0x0a]),
+            crate::SqlValue::Text("{\"x\":1,\"y\":2}".into())
         ]]
     );
 }
@@ -198,7 +198,7 @@ fn a_default_runs_unhex_and_json_patch() {
 #[test]
 fn every_listed_function_the_allowlist_omits_is_replaced() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let plain = crate::storage::raw_connection(&dir.path().join("plain.sqlite3"));
+    let plain = crate::raw_connection(&dir.path().join("plain.sqlite3"));
     let mut statement = plain
         .prepare("SELECT DISTINCT name, narg FROM pragma_function_list ORDER BY name, narg")
         .expect("prepare");
@@ -600,7 +600,7 @@ fn assert_schema_refused(schema: &str, alter: &str) {
     let dir = tempfile::tempdir().expect("create temp dir");
     // An older host's gadget connection replaced the function by one of its
     // own, which SQLite took for an ordinary function in the schema.
-    let older = crate::storage::raw_connection(&database_path(&dir));
+    let older = crate::raw_connection(&database_path(&dir));
     // SAFETY: the open connection, no data, a callback that answers NULL.
     let registered = unsafe {
         rusqlite::ffi::sqlite3_create_function_v2(

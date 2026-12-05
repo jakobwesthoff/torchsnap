@@ -16,13 +16,13 @@ mod guest_sql;
 mod sql_storage;
 
 pub use file_storage::{FileStorage, StorageKey};
-pub(crate) use guest_sql::LONG_SQL_TIME;
+pub use guest_sql::LONG_SQL_TIME;
 pub use guest_sql::{
     DatabaseLimits, GADGET_BUDGET, GivenUpChange, GivenUpWorkers, GuestDatabase, GuestSqlError,
     SqlMemoryBound,
 };
 // TODO(re-export): add `SqlRow` here when callers outside this module need direct row access.
-pub(crate) use sql_storage::RowTooLarge;
-#[cfg(test)]
-pub(crate) use sql_storage::raw_connection;
+pub use sql_storage::RowTooLarge;
+#[cfg(any(test, feature = "test-support"))]
+pub use sql_storage::raw_connection;
 pub use sql_storage::{SqlStorage, SqlTransaction, SqlValue, StatementBounds};

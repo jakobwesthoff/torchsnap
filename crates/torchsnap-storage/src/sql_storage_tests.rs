@@ -843,7 +843,7 @@ fn bounds_in(ms: u64, max_result_bytes: usize) -> StatementBounds {
 fn within_ten_seconds<T: Send + 'static>(call: impl FnOnce() -> T + Send + 'static) -> T {
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        crate::best_effort::discard(
+        torchsnap_base::best_effort::discard(
             sender.send(call()),
             "the test gave up waiting and dropped the receiver",
         );

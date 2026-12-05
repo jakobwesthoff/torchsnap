@@ -149,7 +149,7 @@ pub(crate) struct ThreadCharge {
 
 impl Drop for ThreadCharge {
     fn drop(&mut self) {
-        crate::best_effort::discard(
+        torchsnap_base::best_effort::discard(
             OWNER.try_with(|slot| slot.set(std::ptr::null())),
             "a thread that is exiting allocates nothing more",
         );
