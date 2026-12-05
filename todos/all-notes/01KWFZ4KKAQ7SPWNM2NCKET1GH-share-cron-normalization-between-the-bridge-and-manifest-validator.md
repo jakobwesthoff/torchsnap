@@ -41,4 +41,4 @@ parse entirely.
 
 ## Relations
 
-- Relates to: [Verify POSIX-vs-Quartz weekday numbering in task schedules](01KWFZ4KKAQ7SPWNM2NCKET1G5-verify-posix-vs-quartz-weekday-numbering-in-task-schedules.md), the weekday remap would have to land in both copies
+- Relates to: [Task schedules read the weekday field with Quartz numbering instead of POSIX](01KWFZ4KKAQ7SPWNM2NCKET1G5-task-schedules-read-the-weekday-field-with-quartz-numbering-instead-of.md), the weekday remap would have to land in both copies
