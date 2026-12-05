@@ -255,6 +255,10 @@ pub trait BundleInstaller: Send + Sync {
     /// A directory on `bundle`'s volume for the staging directory, as the
     /// swap is a rename and works only within one volume.
     fn staging_root(&self, bundle: &Path) -> PlatformResult<PathBuf>;
+    /// Whether the volume that holds `bundle` is mounted read-only. Core's
+    /// `location.rs` takes a bundle on a read-only volume under `/Volumes`
+    /// for one that runs from a disk image.
+    fn volume_is_read_only(&self, bundle: &Path) -> PlatformResult<bool>;
     /// Checks the code signature of the staged bundle under `policy`.
     fn verify_staged(&self, staged: &Path, policy: SignaturePolicy) -> PlatformResult<()>;
     /// Replaces `bundle` with `staged`, asking for administrator rights

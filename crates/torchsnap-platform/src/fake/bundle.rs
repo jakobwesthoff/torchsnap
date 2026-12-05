@@ -46,6 +46,15 @@ impl BundleInstaller for Fake {
         })
     }
 
+    fn volume_is_read_only(&self, bundle: &Path) -> PlatformResult<bool> {
+        self.bundle_call("BundleInstaller::volume_is_read_only", bundle.display())?;
+        Ok(self
+            .state()
+            .read_only_volumes
+            .iter()
+            .any(|mount| bundle.starts_with(mount)))
+    }
+
     fn verify_staged(&self, staged: &Path, policy: SignaturePolicy) -> PlatformResult<()> {
         self.bundle_call(
             "BundleInstaller::verify_staged",
@@ -107,6 +116,56 @@ mod tests {
                 "BundleInstaller::relaunch /Applications/Torchsnap.app",
             ]
         );
+    }
+
+    #[test]
+    fn a_bundle_below_a_read_only_mount_is_on_a_read_only_volume() {
+        let fake = Fake::new();
+        fake.state().read_only_volumes = vec![PathBuf::from("/Volumes/Torchsnap")];
+        let bundle = fake.platform().bundle;
+
+        let image = bundle.volume_is_read_only(Path::new("/Volumes/Torchsnap/Torchsnap.app"));
+        let drive =
+            bundle.volume_is_read_only(Path::new("/Volumes/SSD/Applications/Torchsnap.app"));
+
+        assert!(image.expect("the fake answers"));
+        assert!(!drive.expect("the fake answers"));
+        assert_eq!(
+            fake.calls(),
+            [
+                "BundleInstaller::volume_is_read_only /Volumes/Torchsnap/Torchsnap.app",
+                "BundleInstaller::volume_is_read_only /Volumes/SSD/Applications/Torchsnap.app",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_mount_point_is_matched_by_whole_path_components() {
+        let fake = Fake::new();
+        fake.state().read_only_volumes = vec![PathBuf::from("/Volumes/Torch")];
+        let read_only = fake
+            .platform()
+            .bundle
+            .volume_is_read_only(Path::new("/Volumes/Torchsnap/Torchsnap.app"))
+            .expect("the fake answers");
+        assert!(!read_only, "/Volumes/Torchsnap is another volume");
+    }
+
+    #[test]
+    fn the_volume_probe_fails_when_a_test_chose_it() {
+        let fake = Fake::new();
+        fake.fail("BundleInstaller::volume_is_read_only");
+        let result = fake
+            .platform()
+            .bundle
+            .volume_is_read_only(Path::new("/Applications/Torchsnap.app"));
+        assert!(matches!(
+            result,
+            Err(PlatformError::Failed {
+                operation: "BundleInstaller::volume_is_read_only",
+                ..
+            })
+        ));
     }
 
     #[test]

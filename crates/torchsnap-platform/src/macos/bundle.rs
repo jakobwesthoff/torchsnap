@@ -47,6 +47,7 @@ use crate::{
 
 const LOCATE: &str = "BundleInstaller::locate";
 const STAGING_ROOT: &str = "BundleInstaller::staging_root";
+const VOLUME_IS_READ_ONLY: &str = "BundleInstaller::volume_is_read_only";
 const VERIFY_STAGED: &str = "BundleInstaller::verify_staged";
 const INSTALL: &str = "BundleInstaller::install";
 const RELAUNCH: &str = "BundleInstaller::relaunch";
@@ -176,6 +177,35 @@ fn find_staging_root(
                 bundle.display()
             )
         })
+}
+
+// =========================================================
+// The volume of the bundle
+// =========================================================
+
+/// `MNT_RDONLY` of `sys/mount.h`, as the unsigned type of `statfs`'s
+/// `f_flags`.
+const MNT_RDONLY: u32 = libc::MNT_RDONLY as u32;
+
+/// The mount flags of the volume that holds `path`. `statfs` follows a
+/// symlink, so `/Volumes/Macintosh HD/...` answers for the volume it
+/// leads to.
+fn volume_flags(path: &Path) -> anyhow::Result<u32> {
+    let c_path = CString::new(path.as_os_str().as_bytes())
+        .with_context(|| format!("{} has a NUL byte", path.display()))?;
+    // SAFETY: an all-zero `statfs` is a valid value for `statfs` to
+    // overwrite.
+    let mut stat: libc::statfs = unsafe { std::mem::zeroed() };
+    // SAFETY: `c_path` is NUL-terminated and `stat` is a valid `statfs`
+    // to write to.
+    if unsafe { libc::statfs(c_path.as_ptr(), &mut stat) } != 0 {
+        return Err(io::Error::last_os_error()).with_context(|| path.display().to_string());
+    }
+    Ok(stat.f_flags)
+}
+
+fn flags_are_read_only(flags: u32) -> bool {
+    flags & MNT_RDONLY != 0
 }
 
 // =========================================================
@@ -817,6 +847,16 @@ impl BundleInstaller for MacBundleInstaller {
         .flatten()
         .collect();
         staging_root_among(bundle, &candidates, self.device)
+    }
+
+    fn volume_is_read_only(&self, bundle: &Path) -> PlatformResult<bool> {
+        debug_assert!(
+            !is_main_thread(),
+            "{VOLUME_IS_READ_ONLY} belongs off the main thread"
+        );
+        volume_flags(bundle)
+            .map(flags_are_read_only)
+            .map_err(|source| PlatformError::failed(VOLUME_IS_READ_ONLY, source))
     }
 
     fn verify_staged(&self, staged: &Path, policy: SignaturePolicy) -> PlatformResult<()> {
@@ -1953,6 +1993,58 @@ mod tests {
     fn a_tool_that_starts_returns_its_output_whatever_its_status() {
         let output = run_tool(&mut Command::new("/usr/bin/false"), "false").expect("false starts");
         assert!(!output.status.success());
+    }
+
+    #[test]
+    fn the_read_only_flag_is_the_mount_flag_of_the_system() {
+        assert!(flags_are_read_only(MNT_RDONLY));
+        assert!(flags_are_read_only(MNT_RDONLY | 0x0000_4000));
+        assert!(!flags_are_read_only(0));
+        assert!(!flags_are_read_only(0x0000_4000));
+    }
+
+    #[test]
+    fn a_folder_in_the_temp_dir_is_on_a_writable_volume() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let flags = volume_flags(dir.path()).expect("the temp dir has a volume");
+        assert!(!flags_are_read_only(flags));
+    }
+
+    #[test]
+    fn the_volume_of_a_missing_path_cannot_be_read_and_the_error_names_the_path() {
+        let missing = Path::new("/no/such/torchsnap/Torchsnap.app");
+        let error = format!("{:#}", volume_flags(missing).expect_err("nothing there"));
+        assert!(
+            error.starts_with("/no/such/torchsnap/Torchsnap.app: "),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_path_with_a_nul_byte_has_no_volume() {
+        let hostile = Path::new(std::ffi::OsStr::from_bytes(b"/tmp/a\0b"));
+        assert!(volume_flags(hostile).is_err());
+    }
+
+    #[test]
+    fn the_installer_reports_a_writable_volume_for_a_real_folder() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let installer = MacBundleInstaller::new();
+        assert!(!installer.volume_is_read_only(dir.path()).expect("answers"));
+    }
+
+    #[test]
+    fn the_installer_names_the_operation_when_the_volume_cannot_be_read() {
+        let error = MacBundleInstaller::new()
+            .volume_is_read_only(Path::new("/no/such/torchsnap/Torchsnap.app"))
+            .expect_err("nothing there");
+        assert!(matches!(
+            error,
+            PlatformError::Failed {
+                operation: "BundleInstaller::volume_is_read_only",
+                ..
+            }
+        ));
     }
 
     #[test]

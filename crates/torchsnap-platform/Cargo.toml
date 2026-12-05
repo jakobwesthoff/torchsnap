@@ -27,7 +27,7 @@ zip = { version = "9", default-features = false }
 
 # Everything below links macOS frameworks or needs GTK on Linux, so it
 # stays out of other targets' builds; `just check-portable` catches a
-# slip. `libc` is used by the macOS single-instance code only.
+# slip. `libc` is used by the macOS single-instance and bundle code only.
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"
 libc = "0.2"

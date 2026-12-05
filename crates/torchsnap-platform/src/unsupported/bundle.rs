@@ -19,6 +19,11 @@ impl BundleInstaller for Unsupported {
             operation: "BundleInstaller::staging_root",
         })
     }
+    fn volume_is_read_only(&self, _bundle: &Path) -> PlatformResult<bool> {
+        Err(PlatformError::Unsupported {
+            operation: "BundleInstaller::volume_is_read_only",
+        })
+    }
     fn verify_staged(&self, _staged: &Path, _policy: SignaturePolicy) -> PlatformResult<()> {
         Err(PlatformError::Unsupported {
             operation: "BundleInstaller::verify_staged",
