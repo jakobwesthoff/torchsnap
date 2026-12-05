@@ -9,9 +9,7 @@
 use std::time::Duration;
 
 use super::file_text::file_text;
-use super::record::{
-    MAX_FIELDS, MAX_KEY_BYTES, MAX_TEXT_VALUE_BYTES, Origin, Value, format_duration,
-};
+use super::record::{MAX_KEY_BYTES, MAX_TEXT_VALUE_BYTES, Origin, Value, format_duration};
 
 /// The longest value of a field in the file.
 pub const MAX_FILE_FIELD_BYTES: usize = MAX_TEXT_VALUE_BYTES;
@@ -81,12 +79,11 @@ fn quoted(text: String) -> String {
 }
 
 /// The fields of one record as `(key, value)` pairs ready for the line:
-/// the first [`MAX_FIELDS`], as the console keeps them. Every value goes
-/// through [`file_text`].
+/// all of them, as the console shows them. Every value goes through
+/// [`file_text`].
 pub fn file_fields(origin: Origin, fields: &[(String, Value)]) -> Vec<(String, String)> {
     fields
         .iter()
-        .take(MAX_FIELDS)
         .map(|(key, value)| {
             let key = reserved(origin, file_key(key));
             let cap = field_cap(origin, &key);

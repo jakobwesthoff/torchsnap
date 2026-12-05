@@ -16,8 +16,9 @@ pub type OpId = u64;
 
 /// Longest message a record keeps.
 pub const MAX_MESSAGE_BYTES: usize = 4 * 1024;
-/// Most fields a record keeps. Later ones are dropped.
-pub const MAX_FIELDS: usize = 16;
+/// The key of the field that [`Record::fit_to`] appends to a record it
+/// cut, holding the number of fields it dropped.
+pub const FIELDS_LEFT_OUT_KEY: &str = "fields_left_out";
 /// Longest field key a record keeps.
 pub const MAX_KEY_BYTES: usize = 64;
 /// Longest text value a record keeps.
@@ -248,7 +249,6 @@ impl Record {
             .into_iter()
             .map(Detail::capped)
             .collect();
-        self.fields.truncate(MAX_FIELDS);
         for (key, value) in &mut self.fields {
             *key = cut_middle(std::mem::take(key), MAX_KEY_BYTES);
             let cap = field_cap(self.origin, key);
@@ -259,21 +259,41 @@ impl Record {
         self
     }
 
+    /// Cut the record to `max_bytes` of payload by dropping fields from
+    /// the end, and say how many went in a last field
+    /// [`FIELDS_LEFT_OUT_KEY`]. A record has no count cap, so the byte
+    /// budget of the ring that holds it is what bounds it: without this a
+    /// record larger than the whole ring would stay in it alone.
+    ///
+    /// Only fields are dropped. A record that is over the budget by its
+    /// message or details alone loses its fields and nothing else, as those
+    /// have caps of their own.
+    pub(super) fn fit_to(mut self, max_bytes: usize) -> Self {
+        let mut bytes = self.payload_bytes();
+        if bytes <= max_bytes {
+            return self;
+        }
+        let mut left_out = 0_i64;
+        // The marker's own key has to fit as well.
+        while bytes + FIELDS_LEFT_OUT_KEY.len() > max_bytes {
+            let Some(field) = self.fields.pop() else {
+                break;
+            };
+            bytes -= field_payload_bytes(&field);
+            left_out += 1;
+        }
+        if left_out > 0 {
+            self.fields
+                .push((FIELDS_LEFT_OUT_KEY.to_owned(), Value::Int(left_out)));
+        }
+        self
+    }
+
     /// What the record counts against the buffer's byte bound: message,
     /// target, gadget, keys and text values. Struct and allocator
     /// overhead is not counted.
     pub(super) fn payload_bytes(&self) -> usize {
-        let fields: usize = self
-            .fields
-            .iter()
-            .map(|(key, value)| {
-                key.len()
-                    + match value {
-                        Value::Text(text) => text.len(),
-                        _ => 0,
-                    }
-            })
-            .sum();
+        let fields: usize = self.fields.iter().map(field_payload_bytes).sum();
         let details: usize = self.details.iter().map(Detail::payload_bytes).sum();
         self.message.len()
             + self.target.len()
@@ -301,6 +321,16 @@ impl Record {
         }
         text.to_lowercase()
     }
+}
+
+/// What one field counts against the buffer's byte bound: its key and,
+/// for text, its length.
+fn field_payload_bytes((key, value): &(String, Value)) -> usize {
+    key.len()
+        + match value {
+            Value::Text(text) => text.len(),
+            _ => 0,
+        }
 }
 
 /// Keep the head and the tail of `text` when it is longer than `max`

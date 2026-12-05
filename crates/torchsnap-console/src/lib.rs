@@ -33,8 +33,8 @@ pub use file_text::{MAX_FILE_PRECUT_BYTES, file_text};
 pub use log::{LOG_STACK_ANCHOR, Log, Operation};
 pub use log_crate::{GADGET_KEY, record_key_values};
 pub use record::{
-    Level, MAX_FIELDS, MAX_KEY_BYTES, MAX_MESSAGE_BYTES, MAX_TEXT_VALUE_BYTES, OpId, Origin,
-    Record, ToValue, Value, cut_middle, format_duration,
+    FIELDS_LEFT_OUT_KEY, Level, MAX_KEY_BYTES, MAX_MESSAGE_BYTES, MAX_TEXT_VALUE_BYTES, OpId,
+    Origin, Record, ToValue, Value, cut_middle, format_duration,
 };
 pub use stack::{
     CaptureBudget, MAX_ERROR_CAPTURES_PER_SECOND, MAX_WARN_CAPTURES_PER_SECOND, SecondWindow, Stack,

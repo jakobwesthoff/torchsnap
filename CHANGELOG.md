@@ -606,6 +606,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A console record and a line of the log file keep every field they are
+  given; the cap of 16 fields is gone. A record larger than the byte
+  budget of the console's buffer loses its last fields and ends with the
+  field `fields_left_out=<count>`. The caps on a key (64 bytes), a text
+  value (512 bytes) and a message (4 KiB) stay.
+
 - The unfilled part of a slider track is darker (contrast against the
   window 1.9:1 in the light theme, 2.8:1 in the dark one) and the thumb has
   the edge of a text field, so a slider at its minimum no longer reads as a

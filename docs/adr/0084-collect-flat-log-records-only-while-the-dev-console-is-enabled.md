@@ -6,6 +6,8 @@ Date: 2026-11-15
 
 Accepted
 
+Amended by [118. Keep every field of a record and cut an oversized record to the ring](0118-keep-every-field-of-a-record-and-cut-an-oversized-record-to-the-ring.md)
+
 Amended by [87. Write records at the chosen level to a log file in release builds](0087-write-records-at-the-chosen-level-to-a-log-file-in-release-builds.md)
 
 ## Context

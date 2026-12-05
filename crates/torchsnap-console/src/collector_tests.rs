@@ -354,7 +354,7 @@ fn a_gadget_that_names_a_key_with_a_line_break_cannot_forge_a_line() {
 }
 
 #[test]
-fn a_record_with_more_than_sixteen_fields_writes_sixteen_to_the_file() {
+fn a_record_with_more_than_sixteen_fields_writes_every_field_to_the_file() {
     let (collector, seen) = host_mirrored(false);
     let fields: Vec<_> = (0..40).map(|n| (format!("k{n}"), Value::Int(n))).collect();
 
@@ -364,8 +364,91 @@ fn a_record_with_more_than_sixteen_fields_writes_sixteen_to_the_file() {
     collector.record_guest("g", None, Level::Warn, "many".into(), fields, None);
 
     let records = taken(&seen);
-    assert_eq!(records[0].fields.len(), 16);
-    assert_eq!(records[1].fields.len(), 16);
+    assert_eq!(records[0].fields.len(), 40);
+    assert_eq!(records[1].fields.len(), 40);
+}
+
+#[test]
+fn a_record_with_more_than_sixteen_fields_keeps_every_field_in_the_console() {
+    let collector = on();
+    let fields: Vec<_> = (0..40).map(|n| (format!("k{n}"), Value::Int(n))).collect();
+
+    collector
+        .log()
+        .write(Level::Info, "t", "many", fields, None);
+
+    let held = collector.records();
+    let last = held.last().expect("the record is held");
+    assert_eq!(last.fields.len(), 40);
+}
+
+fn small_ring(max_bytes: usize) -> Collector {
+    let ring = RingLimits {
+        max_records: 100,
+        max_bytes,
+    };
+    Collector::with_limits(
+        true,
+        Limits {
+            important: ring,
+            other: ring,
+        },
+    )
+}
+
+#[test]
+fn a_record_larger_than_the_ring_is_cut_to_fit_and_names_what_it_lost() {
+    let collector = small_ring(8 * 1024);
+    let fields: Vec<_> = (0..5_000)
+        .map(|n| (format!("k{n}"), Value::Text("v".repeat(50))))
+        .collect();
+
+    collector.record_guest("g", None, Level::Info, "huge".into(), fields, None);
+
+    let held = collector.records();
+    let huge = held.last().expect("the record is held");
+    assert!(
+        collector.held_bytes() <= 8 * 1024,
+        "{}",
+        collector.held_bytes()
+    );
+    let (marker, kept) = huge.fields.split_last().expect("a marker field");
+    assert_eq!(marker.0, "fields_left_out");
+    assert_eq!(marker.1, Value::Int(5_000 - kept.len() as i64));
+    assert_eq!(kept[0].0, "k0");
+}
+
+#[test]
+fn a_record_within_the_ring_is_held_whole_whatever_its_field_count() {
+    let collector = small_ring(1 << 20);
+    let fields: Vec<_> = (0..500).map(|n| (format!("k{n}"), Value::Int(n))).collect();
+
+    collector.record_guest("g", None, Level::Info, "wide".into(), fields, None);
+
+    let held = collector.records();
+    let wide = held.last().expect("the record is held");
+    assert_eq!(wide.fields.len(), 500);
+    assert!(wide.fields.iter().all(|(key, _)| key != "fields_left_out"));
+}
+
+#[test]
+fn the_text_caps_still_apply_to_every_field_of_a_wide_record() {
+    let collector = on();
+    let fields: Vec<_> = (0..40)
+        .map(|n| (format!("k{n}"), Value::Text("v".repeat(5_000))))
+        .collect();
+
+    collector.record_guest("g", None, Level::Info, "wide".into(), fields, None);
+
+    let held = collector.records();
+    let wide = held.last().expect("the record is held");
+    assert_eq!(wide.fields.len(), 40);
+    for (_, value) in &wide.fields {
+        let Value::Text(text) = value else {
+            panic!("text")
+        };
+        assert!(text.len() <= 512, "{}", text.len());
+    }
 }
 
 #[test]

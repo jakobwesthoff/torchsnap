@@ -348,7 +348,7 @@ writes records follows these points.
 - A record's fields and duration reach the file as the console shows
   them (`console::file_fields`). Every value is written as it is, the
   value of `query`, `command` and `argv` too (ADR 0116). Keys are cleaned
-  to `[A-Za-z0-9_.-]` and a record shows at most 16 fields.
+  to `[A-Za-z0-9_.-]` and a record shows every field.
 - A host import that starts a request goes through
   `GadgetState::start_request`. It notes the id, and the record of the
   guest call that started it gets the field `requests=#<id>`, which a

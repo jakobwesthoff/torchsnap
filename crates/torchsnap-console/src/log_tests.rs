@@ -289,7 +289,7 @@ fn an_inert_operation_holds_the_text_of_a_query_field() {
 }
 
 #[test]
-fn an_inert_operation_holds_sixteen_fields_and_cuts_a_long_text_when_it_is_set() {
+fn an_inert_operation_holds_every_field_and_cuts_a_long_text_when_it_is_set() {
     let (collector, _seen) = file_mirrored(false);
     let op = collector.log().op("gadget.search");
 
@@ -299,7 +299,7 @@ fn an_inert_operation_holds_sixteen_fields_and_cuts_a_long_text_when_it_is_set()
     op.field("trap", "y".repeat(10_000_000));
 
     let cold = op.cold();
-    assert_eq!(cold.fields.len(), 16);
+    assert_eq!(cold.fields.len(), 1001);
     let Value::Text(first) = &cold.fields[0].1 else {
         panic!("a text field");
     };

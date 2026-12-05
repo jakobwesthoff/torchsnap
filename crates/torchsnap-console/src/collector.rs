@@ -28,10 +28,11 @@ use super::stack::{CaptureBudget, Stack};
 // Bound
 //
 // 10,000 records is the capacity the old console ran with. The byte
-// limit is what makes that a memory bound: with the caps of a record
-// one holds up to about 13 KiB, which would be 133 MB at 10,000
-// records. Warn and Error get a ring of their own so that a stream of
-// Debug records cannot push the errors out.
+// limit is what makes that a memory bound: a record has caps on its
+// message, keys and text values but none on its field count, so a ring
+// cuts a record larger than its whole budget before it holds it
+// (`Record::fit_to`). Warn and Error get a ring of their own so that a
+// stream of Debug records cannot push the errors out.
 // =========================================================
 
 #[derive(Debug, Clone, Copy)]
@@ -114,8 +115,8 @@ pub struct FileRecord {
     pub target: String,
     pub level: Level,
     pub message: String,
-    /// The fields as the line shows them (see [`file_fields`]): at most 16,
-    /// the value of a hidden key replaced.
+    /// The fields as the line shows them (see [`file_fields`]), every field
+    /// of the record.
     pub fields: Vec<(String, String)>,
     /// How long the record's operation took, as `12.4ms`.
     pub duration: Option<String>,
@@ -584,16 +585,18 @@ impl Collector {
         self.push_locked(&mut state, record);
     }
 
-    fn push_locked(&self, state: &mut State, mut record: Record) {
-        let bytes = record.payload_bytes();
+    fn push_locked(&self, state: &mut State, record: Record) {
         let State {
             rings, next_seq, ..
         } = state;
         let Some(rings) = rings else { return };
+        let ring = rings.ring_mut(record.level);
+        let mut record = record.fit_to(ring.limits.max_bytes);
+        let bytes = record.payload_bytes();
         *next_seq += 1;
         record.seq = *next_seq;
         let seq = record.seq;
-        rings.ring_mut(record.level).push(Arc::new(record), bytes);
+        ring.push(Arc::new(record), bytes);
         self.shared.newest.send_modify(|value| *value = seq);
     }
 

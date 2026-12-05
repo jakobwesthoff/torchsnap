@@ -169,10 +169,10 @@ fn a_gadget_field_named_trap_gets_the_gadget_cap() {
 }
 
 #[test]
-fn at_most_sixteen_fields_are_written_and_a_long_key_is_cut() {
+fn every_field_is_written_and_a_long_key_is_cut() {
     let fields: Vec<_> = (0..40).map(|n| text(&format!("k{n}"), "v")).collect();
 
-    assert_eq!(file_fields(Origin::Host, &fields).len(), MAX_FIELDS);
+    assert_eq!(file_fields(Origin::Host, &fields).len(), 40);
     let long = vec![text(&"k".repeat(200), "v")];
     assert_eq!(file_fields(Origin::Guest, &long)[0].0.len(), MAX_KEY_BYTES);
 }

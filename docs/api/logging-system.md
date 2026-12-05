@@ -95,8 +95,10 @@ collected and to the log file of a release build also while the console
 is off.
 
 A message is cut to 4 KiB, a text value to 512 bytes and a field key to
-64 bytes, and a record keeps at most 16 fields. Cut content keeps its
-head and its tail.
+64 bytes. A record has no limit on its field count. A record larger than
+the byte budget of the ring that holds it loses its last fields and ends
+with the field `fields_left_out=<count>`. Cut content keeps its head and
+its tail.
 
 `Record::target` holds dotted names (`gadget.load`) for records written
 through the handle and module paths for records from the `log` macros.
@@ -377,7 +379,7 @@ stderr.
 - A line is `<RFC 3339 time> <LEVEL> <target>: <message>`, then the
   record's fields, its duration and its stack, each only when the record
   has one: `... failed count=3 note="two words" duration=12.4ms stack=...`.
-  - Fields are ` key=value`, at most 16. A key keeps letters, digits, `_`,
+  - Fields are ` key=value`, all of the record. A key keeps letters, digits, `_`,
     `.` and `-`; every other character becomes `_`. A value is one escaped
     line, cut to 512 bytes (the `trap` of a host record to 4 KiB), and in
     double quotes when it holds a space, a quote or an `=`. No value is

@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use super::collector::{Collector, FileEntry};
 use super::detail::Detail;
 use super::file_fields::{field_cap, file_key};
-use super::record::{Level, MAX_FIELDS, OpId, Origin, Record, ToValue, Value, cut_middle};
+use super::record::{Level, OpId, Origin, Record, ToValue, Value, cut_middle};
 use super::stack::Stack;
 
 // =========================================================
@@ -302,9 +302,7 @@ impl Operation {
             progress.fields.push((key.to_owned(), value.to_value()));
         } else if self.log.wants(Level::Error) {
             let mut cold = self.cold();
-            if cold.fields.len() < MAX_FIELDS {
-                cold.fields.push((key.to_owned(), cold_value(key, &value)));
-            }
+            cold.fields.push((key.to_owned(), cold_value(key, &value)));
         }
     }
 
