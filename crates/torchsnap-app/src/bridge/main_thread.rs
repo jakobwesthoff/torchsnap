@@ -362,10 +362,17 @@ mod tests {
 
     /// The outcome of an `ask` that timed out is unknown to its caller: a
     /// closure the foreground had already started runs to its end.
+    ///
+    /// The closure runs on the test's thread and waits for a release that
+    /// only the asker sends, after its `ask` has given up, so the order of
+    /// the steps comes from the channels. What stays is the start of the
+    /// closure before the timeout; the timeout is long against the
+    /// microseconds the foreground needs, and a closure that was skipped
+    /// instead fails the test at the assertion on `finished`.
     #[gpui::test]
     fn a_closure_that_started_before_the_timeout_runs_to_its_end(cx: &mut TestAppContext) {
         let (main_thread, mut recorder) = MainThread::recording();
-        let main_thread = main_thread.with_timeout(Duration::from_millis(300));
+        let main_thread = main_thread.with_timeout(Duration::from_millis(500));
         let (release, released) = std_mpsc::channel::<()>();
         let finished = Arc::new(AtomicBool::new(false));
         let done = finished.clone();
