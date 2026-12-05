@@ -9,8 +9,9 @@ use gpui::{
     Styled, Window, div, px,
 };
 
-use super::key_cap::{KeyCap, spoken_combo};
+use super::key_cap::KeyCap;
 use crate::a11y::{Accessible, Role};
+use crate::keys::spoken_combo;
 
 #[derive(IntoElement)]
 pub struct ShortcutKeys {
@@ -44,7 +45,7 @@ impl ShortcutKeys {
     fn accessible(&self) -> Option<Accessible> {
         self.spoken
             .as_ref()
-            .map(|_| Accessible::labelled(Role::Group, spoken_combo(&self.caps)))
+            .map(|_| Accessible::labelled(Role::Group, spoken_combo(&self.caps, "")))
     }
 
     #[cfg(test)]

@@ -12,8 +12,9 @@ use std::rc::Rc;
 use gpui::{AnyElement, App, IntoElement, Window};
 
 use super::Story;
-use crate::controls::shortcut_combo::{Input, Modifiers};
+use crate::controls::shortcut_combo::Input;
 use crate::controls::shortcut_recorder::{KeySource, ShortcutRecorder};
+use crate::keys::Modifiers;
 
 const GROUP: &str = "ShortcutRecorder";
 

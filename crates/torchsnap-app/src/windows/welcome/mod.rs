@@ -27,9 +27,9 @@ use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::actions::{FocusNext, FocusPrev, focus_bindings, move_focus};
 use torchsnap_ui::assets::HeroIconAssets;
-use torchsnap_ui::controls::shortcut_combo::caps_of_accelerator;
 use torchsnap_ui::controls::{Button, ButtonSize, ButtonVariant, ShortcutKeys, Switch};
 use torchsnap_ui::icon::Icon;
+use torchsnap_ui::keys::caps_of_accelerator;
 use torchsnap_ui::layout::window_chrome::WindowChrome;
 use torchsnap_ui::theme::{self, Theme};
 

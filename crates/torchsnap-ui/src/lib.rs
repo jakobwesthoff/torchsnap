@@ -13,6 +13,7 @@ pub mod assets;
 pub mod controls;
 pub mod gallery;
 pub mod icon;
+pub mod keys;
 pub mod layout;
 pub mod markdown;
 pub mod motion;

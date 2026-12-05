@@ -11,38 +11,8 @@ use gpui::{
 
 use crate::a11y::{Accessible, Role};
 use crate::assets::MONO_FONT_FAMILY;
+use crate::keys::spoken_cap;
 use crate::theme;
-
-/// How a key cap is said: the glyphs of the modifiers and arrows have
-/// names a reader would otherwise skip or mangle.
-pub(crate) fn spoken_cap(cap: &str) -> &str {
-    match cap {
-        "⌃" => "Control",
-        "⌥" => "Option",
-        "⇧" => "Shift",
-        "⌘" => "Command",
-        "↑" => "Up Arrow",
-        "↓" => "Down Arrow",
-        "←" => "Left Arrow",
-        "→" => "Right Arrow",
-        "↵" => "Return",
-        "⇥" => "Tab",
-        "⌫" => "Delete",
-        "⌦" => "Forward Delete",
-        other => other,
-    }
-}
-
-/// The combination as words, `not set` for none.
-pub(crate) fn spoken_combo<S: AsRef<str>>(caps: &[S]) -> String {
-    if caps.is_empty() {
-        return "not set".to_owned();
-    }
-    caps.iter()
-        .map(|cap| spoken_cap(cap.as_ref()))
-        .collect::<Vec<_>>()
-        .join(" ")
-}
 
 #[derive(IntoElement)]
 pub struct KeyCap {
@@ -118,14 +88,6 @@ mod tests {
     use super::*;
     use crate::controls::testing::laid_out_width;
     use crate::test_support::laid_out_height;
-
-    #[test]
-    fn glyphs_are_said_by_the_name_of_the_key() {
-        assert_eq!(spoken_cap("⌘"), "Command");
-        assert_eq!(spoken_cap("K"), "K");
-        assert_eq!(spoken_combo(&["⌘", "⇧", "R"]), "Command Shift R");
-        assert_eq!(spoken_combo::<&str>(&[]), "not set");
-    }
 
     #[test]
     fn a_spoken_cap_is_a_label_named_by_its_key_and_a_plain_cap_is_silent() {

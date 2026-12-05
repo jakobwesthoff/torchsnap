@@ -55,12 +55,12 @@ use gpui::{
     Window, div, px,
 };
 
-use super::key_cap::spoken_combo;
-use super::shortcut_combo::{Effect, Input, Modifiers, Recorder, caps_of_accelerator};
+use super::shortcut_combo::{Effect, Input, Recorder};
 use super::{Button, ButtonSize, ShortcutKeys};
 use crate::a11y::{Accessible, Role};
 use crate::assets::HeroIconAssets;
 use crate::icon::Icon;
+use crate::keys::{Modifiers, caps_of_accelerator, spoken_combo};
 use crate::theme;
 
 /// What a recorder reports.
@@ -88,6 +88,9 @@ pub struct ShortcutRecorder {
 impl EventEmitter<ShortcutRecorderEvent> for ShortcutRecorder {}
 
 /// The names `Keystroke::key` has for a modifier released on its own.
+/// The spoken form of a shortcut that is not set.
+const NOT_SET: &str = "not set";
+
 const MODIFIER_KEYS: [&str; 5] = ["shift", "control", "alt", "platform", "function"];
 
 fn modifiers(held: gpui::Modifiers) -> Modifiers {
@@ -153,14 +156,14 @@ impl ShortcutRecorder {
     pub fn change_button_name(&self) -> String {
         change_name(
             self.label.as_deref(),
-            &spoken_combo(&caps_of_accelerator(&self.value)),
+            &spoken_combo(&caps_of_accelerator(&self.value), NOT_SET),
         )
     }
 
     /// The key caps as one node whose value is the combination in words,
     /// since the caps themselves are drawn text no reader sees.
     fn combo_accessible(&self) -> Accessible {
-        let combo = spoken_combo(&caps_of_accelerator(&self.value));
+        let combo = spoken_combo(&caps_of_accelerator(&self.value), NOT_SET);
         Accessible::labelled(Role::Group, self.label.clone().unwrap_or("Shortcut".into()))
             .valued(combo)
     }
@@ -279,7 +282,7 @@ impl ShortcutRecorder {
         }
         if let Effect::Commit(combo) = effect {
             self.announcement =
-                Some(format!("Shortcut set to {}", spoken_combo(&combo.caps())).into());
+                Some(format!("Shortcut set to {}", spoken_combo(&combo.caps(), NOT_SET)).into());
             cx.emit(ShortcutRecorderEvent::Changed(combo.accelerator()));
         }
         cx.notify();
@@ -513,15 +516,21 @@ mod tests {
     #[test]
     fn the_combo_is_spelled_out_for_a_reader() {
         assert_eq!(
-            spoken_combo(&caps_of_accelerator("Control+Alt+Shift+Super+ArrowUp")),
+            spoken_combo(
+                &caps_of_accelerator("Control+Alt+Shift+Super+ArrowUp"),
+                NOT_SET
+            ),
             "Control Option Shift Command Up Arrow"
         );
         assert_eq!(
-            spoken_combo(&caps_of_accelerator("Super+Space")),
+            spoken_combo(&caps_of_accelerator("Super+Space"), NOT_SET),
             "Command Space"
         );
-        assert_eq!(spoken_combo(&caps_of_accelerator("Super+V")), "Command V");
-        assert_eq!(spoken_combo::<String>(&[]), "not set");
+        assert_eq!(
+            spoken_combo(&caps_of_accelerator("Super+V"), NOT_SET),
+            "Command V"
+        );
+        assert_eq!(spoken_combo::<String>(&[], NOT_SET), "not set");
     }
 
     #[test]
