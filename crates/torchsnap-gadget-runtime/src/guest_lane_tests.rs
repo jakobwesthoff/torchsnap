@@ -347,3 +347,47 @@ fn a_session_shown_on_a_settings_page_is_checked_as_a_settings_view() {
         "an ended session is forgotten"
     );
 }
+
+// ----- a session's records are in its thread -------------------------------
+
+/// The threads of every record written to `target`.
+fn threads_of(collector: &Collector, target: &str) -> Vec<Vec<String>> {
+    collector
+        .records()
+        .iter()
+        .filter(|record| record.target == target)
+        .map(|record| record.threads.iter().map(ToString::to_string).collect())
+        .collect()
+}
+
+#[test]
+fn the_warnings_and_the_refusal_of_a_tree_are_in_the_thread_of_its_session() {
+    let collector = Collector::new(true);
+    let views = ViewTrees::new(gid("test-gadget"));
+    let icon = tree_json(&json!({ "icon": { "icon": { "app_icon": "com.example.app" } } }));
+
+    take_view(&views, &collector.log(), SessionId(4), &icon);
+    take_view(
+        &views,
+        &collector.log(),
+        SessionId(5),
+        &TreeJson::from_json("{}"),
+    );
+
+    assert_eq!(threads_of(&collector, "gadget.lane"), [["session:4"]]);
+    assert_eq!(threads_of(&collector, "gadget.ui"), [["session:5"]]);
+}
+
+#[test]
+fn a_picture_warning_is_in_the_thread_of_its_session() {
+    let collector = Collector::new(true);
+    let views = ViewTrees::new(gid("test-gadget"));
+    let one = SessionId(3);
+
+    // The first picture stays alive, as the lane's copy of it does: the
+    // intake judges a resend by the picture it still holds.
+    let _first = take_picture(&views, &collector, one, "clip-42", b"picture A");
+    take_picture(&views, &collector, one, "clip-42", b"picture B");
+
+    assert_eq!(threads_of(&collector, "gadget.ui"), [["session:3"]]);
+}

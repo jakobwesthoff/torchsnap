@@ -7360,3 +7360,60 @@ fn a_completion_for_a_lane_that_was_never_bound_is_dropped() {
         stamp: None,
     });
 }
+
+fn session_thread(number: u64) -> torchsnap_console::ThreadKey {
+    torchsnap_console::ThreadKey::new(torchsnap_console::ThreadKind::Session, number)
+}
+
+/// The threads of the records `target` wrote to the console whose message
+/// holds `part`.
+fn threads_of_records(
+    collector: &torchsnap_console::Collector,
+    target: &str,
+    part: &str,
+) -> Vec<Vec<torchsnap_console::ThreadKey>> {
+    collector
+        .records()
+        .iter()
+        .filter(|record| record.target == target && record.message.contains(part))
+        .map(|record| record.threads.clone())
+        .collect()
+}
+
+/// The open, the updates and the close of a view are in the thread of its
+/// session, so two sessions of one view are told apart by their threads.
+#[test]
+fn the_open_the_updates_and_the_close_of_a_session_are_in_its_thread() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (bridge, collector) = collecting_bridge("views-gadget", tmp.path());
+    let lane = bridge.lane().expect("lane");
+    let sessions = Gadget::view_sessions(&bridge).expect("sessions");
+    let (first, _first_received) = open_list(&bridge);
+    sessions.send(
+        first,
+        torchsnap_host_api::views::UiEvent::Query("x".into()),
+        None,
+    );
+    assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
+    sessions.close(first);
+    assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
+    let (second, _second_received) = open_list(&bridge);
+    assert_ne!(first, second);
+    sessions.close(second);
+    assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
+
+    let first_thread = session_thread(first.0);
+    let second_thread = session_thread(second.0);
+    let opens = threads_of_records(&collector, "gadget.ui.open", "");
+    assert_eq!(opens, [[first_thread.clone()], [second_thread.clone()]]);
+    let updates = threads_of_records(&collector, "gadget.ui.update", "");
+    assert!(!updates.is_empty());
+    assert!(
+        updates
+            .iter()
+            .any(|threads| threads == std::slice::from_ref(&first_thread))
+    );
+    assert!(updates.iter().all(|threads| threads.len() == 1));
+    let closes = threads_of_records(&collector, "gadget.ui.close", "");
+    assert_eq!(closes, [[first_thread], [second_thread]]);
+}

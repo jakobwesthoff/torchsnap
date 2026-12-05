@@ -227,3 +227,9 @@ fn each_kind_of_view_event_is_written_as_its_kind_and_its_identifying_part() {
     assert_eq!(text(QueuedEvent::Completed(12)), "completed");
     assert_eq!(text(QueuedEvent::TaskDone(3)), "task #3");
 }
+
+#[test]
+fn a_session_thread_is_the_session_kind_and_the_session_number() {
+    assert_eq!(session_thread(SessionId(7)).to_string(), "session:7");
+    assert_ne!(session_thread(SessionId(7)), session_thread(SessionId(8)));
+}

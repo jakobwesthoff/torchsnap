@@ -37,6 +37,7 @@ use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_host_api::user_stamp::UserStamp;
 use torchsnap_host_api::views::{
     HostView, OpenView, SessionId, SessionOutcome, SessionReply, TreeReply, UiQueued,
+    session_thread,
 };
 
 pub(crate) type GuestLane = GadgetLane<GuestTarget>;
@@ -304,6 +305,7 @@ pub(crate) fn take_view(
     id: SessionId,
     tree: &TreeJson,
 ) -> TreeReply {
+    let console = &console.with_thread(session_thread(id));
     // A link the gadget may not open stays text, so nothing offers it.
     let permits = |url: &str| {
         views
@@ -350,6 +352,7 @@ pub(crate) fn take_images(
     sent: Vec<(String, Arc<[u8]>)>,
     tree: &TreeReply,
 ) -> super::view_images::TakenImages {
+    let console = &console.with_thread(session_thread(id));
     let named = match tree {
         TreeReply::Valid(view) => Some(&view.images),
         TreeReply::Same | TreeReply::Refused(_) => None,

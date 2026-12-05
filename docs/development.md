@@ -354,6 +354,13 @@ writes records follows these points.
   guest call that started it is put into the thread `request:<id>`. So
   are the update call that takes the completion and the audit record of a
   command, which `Work::with_id` builds from the id the table mints.
+- The records of a view session are in the thread `session:<id>`
+  (`views::session_thread`): the `gadget.ui.open`, `gadget.ui.update` and
+  `gadget.ui.close` operations, which `Instance::ui_*` start with the
+  thread, and the warnings and refusals `take_view` and `take_images` write
+  about the session's tree and images, for guest and native views alike.
+  An update that takes completions is in the session's thread and in each
+  request's.
 - A record can be in threads (ADR 0120): the records of one thing across
   calls, such as a request or an install, where an operation is one call.
   Code that knows the console writes through `Log::with_thread(key)` or

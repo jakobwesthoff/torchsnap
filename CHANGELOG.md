@@ -19,8 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `log` crate sets threads with `log::warn!(thread = "install:abc"; "...")`.
   The records of a gadget's request are in the thread `request:<n>`:
   the call that started it, the finished command's `gadget.cap.command`
-  record and the update that took its completion. No other part of Torchsnap
-  puts a record into a thread yet.
+  record and the update that took its completion. The records of a view are in
+  the thread `session:<n>`: its open, each update, its close and the warnings
+  about its tree and images, so two sessions of one view are told apart. No
+  other part of Torchsnap puts a record into a thread yet.
 
 - Settings, Developer, has a log level "off". It writes nothing to the log
   file and does not create it; a file that exists stays. Switching the level

@@ -354,6 +354,14 @@ thread per request, and so is an update that takes several completions. A
 of the record say which requests finished. Filter by `request:12` to see
 them all. A start that the host refuses has no number and no thread.
 
+Every record about one open view is in the thread `session:<n>`, `<n>` being
+the session's number: the `gadget.ui.open` record, each `gadget.ui.update`,
+the `gadget.ui.close`, and the `gadget.ui` and `gadget.lane` warnings and
+refusals about the view's tree and images. Two sessions of the same view have
+different numbers. An update that also takes completions is in the thread of
+its session and of each request. The warnings about an inline view have no
+session and no thread.
+
 ---
 
 ## Log file

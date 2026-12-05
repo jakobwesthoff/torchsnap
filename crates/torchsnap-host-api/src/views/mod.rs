@@ -40,6 +40,13 @@ pub type Notify = Arc<dyn Fn(Option<SessionId>, &str) + Send + Sync>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct SessionId(pub u64);
 
+/// The console thread of a view session: every record about the session is
+/// in it, whichever call writes the record, so two sessions of one view are
+/// told apart.
+pub fn session_thread(id: SessionId) -> torchsnap_console::ThreadKey {
+    torchsnap_console::ThreadKey::new(torchsnap_console::ThreadKind::Session, id.0)
+}
+
 /// What a view opens with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenView {

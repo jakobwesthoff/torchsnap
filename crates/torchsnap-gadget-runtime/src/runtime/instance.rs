@@ -38,7 +38,9 @@ use crate::bindings::exports::torchsnap::gadget::ui as wit_ui;
 use crate::bindings::torchsnap::gadget::ui_types;
 use std::sync::PoisonError;
 use torchsnap_host_api::gadget_status::HostNoteKind;
-use torchsnap_host_api::views::{HostView, OpenView, QueuedEvent, SessionId, UiEvent, UiQueued};
+use torchsnap_host_api::views::{
+    HostView, OpenView, QueuedEvent, SessionId, UiEvent, UiQueued, session_thread,
+};
 
 /// A loaded WASM gadget instance.
 ///
@@ -898,7 +900,10 @@ impl WasmGadgetInstance {
         request: &OpenView,
     ) -> anyhow::Result<Result<ui_types::ViewUpdate, String>> {
         let guest = self.ui()?;
-        let op = self.console.op("gadget.ui.open");
+        let op = self
+            .console
+            .op("gadget.ui.open")
+            .with_thread(session_thread(id));
         op.field("view", request.view.as_str());
         // The item the launcher remembered for the view, so the first excerpt
         // of its list or grid centres on it.
@@ -944,7 +949,10 @@ impl WasmGadgetInstance {
         host: &HostView,
     ) -> anyhow::Result<Result<ui_types::ViewUpdate, String>> {
         let guest = self.ui()?;
-        let op = self.console.op("gadget.ui.update");
+        let op = self
+            .console
+            .op("gadget.ui.update")
+            .with_thread(session_thread(id));
         let state = host_state(host);
         let mut call = self.begin_call(&op, GuestExport::UiUpdate);
         call.data_mut().current_owner = Some(RequestOwner::Session(id));
@@ -1024,7 +1032,10 @@ impl WasmGadgetInstance {
     /// one a turn-off owes runs under `CallClass::Teardown`.
     pub(crate) fn ui_close(&self, id: SessionId, class: CallClass) -> anyhow::Result<()> {
         let guest = self.ui()?;
-        let op = self.console.op("gadget.ui.close");
+        let op = self
+            .console
+            .op("gadget.ui.close")
+            .with_thread(session_thread(id));
         let mut call = self.begin_call_as(&op, GuestExport::UiClose, class);
         let result = guest
             .call_close(&mut *call, id.0)
