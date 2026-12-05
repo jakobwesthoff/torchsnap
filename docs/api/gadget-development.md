@@ -1328,8 +1328,9 @@ The host caps the requests of one gadget:
   a request that waits for a slot and is cancelled ends at once.
 - 16 sleeps; a sleep lasts at least 50 ms and runs once (a timer that
   repeats is a [subscription](#timers)).
-- An HTTP request without its own timeout gets 10 seconds, and a
-  response is capped at 16 MiB.
+- An HTTP request without its own timeout gets 10 seconds, one with a
+  timeout of its own at most 5 minutes, and a response is capped at
+  16 MiB.
 - Outcomes the gadget has not taken yet are capped at 32 MiB.
 
 Local services stay synchronous calls: a settings read, a SQL statement,
@@ -2540,7 +2541,8 @@ URL is refused when it starts (`RequestError::Rejected`); one reached by
 a redirect or a DNS answer fails with `PermissionDenied`. Gadget requests
 ignore the proxy environment variables.
 
-A request without `timeout_ms` gets 10 seconds. A response is capped at
+A request without `timeout_ms` gets 10 seconds; a `timeout_ms` above 5
+minutes is cut to 5 minutes. A response is capped at
 16 MiB; `max_body_size` can lower the cap, never raise it, and a longer
 body is an `HttpError`.
 

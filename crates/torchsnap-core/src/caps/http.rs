@@ -381,8 +381,11 @@ fn effective_max_body(guest: Option<u64>) -> u64 {
 /// The timeout of an awaited request when the guest names none.
 const AWAITED_DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// The longest an awaited request may run, whatever the guest asks for.
-const AWAITED_MAX_TIMEOUT: Duration = Duration::from_secs(30);
+/// The longest an awaited request may run, whatever the guest asks for. A
+/// request runs outside the guest's call and holds one of the gadget's
+/// request permits and nothing else, and a turn-off cancels it, so an API
+/// that takes minutes to answer may.
+const AWAITED_MAX_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// The timeout of an awaited request: the guest's own, clamped to the
 /// maximum, else the default.
@@ -2177,7 +2180,7 @@ mod tests {
     }
 
     #[test]
-    fn a_guest_timeout_is_clamped_to_thirty_seconds() {
+    fn a_guest_timeout_is_clamped_to_five_minutes() {
         let default = AWAITED_DEFAULT_TIMEOUT;
         assert_eq!(awaited_timeout(None, default), Duration::from_secs(10));
         assert_eq!(
@@ -2185,12 +2188,17 @@ mod tests {
             Duration::from_millis(250)
         );
         assert_eq!(
-            awaited_timeout(Some(30_000), default),
-            Duration::from_secs(30)
+            awaited_timeout(Some(120_000), default),
+            Duration::from_secs(120),
+            "a slow API answers within the maximum"
+        );
+        assert_eq!(
+            awaited_timeout(Some(300_000), default),
+            Duration::from_secs(300)
         );
         assert_eq!(
             awaited_timeout(Some(u32::MAX), default),
-            Duration::from_secs(30)
+            Duration::from_secs(300)
         );
     }
 }

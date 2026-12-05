@@ -55,7 +55,8 @@ a waiting future calls `cancel`.
   it. Closing a session cancels its requests on the host.
 - The host caps requests per gadget (4 running and 32 waiting) and
   sleeps (16 per session and 16 at gadget scope, at least 50 ms each).
-  An awaited HTTP request defaults to a 10 s timeout. A sleep is
+  An awaited HTTP request defaults to a 10 s timeout and may ask for up
+  to 5 minutes. A sleep is
   one-shot, and something that repeats is a subscription.
 - Errors are values: `RequestError` is `Rejected(String)` or `Failed(E)`.
   A panic in a task is a guest trap and takes the crash path of ADR 112.
