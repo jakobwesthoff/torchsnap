@@ -117,6 +117,14 @@ pub(crate) enum NotesMsg {
     Boom(String),
     /// Starts a `Cmd::run` task under this key whose work fails.
     RunFails(String),
+    /// Starts the next planned task under this key as a `Cmd::run` task
+    /// that succeeds once released.
+    RunHold(String),
+    /// Starts the next planned task under this key as a `Cmd::run` task
+    /// that panics once released.
+    RunBoom(String),
+    /// Asks the gadget to run its query again, an effect of gadget scope.
+    Rerun,
 }
 
 impl NotesView {
@@ -206,8 +214,48 @@ impl View for NotesView {
             Event::Msg(NotesMsg::RunFails(key)) => {
                 return Cmd::run(key, async { Err("the work failed".to_owned()) });
             }
+            Event::Msg(NotesMsg::RunHold(key)) => {
+                let plan = notes
+                    .plans
+                    .lock()
+                    .unwrap()
+                    .pop_front()
+                    .expect("the test planned a task");
+                return Cmd::run(key, async move {
+                    let _dropped = plan.dropped;
+                    crate::best_effort::discard(
+                        plan.started.send(()),
+                        "the test may have stopped listening",
+                    );
+                    crate::best_effort::discard(
+                        plan.gate.await,
+                        "a dropped gate is a finished task too",
+                    );
+                    Ok(())
+                });
+            }
+            Event::Msg(NotesMsg::RunBoom(key)) => {
+                let plan = notes
+                    .plans
+                    .lock()
+                    .unwrap()
+                    .pop_front()
+                    .expect("the test planned a task");
+                return Cmd::run(key, async move {
+                    crate::best_effort::discard(
+                        plan.gate.await,
+                        "a dropped gate is a finished task too",
+                    );
+                    let panics = std::hint::black_box(true);
+                    if panics {
+                        panic!("a native run task panics on purpose");
+                    }
+                    Ok(())
+                });
+            }
             Event::Msg(NotesMsg::Panic) => panic!("the notes view panics on purpose"),
             Event::Msg(NotesMsg::Dismiss) => return Cmd::dismiss(),
+            Event::Msg(NotesMsg::Rerun) => return Cmd::rerun_query(),
             _ => {}
         }
         Cmd::none()
@@ -1021,4 +1069,371 @@ fn a_native_view_s_changed_titles_are_matched_again_under_the_same_query() {
         .expect("updates");
     let tree = renamed.tree.expect("the titles changed");
     assert_eq!(keys(&tree).len(), 50, "every renamed letter matches");
+}
+
+// ----- the trait's defaults ---------------------------------------------------
+
+/// A view host that implements only the required calls of `ErasedUi`, so
+/// the trait's own `update_events`, `bind_tasks` and `abort_tasks` run.
+#[derive(Default)]
+struct Plain {
+    updates: Mutex<Vec<Vec<UiEvent>>>,
+}
+
+impl ErasedUi for Plain {
+    fn describe(&self) -> Vec<ViewInfo> {
+        Vec::new()
+    }
+
+    fn open(&self, _session: SessionId, _request: &OpenView) -> Result<NativeReply, String> {
+        Ok(NativeReply::default())
+    }
+
+    fn update(
+        &self,
+        _session: SessionId,
+        events: &[UiEvent],
+        _host: &HostView,
+    ) -> Result<NativeReply, String> {
+        self.updates.lock().unwrap().push(events.to_vec());
+        Ok(NativeReply::default())
+    }
+
+    fn close(&self, _session: SessionId) {}
+
+    fn bind(&self, _notify: Notify) {}
+}
+
+#[test]
+fn a_host_without_tasks_hears_the_launchers_events_in_their_order() {
+    let plain = Plain::default();
+
+    plain
+        .update_events(
+            ONE,
+            &[
+                NativeEvent::Ui(UiEvent::Query("b".into())),
+                NativeEvent::TaskDone(3),
+                NativeEvent::Ui(UiEvent::Selected(None)),
+                NativeEvent::TaskDone(4),
+            ],
+            &HostView::default(),
+        )
+        .expect("updates");
+
+    assert_eq!(
+        *plain.updates.lock().unwrap(),
+        [vec![UiEvent::Query("b".into()), UiEvent::Selected(None)]],
+        "one call with the launcher's events only"
+    );
+}
+
+#[test]
+fn a_host_without_tasks_ignores_the_task_hooks() {
+    let plain = Plain::default();
+    let (sender, signals) = std::sync::mpsc::channel();
+    let sender = Mutex::new(sender);
+    plain.bind_tasks(Arc::new(move |session, signal| {
+        sender.lock().unwrap().send((session, signal)).unwrap();
+    }));
+
+    plain.abort_tasks();
+
+    assert!(signals.try_recv().is_err(), "nothing reports to the sink");
+    assert!(plain.updates.lock().unwrap().is_empty());
+}
+
+// ----- run tasks --------------------------------------------------------------
+
+#[test]
+fn a_run_task_that_panics_tells_the_lane() {
+    let (host, notes, signals) = tasks_host();
+    let planned = notes.plan_task(NotesMsg::Tick);
+    host.update(
+        ONE,
+        &[action(&NotesMsg::RunBoom("boom".into()))],
+        &HostView::default(),
+    )
+    .expect("updates");
+
+    planned.release.send(()).unwrap();
+
+    assert_eq!(
+        signals.recv_timeout(WAIT).expect("the panic is reported"),
+        (ONE, TaskSignal::Panicked)
+    );
+}
+
+#[test]
+fn a_run_task_that_succeeds_reports_nothing_and_leaves_its_key_free() {
+    let (host, notes, signals) = tasks_host();
+    let planned = notes.plan_task(NotesMsg::Tick);
+    hold_run(&host, "k");
+    planned.release.send(()).unwrap();
+    assert_eq!(
+        planned.dropped.recv_timeout(WAIT),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected),
+        "the task ran to its end"
+    );
+
+    // The next failure under another key arrives first and alone: the
+    // finished task said nothing.
+    host.update(
+        ONE,
+        &[action(&NotesMsg::RunFails("after".into()))],
+        &HostView::default(),
+    )
+    .expect("updates");
+    match signals.recv_timeout(WAIT).expect("the error is reported") {
+        (ONE, TaskSignal::Warn(text)) => assert!(text.contains("after"), "{text}"),
+        other => panic!("the warning of the later task, got {other:?}"),
+    }
+    assert!(signals.try_recv().is_err(), "{:?}", signals.try_recv());
+}
+
+#[test]
+fn a_cancelled_run_task_is_dropped_and_reports_nothing() {
+    let (host, notes, signals) = tasks_host();
+    let planned = notes.plan_task(NotesMsg::Tick);
+    hold_run(&host, "k");
+    planned
+        .started
+        .recv_timeout(WAIT)
+        .expect("the task started");
+
+    host.update(
+        ONE,
+        &[action(&NotesMsg::Stop("k".into()))],
+        &HostView::default(),
+    )
+    .expect("updates");
+    assert_dropped(&planned);
+
+    host.update(
+        ONE,
+        &[action(&NotesMsg::RunFails("after".into()))],
+        &HostView::default(),
+    )
+    .expect("updates");
+    match signals.recv_timeout(WAIT).expect("the error is reported") {
+        (ONE, TaskSignal::Warn(text)) => assert!(text.contains("after"), "{text}"),
+        other => panic!("the warning of the later task, got {other:?}"),
+    }
+    assert!(signals.try_recv().is_err(), "{:?}", signals.try_recv());
+}
+
+fn hold_run(host: &ViewHost<NotesView>, key: &str) {
+    host.update(
+        ONE,
+        &[action(&NotesMsg::RunHold(key.into()))],
+        &HostView::default(),
+    )
+    .expect("updates");
+}
+
+// ----- ticks, selection, the node budget and trees that do not encode ----------
+
+#[test]
+fn a_tick_of_another_key_than_the_subscribed_timers_is_dropped() {
+    let (host, notes) = host();
+    host.open(ONE, &request("notes", "")).expect("opens");
+    host.update(ONE, &[action(&NotesMsg::Listen)], &HostView::default())
+        .expect("updates");
+    notes.take_log();
+
+    host.update(ONE, &[UiEvent::Tick("other".into())], &HostView::default())
+        .expect("updates");
+
+    assert_eq!(
+        notes.take_log(),
+        ["view"],
+        "the view subscribed `tick`, not `other`"
+    );
+}
+
+/// A view of 10 000 letters whose `Add` message selects the letter it names.
+struct Jumper {
+    letters: Vec<String>,
+}
+
+impl View for Jumper {
+    const NAME: &'static str = "jumper";
+    type Context = Notes;
+    type Msg = NotesMsg;
+
+    fn open(_notes: &Notes, _request: OpenRequest) -> Result<(Self, Cmd<NotesMsg>), String> {
+        Ok((
+            Jumper {
+                letters: (0..10_000).map(|n| format!("l{n}")).collect(),
+            },
+            Cmd::none(),
+        ))
+    }
+
+    fn update(&mut self, _notes: &Notes, event: Event<NotesMsg>) -> Cmd<NotesMsg> {
+        match event {
+            Event::Msg(NotesMsg::Add(key)) => Cmd::select(key),
+            _ => Cmd::none(),
+        }
+    }
+
+    fn view(&self) -> ui::Node<NotesMsg> {
+        ui::list("Letters")
+            .items(
+                &self.letters,
+                |letter| letter.as_str(),
+                |letter| ui::item(letter.as_str(), letter.as_str()),
+            )
+            .into()
+    }
+}
+
+#[test]
+fn a_select_effect_moves_the_window_to_its_key() {
+    let host: ViewHost<Jumper> = ViewHost::new(Notes::with(&[]));
+    host.open(ONE, &request("jumper", "")).expect("opens");
+
+    let reply = host
+        .update(
+            ONE,
+            &[action(&NotesMsg::Add("l7000".into()))],
+            &shown(0, 60),
+        )
+        .expect("updates");
+
+    assert_eq!(reply.effects, [Effect::Select("l7000".into())]);
+    let tree = reply.tree.expect("the window moved");
+    assert_eq!(offset(&tree), 6_970, "the key at the middle of 60 items");
+    assert!(keys(&tree).contains(&"l7000".to_owned()));
+}
+
+/// A view with `others` texts beside a list of 5 000 letters.
+struct Crowded {
+    others: usize,
+    letters: Vec<String>,
+}
+
+impl View for Crowded {
+    const NAME: &'static str = "crowded";
+    type Context = Notes;
+    type Msg = NotesMsg;
+
+    fn open(_notes: &Notes, request: OpenRequest) -> Result<(Self, Cmd<NotesMsg>), String> {
+        Ok((
+            Crowded {
+                others: request
+                    .query
+                    .parse()
+                    .map_err(|error| format!("a number: {error}"))?,
+                letters: (0..5_000).map(|n| format!("l{n}")).collect(),
+            },
+            Cmd::none(),
+        ))
+    }
+
+    fn update(&mut self, _notes: &Notes, _event: Event<NotesMsg>) -> Cmd<NotesMsg> {
+        Cmd::none()
+    }
+
+    fn view(&self) -> ui::Node<NotesMsg> {
+        let mut texts = ui::vstack();
+        for n in 0..self.others {
+            texts = texts.child(ui::text(format!("line {n}")));
+        }
+        ui::vstack()
+            .child(texts)
+            .child(ui::list("Letters").items(
+                &self.letters,
+                |letter| letter.as_str(),
+                |letter| ui::item(letter.as_str(), letter.as_str()),
+            ))
+            .into()
+    }
+}
+
+#[test]
+fn a_tree_over_the_node_cap_runs_the_view_again_with_the_room_the_rest_leaves() {
+    use torchsnap_gadget_ui::limits::TREE_NODES;
+    let host: ViewHost<Crowded> = ViewHost::new(Notes::with(&[]));
+    host.open(ONE, &request("crowded", "1500")).expect("opens");
+    host.open(SessionId(2), &request("crowded", "10"))
+        .expect("opens");
+
+    // A window of 512 items beside 1 500 texts is over the cap, so the view
+    // runs again with the room the texts leave.
+    let crowded = host
+        .update(ONE, &[], &shown(0, 512))
+        .expect("updates")
+        .tree
+        .expect("a tree");
+    let roomy = host
+        .update(SessionId(2), &[], &shown(0, 512))
+        .expect("updates")
+        .tree
+        .expect("a tree");
+    assert_eq!(keys(&roomy).len(), 512, "little beside the list: no cut");
+    let beside_roomy = roomy.nodes.len() - 512;
+    let beside_crowded = beside_roomy + 1_490;
+    assert_eq!(crowded.nodes.len(), TREE_NODES);
+    assert_eq!(keys(&crowded).len(), TREE_NODES - beside_crowded);
+}
+
+/// A message whose encoding always fails.
+#[derive(Debug, Clone, Deserialize)]
+struct Unencodable;
+
+impl Serialize for Unencodable {
+    fn serialize<S: serde::Serializer>(&self, _serializer: S) -> Result<S::Ok, S::Error> {
+        Err(serde::ser::Error::custom("this message does not encode"))
+    }
+}
+
+struct Stubborn;
+
+impl View for Stubborn {
+    const NAME: &'static str = "stubborn";
+    type Context = Notes;
+    type Msg = Unencodable;
+
+    fn open(_notes: &Notes, _request: OpenRequest) -> Result<(Self, Cmd<Unencodable>), String> {
+        Ok((Stubborn, Cmd::none()))
+    }
+
+    fn update(&mut self, _notes: &Notes, _event: Event<Unencodable>) -> Cmd<Unencodable> {
+        Cmd::none()
+    }
+
+    fn view(&self) -> ui::Node<Unencodable> {
+        ui::list("Things")
+            .items(
+                &["a"],
+                |key| *key,
+                |key| ui::item(*key, *key).primary("Go", Unencodable),
+            )
+            .into()
+    }
+}
+
+#[test]
+fn a_tree_whose_message_does_not_encode_is_not_sent_and_the_open_says_why() {
+    let host: ViewHost<Stubborn> = ViewHost::new(Notes::with(&[]));
+
+    let reply = host
+        .open(ONE, &request("stubborn", ""))
+        .expect("the open itself works");
+
+    assert!(reply.tree.is_none(), "no tree goes out");
+    assert!(reply.images.is_empty());
+    assert_eq!(reply.warnings.len(), 1, "{:?}", reply.warnings);
+    assert!(
+        reply.warnings[0].starts_with("The tree of the view stubborn is not sent: ")
+            && reply.warnings[0].contains("this message does not encode"),
+        "{}",
+        reply.warnings[0]
+    );
+    let again = host
+        .update(ONE, &[], &HostView::default())
+        .expect("the session is open");
+    assert!(again.tree.is_none());
+    assert_eq!(again.warnings.len(), 1, "{:?}", again.warnings);
 }
