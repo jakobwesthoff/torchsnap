@@ -2,7 +2,7 @@
 title: "Make Torchsnap's GPUI windows accessible"
 kind: plan
 component: ui
-tags: [accessibility, ux]
+tags: [accessibility, ux, gpui-rewrite]
 ---
 # Make Torchsnap's GPUI windows accessible
 

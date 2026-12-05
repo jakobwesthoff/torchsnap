@@ -4,7 +4,7 @@ kind: chore
 component: ui
 impact: high
 origin: review
-tags: [accessibility]
+tags: [accessibility, gpui-rewrite]
 ---
 # Walk Torchsnap with VoiceOver and fix what it reads wrong
 

@@ -4,7 +4,7 @@ kind: improvement
 component: ui
 impact: low
 origin: review
-tags: [accessibility]
+tags: [accessibility, gpui-rewrite]
 ---
 # Make the launcher footer error reachable for keyboard users
 

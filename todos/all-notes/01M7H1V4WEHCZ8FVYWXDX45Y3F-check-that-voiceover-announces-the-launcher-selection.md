@@ -3,7 +3,7 @@ title: "Check that VoiceOver announces the launcher selection"
 kind: improvement
 component: ui
 origin: review
-tags: [accessibility]
+tags: [accessibility, gpui-rewrite]
 ---
 # Check that VoiceOver announces the launcher selection
 

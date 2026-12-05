@@ -3,7 +3,7 @@ title: "Name the remaining plain text in the GPUI windows for screen readers"
 kind: improvement
 component: ui
 origin: review
-tags: [accessibility]
+tags: [accessibility, gpui-rewrite]
 ---
 # Name the remaining plain text in the GPUI windows for screen readers
 

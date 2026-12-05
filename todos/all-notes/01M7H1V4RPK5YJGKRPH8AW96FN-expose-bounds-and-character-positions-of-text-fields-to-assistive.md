@@ -4,7 +4,7 @@ kind: improvement
 component: ui
 impact: low
 origin: review
-tags: [accessibility]
+tags: [accessibility, gpui-rewrite]
 ---
 # Expose bounds and character positions of text fields to assistive technology
 

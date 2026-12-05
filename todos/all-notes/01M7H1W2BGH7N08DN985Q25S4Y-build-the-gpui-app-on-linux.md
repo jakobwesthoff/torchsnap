@@ -3,7 +3,7 @@ title: "Build the GPUI app on Linux"
 kind: feature
 component: platform
 origin: discussion
-tags: [linux]
+tags: [linux, gpui-rewrite]
 ---
 # Build the GPUI app on Linux
 

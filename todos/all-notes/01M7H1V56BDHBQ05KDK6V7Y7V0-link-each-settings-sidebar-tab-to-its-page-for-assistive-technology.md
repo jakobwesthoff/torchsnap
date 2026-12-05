@@ -4,7 +4,7 @@ kind: improvement
 component: ui
 impact: low
 origin: review
-tags: [accessibility]
+tags: [accessibility, gpui-rewrite]
 ---
 # Link each settings sidebar tab to its page for assistive technology
 

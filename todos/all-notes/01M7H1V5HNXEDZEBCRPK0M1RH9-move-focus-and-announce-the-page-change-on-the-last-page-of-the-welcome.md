@@ -3,7 +3,7 @@ title: "Move focus and announce the page change on the last page of the welcome 
 kind: improvement
 component: ui
 origin: review
-tags: [accessibility]
+tags: [accessibility, gpui-rewrite]
 ---
 # Move focus and announce the page change on the last page of the welcome window
 

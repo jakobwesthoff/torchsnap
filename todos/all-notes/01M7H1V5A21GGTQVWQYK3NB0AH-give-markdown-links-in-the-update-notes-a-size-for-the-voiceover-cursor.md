@@ -4,7 +4,7 @@ kind: improvement
 component: ui
 impact: low
 origin: review
-tags: [accessibility]
+tags: [accessibility, gpui-rewrite]
 ---
 # Give markdown links in the update notes a size for the VoiceOver cursor
 

@@ -4,7 +4,7 @@ kind: improvement
 component: ui
 impact: low
 origin: review
-tags: [accessibility]
+tags: [accessibility, gpui-rewrite]
 ---
 # Stop the console record counter from chattering for screen readers
 

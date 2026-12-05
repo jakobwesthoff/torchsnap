@@ -3,7 +3,7 @@ title: "Update the Homebrew cask for the GPUI app"
 kind: chore
 component: project
 origin: discussion
-tags: [macos]
+tags: [macos, gpui-rewrite]
 ---
 # Update the Homebrew cask for the GPUI app
 
