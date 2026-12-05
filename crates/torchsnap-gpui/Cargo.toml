@@ -33,9 +33,7 @@ raw-window-handle = "0.6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 smallvec = "1"
-# `macros`: torchsnap-core uses `tokio::select!` without enabling the
-# feature itself; in the Tauri workspace another crate turns it on.
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1", features = ["rt-multi-thread"] }
 torchsnap-core = { version = "0.16.0", path = "../torchsnap-core" }
 
 [dev-dependencies]
