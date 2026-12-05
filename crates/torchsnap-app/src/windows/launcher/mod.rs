@@ -761,6 +761,8 @@ mod tests {
                 Err("boom".into())
             } else if entry_id.starts_with("view") {
                 Ok(PostAction::ViewUnavailable)
+            } else if entry_id.starts_with("dismissing") {
+                Ok(PostAction::Dismiss)
             } else {
                 Ok(PostAction::KeepOpen)
             }
@@ -1352,6 +1354,249 @@ mod tests {
         );
         window.run_until_parked();
         assert!(cx.update(|cx| session::is_visible(cx)));
+    }
+
+    /// The window of `open_launcher` as a context that keys and mouse
+    /// reach.
+    fn window_of(
+        handle: WindowHandle<Launcher>,
+        cx: &mut TestAppContext,
+    ) -> (Entity<Launcher>, VisualTestContext) {
+        let mut window = VisualTestContext::from_window(handle.into(), cx);
+        let launcher = handle.root(&mut window).expect("the root view");
+        (launcher, window)
+    }
+
+    #[gpui::test]
+    fn a_successful_action_dismisses_the_launcher_and_empties_it(cx: &mut TestAppContext) {
+        let (handle, _fake) = open_launcher(
+            backend(entries(&[("dismissing entry", &[ActionSlot::Primary])])),
+            cx,
+        );
+        let (launcher, mut window) = window_of(handle, cx);
+        type_query(&launcher, "dismissing", &mut window);
+
+        window.simulate_keystrokes("enter");
+        window.run_until_parked();
+
+        assert!(!cx.update(|cx| session::is_visible(cx)));
+        // The session keeps no query: the next show starts empty.
+        let snapshot = cx.update(session::snapshot);
+        assert_eq!(snapshot.query, "");
+    }
+
+    #[gpui::test]
+    fn hiding_clears_the_footer_error(cx: &mut TestAppContext) {
+        let (handle, _fake) =
+            open_launcher(backend(entries(&[("failing", &[ActionSlot::Primary])])), cx);
+        let (launcher, mut window) = window_of(handle, cx);
+        type_query(&launcher, "failing", &mut window);
+        window.simulate_keystrokes("enter");
+        window.run_until_parked();
+        launcher.read_with(&window, |launcher, _| {
+            assert!(launcher.action_error.is_some())
+        });
+
+        cx.update(session::hide);
+        cx.update(session::show);
+        cx.run_until_parked();
+
+        let reopened = cx.update(|cx| {
+            session::launcher_window(cx)
+                .expect("the launcher shows again")
+                .read(cx)
+                .expect("open")
+                .action_error
+                .clone()
+        });
+        assert_eq!(reopened, None);
+    }
+
+    /// Hands every search's sink to the test, which answers when it
+    /// likes.
+    #[derive(Default)]
+    struct HeldSearches {
+        sinks: Mutex<Vec<crate::ports::launcher::SearchSink>>,
+    }
+
+    impl LauncherPort for HeldSearches {
+        fn search(&self, _query: String, sink: crate::ports::launcher::SearchSink) -> SearchHandle {
+            self.sinks
+                .lock()
+                .expect("no test thread panics while holding the lock")
+                .push(sink);
+            SearchHandle::new(|| {})
+        }
+
+        fn execute(&self, _: &str, _: &str, _: ActionSlot) -> Result<PostAction, String> {
+            Ok(PostAction::KeepOpen)
+        }
+
+        fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
+            None
+        }
+
+        fn setting(&self, _: &str) -> Option<serde_json::Value> {
+            None
+        }
+    }
+
+    #[gpui::test]
+    fn a_late_answer_of_a_superseded_search_is_ignored(cx: &mut TestAppContext) {
+        let port = Arc::new(HeldSearches::default());
+        cx.update(|cx| {
+            let launcher_session = cx.new(|_| LauncherSession::default());
+            let settings = test_settings(cx);
+            cx.set_global(LauncherWindow::new(
+                port.clone(),
+                Arc::new(HeroIconAssets::new()),
+                MascotDirs::from_resources(&MacResources::new()),
+                launcher_session,
+                settings,
+            ));
+        });
+        let (launcher, cx) = cx.add_window_view(Launcher::new);
+        type_query(&launcher, "a", cx);
+        type_query(&launcher, "ab", cx);
+
+        let answer = |sink: usize, title: &str| {
+            let sinks = port
+                .sinks
+                .lock()
+                .expect("no test thread panics while holding the lock");
+            sinks[sink](SearchMessage::Results {
+                source: "test".into(),
+                entries: vec![entry(0, title, &[])],
+            });
+            sinks[sink](SearchMessage::Done);
+        };
+        // The newer search answers first, then the older one, late.
+        answer(1, "answer to ab");
+        cx.run_until_parked();
+        answer(0, "answer to a");
+        cx.run_until_parked();
+
+        launcher.read_with(cx, |launcher, _| {
+            let titles: Vec<&str> = launcher
+                .results
+                .entries()
+                .iter()
+                .map(|entry| entry.title.as_str())
+                .collect();
+            assert_eq!(titles, ["answer to ab"]);
+            assert!(!launcher.searching);
+        });
+    }
+
+    // ---- control channel ----
+
+    #[gpui::test]
+    fn status_reports_a_hidden_and_a_shown_launcher(cx: &mut TestAppContext) {
+        let fake = torchsnap_platform::fake::Fake::new();
+        fake.main_thread().install();
+        cx.update(|cx| {
+            let launcher_session = cx.new(|_| LauncherSession::default());
+            let settings = test_settings(cx);
+            cx.set_global(LauncherWindow::new(
+                backend(Vec::new()),
+                Arc::new(HeroIconAssets::new()),
+                MascotDirs::from_resources(&MacResources::new()),
+                launcher_session,
+                settings,
+            ));
+            registry::register::<Launcher>(cx);
+        });
+
+        let hidden = cx.update(session::status);
+        assert!((hidden.visible, hidden.focused, hidden.ready) == (false, false, true));
+
+        cx.update(session::show);
+        cx.run_until_parked();
+        let shown = cx.update(session::status);
+        assert!(shown.visible);
+    }
+
+    #[gpui::test]
+    fn the_snapshot_reports_query_results_and_selection(cx: &mut TestAppContext) {
+        let (handle, _fake) = open_launcher(
+            backend(entries(&[
+                ("alpha one", &[ActionSlot::Primary]),
+                ("alpha two", &[]),
+            ])),
+            cx,
+        );
+        let (launcher, mut window) = window_of(handle, cx);
+        type_query(&launcher, "alpha", &mut window);
+        window.simulate_keystrokes("down");
+
+        let snapshot = cx.update(session::snapshot);
+        assert_eq!(snapshot.query, "alpha");
+        assert!(!snapshot.searching);
+        let titles: Vec<&str> = snapshot
+            .results
+            .iter()
+            .map(|entry| entry.title.as_str())
+            .collect();
+        assert_eq!(titles, ["alpha one", "alpha two"]);
+        assert_eq!(snapshot.results[0].source, "test");
+        assert_eq!(snapshot.selected_index, Some(1));
+        assert!(snapshot.input_focused);
+        assert!(snapshot.inline_view.is_none() && snapshot.gadget_view.is_none());
+    }
+
+    #[gpui::test]
+    fn a_query_set_through_the_control_channel_runs_its_search(cx: &mut TestAppContext) {
+        let (_window, _fake) = open_launcher(backend(entries(&[("alpha one", &[])])), cx);
+
+        cx.update(|cx| session::set_query("alpha".into(), cx));
+        cx.run_until_parked();
+
+        let snapshot = cx.update(session::snapshot);
+        assert_eq!(snapshot.query, "alpha");
+        assert_eq!(snapshot.results.len(), 1);
+    }
+
+    #[gpui::test]
+    fn without_a_window_a_query_waits_and_the_snapshot_shows_it(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            let launcher_session = cx.new(|_| LauncherSession::default());
+            let settings = test_settings(cx);
+            cx.set_global(LauncherWindow::new(
+                backend(Vec::new()),
+                Arc::new(HeroIconAssets::new()),
+                MascotDirs::from_resources(&MacResources::new()),
+                launcher_session,
+                settings,
+            ));
+        });
+
+        cx.update(|cx| session::set_query("waiting".into(), cx));
+        let snapshot = cx.update(session::snapshot);
+        assert_eq!(snapshot.query, "waiting");
+        assert!(!snapshot.content_visible && !snapshot.input_focused);
+        assert!(snapshot.results.is_empty());
+        assert!(!cx.update(|cx| session::status(cx).visible));
+
+        // Dismissing a launcher that is not open drops the waiting query.
+        cx.update(session::dismiss);
+        assert_eq!(cx.update(session::snapshot).query, "");
+    }
+
+    #[gpui::test]
+    fn hide_keeps_the_query_and_dismiss_drops_it(cx: &mut TestAppContext) {
+        let (handle, _fake) = open_launcher(backend(entries(&[("alpha", &[])])), cx);
+        let (launcher, mut window) = window_of(handle, cx);
+        type_query(&launcher, "alpha", &mut window);
+
+        cx.update(session::hide);
+        assert!(!cx.update(|cx| session::is_visible(cx)));
+        assert_eq!(cx.update(session::snapshot).query, "alpha");
+
+        cx.update(session::show);
+        cx.run_until_parked();
+        cx.update(session::dismiss);
+        assert!(!cx.update(|cx| session::is_visible(cx)));
+        assert_eq!(cx.update(session::snapshot).query, "");
     }
 
     #[gpui::test]
