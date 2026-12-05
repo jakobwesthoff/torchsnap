@@ -27,10 +27,10 @@ use std::task::{Context, Poll, Wake, Waker};
 
 use torchsnap_gadget_ui::{TaskSpec, TaskWork};
 
+use crate::command::{CommandError, CommandResult};
+use crate::http::{HttpError, HttpResponse};
 use crate::imports::{command, http, requests, website_metadata};
-use crate::torchsnap::host::command::{CommandError, CommandResult};
-use crate::torchsnap::host::http::{HttpError, HttpResponse};
-use crate::torchsnap::host::website_metadata::{LookupResult, WebsiteMetadataError};
+use crate::website_metadata::{Metadata, WebsiteMetadataError};
 
 type TaskId = u32;
 
@@ -482,19 +482,20 @@ impl<T> Drop for Request<T> {
 
 impl Outcome for Result<HttpResponse, HttpError> {
     fn take(request: RequestId) -> Option<Self> {
-        http::take(request)
+        http::take(request).map(|outcome| outcome.map(Into::into).map_err(Into::into))
     }
 }
 
 impl Outcome for Result<CommandResult, CommandError> {
     fn take(request: RequestId) -> Option<Self> {
-        command::take(request)
+        command::take(request).map(|outcome| outcome.map(Into::into).map_err(Into::into))
     }
 }
 
-impl Outcome for Result<LookupResult, WebsiteMetadataError> {
+impl Outcome for Result<Metadata, WebsiteMetadataError> {
     fn take(request: RequestId) -> Option<Self> {
         website_metadata::take_fetch(request)
+            .map(|outcome| outcome.map(Into::into).map_err(Into::into))
     }
 }
 

@@ -41,7 +41,104 @@
 use std::fmt::Display;
 use std::time::{Duration, Instant};
 
-pub use crate::imports::logging::{Field, Level, Value};
+use crate::torchsnap::host::logging as wit;
+
+/// How serious a record is.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Level {
+    Trace,
+    Debug,
+    Info,
+    Warn,
+    Error,
+}
+
+/// The value of a field. There is no unsigned variant: an unsigned integer
+/// above the largest `i64` is written as text.
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq)]
+pub enum Value {
+    Text(String),
+    Int(i64),
+    Float(f64),
+    Flag(bool),
+    /// A duration in microseconds.
+    DurationUs(u64),
+}
+
+/// One typed key-value pair of a record.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Field {
+    pub key: String,
+    pub value: Value,
+}
+
+impl From<Level> for wit::Level {
+    fn from(level: Level) -> Self {
+        match level {
+            Level::Trace => Self::Trace,
+            Level::Debug => Self::Debug,
+            Level::Info => Self::Info,
+            Level::Warn => Self::Warn,
+            Level::Error => Self::Error,
+        }
+    }
+}
+
+impl From<wit::Level> for Level {
+    fn from(level: wit::Level) -> Self {
+        match level {
+            wit::Level::Trace => Self::Trace,
+            wit::Level::Debug => Self::Debug,
+            wit::Level::Info => Self::Info,
+            wit::Level::Warn => Self::Warn,
+            wit::Level::Error => Self::Error,
+        }
+    }
+}
+
+impl From<Value> for wit::Value {
+    fn from(value: Value) -> Self {
+        match value {
+            Value::Text(text) => Self::Text(text),
+            Value::Int(n) => Self::Int(n),
+            Value::Float(x) => Self::Float(x),
+            Value::Flag(b) => Self::Flag(b),
+            Value::DurationUs(us) => Self::DurationUs(us),
+        }
+    }
+}
+
+impl From<wit::Value> for Value {
+    fn from(value: wit::Value) -> Self {
+        match value {
+            wit::Value::Text(text) => Self::Text(text),
+            wit::Value::Int(n) => Self::Int(n),
+            wit::Value::Float(x) => Self::Float(x),
+            wit::Value::Flag(b) => Self::Flag(b),
+            wit::Value::DurationUs(us) => Self::DurationUs(us),
+        }
+    }
+}
+
+impl From<Field> for wit::Field {
+    fn from(field: Field) -> Self {
+        Self {
+            key: field.key,
+            value: field.value.into(),
+        }
+    }
+}
+
+impl From<wit::Field> for Field {
+    fn from(field: wit::Field) -> Self {
+        Self {
+            key: field.key,
+            value: field.value.into(),
+        }
+    }
+}
 
 // =========================================================
 // The host boundary
@@ -54,13 +151,14 @@ pub use crate::imports::logging::{Field, Level, Value};
 /// depends on how Torchsnap runs, so ask for every record and do not
 /// keep the answer.
 pub fn enabled(level: Level) -> bool {
-    crate::imports::logging::enabled(level)
+    crate::imports::logging::enabled(level.into())
 }
 
 /// Write one record. `duration` is in microseconds and is the time
 /// of the whole thing the record reports.
 pub fn log(level: Level, message: &str, fields: &[Field], duration: Option<u64>) {
-    crate::imports::logging::log(level, message, fields, duration);
+    let fields: Vec<wit::Field> = fields.iter().cloned().map(Into::into).collect();
+    crate::imports::logging::log(level.into(), message, &fields, duration);
 }
 
 // =========================================================

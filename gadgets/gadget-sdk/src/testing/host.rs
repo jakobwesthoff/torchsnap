@@ -187,15 +187,16 @@ pub mod logging {
     use super::state::{self, LogRecord};
 
     pub fn enabled(level: Level) -> bool {
+        let level = crate::logging::Level::from(level);
         state::with(|s| s.min_level.is_some_and(|min| level as u8 >= min as u8))
     }
 
     pub fn log(level: Level, message: &str, fields: &[Field], duration: Option<u64>) {
         state::with(|s| {
             s.logs.push(LogRecord {
-                level,
+                level: level.into(),
                 message: message.to_owned(),
-                fields: fields.to_vec(),
+                fields: fields.iter().cloned().map(Into::into).collect(),
                 duration,
             });
         });
@@ -398,8 +399,8 @@ pub mod http {
         }
         super::injected_refusal(RequestKind::Http)?;
         permitted(&request.url)?;
-        state::with(|s| s.http_requests.push(request.clone()));
-        Ok(requests::mint(StartedRequest::Http(request.clone())))
+        state::with(|s| s.http_requests.push(request.clone().into()));
+        Ok(requests::mint(StartedRequest::Http(request.clone().into())))
     }
 
     /// `response` when its body fits the limit of the request `id`
@@ -456,7 +457,7 @@ pub mod command {
         super::injected_refusal(RequestKind::Command)?;
         Ok(requests::mint(StartedRequest::Command {
             binary: binary.to_owned(),
-            options: options.clone(),
+            options: options.clone().into(),
         }))
     }
 

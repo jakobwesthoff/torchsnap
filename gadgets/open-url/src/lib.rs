@@ -183,7 +183,8 @@ impl Site {
             }),
             Metadata::NoData => Some(Site::NoData),
             Metadata::Unreachable => Some(Site::Unreachable),
-            Metadata::Pending => None,
+            // Pending, and any outcome a later SDK names: nothing is known.
+            _ => None,
         }
     }
 }
@@ -379,7 +380,7 @@ mod tests {
     use super::*;
 
     use torchsnap_gadget_sdk::testing::{self, Fakes};
-    use torchsnap_gadget_sdk::website_metadata::{CacheEntry, LookupResult};
+    use torchsnap_gadget_sdk::website_metadata::CacheEntry;
 
     fn started() -> testing::TestGadget<OpenUrlPlugin> {
         testing::start::<OpenUrlPlugin>().expect("open-url starts")
@@ -389,8 +390,8 @@ mod tests {
         testing::query(gadget, query).0
     }
 
-    fn hit(title: Option<&str>, favicon: Option<&str>) -> LookupResult {
-        LookupResult::Hit(CacheEntry::new(title, None, favicon))
+    fn hit(title: Option<&str>, favicon: Option<&str>) -> Metadata {
+        Metadata::Found(CacheEntry::new(title, None, favicon))
     }
 
     fn error_records() -> usize {
@@ -443,7 +444,7 @@ mod tests {
     #[test]
     fn a_reachable_site_without_data_gets_the_globe_and_its_domain() {
         let gadget = started();
-        Fakes::current().set_website("quiet.example.com", LookupResult::ReachableNoData);
+        Fakes::current().set_website("quiet.example.com", Metadata::NoData);
         let response = answer(&gadget, "quiet.example.com");
         let rows = response.rows();
         assert_eq!(rows[0].item.title_text(), "quiet.example.com");
@@ -456,14 +457,14 @@ mod tests {
     #[test]
     fn an_unreachable_bare_domain_is_suppressed() {
         let gadget = started();
-        Fakes::current().set_website("typo.example.com", LookupResult::Unreachable);
+        Fakes::current().set_website("typo.example.com", Metadata::Unreachable);
         assert!(testing::query(&gadget, "typo.example.com").0.is_nothing());
     }
 
     #[test]
     fn an_unreachable_site_with_a_typed_scheme_still_gets_a_row() {
         let gadget = started();
-        Fakes::current().set_website("localhost", LookupResult::Unreachable);
+        Fakes::current().set_website("localhost", Metadata::Unreachable);
         let response = answer(&gadget, "http://localhost:8080");
         let rows = response.rows();
         assert_eq!(rows.len(), 1);
@@ -499,7 +500,7 @@ mod tests {
     fn validated_key(gadget: &testing::TestGadget<OpenUrlPlugin>, domain: &str) -> String {
         use torchsnap_gadget_sdk::model;
 
-        Fakes::current().set_website(domain, LookupResult::Unreachable);
+        Fakes::current().set_website(domain, Metadata::Unreachable);
         let rows = answer(gadget, &format!("https://{domain}"))
             .results
             .expect("the typed scheme commits to a row");
@@ -582,7 +583,7 @@ mod tests {
 
     /// A host whose cache is cold for `domain`, as it is the first time.
     fn cold(domain: &str) {
-        Fakes::current().set_website(domain, LookupResult::Pending);
+        Fakes::current().set_website(domain, Metadata::Pending);
     }
 
     #[test]
@@ -628,11 +629,7 @@ mod tests {
         let mut gadget = started();
         cold("typo.example.com");
         assert!(testing::query(&gadget, "typo.example.com").0.is_nothing());
-        let cmd = answer_metadata(
-            &mut gadget,
-            "typo.example.com",
-            Ok(LookupResult::Unreachable),
-        );
+        let cmd = answer_metadata(&mut gadget, "typo.example.com", Ok(Metadata::Unreachable));
         assert_eq!(cmd.effects(), [Effect::RerunQuery]);
         assert!(testing::query(&gadget, "typo.example.com").0.is_nothing());
         assert!(

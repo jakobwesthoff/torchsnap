@@ -30,11 +30,11 @@ use torchsnap_gadget_ui::{Cmd, Effect, QueryResponse, Sub};
 
 use super::state::{self, Repair, StartedRequest};
 use super::{Fakes, answer, manifest};
+use crate::command::{CommandError, CommandResult};
+use crate::http::{HttpError, HttpResponse};
 use crate::runtime::{self, Dropped, Entry};
-use crate::torchsnap::host::command::{CommandError, CommandResult};
-use crate::torchsnap::host::http::{HttpError, HttpResponse};
-use crate::torchsnap::host::website_metadata::{LookupResult, WebsiteMetadataError};
 use crate::views::GadgetViews;
+use crate::website_metadata::{Metadata, WebsiteMetadataError};
 use crate::{Gadget, GadgetEvent, StatsReply, data, executor};
 
 /// A started gadget. The value itself stays in the SDK's cell, as it
@@ -485,12 +485,7 @@ pub(super) fn pick_pending_of(
 
 /// A `200` response with `body`.
 pub fn http_ok(body: impl Into<Vec<u8>>) -> Result<HttpResponse, HttpError> {
-    Ok(HttpResponse {
-        status: 200,
-        headers: Vec::new(),
-        body: body.into(),
-        props: Vec::new(),
-    })
+    Ok(HttpResponse::new(200, body))
 }
 
 /// Tell the gadget that the host finished request `id`, and run what that
@@ -534,7 +529,7 @@ pub fn answer_command<G: Gadget>(
 pub fn answer_metadata<G: Gadget>(
     _gadget: &mut TestGadget<G>,
     pick: impl RequestPick,
-    outcome: Result<LookupResult, WebsiteMetadataError>,
+    outcome: Result<Metadata, WebsiteMetadataError>,
 ) -> Cmd<G::Msg> {
     let id = pick_pending(RequestKind::Metadata, &pick);
     Fakes::current().finish_metadata(id, outcome);

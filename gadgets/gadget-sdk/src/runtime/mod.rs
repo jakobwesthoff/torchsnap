@@ -128,6 +128,7 @@ pub struct Done<T> {
 }
 
 /// Why a call did not reach the gadget.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unavailable {
     /// No gadget is started, or its start failed.

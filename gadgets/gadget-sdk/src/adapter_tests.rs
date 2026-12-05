@@ -64,13 +64,8 @@ fn get(url: &str) -> crate::http::Request {
     crate::http::Request::get(url)
 }
 
-fn ok(status: u16) -> Result<HttpResponse, crate::torchsnap::host::http::HttpError> {
-    Ok(HttpResponse {
-        status,
-        headers: Vec::new(),
-        body: Vec::new(),
-        props: Vec::new(),
-    })
+fn ok(status: u16) -> Result<HttpResponse, crate::http::HttpError> {
+    Ok(HttpResponse::new(status, Vec::new()))
 }
 
 struct Probe {

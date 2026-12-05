@@ -150,17 +150,14 @@ pub use torchsnap_gadget_ui::{
 pub use views::{GadgetViews, ThenReply, ViewExt, notify, to_gadget};
 
 // =========================================================
-// Host import re-exports
+// Host imports
 //
-// The generated import modules live deep under
-// `torchsnap::gadget::<iface>`; flat aliases shorten gadget
-// call sites and keep the SDK as the single point of contact
-// between gadget code and the WIT boundary.
-//
-// Only the services without an SDK module of their own are public under
-// the name of their WIT interface; `logging`, `settings`, `http`,
-// `command`, `website_metadata` and `sql_storage` are SDK modules that
-// wrap theirs.
+// Every host service has an SDK module of its own with the types it shows
+// (`assets`, `clipboard`, `command`, `filesystem`, `frecency`, `http`,
+// `logging`, `opener`, `path_resolver`, `platform`, `settings`,
+// `sql_storage`, `time`, `website_metadata`). The modules call the
+// generated imports through the alias below, and no generated item is
+// public API.
 // =========================================================
 // Host services come from the generated imports on a gadget's own
 // build and from the native fakes while the `testing` feature is on,
@@ -189,10 +186,10 @@ pub mod prelude {
     //! [`Cmd`] and the result and action types of the model crate
     //! (`ui`, [`QueryResponse`], [`Scored`], [`Slot`]), the
     //! `define_gadget!` macro that wires a gadget up, the SDK's
-    //! helper modules (`cache`, `command`, `http`, `settings`,
-    //! `sql_storage`, `time`, `website_metadata`, ...), the host
-    //! import modules (`assets`, `clipboard`, `frecency`, `opener`,
-    //! ...) and the logging macros.
+    //! modules of the host services (`assets`, `cache`, `clipboard`,
+    //! `command`, `filesystem`, `frecency`, `http`, `logging`, `opener`,
+    //! `path_resolver`, `platform`, `settings`, `sql_storage`, `time`,
+    //! `website_metadata`) and the logging macros.
     pub use super::{
         Action, Actions, Cmd, Effect, Event, Icon, Never, OpenRequest, QueryResponse, RequestError,
         Scored, Slot, StartError, Sub, View, ViewRequest, ui,
@@ -413,6 +410,9 @@ macro_rules! wire_gadget {
         }
     };
 }
+
+#[cfg(test)]
+mod surface_tests;
 
 #[cfg(test)]
 mod prelude_tests {

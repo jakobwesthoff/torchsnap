@@ -14,9 +14,8 @@ use torchsnap_gadget_ui::{Cmd, Effect, Sub};
 
 use super::*;
 use crate::StartError;
-use crate::torchsnap::host::command::CommandResult;
-use crate::torchsnap::host::http::HttpError;
-use crate::torchsnap::host::website_metadata::LookupResult;
+use crate::command::CommandResult;
+use crate::http::HttpError;
 use crate::website_metadata::Metadata;
 use crate::{
     Gadget, GadgetEvent, RequestError, StartContext, command, http, time, website_metadata,
@@ -258,7 +257,7 @@ fn an_error_answer_reaches_the_task_as_the_capabilitys_own_error() {
 
     let cmd = answer_http(&mut gadget, 0, Err(HttpError::Timeout));
 
-    assert_eq!(shown(&cmd), ["failed: HttpError::Timeout"]);
+    assert_eq!(shown(&cmd), ["failed: Timeout"]);
 }
 
 #[test]
@@ -284,16 +283,9 @@ fn commands_and_lookups_are_answered_like_requests() {
     let command = answer_command(
         &mut gadget,
         "pmset",
-        Ok(CommandResult {
-            exit_code: Some(0),
-            signal: None,
-            stdout: b"awake".to_vec(),
-            stderr: Vec::new(),
-            output_incomplete: false,
-            props: Vec::new(),
-        }),
+        Ok(CommandResult::new(Some(0), "awake", "")),
     );
-    let lookup = answer_metadata(&mut gadget, 0, Ok(LookupResult::Unreachable));
+    let lookup = answer_metadata(&mut gadget, 0, Ok(Metadata::Unreachable));
 
     assert_eq!(shown(&command), ["awake"]);
     assert_eq!(shown(&lookup), ["unreachable"]);

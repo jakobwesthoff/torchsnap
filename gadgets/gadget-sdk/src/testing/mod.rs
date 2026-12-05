@@ -38,10 +38,9 @@ use std::path::Path;
 
 use torchsnap_gadget_ui::wire::WireTree;
 
-use crate::torchsnap::host::command::{CommandError, CommandResult};
-use crate::torchsnap::host::http::{HttpError, HttpRequest, HttpResponse};
-use crate::torchsnap::host::requests::StartError;
-use crate::torchsnap::host::website_metadata::{LookupResult, WebsiteMetadataError};
+use crate::command::{CommandError, CommandResult};
+use crate::http::{HttpError, HttpResponse, Request as HttpRequest};
+use crate::website_metadata::{Metadata, WebsiteMetadataError};
 
 mod answer;
 mod driver;
@@ -212,8 +211,8 @@ impl Fakes {
     // ---- website metadata ---------------------------------
 
     /// What the host knows about `domain`.
-    pub fn set_website(&self, domain: &str, result: LookupResult) {
-        state::with(|s| s.website.insert(domain.to_owned(), result));
+    pub fn set_website(&self, domain: &str, result: Metadata) {
+        state::with(|s| s.website.insert(domain.to_owned(), result.into()));
     }
 
     // ---- requests -----------------------------------------
@@ -222,7 +221,7 @@ impl Fakes {
     /// one start, and a refused start starts nothing. The host gives these
     /// at run time (`busy`, `not-in-call`, `other`, `invalid-argument`), so
     /// a gadget's handling of each is testable.
-    pub fn refuse_next_start(&self, kind: RequestKind, error: impl Into<StartError>) {
+    pub fn refuse_next_start(&self, kind: RequestKind, error: crate::StartError) {
         let error = error.into();
         state::with(|s| s.refusals.push((kind, error)));
     }
@@ -243,16 +242,25 @@ impl Fakes {
     /// A body longer than the request's limit reaches the gadget as the
     /// error the host gives for it.
     pub fn finish_http(&self, id: u64, outcome: Result<HttpResponse, HttpError>) {
-        let outcome = outcome.and_then(|response| host::http::within_body_limit(id, response));
+        let outcome = outcome
+            .map(Into::into)
+            .map_err(Into::into)
+            .and_then(|response| host::http::within_body_limit(id, response));
         self.hold(id, Held::Http(outcome));
     }
 
     pub fn finish_command(&self, id: u64, outcome: Result<CommandResult, CommandError>) {
-        self.hold(id, Held::Command(outcome));
+        self.hold(
+            id,
+            Held::Command(outcome.map(Into::into).map_err(Into::into)),
+        );
     }
 
-    pub fn finish_metadata(&self, id: u64, outcome: Result<LookupResult, WebsiteMetadataError>) {
-        self.hold(id, Held::Metadata(outcome));
+    pub fn finish_metadata(&self, id: u64, outcome: Result<Metadata, WebsiteMetadataError>) {
+        self.hold(
+            id,
+            Held::Metadata(outcome.map(Into::into).map_err(Into::into)),
+        );
     }
 
     /// The timer of request `id` ran out.

@@ -239,10 +239,12 @@ fn describe_command_error(error: CommandError) -> String {
     match error {
         CommandError::SpawnFailed(detail) => format!("could not launch osascript: {detail}"),
         CommandError::Timeout => "Amphetamine did not respond in time".to_string(),
-        CommandError::OutputTooLarge(_) => {
+        CommandError::OutputTooLarge(..) => {
             "Amphetamine returned an unexpectedly large response".to_string()
         }
         CommandError::Other(detail) => format!("osascript failed: {detail}"),
+        // A failure a later SDK names.
+        _ => "osascript failed".to_string(),
     }
 }
 
@@ -552,7 +554,7 @@ mod tests {
         assert!(!describe_command_error(CommandError::Timeout).is_empty());
         assert!(!describe_command_error(CommandError::SpawnFailed("x".into())).is_empty());
         assert!(
-            !describe_command_error(CommandError::OutputTooLarge((Vec::new(), Vec::new())))
+            !describe_command_error(CommandError::OutputTooLarge(Vec::new(), Vec::new()))
                 .is_empty()
         );
     }

@@ -488,10 +488,7 @@ fn a_failed_request_reaches_the_task_as_an_error_value() {
     let mut page = open_page(&gadget, None);
     let _ = page.send(PageMsg::Fetch("https://a.test/".into()));
 
-    let _ = page.answer_http(
-        "https://a.test/",
-        Err(crate::torchsnap::host::http::HttpError::Timeout),
-    );
+    let _ = page.answer_http("https://a.test/", Err(crate::http::HttpError::Timeout));
 
     assert!(status(&page).starts_with("error:"), "{}", status(&page));
 }
@@ -505,19 +502,12 @@ fn a_session_answers_its_commands_and_its_lookups() {
 
     let _ = page.answer_command(
         "echo",
-        Ok(crate::torchsnap::host::command::CommandResult {
-            exit_code: Some(0),
-            signal: None,
-            stdout: Vec::new(),
-            stderr: Vec::new(),
-            output_incomplete: false,
-            props: Vec::new(),
-        }),
+        Ok(crate::command::CommandResult::new(Some(0), "", "")),
     );
     assert_eq!(status(&page), "Ok(Some(0))");
     let _ = page.answer_metadata(
         "example.com",
-        Ok(crate::torchsnap::host::website_metadata::LookupResult::Pending),
+        Ok(crate::website_metadata::Metadata::Pending),
     );
     assert_eq!(status(&page), "true");
 }

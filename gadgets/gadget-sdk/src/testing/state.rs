@@ -16,10 +16,12 @@ use std::rc::Rc;
 use torchsnap_gadget_ui::model::Diagnostic;
 use torchsnap_gadget_ui::wire::WireTree;
 
+use crate::command::CommandOptions;
+use crate::http::Request as HttpRequest;
 use crate::logging::{Field, Level};
-use crate::torchsnap::host::command::{CommandError, CommandOptions, CommandResult};
+use crate::torchsnap::host::command::{CommandError, CommandResult};
 use crate::torchsnap::host::frecency::FrecencyItem;
-use crate::torchsnap::host::http::{HttpError, HttpRequest, HttpResponse};
+use crate::torchsnap::host::http::{HttpError, HttpResponse};
 use crate::torchsnap::host::platform::{Arch, Os};
 use crate::torchsnap::host::requests::StartError;
 use crate::torchsnap::host::website_metadata::{LookupResult, WebsiteMetadataError};

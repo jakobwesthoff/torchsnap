@@ -216,7 +216,8 @@ impl Gadget for BangsPlugin {
                 });
                 None
             }
-            Metadata::NoData | Metadata::Unreachable => None,
+            // No data, unreachable, and any outcome a later SDK names.
+            _ => None,
         }
         .unwrap_or_else(|| Icon::HeroIcon("arrow-top-right-on-square".to_string()));
 
@@ -588,7 +589,7 @@ mod tests {
     use torchsnap_gadget_sdk::http::{HttpError, HttpResponse};
     use torchsnap_gadget_sdk::logging::Level;
     use torchsnap_gadget_sdk::testing::{self, Fakes, Opened, RequestKind, http_ok, pending};
-    use torchsnap_gadget_sdk::website_metadata::{CacheEntry, LookupResult};
+    use torchsnap_gadget_sdk::website_metadata::{CacheEntry, Metadata};
 
     /// Two bangs in the shape of DuckDuckGo's `bang.js`. The real file
     /// is downloaded by `just asset-bang-data` and is not in a fresh
@@ -794,7 +795,10 @@ mod tests {
         let started = Fakes::current().http_requests();
         assert_eq!(started.len(), 1);
         assert_eq!(started[0].url, NETWORK_URL);
-        assert_eq!(started[0].timeout_ms, Some(30_000));
+        assert_eq!(
+            started[0].timeout,
+            Some(std::time::Duration::from_millis(30_000))
+        );
         assert_eq!(started[0].max_body_bytes, Some(10 * 1024 * 1024));
     }
 
@@ -861,7 +865,7 @@ mod tests {
         let gadget = started_offline();
         Fakes::current().set_website(
             "www.google.com",
-            LookupResult::Hit(CacheEntry::new(
+            Metadata::Found(CacheEntry::new(
                 None,
                 None,
                 Some("torchsnap-favicon://localhost/g.png"),
@@ -881,7 +885,7 @@ mod tests {
         use torchsnap_gadget_sdk::testing::answer_metadata;
 
         let mut gadget = started_offline();
-        Fakes::current().set_website("www.google.com", LookupResult::Pending);
+        Fakes::current().set_website("www.google.com", Metadata::Pending);
 
         let (response, _) = testing::query(&gadget, "!g x");
 
@@ -900,7 +904,7 @@ mod tests {
         // The host's fetch fills its cache, which the fake models by
         // setting the site.
         let hit = || {
-            LookupResult::Hit(CacheEntry::new(
+            Metadata::Found(CacheEntry::new(
                 None,
                 None,
                 Some("torchsnap-favicon://localhost/g.png"),
@@ -922,7 +926,7 @@ mod tests {
     #[test]
     fn a_site_the_host_found_unreachable_gets_no_lookup_and_the_generic_icon() {
         let gadget = started_offline();
-        Fakes::current().set_website("www.google.com", LookupResult::Unreachable);
+        Fakes::current().set_website("www.google.com", Metadata::Unreachable);
 
         let (response, _) = testing::query(&gadget, "!g x");
 

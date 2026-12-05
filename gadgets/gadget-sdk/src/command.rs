@@ -29,9 +29,159 @@ use std::time::Duration;
 
 use crate::executor::{RequestError, awaited, settled};
 use crate::imports::command;
-use crate::torchsnap::host::command::CommandOptions as RawOptions;
+use crate::torchsnap::host::command as wit;
 
-pub use crate::torchsnap::host::command::{CommandError, CommandResult};
+/// What a finished command wrote and how it ended.
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandResult {
+    /// The exit code, `None` when a signal ended the process.
+    pub exit_code: Option<i32>,
+    /// The name of the signal that ended the process, such as `TERM`.
+    pub signal: Option<String>,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    /// A process the command started still held the pipes when the host
+    /// stopped waiting for them: `stdout` and `stderr` hold what was read
+    /// until then.
+    pub output_incomplete: bool,
+}
+
+impl CommandResult {
+    /// The result of a command that exited with `exit_code` (`None` for a
+    /// signal) after writing `stdout` and `stderr`, for a test that answers
+    /// a command.
+    pub fn new(
+        exit_code: Option<i32>,
+        stdout: impl Into<Vec<u8>>,
+        stderr: impl Into<Vec<u8>>,
+    ) -> Self {
+        Self {
+            exit_code,
+            signal: None,
+            stdout: stdout.into(),
+            stderr: stderr.into(),
+            output_incomplete: false,
+        }
+    }
+}
+
+impl From<wit::CommandResult> for CommandResult {
+    fn from(result: wit::CommandResult) -> Self {
+        Self {
+            exit_code: result.exit_code,
+            signal: result.signal,
+            stdout: result.stdout,
+            stderr: result.stderr,
+            output_incomplete: result.output_incomplete,
+        }
+    }
+}
+
+impl From<CommandResult> for wit::CommandResult {
+    fn from(result: CommandResult) -> Self {
+        Self {
+            exit_code: result.exit_code,
+            signal: result.signal,
+            stdout: result.stdout,
+            stderr: result.stderr,
+            output_incomplete: result.output_incomplete,
+            props: Vec::new(),
+        }
+    }
+}
+
+/// Why a started command did not finish with a result.
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CommandError {
+    /// The process could not be spawned: no such binary, or the system
+    /// refused.
+    SpawnFailed(String),
+    /// The timeout fired and the host killed the process.
+    Timeout,
+    /// An output stream reached its cap and the host killed the process.
+    /// The bytes captured up to the cap are `(stdout, stderr)`.
+    OutputTooLarge(Vec<u8>, Vec<u8>),
+    /// A failure no case above names.
+    Other(String),
+}
+
+impl From<wit::CommandError> for CommandError {
+    fn from(error: wit::CommandError) -> Self {
+        match error {
+            wit::CommandError::SpawnFailed(why) => Self::SpawnFailed(why),
+            wit::CommandError::Timeout => Self::Timeout,
+            wit::CommandError::OutputTooLarge((stdout, stderr)) => {
+                Self::OutputTooLarge(stdout, stderr)
+            }
+            wit::CommandError::Other(why) => Self::Other(why),
+        }
+    }
+}
+
+impl From<CommandError> for wit::CommandError {
+    fn from(error: CommandError) -> Self {
+        match error {
+            CommandError::SpawnFailed(why) => Self::SpawnFailed(why),
+            CommandError::Timeout => Self::Timeout,
+            CommandError::OutputTooLarge(stdout, stderr) => Self::OutputTooLarge((stdout, stderr)),
+            CommandError::Other(why) => Self::Other(why),
+        }
+    }
+}
+
+impl std::fmt::Display for CommandError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::SpawnFailed(why) => write!(f, "could not spawn the process: {why}"),
+            Self::Timeout => f.write_str("the command timed out"),
+            Self::OutputTooLarge(..) => f.write_str("the command wrote more than the output cap"),
+            Self::Other(why) => f.write_str(why),
+        }
+    }
+}
+
+impl std::error::Error for CommandError {}
+
+/// The options of one command start, as the host reads them.
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandOptions {
+    pub args: Vec<String>,
+    pub cwd: Option<String>,
+    pub env: Vec<(String, String)>,
+    pub stdin: Option<Vec<u8>>,
+    pub timeout_ms: Option<u32>,
+    pub max_output_bytes: Option<u64>,
+}
+
+impl From<CommandOptions> for wit::CommandOptions {
+    fn from(options: CommandOptions) -> Self {
+        Self {
+            args: options.args,
+            cwd: options.cwd,
+            env: options.env,
+            stdin: options.stdin,
+            timeout_ms: options.timeout_ms,
+            max_output_bytes: options.max_output_bytes,
+            props: Vec::new(),
+        }
+    }
+}
+
+impl From<wit::CommandOptions> for CommandOptions {
+    fn from(options: wit::CommandOptions) -> Self {
+        Self {
+            args: options.args,
+            cwd: options.cwd,
+            env: options.env,
+            stdin: options.stdin,
+            timeout_ms: options.timeout_ms,
+            max_output_bytes: options.max_output_bytes,
+        }
+    }
+}
 
 /// Start building a command invocation against `binary`. The returned
 /// [`CommandBuilder`] owns its argv/cwd/env/stdin/timeout state until
@@ -57,9 +207,9 @@ pub fn run(binary: impl Into<String>) -> CommandBuilder {
 /// first stops the process.
 async fn run_with(
     binary: &str,
-    options: RawOptions,
+    options: CommandOptions,
 ) -> Result<CommandResult, RequestError<CommandError>> {
-    let started = command::start(binary, &options);
+    let started = command::start(binary, &options.into());
     settled(awaited::<Result<CommandResult, CommandError>>(started).await)
 }
 
@@ -156,47 +306,18 @@ impl CommandBuilder {
         run_with(&binary, options).await
     }
 
-    fn into_parts(self) -> (String, RawOptions) {
-        let options = RawOptions {
+    fn into_parts(self) -> (String, CommandOptions) {
+        let options = CommandOptions {
             args: self.args,
             cwd: self.cwd,
             env: self.env,
             stdin: self.stdin,
             timeout_ms: self.timeout_ms,
             max_output_bytes: self.max_output_bytes,
-            props: Vec::new(),
         };
         (self.binary, options)
     }
 }
-
-impl CommandResult {
-    /// The result of a command that exited with `exit_code` (`None` for a
-    /// signal) after writing `stdout` and `stderr`, for a test that answers
-    /// a command.
-    pub fn new(
-        exit_code: Option<i32>,
-        stdout: impl Into<Vec<u8>>,
-        stderr: impl Into<Vec<u8>>,
-    ) -> Self {
-        Self {
-            exit_code,
-            signal: None,
-            stdout: stdout.into(),
-            stderr: stderr.into(),
-            output_incomplete: false,
-            props: Vec::new(),
-        }
-    }
-}
-
-impl std::fmt::Display for CommandError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{self:?}")
-    }
-}
-
-impl std::error::Error for CommandError {}
 
 #[cfg(test)]
 mod tests {
@@ -212,6 +333,57 @@ mod tests {
         );
         assert_eq!(result.signal, None);
         assert!(!result.output_incomplete);
-        assert!(result.props.is_empty());
+        let wit = wit::CommandResult::from(result);
+        assert!(
+            wit.props.is_empty(),
+            "the host record carries no properties"
+        );
+    }
+
+    #[test]
+    fn every_case_of_the_host_error_arrives_as_its_own_and_goes_back() {
+        let cases = [
+            (
+                wit::CommandError::SpawnFailed("a".into()),
+                CommandError::SpawnFailed("a".into()),
+            ),
+            (wit::CommandError::Timeout, CommandError::Timeout),
+            (
+                wit::CommandError::OutputTooLarge((vec![1], vec![2])),
+                CommandError::OutputTooLarge(vec![1], vec![2]),
+            ),
+            (
+                wit::CommandError::Other("b".into()),
+                CommandError::Other("b".into()),
+            ),
+        ];
+        for (host, ours) in cases {
+            assert_eq!(CommandError::from(host), ours.clone());
+            assert_eq!(
+                CommandError::from(wit::CommandError::from(ours.clone())),
+                ours
+            );
+        }
+    }
+
+    #[test]
+    fn the_options_of_a_start_read_back_from_the_host_record() {
+        let (binary, options) = run("osascript")
+            .arg("-e")
+            .cwd("/tmp")
+            .env("K", "v")
+            .stdin("in")
+            .timeout(Duration::from_millis(1500))
+            .max_output_bytes(9)
+            .into_parts();
+        assert_eq!(binary, "osascript");
+        let wit = wit::CommandOptions::from(options.clone());
+        assert!(wit.props.is_empty());
+        assert_eq!(CommandOptions::from(wit), options);
+    }
+
+    #[test]
+    fn a_failure_says_what_went_wrong() {
+        assert_eq!(CommandError::Timeout.to_string(), "the command timed out");
     }
 }

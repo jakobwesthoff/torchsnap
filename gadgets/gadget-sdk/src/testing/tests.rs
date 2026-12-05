@@ -14,7 +14,8 @@ use crate::platform::{Arch, Os};
 use crate::torchsnap::host::command::CommandOptions;
 use crate::torchsnap::host::http::{HttpError, HttpMethod, HttpRequest, HttpResponse};
 use crate::torchsnap::host::requests::StartError;
-use crate::torchsnap::host::website_metadata::{CacheEntry, WebsiteMetadataError};
+use crate::torchsnap::host::website_metadata::{LookupResult, WebsiteMetadataError};
+use crate::website_metadata::{CacheEntry, Metadata};
 use crate::{
     assets, clipboard, filesystem, frecency, opener, path_resolver, platform, settings, sql_storage,
 };
@@ -253,7 +254,7 @@ fn a_started_http_request_is_recorded_whole() {
     sent.body = Some(b"{}".to_vec());
     crate::imports::http::start(&sent).expect("started");
     let [seen] = fakes.http_requests().try_into().expect("one request");
-    assert!(matches!(seen.method, HttpMethod::Delete));
+    assert!(matches!(seen.method, crate::http::HttpMethod::Delete));
     assert_eq!(seen.headers, sent.headers);
     assert_eq!(seen.body.as_deref(), Some(b"{}".as_slice()));
 }
@@ -268,15 +269,7 @@ fn body_through_the_fake(
     let mut sent = request("https://example.com/body");
     sent.max_body_bytes = max_body_bytes;
     let id = crate::imports::http::start(&sent).expect("started");
-    fakes.finish_http(
-        id,
-        Ok(HttpResponse {
-            status: 200,
-            headers: Vec::new(),
-            body: vec![b'x'; len],
-            props: Vec::new(),
-        }),
-    );
+    fakes.finish_http(id, Ok(crate::http::HttpResponse::new(200, vec![b'x'; len])));
     crate::imports::http::take(id)
 }
 
@@ -322,14 +315,9 @@ fn a_website_lookup_answers_what_the_test_set_and_is_not_faked_otherwise() {
     }
     fakes.set_website(
         "example.com",
-        LookupResult::Hit(CacheEntry {
-            title: Some("Example".into()),
-            description: None,
-            favicon: None,
-            props: Vec::new(),
-        }),
+        Metadata::Found(CacheEntry::new(Some("Example"), None, None)),
     );
-    fakes.set_website("quiet.example", LookupResult::ReachableNoData);
+    fakes.set_website("quiet.example", Metadata::NoData);
     let hit = crate::imports::website_metadata::lookup("example.com").expect("set by the test");
     assert!(matches!(hit, LookupResult::Hit(e) if e.title.as_deref() == Some("Example")));
     let none = crate::imports::website_metadata::lookup("quiet.example").expect("set by the test");
@@ -1512,10 +1500,19 @@ fn a_fetch_without_the_grant_fails_the_test_with_the_load_refusal() {
 #[test]
 fn a_test_can_make_the_next_start_of_a_kind_fail_with_any_start_error() {
     let fakes = fakes();
-    fakes.refuse_next_start(RequestKind::Http, StartError::Busy("too many".into()));
-    fakes.refuse_next_start(RequestKind::Command, StartError::NotInCall);
-    fakes.refuse_next_start(RequestKind::Metadata, StartError::Other("gone".into()));
-    fakes.refuse_next_start(RequestKind::Sleep, StartError::InvalidArgument("x".into()));
+    fakes.refuse_next_start(
+        RequestKind::Http,
+        crate::StartError::Busy("too many".into()),
+    );
+    fakes.refuse_next_start(RequestKind::Command, crate::StartError::NotInCall);
+    fakes.refuse_next_start(
+        RequestKind::Metadata,
+        crate::StartError::Other("gone".into()),
+    );
+    fakes.refuse_next_start(
+        RequestKind::Sleep,
+        crate::StartError::InvalidArgument("x".into()),
+    );
 
     assert!(matches!(
         crate::imports::http::start(&request("https://example.com")),
@@ -1542,7 +1539,7 @@ fn a_test_can_make_the_next_start_of_a_kind_fail_with_any_start_error() {
 #[test]
 fn a_refusal_waits_for_the_kind_it_names() {
     let fakes = fakes();
-    fakes.refuse_next_start(RequestKind::Command, StartError::NotInCall);
+    fakes.refuse_next_start(RequestKind::Command, crate::StartError::NotInCall);
     assert!(crate::imports::http::start(&request("https://example.com")).is_ok());
     assert!(matches!(
         crate::imports::command::start("osascript", &command_options()),

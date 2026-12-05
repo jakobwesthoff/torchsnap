@@ -31,13 +31,13 @@ use super::driver::{
 };
 use super::state;
 use crate::Gadget;
+use crate::command::{CommandError, CommandResult};
 use crate::executor;
+use crate::http::{HttpError, HttpResponse};
 use crate::runtime::{self, Entry};
 use crate::torchsnap::gadget::ui_types as wit;
-use crate::torchsnap::host::command::{CommandError, CommandResult};
-use crate::torchsnap::host::http::{HttpError, HttpResponse};
-use crate::torchsnap::host::website_metadata::{LookupResult, WebsiteMetadataError};
 use crate::views::{self, Answer};
+use crate::website_metadata::{Metadata, WebsiteMetadataError};
 
 /// What caused a view call, which decides the effects the host honours.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -266,7 +266,7 @@ where
     pub fn answer_metadata(
         &mut self,
         pick: impl RequestPick,
-        outcome: Result<LookupResult, WebsiteMetadataError>,
+        outcome: Result<Metadata, WebsiteMetadataError>,
     ) -> Cmd<V::Msg> {
         let id = pick_pending_of(Some(self.id), RequestKind::Metadata, &pick);
         Fakes::current().finish_metadata(id, outcome);

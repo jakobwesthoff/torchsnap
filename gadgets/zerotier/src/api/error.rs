@@ -74,6 +74,8 @@ impl ApiError {
                 Self::Transport(format!("origin not in manifest allowlist: {msg}"))
             }
             HttpError::Other(msg) => Self::Transport(msg),
+            // A transport failure a later SDK names.
+            other => Self::Transport(other.to_string()),
         }
     }
 }

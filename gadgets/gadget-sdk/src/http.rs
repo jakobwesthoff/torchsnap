@@ -27,11 +27,63 @@
 
 use std::time::Duration;
 
-pub use crate::torchsnap::host::http::{HttpError, HttpMethod, HttpResponse};
+use std::fmt;
 
 use crate::executor::{RequestError, awaited, settled};
 use crate::imports::http;
-use crate::torchsnap::host::http::HttpRequest;
+use crate::torchsnap::host::http as wit;
+
+/// An HTTP method. The common ones are named; `Other` carries any other
+/// (WebDAV, say).
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HttpMethod {
+    Get,
+    Post,
+    Put,
+    Patch,
+    Delete,
+    Head,
+    Other(String),
+}
+
+impl From<HttpMethod> for wit::HttpMethod {
+    fn from(method: HttpMethod) -> Self {
+        match method {
+            HttpMethod::Get => Self::Get,
+            HttpMethod::Post => Self::Post,
+            HttpMethod::Put => Self::Put,
+            HttpMethod::Patch => Self::Patch,
+            HttpMethod::Delete => Self::Delete,
+            HttpMethod::Head => Self::Head,
+            HttpMethod::Other(name) => Self::Other(name),
+        }
+    }
+}
+
+impl From<wit::HttpMethod> for HttpMethod {
+    fn from(method: wit::HttpMethod) -> Self {
+        match method {
+            wit::HttpMethod::Get => Self::Get,
+            wit::HttpMethod::Post => Self::Post,
+            wit::HttpMethod::Put => Self::Put,
+            wit::HttpMethod::Patch => Self::Patch,
+            wit::HttpMethod::Delete => Self::Delete,
+            wit::HttpMethod::Head => Self::Head,
+            wit::HttpMethod::Other(name) => Self::Other(name),
+        }
+    }
+}
+
+/// The response of a request. Status `100` to `599` is a response:
+/// `4xx` and `5xx` are answers, not errors.
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HttpResponse {
+    pub status: u16,
+    pub headers: Vec<(String, String)>,
+    pub body: Vec<u8>,
+}
 
 impl HttpResponse {
     /// A response with `status` and `body` and no headers, for a test that
@@ -41,22 +93,109 @@ impl HttpResponse {
             status,
             headers: Vec::new(),
             body: body.into(),
+        }
+    }
+
+    /// The response with one more header.
+    pub fn header(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
+        self.headers.push((name.into(), value.into()));
+        self
+    }
+}
+
+impl From<wit::HttpResponse> for HttpResponse {
+    fn from(response: wit::HttpResponse) -> Self {
+        Self {
+            status: response.status,
+            headers: response.headers,
+            body: response.body,
+        }
+    }
+}
+
+impl From<HttpResponse> for wit::HttpResponse {
+    fn from(response: HttpResponse) -> Self {
+        Self {
+            status: response.status,
+            headers: response.headers,
+            body: response.body,
             props: Vec::new(),
         }
     }
 }
 
+/// Why no HTTP response came: the transport failed.
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HttpError {
+    /// A redirect or a DNS answer led off the allowed origins or to a
+    /// private address.
+    PermissionDenied(String),
+    /// The connection was refused: the daemon does not listen.
+    ConnectionRefused(String),
+    /// The request ran past its timeout.
+    Timeout,
+    /// The host name did not resolve.
+    DnsFailed(String),
+    /// The TLS handshake or the certificate check failed.
+    TlsFailed(String),
+    /// Another transport failure.
+    Other(String),
+}
+
+impl From<wit::HttpError> for HttpError {
+    fn from(error: wit::HttpError) -> Self {
+        match error {
+            wit::HttpError::PermissionDenied(why) => Self::PermissionDenied(why),
+            wit::HttpError::ConnectionRefused(why) => Self::ConnectionRefused(why),
+            wit::HttpError::Timeout => Self::Timeout,
+            wit::HttpError::DnsFailed(why) => Self::DnsFailed(why),
+            wit::HttpError::TlsFailed(why) => Self::TlsFailed(why),
+            wit::HttpError::Other(why) => Self::Other(why),
+        }
+    }
+}
+
+impl From<HttpError> for wit::HttpError {
+    fn from(error: HttpError) -> Self {
+        match error {
+            HttpError::PermissionDenied(why) => Self::PermissionDenied(why),
+            HttpError::ConnectionRefused(why) => Self::ConnectionRefused(why),
+            HttpError::Timeout => Self::Timeout,
+            HttpError::DnsFailed(why) => Self::DnsFailed(why),
+            HttpError::TlsFailed(why) => Self::TlsFailed(why),
+            HttpError::Other(why) => Self::Other(why),
+        }
+    }
+}
+
+impl fmt::Display for HttpError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::PermissionDenied(why) => write!(f, "not permitted: {why}"),
+            Self::ConnectionRefused(why) => write!(f, "connection refused: {why}"),
+            Self::Timeout => f.write_str("the request timed out"),
+            Self::DnsFailed(why) => write!(f, "dns failed: {why}"),
+            Self::TlsFailed(why) => write!(f, "tls failed: {why}"),
+            Self::Other(why) => f.write_str(why),
+        }
+    }
+}
+
+impl std::error::Error for HttpError {}
+
 /// An HTTP request to send. Each builder method returns the request, so
 /// calls chain.
-#[derive(Debug, Clone)]
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Request {
-    url: String,
-    method: HttpMethod,
-    headers: Vec<(String, String)>,
-    body: Option<Vec<u8>>,
-    timeout: Option<Duration>,
-    max_body_bytes: Option<u64>,
-    insecure_tls: bool,
+    pub url: String,
+    pub method: HttpMethod,
+    pub headers: Vec<(String, String)>,
+    pub body: Option<Vec<u8>>,
+    pub timeout: Option<Duration>,
+    pub max_body_bytes: Option<u64>,
+    pub insecure_tls: bool,
 }
 
 impl Request {
@@ -117,10 +256,10 @@ impl Request {
     }
 
     /// The request as the host reads it.
-    fn into_wit(self) -> HttpRequest {
-        HttpRequest {
+    fn into_wit(self) -> wit::HttpRequest {
+        wit::HttpRequest {
             url: self.url,
-            method: self.method,
+            method: self.method.into(),
             headers: self.headers,
             body: self.body,
             timeout_ms: self
@@ -141,13 +280,21 @@ pub async fn fetch(request: Request) -> Result<HttpResponse, RequestError<HttpEr
     settled(awaited::<Result<HttpResponse, HttpError>>(started).await)
 }
 
-impl std::fmt::Display for HttpError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{self:?}")
+impl From<wit::HttpRequest> for Request {
+    fn from(request: wit::HttpRequest) -> Self {
+        Self {
+            url: request.url,
+            method: request.method.into(),
+            headers: request.headers,
+            body: request.body,
+            timeout: request
+                .timeout_ms
+                .map(|millis| Duration::from_millis(u64::from(millis))),
+            max_body_bytes: request.max_body_bytes,
+            insecure_tls: request.insecure_tls,
+        }
     }
 }
-
-impl std::error::Error for HttpError {}
 
 #[cfg(test)]
 mod tests {
@@ -165,7 +312,7 @@ mod tests {
             .into_wit();
 
         assert_eq!(wit.url, "https://a.test/x");
-        assert!(matches!(wit.method, HttpMethod::Post));
+        assert!(matches!(wit.method, wit::HttpMethod::Post));
         assert_eq!(
             wit.headers,
             [
@@ -177,13 +324,15 @@ mod tests {
         assert_eq!(wit.timeout_ms, Some(1500));
         assert_eq!(wit.max_body_bytes, Some(4096));
         assert!(wit.insecure_tls);
+        assert!(wit.props.is_empty(), "the builder sends no properties");
     }
 
     #[test]
     fn a_plain_request_leaves_the_optional_fields_to_the_host() {
         let wit = Request::get("https://a.test/").into_wit();
 
-        assert!(matches!(wit.method, HttpMethod::Get));
+        assert!(matches!(wit.method, wit::HttpMethod::Get));
+        assert!(wit.props.is_empty());
         assert!(wit.headers.is_empty());
         assert_eq!(wit.body, None);
         assert_eq!(wit.timeout_ms, None);
@@ -208,6 +357,76 @@ mod tests {
         assert_eq!(response.status, 503);
         assert_eq!(response.body, b"down");
         assert!(response.headers.is_empty());
-        assert!(response.props.is_empty());
+        let wit = wit::HttpResponse::from(response.header("etag", "x"));
+        assert_eq!(wit.headers, [("etag".to_owned(), "x".to_owned())]);
+        assert!(
+            wit.props.is_empty(),
+            "the host record carries no properties"
+        );
+    }
+
+    #[test]
+    fn every_case_of_the_host_error_arrives_as_its_own_and_goes_back() {
+        let cases = [
+            (
+                wit::HttpError::PermissionDenied("a".into()),
+                HttpError::PermissionDenied("a".into()),
+            ),
+            (
+                wit::HttpError::ConnectionRefused("b".into()),
+                HttpError::ConnectionRefused("b".into()),
+            ),
+            (wit::HttpError::Timeout, HttpError::Timeout),
+            (
+                wit::HttpError::DnsFailed("c".into()),
+                HttpError::DnsFailed("c".into()),
+            ),
+            (
+                wit::HttpError::TlsFailed("d".into()),
+                HttpError::TlsFailed("d".into()),
+            ),
+            (
+                wit::HttpError::Other("e".into()),
+                HttpError::Other("e".into()),
+            ),
+        ];
+        for (host, ours) in cases {
+            assert_eq!(HttpError::from(host), ours.clone());
+            assert_eq!(HttpError::from(wit::HttpError::from(ours.clone())), ours);
+        }
+    }
+
+    #[test]
+    fn a_method_converts_both_ways_and_a_request_reads_back_from_the_host_record() {
+        for method in [
+            HttpMethod::Get,
+            HttpMethod::Post,
+            HttpMethod::Put,
+            HttpMethod::Patch,
+            HttpMethod::Delete,
+            HttpMethod::Head,
+            HttpMethod::Other("PROPFIND".into()),
+        ] {
+            assert_eq!(
+                HttpMethod::from(wit::HttpMethod::from(method.clone())),
+                method
+            );
+        }
+        let request = Request::post("https://a.test/")
+            .header("a", "b")
+            .body("x")
+            .timeout(Duration::from_millis(1500))
+            .max_body_bytes(9)
+            .insecure_tls(true);
+        assert_eq!(Request::from(request.clone().into_wit()), request);
+    }
+
+    #[test]
+    fn a_failure_says_what_went_wrong() {
+        assert_eq!(HttpError::Timeout.to_string(), "the request timed out");
+        assert_eq!(
+            HttpError::ConnectionRefused("down".into()).to_string(),
+            "connection refused: down"
+        );
     }
 }

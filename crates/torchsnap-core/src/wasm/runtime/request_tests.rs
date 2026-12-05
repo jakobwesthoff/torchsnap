@@ -352,7 +352,8 @@ fn a_request_redirected_off_the_grant_fails_with_permission_denied() {
     let log = rig.log();
     assert_eq!(log.len(), 1, "{log:?}");
     assert!(log[0].starts_with("http error"), "{log:?}");
-    assert!(log[0].contains("PermissionDenied"), "{log:?}");
+    // The SDK words the error: `not permitted: <origin>`.
+    assert!(log[0].contains("not permitted"), "{log:?}");
     assert!(log[0].contains(&other.base_url()), "{log:?}");
     assert_eq!(target.calls(), 0, "the refused hop reached its server");
 }

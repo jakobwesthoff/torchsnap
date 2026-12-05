@@ -591,15 +591,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `frecency-item.item-id` is `key`. A command result says when its
   output may be incomplete. `frecency.top-items` reads the result list or
   one view, and the filesystem calls are `read` and `exists`.
-- For gadget authors: in the Rust SDK `assets`, `clipboard`, `filesystem`,
-  `frecency`, `opener`, `path_resolver` and `platform` are modules of the
-  SDK with their own types: `AssetsError`, `ClipboardError`, `FsError`,
-  `FileMetadata`, `FrecencyItem`, `OpenerError`, `ResolveError`, `Os` and
-  `Arch`, all `#[non_exhaustive]`. The generated bindings are hidden from
-  the documentation, `website_metadata` names its own result and error
-  types, and `HttpResponse`, `CommandResult` and `CacheEntry` have `new`
-  for tests. `Fakes::set_frecency` takes the SDK's `FrecencyItem` and
-  `Fakes::set_platform` its `Os` and `Arch`.
+- For gadget authors: every capability of the Rust SDK is a module with
+  its own types: `assets`, `clipboard`, `command`, `filesystem`,
+  `frecency`, `http`, `logging`, `opener`, `path_resolver`, `platform` and
+  `website_metadata` name their errors, results and records themselves
+  (`FsError`, `HttpResponse`, `CommandResult`, `CacheEntry`,
+  `FrecencyItem`, `Os`, `Level`, and so on), the errors and enums are
+  `#[non_exhaustive]`, and a test builds a record with `new`. No public
+  item of the SDK is a generated type; the generated bindings stay in a
+  hidden module for the macros. `Fakes::set_frecency`, `set_platform`,
+  `set_website`, `finish_*` and `answer_*` take the SDK's types, a started
+  HTTP request is an `http::Request` and a started command has
+  `command::CommandOptions`. `sql_storage` follows with the typed SQL
+  errors.
 - The install review and the gadget cards in Settings no longer list
   reading a gadget's own settings or usage history.
 - Uninstalling a gadget also deletes the usage history Torchsnap kept
