@@ -175,10 +175,12 @@ writes. Deleting many rows of an FTS5 index at the bound fails, since FTS5
 writes each deletion as an entry of its own; `DROP TABLE` frees its pages.
 A database that grew past the bound before keeps its data and takes no new
 page, and it does not shrink, since plain `VACUUM` is unavailable. The
-migrations of an open get 16 MiB of room past the bound, so a full database
-still takes an update that adds a table; the bound afterwards keeps the
-pages they added, so each batch of pending migrations, which only an update
-of the gadget brings, grows the file by at most 16 MiB. The WAL is cut back
+migrations of an open get 16 MiB of room past the bound, or past the file's
+size if it is larger, so a full or an oversized database still takes an
+update that adds a table; the bound afterwards keeps the pages they added,
+so each batch of pending migrations, which only an update of the gadget
+brings, grows the file by at most 16 MiB. The temporary tables keep their
+bound while the migrations run. The WAL is cut back
 to 16 MiB at the first commit after a checkpoint started it over, or to that
 commit's size if it is larger.
 
@@ -237,8 +239,9 @@ less than 0.04 seconds, and `'optimize'` and a delete of a tenth of an FTS5
 index's rows failed with "database or disk is full". Sorter spill files and
 the tables SQLite builds for one statement stay on disk without a bound for
 as long as that statement runs. A gadget's database otherwise takes at most
-2 x 256 MiB on disk plus its WAL, which an FTS5 `'rebuild'` at the bound
-grew to 100 MB.
+256 MiB for the gadget's own writes, 16 MiB more for each update whose
+migrations ran, 256 MiB for its temporary tables, and its WAL, which an
+FTS5 `'rebuild'` at the bound grew to 100 MB.
 FTS5 parses a `MATCH` query in one step whose time grows with the square of
 its `AND` and `OR` terms, and no deadline reaches into that step. The
 memory its database may use ends it at about 200 000 terms, after about 16

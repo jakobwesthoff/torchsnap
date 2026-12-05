@@ -204,6 +204,10 @@ fn a_gadget_database_opens_with_the_gadget_limits() {
     );
 }
 
+/// SQLite's own largest page count, which a connection has when nobody set
+/// a bound.
+const NO_BOUND: i64 = 4_294_967_294;
+
 #[test]
 fn a_host_store_has_no_size_bound() {
     let dir = tempfile::tempdir().expect("create temp dir");
@@ -213,13 +217,24 @@ fn a_host_store_has_no_size_bound() {
     )
     .expect("open a host store");
 
-    store
-        .execute(
-            "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 32) \
-             INSERT INTO t SELECT randomblob(65536) FROM c",
-            &[],
-        )
-        .expect("a host store takes 2 MiB");
+    let bound = |pragma: &str| {
+        store
+            .query_map(pragma, &[], |row| match row.columns() {
+                [SqlValue::Integer(pages)] => Ok(*pages),
+                other => anyhow::bail!("a page count is one integer, not {other:?}"),
+            })
+            .expect("read the bound")
+    };
+
+    assert_eq!(bound("PRAGMA main.max_page_count"), [NO_BOUND]);
+    assert_eq!(bound("PRAGMA temp.max_page_count"), [NO_BOUND]);
+}
+
+#[test]
+fn a_bound_below_one_page_still_bounds_at_one_page() {
+    assert_eq!(super::pages_for(100, 4096), 1);
+    assert_eq!(super::pages_for(8192, 4096), 2);
+    assert_eq!(super::pages_for(8191, 4096), 1);
 }
 
 // =========================================================
@@ -439,6 +454,67 @@ fn a_full_database_still_takes_a_new_migration() {
     );
 }
 
+/// A database larger than the bound and its room, or one whose earlier
+/// updates used that room up, still gets room past its own size.
+#[test]
+fn an_oversized_database_still_takes_a_new_migration() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    raw_connection(&db_path(&dir))
+        .execute_batch(
+            "CREATE TABLE blobs (id INTEGER PRIMARY KEY, v BLOB NOT NULL);
+             WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 48)
+             INSERT INTO blobs (v) SELECT randomblob(65536) FROM c;
+             PRAGMA user_version = 1;",
+        )
+        .expect("write 3 MiB without a bound, its one migration run");
+    let limits = DatabaseLimits {
+        migration_headroom: MIB,
+        ..small(MIB)
+    };
+
+    let updated = open_with(
+        &db_path(&dir),
+        &[
+            "CREATE TABLE blobs (id INTEGER PRIMARY KEY, v BLOB NOT NULL);",
+            "CREATE TABLE tags (name TEXT);",
+        ],
+        limits,
+    );
+
+    assert_eq!(count(&updated, "tags"), 0);
+    let grown = execute(&updated, "INSERT INTO blobs (v) VALUES (randomblob(65536))");
+    assert!(
+        is_full(&grown),
+        "the gadget kept the migration's room: {grown:?}"
+    );
+}
+
+/// The room of the migrations is for the database file; the temporary
+/// tables keep their bound while the migrations run.
+#[test]
+fn a_migration_gets_no_room_past_the_bound_of_the_temporary_tables() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let limits = DatabaseLimits {
+        migration_headroom: MIB,
+        ..small(MIB)
+    };
+
+    let opened = GuestDatabase::open(
+        &db_path(&dir),
+        vec![
+            "CREATE TEMP TABLE scratch (v BLOB);
+             WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 24)
+             INSERT INTO scratch SELECT randomblob(65536) FROM c;"
+                .to_owned(),
+        ],
+        roomy(),
+        Arc::default(),
+        limits,
+    );
+
+    assert!(is_full(&opened), "{:?}", opened.map(|_| ()));
+}
+
 // =========================================================
 // The WAL
 // =========================================================
@@ -478,23 +554,32 @@ fn the_first_commit_after_a_checkpoint_cuts_the_wal_back_to_its_limit() {
 
 /// Fills a gadget database to the real bound and runs the statements whose
 /// time grows with its size. Run alone and by hand:
-/// `cargo test -p torchsnap-core --lib -- --ignored --nocapture size::tests::measure`.
+/// `cargo test -p torchsnap-core --lib -- --ignored size::tests::measure`;
+/// it writes its report to `sqlsize-bench.txt` in the system's temporary
+/// directory, since sources do not print to a terminal.
 #[test]
 #[ignore = "fills 256 MiB; a measurement, not a check"]
 fn measure_the_statements_at_the_gadget_bound() {
+    use std::fmt::Write as _;
+    let mut report = String::new();
     let dir = tempfile::tempdir().expect("create temp dir");
     let wal = dir.path().join("storage.sqlite3-wal");
     let wal_size = || std::fs::metadata(&wal).map(|meta| meta.len()).unwrap_or(0);
 
     let started = Instant::now();
     let database = open_with(&db_path(&dir), &[SCHEMA], DatabaseLimits::GADGET);
-    println!("open: {:?}", started.elapsed());
+    writeln!(report, "open: {:?}", started.elapsed()).expect("a String takes the text");
     let other = raw_connection(&dir.path().join("other.sqlite3"));
     let started = Instant::now();
     other
         .query_row("PRAGMA temp.page_size", [], |_| Ok(()))
         .expect("open the temporary schema");
-    println!("opening a temporary schema: {:?}", started.elapsed());
+    writeln!(
+        report,
+        "opening a temporary schema: {:?}",
+        started.elapsed()
+    )
+    .expect("a String takes the text");
 
     let started = Instant::now();
     let batch = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 1000) \
@@ -514,13 +599,15 @@ fn measure_the_statements_at_the_gadget_bound() {
         batches += 1;
     };
     let file = std::fs::metadata(db_path(&dir)).expect("the file").len();
-    println!(
+    writeln!(
+        report,
         "fill: {batches} batches in {:?}, stopped: {stopped:?}, file {file} bytes, WAL {} bytes, \
          memory {} bytes",
         started.elapsed(),
         wal_size(),
         database.memory_used()
-    );
+    )
+    .expect("a String takes the text");
 
     for (label, sql) in [
         ("count(*) of the plain table", "SELECT count(*) FROM blobs"),
@@ -551,11 +638,15 @@ fn measure_the_statements_at_the_gadget_bound() {
         } else {
             execute(&database, sql)
         };
-        println!(
+        writeln!(
+            report,
             "{label}: {:?}, {result:?}, WAL {} bytes, memory {} bytes",
             started.elapsed(),
             wal_size(),
             database.memory_used()
-        );
+        )
+        .expect("a String takes the text");
     }
+    let report_path = std::env::temp_dir().join("sqlsize-bench.txt");
+    std::fs::write(&report_path, report).expect("write the report");
 }

@@ -84,8 +84,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   256 MiB more. A write past that fails with "database or disk is full"
   and can end the gadget's open transaction; the gadget stays on. A
   database already larger keeps its data, takes no new pages and does not
-  shrink. Migrations may grow it 16 MiB past the bound, so a full database
-  still takes an update that adds a table.
+  shrink. Migrations may grow it 16 MiB past the bound, or past its size
+  if that is larger, so a full database still takes an update that adds a
+  table.
 - A gadget's memory and tables are limited to 256 MiB together, and the
   host copies at most 48 MiB out of a gadget at once (the arguments of one
   call to the host, or the result of one call to the gadget). A gadget

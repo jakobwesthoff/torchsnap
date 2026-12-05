@@ -52,9 +52,10 @@ pub struct DatabaseLimits {
     /// The size the WAL is cut back to at the first commit after SQLite
     /// started it over.
     pub wal_limit: u64,
-    /// How far past `max_bytes` the migrations of one open may grow the
-    /// file, so a gadget whose database is full can still start after an
-    /// update that adds a table.
+    /// How far past `max_bytes`, or past the file's size if it is larger,
+    /// the migrations of one open may grow the file, so a gadget whose
+    /// database is full can still start after an update that adds a table.
+    /// The temporary tables get no such room.
     pub migration_headroom: u64,
 }
 
@@ -649,15 +650,10 @@ fn open_and_migrate(
     limits: &DatabaseLimits,
 ) -> anyhow::Result<Connection> {
     let mut conn = open_confined(path)?;
-    // Set while no authorizer refuses the pragmas. The migrations get room
-    // past the bound, so an update that adds a table still starts on a full
-    // database.
+    // Set while no authorizer refuses the pragmas.
     size::limit_wal(&conn, limits.wal_limit).context("limit the size of the WAL")?;
-    size::bound(
-        &conn,
-        limits.max_bytes.saturating_add(limits.migration_headroom),
-    )
-    .context("bound the database's size for its migrations")?;
+    size::bound_for_migrations(&conn, limits.max_bytes, limits.migration_headroom)
+        .context("bound the database's size for its migrations")?;
     // Before the allowlists, which refuse `pragma_function_list`, and after
     // the open, when FTS and R*Tree have registered their functions.
     overrides::install(&conn).context("replace the functions a gadget may not call")?;
