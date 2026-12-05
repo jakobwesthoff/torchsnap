@@ -21,7 +21,7 @@ use tauri::{Manager, Runtime};
 
 use crate::BuildInfo;
 use crate::control::handler::{ControlError, Handler};
-use crate::platform::TrayId;
+use crate::shell::TrayId;
 
 pub struct InfoHandler;
 

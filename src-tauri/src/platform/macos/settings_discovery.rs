@@ -211,9 +211,9 @@ fn loctable_display_name(loctable: &plist::Dictionary, lang: &str) -> Option<Str
 // =========================================================
 
 /// Get the system's preferred language code (e.g., "de", "en",
-/// "ja") via the Tauri OS plugin.
+/// "ja").
 fn resolve_system_language() -> String {
-    let locale = tauri_plugin_os::locale().unwrap_or_else(|| "en".to_string());
+    let locale = sys_locale::get_locale().unwrap_or_else(|| "en".to_string());
 
     // BCP-47 tags look like "de-DE" or "en-US". We only need
     // the language subtag for loctable lookup.
@@ -223,6 +223,14 @@ fn resolve_system_language() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_system_language_is_a_bare_language_subtag() {
+        let language = resolve_system_language();
+
+        assert!(!language.is_empty());
+        assert!(!language.contains('-'), "{language}");
+    }
 
     #[test]
     fn a_pane_opens_through_the_system_settings_url_scheme() {

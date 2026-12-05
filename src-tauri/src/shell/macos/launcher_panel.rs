@@ -15,7 +15,7 @@ use tauri_nspanel::ManagerExt as _;
 use tauri_nspanel::WebviewWindowExt as _;
 use tauri_nspanel::objc2_app_kit::NSWindowStyleMask;
 
-use crate::platform::LauncherPanel;
+use crate::shell::LauncherPanel;
 
 // =========================================================
 // Custom NSPanel Subclass

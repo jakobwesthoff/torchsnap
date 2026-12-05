@@ -18,7 +18,7 @@
 use anyhow::Context;
 use tauri::Manager;
 
-use crate::platform::LauncherPanel;
+use crate::shell::LauncherPanel;
 
 pub struct FallbackLauncherPanel;
 

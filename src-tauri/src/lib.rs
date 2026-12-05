@@ -20,6 +20,7 @@ mod paths;
 mod platform;
 mod runtime;
 pub mod settings;
+mod shell;
 mod shortcuts;
 mod sinks;
 mod storage;
@@ -46,7 +47,7 @@ use monitor_placement::{
     PLATFORM_COORDINATE_SPACE, ReportedMonitor, TargetMonitor, centered_window_origin,
     launcher_window_origin, monitor_index_under_cursor,
 };
-use platform::{
+use shell::{
     LauncherPanel as _, PlatformLauncherPanel, PlatformTray, PlatformWindowChrome, Tray as _,
     WindowChrome as _,
 };
@@ -1374,7 +1375,7 @@ pub fn run() {
             .context("build platform tray")?;
             app.state::<updates::UpdateState>()
                 .set_tray_item(tray.check_updates_item);
-            app.manage(platform::TrayId(tray.id.as_ref().to_string()));
+            app.manage(shell::TrayId(tray.id.as_ref().to_string()));
 
             // =========================================================
             // Preload windows

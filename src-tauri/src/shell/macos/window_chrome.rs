@@ -22,7 +22,7 @@
 use anyhow::Context;
 use objc2_app_kit::{NSWindow, NSWindowButton};
 
-use crate::platform::WindowChrome;
+use crate::shell::WindowChrome;
 
 pub struct MacosWindowChrome;
 

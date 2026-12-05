@@ -12,7 +12,7 @@
 // simply keeps whatever chrome Tauri gave it.
 // =========================================================
 
-use crate::platform::WindowChrome;
+use crate::shell::WindowChrome;
 
 pub struct FallbackWindowChrome;
 

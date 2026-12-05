@@ -23,7 +23,7 @@ use crate::LauncherLayoutState;
 use crate::control::ControlChannelState;
 use crate::control::handler::{ControlError, Handler};
 use crate::monitor_placement::TargetMonitor;
-use crate::platform::{LauncherPanel as _, PlatformLauncherPanel};
+use crate::shell::{LauncherPanel as _, PlatformLauncherPanel};
 
 pub struct StatusHandler;
 

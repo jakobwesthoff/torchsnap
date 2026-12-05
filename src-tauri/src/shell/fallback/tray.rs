@@ -19,7 +19,7 @@ use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
-use crate::platform::{BuiltTray, Tray};
+use crate::shell::{BuiltTray, Tray};
 
 pub struct FallbackTray;
 
