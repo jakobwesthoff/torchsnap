@@ -178,6 +178,44 @@ fn a_host_store_works_while_a_gadget_sits_at_its_budget() {
     free(held);
 }
 
+#[test]
+fn a_sqlite_that_shares_one_page_cache_among_connections_is_refused() {
+    let asked = std::cell::RefCell::new(Vec::new());
+
+    let refused = check_page_caches(|option| {
+        asked.borrow_mut().push(option.to_owned());
+        true
+    })
+    .expect_err("one shared page cache is refused");
+
+    assert_eq!(asked.into_inner(), [c"ENABLE_MEMORY_MANAGEMENT".to_owned()]);
+    assert_eq!(
+        refused,
+        "the SQLite memory bound needs a page cache per connection, but SQLite \
+         was built with SQLITE_ENABLE_MEMORY_MANAGEMENT"
+    );
+}
+
+#[test]
+fn a_sqlite_with_a_page_cache_per_connection_is_accepted() {
+    assert_eq!(check_page_caches(|_| false), Ok(()));
+}
+
+/// A `LIBSQLITE3_FLAGS` in the environment replaces the one in
+/// `.cargo/config.toml` and can build SQLite with the option again; this
+/// build must not have it, or every gadget database refuses to open.
+#[test]
+fn this_build_keeps_a_page_cache_per_connection() {
+    assert!(!compile_option_used(c"ENABLE_MEMORY_MANAGEMENT"));
+    ensure_installed().expect("the memory bound installs");
+}
+
+/// The probe reads the build's options, not a fixed answer.
+#[test]
+fn the_probe_sees_an_option_this_build_has() {
+    assert!(compile_option_used(c"ENABLE_FTS5"));
+}
+
 /// Every connection in the app opens through `open_confined`, which
 /// installs the memory bound before SQLite initializes. A connection opened
 /// elsewhere could initialize SQLite first, and gadget databases would no

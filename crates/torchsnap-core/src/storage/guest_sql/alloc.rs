@@ -28,7 +28,7 @@
 // =========================================================
 
 use std::cell::Cell;
-use std::ffi::{c_int, c_void};
+use std::ffi::{CStr, c_int, c_void};
 use std::sync::Arc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -362,12 +362,38 @@ static INSTALLED: OnceLock<Result<(), String>> = OnceLock::new();
 
 /// Installs the wrapper once per process, before SQLite initializes. It
 /// fails when SQLite was initialized before, by a connection opened
-/// outside `open_confined`; gadget databases then refuse to open.
+/// outside `open_confined`, or when SQLite was built to share one page
+/// cache among all connections; gadget databases then refuse to open.
 pub(crate) fn ensure_installed() -> anyhow::Result<()> {
     INSTALLED
-        .get_or_init(install)
+        .get_or_init(|| check_page_caches(compile_option_used).and_then(|()| install()))
         .clone()
         .map_err(anyhow::Error::msg)
+}
+
+/// Whether the SQLite in this process was built with `option`, named
+/// without its `SQLITE_` prefix.
+fn compile_option_used(option: &CStr) -> bool {
+    // SAFETY: SQLite reads the NUL-terminated name and keeps nothing.
+    unsafe { ffi::sqlite3_compileoption_used(option.as_ptr()) != 0 }
+}
+
+/// Refuses a SQLite built with `SQLITE_ENABLE_MEMORY_MANAGEMENT`, as
+/// `option_used` reports it. That option puts the page caches of all
+/// connections into one group, where a cache at its limit takes another
+/// connection's oldest page while the page stays charged to the gadget
+/// that allocated it. `.cargo/config.toml` builds SQLite without it
+/// through `LIBSQLITE3_FLAGS`, which a variable of that name in the
+/// environment replaces, so the build is checked here.
+fn check_page_caches(option_used: impl Fn(&CStr) -> bool) -> Result<(), String> {
+    if option_used(c"ENABLE_MEMORY_MANAGEMENT") {
+        return Err(
+            "the SQLite memory bound needs a page cache per connection, but SQLite \
+                    was built with SQLITE_ENABLE_MEMORY_MANAGEMENT"
+                .to_owned(),
+        );
+    }
+    Ok(())
 }
 
 fn install() -> Result<(), String> {
