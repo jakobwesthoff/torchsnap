@@ -261,16 +261,34 @@ pub struct Style {
   any tree of primitives, cut to the row height. The host computes the
   place of every row from the two heights and the order of rows and
   section headers, without measuring. With `scroll_x` its rows scroll
-  sideways together instead of being cut at its edge; it is then as wide
-  as the widest row it has drawn so far. With `reading` its rows are
+  sideways together instead of being cut at its edge: each row keeps the
+  whole width of its content, and the list is as wide as the widest row
+  it has drawn so far, widening in the frame after a wider row comes into
+  view. With `reading` its rows are
   lines to read, such as code, not items to choose: the list is a stop of
   Tab but never the active stop, and Ctrl+D and Ctrl+U scroll it (see
   "The search field"). With `active` a list takes the search field's keys
   (see "Tab stops"); a list marked `reading` and `active` is refused.
-- A `virtual_grid` declares a minimum cell width and an aspect ratio. The host
-  takes as many columns as cells of the minimum width fit, shares the
-  width evenly between them and derives the cell height from the aspect
-  ratio. It takes `active` as a list does.
+- A `virtual_grid` declares a minimum cell width, from 16 to 400 points,
+  and an aspect ratio, from 0.25 to 4. The host takes as many columns as
+  cells of the minimum width fit, at least one, shares the width evenly
+  between them and derives the cell height from the aspect ratio. It
+  takes `active` as a list does. A grid has no sections: the host
+  refuses a grid with `sections`.
+- The bounds keep every size of a collection above 0: the host refuses a
+  row height or section height outside 16 to 400 points, a minimum cell
+  width outside 16 to 400 points and an aspect outside 0.25 to 4, and so
+  each of them at 0. A grid laid out at a width of 0, in a `div` of
+  width 0, draws no cell; a grid draws none in the frame before it knows
+  its width either.
+- A list or grid is at most 2^24 (16 777 216) points high, as GPUI's
+  scroll offsets are `f32` points, which hit every whole point up to
+  2^24 and miss them beyond. A list's height is its rows times its row
+  height plus its section headers times their height, so 1 048 576 rows
+  of 16 points or 299 593 of 56 pass and one more is refused. A grid's
+  height counts each cell as `2 × min_cell_width / aspect` points high:
+  every column is narrower than twice the minimum cell width, in a pane
+  of any width, and a grid has at most a row per cell.
 - Both scroll by whole rows (a grid by its rows), and a section header
   counts as a row. A wheel moves one row per line; a trackpad's motion
   adds up until it makes a row, so a slow swipe still scrolls and a fast
@@ -294,7 +312,10 @@ pub struct Style {
   of the host shows the same way: a scrolling `div`'s, the launcher's
   result list's and those of the host's own windows, such as the
   settings pages, their sidebar, select menus and the update notes.
-- Both draw only the rows in view. A view's `view` returns every row of
+- Both draw only the rows in view, and compute where a row lies from its
+  index, the row height and the section headers above it: what a frame
+  costs grows with the rows in view and the sections, not with `total`. A view's `view`
+  returns every row of
   its lists and grids, built or as a `RowSource` that builds the rows of
   a range, and the caller of `view` (the SDK for a WASM gadget, the host
   for a native one) cuts the finished tree with
@@ -400,6 +421,17 @@ arrows, Return, the slot keys and which of them are enabled, Left and
 Right of a grid, the footer, the view's `selection-changed`, the dwell
 and the item remembered for the way back. A focus move between stops
 tells the view the selection that counts now.
+
+A selection that moves by key scrolls into view: a list's or grid's row
+or cell into the list or grid, and a tabgroup's member into the nearest
+scrolling `div` around the group. By key means an arrow or page key, a
+`select` effect, the item remembered for a view that opens again, the
+first members a new query selects, and a new tree that holds the
+selected key at another place. The pointer selects without scrolling,
+so pointing at a row the edge cuts selects it where it is. A list or
+grid shows its selection in the first frame it is laid out in; a
+tabgroup leaves the scroll area where it is until its selection moves
+by key.
 
 Rules for `tabgroup`:
 

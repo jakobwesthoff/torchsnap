@@ -259,10 +259,8 @@ pub fn neighbour(members: &[Bounds<Pixels>], from: usize, arrow: Arrow) -> Optio
 
 /// The member that `arrow` moves to from row or cell `from` of a list or
 /// grid of `count` members in `columns` columns: right is `from + 1`,
-/// down is `from + columns`.
-// TODO: a section starts a new row in a grid, so down from the last row
-// of a section lands one row early; the index walk takes the section
-// table once a grid with sections is drawn from primitives.
+/// down is `from + columns`. A grid has no sections, so its rows are
+/// `columns` items each from the first on.
 pub fn index_neighbour(from: usize, count: usize, columns: usize, arrow: Arrow) -> Option<usize> {
     let columns = columns.max(1);
     let to = match arrow {

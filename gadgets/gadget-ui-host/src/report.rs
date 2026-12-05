@@ -35,6 +35,11 @@ pub struct Caps {
     pub(crate) action_payload: usize,
     /// Sections of one collection; later ones join the last.
     pub(crate) sections: usize,
+    /// The most points a list or grid is high: its rows and section
+    /// headers together, a grid's cells at their largest. GPUI's scroll
+    /// offsets are `f32` points, which hit every whole point up to 2^24
+    /// and miss them beyond.
+    pub(crate) collection_points: u32,
     /// The most markdown links one tree opens. Each link is a stop of the
     /// launcher's Tab walk, which has room for 256 with the launcher's
     /// own stops.
@@ -59,6 +64,7 @@ impl Caps {
         items: torchsnap_gadget_ui::limits::LIST_ITEMS,
         action_payload: 4 * 1024,
         sections: torchsnap_gadget_ui::limits::SECTIONS,
+        collection_points: 1 << 24,
         markdown_links: 200,
     };
 

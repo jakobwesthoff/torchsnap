@@ -55,7 +55,13 @@ pub(super) fn render<A: Clone + 'static>(
         window.defer(cx, move |window, cx| focus.focus(window, cx));
     }
 
-    let child = only_child(&props.child, context, owner, window, cx);
+    // The dialog stands over the view, outside any scroll area the overlay
+    // sits in, so nothing in it scrolls one.
+    let inner = Context {
+        scroller: None,
+        ..context.clone()
+    };
+    let child = only_child(&props.child, &inner, owner, window, cx);
     let modal_area = owner.modal_area();
     let dismiss = props.dismiss.clone();
     let (owner, path) = (owner.clone(), context.path.clone());

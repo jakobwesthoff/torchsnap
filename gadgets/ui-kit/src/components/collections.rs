@@ -17,7 +17,7 @@ use crate::primitives::{Section, VirtualGridProps, VirtualListProps};
 use crate::text::Line;
 use crate::{Key, Primitive, RowSource};
 
-/// How tall a section's header is, in a list and in a grid.
+/// How tall a section's header is in a list.
 pub const SECTION_HEIGHT: f32 = 28.0;
 
 /// `rows` of `size`, such as `list_entry`s, under `key`, which names the
@@ -63,8 +63,10 @@ pub fn active<A>(mut stop: Primitive<A>) -> Primitive<A> {
 
 /// `cells` under `key`, as many to a line as cells of `min_cell_width`
 /// points fit, each `aspect` times as wide as high; `label` names the grid
-/// for a screen reader. With `sections`, each takes a header and starts a
-/// new line of cells. `cells` is a `Vec` of cells or a [`RowSource`].
+/// for a screen reader. `cells` is a `Vec` of cells or a [`RowSource`].
+/// The host refuses a grid with sections, so `sections` stays empty.
+// TODO: drop `sections`, which a grid never has, with the next change to
+// the kit's calling conventions.
 pub fn grid<A>(
     key: impl Into<Key>,
     label: impl Into<Line>,

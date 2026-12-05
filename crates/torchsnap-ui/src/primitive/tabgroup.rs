@@ -7,6 +7,11 @@
 //! goes to the frame report so the owner can move the focus to the group.
 //! A group whose actionables are all disabled is no stop of the kit's walk
 //! and takes no handle.
+//!
+//! When the owner's reveal generation of the group changes, its selected
+//! member scrolls itself into the nearest scroll area (`actionable`). The
+//! group starts at the generation it is first drawn with, so a view that
+//! opens leaves its scroll areas at their start.
 
 use std::rc::Rc;
 
@@ -14,7 +19,7 @@ use gpui::{AnyElement, App, Window};
 use torchsnap_ui_kit::primitives::TabgroupProps;
 use torchsnap_ui_kit::{Primitive, path};
 
-use super::{Context, TreeOwner, draw};
+use super::{Context, Reveal, TreeOwner, draw};
 
 pub(super) fn render<A: Clone + 'static>(
     props: &TabgroupProps<Primitive<A>>,
@@ -28,5 +33,10 @@ pub(super) fn render<A: Clone + 'static>(
     inner.stop_focus = torchsnap_ui_kit::stops::tabgroup_is_stop(props)
         .then(|| context.stop_handle(window, cx))
         .flatten();
+    let generation = owner.reveal(&context.path);
+    inner.reveal = Some(Reveal {
+        generation,
+        shown: window.use_keyed_state(context.part("revealed"), cx, move |_, _| generation),
+    });
     draw(&props.child, &inner, owner, window, cx)
 }

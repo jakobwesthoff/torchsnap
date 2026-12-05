@@ -541,6 +541,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- For gadget authors: the host refuses a `virtual_grid` with `sections`,
+  which only a list has, and a list or grid taller than 2^24 (16 777 216)
+  points: a list's rows times its row height plus its section headers, a
+  grid's cells at `2 × min_cell_width / aspect` points each.
 - The emoji picker draws its emoji larger, at 36 points in their cells
   instead of 24, and the line under the grid that names the selected
   emoji in larger, 14 point text.
@@ -1156,6 +1160,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A gadget's list or grid follows its selection only when the selection
+  moves by key: resting the pointer on a row the edge cuts selects it
+  without scrolling the list, and a new query that leaves the selection
+  on the first row brings the list back to the top. A tabgroup in a
+  scrolling `div` scrolls the member the arrows select into view.
+- A gadget's grid no longer draws every one of its cells in the frame
+  before it knows its width, and a list or grid laid out at a width of 0
+  no longer redraws the view in every frame.
+- A gadget's code that does not wrap scrolls sideways to the end of a
+  line wider than the pane, and a wider line that scrolls into view
+  widens the scroll range in the next frame.
+- A long gadget list or grid no longer builds an entry for each of its
+  rows in every frame, and a row far down the list lies where its index
+  puts it.
 - In a gadget's view with two lists, or a list and a grid, the one Tab put
   the focus on is the one everything goes by: the gadget hears its
   selection, its row's slot keys run (Cmd+Backspace on a row of the second

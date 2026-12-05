@@ -33,8 +33,8 @@ use crate::text::label::{StepStyled, TextStep};
 /// not show an empty gap before the next frame.
 const OVERSCAN: f32 = 200.0;
 
-/// Offsets closer than this, in points, are the same place: line tops are
-/// sums of `f32` heights.
+/// Offsets closer than this, in points, are the same place: line tops
+/// come from `f32` heights.
 const SAME_PLACE: f32 = 0.5;
 
 /// One line of a collection.
@@ -57,17 +57,58 @@ pub(crate) struct Rest {
     pub(crate) viewport: f32,
 }
 
-/// The lines of a collection and the top of each in points.
+/// The part of a collection from one section start to the next: the
+/// header of the section that opens it, if one does, and its rows.
+#[derive(Debug, Clone, PartialEq)]
+struct Stretch {
+    /// Its items, by their index in the whole collection.
+    items: Range<u32>,
+    /// The section whose header opens it.
+    header: Option<usize>,
+    /// The index of its first line among the lines of the collection.
+    first_line: usize,
+    /// Where its first line starts, in points from the top of the content.
+    top: f64,
+}
+
+impl Stretch {
+    fn rows(&self, per_row: u32) -> usize {
+        (self.items.end - self.items.start).div_ceil(per_row) as usize
+    }
+
+    fn lines(&self, per_row: u32) -> usize {
+        usize::from(self.header.is_some()) + self.rows(per_row)
+    }
+}
+
+/// The lines of a collection and where each starts, computed from the
+/// line's place in its stretch rather than kept line by line: a
+/// collection of any length costs as much as its sections, and finding the
+/// line at an offset or of an item searches the stretches and then the
+/// rows of one.
+///
+/// A top is its row's index times the row height, plus the headers above
+/// it, in `f64`, so it does not drift as a sum of `f32` heights would. The
+/// layout's offsets are `f32` points, which miss whole points past 2^24;
+/// the host refuses a taller collection.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Lines {
-    pub(crate) lines: Vec<(Line, f32)>,
+    stretches: Vec<Stretch>,
+    per_row: u32,
+    row_height: f64,
+    header_height: f64,
+    count: usize,
+    /// Where the last line ends.
+    end: f64,
+    /// How high the content is, in points.
     pub(crate) height: f32,
 }
 
 /// The lines of `total` items in rows of `per_row` items, each
 /// `row_height` high, with a header of `header_height` above the first
-/// item of each section. A section starts a new row, so a grid's row
-/// never holds items of two sections.
+/// item of each section. Only a list has sections: the host refuses them
+/// in a grid. A section that starts past the end, or not after the one
+/// before it, which the host refuses too, has no header.
 pub(crate) fn lines(
     total: u32,
     per_row: u32,
@@ -76,107 +117,177 @@ pub(crate) fn lines(
     header_height: f32,
 ) -> Lines {
     let per_row = per_row.max(1);
-    let mut lines = Vec::new();
-    let mut top = 0.0;
-    let mut next = 0;
-    // The starts of the stretches between section starts, each with the
-    // section it opens.
-    let mut stretches: Vec<(u32, Option<usize>)> = vec![(0, None)];
+    let (row_height, header_height) = (f64::from(row_height), f64::from(header_height));
+    // The first item of each stretch, with the section it opens. The
+    // stretch before the first section has no header, and no items when
+    // a section starts at 0.
+    let mut starts: Vec<(u32, Option<usize>)> = vec![(0, None)];
     for (index, section) in sections.iter().enumerate() {
-        if section.first < total {
-            stretches.push((section.first, Some(index)));
+        let last = starts.len() - 1;
+        match section.first {
+            first if first >= total => {}
+            first if first == starts[last].0 && starts[last].1.is_none() => {
+                starts[last].1 = Some(index);
+            }
+            first if first > starts[last].0 => starts.push((first, Some(index))),
+            _ => {}
         }
     }
-    stretches.push((total, None));
-    for pair in stretches.windows(2) {
-        let ((start, section), (end, _)) = (pair[0], pair[1]);
-        if let Some(index) = section {
-            lines.push((Line::Header(index), top));
-            top += header_height;
+    let mut stretches = Vec::with_capacity(starts.len());
+    let (mut first_line, mut top) = (0, 0.0);
+    for (at, &(start, header)) in starts.iter().enumerate() {
+        let end = starts.get(at + 1).map_or(total, |(next, _)| *next);
+        let stretch = Stretch {
+            items: start..end,
+            header,
+            first_line,
+            top,
+        };
+        let count = stretch.lines(per_row);
+        if count == 0 {
+            continue;
         }
-        next = next.max(start);
-        while next < end {
-            let row_end = (next + per_row).min(end);
-            lines.push((Line::Row(next..row_end), top));
-            top += row_height;
-            next = row_end;
-        }
+        first_line += count;
+        top += if header.is_some() { header_height } else { 0.0 }
+            + stretch.rows(per_row) as f64 * row_height;
+        stretches.push(stretch);
     }
-    Lines { lines, height: top }
+    Lines {
+        stretches,
+        per_row,
+        row_height,
+        header_height,
+        count: first_line,
+        end: top,
+        height: top as f32,
+    }
 }
 
 impl Lines {
     /// The indexes of the lines to draw for the viewport from `top` down
     /// `height` points: those that reach into it, widened by [`OVERSCAN`]
     /// on both sides.
-    pub(crate) fn in_view(
-        &self,
-        top: f32,
-        height: f32,
-        line_height: impl Fn(&Line) -> f32,
-    ) -> Range<usize> {
-        self.reaching_into(top - OVERSCAN, top + height + OVERSCAN, line_height)
+    pub(crate) fn in_view(&self, top: f32, height: f32) -> Range<usize> {
+        self.reaching_into(top - OVERSCAN, top + height + OVERSCAN)
     }
 
     /// The items whose rows reach into the viewport from `top` down
     /// `height` points, without the overscan: the rows the user sees.
-    pub(crate) fn visible_items(
-        &self,
-        top: f32,
-        height: f32,
-        line_height: impl Fn(&Line) -> f32,
-    ) -> Range<u32> {
-        let lines = &self.lines[self.reaching_into(top, top + height, line_height)];
-        let mut rows = lines.iter().filter_map(|(line, _)| match line {
-            Line::Row(items) => Some(items.clone()),
-            Line::Header(_) => None,
-        });
+    pub(crate) fn visible_items(&self, top: f32, height: f32) -> Range<u32> {
+        let mut rows =
+            self.reaching_into(top, top + height)
+                .filter_map(|line| match self.line(line) {
+                    Line::Row(items) => Some(items),
+                    Line::Header(_) => None,
+                });
         match rows.next() {
             Some(first) => first.start..rows.next_back().map_or(first.end, |last| last.end),
             None => 0..0,
         }
     }
 
+    /// Line `line`: a section's header or a row of items.
+    pub(crate) fn line(&self, line: usize) -> Line {
+        let stretch = self.stretch_of(line);
+        let at = line - stretch.first_line;
+        let row = match stretch.header {
+            Some(section) if at == 0 => return Line::Header(section),
+            Some(_) => at - 1,
+            None => at,
+        };
+        // The row lies inside the stretch, so its first item fits a `u32`.
+        let start = stretch.items.start + row as u32 * self.per_row;
+        Line::Row(start..start.saturating_add(self.per_row).min(stretch.items.end))
+    }
+
+    /// The stretch that holds line `line`, which must exist.
+    fn stretch_of(&self, line: usize) -> &Stretch {
+        let after = self
+            .stretches
+            .partition_point(|stretch| stretch.first_line <= line);
+        &self.stretches[after - 1]
+    }
+
+    /// Where line `at` of `stretch`, counted from the stretch's first,
+    /// starts.
+    fn top_in(&self, stretch: &Stretch, at: usize) -> f64 {
+        match (stretch.header, at) {
+            (Some(_), 0) => stretch.top,
+            (Some(_), at) => stretch.top + self.header_height + (at - 1) as f64 * self.row_height,
+            (None, at) => stretch.top + at as f64 * self.row_height,
+        }
+    }
+
+    /// How many lines start where `starts_in` holds for the top: the
+    /// lines from the first on, as `starts_in` holds up to some top and
+    /// not past it.
+    fn lines_starting(&self, starts_in: impl Fn(f64) -> bool) -> usize {
+        let after = self
+            .stretches
+            .partition_point(|stretch| starts_in(stretch.top));
+        let Some(stretch) = after.checked_sub(1).map(|at| &self.stretches[at]) else {
+            return 0;
+        };
+        let (mut low, mut high) = (0, stretch.lines(self.per_row));
+        while low < high {
+            let middle = low + (high - low) / 2;
+            if starts_in(self.top_in(stretch, middle)) {
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
+        }
+        stretch.first_line + low
+    }
+
     // ---- The lines as places ----
     //
-    // The rests below read the lines only through these methods, so how
-    // the lines are kept can change behind them.
+    // The rests below read the lines only through these methods.
 
     /// How many lines there are.
     fn count(&self) -> usize {
-        self.lines.len()
+        self.count
     }
 
     /// Where line `line` starts, in points from the top of the content.
-    fn top(&self, line: usize) -> f32 {
-        self.lines[line].1
+    pub(crate) fn line_top(&self, line: usize) -> f32 {
+        let stretch = self.stretch_of(line);
+        self.top_in(stretch, line - stretch.first_line) as f32
     }
 
     /// Where line `line` ends: where the next one starts, or the end of
     /// the content after the last.
-    fn bottom(&self, line: usize) -> f32 {
-        self.lines
-            .get(line + 1)
-            .map_or(self.height, |(_, top)| *top)
+    fn line_bottom(&self, line: usize) -> f32 {
+        if line + 1 < self.count {
+            self.line_top(line + 1)
+        } else {
+            self.height
+        }
     }
 
     /// The line at `y` points: the last one that starts there or above,
     /// and above the first line the first. There must be a line.
     fn line_at(&self, y: f32) -> usize {
-        self.lines
-            .partition_point(|(_, top)| *top <= y + SAME_PLACE)
-            .saturating_sub(1)
+        let y = f64::from(y) + f64::from(SAME_PLACE);
+        self.lines_starting(|top| top <= y).saturating_sub(1)
     }
 
     /// The line that holds item `index`.
     fn line_of_item(&self, index: u32) -> Option<usize> {
-        self.lines
-            .iter()
-            .position(|(line, _)| matches!(line, Line::Row(items) if items.contains(&index)))
+        let after = self
+            .stretches
+            .partition_point(|stretch| stretch.items.start <= index);
+        let stretch = &self.stretches[after.checked_sub(1)?];
+        if !stretch.items.contains(&index) {
+            return None;
+        }
+        let row = ((index - stretch.items.start) / self.per_row) as usize;
+        Some(stretch.first_line + usize::from(stretch.header.is_some()) + row)
     }
 
     fn is_header(&self, line: usize) -> bool {
-        matches!(self.lines[line].0, Line::Header(_))
+        let stretch = self.stretch_of(line);
+        stretch.header.is_some() && line == stretch.first_line
     }
 
     // ---- Where a list rests ----
@@ -208,12 +319,12 @@ impl Lines {
     /// viewport.
     pub(crate) fn scroll_to_show(&self, index: u32, top: f32, height: f32) -> Option<f32> {
         let at = self.line_of_item(index)?;
-        let row_top = self.top(at);
+        let row_top = self.line_top(at);
         if row_top < top - SAME_PLACE {
             let header_above = at.checked_sub(1).filter(|above| self.is_header(*above));
-            return Some(self.top(header_above.unwrap_or(at)));
+            return Some(self.line_top(header_above.unwrap_or(at)));
         }
-        let row_bottom = self.bottom(at);
+        let row_bottom = self.line_bottom(at);
         if row_bottom <= top + height + SAME_PLACE {
             return None;
         }
@@ -267,7 +378,7 @@ impl Lines {
             return from;
         }
         let next = self.line_at(edge);
-        let (top, bottom) = (self.top(next), self.bottom(next));
+        let (top, bottom) = (self.line_top(next), self.line_bottom(next));
         if bottom - top > viewport + SAME_PLACE && top > from + SAME_PLACE {
             top
         } else {
@@ -278,11 +389,11 @@ impl Lines {
     /// One step up from `from`, as [`step`](Self::step) defines it.
     fn step_up(&self, from: f32) -> f32 {
         let at = self.line_at(from);
-        let starts_at_the_edge = self.top(at) >= from - SAME_PLACE;
+        let starts_at_the_edge = self.line_top(at) >= from - SAME_PLACE;
         if starts_at_the_edge {
-            self.top(at.saturating_sub(1))
+            self.line_top(at.saturating_sub(1))
         } else {
-            self.top(at)
+            self.line_top(at)
         }
     }
 
@@ -314,7 +425,8 @@ impl Lines {
         }
         let on_a_line_edge = |y: f32| {
             let at = self.line_at(y);
-            (self.top(at) - y).abs() <= SAME_PLACE || (self.bottom(at) - y).abs() <= SAME_PLACE
+            (self.line_top(at) - y).abs() <= SAME_PLACE
+                || (self.line_bottom(at) - y).abs() <= SAME_PLACE
         };
         offset.abs() <= SAME_PLACE
             || (offset - end).abs() <= SAME_PLACE
@@ -329,7 +441,7 @@ impl Lines {
             return 0.0;
         }
         let at = self.line_at(offset);
-        let (above, below) = (self.top(at), self.bottom(at));
+        let (above, below) = (self.line_top(at), self.line_bottom(at));
         let nearest = if offset - above <= below - offset {
             above
         } else {
@@ -339,17 +451,18 @@ impl Lines {
     }
 
     /// The indexes of the lines that reach into the band from `from` to
-    /// `to` points.
-    fn reaching_into(
-        &self,
-        from: f32,
-        to: f32,
-        line_height: impl Fn(&Line) -> f32,
-    ) -> Range<usize> {
-        let start = self
-            .lines
-            .partition_point(|(line, line_top)| line_top + line_height(line) <= from);
-        let end = self.lines.partition_point(|(_, line_top)| *line_top < to);
+    /// `to` points: from the first that ends below `from` to the last that
+    /// starts above `to`.
+    fn reaching_into(&self, from: f32, to: f32) -> Range<usize> {
+        let (from, to) = (f64::from(from), f64::from(to));
+        // The lines that start at `from` or above end there or above, all
+        // but the last of them.
+        let start = if from >= self.end {
+            self.count
+        } else {
+            self.lines_starting(|top| top <= from).saturating_sub(1)
+        };
+        let end = self.lines_starting(|top| top < to);
         start..end.max(start)
     }
 }
@@ -403,14 +516,18 @@ impl<A: Clone + 'static> Collection<'_, A> {
             .clone();
         // The collection is a tab stop, whose rows the arrows walk.
         let focus = context.stop_handle(window, cx);
-        // The viewport of the last frame. The first frame has none yet, so
-        // it draws one more frame once the layout gave it one.
+        // Whether a frame laid the collection out under its path: the
+        // first frame under a path has no viewport yet, so it asks for the
+        // next one, which has. A collection laid out at a width or height
+        // of 0 has its viewport too and asks for no more frames.
+        let laid_out = window.use_keyed_state(context.part("laid-out"), cx, |_, _| false);
+        let known = *laid_out.read(cx);
+        if !known {
+            window.request_animation_frame();
+        }
         let viewport = handle.bounds();
         let width = f32::from(viewport.size.width);
         let height = f32::from(viewport.size.height);
-        if width == 0.0 {
-            window.request_animation_frame();
-        }
         let (per_row, row_height) = match self.shape {
             Shape::List { row_height } => (1, row_height),
             Shape::Grid {
@@ -421,39 +538,54 @@ impl<A: Clone + 'static> Collection<'_, A> {
                 (columns as u32, width / columns / aspect)
             }
         };
+        // A grid's rows take their height from its width, so a grid draws
+        // no cell before it knows its width, and none at a width of 0,
+        // where every row would be 0 high and every cell in view. A list
+        // draws its first rows before the layout, which a list sized by
+        // its content needs.
+        let total = match self.shape {
+            Shape::Grid { .. } if !known || row_height <= 0.0 => 0,
+            _ => self.total,
+        };
         let lines = Rc::new(lines(
-            self.total,
+            total,
             per_row,
             self.sections,
             row_height,
             self.header_height,
         ));
         let header_height = self.header_height;
-        let line_height = |line: &Line| match line {
-            Line::Header(_) => header_height,
-            Line::Row(_) => row_height,
-        };
         let mut scrolled = -f32::from(handle.offset().y);
 
-        // The owner's selection moves the list when it changes, not in
-        // every frame, so the user can scroll away from the selected row.
-        // It waits for a viewport, without which no row is out of view.
+        // The owner's selection moves the list when it moved by key, not
+        // in every frame and not under the pointer, so the user can scroll
+        // away from the selected row and point at a row the edge cuts. The
+        // first frame with a viewport shows the selection too, such as a
+        // remembered item. Before it, no row is out of view.
         let selected = owner.selected_index(&context.path);
-        let followed = window.use_keyed_state(context.part("followed"), cx, |_, _| None::<u32>);
+        let reveal = owner.reveal(&context.path);
+        let followed = window.use_keyed_state(context.part("followed"), cx, |_, _| None::<u64>);
         let rest = window.use_keyed_state(context.part("rest"), cx, |_, _| None::<Rest>);
-        if width > 0.0 && *followed.read(cx) != selected {
-            if let Some(to) =
-                selected.and_then(|index| lines.scroll_to_show(index, scrolled, height))
-            {
-                scrolled = to;
-                handle.set_offset(point(px(0.0), px(-to)));
-                remember_rest(&rest, to, height, cx);
+        if known {
+            // An offset past the end, such as a shorter tree's, is the
+            // end, before a row is revealed from it.
+            let clamped = scrolled.clamp(0.0, lines.end(height));
+            if clamped != scrolled {
+                scrolled = clamped;
+                handle.set_offset(point(handle.offset().x, px(-scrolled)));
             }
-            followed.update(cx, |followed, _| *followed = selected);
-        }
-        // The list stays where the wheel or a revealed row left it; any
-        // other offset goes to the nearest line top (`Lines::rest_at`).
-        if width > 0.0 {
+            if *followed.read(cx) != Some(reveal) {
+                if let Some(to) =
+                    selected.and_then(|index| lines.scroll_to_show(index, scrolled, height))
+                {
+                    scrolled = to;
+                    handle.set_offset(point(px(0.0), px(-to)));
+                    remember_rest(&rest, to, height, cx);
+                }
+                followed.update(cx, |followed, _| *followed = Some(reveal));
+            }
+            // The list stays where the wheel or a revealed row left it; any
+            // other offset goes to the nearest line top (`Lines::rest_at`).
             let to = lines.rest_at(scrolled, height, *rest.read(cx));
             if (to - scrolled).abs() > SAME_PLACE {
                 scrolled = to;
@@ -467,14 +599,14 @@ impl<A: Clone + 'static> Collection<'_, A> {
                 context.path.clone(),
                 CollectionFrame {
                     columns: per_row,
-                    visible: lines.visible_items(scrolled, height, line_height),
+                    visible: lines.visible_items(scrolled, height),
                 },
             );
             // The owner scrolls a list of lines to read from the search
             // field, as it scrolls a detail pane.
             report.scroller_drawn(context.path.clone(), handle.clone());
         }
-        let visible = lines.in_view(scrolled, height, line_height);
+        let visible = lines.in_view(scrolled, height);
 
         // A row the list has not drawn has no width yet, so the content is
         // as wide as the widest row drawn under this key, and grows when a
@@ -485,16 +617,20 @@ impl<A: Clone + 'static> Collection<'_, A> {
         let content_width = widest.as_ref().map(|widest| width.max(*widest.read(cx)));
 
         let mut drawn = Vec::with_capacity(visible.len());
-        for (line, top) in &lines.lines[visible] {
-            let place = div().absolute().left_0().w_full().top(px(*top));
-            let element = match line {
+        for line in visible {
+            let place = div()
+                .absolute()
+                .left_0()
+                .w_full()
+                .top(px(lines.line_top(line)));
+            let element = match lines.line(line) {
                 Line::Header(index) => style_title(place.h(px(header_height)), cx).child(
-                    SharedString::from(self.sections[*index].title.clone().into_string()),
+                    SharedString::from(self.sections[index].title.clone().into_string()),
                 ),
                 Line::Row(items) => {
                     let share = relative(1.0 / per_row as f32);
                     let mut cells = Vec::with_capacity(items.len());
-                    for index in items.clone() {
+                    for index in items {
                         let sent = self.sent(index);
                         let item = sent.unwrap_or(self.placeholder);
                         // An item's path is its key, or its index in the
@@ -516,22 +652,39 @@ impl<A: Clone + 'static> Collection<'_, A> {
                         let cell = draw(item, &item_context, owner, window, cx);
                         let frame = div().w(share).h_full();
                         let frame = match &widest {
+                            // The cell keeps its item's whole width: the
+                            // frame holds it in a column as wide as the
+                            // item's content and at least as wide as the
+                            // frame, which stretches a narrower item, and
+                            // measures that column.
                             Some(widest) => {
                                 let widest = widest.clone();
-                                frame.on_children_prepainted(move |bounds, window, cx| {
-                                    let Some(bounds) = bounds.first() else {
-                                        return;
-                                    };
-                                    let row = f32::from(bounds.size.width);
-                                    if row > *widest.read(cx) {
-                                        widest.update(cx, |widest, _| *widest = row);
-                                        window.refresh();
-                                    }
-                                })
+                                let whole = div()
+                                    .flex()
+                                    .flex_col()
+                                    .flex_none()
+                                    .min_w_full()
+                                    .h_full()
+                                    .child(cell);
+                                frame.flex().child(whole).on_children_prepainted(
+                                    move |bounds, window, cx| {
+                                        let Some(bounds) = bounds.first() else {
+                                            return;
+                                        };
+                                        let row = f32::from(bounds.size.width);
+                                        // The frame is drawing, which drops a
+                                        // refresh, so the next one widens the
+                                        // content.
+                                        if row > *widest.read(cx) {
+                                            widest.update(cx, |widest, _| *widest = row);
+                                            window.request_animation_frame();
+                                        }
+                                    },
+                                )
                             }
-                            None => frame.overflow_hidden(),
+                            None => frame.overflow_hidden().child(cell),
                         };
-                        cells.push(frame.child(cell));
+                        cells.push(frame);
                     }
                     place.h(px(row_height)).flex().children(cells)
                 }
@@ -566,10 +719,18 @@ impl<A: Clone + 'static> Collection<'_, A> {
         };
         // The wheel's listener sits on the content, a child of the scroll
         // area, so it hears the event before the area's own listener.
+        // The content prepaints after the scroll area recorded the
+        // viewport on the handle, so from here on the handle holds this
+        // collection's viewport.
         let content = div()
             .relative()
             .h(px(lines.height))
             .on_scroll(wheel)
+            .on_children_prepainted(move |_, _, cx| {
+                if !*laid_out.read(cx) {
+                    laid_out.update(cx, |laid_out, _| *laid_out = true);
+                }
+            })
             .children(drawn);
         let content = match content_width {
             Some(content_width) => content.w(px(content_width)),

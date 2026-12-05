@@ -251,6 +251,7 @@ impl Launcher {
                 members: keyboard.keyboard.selected_members(),
                 focused,
                 rows: keyboard.keyboard.selected_rows(),
+                reveals: keyboard.keyboard.reveals(),
             },
             images: view_owner::shown_by_path(&requests, &shown),
             icons: self.icon_pictures(&tree.tree, &tree.icons, window),

@@ -591,6 +591,56 @@ fn check_reports_a_virtual_grids_cell_bounds() {
     assert_eq!(fields(&grid), ["min_cell_width", "aspect"]);
 }
 
+/// A grid of three cells, `min_cell_width` wide at least and `aspect`
+/// times as wide as high, with `sections`.
+fn grid_of(min_cell_width: f32, aspect: f32, sections: Vec<Section>) -> Wire {
+    Primitive::VirtualGrid(Box::new(VirtualGridProps {
+        key: "grid".into(),
+        label: Line::default(),
+        min_cell_width,
+        aspect,
+        section_height: (!sections.is_empty()).then_some(28.0),
+        total: None,
+        offset: 0,
+        cells: vec![text("a"), text("b"), text("c")].into(),
+        sections,
+        placeholder: text(""),
+        active: false,
+    }))
+}
+
+#[test]
+fn check_reports_the_zero_sizes_that_leave_a_collection_without_rows() {
+    let list: Wire = Primitive::VirtualList(Box::new(VirtualListProps {
+        key: "list".into(),
+        label: Line::default(),
+        row_height: 0.0,
+        section_height: Some(0.0),
+        total: None,
+        offset: 0,
+        rows: vec![text("row")].into(),
+        sections: Vec::new(),
+        placeholder: text(""),
+        scroll_x: false,
+        reading: false,
+        active: false,
+    }));
+    assert_eq!(fields(&list), ["row_height", "section_height"]);
+    assert_eq!(
+        fields(&grid_of(0.0, 0.0, Vec::new())),
+        ["min_cell_width", "aspect"]
+    );
+}
+
+#[test]
+fn check_reports_a_grid_with_sections() {
+    let sections = vec![Section {
+        title: line("Smileys"),
+        first: 0,
+    }];
+    assert_eq!(fields(&grid_of(40.0, 1.0, sections)), ["sections"]);
+}
+
 #[test]
 fn check_reports_text_lines_highlights_and_blank_labels() {
     let line: Wire = Primitive::Text(TextProps {

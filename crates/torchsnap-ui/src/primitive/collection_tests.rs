@@ -4,6 +4,14 @@
 
 use super::*;
 
+/// Every line of `lines` with its top, for the short collections of these
+/// tests.
+fn all(lines: &Lines) -> Vec<(Line, f32)> {
+    (0..lines.count())
+        .map(|line| (lines.line(line), lines.line_top(line)))
+        .collect()
+}
+
 fn section(first: u32) -> Section {
     Section {
         title: torchsnap_ui_kit::text::Line::new(format!("from {first}"))
@@ -16,7 +24,7 @@ fn section(first: u32) -> Section {
 fn a_list_without_sections_is_one_line_per_row() {
     let lines = lines(3, 1, &[], 20.0, 28.0);
     assert_eq!(
-        lines.lines,
+        all(&lines),
         [
             (Line::Row(0..1), 0.0),
             (Line::Row(1..2), 20.0),
@@ -30,7 +38,7 @@ fn a_list_without_sections_is_one_line_per_row() {
 fn a_section_header_sits_above_its_first_row() {
     let lines = lines(4, 1, &[section(0), section(2)], 20.0, 28.0);
     assert_eq!(
-        lines.lines,
+        all(&lines),
         [
             (Line::Header(0), 0.0),
             (Line::Row(0..1), 28.0),
@@ -44,32 +52,89 @@ fn a_section_header_sits_above_its_first_row() {
 }
 
 #[test]
-fn a_grid_row_never_holds_two_sections() {
-    // Five items in rows of three, a section starting at the fourth.
-    let lines = lines(5, 3, &[section(0), section(3)], 40.0, 28.0);
-    let rows: Vec<&Line> = lines.lines.iter().map(|(line, _)| line).collect();
+fn a_grid_fills_its_rows_and_ends_with_the_rest() {
+    let lines = lines(5, 3, &[], 40.0, 28.0);
     assert_eq!(
-        rows,
-        [
-            &Line::Header(0),
-            &Line::Row(0..3),
-            &Line::Header(1),
-            &Line::Row(3..5)
-        ]
+        all(&lines),
+        [(Line::Row(0..3), 0.0), (Line::Row(3..5), 40.0)]
     );
+    assert_eq!(lines.height, 80.0);
 }
 
 #[test]
 fn a_section_past_the_end_has_no_header() {
     let lines = lines(2, 1, &[section(5)], 20.0, 28.0);
-    assert_eq!(lines.lines.len(), 2);
+    assert_eq!(
+        all(&lines),
+        [(Line::Row(0..1), 0.0), (Line::Row(1..2), 20.0)]
+    );
+}
+
+#[test]
+fn a_row_lies_at_its_index_times_the_row_height_however_far_down() {
+    // The longest list of 23.7 point rows the host takes: 707 899 rows,
+    // just under 2^24 points. Summed in `f32`, the tops drift by
+    // thousands of points before the end.
+    let row_height = 23.7_f32;
+    let lines = lines(707_899, 1, &[], row_height, 28.0);
+    let expected = 707_899.0 * f64::from(row_height);
+    assert!(
+        (f64::from(lines.height) - expected).abs() <= 2.0,
+        "{} for {expected}",
+        lines.height
+    );
+    let at = 8_000_000.0_f32;
+    let row = (f64::from(at) / f64::from(row_height)).floor() as u32;
+    assert_eq!(
+        lines.visible_items(at, 100.0).start,
+        row,
+        "the row at {at} points"
+    );
+}
+
+#[test]
+fn a_collection_of_any_length_keeps_only_its_stretches() {
+    let lines = lines(u32::MAX, 1, &[], 16.0, 28.0);
+    assert_eq!(lines.stretches.len(), 1);
+    assert_eq!(lines.count(), u32::MAX as usize);
+    let last = lines.line_of_item(u32::MAX - 1).expect("the last row");
+    assert_eq!(lines.line(last), Line::Row(u32::MAX - 1..u32::MAX));
+    assert_eq!(lines.line_of_item(u32::MAX), None);
+}
+
+#[test]
+fn the_line_of_an_item_counts_the_headers_above_it() {
+    // Header 0, rows 0 and 1, header 1, rows 2 and 3.
+    let lines = lines(4, 1, &[section(0), section(2)], 20.0, 28.0);
+    let found: Vec<Option<usize>> = (0..5).map(|item| lines.line_of_item(item)).collect();
+    assert_eq!(found, [Some(1), Some(2), Some(4), Some(5), None]);
+    let headers: Vec<bool> = (0..6).map(|line| lines.is_header(line)).collect();
+    assert_eq!(headers, [true, false, false, true, false, false]);
+}
+
+#[test]
+fn a_section_that_does_not_start_after_the_one_before_has_no_header() {
+    let lines = lines(6, 1, &[section(3), section(2), section(3)], 20.0, 28.0);
+    let rows: Vec<Line> = all(&lines).into_iter().map(|(line, _)| line).collect();
+    assert_eq!(
+        rows,
+        [
+            Line::Row(0..1),
+            Line::Row(1..2),
+            Line::Row(2..3),
+            Line::Header(0),
+            Line::Row(3..4),
+            Line::Row(4..5),
+            Line::Row(5..6),
+        ]
+    );
 }
 
 #[test]
 fn only_the_lines_near_the_viewport_are_in_view() {
     // 1 000 rows of 20 points; a 100 point viewport scrolled to row 500.
     let lines = lines(1_000, 1, &[], 20.0, 28.0);
-    let in_view = lines.in_view(10_000.0, 100.0, |_| 20.0);
+    let in_view = lines.in_view(10_000.0, 100.0);
     // The overscan of 200 points reaches 10 rows above and below.
     assert_eq!(in_view, 490..515);
 }
@@ -77,21 +142,21 @@ fn only_the_lines_near_the_viewport_are_in_view() {
 #[test]
 fn the_top_of_the_list_is_in_view_before_the_first_layout() {
     let lines = lines(1_000, 1, &[], 20.0, 28.0);
-    assert_eq!(lines.in_view(0.0, 0.0, |_| 20.0), 0..10);
+    assert_eq!(lines.in_view(0.0, 0.0), 0..10);
 }
 
 #[test]
 fn the_visible_items_are_the_rows_in_the_viewport_without_the_overscan() {
     let lines = lines(1_000, 1, &[], 20.0, 28.0);
-    assert_eq!(lines.visible_items(10_000.0, 100.0, |_| 20.0), 500..505);
+    assert_eq!(lines.visible_items(10_000.0, 100.0), 500..505);
     // Scrolled half a row further, a sixth row reaches into the bottom.
-    assert_eq!(lines.visible_items(10_010.0, 100.0, |_| 20.0), 500..506);
+    assert_eq!(lines.visible_items(10_010.0, 100.0), 500..506);
 }
 
 #[test]
 fn no_item_is_visible_before_the_first_layout() {
     let lines = lines(1_000, 1, &[], 20.0, 28.0);
-    assert_eq!(lines.visible_items(0.0, 0.0, |_| 20.0), 0..0);
+    assert_eq!(lines.visible_items(0.0, 0.0), 0..0);
 }
 
 #[test]

@@ -138,6 +138,9 @@ pub(super) struct Selection {
     pub(super) focused: Option<SharedString>,
     /// The selected row of every list and grid, by the collection's path.
     pub(super) rows: HashMap<SharedString, u32>,
+    /// The reveal generation of every tabgroup, list and grid, by the
+    /// stop's path.
+    pub(super) reveals: HashMap<SharedString, u64>,
 }
 
 /// The owner of a view's tree for one frame.
@@ -196,6 +199,10 @@ impl TreeOwner<String> for ViewOwner {
 
     fn selected_index(&self, path: &str) -> Option<u32> {
         self.selection.rows.get(path).copied()
+    }
+
+    fn reveal(&self, stop_path: &str) -> u64 {
+        self.selection.reveals.get(stop_path).copied().unwrap_or(0)
     }
 
     fn image(&self, path: &str, _: &ImageSource) -> Picture {

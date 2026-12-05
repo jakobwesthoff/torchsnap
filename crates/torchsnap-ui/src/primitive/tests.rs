@@ -27,7 +27,7 @@ fn line(text: &str) -> Line {
 
 /// A host that records the commands it runs, with the path and slot they
 /// came from, and reports `selected` for the keys it is given and
-/// `selected_row` for every list or grid.
+/// `selected_row` and `reveal` for every list or grid.
 #[derive(Default)]
 struct TestHost {
     ran: RefCell<Vec<String>>,
@@ -36,6 +36,9 @@ struct TestHost {
     /// The keys it reports focused.
     focused: Vec<String>,
     selected_row: std::cell::Cell<Option<u32>>,
+    /// The reveal generation of every list or grid; a test moving
+    /// `selected_row` by key bumps it.
+    reveal: std::cell::Cell<u64>,
     /// Seconds the clock stands past its start.
     later: std::cell::Cell<i64>,
     /// The paths of the images it was asked for.
@@ -53,6 +56,12 @@ struct TestHost {
 }
 
 impl TestHost {
+    /// Selects row `index` as a key would, which reveals it.
+    fn select_by_key(&self, index: u32) {
+        self.selected_row.set(Some(index));
+        self.reveal.set(self.reveal.get() + 1);
+    }
+
     fn picture(&self) -> Picture {
         if self.pictures_fail {
             Picture::Failed
@@ -97,6 +106,10 @@ impl TreeOwner<String> for TestHost {
 
     fn selected_index(&self, _: &str) -> Option<u32> {
         self.selected_row.get()
+    }
+
+    fn reveal(&self, _: &str) -> u64 {
+        self.reveal.get()
     }
 
     fn image(&self, path: &str, _: &ImageSource) -> Picture {
@@ -570,6 +583,8 @@ fn disabled_wins_over_focused_and_selected() {
         fills_cell: false,
         stop_focus: None,
         stops: true,
+        scroller: None,
+        reveal: None,
         report: None,
     };
     assert_eq!(
@@ -1545,7 +1560,7 @@ fn a_selected_row_scrolls_into_view_once_and_lets_the_user_scroll_away(cx: &mut 
     wheel_down(cx, 400.0);
     assert!(!visible(&report).contains(&50), "{:?}", visible(&report));
 
-    host.selected_row.set(Some(10));
+    host.select_by_key(10);
     cx.update(|window, _| window.refresh());
     settle(cx);
     assert!(visible(&report).contains(&10), "{:?}", visible(&report));
@@ -2031,12 +2046,12 @@ fn a_row_selected_below_comes_in_flush_with_the_bottom(cx: &mut TestAppContext) 
         "the next frame keeps it"
     );
 
-    host.selected_row.set(Some(9));
+    host.select_by_key(9);
     cx.update(|window, _| window.refresh());
     settle(cx);
     assert_eq!(below_the_pane_top(cx, "row-9"), 70.0);
 
-    host.selected_row.set(Some(0));
+    host.select_by_key(0);
     cx.update(|window, _| window.refresh());
     settle(cx);
     assert_eq!(
@@ -2526,4 +2541,598 @@ fn the_focus_ring_takes_no_room(cx: &mut TestAppContext) {
     let unfocused = bounds(draw_button(cx, false, false));
     let focused = bounds(draw_button(cx, true, false));
     assert_eq!(focused, unfocused);
+}
+
+// =========================================================
+// A selection follows the keys, not the pointer
+// =========================================================
+
+/// A host whose selections are a [`keyboard::Keyboard`]'s, as the
+/// launcher's are: the pointer selects the actionable it moves over, and a
+/// test moves the selection by key through `keyboard`.
+struct KeyboardHost {
+    keyboard: RefCell<keyboard::Keyboard>,
+    report: report::FrameReport,
+}
+
+fn parsed_document(
+    _: &str,
+    source: &torchsnap_ui_kit::text::Block,
+) -> Option<Arc<torchsnap_markdown::Document>> {
+    Some(Arc::new(torchsnap_markdown::parse(source)))
+}
+
+impl KeyboardHost {
+    fn new() -> Rc<Self> {
+        Rc::new(Self {
+            keyboard: RefCell::new(keyboard::Keyboard::new("test")),
+            report: report::FrameReport::default(),
+        })
+    }
+
+    fn settle(&self, tree: &Primitive<String>, reset: bool) {
+        self.keyboard
+            .borrow_mut()
+            .settle(tree, &parsed_document, reset);
+    }
+
+    fn stop(&self, path: &str) -> usize {
+        self.keyboard.borrow().stop_at(path).expect("a stop")
+    }
+
+    fn selected_row(&self, path: &str) -> Option<u32> {
+        self.keyboard.borrow().selected_rows().get(path).copied()
+    }
+
+    fn selected_key(&self, path: &str) -> Option<String> {
+        let stop = self.stop(path);
+        self.keyboard.borrow().current(stop)?.key
+    }
+}
+
+impl TreeOwner<String> for KeyboardHost {
+    fn run(
+        &self,
+        _: &str,
+        _: torchsnap_ui_kit::Slot,
+        _: &Action<String>,
+        _: &mut Window,
+        _: &mut App,
+    ) {
+    }
+
+    fn dismiss(&self, _: &str, _: &String, _: &mut Window, _: &mut App) {}
+
+    fn actionable_state(&self, path: &str) -> ActionableState {
+        ActionableState {
+            selected: self.keyboard.borrow().selected_members().contains(path),
+            ..ActionableState::default()
+        }
+    }
+
+    fn selected_index(&self, path: &str) -> Option<u32> {
+        self.selected_row(path)
+    }
+
+    fn reveal(&self, path: &str) -> u64 {
+        self.keyboard
+            .borrow()
+            .reveals()
+            .get(path)
+            .copied()
+            .unwrap_or(0)
+    }
+
+    fn image(&self, _: &str, _: &ImageSource) -> Picture {
+        Picture::Loading
+    }
+
+    fn icon_image(&self, _: &Icon, _: f32) -> Picture {
+        Picture::Loading
+    }
+
+    fn document(
+        &self,
+        path: &str,
+        source: &torchsnap_ui_kit::text::Block,
+    ) -> Option<Arc<torchsnap_markdown::Document>> {
+        parsed_document(path, source)
+    }
+
+    fn open_link(&self, _: &str, _: usize, _: &str, _: &mut Window, _: &mut App) {}
+
+    fn pointed(&self, path: &str, _: gpui::Point<gpui::Pixels>, window: &mut Window, _: &mut App) {
+        if self.keyboard.borrow_mut().select_path(path) {
+            window.refresh();
+        }
+    }
+
+    fn now(&self) -> Now {
+        Now {
+            unix_seconds: 1_764_201_600,
+            utc_offset_seconds: 0,
+        }
+    }
+}
+
+/// A window that draws the tree in `tree` for `host`; a test swaps the
+/// tree, settles it into the host's keyboard and notifies the view.
+struct KeyboardView {
+    host: Rc<KeyboardHost>,
+    tree: Rc<RefCell<Primitive<String>>>,
+}
+
+impl gpui::Render for KeyboardView {
+    fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+        let owner = self.host.clone() as Rc<dyn TreeOwner<String>>;
+        TreeElement::new("test", Rc::new(self.tree.borrow().clone()), owner)
+            .report_to(self.host.report.clone())
+    }
+}
+
+fn draw_with_keyboard(
+    cx: &mut TestAppContext,
+    host: Rc<KeyboardHost>,
+    tree: Rc<RefCell<Primitive<String>>>,
+) -> (gpui::Entity<KeyboardView>, &mut VisualTestContext) {
+    host.settle(&tree.borrow(), false);
+    let (view, cx) = cx.add_window_view(move |_, _| KeyboardView { host, tree });
+    settle(cx);
+    (view, cx)
+}
+
+/// Moves the selection of the stop at `path` one step along `arrow`, as
+/// the arrow key does, and draws the frames after it.
+fn arrow(host: &KeyboardHost, path: &str, arrow: stops::Arrow, cx: &mut VisualTestContext) {
+    let stop = host.stop(path);
+    let moved = host
+        .keyboard
+        .borrow_mut()
+        .move_in(stop, arrow, &host.report);
+    assert!(moved, "the selection moved");
+    cx.update(|window, _| window.refresh());
+    settle(cx);
+}
+
+/// `total` rows of 20 points in a 200 by 90 point pane, each an actionable
+/// keyed "row-<n>" around a 40 point wide box.
+fn pointable_rows(total: u32) -> Primitive<String> {
+    let rows = (0..total)
+        .map(|n| {
+            Primitive::from(ActionableProps {
+                key: format!("row-{n}"),
+                label: line("Row"),
+                actions: Actions::new().primary("Open", "open".to_owned()),
+                disabled: false,
+                child: keyed(
+                    &format!("face-{n}"),
+                    width(40.0),
+                    Overflow::default(),
+                    Vec::new(),
+                ),
+            })
+        })
+        .collect();
+    let list = Primitive::from(VirtualListProps {
+        key: "list".into(),
+        label: line("Rows"),
+        row_height: 20.0,
+        section_height: None,
+        total: None,
+        offset: 0,
+        rows,
+        sections: Vec::new(),
+        placeholder: keyed("placeholder", width(10.0), Overflow::default(), Vec::new()),
+        scroll_x: false,
+        reading: false,
+        active: false,
+    });
+    let pane = Sizing {
+        size: Dimensions {
+            width: Size::Points(200.0),
+            height: Size::Points(90.0),
+        },
+        ..Sizing::default()
+    };
+    keyed("pane", pane, Overflow::default(), vec![list])
+}
+
+#[gpui::test]
+fn a_shorter_tree_after_a_reset_shows_its_first_row_at_the_top(cx: &mut TestAppContext) {
+    let host = KeyboardHost::new();
+    let tree = Rc::new(RefCell::new(rows_in_pane(30, 20.0, 90.0, Vec::new())));
+    let (view, cx) = draw_with_keyboard(cx, host.clone(), tree.clone());
+    wheel_lines_down(cx, 10.0);
+    assert!(
+        below_the_pane_top(cx, "row-0") < -100.0,
+        "the wheel scrolled away from row 0, which stays selected"
+    );
+
+    // A new query: ten rows, the selection back on row 0, where it was.
+    *tree.borrow_mut() = rows_in_pane(10, 20.0, 90.0, Vec::new());
+    host.settle(&tree.borrow(), true);
+    view.update(cx, |_, cx| cx.notify());
+    settle(cx);
+    assert_eq!(host.selected_row("test/pane/list"), Some(0));
+    assert_eq!(below_the_pane_top(cx, "row-0"), 0.0);
+}
+
+#[gpui::test]
+fn the_pointer_selects_a_cut_row_where_it_is_and_down_brings_the_next_one_in(
+    cx: &mut TestAppContext,
+) {
+    // Row 4 spans 80 to 100 of the 90 point pane.
+    let host = KeyboardHost::new();
+    let tree = Rc::new(RefCell::new(pointable_rows(10)));
+    let (_, cx) = draw_with_keyboard(cx, host.clone(), tree);
+    let pane = cx.debug_bounds("pane").expect("laid out");
+    cx.simulate_mouse_move(
+        gpui::point(pane.origin.x + px(20.0), pane.origin.y + px(85.0)),
+        None,
+        gpui::Modifiers::none(),
+    );
+    settle(cx);
+    assert_eq!(host.selected_row("test/pane/list"), Some(4));
+    assert_eq!(
+        below_the_pane_top(cx, "row-4"),
+        80.0,
+        "the pointer scrolls nothing"
+    );
+
+    arrow(&host, "test/pane/list", stops::Arrow::Down, cx);
+    assert_eq!(host.selected_row("test/pane/list"), Some(5));
+    assert_eq!(
+        below_the_pane_top(cx, "row-5"),
+        70.0,
+        "Down brings row 5 in flush with the bottom"
+    );
+}
+
+/// A 100 point square scroll area keyed "area" around a tabgroup keyed
+/// "group" of ten 40 point high buttons stacked, keyed "b<n>".
+fn buttons_in_a_scroll_area() -> Primitive<String> {
+    let face = Sizing {
+        size: Dimensions {
+            width: Size::Points(80.0),
+            height: Size::Points(40.0),
+        },
+        shrink: 0.0,
+        ..Sizing::default()
+    };
+    let buttons = (0..10)
+        .map(|n| {
+            Primitive::from(ActionableProps {
+                key: format!("b{n}"),
+                label: line("Button"),
+                actions: Actions::new().primary("Press", "press".to_owned()),
+                disabled: false,
+                child: Primitive::from(DivProps {
+                    sizing: face,
+                    ..DivProps::default()
+                }),
+            })
+        })
+        .collect();
+    // The column keeps its 400 points, as a row of the area would squeeze
+    // it to the area's height.
+    let column = Primitive::from(DivProps {
+        layout: Layout {
+            axis: Axis::Vertical,
+            ..Layout::default()
+        },
+        sizing: Sizing {
+            shrink: 0.0,
+            ..Sizing::default()
+        },
+        children: buttons,
+        ..DivProps::default()
+    });
+    let group = Primitive::from(TabgroupProps {
+        key: "group".into(),
+        active: false,
+        initial: None,
+        child: column,
+    });
+    Primitive::from(DivProps {
+        key: Some("area".into()),
+        layout: Layout {
+            axis: Axis::Vertical,
+            ..Layout::default()
+        },
+        sizing: Sizing {
+            size: Dimensions {
+                width: Size::Points(100.0),
+                height: Size::Points(100.0),
+            },
+            shrink: 0.0,
+            ..Sizing::default()
+        },
+        overflow: scrolls_y(OverflowMode::Auto),
+        children: vec![group],
+        ..DivProps::default()
+    })
+}
+
+#[gpui::test]
+fn the_keys_scroll_a_tabgroups_selection_into_its_scroll_area_and_the_pointer_does_not(
+    cx: &mut TestAppContext,
+) {
+    let host = KeyboardHost::new();
+    let tree = Rc::new(RefCell::new(buttons_in_a_scroll_area()));
+    let (_, cx) = draw_with_keyboard(cx, host.clone(), tree);
+    let group = "test/area/group";
+    for _ in 0..4 {
+        arrow(&host, group, stops::Arrow::Down, cx);
+    }
+    assert_eq!(host.selected_key(group).as_deref(), Some("b4"));
+    let area = cx.debug_bounds("area").expect("laid out");
+    let b4 = cx.debug_bounds("b4").expect("laid out");
+    assert!(
+        b4.top() >= area.top() && b4.bottom() <= area.bottom(),
+        "button 4 is in view: {b4:?} in {area:?}"
+    );
+
+    // Button 2 is cut at the top now; the pointer selects it where it is.
+    let b2 = cx.debug_bounds("b2").expect("laid out");
+    assert!(b2.top() < area.top(), "{b2:?} in {area:?}");
+    cx.simulate_mouse_move(
+        gpui::point(b2.center().x, area.top() + px(5.0)),
+        None,
+        gpui::Modifiers::none(),
+    );
+    settle(cx);
+    assert_eq!(host.selected_key(group).as_deref(), Some("b2"));
+    assert_eq!(
+        cx.debug_bounds("b2").expect("laid out"),
+        b2,
+        "the pointer scrolls nothing"
+    );
+}
+
+// =========================================================
+// A grid before and without a width
+// =========================================================
+
+/// A grid of `total` image cells, at least 50 points wide and square, in
+/// a pane `pane_width` wide and 100 high.
+fn grid_of_images(total: u32, pane_width: f32) -> Primitive<String> {
+    let cells = (0..total)
+        .map(|n| {
+            Primitive::from(ImageProps {
+                source: ImageSource::Key(format!("cell-{n}")),
+                alt: Alt::Decorative,
+                fit: torchsnap_ui_kit::tokens::ImageFit::Cover,
+            })
+        })
+        .collect();
+    let grid = Primitive::from(VirtualGridProps {
+        key: "grid".into(),
+        label: line("Cells"),
+        min_cell_width: 50.0,
+        aspect: 1.0,
+        section_height: None,
+        total: None,
+        offset: 0,
+        cells,
+        sections: Vec::new(),
+        placeholder: keyed("placeholder", width(10.0), Overflow::default(), Vec::new()),
+        active: false,
+    });
+    let pane = Sizing {
+        size: Dimensions {
+            width: Size::Points(pane_width),
+            height: Size::Points(100.0),
+        },
+        ..Sizing::default()
+    };
+    keyed("pane", pane, Overflow::default(), vec![grid])
+}
+
+#[gpui::test]
+fn a_grid_draws_no_cell_before_it_knows_its_width(cx: &mut TestAppContext) {
+    let host = Rc::new(TestHost::default());
+    let report = report::FrameReport::default();
+    let (owner, filled) = (host.clone(), report.clone());
+    let (_, cx) = probe(cx, move || {
+        let owner = owner.clone() as Rc<dyn TreeOwner<String>>;
+        TreeElement::new("test", Rc::new(grid_of_images(1_000, 200.0)), owner)
+            .report_to(filled.clone())
+            .into_any_element()
+    });
+    assert_eq!(
+        host.images.borrow().len(),
+        0,
+        "the first frame draws no cell"
+    );
+    assert!(report.images().is_empty(), "{:?}", report.images());
+
+    host.images.borrow_mut().clear();
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    cx.run_until_parked();
+    // Four columns of 50 points; the rows from 200 points above the pane
+    // to 200 below it are six.
+    let asked = host.images.borrow().len();
+    assert!((1..=24).contains(&asked), "{asked} cells drawn");
+    let images = report.images();
+    assert!(
+        images
+            .iter()
+            .all(|image| image.bounds.size.height > px(0.0)),
+        "{images:?}"
+    );
+}
+
+#[gpui::test]
+fn a_grid_at_a_width_of_zero_draws_nothing_and_asks_for_no_more_frames(cx: &mut TestAppContext) {
+    let host = Rc::new(TestHost::default());
+    let cx = draw(cx, host.clone(), grid_of_images(1_000, 0.0));
+    let mut asked = 0;
+    for _ in 0..4 {
+        asked = cx.update(|window, cx| window.simulate_next_frame(cx));
+        cx.run_until_parked();
+    }
+    assert_eq!(asked, 0, "the last frames asked for no other");
+    assert!(host.images.borrow().is_empty(), "no cell is drawn");
+}
+
+// =========================================================
+// A list as wide as its widest row
+// =========================================================
+
+/// A list that scrolls sideways in a 200 by 100 point pane: thirty rows of
+/// 20 points keyed "w-<n>", 100 points wide except row 20, which is 500.
+fn list_with_one_wide_row() -> Primitive<String> {
+    let rows = (0..30)
+        .map(|n| {
+            let sizing = Sizing {
+                size: Dimensions {
+                    width: Size::Points(if n == 20 { 500.0 } else { 100.0 }),
+                    height: Size::Points(20.0),
+                },
+                shrink: 0.0,
+                ..Sizing::default()
+            };
+            keyed(&format!("w-{n}"), sizing, Overflow::default(), Vec::new())
+        })
+        .collect();
+    let list = Primitive::from(VirtualListProps {
+        key: "list".into(),
+        label: line("Lines"),
+        row_height: 20.0,
+        section_height: None,
+        total: None,
+        offset: 0,
+        rows,
+        sections: Vec::new(),
+        placeholder: keyed("placeholder", width(10.0), Overflow::default(), Vec::new()),
+        scroll_x: true,
+        reading: false,
+        active: false,
+    });
+    let pane = Sizing {
+        size: Dimensions {
+            width: Size::Points(200.0),
+            height: Size::Points(100.0),
+        },
+        ..Sizing::default()
+    };
+    keyed("pane", pane, Overflow::default(), vec![list])
+}
+
+fn shows_a_horizontal_thumb(cx: &mut VisualTestContext) -> bool {
+    cx.debug_bounds(crate::scroll::scrollbar::THUMB_SELECTOR_HORIZONTAL)
+        .is_some()
+}
+
+#[gpui::test]
+fn a_wide_row_that_scrolls_in_from_below_widens_the_list(cx: &mut TestAppContext) {
+    let cx = draw(cx, Rc::default(), list_with_one_wide_row());
+    settle(cx);
+    settle(cx);
+    assert!(!shows_a_horizontal_thumb(cx), "the rows in view fit");
+    wheel_lines_down(cx, 20.0);
+    // The frame that draws row 20 measures it, the next one widens the
+    // content, and the one after shows the bar.
+    settle(cx);
+    assert!(cx.debug_bounds("w-20").is_some(), "row 20 is drawn");
+    assert!(
+        shows_a_horizontal_thumb(cx),
+        "row 20 is wider than the pane"
+    );
+}
+
+#[gpui::test]
+fn unwrapped_code_wider_than_its_pane_scrolls_sideways(cx: &mut TestAppContext) {
+    use torchsnap_ui_kit::components::code;
+    let text = torchsnap_ui_kit::text::Block::new(format!("short\n{}", "x".repeat(300)))
+        .expect("the code fits a block");
+    let pane = Sizing {
+        size: Dimensions {
+            width: Size::Points(200.0),
+            height: Size::Points(100.0),
+        },
+        ..Sizing::default()
+    };
+    let tree = keyed(
+        "pane",
+        pane,
+        Overflow::default(),
+        vec![code("code", line("Code"), &text, false)],
+    );
+    let (report, cx) = draw_reporting(cx, Rc::default(), tree);
+    settle(cx);
+    settle(cx);
+    assert!(
+        shows_a_horizontal_thumb(cx),
+        "300 characters are wider than 200 points"
+    );
+    let handle = report
+        .scroll_handle("test/pane/code")
+        .expect("the code scrolls");
+    wheel_right(cx, 120.0);
+    assert!(handle.offset().x < px(0.0), "{:?}", handle.offset());
+}
+
+// =========================================================
+// The longest list the host takes
+// =========================================================
+
+#[gpui::test]
+fn the_longest_list_the_host_takes_draws_its_last_row_in_bounded_time(cx: &mut TestAppContext) {
+    // 707 899 rows of 23.7 points are just under the 2^24 points the
+    // host takes; the last three are sent.
+    let total = 707_899_u32;
+    let rows = (total - 3..total)
+        .map(|n| {
+            keyed(
+                &format!("row-{n}"),
+                width(10.0),
+                Overflow::default(),
+                Vec::new(),
+            )
+        })
+        .collect();
+    let list = Primitive::from(VirtualListProps {
+        key: "list".into(),
+        label: line("Rows"),
+        row_height: 23.7,
+        section_height: None,
+        total: Some(total),
+        offset: total - 3,
+        rows,
+        sections: Vec::new(),
+        placeholder: keyed("placeholder", width(10.0), Overflow::default(), Vec::new()),
+        scroll_x: false,
+        reading: false,
+        active: false,
+    });
+    let pane = Sizing {
+        size: Dimensions {
+            width: Size::Points(200.0),
+            height: Size::Points(100.0),
+        },
+        ..Sizing::default()
+    };
+    let host = Rc::new(TestHost::default());
+    host.select_by_key(total - 1);
+    let started = std::time::Instant::now();
+    let (_, cx) = draw_reporting(
+        cx,
+        host,
+        keyed("pane", pane, Overflow::default(), vec![list]),
+    );
+    for _ in 0..10 {
+        cx.update(|window, _| window.refresh());
+        settle(cx);
+    }
+    let elapsed = started.elapsed();
+    let bottom = below_the_pane_top(cx, "row-707898") + 23.7;
+    assert!(
+        (bottom - 100.0).abs() <= 2.0,
+        "the last row ends {bottom} points below the pane's top"
+    );
+    assert!(
+        elapsed < std::time::Duration::from_secs(2),
+        "eleven frames took {elapsed:?}"
+    );
 }

@@ -9,7 +9,8 @@
 //! that does not fit its `Line` or `Block` already fails the decode.
 //!
 //! The walk refuses a tree that nests deeper or holds more nodes,
-//! children, items, sections or images than the caps allow; a key that is
+//! children, items, sections or images than the caps allow; a list or grid
+//! taller than the scroll offset reaches (`Caps::collection_points`); a key that is
 //! blank, too long, holds control characters or is used by an earlier
 //! sibling; a value outside its bounds (each primitive's `check`); an
 //! action whose command is over the payload cap or whose label is blank
@@ -311,6 +312,13 @@ impl<'a> Walk<'a> {
             }
             Primitive::VirtualList(virtual_list) => {
                 self.collection(&keys, &path)?;
+                // The check of the props has bounded the heights, and the
+                // sections to ones that start inside the list.
+                let rows = list_total(virtual_list.total, virtual_list.rows.len());
+                let headers = virtual_list.sections.len() as f64
+                    * f64::from(virtual_list.section_height.unwrap_or(0.0));
+                let height = rows * f64::from(virtual_list.row_height) + headers;
+                self.collection_height(height, &path)?;
                 list(virtual_list.rows.len(), self.caps.items, &path, "rows")?;
                 list(
                     virtual_list.sections.len(),
@@ -330,6 +338,14 @@ impl<'a> Walk<'a> {
             }
             Primitive::VirtualGrid(grid) => {
                 self.collection(&keys, &path)?;
+                // A grid fits `floor(width / min_cell_width)` columns, at
+                // least one, and shares the width between them, so a cell
+                // is narrower than twice the minimum in a pane of any
+                // width: its row is at most `2 * min_cell_width / aspect`
+                // high, and the grid has at most a row per cell.
+                let cells = list_total(grid.total, grid.cells.len());
+                let row = 2.0 * f64::from(grid.min_cell_width) / f64::from(grid.aspect);
+                self.collection_height(cells * row, &path)?;
                 list(grid.cells.len(), self.caps.items, &path, "cells")?;
                 list(grid.sections.len(), self.caps.sections, &path, "sections")?;
                 self.children(grid.cells.built(), &below, grid.offset as usize, within)?;
@@ -417,6 +433,22 @@ impl<'a> Walk<'a> {
         Ok(())
     }
 
+    /// A list or grid `height` points high stays within the points its
+    /// scroll offset reaches.
+    fn collection_height(&self, height: f64, path: &str) -> Result<(), Refusal> {
+        if height > f64::from(self.caps.collection_points) {
+            return Err(refuse(
+                RefusalKind::ListTooLong,
+                path,
+                format!(
+                    "up to {height:.0} points high, the limit is {}",
+                    self.caps.collection_points
+                ),
+            ));
+        }
+        Ok(())
+    }
+
     /// An image names a usable key or a file of the package.
     fn image_source(&self, source: &ImageSource, path: &str) -> Result<(), Refusal> {
         let fit = match source {
@@ -488,6 +520,12 @@ fn display_only(node: &Primitive<String>, path: &str) -> Result<(), Refusal> {
         path,
         format!("{kind} in display-only content (stats, an inline view's content, a placeholder)"),
     ))
+}
+
+/// The items of a whole list or grid: its `total`, or the `sent` of one
+/// sent whole.
+fn list_total(total: Option<u32>, sent: usize) -> f64 {
+    total.map_or(sent as f64, f64::from)
 }
 
 /// A list of `length` elements stays within `cap`.

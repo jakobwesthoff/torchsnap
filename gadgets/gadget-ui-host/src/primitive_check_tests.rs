@@ -486,6 +486,77 @@ fn a_placeholder_holds_no_actionable() {
     assert_eq!(refused(tree).0, RefusalKind::MisplacedKind);
 }
 
+/// A list of `total` rows of 16 points, with a section of 16 points
+/// starting at row 0 when `section`.
+fn tall_list(total: u64, section: bool) -> Value {
+    let mut list = json!({ "virtual_list": {
+        "key": "rows", "row_height": 16.0, "total": total,
+        "placeholder": { "text": { "text": "" } }
+    } });
+    if section {
+        list["virtual_list"]["section_height"] = json!(16.0);
+        list["virtual_list"]["sections"] = json!([{ "title": "All", "first": 0 }]);
+    }
+    list
+}
+
+#[test]
+fn a_list_taller_than_the_scroll_offset_reaches_is_refused() {
+    // 2^24 points are 1 048 576 rows of 16 points.
+    assert!(check(tall_list(1_048_576, false)).is_ok());
+    let (kind, detail) = refused(tall_list(1_048_577, false));
+    assert_eq!(kind, RefusalKind::ListTooLong);
+    assert!(detail.starts_with("/rows: "), "{detail}");
+    assert!(detail.contains("16777216"), "names the limit: {detail}");
+    assert_eq!(
+        refused(tall_list(u64::from(u32::MAX), false)).0,
+        RefusalKind::ListTooLong
+    );
+}
+
+#[test]
+fn a_lists_section_titles_count_towards_its_height() {
+    assert!(check(tall_list(1_048_575, true)).is_ok());
+    assert_eq!(
+        refused(tall_list(1_048_576, true)).0,
+        RefusalKind::ListTooLong
+    );
+}
+
+/// A grid of `total` cells at least 16 points wide, four times as wide as
+/// high.
+fn tall_grid(total: u64) -> Value {
+    json!({ "virtual_grid": {
+        "key": "cells", "min_cell_width": 16.0, "aspect": 4.0, "total": total,
+        "placeholder": { "text": { "text": "" } }
+    } })
+}
+
+#[test]
+fn a_grid_is_as_tall_as_its_cells_at_their_largest_in_one_column() {
+    // A cell is narrower than twice the minimum width in any pane, so
+    // each is at most 2 * 16 / 4 = 8 points high: 2^24 points hold
+    // 2 097 152 of them.
+    assert!(check(tall_grid(2_097_152)).is_ok());
+    assert_eq!(refused(tall_grid(2_097_153)).0, RefusalKind::ListTooLong);
+    assert_eq!(
+        refused(tall_grid(u64::from(u32::MAX))).0,
+        RefusalKind::ListTooLong
+    );
+}
+
+#[test]
+fn a_grid_with_sections_is_refused() {
+    let tree = json!({ "virtual_grid": {
+        "key": "cells", "min_cell_width": 40.0, "aspect": 1.0, "total": 10,
+        "section_height": 28.0, "sections": [{ "title": "Smileys", "first": 0 }],
+        "placeholder": { "text": { "text": "" } }
+    } });
+    let (kind, detail) = refused(tree);
+    assert_eq!(kind, RefusalKind::BadValue);
+    assert!(detail.starts_with("/cells: sections:"), "{detail}");
+}
+
 // =========================================================
 // Display-only roots
 // =========================================================

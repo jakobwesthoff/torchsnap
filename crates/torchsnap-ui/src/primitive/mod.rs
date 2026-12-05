@@ -42,8 +42,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, Bounds, ElementId, FocusHandle, IntoElement, ParentElement, Pixels, Point,
-    RenderImage, RenderOnce, SharedString, Styled, Window, div,
+    AnyElement, App, Bounds, ElementId, Entity, FocusHandle, IntoElement, ParentElement, Pixels,
+    Point, RenderImage, RenderOnce, ScrollHandle, SharedString, Styled, Window, div,
 };
 use torchsnap_markdown::Document;
 use torchsnap_ui_kit::primitives::*;
@@ -85,8 +85,20 @@ pub trait TreeOwner<A> {
 
     /// The index of the selected row or cell of the list or grid at
     /// `path`, in the whole collection. The collection draws that item
-    /// selected and scrolls it into view whenever it changes.
+    /// selected, and scrolls it into view in its first frame and whenever
+    /// [`TreeOwner::reveal`] changes.
     fn selected_index(&self, path: &str) -> Option<u32>;
+
+    /// The reveal generation of the list, grid or tabgroup at `stop_path`:
+    /// a number that changes each time the selection in it moved by key,
+    /// such as an arrow, a page key, a `select` effect or a new query. The
+    /// stop scrolls its selection into view when the number changes, and
+    /// leaves the scroll offset alone when the selection moved otherwise,
+    /// such as under the pointer. An owner whose selections never move by
+    /// key keeps the default.
+    fn reveal(&self, _stop_path: &str) -> u64 {
+        0
+    }
 
     /// The picture of the image at `path`. The owner learns the box each
     /// image is drawn in from [`report::FrameReport::images`], so it can
@@ -300,7 +312,21 @@ pub struct Context {
     /// Whether a stop of the tree takes a focus handle, false in a tree
     /// drawn with [`TreeElement::no_stops`].
     stops: bool,
+    /// The scroll handle of the nearest scrolling `div` above the node,
+    /// which a tabgroup's selected member scrolls into view.
+    scroller: Option<ScrollHandle>,
+    /// Set inside a tabgroup: when its selection is to scroll into view.
+    reveal: Option<Reveal>,
     report: Option<FrameReport>,
+}
+
+/// A tabgroup's reveal generation ([`TreeOwner::reveal`]) and the one its
+/// selected member last scrolled into view on. They differ once the
+/// selection moved by key, until the member is in view.
+#[derive(Debug, Clone)]
+struct Reveal {
+    generation: u64,
+    shown: Entity<u64>,
 }
 
 impl Context {
@@ -316,6 +342,8 @@ impl Context {
             fills_cell: false,
             stop_focus: None,
             stops,
+            scroller: None,
+            reveal: None,
             report,
         }
     }

@@ -110,6 +110,11 @@ fn scroll_container<A: Clone + 'static>(
             None => content,
         }
     });
-    view.children(children(&props.children, context, owner, window, cx))
+    // A tabgroup's member below scrolls itself into this area.
+    let inner = Context {
+        scroller: Some(handle),
+        ..context.clone()
+    };
+    view.children(children(&props.children, &inner, owner, window, cx))
         .into_any_element()
 }

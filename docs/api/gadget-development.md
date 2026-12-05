@@ -1243,9 +1243,9 @@ an `Arc<[_]>` and builds the cells of the range. `ui::grid` and
 `ui::grid(key, label, min_cell_width, aspect, cells, sections)` is a
 virtual grid. The host takes as many columns as cells of
 `min_cell_width` points fit, shares the width evenly between them and
-makes each cell `aspect` times as wide as high. A section starts a new
-line of cells. A cell is any tree; an actionable makes it an entry to
-pick:
+makes each cell `aspect` times as wide as high. A grid has no sections:
+the host refuses one with `sections`, so pass `Vec::new()`. A cell is
+any tree; an actionable makes it an entry to pick:
 
 ```rust
 fn emoji_grid(matches: &[Emoji]) -> ui::Primitive<Msg> {

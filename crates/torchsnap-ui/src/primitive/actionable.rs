@@ -8,13 +8,15 @@
 //! report for the neighbour search. Outside a tabgroup and the rows and
 //! cells of a list or grid, whose stops hold it, it is a tab stop of its
 //! own unless it is disabled. Its child is a leaf, which holds no stop.
-//! The pointer moving over it goes to the owner.
+//! The pointer moving over it goes to the owner. The selected member of a
+//! tabgroup scrolls itself into the nearest scroll area on a new reveal
+//! generation of the group.
 
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, InteractiveElement, IntoElement, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, Window, div,
+    AnyElement, App, Bounds, InteractiveElement, IntoElement, ParentElement, Pixels, ScrollHandle,
+    SharedString, StatefulInteractiveElement, Styled, Window, div, point, px,
 };
 use torchsnap_ui_kit::primitives::ActionableProps;
 use torchsnap_ui_kit::{Primitive, Slot};
@@ -48,14 +50,33 @@ pub(super) fn render<A: Clone + 'static>(
     if context.fills_cell {
         element = element.size_full();
     }
-    // The neighbour search goes by what the actionable shows, its one
-    // child: the element around it is a block that stretches across its
-    // parent, wider than a narrow child.
-    if let Some(report) = context.report.clone() {
+    // The neighbour search and the reveal go by what the actionable
+    // shows, its one child: the element around it is a block that
+    // stretches across its parent, wider than a narrow child.
+    let report = context.report.clone();
+    let reveal = context
+        .reveal
+        .clone()
+        .filter(|reveal| state.selected && *reveal.shown.read(cx) != reveal.generation)
+        .zip(context.scroller.clone());
+    if report.is_some() || reveal.is_some() {
         let path = context.path.clone();
-        element = element.on_children_prepainted(move |bounds, _, _| {
-            if let Some(bounds) = bounds.first() {
+        element = element.on_children_prepainted(move |bounds, window, cx| {
+            let Some(bounds) = bounds.first() else {
+                return;
+            };
+            if let Some(report) = &report {
                 report.laid_out(path.clone(), *bounds);
+            }
+            // The area's offset of this frame is set, so the new one
+            // takes effect in the next frame.
+            if let Some((reveal, scroller)) = &reveal {
+                reveal
+                    .shown
+                    .update(cx, |shown, _| *shown = reveal.generation);
+                if scroll_into_view(scroller, *bounds) {
+                    window.request_animation_frame();
+                }
             }
         });
     }
@@ -87,4 +108,49 @@ pub(super) fn render<A: Clone + 'static>(
             .on_click(move |_, window, cx| owner.run(&path, Slot::Primary, &primary, window, cx));
     }
     element.into_any_element()
+}
+
+/// Scrolls the area of `handle` so `bounds`, in window coordinates as this
+/// frame laid them out, lie in its viewport, by the least distance on each
+/// axis: a box larger than the viewport comes in at its start. Returns
+/// whether the offset changed.
+fn scroll_into_view(handle: &ScrollHandle, bounds: Bounds<Pixels>) -> bool {
+    let viewport = handle.bounds();
+    let (offset, max) = (handle.offset(), handle.max_offset());
+    // The content stands `offset` from its place, an offset that grows
+    // negative as the area scrolls towards the end.
+    let along =
+        |offset: Pixels, start: Pixels, end: Pixels, from: Pixels, to: Pixels, max: Pixels| {
+            let shift = if start < from {
+                from - start
+            } else if end > to {
+                -(end - to).min(start - from)
+            } else {
+                px(0.0)
+            };
+            (offset + shift).clamp(-max, px(0.0))
+        };
+    let to = point(
+        along(
+            offset.x,
+            bounds.left(),
+            bounds.right(),
+            viewport.left(),
+            viewport.right(),
+            max.x,
+        ),
+        along(
+            offset.y,
+            bounds.top(),
+            bounds.bottom(),
+            viewport.top(),
+            viewport.bottom(),
+            max.y,
+        ),
+    );
+    if to == offset {
+        return false;
+    }
+    handle.set_offset(to);
+    true
 }

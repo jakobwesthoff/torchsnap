@@ -544,3 +544,76 @@ fn a_selection_behind_an_overlay_follows_its_key_into_a_new_tree() {
     );
     assert_eq!(key_of_current(&keyboard, 0).as_deref(), Some("c"));
 }
+
+// ---- reveals (O1, O10, O15) -------------------------------------------------
+
+#[test]
+fn a_move_by_key_reveals_the_selection_and_the_pointer_does_not() {
+    let tree = div(
+        Some("root"),
+        vec![
+            tabgroup("tools", &["a", "b"]),
+            list("rows", 10, 0, &["r0", "r1", "r2"]),
+        ],
+    );
+    let mut keyboard = settled(&tree);
+    let report = row_report(&["view/root/tools/#0/a", "view/root/tools/#0/b"]);
+    let reveal_of = |keyboard: &Keyboard, path: &str| keyboard.reveals().get(path).copied();
+    let (rows, tools) = ("view/root/rows", "view/root/tools");
+    let start = (reveal_of(&keyboard, rows), reveal_of(&keyboard, tools));
+    assert!(
+        start.0.is_some() && start.1.is_some(),
+        "every stop has a generation: {start:?}"
+    );
+
+    assert!(keyboard.select_path("view/root/rows/r2"));
+    assert!(keyboard.select_path("view/root/tools/#0/b"));
+    assert_eq!(
+        (reveal_of(&keyboard, rows), reveal_of(&keyboard, tools)),
+        start,
+        "the pointer reveals nothing"
+    );
+
+    let mut last = start.0;
+    let mut revealed = |keyboard: &Keyboard, what: &str| {
+        let now = reveal_of(keyboard, rows);
+        assert_ne!(now, last, "{what} reveals the row");
+        last = now;
+    };
+    assert!(keyboard.move_in(1, Arrow::Up, &report));
+    revealed(&keyboard, "a step");
+    assert!(keyboard.page(1, true, &report));
+    revealed(&keyboard, "a page");
+    assert!(keyboard.select_key("r1"));
+    revealed(&keyboard, "a select");
+    assert!(keyboard.restore("root/rows", "r0"));
+    revealed(&keyboard, "a restore");
+    keyboard.settle(&tree, &parsed, true);
+    revealed(&keyboard, "a reset");
+    // The rows the tree holds moved down by one, so the key finds r0 at
+    // index 1.
+    let moved = div(
+        Some("root"),
+        vec![
+            tabgroup("tools", &["a", "b"]),
+            list("rows", 10, 0, &["new", "r0", "r1", "r2"]),
+        ],
+    );
+    keyboard.settle(&moved, &parsed, false);
+    revealed(&keyboard, "a settle that moved the row by its key");
+
+    keyboard.settle(&moved, &parsed, false);
+    assert_eq!(
+        reveal_of(&keyboard, rows),
+        last,
+        "a settle that keeps the row reveals nothing"
+    );
+    let tools_before = reveal_of(&keyboard, tools);
+    assert!(keyboard.move_in(0, Arrow::Right, &report));
+    assert_ne!(
+        reveal_of(&keyboard, tools),
+        tools_before,
+        "a step in a group"
+    );
+    assert_eq!(reveal_of(&keyboard, rows), last, "the list's stays");
+}

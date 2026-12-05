@@ -19,6 +19,13 @@
 //! the overlay's stops. The stops behind it stay known, hidden: they keep
 //! their selections through the trees the overlay shows in, so the view is
 //! where it was once the overlay goes.
+//!
+//! Every tabgroup, list and grid has a reveal generation, which the
+//! renderer scrolls the selection into view on (`TreeOwner::reveal`). It
+//! changes when the selection moves by key: an arrow or page key, a
+//! `select` effect, a restored item, a reset, and a new tree whose rows
+//! moved the selected key to another place. The pointer selects without
+//! changing it, so pointing at a row the edge cuts scrolls nothing.
 
 use std::collections::{HashMap, HashSet};
 
@@ -104,6 +111,12 @@ pub struct Keyboard {
     /// The key of each member of the stops on screen, by path.
     keys: HashMap<SharedString, String>,
     collections: HashMap<SharedString, Collection>,
+    /// The reveal generation of every group and collection, by the stop's
+    /// key path.
+    reveals: HashMap<String, u64>,
+    /// The last generation handed out; each reveal takes the next, so a
+    /// generation never comes back.
+    last_reveal: u64,
 }
 
 impl Keyboard {
@@ -118,6 +131,8 @@ impl Keyboard {
             rows: HashMap::new(),
             keys: HashMap::new(),
             collections: HashMap::new(),
+            reveals: HashMap::new(),
+            last_reveal: 0,
         }
     }
 
@@ -125,7 +140,8 @@ impl Keyboard {
     /// the member selected before, by key, else at its old place. A stop
     /// new to the keyboard, and with `reset` every stop, as after a query
     /// changed what the view lists, starts on its first member instead, or
-    /// on the tabgroup's `initial` one.
+    /// on the tabgroup's `initial` one. A new stop, a reset and a selected
+    /// key found at another place reveal the selection.
     pub fn settle<A>(&mut self, tree: &Primitive<A>, documents: Documents<'_>, reset: bool) {
         let walked = Stops::of(tree, &self.root);
         self.stops = stops::tab_stops_of(walked.reachable(), documents);
@@ -155,6 +171,8 @@ impl Keyboard {
         }
         let mut groups = HashMap::new();
         let mut rows = HashMap::new();
+        let mut revealed = Vec::new();
+        let mut kept = HashMap::new();
         for stop in &self.stops {
             match stop {
                 TabStop::Group {
@@ -165,14 +183,34 @@ impl Keyboard {
                 } => {
                     let key_path = stops::key_path_of(path, &self.root);
                     let before = (!reset).then(|| self.groups.get(&key_path)).flatten();
-                    if let Some(member) = self.settle_group(members, before, initial.as_deref()) {
+                    let member = self.settle_group(members, before, initial.as_deref());
+                    let moved = before.zip(member.as_ref()).is_some_and(|(before, member)| {
+                        before.key == member.key && before.position != member.position
+                    });
+                    self.keep_or_reveal(
+                        key_path.clone(),
+                        before.is_some() && !moved,
+                        &mut kept,
+                        &mut revealed,
+                    );
+                    if let Some(member) = member {
                         groups.insert(key_path, member);
                     }
                 }
                 TabStop::Collection { path, .. } => {
                     let key_path = stops::key_path_of(path, &self.root);
                     let before = (!reset).then(|| self.rows.get(&key_path)).flatten();
-                    if let Some(row) = self.settle_rows(path, before) {
+                    let row = self.settle_rows(path, before);
+                    let moved = before.zip(row.as_ref()).is_some_and(|(before, row)| {
+                        before.key.is_some() && before.key == row.key && before.index != row.index
+                    });
+                    self.keep_or_reveal(
+                        key_path.clone(),
+                        before.is_some() && !moved,
+                        &mut kept,
+                        &mut revealed,
+                    );
+                    if let Some(row) = row {
                         rows.insert(key_path, row);
                     }
                 }
@@ -181,6 +219,33 @@ impl Keyboard {
         }
         self.groups = groups;
         self.rows = rows;
+        self.reveals = kept;
+        for key_path in revealed {
+            self.reveal(key_path);
+        }
+    }
+
+    /// Keeps the generation of the stop at `key_path` in `kept` when
+    /// `keep` and it has one, and else lists it in `revealed`.
+    fn keep_or_reveal(
+        &self,
+        key_path: String,
+        keep: bool,
+        kept: &mut HashMap<String, u64>,
+        revealed: &mut Vec<String>,
+    ) {
+        match self.reveals.get(&key_path).filter(|_| keep) {
+            Some(&generation) => {
+                kept.insert(key_path, generation);
+            }
+            None => revealed.push(key_path),
+        }
+    }
+
+    /// Gives the stop at `key_path` the next reveal generation.
+    fn reveal(&mut self, key_path: impl Into<String>) {
+        self.last_reveal += 1;
+        self.reveals.insert(key_path.into(), self.last_reveal);
     }
 
     fn settle_group(
@@ -320,6 +385,21 @@ impl Keyboard {
             .collect()
     }
 
+    /// The reveal generation of every tabgroup, list and grid, the hidden
+    /// ones too, by the stop's path: see [`super::TreeOwner::reveal`].
+    pub fn reveals(&self) -> HashMap<SharedString, u64> {
+        self.stops
+            .iter()
+            .filter_map(|stop| match stop {
+                TabStop::Group { path, .. } | TabStop::Collection { path, .. } => {
+                    let generation = self.reveals.get(&stops::key_path_of(path, &self.root))?;
+                    Some((path.clone(), *generation))
+                }
+                TabStop::Scroller { .. } | TabStop::Link { .. } => None,
+            })
+            .collect()
+    }
+
     /// The arrows stop `stop` takes, by the last frame's layout.
     pub fn takes(&self, stop: usize, report: &FrameReport) -> Arrows {
         match self.stops.get(stop) {
@@ -351,7 +431,7 @@ impl Keyboard {
                 let Some(to) = neighbour(&bounds, from, arrow) else {
                     return false;
                 };
-                self.select_member(&key_path, &members, to)
+                self.select_member_by_key(&key_path, &members, to)
             }
             Some(TabStop::Collection { path, .. }) => {
                 let columns = report.collection(&path).map_or(1, |frame| frame.columns);
@@ -376,7 +456,7 @@ impl Keyboard {
                 } else {
                     0
                 };
-                self.select_member(&key_path, &members, to)
+                self.select_member_by_key(&key_path, &members, to)
             }
             Some(TabStop::Collection { path, .. }) => {
                 let frame = report.collection(&path);
@@ -410,6 +490,7 @@ impl Keyboard {
                     {
                         let key_path = stops::key_path_of(&path, &self.root);
                         self.select_member(&key_path, &members, to);
+                        self.reveal(key_path);
                         return true;
                     }
                 }
@@ -421,13 +502,15 @@ impl Keyboard {
                     else {
                         continue;
                     };
+                    let key_path = stops::key_path_of(&path, &self.root);
                     self.rows.insert(
-                        stops::key_path_of(&path, &self.root),
+                        key_path.clone(),
                         Row {
                             index,
                             key: Some(key.to_owned()),
                         },
                     );
+                    self.reveal(key_path);
                     return true;
                 }
                 TabStop::Scroller { .. } | TabStop::Link { .. } => {}
@@ -438,8 +521,9 @@ impl Keyboard {
 
     /// Selects the actionable at `path`: a group's member, or a row or
     /// cell of a list or grid, by the path the renderer names it by, such
-    /// as the one a click or the pointer reports. Returns whether it moved
-    /// the selection.
+    /// as the one a click or the pointer reports. It reveals nothing: the
+    /// pointer is on what it selects. Returns whether it moved the
+    /// selection.
     pub fn select_path(&mut self, path: &str) -> bool {
         for stop in self.stops().to_vec() {
             match stop {
@@ -514,6 +598,7 @@ impl Keyboard {
                     return false;
                 };
                 self.select_member(key_path, &members, to);
+                self.reveal(key_path);
                 true
             }
             TabStop::Collection { path, .. } => {
@@ -531,10 +616,25 @@ impl Keyboard {
                         key: Some(key.to_owned()),
                     },
                 );
+                self.reveal(key_path);
                 true
             }
             TabStop::Scroller { .. } | TabStop::Link { .. } => false,
         }
+    }
+
+    /// Selects member `to` as a key does, which reveals it when it moved.
+    fn select_member_by_key(
+        &mut self,
+        key_path: &str,
+        members: &[SharedString],
+        to: usize,
+    ) -> bool {
+        let moved = self.select_member(key_path, members, to);
+        if moved {
+            self.reveal(key_path);
+        }
+        moved
     }
 
     fn select_member(&mut self, key_path: &str, members: &[SharedString], to: usize) -> bool {
@@ -551,6 +651,8 @@ impl Keyboard {
         moved
     }
 
+    /// Moves the row of the collection at `path` to where `step` takes it
+    /// from its index in the `total`, as a key does, which reveals it.
     fn step_rows(&mut self, path: &SharedString, step: impl Fn(u32, u32) -> Option<u32>) -> bool {
         let key_path = stops::key_path_of(path, &self.root);
         let Some(collection) = self.collections.get(path) else {
@@ -563,7 +665,8 @@ impl Keyboard {
             return false;
         };
         let key = collection.key_at(to).map(str::to_owned);
-        self.rows.insert(key_path, Row { index: to, key });
+        self.rows.insert(key_path.clone(), Row { index: to, key });
+        self.reveal(key_path);
         true
     }
 }
