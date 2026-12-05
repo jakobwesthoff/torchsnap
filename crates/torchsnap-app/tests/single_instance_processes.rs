@@ -3,8 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Two real processes on a temporary profile: the second start forwards
-//! its arguments and exits 0, and a start without paths makes the first
-//! show the launcher.
+//! its arguments and exits 0, a start without paths makes the first show
+//! the launcher, and a start with an archive puts a request into the
+//! first one's install queue.
 //!
 //! The processes are this test binary run again with `TORCHSNAP_SI_ROLE`
 //! set, which selects a helper test below. Without the variable the
@@ -25,7 +26,12 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use torchsnap_app::adapters::install::CoreInstall;
+use torchsnap_app::bridge::open_intake;
+use torchsnap_app::install::attach_intake_to;
+use torchsnap_app::ports::install::InstallPort;
 use torchsnap_app::single_instance::{self, LaunchAction};
+use torchsnap_core::gadget_install::RegisteredGadgets;
 use torchsnap_platform::PlatformSinks;
 
 const ROLE: &str = "TORCHSNAP_SI_ROLE";
@@ -51,6 +57,53 @@ fn helper_primary() {
     let _platform = torchsnap_platform::macos::platform(&sinks);
     println!("ready");
     std::thread::sleep(Duration::from_secs(20));
+}
+
+/// The helper that plays the app with its install queue: the forwarded
+/// launches go through the open intake into a real queue, and the helper
+/// prints the source path of every request that reaches it.
+#[test]
+fn helper_queue_primary() {
+    if std::env::var(ROLE).as_deref() != Ok("queue_primary") {
+        return;
+    }
+    assert_eq!(single_instance::guard(), None, "the first start is primary");
+    let profile = PathBuf::from(
+        std::env::var("TORCHSNAP_PROFILE_DIR").expect("the parent names the profile"),
+    );
+    let install = Arc::new(CoreInstall::start(
+        &profile.join("data"),
+        &profile.join("cache"),
+        RegisteredGadgets::from_entries([]),
+        None,
+        Arc::new(|| Ok(())),
+    ));
+    attach_intake_to(
+        open_intake::intake(),
+        install.clone(),
+        Vec::new(),
+        PathBuf::from("/"),
+    );
+    let sinks = PlatformSinks {
+        on_launch: Arc::new(|launch| {
+            if let LaunchAction::Open(paths) = single_instance::route(&launch) {
+                open_intake::intake().push(paths);
+            }
+        }),
+        ..PlatformSinks::discard()
+    };
+    let _platform = torchsnap_platform::macos::platform(&sinks);
+    println!("ready");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut printed = 0;
+    while Instant::now() < deadline {
+        let queue = install.queue();
+        for request in queue.iter().skip(printed) {
+            println!("queued: {}", request.source_path);
+        }
+        printed = queue.len().max(printed);
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 /// The helper that plays a later start of the app: runs the guard with the
@@ -138,6 +191,30 @@ fn a_second_start_forwards_to_the_first_and_exits_zero() {
     primary.wait().expect("the primary is reaped");
 }
 
+#[test]
+fn a_second_start_with_an_archive_puts_a_request_into_the_first_ones_queue() {
+    let profile = Profile::new();
+    let archive = profile.0.join("weather.torchsnap");
+    std::fs::write(&archive, b"not a real archive").expect("the file is written");
+    let mut primary = helper("queue_primary", &profile.0, "")
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("the primary starts");
+    let mut output = BufReader::new(primary.stdout.take().expect("stdout is piped"));
+    next_line_with(&mut output, "ready");
+
+    let second = helper("secondary", &profile.0, &archive.display().to_string())
+        .output()
+        .expect("the secondary runs");
+    assert_eq!(second.status.code(), Some(0));
+
+    let queued = next_line_with(&mut output, "queued:");
+    assert!(queued.ends_with("weather.torchsnap"), "{queued}");
+
+    primary.kill().expect("the primary ends");
+    primary.wait().expect("the primary is reaped");
+}
+
 /// A profile directory for this test, and the short endpoint directory
 /// the processes derive from it, both removed on drop. The path is
 /// longer than a socket may be, as a real temporary profile is.
@@ -145,7 +222,12 @@ struct Profile(PathBuf);
 
 impl Profile {
     fn new() -> Self {
-        let dir = std::env::temp_dir().join(format!("torchsnap-si-test-{}", std::process::id()));
+        // Tests of this file run side by side, each with its own profile
+        // and so its own endpoint.
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let number = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let dir =
+            std::env::temp_dir().join(format!("torchsnap-si-test-{}-{number}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("the temp dir is writable");
         Self(dir)
     }

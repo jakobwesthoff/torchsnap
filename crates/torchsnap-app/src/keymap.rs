@@ -40,6 +40,9 @@ pub fn all_bindings() -> Vec<KeyBinding> {
     bindings.extend(windows::settings::bindings());
     bindings.extend(windows::welcome::bindings());
     bindings.extend(windows::update::bindings());
+    // Escape closes a modal wherever one opens, such as the install
+    // review of the settings window.
+    bindings.extend(torchsnap_ui::overlay::modal::bindings());
     bindings
 }
 

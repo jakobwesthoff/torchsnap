@@ -5,6 +5,7 @@
 //! `FakeInstall`: a scripted `InstallPort` that records its calls.
 
 use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use futures::StreamExt as _;
@@ -24,7 +25,8 @@ use crate::ports::install::{InstallChange, InstallPort};
 struct State {
     queue: Vec<InstallRequestView>,
     pending: HashMap<String, PendingGadget>,
-    /// What the next call of an operation (`uninstall`, `undo`) answers
+    /// What the next call of an operation (`uninstall`, `undo`, `confirm`,
+    /// `dismiss`, `restart`) answers
     /// with, once.
     failures: BTreeMap<&'static str, PortError>,
     calls: Vec<String>,
@@ -114,7 +116,8 @@ impl FakeInstall {
         self.announce(InstallChange::Pending(pending));
     }
 
-    /// Makes the next `operation` (`"uninstall"` or `"undo"`) fail.
+    /// Makes the next `operation` (`"uninstall"`, `"undo"`, `"confirm"`,
+    /// `"dismiss"` or `"restart"`) fail.
     pub fn script_failure(&self, operation: &'static str, error: PortError) {
         self.lock().failures.insert(operation, error);
     }
@@ -171,5 +174,27 @@ impl InstallPort for FakeInstall {
 
     fn undo(&self, id: &str) -> Result<(), PortError> {
         self.operation("undo", id)
+    }
+
+    fn submit(&self, paths: &[PathBuf], origin: InstallOrigin) {
+        let shown: Vec<String> = paths
+            .iter()
+            .map(|path| path.display().to_string())
+            .collect();
+        self.lock()
+            .calls
+            .push(format!("submit {origin:?} {}", shown.join(" ")));
+    }
+
+    fn confirm(&self, id: &str) -> Result<(), PortError> {
+        self.operation("confirm", id)
+    }
+
+    fn dismiss(&self, id: &str) -> Result<(), PortError> {
+        self.operation("dismiss", id)
+    }
+
+    fn restart_to_apply(&self) -> Result<(), PortError> {
+        self.operation("restart", "")
     }
 }
