@@ -8,6 +8,8 @@ Accepted
 
 Amended by [73. Build the UI in GPUI and split the host into four crates without Tauri](0073-build-the-ui-in-gpui-and-split-the-host-into-four-crates-without-tauri.md)
 
+Amended by [83. Drive the GPUI app over the control channel in an isolated test instance](0083-drive-the-gpui-app-over-the-control-channel-in-an-isolated-test-instance.md)
+
 ## Context
 
 The control API answers from the backend: `status` reports what the

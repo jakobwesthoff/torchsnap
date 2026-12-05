@@ -6,6 +6,8 @@ Date: 2026-11-15
 
 Accepted
 
+Amends [69. Ask the launcher frontend for its state through the control channel](0069-ask-the-launcher-frontend-for-its-state-through-the-control-channel.md)
+
 ## Context
 
 The benches and the integration tests of the GPUI build need to start the
