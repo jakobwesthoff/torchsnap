@@ -381,3 +381,31 @@ fn text_on_the_other_fills_keeps_its_measured_misses() {
     expected.sort();
     assert_eq!(misses, expected);
 }
+
+// =========================================================
+// Control tracks
+// =========================================================
+
+/// The track of a control is a quiet shape against the surface: below the
+/// 3:1 of WCAG non-text contrast on purpose, as the thumb and the filled
+/// part carry the state. The ratios pin the decision for the slider
+/// (asqr round 144) so a palette change moves them visibly.
+#[test]
+fn the_track_stands_off_the_surface_by_its_pinned_ratio() {
+    for (theme, colors, pinned) in [
+        ("light", Colors::light(), 1.87),
+        ("dark", Colors::dark(), 2.80),
+    ] {
+        let measured = ratio(colors.track, colors.surface);
+        assert!(
+            (measured - pinned).abs() < 0.006,
+            "{theme} track on surface was pinned at {pinned}, measured {measured:.3}"
+        );
+    }
+}
+
+#[test]
+fn the_track_is_neutral_step_eight_in_both_appearances() {
+    assert_eq!(Colors::light().track, NEUTRAL.step(8, false));
+    assert_eq!(Colors::dark().track, NEUTRAL.step(8, true));
+}

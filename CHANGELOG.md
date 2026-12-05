@@ -606,6 +606,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The unfilled part of a slider track is darker (contrast against the
+  window 1.9:1 in the light theme, 2.8:1 in the dark one) and the thumb has
+  the edge of a text field, so a slider at its minimum no longer reads as a
+  lone circle in the light theme.
+
 - The console's filter field looks like the source select beside it: the
   same height, border and focus ring, and it fills the rest of its row up
   to the counter. Text and number fields on a settings page are 24 points

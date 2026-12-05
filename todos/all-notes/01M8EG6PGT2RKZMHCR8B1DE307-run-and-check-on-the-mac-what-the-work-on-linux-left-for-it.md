@@ -77,7 +77,8 @@ What remains:
   the new `components-list-with-detail-wide-*`, `components-card-*`, every
   `badge-*`, `button-*`, `filter-pill-*`, `key-cap-default-*`, `tooltip-short-*`,
   `settings-general-footer-*`, `launcher-mascot-info-*` and the new
-  `launcher-last-row-without-footer-*`. Check on the Mac that the key caps' symbols now come
+  `launcher-last-row-without-footer-*`; from 2026-12-02 every `slider-*` and
+  `shared-states-disabled-*` (slider track step 8). Check on the Mac that the key caps' symbols now come
   from Inter, as on Linux.
 - One update from a folder the user may not write (ADR 0111), which must
   show the download offer instead of the swap. Jakob skipped it on

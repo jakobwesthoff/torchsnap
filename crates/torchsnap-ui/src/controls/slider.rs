@@ -289,7 +289,7 @@ impl RenderOnce for Slider {
             .rounded_full()
             .bg(palette.on_accent)
             .border_1()
-            .border_color(palette.border)
+            .border_color(palette.border_input)
             .shadow_sm();
 
         let paint_state = state.clone();
@@ -355,7 +355,7 @@ impl RenderOnce for Slider {
                         .w_full()
                         .h(px(RAIL_HEIGHT))
                         .rounded_full()
-                        .bg(palette.surface_subtle)
+                        .bg(palette.track)
                         .child(
                             div()
                                 .h_full()

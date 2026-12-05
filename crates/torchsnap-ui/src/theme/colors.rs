@@ -17,7 +17,7 @@
 //!
 //! A role that the wire's `Color` also names (`text`, `hover`, `active`,
 //! `divider`) has the wire's name, and the error scale is `danger` as on
-//! the wire. `danger_text`, `border_input`, `row_hover`, `sidebar_selection`,
+//! the wire. `danger_text`, `border_input`, `track`, `row_hover`, `sidebar_selection`,
 //! `sidebar_hover` and `text_selection` are the host's own.
 //!
 //! The contrast tests in `colors_tests.rs` list which text, error and
@@ -52,6 +52,9 @@ pub struct Colors {
     pub border: Hsla,
     pub border_input: Hsla,
     pub divider: Hsla,
+    /// The unfilled part of a control's track, as in a slider: neutral 8, so
+    /// the track stands off the surface in both appearances.
+    pub track: Hsla,
 
     // Accent
     pub accent: Hsla,
@@ -132,6 +135,7 @@ impl Colors {
             border: neutral(6),
             border_input: neutral(7),
             divider: neutral(5),
+            track: neutral(8),
 
             accent: accent(9),
             accent_hover: accent(10),
