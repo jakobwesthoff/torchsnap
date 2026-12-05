@@ -460,6 +460,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its key, as the shortcut fields of System Settings do, instead of
   waiting for the key to be released. Holding the key down does not
   trigger the app's own binding for the combination just recorded.
+- Cmd+W closes the open Settings window and Cmd+M minimizes it. Both
+  keys did nothing there.
 
 ## [0.16.0] - 2026-11-06
 

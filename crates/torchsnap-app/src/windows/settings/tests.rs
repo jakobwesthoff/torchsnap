@@ -383,3 +383,22 @@ fn the_sidebar_asks_for_a_gadgets_image_icon(cx: &mut TestAppContext) {
         fake.calls()
     );
 }
+
+// =========================================================
+// The standard window keys
+// =========================================================
+
+#[gpui::test]
+fn cmd_w_typed_in_the_open_settings_window_closes_it(cx: &mut TestAppContext) {
+    app(cx, &[]);
+    cx.update(crate::keymap::init);
+    let (_, mut window) = open_at(cx, None);
+    assert!(cx.update(|cx| registry::is_open(WindowId::Settings, cx)));
+
+    // The keystroke goes through the keymap and the focused element, as a
+    // press on the keyboard does, not straight to the action.
+    window.simulate_keystrokes("cmd-w");
+    cx.run_until_parked();
+
+    assert!(!cx.update(|cx| registry::is_open(WindowId::Settings, cx)));
+}

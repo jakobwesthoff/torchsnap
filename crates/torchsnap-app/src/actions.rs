@@ -32,8 +32,11 @@ actions!(
 /// Registers the handler of every `app` action.
 pub fn init(cx: &mut App) {
     cx.on_action(|_: &Quit, cx| app_state::quit(cx));
-    cx.on_action(|_: &CloseWindow, cx| close_active_window(cx));
-    cx.on_action(|_: &Minimize, cx| minimize_active_window(cx));
+    // A key press runs these handlers while the window that received it is
+    // being updated, and the registry cannot read or close a window in that
+    // state. Running them after the dispatch finished lets it.
+    cx.on_action(|_: &CloseWindow, cx| cx.defer(close_active_window));
+    cx.on_action(|_: &Minimize, cx| cx.defer(minimize_active_window));
     cx.on_action(|_: &OpenSettings, cx| {
         // `open` logs a failure itself.
         torchsnap_core::best_effort::discard(
