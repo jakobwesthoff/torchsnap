@@ -4,7 +4,7 @@ Date: 2026-04-08
 
 ## Status
 
-Accepted
+Superseded by [78. Custom gadget views are out of scope until their UI is designed](0078-custom-gadget-views-are-out-of-scope-until-their-ui-is-designed.md)
 
 Amended by [42. Rename plugins to gadgets](0042-rename-plugins-to-gadgets.md)
 
