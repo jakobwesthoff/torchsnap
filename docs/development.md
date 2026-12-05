@@ -130,6 +130,12 @@ Other rules the test checks:
   `text_size(px(<number>))` and `rounded(px(<number>))` sites outside
   their tests (the ceiling in `tests/architecture/sizes.rs`, which may only go
   down). Sizes come from `Metrics` or a named constant.
+- The layout engine sizes everything drawn inside a window (ADR 0132). Five
+  source rules in `tests/architecture/geometry.rs` ban `fit_content`, a
+  `room` name, a sum of `*HEIGHT` constants, arithmetic in a size call
+  and a measured value written back into one. What stays is on the list
+  in that file, each entry with its reason; the list may only shrink. The
+  accepted numbers are the list window and the launcher window's size.
 - Only `src/shell/registry.rs` calls `.remove_window()`. Clippy's
   `disallowed-methods` in `crates/torchsnap-app/clippy.toml` enforces it,
   and the registry's call carries the `#[expect]`. The same list keeps

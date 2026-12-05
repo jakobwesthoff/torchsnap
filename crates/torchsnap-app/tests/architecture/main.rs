@@ -38,10 +38,11 @@
 //!
 //! One module per kind of rule: `workspace` walks the crates, `syntax`
 //! reads Rust, `dependencies`, `manifests`, `imports`, `modules`, `bans`,
-//! `product_words` and `sizes` hold the rules.
+//! `product_words`, `sizes` and `geometry` hold the rules.
 
 mod bans;
 mod dependencies;
+mod geometry;
 mod imports;
 mod manifests;
 mod modules;
