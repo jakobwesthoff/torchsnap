@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   be loaded: <reason>", in the GPUI build.
 - The control API's `snapshot` lists each result's `icon` and filled
   `actions` in the GPUI build.
+- The launcher footer hints are named for screen readers, such as
+  "Command C, Copy", and the footer is a status area, in the GPUI build.
 
 ### Changed
 

@@ -25,6 +25,13 @@ impl Modifier {
         }
     }
 
+    fn word(self) -> &'static str {
+        match self {
+            Modifier::Shift => "Shift",
+            Modifier::Command => "Command",
+        }
+    }
+
     /// The modifier's name in a GPUI keystroke.
     fn keystroke_name(self) -> &'static str {
         match self {
@@ -51,6 +58,24 @@ impl KeyCombo {
         let mut caps: Vec<&'static str> = modifiers.into_iter().map(Modifier::glyph).collect();
         caps.push(key_glyph(self.key));
         caps
+    }
+
+    /// The combination in words for a screen reader, since the glyphs are
+    /// drawn text it does not read: `Command Shift R`, `Return`.
+    pub fn spoken(&self) -> String {
+        let mut modifiers = self.modifiers.clone();
+        modifiers.sort();
+        modifiers.dedup();
+        let mut words: Vec<&str> = modifiers.into_iter().map(Modifier::word).collect();
+        words.push(match self.key {
+            "Enter" => "Return",
+            "Backspace" => "Delete",
+            "," => "Comma",
+            "c" => "C",
+            "r" => "R",
+            other => other,
+        });
+        words.join(" ")
     }
 
     /// The combination as a GPUI keystroke (`cmd-shift-r`), for key
@@ -315,5 +340,29 @@ mod tests {
             key: "Escape",
         };
         assert_eq!(escape.keystroke(), "escape");
+    }
+
+    #[test]
+    fn combinations_are_spelled_out_for_a_screen_reader() {
+        let spoken: Vec<String> = ALL_SLOTS
+            .iter()
+            .map(|slot| slot_key(*slot).spoken())
+            .collect();
+        assert_eq!(
+            spoken,
+            [
+                "Return",
+                "Command Return",
+                "Command C",
+                "Shift Command R",
+                "Command Delete",
+                "Command Comma"
+            ]
+        );
+        let escape = KeyCombo {
+            modifiers: Vec::new(),
+            key: "Escape",
+        };
+        assert_eq!(escape.spoken(), "Escape");
     }
 }

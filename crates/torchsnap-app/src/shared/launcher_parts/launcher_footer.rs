@@ -6,7 +6,7 @@
 //! entry's key hints, or one error line in their place while an action
 //! has failed (ADR 0062). Both forms have the same height.
 
-use gpui::{App, Div, SharedString, Window, div, prelude::*, px, svg};
+use gpui::{App, Div, ElementId, SharedString, Stateful, Window, div, prelude::*, px, svg};
 
 use super::KeyBindingPill;
 use crate::shared::launcher_parts::slots::{FooterState, Hint};
@@ -48,16 +48,17 @@ impl RenderOnce for LauncherFooter {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
         match self.content {
-            FooterContent::Hints(state) => hints_footer(state, &palette),
-            FooterContent::Error(message) => error_footer(message, &palette),
+            FooterContent::Hints(state) => hints_footer(state, &palette).into_any_element(),
+            FooterContent::Error(message) => error_footer(message, &palette).into_any_element(),
         }
     }
 }
 
 /// `border-t px-5 py-2.5`: primary hint left, the other hints right.
-fn hints_footer(state: FooterState, palette: &Palette) -> Div {
+fn hints_footer(state: FooterState, palette: &Palette) -> Stateful<Div> {
     let has_primary = state.primary.is_some();
-    div()
+    hints_accessible(&state)
+        .apply(div().id("launcher-footer"))
         .flex()
         .items_center()
         .justify_between()
@@ -65,22 +66,29 @@ fn hints_footer(state: FooterState, palette: &Palette) -> Div {
         .border_color(palette.border)
         .px(px(20.))
         .py(px(10.))
-        .children(state.primary.map(|primary| hint(primary, palette)))
+        .children(
+            state
+                .primary
+                .map(|primary| hint("footer-hint-primary".into(), primary, palette)),
+        )
         // An empty left item keeps the hints on the right when there is
         // no primary hint.
         .when(!has_primary, |footer| footer.child(div()))
         .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(16.))
-                .children(state.hints.into_iter().map(|item| hint(item, palette))),
+            div().flex().items_center().gap(px(16.)).children(
+                state
+                    .hints
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, item)| hint(("footer-hint", index).into(), item, palette)),
+            ),
         )
 }
 
 /// `inline-flex items-center gap-1.5 text-xs text-text-muted`.
-fn hint(hint: Hint, palette: &Palette) -> Div {
-    div()
+fn hint(id: ElementId, hint: Hint, palette: &Palette) -> impl IntoElement {
+    hint_accessible(&hint)
+        .apply(div().id(id))
         .flex()
         .items_center()
         .gap(px(6.))
@@ -89,6 +97,28 @@ fn hint(hint: Hint, palette: &Palette) -> Div {
         .text_color(palette.text_muted)
         .child(KeyBindingPill::new(&hint.combo))
         .child(SharedString::from(hint.label))
+}
+
+/// The key caps and the label are drawn text no reader sees, so the
+/// group spells out both: "Return, Open".
+fn hint_accessible(hint: &Hint) -> Accessible {
+    Accessible::labelled(
+        Role::Group,
+        format!("{}, {}", hint.combo.spoken(), hint.label),
+    )
+}
+
+/// The whole footer as a status, so the hints of a newly selected entry
+/// are announced when the selection moves.
+fn hints_accessible(state: &FooterState) -> Accessible {
+    let label = state
+        .primary
+        .iter()
+        .chain(&state.hints)
+        .map(|hint| hint_accessible(hint).label.unwrap_or_default())
+        .collect::<Vec<_>>()
+        .join(". ");
+    Accessible::labelled(Role::Status, label)
 }
 
 /// The line is cut to one row, so the label carries the whole message
@@ -175,6 +205,37 @@ mod tests {
             .advance_clock(std::time::Duration::from_secs(2));
         cx.run_until_parked();
         assert!(cx.debug_bounds("tooltip").is_some(), "no tooltip on hover");
+    }
+
+    fn hint_of(slot: ActionSlot, label: &str) -> Hint {
+        Hint {
+            combo: crate::shared::launcher_parts::slots::slot_key(slot),
+            label: label.to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_hint_is_a_group_that_names_its_key_and_its_action() {
+        assert_eq!(
+            hint_accessible(&hint_of(ActionSlot::Primary, "Open")),
+            Accessible::labelled(Role::Group, "Return, Open")
+        );
+        assert_eq!(
+            hint_accessible(&hint_of(ActionSlot::Copy, "Copy")),
+            Accessible::labelled(Role::Group, "Command C, Copy")
+        );
+    }
+
+    #[test]
+    fn the_hints_footer_is_a_status_that_lists_every_hint() {
+        let state = FooterState {
+            primary: Some(hint_of(ActionSlot::Primary, "Open")),
+            hints: vec![hint_of(ActionSlot::Copy, "Copy")],
+        };
+        assert_eq!(
+            hints_accessible(&state),
+            Accessible::labelled(Role::Status, "Return, Open. Command C, Copy")
+        );
     }
 
     #[test]
