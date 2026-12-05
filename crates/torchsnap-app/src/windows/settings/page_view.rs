@@ -30,6 +30,7 @@ use torchsnap_ui::controls::{
     SelectOption, Slider, Switch,
 };
 use torchsnap_ui::layout::row::Row;
+use torchsnap_ui::layout::row_note::RowNote;
 use torchsnap_ui::layout::section::Section;
 use torchsnap_ui::layout::stat_row::StatRow;
 use torchsnap_ui::text::text_field::{TextField, TextFieldEvent};
@@ -1057,17 +1058,7 @@ fn control(pos: Pos, element: impl IntoElement) -> impl IntoElement {
 /// A line of small text under a row: why a draft was refused, what an
 /// action or a load reported.
 fn note_under(selector: String, owner: SharedString, text: String, color: Hsla) -> AnyElement {
-    selected_as(
-        selector,
-        div()
-            .px(px(16.))
-            .pb(px(10.))
-            .text_size(px(12.))
-            .line_height(px(16.))
-            .text_color(color)
-            .child(a11y_text::text(&ElementId::from(owner), "text", text)),
-    )
-    .into_any_element()
+    selected_as(selector, RowNote::new(ElementId::from(owner), text, color)).into_any_element()
 }
 
 /// A choice: segments for a few options, a select for more.

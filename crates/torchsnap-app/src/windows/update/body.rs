@@ -13,7 +13,7 @@ use torchsnap_core::updates::state::{Available, Phase};
 use torchsnap_core::updates::{failure_detail, failure_sentence};
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::a11y_text;
-use torchsnap_ui::controls::{Button, ButtonVariant, CopyButton, ProgressBar};
+use torchsnap_ui::controls::{Button, ButtonVariant, CopyButton, ErrorDetails, ProgressBar};
 use torchsnap_ui::markdown::view::MarkdownView;
 use torchsnap_ui::scroll::scroll_view::ScrollView;
 use torchsnap_ui::theme;
@@ -128,44 +128,22 @@ pub fn content(window: &UpdateWindow, phase: &Phase, cx: &mut Context<UpdateWind
         Phase::Failed { error, .. } => area.child(failed_view(
             &failure_sentence(error),
             &failure_detail(error),
-            cx,
         )),
         Phase::Idle | Phase::UpToDate { .. } | Phase::Unsupported { .. } => area,
     }
     .into_any_element()
 }
 
-/// The failure interrupts a screen reader and carries the reason as its
-/// name, since the message is a string child it cannot see.
-pub(super) fn failure_accessible(message: &str) -> Accessible {
-    Accessible::labelled(Role::Alert, message.to_owned())
-}
-
 /// The reason of a failure and a button that copies the full detail, so
 /// a user can send it along.
-fn failed_view(message: &str, detail: &str, cx: &App) -> impl IntoElement {
-    let palette = theme::palette(cx);
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(8.))
-        .child(
-            failure_accessible(message)
-                .apply(div().id("update-failure"))
-                .debug_selector(|| "update-failure".into())
-                .p(px(12.))
-                .rounded(px(6.))
-                .bg(palette.surface_inset)
-                .text_size(px(13.))
-                .text_color(palette.text_secondary)
-                .child(SharedString::from(message.to_owned())),
-        )
-        .child(div().flex().child(CopyButton::new(
-            "update-copy-failure",
-            detail.to_owned(),
-            "Copy details",
-            "Copied",
-        )))
+fn failed_view(message: &str, detail: &str) -> impl IntoElement {
+    ErrorDetails::new(
+        "update-failure",
+        message.to_owned(),
+        detail.to_owned(),
+        "Copy details",
+        "Copied",
+    )
 }
 
 /// The heading above the notes of one release, below the window's title.

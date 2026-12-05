@@ -8,6 +8,7 @@
 pub mod banner;
 pub mod card;
 pub mod row;
+pub mod row_note;
 pub mod section;
 mod selectable;
 pub mod sidebar;

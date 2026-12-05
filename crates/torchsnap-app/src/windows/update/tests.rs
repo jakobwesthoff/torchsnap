@@ -620,14 +620,6 @@ fn a_link_in_the_notes_is_the_first_tab_stop_and_enter_opens_it(cx: &mut TestApp
 }
 
 #[test]
-fn a_failure_is_an_alert_that_carries_its_reason() {
-    assert_eq!(
-        body::failure_accessible("no network"),
-        Accessible::labelled(Role::Alert, "no network")
-    );
-}
-
-#[test]
 fn the_header_is_a_status_that_says_the_phase_and_its_explanation() {
     assert_eq!(
         body::header_accessible(&Phase::Checking),

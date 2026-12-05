@@ -13,6 +13,7 @@ use crate::icon::Icon;
 use crate::layout::banner::{Banner, BannerKind};
 use crate::layout::card::Card;
 use crate::layout::row::Row;
+use crate::layout::row_note::RowNote;
 use crate::layout::section::Section;
 use crate::layout::sidebar::{Sidebar, SidebarGroup, SidebarItem};
 use crate::layout::stat_row::StatRow;
@@ -24,6 +25,7 @@ pub const STORIES: &[Story] = &[
     Story::new("Banner", "notice with dismiss", banner_notice).sized(480.0, 96.0),
     Story::new("Card", "empty", card_empty).sized(360.0, 160.0),
     Story::new("Card", "with rows", card_rows).sized(360.0, 200.0),
+    Story::new("Row note", "refused value", row_note).sized(480.0, 80.0),
     Story::new("Section", "rows", section).sized(480.0, 200.0),
     Story::new("Row", "with description", row).sized(480.0, 120.0),
     Story::new("Row", "wrapping description", row_wrapping).sized(480.0, 140.0),
@@ -77,6 +79,16 @@ fn card_rows(_: &mut Window, cx: &mut App) -> AnyElement {
         .child(sample_text("Floating surface", cx).p(px(16.)))
         .child(sample_text("Rows stay inside the corners", cx).p(px(16.)))
         .into_any_element()
+}
+
+fn row_note(_: &mut Window, cx: &mut App) -> AnyElement {
+    let error = crate::theme::palette(cx).error;
+    RowNote::new(
+        "story-row-note",
+        "The shortcut is taken by another app.",
+        error,
+    )
+    .into_any_element()
 }
 
 fn section(_: &mut Window, _: &mut App) -> AnyElement {

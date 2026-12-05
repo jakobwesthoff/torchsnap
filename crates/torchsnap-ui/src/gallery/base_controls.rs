@@ -14,6 +14,7 @@ use crate::controls::button::{Button, ButtonSize, ButtonVariant};
 use crate::controls::checkbox::Checkbox;
 use crate::controls::confirm_button::ConfirmButton;
 use crate::controls::copy_button::CopyButton;
+use crate::controls::error_details::ErrorDetails;
 use crate::controls::filter_pill::FilterPill;
 use crate::controls::key_cap::KeyCap;
 use crate::controls::progress_bar::ProgressBar;
@@ -176,6 +177,17 @@ fn tag_filled(_: &mut Window, cx: &mut App) -> AnyElement {
     Tag::filled("gallery-tag-filled", "Broad access", warning).into_any_element()
 }
 
+fn error_details(_: &mut Window, _: &mut App) -> AnyElement {
+    ErrorDetails::new(
+        "story-error-details",
+        "The update could not be downloaded.",
+        "error: connection reset",
+        "Copy details",
+        "Copied",
+    )
+    .into_any_element()
+}
+
 fn filter_pill_off(_: &mut Window, _: &mut App) -> AnyElement {
     FilterPill::new("story-pill-off", "Errors", false)
         .count(12)
@@ -224,6 +236,7 @@ pub const STORIES: &[Story] = &[
     Story::new("Tag", "neutral", tag_neutral),
     Story::new("Tag", "accent", tag_accent),
     Story::new("Tag", "filled", tag_filled),
+    Story::new("Error details", "default", error_details).sized(360.0, 140.0),
     Story::new("Filter pill", "off", filter_pill_off),
     Story::new("Filter pill", "on", filter_pill_on),
     Story::new("Filter pill", "disabled", filter_pill_disabled),
