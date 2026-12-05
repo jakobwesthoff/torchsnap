@@ -41,4 +41,4 @@ Found by Fable in the review of 2026-11-29 (rendering).
 
 - Verdict: do. Effort: small.
 - Open from the todo, still unanswered by the code: whether `App::dispatch_action` reaches the app-level handlers with no window open. Check it first; if not, the tray calls the handler functions from the same list.
-- If 01M8MM648T removes Show in Dock, `dock::Command` goes and this shrinks.
+- Show in Dock stays (Jakob, asqr round 96, 2026-11-30), so `dock::Command` stays and this does not shrink.

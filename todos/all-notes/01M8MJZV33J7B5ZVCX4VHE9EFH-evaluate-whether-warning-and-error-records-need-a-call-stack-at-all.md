@@ -1,14 +1,15 @@
 ---
-title: "Stop attaching a call stack to every warning and error record"
-kind: refactor
+title: "Evaluate whether warning and error records need a call stack at all"
+kind: investigation
 component: backend
 status: needs-discussion
+horizon: someday
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, simplification, logging]
+tags: [gpui-rewrite, review-2026-11-29, simplification, logging]
 ---
-# Stop attaching a call stack to every warning and error record
+# Evaluate whether warning and error records need a call stack at all
 
-Every warn and error record captures the call stack of the code that logged it, for the dev console and for the log file. Because capturing and resolving stacks is slow and takes a process-wide lock, the capture is surrounded by five separate limits and a lazy resolution scheme. The errors themselves already say where they come from: the project's rule is a `.context()` before every `?`, so an error's chain names the steps. The stacks repeat that in a form that, in a release build, has function names and no source positions.
+Every warn and error record captures the call stack of the code that logged it, for the dev console and for the log file. Jakob decided on 2026-11-30 to keep the stacks for now and to evaluate in the future whether they are needed at all. Because capturing and resolving stacks is slow and takes a process-wide lock, the capture is surrounded by five separate limits and a lazy resolution scheme. The errors themselves already say where they come from: the project's rule is a `.context()` before every `?`, so an error's chain names the steps. The stacks repeat that in a form that, in a release build, has function names and no source positions.
 
 ## Finding
 
@@ -26,7 +27,7 @@ The case served: a warning or error whose message and error chain do not tell wh
 
 The cost is one of the larger pieces of the logging code: a capture on the logging thread (possibly the main thread) for each warn and error, five limits to keep that capture harmless (two per-second budgets, the resolving check, two per-window byte budgets), a writer thread that resolves symbols, and several hundred lines of tests for the interplay. The log file grows by up to 8 KiB per line, which is what made the file's separate byte budgets necessary.
 
-## Proposal
+## What dropping them would remove
 
 Records carry no stack. Remove `Stack`, `CaptureBudget`, `SecondWindow`, the lazy kind of `Detail`, `StackBudget`, the resolver of the writer thread and the capture rules in `log.rs`. A panic keeps its backtrace through the crash path (`crates/torchsnap-app/src/crash.rs`, `torchsnap_base::panics`), which is where a stack is the only information.
 
@@ -34,18 +35,21 @@ Middle way: keep stacks in the dev console only, for errors only. That keeps the
 
 What would be lost: for an error with a poor message, the function names of its call path. The fix for such an error is a better message.
 
-## Effort and risk
+## Effort if they go
 
 Medium, removal only. `torchsnap-console` (stack, detail, collector, log), the app's `log.rs` and `file_log.rs`, the console window's detail chips if no other detail remains, ADR 0087 (amendment), the tests named above. No behaviour a user of the launcher sees.
 
-## To assess
+## Open questions
 
 - Has a stack in the console or the log file helped find a bug so far? If so, which kind of record was it, and would the middle way have covered it?
 - What other details than the stack do records carry (the todo `Show the attached details of console records in the console` suggests some)? If none, the whole detail list goes with it.
 
+## Decisions
+
+- Jakob, asqr round 96, 2026-11-30: keep the call stacks on records for now; evaluate in the future whether they are needed at all.
+
+## Revisit when
+
+A session looks at the logging code again (the console's per-gadget bounds, the log file rotation), or someone has a record of whether a stack in the console or the log file ever helped find a bug. The questions above are then the agenda.
+
 Found by Fable in the review of 2026-11-29 (simplification).
-
-## Lead's pre-assessment (2026-11-30)
-
-- Verdict: decide. Holds as written.
-- Question for Jakob: keep call stacks on records (as today), only in the dev console for errors (the middle way), or not at all (panics keep theirs)? I lean to the middle way at most: the file's byte budgets and the writer's resolver go either way.

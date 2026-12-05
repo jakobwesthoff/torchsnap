@@ -33,7 +33,7 @@ The case is a mascot setting that changes while the launcher is on screen. A per
 
 Keep `pick` and `remember`. Remove `Plan`, `plan`, `reconcile`, `redraw`, `apply_settings`, the settings subscription, `apply_mascot_settings` and `set_mascot`; `PreparedMascot` loses `file_size` and, if nothing else reads it, keeps `random` only for `remember`. A setting changed while a launcher shows applies at the next show.
 
-This depends on the todo about reviving a fading launcher (`01M8MJQBC77FJ8T5BHN6307JGF`): if a show during the fade-out opens a new window, `revive` no longer needs `reconcile`. If the revival stays, `revive` can call `pick` again when the settings differ, without the plan.
+The todo about reviving a fading launcher (`01M8MJQBC77FJ8T5BHN6307JGF`) is decided (2026-11-30): a show during the fade-out opens a new window, so `revive` goes and no longer needs `reconcile`.
 
 What it loses: a control channel test that flips `mascotMode` and expects the open launcher to follow has to hide and show. Turning NSFW mascots off while one shows takes effect at the next show, which is at most one glance later.
 
@@ -52,6 +52,6 @@ Small. Mostly deletion and test removal. Check the settings page's own mascot pr
 
 ## Relations
 
-- Relates to: [Replace a launcher that is shown again during its fade-out instead of reviving it](01M8MJQBC77FJ8T5BHN6307JGF-replace-a-launcher-that-is-shown-again-during-its-fade-out-instead-of.md)
+- Relates to: [Open a new launcher window when a show arrives during the fade-out instead of reviving the fading one](01M8MJQBC77FJ8T5BHN6307JGF-open-a-new-launcher-window-when-a-show-arrives-during-the-fade-out.md)
 
 Found by Fable in the review of 2026-11-29 (rendering).

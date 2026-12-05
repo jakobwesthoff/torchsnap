@@ -50,6 +50,6 @@ Medium. The console's buffer has a Warn/Error ring of its own (`collector.rs` he
 
 - Relates to: [Judge every effect list through the one honour table and write dropped effects in one record format](01M8MJXTG6H5S3FYQ8ZRGSZE6F-judge-every-effect-list-through-the-one-honour-table-and-write-dropped.md), the dropped-effects records are one of the producers
 - Relates to: [Refuse result rows that break a rule as trees are refused instead of repairing them](01M8MK0Z5979D5XPSTDFZWPM99-refuse-result-rows-that-break-a-rule-as-trees-are-refused-instead-of.md), which removes the repair records
-- Relates to: [Stop attaching a call stack to every warning and error record](01M8MJZV33J7B5ZVCX4VHE9EFH-stop-attaching-a-call-stack-to-every-warning-and-error-record.md), whose `SecondWindow` is another per-second bound in the console
+- Relates to: [Evaluate whether warning and error records need a call stack at all](01M8MJZV33J7B5ZVCX4VHE9EFH-evaluate-whether-warning-and-error-records-need-a-call-stack-at-all.md), whose `SecondWindow` is another per-second bound in the console
 
 Found by Opus in the review of 2026-11-29 (simplification).

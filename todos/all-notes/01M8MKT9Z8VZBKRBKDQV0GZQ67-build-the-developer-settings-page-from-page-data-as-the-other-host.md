@@ -41,4 +41,4 @@ Found by Fable in the review of 2026-11-29 (rendering).
 ## Lead's pre-assessment (2026-11-30)
 
 - Verdict: do. Effort: small.
-- Holds. `HostCalls::run` takes only an action name, so the log file's path and the disabled state need a new input. Order after the decision on 01M8MM648T, which may remove the log level row from this page.
+- Holds. `HostCalls::run` takes only an action name, so the log file's path and the disabled state need a new input. The log level row stays on this page (Jakob, asqr round 96, 2026-11-30: the log file level setting is kept).

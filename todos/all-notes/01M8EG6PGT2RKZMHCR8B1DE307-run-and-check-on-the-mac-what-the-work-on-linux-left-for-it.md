@@ -89,6 +89,15 @@ own list in the related todo.
   2026-11-28 23:55: if they do look smaller on the Mac, go one size
   larger (44 pt, a new kit icon size), or they are too small again.
 
+- Re-render the whole macOS reference sets, once, when the rewrite is at
+  a sensible point and there is Mac time (Jakob, asqr round 96,
+  2026-11-30): `crates/torchsnap-ui/tests/references/` and
+  `crates/torchsnap-app/tests/references/` for macOS, stories and window
+  scenes. Until then the macOS files stay as they are and lag the Linux
+  ones; the 20 stories with a Linux reference and no macOS one are
+  recorded in the same run. Every scene keeps both appearances, light and
+  dark, so each is recorded and looked through in both.
+
 ## Done when
 
 - Every item above is done on the Mac and its result recorded here or in

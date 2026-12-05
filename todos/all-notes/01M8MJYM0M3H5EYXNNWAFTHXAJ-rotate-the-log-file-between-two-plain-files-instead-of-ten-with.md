@@ -51,4 +51,4 @@ Found by Fable in the review of 2026-11-29 (simplification).
 ## Lead's pre-assessment (2026-11-30)
 
 - Verdict: do. Effort: small to medium.
-- Holds. Add a one-time cleanup of old `.gz` generations. If the ten-file layout was Jakob's wish (ADR 0087), it stays; the ADR text does not say who asked, so mention it in the round that asks 01M8MJZV33.
+- Holds. Add a one-time cleanup of old `.gz` generations. If the ten-file layout was Jakob's wish (ADR 0087), it stays; the ADR text does not say who asked, so mention it when 01M8MJZV33 (call stacks on records) is evaluated.

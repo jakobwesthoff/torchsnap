@@ -1,14 +1,13 @@
 ---
-title: "Replace a launcher that is shown again during its fade-out instead of reviving it"
+title: "Open a new launcher window when a show arrives during the fade-out instead of reviving the fading one"
 kind: refactor
 component: ui
-status: needs-discussion
 origin: review
-tags: [gpui-rewrite, review-finding, review-2026-11-29, rendering, simplification, ux]
+tags: [gpui-rewrite, review-2026-11-29, rendering, simplification, ux]
 ---
-# Replace a launcher that is shown again during its fade-out instead of reviving it
+# Open a new launcher window when a show arrives during the fade-out instead of reviving the fading one
 
-The launcher window fades out for 100 ms before it is removed. A show that arrives inside those 100 ms brings the fading window back ("revive") instead of opening a new one. That one case, a hotkey pressed twice within a tenth of a second, runs through the window registry, the fade, the launcher's window spec, its view state and its focus handling. Closing the fading window at once and opening a new one would serve the same user with far less state.
+The launcher window fades out for 100 ms before it is removed. A show that arrives inside those 100 ms brings the fading window back ("revive") instead of opening a new one. That one case, a hotkey pressed twice within a tenth of a second, runs through the window registry, the fade, the launcher's window spec, its view state and its focus handling. Closing the fading window at once and opening a new one serves the same user with far less state. Jakob decided on 2026-11-30 that the fade-out stays and that a show during it opens a new window.
 
 ## Finding
 
@@ -35,26 +34,19 @@ A show while the launcher fades out removes the fading window at once (`force_cl
 - The view of a hiding launcher: `close_view` on hide, and the fading window draws the result panel's place empty or keeps the last painted tree in a plain `Option<Arc<ViewTree>>` that takes no input. `OpenedView::closed` and its guards go.
 - `dismiss_if_current` can compare window handles instead of show numbers, since a new show is a new window.
 
-A smaller step with most of the gain: keep the revival in the registry but close the view for real on hide and let `revive` route the kept query again in every case. That removes the `closed` flag and its fifteen guards and leaves the registry as it is.
-
-A larger step: drop the fade-out altogether (keep the fade-in). Then `closing`, the timers and `End` go too. This changes what a hide looks like and is Jakob's call.
-
 What it loses: in the double-tap case the old window's fade is cut and the new window fades in from 0 instead of from where the old one was. The mascot of the new window is picked anew, so a double tap may show another character (today the fading one stays).
 
 ## Effort and risk
 
 Medium. The registry and session tests that pin the revival must be rewritten to pin the replacement. Check on macOS that removing a panel and ordering a new one front in the same turn does not flash or lose key status (ADR 72, ADR 74). Check memory: two launcher windows never exist at once if the old one is removed first.
 
-## To assess
+## Open questions
 
-- Is the fade-out wanted at all, and is the revival a look Jakob asked for or a consequence of having a fade?
 - Does a new window within the same turn work on macOS (AppKit callbacks during ordering front are the reason `show_panel` runs in a task)?
 - Should the mascot stay the same across a double tap? If yes, the session can hand the last shown character to the next window.
 
 Found by Fable in the review of 2026-11-29 (rendering).
 
-## Lead's pre-assessment (2026-11-30)
+## Decisions
 
-- Verdict: refine. Holds (registry, spec, fade, view and session sites as cited).
-- Do now: the todo's smaller step (close the view for real on hide; `revive` routes the kept query again). That removes `OpenedView::closed` and its fifteen guards without touching AppKit ordering.
-- Then decide with Jakob whether the fade-out stays at all; replacing the window in the same turn needs a Mac check (key status, flash). 01M8MKH8TF depends on what `revive` keeps.
+- Jakob, asqr round 96, 2026-11-30: keep the fade-out. A show during it opens a new window instead of reviving the fading one. Dropping the fade-out altogether was offered and not chosen.

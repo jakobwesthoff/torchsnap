@@ -42,4 +42,4 @@ Found by Opus in the review of 2026-11-29 (simplification).
 ## Lead's pre-assessment (2026-11-30)
 
 - Verdict: do. Effort: small to medium.
-- Holds; there are seven `watch_with_initial` sites (the todo says six, lists seven). If 01M8MKB2SQ removes the TTL setting, the only `blocking_changed` user goes and the new watch needs no blocking form.
+- Holds; there are seven `watch_with_initial` sites (the todo says six, lists seven). The website metadata cache TTL setting stays (Jakob, asqr round 96, 2026-11-30), so its watcher thread remains the only `blocking_changed` user and the new watch still needs a blocking form.

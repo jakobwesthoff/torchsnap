@@ -46,6 +46,6 @@ Small. Check `crates/torchsnap-install` tests, the app's install model and port 
 ## Relations
 
 - Relates to: [Remove the JSON serialization the host types kept from the Tauri IPC](01M8MJNZD74PVHM161DHRJ0SH1-remove-the-json-serialization-the-host-types-kept-from-the-tauri-ipc.md), same IPC leftovers, these three types are among them
-- Relates to: [Restart at once after a gadget install or uninstall and drop the pending-changes record with its undo](01M8MJXK9TK5BEWFMRY1HN2020-restart-at-once-after-a-gadget-install-or-uninstall-and-drop-the.md), which would remove `undo` and `UndoResult` outright; this todo is the smaller step if that one is not taken
+- Relates to: [Keep the restart after a gadget install or uninstall deferred and drop the undo with its backups](01M8MJXK9TK5BEWFMRY1HN2020-keep-the-restart-after-a-gadget-install-or-uninstall-deferred-and-drop.md), which removes `undo` and `UndoResult` outright (decided 2026-11-30); the parts of this todo that concern `InstalledGadgetInfo` and `UninstallResult` remain
 
 Found by Opus in the review of 2026-11-29 (simplification).
