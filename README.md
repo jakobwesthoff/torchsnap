@@ -57,104 +57,102 @@ Design rationale for individual subsystems lives in
 
 1. Install [`just`](https://github.com/casey/just), then run
    `just doctor`. It checks the external tools the recipes need,
-   among them rustup, bun, jq, shellcheck, zip, wasm-tools,
-   ImageMagick and curl, and lists how to install the missing ones.
+   among them rustup, jq, shellcheck, Python 3.11 or newer, Xcode with
+   its Metal toolchain, zip, wasm-tools, ImageMagick, curl and uv, and
+   lists how to install the missing ones.
 2. Run `just install`. It generates the gitignored assets the build
-   reads (app and tray icons, timezone data, and the
-   DuckDuckGo bang database, which it downloads), runs `bun install`
-   for the host and every gadget frontend, and fetches the crates of
-   `src-tauri/` and `gadgets/`. The time-zone table
+   reads (the tray icon, the timezone data, and the DuckDuckGo bang
+   database, which it downloads) and fetches the crates of the root
+   workspace and of `gadgets/`. The time-zone table
    `assets/mascot/timezone-coordinates.json` comes from the system's
    `zone.tab` through `just asset-timezone-data`; the mascot export
    from torchsnap-mascot does not write it.
 3. Run `just fullcycle` to confirm the checkout passes every quality
-   gate.
-4. Run `just start` to launch the app in development mode.
+   gate. It ends with `just bundle-smoke`, which assembles an unsigned
+   debug bundle in `target/bundle-smoke/` and checks it with
+   `tools/verify-bundle`.
+4. Run `just start` to launch the app from the checkout (debug build).
 
 `rust-toolchain.toml` pins the Rust release together with the
 `wasm32-wasip2` target, clippy and rustfmt. rustup installs them the
 first time `cargo` runs in the repository.
 
-No gadget has to be staged before the host compiles. `src-tauri/build.rs`
-creates an empty `target/bundled-gadgets/` if needed, and
-`just build` stages the bundled gadgets itself.
-
 ## Building from source
 
 Torchsnap uses [`just`](https://github.com/casey/just) as its task
-runner and [`bun`](https://bun.sh) for the frontend. Gadgets are
-built with plain `cargo build --release` against the
-`wasm32-wasip2` target — `cargo-component` is **not** used. WIT
-inspection and formatting use `wasm-tools`.
+runner. The app is one Cargo workspace at the repository root (the
+crates `torchsnap-core`, `torchsnap-platform`, `torchsnap-ui` and
+`torchsnap-app`); gadgets are a second workspace in `gadgets/`, built
+with plain `cargo build --release` against the `wasm32-wasip2` target.
+`cargo-component` is **not** used. WIT inspection and formatting use
+`wasm-tools`.
 
 Common recipes (run `just --list` for the full set):
 
-- `just build --release` — release build. Stages whitelisted
-  gadgets from `gadgets/bundled.toml` into `target/bundled-gadgets/`,
-  builds every in-tree gadget, then runs `tauri build`.
-- `just build` — the same flow as a debug build
-  (`tauri build --debug`). Debug is the default. On macOS it makes
-  `Torchsnap.app` but no DMG (`--bundles app`); with `--sign` it makes
-  the DMG too, since `just notarize-dmg` needs it.
-- `just build --release --sign` — release build with a code-signed
-  macOS bundle; see [Signing macOS builds](#signing-macos-builds).
-- `just build-gadget <name>` — rebuild a single gadget under
-  `gadgets/<name>/` and repackage it as `<name>.torchsnap`.
-- `just check-gadgets` / `just check-wit` — fast workspace and WIT
+- `just start` runs the app from the checkout as a debug build.
+- `just bundle` stages the gadgets of `gadgets/bundled.toml`, builds
+  the release binary and assembles `target/bundle/Torchsnap.app`, then
+  checks it with `tools/verify-bundle --check-paths`. The bundle is
+  unsigned; see [Signing macOS builds](#signing-macos-builds).
+- `just bundle-smoke` does the same with the debug binary, into
+  `target/bundle-smoke/`, and skips the path check. `just fullcycle`
+  ends with it.
+- `just build-gadget <name>` rebuilds a single gadget under
+  `gadgets/<name>/` and repackages it as `<name>.torchsnap`.
+- `just check-gadgets` and `just check-wit` are fast workspace and WIT
   validation.
-- `just coverage`: runs the root workspace (core, platform, ui, app),
-  `src-tauri/` and frontend test suites with coverage and writes HTML
-  and `lcov.info` reports to `target/coverage/crates/`,
-  `target/coverage/tauri/` and `target/coverage/frontend/`
-  (`just coverage-crates`, `just coverage-tauri` and
-  `just coverage-frontend` run one each).
-  The Rust side needs cargo-llvm-cov and rustup's `llvm-tools`;
-  `just doctor` checks for both.
+- `just test-visual` runs the screenshot tests against the tracked
+  references. It needs a Mac with Metal and is not part of
+  `just fullcycle`.
+- `just coverage` runs the root workspace tests with coverage and
+  writes HTML and `lcov.info` reports to `target/coverage/crates/`.
+  It needs cargo-llvm-cov and rustup's `llvm-tools`; `just doctor`
+  checks for both.
 
-The repo-root `target/` directory is owned by the bundled-gadget
-staging flow and is gitignored. Cargo's own build outputs go to
-`src-tauri/target/` (host) and `gadgets/target/` (gadget
-workspace).
+The repo-root `target/` directory holds the Cargo output of the root
+workspace, the bundles and the staged gadgets (`target/bundled-gadgets/`),
+and is gitignored. `just bundle` builds its release binary outside the
+home directory, in `/private/tmp/torchsnap-release-<uid>-<hash>/`
+(`TORCHSNAP_RELEASE_TARGET_DIR` changes the place), so that no path of
+the maintainer's machine reaches the binary. `just clean` removes all of
+it. The gadget workspace builds into `gadgets/target/`.
 
-`.cargo/config.toml` sets `MACOSX_DEPLOYMENT_TARGET` to
-`bundle.macOS.minimumSystemVersion` from `src-tauri/tauri.conf.json`,
-the value `tauri build` gives cargo. Plain `cargo`, `just start` and
-`just build` therefore build with the same environment, and switching
-between them does not recompile the crates that build C code. A new
-minimum macOS version goes into both files; `just test-tools` checks
-that they agree.
+`.cargo/config.toml` sets `MACOSX_DEPLOYMENT_TARGET` to the value in
+`packaging/macos/min-macos`, the one `just bundle` uses. Plain `cargo`,
+`just start` and `just bundle` therefore build with the same
+environment, and switching between them does not recompile the crates
+that build C code. A new minimum macOS version goes into both files;
+`just test-tools` checks that they agree.
 
-A build in which neither the frontend nor a bundled gadget changed does
-not recompile the app (ADR 68). `vite build` gives every file in `dist/`
-whose content did not change its previous timestamps back, as long as
-the build produced the same set of files (`vite/keep-mtimes.ts`), and
 `just stage-bundled-gadgets` keeps a staged archive whose content did
 not change (`tools/stage-bundled-archives`). Cargo compares timestamps,
-so it then finds nothing new to embed.
+so a bundle build in which no bundled gadget changed does not recompile
+the app (ADR 68).
 
 ## Signing macOS builds
 
-`just build` leaves the macOS bundle unsigned unless the environment
-sets `APPLE_SIGNING_IDENTITY`. `--sign` sets that variable to `-` (ad-hoc)
-when it is not already set, and keeps any identity it finds there. Tauri
-then signs the bundle with the hardened runtime and the entitlements in
-`src-tauri/Entitlements.plist`, which gadget code needs to run under the
-hardened runtime (ADR 0046).
+`just bundle` leaves `target/bundle/Torchsnap.app` unsigned. Signing is
+a separate step, so a local build stays attachable for lldb (ADR 0047),
+which cannot attach to a signed bundle.
 
-Build anything meant for other people with `--sign`. An unsigned bundle
-fails `syspolicy_check distribution` with the fatal error "Code has no
+`just sign-bundle` signs the bundle with the hardened runtime and the
+entitlements in `packaging/macos/Entitlements.plist`, which gadget code
+needs to run under the hardened runtime (ADR 0046). It signs with
+`APPLE_SIGNING_IDENTITY`, or ad-hoc (`-`) when that is not set.
+`just notarize-app` then notarizes the app and staples the ticket.
+`just dmg` builds the styled DMG from the bundle. `just release-build`
+signs it with `codesign` and notarizes it with `tools/notarize`.
+
+Sign anything meant for other people. An unsigned bundle fails
+`syspolicy_check distribution` with the fatal error "Code has no
 resources but signature indicates they must be present", and macOS
-reports a downloaded copy as damaged. Keep local builds unsigned when you
-want to attach lldb to the bundled app: lldb cannot attach to a signed
-bundle (ADR 0047).
-
-A release build writes `src-tauri/target/release/bundle/macos/Torchsnap.app` and
-`src-tauri/target/release/bundle/dmg/Torchsnap_<version>_<arch>.dmg`.
+reports a downloaded copy as damaged.
 
 ### Ad-hoc signing
 
 ```sh
-just build --release --sign
+just bundle
+just sign-bundle
 ```
 
 No Apple account is involved. Users who download the DMG in a browser
@@ -166,18 +164,19 @@ for an administrator password.
 
 Notarization needs a paid Apple Developer account and a
 "Developer ID Application" certificate. With the variables below set,
-`just build --release --sign` signs with the Developer ID instead of
-ad-hoc, and Tauri notarizes the app and staples the ticket to it. Tauri
-only signs the DMG, so the build then runs `just notarize-dmg`, which
-notarizes the DMG and staples its ticket as well.
+`just sign-bundle` signs with the Developer ID instead of ad-hoc, and
+`just notarize-app` and `tools/notarize` submit to Apple's notary
+service and staple the ticket. Without credentials, or with an ad-hoc
+identity, they skip the submission and say so. `just release-build`
+runs all of this (see [Releasing](#releasing)).
 
 Signing:
 
 | Variable | Value |
 | --- | --- |
 | `APPLE_SIGNING_IDENTITY` | The certificate's keychain identity, e.g. `Developer ID Application: <Name> (<Team ID>)` |
-| `APPLE_CERTIFICATE` | Base64-encoded `.p12` export of the certificate. Only needed where the certificate is not in the keychain, such as CI. |
-| `APPLE_CERTIFICATE_PASSWORD` | Password of that `.p12` export |
+
+The certificate and its private key have to be in the keychain.
 
 Notarization, with an App Store Connect API key:
 
@@ -193,9 +192,15 @@ password) and `APPLE_TEAM_ID`.
 ### Checking a build
 
 ```sh
-codesign -dv --entitlements - src-tauri/target/release/bundle/macos/Torchsnap.app
-syspolicy_check distribution src-tauri/target/release/bundle/macos/Torchsnap.app
+just verify-signed --stapled
+codesign -dv --entitlements - target/bundle/Torchsnap.app
+syspolicy_check distribution target/bundle/Torchsnap.app
 ```
+
+`just verify-signed` runs `tools/verify-bundle --signed`: the signature
+verifies deeply and strictly, the hardened runtime flag is set, and
+the two entitlements are present; `--stapled` also validates the
+ticket. `just bundle-verify` checks an unsigned bundle.
 
 A signed build shows `flags=0x10002(adhoc,runtime)` for ad-hoc or
 `flags=0x10000(runtime)` for Developer ID, plus the two entitlements.
@@ -225,15 +230,19 @@ carries one Apple silicon DMG named `Torchsnap.dmg` (ADR 0048).
   APPLE_API_KEY="<Key ID>"
   APPLE_API_KEY_PATH="$HOME/.appstoreconnect/private_keys/AuthKey_<Key ID>.p8"
   TORCHSNAP_UPDATER_KEY_PATH="$HOME/.config/torchsnap/updater.key"
-  TAURI_SIGNING_PRIVATE_KEY_PASSWORD="<updater key password>"
+  TORCHSNAP_UPDATER_KEY_PASSWORD="<updater key password>"
   ```
 
+  The password may also be named `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`,
+  the name of earlier `release.env` files. The recipes load the file
+  for the steps that need credentials only, and the key travels as a
+  path.
+
 - The updater signing key at `TORCHSNAP_UPDATER_KEY_PATH` (ADR 0053).
-  Its public key is `plugins.updater.pubkey` in
-  `src-tauri/tauri.conf.json`, so installed apps only accept updates
-  signed with this key. Restore key and password from the password
-  manager; a new key pair (`bun run tauri signer generate`) cuts off
-  every installed app from updates.
+  Its public key is `packaging/updater/pubkey.txt`, so installed apps
+  only accept updates signed with this key. Restore key and password
+  from the password manager. A new key pair cuts off every installed
+  app from updates, and the repository has no recipe that makes one.
 
 - The GitHub CLI `gh`, logged in with push access to this repository
   and allowed to start workflows in `jakobwesthoff/torchsnap-web` and
@@ -243,9 +252,9 @@ carries one Apple silicon DMG named `Torchsnap.dmg` (ADR 0048).
 
 The steps run in this order; each one checks what the earlier ones left.
 
-1. Set the new version in `package.json`, `src-tauri/Cargo.toml` and
-   `src-tauri/tauri.conf.json`, and update `src-tauri/Cargo.lock` (for
-   example with `cargo check`).
+1. Set the new version in `crates/torchsnap-app/Cargo.toml` and update
+   its entry in `Cargo.lock` (for example with `cargo check`).
+   `just release-check-version <version>` checks both.
 2. In `CHANGELOG.md`, turn `[Unreleased]` into `## [<version>] - <today>`,
    start a new empty `[Unreleased]` section, and add the link definition
    `[<version>]: https://github.com/jakobwesthoff/torchsnap/releases/tag/v<version>`
@@ -253,15 +262,17 @@ The steps run in this order; each one checks what the earlier ones left.
    GitHub and in the app's update window.
 3. Commit and push to `main`. The torchsnap-docs changes for the
    release are on its `next` branch and stay unpublished until step 7.
-4. `just release-build <version>` checks all of the above, runs
-   `just install` and `just fullcycle`, builds, signs and notarizes the
-   app and the DMG, verifies them and the app inside the update archive,
-   and stages in `src-tauri/target/release/dist/`: `Torchsnap.dmg`, the
-   update archive `Torchsnap.app.tar.gz` with its `.sig`, and
-   `release.json`, the update feed written by `tools/release-feed`
-   (ADR 0053). It needs network access to Apple's timestamp and
-   notarization services. Leave the working tree alone while it runs:
-   it refuses to stage a build that changed tracked files.
+4. `just release-build <version>` checks all of the above and that the
+   version is greater than the one the live feed serves, runs
+   `just fullcycle`, builds the bundle, signs and notarizes the app,
+   builds, signs and notarizes the DMG, verifies them and the app
+   inside the update archive, and stages in `target/release-dist/`:
+   `Torchsnap.dmg`, the update archive `Torchsnap.app.tar.gz` with its
+   `.sig`, and `release.json`, the update feed written by
+   `tools/release-feed` (ADR 0053). It needs network access to Apple's
+   timestamp and notarization services. Leave the working tree alone
+   while it runs: it refuses to stage a build that changed tracked
+   files.
 5. Try the staged DMG. Do not commit to `main` between this step and
    the next: `release-publish` only publishes what was staged for the
    current commit.
@@ -270,8 +281,11 @@ The steps run in this order; each one checks what the earlier ones left.
    files. The notes are the CHANGELOG section plus the installation link
    and the DMG's SHA-256. For a stable version it then starts the
    torchsnap-web deploy (`gh workflow run deploy.yml -R
-   jakobwesthoff/torchsnap-web`). If starting it fails, the release is
-   published anyway; run that command by hand.
+   jakobwesthoff/torchsnap-web`) and waits for the feed to serve the
+   new version (`TORCHSNAP_FEED_POLL_TIMEOUT`, 1200 seconds by default).
+   If starting the deploy fails, the release is published anyway; run
+   that command by hand. If the feed is late, the recipe reports it and
+   does not fail.
 7. Publish the documentation for the release: in torchsnap-docs,
    fast-forward `main` to `next` and push `main`, which deploys
    docs.torchsnap.app (torchsnap-docs README "Releasing", its ADR 0003).
