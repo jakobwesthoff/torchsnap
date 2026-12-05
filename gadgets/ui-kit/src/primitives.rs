@@ -114,8 +114,17 @@ pub struct Layout {
     pub align: Align,
     #[serde(default, skip_serializing_if = "is_default")]
     pub justify: Justify,
+    /// The space between children, across rows and columns alike.
     #[serde(default, skip_serializing_if = "is_default")]
     pub gap: Space,
+    /// The space between rows instead of `gap`, as CSS's `row-gap`: the
+    /// lines of a wrapping row, or the children of a column.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row_gap: Option<Space>,
+    /// A flex `div` starts a new line when its children do not fit, as
+    /// CSS's `flex-wrap: wrap`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub wrap: bool,
     #[serde(default, skip_serializing_if = "is_default")]
     pub padding: Edges<Space>,
 }
@@ -196,6 +205,9 @@ impl<N: Serialize + DeserializeOwned + Clone> PrimitiveProps for DivProps<N> {
             report.within_count("layout.display.grid.count", grid.count, &GRID_TRACKS);
         }
         report.space("layout.gap", layout.gap);
+        if let Some(row_gap) = layout.row_gap {
+            report.space("layout.row_gap", row_gap);
+        }
         for (side, space) in layout.padding.sides() {
             report.space(&format!("layout.padding.{side}"), space);
         }

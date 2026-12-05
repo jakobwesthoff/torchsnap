@@ -183,9 +183,18 @@ pub fn apply_layout<E: Styled>(element: E, layout: &Layout) -> E {
         Justify::SpaceBetween => element.justify_between(),
         Justify::SpaceAround => element.justify_around(),
     };
+    let element = if layout.wrap {
+        element.flex_wrap()
+    } else {
+        element
+    };
+    let element = element.gap(definite(layout.gap));
+    let element = match layout.row_gap {
+        Some(row_gap) => element.gap_y(definite(row_gap)),
+        None => element,
+    };
     let padding = layout.padding;
     element
-        .gap(definite(layout.gap))
         .pt(definite(padding.top))
         .pr(definite(padding.right))
         .pb(definite(padding.bottom))

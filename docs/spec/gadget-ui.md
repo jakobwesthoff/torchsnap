@@ -109,7 +109,10 @@ rules of the host's own.
   ```
 
 - Gap and padding are a `Space`, which is points or a fraction and never
-  `Auto`; left out, they are no space.
+  `Auto`; left out, they are no space. `row_gap` sets the space between
+  rows apart from `gap`, as CSS's `row-gap`.
+- A flex `div` can `wrap`: children that do not fit start a new line, as
+  CSS's `flex-wrap: wrap`.
 
 - A `div` lays out as flex or as grid. The grid has N equal columns or rows
   (`repeat(N, minmax(min, 1fr))`, where `min` is `zero` or `content`, the
