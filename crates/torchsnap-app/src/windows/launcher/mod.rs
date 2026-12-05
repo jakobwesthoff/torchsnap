@@ -27,7 +27,7 @@ use torchsnap_core::control::snapshot::{LauncherSnapshot, SnapshotEntry};
 use torchsnap_core::settings::keys;
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::assets::HeroIconAssets;
-use torchsnap_ui::layout::Card;
+use torchsnap_ui::layout::{Card, SearchRow};
 use torchsnap_ui::list::{ListIcon, ListRow};
 use torchsnap_ui::motion;
 
@@ -42,7 +42,7 @@ use crate::shared::launcher_parts::icons::{self, IconCache, IconKey, IconState};
 use crate::shared::launcher_parts::mascot;
 use crate::shared::launcher_parts::mascot_info_overlay::MascotInfoOverlay;
 use crate::shared::launcher_parts::slots::{self, FooterState};
-use crate::shared::launcher_parts::{LauncherFooter, LauncherMascot, LauncherNotice, SearchRow};
+use crate::shared::launcher_parts::{LauncherFooter, LauncherMascot, LauncherNotice, search_row};
 use crate::shell::registry::{self, LauncherControl};
 use crate::shell::spec::OpenRequest;
 use results::{HoverGate, ListState, PAGE_SIZE, ResultSet};
@@ -669,8 +669,10 @@ impl Render for Launcher {
             .as_ref()
             .map(|prepared| mascot::place(prepared.mode, prepared.info.as_ref(), CARD_WIDTH));
 
-        let search_row = SearchRow::new(self.input.clone())
-            .pill_anchor_from_right(mascot_placement.and_then(|p| p.anchor_from_right));
+        let search_row = search_row(
+            self.input.clone(),
+            mascot_placement.and_then(|p| p.anchor_from_right),
+        );
         let content =
             (!self.results.is_empty()).then(|| self.render_content(&palette, icon_pixels, cx));
 

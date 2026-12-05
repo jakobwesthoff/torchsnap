@@ -9,6 +9,7 @@ pub mod banner;
 pub mod card;
 pub mod row;
 pub mod row_note;
+mod search_row;
 pub mod section;
 mod selectable;
 pub mod sidebar;
@@ -16,6 +17,7 @@ pub mod stat_row;
 pub mod window_chrome;
 
 pub use card::Card;
+pub use search_row::SearchRow;
 pub use selectable::selectable;
 
 use std::rc::Rc;

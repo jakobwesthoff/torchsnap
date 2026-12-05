@@ -8,6 +8,8 @@
 use gpui::{AnyElement, App, IntoElement, ParentElement, Styled, Window, div, px};
 
 use super::Story;
+use crate::controls::ShortcutKeys;
+use crate::layout::SearchRow;
 use crate::list::{ListIcon, ListRow};
 
 pub const STORIES: &[Story] = &[
@@ -15,6 +17,7 @@ pub const STORIES: &[Story] = &[
     Story::new("List row", "subtitle and matches", row_matches).sized(420.0, 80.0),
     Story::new("List row", "selected", row_selected).sized(420.0, 80.0),
     Story::new("List icon", "kinds", icon_kinds).sized(320.0, 80.0),
+    Story::new("Search row", "with a trailing hint", search_row).sized(480.0, 80.0),
 ];
 
 fn row_title(_: &mut Window, _: &mut App) -> AnyElement {
@@ -37,6 +40,12 @@ fn row_selected(_: &mut Window, _: &mut App) -> AnyElement {
         .subtitle("Plans the week")
         .selected(true)
         .icon(ListIcon::emoji("📅"))
+        .into_any_element()
+}
+
+fn search_row(_: &mut Window, _: &mut App) -> AnyElement {
+    SearchRow::new(div().child("Safari"))
+        .trailing(ShortcutKeys::new(["Esc"]))
         .into_any_element()
 }
 

@@ -15,7 +15,7 @@ use std::sync::Arc;
 use gpui::{App, IntoElement, ParentElement, RenderImage, Styled, div, prelude::*, px};
 
 use crate::shared::launcher_parts::mascot::MascotPlacement;
-use crate::shared::launcher_parts::{LauncherMascot, SearchRow};
+use crate::shared::launcher_parts::{LauncherMascot, search_row};
 use torchsnap_ui::layout::Card;
 use torchsnap_ui::list::{ListIcon, ListRow};
 
@@ -71,7 +71,7 @@ pub fn mascot_placement() -> MascotPlacement {
 pub fn launcher_preview(mascot: Option<Arc<RenderImage>>, _cx: &App) -> impl IntoElement {
     let card = Card::new("welcome-preview-card")
         .w(px(CARD_WIDTH))
-        .child(SearchRow::new(div().child(QUERY)))
+        .child(search_row(div().child(QUERY), None))
         .children(RESULTS.iter().enumerate().map(|(index, result)| {
             ListRow::new(("welcome-preview-row", index), result.title)
                 .title_matches(result.matches.to_vec())
