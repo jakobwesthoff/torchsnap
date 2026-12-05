@@ -2483,6 +2483,7 @@ mod tests {
         let rig = rig();
         let (entered, release) = rig.fake.hold_next_call();
         let (sink, received) = view_sink();
+        let marker = sink.clone();
         let id = ViewSessions::open(&*rig.lane, request("list"), sink).expect("opens");
         entered.recv_timeout(WAIT).expect("the open runs");
         // The quit ends the sessions, then the gadget's stop ends them again.
@@ -2492,7 +2493,20 @@ mod tests {
 
         assert!(rig.lane.wait_idle(WAIT));
         assert_eq!(rig.lane.take_owed_closes(), [id]);
-        assert_eq!(received.so_far(), ["ended 1 Disabled"], "one end");
+        // The lane has sent all it will send. The marker follows it through
+        // the same channel, so when the marker has arrived, every end of
+        // the session has arrived before it.
+        marker
+            .send(ViewMessage::Ended {
+                session: SessionId(99),
+                reason: EndReason::Failed,
+            })
+            .expect("the receiver lives");
+        assert_eq!(
+            received.wait(2),
+            ["ended 1 Disabled", "ended 99 Failed"],
+            "one end"
+        );
     }
 
     #[test]
