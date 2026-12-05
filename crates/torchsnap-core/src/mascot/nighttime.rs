@@ -44,7 +44,7 @@ impl TimezoneCoordinates {
     /// Parses the JSON file, an object of `"Zone/Name": [lat, lon]`.
     pub fn from_json(json: &str) -> Result<Self> {
         let raw: HashMap<String, [f64; 2]> =
-            serde_json::from_str(json).context("while attempting to parse the time zone table")?;
+            serde_json::from_str(json).context("parse the time zone table")?;
         Ok(Self(
             raw.into_iter()
                 .map(|(zone, [lat, lon])| (zone, Coordinates { lat, lon }))
@@ -168,6 +168,12 @@ pub fn is_twilight(now: &DateTime<FixedOffset>, location: Option<Coordinates>) -
 mod tests {
     use super::*;
     use chrono::TimeZone;
+
+    #[test]
+    fn a_broken_table_names_the_parse_step() {
+        let error = TimezoneCoordinates::from_json("[]").expect_err("an array is no table");
+        assert_eq!(error.to_string(), "parse the time zone table");
+    }
 
     const TABLE_JSON: &str = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),

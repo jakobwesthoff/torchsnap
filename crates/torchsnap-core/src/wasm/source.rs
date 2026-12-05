@@ -149,15 +149,15 @@ impl DirectorySource {
         // The manifest gets the same guard as every other read; the
         // root itself may be a link.
         let canonical_manifest = existing_inside_root(&root, Path::new("manifest.toml"))
-            .with_context(|| format!("reading manifest at {}", manifest_path.display()))?
+            .with_context(|| format!("read the manifest at {}", manifest_path.display()))?
             .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))
-            .with_context(|| format!("reading manifest at {}", manifest_path.display()))?;
+            .with_context(|| format!("read the manifest at {}", manifest_path.display()))?;
 
         let toml_source = std::fs::read_to_string(&canonical_manifest)
-            .with_context(|| format!("reading manifest at {}", manifest_path.display()))?;
+            .with_context(|| format!("read the manifest at {}", manifest_path.display()))?;
 
         let manifest = Manifest::parse(&toml_source)
-            .with_context(|| format!("parsing manifest at {}", manifest_path.display()))?;
+            .with_context(|| format!("parse the manifest at {}", manifest_path.display()))?;
 
         Ok(Self { root, manifest })
     }
@@ -179,13 +179,13 @@ impl DirectorySource {
 /// canonical path when it exists inside `root`, `None` when it does
 /// not exist, an "escapes" error when it resolves outside.
 fn existing_inside_root(root: &Path, relative: &Path) -> anyhow::Result<Option<PathBuf>> {
-    let root = std::path::absolute(root).context("resolving gadget root directory")?;
+    let root = std::path::absolute(root).context("resolve the gadget root directory")?;
     path_safety::existing_under_root(&root.join(relative), &root).map_err(|e| match e {
         PathError::EscapesRoot { .. } => anyhow::anyhow!(
             "gadget file path `{}` escapes the gadget directory",
             relative.display()
         ),
-        other => anyhow::Error::new(other).context("resolving gadget file path"),
+        other => anyhow::Error::new(other).context("resolve the gadget file path"),
     })
 }
 
@@ -197,12 +197,12 @@ impl GadgetSource for DirectorySource {
     fn read_file(&self, path: &str) -> anyhow::Result<Vec<u8>> {
         match self.resolve_inside_root(path)? {
             Some(canonical) => {
-                std::fs::read(&canonical).with_context(|| format!("reading gadget file `{path}`"))
+                std::fs::read(&canonical).with_context(|| format!("read the gadget file `{path}`"))
             }
             // No second filesystem access: a path that did not exist
             // at the check is reported missing, never read.
             None => Err(std::io::Error::from(std::io::ErrorKind::NotFound))
-                .with_context(|| format!("reading gadget file `{path}`")),
+                .with_context(|| format!("read the gadget file `{path}`")),
         }
     }
 
@@ -392,10 +392,10 @@ impl ArchiveSource {
     pub fn open(path: impl AsRef<Path>) -> anyhow::Result<Self> {
         let path = path.as_ref();
         let file = std::fs::File::open(path)
-            .with_context(|| format!("opening archive at {}", path.display()))?;
+            .with_context(|| format!("open the archive at {}", path.display()))?;
 
         let mut archive = zip::ZipArchive::new(file)
-            .with_context(|| format!("reading zip archive at {}", path.display()))?;
+            .with_context(|| format!("read the zip archive at {}", path.display()))?;
 
         // Read and parse manifest.toml from the archive.
         let manifest = {
@@ -409,10 +409,10 @@ impl ArchiveSource {
             let mut toml_source = String::new();
             entry
                 .read_to_string(&mut toml_source)
-                .context("reading manifest.toml from archive")?;
+                .context("read manifest.toml from the archive")?;
 
             Manifest::parse(&toml_source).with_context(|| {
-                format!("parsing manifest.toml in archive at {}", path.display())
+                format!("parse manifest.toml in the archive at {}", path.display())
             })?
         };
 
@@ -441,12 +441,12 @@ impl GadgetSource for ArchiveSource {
 
         let mut entry = archive
             .by_name(&normalized_str)
-            .with_context(|| format!("reading gadget file `{path}` from archive"))?;
+            .with_context(|| format!("read the gadget file `{path}` from the archive"))?;
 
         let mut buf = Vec::with_capacity(entry.size() as usize);
         entry
             .read_to_end(&mut buf)
-            .with_context(|| format!("decompressing gadget file `{path}`"))?;
+            .with_context(|| format!("decompress the gadget file `{path}`"))?;
 
         Ok(buf)
     }
@@ -1022,6 +1022,78 @@ mod tests {
     // =====================================================
 
     use crate::wasm::manifest::test_helpers::{write_archive, write_archive_without_manifest};
+
+    // Each failing step of opening a gadget names itself as an
+    // imperative context above the cause; logs and copied details show
+    // the chain.
+    #[test]
+    fn opening_a_missing_directory_names_the_manifest_read() {
+        let Err(error) = DirectorySource::open("/nonexistent/gadget") else {
+            panic!("no such directory")
+        };
+        assert!(
+            format!("{error:#}")
+                .starts_with("read the manifest at /nonexistent/gadget/manifest.toml: "),
+            "{error:#}"
+        );
+    }
+
+    #[test]
+    fn opening_a_directory_with_a_broken_manifest_names_the_parse() {
+        let (_dir, root) = make_gadget_dir("not = [toml", &[]);
+        let Err(error) = DirectorySource::open(&root) else {
+            panic!("the manifest is broken")
+        };
+        let text = format!("{error:#}");
+        assert!(text.starts_with("parse the manifest at "), "{text}");
+    }
+
+    #[test]
+    fn opening_a_missing_archive_names_the_open() {
+        let Err(error) = ArchiveSource::open("/nonexistent/gadget.torchsnap") else {
+            panic!("no archive")
+        };
+        assert!(
+            format!("{error:#}").starts_with("open the archive at /nonexistent/gadget.torchsnap: "),
+            "{error:#}"
+        );
+    }
+
+    #[test]
+    fn opening_a_file_that_is_no_zip_names_the_zip_read() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("plain.torchsnap");
+        std::fs::write(&path, b"not a zip").expect("write");
+        let Err(error) = ArchiveSource::open(&path) else {
+            panic!("not a zip")
+        };
+        let text = format!("{error:#}");
+        assert!(text.starts_with("read the zip archive at "), "{text}");
+    }
+
+    #[test]
+    fn a_file_missing_from_an_archive_names_the_read() {
+        let (_dir, path) = write_archive(MINIMAL_MANIFEST, &[("gadget.wasm", b"wasm")]);
+        let source = ArchiveSource::open(&path).expect("opens");
+        let error = source.read_file("absent.txt").expect_err("absent");
+        let text = format!("{error:#}");
+        assert!(
+            text.starts_with("read the gadget file `absent.txt` from the archive: "),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_directory_file_that_is_missing_names_the_read() {
+        let (_dir, root) = make_gadget_dir(MINIMAL_MANIFEST, &[("gadget.wasm", b"wasm")]);
+        let source = DirectorySource::open(&root).expect("opens");
+        let error = source.read_file("absent.txt").expect_err("absent");
+        let text = format!("{error:#}");
+        assert!(
+            text.starts_with("read the gadget file `absent.txt`: "),
+            "{text}"
+        );
+    }
 
     #[test]
     fn archive_open_valid() {

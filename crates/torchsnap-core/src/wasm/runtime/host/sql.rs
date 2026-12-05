@@ -55,10 +55,7 @@ impl bindings::torchsnap::gadget::sql_storage::Host for GadgetState {
         let entry = SqlHandleEntry {
             storage: Arc::clone(sql_cap.storage()),
         };
-        let handle = self
-            .wasi_table
-            .push(entry)
-            .context("too many open SQL handles")?;
+        let handle = self.wasi_table.push(entry).context("open a SQL handle")?;
 
         self.sql_handle_reps.push(handle.rep());
 
@@ -241,7 +238,7 @@ mod tests {
 
         assert_eq!(
             format!("{refused:#}"),
-            "too many open SQL handles: resource table has no free keys"
+            "open a SQL handle: resource table has no free keys"
         );
     }
 

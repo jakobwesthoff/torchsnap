@@ -61,16 +61,15 @@ struct OccasionsFile {
 }
 
 pub fn parse_mascots(json: &str) -> Result<BTreeMap<String, MascotInfo>> {
-    serde_json::from_str(json).context("while attempting to parse the mascot data")
+    serde_json::from_str(json).context("parse the mascot data")
 }
 
 pub fn parse_groups(json: &str) -> Result<BTreeMap<String, GroupInfo>> {
-    serde_json::from_str(json).context("while attempting to parse the mascot groups")
+    serde_json::from_str(json).context("parse the mascot groups")
 }
 
 pub fn parse_occasions(json: &str) -> Result<Vec<Occasion>> {
-    let file: OccasionsFile =
-        serde_json::from_str(json).context("while attempting to parse the occasions")?;
+    let file: OccasionsFile = serde_json::from_str(json).context("parse the occasions")?;
     Ok(file.occasions)
 }
 
