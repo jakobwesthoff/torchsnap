@@ -119,9 +119,8 @@ Common recipes (run `just --list` for the full set):
   `gadgets/<name>/` on the host target.
 - `just check-gadgets` and `just check-wit` are fast workspace and WIT
   validation.
-- `just test-visual` runs the screenshot tests against the tracked
-  references. It needs a Mac with Metal and is not part of
-  `just fullcycle`.
+- `just test-visual` runs only the screenshot tests against the tracked
+  references. `just test`, so `just fullcycle`, runs them as well.
 - `just coverage` runs the root workspace tests with coverage and
   writes HTML and `lcov.info` reports to `target/coverage/crates/`.
   It needs cargo-llvm-cov and rustup's `llvm-tools`; `just doctor`

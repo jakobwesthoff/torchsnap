@@ -13,9 +13,13 @@ import pathlib
 import shutil
 import subprocess
 import tempfile
+import tomllib
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parent.parent.parent
+
+# The ui crate's visual test executable, and the window scenes of the app.
+SCREENSHOT_TESTS = "binary(visual) | test(screenshots) | test(under_a_parent)"
 
 
 class TestSelectionRecipes(unittest.TestCase):
@@ -65,6 +69,46 @@ class TestSelectionRecipes(unittest.TestCase):
         self.assertEqual(process.returncode, 2, process.stderr)
         self.assertEqual(calls, [["test", "-p", "torchsnap-base", "--lib", "--no-run",
                                   "--message-format=json-render-diagnostics"]])
+
+    def test_test_visual_runs_the_selection_the_nextest_group_holds(self):
+        process, calls = self.run_with_stub_cargo("test-visual")
+        self.assertEqual(process.returncode, 0, process.stderr)
+        self.assertEqual(calls, [["nextest", "run", "--workspace", "--no-fail-fast", "-E", SCREENSHOT_TESTS]])
+
+    def test_test_visual_update_leaves_out_the_tests_that_plant_a_change(self):
+        process, calls = self.run_with_stub_cargo("test-visual-update")
+        self.assertEqual(process.returncode, 0, process.stderr)
+        (call,) = calls
+        self.assertEqual(call[:4], ["nextest", "run", "--workspace", "--no-fail-fast"])
+        for planted in ("a_changed_rendering", "the_tolerance"):
+            self.assertIn(f"- test({planted})", call[-1])
+
+
+class NextestConfigTest(unittest.TestCase):
+    """The group of the screenshot tests and the profile that leaves them out.
+
+    Both name the same selection as `just test-visual`. A test the group
+    missed would render beside every other test; one the profile missed
+    would run on a CI machine that is meant to skip the pixels.
+    """
+
+    def setUp(self):
+        self.config = tomllib.loads((REPO / ".config/nextest.toml").read_text())
+
+    def test_the_group_holds_two_renderers_at_most(self):
+        self.assertEqual(self.config["test-groups"]["screenshots"], {"max-threads": 2})
+
+    def test_the_default_profile_puts_the_screenshot_tests_in_the_group(self):
+        (override,) = self.config["profile"]["default"]["overrides"]
+        self.assertEqual(override, {"filter": SCREENSHOT_TESTS, "test-group": "screenshots"})
+
+    def test_the_ci_profile_leaves_the_screenshot_tests_out(self):
+        profile = self.config["profile"]["without-screenshots"]
+        self.assertEqual(profile["default-filter"], f"not ({SCREENSHOT_TESTS})")
+
+    def test_the_ci_workflow_selects_that_profile(self):
+        workflow = (REPO / ".github/workflows/ci.yml").read_text()
+        self.assertIn("NEXTEST_PROFILE: without-screenshots", workflow)
 
 
 if __name__ == "__main__":

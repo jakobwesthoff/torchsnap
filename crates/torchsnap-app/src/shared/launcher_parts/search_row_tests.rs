@@ -34,7 +34,6 @@ fn the_hint_margin_keeps_the_value_the_mascot_anchors_were_tuned_with() {
 
 /// The launcher's search row under a parent that centres its text, as on
 /// the welcome page's first page, which shows the launcher as a picture.
-#[cfg(feature = "visual-tests")]
 mod under_a_parent {
     use gpui::{
         App, Context, HeadlessAppContext, Render, Window, WindowAppearance, WindowHandle, px, size,

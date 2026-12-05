@@ -21,10 +21,6 @@ test-update-trust = ["torchsnap-updates/test-update-trust", "torchsnap-platform/
 # (`just test-control`) and the documentation's screenshots; never in a
 # release.
 window-screenshot = ["gpui/test-support", "gpui_platform/test-support"]
-# The windows' pixel-exact screenshot tests (`windows/*/screenshots.rs`),
-# run by `just test-visual`. A feature of their own keeps them out of
-# `cargo test --workspace`, which `just fullcycle` and CI run.
-visual-tests = ["test-support"]
 
 # Existing users' LaunchAgent points at `Contents/MacOS/torchsnap`.
 [[bin]]

@@ -67,7 +67,11 @@ jobs:
       # texts (ADR 0042).
       - run: just install
 
+      # The screenshot tests wait here until it is known whether the
+      # references hold on this runner (`.config/nextest.toml`).
       - run: just fullcycle
+        env:
+          NEXTEST_PROFILE: without-screenshots
 
   # `torchsnap-core` and `torchsnap-platform` must compile off macOS, so a
   # macOS-only dependency or an unguarded `std::os::unix` import fails

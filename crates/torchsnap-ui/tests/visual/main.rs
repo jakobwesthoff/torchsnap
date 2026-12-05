@@ -3,7 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Visual tests of this crate: every story rendered in light and dark and
-//! compared with `tests/references/`. Run by `just test-visual`.
+//! compared with `tests/references/`. They run with the other tests; `just
+//! test-visual` runs only these.
 
 use std::path::{Path, PathBuf};
 

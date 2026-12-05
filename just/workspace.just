@@ -77,22 +77,16 @@ test-unit crate *args:
 test-repeat runs target-or-crate +names:
     tools/test-repeat "$@"
 
-# The visual tests compile only with the `visual-tests` features, and no
-# code compiles only without them, so one workspace pass with the
-# features on checks both. A separate pass over the two packages would
-# resolve their features alone and build much of the dependency graph a
-# second time.
-
 # Check that the root workspace compiles, tests and examples included
 check-workspace:
-    cargo check --workspace --all-targets --features torchsnap-app/visual-tests,torchsnap-ui/visual-tests
+    cargo check --workspace --all-targets
 
 # Lint the root workspace (clippy in debug and release, the colour-literal scan, the test-support check, then rustdoc)
 lint-workspace: lint-workspace-clippy lint-workspace-release lint-workspace-colours lint-workspace-test-features lint-workspace-docs
 
 # Lint the root workspace with clippy, including test targets
 lint-workspace-clippy:
-    cargo clippy --workspace --all-targets --features torchsnap-app/visual-tests,torchsnap-ui/visual-tests -- -D warnings
+    cargo clippy --workspace --all-targets -- -D warnings
 
 # The release profile compiles without `debug_assertions`, so code under
 # `#[cfg(not(debug_assertions))]` is only checked here, and an import used
@@ -183,24 +177,25 @@ fmt-check-workspace:
     cargo fmt --all --check
 
 # The screenshot tests of the stories and windows, light and dark, against
-# the tracked references (`tests/references/` of each crate). Needs a Mac
-# with Metal and stays out of `fullcycle` until the references held on a
-# second machine (ARCH 9.1). Each run leaves the images it rendered, and
-# the red-marked differences of a failure, in `target/screenshots/`.
+# the tracked references (`tests/references/` of each crate), as nextest
+# runs them in `just test`. The filter is the one `.config/nextest.toml`
+# puts in its test group. Each run leaves the images it rendered, and the
+# red-marked differences of a failure, in `target/screenshots/`.
+
+# Run only the screenshot tests
 test-visual:
-    cargo test --package torchsnap-ui --features visual-tests --test visual
-    cargo test --package torchsnap-app --features visual-tests --lib screenshots
+    tools/nextest run --workspace --no-fail-fast -E 'binary(visual) | test(screenshots) | test(under_a_parent)'
 
 # Accept the current rendering as the references and delete the ones no
 # story or window produces any more. Review the changed PNGs before
-# committing. The app crate's tests that plant a change to prove the
-# comparison fails are skipped, since an update would store the planted
-# pixel as the reference.
+# committing. The tests that plant a change to prove the comparison fails
+# are left out, since an update would store the planted pixel as the
+# reference. The ui crate's `every_story_matches_its_references` is the
+# one test that prunes the references of stories that are gone.
 
 # Accept the current rendering as the new references
 test-visual-update:
-    TORCHSNAP_UPDATE_REFERENCES=1 cargo test --package torchsnap-ui --features visual-tests --test visual every_story
-    TORCHSNAP_UPDATE_REFERENCES=1 cargo test --package torchsnap-app --features visual-tests --lib screenshots -- --skip a_changed_rendering --skip the_tolerance
+    TORCHSNAP_UPDATE_REFERENCES=1 tools/nextest run --workspace --no-fail-fast -E '(binary(visual) & test(every_story_matches_its_references)) | ((test(screenshots) | test(under_a_parent)) - test(a_changed_rendering) - test(the_tolerance))'
 
 # The control channel against the built binary, on a throw-away profile.
 # The binary runs with `window-screenshot`, GPUI's `test-support` renderer,

@@ -18,7 +18,7 @@ Three test executables run without libtest (`harness = false`) and so parse the 
 
 ## Why it is worth less than it costs
 
-The cost is small, about 45 duplicated lines, but the two copies already differ in what they accept. Each new harness-less executable (the story suite may become one if todo `01M8MJPHWKRPN3A5939GCAVZV6` splits it per story) would copy one of them. nextest's calling convention is the contract here, and it belongs in one place.
+The cost is small, about 45 duplicated lines, but the two copies already differ in what they accept. Each new harness-less executable (the story suite may become one if it is ever split per story) would copy one of them. nextest's calling convention is the contract here, and it belongs in one place.
 
 ## Proposal
 

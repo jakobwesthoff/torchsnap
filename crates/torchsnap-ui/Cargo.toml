@@ -17,15 +17,6 @@ test-support = [
     "dep:gpui_wgpu",
 ]
 
-# The visual tests of `tests/visual/main.rs`, run by `just test-visual`. A
-# feature of their own keeps them out of `cargo test --workspace`, which
-# turns `test-support` on for the app crate's tests.
-visual-tests = ["test-support"]
-
-[[test]]
-name = "visual"
-required-features = ["visual-tests"]
-
 [dependencies]
 gpui.workspace = true
 log = "0.4"
@@ -55,6 +46,9 @@ gpui_wgpu = { workspace = true, optional = true }
 gpui = { workspace = true, features = ["test-support"] }
 gpui_platform = { workspace = true, features = ["test-support"] }
 gpui_apple.workspace = true
+# `tests/visual/` uses the crate's own test-support items. Written by hand:
+# `cargo add` refuses a crate as its own dependency.
+torchsnap-ui = { path = ".", features = ["test-support"] }
 global-hotkey = "0.8"
 tempfile = "3.27.0"
 flate2 = "1.1"

@@ -66,31 +66,6 @@ class ReleaseLintTest(unittest.TestCase):
         self.assertIn("cargo clippy --workspace --release -- -D warnings", result.stderr)
 
 
-class VisualTestsFeatureTest(unittest.TestCase):
-    """The visual tests' feature goes on the one workspace-wide pass.
-
-    A second pass with `--package torchsnap-app --package torchsnap-ui`
-    resolves the features of those two packages alone, so cargo builds
-    much of the dependency graph once more for it. Nothing in the crates
-    is compiled only without `visual-tests`, so the workspace pass with
-    the feature on covers what both passes did.
-    """
-
-    VISUAL = "--features torchsnap-app/visual-tests,torchsnap-ui/visual-tests"
-
-    def cargo_calls(self, recipe):
-        body = recipe_body(text("just/workspace.just"), recipe)
-        return [line.strip() for line in body.splitlines() if line.strip().startswith("cargo")]
-
-    def test_clippy_lints_the_workspace_in_one_pass_with_the_visual_tests(self):
-        self.assertEqual(self.cargo_calls("lint-workspace-clippy"),
-                         [f"cargo clippy --workspace --all-targets {self.VISUAL} -- -D warnings"])
-
-    def test_the_compile_check_covers_the_workspace_in_one_pass_with_the_visual_tests(self):
-        self.assertEqual(self.cargo_calls("check-workspace"),
-                         [f"cargo check --workspace --all-targets {self.VISUAL}"])
-
-
 class RustdocLintTest(unittest.TestCase):
     """`just lint` runs rustdoc over both Cargo workspaces with warnings denied.
 

@@ -12,53 +12,6 @@ use std::path::{Path, PathBuf};
 use syn::visit::{self, Visit};
 use syn::{Expr, ExprCall, ExprMethodCall, ItemMod, Macro};
 
-/// Whether `cfg` is the condition that keeps a window's pixel-exact
-/// screenshot tests out of `cargo test --workspace`: `all(test, feature =
-/// "visual-tests")`, which only `just test-visual` turns on.
-fn is_screenshot_gate(cfg: &Cfg) -> bool {
-    matches!(cfg, Cfg::All(operands)
-        if operands.len() == 2
-            && operands.contains(&Cfg::Test)
-            && operands.contains(&Cfg::Feature("visual-tests".to_owned())))
-}
-
-/// Finds the `mod screenshots;` declarations without the screenshot gate,
-/// as the 1-based line of the `mod`, whatever their visibility.
-#[derive(Default)]
-struct UngatedScreenshotModules(Vec<usize>);
-
-impl<'ast> Visit<'ast> for UngatedScreenshotModules {
-    fn visit_item_mod(&mut self, module: &'ast ItemMod) {
-        let gated = module
-            .attrs
-            .iter()
-            .any(|attr| attr_cfg(attr).is_some_and(|cfg| is_screenshot_gate(&cfg)));
-        if module.ident == "screenshots" && module.content.is_none() && !gated {
-            self.0.push(line_of(module.mod_token.span));
-        }
-        visit::visit_item_mod(self, module);
-    }
-}
-
-fn ungated_screenshot_modules(file: &syn::File) -> Vec<usize> {
-    let mut modules = UngatedScreenshotModules::default();
-    modules.visit_file(file);
-    modules.0
-}
-
-#[test]
-fn every_screenshot_module_of_the_app_sits_behind_the_visual_tests_feature() {
-    let offenders: Vec<String> = rust_files(&crate_dir("torchsnap-app").join("src"))
-        .into_iter()
-        .flat_map(|file| {
-            ungated_screenshot_modules(&parse_rust_file(&file))
-                .into_iter()
-                .map(move |line| format!("{}:{line}", file.display()))
-        })
-        .collect();
-    assert!(offenders.is_empty(), "{offenders:#?}");
-}
-
 /// The files of `src/windows` that may start a task on GPUI's background
 /// executor, each with how many and why. A new one in a listed file fails
 /// the count too. GPUI's macOS dispatcher does not catch a panic in such
@@ -274,8 +227,8 @@ mod planted {
     fn an_inline_test_module_is_caught_in_each_cfg_form() {
         for cfg in [
             "#[cfg(test)]",
-            "#[cfg(all(test, feature = \"visual-tests\"))]",
-            "#[cfg(all(feature = \"visual-tests\", test))]",
+            "#[cfg(all(test, feature = \"test-support\"))]",
+            "#[cfg(all(feature = \"test-support\", test))]",
             "#[cfg(any(test, feature = \"test-support\"))]",
         ] {
             let text = format!("fn work() {{}}\n{cfg}\nmod tests {{\n}}\n");
@@ -330,38 +283,6 @@ mod planted {
     fn a_test_gated_helper_function_passes() {
         let text = "#[cfg(test)]\nfn helper() {\n}\n#[cfg(test)]\nuse std::fmt;\n";
         assert!(inline_test_modules(&snippet(text)).is_empty());
-    }
-
-    #[test]
-    fn a_screenshot_module_gated_only_by_test_is_caught() {
-        let text = "pub mod results;\n#[cfg(test)]\nmod screenshots;\n";
-        assert_eq!(ungated_screenshot_modules(&snippet(text)), [3]);
-    }
-
-    #[test]
-    fn a_screenshot_module_without_any_attribute_or_with_visibility_is_caught() {
-        assert_eq!(
-            ungated_screenshot_modules(&snippet("mod screenshots;\n")),
-            [1]
-        );
-        assert_eq!(
-            ungated_screenshot_modules(&snippet("pub(crate) mod screenshots;\n")),
-            [1]
-        );
-    }
-
-    #[test]
-    fn a_screenshot_module_behind_the_visual_tests_feature_passes() {
-        for gate in [
-            "#[cfg(all(test, feature = \"visual-tests\"))]",
-            "#[cfg(all(feature = \"visual-tests\", test))]",
-        ] {
-            let text = format!("{gate}\nmod screenshots;\n");
-            assert!(
-                ungated_screenshot_modules(&snippet(&text)).is_empty(),
-                "{gate}"
-            );
-        }
     }
 
     #[test]

@@ -47,7 +47,7 @@ pub mod sources;
 #[cfg(test)]
 mod tests;
 
-#[cfg(all(test, feature = "visual-tests"))]
+#[cfg(test)]
 mod screenshots;
 
 pub use destination::Destination;

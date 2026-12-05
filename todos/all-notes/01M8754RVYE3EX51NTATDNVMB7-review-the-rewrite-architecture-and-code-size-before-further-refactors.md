@@ -39,7 +39,7 @@ understandability or cleanliness. Concretely:
 Production code only: no tests, comments, blank lines, docs, todos,
 assets, lockfiles or generated files. Test code includes modules
 declared under a test cfg, such as the screenshot modules
-(`#[cfg(all(test, feature = "visual-tests"))]`). The first count missed
+(then `#[cfg(all(test, feature = "visual-tests"))]`, now `#[cfg(test)]`). The first count missed
 those, and braces inside string literals ended some test modules early;
 together it reported about 8 100 test lines as production code. The
 corrected Rust figures come from `crate_lines.py` in the logbook's

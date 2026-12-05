@@ -7969,6 +7969,7 @@ dependencies = [
  "smallvec",
  "tempfile",
  "torchsnap-markdown",
+ "torchsnap-ui",
  "torchsnap-ui-kit",
  "unicode-segmentation",
 ]

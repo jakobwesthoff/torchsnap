@@ -175,19 +175,17 @@ Other rules the test checks:
 
 ## Lints
 
-`just lint-workspace` runs `cargo clippy --workspace --all-targets
---features torchsnap-app/visual-tests,torchsnap-ui/visual-tests -- -D
+`just lint-workspace` runs `cargo clippy --workspace --all-targets -- -D
 warnings`, then `cargo clippy --workspace --release -- -D warnings`, then
 a scan for colour literals, then the test-support check, then
 `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 --document-private-items`.
 
-- The first pass lints the visual tests too, which compile only with
-  the `visual-tests` features. No code compiles only without them, so
-  the one pass covers both. A pass over `--package torchsnap-app
-  --package torchsnap-ui` would resolve the features of those two
-  packages alone and build much of the dependency graph once more; on
-  a Linux machine with four cores that second pass took 60 s.
+- The first pass lints the screenshot tests too, which are ordinary
+  test code. A pass over `--package torchsnap-app --package torchsnap-ui`
+  would resolve the features of those two packages alone and build much
+  of the dependency graph once more; on a Linux machine with four cores
+  that second pass took 60 s, so the passes stay workspace-wide.
 - The release pass is there for code under `#[cfg(debug_assertions)]`
   or `#[cfg(not(debug_assertions))]` and the imports only one of them
   uses. Three places in the workspace have such code (2026-11-25:
@@ -713,10 +711,10 @@ a module under `crates/torchsnap-ui/tests/visual/stories/`, listed in
 The harness that renders a story is `tests/visual/harness.rs`. The
 library holds no stories.
 
-`just test-visual` renders every story in light and dark and the
-screenshot tests of the windows of `torchsnap-app`
-(`windows/*/screenshots.rs`), and compares
-each image with the PNG tracked in the crate's `tests/references/`. A
+`just test` runs them with every other test. They render every story in
+light and dark and the screenshot tests of the windows of
+`torchsnap-app` (`windows/*/screenshots.rs`), and compare each image with
+the PNG tracked in the crate's `tests/references/`. A
 story `Button` / `primary` has the references `button-primary-light.png`
 and `button-primary-dark.png`. The comparison is pixel-exact unless a call
 gives a `Tolerance`, and a different image size always fails. A failed run
@@ -730,12 +728,20 @@ appearances with `check_both(name, |appearance| image)` from
 `<name>-dark.png` from `tests/references/`. It renders and compares both
 appearances before it fails and names every image that differs.
 
-The renderer is GPUI's Metal one, drawing into an off-screen texture, so
-the recipe needs a Mac with Metal. No window opens and a locked screen
-does not matter.
-The visual tests of both crates sit behind a `visual-tests` feature, so
-`cargo test --workspace` skips them, and the recipe is not part of `just
-fullcycle`. `just lint` compiles and lints them with the feature on.
+On macOS the renderer is GPUI's Metal one, drawing into an off-screen
+texture, so the machine needs Metal. No window opens and a locked screen
+does not matter. On Linux the harness needs one font file under
+`/usr/local/share/torchsnap-test-fonts/` and panics with a message that
+says what to install when it is missing.
+
+`just test-visual` runs only these tests. They are in no cargo feature,
+so `cargo test --workspace` runs them as well. In nextest they form the
+test group `screenshots` of `.config/nextest.toml`, which lets two run at
+a time: a story run peaks at about 2.9 GB, and each test is a process of
+its own. The profile `without-screenshots` of the same file leaves them
+out. CI selects it with `NEXTEST_PROFILE` while it is open whether the
+references hold on GitHub's macOS runner (todos
+`01M7MPMVC996MQC4XAK63K65WZ` and `01M7MPP9AJ3SEHZ2WE4M3T4RNR`).
 
 After you change a component, run `just test-visual-update`, look at the
 changed PNGs and commit them with the change. The recipe also deletes

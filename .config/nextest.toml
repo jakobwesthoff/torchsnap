@@ -1,0 +1,23 @@
+# The settings of cargo-nextest for the root workspace (ADR 0051).
+
+# The screenshot tests: every story of `torchsnap-ui`'s `visual` test
+# executable and the window scenes of `torchsnap-app`
+# (`windows/*/screenshots.rs`, the scenes of `search_row_tests.rs`). Each
+# test is a process of its own that builds a headless renderer. A story run
+# peaks at about 2.9 GB, so the group lets two run at once where the
+# other tests of the machine take every core. Without it a four-core
+# machine would hold four renderers and the test processes beside them.
+[test-groups.screenshots]
+max-threads = 2
+
+[[profile.default.overrides]]
+filter = 'binary(visual) | test(screenshots) | test(under_a_parent)'
+test-group = 'screenshots'
+
+# The profile for a machine that cannot hold the references: it leaves
+# the screenshot tests out. CI uses it while it is open whether the
+# references hold on GitHub's macOS runner (todos
+# 01M7MPMVC996MQC4XAK63K65WZ and 01M7MPP9AJ3SEHZ2WE4M3T4RNR).
+# `tools/nextest run --profile without-screenshots ...`
+[profile.without-screenshots]
+default-filter = 'not (binary(visual) | test(screenshots) | test(under_a_parent))'

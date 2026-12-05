@@ -49,8 +49,4 @@ Small. Only test code. The stale-reference tests in `harness_tests.rs` now cover
 - Verdict: do. Effort: small. The target has 30 tests, not 28; the rest holds.
 - Keep one planted-pixel canary in `torchsnap-ui` for both crates. Do after the running fix of 01M8MJMFJN (same `check_stories`).
 
-## Relations
-
-- Relates to: [Run the screenshot tests in the normal test run and drop the visual-tests features](01M8MJPHWKRPN3A5939GCAVZV6-run-the-screenshot-tests-in-the-normal-test-run-and-drop-the-visual.md)
-
 Found by Fable in the review of 2026-11-29 (tests).

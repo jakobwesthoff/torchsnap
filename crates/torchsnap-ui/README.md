@@ -83,7 +83,8 @@ Windows compose these before they reach for a bare `div()`.
 
 4. Add a story for a new component or state, so the visual tests cover
    it. The steps are in the documentation of
-   `tests/visual/stories/mod.rs`.
+   `tests/visual/stories/mod.rs`. `just test-visual` runs only the
+   visual tests.
 
    ```sh
    just test-visual

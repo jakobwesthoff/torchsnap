@@ -82,7 +82,7 @@ mod results_panel;
 mod root;
 #[cfg(test)]
 mod row_confirm_tests;
-#[cfg(all(test, feature = "visual-tests"))]
+#[cfg(test)]
 mod screenshots;
 pub mod session;
 mod view;

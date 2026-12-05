@@ -20,7 +20,7 @@ pub mod words;
 #[cfg(test)]
 mod tests;
 
-#[cfg(all(test, feature = "visual-tests"))]
+#[cfg(test)]
 mod screenshots;
 
 use std::sync::Arc;

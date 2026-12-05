@@ -40,11 +40,10 @@ core thread reaches the UI through `bridge::main_thread::MainThread`.
 3. To let a model reach something new in core, add a method to its trait
    in `src/ports/` and implement it in `src/adapters/`.
 
-4. Run the tests. The windows' screenshot tests sit behind a feature.
+4. Run the tests. They include the windows' screenshot tests.
 
    ```sh
    cargo test -p torchsnap-app
-   just test-visual
    ```
 
 ## Where to look next
