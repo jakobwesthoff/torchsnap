@@ -49,6 +49,15 @@ use crate::settings::notifier::{SettingsNotifier, SettingsWatch};
 // ControlServer
 // =========================================================
 
+/// Locks `mutex` even when a panic under it poisoned it. The stop paths run
+/// at quit, on the main thread, after the server's task may have panicked
+/// holding the lock; they must still stop what is left, not panic as well.
+fn lock_ignoring_poison<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// How often a running server checks that its socket file is still there.
 #[cfg(unix)]
 const RECHECK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(2);
@@ -184,7 +193,7 @@ impl ControlServer {
         if let Some(tx) = self.shutdown_tx.take() {
             crate::best_effort::discard(tx.send(true), "the receiver may be gone");
         }
-        if let Some((path, id)) = self.bound.lock().expect("not poisoned").take() {
+        if let Some((path, id)) = lock_ignoring_poison(&self.bound).take() {
             remove_socket_if(&path, id);
         }
     }
@@ -682,7 +691,7 @@ impl ControlHandle {
     /// an update restarted the app must leave its successor's socket.
     /// The reactor starts no server after this.
     pub fn stop(&self) {
-        let mut state = self.state.lock().expect("not poisoned");
+        let mut state = lock_ignoring_poison(&self.state);
         state.stopped = true;
         if let Some(mut server) = state.server.take() {
             server.stop();
@@ -1372,6 +1381,40 @@ mod takeover_tests {
         assert!(!socket.exists(), "the rebind left its socket behind");
     }
 
+    /// A rebind that panics under the `bound` lock poisons it. The quit
+    /// that follows runs `stop` on the main thread, which must not panic
+    /// as well.
+    #[tokio::test]
+    async fn a_stop_after_a_panicking_rebind_does_not_panic() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let dir = tempfile::tempdir().expect("temp dir");
+        let socket = dir.path().join("control.sock");
+        let (mut server, host) = server_with_mock(&socket, Duration::from_millis(20));
+        server
+            .start(&(host.clone() as Arc<dyn ControlHost>))
+            .expect("starts");
+        let first = AtomicBool::new(true);
+        *host.prepare_hook.lock().expect("not poisoned") = Some(Arc::new(move || {
+            if first.swap(false, Ordering::SeqCst) {
+                panic!("the host fails while the server rebinds");
+            }
+        }));
+        std::fs::remove_file(&socket).expect("the file goes");
+        // The panic unwinds out of the tick arm and releases the lock last,
+        // so a poisoned lock shows that it has happened.
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while !server.bound.is_poisoned() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the rebind did not panic"
+            );
+            std::thread::yield_now();
+        }
+
+        server.stop();
+    }
+
     #[tokio::test]
     async fn the_server_binds_again_when_its_socket_file_is_gone() {
         let dir = tempfile::tempdir().expect("temp dir");
@@ -1910,6 +1953,33 @@ mod server_tests {
 
         assert!(!socket.exists());
         drop(notifier);
+    }
+
+    /// A start that panics under the state lock poisons it. `stop` runs on
+    /// the main thread at quit and must not panic as well.
+    #[tokio::test]
+    async fn a_stop_after_a_panicking_start_does_not_panic() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let host = mock_host_at(&dir.path().join("control.sock"));
+        *host.socket_path_hook.lock().expect("not poisoned") = Some(Arc::new(|| {
+            panic!("the host fails while the server starts")
+        }));
+        let notifier = SettingsNotifier::new();
+        let watch = notifier.watch_with_initial("controlChannel.enabled", json!(true));
+        let handle = ControlHandle::new();
+        let task = crate::runtime::spawn(run_reactor(
+            handle.clone(),
+            host as Arc<dyn ControlHost>,
+            watch,
+            true,
+        ));
+
+        let ended = tokio::time::timeout(Duration::from_secs(10), task)
+            .await
+            .expect("the reactor ends after its panic");
+        assert!(ended.is_err(), "the start did not panic");
+
+        handle.stop();
     }
 
     #[tokio::test]
