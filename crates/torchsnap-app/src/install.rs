@@ -24,6 +24,12 @@ pub fn startup(_cx: &mut App) {}
 /// Builds the install model over `port` (start step 13).
 pub fn init(port: Arc<dyn InstallPort>, cx: &mut App) {
     let model = cx.new(|cx| InstallModel::new(port, cx));
+    provide(model, cx);
+}
+
+/// Makes `model` the process-wide install model. Tests pass one over a
+/// fake port.
+pub fn provide(model: Entity<InstallModel>, cx: &mut App) {
     cx.set_global(Install(model));
 }
 

@@ -26,6 +26,7 @@ use torchsnap_ui::theme;
 
 use crate::app_state;
 use crate::models::gadgets::GadgetsModel;
+use crate::models::install::InstallRequestArrived;
 use crate::shell::registry;
 
 mod destination;
@@ -84,8 +85,15 @@ impl Settings {
         cx: &mut Context<Self>,
     ) -> Self {
         theme::set_appearance(window.appearance(), cx);
+        let installs = crate::install::try_model(cx);
+        let requests_wait = installs
+            .as_ref()
+            .is_some_and(|installs| !installs.read(cx).requests().is_empty());
         let destination = match start {
             Some(id) => Destination::resolve(&id, gadgets.read(cx).gadgets()),
+            // Requests that wait when the window opens are reviewed on
+            // the Gadgets page.
+            None if requests_wait => Destination::Gadgets,
             None => Destination::START,
         };
 
@@ -94,6 +102,17 @@ impl Settings {
         let on_appearance = cx.observe_window_appearance(window, |_, window, cx| {
             theme::set_appearance(window.appearance(), cx);
         });
+        let mut subscriptions = vec![on_gadgets, on_appearance];
+        if let Some(installs) = &installs {
+            // The Gadgets page lists what installs left pending and the
+            // errors of uninstalling.
+            subscriptions.push(cx.observe(installs, |_, _, cx| cx.notify()));
+            subscriptions.push(
+                cx.subscribe(installs, |this, _, _: &InstallRequestArrived, cx| {
+                    this.show_install_queue(cx)
+                }),
+            );
+        }
 
         // Without a focused element Tab and the keymap have no window
         // to reach.
@@ -105,7 +124,7 @@ impl Settings {
             gadgets,
             focus,
             scroll: ScrollHandle::new(),
-            _subscriptions: vec![on_gadgets, on_appearance],
+            _subscriptions: subscriptions,
         }
     }
 
