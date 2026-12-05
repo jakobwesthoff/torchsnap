@@ -4684,6 +4684,72 @@ fn a_click_on_a_link_asks_the_host_to_open_it_by_its_place_in_the_painted_tree(
 }
 
 #[gpui::test]
+fn a_link_in_the_views_inline_opens_through_the_host_and_a_click_beside_it_copies(
+    cx: &mut TestAppContext,
+) {
+    const NOTE: &str = "[docs](https://example.com/docs) and more";
+    let node: ui::Node<String> = ui::vstack()
+        .child(
+            ui::inline("result", "Docs", ui::markdown(NOTE).key("note"))
+                .primary("Copy", "copy".to_owned()),
+        )
+        .into();
+    let tree = Arc::new(
+        node.validate_view_with(|message| Ok(message.clone()))
+            .expect("a valid view")
+            .value
+            .map_icons(&mut |_| None),
+    );
+    let path = tree
+        .inline()
+        .expect("an inline")
+        .content()
+        .path()
+        .to_owned();
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(
+        1,
+        with_content(
+            update(1, 1, Some(tree), None, None, 0),
+            &[],
+            &[(&path, NOTE)],
+        ),
+    );
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    // The paragraph starts with the note's one link.
+    click_second_link(cx);
+    let calls = port.calls();
+    assert_eq!(opened_links(&calls), [(1, format!("{path}#link0"))]);
+    assert!(activations(&calls).is_empty(), "the link copies nothing");
+
+    let frame = cx
+        .debug_bounds(crate::shared::gadget_view::FRAME_ID)
+        .expect("the inline is drawn");
+    cx.simulate_click(
+        gpui::point(
+            frame.origin.x + frame.size.width - gpui::px(4.),
+            frame.center().y,
+        ),
+        gpui::Modifiers::default(),
+    );
+    cx.run_until_parked();
+    let calls = port.calls();
+    assert_eq!(
+        activations(&calls)
+            .into_iter()
+            .map(|(_, _, slot)| slot)
+            .collect::<Vec<_>>(),
+        [ActionSlot::Primary]
+    );
+    assert!(opened_links(&calls).is_empty(), "the click opens no link");
+}
+
+#[gpui::test]
 fn a_link_waits_out_the_dwell_of_a_change_the_user_did_not_make(cx: &mut TestAppContext) {
     let (port, launcher, cx) = on_link_view(cx);
     // The view changes the selected inline on its own.

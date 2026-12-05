@@ -509,6 +509,14 @@ fn convert_inline(view: core_types::InlineView) -> InlineView {
             .collect(),
         content,
         refreshed: view.refreshed,
+        markdown: Arc::new(offer.markdown),
+        images: Arc::new(
+            offer
+                .images
+                .into_iter()
+                .map(|(path, bytes)| (torchsnap_gadget_ui::ui::ImageSource::Asset(path), bytes))
+                .collect(),
+        ),
     }
 }
 
@@ -878,6 +886,34 @@ mod tests {
                 crate::ports::launcher::Action::labeled(ActionSlot::Primary, "Copy to Clipboard"),
                 crate::ports::launcher::Action::unlabeled(ActionSlot::Copy),
             ]
+        );
+    }
+
+    #[test]
+    fn an_inline_of_the_core_carries_its_package_pictures_and_parsed_markdown() {
+        let document = Arc::new(torchsnap_markdown::parse("See docs"));
+        let picture: Arc<[u8]> = Arc::from(&[1u8, 2, 3][..]);
+        let mut message = core_inline(1, stacked_text("4", vec![]));
+        if let core_types::SearchMessage::Inline(Some(view)) = &mut message {
+            let offer = Arc::make_mut(&mut view.offer);
+            offer
+                .markdown
+                .insert("/note".to_owned(), Arc::clone(&document));
+            offer
+                .images
+                .insert("pic.png".to_owned(), Arc::clone(&picture));
+        }
+
+        let Some(SearchMessage::Inline(Some(view))) = convert_message(message) else {
+            panic!("an inline stays an inline");
+        };
+
+        assert!(Arc::ptr_eq(&view.markdown["/note"], &document));
+        let source = torchsnap_gadget_ui::ui::ImageSource::Asset("pic.png".into());
+        assert_eq!(view.images.len(), 1);
+        assert!(
+            Arc::ptr_eq(&view.images[&source], &picture),
+            "the bytes are handed on, not copied"
         );
     }
 

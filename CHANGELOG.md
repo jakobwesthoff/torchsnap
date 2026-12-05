@@ -34,6 +34,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the view shows above the split keeps its height, and the list's pane
   keeps at least one row; the list scrolls in its pane with its own
   scrollbar, and the detail scrolls on its own.
+- An inline view, of a search or of a view, can show code, markdown and
+  pictures. A search's inline view shows only pictures of the gadget's
+  package; the SDK warns about others, which stay a tinted box, and its
+  links show as text. A link in a view's inline view opens like the
+  view's other links, and a click beside it runs the inline's action. An
+  inline view is at most 140 points tall and cuts off what does not fit.
 - Clipboard History opens in the launcher again, from its entry and with
   Cmd+Shift+V: the history, newest first, beside a preview of the
   selected entry with its type and when it was copied. Enter copies an

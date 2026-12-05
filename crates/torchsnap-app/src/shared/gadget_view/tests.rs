@@ -972,6 +972,200 @@ fn a_measured_image_asks_for_its_decode_and_draws_it_once_decoded(cx: &mut TestA
     assert!(cx.debug_bounds("view-image-placeholder:/photo").is_none());
 }
 
+// ----- inline frames ------------------------------------------------------------
+
+/// Inline content of a note keyed `note` above the package picture
+/// `pic.png` keyed `pic`.
+fn note_and_picture() -> ui::Content {
+    ui::vstack()
+        .child(ui::markdown("the gadget's source").key("note"))
+        .child(
+            ui::image(
+                ui::ImageRef::asset("pic.png"),
+                ui::Alt::text("A red picture"),
+            )
+            .key("pic"),
+        )
+        .into()
+}
+
+/// The host's documents: `text` parsed under `path`.
+fn documents_of(path: &str, text: &str) -> Documents {
+    Arc::new(HashMap::from([(
+        path.to_owned(),
+        Arc::new(torchsnap_markdown::parse(text)),
+    )]))
+}
+
+type Asked = std::rc::Rc<std::cell::RefCell<Vec<Vec<ImageRequest>>>>;
+type ShownPictures = std::rc::Rc<std::cell::RefCell<HashMap<ImageRequest, ShownImage>>>;
+
+/// The picture of `pic.png` the last frame of `asked` drew.
+fn asked_picture(asked: &Asked) -> Option<ImageRequest> {
+    asked.borrow().last().and_then(|requests| {
+        requests
+            .iter()
+            .find(|request| request.source == ui::ImageSource::Asset("pic.png".into()))
+            .cloned()
+    })
+}
+
+fn decoded() -> ShownImage {
+    ShownImage::Ready(Arc::new(torchsnap_ui::image::render_image_from_rgba(
+        image::RgbaImage::new(4, 3),
+    )))
+}
+
+#[gpui::test]
+fn an_inline_frame_draws_the_hosts_markdown_and_its_decoded_pictures(cx: &mut TestAppContext) {
+    cx.update(torchsnap_ui::theme::init);
+    let content = Arc::new(content_of(note_and_picture()));
+    let documents = documents_of("/note", "From the host");
+    let (asked, shown): (Asked, ShownPictures) = Default::default();
+    let (_, cx) = torchsnap_ui::test_support::probe(cx, {
+        let (asked, shown) = (asked.clone(), shown.clone());
+        move || {
+            let asked = asked.clone();
+            InlineFrame::new(
+                torchsnap_ui::a11y::Accessible::labelled(
+                    torchsnap_ui::a11y::Role::ListBoxOption,
+                    "Picture",
+                ),
+                Arc::clone(&content),
+                HashMap::new(),
+                Arc::new(SystemClock),
+            )
+            .markdown(Arc::clone(&documents))
+            .images(Arc::new(shown.borrow().clone()))
+            .on_images(move |requests, _, _| asked.borrow_mut().push(requests))
+            .into_any_element()
+        }
+    });
+    next_frame(cx);
+    next_frame(cx);
+    assert!(cx.debug_bounds("markdown-paragraph").is_some());
+    let wanted = asked_picture(&asked).expect("the frame asks for its picture");
+    assert!(cx.debug_bounds("view-image-placeholder:/pic").is_some());
+
+    shown.borrow_mut().insert(wanted, decoded());
+    cx.update(|window, _| window.refresh());
+    next_frame(cx);
+    assert!(cx.debug_bounds("view-image-picture:/pic").is_some());
+}
+
+#[gpui::test]
+fn the_inline_of_a_view_draws_the_views_markdown_and_asks_with_its_pictures(
+    cx: &mut TestAppContext,
+) {
+    cx.update(torchsnap_ui::theme::init);
+    let node: ui::Node<String> = ui::vstack()
+        .child(ui::inline("result", "Picture", note_and_picture()))
+        .into();
+    let view = Arc::new(view_of(node, 50));
+    let ValidKind::Stack { children, .. } = view.inline().expect("an inline").content().kind()
+    else {
+        panic!("the content stays a stack");
+    };
+    let documents = documents_of(children[0].path(), "From the host");
+    let picture_path = children[1].path().to_owned();
+    let (asked, shown): (Asked, ShownPictures) = Default::default();
+    let (_, cx) = torchsnap_ui::test_support::probe(cx, {
+        let (asked, shown) = (asked.clone(), shown.clone());
+        move || {
+            let asked = asked.clone();
+            ViewSurface::new(
+                Arc::clone(&view),
+                HashMap::new(),
+                Arc::new(SystemClock),
+                600.0,
+            )
+            .session(1)
+            .markdown(Arc::clone(&documents))
+            .images(Arc::new(shown.borrow().clone()))
+            .on_images(move |requests, _, _| asked.borrow_mut().push(requests))
+            .into_any_element()
+        }
+    });
+    next_frame(cx);
+    next_frame(cx);
+    assert!(cx.debug_bounds("markdown-paragraph").is_some());
+    let wanted = asked_picture(&asked).expect("the surface asks for the inline's picture");
+
+    shown.borrow_mut().insert(wanted, decoded());
+    cx.update(|window, _| window.refresh());
+    next_frame(cx);
+    // A selector is a static string; the leak is a test's few bytes.
+    let selector: &'static str = format!("view-image-picture:{picture_path}").leak();
+    assert!(cx.debug_bounds(selector).is_some());
+}
+
+#[gpui::test]
+fn a_link_in_a_views_inline_opens_and_a_click_beside_it_runs_the_inline(cx: &mut TestAppContext) {
+    cx.update(torchsnap_ui::theme::init);
+    let source = "[docs](https://example.com/docs) and more";
+    let node: ui::Node<String> = ui::vstack()
+        .child(ui::inline(
+            "result",
+            "Docs",
+            ui::markdown(source).key("note"),
+        ))
+        .into();
+    let view = Arc::new(view_of(node, 50));
+    let path = view
+        .inline()
+        .expect("an inline")
+        .content()
+        .path()
+        .to_owned();
+    let documents = documents_of(&path, source);
+    let opened: std::rc::Rc<std::cell::RefCell<Vec<String>>> = std::rc::Rc::default();
+    let clicked: std::rc::Rc<std::cell::RefCell<Vec<SurfaceStop>>> = std::rc::Rc::default();
+    let (_, cx) = torchsnap_ui::test_support::probe(cx, {
+        let (opened, clicked) = (opened.clone(), clicked.clone());
+        move || {
+            let (opened, clicked) = (opened.clone(), clicked.clone());
+            ViewSurface::new(
+                Arc::clone(&view),
+                HashMap::new(),
+                Arc::new(SystemClock),
+                600.0,
+            )
+            .session(1)
+            .markdown(Arc::clone(&documents))
+            .on_link(move |path, _, _| opened.borrow_mut().push(path))
+            .on_click(move |stop, _, _| clicked.borrow_mut().push(stop))
+            .into_any_element()
+        }
+    });
+    next_frame(cx);
+    let paragraph = cx
+        .debug_bounds("markdown-paragraph")
+        .expect("the inline's note is drawn");
+
+    // The link starts the paragraph.
+    cx.simulate_click(
+        paragraph.origin + gpui::point(gpui::px(3.), gpui::px(4.)),
+        gpui::Modifiers::default(),
+    );
+    assert_eq!(*opened.borrow(), [format!("{path}#link0")]);
+    assert!(clicked.borrow().is_empty(), "the link click runs no action");
+
+    let frame = cx.debug_bounds(FRAME_ID).expect("the frame is drawn");
+    cx.simulate_click(
+        gpui::point(
+            frame.origin.x + frame.size.width - gpui::px(4.),
+            frame.center().y,
+        ),
+        gpui::Modifiers::default(),
+    );
+    assert_eq!(*clicked.borrow(), [SurfaceStop::Inline]);
+    assert_eq!(
+        opened.borrow().len(),
+        1,
+        "a click beside the link opens nothing"
+    );
+}
+
 // ----- split and detail ----------------------------------------------------------
 
 /// A view of the notes `a`, `b`, `c` (none with `empty`) with the detail

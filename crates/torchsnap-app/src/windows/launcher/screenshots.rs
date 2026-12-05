@@ -196,6 +196,8 @@ fn fixture_view(title: &str, content: torchsnap_gadget_ui::ui::Content) -> Inlin
             .value
             .map_icons(&mut |_| None),
         refreshed: false,
+        markdown: Default::default(),
+        images: Default::default(),
     }
 }
 

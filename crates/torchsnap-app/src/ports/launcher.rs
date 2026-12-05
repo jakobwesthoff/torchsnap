@@ -105,6 +105,12 @@ pub struct InlineView {
     pub content: InlineContent,
     /// A gadget's refresh replaced the view the user was looking at.
     pub refreshed: bool,
+    /// The host's parse of the content's markdown, by node path. Its
+    /// links keep their text and have no target.
+    pub markdown: ViewMarkdown,
+    /// The package files the content's pictures name, under
+    /// `ImageSource::Asset`.
+    pub images: ViewImages,
 }
 
 /// One message of a running search.

@@ -26,7 +26,8 @@ use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::controls::time_label::TimeSource;
 use torchsnap_ui::theme::Theme;
 
-use super::content::{Drawer, InlineIcon};
+use super::content::{Drawer, InlineIcon, LinkHandler};
+use super::{Documents, ImageRequest, ShownImage};
 
 /// The id of the frame, and the selector tests find it by.
 pub const FRAME_ID: &str = "inline-view";
@@ -40,6 +41,7 @@ const BORDER: f32 = 2.0;
 type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 type MouseMoveHandler = Box<dyn Fn(&MouseMoveEvent, &mut Window, &mut App)>;
 type MeasureHandler = Box<dyn Fn(f32, &mut Window, &mut App)>;
+type ImagesHandler = Box<dyn Fn(Vec<ImageRequest>, &mut Window, &mut App)>;
 
 #[derive(IntoElement)]
 pub struct InlineFrame<I: Eq + Hash + 'static> {
@@ -52,6 +54,13 @@ pub struct InlineFrame<I: Eq + Hash + 'static> {
     on_click: Option<ClickHandler>,
     on_mouse_move: Option<MouseMoveHandler>,
     on_measure: Option<MeasureHandler>,
+    markdown: Documents,
+    images: Arc<HashMap<ImageRequest, ShownImage>>,
+    on_images: Option<ImagesHandler>,
+    on_link: Option<LinkHandler>,
+    /// Where a view's frame adds the pictures it draws, to the ones of the
+    /// surface around it.
+    requests: Option<std::rc::Rc<std::cell::RefCell<Vec<ImageRequest>>>>,
 }
 
 impl<I: Eq + Hash + 'static> InlineFrame<I> {
@@ -70,6 +79,11 @@ impl<I: Eq + Hash + 'static> InlineFrame<I> {
             on_click: None,
             on_mouse_move: None,
             on_measure: None,
+            markdown: Documents::default(),
+            images: Arc::default(),
+            on_images: None,
+            on_link: None,
+            requests: None,
         }
     }
 
@@ -98,6 +112,53 @@ impl<I: Eq + Hash + 'static> InlineFrame<I> {
         self
     }
 
+    /// The host's parse of the content's markdown, by node path. Without
+    /// `on_link` a link opens nothing; a search's inline gets documents
+    /// whose links have no target and draw as text.
+    #[must_use]
+    pub fn markdown(mut self, documents: Documents) -> Self {
+        self.markdown = documents;
+        self
+    }
+
+    /// The pictures the launcher decoded for the content so far.
+    #[must_use]
+    pub fn images(mut self, shown: Arc<HashMap<ImageRequest, ShownImage>>) -> Self {
+        self.images = shown;
+        self
+    }
+
+    /// Runs after each frame with the pictures the frame drew, in tree
+    /// order, so the launcher decodes what shows.
+    #[must_use]
+    pub fn on_images(
+        mut self,
+        handler: impl Fn(Vec<ImageRequest>, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_images = Some(Box::new(handler));
+        self
+    }
+
+    /// Opens a markdown link of a view's inline by its address,
+    /// `<node path>#link<n>`, in the view's link table. A click on a link
+    /// opens it and runs no action of the frame.
+    #[must_use]
+    pub(super) fn on_link(mut self, handler: Option<LinkHandler>) -> Self {
+        self.on_link = handler;
+        self
+    }
+
+    /// Adds the pictures the frame draws to `requests`, the ones of the
+    /// view surface the frame stands in.
+    #[must_use]
+    pub(super) fn requests_into(
+        mut self,
+        requests: std::rc::Rc<std::cell::RefCell<Vec<ImageRequest>>>,
+    ) -> Self {
+        self.requests = Some(requests);
+        self
+    }
+
     /// Runs with the frame's height each time it is laid out.
     #[must_use]
     pub fn on_measure(mut self, handler: impl Fn(f32, &mut Window, &mut App) + 'static) -> Self {
@@ -109,6 +170,7 @@ impl<I: Eq + Hash + 'static> InlineFrame<I> {
 impl<I: Eq + Hash + 'static> RenderOnce for InlineFrame<I> {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::of(cx);
+        let requests = std::cell::RefCell::new(Vec::new());
         let drawer = Drawer {
             palette: theme.colors,
             metrics: theme.metrics,
@@ -118,13 +180,18 @@ impl<I: Eq + Hash + 'static> RenderOnce for InlineFrame<I> {
             spoken: false,
             state: SharedString::new_static("inline"),
             room: INLINE_MAX_HEIGHT,
-            markdown: &HashMap::new(),
-            on_link: None,
-            images: &HashMap::new(),
-            requests: &std::cell::RefCell::new(Vec::new()),
+            markdown: &self.markdown,
+            on_link: self.on_link.clone(),
+            images: &self.images,
+            requests: &requests,
         };
         let content = drawer.node(&self.content, Axis::Vertical, window, cx);
+        let drawn = requests.take();
+        if let Some(surface) = &self.requests {
+            surface.borrow_mut().extend(drawn.iter().cloned());
+        }
         let measure = self.on_measure;
+        let on_images = self.on_images;
 
         self.accessible
             .apply(div().id(FRAME_ID))
@@ -173,6 +240,9 @@ impl<I: Eq + Hash + 'static> RenderOnce for InlineFrame<I> {
                     move |bounds, window, cx| {
                         if let Some(measure) = &measure {
                             measure(f32::from(bounds.size.height), window, cx);
+                        }
+                        if let Some(on_images) = &on_images {
+                            on_images(drawn, window, cx);
                         }
                     },
                     |_, (), _, _| {},

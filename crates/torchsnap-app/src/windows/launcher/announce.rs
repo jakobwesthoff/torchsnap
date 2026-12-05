@@ -205,6 +205,8 @@ mod tests {
                 .value
                 .map_icons(&mut |_| None),
             refreshed: false,
+            markdown: Default::default(),
+            images: Default::default(),
         }
     }
 

@@ -566,6 +566,9 @@ impl<I: Eq + Hash> Drawer<'_, I> {
             move |index, _url, window, cx| {
                 if let Some(on_link) = &on_link {
                     on_link(format!("{link_path}#link{index}"), window, cx);
+                    // The click was the link's: a frame around it, such as
+                    // an inline view's, runs no action of its own.
+                    cx.stop_propagation();
                 }
             },
         );

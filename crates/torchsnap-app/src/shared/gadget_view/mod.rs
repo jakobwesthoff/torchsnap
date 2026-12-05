@@ -532,6 +532,10 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
                 self.icons.clone(),
                 self.time_source.clone(),
             )
+            .markdown(Arc::clone(&self.markdown))
+            .images(Arc::clone(&self.images))
+            .requests_into(Rc::clone(&requests))
+            .on_link(self.on_link.clone())
             .selected(selected);
             let frame = match &self.on_hover {
                 Some(hover) => {

@@ -94,6 +94,8 @@ mod tests {
             actions: Vec::new(),
             content: valid(content, &mut |_| None),
             refreshed: false,
+            markdown: Default::default(),
+            images: Default::default(),
         }
     }
 

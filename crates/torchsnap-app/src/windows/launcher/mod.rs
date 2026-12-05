@@ -1951,12 +1951,28 @@ impl Launcher {
             .map(|(icon, size)| (icon.clone(), self.inline_icon(icon, size, window, cx)))
             .collect();
         let selected = !shown.stale && self.stop == Stop::Inline;
+        let view = &shown.view;
         let frame = InlineFrame::new(
-            inline_view::accessible(&shown.view, selected, shown.stale),
-            Arc::new(shown.view.content.clone()),
+            inline_view::accessible(view, selected, shown.stale),
+            Arc::new(view.content.clone()),
             icons,
             self.time_source.clone(),
         )
+        .markdown(Arc::clone(&view.markdown))
+        .images(
+            self.content_images
+                .read(cx)
+                .shown(&view.owner, &view.images),
+        )
+        .on_images({
+            let content = self.content_images.clone();
+            let (owner, held) = (view.owner.clone(), Arc::clone(&view.images));
+            move |requests, window, cx| {
+                content.update(cx, |images, cx| {
+                    images.want(&owner, &held, requests, window, cx);
+                });
+            }
+        })
         .selected(selected);
         let launcher = cx.weak_entity();
         let frame = frame.on_measure(move |height, _, cx| {

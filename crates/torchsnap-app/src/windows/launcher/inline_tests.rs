@@ -172,7 +172,35 @@ fn answer(key: &str, serial: u64, slots: &[ActionSlot]) -> InlineView {
         actions: slots.iter().map(|slot| Action::unlabeled(*slot)).collect(),
         content: valid(ui::content::value("4", "2+2")),
         refreshed: false,
+        markdown: Default::default(),
+        images: Default::default(),
     }
+}
+
+/// An inline of the package picture `pic.png` keyed `pic` above a note
+/// keyed `note`, with the bytes and the host's parse that come with it.
+fn picture_inline(png: Vec<u8>) -> InlineView {
+    let mut view = answer("picture", 1, &[ActionSlot::Primary]);
+    view.content = valid(
+        ui::vstack::<torchsnap_gadget_ui::Never>()
+            .child(
+                ui::image(
+                    ui::ImageRef::asset("pic.png"),
+                    ui::Alt::text("A red picture"),
+                )
+                .key("pic"),
+            )
+            .child(ui::markdown("See [docs](https://example.com)").key("note")),
+    );
+    view.images = Arc::new(std::collections::HashMap::from([(
+        ui::ImageSource::Asset("pic.png".into()),
+        Arc::from(png),
+    )]));
+    view.markdown = Arc::new(std::collections::HashMap::from([(
+        "/note".to_owned(),
+        Arc::new(torchsnap_markdown::parse("See docs")),
+    )]));
+    view
 }
 
 fn calculator(serial: u64) -> InlineView {
@@ -1225,4 +1253,28 @@ fn the_snapshot_reports_no_stale_view(cx: &mut TestAppContext) {
 
     assert_eq!(snapshot.inline_view, None);
     assert!(!snapshot.inline_view_selected);
+}
+
+// =========================================================
+// Pictures and markdown
+// =========================================================
+
+#[gpui::test]
+fn a_search_inline_draws_its_package_picture_and_the_hosts_markdown(cx: &mut TestAppContext) {
+    let mut png = Vec::new();
+    image::DynamicImage::ImageRgba8(image::RgbaImage::new(8, 6))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .expect("encoding to memory cannot fail");
+    let port = Arc::new(InlinePort::default());
+    let (_launcher, cx) = answered(&port, rows(3), Some(picture_inline(png)), cx);
+
+    // The first frame measures the picture's box, the next asks for its
+    // decode, and the decode's end draws it.
+    for _ in 0..3 {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+    }
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("view-image-picture:/pic").is_some());
+    assert!(cx.debug_bounds("markdown-paragraph").is_some());
 }
