@@ -22,7 +22,7 @@ use crate::theme::Theme;
 mod window;
 
 #[cfg(any(test, feature = "test-support"))]
-pub use window::{current_alpha, hold_alpha};
+pub use window::hold_alpha;
 pub use window::{fade_in, fade_out, fading_out, hidden, window_fade};
 
 /// The curve of every transition: `1 - (1 - t)^EASE_EXPONENT`, fast at

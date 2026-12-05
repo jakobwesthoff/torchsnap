@@ -14,6 +14,15 @@ use super::*;
 
 const FADE: Duration = Duration::from_millis(100);
 
+/// The alpha the window was last drawn at, or `None` for a window that
+/// is not faded.
+fn current_alpha(window: &Window, cx: &App) -> Option<f32> {
+    cx.try_global::<Fades>()?
+        .map
+        .get(&key(window))
+        .map(Tween::current)
+}
+
 /// A window whose root is faded, with one box in the accent colour inside it.
 struct Faded {
     focus: FocusHandle,

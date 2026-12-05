@@ -127,16 +127,6 @@ pub fn hold_alpha(window: &mut Window, alpha: f32, cx: &mut App) {
     window.refresh();
 }
 
-/// The alpha the window was last drawn at, or `None` for a window that
-/// is not faded.
-#[cfg(any(test, feature = "test-support"))]
-pub fn current_alpha(window: &Window, cx: &App) -> Option<f32> {
-    cx.try_global::<Fades>()?
-        .map
-        .get(&key(window))
-        .map(Tween::current)
-}
-
 #[cfg(test)]
 #[path = "window_tests.rs"]
 mod tests;
