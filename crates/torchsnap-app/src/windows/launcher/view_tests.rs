@@ -1659,6 +1659,202 @@ fn a_slot_key_runs_the_stops_slot_and_falls_through_when_the_stop_lacks_it(
     assert_eq!(field(&launcher, cx), "");
 }
 
+/// A list the gadget filters itself, without an inline, that names
+/// `initial`; empty, it offers an action on its empty state.
+fn picked_list(fruit: &[&str], initial: Option<&str>) -> Arc<ViewTree> {
+    let fruit: Vec<String> = fruit.iter().map(|name| (*name).to_owned()).collect();
+    let mut list = ui::list("Fruit")
+        .items(
+            &fruit,
+            |name| name.as_str(),
+            |name| ui::item(name.as_str(), name.as_str()).primary("Paste", format!("paste {name}")),
+        )
+        .empty(ui::empty("No fruit"))
+        .empty_action("Plant", "plant".to_owned());
+    if let Some(initial) = initial {
+        list = list.initial(initial);
+    }
+    let node: ui::Node<String> = list.into();
+    Arc::new(
+        node.validate_view_with(|message| Ok(message.clone()))
+            .expect("a valid view")
+            .value
+            .map_icons(&mut |_| None),
+    )
+}
+
+/// The `=` view showing `first`, then the user typing `2`, answered by
+/// `answer`.
+fn typed_over(
+    first: Arc<ViewTree>,
+    answer: Arc<ViewTree>,
+    cx: &mut TestAppContext,
+) -> (Entity<Launcher>, &mut VisualTestContext) {
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(1, update(1, 1, Some(first), None, None, 0));
+    cx.run_until_parked();
+    type_query(&launcher, "=2", cx);
+    let covered = port.state().next_seq;
+    port.deliver(1, update(1, 2, Some(answer), None, None, covered));
+    cx.run_until_parked();
+    (launcher, cx)
+}
+
+#[gpui::test]
+fn the_tree_answering_a_new_query_selects_its_initial_item_over_the_old_key(
+    cx: &mut TestAppContext,
+) {
+    let (launcher, cx) = typed_over(
+        picked_list(&["apple", "banana", "cherry"], None),
+        picked_list(&["apple", "cherry"], Some("cherry")),
+        cx,
+    );
+
+    assert_eq!(selected(&launcher, cx), Some(item_stop("cherry")));
+}
+
+#[gpui::test]
+fn the_tree_answering_a_new_query_after_an_empty_one_selects_its_initial_item(
+    cx: &mut TestAppContext,
+) {
+    let (launcher, cx) = typed_over(
+        picked_list(&[], None),
+        picked_list(&["apple", "banana", "cherry"], Some("banana")),
+        cx,
+    );
+
+    assert_eq!(selected(&launcher, cx), Some(item_stop("banana")));
+}
+
+#[gpui::test]
+fn a_move_before_the_answer_keeps_the_users_stop(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(
+        1,
+        update(
+            1,
+            1,
+            Some(picked_list(&["apple", "banana", "cherry"], None)),
+            None,
+            None,
+            0,
+        ),
+    );
+    cx.run_until_parked();
+    type_query(&launcher, "=2", cx);
+    press(cx, "down");
+    let covered = port.state().next_seq;
+
+    port.deliver(
+        1,
+        update(
+            1,
+            2,
+            Some(picked_list(&["apple", "banana", "cherry"], Some("cherry"))),
+            None,
+            None,
+            covered,
+        ),
+    );
+    cx.run_until_parked();
+
+    assert_eq!(selected(&launcher, cx), Some(item_stop("banana")));
+}
+
+#[gpui::test]
+fn a_hover_before_the_answer_keeps_the_hovered_stop(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(
+        1,
+        update(
+            1,
+            1,
+            Some(picked_list(&["apple", "banana", "cherry"], None)),
+            None,
+            None,
+            0,
+        ),
+    );
+    cx.run_until_parked();
+    type_query(&launcher, "=2", cx);
+    launcher.update(cx, |launcher, cx| {
+        launcher.hover_view_stop(SurfaceStop::Item(1), cx);
+    });
+    let covered = port.state().next_seq;
+
+    port.deliver(
+        1,
+        update(
+            1,
+            2,
+            Some(picked_list(&["apple", "banana", "cherry"], Some("cherry"))),
+            None,
+            None,
+            covered,
+        ),
+    );
+    cx.run_until_parked();
+
+    assert_eq!(selected(&launcher, cx), Some(item_stop("banana")));
+}
+
+#[gpui::test]
+fn a_tree_that_answers_an_older_query_leaves_the_reset_to_the_newest(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(
+        1,
+        update(
+            1,
+            1,
+            Some(picked_list(&["apple", "banana", "cherry"], None)),
+            None,
+            None,
+            0,
+        ),
+    );
+    cx.run_until_parked();
+    type_query(&launcher, "=2", cx);
+    let older = port.state().next_seq;
+    type_query(&launcher, "=23", cx);
+    let newest = port.state().next_seq;
+
+    port.deliver(
+        1,
+        update(
+            1,
+            2,
+            Some(picked_list(&["apple", "banana"], Some("banana"))),
+            None,
+            None,
+            older,
+        ),
+    );
+    cx.run_until_parked();
+    assert_eq!(selected(&launcher, cx), Some(item_stop("apple")));
+
+    port.deliver(
+        1,
+        update(
+            1,
+            3,
+            Some(picked_list(&["apple", "cherry"], Some("cherry"))),
+            None,
+            None,
+            newest,
+        ),
+    );
+    cx.run_until_parked();
+    assert_eq!(selected(&launcher, cx), Some(item_stop("cherry")));
+}
+
 #[gpui::test]
 fn a_click_on_a_stop_selects_it_and_runs_its_enter_action(cx: &mut TestAppContext) {
     let port = calc();

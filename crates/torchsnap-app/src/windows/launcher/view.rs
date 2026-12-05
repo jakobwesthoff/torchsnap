@@ -151,6 +151,9 @@ pub(super) struct OpenedView {
     pub(super) trouble: Option<ViewTrouble>,
     pub(super) outstanding: Outstanding,
     pub(super) selected: Option<StopKey>,
+    /// The input of the newest query, by its sequence number: the tree that
+    /// answers it selects its own initial stop, unless the user moved first.
+    initial_for: Option<u64>,
     /// The selected stop's place among the stops, where a key that leaves
     /// the tree clamps to.
     selected_position: usize,
@@ -644,6 +647,7 @@ impl Launcher {
             trouble: None,
             outstanding: Outstanding::opened(now),
             selected: None,
+            initial_for: None,
             selected_position: 0,
             scroll: 0.0,
             measure: SurfaceMeasure {
@@ -702,6 +706,7 @@ impl Launcher {
             let now = cx.background_executor().now();
             let idle = open.outstanding.waiting_since().is_none();
             open.outstanding.sent(seq, now, Some(query));
+            open.initial_for = Some(seq);
             if idle {
                 let timer = self.busy_timer(cx);
                 if let Some(open) = &mut self.view {
@@ -792,8 +797,10 @@ impl Launcher {
             return;
         };
         open.scroll = geometry.scroll_to_show(&target, open.scroll, room);
-        // A move before the first tree overrides the stop remembered for it.
+        // A move before the first tree overrides the stop remembered for it,
+        // and one before the answer to a query the answer's initial stop.
         open.remembered = None;
+        open.initial_for = None;
         open.selected_position = stops.iter().position(|stop| *stop == target).unwrap_or(0);
         open.selected = Some(target);
         self.tell_view_selection(Some(stamp), cx);
@@ -816,6 +823,7 @@ impl Launcher {
             return;
         }
         open.user_input(now);
+        open.initial_for = None;
         let (stops, _) = open.stops();
         open.selected_position = stops
             .iter()
@@ -929,6 +937,11 @@ impl Launcher {
                     return;
                 };
                 let first_tree = open.tree.is_none() && tree.is_some();
+                let answers_newest_query =
+                    tree.is_some() && open.initial_for.is_some_and(|newest| covered >= newest);
+                if answers_newest_query {
+                    open.initial_for = None;
+                }
                 if tree.is_some() {
                     open.last_change = Some((now, answers_input));
                 }
@@ -937,7 +950,7 @@ impl Launcher {
                 if let Some(line) = line {
                     self.footer_line = Some(FooterLine::error(line));
                 }
-                open.settle_selection(first_tree);
+                open.settle_selection(first_tree || answers_newest_query);
                 // A tree the user did not ask for that took the selected
                 // key away moved the selection under them; so did the
                 // first tree of a rebuild that lacks the remembered stop.
@@ -1120,6 +1133,7 @@ impl Launcher {
         if let Some(seq) = sent {
             let now = cx.background_executor().now();
             open.outstanding.sent(seq, now, Some(text));
+            open.initial_for = Some(seq);
         }
         self.write_field(&field, window, cx);
         self.tell_view_selection(None, cx);
