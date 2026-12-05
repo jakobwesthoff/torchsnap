@@ -594,6 +594,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and writes a warning to the console. Before, the gadget's next start
   found the half-done writes, could not begin a transaction of its own,
   and lost every later write when Torchsnap quit.
+- Security: a gadget manifest whose `[[permissions.command]]` rule names
+  an opener (`open`, `xdg-open` or `start`, bare or as a path in any
+  directory, in any case) is refused. Such a rule let the gadget start any
+  application with any file or URL; a gadget that opens files uses
+  `[permissions.opener] open-path = true`. A command whose program is a
+  symbolic link to an opener under another name is refused when the
+  gadget runs it.
+- Installing a gadget from something that is not a regular file, such as
+  a named pipe or a folder, fails with "the gadget archive is not a
+  regular file". A named pipe had hung the install.
+- A gadget whose shutdown panics while the app quits no longer keeps the
+  gadgets after it from being turned off. The panic is written as an
+  error with the console target `gadget.disable`.
+- A Torchsnap that stopped answering and was taken over by a newer start
+  no longer removes the newer one's single-instance socket when it quits
+  at last. Before, the next launch started a third instance instead of
+  reaching the running one.
 - A gadget icon whose path has a `..` segment is dropped with a warning
   instead of being passed on to the archive check.
 - A file read refuses a path with a symlink in any directory, such as one

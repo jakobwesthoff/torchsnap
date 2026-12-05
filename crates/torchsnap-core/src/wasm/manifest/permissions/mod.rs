@@ -41,8 +41,8 @@ pub(super) mod filesystem;
 pub use filesystem::FsPermissionsDef;
 
 pub(super) mod command;
-pub(crate) use command::path_tokens;
 pub use command::{ArgvConstraint, CommandPermissionDef};
+pub(crate) use command::{is_opener_name, path_tokens};
 
 /// `[permissions]` block.
 #[derive(Debug, Clone, Deserialize, Serialize)]

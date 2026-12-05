@@ -5,29 +5,29 @@
 // =========================================================
 // Calculator Gadget (WASM port)
 //
-// Evaluates math expressions inline using `evalexpr`.
+// Evaluates math expressions using `evalexpr`.
 //
 // Two modes:
 //
-// - Prefix mode (`=`): exclusive routing. The gadget returns
-//   `CustomUI { view = "history" }` from `search()`, with the
-//   history rows as `results`. The launcher shows the rows
-//   and draws no view (ADR 0078).
+// - Prefix mode (`=`, the gadget's `PREFIXES`): `search`
+//   answers the history rows that match the typed
+//   expression. Enter and Cmd+C on a row copy its result.
 //
-// - Heuristic mode (no prefix): the gadget's `search()`
-//   detects math-looking queries via regex heuristics and
-//   returns `InlineUI { view = "result" }` with no rows. The
-//   launcher draws no view (ADR 0078), so nothing shows.
+// - Heuristic mode (no prefix): `search` detects
+//   math-looking queries via regex heuristics and evaluates
+//   them, but answers nothing: the launcher has no inline
+//   view to show the result in yet.
 //
-// History is persisted to per-gadget SQLite via the WIT
-// `sql` host import. Retention cleanup runs as a scheduled
-// background task declared in `manifest.toml` — no
-// dedicated cleanup thread (which would be impossible
-// anyway since `wasm32-wasip2` has no thread support).
+// History is persisted to per-gadget SQLite through the
+// `sql_storage` host service. Retention cleanup is the
+// scheduled task `retention-cleanup` declared in
+// `manifest.toml`, which reaches `update` as
+// `GadgetEvent::Scheduled`. `wasm32-wasip2` has no threads
+// to run it otherwise.
 //
 // Settings (`heuristicEnabled`, `historyEnabled`,
-// `retentionDays`) are read at `enable()` time and refreshed
-// reactively via `on_setting_changed`.
+// `retentionDays`) are read in `start` and kept current by
+// `GadgetEvent::Setting`.
 // =========================================================
 
 use std::sync::LazyLock;

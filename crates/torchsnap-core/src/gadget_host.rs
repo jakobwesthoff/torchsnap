@@ -1952,12 +1952,10 @@ impl GadgetHost {
     ///
     /// Tokio runtime precondition: callers must invoke this from a
     /// thread that has a current Tokio runtime (a worker or a
-    /// `spawn_blocking` task on a multi-thread runtime). Gadget
-    /// `execute()` implementations can reach the `http::fetch` host
-    /// import, which calls `Handle::current()` inside reqwest's
-    /// internal machinery. A thread without a runtime, such as the
-    /// main thread, does **not** satisfy this precondition: its caller
-    /// wraps the call in `tokio::task::spawn_blocking`.
+    /// `spawn_blocking` task on a multi-thread runtime). A thread
+    /// without a runtime, such as the main thread, does **not** satisfy
+    /// this precondition: its caller wraps the call in
+    /// `tokio::task::spawn_blocking`.
     ///
     /// `stamp` is the user interaction behind the call (the key press that
     /// ran the action); the gadget lends it to the requests the action
@@ -2081,6 +2079,10 @@ impl GadgetHost {
 /// the lock is held by the `enable()` still in flight, which then finishes
 /// before `disable()` runs. A gadget that is not running has nothing to
 /// disable, and one without a `disable()` is not waited for.
+///
+/// A panic of one gadget is caught and recorded, and the quit goes on with
+/// the rest: left to unwind, it would skip the `disable()` of every gadget
+/// after it.
 fn disable_slots(slots: &[GadgetSlot]) {
     disable_slots_within(slots, QUIT_WAIT);
 }
@@ -2096,7 +2098,7 @@ fn disable_slots_within(slots: &[GadgetSlot], quit_wait: std::time::Duration) {
     // wait to the next one's.
     for slot in slots {
         if slot.gadget.has_disable() {
-            slot.gadget.begin_shutdown();
+            quit_call(slot, "begin_shutdown", || slot.gadget.begin_shutdown());
         }
     }
     let deadline = std::time::Instant::now() + quit_wait;
@@ -2136,12 +2138,29 @@ fn disable_slots_within(slots: &[GadgetSlot], quit_wait: std::time::Duration) {
             disabling.store(slot.running.load(Ordering::SeqCst), Ordering::SeqCst);
             if slot.running.swap(false, Ordering::SeqCst) {
                 slot.enabled.store(false, Ordering::SeqCst);
-                slot.gadget.disable_by(deadline);
+                quit_call(slot, "disable", || slot.gadget.disable_by(deadline));
             }
             disabling.store(false, Ordering::SeqCst);
         }
         drop(quit_done);
     });
+}
+
+/// Run one call of the quit into `slot`'s gadget, and record a panic of it
+/// on the gadget's console instead of letting it unwind.
+fn quit_call(slot: &GadgetSlot, call: &str, work: impl FnOnce()) {
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        crate::panics::recovering(work)
+    }));
+    if let Err(payload) = outcome {
+        crate::record!(
+            slot.console.for_gadget(slot.gadget.id()),
+            Error,
+            "gadget.disable";
+            "The gadget panicked in {call}() while the app quit: {}",
+            crate::settings::dispatch::panic_message(payload.as_ref())
+        );
+    }
 }
 
 /// How long a quitting app waits for the calls gadgets still run before it
@@ -3578,6 +3597,10 @@ pub(super) mod tests {
             setting_changes: Mutex<Vec<(String, serde_json::Value)>>,
             /// A `setting_changed` for this key panics after recording it.
             panic_on_setting: Option<&'static str>,
+            /// `disable()` panics after recording the call.
+            panic_on_disable: bool,
+            /// `begin_shutdown()` panics after recording the call.
+            panic_on_begin_shutdown: bool,
             /// Whether each `setting_changed` ran inside a recovery scope.
             in_scope: Mutex<Vec<bool>>,
             enable_gate: Mutex<Option<Gate>>,
@@ -3615,6 +3638,8 @@ pub(super) mod tests {
                     disables: AtomicUsize::new(0),
                     setting_changes: Mutex::new(Vec::new()),
                     panic_on_setting: None,
+                    panic_on_disable: false,
+                    panic_on_begin_shutdown: false,
                     in_scope: Mutex::new(Vec::new()),
                     enable_gate: Mutex::new(None),
                     setting_gate: Mutex::new(None),
@@ -3717,6 +3742,9 @@ pub(super) mod tests {
                 self.disables.fetch_add(1, Ordering::SeqCst);
                 self.begin("disable-start");
                 self.end("disable-end");
+                if self.panic_on_disable {
+                    panic!("gadget bug in disable");
+                }
             }
 
             fn has_disable(&self) -> bool {
@@ -3725,6 +3753,9 @@ pub(super) mod tests {
 
             fn begin_shutdown(&self) {
                 self.note_teardown("begin_shutdown");
+                if self.panic_on_begin_shutdown {
+                    panic!("gadget bug in begin_shutdown");
+                }
             }
 
             fn disable_by(&self, deadline: std::time::Instant) {
@@ -4627,6 +4658,99 @@ pub(super) mod tests {
             assert_eq!(gadgets[0].cut_times().len(), 0, "off");
             assert_eq!(gadgets[1].cut_times().len(), 0, "nothing to disable");
             assert_eq!(gadgets[2].cut_times().len(), 1, "stuck");
+        }
+
+        /// The slots of `fixtures`, owned, for a quit over several gadgets.
+        fn owned_slots(fixtures: Vec<Fixture>) -> Vec<GadgetSlot> {
+            fixtures
+                .into_iter()
+                .map(|fixture| {
+                    Arc::try_unwrap(fixture.slot)
+                        .unwrap_or_else(|_| panic!("the fixture holds the only slot handle"))
+                })
+                .collect()
+        }
+
+        /// A running gadget that panics as `gadget` says, and a running one
+        /// after it that does not.
+        fn quit_after_a_panicking_gadget(
+            gadget: RecordingGadget,
+        ) -> (Arc<RecordingGadget>, Arc<RecordingGadget>, Vec<GadgetSlot>) {
+            let panicking = fixture(gadget, true).already_running();
+            let next = fixture(
+                RecordingGadget {
+                    id: "next",
+                    ..RecordingGadget::default()
+                },
+                true,
+            )
+            .already_running();
+            let (one, two) = (Arc::clone(&panicking.gadget), Arc::clone(&next.gadget));
+            (one, two, owned_slots(vec![panicking, next]))
+        }
+
+        #[test]
+        fn a_panic_in_disable_leaves_the_quit_to_the_other_gadgets() {
+            let (panicking, next, slots) = quit_after_a_panicking_gadget(RecordingGadget {
+                panic_on_disable: true,
+                ..RecordingGadget::default()
+            });
+
+            disable_slots(&slots);
+
+            assert_eq!(panicking.disables.load(Ordering::SeqCst), 1);
+            assert_eq!(next.disables.load(Ordering::SeqCst), 1);
+        }
+
+        #[test]
+        fn a_panic_in_begin_shutdown_leaves_the_quit_to_every_gadget() {
+            let (panicking, next, slots) = quit_after_a_panicking_gadget(RecordingGadget {
+                panic_on_begin_shutdown: true,
+                ..RecordingGadget::default()
+            });
+
+            disable_slots(&slots);
+
+            let names = |gadget: &RecordingGadget| {
+                gadget
+                    .teardown_calls()
+                    .iter()
+                    .map(|call| call.0)
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(names(&next), ["begin_shutdown", "disable_by"]);
+            assert_eq!(names(&panicking), ["begin_shutdown", "disable_by"]);
+            assert_eq!(panicking.disables.load(Ordering::SeqCst), 1);
+        }
+
+        #[test]
+        fn a_panic_during_quit_writes_one_error_about_its_gadget() {
+            let collector = Collector::new(true);
+            let f = fixture_logging_to(
+                RecordingGadget {
+                    panic_on_disable: true,
+                    ..RecordingGadget::default()
+                },
+                true,
+                collector.log(),
+            )
+            .already_running();
+
+            disable_slots(std::slice::from_ref(&*f.slot));
+
+            let records: Vec<_> = collector
+                .records()
+                .into_iter()
+                .filter(|record| record.target == "gadget.disable")
+                .collect();
+            assert_eq!(records.len(), 1, "{records:#?}");
+            assert_eq!(records[0].level, crate::console::Level::Error);
+            assert_eq!(records[0].gadget.as_deref(), Some("recorder"));
+            assert!(
+                records[0].message.contains("gadget bug in disable"),
+                "{}",
+                records[0].message
+            );
         }
 
         #[test]

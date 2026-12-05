@@ -5,8 +5,9 @@
 // =========================================================
 // Bounds Test Gadget
 //
-// Every export but `search` is a no-op. `search` misuses the
-// guest on a query keyword, see README.md.
+// `search` misuses the guest on a query keyword; `enable`, the
+// `loop` action and the `loop` message compute forever on
+// demand. See README.md.
 // =========================================================
 
 use std::hint::black_box;

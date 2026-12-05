@@ -98,7 +98,8 @@ pub struct Manifest {
     /// declares a unique `id` and a 5-field POSIX cron
     /// expression. The host's per-gadget scheduler walks
     /// the list, sleeps until the earliest next fire, and
-    /// invokes the WIT `tasks::run-task` guest export.
+    /// sends the due task's `id` as the `scheduled` event of
+    /// the WIT `gadget-events.update` export.
     #[serde(default, rename = "tasks")]
     pub tasks: Vec<TaskDef>,
 
@@ -152,7 +153,7 @@ pub struct GadgetMeta {
     pub icon: GadgetIcon,
 
     /// The gadget API the component was built for, as `major.minor` of
-    /// the WIT package (e.g., `"0.3"`). The host compares it with its own
+    /// the WIT package (e.g., `"0.5"`). The host compares it with its own
     /// when it enables the gadget and when it reviews an install, and
     /// names the mismatch. `just build-gadget` writes it. Omit it and a
     /// component for another API fails with a linker message instead.

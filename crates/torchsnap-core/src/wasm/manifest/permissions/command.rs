@@ -23,10 +23,11 @@ use crate::paths::{ParseTimeResolver, PathResolver};
 ///
 /// The `binary` field is either an absolute path
 /// (`"/usr/bin/mdfind"`) or a `PATH`-resolved name
-/// (`"mdfind"`). Opener-class binaries (`open`, `xdg-open`,
-/// `start`, etc.) are rejected at manifest parse time —
-/// gadgets wanting "open with the registered application"
-/// use `[permissions.opener] open-path = true` instead.
+/// (`"mdfind"`). Opener-class binaries (`open`, `xdg-open`
+/// and `start`, by base name in any directory) are rejected
+/// at manifest parse time. Gadgets wanting "open with the
+/// registered application" use
+/// `[permissions.opener] open-path = true` instead.
 ///
 /// `argv` is a per-position constraint list. Each element
 /// declares what kind of argv value is accepted at that
@@ -39,7 +40,7 @@ pub struct CommandPermissionDef {
     /// The binary the rule grants: an absolute path, or a bare
     /// name looked up on the child's `PATH`. Validated at
     /// manifest parse time (non-empty, no NUL bytes, no relative
-    /// path with a separator).
+    /// path with a separator, no opener).
     pub binary: String,
 
     /// Per-position argv constraints. Empty means the
@@ -86,6 +87,21 @@ pub struct CommandPermissionDef {
     pub max_stdin_bytes: Option<u64>,
 }
 
+/// Programs that hand their argument to whatever application is
+/// registered for it. A command rule for one would let the gadget start
+/// any application with any file or URL, far beyond what its argv
+/// constraints show in the review.
+const OPENER_BINARIES: &[&str] = &["open", "xdg-open", "start"];
+
+/// Whether `file_name` names an opener. The comparison ignores case
+/// because the default macOS file system does: `/usr/bin/OPEN` runs
+/// `open`.
+pub(crate) fn is_opener_name(file_name: &str) -> bool {
+    OPENER_BINARIES
+        .iter()
+        .any(|opener| file_name.eq_ignore_ascii_case(opener))
+}
+
 // ─── Domain conversions ──────────────────────────────────
 
 impl From<Vec<CommandPermissionDef>> for crate::caps::CommandPermissions {
@@ -121,6 +137,17 @@ impl CommandPermissionDef {
             !self.binary.contains(['/', '\\']) && self.binary != "." && self.binary != "..";
         if !(self.binary.starts_with('/') || is_bare_name) {
             return Err(PermissionError::BinaryNeitherAbsoluteNorBare {
+                rule: index,
+                binary: self.binary.clone(),
+            });
+        }
+        // The base name decides, so `/usr/bin/open` and a copy of it in
+        // another directory are both refused. A link to an opener under
+        // another name passes here; the command capability checks the
+        // program the name resolves to before each call.
+        let base_name = self.binary.rsplit('/').next().unwrap_or(&self.binary);
+        if is_opener_name(base_name) {
+            return Err(PermissionError::OpenerBinary {
                 rule: index,
                 binary: self.binary.clone(),
             });
@@ -932,6 +959,47 @@ mod tests {
     #[test]
     fn accept_absolute_and_bare_binaries() {
         for binary in ["/usr/bin/git", "git", "osascript", "zerotier-cli"] {
+            Manifest::parse(&minimal(&format!(
+                "[[permissions.command]]\nbinary = \"{binary}\""
+            )))
+            .unwrap_or_else(|e| panic!("{binary}: {e}"));
+        }
+    }
+
+    /// An opener hands its argument to whatever application is registered
+    /// for it, so a rule for one grants far more than its argv shows.
+    #[test]
+    fn reject_opener_class_binaries() {
+        for binary in [
+            "open",
+            "xdg-open",
+            "start",
+            "/usr/bin/open",
+            "/usr/local/bin/xdg-open",
+            "/opt/tools/start",
+            "OPEN",
+            "/usr/bin/Open",
+        ] {
+            let err = Manifest::parse(&minimal(&format!(
+                "[[permissions.command]]\nbinary = \"{binary}\""
+            )))
+            .expect_err(binary);
+            let message = err.to_string();
+            assert!(message.contains("opener"), "{binary}: {message}");
+            assert!(message.contains("open-path"), "{binary}: {message}");
+        }
+    }
+
+    #[test]
+    fn accept_binaries_that_only_contain_an_opener_name() {
+        for binary in [
+            "opener-tool",
+            "openssl",
+            "/usr/bin/openssl",
+            "startx",
+            "/opt/open/bin/git",
+            "/Applications/start/run",
+        ] {
             Manifest::parse(&minimal(&format!(
                 "[[permissions.command]]\nbinary = \"{binary}\""
             )))

@@ -285,7 +285,7 @@ target is the dotted name in the first column.
 | `gadget.load` | Warn | A gadget was skipped because the same id was already loaded from an earlier root |
 | `gadget.load` | Error | A gadget could not be loaded |
 | `gadget.compile` | Info or Error | The component was compiled or prepared, or that failed. Nothing is written when it was already resident |
-| `gadget.enable`, `gadget.disable` | Info or Error | `enable()` or `disable()` returned or failed |
+| `gadget.enable`, `gadget.disable` | Info or Error | `enable()` or `disable()` returned or failed. `gadget.disable` is Error as well when a gadget panicked in its shutdown or `disable()` while the app quit |
 | `gadget.describe` | Debug or Error | A WASM gadget described itself after its start, or could not |
 | `gadget.update` | Debug or Error | A WASM gadget took its events in a `gadget-events.update` call, with the `events` count, or answered with an error or trapped. Actions, settings actions, shortcuts, setting changes, scheduled tasks, timers and finished requests reach a WASM gadget this way |
 | `gadget.stats` | Debug or Error | A WASM gadget answered a settings page `stats` item, with the `item`, or could not |

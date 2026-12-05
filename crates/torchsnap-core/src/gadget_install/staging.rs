@@ -102,8 +102,26 @@ impl StagingArea {
     /// metadata. `create_new` refuses an existing path, so a file or
     /// symlink already sitting at the staging name is never written
     /// through.
+    ///
+    /// The source must be a regular file. It is checked on the open
+    /// handle, so a file swapped after the check is not read. Opening a
+    /// FIFO for reading waits for a writer, so the open does not block;
+    /// reading a regular file is unaffected by that.
     fn copy_capped(&self, source: &Path, staged_path: &Path) -> anyhow::Result<()> {
-        let input = std::fs::File::open(source).context("open the gadget archive")?;
+        let mut options = std::fs::File::options();
+        options.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.custom_flags(libc::O_NONBLOCK);
+        }
+        let input = options.open(source).context("open the gadget archive")?;
+        let metadata = input
+            .metadata()
+            .context("read the metadata of the gadget archive")?;
+        if !metadata.is_file() {
+            anyhow::bail!("the gadget archive is not a regular file");
+        }
         let mut output = std::fs::File::options()
             .write(true)
             .create_new(true)
@@ -319,6 +337,55 @@ mod tests {
         let (_src, archive) = write_archive_without_manifest(&[("README.md", b"no manifest")]);
 
         assert!(area.stage(&archive).is_err());
+        assert!(staged_files(&area).is_empty());
+    }
+
+    /// Opening a FIFO for reading waits for a writer, so a stage that opens
+    /// it plainly never returns. It runs on its own thread; after the
+    /// deadline the test opens the write end itself so the thread can end.
+    #[cfg(unix)]
+    #[test]
+    fn a_fifo_is_refused_without_waiting_for_a_writer() {
+        let (root, area) = staging();
+        let fifo = root.path().join("pipe.torchsnap");
+        let c_path = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes())
+            .expect("no NUL in the temp path");
+        // SAFETY: `c_path` is a valid NUL-terminated path for the call.
+        let made = unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) };
+        assert_eq!(made, 0, "mkfifo: {}", std::io::Error::last_os_error());
+
+        let (done, outcome) = std::sync::mpsc::channel();
+        let staging_fifo = fifo.clone();
+        std::thread::spawn(move || {
+            let result = area.stage(&staging_fifo).map(|_| ());
+            done.send((result, area))
+                .expect("the test waits for the outcome");
+        });
+        let Ok((result, area)) = outcome.recv_timeout(std::time::Duration::from_secs(10)) else {
+            drop(std::fs::OpenOptions::new().write(true).open(&fifo));
+            panic!("staging a FIFO did not return within 10 s");
+        };
+
+        let error = result.expect_err("a FIFO is no archive");
+        assert!(
+            format!("{error:#}").contains("not a regular file"),
+            "{error:#}"
+        );
+        assert!(staged_files(&area).is_empty());
+    }
+
+    #[test]
+    fn a_directory_is_refused() {
+        let (root, area) = staging();
+        let dir = root.path().join("folder.torchsnap");
+        std::fs::create_dir(&dir).expect("create the directory");
+
+        let error = area.stage(&dir).expect_err("a directory is no archive");
+
+        assert!(
+            format!("{error:#}").contains("not a regular file"),
+            "{error:#}"
+        );
         assert!(staged_files(&area).is_empty());
     }
 

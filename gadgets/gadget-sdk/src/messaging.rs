@@ -37,7 +37,7 @@
 //! ```
 //!
 //! A gadget can still implement the generated
-//! [`MessagingGuest`](crate::MessagingGuest) by hand instead, with
+//! [`MessagingGuest`] by hand instead, with
 //! [`parse_payload`] and [`to_response`] for the JSON.
 
 use serde::{Serialize, de::DeserializeOwned};
