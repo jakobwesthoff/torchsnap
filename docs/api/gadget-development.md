@@ -1226,9 +1226,8 @@ content or the collection's detail.
 ### Scroll areas, groups, code, markdown and status
 
 - `ui::scroll(key, child)` is an area that scrolls on its own. It needs a
-  key and holds exactly one child. In a split's detail pane or content
-  pane it fills the pane. In a view's column it is as tall as its child,
-  or as tall as the view leaves it, and scrolls the rest.
+  key and holds exactly one child. It is as tall as its child, or as tall
+  as the space around it leaves it, and scrolls the rest.
 - A view has the height of the view's area, whatever its shape. Its
   display nodes and its inline keep their own height. A picture, a code
   block and a scroll area give way to the height the list needs, which

@@ -172,10 +172,6 @@ pub const FACT_CELL_GAP: f32 = 2.0;
 /// something else takes the pane's height: three lines.
 const WRAPPED_CODE_FLOOR: f32 = 3.0 * CODE_LINE_HEIGHT;
 
-/// The height a scroll area in the detail column keeps when something else
-/// takes the pane's height.
-const SCROLL_FLOOR: f32 = 3.0 * CODE_LINE_HEIGHT;
-
 // =========================================================
 // Sizes and colours
 // =========================================================
@@ -867,10 +863,9 @@ impl<I: Eq + Hash> Drawer<'_, I> {
         SharedString::from(format!("view-{kind}:{}:{key}", self.state))
     }
 
-    /// A scroll area. In the detail column it fills the height the pane
-    /// leaves, as wrapped code does, and scrolls what is taller. Elsewhere
-    /// it is as tall as its child up to the cap and scrolls the rest; under
-    /// a parent that takes its content's height it shows the child whole.
+    /// A scroll area: as tall as its child, up to the height its parent
+    /// leaves it, and it scrolls the rest. Under a parent that takes its
+    /// content's height it shows the child whole.
     fn scroll(
         &self,
         node: &ValidNode<I>,
@@ -889,21 +884,8 @@ impl<I: Eq + Hash> Drawer<'_, I> {
             .id(ElementId::from(self.state_id("scroll-area", node)))
             .debug_selector(move || format!("view-scroll:{path}"))
             .w_full();
-        let fills = self.in_detail_column;
-        let (area, view) = if fills {
-            // Basis 0, so a long child does not make the detail taller than
-            // its pane; the list is laid over the box as the code's is, see
-            // [`Drawer::code`].
-            (
-                area.relative().flex_1().min_h(px(SCROLL_FLOOR)),
-                view.absolute().top_0().left_0().size_full(),
-            )
-        } else {
-            (
-                area.flex().flex_col().flex_shrink(1.0).min_h_0(),
-                self.cap.scroll_view(view),
-            )
-        };
+        let area = area.flex().flex_col().flex_shrink(1.0).min_h_0();
+        let view = self.cap.scroll_view(view);
         if !self.stops {
             return area.child(view).into_any_element();
         }

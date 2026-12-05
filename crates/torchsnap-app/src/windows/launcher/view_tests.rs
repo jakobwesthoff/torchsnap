@@ -7071,6 +7071,27 @@ fn text_above_a_list_gives_way_so_the_list_keeps_a_row_in_sight(cx: &mut TestApp
     );
 }
 
+#[gpui::test]
+fn a_short_scroll_area_in_a_detail_is_as_tall_as_its_content(cx: &mut TestAppContext) {
+    let lines: Vec<ui::Node<String>> = (0..2)
+        .map(|line| {
+            ui::text(format!("line {line}"))
+                .key(format!("l{line}"))
+                .into()
+        })
+        .collect();
+    let area = ui::scroll("notes", ui::vstack().key("lines").children(lines)).into();
+    let (_port, _launcher, cx) = on_split_detail(vec![area], 3, cx);
+    let (_, area_height, _, _) = box_of(cx, "view-scroll:/#1/body/notes");
+    let (_, _, first_top, _) = box_of(cx, "view-text:/#1/body/notes/lines/l0");
+    let (_, _, _, last_bottom) = box_of(cx, "view-text:/#1/body/notes/lines/l1");
+    assert!(
+        (area_height - (last_bottom - first_top)).abs() <= 1.0,
+        "the area is {area_height} high, its content {}",
+        last_bottom - first_top
+    );
+}
+
 // =========================================================
 // Keys and windows with nothing to move to
 // =========================================================

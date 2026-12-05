@@ -55,8 +55,7 @@ Two numbers stay computed in code:
   the window's card height minus the card's fixed parts) and a grid's
   columns and cell height (from the card's width and the split's share of
   it) are part of the window too, and so are the minimum heights that
-  keep a list's pane at one row and wrapped code and a detail's scroll
-  area at three lines.
+  keep a list's pane at one row and wrapped code at three lines.
 - The size of the launcher's window. GPUI cannot size a window from
   its laid-out content before layout. While a view is open the card has
   the height of the window's card and the view's area takes what the rest
