@@ -463,6 +463,32 @@ fn a_message_effect_shows_under_the_item(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_message_of_a_view_item_has_a_rows_padding_above_and_below(cx: &mut TestAppContext) {
+    let mut rig = rig(vec![view_item(None, "recent")], cx);
+    let session = rig.host.settings_view_session("recent").expect("open");
+    rig.send(
+        "recent",
+        update_with(
+            session.id,
+            1,
+            Some(tools()),
+            None,
+            vec![torchsnap_gadget_ui::Effect::ShowMessage("Cleared 3".into())],
+        ),
+    );
+    let note = rig
+        .cx
+        .debug_bounds("action-message-0-0")
+        .expect("the message shows");
+    let text = rig
+        .cx
+        .debug_bounds(RowNote::TEXT_SELECTOR)
+        .expect("the note marks its text");
+    assert_eq!(f32::from(text.top() - note.top()), Row::PADDING_Y);
+    assert_eq!(f32::from(note.bottom() - text.bottom()), Row::PADDING_Y);
+}
+
+#[gpui::test]
 fn the_end_of_the_session_says_so_and_takes_its_tree_away(cx: &mut TestAppContext) {
     let mut rig = rig(vec![view_item(None, "recent")], cx);
     let session = rig.host.settings_view_session("recent").expect("open");

@@ -1135,16 +1135,11 @@ impl PageView {
     }
 
     fn message_note(&self, pos: Pos, message: &Message, color: Hsla, cx: &App) -> AnyElement {
-        let note = div()
-            .px(px(16.))
-            .pb(px(10.))
-            .text_scale(TextSize::Sm, &torchsnap_ui::theme::metrics(cx))
-            .text_color(color)
-            .child(a11y_text::text(
-                &ElementId::from(self.element_id(pos, "message")),
-                "text",
-                message.text.clone(),
-            ));
+        let note = div().child(RowNote::new(
+            ElementId::from(self.element_id(pos, "message")),
+            message.text.clone(),
+            color,
+        ));
         let selector = format!("action-message-{}-{}", pos.0, pos.1);
         let note = if message.fading {
             note.with_animation(

@@ -38,7 +38,7 @@ impl Row {
     pub const HEIGHT_WITH_DESCRIPTION: f32 = 62.0;
     /// The space above and below the content. A 24 pt switch with it
     /// fills `HEIGHT` exactly.
-    const PADDING_Y: f32 = 10.0;
+    pub const PADDING_Y: f32 = 10.0;
 
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
         Self {

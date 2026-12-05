@@ -906,6 +906,29 @@ fn a_returned_message_shows_and_fades_away(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn an_action_message_has_a_rows_padding_above_and_below(cx: &mut TestAppContext) {
+    let mut rig = rig(
+        vec![section(vec![action("settings_refresh", None)])],
+        &[],
+        cx,
+    );
+    rig.calls.script_run(Ok(ActionOutcome {
+        message: Some("Updated 42 entries".to_owned()),
+    }));
+    rig.click("control-0-0");
+    let note = rig
+        .cx
+        .debug_bounds("action-message-0-0")
+        .expect("the message shows");
+    let text = rig
+        .cx
+        .debug_bounds(RowNote::TEXT_SELECTOR)
+        .expect("the note marks its text");
+    assert_eq!(f32::from(text.top() - note.top()), Row::PADDING_Y);
+    assert_eq!(f32::from(note.bottom() - text.bottom()), Row::PADDING_Y);
+}
+
+#[gpui::test]
 fn with_reduce_motion_a_message_goes_without_fading(cx: &mut TestAppContext) {
     let mut rig = rig(
         vec![section(vec![action("settings_refresh", None)])],

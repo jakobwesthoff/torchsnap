@@ -1435,6 +1435,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The note under a settings row, such as "Found 170 applications" after a
+  rescan or a refused value, has the space of a row above and below its
+  text. It used to sit right under the divider.
 - Hints that need a third line in the launcher's footer are shown. The
   footer stopped at two lines and cut the hints of a third one off.
 - A user gadget can no longer take the display name of a bundled gadget

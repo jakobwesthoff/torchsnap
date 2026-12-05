@@ -32,8 +32,8 @@ shared drawing code: own todo
 Jakob's hand checks on 2026-12-01 (asqr round 104):
 
 - The "Rescan now" buttons work (he pressed them and saw results); the
-  result line has no space above it, own todo
-  `01M8RMK5VAHEY51WSRTTH7VANE-give-the-note-under-a-settings-row-space-above-it-instead-of-a-divider.md`.
+  result line had no space above it, fixed the same day (the note under a
+  settings row takes a row's vertical padding).
   Counts against the real applications and the cold-cache timing were not
   checked; Jakob: enough for now.
 - Cmd+, always opens Torchsnap's settings, in the launcher too. That is
