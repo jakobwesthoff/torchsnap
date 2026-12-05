@@ -136,6 +136,10 @@ const CHANGED_NOTICE: &str = "Changed, press again";
 /// within this time.
 const CHANGE_DWELL: std::time::Duration = std::time::Duration::from_millis(400);
 
+/// How long the footer shows a gadget's note, unless a key clears it
+/// first.
+const NOTE_TIME: std::time::Duration = std::time::Duration::from_secs(4);
+
 /// Whether `a` and `b` show the user the same inline view: what they read
 /// and what they can do with it. The serial names a showing, not a view.
 fn same_view(a: &InlineView, b: &InlineView) -> bool {
@@ -328,6 +332,9 @@ pub struct Launcher {
     /// other content, or it arrived late and took the selection from a
     /// row. A key press meant for what was selected before runs nothing.
     inline_changed_at: Option<std::time::Instant>,
+    /// Takes the note in the footer away after [`NOTE_TIME`]. A newer note
+    /// replaces it, and with it the older note's timer.
+    note_timer: Option<Task<()>>,
     /// The line that names gadgets which failed to start, until the
     /// user dismisses it. `None` while no gadget has failed.
     notice: Option<String>,
@@ -487,6 +494,7 @@ impl Launcher {
             footer_line: None,
             rows_changed_at: None,
             inline_changed_at: None,
+            note_timer: None,
             notice: None,
             recovery: None,
             save_failure: None,
@@ -709,7 +717,7 @@ impl Launcher {
 
     /// Applies one message of the current search. `fresh` marks the first
     /// one, which replaces the previous query's rows.
-    fn apply_message(&mut self, message: SearchMessage, fresh: bool, cx: &App) {
+    fn apply_message(&mut self, message: SearchMessage, fresh: bool, cx: &mut Context<Self>) {
         if fresh {
             self.results.clear();
         }
@@ -744,6 +752,7 @@ impl Launcher {
                     self.inline_changed_at = Some(cx.background_executor().now());
                 }
             }
+            SearchMessage::Note { gadget, text } => self.show_note(&gadget, &text, cx),
             SearchMessage::Done => {
                 self.searching = false;
                 // The search named no view of its own.
@@ -753,6 +762,25 @@ impl Launcher {
             }
         }
         self.settle_selection();
+    }
+
+    /// Shows the host's note about `gadget` in the footer for
+    /// [`NOTE_TIME`], or until the next key.
+    fn show_note(&mut self, gadget: &str, text: &str, cx: &mut Context<Self>) {
+        let name = gadget_effects::gadget_name(gadget, cx);
+        let line = FooterLine::error(format!("{name}: {text}"));
+        self.footer_line = Some(line.clone());
+        self.note_timer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(NOTE_TIME).await;
+            torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
+                // A line that came after the note is not the note's to
+                // take away.
+                if this.footer_line.as_ref() == Some(&line) {
+                    this.footer_line = None;
+                    cx.notify();
+                }
+            }));
+        }));
     }
 
     /// Shows `view` above the rows instead of the view shown so far.

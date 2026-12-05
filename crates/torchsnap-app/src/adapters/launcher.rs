@@ -358,8 +358,9 @@ fn convert_message(message: core_types::SearchMessage) -> Option<SearchMessage> 
         core_types::SearchMessage::Inline(view) => {
             Some(SearchMessage::Inline(view.map(convert_inline)))
         }
-        // The launcher has no gadget note line yet.
-        core_types::SearchMessage::Note { .. } => None,
+        core_types::SearchMessage::Note { gadget, text } => {
+            Some(SearchMessage::Note { gadget, text })
+        }
     }
 }
 
@@ -708,6 +709,21 @@ mod tests {
             })
             .collect();
         assert_eq!(icons, [None, Some(EntryIcon::Emoji("🧮".into()))]);
+    }
+
+    #[test]
+    fn a_note_of_the_core_reaches_the_launcher_with_its_gadget() {
+        let message = core_types::SearchMessage::Note {
+            gadget: "calculator".into(),
+            text: "an inline view needs a title".into(),
+        };
+        assert_eq!(
+            convert_message(message),
+            Some(SearchMessage::Note {
+                gadget: "calculator".into(),
+                text: "an inline view needs a title".into(),
+            })
+        );
     }
 
     #[test]

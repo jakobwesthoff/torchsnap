@@ -45,9 +45,10 @@ pub fn apply(gadget_id: &str, stamp: Option<UserStamp>, effects: Vec<Effect>, cx
     }
 }
 
-/// The footer line of the launcher, headed by the gadget's name.
-fn show_message(gadget_id: &str, text: String, cx: &mut App) {
-    let name = session::session(cx)
+/// The name the launcher heads a gadget's line with: its display name, or
+/// its id when the gadgets model does not know it.
+pub(super) fn gadget_name(gadget_id: &str, cx: &App) -> String {
+    session::session(cx)
         .gadgets
         .clone()
         .and_then(|model| {
@@ -58,7 +59,12 @@ fn show_message(gadget_id: &str, text: String, cx: &mut App) {
                 .find(|gadget| gadget.id == gadget_id)
                 .map(|gadget| gadget.name.clone())
         })
-        .unwrap_or_else(|| gadget_id.to_owned());
+        .unwrap_or_else(|| gadget_id.to_owned())
+}
+
+/// The footer line of the launcher, headed by the gadget's name.
+fn show_message(gadget_id: &str, text: String, cx: &mut App) {
+    let name = gadget_name(gadget_id, cx);
     let Some(window) = session::launcher_window(cx) else {
         return;
     };

@@ -125,6 +125,9 @@ pub enum SearchMessage {
     /// offers one. The first one of a search is definitive for it; a later
     /// one replaces it.
     Inline(Option<InlineView>),
+    /// The host refused something `gadget` sent that the user would have
+    /// seen, such as an inline view that breaks a rule. `text` says why.
+    Note { gadget: String, text: String },
     /// Every source has answered.
     Done,
 }

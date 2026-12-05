@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   answer a search with a view above the results without being named. The
   install review and the gadget's card list it under "Shows content in
   the launcher".
+- When Torchsnap refuses a gadget's view above the results, because it
+  breaks a rule such as a blank title, the launcher's footer says so under
+  the gadget's name for four seconds or until the next key, at most once
+  every two seconds per gadget. The rows the gadget sent still show.
 - A gadget call that computes for longer than its limit is stopped, and
   the gadget is turned off like one that crashed. A search, a command, a
   shortcut or a settings change gets about 2 seconds, starting the gadget

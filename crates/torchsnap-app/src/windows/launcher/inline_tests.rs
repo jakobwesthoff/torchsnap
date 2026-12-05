@@ -981,3 +981,64 @@ fn a_changed_view_holds_back_none_of_the_rows_keys(cx: &mut TestAppContext) {
 
     assert_eq!(port.rows_run(), [("row00".to_owned(), ActionSlot::Primary)]);
 }
+
+// =========================================================
+// A note about a refused view
+// =========================================================
+
+fn note(text: &str) -> SearchMessage {
+    SearchMessage::Note {
+        gadget: "calculator".into(),
+        text: text.into(),
+    }
+}
+
+#[gpui::test]
+fn a_note_shows_under_its_gadget_for_four_seconds(cx: &mut TestAppContext) {
+    let port = Arc::new(InlinePort::default());
+    let (launcher, cx) = answered(&port, rows(2), None, cx);
+
+    send(&port, note("an inline view needs a title"), cx);
+    let line = Some(FooterLine::error(
+        "calculator: an inline view needs a title",
+    ));
+    assert_eq!(footer_of(&launcher, cx), line);
+
+    advance(3_999, cx);
+    cx.run_until_parked();
+    assert_eq!(footer_of(&launcher, cx), line, "before four seconds");
+    advance(1, cx);
+    cx.run_until_parked();
+    assert_eq!(footer_of(&launcher, cx), None);
+}
+
+#[gpui::test]
+fn a_key_clears_a_note_before_its_time(cx: &mut TestAppContext) {
+    let port = Arc::new(InlinePort::default());
+    let (launcher, cx) = answered(&port, rows(2), None, cx);
+    send(&port, note("refused"), cx);
+
+    cx.simulate_keystrokes("down");
+
+    assert_eq!(footer_of(&launcher, cx), None);
+}
+
+#[gpui::test]
+fn a_notes_time_does_not_clear_a_line_that_came_after_it(cx: &mut TestAppContext) {
+    let port = Arc::new(InlinePort::default());
+    let (launcher, cx) = answered(&port, rows(2), None, cx);
+    send(&port, note("first"), cx);
+    advance(3_000, cx);
+    send(&port, note("second"), cx);
+
+    advance(1_000, cx);
+    cx.run_until_parked();
+    assert_eq!(
+        footer_of(&launcher, cx),
+        Some(FooterLine::error("calculator: second")),
+        "the first note's time ran out, the second's did not"
+    );
+    advance(3_000, cx);
+    cx.run_until_parked();
+    assert_eq!(footer_of(&launcher, cx), None);
+}
