@@ -108,6 +108,40 @@ build does not), then a scan for colour literals.
   console's log levels and gadget dots). Colours come from the theme,
   tests included.
 
+## Errors
+
+ADR 0095 sets the structure. These points belong to it.
+
+- The texts a user or a gadget reads keep their wording: the system
+  commands footer, the install review, the WIT errors a gadget receives
+  and the launcher footer. A context step goes into logs and copied
+  details, never into those texts.
+- `could not start <tool>` (`macos/bundle.rs`, for codesign and osascript),
+  `could not start open` (`macos/opener.rs`) and `could not create`,
+  `could not write` and `could not remove` (`macos/login_item.rs`) keep
+  the wording users saw before the refactor. They are not a violation of
+  the imperative-context rule.
+- The launcher footer shows the trap reason of a gadget that crashes
+  during an action, in one line: ``call the gadget's execute(): wasm trap:
+  wasm `unreachable` instruction executed``. The wasm backtrace is the
+  `trap` field of the call's console record. The `trapping-execute-gadget`
+  fixture pins both.
+- Settings shows only the OS reason for a shortcut the system refused. The
+  chain goes to logs and copied details.
+- A `PortError` holds the sentence for the user and the cause as a
+  `SharedError`. `PortError::detail()` renders the chain when a view draws
+  it or a log line is written, and a bridge failure converts into the cause
+  with `From<BridgeError> for SharedError`.
+- A capability call that fails for a gadget writes a warn record to the
+  developer console, as that gadget, with the whole chain. The WIT error
+  the gadget receives keeps its short text.
+- No test covers the best-effort logs of the platform crate (the kill and
+  wait of a timed-out child, unregistering hotkeys, the single instance
+  drop), since each needs an OS failure. The spawn failures of `codesign`
+  and `osascript` are tested through `run_tool` with a program that does
+  not exist, since the three callers hard-code `/usr/bin/codesign` and
+  `/usr/bin/osascript`.
+
 ## Environment variables
 
 | Variable | Effect |
