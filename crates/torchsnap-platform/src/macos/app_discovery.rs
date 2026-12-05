@@ -21,8 +21,8 @@
 //!
 //! An `mdfind` run that takes longer than 30 seconds fails and the child
 //! is killed, as a hung run would keep the app launcher from refreshing
-//! for good. The helpers return plain `String` errors that chain their
-//! context, and only `applications` turns one into a `PlatformError`.
+//! for good. The helpers return `anyhow` errors that chain their context,
+//! and only `applications` turns one into a `PlatformError`.
 
 use std::ffi::OsStr;
 use std::io::{self, Read};
@@ -31,6 +31,8 @@ use std::process::{Command, Output, Stdio};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
+
+use anyhow::Context as _;
 
 use crate::{AppDiscovery, DiscoveredApp, PlatformError, PlatformResult, is_main_thread};
 
@@ -57,7 +59,7 @@ impl AppDiscovery for MacAppDiscovery {
             "AppDiscovery::applications waits for mdfind; call it off the main thread"
         );
         discover_from(|| Mdfind::query(APP_BUNDLE_QUERY))
-            .map_err(|message| PlatformError::failed("AppDiscovery::applications", message))
+            .map_err(|source| PlatformError::failed("AppDiscovery::applications", source))
     }
 }
 
@@ -71,18 +73,16 @@ impl AppDiscovery for MacAppDiscovery {
 /// Taking the query as a parameter lets tests answer it without running
 /// `mdfind`.
 fn discover_from(
-    query: impl FnOnce() -> Result<Vec<PathBuf>, String>,
-) -> Result<Vec<DiscoveredApp>, String> {
-    let paths =
-        query().map_err(|error| format!("query Spotlight for application bundles: {error}"))?;
+    query: impl FnOnce() -> anyhow::Result<Vec<PathBuf>>,
+) -> anyhow::Result<Vec<DiscoveredApp>> {
+    let paths = query().context("query Spotlight for application bundles")?;
     let apps = apps_from_bundle_paths(&paths);
 
-    if apps.is_empty() {
-        return Err(format!(
-            "no application bundle left of {} Spotlight results",
-            paths.len()
-        ));
-    }
+    anyhow::ensure!(
+        !apps.is_empty(),
+        "no application bundle left of {} Spotlight results",
+        paths.len()
+    );
 
     Ok(apps)
 }
@@ -131,10 +131,10 @@ fn is_embedded_helper(path: &Path) -> bool {
 /// Read an app bundle's `Contents/Info.plist` and build its
 /// `DiscoveredApp`. Whether the bundle is listed at all is decided by
 /// `apps_from_bundle_paths`.
-fn try_discover_app(path: &Path) -> Result<DiscoveredApp, String> {
+fn try_discover_app(path: &Path) -> anyhow::Result<DiscoveredApp> {
     let plist_path = path.join("Contents/Info.plist");
-    let info: plist::Dictionary =
-        plist::from_file(&plist_path).map_err(|error| format!("read Info.plist: {error}"))?;
+    let info: plist::Dictionary = plist::from_file(&plist_path)
+        .with_context(|| format!("read the Info.plist of {}", path.display()))?;
 
     // The localized CFBundleDisplayName is what the user knows the app by.
     // CFBundleName is the shorter internal name, and the file name without
@@ -183,7 +183,7 @@ fn apps_from_bundle_paths(paths: &[PathBuf]) -> Vec<DiscoveredApp> {
         match try_discover_app(path) {
             Ok(app) => apps.push(app),
             // One unreadable bundle must not abort the whole discovery.
-            Err(error) => log::warn!("skipping {}: {error}", path.display()),
+            Err(error) => log::warn!("skipping {}: {error:#}", path.display()),
         }
     }
 
@@ -199,24 +199,23 @@ struct Mdfind;
 
 impl Mdfind {
     /// Run a Spotlight query and return one path per result line.
-    fn query(predicate: &str) -> Result<Vec<PathBuf>, String> {
+    fn query(predicate: &str) -> anyhow::Result<Vec<PathBuf>> {
         query_command(Command::new("mdfind").arg(predicate), MDFIND_TIME_LIMIT)
     }
 }
 
 /// Run a query command and return one path per output line.
-fn query_command(command: &mut Command, limit: Duration) -> Result<Vec<PathBuf>, String> {
+fn query_command(command: &mut Command, limit: Duration) -> anyhow::Result<Vec<PathBuf>> {
     let program = command.get_program().to_string_lossy().into_owned();
-    let output =
-        output_within(command, limit).map_err(|error| format!("run the query: {error}"))?;
+    let output = output_within(command, limit).context("run the query")?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("{program} exited with {}: {stderr}", output.status));
+        anyhow::bail!("{program} exited with {}: {stderr}", output.status);
     }
 
     let stdout = String::from_utf8(output.stdout)
-        .map_err(|error| format!("decode {program} output as UTF-8: {error}"))?;
+        .with_context(|| format!("decode {program} output as UTF-8"))?;
 
     Ok(stdout
         .lines()
@@ -248,14 +247,14 @@ fn drain(mut pipe: impl Read + Send + 'static) -> thread::JoinHandle<io::Result<
     clippy::disallowed_methods,
     reason = "polls the child against a deadline on the calling thread, which the blocking pool provides; a hung mdfind must be killed, which Command::output cannot do"
 )]
-fn output_within(command: &mut Command, limit: Duration) -> Result<Output, String> {
+fn output_within(command: &mut Command, limit: Duration) -> anyhow::Result<Output> {
     let program = command.get_program().to_string_lossy().into_owned();
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|error| format!("spawn {program} process: {error}"))?;
+        .with_context(|| format!("spawn {program} process"))?;
     let stdout = drain(child.stdout.take().expect("stdout is piped"));
     let stderr = drain(child.stderr.take().expect("stderr is piped"));
     let deadline = Instant::now() + limit;
@@ -272,8 +271,8 @@ fn output_within(command: &mut Command, limit: Duration) -> Result<Output, Strin
             // Both readers are finished, so joining cannot block.
             return Ok(Output {
                 status,
-                stdout: finished_bytes(stdout, &program)?,
-                stderr: finished_bytes(stderr, &program)?,
+                stdout: finished_bytes(stdout, &program).context("collect stdout")?,
+                stderr: finished_bytes(stderr, &program).context("collect stderr")?,
             });
         }
         if Instant::now() >= deadline {
@@ -290,23 +289,26 @@ fn output_within(command: &mut Command, limit: Duration) -> Result<Output, Strin
     });
     let _ = reaped_rx.recv_timeout(REAP_GRACE);
 
-    Err(format!("{program} did not finish within {limit:?}"))
+    anyhow::bail!("{program} did not finish within {limit:?}")
 }
 
 /// The bytes of a reader that has finished.
 fn finished_bytes(
     reader: thread::JoinHandle<io::Result<Vec<u8>>>,
     program: &str,
-) -> Result<Vec<u8>, String> {
-    reader
+) -> anyhow::Result<Vec<u8>> {
+    // The panic payload is an arbitrary `Box<dyn Any>`, not an error, so
+    // only the fact that the thread panicked is reported.
+    let read = reader
         .join()
-        .map_err(|_| format!("reader thread of {program} panicked"))?
-        .map_err(|error| format!("read {program} output: {error}"))
+        .map_err(|_| anyhow::anyhow!("reader thread of {program} panicked"))?;
+    read.with_context(|| format!("read {program} output"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::log_capture::logged_during;
 
     // =========================================================
     // Bundle fixtures
@@ -392,6 +394,44 @@ mod tests {
         let apps = apps_from_bundle_paths(&[bundle]);
 
         assert!(apps.is_empty(), "listed: {:?}", names(&apps));
+    }
+
+    #[test]
+    fn a_plist_that_cannot_be_read_keeps_the_parse_error_as_its_source() {
+        let root = tempfile::tempdir().expect("temporary directory can be created");
+        let broken = root.path().join("Applications/Broken.app");
+        std::fs::create_dir_all(broken.join("Contents")).expect("temporary directory is writable");
+        std::fs::write(broken.join("Contents/Info.plist"), "not a plist").expect("writable");
+
+        let error = try_discover_app(&broken).expect_err("the plist is garbage");
+
+        assert!(
+            error.downcast_ref::<plist::Error>().is_some(),
+            "the plist error is a source: {error:#}"
+        );
+        assert!(
+            text(&error).starts_with("read the Info.plist of"),
+            "{error:#}"
+        );
+    }
+
+    #[test]
+    fn a_skipped_bundle_is_logged_with_its_path_and_cause() {
+        let root = tempfile::tempdir().expect("temporary directory can be created");
+        let broken = root.path().join("Applications/Broken.app");
+        std::fs::create_dir_all(&broken).expect("temporary directory is writable");
+
+        let records = logged_during(|| {
+            apps_from_bundle_paths(std::slice::from_ref(&broken));
+        });
+
+        assert_eq!(records.len(), 1, "{records:?}");
+        assert_eq!(records[0].level, log::Level::Warn);
+        assert!(
+            records[0].message.contains("Broken.app") && records[0].message.contains("Info.plist"),
+            "{}",
+            records[0].message
+        );
     }
 
     #[test]
@@ -602,11 +642,16 @@ mod tests {
     // =========================================================
 
     /// The error of a discovery that must have failed.
-    fn error_of(result: Result<Vec<DiscoveredApp>, String>) -> String {
+    fn error_of(result: anyhow::Result<Vec<DiscoveredApp>>) -> anyhow::Error {
         match result {
             Ok(apps) => panic!("discovery succeeded with {:?}", names(&apps)),
             Err(error) => error,
         }
+    }
+
+    /// An error and its causes on one line.
+    fn text(error: &anyhow::Error) -> String {
+        format!("{error:#}")
     }
 
     #[test]
@@ -615,8 +660,8 @@ mod tests {
 
         let error = error_of(result);
         assert!(
-            error.to_string().contains("of 0 Spotlight results"),
-            "message: {error}"
+            text(&error).contains("of 0 Spotlight results"),
+            "message: {error:#}"
         );
     }
 
@@ -662,19 +707,17 @@ mod tests {
 
         let error = error_of(result);
         assert!(
-            error
-                .to_string()
-                .contains("no application bundle left of 2 Spotlight results"),
-            "message: {error}"
+            text(&error).contains("no application bundle left of 2 Spotlight results"),
+            "message: {error:#}"
         );
     }
 
     #[test]
     fn a_failing_query_keeps_its_context() {
-        let result = discover_from(|| Err("mdfind exited with 1".to_owned()));
+        let result = discover_from(|| Err(anyhow::anyhow!("mdfind exited with 1")));
 
         let error = error_of(result);
-        let chain = error.clone();
+        let chain = text(&error);
         assert!(
             chain.contains("query Spotlight for application bundles"),
             "message: {chain}"
@@ -757,10 +800,12 @@ mod tests {
 
         let error = result.expect_err("the program does not exist");
         assert!(
-            error
-                .to_string()
-                .contains("spawn torchsnap-test-no-such-tool process"),
-            "message: {error}"
+            text(&error).contains("spawn torchsnap-test-no-such-tool process"),
+            "message: {error:#}"
+        );
+        assert!(
+            error.downcast_ref::<io::Error>().is_some(),
+            "the OS error is a source: {error:#}"
         );
     }
 
@@ -793,8 +838,8 @@ mod tests {
 
         let error = result.expect_err("the run outlasts the limit");
         assert!(
-            error.to_string().contains("did not finish within"),
-            "message: {error}"
+            text(&error).contains("did not finish within"),
+            "message: {error:#}"
         );
     }
 
@@ -832,8 +877,8 @@ mod tests {
 
         let error = result.expect_err("output came back with a pipe still open");
         assert!(
-            error.to_string().contains("did not finish within"),
-            "message: {error}"
+            text(&error).contains("did not finish within"),
+            "message: {error:#}"
         );
         assert!(started.elapsed() < Duration::from_secs(4));
     }
@@ -875,9 +920,13 @@ mod tests {
 
         let error = finished_bytes(reader, "x").expect_err("the read failed");
 
-        let chain = error.clone();
+        let chain = text(&error);
         assert!(chain.contains("read x output"), "message: {chain}");
         assert!(chain.contains("pipe broke"), "message: {chain}");
+        assert!(
+            error.downcast_ref::<io::Error>().is_some(),
+            "the OS error is a source: {chain}"
+        );
     }
 
     #[test]
@@ -890,8 +939,8 @@ mod tests {
         let error = finished_bytes(reader, "x").expect_err("the reader panicked");
 
         assert!(
-            error.to_string().contains("reader thread of x panicked"),
-            "message: {error}"
+            text(&error).contains("reader thread of x panicked"),
+            "message: {error:#}"
         );
     }
 
@@ -920,7 +969,7 @@ mod tests {
         )
         .expect_err("the command fails");
 
-        let chain = error.clone();
+        let chain = text(&error);
         assert!(chain.contains("sh exited with"), "message: {chain}");
         assert!(chain.contains("no index"), "message: {chain}");
     }
@@ -931,8 +980,12 @@ mod tests {
             .expect_err("0xff is not UTF-8");
 
         assert!(
-            error.to_string().contains("decode sh output as UTF-8"),
-            "message: {error}"
+            text(&error).contains("decode sh output as UTF-8"),
+            "message: {error:#}"
+        );
+        assert!(
+            error.downcast_ref::<std::string::FromUtf8Error>().is_some(),
+            "the decode error is a source: {error:#}"
         );
     }
 
@@ -942,8 +995,8 @@ mod tests {
             .expect_err("the run outlasts the limit");
 
         assert!(
-            error.to_string().contains("did not finish within"),
-            "message: {error}"
+            text(&error).contains("did not finish within"),
+            "message: {error:#}"
         );
     }
 }

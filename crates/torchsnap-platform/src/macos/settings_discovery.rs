@@ -14,6 +14,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use anyhow::Context as _;
+
 use crate::{PlatformError, PlatformResult, SettingsDiscovery, SettingsPane, SystemInfo};
 
 /// Directory where macOS installs Settings extension bundles.
@@ -47,13 +49,17 @@ impl MacSettingsDiscovery {
 
 impl SettingsDiscovery for MacSettingsDiscovery {
     fn panes(&self) -> PlatformResult<Vec<SettingsPane>> {
-        let entries = fs::read_dir(&self.extensions_dir).map_err(|error| {
-            PlatformError::failed(
-                "SettingsDiscovery::panes",
-                format!(
-                    "read the extensions directory {}: {error}",
-                    self.extensions_dir.display()
-                ),
+        self.scan()
+            .map_err(|source| PlatformError::failed("SettingsDiscovery::panes", source))
+    }
+}
+
+impl MacSettingsDiscovery {
+    fn scan(&self) -> anyhow::Result<Vec<SettingsPane>> {
+        let entries = fs::read_dir(&self.extensions_dir).with_context(|| {
+            format!(
+                "read the extensions directory {}",
+                self.extensions_dir.display()
             )
         })?;
         let language = language_of(self.system.locale().as_deref());
@@ -72,7 +78,9 @@ impl SettingsDiscovery for MacSettingsDiscovery {
                 Ok(Some(pane)) => panes.push(pane),
                 Ok(None) => {}
                 // One broken extension must not hide the other panes.
-                Err(error) => log::warn!("skipping settings extension {}: {error}", path.display()),
+                Err(error) => {
+                    log::warn!("skipping settings extension {}: {error:#}", path.display());
+                }
             }
         }
         Ok(panes)
@@ -92,9 +100,9 @@ fn language_of(locale: Option<&str>) -> String {
 /// Builds the pane of an `.appex` bundle. `Ok(None)` is a bundle that is
 /// no pane the launcher can open, because it does not allow the URL
 /// scheme.
-fn try_discover_pane(appex: &Path, language: &str) -> Result<Option<SettingsPane>, String> {
+fn try_discover_pane(appex: &Path, language: &str) -> anyhow::Result<Option<SettingsPane>> {
     let info: plist::Dictionary = plist::from_file(appex.join("Contents/Info.plist"))
-        .map_err(|error| format!("read Info.plist: {error}"))?;
+        .with_context(|| format!("read the Info.plist of {}", appex.display()))?;
 
     let allows_url_scheme = info
         .get("EXAppExtensionAttributes")
@@ -112,7 +120,7 @@ fn try_discover_pane(appex: &Path, language: &str) -> Result<Option<SettingsPane
         .get("CFBundleIdentifier")
         .and_then(|v| v.as_string())
         .map(String::from)
-        .ok_or("missing CFBundleIdentifier")?;
+        .ok_or_else(|| anyhow::anyhow!("missing CFBundleIdentifier"))?;
 
     Ok(Some(SettingsPane {
         url: format!("x-apple.systempreferences:{id}"),
@@ -150,7 +158,20 @@ fn display_name(appex: &Path, info: &plist::Dictionary, language: &str) -> Strin
 /// `CFBundleDisplayName` from a binary-plist loctable, in `language` or
 /// else in English.
 fn loctable_name(loctable_path: &Path, language: &str) -> Option<String> {
-    let loctable: plist::Dictionary = plist::from_file(loctable_path).ok()?;
+    let loctable: plist::Dictionary = match plist::from_file(loctable_path) {
+        Ok(loctable) => loctable,
+        // Most panes ship no loctable, which is no failure. One that
+        // exists and does not parse is worth a trace.
+        Err(error) => {
+            if loctable_path.exists() {
+                log::debug!(
+                    "the loctable {} is unreadable, falling back to the plist names: {error}",
+                    loctable_path.display()
+                );
+            }
+            return None;
+        }
+    };
     let in_language = |lang: &str| {
         loctable
             .get(lang)
@@ -170,7 +191,8 @@ mod tests {
     use crate::fake::Fake;
 
     use super::*;
-    use crate::error_summary::chain;
+    use crate::error_summary::{chain, find_source};
+    use crate::log_capture::logged_during;
 
     // =========================================================
     // Fixtures
@@ -334,6 +356,88 @@ mod tests {
             "message: {}",
             chain(&error)
         );
+        assert!(
+            find_source::<std::io::Error>(&error).is_some(),
+            "the OS error is a source: {}",
+            chain(&error)
+        );
+    }
+
+    #[test]
+    fn a_bundle_without_an_identifier_is_skipped_and_logged() {
+        let root = tempfile::tempdir().expect("temporary directory can be created");
+        let mut info = pane_info(WIFI_ID, true);
+        info.remove("CFBundleIdentifier");
+        write_appex(root.path(), "NoId.appex", info);
+
+        let records = logged_during(|| {
+            let panes = discovery(root.path(), None).panes().expect("readable");
+            assert!(panes.is_empty());
+        });
+
+        assert_eq!(records.len(), 1, "{records:?}");
+        assert!(
+            records[0].message.contains("NoId.appex")
+                && records[0].message.contains("CFBundleIdentifier"),
+            "{}",
+            records[0].message
+        );
+    }
+
+    #[test]
+    fn a_bundle_with_an_unreadable_info_plist_is_skipped_and_logged() {
+        let root = tempfile::tempdir().expect("temporary directory can be created");
+        let appex = root.path().join("Broken.appex");
+        std::fs::create_dir_all(appex.join("Contents")).expect("writable");
+        std::fs::write(appex.join("Contents/Info.plist"), "not a plist").expect("writable");
+
+        let records = logged_during(|| {
+            discovery(root.path(), None).panes().expect("readable");
+        });
+
+        assert_eq!(records.len(), 1, "{records:?}");
+        assert!(
+            records[0].message.contains("Broken.appex")
+                && records[0].message.contains("Info.plist"),
+            "{}",
+            records[0].message
+        );
+    }
+
+    #[test]
+    fn an_unreadable_loctable_falls_back_and_is_logged_at_debug() {
+        let root = tempfile::tempdir().expect("temporary directory can be created");
+        let mut info = pane_info("a.net", true);
+        info.insert("CFBundleName".into(), "Plain".into());
+        let appex = write_appex(root.path(), "Net.appex", info);
+        let resources = appex.join("Contents/Resources");
+        std::fs::create_dir_all(&resources).expect("writable");
+        std::fs::write(resources.join("InfoPlist.loctable"), "garbage").expect("writable");
+
+        let records = logged_during(|| {
+            let panes = discovery(root.path(), None).panes().expect("readable");
+            assert_eq!(sorted_names(&panes), ["Plain"]);
+        });
+
+        assert_eq!(records.len(), 1, "{records:?}");
+        assert_eq!(records[0].level, log::Level::Debug);
+        assert!(
+            records[0].message.contains("InfoPlist.loctable"),
+            "{}",
+            records[0].message
+        );
+    }
+
+    #[test]
+    fn a_bundle_without_a_loctable_logs_nothing() {
+        let root = tempfile::tempdir().expect("temporary directory can be created");
+        write_appex(root.path(), "Net.appex", pane_info("a.net", true));
+
+        let records = logged_during(|| {
+            discovery(root.path(), None).panes().expect("readable");
+        });
+
+        assert!(records.is_empty(), "{records:?}");
     }
 
     // =========================================================
