@@ -11,6 +11,7 @@ pub mod gadgets;
 pub mod launcher;
 pub mod settings;
 pub mod shortcuts;
+pub mod welcome;
 
 use std::fmt;
 

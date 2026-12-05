@@ -2,6 +2,524 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The welcome window.
+//! The welcome window: four pages that set up the shortcut, launch at
+//! login and automatic update checks, and end with the user pressing the
+//! shortcut.
 //!
-//! TODO: WW fills this module.
+//! Every page is prefilled, so going forward through all of them is a
+//! valid way through. The forward button sits centred below the content
+//! and names the next page, a back arrow sits top left from the second
+//! page on, and every page fades in. The window cannot be closed before
+//! it finished (see [`crate::welcome`]).
+
+use std::rc::Rc;
+use std::sync::Arc;
+
+use gpui::{
+    Animation, AnimationExt as _, App, AppContext as _, Context, ElementId, Entity, FocusHandle,
+    Focusable, FontWeight, InteractiveElement, IntoElement, KeyBinding, ParentElement, Render,
+    RenderImage, SharedString, Styled, Subscription, Window, div, prelude::FluentBuilder as _, px,
+};
+use torchsnap_core::settings::keys::UpdatesAutomaticChecks;
+use torchsnap_platform::MainThreadPlatform;
+use torchsnap_ui::a11y::{Accessible, Role};
+use torchsnap_ui::actions::{FocusNext, FocusPrev, focus_bindings, move_focus};
+use torchsnap_ui::assets::HeroIconAssets;
+use torchsnap_ui::controls::shortcut_combo::caps_of_accelerator;
+use torchsnap_ui::controls::{Button, ButtonSize, ButtonVariant, ShortcutKeys, Switch};
+use torchsnap_ui::icon::Icon;
+use torchsnap_ui::layout::window_chrome::WindowChrome;
+use torchsnap_ui::theme::{self, Theme};
+
+use self::model::{Page, WelcomeModel};
+use self::pages::{FADE, fade_step};
+use crate::app_state::{self, AppState};
+use crate::models::settings::SettingsModel;
+use crate::shared::launcher_parts::mascot::{self, MascotDirs};
+use crate::shared::shortcut_section::{ShortcutSection, ShortcutSpec};
+use crate::shell::key_source::PlatformKeySource;
+use crate::shell::registry;
+use crate::shortcuts;
+
+pub mod model;
+mod pages;
+mod preview;
+mod window;
+
+#[cfg(test)]
+mod tests;
+
+/// The key context of the window root.
+pub const CONTEXT: &str = "Welcome";
+
+/// The window's size and the smallest it can be resized to.
+pub const WINDOW_SIZE: (f32, f32) = (640.0, 520.0);
+pub const MINIMUM_SIZE: (f32, f32) = (560.0, 480.0);
+
+/// The settings key of the launcher shortcut.
+const SHORTCUT_KEY: &str = "globalShortcut";
+
+/// The space around the page, below the title strip.
+const PAGE_PADDING: (f32, f32, f32, f32) = (12.0, 40.0, 16.0, 40.0);
+
+/// The size of Snappy on the last page.
+const DONE_MASCOT_SIZE: f32 = 96.0;
+
+/// Tab and Shift+Tab.
+pub fn bindings() -> Vec<KeyBinding> {
+    focus_bindings(CONTEXT)
+}
+
+/// Makes the window known to the registry.
+pub fn init(cx: &mut App) {
+    registry::register::<Welcome>(cx);
+}
+
+pub struct Welcome {
+    model: Entity<WelcomeModel>,
+    settings: Entity<SettingsModel>,
+    shortcut: Entity<ShortcutSection>,
+    focus: FocusHandle,
+    /// Snappy at the size of the last page, `None` when the export is
+    /// missing or does not decode.
+    mascot: Option<Arc<RenderImage>>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl Welcome {
+    pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        theme::set_appearance(window.appearance(), cx);
+        let settings = app_state::models(cx).settings;
+        let stored_checks = settings.read(cx).get::<UpdatesAutomaticChecks>();
+        let login_item = cx.global::<AppState>().platform.login_item.clone();
+        let port = crate::welcome::port(cx);
+        let model = cx.new(|cx| WelcomeModel::new(port, login_item, stored_checks, cx));
+
+        let keys = MainThreadPlatform::current().unwrap_or_else(MainThreadPlatform::unsupported);
+        let key_source = Rc::new(PlatformKeySource::new(keys.key_capture, keys.hotkeys));
+        let shortcuts_model = shortcuts::model(cx);
+        let spec = ShortcutSpec {
+            id: "welcome-shortcut".into(),
+            label: "Global Shortcut".into(),
+            settings_key: SHORTCUT_KEY.to_owned(),
+        };
+        let section = settings.clone();
+        let shortcut = cx
+            .new(|cx| ShortcutSection::new(spec, key_source, section, shortcuts_model, window, cx));
+
+        let subscriptions = vec![
+            cx.observe(&model, |_, _, cx| cx.notify()),
+            // The last page shows the shortcut as stored.
+            cx.observe(&settings, |_, _, cx| cx.notify()),
+            cx.observe_window_appearance(window, |_, window, cx| {
+                theme::set_appearance(window.appearance(), cx);
+            }),
+        ];
+
+        // Without a focused element Tab and the keymap have no window to
+        // reach.
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+
+        let mascot = load_mascot(DONE_MASCOT_SIZE, window, cx);
+        Self {
+            model,
+            settings,
+            shortcut,
+            focus,
+            mascot,
+            _subscriptions: subscriptions,
+        }
+    }
+
+    /// The launcher shortcut as key caps, empty while none is stored.
+    fn shortcut_caps(&self, cx: &App) -> Vec<String> {
+        self.settings
+            .read(cx)
+            .get_raw(SHORTCUT_KEY)
+            .and_then(|value| value.as_str())
+            .map(caps_of_accelerator)
+            .unwrap_or_default()
+    }
+
+    fn move_focus_action(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        move_focus(forward, window, cx);
+    }
+}
+
+/// Snappy, the plain one, at `size` points on this window's display.
+fn load_mascot(size: f32, window: &Window, cx: &App) -> Option<Arc<RenderImage>> {
+    let dirs = MascotDirs::from_resources(cx.global::<AppState>().platform.resources.as_ref())?;
+    let file_size = mascot::file_size_for(size, window.scale_factor());
+    let path = mascot::image_path(
+        &dirs.images,
+        torchsnap_core::mascot::pools::ORIGINAL_MASCOT,
+        file_size,
+    );
+    match mascot::decode(&path, false) {
+        Ok(image) => Some(image),
+        Err(error) => {
+            log::warn!("the welcome shows no mascot: {error}");
+            None
+        }
+    }
+}
+
+impl Focusable for Welcome {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+// =========================================================
+// Rendering
+// =========================================================
+
+impl Render for Welcome {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let palette = theme::palette(cx);
+        let page = self.model.read(cx).page();
+        let (top, right, bottom, left) = PAGE_PADDING;
+
+        let content = div()
+            .relative()
+            .flex()
+            .flex_col()
+            .size_full()
+            .pt(px(top))
+            .pr(px(right))
+            .pb(px(bottom))
+            .pl(px(left))
+            .children((page != Page::Welcome).then(|| self.back_button()))
+            .child(self.page_area(page, cx))
+            .child(dots(page, cx));
+
+        let root = div()
+            .key_context(CONTEXT)
+            .track_focus(&self.focus)
+            .size_full()
+            .bg(palette.surface)
+            .text_color(palette.text_primary)
+            .child(
+                WindowChrome::new()
+                    .title(Page::Welcome.heading())
+                    .child(content),
+            );
+        root.on_action(cx.listener(|this, _: &FocusNext, window, cx| {
+            this.move_focus_action(true, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &FocusPrev, window, cx| {
+            this.move_focus_action(false, window, cx);
+        }))
+    }
+}
+
+impl Welcome {
+    fn back_button(&self) -> impl IntoElement {
+        let model = self.model.clone();
+        let chevron = Icon::hero(&HeroIconAssets::new(), "chevron-left").size(20.);
+        div()
+            .debug_selector(|| "welcome-back".into())
+            .absolute()
+            .top(px(8.))
+            .left(px(16.))
+            .child(
+                Button::icon("welcome-back-button", chevron, "Back").on_click(move |_, cx| {
+                    model.update(cx, |model, cx| model.back(cx));
+                }),
+            )
+    }
+
+    /// The page, centred, with its forward button below it. It fades in
+    /// each time the page changes, unless the system asks for less
+    /// motion.
+    fn page_area(&self, page: Page, cx: &App) -> impl IntoElement {
+        let body = match page {
+            Page::Welcome => self.welcome_page(cx).into_any_element(),
+            Page::Shortcut => self.shortcut_page(cx).into_any_element(),
+            Page::Choices => self.choices_page(cx).into_any_element(),
+            Page::Done => self.done_page(cx).into_any_element(),
+        };
+        let forward = page.forward_label().map(|label| {
+            let model = self.model.clone();
+            div()
+                .debug_selector(|| "welcome-forward".into())
+                .mt(px(24.))
+                .child(
+                    Button::new("welcome-forward-button", label)
+                        .variant(ButtonVariant::Primary)
+                        .on_click(move |_, cx| {
+                            model.update(cx, |model, cx| model.forward(cx));
+                        }),
+                )
+        });
+
+        let area = div()
+            .id(ElementId::from(("welcome-page", page.number())))
+            .debug_selector(|| "welcome-page".into())
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .items_center()
+            .justify_center()
+            .text_center()
+            .child(body)
+            .children(forward);
+
+        if Theme::of(cx).reduce_motion {
+            return area.into_any_element();
+        }
+        area.with_animation(
+            ElementId::from(("welcome-fade", page.number())),
+            Animation::new(FADE),
+            |area, progress| {
+                let (opacity, offset) = fade_step(progress);
+                area.opacity(opacity).top(px(offset))
+            },
+        )
+        .into_any_element()
+    }
+
+    fn welcome_page(&self, cx: &App) -> impl IntoElement {
+        let palette = theme::palette(cx);
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .child(preview::launcher_preview(self.mascot.clone(), cx))
+            .child(heading(Page::Welcome).mt(px(20.)))
+            .child(
+                div()
+                    .mt(px(8.))
+                    .max_w(px(448.))
+                    .text_size(px(14.))
+                    .text_color(palette.text_secondary)
+                    .child(pages::INTRO),
+            )
+    }
+
+    fn shortcut_page(&self, cx: &App) -> impl IntoElement {
+        let palette = theme::palette(cx);
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .w_full()
+            .max_w(px(512.))
+            .child(heading(Page::Shortcut))
+            .child(
+                div()
+                    .mt(px(8.))
+                    .mb(px(16.))
+                    .text_size(px(14.))
+                    .text_color(palette.text_secondary)
+                    .child(pages::SHORTCUT_INTRO),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "welcome-shortcut-section".into())
+                    .w_full()
+                    .text_left()
+                    .child(self.shortcut.clone()),
+            )
+    }
+
+    fn choices_page(&self, cx: &App) -> impl IntoElement {
+        let palette = theme::palette(cx);
+        let model = self.model.read(cx);
+        let (login, checks) = (model.launch_at_login(), model.automatic_checks());
+        let login_model = self.model.clone();
+        let checks_model = self.model.clone();
+
+        let login_switch = Switch::new(
+            "welcome-login-switch",
+            login == Some(true),
+            pages::LOGIN_LABEL,
+        )
+        .disabled(login.is_none())
+        .on_change(move |enabled, _, cx| {
+            login_model.update(cx, |model, cx| model.set_launch_at_login(*enabled, cx));
+        });
+        let checks_switch = Switch::new("welcome-checks-switch", checks, pages::CHECKS_LABEL)
+            .on_change(move |enabled, _, cx| {
+                checks_model.update(cx, |model, cx| model.set_automatic_checks(*enabled, cx));
+            });
+
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .w_full()
+            .max_w(px(512.))
+            .child(heading(Page::Choices))
+            .child(
+                div()
+                    .mt(px(16.))
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .gap(px(16.))
+                    .p(px(16.))
+                    .rounded(px(12.))
+                    .bg(palette.surface_group)
+                    .text_left()
+                    .child(choice(
+                        "welcome-login-switch",
+                        pages::LOGIN_LABEL,
+                        pages::LOGIN_DESCRIPTION,
+                        login_switch,
+                        cx,
+                    ))
+                    .child(choice(
+                        "welcome-checks-switch",
+                        pages::CHECKS_LABEL,
+                        pages::CHECKS_DESCRIPTION,
+                        checks_switch,
+                        cx,
+                    )),
+            )
+            .child(
+                div()
+                    .mt(px(12.))
+                    .text_size(px(12.))
+                    .text_color(palette.text_tertiary)
+                    .child(pages::CHOICES_NOTE),
+            )
+    }
+
+    fn done_page(&self, cx: &App) -> impl IntoElement {
+        let palette = theme::palette(cx);
+        let caps = self.shortcut_caps(cx);
+        let mascot = self.mascot.clone().map(|image| {
+            gpui::img(gpui::ImageSource::Render(image))
+                .size(px(DONE_MASCOT_SIZE))
+                .flex_none()
+        });
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .children(mascot.map(|image| {
+                div()
+                    .debug_selector(|| "welcome-mascot".into())
+                    .child(image)
+            }))
+            .child(heading(Page::Done).mt(px(8.)))
+            .child(
+                div()
+                    .mt(px(12.))
+                    .text_size(px(14.))
+                    .text_color(palette.text_secondary)
+                    .child(pages::DONE_BEFORE_KEYS),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "welcome-keys".into())
+                    .mt(px(8.))
+                    .child(ShortcutKeys::new(caps)),
+            )
+            .child(
+                div()
+                    .mt(px(16.))
+                    .text_size(px(14.))
+                    .text_color(palette.text_secondary)
+                    .child(pages::DONE_AFTER_KEYS),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "welcome-open-launcher".into())
+                    .mt(px(20.))
+                    .child(
+                        Button::new("welcome-open-launcher-button", pages::OPEN_LAUNCHER)
+                            .size(ButtonSize::Small)
+                            .on_click(|_, cx| {
+                                // The click runs inside the window that
+                                // finishing closes.
+                                cx.defer(|cx| {
+                                    crate::welcome::finish_from_link(cx);
+                                });
+                            }),
+                    ),
+            )
+    }
+}
+
+fn heading(page: Page) -> gpui::Div {
+    div()
+        .text_size(px(20.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(SharedString::from(page.heading()))
+}
+
+/// One switch with its label and description. `switch_selector` is the
+/// debug selector of the switch's slot, for tests.
+fn choice(
+    switch_selector: &'static str,
+    label: &'static str,
+    description: &'static str,
+    switch: Switch,
+    cx: &App,
+) -> impl IntoElement {
+    let palette = theme::palette(cx);
+    div()
+        .flex()
+        .items_start()
+        .justify_between()
+        .gap(px(24.))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .child(
+                    div()
+                        .text_size(px(14.))
+                        .text_color(palette.text_primary)
+                        .child(label),
+                )
+                .child(
+                    div()
+                        .mt(px(2.))
+                        .text_size(px(12.))
+                        .text_color(palette.text_tertiary)
+                        .child(description),
+                ),
+        )
+        .child(
+            div()
+                .debug_selector(move || switch_selector.into())
+                .flex_none()
+                .child(switch),
+        )
+}
+
+/// The page indicator: one dot per page, the current one in the accent
+/// colour.
+fn dots(page: Page, cx: &App) -> impl IntoElement {
+    let palette = theme::palette(cx);
+    div()
+        .id("welcome-dots")
+        .debug_selector(|| "welcome-dots".into())
+        .mt(px(16.))
+        .flex()
+        .justify_center()
+        .gap(px(6.))
+        .children((1..=Page::COUNT).map(move |number| {
+            let colour = if number == page.number() {
+                palette.accent
+            } else {
+                palette.text_muted.opacity(0.3)
+            };
+            div().size(px(6.)).rounded_full().bg(colour)
+        }))
+        .map(|dots| {
+            Accessible::labelled(
+                Role::Group,
+                format!("Page {} of {}", page.number(), Page::COUNT),
+            )
+            .apply(dots)
+        })
+}

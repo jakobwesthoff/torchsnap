@@ -20,6 +20,7 @@ use crate::ports::gadgets::GadgetsPort;
 use crate::ports::launcher::LauncherPort;
 use crate::ports::settings::SettingsPort;
 use crate::ports::shortcuts::ShortcutsPort;
+use crate::ports::welcome::WelcomePort;
 use crate::{install, keymap, models, platform, shortcuts, tray, update, welcome, windows};
 
 /// One method per start step, in the order [`run`] calls them.
@@ -83,6 +84,7 @@ pub struct AppStart {
     gadgets: Option<Arc<dyn GadgetsPort>>,
     console: Option<Arc<dyn ConsolePort>>,
     shortcuts: Option<Arc<dyn ShortcutsPort>>,
+    welcome: Option<Arc<dyn WelcomePort>>,
 }
 
 impl StartSteps for AppStart {
@@ -131,6 +133,7 @@ impl StartSteps for AppStart {
                 self.gadgets = Some(core.gadgets);
                 self.console = Some(core.console);
                 self.shortcuts = Some(core.shortcuts);
+                self.welcome = Some(core.welcome);
                 cx.global_mut::<AppState>().on_quit = Some(core.shutdown);
                 app_state::install_quit_hook(cx);
                 true
@@ -157,6 +160,10 @@ impl StartSteps for AppStart {
         windows::settings::init(cx);
         if let Some(console) = self.console.take() {
             windows::console::init(console, cx);
+        }
+        if let Some(port) = self.welcome.take() {
+            welcome::init(port, cx);
+            windows::welcome::init(cx);
         }
     }
 

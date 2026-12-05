@@ -1,0 +1,582 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The welcome window's tests (architecture section 9.1) and the
+//! behaviours of the old `WelcomeWindow.test.tsx` that are not DOM
+//! details, over fake ports and the fake platform.
+
+use std::cell::Cell;
+use std::sync::Arc;
+
+use gpui::{Modifiers, TestAppContext, VisualTestContext, WindowHandle};
+use serde_json::{Value, json};
+use torchsnap_core::shortcuts::ShortcutProblem;
+use torchsnap_core::welcome::{AUTOMATIC_CHECKS_KEY, SEEN_REVISION_KEY, WELCOME_REVISION};
+use torchsnap_platform::fake::Fake;
+use torchsnap_ui::theme::Theme;
+
+use super::*;
+use crate::app_state::{AppState, Models};
+use crate::models::launcher_session::LauncherSession;
+use crate::ports::welcome::WelcomePort as _;
+use crate::shell::registry::LauncherControl;
+use crate::shell::spec::{OpenRequest, WindowId, WindowSpec};
+use crate::shell::{registry, testing};
+use crate::test_support::gadgets::{FakeGadgets, gadgets_model};
+use crate::test_support::settings::{FakeSettings, settings_model};
+use crate::test_support::shortcuts::FakeShortcuts;
+use crate::test_support::welcome::{Call, FakeWelcome};
+
+thread_local! {
+    static LAUNCHER_SHOWN: Cell<usize> = const { Cell::new(0) };
+}
+
+struct Rig {
+    settings: Arc<FakeSettings>,
+    port: Arc<FakeWelcome>,
+    platform: Fake,
+}
+
+/// The app over fakes: models, the shortcuts model, the fake platform
+/// (with its login item and close button) and a launcher that counts its
+/// shows.
+fn app(
+    stored: &[(&'static str, Value)],
+    problems: &[(&'static str, ShortcutProblem)],
+    cx: &mut TestAppContext,
+) -> Rig {
+    LAUNCHER_SHOWN.set(0);
+    let platform = Fake::new();
+    platform.main_thread().install();
+    let settings = FakeSettings::new(stored.iter().cloned());
+    let port = FakeWelcome::new();
+    let shared_settings = settings.clone();
+    let shared_port: Arc<dyn crate::ports::welcome::WelcomePort> = port.clone();
+    let shortcuts_port = FakeShortcuts::new(problems.iter().cloned());
+    let fake = platform.clone();
+    cx.update(move |cx| {
+        let settings = settings_model(shared_settings, cx);
+        let gadgets = gadgets_model(FakeGadgets::new(Vec::new()), settings.clone(), cx);
+        let launcher_session = cx.new(|_| LauncherSession::default());
+        let mut state = AppState::new(fake.platform());
+        state.models = Some(Models {
+            settings,
+            gadgets,
+            launcher_session,
+        });
+        cx.set_global(state);
+        crate::shortcuts::init(shortcuts_port, cx);
+        crate::welcome::init(shared_port, cx);
+        init(cx);
+        registry::register_launcher_control(
+            LauncherControl {
+                show: |_| LAUNCHER_SHOWN.set(LAUNCHER_SHOWN.get() + 1),
+                hide: |_| {},
+                toggle: |_| {},
+                dismiss: |_| {},
+                set_query: |_, _| {},
+                status: |_| unreachable!("the welcome reads no status"),
+                snapshot: |_| unreachable!("the welcome takes no snapshot"),
+            },
+            cx,
+        );
+    });
+    Rig {
+        settings,
+        port,
+        platform,
+    }
+}
+
+fn open(cx: &mut TestAppContext) -> (WindowHandle<Welcome>, VisualTestContext) {
+    cx.update(|cx| registry::open(OpenRequest::Welcome, cx))
+        .expect("opens");
+    let handle = cx
+        .update(|cx| registry::window_handle::<Welcome>(cx))
+        .expect("the window is open");
+    let visual = VisualTestContext::from_window(handle.into(), cx);
+    visual.run_until_parked();
+    (handle, visual)
+}
+
+fn snapshot(handle: WindowHandle<Welcome>, cx: &mut VisualTestContext) -> Value {
+    handle
+        .read_with(cx, |welcome, cx| welcome.snapshot(cx))
+        .expect("the window is open")
+}
+
+fn page(handle: WindowHandle<Welcome>, cx: &mut VisualTestContext) -> u64 {
+    snapshot(handle, cx)["page"]
+        .as_u64()
+        .expect("a page number")
+}
+
+fn exists(cx: &mut VisualTestContext, selector: &'static str) -> bool {
+    cx.debug_bounds(selector).is_some()
+}
+
+fn click(cx: &mut VisualTestContext, selector: &'static str) {
+    let bounds = cx.debug_bounds(selector).expect(selector);
+    cx.simulate_click(bounds.center(), Modifiers::none());
+    cx.run_until_parked();
+}
+
+fn go_to(page_number: u64, handle: WindowHandle<Welcome>, cx: &mut VisualTestContext) {
+    while page(handle, cx) < page_number {
+        click(cx, "welcome-forward");
+    }
+}
+
+fn is_open(cx: &mut TestAppContext) -> bool {
+    cx.update(|cx| registry::is_open(WindowId::Welcome, cx))
+}
+
+// =========================================================
+// Pages
+// =========================================================
+
+#[gpui::test]
+fn it_opens_on_the_welcome_with_the_launcher_preview_and_no_way_back(cx: &mut TestAppContext) {
+    app(&[], &[], cx);
+    let (handle, mut cx) = open(cx);
+
+    let state = snapshot(handle, &mut cx);
+    assert_eq!(state["page"], 1);
+    assert_eq!(state["pages"], 4);
+    assert_eq!(state["heading"], "Welcome to Torchsnap");
+    assert_eq!(state["canGoBack"], false);
+    assert!(exists(&mut cx, "welcome-preview"));
+    assert!(!exists(&mut cx, "welcome-back"));
+    assert!(exists(&mut cx, "welcome-dots"));
+}
+
+#[gpui::test]
+fn the_forward_button_names_the_next_page(cx: &mut TestAppContext) {
+    app(&[], &[], cx);
+    let (handle, mut cx) = open(cx);
+
+    let mut seen = Vec::new();
+    for _ in 0..3 {
+        let state = snapshot(handle, &mut cx);
+        seen.push((
+            state["forwardLabel"].as_str().map(str::to_owned),
+            state["heading"].as_str().map(str::to_owned),
+        ));
+        click(&mut cx, "welcome-forward");
+    }
+    let last = snapshot(handle, &mut cx);
+    assert_eq!(
+        seen,
+        [
+            (
+                Some("Choose your shortcut".to_owned()),
+                Some("Welcome to Torchsnap".to_owned())
+            ),
+            (
+                Some("Next: Startup and updates".to_owned()),
+                Some("Your shortcut".to_owned())
+            ),
+            (
+                Some("Next: Try it".to_owned()),
+                Some("Startup and updates".to_owned())
+            ),
+        ]
+    );
+    assert_eq!(last["heading"], "You're set");
+    assert_eq!(last["page"], 4);
+}
+
+#[gpui::test]
+fn the_back_arrow_goes_back_one_page_from_the_second_page_on(cx: &mut TestAppContext) {
+    app(&[], &[], cx);
+    let (handle, mut cx) = open(cx);
+    go_to(3, handle, &mut cx);
+
+    assert!(exists(&mut cx, "welcome-back"));
+    click(&mut cx, "welcome-back");
+    assert_eq!(snapshot(handle, &mut cx)["heading"], "Your shortcut");
+    click(&mut cx, "welcome-back");
+    assert_eq!(snapshot(handle, &mut cx)["heading"], "Welcome to Torchsnap");
+    assert!(!exists(&mut cx, "welcome-back"));
+}
+
+#[gpui::test]
+fn the_last_page_has_no_forward_button_and_shows_the_shortcut(cx: &mut TestAppContext) {
+    app(&[("globalShortcut", json!("Super+Shift+Space"))], &[], cx);
+    let (handle, mut cx) = open(cx);
+    go_to(4, handle, &mut cx);
+
+    assert!(!exists(&mut cx, "welcome-forward"));
+    assert!(exists(&mut cx, "welcome-keys"));
+    assert!(exists(&mut cx, "welcome-open-launcher"));
+    let caps = handle
+        .read_with(&cx, |welcome, cx| welcome.shortcut_caps(cx))
+        .expect("the window is open");
+    assert_eq!(caps.len(), 3, "{caps:?}");
+}
+
+#[gpui::test]
+fn the_shortcut_page_shows_the_recorder_and_a_problem_of_the_shortcut(cx: &mut TestAppContext) {
+    app(
+        &[("globalShortcut", json!("Super+Shift+Space"))],
+        &[(
+            "globalShortcut",
+            ShortcutProblem::TakenBy {
+                label: "Clipboard".to_owned(),
+            },
+        )],
+        cx,
+    );
+    let (handle, mut cx) = open(cx);
+    go_to(2, handle, &mut cx);
+
+    assert!(exists(&mut cx, "welcome-shortcut-section"));
+    assert!(exists(&mut cx, "welcome-shortcut-problem-slot"));
+}
+
+#[gpui::test]
+fn the_shortcut_page_has_no_problem_note_when_the_shortcut_works(cx: &mut TestAppContext) {
+    app(&[("globalShortcut", json!("Super+Shift+Space"))], &[], cx);
+    let (handle, mut cx) = open(cx);
+    go_to(2, handle, &mut cx);
+    assert!(exists(&mut cx, "welcome-shortcut-section"));
+    assert!(!exists(&mut cx, "welcome-shortcut-problem-slot"));
+}
+
+#[gpui::test]
+fn there_is_no_how_it_works_page(cx: &mut TestAppContext) {
+    app(&[], &[], cx);
+    let (handle, mut cx) = open(cx);
+    go_to(4, handle, &mut cx);
+    for _ in 0..3 {
+        click(&mut cx, "welcome-back");
+    }
+    assert_eq!(page(handle, &mut cx), 1);
+    assert_eq!(snapshot(handle, &mut cx)["pages"], 4);
+}
+
+// =========================================================
+// The page of startup and updates
+// =========================================================
+
+#[gpui::test]
+fn launch_at_login_shows_the_login_item_and_changes_it(cx: &mut TestAppContext) {
+    let rig = app(&[], &[], cx);
+    let (handle, mut cx) = open(cx);
+    go_to(3, handle, &mut cx);
+    assert_eq!(snapshot(handle, &mut cx)["launchAtLogin"], false);
+
+    click(&mut cx, "welcome-login-switch");
+    assert_eq!(snapshot(handle, &mut cx)["launchAtLogin"], true);
+    assert!(rig.platform.state().login_enabled);
+
+    click(&mut cx, "welcome-login-switch");
+    assert_eq!(snapshot(handle, &mut cx)["launchAtLogin"], false);
+    assert!(!rig.platform.state().login_enabled);
+}
+
+#[gpui::test]
+fn both_switches_stay_inside_the_page(cx: &mut TestAppContext) {
+    app(&[], &[], cx);
+    let (handle, mut cx) = open(cx);
+    go_to(3, handle, &mut cx);
+    let page = cx.debug_bounds("welcome-page").expect("the page");
+    for selector in ["welcome-login-switch", "welcome-checks-switch"] {
+        let switch = cx.debug_bounds(selector).expect(selector);
+        assert!(
+            switch.right() <= page.right() && switch.left() >= page.left(),
+            "{selector} at {switch:?} lies outside the page {page:?}"
+        );
+    }
+}
+
+#[gpui::test]
+fn launch_at_login_starts_on_when_the_login_item_is_on(cx: &mut TestAppContext) {
+    let rig = app(&[], &[], cx);
+    rig.platform.state().login_enabled = true;
+    let (handle, mut cx) = open(cx);
+    assert_eq!(snapshot(handle, &mut cx)["launchAtLogin"], true);
+}
+
+#[gpui::test]
+fn automatic_checks_are_on_for_someone_never_asked(cx: &mut TestAppContext) {
+    app(&[], &[], cx);
+    let (handle, mut cx) = open(cx);
+    assert_eq!(snapshot(handle, &mut cx)["automaticChecks"], true);
+}
+
+#[gpui::test]
+fn a_stored_answer_prefills_automatic_checks(cx: &mut TestAppContext) {
+    app(&[(AUTOMATIC_CHECKS_KEY, json!(false))], &[], cx);
+    let (handle, mut cx) = open(cx);
+    assert_eq!(snapshot(handle, &mut cx)["automaticChecks"], false);
+}
+
+#[gpui::test]
+fn the_checks_switch_changes_the_answer_without_storing_it(cx: &mut TestAppContext) {
+    let rig = app(&[], &[], cx);
+    let (handle, mut cx) = open(cx);
+    go_to(3, handle, &mut cx);
+
+    click(&mut cx, "welcome-checks-switch");
+    assert_eq!(snapshot(handle, &mut cx)["automaticChecks"], false);
+    cx.run_until_parked();
+    assert!(rig.settings.writes().is_empty());
+}
+
+#[gpui::test]
+fn no_answer_is_handed_over_before_the_last_page(cx: &mut TestAppContext) {
+    let rig = app(&[], &[], cx);
+    let (handle, mut cx) = open(cx);
+    go_to(3, handle, &mut cx);
+    assert_eq!(rig.port.calls(), []);
+}
+
+// =========================================================
+// The last page and finishing
+// =========================================================
+
+#[gpui::test]
+fn reaching_the_last_page_hands_over_the_answer_and_going_back_withdraws_it(
+    cx: &mut TestAppContext,
+) {
+    let rig = app(&[], &[], cx);
+    let (handle, mut cx) = open(cx);
+    go_to(3, handle, &mut cx);
+    click(&mut cx, "welcome-checks-switch");
+    click(&mut cx, "welcome-forward");
+    assert_eq!(rig.port.calls(), [Call::ReadyToFinish(false)]);
+
+    click(&mut cx, "welcome-back");
+    assert_eq!(
+        rig.port.calls(),
+        [Call::ReadyToFinish(false), Call::NotReady]
+    );
+}
+
+#[gpui::test]
+fn the_open_launcher_link_finishes_the_welcome(cx: &mut TestAppContext) {
+    let rig = app(&[], &[], cx);
+    let (handle, mut visual) = open(cx);
+    go_to(4, handle, &mut visual);
+
+    click(&mut visual, "welcome-open-launcher");
+    drop(visual);
+    cx.run_until_parked();
+
+    assert!(!is_open(cx));
+    assert_eq!(LAUNCHER_SHOWN.get(), 1);
+    assert_eq!(rig.settings.stored(AUTOMATIC_CHECKS_KEY), Some(json!(true)));
+    assert_eq!(
+        rig.settings.stored(SEEN_REVISION_KEY),
+        Some(json!(WELCOME_REVISION))
+    );
+}
+
+#[gpui::test]
+fn the_launcher_shortcut_finishes_the_welcome_from_the_last_page(cx: &mut TestAppContext) {
+    let rig = app(&[], &[], cx);
+    let (handle, mut visual) = open(cx);
+    go_to(4, handle, &mut visual);
+    drop(visual);
+
+    assert!(cx.update(crate::welcome::launcher_shortcut_pressed));
+    cx.run_until_parked();
+
+    assert!(!is_open(cx));
+    assert_eq!(
+        rig.settings.stored(SEEN_REVISION_KEY),
+        Some(json!(WELCOME_REVISION))
+    );
+}
+
+#[gpui::test]
+fn the_launcher_shortcut_does_not_finish_the_welcome_before_the_last_page(cx: &mut TestAppContext) {
+    let rig = app(&[], &[], cx);
+    let (handle, mut visual) = open(cx);
+    go_to(3, handle, &mut visual);
+    drop(visual);
+
+    assert!(!cx.update(crate::welcome::launcher_shortcut_pressed));
+    assert!(is_open(cx));
+    assert!(rig.settings.writes().is_empty());
+}
+
+// =========================================================
+// Closing
+// =========================================================
+
+#[gpui::test]
+fn the_close_button_is_disabled_from_the_start(cx: &mut TestAppContext) {
+    let rig = app(&[], &[], cx);
+    let (_handle, _cx) = open(cx);
+    assert!(
+        rig.platform
+            .state()
+            .calls
+            .contains(&"NativeWindow::set_close_enabled false".to_owned())
+    );
+}
+
+#[gpui::test]
+fn the_window_refuses_to_close_on_every_page(cx: &mut TestAppContext) {
+    app(&[], &[], cx);
+    let (handle, mut visual) = open(cx);
+    for number in 1..=4 {
+        go_to(number, handle, &mut visual);
+        assert!(
+            !cx.update(|cx| registry::close(WindowId::Welcome, cx)),
+            "page {number}"
+        );
+        assert!(is_open(cx));
+    }
+}
+
+#[gpui::test]
+fn a_finished_window_releases_its_models_and_tells_the_port(cx: &mut TestAppContext) {
+    let rig = app(&[], &[], cx);
+    let (handle, mut visual) = open(cx);
+    go_to(4, handle, &mut visual);
+    let weak = handle.entity(&visual).expect("the root").downgrade();
+    let model = handle
+        .read_with(&visual, |welcome, _| welcome.model.downgrade())
+        .expect("the window is open");
+    drop(visual);
+
+    assert!(cx.update(crate::welcome::finish_from_link));
+    cx.run_until_parked();
+
+    weak.assert_released();
+    model.assert_released();
+    assert_eq!(rig.port.calls().last(), Some(&Call::Closed));
+    assert!(!rig.port.may_close());
+}
+
+#[gpui::test]
+fn a_reopened_welcome_starts_on_its_first_page(cx: &mut TestAppContext) {
+    let rig = app(&[], &[], cx);
+    let (handle, visual) = open(cx);
+    let mut visual = visual;
+    go_to(4, handle, &mut visual);
+    drop(visual);
+    assert!(cx.update(crate::welcome::finish_from_link));
+    cx.run_until_parked();
+    assert_eq!(rig.port.finish(), None);
+
+    let (handle, mut visual) = open(cx);
+    assert_eq!(page(handle, &mut visual), 1);
+}
+
+#[gpui::test]
+fn show_welcome_on_an_open_window_keeps_its_page(cx: &mut TestAppContext) {
+    app(&[], &[], cx);
+    let (handle, mut visual) = open(cx);
+    go_to(3, handle, &mut visual);
+    cx.update(|cx| registry::open(OpenRequest::Welcome, cx))
+        .expect("brings it forward");
+    assert_eq!(page(handle, &mut visual), 3);
+}
+
+// =========================================================
+// Keyboard, size and motion
+// =========================================================
+
+#[gpui::test]
+fn the_bindings_have_handlers_and_tab_walks_the_controls(cx: &mut TestAppContext) {
+    app(&[], &[], cx);
+    let (handle, mut visual) = open(cx);
+    let focus = handle
+        .read_with(&visual, |welcome, cx| welcome.focus_handle(cx))
+        .expect("the window is open");
+    visual.update(|window, _| {
+        testing::assert_bindings_have_handlers(window, &focus, &bindings());
+    });
+    let forward = testing::tab_order(&mut visual, true);
+    assert!(!forward.is_empty(), "the forward button is a tab stop");
+}
+
+#[gpui::test]
+fn the_window_has_the_planned_size_and_a_transparent_title_bar(cx: &mut TestAppContext) {
+    app(&[], &[], cx);
+    let options = cx.update(|cx| Welcome::options(&(), cx));
+    let Some(gpui::WindowBounds::Windowed(bounds)) = options.window_bounds else {
+        panic!("a windowed window");
+    };
+    assert_eq!(
+        (f32::from(bounds.size.width), f32::from(bounds.size.height)),
+        (640.0, 520.0)
+    );
+    let minimum = options.window_min_size.expect("a minimum size");
+    assert_eq!(
+        (f32::from(minimum.width), f32::from(minimum.height)),
+        (560.0, 480.0)
+    );
+    let titlebar = options.titlebar.expect("a title bar");
+    assert!(titlebar.appears_transparent);
+}
+
+/// Where the first frame of the first page sits, with Reduce Motion as
+/// given.
+fn first_frame_top(reduce_motion: bool, cx: &mut TestAppContext) -> f32 {
+    app(&[], &[], cx);
+    cx.update(|cx| Theme::set_reduce_motion(reduce_motion, cx));
+    let (_handle, mut visual) = open(cx);
+    let bounds = visual.debug_bounds("welcome-page").expect("the page");
+    f32::from(bounds.origin.y)
+}
+
+#[gpui::test]
+fn a_page_starts_low_and_settles_into_place(cx: &mut TestAppContext) {
+    let low = first_frame_top(false, cx);
+    let resting = first_frame_top(true, cx);
+    // The animation runs on the wall clock, so the frame the test draws
+    // may be a few milliseconds in: below its place, by at most 6 points.
+    let offset = low - resting;
+    assert!(offset > 0.0 && offset <= 6.0, "{offset}");
+}
+
+#[gpui::test]
+fn reduce_motion_shows_a_page_in_place_at_once(cx: &mut TestAppContext) {
+    app(&[], &[], cx);
+    cx.update(|cx| Theme::set_reduce_motion(true, cx));
+    let (handle, mut visual) = open(cx);
+    let first = visual.debug_bounds("welcome-page").expect("the page");
+    click(&mut visual, "welcome-forward");
+    let second = visual.debug_bounds("welcome-page").expect("the page");
+    assert_eq!(first.origin.y, second.origin.y);
+    assert_eq!(page(handle, &mut visual), 2);
+}
+
+// =========================================================
+// The mascot
+// =========================================================
+
+#[gpui::test]
+fn snappy_stands_on_the_last_page_when_the_export_is_there(cx: &mut TestAppContext) {
+    let rig = app(&[], &[], cx);
+    let resources = tempfile::tempdir().expect("tempdir");
+    let images = resources.path().join("mascot/images");
+    std::fs::create_dir_all(&images).expect("mkdir");
+    std::fs::create_dir_all(resources.path().join("mascot/derived")).expect("mkdir");
+    let export =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../public/images/mascot");
+    for size in [96, 192, 384] {
+        let file = format!("snappy-original-{size}.webp");
+        std::fs::copy(export.join(&file), images.join(&file)).expect("the export has the file");
+    }
+    rig.platform.state().resource_dir = Some(resources.path().to_path_buf());
+
+    let (handle, mut visual) = open(cx);
+    go_to(4, handle, &mut visual);
+    assert!(exists(&mut visual, "welcome-mascot"));
+}
+
+#[gpui::test]
+fn the_last_page_has_no_mascot_without_the_export(cx: &mut TestAppContext) {
+    app(&[], &[], cx);
+    let (handle, mut visual) = open(cx);
+    go_to(4, handle, &mut visual);
+    assert!(!exists(&mut visual, "welcome-mascot"));
+    assert!(exists(&mut visual, "welcome-keys"));
+}
