@@ -31,3 +31,10 @@ Give `Collector` a host file mirror beside the guest one. `Log::write` (before t
 ## Test
 
 Core: `Collector::new(false)` with a file mirror; a `Log` for gadget "g" writes a warn and an operation that fails; the mirror saw both lines, the fail line with the error chain. App: with the file logger attached and collection off, the bridge's trapping-execute fixture leaves a line containing "wasm backtrace" in the file.
+- Each level on its own: with the console off, a `Log` handle's `info` does not reach the mirror; with the console on, a warn reaches both the ring and the mirror exactly once.
+
+Also found on 2026-11-17 by the rw-errorrest agent from the other side (ADR 0084 lines 93 to 95 route the whole gadget runtime through the `Log` handle and forbid `log` macros there, while ADR 0091 lines 21 to 24 promise the file "every target"), so the gap covers every record of `wasm/`, the loader, the gadget host and the capabilities, not only the cases listed above.
+
+## Relations
+
+- Part of: [Rewrite every UI in GPUI and remove Tauri](01M7G95CQ6PBYQ202RZGBAPNKK-rewrite-every-ui-in-gpui-and-remove-tauri.md)
