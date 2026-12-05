@@ -1417,4 +1417,127 @@ mod tests {
 
         assert!(message.contains("turned off"), "{message}");
     }
+
+    #[test]
+    fn a_statement_that_waits_for_a_lock_past_its_limit_fails_as_busy() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let mut state = state_with_sql_storage(items_storage(&dir));
+        let rep = open_handle(&mut state).rep();
+        in_a_call_of(&mut state, Duration::from_millis(100));
+        let lock = crate::storage::raw_connection(&dir.path().join("storage.sqlite3"));
+        lock.execute_batch("BEGIN IMMEDIATE")
+            .expect("take the write lock");
+
+        let executed = HostSqlHandle::execute(
+            &mut state,
+            handle(rep),
+            "INSERT INTO items (name) VALUES ('waiting')".to_owned(),
+            vec![],
+        )
+        .expect("the call does not trap");
+
+        assert!(matches!(executed, Err(SqlError::Busy)), "{executed:?}");
+    }
+
+    #[test]
+    fn typed_reads_a_busy_or_locked_database_as_busy() {
+        for code in [
+            rusqlite::ffi::ErrorCode::DatabaseBusy,
+            rusqlite::ffi::ErrorCode::DatabaseLocked,
+        ] {
+            let failure = anyhow::Error::new(rusqlite::Error::SqliteFailure(
+                rusqlite::ffi::Error {
+                    code,
+                    extended_code: 0,
+                },
+                None,
+            ))
+            .context("execute");
+
+            let error = typed(&failure, "execute: busy".to_owned());
+
+            assert!(matches!(error, SqlError::Busy), "{code:?}: {error:?}");
+        }
+    }
+
+    /// A database whose worker is gone, in a call that has time for rebuilds,
+    /// so that the look at an FTS5 rebuild fails before the statement runs.
+    fn state_with_an_unusable_database(dir: &tempfile::TempDir) -> (GadgetState, u32) {
+        let storage = rebuild_storage(dir);
+        storage
+            .run_panicking()
+            .expect_err("the worker fails and the database is given up");
+        let mut state = state_with_sql_storage(storage);
+        let rep = open_handle(&mut state).rep();
+        in_a_call_of(&mut state, Duration::from_secs(10));
+        state.budget.allow_rebuilds(Duration::from_secs(60));
+        (state, rep)
+    }
+
+    #[test]
+    fn a_database_that_is_no_longer_usable_fails_a_statement_as_other() {
+        use super::super::test_support::failures;
+
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let collector = crate::console::Collector::new(true);
+        let (mut state, rep) = state_with_an_unusable_database(&dir);
+        state.console = collector.log().for_gadget("test-gadget");
+
+        let executed = HostSqlHandle::execute(&mut state, handle(rep), rebuild_of("notes"), vec![])
+            .expect("the call does not trap")
+            .expect_err("the database is unusable");
+        let queried = HostSqlHandle::query(&mut state, handle(rep), rebuild_of("own"), vec![])
+            .expect("the call does not trap")
+            .expect_err("the database is unusable");
+
+        assert_eq!(
+            text_of(executed),
+            "execute: the gadget's database is no longer usable"
+        );
+        assert_eq!(
+            text_of(queried),
+            "query: the gadget's database is no longer usable"
+        );
+        let records = failures(&collector, "gadget.cap.sql");
+        assert_eq!(records.len(), 2, "{records:?}");
+        assert!(records[0].message.contains("no longer usable"));
+        assert!(records[1].message.contains("no longer usable"));
+    }
+
+    #[test]
+    fn the_text_of_an_unusable_database_is_cut_to_four_kib() {
+        let mut state = GadgetState::default_for_test();
+        let statement = state.statement_bounds();
+
+        let error = state
+            .sql_failure::<()>(&"x".repeat(10_000), &statement, GuestSqlError::Unusable)
+            .expect("an unusable database is an error of the call, not a trap")
+            .expect_err("the call fails");
+
+        let SqlError::Other(text) = error else {
+            panic!("another failure, got {error:?}");
+        };
+        assert!(text.len() <= 4096, "{} bytes", text.len());
+        assert!(text.starts_with("xxx"), "{text}");
+    }
+
+    #[test]
+    fn a_vacuum_of_a_handle_the_table_does_not_know_is_refused_and_recorded() {
+        use super::super::test_support::failures;
+
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let collector = crate::console::Collector::new(true);
+        let mut state = state_with_sql_storage(items_storage(&dir));
+        state.console = collector.log().for_gadget("test-gadget");
+
+        let refused = HostSqlHandle::vacuum(&mut state, handle(9))
+            .expect("the call does not trap")
+            .map_err(text_of)
+            .expect_err("no such handle");
+
+        assert!(refused.starts_with("resolve SQL handle: "), "{refused}");
+        let records = failures(&collector, "gadget.cap.sql");
+        assert_eq!(records.len(), 1, "{records:?}");
+        assert_eq!(records[0].message, format!("vacuum failed: {refused}"));
+    }
 }
