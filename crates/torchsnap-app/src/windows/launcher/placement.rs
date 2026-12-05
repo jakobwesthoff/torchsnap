@@ -31,14 +31,6 @@ pub fn max_card_height(work_height: f64, headroom: f64) -> f64 {
     (work_height - card_top_below_work_top(work_height, headroom) - BOTTOM_MARGIN).max(0.0)
 }
 
-/// How many result rows of `row_height` fit in a card of at most `room`
-/// points when `fixed` points go to everything else. At least one row is
-/// kept, as a list without any row cannot be used, and at most `max_rows`.
-pub fn rows_that_fit(room: f64, fixed: f64, row_height: f64, max_rows: usize) -> usize {
-    let fitting = ((room - fixed) / row_height).floor().max(0.0) as usize;
-    fitting.clamp(1, max_rows)
-}
-
 /// The window frame for a window of `width` x `height` whose card, of
 /// `card_height`, starts `card_top_offset` points below the window's top
 /// edge.
@@ -69,6 +61,7 @@ pub fn launcher_frame(
 
 #[cfg(test)]
 mod tests {
+    use super::super::view_stops::ResultStops;
     use super::*;
 
     const HEADROOM: f64 = 181.9;
@@ -125,7 +118,7 @@ mod tests {
     }
 
     #[test]
-    fn rows_that_fit_quotes_a_table_of_work_areas() {
+    fn the_rows_of_a_page_follow_the_work_area() {
         // Fixed part of the card: search 60, divider 1, footer 41.
         let fixed = 102.0;
         let table = [
@@ -144,7 +137,7 @@ mod tests {
         for (work_height, rows) in table {
             let room = max_card_height(work_height, HEADROOM);
             assert_eq!(
-                rows_that_fit(room, fixed, 56.0, 8),
+                ResultStops::rows_in((room - fixed) as f32).clamp(1, 8),
                 rows,
                 "work area {work_height} high"
             );

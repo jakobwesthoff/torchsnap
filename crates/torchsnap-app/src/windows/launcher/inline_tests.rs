@@ -530,6 +530,29 @@ fn page_keys_on_fewer_rows_than_a_page_go_through_the_view(cx: &mut TestAppConte
 }
 
 #[gpui::test]
+fn a_page_key_on_a_list_that_emptied_goes_up_to_the_view_only(cx: &mut TestAppContext) {
+    let port = Arc::new(InlinePort::default());
+    let (launcher, cx) = answered(&port, rows(3), Some(calculator(1)), cx);
+    cx.simulate_keystrokes("down");
+    assert_eq!(selection(&launcher, cx), Some(0));
+    // The rows go while the selection rests on one.
+    send(
+        &port,
+        SearchMessage::Results {
+            source: "test".into(),
+            entries: Vec::new(),
+        },
+        cx,
+    );
+    assert_eq!(selection(&launcher, cx), Some(0));
+
+    cx.simulate_keystrokes("pagedown");
+    assert_eq!(selection(&launcher, cx), Some(0), "no row to page to");
+    cx.simulate_keystrokes("pageup");
+    assert_eq!(selection(&launcher, cx), None);
+}
+
+#[gpui::test]
 fn page_up_reaches_the_view_only_from_the_first_row(cx: &mut TestAppContext) {
     let port = Arc::new(InlinePort::default());
     let (launcher, cx) = answered(&port, rows(12), Some(calculator(1)), cx);

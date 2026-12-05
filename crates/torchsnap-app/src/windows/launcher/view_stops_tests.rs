@@ -665,3 +665,83 @@ fn a_result_row_is_as_tall_as_a_single_row_of_a_view() {
         torchsnap_ui::list::ListRow::HEIGHT
     );
 }
+
+#[test]
+fn a_result_list_builds_the_stops_of_its_rows() {
+    let rows = ResultStops::new(Some("calc"), 3);
+    assert_eq!(
+        rows.geometry().stops.to_vec(),
+        [
+            StopKey::Inline("calc".into()),
+            StopKey::Inert(0),
+            StopKey::Inert(1),
+            StopKey::Inert(2)
+        ]
+    );
+    assert_eq!(rows.inline(), Some(StopKey::Inline("calc".into())));
+    assert_eq!(rows.row(2), StopKey::Inert(2));
+    assert_eq!(rows.row_of(&StopKey::Inert(2)), Some(2));
+    assert_eq!(rows.row_of(&StopKey::Inline("calc".into())), None);
+
+    let bare = ResultStops::new(None, 0);
+    assert_eq!(bare.geometry().stops.len(), 0);
+    assert_eq!(bare.inline(), None);
+}
+
+#[test]
+fn the_stops_of_a_result_list_page_like_a_views_rows() {
+    for inline in [false, true] {
+        for count in ROW_COUNTS {
+            let (view_stops, layout) = plain_rows(count, inline);
+            let view = rows_geometry(&view_stops, &layout, count);
+            let results = ResultStops::new(inline.then_some("inline"), count);
+            let geometry = results.geometry();
+            for page in PAGES {
+                let room = page as f32 * ROW_HEIGHT;
+                for from in 0..count {
+                    let case = format!("row {from} of {count}, page {page}, inline {inline}");
+                    let place = |stop: Option<StopKey>, stops: &ViewStops| {
+                        stop.and_then(|stop| stops.list_position(&stop))
+                    };
+                    assert_eq!(
+                        place(geometry.page_down(&results.row(from), room), geometry.stops),
+                        place(view.page_down(&row_stop(from), room), &view_stops),
+                        "PageDown from {case}"
+                    );
+                    let up = geometry.page_up(&results.row(from), room);
+                    let view_up = view.page_up(&row_stop(from), room);
+                    assert_eq!(
+                        up.as_ref().map(|stop| matches!(stop, StopKey::Inline(_))),
+                        view_up
+                            .as_ref()
+                            .map(|stop| matches!(stop, StopKey::Inline(_))),
+                        "PageUp reaches the inline alike from {case}"
+                    );
+                    assert_eq!(
+                        place(up, geometry.stops),
+                        place(view_up, &view_stops),
+                        "PageUp from {case}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_rows_of_a_page_follow_the_room() {
+    // Rows of 56 points: a room below one row still holds one, and a room
+    // holds as many rows as divide into it.
+    for (room, rows) in [
+        (-10.0, 1),
+        (0.0, 1),
+        (55.9, 1),
+        (56.0, 1),
+        (111.9, 1),
+        (112.0, 2),
+        (448.0, 8),
+        (1000.0, 17),
+    ] {
+        assert_eq!(ResultStops::rows_in(room), rows, "room {room}");
+    }
+}

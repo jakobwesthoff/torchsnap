@@ -15,7 +15,8 @@ use std::ops::Range;
 
 use crate::ports::launcher::SourcedEntry;
 
-/// Rows shown at once on a roomy screen, and the most a page ever holds.
+/// Rows shown at once on a roomy screen, and the most a page ever holds:
+/// the card's tallest room is this many rows.
 pub const PAGE_SIZE: usize = 8;
 
 /// Score DESC, source ASC, id ASC, strings in code point order. The host's
@@ -104,7 +105,9 @@ impl Default for ListState {
 }
 
 impl ListState {
-    /// Rows shown at once, and the step of PageUp/PageDown.
+    /// Rows shown at once. The launcher sets it to the rows its geometry
+    /// fits in the card's room (`ResultStops::rows_in`), and the page keys
+    /// move by the same room.
     pub fn page_size(&self) -> usize {
         self.page
     }

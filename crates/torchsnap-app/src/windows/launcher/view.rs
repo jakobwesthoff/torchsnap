@@ -28,7 +28,7 @@ use super::announce::VIEW_SPEECH_WINDOW;
 use super::confirm::{ConfirmTarget, Confirmation};
 use super::escape::{self, Activation, EscapeOutcome, EscapeState};
 use super::view_stack::{OpenOrigin, RequestedView};
-use super::view_stops::{self, StopGeometry, StopKey, ViewStops};
+use super::view_stops::{self, ResultStops, StopGeometry, StopKey, ViewStops};
 use super::{
     CHANGE_DWELL, CHANGED_NOTICE, FooterLine, Launcher, Runnable, announce, gadget_effects, session,
 };
@@ -1312,8 +1312,7 @@ impl Launcher {
 
     /// The room a view takes: a full page of rows.
     pub(super) fn view_room(&self) -> f32 {
-        let page =
-            self.page_rows(self.notice_height(), 0.0) as f32 * torchsnap_ui::list::ListRow::HEIGHT;
+        let page = self.page_rows(self.notice_height(), 0.0) as f32 * ResultStops::row_height();
         // A grid's caption stands under the room, inside the same card.
         let caption = if self.view.as_ref().is_some_and(OpenedView::shows_grid) {
             torchsnap_ui::list::GridCaption::HEIGHT

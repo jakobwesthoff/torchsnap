@@ -13,6 +13,7 @@ use gpui::{Context, InteractiveElement, KeyBinding, Window, actions};
 use torchsnap_ui::actions::{FocusNext, FocusPrev};
 
 use super::session;
+use super::view_stops::{ResultStops, StopKey};
 use super::{Launcher, Stop};
 use crate::ports::launcher::ActionSlot;
 use crate::shared::launcher_parts::slots::{self, ALL_SLOTS};
@@ -40,18 +41,6 @@ impl Step {
         ("pagedown", Step::PageDown),
         ("pageup", Step::PageUp),
     ];
-
-    /// Rows to move: one for the arrows, `page` for the page keys.
-    fn delta(self, page: usize) -> isize {
-        match self {
-            Step::Next => 1,
-            Step::Previous => -1,
-            Step::PageDown => page as isize,
-            Step::PageUp => -(page as isize),
-            Step::Left => -1,
-            Step::Right => 1,
-        }
-    }
 }
 
 /// Scrolls the shown detail half its height from the field: down for
@@ -177,23 +166,64 @@ impl Launcher {
         }
         self.user_moved = true;
         let count = self.results.len();
-        let page = self.list.page_size();
-        let up = matches!(step, Step::Previous | Step::PageUp);
+        if matches!(step, Step::PageDown | Step::PageUp) {
+            self.page_selection(step == Step::PageDown, count);
+            return;
+        }
+        let up = step == Step::Previous;
         match self.stop {
-            // Down from the view starts the rows at the top: the first row,
-            // or for a page key the last row of the first page.
             Stop::Inline if !up && count > 0 => {
                 self.stop = Stop::Row;
                 self.list.select_first();
-                if step == Step::PageDown {
-                    self.list.move_by(page as isize - 1, count);
-                }
             }
             Stop::Inline => {}
             Stop::Row if up && self.list.selected() == 0 && self.live_inline().is_some() => {
                 self.stop = Stop::Inline;
             }
-            Stop::Row => self.list.move_by(step.delta(page), count),
+            Stop::Row => self.list.move_by(if up { -1 } else { 1 }, count),
+        }
+    }
+
+    /// Pages the selection through the rows with the geometry a view pages
+    /// with: a page is the rows that fit beside the inline view, a page
+    /// down from the view selects the last row of the first page, and a
+    /// page up from the first row reaches the view.
+    fn page_selection(&mut self, down: bool, count: usize) {
+        let live_inline = self.live_inline().map(|inline| inline.key.clone());
+        let rows = ResultStops::new(live_inline.as_deref(), count);
+        // The selection can rest on a row of a list that emptied under it;
+        // the way out is up to the inline view.
+        if count == 0 {
+            if !down && self.stop == Stop::Row && live_inline.is_some() {
+                self.stop = Stop::Inline;
+            }
+            return;
+        }
+        let from = match self.stop {
+            Stop::Inline => rows.inline(),
+            Stop::Row => Some(rows.row(self.list.selected())),
+        };
+        let Some(from) = from else {
+            return;
+        };
+        let room = self.list.page_size() as f32 * ResultStops::row_height();
+        let geometry = rows.geometry();
+        let target = if down {
+            geometry.page_down(&from, room)
+        } else {
+            geometry.page_up(&from, room)
+        };
+        match target.map(|target| (rows.row_of(&target), target)) {
+            Some((Some(row), _)) => {
+                // From the view the rows show from their top.
+                if self.stop == Stop::Inline {
+                    self.list.select_first();
+                }
+                self.stop = Stop::Row;
+                self.list.select(row, count);
+            }
+            Some((None, StopKey::Inline(_))) => self.stop = Stop::Inline,
+            Some((None, _)) | None => {}
         }
     }
 
@@ -226,27 +256,7 @@ impl Launcher {
 
 #[cfg(test)]
 mod tests {
-    use super::super::results::PAGE_SIZE;
     use super::*;
-
-    #[test]
-    fn arrows_move_one_row_and_page_keys_a_page() {
-        let deltas: Vec<(&str, isize)> = Step::BINDINGS
-            .iter()
-            .map(|(keystroke, step)| (*keystroke, step.delta(PAGE_SIZE)))
-            .collect();
-        assert_eq!(
-            deltas,
-            [("down", 1), ("up", -1), ("pagedown", 8), ("pageup", -8)]
-        );
-    }
-
-    #[test]
-    fn page_keys_move_by_the_page_they_are_given() {
-        assert_eq!(Step::PageDown.delta(3), 3);
-        assert_eq!(Step::PageUp.delta(3), -3);
-        assert_eq!(Step::Next.delta(3), 1);
-    }
 
     #[test]
     fn only_enter_is_bound_without_a_filled_slot() {

@@ -17,7 +17,9 @@ use torchsnap_gadget_ui::Slot;
 use torchsnap_gadget_ui::filter::Filtered;
 
 use crate::ports::launcher::{Action, ActionSlot, ViewTree};
-use torchsnap_gadget_ui::ui::geometry::Move;
+use torchsnap_gadget_ui::ui::geometry::{
+    CollectionGeometry, LayoutGeometry, Move, RowSize, SectionSpan,
+};
 
 use crate::shared::gadget_view::{self, ListLayout, ListOrder, SurfaceMeasure, SurfaceStop};
 
@@ -468,6 +470,88 @@ impl StopGeometry<'_> {
             self.measure.list_top + layout.geometry.total_height()
         });
         (self.measure.height.max(list_bottom) - room).max(0.0)
+    }
+}
+
+/// The stops of the result list in the terms of a view's: its inline view
+/// when one is live, then one stop per row, so the page keys and the rows
+/// that fit a room come from the same [`StopGeometry`] as a view's.
+///
+/// A row has no key of its own; its place in the list stands for it, as for
+/// a view's inert slot. The inline stands outside the geometry's heights:
+/// it is pinned above the rows and takes its height from the room the rows
+/// get, so the geometry starts at the first row.
+pub(super) struct ResultStops {
+    stops: ViewStops,
+    layout: ListLayout,
+    count: usize,
+}
+
+impl ResultStops {
+    /// The height of one result row.
+    pub(super) fn row_height() -> f32 {
+        RowSize::Single.points()
+    }
+
+    /// How many rows fit `room` points, and at least one.
+    pub(super) fn rows_in(room: f32) -> usize {
+        Self::new(None, 0).layout.geometry.page_items(room.max(0.0)) as usize
+    }
+
+    pub(super) fn new(inline: Option<&str>, count: usize) -> Self {
+        let geometry = CollectionGeometry::new(
+            &[SectionSpan {
+                titled: false,
+                count: u32::try_from(count).unwrap_or(u32::MAX),
+            }],
+            LayoutGeometry::Rows(RowSize::Single),
+        );
+        Self {
+            stops: ViewStops {
+                inline: inline.map(str::to_owned),
+                list: Some(ListStops {
+                    order: ListOrder::Whole(count),
+                    offset: 0,
+                    keys: vec![None; count],
+                    known: None,
+                }),
+                empty: false,
+            },
+            layout: ListLayout {
+                order: ListOrder::Whole(count),
+                geometry,
+            },
+            count,
+        }
+    }
+
+    pub(super) fn geometry(&self) -> StopGeometry<'_> {
+        StopGeometry {
+            stops: &self.stops,
+            layout: Some(&self.layout),
+            measure: SurfaceMeasure {
+                list_top: 0.0,
+                inline: None,
+                height: self.count as f32 * Self::row_height(),
+                above: 0.0,
+            },
+        }
+    }
+
+    pub(super) fn inline(&self) -> Option<StopKey> {
+        self.stops
+            .first()
+            .filter(|stop| matches!(stop, StopKey::Inline(_)))
+    }
+
+    /// The stop of row `index`.
+    pub(super) fn row(&self, index: usize) -> StopKey {
+        StopKey::Inert(index)
+    }
+
+    /// The row a stop of these stops stands for.
+    pub(super) fn row_of(&self, stop: &StopKey) -> Option<usize> {
+        self.stops.place(stop)
     }
 }
 

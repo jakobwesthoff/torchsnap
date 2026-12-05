@@ -64,6 +64,7 @@ use torchsnap_ui::controls::progress_bar::ProgressBar;
 use torchsnap_ui::controls::time_label::{SystemClock, TimeSource};
 use torchsnap_ui::text::text_field::{TextField, TextFieldEvent};
 use torchsnap_ui::theme::{self, Palette};
+use view_stops::ResultStops;
 
 mod actions;
 mod announce;
@@ -1442,12 +1443,7 @@ impl Launcher {
             .card_room
             .unwrap_or_else(|| f64::from(full_page_card(notice, PAGE_SIZE)));
         let fixed = SearchRow::HEIGHT + notice + 1.0 + inline + LauncherFooter::MAX_HEIGHT;
-        placement::rows_that_fit(
-            room,
-            f64::from(fixed),
-            f64::from(ListRow::HEIGHT),
-            PAGE_SIZE,
-        )
+        ResultStops::rows_in((room - f64::from(fixed)) as f32).clamp(1, PAGE_SIZE)
     }
 
     /// Fits the list to a work area of `work_height` and fixes the card
