@@ -473,6 +473,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A gadget icon whose path has a `..` segment is dropped with a warning
+  instead of being passed on to the archive check.
 - The focus ring of a sidebar entry in the settings window shows whole
   where the list scrolls the entry to its top or bottom edge, and no
   longer runs under the scrollbar. The entries end 14 px from the

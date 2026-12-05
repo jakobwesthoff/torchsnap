@@ -409,6 +409,14 @@ fn resolve_entry_icon(
             ));
             *slot = None;
         }
+        AssetPathClass::ParentSegment => {
+            warnings.push(format!(
+                "AssetIcon path `{path}` has a `..` segment; gadgets must \
+                 reference bundled assets inside their own archive. \
+                 Dropping icon."
+            ));
+            *slot = None;
+        }
     }
 }
 
@@ -418,6 +426,7 @@ enum AssetPathClass {
     QualifiedUrl,
     HostFavicon,
     InvalidHostFavicon,
+    ParentSegment,
 }
 
 fn classify_gadget_asset_path(path: &str) -> AssetPathClass {
@@ -443,6 +452,11 @@ fn classify_gadget_asset_path(path: &str) -> AssetPathClass {
         && (bytes[2] == b'\\' || bytes[2] == b'/')
     {
         return AssetPathClass::AbsolutePath;
+    }
+    // The archive reader's containment check also stops `..`; refusing it
+    // here keeps the rule from resting on that one check.
+    if path.split(['/', '\\']).any(|segment| segment == "..") {
+        return AssetPathClass::ParentSegment;
     }
     AssetPathClass::Relative
 }
@@ -809,6 +823,42 @@ mod tests {
         assert_eq!(warnings.len(), 1);
         assert!(warnings[0].contains("torchsnap-gadget://"));
         assert!(warnings[0].contains("URL"));
+    }
+
+    #[test]
+    fn parent_segments_drop_the_icon_and_warn() {
+        for path in [
+            "../secret.svg",
+            "assets/../../secret.svg",
+            "assets/..",
+            "..",
+            "assets\\..\\secret.svg",
+        ] {
+            let mut slot = Some(native::EntryIcon::AssetIcon(path.into()));
+            let mut warnings = Vec::new();
+            resolve_entry_icon(&mut slot, "any-gadget", None, &mut warnings);
+            assert!(slot.is_none(), "`{path}` must drop the icon");
+            assert_eq!(warnings.len(), 1, "`{path}`: {warnings:?}");
+            assert!(warnings[0].contains("`..`"), "{}", warnings[0]);
+        }
+    }
+
+    #[test]
+    fn dots_inside_a_segment_are_not_a_parent_segment() {
+        for path in [
+            "assets/..hidden/icon.svg",
+            "assets/icon..svg",
+            "assets/a../b.svg",
+        ] {
+            let mut slot = Some(native::EntryIcon::AssetIcon(path.into()));
+            let mut warnings = Vec::new();
+            resolve_entry_icon(&mut slot, "any-gadget", None, &mut warnings);
+            assert!(
+                matches!(&slot, Some(native::EntryIcon::AssetIcon(p)) if p.ends_with(path)),
+                "`{path}` stays a relative asset path, got {slot:?}"
+            );
+            assert!(warnings.is_empty(), "`{path}`: {warnings:?}");
+        }
     }
 
     #[test]
