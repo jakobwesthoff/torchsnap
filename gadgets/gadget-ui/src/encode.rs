@@ -182,8 +182,8 @@ fn empty_props(empty: &EmptyNode) -> Vec<Prop> {
     props
 }
 
-/// A collection: its sections and items as children in the gadget's
-/// order, its empty state as a `nodes` property after them.
+/// A collection: its items as children in the gadget's order, its section
+/// table and its empty state as properties.
 fn push_collection<M>(
     nodes: &mut Vec<WireNode>,
     key: Option<&str>,
@@ -205,20 +205,18 @@ fn push_collection<M>(
         props.push(Prop::new("loading", Value::Flag(true)));
     }
 
-    // A section node stands before its first item, so the host reads the
-    // section table off the order of the children.
-    let mut children = Vec::new();
-    let mut sections = collection.sections.iter().peekable();
-    for (position, item) in collection.items.iter().enumerate() {
-        while let Some(section) = sections.next_if(|section| section.first <= position) {
-            children.push(push_section(nodes, &section.title));
-        }
-        children.push(push_item(nodes, item, None, messages)?);
+    // The table rides on the collection and not among the children, so a
+    // list sent in part still names all of its sections. Sections that
+    // hold no item are written all the same; the host drops them.
+    if !collection.sections.is_empty() {
+        let titles = collection.sections.iter().map(|s| s.title.clone());
+        let firsts = collection.sections.iter().map(|s| s.first as i64);
+        props.push(Prop::new("section-titles", Value::Texts(titles.collect())));
+        props.push(Prop::new("section-firsts", Value::Ints(firsts.collect())));
     }
-    // Sections that start after the last item hold none; they are written
-    // all the same, and the host drops them.
-    for section in sections {
-        children.push(push_section(nodes, &section.title));
+    let mut children = Vec::new();
+    for item in &collection.items {
+        children.push(push_item(nodes, item, None, messages)?);
     }
 
     if let Some(empty) = &collection.empty {
@@ -235,12 +233,6 @@ fn push_collection<M>(
     slot.props = props;
     slot.children = children;
     Ok(index)
-}
-
-fn push_section(nodes: &mut Vec<WireNode>, title: &str) -> u32 {
-    let index = reserve(nodes, "ts.section", None);
-    nodes[index as usize].props = vec![text_prop("title", title)];
-    index
 }
 
 /// A row: a `ts.item` node, then the leaf nodes of its accessories, which

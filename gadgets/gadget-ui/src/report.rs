@@ -88,6 +88,10 @@ pub enum RefusalKind {
     /// A collection or the action of its empty state has no label a
     /// screen reader can name it by.
     MissingLabel,
+    /// A collection's section table does not fit its items: titles and
+    /// first indices differ in number, or a first index goes back or lies
+    /// past the items.
+    SectionTable,
 }
 
 /// A tree that is not shown at all.

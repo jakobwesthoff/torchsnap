@@ -205,7 +205,7 @@ fn an_empty_collection_never_reports_no_matches() {
     // The gadget's own empty state stands for a list that was empty
     // before any filtering.
     for query in ["", "a"] {
-        let filtered = filter_items::<Icon>(&[], &[], query);
+        let filtered = filter_items::<ValidItem<Icon>>(&[], &[], query);
         assert!(filtered.sections.is_empty());
         assert!(!filtered.no_matches(), "{query:?}");
     }

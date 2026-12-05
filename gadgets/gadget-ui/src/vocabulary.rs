@@ -135,7 +135,6 @@ pub(crate) const PLACEMENT_KINDS: &[&str] = &[
     "ts.results",
     "ts.item",
     "ts.collection",
-    "ts.section",
     "ts.empty",
     "ts.status",
 ];
@@ -152,7 +151,6 @@ pub(crate) const NOT_INLINE_KINDS: &[&str] = &[
     "ts.status",
     "ts.detail",
     "ts.form",
-    "ts.section",
     "ts.item",
     "ts.results",
     "ts.inline",
@@ -332,12 +330,9 @@ pub const KINDS: &[KindDef] = &[
                 .one_of("gadget", FILTERS),
             PropDef::new("loading", PropType::Flag),
             PropDef::new("empty", PropType::Nodes),
+            PropDef::new("section-titles", PropType::Texts),
+            PropDef::new("section-firsts", PropType::Ints),
         ],
-    },
-    KindDef {
-        kind: "ts.section",
-        since: 1,
-        props: &[PropDef::new("title", PropType::Text).required().must()],
     },
     KindDef {
         kind: "ts.empty",

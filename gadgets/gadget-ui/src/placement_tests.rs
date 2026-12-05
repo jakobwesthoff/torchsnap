@@ -332,7 +332,6 @@ fn kinds_that_do_not_belong_in_an_inline_refuse_it() {
         "ts.collection",
         "ts.detail",
         "ts.form",
-        "ts.section",
         "ts.item",
         "ts.results",
         "ts.inline",

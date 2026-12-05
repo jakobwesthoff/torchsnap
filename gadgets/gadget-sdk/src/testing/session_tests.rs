@@ -225,6 +225,26 @@ fn the_empty_state_and_the_outline_follow_the_tree() {
 }
 
 #[test]
+fn an_item_the_host_cannot_use_is_an_inert_slot_of_the_list() {
+    let mut checklist = session("water plants");
+    let _ = checklist.run_slot("current", Slot::Primary);
+    let _ = checklist.run_slot("current", Slot::Primary);
+
+    assert_eq!(checklist.slots().len(), 2, "the second task repeats a key");
+    assert!(checklist.slots()[1].item().is_none());
+    assert_eq!(checklist.item_keys(), ["water plants"]);
+    assert_eq!(checklist.item_titles(), ["water plants"]);
+    assert_eq!(
+        checklist.outline(),
+        [
+            "option \"water plants\" 1 of 3",
+            "option \"water plants, finished\" 2 of 3",
+            "option \"Item not shown\" 3 of 3"
+        ]
+    );
+}
+
+#[test]
 #[should_panic(expected = "the host refuses the tree of the view checklist (MisplacedKind)")]
 fn testing_open_validates_every_tree_and_fails_on_a_refusal() {
     let mut checklist = session("");

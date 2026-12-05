@@ -73,12 +73,13 @@ fn inline() -> ui::Inline<Msg> {
     ui::inline("result", "4", ui::content::value("4", "2+2")).primary("Copy", "copy")
 }
 
+/// The key of each slot in order, `-` for an inert one.
 fn item_keys(view: &ValidView<Icon>) -> Vec<&str> {
     view.collection()
         .expect("a collection")
         .items()
         .iter()
-        .map(|item| item.key())
+        .map(|slot| slot.item().map_or("-", |item| item.key()))
         .collect()
 }
 
@@ -263,7 +264,7 @@ fn kinds_of_a_later_step_are_refused_with_that_reason() {
 
 #[test]
 fn rows_outside_a_collection_are_refused() {
-    for kind in ["ts.item", "ts.section", "ts.results"] {
+    for kind in ["ts.item", "ts.results"] {
         let wire = tree(vec![
             node("ts.stack", None, vec![], vec![1]),
             node(kind, Some("k"), vec![t("title", "T")], vec![]),
@@ -355,7 +356,7 @@ fn a_placement_node_of_a_newer_level_takes_its_fallback_or_is_dropped_or_refuses
 }
 
 #[test]
-fn an_item_or_section_of_a_newer_level_follows_the_same_rule() {
+fn an_item_of_a_newer_level_follows_the_same_rule() {
     let collection = |child: WireNode, extra: Vec<WireNode>| {
         let mut nodes = vec![
             node("ts.collection", None, vec![t("label", "L")], vec![1, 2]),
@@ -372,7 +373,11 @@ fn an_item_or_section_of_a_newer_level_follows_the_same_rule() {
     };
 
     let dropped = ok(&collection(newer_item(vec![]), vec![]));
-    assert_eq!(item_keys(&dropped.value), ["b"]);
+    assert_eq!(
+        item_keys(&dropped.value),
+        ["-", "b"],
+        "the unusable item keeps its place"
+    );
     assert_eq!(kinds(&dropped), [DiagnosticKind::UnusableKind]);
 
     let fallback = ok(&collection(
@@ -391,66 +396,114 @@ fn an_item_or_section_of_a_newer_level_follows_the_same_rule() {
         vec![],
     );
     assert_eq!(refusal(&required), RefusalKind::RequiredNodeUnusable);
-
-    let newer_section = node(
-        "ts.section",
-        None,
-        vec![t("title", "S"), Prop::new("requires-ui", Value::Int(2))],
-        vec![],
-    );
-    let checked = ok(&collection(newer_section, vec![]));
-    assert_eq!(
-        checked.value.collection().expect("kept").sections().len(),
-        1
-    );
-    assert_eq!(kinds(&checked), [DiagnosticKind::UnusableKind]);
 }
 
 // --- repairs ---------------------------------------------------------------
 
 #[test]
-fn more_than_512_items_are_cut() {
+fn more_than_512_items_are_cut_and_sections_past_the_cut_with_them() {
     let keys: Vec<String> = (0..513).map(|n| format!("k{n}")).collect();
-    let view = ok(&wire(ui::list("Many").items(
-        &keys,
-        |key| key,
-        |key| ui::item(key.as_str(), "T"),
-    )));
-    assert_eq!(view.value.collection().expect("kept").items().len(), 512);
-    assert_eq!(kinds(&view), [DiagnosticKind::ChildrenCut]);
-}
-
-#[test]
-fn a_duplicate_item_key_drops_the_later_item() {
     let view = ok(&wire(
-        ui::list("History")
-            .item(ui::item("a", "First"))
-            .item(ui::item("a", "Second"))
-            .item(ui::item("b", "Third")),
+        ui::list("Many")
+            .items(&keys[..512], |key| key, |key| ui::item(key.as_str(), "T"))
+            .section(
+                "Last",
+                &keys[512..],
+                |key| key,
+                |key| ui::item(key.as_str(), "T"),
+            ),
     ));
-    let items = view.value.collection().expect("kept").items();
-    assert_eq!(items[0].title(), "First");
-    assert_eq!(items.len(), 2);
-    assert_eq!(kinds(&view), [DiagnosticKind::DuplicateKey]);
+    let collection = view.value.collection().expect("kept");
+    assert_eq!(collection.items().len(), 512);
+    assert_eq!(
+        collection.sections().len(),
+        1,
+        "the cut emptied the last one"
+    );
+    assert_eq!(
+        kinds(&view),
+        [DiagnosticKind::ChildrenCut, DiagnosticKind::EmptySection]
+    );
+}
+
+/// An item the validator cannot use keeps its index as an inert slot, so
+/// every later item keeps its position in the list the gadget sent.
+#[test]
+fn a_repaired_item_keeps_its_index_as_an_inert_slot() {
+    let cases: Vec<(&str, ui::Collection<Msg>, DiagnosticKind)> = vec![
+        (
+            "a duplicate key",
+            ui::list("History")
+                .item(ui::item("a", "First"))
+                .item(ui::item("a", "Second")),
+            DiagnosticKind::DuplicateKey,
+        ),
+        (
+            "a blank title",
+            ui::list("History")
+                .item(ui::item("a", "First"))
+                .item(ui::item("x", " ")),
+            DiagnosticKind::MissingProperty,
+        ),
+        (
+            "a key that cleans to nothing",
+            ui::list("History")
+                .item(ui::item("a", "First"))
+                .item(ui::item("\u{200B}", "Second")),
+            DiagnosticKind::KeyRejected,
+        ),
+        (
+            "a key over 128 bytes",
+            ui::list("History")
+                .item(ui::item("a", "First"))
+                .item(ui::item("k".repeat(129), "Second")),
+            DiagnosticKind::KeyRejected,
+        ),
+        (
+            "an action over the payload cap",
+            ui::list("History")
+                .item(ui::item("a", "First"))
+                .item(ui::item("b", "Second").primary("Go", "m".repeat(5_000).leak())),
+            DiagnosticKind::ActionTooLarge,
+        ),
+    ];
+    for (case, list, diagnostic) in cases {
+        let view = ok(&wire(list.item(ui::item("c", "Third"))));
+        assert_eq!(item_keys(&view.value), ["a", "-", "c"], "{case}");
+        assert_eq!(kinds(&view), [diagnostic], "{case}");
+        let collection = view.value.collection().expect("kept");
+        assert!(collection.items()[1].item().is_none(), "{case}");
+        assert_eq!(
+            collection.items()[2].item().expect("an item").title(),
+            "Third"
+        );
+    }
 }
 
 #[test]
-fn an_item_with_the_inline_key_is_dropped() {
+fn an_item_with_the_inline_key_becomes_an_inert_slot() {
     let view =
         ok(&wire(ui::vstack().child(inline()).child(
             ui::list("History").item(item("result")).item(item("b")),
         )));
-    assert_eq!(item_keys(&view.value), ["b"]);
+    assert_eq!(item_keys(&view.value), ["-", "b"]);
     assert_eq!(kinds(&view), [DiagnosticKind::DuplicateKey]);
 }
 
 #[test]
-fn an_item_without_a_title_is_dropped() {
+fn a_later_item_with_a_taken_key_never_hides_the_first() {
     let view = ok(&wire(
-        ui::list("History").item(ui::item("a", " ")).item(item("b")),
+        ui::list("History")
+            .item(ui::item("a", "First"))
+            .item(ui::item("a", "Second"))
+            .initial("a"),
     ));
-    assert_eq!(item_keys(&view.value), ["b"]);
-    assert_eq!(kinds(&view), [DiagnosticKind::MissingProperty]);
+    let collection = view.value.collection().expect("kept");
+    assert_eq!(collection.initial(), Some("a"));
+    assert_eq!(
+        collection.items()[0].item().expect("an item").title(),
+        "First"
+    );
 }
 
 #[test]
@@ -500,6 +553,170 @@ fn a_flat_list_is_one_untitled_run() {
     assert_eq!(run.items(), 0..2);
 }
 
+/// A collection written by hand, with the section table `titles` and
+/// `firsts` and one item per key.
+fn sectioned(titles: Vec<Value>, firsts: Vec<Value>, keys: &[&str]) -> WireTree {
+    let mut props = vec![t("label", "Parcels")];
+    props.extend(
+        titles
+            .into_iter()
+            .map(|value| Prop::new("section-titles", value)),
+    );
+    props.extend(
+        firsts
+            .into_iter()
+            .map(|value| Prop::new("section-firsts", value)),
+    );
+    let children = (1..=keys.len() as u32).collect();
+    let mut nodes = vec![node("ts.collection", None, props, children)];
+    for key in keys {
+        nodes.push(node("ts.item", Some(key), vec![t("title", key)], vec![]));
+    }
+    tree(nodes)
+}
+
+fn texts(values: &[&str]) -> Value {
+    Value::Texts(values.iter().map(|value| value.to_string()).collect())
+}
+
+fn runs(view: &ValidView<Icon>) -> Vec<(Option<&str>, std::ops::Range<usize>)> {
+    view.collection()
+        .expect("kept")
+        .sections()
+        .iter()
+        .map(|run| (run.title(), run.items()))
+        .collect()
+}
+
+#[test]
+fn the_section_table_gives_the_runs() {
+    let view = ok(&sectioned(
+        vec![texts(&["On the way", "Delivered"])],
+        vec![Value::Ints(vec![1, 3])],
+        &["a", "b", "c", "d"],
+    ))
+    .value;
+    assert_eq!(
+        runs(&view),
+        [
+            (None, 0..1),
+            (Some("On the way"), 1..3),
+            (Some("Delivered"), 3..4)
+        ]
+    );
+}
+
+#[test]
+fn a_section_table_that_does_not_fit_the_items_refuses_the_tree() {
+    let keys = ["a", "b", "c"];
+    let cases = [
+        (
+            "more titles than firsts",
+            vec![texts(&["S", "T"])],
+            vec![Value::Ints(vec![0])],
+        ),
+        ("titles without firsts", vec![texts(&["S"])], vec![]),
+        ("firsts without titles", vec![], vec![Value::Ints(vec![0])]),
+        (
+            "firsts going back",
+            vec![texts(&["S", "T"])],
+            vec![Value::Ints(vec![2, 1])],
+        ),
+        (
+            "a first past the items",
+            vec![texts(&["S"])],
+            vec![Value::Ints(vec![4])],
+        ),
+        (
+            "a negative first",
+            vec![texts(&["S"])],
+            vec![Value::Ints(vec![-1])],
+        ),
+    ];
+    for (case, titles, firsts) in cases {
+        assert_eq!(
+            refusal(&sectioned(titles, firsts, &keys)),
+            RefusalKind::SectionTable,
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn a_section_that_starts_after_the_last_item_or_holds_none_is_dropped() {
+    let view = ok(&sectioned(
+        vec![texts(&["Empty", "Full", "After"])],
+        vec![Value::Ints(vec![0, 0, 2])],
+        &["a", "b"],
+    ));
+    assert_eq!(runs(&view.value), [(Some("Full"), 0..2)]);
+    assert_eq!(
+        kinds(&view),
+        [DiagnosticKind::EmptySection, DiagnosticKind::EmptySection]
+    );
+}
+
+#[test]
+fn a_section_with_a_blank_title_is_dropped_and_its_items_join_the_run_before() {
+    let view = ok(&sectioned(
+        vec![texts(&["Today", " ", "Older"])],
+        vec![Value::Ints(vec![0, 1, 2])],
+        &["a", "b", "c"],
+    ));
+    assert_eq!(
+        runs(&view.value),
+        [(Some("Today"), 0..2), (Some("Older"), 2..3)]
+    );
+    assert_eq!(kinds(&view), [DiagnosticKind::MissingProperty]);
+}
+
+#[test]
+fn a_section_title_is_one_cleaned_line() {
+    let long = "x".repeat(300);
+    let view = ok(&sectioned(
+        vec![texts(&["\u{202e}Today", &long])],
+        vec![Value::Ints(vec![0, 1])],
+        &["a", "b"],
+    ));
+    let runs = runs(&view.value);
+    assert_eq!(runs[0].0, Some("Today"));
+    assert_eq!(runs[1].0.expect("titled").chars().count(), 256);
+    assert_eq!(kinds(&view), [DiagnosticKind::TextCut]);
+}
+
+#[test]
+fn a_section_node_among_the_items_is_refused() {
+    let wire = tree(vec![
+        node("ts.collection", None, vec![t("label", "L")], vec![1, 2]),
+        node("ts.section", None, vec![t("title", "S")], vec![]),
+        node("ts.item", Some("a"), vec![t("title", "A")], vec![]),
+    ]);
+    assert_eq!(refusal(&wire), RefusalKind::MisplacedKind);
+}
+
+#[test]
+fn the_matcher_never_matches_an_inert_slot_and_keeps_the_indices() {
+    let view = ok(&wire(
+        ui::list("Fruit")
+            .filter_matcher()
+            .item(ui::item("a", "Apple"))
+            .item(ui::item("a", "Apricot"))
+            .item(ui::item("b", "Banana apple")),
+    ))
+    .value;
+    let filtered = view
+        .collection()
+        .expect("kept")
+        .filter_by("ap")
+        .expect("a matcher list");
+    let indices: Vec<usize> = filtered.sections[0]
+        .items
+        .iter()
+        .map(|item| item.index)
+        .collect();
+    assert_eq!(indices, [0, 2], "the inert duplicate at 1 never matches");
+}
+
 #[test]
 fn accessories_decode_and_the_fourth_is_dropped() {
     let row = ui::item("p", "Parcel")
@@ -508,7 +725,9 @@ fn accessories_decode_and_the_fourth_is_dropped() {
         .accessory(Accessory::badge("Late", ui::Tone::Warning))
         .accessory(Accessory::icon(Icon::Emoji("📦".into())));
     let view = ok(&wire(ui::list("Parcels").item(row)));
-    let item = &view.value.collection().expect("kept").items()[0];
+    let item = &view.value.collection().expect("kept").items()[0]
+        .item()
+        .expect("an item");
     assert_eq!(
         item.accessories(),
         [
@@ -542,7 +761,9 @@ fn an_accessory_of_another_kind_is_dropped() {
         node("ts.badge", None, vec![t("label", "ok")], vec![]),
     ]);
     let view = ok(&wire);
-    let item = &view.value.collection().expect("kept").items()[0];
+    let item = &view.value.collection().expect("kept").items()[0]
+        .item()
+        .expect("an item");
     assert_eq!(item.accessories().len(), 1);
     assert_eq!(kinds(&view), [DiagnosticKind::MisplacedKind]);
 }
@@ -551,14 +772,19 @@ fn an_accessory_of_another_kind_is_dropped() {
 fn highlights_on_a_matcher_list_are_dropped() {
     let row = ui::item("a", "Apple").title_highlights(vec![0, 1]);
     let view = ok(&wire(ui::list("Fruit").filter_matcher().item(row)));
-    let item = &view.value.collection().expect("kept").items()[0];
+    let item = &view.value.collection().expect("kept").items()[0]
+        .item()
+        .expect("an item");
     assert!(item.title_highlights().is_empty());
     assert_eq!(kinds(&view), [DiagnosticKind::HighlightsDropped]);
 
     let row = ui::item("a", "Apple").title_highlights(vec![0, 1]);
     let view = ok(&wire(ui::list("Fruit").item(row)));
     assert_eq!(
-        view.value.collection().expect("kept").items()[0].title_highlights(),
+        view.value.collection().expect("kept").items()[0]
+            .item()
+            .expect("an item")
+            .title_highlights(),
         [0, 1]
     );
 }
@@ -579,7 +805,9 @@ fn destructive_flags_reach_the_view_items_inline_and_empty_state() {
     assert!(view.diagnostics.is_empty(), "{:?}", view.diagnostics);
     let inline = view.value.inline().expect("an inline");
     assert!(inline.actions().delete.as_ref().expect("set").destructive);
-    let item = &view.value.collection().expect("kept").items()[0];
+    let item = &view.value.collection().expect("kept").items()[0]
+        .item()
+        .expect("an item");
     assert!(item.actions().delete.as_ref().expect("set").destructive);
 }
 
@@ -614,7 +842,11 @@ fn an_item_path_is_the_collection_path_plus_its_key() {
     .value;
     let collection = view.collection().expect("kept");
     assert_eq!(collection.path(), "/history");
-    let paths: Vec<&str> = collection.items().iter().map(|item| item.path()).collect();
+    let paths: Vec<&str> = collection
+        .items()
+        .iter()
+        .map(|slot| slot.item().expect("an item").path())
+        .collect();
     assert_eq!(paths, ["/history/a%2Fb", "/history/c"]);
     assert_eq!(view.inline().expect("an inline").path(), "/result");
     assert_eq!(
@@ -630,6 +862,8 @@ fn first_item(node: ui::Item<Msg>) -> ui::ValidItem<Icon> {
         .collection()
         .expect("kept")
         .items()[0]
+        .item()
+        .expect("an item")
         .clone()
 }
 
@@ -749,14 +983,19 @@ fn map_icons_and_highlights_reach_every_part_of_a_view() {
         Some(1_u8)
     });
     assert_eq!(seen.len(), 5, "{seen:?}");
-    let item = &mapped.collection().expect("kept").items()[0];
+    let item = &mapped.collection().expect("kept").items()[0]
+        .item()
+        .expect("an item");
     assert_eq!(item.icon(), Some(&1));
     assert_eq!(item.accessories(), [ValidAccessory::Icon(Some(1))]);
 
     let doubled = mapped
         .map_highlights(&mut |_, offsets| offsets.into_iter().map(|offset| offset + 10).collect());
     assert_eq!(
-        doubled.collection().expect("kept").items()[0].title_highlights(),
+        doubled.collection().expect("kept").items()[0]
+            .item()
+            .expect("an item")
+            .title_highlights(),
         [10]
     );
 }

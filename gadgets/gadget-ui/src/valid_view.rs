@@ -10,7 +10,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 
 use crate::Action;
-use crate::filter::{Filtered, filter_items};
+use crate::filter::{Fields, Filtered, MatchFields, filter_items};
 use crate::valid::{ValidInline, ValidItem, ValidNode};
 
 /// A view that passed the validator. Only this crate builds one, so the
@@ -113,7 +113,12 @@ impl<I> ValidView<I> {
                 collection.items = collection
                     .items
                     .into_iter()
-                    .map(|item| item.map_highlights(&mut *convert))
+                    .map(|slot| match slot {
+                        ValidSlot::Item(item) => {
+                            ValidSlot::Item(Box::new(item.map_highlights(&mut *convert)))
+                        }
+                        ValidSlot::Inert => ValidSlot::Inert,
+                    })
                     .collect();
                 collection
             }),
@@ -134,12 +139,52 @@ pub enum Filter {
     Matcher,
 }
 
+/// One place of a collection's list. The gadget's items keep their
+/// indices through the validator: an item it cannot use (no usable key,
+/// a key taken by an earlier item or the inline, a blank title, a newer
+/// level without a fallback, an action over the payload cap) stays as an
+/// inert slot, which the host draws as a placeholder the user can select
+/// but not act on. The item is boxed, so a list of mostly inert slots
+/// stays small.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum ValidSlot<I> {
+    #[non_exhaustive]
+    Item(Box<ValidItem<I>>),
+    #[non_exhaustive]
+    Inert,
+}
+
+impl<I> ValidSlot<I> {
+    /// The item, or `None` for an inert slot.
+    pub fn item(&self) -> Option<&ValidItem<I>> {
+        match self {
+            ValidSlot::Item(item) => Some(item),
+            ValidSlot::Inert => None,
+        }
+    }
+
+    fn map_icons<J>(self, resolve: &mut impl FnMut(I) -> Option<J>) -> ValidSlot<J> {
+        match self {
+            ValidSlot::Item(item) => ValidSlot::Item(Box::new(item.map_icons(resolve))),
+            ValidSlot::Inert => ValidSlot::Inert,
+        }
+    }
+}
+
+/// An inert slot never matches a query.
+impl<I> MatchFields for ValidSlot<I> {
+    fn match_fields(&self) -> Option<Fields<'_>> {
+        self.item().and_then(MatchFields::match_fields)
+    }
+}
+
 /// The one list of a view, as the validator passed it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ValidCollection<I> {
     pub(crate) path: String,
     pub(crate) label: String,
-    pub(crate) items: Vec<ValidItem<I>>,
+    pub(crate) items: Vec<ValidSlot<I>>,
     pub(crate) sections: Vec<SectionRun>,
     pub(crate) empty: Option<ValidEmpty<I>>,
     pub(crate) initial: Option<String>,
@@ -157,8 +202,9 @@ impl<I> ValidCollection<I> {
         &self.label
     }
 
-    /// At most 512, no key twice and none equal to the inline's key.
-    pub fn items(&self) -> &[ValidItem<I>] {
+    /// At most 512 slots in the gadget's order. No two items share a key,
+    /// and none has the inline's key.
+    pub fn items(&self) -> &[ValidSlot<I>] {
         &self.items
     }
 
@@ -203,7 +249,7 @@ impl<I> ValidCollection<I> {
             items: self
                 .items
                 .into_iter()
-                .map(|item| item.map_icons(&mut *resolve))
+                .map(|slot| slot.map_icons(&mut *resolve))
                 .collect(),
             sections: self.sections,
             empty: self.empty.map(|empty| ValidEmpty {

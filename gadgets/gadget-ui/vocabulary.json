@@ -831,20 +831,23 @@
           "values": [],
           "class": "decorative",
           "since": 1
-        }
-      ]
-    },
-    {
-      "kind": "ts.section",
-      "since": 1,
-      "props": [
+        },
         {
-          "name": "title",
-          "type": "text",
-          "required": true,
+          "name": "section-titles",
+          "type": "texts",
+          "required": false,
           "default": null,
           "values": [],
-          "class": "must-understand",
+          "class": "decorative",
+          "since": 1
+        },
+        {
+          "name": "section-firsts",
+          "type": "ints",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "decorative",
           "since": 1
         }
       ]

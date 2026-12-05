@@ -71,11 +71,12 @@ fn history_item(entry: &Entry) -> ui::Item<Msg> {
 }
 
 #[test]
-fn a_list_encodes_sections_items_and_empty_in_tree_order() {
+fn a_list_encodes_its_items_as_children_and_its_sections_as_a_table() {
     let wire = encode(
         ui::list("History")
             .item(ui::item("top", "Top"))
             .section("Today", &HISTORY, |entry| entry.id, history_item)
+            .section("Yesterday", &HISTORY[..1], |entry| entry.id, history_item)
             .empty(ui::empty("No calculations yet").description("Copied results show up here"))
             .empty_action("Open help", "help"),
     );
@@ -85,7 +86,7 @@ fn a_list_encodes_sections_items_and_empty_in_tree_order() {
         [
             "ts.collection",
             "ts.item",
-            "ts.section",
+            "ts.item",
             "ts.item",
             "ts.item",
             "ts.empty"
@@ -98,10 +99,17 @@ fn a_list_encodes_sections_items_and_empty_in_tree_order() {
     assert_eq!(prop(collection, "empty"), Some(&Value::Nodes(vec![5])));
     assert_eq!(prop(collection, "filter"), None, "the gadget filters");
     assert_eq!(prop(collection, "loading"), None);
-    assert_eq!(prop(&wire.nodes[2], "title"), Some(&text("Today")));
-    assert_eq!(wire.nodes[3].key.as_deref(), Some("h1"));
     assert_eq!(
-        prop(&wire.nodes[3], "action.primary.command"),
+        prop(collection, "section-titles"),
+        Some(&Value::Texts(vec!["Today".into(), "Yesterday".into()]))
+    );
+    assert_eq!(
+        prop(collection, "section-firsts"),
+        Some(&Value::Ints(vec![1, 3]))
+    );
+    assert_eq!(wire.nodes[2].key.as_deref(), Some("h1"));
+    assert_eq!(
+        prop(&wire.nodes[2], "action.primary.command"),
         Some(&text("copy"))
     );
     let empty = &wire.nodes[5];
@@ -123,6 +131,12 @@ fn items_builds_one_item_per_element_in_slice_order() {
     let wire = encode(ui::list("History").items(&HISTORY, |entry| entry.id, history_item));
 
     assert_eq!(kinds(&wire), ["ts.collection", "ts.item", "ts.item"]);
+    assert_eq!(
+        prop(&wire.nodes[0], "section-titles"),
+        None,
+        "a flat list has no table"
+    );
+    assert_eq!(prop(&wire.nodes[0], "section-firsts"), None);
     let keys: Vec<_> = wire.nodes[1..]
         .iter()
         .map(|node| node.key.as_deref())

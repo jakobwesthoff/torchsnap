@@ -30,7 +30,7 @@ type MatcherFn = fn(&[Range<usize>], &[ValidItem<Icon>], &str) -> Filtered;
 
 impl MatcherFilter {
     pub(crate) fn new() -> Self {
-        Self(filter_items::<Icon>)
+        Self(filter_items::<ValidItem<Icon>>)
     }
 
     /// Run the matcher, as [`filter_items`] does.
@@ -94,11 +94,40 @@ pub struct FilteredItem {
     pub subtitle_highlights: Vec<u32>,
 }
 
+/// What the matcher reads of one item: its cleaned title, subtitle and
+/// keywords.
+#[derive(Debug, Clone, Copy)]
+pub struct Fields<'a> {
+    pub title: &'a str,
+    pub subtitle: Option<&'a str>,
+    pub keywords: &'a [String],
+}
+
+/// An item the matcher can read. `None` stands for a place that never
+/// matches, such as an inert slot.
+pub trait MatchFields {
+    fn match_fields(&self) -> Option<Fields<'_>>;
+}
+
+impl<I> MatchFields for ValidItem<I> {
+    fn match_fields(&self) -> Option<Fields<'_>> {
+        Some(Fields {
+            title: self.title(),
+            subtitle: self.subtitle(),
+            keywords: self.keywords(),
+        })
+    }
+}
+
 /// Filter `items` by `query`. `sections` gives each section's range of
 /// item indices, in order; a list without sections passes one range over
 /// all items. A query of only spaces counts as empty and shows every item
 /// in the gadget's order without highlights.
-pub fn filter_items<I>(sections: &[Range<usize>], items: &[ValidItem<I>], query: &str) -> Filtered {
+pub fn filter_items<T: MatchFields>(
+    sections: &[Range<usize>],
+    items: &[T],
+    query: &str,
+) -> Filtered {
     let pattern = Pattern::parse(query, CaseMatching::Smart, Normalization::Smart);
     if pattern.atoms.is_empty() {
         return Filtered {
@@ -124,8 +153,8 @@ pub fn filter_items<I>(sections: &[Range<usize>], items: &[ValidItem<I>], query:
         let mut matches: Vec<(u32, FilteredItem)> = range
             .clone()
             .filter_map(|index| {
-                let item = items.get(index)?;
-                scratch.score(&pattern, &mut matcher, item).map(
+                let fields = items.get(index)?.match_fields()?;
+                scratch.score(&pattern, &mut matcher, fields).map(
                     |(score, title_highlights, subtitle_highlights)| {
                         let item = FilteredItem {
                             index,
@@ -176,15 +205,15 @@ impl Scratch {
     /// subtitle and keywords together, so the words may fall into
     /// different fields; that match has no highlights, since its offsets
     /// point into the joined text.
-    fn score<I>(
+    fn score(
         &mut self,
         pattern: &Pattern,
         matcher: &mut Matcher,
-        item: &ValidItem<I>,
+        item: Fields<'_>,
     ) -> Option<(u32, Vec<u32>, Vec<u32>)> {
-        let title = self.field(pattern, matcher, item.title());
+        let title = self.field(pattern, matcher, item.title);
         let subtitle = item
-            .subtitle()
+            .subtitle
             .and_then(|subtitle| self.field(pattern, matcher, subtitle));
         let best = title.iter().chain(&subtitle).map(|(score, _)| *score).max();
         if let Some(score) = best {
@@ -193,11 +222,11 @@ impl Scratch {
             return Some((score, highlights(title), highlights(subtitle)));
         }
 
-        let mut joined = item.title().to_owned();
+        let mut joined = item.title.to_owned();
         for text in item
-            .subtitle()
+            .subtitle
             .into_iter()
-            .chain(item.keywords().iter().map(String::as_str))
+            .chain(item.keywords.iter().map(String::as_str))
         {
             joined.push(' ');
             joined.push_str(text);

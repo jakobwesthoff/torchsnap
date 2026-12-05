@@ -98,7 +98,9 @@ pub mod ui {
         ValidAccessory, ValidInline, ValidInlineParts, ValidItem, ValidItemParts, ValidKind,
         ValidNode, ValidResults,
     };
-    pub use crate::valid_view::{Filter, SectionRun, ValidCollection, ValidEmpty, ValidView};
+    pub use crate::valid_view::{
+        Filter, SectionRun, ValidCollection, ValidEmpty, ValidSlot, ValidView,
+    };
     pub use crate::validate::{validate_content, validate_inline, validate_results, validate_view};
 
     /// The identity of an item or an inline view within one result list.

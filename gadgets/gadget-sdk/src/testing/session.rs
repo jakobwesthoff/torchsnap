@@ -13,7 +13,7 @@
 use std::marker::PhantomData;
 
 use serde_json::Value as Json;
-use torchsnap_gadget_ui::ui::{self, Caps, ValidItem, ValidView};
+use torchsnap_gadget_ui::ui::{self, Caps, ValidItem, ValidSlot, ValidView};
 use torchsnap_gadget_ui::{Cmd, Effect, Icon, OpenRequest, Slot, Sub, View};
 
 use super::driver::{TestGadget, drive_until_idle, fail_on_drops};
@@ -216,20 +216,27 @@ where
         &self.tree
     }
 
-    /// The items of the view's list, in the gadget's order.
-    pub fn items(&self) -> &[ValidItem<Icon>] {
+    /// Every place of the view's list in the gadget's order, an inert slot
+    /// where the host could not use the gadget's item.
+    pub fn slots(&self) -> &[ValidSlot<Icon>] {
         self.tree
             .collection()
             .map(|collection| collection.items())
             .unwrap_or_default()
     }
 
+    /// The items of the view's list the host can show, in the gadget's
+    /// order, without the inert slots.
+    pub fn items(&self) -> Vec<&ValidItem<Icon>> {
+        self.slots().iter().filter_map(ValidSlot::item).collect()
+    }
+
     pub fn item_keys(&self) -> Vec<&str> {
-        self.items().iter().map(ValidItem::key).collect()
+        self.items().into_iter().map(ValidItem::key).collect()
     }
 
     pub fn item_titles(&self) -> Vec<&str> {
-        self.items().iter().map(ValidItem::title).collect()
+        self.items().into_iter().map(ValidItem::title).collect()
     }
 
     /// The selection stops as a screen reader meets them, one line each:
@@ -239,13 +246,16 @@ where
         if let Some(inline) = self.tree.inline() {
             stops.push(inline.title().to_owned());
         }
-        for item in self.items() {
-            stops.push(match item.subtitle() {
-                Some(subtitle) => format!("{}, {subtitle}", item.title()),
-                None => item.title().to_owned(),
+        for slot in self.slots() {
+            stops.push(match slot.item() {
+                Some(item) => match item.subtitle() {
+                    Some(subtitle) => format!("{}, {subtitle}", item.title()),
+                    None => item.title().to_owned(),
+                },
+                None => "Item not shown".to_owned(),
             });
         }
-        if self.items().is_empty()
+        if self.slots().is_empty()
             && let Some(empty) = self.tree.collection().and_then(|c| c.empty())
         {
             stops.push(match empty.description() {

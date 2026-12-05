@@ -18,7 +18,7 @@ use crate::node::{Align, Axis, FactValue, Gap, IconSize, TextStyle, TimeStyle, T
 use crate::report::{Caps, Checked, DiagnosticKind, Diagnostics, Refusal, RefusalKind};
 use crate::text::{clean_block_text, clean_text, is_blank};
 use crate::valid::{ValidAccessory, ValidInline, ValidItem, ValidKind, ValidNode, ValidResults};
-use crate::valid_view::{Filter, SectionRun, ValidCollection, ValidEmpty, ValidView};
+use crate::valid_view::{Filter, SectionRun, ValidCollection, ValidEmpty, ValidSlot, ValidView};
 use crate::vocabulary::{self, HOST_LEVEL, KindDef, PropType};
 use crate::wire::{WireNode, WireTree};
 use crate::{Action, Actions, Icon, Prop, Slot, Value, layout};
@@ -336,13 +336,7 @@ const VIEW_LATER_KINDS: &[&str] = &["ts.split", "ts.detail"];
 
 /// Kinds that only a view's placement pass decodes. Anywhere the walk
 /// meets one, it stands where the placement rules do not allow it.
-const VIEW_PLACED_KINDS: &[&str] = &[
-    "ts.inline",
-    "ts.collection",
-    "ts.item",
-    "ts.section",
-    "ts.results",
-];
+const VIEW_PLACED_KINDS: &[&str] = &["ts.inline", "ts.collection", "ts.item", "ts.results"];
 
 struct Walker<'a> {
     wire: &'a WireTree,
@@ -1280,11 +1274,12 @@ struct InList<'p> {
 const MAX_ACCESSORIES: usize = 3;
 
 impl<'a> Walker<'a> {
-    /// One row. A row that cannot be used is dropped with a diagnostic,
-    /// as user data can be bad in ways code cannot prevent. A row of a
+    /// One row, or `None` with a diagnostic for a row that cannot be used,
+    /// as user data can be bad in ways code cannot prevent: a results tree
+    /// drops it, a collection keeps an inert slot in its place. A row of a
     /// newer vocabulary level follows the rule of a node in the walk: its
     /// fallback stands in, else a `required` row refuses the tree, else
-    /// it is dropped. `list` is `None` for a search response's row.
+    /// it is unusable. `list` is `None` for a search response's row.
     fn item(
         &mut self,
         def: &'static KindDef,
@@ -1842,45 +1837,38 @@ impl<'a> Walker<'a> {
             .iter()
             .map(|inline| inline.key.clone())
             .collect();
+        let table = self.section_table(&props, node.children.len(), &path)?;
         let item_def = vocabulary::find("ts.item").expect("the vocabulary lists ts.item");
         let mut items = Vec::new();
-        // Each run starts with its title and the index of its first item.
-        let mut starts: Vec<(Option<String>, usize)> = vec![(None, 0)];
         let mut cut = 0usize;
         for (position, &child) in node.children.iter().enumerate() {
-            let position_path = format!("{path}/#{position}");
             let child_node = &self.wire.nodes[child as usize];
-            match child_node.kind.as_str() {
-                "ts.section" => {
-                    if let Some(title) = self.section(child, &position_path, depth + 1)? {
-                        starts.push((Some(title), items.len()));
-                    }
-                }
-                "ts.item" => {
-                    if items.len() == self.caps.items {
-                        cut += 1;
-                        continue;
-                    }
-                    if let Some(item) = self.item(
-                        item_def,
-                        child,
-                        &position_path,
-                        depth + 1,
-                        &mut keys,
-                        Some(in_list),
-                    )? {
-                        items.push(item);
-                    }
-                }
-                other => {
-                    return Err(refuse(
-                        RefusalKind::MisplacedKind,
-                        format!(
-                            "{path}: a collection holds ts.section and ts.item nodes, not {other:?}"
-                        ),
-                    ));
-                }
+            if child_node.kind != "ts.item" {
+                return Err(refuse(
+                    RefusalKind::MisplacedKind,
+                    format!(
+                        "{path}: a collection holds ts.item nodes, not {:?}",
+                        child_node.kind
+                    ),
+                ));
             }
+            if items.len() == self.caps.items {
+                cut += 1;
+                continue;
+            }
+            // An item that cannot be used keeps its index, so the indices
+            // of the items after it and of the section table stay true.
+            let slot = self
+                .item(
+                    item_def,
+                    child,
+                    &format!("{path}/#{position}"),
+                    depth + 1,
+                    &mut keys,
+                    Some(in_list),
+                )?
+                .map_or(ValidSlot::Inert, |item| ValidSlot::Item(Box::new(item)));
+            items.push(slot);
         }
         if cut > 0 {
             self.diagnostics.push(
@@ -1889,6 +1877,14 @@ impl<'a> Walker<'a> {
                 format!("{cut} items over the limit of {} are cut", self.caps.items),
             );
         }
+        // Each run starts with its title and the index of its first item;
+        // a section that starts past the cut holds no item.
+        let mut starts: Vec<(Option<String>, usize)> = vec![(None, 0)];
+        starts.extend(
+            table
+                .into_iter()
+                .map(|(title, first)| (Some(title), first.min(items.len()))),
+        );
         let mut sections = Vec::new();
         for (run, (title, first)) in starts.iter().enumerate() {
             let end = starts.get(run + 1).map_or(items.len(), |(_, next)| *next);
@@ -1910,7 +1906,13 @@ impl<'a> Walker<'a> {
 
         let initial = props.text("initial").map(clean_text);
         let initial = match initial {
-            Some(initial) if items.iter().any(|item| item.key == initial) => Some(initial),
+            Some(initial)
+                if items
+                    .iter()
+                    .any(|slot| slot.item().is_some_and(|item| item.key == initial)) =>
+            {
+                Some(initial)
+            }
             Some(initial) => {
                 self.diagnostics.push(
                     DiagnosticKind::BadPropertyValue,
@@ -1948,43 +1950,56 @@ impl<'a> Walker<'a> {
         Ok(None)
     }
 
-    /// A section's title, or `None` when the section is dropped. A section
-    /// of a newer level follows the rule of the walk; its fallback must be
-    /// a section too.
-    fn section(&mut self, index: u32, path: &str, depth: usize) -> Result<Option<String>, Refusal> {
-        if depth > self.caps.depth {
-            return Err(too_deep(index, depth, self.caps));
-        }
-        let node = &self.wire.nodes[index as usize];
-        if node.kind != "ts.section" {
-            self.diagnostics.push(
-                DiagnosticKind::MisplacedKind,
-                path,
-                format!(
-                    "a section's fallback is a section, {:?} is dropped",
-                    node.kind
-                ),
-            );
-            return Ok(None);
-        }
-        let def = vocabulary::find("ts.section").expect("the vocabulary lists ts.section");
-        let props = self.collect(def, node, path);
-        if props.needs_newer_level() {
-            return match self.unplaced(node, path)? {
-                Unplaced::Fallback(fallback) => self.section(fallback, path, depth + 1),
-                Unplaced::Dropped => Ok(None),
+    /// The titled sections of a collection, as the title and the index of
+    /// the first item of each, in order. `sent` is the number of items the
+    /// gadget sent. A table that does not fit the items refuses the tree,
+    /// as only code can get it wrong; a section with a blank title is
+    /// dropped, and its items join the section before it.
+    fn section_table(
+        &mut self,
+        props: &Props<'a>,
+        sent: usize,
+        path: &str,
+    ) -> Result<Vec<(String, usize)>, Refusal> {
+        let (titles, firsts) = match (props.texts("section-titles"), props.ints("section-firsts")) {
+            (None, None) => return Ok(Vec::new()),
+            (Some(titles), Some(firsts)) if titles.len() == firsts.len() => (titles, firsts),
+            _ => {
+                return Err(refuse(
+                    RefusalKind::SectionTable,
+                    format!("{path}: section-titles and section-firsts name the same sections"),
+                ));
+            }
+        };
+        let mut table = Vec::with_capacity(titles.len());
+        let mut previous = 0;
+        for (title, &first) in titles.iter().zip(firsts) {
+            let Some(first) = usize::try_from(first)
+                .ok()
+                .filter(|first| (previous..=sent).contains(first))
+            else {
+                return Err(refuse(
+                    RefusalKind::SectionTable,
+                    format!(
+                        "{path}: a section starts at item {first}, before the section above it \
+                         or past the {sent} items"
+                    ),
+                ));
             };
+            previous = first;
+            let title = self.line(title, path);
+            if is_blank(&title) {
+                self.diagnostics.push(
+                    DiagnosticKind::MissingProperty,
+                    path,
+                    "a section needs a title that shows something, it is dropped and its items \
+                     join the section above",
+                );
+                continue;
+            }
+            table.push((title, first));
         }
-        let title = self.line(props.text("title").unwrap_or_default(), path);
-        if is_blank(&title) {
-            self.diagnostics.push(
-                DiagnosticKind::MissingProperty,
-                path,
-                "a section needs a title that shows something, the section is dropped",
-            );
-            return Ok(None);
-        }
-        Ok(Some(title))
+        Ok(table)
     }
 
     /// The empty state of a collection. Its action is the collection's
