@@ -17,7 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as tall as its content up to the launcher's room and scrolls the rest.
   A scroll area keeps its position while the view's other nodes come and
   go, as long as its key stays.
-- Gadget views draw markdown (`ui::markdown`) as Torchsnap parsed it.
+- Gadget views draw markdown (`ui::markdown`) as Torchsnap parsed it. A
+  click on one of its links opens it when the gadget's permissions allow
+  the link's scheme; a click right after the view changed on its own is
+  held back like Enter, and the footer says "Changed, press again".
 - Gadget views draw pictures (`ui::image`) the gadget sent or ships in its
   package, in a box across the view's width at 4:3, no taller than the
   launcher's room, whole (`contain`) or filling the box (`cover`). A

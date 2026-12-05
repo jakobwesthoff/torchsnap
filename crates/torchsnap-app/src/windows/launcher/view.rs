@@ -1768,6 +1768,45 @@ impl Launcher {
         cx.notify();
     }
 
+    /// A click or key press on the markdown link at `path` of the painted
+    /// tree: the host opens it if the gadget may open its scheme. A tree
+    /// that changed under the user holds it back as it holds the slots.
+    pub(super) fn open_view_link(&mut self, path: String, cx: &mut Context<Self>) {
+        let now = cx.background_executor().now();
+        let Some(open) = self.view.as_mut().filter(|open| !open.closed) else {
+            return;
+        };
+        let Some((version, _)) = open.painted.clone() else {
+            return;
+        };
+        if open.in_dwell(now) {
+            // The footer clears itself on input, after the input ran, so
+            // the line is set once that is over.
+            cx.spawn(async move |this, cx| {
+                torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
+                    this.footer_line = Some(FooterLine::warning(CHANGED_NOTICE));
+                    cx.notify();
+                }));
+            })
+            .detach();
+            return;
+        }
+        open.user_input(now);
+        let activation = UserActivation::from_user_input(session::interaction(cx).bump());
+        let Some(open) = self.view.as_ref() else {
+            return;
+        };
+        if !session::session(cx)
+            .port
+            .open_view_link(&open.session, version, &path, activation)
+        {
+            log::debug!(
+                "the host did not open the link {path} of view session {}",
+                open.session.id
+            );
+        }
+    }
+
     /// The Confirm button: a click is the user's input that confirms.
     pub(super) fn click_confirm(&mut self, cx: &mut Context<Self>) {
         let activation = UserActivation::from_user_input(session::interaction(cx).bump());

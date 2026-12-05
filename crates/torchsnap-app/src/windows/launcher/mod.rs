@@ -1771,6 +1771,14 @@ impl Launcher {
             ViewSurface::new(Arc::clone(tree), icons, self.time_source.clone(), room)
                 .session(open.session.id)
                 .markdown(Arc::clone(&open.markdown))
+                .on_link({
+                    let launcher = cx.weak_entity();
+                    move |path, _, cx| {
+                        torchsnap_ui::released::ignore_released(
+                            launcher.update(cx, |this, cx| this.open_view_link(path, cx)),
+                        );
+                    }
+                })
                 .images(
                     self.content_images
                         .read(cx)

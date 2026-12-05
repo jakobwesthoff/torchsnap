@@ -245,6 +245,21 @@ impl LauncherPort for ViewPort {
             .push(ViewCall::Painted(session.clone(), version));
     }
 
+    fn open_view_link(
+        &self,
+        session: &ViewSession,
+        version: u64,
+        path: &str,
+        _activation: crate::views::activation::UserActivation,
+    ) -> bool {
+        self.state().calls.push(ViewCall::OpenLink {
+            session: session.clone(),
+            version,
+            path: path.to_owned(),
+        });
+        true
+    }
+
     fn collection_window(&self, session: &ViewSession, window: ViewWindow) {
         self.state()
             .calls
@@ -4582,4 +4597,121 @@ fn a_grid_beside_a_detail_fits_its_columns_to_its_pane(cx: &mut TestAppContext) 
     // Two fifths of the card, less the grid's insets, hold three cells of
     // the small class.
     assert_eq!(columns, 3);
+}
+
+// =========================================================
+// Markdown links
+// =========================================================
+
+/// A heading's link, `#link0`, and a link at the start of a paragraph,
+/// `#link1`.
+const LINKS: &str = "# [Top](https://example.com/top)\n\n[next](https://example.com/n) after";
+
+/// An inline titled `result` with a Copy action, the markdown of
+/// [`LINKS`] keyed `notes`, and one item.
+fn link_view(result: &str) -> Arc<ViewTree> {
+    let fruit = ["apple"];
+    let node: ui::Node<String> = ui::vstack()
+        .child(ui::inline("result", result, ui::text(result)).primary("Copy", "copy".to_owned()))
+        .child(ui::markdown(LINKS).key("notes"))
+        .child(ui::list("Fruit").items(
+            &fruit,
+            |name| *name,
+            |name| ui::item(*name, *name).primary("Paste", format!("paste {name}")),
+        ))
+        .into();
+    Arc::new(
+        node.validate_view_with(|message| Ok(message.clone()))
+            .expect("a valid view")
+            .value
+            .map_icons(&mut |_| None),
+    )
+}
+
+fn opened_links(calls: &[ViewCall]) -> Vec<(u64, String)> {
+    calls
+        .iter()
+        .filter_map(|call| match call {
+            ViewCall::OpenLink { version, path, .. } => Some((*version, path.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Clicks the start of the markdown's paragraph, where its second link is.
+fn click_second_link(cx: &mut VisualTestContext) {
+    let paragraph = cx
+        .debug_bounds("markdown-paragraph")
+        .expect("the paragraph is drawn");
+    cx.simulate_click(
+        paragraph.origin + gpui::point(gpui::px(3.), gpui::px(4.)),
+        gpui::Modifiers::default(),
+    );
+    cx.run_until_parked();
+}
+
+/// The launcher on the link view, its first tree painted.
+fn on_link_view(
+    cx: &mut TestAppContext,
+) -> (Arc<ViewPort>, Entity<Launcher>, &mut VisualTestContext) {
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(
+        1,
+        with_content(
+            update(1, 1, Some(link_view("4")), None, None, 0),
+            &[],
+            &[("/notes", LINKS)],
+        ),
+    );
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    (port, launcher, cx)
+}
+
+#[gpui::test]
+fn a_click_on_a_link_asks_the_host_to_open_it_by_its_place_in_the_painted_tree(
+    cx: &mut TestAppContext,
+) {
+    let (port, _launcher, cx) = on_link_view(cx);
+    click_second_link(cx);
+    assert_eq!(
+        opened_links(&port.calls()),
+        [(1, "/notes#link1".to_owned())]
+    );
+}
+
+#[gpui::test]
+fn a_link_waits_out_the_dwell_of_a_change_the_user_did_not_make(cx: &mut TestAppContext) {
+    let (port, launcher, cx) = on_link_view(cx);
+    // The view changes the selected inline on its own.
+    port.deliver(
+        1,
+        with_content(
+            view_update(1, 2, Some(link_view("5")), Vec::new(), None, false),
+            &[],
+            &[("/notes", LINKS)],
+        ),
+    );
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    cx.executor()
+        .advance_clock(CHANGE_DWELL - Duration::from_millis(1));
+    click_second_link(cx);
+    assert!(opened_links(&port.calls()).is_empty());
+    assert_eq!(
+        launcher.read_with(cx, |launcher, _| launcher.footer_text()),
+        Some(CHANGED_NOTICE.to_owned())
+    );
+
+    cx.executor().advance_clock(Duration::from_millis(1));
+    click_second_link(cx);
+    assert_eq!(
+        opened_links(&port.calls()),
+        [(2, "/notes#link1".to_owned())]
+    );
 }

@@ -68,6 +68,12 @@ pub enum ViewCall {
     Painted(ViewSession, u64),
     /// The launcher asked for a window of the view's long list.
     Window(ViewSession, ViewWindow),
+    /// The launcher asked the host to open a markdown link of a view.
+    OpenLink {
+        session: ViewSession,
+        version: u64,
+        path: String,
+    },
     Close(ViewSession),
 }
 
