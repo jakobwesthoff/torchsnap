@@ -38,7 +38,7 @@ use crate::commands::types::{
     ScoredEntry, SearchMessage, Slot, SourcedEntry,
 };
 use crate::console::{Collector, Log};
-use crate::entry_store::{EntryStore, InlineUnresolved, SearchGeneration};
+use crate::entry_store::{EntryStore, InlineUnresolved, SearchGeneration, SearchOrder};
 use crate::error::{Chain, SharedError};
 use crate::frecency::FrecencyStore;
 use crate::gadget_notes::GadgetNotes;
@@ -960,6 +960,9 @@ pub struct GadgetHost {
     /// The serial of the next inline view sent. It only grows, across
     /// searches, so a serial names one showing for the life of the host.
     next_inline_serial: std::sync::atomic::AtomicU64,
+    /// Orders the search calls of one generation by when the host made
+    /// them, a refresh after the keystroke search it refreshes.
+    next_search_sequence: AtomicU64,
     /// What the host tells the user about gadgets it refused something of.
     notes: GadgetNotes,
     /// The ids of `gadgets/bundled.toml` a debug build reads: a development
@@ -1061,6 +1064,7 @@ impl GadgetHost {
             refresh: RefreshHub::new(),
             inline: std::sync::Mutex::default(),
             next_inline_serial: std::sync::atomic::AtomicU64::new(1),
+            next_search_sequence: AtomicU64::new(0),
             notes: GadgetNotes::new(Arc::new(crate::wasm::runtime::clock::SystemClock)),
             bundled_dev_ids: BundledDevIds::default(),
             load_failures: Vec::new(),
@@ -1222,6 +1226,15 @@ impl GadgetHost {
             sink.as_ref(),
         ) {
             self.refresh.end(&sink);
+        }
+    }
+
+    /// Where a search call the host makes now for `generation` stands
+    /// among its calls, so a gadget skips the older of two that wait for it.
+    fn search_order(&self, generation: SearchGeneration) -> SearchOrder {
+        SearchOrder::Host {
+            generation,
+            sequence: self.next_search_sequence.fetch_add(1, Ordering::SeqCst),
         }
     }
 
@@ -1599,10 +1612,12 @@ impl GadgetHost {
 
         let prefix_mode = searched.prefix.is_some();
         let Searched { query, prefix } = searched;
-        let response =
-            tokio::task::spawn_blocking(move || gadget.search(&query, prefix.as_deref()))
-                .await
-                .expect("refresh search task not panicked");
+        let order = self.search_order(generation);
+        let response = tokio::task::spawn_blocking(move || {
+            gadget.search_ordered(&query, prefix.as_deref(), order)
+        })
+        .await
+        .expect("refresh search task not panicked");
 
         // The gadget took its time: the user may have typed on.
         if !self.entry_store.is_current(generation) {
@@ -1981,8 +1996,9 @@ impl GadgetHost {
             // cannot overtake it.
             let keystroke = self.refresh.keystroke(&source);
             let searched_text = stripped.clone();
+            let order = self.search_order(generation);
             let response = tokio::task::spawn_blocking(move || {
-                gadget.search(&stripped, Some(&prefix_for_search))
+                gadget.search_ordered(&stripped, Some(&prefix_for_search), order)
             })
             .await
             .expect("prefix search task not panicked");
@@ -2086,7 +2102,14 @@ impl GadgetHost {
             let may_offer = gadget.may_offer_inline();
             inline_pending += usize::from(may_offer);
 
-            join_set.spawn_blocking(move || (source, may_offer, gadget.search(&query, None)));
+            let order = self.search_order(generation);
+            join_set.spawn_blocking(move || {
+                (
+                    source,
+                    may_offer,
+                    gadget.search_ordered(&query, None, order),
+                )
+            });
         }
         if inline_pending == 0 {
             self.finish_inline(generation, on_results);
@@ -7684,6 +7707,94 @@ mod host_services_tests {
         );
         assert!(!inlines.contains(&"inline none".to_owned()), "{lines:?}");
         assert_eq!(lines.last().map(String::as_str), Some("done"));
+    }
+
+    // ---- the order of a gadget's search calls ---------------
+
+    /// A gadget that claims `o:` and writes down the order of every search
+    /// call it gets.
+    struct OrderRecorder {
+        orders: Mutex<Vec<crate::entry_store::SearchOrder>>,
+    }
+
+    impl ErasedSearch for OrderRecorder {
+        fn search_ordered(
+            &self,
+            _query: &str,
+            _matched_prefix: Option<&str>,
+            order: crate::entry_store::SearchOrder,
+        ) -> Option<GadgetResponse> {
+            self.orders.lock().expect("not poisoned").push(order);
+            Some(GadgetResponse::Results(Vec::new()))
+        }
+
+        fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
+            Ok(NativeOutcome::none())
+        }
+    }
+
+    impl Gadget for OrderRecorder {
+        fn id(&self) -> &str {
+            "recorder"
+        }
+
+        fn search_prefixes(&self) -> Arc<[String]> {
+            Arc::from(["o:".to_owned()])
+        }
+    }
+
+    /// A gadget that skips a call a newer one overtook needs the order of
+    /// every call. A plain `search` call carries none and would never be
+    /// skipped, nor skip the stale call it overtakes.
+    #[test]
+    fn the_host_calls_a_gadgets_search_only_with_an_order() {
+        let source = include_str!("gadget_host.rs");
+        let host_code = source
+            .split("\n#[cfg(test)]\npub(super) mod tests {")
+            .next()
+            .expect("split yields a first part");
+        assert!(
+            !host_code.contains(".search("),
+            "the host calls `search` without an order; call `search_ordered`"
+        );
+    }
+
+    #[test]
+    fn every_search_call_of_the_host_comes_later_in_its_order_than_the_one_before() {
+        use crate::entry_store::SearchOrder;
+        let recorder = Arc::new(OrderRecorder {
+            orders: Mutex::default(),
+        });
+        let mut fixture = fixture();
+        fixture.add_gadget(Arc::clone(&recorder) as Arc<dyn Gadget>);
+        let context = fixture.context();
+        fixture.host.initialize_and_start(context);
+        let host = Arc::new(fixture.host);
+        host.refresh.bind(Arc::downgrade(&host));
+        host.slots[0].running.store(true, Ordering::SeqCst);
+
+        let _ = search_messages(&host, "plain");
+        crate::runtime::block_on(host.refresh_run("recorder"));
+        let _ = search_messages(&host, "o:prefixed");
+        crate::runtime::block_on(host.refresh_run("recorder"));
+
+        let keys: Vec<_> = recorder
+            .orders
+            .lock()
+            .expect("not poisoned")
+            .iter()
+            .map(|order| match order {
+                SearchOrder::Host {
+                    generation,
+                    sequence,
+                } => (*generation, *sequence),
+                SearchOrder::Latest => panic!("the host gave a call no order"),
+            })
+            .collect();
+        assert_eq!(keys.len(), 4, "{keys:?}");
+        assert!(keys.windows(2).all(|pair| pair[0] < pair[1]), "{keys:?}");
+        assert_eq!(keys[0].0, keys[1].0, "a refresh belongs to its search");
+        assert_eq!(keys[2].0, keys[3].0, "a refresh belongs to its search");
     }
 
     // ---- when the definitive "no inline" goes out ------------

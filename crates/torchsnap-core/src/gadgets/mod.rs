@@ -383,6 +383,20 @@ pub trait ErasedSearch: Send + Sync {
         None
     }
 
+    /// [`ErasedSearch::search`] as the host calls it, with where the call
+    /// stands among its searches. Only a gadget that may skip a call a
+    /// newer one overtook (a WASM gadget) reads `order`; the default
+    /// ignores it.
+    fn search_ordered(
+        &self,
+        query: &str,
+        matched_prefix: Option<&str>,
+        order: crate::entry_store::SearchOrder,
+    ) -> Option<GadgetResponse> {
+        let _ = order;
+        self.search(query, matched_prefix)
+    }
+
     /// Run the command of the action the user triggered.
     fn execute(&self, command: &str) -> anyhow::Result<NativeOutcome>;
 

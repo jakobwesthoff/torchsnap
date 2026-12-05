@@ -34,8 +34,26 @@ use crate::commands::types::{EntryActions, ScoredEntry, Slot};
 /// Identifies one `search()` call. Returned by
 /// [`EntryStore::begin_search`] and passed back with every
 /// insert for that search.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A later search has a greater generation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct SearchGeneration(u64);
+
+/// Where a call of a gadget's `search` stands among the searches of the
+/// host, so a gadget that answers one call at a time can skip a call that a
+/// newer one overtook.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SearchOrder {
+    /// A call outside the host's searches, such as a test's: it is never
+    /// skipped, and it skips no other call.
+    Latest,
+    /// A call for the search `generation`. `sequence` orders the calls of
+    /// one generation: the keystroke search before its refreshes, and two
+    /// refreshes by when the host made them.
+    Host {
+        generation: SearchGeneration,
+        sequence: u64,
+    },
+}
 
 /// The one inline view on screen, kept apart from the rows: a row whose
 /// id equals the inline's key must neither replace nor run the other's

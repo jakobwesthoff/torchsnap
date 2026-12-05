@@ -47,7 +47,9 @@ fn instance_under(limits: GuestLimits) -> (Arc<WasmRuntime>, WasmGadgetInstance)
 }
 
 fn search(instance: &WasmGadgetInstance, query: &str) -> anyhow::Result<()> {
-    instance.search(query, None).map(|_| ())
+    instance
+        .search(query, None, crate::entry_store::SearchOrder::Latest)
+        .map(|_| ())
 }
 
 /// The failed call behind `error`.

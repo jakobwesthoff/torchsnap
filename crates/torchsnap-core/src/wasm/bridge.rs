@@ -27,6 +27,7 @@ use tokio::task::JoinHandle;
 use torchsnap_gadget_ui::ViewInfo;
 
 use crate::commands::types::{CatalogEntry, GadgetResponse, NativeOutcome};
+use crate::entry_store::SearchOrder;
 use crate::gadgets::{ErasedSearch, Gadget, GadgetShortcut};
 use crate::settings::SettingsInit;
 use crate::settings::page::SHORTCUT_KEY_PREFIX;
@@ -1674,6 +1675,15 @@ impl ErasedSearch for WasmGadgetBridge {
     }
 
     fn search(&self, query: &str, matched_prefix: Option<&str>) -> Option<GadgetResponse> {
+        self.search_ordered(query, matched_prefix, SearchOrder::Latest)
+    }
+
+    fn search_ordered(
+        &self,
+        query: &str,
+        matched_prefix: Option<&str>,
+        order: SearchOrder,
+    ) -> Option<GadgetResponse> {
         let Some(instance) = self.current_instance() else {
             // A search runs per keystroke, so the expected gaps would write
             // a record per key.
@@ -1687,7 +1697,7 @@ impl ErasedSearch for WasmGadgetBridge {
         if self.lane_busy_longer_than(self.busy_times.skip) {
             return None;
         }
-        match self.guest_result(&instance, instance.search(query, matched_prefix)) {
+        match self.guest_result(&instance, instance.search(query, matched_prefix, order)) {
             // `None` is "gadget not participating": disabled, errored, or
             // an answer without rows or an inline view. An empty rows tree
             // passes through, so the host can forward it and evict the
@@ -3613,11 +3623,14 @@ mod tests {
         assert!(!Gadget::may_offer_inline(&plain));
     }
 
-    /// A search that a newer one overtook while it waited for the store was
-    /// not asked. For a gadget that may show an inline view, an answer
-    /// without one would take the view on screen back.
-    #[test]
-    fn an_overtaken_search_of_an_inline_gadget_answers_nothing() {
+    /// Two searches of a gadget that may show an inline view, made in the
+    /// orders `first` and `second`: `first` registers with the instance,
+    /// then `second`, while the test holds the store, so both wait for it
+    /// when they are not skipped at once. The answers of both.
+    fn two_searches_in_order(
+        first: SearchOrder,
+        second: SearchOrder,
+    ) -> (Option<GadgetResponse>, Option<GadgetResponse>) {
         let tmp = tempfile::tempdir().expect("tempdir");
         let bridge = Arc::new(bridge_with_manifest_extra(
             "[permissions]\ninline-view = true\n",
@@ -3634,19 +3647,17 @@ mod tests {
             );
         }));
         let wait = std::time::Duration::from_secs(10);
-        let search = |query: &'static str| {
+        let search = |order: SearchOrder| {
             let bridge = Arc::clone(&bridge);
-            std::thread::spawn(move || ErasedSearch::search(&*bridge, query, None))
+            std::thread::spawn(move || ErasedSearch::search_ordered(&*bridge, "q", None, order))
         };
 
-        // Both searches register before either reaches the store, so the
-        // first one is overtaken whichever of them takes the store first.
         let store = instance.store.lock().expect("store not poisoned");
-        let first = search("a");
+        let first = search(first);
         registered
             .recv_timeout(wait)
             .expect("the first search registers");
-        let second = search("ab");
+        let second = search(second);
         registered
             .recv_timeout(wait)
             .expect("the second search registers");
@@ -3654,18 +3665,97 @@ mod tests {
 
         let first = first.join().expect("the first search does not panic");
         let second = second.join().expect("the second search does not panic");
-        assert!(first.is_none(), "the overtaken search answered {first:?}");
-        assert!(
-            matches!(
-                second,
-                Some(GadgetResponse::WithInline {
-                    inline: crate::commands::types::InlineAnswer::None,
-                    results: None,
-                })
-            ),
-            "{second:?}"
-        );
         bridge.disable();
+        (first, second)
+    }
+
+    /// What the minimal gadget answers when it is asked.
+    fn answered(response: &Option<GadgetResponse>) -> bool {
+        matches!(
+            response,
+            Some(GadgetResponse::WithInline {
+                inline: crate::commands::types::InlineAnswer::None,
+                results: None,
+            })
+        )
+    }
+
+    /// The orders of three searches of the host, oldest first: two of one
+    /// generation, then the keystroke search of the next one.
+    fn three_host_orders() -> [SearchOrder; 3] {
+        let store = crate::entry_store::EntryStore::new();
+        let earlier = store.begin_search();
+        let later = store.begin_search();
+        [
+            SearchOrder::Host {
+                generation: earlier,
+                sequence: 1,
+            },
+            SearchOrder::Host {
+                generation: earlier,
+                sequence: 2,
+            },
+            SearchOrder::Host {
+                generation: later,
+                sequence: 0,
+            },
+        ]
+    }
+
+    /// A search that a newer one overtook while it waited for the store was
+    /// not asked. For a gadget that may show an inline view, an answer
+    /// without one would take the view on screen back.
+    #[test]
+    fn an_overtaken_search_of_an_inline_gadget_answers_nothing() {
+        let [older, _, newer] = three_host_orders();
+
+        let (first, second) = two_searches_in_order(older, newer);
+
+        assert!(first.is_none(), "the overtaken search answered {first:?}");
+        assert!(answered(&second), "{second:?}");
+    }
+
+    /// A search of an older generation that reaches the gadget after a
+    /// newer one, as one a stale fan-out or refresh still makes, is the
+    /// one skipped.
+    #[test]
+    fn a_search_of_an_older_generation_that_comes_later_answers_nothing() {
+        let [older, _, newer] = three_host_orders();
+
+        let (first, second) = two_searches_in_order(newer, older);
+
+        assert!(answered(&first), "the newer search answered {first:?}");
+        assert!(second.is_none(), "the older search answered {second:?}");
+    }
+
+    #[test]
+    fn of_two_refreshes_of_one_generation_the_later_one_answers() {
+        let [earlier, later, _] = three_host_orders();
+
+        let (first, second) = two_searches_in_order(later, earlier);
+
+        assert!(answered(&first), "the later refresh answered {first:?}");
+        assert!(second.is_none(), "the earlier refresh answered {second:?}");
+    }
+
+    #[test]
+    fn a_search_outside_the_hosts_order_is_not_skipped() {
+        let [order, _, _] = three_host_orders();
+
+        let (first, second) = two_searches_in_order(SearchOrder::Latest, order);
+
+        assert!(answered(&first), "{first:?}");
+        assert!(answered(&second), "{second:?}");
+    }
+
+    #[test]
+    fn a_search_outside_the_hosts_order_skips_no_other() {
+        let [order, _, _] = three_host_orders();
+
+        let (first, second) = two_searches_in_order(order, SearchOrder::Latest);
+
+        assert!(answered(&first), "{first:?}");
+        assert!(answered(&second), "{second:?}");
     }
 
     #[test]

@@ -15,7 +15,6 @@
 // =========================================================
 
 use std::ops::{Deref, DerefMut};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -43,28 +42,34 @@ use crate::wasm::bindings::torchsnap::gadget::ui_types;
 /// guest calls go through the Mutex-protected Store to
 /// satisfy `Send + Sync` requirements.
 ///
-/// `search_generation` powers a per-instance "latest-wins"
+/// `newest_search` powers a per-instance "latest-wins"
 /// elision pattern around the store mutex. WASM components
 /// are single-threaded by spec, so search calls serialize on
 /// `store.lock()`. When a guest's host import blocks for
 /// seconds (e.g. `website-metadata::lookup` in `Blocking`
 /// mode), every later keystroke's search call queues on
 /// the mutex behind it. Without elision, FIFO drains every
-/// queued call after the slow one releases — wasting compute
+/// queued call after the slow one releases, wasting compute
 /// on results the launcher would discard by generation
-/// anyway, and delaying the user's *current* query's call
-/// behind a chain of stale ones. Each `search()` entry
-/// monotonically increments this counter and re-reads it
-/// after acquiring the mutex; if a newer call registered
-/// during the wait, the older one returns without running
-/// and answers nothing.
+/// anyway and delaying the user's current query's call
+/// behind a chain of stale ones. Each `search()` call that
+/// carries the host's order records it when it is the
+/// newest, and looks again after acquiring the mutex; a call
+/// that is older in host order than one already recorded
+/// returns without running and answers nothing. The order is
+/// the host's, not the order calls reach the instance, so a
+/// stale call that arrives late is the one skipped.
 pub struct WasmGadgetInstance {
     pub(crate) store: Mutex<Store<GadgetState>>,
     pub(crate) exports: GadgetExports,
     pub(crate) console: Log,
-    pub(crate) search_generation: AtomicU64,
-    /// Runs once a search has registered its generation, before it waits
-    /// for the store, so a test can line two searches up without sleeping.
+    /// The newest search call in host order this instance was asked,
+    /// as its generation and its sequence inside that generation. A pair
+    /// cannot be raised atomically, so a lock holds it.
+    newest_search: Mutex<Option<(crate::entry_store::SearchGeneration, u64)>>,
+    /// Runs once a search has compared its order with the newest one,
+    /// before it waits for the store, so a test can line two searches up
+    /// without sleeping.
     #[cfg(test)]
     pub(crate) search_registered: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
     /// Sets the time limit of every guest call.
@@ -124,7 +129,7 @@ impl WasmGadgetInstance {
             store: Mutex::new(store),
             exports,
             console,
-            search_generation: AtomicU64::new(0),
+            newest_search: Mutex::new(None),
             #[cfg(test)]
             search_registered: Mutex::new(None),
             timing,
@@ -747,17 +752,20 @@ impl WasmGadgetInstance {
     /// Call the guest's `search` export and convert to native types.
     ///
     /// Implements the latest-wins elision described on
-    /// [`WasmGadgetInstance`]: each call registers its own
-    /// generation, then re-checks after acquiring the store
-    /// mutex. When a newer call has overtaken us during the
-    /// wait (typical when a previous call is mid-way through
-    /// a long blocking host import), the stale guest call does
-    /// not run and the answer is `None`: the gadget was not
+    /// [`WasmGadgetInstance`]: a call that carries the host's
+    /// order records it when it is the newest, and looks again
+    /// after acquiring the store mutex. A call that is older in
+    /// host order than one recorded (overtaken during the wait,
+    /// typical when a previous call is mid-way through a long
+    /// blocking host import, or a stale call that arrives late)
+    /// does not run and the answer is `None`: the gadget was not
     /// asked, so its rows and its inline view stay as they are.
     /// An empty answer would read as "no inline view now" and
     /// take back the view on screen. The launcher's per-search
     /// generation check would discard the stale result anyway,
     /// and running it would hold up the current query.
+    /// [`SearchOrder::Latest`](crate::entry_store::SearchOrder)
+    /// is neither recorded nor skipped.
     ///
     /// A search runs per keystroke in every gadget, so a call that
     /// succeeds writes no record of its own: the search layer writes
@@ -769,7 +777,9 @@ impl WasmGadgetInstance {
         &self,
         query: &str,
         matched_prefix: Option<&str>,
+        order: crate::entry_store::SearchOrder,
     ) -> anyhow::Result<Option<(crate::wasm::ui_tree::SearchAnswer, bool)>> {
+        use crate::entry_store::SearchOrder;
         use crate::wasm::ui_tree::SearchAnswer;
 
         // A component without the export offers nothing, so an empty answer
@@ -778,18 +788,42 @@ impl WasmGadgetInstance {
             return Ok(Some((SearchAnswer::default(), false)));
         };
 
-        let my_gen = self.search_generation.fetch_add(1, Ordering::AcqRel) + 1;
+        let key = match order {
+            SearchOrder::Latest => None,
+            SearchOrder::Host {
+                generation,
+                sequence,
+            } => Some((generation, sequence)),
+        };
+        let newest = || {
+            self.newest_search
+                .lock()
+                .expect("newest search not poisoned")
+        };
+        let overtaken = || key.is_some_and(|key| newest().is_some_and(|newest| newest > key));
+
+        // A call already older than one recorded is skipped without waiting
+        // for the store; any other call with an order is the newest now.
+        let skip_now = overtaken();
+        if !skip_now && let Some(key) = key {
+            let mut newest = newest();
+            *newest = (*newest).max(Some(key));
+        }
 
         #[cfg(test)]
         if let Some(hook) = &*self.search_registered.lock().expect("not poisoned") {
             hook();
         }
 
+        if skip_now {
+            return Ok(None);
+        }
+
         let op = self.console.op("gadget.search");
         op.field("query", query);
         let mut call = self.begin_call(&op, GuestExport::Search);
 
-        if self.search_generation.load(Ordering::Acquire) > my_gen {
+        if overtaken() {
             drop(call);
             op.discard();
             return Ok(None);

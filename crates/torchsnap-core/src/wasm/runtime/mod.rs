@@ -381,7 +381,9 @@ mod tests {
     #[test]
     fn a_successful_search_writes_no_record() {
         let (instance, collector) = collecting_instance();
-        instance.search("foo", None).expect("search");
+        instance
+            .search("foo", None, crate::entry_store::SearchOrder::Latest)
+            .expect("search");
         let written: Vec<_> = collector.records().into_iter().skip(1).collect();
         assert!(
             written.iter().all(|r| r.target != "gadget.search"),
