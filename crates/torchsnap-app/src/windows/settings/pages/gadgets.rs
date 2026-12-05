@@ -16,8 +16,8 @@
 use std::collections::HashMap;
 
 use gpui::{
-    AnyElement, App, Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled, Window, div, px,
+    AnyElement, App, Context, ElementId, Entity, FontWeight, InteractiveElement, IntoElement,
+    ParentElement, SharedString, StatefulInteractiveElement, Styled, Text, Window, div, px,
 };
 use serde_json::json;
 use torchsnap_core::gadget_install::PendingGadget;
@@ -27,6 +27,7 @@ use torchsnap_core::gadget_install::permission_groups::{
 };
 use torchsnap_core::gadget_install::review::{PermissionItem, declared_permission_items};
 use torchsnap_core::wasm::source::GadgetSourceKind;
+use torchsnap_ui::a11y_text;
 use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::controls::badge::{Badge, Tone};
 use torchsnap_ui::controls::button::{Button, ButtonSize, ButtonVariant};
@@ -45,6 +46,7 @@ use crate::models::settings::SettingsModel;
 use crate::ports::gadgets::{GadgetDescription, GadgetIconRef};
 use crate::shared::gadget_icon::gadget_icon;
 use crate::windows::settings::install as install_ui;
+use crate::windows::settings::routes::heading;
 use crate::windows::settings::{Settings, gadgets_model};
 
 /// The width of the slot after the switch. It is fixed so every switch
@@ -320,23 +322,18 @@ pub fn render(window: &mut Window, cx: &mut Context<Settings>) -> AnyElement {
                 .flex()
                 .flex_col()
                 .gap(px(4.))
-                .child(
-                    div()
-                        .text_size(px(20.))
-                        .line_height(px(28.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(palette.text_primary)
-                        .child("Gadgets"),
-                )
+                .child(heading("page-title-Gadgets", "Gadgets", cx))
                 .child(
                     div()
                         .text_size(px(14.))
                         .line_height(px(20.))
                         .text_color(palette.text_muted)
-                        .child(
+                        .child(a11y_text::text(
+                            &ElementId::from("gadgets-page"),
+                            "description",
                             "Enable, disable, install and uninstall gadgets. Built-in and \
                              bundled gadgets ship with the app and cannot be removed.",
-                        ),
+                        )),
                 ),
         )
         .children(restart)
@@ -345,6 +342,16 @@ pub fn render(window: &mut Window, cx: &mut Context<Settings>) -> AnyElement {
         .children(drop_zone)
         .child(list)
         .into_any_element()
+}
+
+/// A string of the gadget row `row_id`, as a text node. The gadget id keeps
+/// the node unique among the rows of the list.
+fn row_text(row_id: &str, part: impl Into<SharedString>, string: impl Into<SharedString>) -> Text {
+    a11y_text::text(
+        &ElementId::from(SharedString::from(format!("gadget-text-{row_id}"))),
+        part,
+        string,
+    )
 }
 
 fn render_row(
@@ -386,14 +393,14 @@ fn render_row(
                 .line_height(px(20.))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(palette.text_primary)
-                .child(row.name.clone()),
+                .child(row_text(&row.id, "name", row.name.clone())),
         )
         .children(version_text(row).map(|version| {
             div()
                 .flex_none()
                 .text_size(px(12.))
                 .text_color(palette.text_muted)
-                .child(version)
+                .child(row_text(&row.id, "version", version))
         }));
 
     let mut text = div()
@@ -409,7 +416,7 @@ fn render_row(
                 .text_size(px(12.))
                 .line_height(px(16.))
                 .text_color(palette.text_muted)
-                .child(row.description.clone()),
+                .child(row_text(&row.id, "description", row.description.clone())),
         );
     if let Some(change) = &row.change {
         text = text.child(
@@ -417,7 +424,7 @@ fn render_row(
                 .text_size(px(12.))
                 .line_height(px(16.))
                 .text_color(palette.accent)
-                .child(pending_text(change)),
+                .child(row_text(&row.id, "change", pending_text(change))),
         );
     }
     if row.loaded {
@@ -565,7 +572,7 @@ fn permission_line(row: &GadgetRow, cx: &App) -> AnyElement {
             .text_size(px(12.))
             .line_height(px(16.))
             .text_color(palette.text_muted)
-            .child(text)
+            .child(row_text(&row.id, "permissions", text))
             .into_any_element()
     };
     match permission_summary(row.source, &groups) {
@@ -577,32 +584,40 @@ fn permission_line(row: &GadgetRow, cx: &App) -> AnyElement {
                 label.push_str(" · broad access");
             }
             Disclosure::new(SharedString::from(format!("permissions-{}", row.id)), label)
-                .child(permission_list(&groups, cx))
+                .child(permission_list(&row.id, &groups, cx))
                 .into_any_element()
         }
     }
 }
 
 /// The grants of each group, one line each.
-fn permission_list(groups: &[PermissionGroup], cx: &App) -> AnyElement {
+fn permission_list(row_id: &str, groups: &[PermissionGroup], cx: &App) -> AnyElement {
     let palette = theme::palette(cx);
     let mut list = div().flex().flex_col().gap(px(8.)).pl(px(16.)).pb(px(4.));
-    for group in groups {
+    for (group_index, group) in groups.iter().enumerate() {
         let mut block = div().flex().flex_col().child(
             div()
                 .text_size(px(12.))
                 .line_height(px(16.))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(palette.text_secondary)
-                .child(group.title),
+                .child(row_text(
+                    row_id,
+                    format!("group-{group_index}"),
+                    group.title,
+                )),
         );
-        for entry in &group.entries {
+        for (entry_index, entry) in group.entries.iter().enumerate() {
             block = block.child(
                 div()
                     .text_size(px(12.))
                     .line_height(px(16.))
                     .text_color(palette.text_muted)
-                    .child(entry.text.clone()),
+                    .child(row_text(
+                        row_id,
+                        format!("group-{group_index}-entry-{entry_index}"),
+                        entry.text.clone(),
+                    )),
             );
         }
         list = list.child(block);
@@ -657,6 +672,25 @@ mod tests {
     use torchsnap_platform::Platform as AppPlatform;
 
     use super::*;
+
+    #[test]
+    fn row_texts_are_unique_across_rows_and_parts() {
+        let ids: Vec<_> = [
+            row_text("calculator", "name", "Calculator"),
+            row_text("calculator", "description", "Calculator"),
+            row_text("bangs", "name", "Calculator"),
+            row_text("calculator", "group-0", "Network"),
+            row_text("calculator", "group-0-entry-0", "Network"),
+        ]
+        .iter()
+        .map(|text| text.id().cloned())
+        .collect();
+        for (i, id) in ids.iter().enumerate() {
+            assert!(id.is_some());
+            assert!(!ids[i + 1..].contains(id), "text {i} repeats an id");
+        }
+    }
+
     use crate::app_state::{AppState, Models};
     use crate::models::gadgets::MIN_RETRY_DISPLAY;
     use crate::models::launcher_session::LauncherSession;

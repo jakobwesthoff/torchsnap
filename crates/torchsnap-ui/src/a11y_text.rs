@@ -24,7 +24,11 @@ use crate::a11y::Role;
 
 /// A text node for `string`, with the id `part` below `owner`. Give each
 /// string of one owner its own `part`.
-pub fn text(owner: &ElementId, part: &'static str, string: impl Into<SharedString>) -> Text {
+pub fn text(
+    owner: &ElementId,
+    part: impl Into<SharedString>,
+    string: impl Into<SharedString>,
+) -> Text {
     Text::new((owner.clone(), part).into(), string.into())
 }
 

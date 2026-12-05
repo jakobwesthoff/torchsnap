@@ -18,11 +18,13 @@ use std::sync::Arc;
 use gpui::{
     Animation, AnimationExt as _, App, AppContext as _, Context, ElementId, Entity, FocusHandle,
     Focusable, FontWeight, InteractiveElement, IntoElement, KeyBinding, ParentElement, Render,
-    RenderImage, SharedString, Styled, Subscription, Window, div, prelude::FluentBuilder as _, px,
+    RenderImage, SharedString, Stateful, Styled, Subscription, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 use torchsnap_core::settings::keys::UpdatesAutomaticChecks;
 use torchsnap_platform::MainThreadPlatform;
 use torchsnap_ui::a11y::{Accessible, Role};
+use torchsnap_ui::a11y_text;
 use torchsnap_ui::actions::{FocusNext, FocusPrev, focus_bindings, move_focus};
 use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::controls::shortcut_combo::caps_of_accelerator;
@@ -325,7 +327,7 @@ impl Welcome {
                     .max_w(px(448.))
                     .text_size(px(14.))
                     .text_color(palette.text_secondary)
-                    .child(pages::INTRO),
+                    .child(prose("intro", pages::INTRO)),
             )
     }
 
@@ -344,7 +346,7 @@ impl Welcome {
                     .mb(px(16.))
                     .text_size(px(14.))
                     .text_color(palette.text_secondary)
-                    .child(pages::SHORTCUT_INTRO),
+                    .child(prose("shortcut-intro", pages::SHORTCUT_INTRO)),
             )
             .child(
                 div()
@@ -414,7 +416,7 @@ impl Welcome {
                     .mt(px(12.))
                     .text_size(px(12.))
                     .text_color(palette.text_tertiary)
-                    .child(pages::CHOICES_NOTE),
+                    .child(prose("choices-note", pages::CHOICES_NOTE)),
             )
     }
 
@@ -441,7 +443,7 @@ impl Welcome {
                     .mt(px(12.))
                     .text_size(px(14.))
                     .text_color(palette.text_secondary)
-                    .child(pages::DONE_BEFORE_KEYS),
+                    .child(prose("done-before-keys", pages::DONE_BEFORE_KEYS)),
             )
             .child(
                 div()
@@ -454,7 +456,7 @@ impl Welcome {
                     .mt(px(16.))
                     .text_size(px(14.))
                     .text_color(palette.text_secondary)
-                    .child(pages::DONE_AFTER_KEYS),
+                    .child(prose("done-after-keys", pages::DONE_AFTER_KEYS)),
             )
             .child(
                 div()
@@ -475,11 +477,18 @@ impl Welcome {
     }
 }
 
-fn heading(page: Page) -> gpui::Div {
-    div()
+/// The page's heading. Only one page is in the tree at a time, so the
+/// page number alone keeps the id unique.
+fn heading(page: Page) -> Stateful<gpui::Div> {
+    a11y_text::heading(("welcome-heading", page.number()), 1, page.heading())
         .text_size(px(20.))
         .font_weight(FontWeight::SEMIBOLD)
-        .child(SharedString::from(page.heading()))
+}
+
+/// A paragraph of a welcome page as a text node. `part` names it within
+/// the welcome window.
+fn prose(part: &'static str, string: &'static str) -> gpui::Text {
+    a11y_text::text(&ElementId::from("welcome"), part, string)
 }
 
 /// One switch with its label and description. `switch_selector` is the
@@ -498,7 +507,9 @@ fn choice(
         .justify_between()
         .gap(px(24.))
         .child(
-            div()
+            // As in `Row`, one group carries both lines as its name.
+            Accessible::labelled(Role::Group, format!("{label}, {description}"))
+                .apply(div().id(SharedString::from(format!("{switch_selector}-text"))))
                 .flex()
                 .flex_col()
                 .flex_1()

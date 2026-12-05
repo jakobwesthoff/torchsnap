@@ -680,3 +680,17 @@ fn the_window_has_its_size_and_the_notes_take_what_the_chrome_leaves(cx: &mut Te
         );
     }
 }
+
+#[test]
+fn a_release_heading_is_a_level_two_heading_per_release() {
+    use gpui::{Element, accesskit::Node};
+
+    let first = body::release_heading(0, "0.16.0");
+    let second = body::release_heading(1, "0.15.0");
+    assert_eq!(first.a11y_role(), Some(Role::Heading));
+    let mut node = Node::new(Role::Heading);
+    second.write_a11y_info(&mut node);
+    assert_eq!(node.label(), Some("0.15.0"));
+    assert_eq!(node.level(), Some(2));
+    assert_ne!(Element::id(&first), Element::id(&second));
+}

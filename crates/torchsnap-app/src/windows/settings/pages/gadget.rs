@@ -12,12 +12,13 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, Context, FontWeight, InteractiveElement as _, IntoElement as _,
+    AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement as _,
     ParentElement as _, SharedString, Styled as _, Window, div, px,
 };
 use serde_json::json;
 use torchsnap_core::settings::page::Item;
 use torchsnap_platform::MainThreadPlatform;
+use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::shortcut_recorder::KeySource;
 use torchsnap_ui::controls::switch::Switch;
 use torchsnap_ui::layout::row::Row;
@@ -32,6 +33,7 @@ use crate::shortcuts;
 use crate::windows::settings::Settings;
 use crate::windows::settings::page_view::{PageSource, PageView, ShortcutRenderer};
 use crate::windows::settings::pages::gadgets;
+use crate::windows::settings::routes::heading;
 use crate::windows::settings::sources::gadget::GadgetSource;
 
 /// The page of the gadget `id`.
@@ -64,19 +66,20 @@ pub fn render(id: &str, window: &mut Window, cx: &mut Context<Settings>) -> AnyE
         .flex()
         .flex_col()
         .gap(px(4.))
-        .child(
-            div()
-                .text_size(px(20.))
-                .line_height(px(28.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(palette.text_primary)
-                .child(name.clone()),
-        )
+        .child(heading(
+            SharedString::from(format!("page-title-{id}")),
+            name.clone(),
+            cx,
+        ))
         .child(
             div()
                 .text_size(px(13.))
                 .text_color(palette.text_secondary)
-                .child(description),
+                .child(a11y_text::text(
+                    &ElementId::from(SharedString::from(format!("gadget-page-{id}"))),
+                    "description",
+                    description,
+                )),
         );
 
     let enabled_key = format!("enabled.{id}");
