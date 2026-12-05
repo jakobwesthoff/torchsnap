@@ -15,6 +15,6 @@ pub mod section_header;
 
 pub use item_grid::{GridCaption, GridCell, GridRow, ItemGrid};
 pub use list_icon::ListIcon;
-pub use list_row::ListRow;
+pub use list_row::{ListRow, RowHeight};
 pub use placeholder::{PlaceholderCell, PlaceholderLook, PlaceholderRow};
 pub use section_header::SectionHeader;

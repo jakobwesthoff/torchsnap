@@ -13,7 +13,7 @@ use crate::keys::{Combo, Modifiers};
 use crate::layout::{HintBar, HintItem, SearchRow};
 use crate::list::{
     GridCaption, GridCell, GridRow, ItemGrid, ListIcon, ListRow, PlaceholderCell, PlaceholderLook,
-    PlaceholderRow, SectionHeader,
+    PlaceholderRow, RowHeight, SectionHeader,
 };
 use crate::prelude::*;
 
@@ -21,6 +21,7 @@ pub const STORIES: &[Story] = &[
     Story::new("List row", "title only", row_title).sized(420.0, 80.0),
     Story::new("List row", "subtitle and matches", row_matches).sized(420.0, 80.0),
     Story::new("List row", "selected", row_selected).sized(420.0, 80.0),
+    Story::new("List row", "double height", row_double).sized(420.0, 100.0),
     Story::new("List icon", "kinds", icon_kinds).sized(320.0, 80.0),
     Story::new("Search row", "with a trailing hint", search_row).sized(480.0, 80.0),
     Story::new("Hint bar", "one line", hint_bar_short).sized(480.0, 100.0),
@@ -55,6 +56,14 @@ fn row_selected(_: &mut Window, _: &mut App) -> AnyElement {
         .subtitle("Plans the week")
         .selected(true)
         .icon(ListIcon::emoji("📅"))
+        .into_any_element()
+}
+
+fn row_double(_: &mut Window, _: &mut App) -> AnyElement {
+    ListRow::new("story-row-double", "Meeting notes")
+        .subtitle("Agenda for Thursday: the launcher views, the grid of emoji and what the detail pane shows")
+        .height(RowHeight::Double)
+        .icon(ListIcon::emoji("📝"))
         .into_any_element()
 }
 

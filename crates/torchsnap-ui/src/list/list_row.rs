@@ -19,6 +19,39 @@ use crate::theme;
 use crate::traits::Selectable;
 
 type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
+/// The height class of a row. A list gives all its rows one class, so the
+/// position of any row is a multiplication, also for rows not drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RowHeight {
+    /// A title and one subtitle line.
+    #[default]
+    Single,
+    /// A title and two subtitle lines.
+    Double,
+    /// A title and three subtitle lines.
+    Triple,
+}
+
+impl RowHeight {
+    /// The row's height in points.
+    pub fn points(self) -> f32 {
+        match self {
+            Self::Single => ListRow::HEIGHT,
+            Self::Double => 76.0,
+            Self::Triple => 96.0,
+        }
+    }
+
+    /// How many lines the subtitle may take before it is cut.
+    pub fn subtitle_lines(self) -> usize {
+        match self {
+            Self::Single => 1,
+            Self::Double => 2,
+            Self::Triple => 3,
+        }
+    }
+}
 type MouseMoveHandler = Box<dyn Fn(&MouseMoveEvent, &mut Window, &mut App)>;
 
 #[derive(IntoElement)]
@@ -36,13 +69,15 @@ pub struct ListRow {
     /// What a reader says for the accessories that carry meaning, in
     /// their order, after the title and subtitle.
     spoken_accessories: Vec<SharedString>,
+    height: RowHeight,
     selected: bool,
     on_click: Option<ClickHandler>,
     on_mouse_move: Option<MouseMoveHandler>,
 }
 
 impl ListRow {
-    /// `py-2.5` around the icon box.
+    /// The height of a [`RowHeight::Single`] row: 10 points above and below
+    /// the icon box.
     pub const HEIGHT: f32 = 10.0 + ListIcon::SIZE + 10.0;
 
     /// `id` must differ between sibling rows, since it keys their hover
@@ -57,6 +92,7 @@ impl ListRow {
             icon: None,
             accessories: Vec::new(),
             spoken_accessories: Vec::new(),
+            height: RowHeight::Single,
             selected: false,
             on_click: None,
             on_mouse_move: None,
@@ -109,6 +145,13 @@ impl ListRow {
         self
     }
 
+    /// The row's height class; [`RowHeight::Single`] unless set.
+    #[must_use]
+    pub fn height(mut self, height: RowHeight) -> Self {
+        self.height = height;
+        self
+    }
+
     #[must_use]
     pub fn on_click(
         mut self,
@@ -155,7 +198,7 @@ impl Selectable for ListRow {
 }
 
 impl RenderOnce for ListRow {
-    /// `flex items-center gap-3 pl-3 pr-5 py-2.5`.
+    /// `flex items-center gap-3 pl-3 pr-5`, as high as the row's class.
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
         let accessible = self.accessible();
@@ -169,14 +212,21 @@ impl RenderOnce for ListRow {
             &self.title_matches,
             highlight,
         ));
+        let subtitle_lines = self.height.subtitle_lines();
         let subtitle = self.subtitle.map(|subtitle| {
             let ranges = highlight_ranges(&subtitle, &self.subtitle_matches, highlight);
-            div()
+            let line = div()
                 .text_size(px(12.))
                 .line_height(px(16.))
-                .text_color(palette.text_muted)
-                .truncate()
-                .child(StyledText::new(subtitle).with_highlights(ranges))
+                .text_color(palette.text_muted);
+            // A single line ends in an ellipsis; a taller class wraps the
+            // subtitle and cuts it after its lines.
+            let line = if subtitle_lines == 1 {
+                line.truncate()
+            } else {
+                line.line_clamp(subtitle_lines)
+            };
+            line.child(StyledText::new(subtitle).with_highlights(ranges))
         });
 
         let row = div().id(self.id.clone());
@@ -187,7 +237,7 @@ impl RenderOnce for ListRow {
             .gap(px(12.))
             .pl(px(12.))
             .pr(px(20.))
-            .py(px(10.))
+            .h(px(self.height.points()))
             .border_l(px(2.))
             .border_color(if self.selected {
                 palette.accent
@@ -285,6 +335,39 @@ mod tests {
                 .into_any_element()
         });
         assert_eq!(with_subtitle, ListRow::HEIGHT);
+    }
+
+    #[test]
+    fn the_height_classes_are_56_76_and_96_points() {
+        assert_eq!(RowHeight::Single.points(), ListRow::HEIGHT);
+        assert_eq!(RowHeight::Single.points(), 56.0);
+        assert_eq!(RowHeight::Double.points(), 76.0);
+        assert_eq!(RowHeight::Triple.points(), 96.0);
+        assert_eq!(
+            [RowHeight::Single, RowHeight::Double, RowHeight::Triple]
+                .map(RowHeight::subtitle_lines),
+            [1, 2, 3]
+        );
+    }
+
+    #[gpui::test]
+    fn a_row_takes_the_height_of_its_class(cx: &mut TestAppContext) {
+        for height in [RowHeight::Single, RowHeight::Double, RowHeight::Triple] {
+            for subtitle in [
+                None,
+                Some("A subtitle long enough to need several lines of the row"),
+            ] {
+                let laid = laid_out_height(cx, move || {
+                    ListRow::new("row", "Meeting notes")
+                        .when_some(subtitle, |row, subtitle| row.subtitle(subtitle))
+                        .icon(ListIcon::fallback())
+                        .spoken_accessory("5 min ago", div().child("5 min ago"))
+                        .height(height)
+                        .into_any_element()
+                });
+                assert_eq!(laid, height.points(), "{height:?} {subtitle:?}");
+            }
+        }
     }
 
     #[test]
