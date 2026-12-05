@@ -7,7 +7,7 @@ tags: [concurrency, capabilities, gpui-rewrite]
 ---
 # Run gadget SQL in a helper process so a statement can be stopped for good
 
-Each gadget's SQL connection lives on a thread of its own, `torchsnap-sql`. When a statement outlasts the call deadline, the host gives it up: the call traps and the gadget is turned off, but the thread keeps running until SQLite returns, because a thread cannot be killed safely. A process can. Running each gadget's SQL in a helper process lets the host stop a runaway statement for good with SIGKILL. Jakob chose this route on 2026-11-23 (asqr 01M83THQCK1FW9HY2X2JQMXS3Z) over bounded ports of `trim`, `unhex` and `json_patch`, which are ruled out; the SQL rules of `rw-sqlrules` stay as decided. He decided the design on 2026-11-23 (Decisions below).
+Each gadget's SQL connection lives on a thread of its own, `torchsnap-sql`. When a statement outlasts the call deadline, the host gives it up: the call traps and the gadget is turned off, but the thread keeps running until SQLite returns, because a thread cannot be killed safely. A process can. Running each gadget's SQL in a helper process lets the host stop a runaway statement for good with SIGKILL. Jakob chose this route on 2026-11-23 (asqr 01M83THQCK1FW9HY2X2JQMXS3Z) over bounded ports of `trim`, `unhex` and `json_patch`, which are ruled out; the merged SQL rules stay as decided. He decided the design on 2026-11-23 (Decisions below).
 
 ## Problem
 
@@ -17,7 +17,7 @@ While a given-up worker runs it holds one core, up to the 128 MiB of its connect
 
 ## Today's seam
 
-Everything outside `storage/guest_sql` reaches a gadget's database through `GuestDatabase` and six methods (code on `rw-sqlrules` at `ea26abc4`): `open(path, migrations, bounds, given_up, limits)` from `SqlStorageCap::open_cut_by` at gadget start, before the guest's `enable` (`wasm/bridge.rs`); `execute`, `query`, `vacuum` from the WIT `sql-handle` (`wasm/runtime/host/sql.rs`); `database_bytes` from the size warning at open; `rollback_open_transaction` from `clear_caps` when the instance ends (`wasm/runtime/instance.rs`). Calls of one instance never overlap ("Every call holds the store mutex for its full duration", `instance.rs`), so a helper never has more than one request in flight. The host's own stores (`SqlStorage`, clipboard history) share `open_confined`, `configure_connection`, `execute_on` and `query_map_on` with the gadget path (`storage/sql_storage.rs`) and stay in the app process. The gadget database file is `<app data>/gadget-home/<id>/sql/storage.sqlite3`.
+Everything outside `storage/guest_sql` reaches a gadget's database through `GuestDatabase` and six methods (code at HEAD in `storage/guest_sql`): `open(path, migrations, bounds, given_up, limits)` from `SqlStorageCap::open_cut_by` at gadget start, before the guest's `enable` (`wasm/bridge.rs`); `execute`, `query`, `vacuum` from the WIT `sql-handle` (`wasm/runtime/host/sql.rs`); `database_bytes` from the size warning at open; `rollback_open_transaction` from `clear_caps` when the instance ends (`wasm/runtime/instance.rs`). Calls of one instance never overlap ("Every call holds the store mutex for its full duration", `instance.rs`), so a helper never has more than one request in flight. The host's own stores (`SqlStorage`, clipboard history) share `open_confined`, `configure_connection`, `execute_on` and `query_map_on` with the gadget path (`storage/sql_storage.rs`) and stay in the app process. The gadget database file is `<app data>/gadget-home/<id>/sql/storage.sqlite3`.
 
 ## Designs
 
@@ -61,7 +61,7 @@ Numbers from a std-only stand-in, release build, Apple M4 Pro, 2026-11-23, unsig
 
 ## Plan and size
 
-Builds on `rw-sqlrules` after it merges, when no other SQL branch is open (commit 2 moves code out of `guest_sql`). About 8 commits, an estimated +2 500 / -900 lines with tests:
+Builds on the merged SQL rules (commit 461ca321; commit 2 moves code out of `guest_sql`). About 8 commits, an estimated +2 500 / -900 lines with tests:
 
 1. Protocol, framing with caps, codec, tests; licence check of the encoding crate (S).
 2. Crate `torchsnap-sql-helper` with the worker code behind `serve(stream)`, in-process tests, architecture rule (L).

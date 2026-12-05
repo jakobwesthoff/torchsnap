@@ -16,6 +16,8 @@ at gpui-rewrite 18a15525):
 - `async-view-gadget`, `bad-views-gadget`, `collection-gadget`,
   `collection-plain-gadget`: unused `use torchsnap_gadget_sdk::model;`
   (`src/lib.rs:13`).
+- `views-gadget`: unused `use torchsnap_gadget_sdk::model;`
+  (`src/lib.rs:15`).
 
 The fixtures live under `crates/torchsnap-core/tests/fixtures/`. Fix the
 sources, rebuild the fixture wasm, and consider letting the fixture build

@@ -16,7 +16,7 @@ item or the inline already took, a blank title, a newer UI level without
 a fallback, an action over the payload cap. The gadget gets a warn record
 in the console. The app test
 `crates/torchsnap-app/src/shared/gadget_view/hostile_tests.rs`
-(`two_items_with_one_key_are_drawn_once`) pins the empty row's height.
+(`two_items_with_one_key_are_drawn_as_one_item_and_one_placeholder`) pins the empty row's height.
 
 ## Decisions
 
