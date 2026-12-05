@@ -5,6 +5,7 @@
 //! The `SearchRow`: a magnifier, the search input and an optional element
 //! on the right, such as the key hint that closes the search.
 
+use crate::text::label::{StepStyled, TextStep};
 use gpui::{AnyElement, App, IntoElement, ParentElement, RenderOnce, Styled, Window, div, px, svg};
 
 use crate::theme;
@@ -68,8 +69,7 @@ impl RenderOnce for SearchRow {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_size(px(18.))
-                    .line_height(px(28.))
+                    .text_step(TextStep::Lg, &crate::theme::metrics(cx))
                     .text_color(palette.text_primary)
                     .child(self.input),
             )

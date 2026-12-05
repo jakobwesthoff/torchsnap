@@ -12,6 +12,7 @@ use gpui::{Modifiers, TestAppContext, VisualTestContext, WindowHandle};
 use torchsnap_core::error::SharedError;
 use torchsnap_platform::fake::Fake;
 use torchsnap_ui::a11y::{Accessible, Role};
+use torchsnap_ui::theme::Metrics;
 use torchsnap_updates::backend::InstallError;
 use torchsnap_updates::download::DownloadError;
 use torchsnap_updates::location::LocationProblem;
@@ -807,8 +808,8 @@ fn the_window_has_its_size_and_the_notes_take_what_the_chrome_leaves(cx: &mut Te
 fn a_release_heading_is_a_level_two_heading_per_release() {
     use gpui::{Element, accesskit::Node};
 
-    let first = body::release_heading(0, "0.16.0");
-    let second = body::release_heading(1, "0.15.0");
+    let first = body::release_heading(0, "0.16.0", &Metrics::standard());
+    let second = body::release_heading(1, "0.15.0", &Metrics::standard());
     assert_eq!(first.a11y_role(), Some(Role::Heading));
     let mut node = Node::new(Role::Heading);
     second.write_a11y_info(&mut node);

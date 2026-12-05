@@ -14,7 +14,8 @@ use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::{Button, ButtonVariant, CopyButton, ErrorDetails, ProgressBar};
 use torchsnap_ui::markdown::view::MarkdownView;
 use torchsnap_ui::scroll::scroll_view::ScrollView;
-use torchsnap_ui::theme;
+use torchsnap_ui::text::label::{StepStyled, TextStep};
+use torchsnap_ui::theme::{self, Metrics};
 use torchsnap_updates::state::{Available, Phase};
 use torchsnap_updates::{failure_detail, failure_sentence};
 
@@ -31,7 +32,7 @@ pub(super) fn header_accessible(phase: &Phase) -> Accessible {
     Accessible::labelled(Role::Status, label)
 }
 
-pub fn header(phase: &Phase) -> impl IntoElement {
+pub fn header(phase: &Phase, metrics: &Metrics) -> impl IntoElement {
     header_accessible(phase)
         .apply(div().id("update-header"))
         .flex()
@@ -41,14 +42,14 @@ pub fn header(phase: &Phase) -> impl IntoElement {
         .child(
             div()
                 .debug_selector(|| "update-title".into())
-                .text_size(px(18.))
+                .text_step_size(TextStep::Lg, metrics)
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(SharedString::from(words::title(phase))),
         )
         .children(words::subtitle(phase).map(|text| {
             div()
                 .debug_selector(|| "update-subtitle".into())
-                .text_size(px(13.))
+                .text_step_size(TextStep::Control, metrics)
                 .child(SharedString::from(text))
         }))
 }
@@ -118,7 +119,7 @@ pub fn content(window: &UpdateWindow, phase: &Phase, cx: &mut Context<UpdateWind
                 progress_accessible(*downloaded, *total)
                     .apply(div().id("update-progress-text"))
                     .debug_selector(|| "update-progress".into())
-                    .text_size(px(12.))
+                    .text_step_size(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
                     .child(SharedString::from(words::download_progress(
                         *downloaded,
                         *total,
@@ -147,9 +148,9 @@ fn failed_view(message: &str, detail: &str) -> impl IntoElement {
 }
 
 /// The heading above the notes of one release, below the window's title.
-pub(super) fn release_heading(index: usize, text: &str) -> Stateful<Div> {
+pub(super) fn release_heading(index: usize, text: &str, metrics: &Metrics) -> Stateful<Div> {
     a11y_text::heading(("update-release-heading", index), 2, text.to_owned())
-        .text_size(px(14.))
+        .text_step_size(TextStep::Sm, metrics)
         .font_weight(FontWeight::SEMIBOLD)
 }
 
@@ -171,7 +172,7 @@ fn available_view(
             .flex_col()
             .gap(px(6.))
             .child(
-                release_heading(index, &section.heading)
+                release_heading(index, &section.heading, &torchsnap_ui::theme::metrics(cx))
                     .debug_selector(move || format!("update-release-{index}")),
             )
             .child(
@@ -194,7 +195,7 @@ fn available_view(
         .children(hint.map(|text| {
             div()
                 .debug_selector(|| "update-hint".into())
-                .text_size(px(12.))
+                .text_step_size(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
                 .text_color(palette.text_secondary)
                 .child(a11y_text::text(
                     &ElementId::from("update-hint"),

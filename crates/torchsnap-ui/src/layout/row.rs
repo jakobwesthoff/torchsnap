@@ -5,6 +5,7 @@
 //! The `Row` layout component: a label with an optional description on
 //! the left, a control on the right.
 
+use crate::text::label::{StepStyled, TextStep};
 use std::rc::Rc;
 
 use gpui::{
@@ -116,16 +117,14 @@ impl RenderOnce for Row {
             .min_w_0()
             .child(
                 div()
-                    .text_size(px(14.))
-                    .line_height(px(20.))
+                    .text_step(TextStep::Sm, &crate::theme::metrics(cx))
                     .text_color(palette.text_primary)
                     .child(self.label),
             )
             .children(self.description.map(|description| {
                 div()
                     .debug_selector(|| "row-description".into())
-                    .text_size(px(12.))
-                    .line_height(px(16.))
+                    .text_step(TextStep::Xs, &crate::theme::metrics(cx))
                     .text_color(palette.text_muted)
                     .child(description)
             }));

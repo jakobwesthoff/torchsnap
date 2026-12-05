@@ -14,6 +14,7 @@
 //! restart prompt above the list.
 
 use std::collections::HashMap;
+use torchsnap_ui::text::label::{Label, LabelTone, StepStyled, TextStep};
 
 use gpui::{
     AnyElement, App, Context, ElementId, Entity, FontWeight, InteractiveElement, IntoElement,
@@ -255,7 +256,7 @@ pub fn render(window: &mut Window, cx: &mut Context<Settings>) -> AnyElement {
     let list = if rows.is_empty() {
         div()
             .px(px(4.))
-            .text_size(px(14.))
+            .text_step_size(TextStep::Sm, &torchsnap_ui::theme::metrics(cx))
             .text_color(palette.text_muted)
             .child(empty_text())
             .into_any_element()
@@ -361,16 +362,13 @@ pub fn render(window: &mut Window, cx: &mut Context<Settings>) -> AnyElement {
                 .gap(px(4.))
                 .child(heading("page-title-Gadgets", "Gadgets", cx))
                 .child(
-                    div()
-                        .text_size(px(14.))
-                        .line_height(px(20.))
-                        .text_color(palette.text_muted)
-                        .child(a11y_text::text(
-                            &ElementId::from("gadgets-page"),
-                            "description",
-                            "Enable, disable, install and uninstall gadgets. Built-in and \
-                             bundled gadgets ship with the app and cannot be removed.",
-                        )),
+                    Label::part(
+                        &ElementId::from("gadgets-page"),
+                        "description",
+                        "Enable, disable, install and uninstall gadgets. Built-in and \
+                         bundled gadgets ship with the app and cannot be removed.",
+                    )
+                    .tone(LabelTone::Muted),
                 ),
         )
         .children(restart)
@@ -390,14 +388,28 @@ fn empty_text() -> Text {
     )
 }
 
-/// A string of the gadget row `row_id`, as a text node. The gadget id keeps
-/// the node unique among the rows of the list.
+/// The text node owner of the gadget row `row_id`. The gadget id keeps the
+/// nodes unique among the rows of the list.
+fn row_owner(row_id: &str) -> ElementId {
+    ElementId::from(SharedString::from(format!("gadget-text-{row_id}")))
+}
+
+/// A string of the gadget row `row_id`, as a text node.
 fn row_text(row_id: &str, part: impl Into<SharedString>, string: impl Into<SharedString>) -> Text {
-    a11y_text::text(
-        &ElementId::from(SharedString::from(format!("gadget-text-{row_id}"))),
-        part,
-        string,
-    )
+    a11y_text::text(&row_owner(row_id), part, string)
+}
+
+/// A string of the gadget row `row_id` at a step of the type scale.
+fn row_label(
+    row_id: &str,
+    part: impl Into<SharedString>,
+    string: impl Into<SharedString>,
+    step: TextStep,
+    tone: LabelTone,
+) -> Label {
+    Label::part(&row_owner(row_id), part, string)
+        .step(step)
+        .tone(tone)
 }
 
 fn render_row(
@@ -433,18 +445,20 @@ fn render_row(
         .items_baseline()
         .gap(px(6.))
         .child(
-            div()
-                .truncate()
-                .text_size(px(14.))
-                .line_height(px(20.))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(palette.text_primary)
-                .child(row_text(&row.id, "name", row.name.clone())),
+            row_label(
+                &row.id,
+                "name",
+                row.name.clone(),
+                TextStep::Sm,
+                LabelTone::Primary,
+            )
+            .medium()
+            .truncate(),
         )
         .children(version_text(row).map(|version| {
             div()
                 .flex_none()
-                .text_size(px(12.))
+                .text_step_size(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
                 .text_color(palette.text_muted)
                 .child(row_text(&row.id, "version", version))
         }));
@@ -458,22 +472,26 @@ fn render_row(
         .min_w_0()
         .child(name_line.opacity(dim))
         .child(
-            div()
-                .truncate()
-                .text_size(px(12.))
-                .line_height(px(16.))
-                .text_color(palette.text_muted)
-                .opacity(dim)
-                .child(row_text(&row.id, "description", row.description.clone())),
+            row_label(
+                &row.id,
+                "description",
+                row.description.clone(),
+                TextStep::Xs,
+                LabelTone::Muted,
+            )
+            .truncate()
+            .opacity(dim),
         );
     if let Some(change) = &row.change {
         text = text.child(
-            div()
-                .text_size(px(12.))
-                .line_height(px(16.))
-                .text_color(palette.accent)
-                .opacity(dim)
-                .child(row_text(&row.id, "change", pending_text(change))),
+            row_label(
+                &row.id,
+                "change",
+                pending_text(change),
+                TextStep::Xs,
+                LabelTone::Accent,
+            )
+            .opacity(dim),
         );
     }
     if row.loaded {
@@ -619,15 +637,10 @@ fn trailing_control(row: &GadgetRow, installs: Option<&Entity<InstallModel>>) ->
 /// The quiet line under a gadget that opens into its grouped
 /// permissions.
 fn permission_line(row: &GadgetRow, cx: &App) -> AnyElement {
-    let palette = theme::palette(cx);
     let groups = group_permissions(&row.permissions, &[], Platform::current());
     let quiet = |text: &'static str| {
-        div()
+        row_label(&row.id, "permissions", text, TextStep::Xs, LabelTone::Muted)
             .mt(px(4.))
-            .text_size(px(12.))
-            .line_height(px(16.))
-            .text_color(palette.text_muted)
-            .child(row_text(&row.id, "permissions", text))
             .into_any_element()
     };
     match permission_summary(row.source, &groups) {
@@ -653,8 +666,7 @@ fn permission_list(row_id: &str, groups: &[PermissionGroup], cx: &App) -> AnyEle
     for (group_index, group) in groups.iter().enumerate() {
         let mut block = div().flex().flex_col().child(
             div()
-                .text_size(px(12.))
-                .line_height(px(16.))
+                .text_step(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(palette.text_secondary)
                 .child(row_text(
@@ -666,8 +678,7 @@ fn permission_list(row_id: &str, groups: &[PermissionGroup], cx: &App) -> AnyEle
         for (entry_index, entry) in group.entries.iter().enumerate() {
             block = block.child(
                 div()
-                    .text_size(px(12.))
-                    .line_height(px(16.))
+                    .text_step(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
                     .text_color(palette.text_muted)
                     .child(row_text(
                         row_id,
@@ -682,8 +693,7 @@ fn permission_list(row_id: &str, groups: &[PermissionGroup], cx: &App) -> AnyEle
                 block = block.child(
                     div()
                         .pl(px(12.))
-                        .text_size(px(12.))
-                        .line_height(px(16.))
+                        .text_step(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
                         .text_color(palette.text_muted)
                         .debug_selector(move || selector.clone())
                         .child(row_text(

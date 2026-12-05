@@ -126,10 +126,14 @@ Other rules the test checks:
   `crate::models` only if they are on the list in `tests/architecture/imports.rs`,
   each entry with its reason. The list may only shrink. Sources under
   `src/ports/` name neither `torchsnap_ui` nor `gpui`.
-- The app's windows and shared components hold at most 60 literal
-  `text_size(px(<number>))` and `rounded(px(<number>))` sites outside
-  their tests (the ceiling in `tests/architecture/sizes.rs`, which may only go
-  down). Sizes come from `Metrics` or a named constant.
+- The app's windows and shared components hold no literal
+  `text_size(px(<number>))` and at most 6 `rounded(px(<number>))` sites
+  outside their tests (the ceilings in `tests/architecture/sizes.rs`, which
+  may only go down). Text takes its size and line height from the type
+  scale, the nine `Metrics.text_*` tokens: `Label` draws one string at a
+  `TextStep` in a `LabelTone`, and `.text_step(step, &metrics)` sets a step
+  on a container. `torchsnap-ui` has a ceiling of its own for the glyph
+  sizes of icons.
 - The layout engine sizes everything drawn inside a window (ADR 0132). Five
   source rules in `tests/architecture/geometry.rs` ban `fit_content`, a
   `room` name, a sum of `*HEIGHT` constants, arithmetic in a size call

@@ -5,6 +5,7 @@
 //! The install review as a modal over the settings window.
 
 use std::cell::Cell;
+use torchsnap_ui::text::label::{StepStyled, TextStep};
 
 use gpui::{
     AnyElement, App, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement,
@@ -114,8 +115,7 @@ fn body(view: &ReviewView, request_id: &str, nodes: &Nodes, cx: &App) -> AnyElem
     let palette = theme::palette(cx);
     let text = |text: String| {
         div()
-            .text_size(px(14.))
-            .line_height(px(20.))
+            .text_step(TextStep::Sm, &torchsnap_ui::theme::metrics(cx))
             .text_color(palette.text_secondary)
             .child(nodes.text(text))
             .into_any_element()
@@ -173,8 +173,7 @@ fn failure(
     let palette = theme::palette(cx);
     let mut block = div().flex().flex_col().gap(px(8.)).child(
         div()
-            .text_size(px(14.))
-            .line_height(px(20.))
+            .text_step(TextStep::Sm, &torchsnap_ui::theme::metrics(cx))
             .text_color(palette.error)
             .child(nodes.text(reason.to_owned())),
     );
@@ -189,8 +188,7 @@ fn failure(
                 .py(px(6.))
                 .rounded(px(6.))
                 .bg(palette.surface_inset)
-                .text_size(px(12.))
-                .line_height(px(16.))
+                .text_step(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
                 .text_color(palette.text_secondary)
                 .child(nodes.text(detail.to_owned())),
         );
@@ -252,8 +250,7 @@ fn reviewed_block(
             Accessible::new(role).apply(
                 div()
                     .id("install-notice")
-                    .text_size(px(14.))
-                    .line_height(px(20.))
+                    .text_step(TextStep::Sm, &torchsnap_ui::theme::metrics(cx))
                     .text_color(color)
                     .child(nodes.text(text.clone())),
             ),
@@ -262,8 +259,7 @@ fn reviewed_block(
     if let Some(summary) = &reviewed.summary {
         column = column.child(
             div()
-                .text_size(px(12.))
-                .line_height(px(16.))
+                .text_step(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
                 .text_color(palette.text_secondary)
                 .child(nodes.text(summary.clone())),
         );
@@ -271,8 +267,7 @@ fn reviewed_block(
     if reviewed.groups.is_empty() {
         return column.child(
             div()
-                .text_size(px(12.))
-                .line_height(px(16.))
+                .text_step(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
                 .text_color(palette.text_muted)
                 .child(nodes.text("This gadget asks for no permissions.")),
         );
@@ -291,8 +286,7 @@ fn group_block(group: &PermissionGroup, show_changes: bool, nodes: &Nodes, cx: &
         .map_or_else(|| None, |name| Some(format!("heroicons/{name}.svg")));
     let mut heading = div().flex().items_center().gap(px(6.)).child(
         div()
-            .text_size(px(12.))
-            .line_height(px(16.))
+            .text_step(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
             .font_weight(FontWeight::MEDIUM)
             .text_color(palette.text_secondary)
             .child(nodes.text(group.title)),
@@ -304,8 +298,7 @@ fn group_block(group: &PermissionGroup, show_changes: bool, nodes: &Nodes, cx: &
     if let Some(note) = group.note {
         lines = lines.child(
             div()
-                .text_size(px(12.))
-                .line_height(px(16.))
+                .text_step(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
                 .text_color(palette.text_muted)
                 .child(nodes.text(note)),
         );
@@ -356,8 +349,7 @@ fn entry_block(entry: &GroupEntry, show_changes: bool, nodes: &Nodes, cx: &App) 
             .flex_wrap()
             .items_center()
             .gap(px(4.))
-            .text_size(px(12.))
-            .line_height(px(16.))
+            .text_step(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
             .text_color(palette.text_muted)
             .child(if removed {
                 div().line_through().child(nodes.text(text))

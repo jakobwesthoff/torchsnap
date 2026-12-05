@@ -11,6 +11,7 @@ use gpui::{
     AnyElement, App, Context, Div, ElementId, FontWeight, IntoElement, ParentElement, SharedString,
     Stateful, Styled, Window, div, px,
 };
+use torchsnap_ui::text::label::{StepStyled, TextStep};
 use torchsnap_ui::{a11y_text, theme};
 
 use super::pages::host_pages::{self, HostPage};
@@ -44,8 +45,7 @@ pub(super) fn heading(
     cx: &App,
 ) -> Stateful<Div> {
     a11y_text::heading(id, 1, title)
-        .text_size(px(20.))
-        .line_height(px(28.))
+        .text_step(TextStep::Title, &torchsnap_ui::theme::metrics(cx))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(theme::palette(cx).text_primary)
 }

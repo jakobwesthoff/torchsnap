@@ -14,6 +14,7 @@ mod rows;
 
 use std::sync::Arc;
 use std::time::Duration;
+use torchsnap_ui::text::label::{StepStyled, TextStep};
 
 use gpui::{
     App, AppContext as _, Bounds, ClipboardItem, Context, ElementId, Entity, FocusHandle,
@@ -598,7 +599,11 @@ fn hints_accessible(hints: &[keys::Hint]) -> Accessible {
 /// window is narrow, so none is cut off at the edge. Its height does not
 /// depend on the hints, so the list does not move when the record hints
 /// come and go.
-fn hint_strip(hints: Vec<keys::Hint>, palette: &theme::Palette) -> impl IntoElement {
+fn hint_strip(
+    hints: Vec<keys::Hint>,
+    palette: &theme::Palette,
+    metrics: &theme::Metrics,
+) -> impl IntoElement {
     hints_accessible(&hints)
         .apply(div().id("console-hints"))
         .debug_selector(|| "console-hints".into())
@@ -614,7 +619,7 @@ fn hint_strip(hints: Vec<keys::Hint>, palette: &theme::Palette) -> impl IntoElem
         .px(px(12.))
         .border_t_1()
         .border_color(palette.border)
-        .text_size(px(12.))
+        .text_step_size(TextStep::Xs, metrics)
         .text_color(palette.text_muted)
         .children(hints.into_iter().map(|hint| {
             let index = hint.index;
@@ -742,7 +747,7 @@ impl Render for ConsoleWindow {
                 .apply(div().id(ElementId::NamedInteger("console-copied".into(), copy)))
                 .debug_selector(|| "console-copied".into())
                 .flex_none()
-                .text_size(px(12.))
+                .text_step_size(TextStep::Xs, &theme::metrics(cx))
                 .text_color(palette.text_secondary)
                 .child("Copied")
         });
@@ -763,7 +768,7 @@ impl Render for ConsoleWindow {
                     .apply(div().id("console-counter"))
                     .debug_selector(|| "console-counter".into())
                     .flex_none()
-                    .text_size(px(12.))
+                    .text_step_size(TextStep::Xs, &theme::metrics(cx))
                     .text_color(palette.text_tertiary)
                     .child(SharedString::from(counter_text(view))),
             );
@@ -777,7 +782,7 @@ impl Render for ConsoleWindow {
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_size(px(13.))
+                .text_step_size(TextStep::Control, &torchsnap_ui::theme::metrics(cx))
                 .text_color(palette.text_tertiary)
                 .child(SharedString::from(text))
         });
@@ -903,6 +908,7 @@ impl Render for ConsoleWindow {
                     self.model.read(cx).view().narrowed(),
                 ),
                 &palette,
+                &theme::metrics(cx),
             ))
     }
 }

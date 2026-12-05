@@ -5,6 +5,7 @@
 //! The `RowNote`: a line of small text under a row, such as why a value
 //! was refused or what an action reported.
 
+use crate::text::label::{StepStyled, TextStep};
 use gpui::{
     App, ElementId, Hsla, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window,
     div, px,
@@ -37,11 +38,11 @@ impl RowNote {
 }
 
 impl RenderOnce for RowNote {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         div()
             .px(px(16.))
             .pb(px(Self::PADDING_BELOW))
-            .text_size(px(12.))
+            .text_step_size(TextStep::Xs, &crate::theme::metrics(cx))
             .line_height(px(Self::LINE_HEIGHT))
             .text_color(self.color)
             .child(a11y_text::text(&self.id, "text", self.text))

@@ -4,14 +4,16 @@
 
 use super::*;
 
-fn text_sizes(metrics: &Metrics) -> [TextSize; 7] {
+fn text_sizes(metrics: &Metrics) -> [TextSize; 9] {
     [
         metrics.text_micro,
         metrics.text_caption,
         metrics.text_xs,
+        metrics.text_control,
         metrics.text_sm,
         metrics.text_base,
         metrics.text_lg,
+        metrics.text_title,
         metrics.text_display,
     ]
 }

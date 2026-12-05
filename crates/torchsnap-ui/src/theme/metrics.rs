@@ -47,9 +47,13 @@ pub struct Metrics {
     pub text_micro: TextSize,
     pub text_caption: TextSize,
     pub text_xs: TextSize,
+    /// The 13 px text of controls and form fields, between `xs` and `sm`.
+    pub text_control: TextSize,
     pub text_sm: TextSize,
     pub text_base: TextSize,
     pub text_lg: TextSize,
+    /// The title of a page or a welcome screen.
+    pub text_title: TextSize,
     /// The large figure of an inline view, such as a calculator's answer.
     pub text_display: TextSize,
 }
@@ -75,9 +79,11 @@ impl Metrics {
             text_micro: text(10.0, 14.0),
             text_caption: text(11.0, 16.0),
             text_xs: text(12.0, 16.0),
+            text_control: text(13.0, 16.0),
             text_sm: text(14.0, 20.0),
             text_base: text(16.0, 24.0),
             text_lg: text(18.0, 28.0),
+            text_title: text(20.0, 28.0),
             text_display: text(28.0, 36.0),
         }
     }

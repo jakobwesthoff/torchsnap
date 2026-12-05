@@ -10,6 +10,7 @@
 //! the same `id` is drawn and starts again from `default_open` under a
 //! new one.
 
+use crate::text::label::{StepStyled, TextStep};
 use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder;
@@ -119,7 +120,7 @@ impl RenderOnce for Disclosure {
                 .h(px(Self::HEIGHT))
                 .px(px(6.))
                 .rounded(px(6.))
-                .text_size(px(13.))
+                .text_step_size(TextStep::Control, &crate::theme::metrics(cx))
                 .line_height(px(20.))
                 .text_color(palette.text_secondary)
                 .hover(|style| style.bg(palette.selection.opacity(0.5)))

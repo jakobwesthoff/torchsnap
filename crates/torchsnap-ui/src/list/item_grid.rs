@@ -15,6 +15,7 @@
 //! in the whole collection. A table role is not used: macOS exposes a
 //! grid as a table without columns, so the position would not be spoken.
 
+use crate::text::label::{StepStyled, TextStep};
 use std::rc::Rc;
 
 use gpui::{
@@ -258,8 +259,7 @@ impl RenderOnce for GridCaption {
                 .gap(px(8.))
                 .h(px(Self::HEIGHT))
                 .px(px(12.))
-                .text_size(px(12.))
-                .line_height(px(16.))
+                .text_step(TextStep::Xs, &crate::theme::metrics(cx))
                 .child(
                     div()
                         .flex_none()

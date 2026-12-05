@@ -324,7 +324,7 @@ impl Render for UpdateWindow {
             .gap(px(16.))
             .p(px(24.))
             .bg(palette.surface)
-            .child(body::header(&phase))
+            .child(body::header(&phase, &torchsnap_ui::theme::metrics(cx)))
             .child(body::content(self, &phase, cx))
             .child(
                 div()

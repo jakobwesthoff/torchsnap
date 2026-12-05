@@ -4,6 +4,7 @@
 
 //! The `KeyCap`: one key of a shortcut, drawn as a small key.
 
+use crate::text::label::{StepStyled, TextStep};
 use gpui::{
     App, BoxShadow, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce,
     SharedString, Styled, Window, div, px,
@@ -71,8 +72,7 @@ impl RenderOnce for KeyCap {
             // A one-pixel lower edge makes the cap look raised.
             .shadow(vec![BoxShadow::new(px(0.), px(1.), palette.border)])
             .font_family(MONO_FONT_FAMILY)
-            .text_size(px(11.))
-            .line_height(px(16.))
+            .text_step(TextStep::Caption, &crate::theme::metrics(cx))
             .text_color(palette.text_muted)
             .child(self.text);
         match (accessible, self.spoken) {

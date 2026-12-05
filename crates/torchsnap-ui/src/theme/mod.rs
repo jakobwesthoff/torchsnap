@@ -218,6 +218,11 @@ pub fn palette(cx: &App) -> Palette {
     Theme::of(cx).colors
 }
 
+/// The metrics of the active theme.
+pub fn metrics(cx: &App) -> Metrics {
+    Theme::of(cx).metrics
+}
+
 /// The root element of a window: full size, the theme's text colour and
 /// Inter as the text family every descendant inherits. A window sets its
 /// background on the result when it has one. A root built from a bare

@@ -5,6 +5,7 @@
 //! The `ErrorDetails`: the reason of a failure in a box and a button that
 //! copies the full detail, so a person can send it along.
 
+use crate::text::label::{StepStyled, TextStep};
 use gpui::{
     App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString,
     Styled, Window, div, px,
@@ -61,7 +62,7 @@ impl RenderOnce for ErrorDetails {
             .p(px(12.))
             .rounded(px(6.))
             .bg(palette.surface_inset)
-            .text_size(px(13.))
+            .text_step_size(TextStep::Control, &crate::theme::metrics(cx))
             .text_color(palette.text_secondary)
             .child(self.message);
         div()

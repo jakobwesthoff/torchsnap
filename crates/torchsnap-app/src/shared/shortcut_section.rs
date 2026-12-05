@@ -12,6 +12,7 @@
 //! row's own key.
 
 use std::rc::Rc;
+use torchsnap_ui::text::label::{StepStyled, TextStep};
 
 use gpui::{
     App, AppContext as _, Context, Div, ElementId, Entity, IntoElement, ParentElement as _, Render,
@@ -237,7 +238,7 @@ impl Render for ShortcutSection {
         let palette = theme::palette(cx);
         let note = |part: &str, text: String| {
             note_line(&self.id, part, text)
-                .text_size(px(12.))
+                .text_step_size(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
                 .text_color(palette.error)
         };
         let problem = self.shown_problem(cx).map(|text| note("problem", text));
@@ -261,7 +262,7 @@ impl Render for ShortcutSection {
                             &self.id,
                             "label",
                             div()
-                                .text_size(px(14.))
+                                .text_step_size(TextStep::Sm, &torchsnap_ui::theme::metrics(cx))
                                 .text_color(palette.text_primary)
                                 .child(self.label.clone()),
                         )

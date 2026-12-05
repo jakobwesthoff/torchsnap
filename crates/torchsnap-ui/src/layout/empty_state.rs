@@ -7,6 +7,7 @@
 //! the list, so a reader hears it as the list's one entry and the keys
 //! that move through the list can rest on it.
 
+use crate::text::label::{StepStyled, TextStep};
 use gpui::{
     AnyElement, App, ClickEvent, ElementId, FontWeight, IntoElement, ParentElement, RenderOnce,
     SharedString, Styled, Window, div, prelude::*, px,
@@ -92,8 +93,7 @@ impl RenderOnce for EmptyState {
         let accessible = self.accessible();
         let description = self.description.map(|description| {
             div()
-                .text_size(px(12.))
-                .line_height(px(16.))
+                .text_step(TextStep::Xs, &crate::theme::metrics(cx))
                 .text_color(palette.text_secondary)
                 .text_center()
                 .child(description)
@@ -120,8 +120,7 @@ impl RenderOnce for EmptyState {
             .children(self.icon)
             .child(
                 div()
-                    .text_size(px(14.))
-                    .line_height(px(20.))
+                    .text_step(TextStep::Sm, &crate::theme::metrics(cx))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(palette.text_primary)
                     .text_center()

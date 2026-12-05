@@ -8,6 +8,7 @@
 //! reports its step at once. The window therefore never sees a stream of
 //! values from one drag.
 
+use crate::text::label::{StepStyled, TextStep};
 use std::rc::Rc;
 
 use gpui::{
@@ -412,8 +413,7 @@ impl RenderOnce for Slider {
                     .min_w(px(LABEL_MIN_WIDTH))
                     .flex_none()
                     .text_right()
-                    .text_size(px(13.))
-                    .line_height(px(16.))
+                    .text_step(TextStep::Control, &crate::theme::metrics(cx))
                     .text_color(palette.text_secondary)
                     .whitespace_nowrap()
                     .child(text),

@@ -6,6 +6,7 @@
 //! the drop zone with its file picker, and the restart bar.
 
 use std::path::PathBuf;
+use torchsnap_ui::text::label::{StepStyled, TextStep};
 
 use gpui::{
     App, ElementId, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
@@ -89,8 +90,7 @@ pub fn drop_area(installs: &Entity<InstallModel>, cx: &App) -> impl IntoElement 
                 .gap(px(12.))
                 .child(
                     div()
-                        .text_size(px(14.))
-                        .line_height(px(20.))
+                        .text_step(TextStep::Sm, &torchsnap_ui::theme::metrics(cx))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(palette.text_secondary)
                         .child(drop_text()),

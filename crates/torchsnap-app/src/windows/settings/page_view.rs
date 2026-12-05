@@ -15,6 +15,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
+use torchsnap_ui::text::label::{StepStyled, TextStep};
 
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, AppContext as _, Context, ElementId, Entity,
@@ -774,7 +775,7 @@ impl PageView {
                         let accelerator =
                             values::read_text(self.effective(key, is_string, cx).as_ref());
                         div()
-                            .text_size(px(13.))
+                            .text_step_size(TextStep::Control, &torchsnap_ui::theme::metrics(cx))
                             .text_color(theme::palette(cx).text_secondary)
                             .child(accelerator)
                             .into_any_element()
@@ -818,7 +819,7 @@ impl PageView {
                     ));
                 }
                 if let Some(message) = state.and_then(|state| state.message.as_ref()) {
-                    elements.push(self.message_note(pos, message, palette.text_secondary));
+                    elements.push(self.message_note(pos, message, palette.text_secondary, cx));
                 }
                 elements
             }
@@ -831,7 +832,7 @@ impl PageView {
                     .gap(px(4.))
                     .px(px(16.))
                     .py(px(12.))
-                    .text_size(px(13.))
+                    .text_step_size(TextStep::Control, &torchsnap_ui::theme::metrics(cx))
                     .line_height(px(18.))
                     .text_color(theme::palette(cx).text_secondary)
                     .child(a11y_text::text(
@@ -883,7 +884,7 @@ impl PageView {
             .border_1()
             .border_color(border)
             .bg(palette.surface)
-            .text_size(px(13.))
+            .text_step_size(TextStep::Control, &torchsnap_ui::theme::metrics(cx))
             .text_color(palette.text_primary);
         if !off {
             frame = frame.on_key_down(move |event, window, cx| {
@@ -1012,12 +1013,11 @@ impl PageView {
         }
     }
 
-    fn message_note(&self, pos: Pos, message: &Message, color: Hsla) -> AnyElement {
+    fn message_note(&self, pos: Pos, message: &Message, color: Hsla, cx: &App) -> AnyElement {
         let note = div()
             .px(px(16.))
             .pb(px(10.))
-            .text_size(px(12.))
-            .line_height(px(16.))
+            .text_step(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
             .text_color(color)
             .child(a11y_text::text(
                 &ElementId::from(self.element_id(pos, "message")),

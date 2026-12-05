@@ -6,6 +6,7 @@
 //! and the action it runs, or one error line in their place. Both forms
 //! have the same height.
 
+use crate::text::label::{StepStyled, TextStep};
 use gpui::{
     App, Div, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString,
     Stateful, StatefulInteractiveElement, Styled, Window, div, px, svg,
@@ -15,7 +16,7 @@ use crate::a11y::{Accessible, Role};
 use crate::controls::ShortcutKeys;
 use crate::keys::Combo;
 use crate::overlay::tooltip::Tooltip;
-use crate::theme::{self, Palette};
+use crate::theme::{self, Metrics, Palette};
 
 /// Hints stand on at most this many lines; the rest of a longer bar is
 /// clipped.
@@ -132,12 +133,13 @@ impl HintBar {
 impl RenderOnce for HintBar {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
+        let metrics = theme::metrics(cx);
         match self.content {
             Content::Hints { primary, others } => {
-                hints_bar(&self.id, primary, others, &palette).into_any_element()
+                hints_bar(&self.id, primary, others, &palette, &metrics).into_any_element()
             }
             Content::Line(level, message) => {
-                line_bar(&self.id, level, message, &palette).into_any_element()
+                line_bar(&self.id, level, message, &palette, &metrics).into_any_element()
             }
         }
     }
@@ -153,6 +155,7 @@ fn hints_bar(
     primary: Option<HintItem>,
     others: Vec<HintItem>,
     palette: &Palette,
+    metrics: &Metrics,
 ) -> Stateful<Div> {
     let selector = id.to_string();
     hints_accessible(primary.iter().chain(&others))
@@ -169,7 +172,7 @@ fn hints_bar(
         .py(px(10.))
         .max_h(px(HintBar::MAX_HEIGHT))
         .overflow_hidden()
-        .children(primary.map(|item| hint(format!("{id}-primary").into(), item, palette)))
+        .children(primary.map(|item| hint(format!("{id}-primary").into(), item, palette, metrics)))
         // `ml_auto` keeps the group on the right, also when it stands on a
         // line of its own or there is no primary hint.
         .child(
@@ -181,24 +184,25 @@ fn hints_bar(
                 .justify_end()
                 .gap_x(px(16.))
                 .gap_y(px(LINE_GAP))
-                .children(
-                    others
-                        .into_iter()
-                        .enumerate()
-                        .map(|(index, item)| hint(format!("{id}-{index}").into(), item, palette)),
-                ),
+                .children(others.into_iter().enumerate().map(|(index, item)| {
+                    hint(format!("{id}-{index}").into(), item, palette, metrics)
+                })),
         )
 }
 
-fn hint(id: SharedString, item: HintItem, palette: &Palette) -> impl IntoElement {
+fn hint(
+    id: SharedString,
+    item: HintItem,
+    palette: &Palette,
+    metrics: &Metrics,
+) -> impl IntoElement {
     let selector = id.to_string();
     item.accessible()
         .apply(div().id(ElementId::from(id)))
         .flex()
         .items_center()
         .gap(px(6.))
-        .text_size(px(12.))
-        .line_height(px(16.))
+        .text_step(TextStep::Xs, metrics)
         .text_color(palette.text_muted)
         .max_w_full()
         .debug_selector(move || selector)
@@ -245,7 +249,13 @@ fn line_colours(level: LineLevel, palette: &Palette) -> (gpui::Hsla, gpui::Hsla)
 }
 
 /// A border and padding around one 20 pt line, as high as the key caps.
-fn line_bar(id: &SharedString, level: LineLevel, message: SharedString, palette: &Palette) -> Div {
+fn line_bar(
+    id: &SharedString,
+    level: LineLevel,
+    message: SharedString,
+    palette: &Palette,
+    metrics: &Metrics,
+) -> Div {
     let (icon, text) = line_colours(level, palette);
     let part = match level {
         LineLevel::Error => "error",
@@ -259,7 +269,7 @@ fn line_bar(id: &SharedString, level: LineLevel, message: SharedString, palette:
         .border_color(palette.border)
         .px(px(20.))
         .py(px(10.))
-        .text_size(px(12.))
+        .text_step_size(TextStep::Xs, metrics)
         .line_height(px(20.))
         .text_color(text)
         .child(

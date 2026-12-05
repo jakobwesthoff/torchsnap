@@ -52,6 +52,7 @@ pub trait KeySource {
 // The recorder
 // =========================================================
 
+use crate::text::label::{StepStyled, TextStep};
 use std::rc::Rc;
 
 use gpui::{
@@ -410,7 +411,7 @@ impl Render for ShortcutRecorder {
                         let selector = format!("{}-waiting", self.id);
                         move || selector
                     })
-                    .text_size(px(12.))
+                    .text_step_size(TextStep::Xs, &crate::theme::metrics(cx))
                     .italic()
                     .text_color(palette.text_muted)
                     .child(self.waiting_line())
@@ -474,8 +475,7 @@ impl Render for ShortcutRecorder {
                     .id(element_id(&self.id, "hint"))
                     .max_w(px(256.))
                     .text_right()
-                    .text_size(px(11.))
-                    .line_height(px(16.))
+                    .text_step(TextStep::Caption, &crate::theme::metrics(cx))
                     .text_color(colour)
                     .child(self.hint()),
             )

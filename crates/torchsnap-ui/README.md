@@ -57,7 +57,11 @@ The visual tests in `tests/visual/` render one story per component state.
 
 ## Where to look next
 
-- `src/theme/`: the colours, metrics and fonts of light and dark.
+- `src/theme/`: the colours, metrics and fonts of light and dark. Text
+  sizes are the `Metrics.text_*` tokens, the type scale. Draw text with
+  `text::label::Label` (a string at a `TextStep` in a `LabelTone`) or set a
+  step on a container with `StepStyled::text_step`; a raw
+  `text_size(px(<number>))` fails the architecture test.
 - `src/controls/` and `tests/visual/stories/base_controls.rs`: the
   controls and their stories, a real call for each.
 - `src/test_support/` (feature `test-support`): the layout probe and the

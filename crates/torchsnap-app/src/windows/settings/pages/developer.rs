@@ -9,6 +9,7 @@
 
 use std::path::PathBuf;
 use std::rc::Rc;
+use torchsnap_ui::text::label::{StepStyled, TextStep};
 
 use gpui::{
     AnyElement, App, Context, ElementId, Entity, Global, InteractiveElement as _, IntoElement,
@@ -239,7 +240,7 @@ impl Render for Developer {
             .debug_selector(|| "developer-log-path".to_owned())
             .px(px(16.))
             .py(px(8.))
-            .text_size(px(12.))
+            .text_step_size(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
             .text_color(palette.text_muted)
             .child(self.path_line());
         let log = Section::new("developer-log")

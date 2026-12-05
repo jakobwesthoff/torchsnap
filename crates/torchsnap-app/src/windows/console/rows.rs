@@ -20,6 +20,7 @@ use torchsnap_ui::focus_ring::RingGroup;
 use torchsnap_ui::icon::{Icon, IconTone};
 use torchsnap_ui::prelude::*;
 use torchsnap_ui::scroll::{ColumnInsets, ColumnLayout};
+use torchsnap_ui::text::label::{StepStyled, TextStep};
 use torchsnap_ui::theme::{self, Palette};
 
 use crate::tokens::AppColors;
@@ -382,7 +383,7 @@ fn gap_row(index: usize, missed: u64, cx: &App) -> AnyElement {
         .border_b_1()
         .border_color(palette.border_divider)
         .font_family(theme.fonts.mono)
-        .text_size(px(11.))
+        .text_step_size(TextStep::Caption, &torchsnap_ui::theme::metrics(cx))
         .text_color(palette.text_tertiary)
         .child(text)
         .into_any_element()
@@ -406,7 +407,7 @@ fn day_divider(seq: u64, day: &str, cx: &App) -> AnyElement {
         .border_color(palette.border_divider)
         .bg(app_colors.console_day_divider)
         .font_family(theme.fonts.mono)
-        .text_size(px(11.))
+        .text_step_size(TextStep::Caption, &torchsnap_ui::theme::metrics(cx))
         .text_color(palette.text_secondary)
         .child(text)
         .into_any_element()

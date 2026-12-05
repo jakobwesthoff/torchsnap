@@ -7,6 +7,7 @@
 //! lights stay where the platform puts them; the chrome draws the title
 //! strip and the area the window is dragged by.
 
+use crate::text::label::{StepStyled, TextStep};
 use gpui::{
     AnyElement, App, FontWeight, InteractiveElement, IntoElement, ParentElement, RenderOnce,
     SharedString, Styled, Window, WindowControlArea, div, px,
@@ -72,8 +73,7 @@ impl RenderOnce for WindowChrome {
                 .child(
                     div()
                         .debug_selector(|| "window-chrome-title".into())
-                        .text_size(px(13.))
-                        .line_height(px(16.))
+                        .text_step(TextStep::Control, &crate::theme::metrics(cx))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(palette.text_secondary)
                         .child(title),

@@ -5,6 +5,7 @@
 //! The `Sidebar` layout component with its groups and items: the
 //! navigation column of the settings window.
 
+use crate::text::label::{StepStyled, TextStep};
 use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder;
@@ -24,7 +25,7 @@ use crate::overlay::tooltip::Tooltip;
 use crate::roving::{self, Arrows};
 use crate::scroll::ScrollView;
 use crate::scroll::scrollbar::{THUMB_WIDTH_ENGAGED, TRACK_WIDTH};
-use crate::theme::{self, Palette};
+use crate::theme::{self, Metrics, Palette};
 use crate::traits::Selectable;
 
 /// A column of groups. `Sidebar::WIDTH` wide and as tall as its parent.
@@ -267,7 +268,7 @@ impl RenderOnce for Sidebar {
             group.place = Some((self.id.clone(), position));
             let titles = group
                 .title_text()
-                .map(|title| title_element(title, &palette));
+                .map(|title| title_element(title, &palette, &theme::metrics(cx)));
             let items = group.items.into_iter().map(|mut item| {
                 item.roving = Some(Roving {
                     index,
@@ -373,14 +374,13 @@ fn slot_margin(first: bool, gap: f32) -> f32 {
 }
 
 /// The heading of a group, as tall as `SidebarGroup::TITLE_HEIGHT`.
-fn title_element(title: Text, palette: &Palette) -> AnyElement {
+fn title_element(title: Text, palette: &Palette, metrics: &Metrics) -> AnyElement {
     div()
         .h(px(SidebarGroup::TITLE_HEIGHT))
         .px(px(10.))
         .flex()
         .items_center()
-        .text_size(px(11.))
-        .line_height(px(16.))
+        .text_step(TextStep::Caption, metrics)
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(palette.text_muted)
         .child(title)
@@ -458,8 +458,7 @@ impl RenderOnce for SidebarItem {
                 .h(px(Self::HEIGHT))
                 .px(px(8.))
                 .rounded(px(ITEM_RADIUS))
-                .text_size(px(14.))
-                .line_height(px(20.))
+                .text_step(TextStep::Sm, &crate::theme::metrics(cx))
                 .font_weight(label_weight)
                 .text_color(label_colour)
                 .when(self.selected, |item| item.bg(palette.sidebar_selection))

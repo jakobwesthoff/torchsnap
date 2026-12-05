@@ -6,6 +6,7 @@
 //! place every section and row by arithmetic before it lays any of them
 //! out.
 
+use crate::text::label::{StepStyled, TextStep};
 use gpui::{
     App, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement, RenderOnce,
     SharedString, Styled, Window, div, px,
@@ -59,8 +60,7 @@ impl RenderOnce for SectionHeader {
             .pl(px(14.))
             .pr(px(20.))
             .pb(px(4.))
-            .text_size(px(12.))
-            .line_height(px(16.))
+            .text_step(TextStep::Xs, &crate::theme::metrics(cx))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(palette.text_secondary)
             .truncate()

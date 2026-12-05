@@ -4,6 +4,7 @@
 
 //! The `SegmentedControl`: a row of mutually exclusive options.
 
+use crate::text::label::{StepStyled, TextStep};
 use std::rc::Rc;
 
 use gpui::{
@@ -164,8 +165,7 @@ impl RenderOnce for SegmentedControl {
                     .h(px(Self::SEGMENT_HEIGHT))
                     .px(px(10.))
                     .rounded(px(SEGMENT_RADIUS))
-                    .text_size(px(13.))
-                    .line_height(px(16.))
+                    .text_step(TextStep::Control, &crate::theme::metrics(cx))
                     .whitespace_nowrap();
                 let segment_accessible = segment_accessible(&option, is_selected, disabled);
                 let segment = segment.child(option.label);

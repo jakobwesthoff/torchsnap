@@ -5,6 +5,7 @@
 //! The `StatRow` layout component: a label on the left, a value in
 //! tabular figures on the right.
 
+use crate::text::label::{StepStyled, TextStep};
 use std::sync::Arc;
 
 use gpui::{
@@ -75,8 +76,7 @@ impl RenderOnce for StatRow {
             .px(px(Self::PADDING_X))
             .py(px(Self::PADDING_Y))
             .min_h(px(Self::HEIGHT))
-            .text_size(px(14.))
-            .line_height(px(20.))
+            .text_step(TextStep::Sm, &crate::theme::metrics(cx))
             .child(
                 div()
                     .debug_selector(|| "stat-row-label".into())

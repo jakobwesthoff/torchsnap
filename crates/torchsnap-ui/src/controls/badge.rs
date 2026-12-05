@@ -4,6 +4,7 @@
 
 //! The `Badge`: a small filled label, such as the source of a record.
 
+use crate::text::label::{StepStyled, TextStep};
 use gpui::{
     App, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement, RenderOnce,
     SharedString, Styled, Text, Window, div, px,
@@ -101,8 +102,7 @@ impl RenderOnce for Badge {
             .rounded(px(4.))
             .bg(tint)
             .text_color(text)
-            .text_size(px(11.))
-            .line_height(px(16.))
+            .text_step(TextStep::Caption, &crate::theme::metrics(cx))
             .font_weight(FontWeight::MEDIUM)
             .whitespace_nowrap();
         // A described badge is one node named by its text, so the text

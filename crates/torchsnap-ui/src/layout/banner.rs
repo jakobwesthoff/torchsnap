@@ -5,6 +5,7 @@
 //! The `Banner` layout component: a one-message bar for errors, notices
 //! and the restart prompt, with an optional action and a dismiss button.
 
+use crate::text::label::{StepStyled, TextStep};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -175,8 +176,7 @@ impl RenderOnce for Banner {
                 .flex()
                 .items_center()
                 .rounded(px(6.))
-                .text_size(px(12.))
-                .line_height(px(16.))
+                .text_step(TextStep::Xs, &crate::theme::metrics(cx))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(tint)
                 .hover(|style| style.bg(tint.opacity(0.12)))
@@ -242,8 +242,7 @@ impl RenderOnce for Banner {
                 BannerKind::Notice => palette.surface_inset,
                 _ => tint.opacity(0.1),
             })
-            .text_size(px(14.))
-            .line_height(px(20.))
+            .text_step(TextStep::Sm, &crate::theme::metrics(cx))
             .text_color(palette.text_primary)
             .child(message)
             .children(action)

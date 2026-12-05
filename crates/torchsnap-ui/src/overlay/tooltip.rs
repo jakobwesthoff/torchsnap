@@ -10,6 +10,7 @@
 //! window's overlay layer. What it cannot do is shrink a tooltip wider
 //! than the window, so the view caps its own width.
 
+use crate::text::label::{StepStyled, TextStep};
 use gpui::{
     AnyView, App, AppContext, Context, Div, ElementId, FocusHandle, InteractiveElement,
     IntoElement, ParentElement, Render, RenderOnce, SharedString, StatefulInteractiveElement,
@@ -120,8 +121,7 @@ fn bubble(text: &SharedString, window: &Window, cx: &App) -> Div {
         .rounded(px(6.))
         .bg(palette.text_primary)
         .text_color(palette.surface)
-        .text_size(px(12.))
-        .line_height(px(16.))
+        .text_step(TextStep::Xs, &crate::theme::metrics(cx))
         .child(text.clone())
 }
 

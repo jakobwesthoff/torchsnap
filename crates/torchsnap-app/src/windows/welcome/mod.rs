@@ -14,6 +14,7 @@
 
 use std::rc::Rc;
 use std::sync::Arc;
+use torchsnap_ui::text::label::{StepStyled, TextStep};
 
 use gpui::{
     Animation, AnimationExt as _, App, AppContext as _, Context, ElementId, Entity, FocusHandle,
@@ -33,7 +34,7 @@ use torchsnap_ui::icon::Icon;
 use torchsnap_ui::keys::caps_of_accelerator;
 use torchsnap_ui::layout::window_chrome::WindowChrome;
 use torchsnap_ui::prelude::*;
-use torchsnap_ui::theme::{self, Theme};
+use torchsnap_ui::theme::{self, Metrics, Theme};
 
 use self::model::{Page, WelcomeModel};
 use self::pages::{FADE, fade_step};
@@ -371,12 +372,19 @@ impl Welcome {
             .flex_col()
             .items_center()
             .child(preview::launcher_preview(self.mascot.clone(), cx))
-            .child(heading(Page::Welcome, Page::Welcome.heading()).mt(px(20.)))
+            .child(
+                heading(
+                    Page::Welcome,
+                    Page::Welcome.heading(),
+                    &torchsnap_ui::theme::metrics(cx),
+                )
+                .mt(px(20.)),
+            )
             .child(
                 div()
                     .mt(px(8.))
                     .max_w(px(448.))
-                    .text_size(px(14.))
+                    .text_step_size(TextStep::Sm, &torchsnap_ui::theme::metrics(cx))
                     .text_color(palette.text_secondary)
                     .child(prose("intro", pages::INTRO)),
             )
@@ -390,12 +398,16 @@ impl Welcome {
             .items_center()
             .w_full()
             .max_w(px(512.))
-            .child(heading(Page::Shortcut, Page::Shortcut.heading()))
+            .child(heading(
+                Page::Shortcut,
+                Page::Shortcut.heading(),
+                &torchsnap_ui::theme::metrics(cx),
+            ))
             .child(
                 div()
                     .mt(px(8.))
                     .mb(px(16.))
-                    .text_size(px(14.))
+                    .text_step_size(TextStep::Sm, &torchsnap_ui::theme::metrics(cx))
                     .text_color(palette.text_secondary)
                     .child(prose("shortcut-intro", pages::SHORTCUT_INTRO)),
             )
@@ -436,7 +448,11 @@ impl Welcome {
             .items_center()
             .w_full()
             .max_w(px(512.))
-            .child(heading(Page::Choices, Page::Choices.heading()))
+            .child(heading(
+                Page::Choices,
+                Page::Choices.heading(),
+                &torchsnap_ui::theme::metrics(cx),
+            ))
             .child(
                 div()
                     .mt(px(16.))
@@ -467,7 +483,7 @@ impl Welcome {
             .child(
                 div()
                     .mt(px(12.))
-                    .text_size(px(12.))
+                    .text_step_size(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
                     .text_color(palette.text_tertiary)
                     .child(prose("choices-note", pages::CHOICES_NOTE)),
             )
@@ -494,9 +510,13 @@ impl Welcome {
                     .child(image)
             }))
             .child(
-                heading(Page::Done, self.heading_text(Page::Done, cx))
-                    .track_focus(&self.heading_focus)
-                    .mt(px(8.)),
+                heading(
+                    Page::Done,
+                    self.heading_text(Page::Done, cx),
+                    &torchsnap_ui::theme::metrics(cx),
+                )
+                .track_focus(&self.heading_focus)
+                .mt(px(8.)),
             )
             .child(instruction)
             .child(
@@ -527,7 +547,7 @@ impl Welcome {
             .child(
                 div()
                     .mt(px(12.))
-                    .text_size(px(14.))
+                    .text_step_size(TextStep::Sm, &torchsnap_ui::theme::metrics(cx))
                     .text_color(palette.text_secondary)
                     .child(prose("done-before-keys", pages::DONE_BEFORE_KEYS)),
             )
@@ -540,7 +560,7 @@ impl Welcome {
             .child(
                 div()
                     .mt(px(16.))
-                    .text_size(px(14.))
+                    .text_step_size(TextStep::Sm, &torchsnap_ui::theme::metrics(cx))
                     .text_color(palette.text_secondary)
                     .child(prose("done-after-keys", pages::DONE_AFTER_KEYS)),
             )
@@ -559,7 +579,7 @@ impl Welcome {
                     .debug_selector(|| "welcome-done-problem".into())
                     .mt(px(12.))
                     .max_w(px(448.))
-                    .text_size(px(14.))
+                    .text_step_size(TextStep::Sm, &torchsnap_ui::theme::metrics(cx))
                     .text_color(theme::palette(cx).error),
             )
             .child(
@@ -579,9 +599,9 @@ impl Welcome {
 
 /// The page's heading. Only one page is in the tree at a time, so the
 /// page number alone keeps the id unique.
-fn heading(page: Page, text: &'static str) -> Stateful<gpui::Div> {
+fn heading(page: Page, text: &'static str, metrics: &Metrics) -> Stateful<gpui::Div> {
     a11y_text::heading(("welcome-heading", page.number()), 1, text)
-        .text_size(px(20.))
+        .text_step_size(TextStep::Title, metrics)
         .font_weight(FontWeight::SEMIBOLD)
 }
 
@@ -596,7 +616,7 @@ fn prose(part: &'static str, string: &'static str) -> gpui::Text {
 fn login_error_line(error: String, cx: &App) -> impl IntoElement {
     login_error_alert(error)
         .debug_selector(|| "welcome-login-error".into())
-        .text_size(px(12.))
+        .text_step_size(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
         .text_color(theme::palette(cx).error)
 }
 
@@ -630,14 +650,14 @@ fn choice(
                 .min_w_0()
                 .child(
                     div()
-                        .text_size(px(14.))
+                        .text_step_size(TextStep::Sm, &torchsnap_ui::theme::metrics(cx))
                         .text_color(palette.text_primary)
                         .child(label),
                 )
                 .child(
                     div()
                         .mt(px(2.))
-                        .text_size(px(12.))
+                        .text_step_size(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
                         .text_color(palette.text_tertiary)
                         .child(description),
                 ),

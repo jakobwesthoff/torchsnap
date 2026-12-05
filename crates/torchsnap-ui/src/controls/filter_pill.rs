@@ -5,6 +5,7 @@
 //! The `FilterPill`: a toggle that switches one filter on or off and can
 //! show how many items it matches.
 
+use crate::text::label::{StepStyled, TextStep};
 use std::rc::Rc;
 
 use gpui::{
@@ -146,8 +147,7 @@ impl RenderOnce for FilterPill {
             .px(px(10.))
             .rounded_full()
             .border_1()
-            .text_size(px(12.))
-            .line_height(px(16.))
+            .text_step(TextStep::Xs, &crate::theme::metrics(cx))
             .font_weight(FontWeight::MEDIUM)
             .whitespace_nowrap()
             .aria_toggled(Toggled::from(active));

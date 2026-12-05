@@ -7,6 +7,7 @@
 //! the right edge, and a 2 px left border that turns accent when the row
 //! is selected.
 
+use crate::text::label::{StepStyled, TextStep};
 use gpui::{
     AnyElement, App, ClickEvent, ElementId, FontWeight, HighlightStyle, MouseMoveEvent,
     SharedString, StyledText, Window, div, prelude::*, px,
@@ -227,8 +228,7 @@ impl RenderOnce for ListRow {
         let subtitle = self.subtitle.map(|subtitle| {
             let ranges = highlight_ranges(&subtitle, &self.subtitle_matches, highlight);
             let line = div()
-                .text_size(px(12.))
-                .line_height(px(16.))
+                .text_step(TextStep::Xs, &crate::theme::metrics(cx))
                 .text_color(palette.text_muted);
             // A single line ends in an ellipsis; a taller class wraps the
             // subtitle and cuts it after its lines.
@@ -269,8 +269,7 @@ impl RenderOnce for ListRow {
                     .flex_col()
                     .child(
                         div()
-                            .text_size(px(14.))
-                            .line_height(px(20.))
+                            .text_step(TextStep::Sm, &crate::theme::metrics(cx))
                             .text_color(if self.muted_title {
                                 palette.text_muted
                             } else {
@@ -288,8 +287,7 @@ impl RenderOnce for ListRow {
                         .flex()
                         .items_center()
                         .gap(px(8.))
-                        .text_size(px(12.))
-                        .line_height(px(16.))
+                        .text_step(TextStep::Xs, &crate::theme::metrics(cx))
                         .text_color(palette.text_muted)
                         .children(self.accessories),
                 )
