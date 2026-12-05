@@ -437,7 +437,7 @@ answers them in its own `Gadget::stats` and `Gadget::settings_action`. See
 
 The interface gate (`crates/torchsnap-gadget-runtime/src/interface_gate.rs`) judges every import of a
 component by package and interface before the instance is built (ADR
-0117). It skips `wasi:` imports, lets the host's `logging`, `platform`,
+0100). It skips `wasi:` imports, lets the host's `logging`, `platform`,
 `assets`, `requests`, `settings`, `frecency` and `props` and the gadget
 package's `tree`, `ui-types`, `catalog` and `ui-host` through, requires the
 capability of the same name for `clipboard`, `command`, `filesystem`,

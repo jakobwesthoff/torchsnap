@@ -141,7 +141,7 @@ install review, may send one.
   the owner, key and serial of the view the host holds; a withdrawn or
   replaced view runs nothing.
 - The launcher draws the view as the first tab stop. The frame is 56 to
-  140 points high (`INLINE_MIN_HEIGHT`, `INLINE_MAX_HEIGHT`), as its
+  140 points high (`CARD_MIN_HEIGHT`, `CARD_MAX_HEIGHT`), as its
   content needs; what does not fit is clipped at the bottom. The rows of a
   page give room to the frame's measured height, and to 140 points until
   the frame has been laid out once, so the card never grows beyond the

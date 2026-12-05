@@ -116,7 +116,9 @@ is display only: an actionable, a tabgroup, an overlay, a virtual list, a
 virtual grid or a scrolling `div` in it refuses the view, and so does a
 broken rule of the key, the title, the score or the actions. The host
 converts a valid view into an `InlineOffer` with the gadget id, key,
-title, score, actions and the content (`crates/torchsnap-gadget-runtime/src/ui_tree.rs`).
+title, score, actions and the content, and the picture icons, parsed
+markdown and package images the content shows
+(`crates/torchsnap-gadget-runtime/src/ui_tree.rs`).
 The launcher draws the content in the kit's `card`, 56 to 140 points
 high, which cuts the end of content that does not fit.
 
@@ -154,9 +156,9 @@ up to the gadget. The Rust SDK encodes the gadget's `Msg` type as
 JSON.
 
 `label` is what the launcher shows. The `primary` and `secondary`
-slots require one, and the launcher falls back to the entry's title
-when it is missing there. For the other slots, a missing label shows
-the slot's default label.
+slots have no default label, so without one the launcher shows the
+entry's title. For the other slots, a missing label shows the slot's
+default label.
 
 The slot alone decides how the user runs an action, and an empty slot
 has no key and no footer hint. The same command may fill several slots.
@@ -294,10 +296,11 @@ one call are one warn record, with the counts per extension kind
 
 `GadgetHost::execute` holds the effects of a result action against the
 result entry point (`apply_effects` in `crates/torchsnap-gadget-host/src/lib.rs`). It keeps
-`dismiss`, `open-view` and `show-message` for the launcher, runs
-`open-settings` itself and replaces it with `dismiss`, records a
+`dismiss`, `open-view` and the first `show-message` for the launcher,
+runs `open-settings` itself and replaces it with `dismiss`, records a
 `report-problem`, removes it on `clear-problem` and asks for a rerun on
-`rerun-query`. An action of an inline view takes the same path
+`rerun-query`. The message goes when the launcher closes or opens a
+view in the same answer. An action of an inline view takes the same path
 (`execute_inline`). A shortcut honours `open-settings` and `open-view`,
 `rerun-query`, `report-problem` and `clear-problem`. Every other effect
 is dropped with one `gadget.effect` warn record per kind. The launcher
@@ -356,8 +359,8 @@ record gadget-update {
 Tasks of the gadget itself are announced by `wake-gadget`, which also
 says that gadget-scope tasks are still ready after the SDK's round bound.
 
-`stats` answers a settings page `stats` item. The request holds the
-item's `id` and `props`, and the answer is a display-only tree of
+`stats` answers a settings page `stats` item. The request holds
+`item`, the item's `id`, and `props`, and the answer is a display-only tree of
 primitives. The SDK's `StatsReply` writes its rows as the kit's `facts`
 laid out in rows, one fact a row.
 
@@ -385,8 +388,8 @@ extension kinds are dropped with a warn record (`crates/torchsnap-gadget-runtime
 `extension { kind, args: list<prop> }` carries a kind that a typed case
 does not cover, and several records end in `props: list<prop>` so they
 can grow (ADR 0100). A `prop` is a `name` and a `value` of the `tree`
-interface (`text`, `int`, `float`, `flag`, `nodes`, `texts`, `ints`,
-`floats`, `data`). The records of the host package end in `props` too,
+interface (`text`, `int`, `float`, `flag`, `texts`, `ints`, `floats`,
+`data`). The records of the host package end in `props` too,
 with the host package's own `prop` (`text`, `int`, `float`, `flag`,
 `texts`, `data`), since a package may not use another package's types:
 `http-request`, `http-response`, `command-options`, `command-result`,
@@ -403,7 +406,7 @@ for a failure no other case names.
 ## Views (`ui` export)
 
 The `ui` export of `torchsnap-gadget.wit` carries a gadget's views (ADR
-0124). `ui-host.notify` is its import.
+0105). `ui-host.notify` is its import.
 
 ```wit
 describe: func() -> list<view-info>;
@@ -458,19 +461,28 @@ sets after a `to_gadget` so the host calls `gadget-events.update` next. In a vie
 
 A view's `render` is a tree of primitives. The host reads it with
 `Primitive::from_wire(&tree, Root::View, &Caps::HOST)` (`FromWire` of
-`torchsnap-gadget-ui-host`): the strict decode, then one walk that
-refuses the whole tree with the node's path and the reason, and repairs
-nothing. The walk refuses a tree that nests deeper or holds more nodes,
-children, items, sections or images than the caps allow (2 000 nodes,
-256 images); a key that is blank, over 128 bytes, holds control
-characters or is used by an earlier sibling; a value outside its bounds;
-an action whose command is over 4 KiB or whose label is blank or not one
-line; an image key that could not name an image; two tabgroups,
-scrolling `div`s, lists or grids under the same key path; a tabgroup or
-an actionable inside one of its own kind, a tabgroup without an
-actionable or whose `initial` names none of its members, a spin around anything but an icon, a second
-overlay and a second `div` marked `scroll_from_field`. The placeholder of
-a list or grid is display only, as an inline view's content is.
+`torchsnap-gadget-ui-host`, `primitive_check.rs`): the strict decode,
+then the check's walk, then the kit's stop walk
+(`torchsnap_ui_kit::stops`). Each refuses the whole tree with the node's
+path and the reason, and nothing is repaired. The check's walk refuses a
+tree that nests deeper or holds more nodes, children, items, sections or
+images than the caps allow (2 000 nodes, 256 images); more than 512 KiB
+in all its strings together (`Caps::tree_text_bytes`); a list or grid
+higher than 2^24 points; a key that is blank, over 128 bytes, holds
+control characters or is used by an earlier sibling; a value outside its
+bounds (each primitive's `check`); an action whose command is over 4 KiB
+or whose label is blank or not one line; an image key that could not
+name an image; and a spin around anything but an icon. The stop walk
+refuses the first placement it does not take, such as a list inside a
+tabgroup, an overlay inside a row, an actionable below the root of a
+row, a tabgroup or an actionable inside one of its own kind, a tabgroup
+without an actionable, a second overlay, a second `div` marked
+`scroll_from_field` or a `div` with a `pressed` look outside every
+actionable. It also refuses a tabgroup whose `initial` names none of its
+members, and two tabgroups, scrolling `div`s, lists or grids under the
+same key path.
+The placeholder of a list or grid is display only, as an inline view's
+content is.
 
 From a checked tree the host builds a `ViewTree`
 (`ViewTree::from_checked` in `crates/torchsnap-host-api/src/views/tree.rs`):
@@ -663,8 +675,8 @@ and `clear-problem`, and drops the rest (`judge_settings_action` in
 
 ## Conversions
 
-- Highlight positions: the vocabulary says UTF-16 code unit offsets
-  (`title_highlights`, `subtitle_highlights`). The Rust host wraps them in a
+- Highlight positions: an item's `title_highlights` and
+  `subtitle_highlights` are UTF-16 code unit offsets. The Rust host wraps them in a
   `Utf16Positions` newtype. The launcher keeps the offsets to the end:
   its result rows are the kit's list entry, which takes UTF-16 offsets.
 - Type sync: the host Rust structs of rows, entries and inline views

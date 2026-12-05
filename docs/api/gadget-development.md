@@ -18,8 +18,8 @@ The gadget API is at version 0.12: both packages, the SDK crate
 `0.12.0` (ADR 0056), and a manifest declares `api = "0.12"`. Until the
 packages reach 1.0.0, every change to a package's WIT takes its next
 minor, and a gadget built against the previous minor no longer loads:
-rebuild it against the current SDK with `cargo torchsnap build` (ADR 0100,
-ADR 0100). The contract check that guards every change of the
+rebuild it against the current SDK with `cargo torchsnap build` (ADR 0100).
+The contract check that guards every change of the
 API is described in
 [the architecture overview](../Gadget-Architecture/01-overview.md#api-compatibility).
 
@@ -2046,10 +2046,10 @@ being dragged, is written once with its last value. The write also starts
 when a window closes, and a quit writes what is still waiting before the
 app exits. `GadgetEvent::SettingChanged` reaches the gadget after the write.
 
-Besides the settings page, the only gadget UI the host draws is the
-[inline view](#inline-view). The `[frontend]`, `[frontend.views]`,
-`[frontend.inline-views]` and `[frontend.settings]` tables still parse
-and are ignored; delete them.
+Besides the settings page, a gadget shows its UI as an
+[inline view](#inline-view) and as [views](#views), trees of primitives
+the host draws. The `[frontend]` tables have no effect (see
+[`[frontend]`](#frontend-ignored)); delete them.
 
 ---
 

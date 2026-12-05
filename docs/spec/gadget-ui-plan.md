@@ -182,7 +182,7 @@ Done in `8640c595`.
    the copy, and before 1.0 a new minor is a hard cut that needs no
    entries in `accepted-breaks.toml` (ADR 119), which holds none.
 3. The docs: `docs/Gadget-Architecture/`, `docs/api/gadget-development.md`
-   and the gadget pages of `../torchsnap-docs`. Open.
+   and the gadget pages of `../torchsnap-docs`. Done on 2026-11-29.
 4. Count the code again with the script of step 1.1 and report the
    difference per place. Done on 2026-11-29 at `9aa61435`: 18 193 lines
    (14 215 without comments) against 19 417 (15 977); the table per place

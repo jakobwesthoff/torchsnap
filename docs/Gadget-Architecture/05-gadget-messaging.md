@@ -49,7 +49,7 @@ tree of primitives. A tree the host refuses is the error of the item.
 `message` is `None` when the action worked, the failure text otherwise;
 the page shows it as a red error under the item until the action runs
 again (ADR 0101). `notice` is what an action that worked found or did,
-which the page shows under the item for a few seconds; a `message` beside
+which the page shows under the item for a few seconds (ADR 0118); a `message` beside
 it wins (`outcome_of_settings_action` in
 `crates/torchsnap-app/src/windows/settings/sources/gadget.rs`). Only
 native gadgets set `notice`, such as the App Launcher's "Found 214

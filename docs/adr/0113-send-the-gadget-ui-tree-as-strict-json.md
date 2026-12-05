@@ -93,10 +93,10 @@ layout primitives (ADR 78) is not repaired: every rule refuses it.
    node among the children the walk cuts from a container (past 256) has no
    path and is not named.
 
-**One command mapping.** `map_commands` maps the commands of a tree of the
-gadget's message type to the strings the wire carries. `encode_with` is
-`map_commands` followed by `serde_json::to_vec`. A message that does not
-encode fails the tree and names its slot.
+**One command mapping.** `Primitive::try_map_commands` maps the commands of a
+tree of the gadget's message type to the strings the wire carries.
+`encode_tree` is `try_map_commands` followed by `serde_json::to_string`. A
+message that does not encode fails the tree.
 
 **The version-skew layer is gone.** `requires-ui`, `fallback`, `required`,
 class and `since` no longer exist, nor `HOST_LEVEL` and the refusals that went

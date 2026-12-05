@@ -33,8 +33,8 @@ primitives, gadget API 0.12), phase 3 (the host's own UI, the clipboard
 and the bundled gadgets) and step 4.1 (the API 0.11 node kinds removed).
 Dropped: step 4.2, the reset of the released copy, as the release
 commit's `just api-snapshot` refreshes it and a new minor before 1.0 needs
-no accepted breaks (ADR 119). Step 4.4, the count of the code, is below (2026-11-29). Open: step 4.3,
-the gadget docs.
+no accepted breaks (ADR 119). Step 4.4, the count of the code, is below (2026-11-29). Step 4.3,
+the gadget docs, was done on 2026-11-29.
 
 ## Code size
 

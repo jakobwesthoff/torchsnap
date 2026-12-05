@@ -26,8 +26,8 @@ are `SearchResults { source, entries, matchedPrefix }`,
 turns a `SearchResults` message into `SearchMessage::Results { source,
 entries }` of the launcher port, names the catalog source `"catalog"`
 and does not forward the matched prefix. `Inline` becomes the port's
-`SearchMessage::Inline` (`convert_inline` turns the content's UTF-16
-highlight offsets into char indices), `Note` the port's `Note`,
+`SearchMessage::Inline` (`convert_inline` copies the offer into the
+launcher's own `InlineView`), `Note` the port's `Note`,
 `Refreshed` `SearchMessage::Refreshed { source, entries }` and `Done`
 `SearchMessage::Done`.
 
@@ -223,7 +223,7 @@ which waits only while a call of the gadget still runs.
 
 ## Rerun (ADR 0101)
 
-`gadget_host/search_refresh.rs` holds `RefreshHub`, which remembers the search on
+`crates/torchsnap-gadget-host/src/search_refresh.rs` holds `RefreshHub`, which remembers the search on
 screen. A gadget that answers a call with `rerun-query` asks the hub
 (`refresh.ask`) to run its query again with the arguments of its last
 keystroke batch. A gadget reruns at most once per 250 ms
@@ -295,7 +295,7 @@ Recording happens on the *execute* side: `GadgetHost::execute` records
 the use (`resolve_and_record_use`) *before* dispatching to the
 gadget, so user intent is captured even when the action errors.
 
-The WIT `frecency` interface (`gadget-sdk/wit/deps/host/host.wit`)
+The WIT `frecency` interface (`gadgets/gadget-sdk/wit/deps/host/host.wit`)
 is purely read-side: `top-items(view, limit)` lets a gadget read the top
 items of its result list (`none`) or of one of its views (`some(name)`)
 to drive UI like the emoji picker's empty-query browse mode. It is not
@@ -328,7 +328,7 @@ JSON, drops and logs an entry whose command does not encode, and
 decodes the command string again before `Search::execute`.
 
 WASM gadgets implement the WIT `query` and `gadget-events` interfaces
-(`gadget-sdk/wit/torchsnap-gadget.wit`) and reach the host through
+(`gadgets/gadget-sdk/wit/torchsnap-gadget.wit`) and reach the host through
 `WasmGadgetBridge` (`crates/torchsnap-gadget-runtime/src/bridge.rs`), which implements `Gadget` and
 `ErasedSearch` directly and passes command strings through unchanged.
 The bridge's `search_prefixes()` returns the prefixes the gadget
@@ -349,7 +349,7 @@ WIT differences worth noting:
 - An item carries `title_highlights` and `subtitle_highlights` as
   UTF-16 offsets, which match the host's `Utf16Positions`.
 - An item and an inline view carry their actions in an `actions` object,
-  one `{command, label}` object per slot. Each command string round-trips
+  one `{command, label, destructive}` object per slot. Each command string round-trips
   unchanged to the gadget's `action` event.
 
 ## Sample gadget shapes

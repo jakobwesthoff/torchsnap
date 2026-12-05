@@ -124,7 +124,8 @@ whichever caller drains handles both kinds (ADR 0067).
 **`enabled.<gadget-id>` → `SlotChange::Enabled`**
 
 The dispatcher is reused as a serialization point even for the
-enable/disable toggle. The handler calls X`crates/torchsnap-host-api/src/gadget_status.rs`, which flips
+enable/disable toggle. The handler calls `apply_enabled_setting`
+(`crates/torchsnap-gadget-host/src/lifecycle.rs`), which flips
 `GadgetSlot::enabled: AtomicBool` and, on a real transition, calls
 `gadget.enable()` or `gadget.disable()`. A failed `enable()` clears the
 flag again and keeps the error for Settings; turning the gadget off
@@ -339,7 +340,7 @@ for non-gadget subsystems that observe global settings:
 - `control`: watches the `controlChannel.*` keys to start/stop
   the Unix socket server.
 - `WebsiteMetadataService`: watches cache / network settings.
-- The dev console collector (`settings/console_start.rs`): watches its enable
+- The dev console collector (`crates/torchsnap-settings/src/console_start.rs`): watches its enable
   setting.
 
 ## Shortcut registration
