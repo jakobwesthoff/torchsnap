@@ -9,8 +9,8 @@
 use crate::ValidateView as _;
 use crate::model::{DiagnosticKind, RefusalKind, ValidAccessory, ValidKind};
 use crate::test_support::{json, refusal_of_view, valid_view, view_json};
-use torchsnap_gadget_ui::Icon;
 use torchsnap_gadget_ui::ui::{self, Accessory};
+use torchsnap_ui_kit::Icon;
 
 type Msg = &'static str;
 

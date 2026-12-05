@@ -618,6 +618,7 @@ const CORE_FAMILY_LAYERS: &[(&str, &[&str])] = &[
             "torchsnap-markdown",
             "torchsnap-settings",
             "torchsnap-storage",
+            "torchsnap-ui-kit",
         ],
     ),
     (
@@ -672,6 +673,7 @@ const CORE_FAMILY_LAYERS: &[(&str, &[&str])] = &[
             "torchsnap-network",
             "torchsnap-settings",
             "torchsnap-storage",
+            "torchsnap-ui-kit",
         ],
     ),
     (
@@ -686,6 +688,7 @@ const CORE_FAMILY_LAYERS: &[(&str, &[&str])] = &[
             "torchsnap-images",
             "torchsnap-settings",
             "torchsnap-storage",
+            "torchsnap-ui-kit",
         ],
     ),
     (

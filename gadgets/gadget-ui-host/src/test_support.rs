@@ -7,8 +7,10 @@
 //! case is a tree no builder makes. Messages are `&str`, written as they
 //! are.
 
-use torchsnap_gadget_ui::model::{Icon, Node, ScoredInline, TreeJson, encode_results};
+use torchsnap_gadget_ui::model::{Node, ScoredInline, TreeJson, encode_results};
+
 use torchsnap_gadget_ui::{Never, Scored};
+use torchsnap_ui_kit::Icon;
 
 use crate::model::{
     Caps, Checked, Refusal, ValidInline, ValidNode, ValidResults, ValidView, validate_content,

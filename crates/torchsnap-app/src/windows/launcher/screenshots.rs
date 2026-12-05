@@ -461,7 +461,7 @@ fn calculator_tree(error: Option<&str>) -> torchsnap_gadget_ui::ui::Node<String>
                     |(expression, value)| {
                         ui::item(*expression, *expression)
                             .subtitle(*value)
-                            .icon(torchsnap_gadget_ui::Icon::HeroIcon("clock".into()))
+                            .icon(torchsnap_ui_kit::Icon::HeroIcon("clock".into()))
                             .primary("Copy", format!("copy {value}"))
                     },
                 )
@@ -499,12 +499,12 @@ fn scene_tree(scene: ViewScene) -> Arc<crate::ports::launcher::ViewTree> {
             let row = |(title, tag): &(&str, &str)| {
                 let row = ui::item(*title, *title)
                     .subtitle("Edited 2 hours ago")
-                    .icon(torchsnap_gadget_ui::Icon::HeroIcon("document-text".into()))
+                    .icon(torchsnap_ui_kit::Icon::HeroIcon("document-text".into()))
                     .accessory(ui::Accessory::badge(*tag, ui::Tone::Accent))
                     .primary("Open", format!("open {title}"));
                 if deletes {
                     row.delete(
-                        torchsnap_gadget_ui::Action::new(format!("delete {title}")).destructive(),
+                        torchsnap_ui_kit::Action::new(format!("delete {title}")).destructive(),
                     )
                 } else {
                     row
@@ -567,7 +567,7 @@ fn scene_tree(scene: ViewScene) -> Arc<crate::ports::launcher::ViewTree> {
                     |(glyph, name)| {
                         ui::item(*glyph, format!(":{}:", name.replace(' ', "_")))
                             .subtitle(*name)
-                            .icon(torchsnap_gadget_ui::Icon::Emoji((*glyph).to_owned()))
+                            .icon(torchsnap_ui_kit::Icon::Emoji((*glyph).to_owned()))
                             .primary("Copy to Clipboard", format!("copy {glyph}"))
                     },
                 )
@@ -596,7 +596,7 @@ fn scene_tree(scene: ViewScene) -> Arc<crate::ports::launcher::ViewTree> {
                     |(title, body)| {
                         ui::item(*title, *title)
                             .subtitle(*body)
-                            .icon(torchsnap_gadget_ui::Icon::HeroIcon("document-text".into()))
+                            .icon(torchsnap_ui_kit::Icon::HeroIcon("document-text".into()))
                             .primary("Open", format!("open {title}"))
                     },
                 )
@@ -613,7 +613,7 @@ fn scene_tree(scene: ViewScene) -> Arc<crate::ports::launcher::ViewTree> {
                 .empty(
                     ui::empty("No notes yet")
                         .description("Notes you write show here.")
-                        .icon(torchsnap_gadget_ui::Icon::HeroIcon("document-text".into())),
+                        .icon(torchsnap_ui_kit::Icon::HeroIcon("document-text".into())),
                 )
                 .into()
         }
@@ -627,8 +627,8 @@ fn scene_tree(scene: ViewScene) -> Arc<crate::ports::launcher::ViewTree> {
         node.validate_view_resolving(
             |message| Ok(message.clone()),
             &mut Icons::new(|icon| match icon {
-                torchsnap_gadget_ui::Icon::HeroIcon(name) => Some(EntryIcon::HeroIcon(name)),
-                torchsnap_gadget_ui::Icon::Emoji(glyph) => Some(EntryIcon::Emoji(glyph)),
+                torchsnap_ui_kit::Icon::HeroIcon(name) => Some(EntryIcon::HeroIcon(name)),
+                torchsnap_ui_kit::Icon::Emoji(glyph) => Some(EntryIcon::Emoji(glyph)),
                 _ => None,
             }),
         )
@@ -703,7 +703,7 @@ fn split_tree(scene: ViewScene) -> torchsnap_gadget_ui::ui::Node<String> {
             |(title, subtitle)| {
                 ui::item(*title, *title)
                     .subtitle(*subtitle)
-                    .icon(torchsnap_gadget_ui::Icon::HeroIcon("document-text".into()))
+                    .icon(torchsnap_ui_kit::Icon::HeroIcon("document-text".into()))
                     .primary("Copy", format!("copy {title}"))
             },
         ),

@@ -8,7 +8,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use torchsnap_gadget_ui::{Action, Cmd, Effect, QueryResponse, ui};
+use torchsnap_gadget_ui::{Cmd, Effect, QueryResponse, ui};
+use torchsnap_ui_kit::Action;
 
 use super::*;
 use crate::exports::torchsnap::gadget::gadget_events as wit_events;

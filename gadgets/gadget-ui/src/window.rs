@@ -14,7 +14,7 @@
 use std::cell::RefCell;
 
 use crate::node::{Kind, Node};
-use crate::ui::Key;
+use torchsnap_ui_kit::Key;
 
 /// The most items a list sends whole: one of at most this many items
 /// whose nodes stay under [`WHOLE_NODES`] crosses as it is.

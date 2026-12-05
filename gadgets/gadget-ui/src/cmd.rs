@@ -7,7 +7,7 @@ use std::future::Future;
 use std::pin::Pin;
 
 use crate::Prop;
-use crate::ui::Key;
+use torchsnap_ui_kit::Key;
 
 /// A type with no values. `Cmd<Never>` is a command whose tasks deliver no
 /// message, which is all an entry point without a message loop can run.

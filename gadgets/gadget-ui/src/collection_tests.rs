@@ -7,9 +7,10 @@
 
 use serde_json::{Value, json};
 
+use crate::EncodeError;
 use crate::model;
 use crate::ui::{self, Accessory, Tone};
-use crate::{Action, EncodeError, Icon, Slot};
+use torchsnap_ui_kit::{Action, Icon, Slot};
 
 /// A view's messages in these tests: the text they encode to.
 type Msg = &'static str;

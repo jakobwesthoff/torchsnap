@@ -21,11 +21,11 @@ use std::time::{Duration, Instant};
 
 use torchsnap_gadget_ui::ui::{FactValue, TimeStyle};
 use torchsnap_gadget_ui::wire::TreeJson;
-use torchsnap_gadget_ui::{Actions, Icon};
 use torchsnap_gadget_ui_host::model::{
     Caps, Checked, Diagnostic, validate_inline_with, validate_results_with, validate_stats,
     validate_view_with,
 };
+use torchsnap_ui_kit::{Actions, Icon};
 
 use super::bindings::resolve_entry_icon;
 use torchsnap_base::unicode::Utf16Positions;
@@ -142,7 +142,7 @@ fn char_index_highlights(text: &str, utf16_offsets: Vec<u32>) -> Vec<u32> {
 }
 
 pub(crate) fn entry_actions(actions: Actions<String>) -> EntryActions {
-    let convert = |action: Option<torchsnap_gadget_ui::Action<String>>| {
+    let convert = |action: Option<torchsnap_ui_kit::Action<String>>| {
         action.map(|action| Action {
             label: action.label,
             command: action.command,

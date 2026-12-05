@@ -8,8 +8,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::node::Content;
-use crate::ui::Key;
-use crate::{Action, Actions};
+use torchsnap_ui_kit::Key;
+use torchsnap_ui_kit::{Action, Actions};
 
 /// An inline view: a title, content to draw and the actions the user
 /// can run on it. The fields are private so it can grow without a
@@ -149,9 +149,9 @@ pub struct ScoredInline<M> {
 
 /// Ready-made content for the common answers.
 pub mod content {
-    use crate::Icon;
     use crate::build::{hstack, icon, text, vstack};
     use crate::node::{Align, Content, Gap};
+    use torchsnap_ui_kit::Icon;
 
     /// A value in display size with a muted caption below it, such as
     /// `4` over `2+2`.

@@ -17,8 +17,7 @@ It holds:
 - the `Ui` trait, one method per primitive, and its SDK backend `WireUi`,
   whose nodes are wire nodes;
 - the actions of a row or an entry (`Action`, `Actions`, `Slot`), `Icon`
-  and `Key`, which `torchsnap-gadget-ui` re-exports under the paths
-  gadgets already use.
+  and `Key`, which the model crate, the host and the SDK import from here.
 
 [The gadget UI specification](../../docs/spec/gadget-ui.md) describes
 the layout, the look and the wire format, and the GPUI backend in

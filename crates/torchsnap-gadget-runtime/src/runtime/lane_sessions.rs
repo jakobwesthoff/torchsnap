@@ -20,10 +20,10 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use torchsnap_gadget_ui::Effect;
-use torchsnap_gadget_ui::Slot as ActionSlot;
 use torchsnap_gadget_ui::limits::LIVE_IMAGE_BYTES;
 use torchsnap_gadget_ui::link::ValidLink;
 use torchsnap_gadget_ui_host::model::ValidView;
+use torchsnap_ui_kit::Slot as ActionSlot;
 
 use crate::gadget_notes::{GadgetNotes, NOTE_WINDOW};
 use torchsnap_host_api::commands::types::EntryIcon;
@@ -85,7 +85,7 @@ impl ActionTable {
     fn of(view: &ValidView<EntryIcon>) -> Self {
         let mut actions: HashMap<String, Vec<(ActionSlot, TableAction)>> = HashMap::new();
         let mut add =
-            |path: &str, item_key: Option<&str>, stop: &torchsnap_gadget_ui::Actions<String>| {
+            |path: &str, item_key: Option<&str>, stop: &torchsnap_ui_kit::Actions<String>| {
                 for (slot, action) in stop.iter() {
                     actions.entry(path.to_owned()).or_default().push((
                         slot,

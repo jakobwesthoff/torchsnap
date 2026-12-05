@@ -5,12 +5,12 @@
 //! The builders of the display tree: one function per node kind, each
 //! returning a builder that turns into a [`Node`].
 
-use crate::Icon;
 use crate::node::{
     Align, Axis, BadgeNode, DividerNode, FactValue, FactsNode, Gap, GroupNode, IconNode, IconSize,
     Kind, Node, ProgressNode, SpacerNode, StackNode, TextNode, TextStyle, TimeNode, TimeStyle,
     Tone,
 };
+use torchsnap_ui_kit::Icon;
 
 // `key`, `when` and `when_some` are the same on every builder. `when`
 // keeps a builder chain linear when a modifier depends on data.

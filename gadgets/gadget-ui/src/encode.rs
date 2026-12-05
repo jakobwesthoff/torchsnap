@@ -14,11 +14,12 @@ use std::fmt;
 
 use serde::Serialize;
 
+use crate::Never;
 use crate::inline::{Inline, ScoredInline};
 use crate::item::{Item, ResultItem, Results, Scored};
 use crate::node::Node;
 use crate::wire::TreeJson;
-use crate::{Never, Slot};
+use torchsnap_ui_kit::Slot;
 
 /// A message of an inline's action that could not be turned into the
 /// command string the host stores.
@@ -47,9 +48,9 @@ pub(crate) type Convert<'a, M, D> = dyn FnMut(&M) -> Result<D, String> + 'a;
 /// `actions` with every command turned into another by `convert`. A
 /// command that does not convert fails the set and names its slot.
 pub(crate) fn map_actions<M, D>(
-    actions: &crate::Actions<M>,
+    actions: &torchsnap_ui_kit::Actions<M>,
     convert: &mut Convert<'_, M, D>,
-) -> Result<crate::Actions<D>, EncodeError> {
+) -> Result<torchsnap_ui_kit::Actions<D>, EncodeError> {
     actions
         .try_map(convert)
         .map_err(|(slot, reason)| EncodeError { slot, reason })

@@ -7,7 +7,8 @@
 //! its types, which the SDK's test harness re-exports.
 
 use torchsnap_gadget_ui::ui::Node;
-use torchsnap_gadget_ui::{Icon, Never, ScoredInline};
+use torchsnap_gadget_ui::{Never, ScoredInline};
+use torchsnap_ui_kit::Icon;
 
 use crate::valid::{ValidInline, ValidNode};
 use crate::valid_view::ValidView;

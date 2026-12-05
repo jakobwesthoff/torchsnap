@@ -153,7 +153,7 @@ pub enum Event<M> {
     /// item or of the inline. Also the first after open, and one the host
     /// moved because a new tree removed the selected key. `None` when
     /// nothing is selected.
-    Selected { stop: Option<ui::Key> },
+    Selected { stop: Option<torchsnap_ui_kit::Key> },
     /// A subscribed setting changed.
     SettingChanged {
         key: String,

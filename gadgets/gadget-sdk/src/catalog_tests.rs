@@ -10,8 +10,9 @@ use std::cell::Cell;
 
 use serde::{Deserialize, Serialize, Serializer};
 use torchsnap_gadget_ui::wire::TreeJson;
-use torchsnap_gadget_ui::{Cmd, Icon, ui};
+use torchsnap_gadget_ui::{Cmd, ui};
 use torchsnap_gadget_ui_host::model::DiagnosticKind;
+use torchsnap_ui_kit::Icon;
 
 use crate::exports::torchsnap::gadget::gadget_events::GadgetEvent as Wit;
 use crate::testing::{self, Fakes};

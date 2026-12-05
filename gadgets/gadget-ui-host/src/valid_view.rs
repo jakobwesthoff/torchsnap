@@ -10,10 +10,10 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 
 use crate::valid::{ValidInline, ValidItem, ValidNode};
-use torchsnap_gadget_ui::Action;
 use torchsnap_gadget_ui::filter::{Fields, Filtered, MatchFields, filter_items};
 use torchsnap_gadget_ui::geometry::CollectionLayout;
 use torchsnap_gadget_ui::model::Share;
+use torchsnap_ui_kit::Action;
 
 /// A view that passed the validator. Only this crate builds one, so the
 /// inline stands before the collection, there is at most one of each and
@@ -24,7 +24,7 @@ use torchsnap_gadget_ui::model::Share;
 /// // valid lists into one view.
 /// use torchsnap_gadget_ui_host::model;
 /// use torchsnap_gadget_ui::ui;
-/// let _forged = model::ValidView::<torchsnap_gadget_ui::Icon> {
+/// let _forged = model::ValidView::<torchsnap_ui_kit::Icon> {
 ///     header: Vec::new(),
 ///     inline: None,
 ///     between: Vec::new(),

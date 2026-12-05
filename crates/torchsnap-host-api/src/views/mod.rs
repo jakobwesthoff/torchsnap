@@ -16,8 +16,10 @@
 
 use std::sync::Arc;
 
-use torchsnap_gadget_ui::{Effect, Slot, Standing};
+use torchsnap_gadget_ui::{Effect, Standing};
+
 use torchsnap_gadget_ui_host::model::ValidView;
+use torchsnap_ui_kit::Slot;
 
 use crate::commands::types::EntryIcon;
 use crate::user_stamp::UserStamp;

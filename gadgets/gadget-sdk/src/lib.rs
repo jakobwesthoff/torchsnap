@@ -134,9 +134,10 @@ pub use torchsnap::gadget::tree as wit_tree;
 #[doc(hidden)]
 pub use torchsnap::gadget::ui_types as wit_ui_types;
 pub use torchsnap_gadget_ui::{
-    Action, Actions, Cmd, Effect, Event, Icon, Never, OpenRequest, QueryResponse, Scored, Slot,
-    Sub, View, ViewInfo, ViewRequest, limits, model, ui,
+    Cmd, Effect, Event, Never, OpenRequest, QueryResponse, Scored, Sub, View, ViewInfo,
+    ViewRequest, limits, model, ui,
 };
+pub use torchsnap_ui_kit::{Action, Actions, Icon, Slot};
 pub use views::{GadgetViews, ThenReply, ViewExt, notify, to_gadget};
 
 // =========================================================

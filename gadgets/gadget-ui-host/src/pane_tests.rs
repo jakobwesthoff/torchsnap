@@ -13,9 +13,9 @@ use crate::test_support::{
 };
 use crate::{ValidateContent as _, ValidateView as _};
 use std::sync::Arc;
-use torchsnap_gadget_ui::Icon;
 use torchsnap_gadget_ui::ui::{self, Alt, ImageFit, ImageRef, Share};
 use torchsnap_gadget_ui::wire::TreeJson;
+use torchsnap_ui_kit::Icon;
 
 type Msg = &'static str;
 

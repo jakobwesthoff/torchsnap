@@ -942,10 +942,10 @@ fn the_emoji_picker_view_lists_the_recent_emoji_in_frecency_order() {
 /// the session runs it as the launcher asks for it.
 #[test]
 fn the_primary_action_of_an_emoji_cell_copies_the_emoji_and_dismisses() {
-    use torchsnap_gadget_ui::Slot;
     use torchsnap_host_api::commands::types::Effect;
     use torchsnap_host_api::gadget_contract::UserStamp;
     use torchsnap_host_api::views::{OpenView, ViewMessage};
+    use torchsnap_ui_kit::Slot;
 
     with_enabled_gadget_in("emoji-picker", |bridge, data| {
         let sessions = Gadget::view_sessions(bridge).expect("the picker has sessions");

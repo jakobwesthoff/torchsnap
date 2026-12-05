@@ -7,12 +7,12 @@
 
 use std::sync::Arc;
 
-use torchsnap_gadget_ui::Icon;
 use torchsnap_gadget_ui::ui;
 use torchsnap_gadget_ui::ui::geometry::{CollectionGeometry, LayoutGeometry, RowSize, SectionSpan};
 use torchsnap_gadget_ui::ui::layout::{ROW_HEIGHT, SECTION_HEADER_HEIGHT};
 use torchsnap_gadget_ui_host::model::Icons;
 use torchsnap_gadget_ui_host::model::ValidView;
+use torchsnap_ui_kit::Icon;
 
 use super::super::results::ListState;
 use super::gadget_view::list_layout;
@@ -374,9 +374,7 @@ fn a_stop_action_says_whether_it_asks_for_a_confirmation() {
             |book| {
                 ui::item(book.as_str(), book.as_str())
                     .primary("Open", format!("open {book}"))
-                    .delete(
-                        torchsnap_gadget_ui::Action::new(format!("delete {book}")).destructive(),
-                    )
+                    .delete(torchsnap_ui_kit::Action::new(format!("delete {book}")).destructive())
             },
         )
         .into();

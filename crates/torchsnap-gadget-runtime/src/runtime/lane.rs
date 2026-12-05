@@ -678,7 +678,7 @@ impl<T: LaneTarget> ViewSessions for GadgetLane<T> {
         session: SessionId,
         version: u64,
         path: &str,
-        slot: torchsnap_gadget_ui::Slot,
+        slot: torchsnap_ui_kit::Slot,
         stamp: Stamp,
     ) -> Option<Activated> {
         let mut state = self.shared.lock();

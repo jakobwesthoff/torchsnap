@@ -20,9 +20,9 @@ use crate::inline::Inline;
 use crate::item::Item;
 use crate::node::{CollectionNode, EmptyNode, Kind, Node, SectionStart, StatusNode};
 use crate::text::is_blank;
-use crate::ui::Key;
 use crate::window::{self, WindowRequest};
-use crate::{Action, Icon};
+use torchsnap_ui_kit::Key;
+use torchsnap_ui_kit::{Action, Icon};
 
 /// The most sections one collection sends, the host's cap. Sections after
 /// the last of them join it, so a list never loses an item to the cap.

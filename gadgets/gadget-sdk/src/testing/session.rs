@@ -19,10 +19,11 @@ use torchsnap_gadget_ui_host::model;
 use serde_json::Value as Json;
 use torchsnap_gadget_ui::ui;
 use torchsnap_gadget_ui::window::DEFAULT_COUNT;
-use torchsnap_gadget_ui::{Cmd, Effect, Icon, OpenRequest, Slot, Standing, Sub, View};
+use torchsnap_gadget_ui::{Cmd, Effect, OpenRequest, Standing, Sub, View};
 use torchsnap_gadget_ui_host::model::{
     Caps, ValidCollection, ValidItem, ValidPane, ValidSlot, ValidView,
 };
+use torchsnap_ui_kit::{Icon, Slot};
 
 use super::driver::{
     Driven, MOST_WAKES, PendingRequest, RequestPick, TestGadget, check_repairs, deliver_as,

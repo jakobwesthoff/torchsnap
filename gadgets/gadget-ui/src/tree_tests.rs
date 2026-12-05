@@ -7,7 +7,8 @@
 use crate::model;
 use crate::model::Kind;
 use crate::ui::{self, Align, Axis, FactValue, Gap, IconSize, TextStyle, Tone};
-use crate::{Action, Icon, Never, QueryResponse, Slot};
+use crate::{Never, QueryResponse};
+use torchsnap_ui_kit::{Action, Icon, Slot};
 
 fn kind_of<M>(node: &ui::Node<M>) -> &Kind<M> {
     node.kind()

@@ -6,14 +6,14 @@
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use torchsnap_gadget_ui::Actions;
 use torchsnap_gadget_ui::model::ImageFit;
 use torchsnap_gadget_ui::model::{
     Align, Axis, FactValue, Gap, IconSize, TextStyle, TimeStyle, Tone,
 };
+use torchsnap_ui_kit::Actions;
 
 /// A node that passed the validator, with its path from the root. `I`
-/// is the icon type: the validator produces [`torchsnap_gadget_ui::Icon`], and
+/// is the icon type: the validator produces [`torchsnap_ui_kit::Icon`], and
 /// a [`Resolve`](crate::validate::Resolve) passed to a `validate_*_with`
 /// function swaps it for the host's resolved icon.
 ///

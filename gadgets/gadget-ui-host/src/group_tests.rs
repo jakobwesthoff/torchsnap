@@ -11,9 +11,10 @@ use crate::model::{DiagnosticKind, RefusalKind, ValidKind, ValidNode};
 use crate::test_support::{
     inline_refusal, json, refusal_of_view, valid_view, view_json, view_refusal,
 };
+use torchsnap_gadget_ui::Never;
 use torchsnap_gadget_ui::layout::{HOST, estimate_height};
 use torchsnap_gadget_ui::ui::{self, Align, ImageRef};
-use torchsnap_gadget_ui::{Icon, Never};
+use torchsnap_ui_kit::Icon;
 
 type Msg = &'static str;
 

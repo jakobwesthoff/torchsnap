@@ -125,7 +125,7 @@ fn marking_each_slot_destructive_touches_that_slot_only() {
 
 #[test]
 fn each_slot_converts_to_the_model_slot_of_the_same_name() {
-    use torchsnap_gadget_ui::Slot as Model;
+    use torchsnap_ui_kit::Slot as Model;
     for (slot, model) in [
         (Slot::Primary, Model::Primary),
         (Slot::Secondary, Model::Secondary),

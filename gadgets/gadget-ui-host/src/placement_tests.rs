@@ -15,8 +15,9 @@ use crate::test_support::{
     valid_inline, valid_results,
 };
 use crate::{ValidateContent as _, ValidateInline as _};
+use torchsnap_gadget_ui::Never;
 use torchsnap_gadget_ui::ui::{self, FactValue};
-use torchsnap_gadget_ui::{Action, Actions, Icon, Never, Slot};
+use torchsnap_ui_kit::{Action, Actions, Icon, Slot};
 
 type Msg = &'static str;
 

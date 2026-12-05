@@ -15,9 +15,10 @@ use crate::model::{
 use crate::test_support::{
     json, refusal_of_view, valid_view, valid_view_of, view_json, view_refusal,
 };
+use torchsnap_gadget_ui::Never;
 use torchsnap_gadget_ui::ui::{self, Accessory};
 use torchsnap_gadget_ui::wire::TreeJson;
-use torchsnap_gadget_ui::{Action, Icon, Never, Slot};
+use torchsnap_ui_kit::{Action, Icon, Slot};
 
 type Msg = &'static str;
 

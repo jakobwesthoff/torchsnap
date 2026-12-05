@@ -246,7 +246,7 @@ fn tree(tag: &str) -> Arc<ValidView<EntryIcon>> {
                 .item(
                     ui::item("h1", "2+2")
                         .primary("Copy", format!("{tag}:copy-h1"))
-                        .open_settings(torchsnap_gadget_ui::Action::new(format!("{tag}:settings"))),
+                        .open_settings(torchsnap_ui_kit::Action::new(format!("{tag}:settings"))),
                 )
                 .empty(ui::empty("Nothing").action("Help", format!("{tag}:help"))),
         )

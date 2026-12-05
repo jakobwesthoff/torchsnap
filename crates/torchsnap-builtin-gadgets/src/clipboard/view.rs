@@ -29,7 +29,8 @@ use anyhow::{Context as _, Result};
 use clipboard_rs::{Clipboard, ClipboardContent, ClipboardContext};
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_ui::ui::{self, Accessory, Alt, FactValue, ImageRef};
-use torchsnap_gadget_ui::{Action, Cmd, Event, Icon, OpenRequest, Sub, View};
+use torchsnap_gadget_ui::{Cmd, Event, OpenRequest, Sub, View};
+use torchsnap_ui_kit::{Action, Icon};
 
 use crate::platform::clipboard::ClipboardPlatform;
 use torchsnap_host_api::views::ViewHost;

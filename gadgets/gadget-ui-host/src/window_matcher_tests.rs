@@ -11,10 +11,10 @@ use crate::test_support::valid_view_of;
 use std::cell::Cell;
 
 use crate::model::{DiagnosticKind, ValidCollection};
-use torchsnap_gadget_ui::Icon;
 use torchsnap_gadget_ui::model::CollectionNode;
 use torchsnap_gadget_ui::ui;
 use torchsnap_gadget_ui::window::{self, WindowRequest};
+use torchsnap_ui_kit::Icon;
 
 type Msg = String;
 

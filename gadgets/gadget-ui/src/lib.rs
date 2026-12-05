@@ -59,10 +59,9 @@ mod wire_nodes_tests;
 pub use cmd::{Cmd, Effect, MaybeSend, Never, Standing, TaskKind, TaskSpec, TaskWork, ViewRequest};
 pub use encode::{DroppedRow, EncodeError, EncodedResults, encode_catalog, encode_results};
 pub use inline::{Inline, InlineParts, ScoredInline};
-pub use item::{Icon, ItemParts, QueryResponse, Scored};
+pub use item::{ItemParts, QueryResponse, Scored};
 pub use prop::{Prop, Value};
 pub use sub::{Sub, SubEntry, Timer};
-pub use torchsnap_ui_kit::{Action, Actions, Slot};
 pub use view::{Event, OpenRequest, View, ViewInfo};
 
 /// Builders and helpers for the tree model. The tree itself arrives in a
@@ -93,8 +92,6 @@ pub mod ui {
         code, detail, image, image_uses, markdown, scroll, split, with_detail,
     };
     pub use crate::text::{clean_block_text, clean_text, is_blank};
-
-    pub use torchsnap_ui_kit::Key;
 }
 
 /// The tree as the host and the SDK's test harness read it: the nodes and
@@ -109,7 +106,7 @@ pub mod model {
         DroppedRow, EncodeError, EncodedResults, encode_catalog, encode_results,
     };
     pub use crate::inline::{Inline, ScoredInline};
-    pub use crate::item::{Accessory, Cell, Icon, Item, ResultItem, Results};
+    pub use crate::item::{Accessory, Cell, Item, ResultItem, Results};
     pub use crate::node::{
         Align, Axis, BadgeNode, CodeNode, CollectionNode, Content, DetailNode, DividerNode,
         EmptyNode, FactValue, FactsNode, Gap, GroupNode, IconNode, IconSize, ImageNode, Kind,
@@ -119,5 +116,4 @@ pub mod model {
     pub use crate::panes::{Alt, ImageFit, ImageRef, Share};
     pub use crate::text::{clean_block_text, clean_line, clean_text, cut_graphemes, is_blank};
     pub use crate::wire::TreeJson;
-    pub use torchsnap_ui_kit::{Action, Actions, Slot};
 }

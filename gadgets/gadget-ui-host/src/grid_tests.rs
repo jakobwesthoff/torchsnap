@@ -8,11 +8,11 @@
 use crate::model;
 use crate::model::{DiagnosticKind, RefusalKind, ValidKind};
 use crate::test_support::{results_json, valid_results, valid_view, view_json, view_refusal};
-use torchsnap_gadget_ui::Icon;
 use torchsnap_gadget_ui::geometry::{Aspect, CellSize, CollectionLayout, RowSize};
 use torchsnap_gadget_ui::model::CollectionNode;
 use torchsnap_gadget_ui::ui;
 use torchsnap_gadget_ui::window::{self, WindowRequest};
+use torchsnap_ui_kit::Icon;
 
 type Msg = &'static str;
 

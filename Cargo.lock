@@ -7448,6 +7448,7 @@ dependencies = [
  "torchsnap-markdown",
  "torchsnap-platform",
  "torchsnap-ui",
+ "torchsnap-ui-kit",
  "torchsnap-updates",
 ]
 
@@ -7505,6 +7506,7 @@ dependencies = [
  "torchsnap-settings",
  "torchsnap-storage",
  "torchsnap-test-support",
+ "torchsnap-ui-kit",
  "ulid",
 ]
 
@@ -7679,6 +7681,7 @@ dependencies = [
  "torchsnap-settings",
  "torchsnap-storage",
  "torchsnap-test-support",
+ "torchsnap-ui-kit",
  "unicode-segmentation",
  "url",
  "wasmparser",
@@ -7772,6 +7775,7 @@ dependencies = [
  "torchsnap-settings",
  "torchsnap-storage",
  "torchsnap-test-support",
+ "torchsnap-ui-kit",
  "unicode-normalization",
  "unicode-security",
  "unicode-segmentation",

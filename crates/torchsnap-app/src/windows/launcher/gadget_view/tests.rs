@@ -11,7 +11,6 @@ use torchsnap_gadget_ui_host::model;
 use torchsnap_gadget_ui_host::model::Icons;
 
 use gpui::{IntoElement, TestAppContext, px};
-use torchsnap_gadget_ui::Icon;
 use torchsnap_gadget_ui::ui::geometry::{GridGeometry, LayoutGeometry};
 use torchsnap_gadget_ui::ui::layout::{HOST, ROW_HEIGHT, SECTION_HEADER_HEIGHT};
 use torchsnap_gadget_ui::ui::{self, Gap, RowSize, TextStyle, Tone};
@@ -21,6 +20,7 @@ use torchsnap_ui::controls::badge::Tone as BadgeTone;
 use torchsnap_ui::controls::time_label::{Now, SystemClock};
 use torchsnap_ui::list::{RowHeight, SectionHeader};
 use torchsnap_ui::theme::{Colors, Metrics};
+use torchsnap_ui_kit::Icon;
 
 use super::collection::{ShownRows, ShownSection, built, geometry, shown};
 use super::content::{Speech, badge_tone, speech, text_colour, text_size, tone_colour};

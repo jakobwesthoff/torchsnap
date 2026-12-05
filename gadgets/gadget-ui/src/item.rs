@@ -6,10 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::ScoredInline;
 use crate::node::{Content, Tone};
-use crate::ui::Key;
-use crate::{Action, Actions};
-
-pub use torchsnap_ui_kit::Icon;
+use torchsnap_ui_kit::{Action, Actions, Icon, Key};
 
 /// What a row of a view's list shows at its right edge. A row shows at
 /// most three; the host drops the rest with a diagnostic. A row of the

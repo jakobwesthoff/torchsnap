@@ -13,7 +13,7 @@ use crate::item::Cell;
 use crate::node::{
     CodeNode, DetailNode, ImageNode, Kind, MarkdownNode, Node, ScrollNode, SplitNode,
 };
-use crate::ui::Key;
+use torchsnap_ui_kit::Key;
 
 /// How much of the width a split gives its first pane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]

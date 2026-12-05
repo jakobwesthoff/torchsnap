@@ -15,8 +15,8 @@ use crate::geometry::CollectionLayout;
 use crate::inline::Inline;
 use crate::item::Item;
 use crate::panes::{Alt, ImageFit, ImageRef, Share};
-use crate::ui::Key;
-use crate::{Action, Icon};
+use torchsnap_ui_kit::Key;
+use torchsnap_ui_kit::{Action, Icon};
 
 /// How far apart the children of a stack sit.
 ///
@@ -591,7 +591,7 @@ impl<M> Node<M> {
                 empty_action: match &collection.empty_action {
                     Some(action) => Some(action.try_map(convert).map_err(|reason| {
                         crate::encode::EncodeError {
-                            slot: crate::Slot::Primary,
+                            slot: torchsnap_ui_kit::Slot::Primary,
                             reason,
                         }
                     })?),

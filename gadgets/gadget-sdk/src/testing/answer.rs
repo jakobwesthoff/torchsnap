@@ -6,14 +6,15 @@
 //! checked by the validator the host runs, with the host's caps.
 
 use serde::Serialize;
+use torchsnap_gadget_ui::QueryResponse;
 use torchsnap_gadget_ui::ui::{self, FactValue};
-use torchsnap_gadget_ui::{Icon, QueryResponse};
 use torchsnap_gadget_ui_host::ValidateInline as _;
 use torchsnap_gadget_ui_host::model;
 use torchsnap_gadget_ui_host::model::{
     Caps, Checked, Diagnostic, Refusal, RefusalKind, ValidInline, ValidKind, ValidNode,
     ValidResults,
 };
+use torchsnap_ui_kit::Icon;
 
 use crate::data;
 

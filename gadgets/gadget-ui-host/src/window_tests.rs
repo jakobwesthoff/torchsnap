@@ -12,12 +12,12 @@ use crate::test_support::{json, refusal_of_view, valid_view_of, view_json};
 use std::cell::Cell;
 
 use crate::model::{Caps, DiagnosticKind, RefusalKind, ValidCollection};
-use torchsnap_gadget_ui::Icon;
 use torchsnap_gadget_ui::geometry::{CollectionLayout, RowSize};
 use torchsnap_gadget_ui::model::CollectionNode;
 use torchsnap_gadget_ui::ui::{self, Accessory};
 use torchsnap_gadget_ui::window::{self, WindowRequest};
 use torchsnap_gadget_ui::wire::TreeJson;
+use torchsnap_ui_kit::Icon;
 
 type Msg = &'static str;
 

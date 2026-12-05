@@ -109,8 +109,9 @@ fn a_link_of_a_scheme_not_granted_or_without_an_opener_is_refused() {
 
 use crate::runtime::clock::FakeClock;
 use torchsnap_console::Collector;
+use torchsnap_gadget_ui::ui;
 use torchsnap_gadget_ui::wire::TreeJson;
-use torchsnap_gadget_ui::{Icon, ui};
+use torchsnap_ui_kit::Icon;
 
 fn encoded(node: ui::Node<()>) -> TreeJson {
     node.encode_with(|()| Ok(String::new())).expect("encodes")

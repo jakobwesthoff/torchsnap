@@ -4,8 +4,9 @@
 
 use super::*;
 use serde::{Deserialize, Serializer};
-use torchsnap_gadget_ui::{Action, Icon, Scored};
+use torchsnap_gadget_ui::Scored;
 use torchsnap_gadget_ui_host::model;
+use torchsnap_ui_kit::{Action, Icon};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 enum Command {

@@ -243,13 +243,13 @@ fn a_tree_at_the_node_limit_takes_memory_in_proportion_to_its_nodes() {
     // The typed tree and the checked tree, each node once, and a copy of
     // the text for the parser's buffers.
     let per_node = std::mem::size_of::<Node<String>>()
-        + std::mem::size_of::<ValidNode<torchsnap_gadget_ui::Icon>>();
+        + std::mem::size_of::<ValidNode<torchsnap_ui_kit::Icon>>();
     let text = stack_of_dividers(TREE_NODES - 1);
     let bound = 2 * TREE_NODES * per_node + 2 * text.len() + SCAN_BOUND;
     eprintln!(
         "size_of Node<String> {}, ValidNode {}, text {} bytes, bound {bound}",
         std::mem::size_of::<Node<String>>(),
-        std::mem::size_of::<ValidNode<torchsnap_gadget_ui::Icon>>(),
+        std::mem::size_of::<ValidNode<torchsnap_ui_kit::Icon>>(),
         text.len()
     );
     std::thread::scope(|scope| {

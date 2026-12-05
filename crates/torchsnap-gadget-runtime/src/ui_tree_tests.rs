@@ -23,9 +23,9 @@ fn inline_tree(title: &str) -> TreeJson {
 
 #[test]
 fn a_rows_action_that_cannot_be_undone_keeps_its_flag() {
-    let actions = torchsnap_gadget_ui::Actions::new()
+    let actions = torchsnap_ui_kit::Actions::new()
         .primary("Open", "open".to_owned())
-        .delete(torchsnap_gadget_ui::Action::new("remove".to_owned()).destructive());
+        .delete(torchsnap_ui_kit::Action::new("remove".to_owned()).destructive());
     let converted = entry_actions(actions);
     assert!(!converted.primary.expect("filled").destructive);
     assert!(converted.delete.expect("filled").destructive);
@@ -139,7 +139,7 @@ fn a_rows_tree_the_validator_refuses_counts_as_no_rows_and_is_recorded() {
 fn a_destructive_row_action_keeps_its_flag_without_a_repair_record() {
     let rows = vec![
         ui::item("a", "A")
-            .delete(torchsnap_gadget_ui::Action::new("delete a").destructive())
+            .delete(torchsnap_ui_kit::Action::new("delete a").destructive())
             .scored(1),
         ui::item("c", "C").delete("delete c").scored(0),
     ];

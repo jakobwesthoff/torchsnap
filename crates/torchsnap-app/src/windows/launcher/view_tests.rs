@@ -13,10 +13,10 @@ use std::time::{Duration, Instant};
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use torchsnap_core::error::SharedError;
 use torchsnap_core::gadgets::UserStamp;
-use torchsnap_gadget_ui::Icon;
 use torchsnap_gadget_ui::ui;
 use torchsnap_gadget_ui::ui::layout::ROW_HEIGHT;
 use torchsnap_ui::assets::HeroIconAssets;
+use torchsnap_ui_kit::Icon;
 
 use super::super::Launcher;
 use super::super::session::LauncherWindow;
@@ -3452,9 +3452,7 @@ fn trash_view(books: &[&str], subtitle: &str) -> Arc<ViewTree> {
                 ui::item(book.as_str(), book.as_str())
                     .subtitle(subtitle)
                     .primary("Open", format!("open {book}"))
-                    .delete(
-                        torchsnap_gadget_ui::Action::new(format!("delete {book}")).destructive(),
-                    )
+                    .delete(torchsnap_ui_kit::Action::new(format!("delete {book}")).destructive())
             },
         )
         .into();
@@ -3896,10 +3894,10 @@ fn a_question_asked_on_the_painted_tree_ends_when_a_newer_tree_that_changes_the_
 }
 
 /// The actions of the book that empties for good.
-fn emptying_actions() -> torchsnap_gadget_ui::Actions<String> {
-    let mut actions = torchsnap_gadget_ui::Actions::default();
+fn emptying_actions() -> torchsnap_ui_kit::Actions<String> {
+    let mut actions = torchsnap_ui_kit::Actions::default();
     actions.primary =
-        Some(torchsnap_gadget_ui::Action::labeled("Empty", "empty dune".to_owned()).destructive());
+        Some(torchsnap_ui_kit::Action::labeled("Empty", "empty dune".to_owned()).destructive());
     actions
 }
 

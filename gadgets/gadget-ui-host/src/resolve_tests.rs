@@ -5,8 +5,10 @@
 //! What a [`Resolve`] sees of a checked tree: only what the tree keeps,
 //! once, and never for a refused tree.
 
-use torchsnap_gadget_ui::model::{Icon, TreeJson};
+use torchsnap_gadget_ui::model::TreeJson;
+
 use torchsnap_gadget_ui::ui;
+use torchsnap_ui_kit::Icon;
 
 use crate::model::{
     Caps, Icons, KeepIcons, Resolve, validate_content_with, validate_inline_with,

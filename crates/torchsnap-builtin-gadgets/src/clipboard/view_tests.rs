@@ -9,11 +9,12 @@ use std::sync::Mutex as StdMutex;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 
+use torchsnap_gadget_ui::Effect;
 use torchsnap_gadget_ui::ui::FactValue;
-use torchsnap_gadget_ui::{Effect, Icon};
 use torchsnap_gadget_ui_host::model::{
     Caps, ImageSource, ValidKind, ValidNode, ValidPane, ValidView, validate_view,
 };
+use torchsnap_ui_kit::Icon;
 
 use super::*;
 use crate::clipboard::formats::CapturedFormat;

@@ -12,8 +12,9 @@ use torchsnap_gadget_ui_host::model;
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_ui::limits::{IMAGE_BYTES, LIVE_IMAGE_BYTES};
 use torchsnap_gadget_ui::ui;
-use torchsnap_gadget_ui::{Cmd, Event, Icon, OpenRequest, Prop, Value, View};
+use torchsnap_gadget_ui::{Cmd, Event, OpenRequest, Prop, Value, View};
 use torchsnap_gadget_ui_host::model::{Caps, ValidCollection, ValidView};
+use torchsnap_ui_kit::Icon;
 
 use crate::testing::{self, Fakes};
 use crate::torchsnap::gadget::ui_types::{

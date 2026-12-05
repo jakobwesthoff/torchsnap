@@ -116,10 +116,10 @@ fn a_refresh_of_the_core_reaches_the_launcher_as_a_refresh_of_its_source() {
 
 // ---- inline views ----
 
-use torchsnap_gadget_ui::Icon as GadgetIcon;
 use torchsnap_gadget_ui::ui::{self as gadget_ui};
 use torchsnap_gadget_ui_host::model::Icons;
 use torchsnap_gadget_ui_host::model::{Resolve, ValidNode};
+use torchsnap_ui_kit::Icon as GadgetIcon;
 
 /// `content` as the host's validator passes it, with its icons
 /// resolved in order to `icons`.

@@ -11,8 +11,8 @@ use crate::ValidateView as _;
 use crate::model;
 use crate::model::{DiagnosticKind, ValidKind, ValidNode, ValidPane};
 use crate::test_support::valid_view;
-use torchsnap_gadget_ui::Icon;
 use torchsnap_gadget_ui::ui;
+use torchsnap_ui_kit::Icon;
 
 type Msg = &'static str;
 

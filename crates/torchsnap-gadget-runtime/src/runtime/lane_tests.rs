@@ -1248,7 +1248,7 @@ fn a_link_and_an_action_never_answer_each_others_lookup() {
             id,
             1,
             "/md#link0",
-            torchsnap_gadget_ui::Slot::Primary,
+            torchsnap_ui_kit::Slot::Primary,
             user()
         ),
         None,
@@ -2320,7 +2320,7 @@ fn a_dropped_activation_is_written_down_without_the_lanes_lock() {
             SessionId(99),
             1,
             "/c/h1",
-            torchsnap_gadget_ui::Slot::Primary,
+            torchsnap_ui_kit::Slot::Primary,
             at,
         );
         done.send(activated.is_none()).unwrap();
@@ -3039,7 +3039,7 @@ fn an_activation_on_a_closed_lane_is_dropped_without_a_record() {
         id,
         1,
         "/c/h1",
-        torchsnap_gadget_ui::Slot::Primary,
+        torchsnap_ui_kit::Slot::Primary,
         stamp(&rig.clock, 1),
     );
 
@@ -3305,7 +3305,7 @@ fn an_activation_of_a_painted_action_is_taken_and_reaches_the_view_as_an_action(
         id,
         1,
         &path,
-        torchsnap_gadget_ui::Slot::Primary,
+        torchsnap_ui_kit::Slot::Primary,
         stamp(&rig.clock, 1),
     )
     .expect("the painted version holds the action");

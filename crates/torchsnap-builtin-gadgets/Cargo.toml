@@ -27,6 +27,7 @@ serde_json = "1.0.149"
 thiserror = "2"
 tokio = { version = "1.50.0", default-features = false, features = ["sync", "time", "net", "io-util", "process", "rt", "rt-multi-thread", "macros"] }
 ulid = "3.0"
+torchsnap-ui-kit = { version = "0.11.0", path = "../../gadgets/ui-kit" }
 
 [dev-dependencies]
 torchsnap-gadget-ui-host = { path = "../../gadgets/gadget-ui-host" }

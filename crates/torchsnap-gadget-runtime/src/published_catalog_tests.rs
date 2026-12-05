@@ -9,8 +9,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use torchsnap_gadget_ui_host::model;
 
+use torchsnap_gadget_ui::ui;
 use torchsnap_gadget_ui::wire::TreeJson;
-use torchsnap_gadget_ui::{Action as UiAction, Icon, ui};
+use torchsnap_ui_kit::{Action as UiAction, Icon};
 
 use super::*;
 use crate::bindings::resolve_catalog_entries_asset_icons;

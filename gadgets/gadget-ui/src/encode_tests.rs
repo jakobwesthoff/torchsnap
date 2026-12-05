@@ -7,10 +7,11 @@
 
 use serde_json::{Value, json};
 
+use crate::Never;
 use crate::model;
 use crate::ui::{self, FactValue, Gap};
 use crate::wire::TreeJson;
-use crate::{Icon, Never};
+use torchsnap_ui_kit::Icon;
 
 fn encode(node: impl Into<ui::Node<Never>>) -> Value {
     json_of(&node.into().encode())
@@ -235,7 +236,7 @@ fn a_message_that_fails_to_encode_names_the_slot() {
             }
         })
         .expect_err("the delete message fails");
-    assert_eq!(error.slot, crate::Slot::Delete);
+    assert_eq!(error.slot, torchsnap_ui_kit::Slot::Delete);
     assert_eq!(error.reason, "no");
     assert_eq!(error.to_string(), "the delete action does not encode: no");
 }
@@ -349,7 +350,10 @@ fn a_catalog_entry_whose_message_fails_is_dropped_and_the_others_stay() {
     });
     assert_eq!(encoded.dropped.len(), 1);
     assert_eq!(encoded.dropped[0].key, "bad");
-    assert_eq!(encoded.dropped[0].error.slot, crate::Slot::Primary);
+    assert_eq!(
+        encoded.dropped[0].error.slot,
+        torchsnap_ui_kit::Slot::Primary
+    );
     let tree = json_of(&encoded.tree);
     assert_eq!(tree["items"].as_array().map(Vec::len), Some(1));
     assert_eq!(tree["items"][0]["item"]["key"], "good");

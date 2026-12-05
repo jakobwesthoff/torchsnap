@@ -16,8 +16,9 @@ use crate::test_support::{
     content_json, content_refusal, content_result, json, refusal_of_content, valid_content,
     valid_content_of,
 };
+use torchsnap_gadget_ui::Never;
 use torchsnap_gadget_ui::ui::{self, FactValue, Gap, Node, TextStyle, Tone};
-use torchsnap_gadget_ui::{Icon, Never};
+use torchsnap_ui_kit::Icon;
 
 fn text_node(content: &str) -> Node<Never> {
     ui::text(content).into()

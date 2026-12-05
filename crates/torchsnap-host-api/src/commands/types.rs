@@ -122,7 +122,7 @@ pub enum Slot {
 }
 
 /// The model crate names the same six slots.
-impl From<Slot> for torchsnap_gadget_ui::Slot {
+impl From<Slot> for torchsnap_ui_kit::Slot {
     fn from(slot: Slot) -> Self {
         match slot {
             Slot::Primary => Self::Primary,

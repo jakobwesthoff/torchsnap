@@ -14,10 +14,11 @@ use crate::model::{
     validate_view, validate_view_with,
 };
 use crate::test_support::{inline_json, json, results_json, view_json};
+use torchsnap_gadget_ui::Never;
 use torchsnap_gadget_ui::geometry::{Aspect, CellSize};
 use torchsnap_gadget_ui::ui::{self, Accessory, Alt, ImageRef, Node, Share, Tone};
 use torchsnap_gadget_ui::wire::TreeJson;
-use torchsnap_gadget_ui::{Icon, Never};
+use torchsnap_ui_kit::Icon;
 
 type Msg = &'static str;
 

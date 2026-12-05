@@ -15,8 +15,8 @@
 //! one that stands in a split's pane scrolls with the list, and its place
 //! is as the last layout measured it.
 
-use torchsnap_gadget_ui::Slot;
 use torchsnap_gadget_ui::filter::Filtered;
+use torchsnap_ui_kit::Slot;
 
 use crate::ports::launcher::{Action, ActionSlot, ViewTree};
 use torchsnap_gadget_ui::ui::geometry::{
@@ -618,7 +618,7 @@ pub(super) fn launcher_slot(slot: Slot) -> ActionSlot {
 
 /// The filled slots of `stop` and the title the footer names them by.
 pub(super) fn stop_actions(stop: &StopKey, tree: &ViewTree) -> Option<(Vec<Action>, String)> {
-    let filled = |actions: &torchsnap_gadget_ui::Actions<String>| -> Vec<Action> {
+    let filled = |actions: &torchsnap_ui_kit::Actions<String>| -> Vec<Action> {
         actions
             .iter()
             .map(|(slot, action)| Action {
@@ -667,7 +667,7 @@ pub(super) struct StopAction {
 /// The action in `slot` of `stop` in `tree`, when the stop fills the
 /// slot. An empty state has only its Enter action.
 pub(super) fn stop_action(stop: &StopKey, tree: &ViewTree, slot: ActionSlot) -> Option<StopAction> {
-    let destructive = |actions: &torchsnap_gadget_ui::Actions<String>| {
+    let destructive = |actions: &torchsnap_ui_kit::Actions<String>| {
         actions
             .iter()
             .find(|(filled, _)| launcher_slot(*filled) == slot)
