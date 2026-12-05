@@ -48,7 +48,7 @@
 use torchsnap_gadget_sdk::prelude::*;
 
 struct TemplatePlugin;
-define_gadget!(TemplatePlugin);
+define_legacy_gadget!(TemplatePlugin);
 
 impl Lifecycle for TemplatePlugin {
     fn enable() -> Result<(), String> {

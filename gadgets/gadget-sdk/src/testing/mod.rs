@@ -29,12 +29,14 @@ use crate::torchsnap::host::http_types::HttpResponse;
 use crate::torchsnap::host::platform::{Arch, Os};
 use crate::torchsnap::host::website_metadata::LookupResult;
 
+mod driver;
 pub(crate) mod host;
 mod manifest;
 mod state;
 #[cfg(test)]
 mod tests;
 
+pub use driver::*;
 pub use state::{LogRecord, Opened};
 
 /// The text of the error a fake returns for a call nobody faked.

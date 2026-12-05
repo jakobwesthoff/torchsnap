@@ -24,6 +24,8 @@ use torchsnap_gadget_ui::{Cmd, Never};
 use crate::wit_ui_types::Effect;
 use crate::{LifecycleGuest, SettingEventsGuest, ShortcutsGuest};
 
+/// Interim: this belongs to the API that `Gadget` replaces, and a later
+/// step removes it. Write a `Gadget` and wire it with `define_gadget!`.
 pub trait Lifecycle {
     /// Start the gadget. `Err` tells the host the start failed, and
     /// the host shows the text in Settings.

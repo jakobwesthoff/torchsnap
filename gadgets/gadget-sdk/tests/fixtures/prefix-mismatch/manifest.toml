@@ -1,0 +1,3 @@
+[gadget]
+id = "fixture"
+prefixes = [":"]

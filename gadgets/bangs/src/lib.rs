@@ -40,7 +40,7 @@ const BANG_SCORE: u32 = 1000;
 const BUNDLED_BANG_PATH: &str = "assets/bang.json";
 
 struct BangsPlugin;
-define_gadget!(BangsPlugin);
+define_legacy_gadget!(BangsPlugin);
 
 // =========================================================
 // Lifecycle

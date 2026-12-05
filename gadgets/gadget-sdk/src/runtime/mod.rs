@@ -1,0 +1,327 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The typed core between the host's calls and the gadget's value.
+//!
+//! The SDK keeps the one value `Gadget::start` returned. A call takes it
+//! out of its cell, runs the gadget's method on it and puts it back, so a
+//! call made from inside a call finds the cell busy instead of borrowing
+//! the value twice. The core speaks in the gadget's own types: decoding
+//! what comes from the host and encoding what goes back is the adapter's
+//! job, so the test harness drives this layer with typed values.
+
+use std::any::{Any, TypeId};
+use std::cell::RefCell;
+use std::fmt;
+use std::marker::PhantomData;
+
+use torchsnap_gadget_ui::{Cmd, Effect, SearchResponse};
+
+use crate::{CatalogEntry, Gadget, GadgetEvent, StartContext, StatsReply};
+
+#[cfg(test)]
+mod tests;
+
+// =========================================================
+// Entry points
+// =========================================================
+
+/// Where a call into the gadget came from. It decides which effects of
+/// the answer mean something.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Entry {
+    Start,
+    Search,
+    /// The user ran an action of a result.
+    Result,
+    /// The user pressed a global shortcut.
+    Shortcut,
+    /// A setting of the gadget changed.
+    Setting,
+    /// A scheduled task is due.
+    Scheduled,
+}
+
+impl Entry {
+    pub fn name(self) -> &'static str {
+        match self {
+            Entry::Start => "start",
+            Entry::Search => "search",
+            Entry::Result => "result action",
+            Entry::Shortcut => "shortcut",
+            Entry::Setting => "setting change",
+            Entry::Scheduled => "scheduled task",
+        }
+    }
+}
+
+/// Whether the host honours `effect` from `entry`. It mirrors what the
+/// host does with the effects of an executed action and of a shortcut;
+/// the host stays the authority, and the SDK uses this to tell a test
+/// when the host would drop an effect. The other entry points answer
+/// nothing: no launcher shows a result of theirs.
+pub fn honoured(entry: Entry, effect: &Effect) -> bool {
+    match entry {
+        Entry::Result => matches!(
+            effect,
+            Effect::Dismiss | Effect::OpenView(_) | Effect::OpenSettings | Effect::ShowMessage(_)
+        ),
+        Entry::Shortcut => matches!(effect, Effect::OpenView(_) | Effect::OpenSettings),
+        Entry::Start | Entry::Search | Entry::Setting | Entry::Scheduled => false,
+    }
+}
+
+/// An effect the SDK dropped before it left the gadget.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Dropped {
+    pub effect: &'static str,
+    pub entry: Entry,
+}
+
+/// What a call answered and what the SDK dropped on the way.
+#[derive(Debug)]
+pub struct Done<T> {
+    pub value: T,
+    pub dropped: Vec<Dropped>,
+}
+
+/// Why a call did not reach the gadget.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unavailable {
+    /// No gadget is started, or its start failed.
+    NotStarted,
+    /// A call is running on the gadget already.
+    Busy,
+    /// Another gadget type is the one that is started.
+    OtherGadget(&'static str),
+}
+
+impl fmt::Display for Unavailable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Unavailable::NotStarted => f.write_str("gadget is not started"),
+            Unavailable::Busy => f.write_str("gadget is busy with another call"),
+            Unavailable::OtherGadget(name) => {
+                write!(f, "another gadget is started on this thread: {name}")
+            }
+        }
+    }
+}
+
+// =========================================================
+// The cell
+// =========================================================
+
+struct Held {
+    value: Box<dyn Any>,
+    type_id: TypeId,
+    type_name: &'static str,
+    /// Calls `G::stop` on a value of the type the cell was filled with.
+    stop: fn(Box<dyn Any>),
+}
+
+enum Slot {
+    Empty,
+    Held(Held),
+    Busy,
+}
+
+thread_local! {
+    static CELL: RefCell<Slot> = const { RefCell::new(Slot::Empty) };
+}
+
+/// The value taken out of the cell for the length of one call. Dropping
+/// it puts the value back, also while a panic unwinds, so a test that
+/// catches a gadget's panic still finds the gadget.
+struct Lease<G: Gadget> {
+    held: Option<Held>,
+    gadget: PhantomData<fn() -> G>,
+}
+
+impl<G: Gadget> Lease<G> {
+    fn gadget(&mut self) -> &mut G {
+        self.held
+            .as_mut()
+            .and_then(|held| held.value.downcast_mut::<G>())
+            .expect("a lease is only made for a held value of its own type")
+    }
+}
+
+impl<G: Gadget> Drop for Lease<G> {
+    fn drop(&mut self) {
+        if let Some(held) = self.held.take() {
+            CELL.with(|cell| *cell.borrow_mut() = Slot::Held(held));
+        }
+    }
+}
+
+fn erased_stop<G: Gadget>(value: Box<dyn Any>) {
+    if let Ok(gadget) = value.downcast::<G>() {
+        gadget.stop();
+    }
+}
+
+fn lease<G: Gadget>() -> Result<Lease<G>, Unavailable> {
+    CELL.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        match std::mem::replace(&mut *slot, Slot::Busy) {
+            Slot::Held(held) if held.type_id == TypeId::of::<G>() => Ok(Lease {
+                held: Some(held),
+                gadget: PhantomData,
+            }),
+            Slot::Held(held) => {
+                let name = held.type_name;
+                *slot = Slot::Held(held);
+                Err(Unavailable::OtherGadget(name))
+            }
+            Slot::Empty => {
+                *slot = Slot::Empty;
+                Err(Unavailable::NotStarted)
+            }
+            Slot::Busy => Err(Unavailable::Busy),
+        }
+    })
+}
+
+// =========================================================
+// Calls
+// =========================================================
+
+/// Drop the effects of `cmd` the host cannot use from `entry`, with a
+/// warn record each. The host acts on the effects of an action and of a
+/// shortcut itself and tells which it drops, so those pass.
+fn gate<M>(entry: Entry, cmd: Cmd<M>) -> Done<Cmd<M>> {
+    if matches!(entry, Entry::Result | Entry::Shortcut) {
+        return Done {
+            value: cmd,
+            dropped: Vec::new(),
+        };
+    }
+    let dropped: Vec<Dropped> = cmd
+        .effects()
+        .iter()
+        .map(|effect| Dropped {
+            effect: effect.name(),
+            entry,
+        })
+        .collect();
+    for Dropped { effect, entry } in &dropped {
+        let entry = entry.name();
+        crate::warn!(
+            effect = *effect, entry = entry;
+            "Dropped the {effect} effect at the {entry} entry point: nothing there can act on it"
+        );
+    }
+    Done {
+        value: Cmd::none(),
+        dropped,
+    }
+}
+
+fn warn_unavailable(call: &str, why: &Unavailable) {
+    crate::warn!(call = call; "A {call} call did not reach the gadget: {why}");
+}
+
+fn take_held() -> Option<Held> {
+    CELL.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        match std::mem::replace(&mut *slot, Slot::Empty) {
+            Slot::Held(held) => Some(held),
+            Slot::Busy => {
+                *slot = Slot::Busy;
+                None
+            }
+            Slot::Empty => None,
+        }
+    })
+}
+
+/// Start the gadget. A gadget that is still held is stopped first.
+/// `Err` is the text the gadget gave for refusing to start. The
+/// `Ok` side lists the effects of the start that were dropped.
+pub fn start<G: Gadget>() -> Result<Vec<Dropped>, String> {
+    if let Some(held) = take_held() {
+        let type_name = held.type_name;
+        crate::warn!(
+            gadget = type_name;
+            "A gadget is already started ({type_name}); stopping it before the new one starts"
+        );
+        (held.stop)(held.value);
+    }
+    let (value, cmd) = G::start(StartContext::new())?;
+    let done = gate(Entry::Start, cmd);
+    CELL.with(|cell| {
+        *cell.borrow_mut() = Slot::Held(Held {
+            value: Box::new(value),
+            type_id: TypeId::of::<G>(),
+            type_name: std::any::type_name::<G>(),
+            stop: erased_stop::<G>,
+        });
+    });
+    Ok(done.dropped)
+}
+
+/// Stop whatever gadget is held, by the stop its own type stored, and
+/// empty the cell. A cell that holds nothing stays as it is.
+pub fn stop() {
+    if let Some(held) = take_held() {
+        (held.stop)(held.value);
+    }
+}
+
+/// Deliver `event` to `Gadget::update`. The effects of the answer are
+/// dropped for the entry points that cannot use them.
+pub fn dispatch<G: Gadget>(
+    entry: Entry,
+    event: GadgetEvent<G::Msg>,
+) -> Result<Done<Cmd<G::Msg>>, Unavailable> {
+    let mut lease = lease::<G>().inspect_err(|why| warn_unavailable(entry.name(), why))?;
+    let cmd = lease.gadget().update(event);
+    drop(lease);
+    Ok(gate(entry, cmd))
+}
+
+/// Ask `Gadget::search`. The host honours no effect from a search, so
+/// the answer's `Cmd` is dropped.
+pub fn search<G: Gadget>(
+    query: &str,
+    matched_prefix: Option<&str>,
+) -> Result<Done<SearchResponse<G::Msg>>, Unavailable> {
+    let mut lease = lease::<G>().inspect_err(|why| warn_unavailable("search", why))?;
+    let (response, cmd) = lease.gadget().search(query, matched_prefix);
+    drop(lease);
+    let dropped = gate(Entry::Search, cmd).dropped;
+    Ok(Done {
+        value: response,
+        dropped,
+    })
+}
+
+pub fn stats<G: Gadget>(item: &str) -> Result<StatsReply, String> {
+    let mut lease = lease::<G>().map_err(|why| {
+        warn_unavailable("stats", &why);
+        why.to_string()
+    })?;
+    lease.gadget().stats(item)
+}
+
+pub fn catalog<G: Gadget>() -> Result<Vec<CatalogEntry<G::Msg>>, Unavailable> {
+    let mut lease = lease::<G>().inspect_err(|why| warn_unavailable("catalog", why))?;
+    Ok(lease.gadget().catalog())
+}
+
+pub fn message<G: Gadget>(method: &str, payload: &str) -> Result<String, String> {
+    let mut lease = lease::<G>().map_err(|why| {
+        warn_unavailable("message", &why);
+        why.to_string()
+    })?;
+    lease.gadget().handle_message(method, payload)
+}
+
+/// Run `f` on the started gadget, for a test that wants to look at its
+/// state.
+pub fn with_gadget<G: Gadget, R>(f: impl FnOnce(&mut G) -> R) -> Result<R, Unavailable> {
+    let mut lease = lease::<G>()?;
+    Ok(f(lease.gadget()))
+}

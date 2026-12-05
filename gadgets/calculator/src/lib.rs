@@ -80,7 +80,7 @@ thread_local! {
 // =========================================================
 
 struct CalculatorPlugin;
-define_gadget!(CalculatorPlugin);
+define_legacy_gadget!(CalculatorPlugin);
 
 impl Lifecycle for CalculatorPlugin {
     fn enable() -> Result<(), String> {

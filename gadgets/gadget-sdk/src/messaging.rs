@@ -51,6 +51,8 @@ use crate::MessagingGuest;
 /// maps each method name to a variant and its payload to the
 /// variant's fields. Methods without arguments are unit variants:
 /// the `{}` payload the host sends for them is accepted.
+/// Interim: this belongs to the API that `Gadget` replaces, and a later
+/// step removes it. Write a `Gadget` and wire it with `define_gadget!`.
 pub trait Messaging {
     type Request: DeserializeOwned;
 

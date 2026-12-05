@@ -35,7 +35,7 @@ use torchsnap_gadget_sdk::website_metadata::Metadata;
 const URL_SCORE: u32 = 500;
 
 struct OpenUrlPlugin;
-define_gadget!(OpenUrlPlugin);
+define_legacy_gadget!(OpenUrlPlugin);
 
 // =========================================================
 // URL detection

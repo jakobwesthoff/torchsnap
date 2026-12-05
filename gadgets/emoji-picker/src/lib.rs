@@ -35,7 +35,7 @@ use serde::{Deserialize, Serialize};
 use torchsnap_gadget_sdk::prelude::*;
 
 struct EmojiPickerPlugin;
-define_gadget!(EmojiPickerPlugin);
+define_legacy_gadget!(EmojiPickerPlugin);
 
 // =========================================================
 // Tunables

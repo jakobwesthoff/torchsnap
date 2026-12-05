@@ -4,7 +4,7 @@
 
 //! Encoding of a gadget's [`Cmd`] into the effects of the WIT boundary.
 
-use torchsnap_gadget_ui::{Cmd, Effect, Never, Prop, Value, ViewRequest};
+use torchsnap_gadget_ui::{Cmd, Effect, Prop, Value, ViewRequest};
 
 use crate::torchsnap::gadget::tree as wit_tree;
 use crate::torchsnap::gadget::ui_types as wit;
@@ -63,17 +63,24 @@ fn encode_effect(effect: Effect) -> wit::Effect {
 }
 
 /// The effects of `cmd`, in the order the gadget asked for them.
-pub(crate) fn encode_cmd(cmd: Cmd<Never>) -> Vec<wit::Effect> {
-    cmd.into_effects().into_iter().map(encode_effect).collect()
+pub(crate) fn encode_cmd<M>(cmd: Cmd<M>) -> Vec<wit::Effect> {
+    encode_effects(cmd.into_effects())
+}
+
+/// The effects in the order given, encoded.
+pub(crate) fn encode_effects(effects: Vec<Effect>) -> Vec<wit::Effect> {
+    effects.into_iter().map(encode_effect).collect()
 }
 
 #[cfg(test)]
 mod tests {
+    use torchsnap_gadget_ui::Never;
+
     use super::*;
 
     #[test]
     fn every_effect_keeps_its_case_and_content() {
-        let cmd = Cmd::batch([
+        let cmd = Cmd::<Never>::batch([
             Cmd::dismiss(),
             Cmd::close(),
             Cmd::open_view(ViewRequest::named("history").argument("7").query("q")),
@@ -111,7 +118,7 @@ mod tests {
 
     #[test]
     fn a_command_without_effects_encodes_to_an_empty_list() {
-        assert!(encode_cmd(Cmd::none()).is_empty());
+        assert!(encode_cmd(Cmd::<Never>::none()).is_empty());
     }
 
     #[test]

@@ -1,0 +1,865 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+use std::cell::Cell;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use torchsnap_gadget_ui::{Action, Actions, Cmd, Effect, SearchResponse, ui};
+
+use super::*;
+use crate::testing::{self, Fakes};
+use crate::wit_ui_types::Effect as WitEffect;
+use crate::{
+    CatalogEntry, Gadget, GadgetEvent, LifecycleGuest, MessagingGuest, SearchGuest,
+    SettingEventsGuest, ShortcutsGuest, StartContext, StatsReply, TasksGuest, adapter,
+};
+
+thread_local! {
+    static STOPS: Cell<u32> = const { Cell::new(0) };
+}
+
+fn stops() -> u32 {
+    STOPS.with(Cell::get)
+}
+
+fn fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(name)
+}
+
+fn warnings() -> Vec<String> {
+    Fakes::current()
+        .take_logs()
+        .into_iter()
+        .filter(|record| matches!(record.level, crate::logging::Level::Warn))
+        .map(|record| record.message)
+        .collect()
+}
+
+// =========================================================
+// Test gadgets
+// =========================================================
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+enum Msg {
+    Bump,
+    Dismiss,
+    Show(String),
+    Both,
+    Reenter,
+}
+
+/// Records every event it sees, so a test can read what reached it.
+struct Counter {
+    count: u32,
+    seen: Vec<String>,
+}
+
+impl Gadget for Counter {
+    type Msg = Msg;
+
+    fn start(_ctx: StartContext) -> Result<(Self, Cmd<Msg>), String> {
+        Ok((
+            Counter {
+                count: 0,
+                seen: Vec::new(),
+            },
+            Cmd::none(),
+        ))
+    }
+
+    fn stop(self) {
+        STOPS.with(|stops| stops.set(stops.get() + 1));
+    }
+
+    fn update(&mut self, event: GadgetEvent<Msg>) -> Cmd<Msg> {
+        match event {
+            GadgetEvent::Msg(Msg::Bump) => {
+                self.count += 1;
+                self.seen.push("msg:Bump".into());
+                Cmd::none()
+            }
+            GadgetEvent::Msg(Msg::Dismiss) => Cmd::dismiss(),
+            GadgetEvent::Msg(Msg::Show(text)) => Cmd::show_message(text),
+            GadgetEvent::Msg(Msg::Both) => Cmd::batch([Cmd::dismiss(), Cmd::show_message("both")]),
+            GadgetEvent::Msg(Msg::Reenter) => {
+                let inner = search::<Counter>("x", None);
+                self.seen.push(format!("reenter:{:?}", inner.err()));
+                Cmd::none()
+            }
+            GadgetEvent::Shortcut(id) => {
+                self.seen.push(format!("shortcut:{id}"));
+                match id.as_str() {
+                    "dismiss" => Cmd::dismiss(),
+                    "open-settings" => Cmd::open_settings(),
+                    _ => Cmd::none(),
+                }
+            }
+            GadgetEvent::Setting { key, value } => {
+                self.seen.push(format!("setting:{key}={value}"));
+                if key == "dismiss" {
+                    Cmd::dismiss()
+                } else {
+                    Cmd::none()
+                }
+            }
+            GadgetEvent::Scheduled(id) => {
+                self.seen.push(format!("scheduled:{id}"));
+                if id == "dismiss" {
+                    Cmd::dismiss()
+                } else {
+                    Cmd::none()
+                }
+            }
+            GadgetEvent::SettingsAction(id) => {
+                self.seen.push(format!("settings-action:{id}"));
+                Cmd::none()
+            }
+        }
+    }
+
+    fn search(&self, query: &str, prefix: Option<&str>) -> (SearchResponse<Msg>, Cmd<Msg>) {
+        match query {
+            "panic" => panic!("the gadget panics in search"),
+            "dismiss" => (SearchResponse::nothing(), Cmd::dismiss()),
+            "nothing" => (SearchResponse::nothing(), Cmd::none()),
+            _ => {
+                let title = format!("count {} prefix {prefix:?}", self.count);
+                let row = ui::item("counter", title)
+                    .primary("Bump", Msg::Bump)
+                    .scored(10);
+                (SearchResponse::results(vec![row]), Cmd::none())
+            }
+        }
+    }
+
+    fn catalog(&self) -> Vec<CatalogEntry<Msg>> {
+        vec![CatalogEntry {
+            id: "counter".into(),
+            title: "Counter".into(),
+            subtitle: None,
+            icon: None,
+            keywords: vec!["count".into()],
+            actions: Actions::new().primary("Bump", Msg::Bump),
+        }]
+    }
+
+    fn handle_message(&mut self, method: &str, payload: &str) -> Result<String, String> {
+        self.seen.push(format!("message:{method}"));
+        Ok(format!("{method}:{payload}"))
+    }
+
+    fn stats(&self, item: &str) -> Result<StatsReply, String> {
+        match item {
+            "counts" => Ok(StatsReply::new().row("Count", self.count.to_string())),
+            other => Err(format!("no statistics: {other}")),
+        }
+    }
+}
+
+/// Implements only what is required.
+struct Quiet;
+
+impl Gadget for Quiet {
+    type Msg = Msg;
+
+    fn start(_ctx: StartContext) -> Result<(Self, Cmd<Msg>), String> {
+        Ok((Quiet, Cmd::none()))
+    }
+}
+
+struct FailsToStart;
+
+impl Gadget for FailsToStart {
+    type Msg = Msg;
+
+    fn start(_ctx: StartContext) -> Result<(Self, Cmd<Msg>), String> {
+        Err("no token".into())
+    }
+
+    fn stop(self) {
+        STOPS.with(|stops| stops.set(stops.get() + 100));
+    }
+}
+
+struct DismissesAtStart;
+
+impl Gadget for DismissesAtStart {
+    type Msg = Msg;
+
+    fn start(_ctx: StartContext) -> Result<(Self, Cmd<Msg>), String> {
+        Ok((DismissesAtStart, Cmd::dismiss()))
+    }
+}
+
+struct Prefixed;
+
+impl Gadget for Prefixed {
+    type Msg = Msg;
+    const PREFIXES: &'static [&'static str] = &["="];
+
+    fn start(_ctx: StartContext) -> Result<(Self, Cmd<Msg>), String> {
+        Ok((Prefixed, Cmd::none()))
+    }
+}
+
+/// A message that encodes but cannot be decoded again.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+enum Lossy {
+    Fine,
+    #[serde(skip_deserializing)]
+    Lost,
+}
+
+struct LossyGadget;
+
+impl Gadget for LossyGadget {
+    type Msg = Lossy;
+
+    fn start(_ctx: StartContext) -> Result<(Self, Cmd<Lossy>), String> {
+        Ok((LossyGadget, Cmd::none()))
+    }
+
+    fn search(&self, _query: &str, _prefix: Option<&str>) -> (SearchResponse<Lossy>, Cmd<Lossy>) {
+        let rows = vec![
+            ui::item("a", "A").primary("Go", Lossy::Fine).scored(1),
+            ui::item("b", "B").copy(Action::new(Lossy::Lost)).scored(1),
+        ];
+        (SearchResponse::results(rows), Cmd::none())
+    }
+}
+
+crate::wire_gadget!(CounterWiring for Counter);
+
+fn seen() -> Vec<String> {
+    with_gadget::<Counter, _>(|counter| counter.seen.clone()).expect("a counter is started")
+}
+
+fn start_counter() {
+    fakes_fresh();
+    start::<Counter>().expect("starts");
+}
+
+fn fakes_fresh() {
+    testing::fakes();
+    // A test that panicked earlier on this thread may have left a gadget
+    // behind; the cell is per thread and the harness reuses threads.
+    stop();
+    stop();
+    STOPS.with(|stops| stops.set(0));
+}
+
+fn titles(response: &SearchResponse<Msg>) -> Vec<String> {
+    response
+        .rows()
+        .iter()
+        .map(|row| row.item.title_text().to_owned())
+        .collect()
+}
+
+// =========================================================
+// The cell
+// =========================================================
+
+#[test]
+fn the_value_is_held_between_calls() {
+    start_counter();
+    for _ in 0..2 {
+        dispatch::<Counter>(Entry::Result, GadgetEvent::Msg(Msg::Bump)).expect("started");
+    }
+    let answer = search::<Counter>("q", None).expect("started");
+    assert_eq!(titles(&answer.value), ["count 2 prefix None"]);
+}
+
+#[test]
+fn a_call_from_inside_a_call_finds_the_gadget_busy_and_leaves_it_intact() {
+    start_counter();
+    dispatch::<Counter>(Entry::Result, GadgetEvent::Msg(Msg::Reenter)).expect("started");
+    assert_eq!(seen(), ["reenter:Some(Busy)"]);
+    let answer = search::<Counter>("q", None).expect("the value is back");
+    assert_eq!(titles(&answer.value).len(), 1);
+}
+
+#[test]
+fn a_panic_in_the_gadget_leaves_its_value_in_place() {
+    start_counter();
+    dispatch::<Counter>(Entry::Result, GadgetEvent::Msg(Msg::Bump)).expect("started");
+    let outcome = catch_unwind(AssertUnwindSafe(|| search::<Counter>("panic", None)));
+    assert!(outcome.is_err(), "the panic reaches the caller");
+    let answer = search::<Counter>("q", None).expect("the value is back");
+    assert_eq!(titles(&answer.value), ["count 1 prefix None"]);
+}
+
+#[test]
+fn a_call_before_start_says_the_gadget_is_not_started() {
+    fakes_fresh();
+    assert_eq!(
+        search::<Counter>("q", None).err(),
+        Some(Unavailable::NotStarted)
+    );
+    assert_eq!(Unavailable::NotStarted.to_string(), "gadget is not started");
+}
+
+#[test]
+fn a_call_for_another_gadget_type_does_not_reach_the_started_one() {
+    start_counter();
+    assert!(matches!(
+        search::<Quiet>("q", None),
+        Err(Unavailable::OtherGadget(name)) if name.ends_with("Counter")
+    ));
+    assert!(search::<Counter>("q", None).is_ok());
+}
+
+#[test]
+fn a_failed_start_keeps_the_cell_empty_and_carries_the_text() {
+    fakes_fresh();
+    assert_eq!(start::<FailsToStart>().err().as_deref(), Some("no token"));
+    assert_eq!(
+        search::<FailsToStart>("q", None).err(),
+        Some(Unavailable::NotStarted)
+    );
+    stop();
+    assert_eq!(stops(), 0, "there was nothing to stop");
+}
+
+#[test]
+fn stop_runs_the_gadgets_stop_once_and_empties_the_cell() {
+    start_counter();
+    stop();
+    assert_eq!(stops(), 1);
+    assert_eq!(
+        search::<Counter>("q", None).err(),
+        Some(Unavailable::NotStarted)
+    );
+    stop();
+    assert_eq!(stops(), 1, "a second stop finds nothing");
+}
+
+#[test]
+fn starting_a_started_gadget_stops_the_old_one_and_warns() {
+    start_counter();
+    dispatch::<Counter>(Entry::Result, GadgetEvent::Msg(Msg::Bump)).expect("started");
+    start::<Counter>().expect("starts again");
+    assert_eq!(stops(), 1);
+    assert_eq!(seen(), Vec::<String>::new(), "the new value is fresh");
+    let warned = warnings();
+    assert!(
+        warned.iter().any(|w| w.contains("already started")),
+        "{warned:?}"
+    );
+}
+
+#[test]
+fn starting_another_gadget_type_stops_the_held_one_by_its_own_stop() {
+    start_counter();
+    start::<Quiet>().expect("starts");
+    assert_eq!(stops(), 1, "Counter::stop ran though Quiet was started");
+    let warned = warnings();
+    assert!(
+        warned.iter().any(|w| w.contains("Counter")),
+        "the warn names the type that was stopped: {warned:?}"
+    );
+    stop();
+}
+
+// =========================================================
+// Effects at each entry point
+// =========================================================
+
+#[test]
+fn a_result_action_and_a_shortcut_hand_their_effects_to_the_host() {
+    start_counter();
+    let result =
+        dispatch::<Counter>(Entry::Result, GadgetEvent::Msg(Msg::Dismiss)).expect("started");
+    assert_eq!(result.value.effects(), [Effect::Dismiss]);
+    assert!(result.dropped.is_empty());
+
+    let shortcut = dispatch::<Counter>(Entry::Shortcut, GadgetEvent::Shortcut("dismiss".into()))
+        .expect("started");
+    assert_eq!(
+        shortcut.value.effects(),
+        [Effect::Dismiss],
+        "the host decides what a shortcut may ask for"
+    );
+    assert!(shortcut.dropped.is_empty());
+}
+
+#[test]
+fn a_setting_change_cannot_ask_the_host_for_anything() {
+    start_counter();
+    let done = dispatch::<Counter>(
+        Entry::Setting,
+        GadgetEvent::Setting {
+            key: "dismiss".into(),
+            value: serde_json::json!(1),
+        },
+    )
+    .expect("started");
+    assert!(done.value.effects().is_empty());
+    assert_eq!(
+        done.dropped,
+        [Dropped {
+            effect: "dismiss",
+            entry: Entry::Setting
+        }]
+    );
+    let warned = warnings();
+    assert!(
+        warned
+            .iter()
+            .any(|w| w.contains("dismiss") && w.contains("setting change")),
+        "the warn names the effect and the entry point: {warned:?}"
+    );
+}
+
+#[test]
+fn a_scheduled_task_cannot_ask_the_host_for_anything() {
+    start_counter();
+    let done = dispatch::<Counter>(Entry::Scheduled, GadgetEvent::Scheduled("dismiss".into()))
+        .expect("started");
+    assert!(done.value.effects().is_empty());
+    assert_eq!(
+        done.dropped,
+        [Dropped {
+            effect: "dismiss",
+            entry: Entry::Scheduled
+        }]
+    );
+}
+
+#[test]
+fn a_search_drops_every_effect_it_asks_for() {
+    start_counter();
+    let done = search::<Counter>("dismiss", None).expect("started");
+    assert!(done.value.is_nothing());
+    assert_eq!(
+        done.dropped,
+        [Dropped {
+            effect: "dismiss",
+            entry: Entry::Search
+        }]
+    );
+}
+
+#[test]
+fn a_start_drops_every_effect_it_asks_for() {
+    fakes_fresh();
+    let dropped = start::<DismissesAtStart>().expect("starts");
+    assert_eq!(
+        dropped,
+        [Dropped {
+            effect: "dismiss",
+            entry: Entry::Start
+        }]
+    );
+    stop();
+}
+
+#[test]
+fn the_host_honours_what_the_table_says_per_entry_point() {
+    use torchsnap_gadget_ui::ViewRequest;
+    let effects = [
+        Effect::Dismiss,
+        Effect::Close,
+        Effect::OpenView(ViewRequest::named("v")),
+        Effect::OpenSettings,
+        Effect::ShowMessage("m".into()),
+        Effect::SetQuery("q".into()),
+        Effect::Select("k".into()),
+        Effect::Extension {
+            kind: "x".into(),
+            args: Vec::new(),
+        },
+    ];
+    let result = [true, false, true, true, true, false, false, false];
+    let shortcut = [false, false, true, true, false, false, false, false];
+    for (index, effect) in effects.iter().enumerate() {
+        assert_eq!(honoured(Entry::Result, effect), result[index], "{effect:?}");
+        assert_eq!(
+            honoured(Entry::Shortcut, effect),
+            shortcut[index],
+            "{effect:?}"
+        );
+        for entry in [
+            Entry::Start,
+            Entry::Search,
+            Entry::Setting,
+            Entry::Scheduled,
+        ] {
+            assert!(!honoured(entry, effect), "{entry:?} {effect:?}");
+        }
+    }
+}
+
+// =========================================================
+// The adapter: what the host sends and what it gets back
+// =========================================================
+
+#[test]
+fn each_export_reaches_the_gadget_as_its_event() {
+    start_counter();
+    adapter::execute::<Counter>("\"Bump\"".into()).expect("a known message");
+    adapter::shortcut_pressed::<Counter>("open-history".into()).expect("handled");
+    adapter::on_setting_changed::<Counter>("retention".into(), "5".into());
+    adapter::run_task::<Counter>("cleanup".into()).expect("handled");
+    assert_eq!(
+        seen(),
+        [
+            "msg:Bump",
+            "shortcut:open-history",
+            "setting:retention=5",
+            "scheduled:cleanup"
+        ]
+    );
+}
+
+#[test]
+fn an_action_that_does_not_decode_is_an_error_and_never_reaches_the_gadget() {
+    start_counter();
+    let error = adapter::execute::<Counter>("{not json".into()).expect_err("cannot decode");
+    assert!(error.contains("command decode"), "{error}");
+    assert!(seen().is_empty());
+}
+
+#[test]
+fn a_setting_value_that_is_not_json_is_dropped_with_a_warn() {
+    start_counter();
+    adapter::on_setting_changed::<Counter>("retention".into(), "{broken".into());
+    assert!(seen().is_empty());
+    let warned = warnings();
+    assert!(
+        warned.iter().any(|w| w.contains("retention")),
+        "the warn names the key: {warned:?}"
+    );
+}
+
+#[test]
+fn an_action_that_asks_for_dismiss_answers_the_host_with_that_effect() {
+    start_counter();
+    let effects = adapter::execute::<Counter>("\"Dismiss\"".into()).expect("handled");
+    assert!(matches!(effects.as_slice(), [WitEffect::Dismiss]));
+}
+
+#[test]
+fn an_action_that_shows_a_message_fails_with_its_text() {
+    start_counter();
+    let error = adapter::execute::<Counter>(r#"{"Show":"boom"}"#.into())
+        .expect_err("the message is the failure");
+    assert_eq!(error, "boom");
+}
+
+#[test]
+fn when_an_action_shows_a_message_its_other_effects_are_dropped_with_a_warn() {
+    start_counter();
+    let error = adapter::execute::<Counter>("\"Both\"".into()).expect_err("the message wins");
+    assert_eq!(error, "both");
+    let warned = warnings();
+    assert!(
+        warned.iter().any(|w| w.contains("dismiss")),
+        "the dropped effect is named: {warned:?}"
+    );
+}
+
+#[test]
+fn the_calls_of_a_gadget_that_is_not_started_answer_neutrally() {
+    fakes_fresh();
+    let error = adapter::execute::<Counter>("\"Bump\"".into()).expect_err("not started");
+    assert!(error.contains("not started"), "{error}");
+    assert!(adapter::shortcut_pressed::<Counter>("s".into()).is_err());
+    adapter::on_setting_changed::<Counter>("k".into(), "1".into());
+    assert!(adapter::run_task::<Counter>("t".into()).is_err());
+    assert!(matches!(
+        adapter::search::<Counter>("q".into(), None),
+        crate::wit_search::SearchResponse::Nothing
+    ));
+    assert!(adapter::entries::<Counter>().is_empty());
+    adapter::disable::<Counter>();
+    assert_eq!(stops(), 0);
+}
+
+#[test]
+fn a_search_answers_rows_with_their_actions_encoded() {
+    start_counter();
+    match adapter::search::<Counter>("q".into(), Some("=".into())) {
+        crate::wit_search::SearchResponse::Results(rows) => {
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].title, "count 0 prefix Some(\"=\")");
+            let primary = rows[0].actions.primary.as_ref().expect("primary action");
+            assert_eq!(primary.command, "\"Bump\"");
+        }
+        other => panic!("expected rows, got {other:?}"),
+    }
+}
+
+#[test]
+fn enable_and_disable_start_and_stop_the_gadget() {
+    fakes_fresh();
+    adapter::enable::<Counter>().expect("starts");
+    assert!(search::<Counter>("q", None).is_ok());
+    adapter::disable::<Counter>();
+    assert_eq!(stops(), 1);
+    assert_eq!(
+        adapter::enable::<FailsToStart>(),
+        Err("no token".to_string())
+    );
+}
+
+#[test]
+fn the_catalog_and_message_hooks_reach_the_gadget() {
+    start_counter();
+    let entries = adapter::entries::<Counter>();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].id, "counter");
+    assert_eq!(
+        adapter::handle_message::<Counter>("echo".into(), "{}".into()),
+        Ok("echo:{}".to_string())
+    );
+    assert_eq!(seen(), ["message:echo"]);
+}
+
+#[test]
+fn a_gadget_that_implements_only_start_answers_with_the_defaults() {
+    fakes_fresh();
+    start::<Quiet>().expect("starts");
+    assert!(
+        search::<Quiet>("q", None)
+            .expect("started")
+            .value
+            .is_nothing()
+    );
+    assert!(stats::<Quiet>("x").is_err());
+    let done = dispatch::<Quiet>(
+        Entry::Setting,
+        GadgetEvent::Setting {
+            key: "k".into(),
+            value: serde_json::json!(true),
+        },
+    )
+    .expect("started");
+    assert!(done.value.effects().is_empty() && done.dropped.is_empty());
+    assert_eq!(
+        adapter::handle_message::<Quiet>("x".into(), "{}".into()),
+        Err("gadget does not handle messages: x".to_string())
+    );
+    assert!(adapter::entries::<Quiet>().is_empty());
+    stop();
+}
+
+#[test]
+fn the_wiring_forwards_every_guest_trait_to_the_gadget() {
+    start_counter();
+    <CounterWiring as LifecycleGuest>::disable();
+    assert_eq!(stops(), 1);
+    <CounterWiring as LifecycleGuest>::enable().expect("starts");
+    <CounterWiring as SettingEventsGuest>::on_setting_changed("k".into(), "1".into());
+    <CounterWiring as ShortcutsGuest>::shortcut_pressed("s".into()).expect("handled");
+    <CounterWiring as TasksGuest>::run_task("t".into()).expect("handled");
+    <CounterWiring as SearchGuest>::execute("\"Bump\"".into()).expect("handled");
+    <CounterWiring as MessagingGuest>::handle_message("m".into(), "{}".into()).expect("handled");
+    assert!(matches!(
+        <CounterWiring as SearchGuest>::search("q".into(), None),
+        crate::wit_search::SearchResponse::Results(_)
+    ));
+    assert_eq!(<CounterWiring as SearchGuest>::entries().len(), 1);
+    assert_eq!(
+        seen(),
+        [
+            "setting:k=1",
+            "shortcut:s",
+            "scheduled:t",
+            "msg:Bump",
+            "message:m"
+        ]
+    );
+}
+
+// =========================================================
+// The harness
+// =========================================================
+
+#[test]
+fn the_harness_starts_and_drives_a_gadget() {
+    fakes_fresh();
+    let mut counter = testing::start::<Counter>().expect("starts");
+    let cmd = testing::update(&mut counter, GadgetEvent::Msg(Msg::Bump));
+    assert!(cmd.effects().is_empty());
+    let (response, _) = testing::search(&counter, "q");
+    assert_eq!(titles(&response), ["count 1 prefix None"]);
+    let (response, _) = testing::search_with_prefix(&counter, "=", "q");
+    assert_eq!(titles(&response), ["count 1 prefix Some(\"=\")"]);
+    let stats = testing::stats(&counter, "counts").expect("known item");
+    assert_eq!(
+        serde_json::Value::from(stats),
+        serde_json::json!({"rows": [{"label": "Count", "value": "1"}]})
+    );
+    assert!(testing::stats(&counter, "other").is_err());
+    let echoed = testing::message(&mut counter, "echo", "{}").expect("handled");
+    assert_eq!(echoed, "echo:{}");
+    let count = testing::with_gadget(&mut counter, |gadget| gadget.count);
+    assert_eq!(count, 1);
+}
+
+#[test]
+fn the_harness_hands_back_the_effects_of_an_action() {
+    fakes_fresh();
+    let mut counter = testing::start::<Counter>().expect("starts");
+    let cmd = testing::update(&mut counter, GadgetEvent::Msg(Msg::Dismiss));
+    assert_eq!(cmd.effects(), [Effect::Dismiss]);
+}
+
+#[test]
+#[should_panic(expected = "dismiss")]
+fn the_harness_fails_a_test_when_a_setting_change_asks_for_an_effect() {
+    fakes_fresh();
+    let mut counter = testing::start::<Counter>().expect("starts");
+    let _ = testing::update(
+        &mut counter,
+        GadgetEvent::Setting {
+            key: "dismiss".into(),
+            value: serde_json::json!(1),
+        },
+    );
+}
+
+#[test]
+#[should_panic(expected = "dismiss")]
+fn the_harness_fails_a_test_when_a_search_asks_for_an_effect() {
+    fakes_fresh();
+    let counter = testing::start::<Counter>().expect("starts");
+    let _ = testing::search(&counter, "dismiss");
+}
+
+#[test]
+#[should_panic(expected = "dismiss")]
+fn the_harness_fails_a_test_when_a_start_asks_for_an_effect() {
+    fakes_fresh();
+    let _ = testing::start::<DismissesAtStart>();
+}
+
+#[test]
+#[should_panic(expected = "shortcut")]
+fn the_harness_fails_a_test_when_a_shortcut_asks_for_what_the_host_drops() {
+    fakes_fresh();
+    let mut counter = testing::start::<Counter>().expect("starts");
+    let _ = testing::update(&mut counter, GadgetEvent::Shortcut("dismiss".into()));
+}
+
+#[test]
+fn the_harness_lets_a_shortcut_ask_for_what_the_host_honours() {
+    fakes_fresh();
+    let mut counter = testing::start::<Counter>().expect("starts");
+    let cmd = testing::update(&mut counter, GadgetEvent::Shortcut("open-settings".into()));
+    assert_eq!(cmd.effects(), [Effect::OpenSettings]);
+}
+
+#[test]
+#[should_panic(expected = "SettingsAction is delivered from")]
+fn the_harness_has_no_settings_action_before_the_step_that_wires_it() {
+    fakes_fresh();
+    let mut counter = testing::start::<Counter>().expect("starts");
+    let _ = testing::update(&mut counter, GadgetEvent::SettingsAction("clear".into()));
+}
+
+#[test]
+#[should_panic(expected = "does not survive")]
+fn the_harness_fails_a_test_when_a_message_cannot_be_decoded_again() {
+    fakes_fresh();
+    let mut gadget = testing::start::<LossyGadget>().expect("starts");
+    let _ = testing::update(&mut gadget, GadgetEvent::Msg(Lossy::Lost));
+}
+
+#[test]
+#[should_panic(expected = "does not survive")]
+fn the_harness_fails_a_test_when_a_row_carries_a_message_that_cannot_be_decoded_again() {
+    fakes_fresh();
+    let gadget = testing::start::<LossyGadget>().expect("starts");
+    let _ = testing::search(&gadget, "q");
+}
+
+#[test]
+fn the_harness_lets_a_message_that_survives_pass() {
+    fakes_fresh();
+    let mut gadget = testing::start::<LossyGadget>().expect("starts");
+    let _ = testing::update(&mut gadget, GadgetEvent::Msg(Lossy::Fine));
+}
+
+#[test]
+fn a_restart_stops_the_gadget_and_starts_a_fresh_one_on_the_same_fakes() {
+    fakes_fresh();
+    let mut counter = testing::start::<Counter>().expect("starts");
+    crate::clipboard::write_text("kept").expect("recorded");
+    let _ = testing::update(&mut counter, GadgetEvent::Msg(Msg::Bump));
+    testing::restart(&mut counter).expect("restarts");
+    assert_eq!(stops(), 1);
+    assert_eq!(testing::with_gadget(&mut counter, |gadget| gadget.count), 0);
+    assert_eq!(
+        testing::clipboard_text().as_deref(),
+        Some("kept"),
+        "the fakes were not reset"
+    );
+}
+
+#[test]
+fn a_start_resets_the_fakes_and_stops_the_gadget_that_was_held() {
+    fakes_fresh();
+    let _first = testing::start::<Counter>().expect("starts");
+    crate::clipboard::write_text("old").expect("recorded");
+    let _second = testing::start::<Counter>().expect("starts again");
+    assert_eq!(stops(), 1);
+    assert_eq!(testing::clipboard_text(), None);
+}
+
+#[test]
+fn a_start_can_seed_the_fakes_before_the_gadget_starts() {
+    fakes_fresh();
+    struct ReadsSetting;
+    impl Gadget for ReadsSetting {
+        type Msg = Msg;
+        fn start(_ctx: StartContext) -> Result<(Self, Cmd<Msg>), String> {
+            if crate::settings::get_or("ready", false) {
+                Ok((ReadsSetting, Cmd::none()))
+            } else {
+                Err("not ready".into())
+            }
+        }
+    }
+    assert!(testing::start::<ReadsSetting>().is_err());
+    let started = testing::start_with::<ReadsSetting>(|fakes| fakes.set_setting("ready", "true"));
+    assert!(started.is_ok());
+    stop();
+}
+
+#[test]
+fn a_start_reads_the_manifest_of_the_directory_it_is_given() {
+    fakes_fresh();
+    testing::start_from::<Quiet>(&fixture("settings-seed")).expect("starts");
+    assert_eq!(crate::settings::get::<u32>("retentionDays"), Some(30));
+    stop();
+}
+
+#[test]
+fn prefixes_in_code_must_equal_the_manifest() {
+    fakes_fresh();
+    let started = testing::start_from::<Prefixed>(&fixture("prefix-match"));
+    assert!(started.is_ok());
+    stop();
+
+    let error = testing::start_from::<Prefixed>(&fixture("prefix-mismatch"))
+        .err()
+        .expect("the manifest lists another prefix");
+    assert!(
+        error.contains("\"=\"") && error.contains("\":\""),
+        "both lists are named: {error}"
+    );
+}
+
+#[test]
+fn a_gadget_without_prefixes_is_not_checked_against_a_manifest_that_has_none() {
+    fakes_fresh();
+    testing::start_from::<Quiet>(&fixture("no-migrations")).expect("starts");
+    stop();
+}

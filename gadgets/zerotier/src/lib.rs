@@ -41,7 +41,7 @@ use auth::{ResolvedToken, TokenSource};
 use query::{Intent, NetworkRow, NetworkState, ScoredMatch};
 
 struct ZeroTierPlugin;
-define_gadget!(ZeroTierPlugin);
+define_legacy_gadget!(ZeroTierPlugin);
 
 // =========================================================
 // Per-instance runtime state

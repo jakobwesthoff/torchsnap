@@ -34,7 +34,7 @@ use query::{Query, StartRequest};
 const AWAKE_CACHE_TTL: Duration = Duration::from_secs(15);
 
 struct AwakeGadget;
-define_gadget!(AwakeGadget);
+define_legacy_gadget!(AwakeGadget);
 
 // =========================================================
 // Per-instance runtime state

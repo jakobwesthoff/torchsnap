@@ -41,6 +41,21 @@ pub(super) fn load(dir: &Path) -> Result<(), String> {
 }
 
 impl Manifest {
+    /// The prefixes of `[gadget] prefixes`, none when the key is absent.
+    pub(super) fn prefixes(&self) -> Vec<String> {
+        self.table
+            .get("gadget")
+            .and_then(|gadget| gadget.get("prefixes"))
+            .and_then(toml::Value::as_array)
+            .map(|prefixes| {
+                prefixes
+                    .iter()
+                    .filter_map(|prefix| prefix.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     /// The `[settings]` table holds each setting's default. The host
     /// serves a setting as JSON text, and so do the fakes.
     fn seed_settings(&self) -> Result<(), String> {

@@ -21,7 +21,7 @@ use torchsnap_gadget_sdk::prelude::*;
 mod petnames;
 
 struct HelloWorld;
-define_gadget!(HelloWorld);
+define_legacy_gadget!(HelloWorld);
 
 // =========================================================
 // Petname Storage

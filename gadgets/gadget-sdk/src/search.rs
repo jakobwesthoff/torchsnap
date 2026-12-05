@@ -190,6 +190,8 @@ impl<M> From<PostAction> for Cmd<M> {
 ///
 /// A blanket impl provides the generated [`SearchGuest`] for every
 /// type that implements `Search`.
+/// Interim: this belongs to the API that `Gadget` replaces, and a later
+/// step removes it. Write a `Gadget` and wire it with `define_gadget!`.
 pub trait Search {
     /// What an action does. Encoded to JSON when entries leave the
     /// gadget and decoded when the user runs an action.
@@ -229,7 +231,7 @@ impl<T: Search> SearchGuest for T {
     }
 }
 
-fn log_dropped_entries(errors: &[String]) {
+pub(crate) fn log_dropped_entries(errors: &[String]) {
     for error in errors {
         crate::warn!(error = error; "dropped an entry whose command could not be encoded");
     }
@@ -311,13 +313,13 @@ fn encode_all<E, W>(
     (encoded, errors)
 }
 
-fn encode_catalog_entries<C: Serialize>(
+pub(crate) fn encode_catalog_entries<C: Serialize>(
     entries: Vec<CatalogEntry<C>>,
 ) -> (Vec<wit::CatalogEntry>, Vec<String>) {
     encode_all(entries, encode_catalog_entry)
 }
 
-fn encode_response<C: Serialize>(
+pub(crate) fn encode_response<C: Serialize>(
     response: SearchResponse<C>,
 ) -> (wit::SearchResponse, Vec<String>) {
     match response.results {

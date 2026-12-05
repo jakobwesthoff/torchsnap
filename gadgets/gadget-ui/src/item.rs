@@ -107,6 +107,14 @@ impl<M> Item<M> {
         self
     }
 
+    /// Set every action slot at once, replacing the ones set so far. For
+    /// a row whose actions are built apart from the row, as the catalog
+    /// entries of a gadget are.
+    pub fn with_actions(mut self, actions: Actions<M>) -> Self {
+        self.actions = actions;
+        self
+    }
+
     /// Rank the row among a search's results.
     pub fn scored(self, score: u32) -> Scored<M> {
         Scored { score, item: self }
@@ -200,6 +208,17 @@ impl<M> SearchResponse<M> {
             results: Some(results),
         }
     }
+
+    /// True when the gadget does not take part in this query.
+    pub fn is_nothing(&self) -> bool {
+        self.results.is_none()
+    }
+
+    /// The rows of the answer: empty for a gadget that does not take
+    /// part and for one that answered with no rows.
+    pub fn rows(&self) -> &[Scored<M>] {
+        self.results.as_deref().unwrap_or_default()
+    }
 }
 
 #[cfg(test)]
@@ -257,6 +276,36 @@ mod tests {
         assert_eq!(parts.title, "T");
         assert_eq!(parts.subtitle.as_deref(), Some("S"));
         assert_eq!(parts.actions.primary, Some(Action::labeled("Go", 9)));
+    }
+
+    #[test]
+    fn with_actions_replaces_the_slots_set_so_far() {
+        let row = item("k", "T")
+            .primary("Old", 1)
+            .copy(2)
+            .with_actions(Actions::new().secondary("New", 3));
+        assert_eq!(row.actions().primary, None);
+        assert_eq!(row.actions().copy, None);
+        assert_eq!(row.actions().secondary, Some(Action::labeled("New", 3)));
+    }
+
+    #[test]
+    fn a_response_tells_nothing_from_no_rows_and_lends_its_rows() {
+        let nothing = SearchResponse::<u8>::nothing();
+        assert!(nothing.is_nothing());
+        assert!(nothing.rows().is_empty());
+
+        let empty = SearchResponse::<u8>::results(Vec::new());
+        assert!(!empty.is_nothing(), "an empty list removes earlier rows");
+        assert!(empty.rows().is_empty());
+
+        let full = SearchResponse::results(vec![
+            item::<u8>("a", "A").scored(2),
+            item::<u8>("b", "B").scored(1),
+        ]);
+        assert!(!full.is_nothing());
+        let keys: Vec<&str> = full.rows().iter().map(|row| row.item.key()).collect();
+        assert_eq!(keys, ["a", "b"]);
     }
 
     #[test]
