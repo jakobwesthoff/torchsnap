@@ -12,12 +12,12 @@ use std::sync::Arc;
 
 use chrono::TimeZone;
 
-use super::collector::Batch;
+use super::collector::{Batch, MAX_RECORDS};
 use super::record::{Level, OpId, Origin, Record, format_duration};
 
-/// Rows the view keeps. The oldest go first. This is the bound the
-/// list was measured with (10,000 rows of up to eight lines).
-pub const MAX_ROWS: usize = 10_000;
+/// Rows the view keeps. The oldest go first. It is the number of records
+/// the collector's ring holds, so the window shows all of them.
+pub const MAX_ROWS: usize = MAX_RECORDS;
 
 /// Whose records a row is about: a gadget, or Torchsnap itself for a
 /// record without one.

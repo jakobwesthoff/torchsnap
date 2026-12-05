@@ -5,6 +5,7 @@
 use std::time::{Duration, SystemTime};
 
 use super::*;
+use crate::collector::Limits;
 use crate::record::Value;
 
 fn record(level: Level, gadget: Option<&str>, message: &str) -> Arc<Record> {
@@ -317,7 +318,7 @@ fn clearing_the_narrowing_restores_operation_and_sources_and_keeps_text_and_leve
 // ---- bound and clear -----------------------------------------
 
 #[test]
-fn the_view_keeps_the_newest_10000_rows_and_the_counts_follow() {
+fn the_view_keeps_the_newest_rows_the_ring_can_hold_and_the_counts_follow() {
     let mut view = View::new();
     let records: Vec<_> = (0..MAX_ROWS + 50)
         .map(|i| record(Level::Info, Some("a"), &i.to_string()))
@@ -327,6 +328,19 @@ fn the_view_keeps_the_newest_10000_rows_and_the_counts_follow() {
     assert_eq!(view.level_count(Level::Info), MAX_ROWS);
     assert_eq!(view.visible_rows().len(), MAX_ROWS);
     assert_eq!(messages(&view)[0], "50");
+}
+
+#[test]
+fn the_view_shows_every_record_of_a_full_ring() {
+    let mut view = View::new();
+    let held = Limits::default().max_records;
+    let records: Vec<_> = (0..held)
+        .map(|i| record(Level::Info, Some("a"), &i.to_string()))
+        .collect();
+    view.apply(batch(records, 0));
+    assert_eq!(view.total_count(), held);
+    assert_eq!(view.visible_rows().len(), held);
+    assert_eq!(messages(&view)[0], "0");
 }
 
 #[test]

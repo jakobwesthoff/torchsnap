@@ -10,6 +10,8 @@ Amended by [118. Keep every field of a record and cut an oversized record to the
 
 Amended by [87. Write records at the chosen level to a log file in release builds](0087-write-records-at-the-chosen-level-to-a-log-file-in-release-builds.md)
 
+Amended by [119. Hold the console's records in one ring for every level](0119-hold-the-console-s-records-in-one-ring-for-every-level.md)
+
 ## Context
 
 Until now the log stream had three kinds of items: messages, span

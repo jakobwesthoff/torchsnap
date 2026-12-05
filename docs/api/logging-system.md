@@ -56,7 +56,7 @@ Source files:
 - `crates/torchsnap-console/src/record.rs`: `Record`, `Level`,
   `Origin`, `Value` and the size limits.
 - `crates/torchsnap-console/src/collector.rs`: `Collector`, the
-  two rings, subscriptions.
+  ring, subscriptions.
 - `crates/torchsnap-console/src/log.rs`: the `Log` handle, the
   `record!` macro and `Operation`.
 - `crates/torchsnap-console/src/log_crate.rs`: the entry for the
@@ -464,13 +464,11 @@ joined by ` | `, at most 40 frames and 8 KiB.
 
 | Limit | Value |
 |-------|-------|
-| Records held | 10,000 and 16 MiB of record payload, in two rings |
-| Warn and Error ring | 2,000 records and 4 MiB |
-| Trace, Debug and Info ring | 8,000 records and 12 MiB |
+| Records held | 50,000 and 64 MiB of record payload, in one ring for every level |
 | Message | 4 KiB |
 | Text value | 512 bytes |
 | Field key | 64 bytes |
-| Fields per record | 16 |
+| Fields per record | Every field is kept. A record over the ring's byte budget loses its last fields and ends with `fields_left_out=<n>` |
 | Details per record | 4, each name 32 bytes, each text 64 KiB |
 | Stacks captured | errors 20 per second, warnings 5 per second |
 | Stack text in the log file | errors 960 KiB and warnings 320 KiB per 60 s, a line takes 40 frames and 8 KiB |
@@ -479,5 +477,5 @@ joined by ` | `, at most 40 frames and 8 KiB.
 | Log file | 5 MiB per file, ten files, eight of them gzip-compressed |
 | Gadget lines in the log file | 600 lines and 320 KiB per 60 s, class and kind (warnings and errors, or below) |
 
-Each ring drops its oldest record first. The values come from
+The ring drops its oldest record first, whatever its level. The values come from
 `Limits::default` and the constants in `record.rs` and `collector.rs`.

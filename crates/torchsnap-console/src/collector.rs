@@ -27,39 +27,29 @@ use super::stack::{CaptureBudget, Stack};
 // =========================================================
 // Bound
 //
-// 10,000 records is the capacity the old console ran with. The byte
-// limit is what makes that a memory bound: a record has caps on its
-// message, keys and text values but none on its field count, so a ring
+// One ring holds every level in the order the records arrive, so the
+// history around an error stays whole until the ring is full. The byte
+// limit is what makes the count a memory bound: a record has caps on its
+// message, keys and text values but none on its field count, so the ring
 // cuts a record larger than its whole budget before it holds it
-// (`Record::fit_to`). Warn and Error get a ring of their own so that a
-// stream of Debug records cannot push the errors out.
+// (`Record::fit_to`, ADR 0118).
 // =========================================================
 
-#[derive(Debug, Clone, Copy)]
-pub struct RingLimits {
-    pub max_records: usize,
-    pub max_bytes: usize,
-}
+/// The records the ring holds by default. The console's view keeps as
+/// many rows, so the window shows everything the ring holds.
+pub const MAX_RECORDS: usize = 50_000;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
-    /// Warn and Error.
-    pub important: RingLimits,
-    /// Trace, Debug and Info.
-    pub other: RingLimits,
+    pub max_records: usize,
+    pub max_bytes: usize,
 }
 
 impl Default for Limits {
     fn default() -> Self {
         Self {
-            important: RingLimits {
-                max_records: 2_000,
-                max_bytes: 4 * 1024 * 1024,
-            },
-            other: RingLimits {
-                max_records: 8_000,
-                max_bytes: 12 * 1024 * 1024,
-            },
+            max_records: MAX_RECORDS,
+            max_bytes: 64 * 1024 * 1024,
         }
     }
 }
@@ -170,7 +160,7 @@ fn stderr_mirror() -> Option<Mirror> {
 // =========================================================
 
 struct Slot {
-    /// Position of this record among everything its ring ever took.
+    /// Position of this record among everything the ring ever took.
     /// Gapless, so the gap between two positions is a record count.
     ordinal: u64,
     record: Arc<Record>,
@@ -184,11 +174,11 @@ struct Ring {
     /// nothing that anyone missed.
     floor: u64,
     bytes: usize,
-    limits: RingLimits,
+    limits: Limits,
 }
 
 impl Ring {
-    fn new(limits: RingLimits) -> Self {
+    fn new(limits: Limits) -> Self {
         Self {
             slots: VecDeque::new(),
             next_ordinal: 0,
@@ -227,35 +217,9 @@ impl Ring {
     }
 }
 
-struct Rings {
-    important: Ring,
-    other: Ring,
-}
-
-impl Rings {
-    fn new(limits: Limits) -> Self {
-        Self {
-            important: Ring::new(limits.important),
-            other: Ring::new(limits.other),
-        }
-    }
-
-    fn ring_mut(&mut self, level: Level) -> &mut Ring {
-        if level.is_important() {
-            &mut self.important
-        } else {
-            &mut self.other
-        }
-    }
-
-    fn both(&self) -> [&Ring; 2] {
-        [&self.important, &self.other]
-    }
-}
-
 struct State {
     /// `None` while the console setting is off.
-    rings: Option<Rings>,
+    ring: Option<Ring>,
     /// Counts across off and on, so a record's number never repeats.
     next_seq: u64,
     /// Changes whenever collection stops, which ends every
@@ -283,7 +247,7 @@ pub(super) struct Shared {
     limits: Limits,
     state: Mutex<State>,
     /// Holds the newest `seq`. Only waking readers matters, the
-    /// records themselves live in the rings.
+    /// records themselves live in the ring.
     newest: watch::Sender<u64>,
     open_operations: Mutex<HashMap<OpId, OpenOperation>>,
     /// Receives the stderr line of each guest record that passes
@@ -344,7 +308,7 @@ impl Collector {
                 next_op: AtomicU64::new(1),
                 limits,
                 state: Mutex::new(State {
-                    rings: None,
+                    ring: None,
                     next_seq: 0,
                     epoch: 0,
                 }),
@@ -537,11 +501,11 @@ impl Collector {
     /// that `push` takes.
     pub fn set_enabled(&self, enabled: bool) {
         let mut state = self.shared.state();
-        if enabled == state.rings.is_some() {
+        if enabled == state.ring.is_some() {
             return;
         }
         if enabled {
-            state.rings = Some(Rings::new(self.shared.limits));
+            state.ring = Some(Ring::new(self.shared.limits));
             self.shared.enabled.store(true, Ordering::Relaxed);
             let note = Record::new(
                 Level::Info,
@@ -552,7 +516,7 @@ impl Collector {
             self.push_locked(&mut state, note);
         } else {
             self.shared.enabled.store(false, Ordering::Relaxed);
-            state.rings = None;
+            state.ring = None;
             state.epoch += 1;
             let newest = state.next_seq;
             self.shared.newest.send_modify(|value| *value = newest);
@@ -586,11 +550,8 @@ impl Collector {
     }
 
     fn push_locked(&self, state: &mut State, record: Record) {
-        let State {
-            rings, next_seq, ..
-        } = state;
-        let Some(rings) = rings else { return };
-        let ring = rings.ring_mut(record.level);
+        let State { ring, next_seq, .. } = state;
+        let Some(ring) = ring else { return };
         let mut record = record.fit_to(ring.limits.max_bytes);
         let bytes = record.payload_bytes();
         *next_seq += 1;
@@ -644,9 +605,11 @@ impl Collector {
 
     /// How many records are held.
     pub fn len(&self) -> usize {
-        self.shared.state().rings.as_ref().map_or(0, |rings| {
-            rings.both().iter().map(|ring| ring.slots.len()).sum()
-        })
+        self.shared
+            .state()
+            .ring
+            .as_ref()
+            .map_or(0, |ring| ring.slots.len())
     }
 
     pub fn is_empty(&self) -> bool {
@@ -655,39 +618,35 @@ impl Collector {
 
     /// Whether the buffer exists. False while the setting is off.
     pub fn holds_buffer(&self) -> bool {
-        self.shared.state().rings.is_some()
+        self.shared.state().ring.is_some()
     }
 
     /// The payload bytes of every held record.
     pub fn held_bytes(&self) -> usize {
         self.shared
             .state()
-            .rings
+            .ring
             .as_ref()
-            .map_or(0, |rings| rings.both().iter().map(|ring| ring.bytes).sum())
+            .map_or(0, |ring| ring.bytes)
     }
 
-    /// Every held record in `seq` order.
+    /// Every held record, the oldest first.
     pub fn records(&self) -> Vec<Arc<Record>> {
         let state = self.shared.state();
-        let Some(rings) = &state.rings else {
+        let Some(ring) = &state.ring else {
             return Vec::new();
         };
-        let mut all: Vec<_> = rings
-            .both()
+        ring.slots
             .iter()
-            .flat_map(|ring| ring.slots.iter().map(|slot| Arc::clone(&slot.record)))
-            .collect();
-        all.sort_by_key(|record| record.seq);
-        all
+            .map(|slot| Arc::clone(&slot.record))
+            .collect()
     }
 
     /// Empty the buffer for everyone. Subscriptions jump over what was
     /// held without counting it as missed.
     pub fn clear(&self) {
-        if let Some(rings) = &mut self.shared.state().rings {
-            rings.important.clear();
-            rings.other.clear();
+        if let Some(ring) = &mut self.shared.state().ring {
+            ring.clear();
         }
     }
 
@@ -695,12 +654,12 @@ impl Collector {
     /// while the console setting is off.
     pub fn subscribe(&self) -> Option<Subscription> {
         let state = self.shared.state();
-        let rings = state.rings.as_ref()?;
+        let ring = state.ring.as_ref()?;
         Some(Subscription {
             shared: Arc::clone(&self.shared),
             newest: self.shared.newest.subscribe(),
             epoch: state.epoch,
-            passed: [rings.important.first_held(), rings.other.first_held()],
+            passed: ring.first_held(),
         })
     }
 
@@ -858,14 +817,14 @@ pub struct Batch {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Closed;
 
-/// A position in the buffer. It owns no queue: the rings are the
+/// A position in the buffer. It owns no queue: the ring is the
 /// queue, so a slow reader costs nothing but its own `missed` count.
 pub struct Subscription {
     shared: Arc<Shared>,
     newest: watch::Receiver<u64>,
     epoch: u64,
-    /// Per ring, how many of its records this subscription has passed.
-    passed: [u64; 2],
+    /// How many of the ring's records this subscription has passed.
+    passed: u64,
 }
 
 impl Subscription {
@@ -892,40 +851,26 @@ impl Subscription {
     /// The same read without waiting. The batch may be empty.
     pub fn try_next(&mut self, max: usize) -> Result<Batch, Closed> {
         let state = self.shared.state();
-        let rings = state
-            .rings
+        let ring = state
+            .ring
             .as_ref()
             .filter(|_| state.epoch == self.epoch)
             .ok_or(Closed)?;
 
-        let mut missed = 0;
-        let mut offsets = [0usize; 2];
-        for (i, ring) in rings.both().into_iter().enumerate() {
-            let first = ring.first_held();
-            let start = self.passed[i].max(ring.floor);
-            if start < first {
-                missed += first - start;
-            }
-            self.passed[i] = start.max(first);
-            offsets[i] = (self.passed[i] - first) as usize;
-        }
+        let first = ring.first_held();
+        let start = self.passed.max(ring.floor);
+        let missed = first.saturating_sub(start);
+        self.passed = start.max(first);
 
-        let [important, other] = rings.both();
-        let mut records = Vec::with_capacity(max.min(important.slots.len() + other.slots.len()));
-        while records.len() < max {
-            let from_important = important.slots.get(offsets[0]);
-            let from_other = other.slots.get(offsets[1]);
-            let (ring_index, slot) = match (from_important, from_other) {
-                (Some(a), Some(b)) if a.record.seq < b.record.seq => (0, a),
-                (Some(_), Some(b)) => (1, b),
-                (Some(a), None) => (0, a),
-                (None, Some(b)) => (1, b),
-                (None, None) => break,
-            };
-            records.push(Arc::clone(&slot.record));
-            offsets[ring_index] += 1;
-            self.passed[ring_index] += 1;
-        }
+        let offset = (self.passed - first) as usize;
+        let records: Vec<_> = ring
+            .slots
+            .iter()
+            .skip(offset)
+            .take(max)
+            .map(|slot| Arc::clone(&slot.record))
+            .collect();
+        self.passed += records.len() as u64;
         Ok(Batch { records, missed })
     }
 }

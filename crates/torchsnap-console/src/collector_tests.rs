@@ -383,15 +383,11 @@ fn a_record_with_more_than_sixteen_fields_keeps_every_field_in_the_console() {
 }
 
 fn small_ring(max_bytes: usize) -> Collector {
-    let ring = RingLimits {
-        max_records: 100,
-        max_bytes,
-    };
     Collector::with_limits(
         true,
         Limits {
-            important: ring,
-            other: ring,
+            max_records: 100,
+            max_bytes,
         },
     )
 }
@@ -885,48 +881,139 @@ async fn turning_off_wakes_a_waiting_subscription_with_closed() {
 
 // ---- the bound ----------------------------------------------
 
-#[test]
-fn debug_floods_keep_the_newest_8000_and_never_evict_errors() {
-    let collector = on();
-    for i in 0..10 {
-        collector.push(record(Level::Error, format!("error {i}")));
-    }
-    for i in 0..20_000 {
-        collector.push(record(Level::Debug, format!("debug {i}")));
-    }
-    let held = collector.records();
-    let errors = held.iter().filter(|r| r.level == Level::Error).count();
-    let debugs: Vec<_> = held.iter().filter(|r| r.level == Level::Debug).collect();
-    assert_eq!(errors, 10);
-    assert_eq!(debugs.len(), 8_000);
-    assert_eq!(debugs[0].message, "debug 12000");
-    assert_eq!(debugs[7_999].message, "debug 19999");
+/// One of each level in turn, so that a run of them mixes every level.
+fn cycling_level(n: usize) -> Level {
+    Level::ALL[n % Level::ALL.len()]
 }
 
 #[test]
-fn records_of_maximum_size_keep_the_payload_at_or_under_16_mib() {
+fn the_count_limit_evicts_the_oldest_record_whatever_its_level() {
     let collector = on();
-    let mut fields: Vec<(String, Value)> = Vec::new();
-    for i in 0..16 {
-        fields.push((format!("k{i}"), Value::Text("v".repeat(1000))));
+    for n in 0..50_100 {
+        collector.push(record(cycling_level(n), format!("{n}")));
     }
-    for level in [Level::Info, Level::Error] {
-        for i in 0..12_000 {
-            let mut r = record(level, "m".repeat(10_000));
-            r.fields = fields.clone();
-            r.target = format!("target-{i}");
-            collector.push(r);
-        }
+    let held = collector.records();
+    assert_eq!(held.len(), 50_000);
+    // The note of "console.enabled" and the first hundred are gone.
+    assert_eq!(held[0].message, "100");
+    assert_eq!(held[49_999].message, "50099");
+    assert!(
+        held.windows(2).all(|pair| pair[1].seq == pair[0].seq + 1),
+        "the records stay in the order they arrived, with no gap"
+    );
+}
+
+#[test]
+fn a_warning_does_not_survive_a_flood_of_debug_records() {
+    let collector = on();
+    collector.push(record(Level::Error, "early error"));
+    collector.push(record(Level::Warn, "early warning"));
+    for n in 0..50_000 {
+        collector.push(record(Level::Debug, format!("debug {n}")));
     }
+    let held = collector.records();
+    assert_eq!(held.len(), 50_000);
+    assert!(held.iter().all(|r| r.level == Level::Debug));
+    assert_eq!(held[0].message, "debug 0");
+}
+
+#[test]
+fn the_byte_limit_evicts_the_oldest_record_whatever_its_level() {
+    let collector = on();
+    let fields: Vec<(String, Value)> = (0..16)
+        .map(|n| (format!("k{n}"), Value::Text("v".repeat(512))))
+        .collect();
+    for n in 0..20_000 {
+        let mut r = record(cycling_level(n), format!("{n}"));
+        r.fields = fields.clone();
+        collector.push(r);
+    }
+    let held = collector.records();
+    let newest = held.last().expect("records are held");
+    assert_eq!(newest.message, "19999");
+    assert!(collector.held_bytes() <= 64 * 1024 * 1024);
     assert!(
-        collector.held_bytes() <= 16 * 1024 * 1024,
-        "{}",
-        collector.held_bytes()
+        collector.held_bytes() > 64 * 1024 * 1024 - 2 * newest.payload_bytes(),
+        "the ring fills up to its byte limit before it evicts"
     );
+    assert!(held.len() < 50_000, "the byte limit bit before the count");
     assert!(
-        collector.len() < 20_000,
-        "the byte limit evicted before the count did"
+        held.windows(2).all(|pair| pair[1].seq == pair[0].seq + 1),
+        "the newest records are kept as one run, with no level skipped"
     );
+}
+
+#[test]
+fn a_small_count_limit_drops_the_oldest_records_of_every_level_first() {
+    let collector = Collector::with_limits(
+        true,
+        Limits {
+            max_records: 5,
+            max_bytes: 1 << 20,
+        },
+    );
+    for (n, level) in [Level::Error, Level::Debug, Level::Warn, Level::Trace]
+        .into_iter()
+        .cycle()
+        .take(8)
+        .enumerate()
+    {
+        collector.push(record(level, format!("{n}")));
+    }
+    let messages: Vec<_> = collector
+        .records()
+        .iter()
+        .map(|r| r.message.clone())
+        .collect();
+    assert_eq!(messages, ["3", "4", "5", "6", "7"]);
+}
+
+#[test]
+fn a_small_byte_limit_drops_the_oldest_records_of_every_level_first() {
+    let fits_three = {
+        let probe = record(Level::Info, "0");
+        3 * probe.payload_bytes()
+    };
+    let collector = Collector::with_limits(
+        true,
+        Limits {
+            max_records: 1_000,
+            max_bytes: fits_three,
+        },
+    );
+    for (n, level) in [Level::Error, Level::Debug, Level::Warn]
+        .into_iter()
+        .cycle()
+        .take(7)
+        .enumerate()
+    {
+        collector.push(record(level, format!("{n}")));
+    }
+    let messages: Vec<_> = collector
+        .records()
+        .iter()
+        .map(|r| r.message.clone())
+        .collect();
+    assert_eq!(messages, ["4", "5", "6"]);
+    assert!(collector.held_bytes() <= fits_three);
+}
+
+#[test]
+fn a_record_larger_than_the_default_ring_is_cut_to_fit_64_mib() {
+    let collector = on();
+    let fields: Vec<_> = (0..150_000)
+        .map(|n| (format!("k{n}"), Value::Text("v".repeat(512))))
+        .collect();
+
+    collector.record_guest("g", None, Level::Info, "huge".into(), fields, None);
+
+    let held = collector.records();
+    let huge = held.last().expect("the record is held");
+    assert!(collector.held_bytes() <= 64 * 1024 * 1024);
+    let (marker, kept) = huge.fields.split_last().expect("a marker field");
+    assert_eq!(marker.0, "fields_left_out");
+    assert_eq!(marker.1, Value::Int(150_000 - kept.len() as i64));
+    assert!(!kept.is_empty());
 }
 
 #[test]
@@ -960,7 +1047,7 @@ async fn the_first_read_is_the_history_and_later_reads_are_what_came_after() {
 }
 
 #[tokio::test]
-async fn the_two_rings_come_back_merged_by_seq() {
+async fn records_of_every_level_come_back_in_arrival_order() {
     let collector = on();
     collector.push(record(Level::Info, "a"));
     collector.push(record(Level::Error, "b"));
@@ -968,8 +1055,11 @@ async fn the_two_rings_come_back_merged_by_seq() {
     collector.push(record(Level::Warn, "d"));
     let mut subscription = collector.subscribe().expect("on");
     let batch = subscription.next(100).await.expect("history");
-    let seqs: Vec<_> = batch.records.iter().map(|r| r.seq).collect();
-    assert!(seqs.windows(2).all(|w| w[0] + 1 == w[1]), "{seqs:?}");
+    let messages: Vec<_> = batch.records.iter().map(|r| r.message.as_str()).collect();
+    assert_eq!(
+        messages,
+        ["Collecting records from now on", "a", "b", "c", "d"]
+    );
 }
 
 #[test]
@@ -1005,27 +1095,30 @@ async fn a_waiting_read_returns_when_a_record_arrives() {
 }
 
 #[test]
-fn a_reader_15000_debug_records_behind_misses_7000() {
+fn a_reader_60000_records_behind_misses_the_10000_oldest_of_any_level() {
     let collector = on();
     let mut subscription = collector.subscribe().expect("on");
     subscription.try_next(10).expect("the note");
-    for i in 0..15_000 {
-        collector.push(record(Level::Debug, format!("{i}")));
+    for n in 0..60_000 {
+        collector.push(record(cycling_level(n), format!("{n}")));
     }
     let batch = subscription.try_next(100_000).expect("open");
-    assert_eq!(batch.missed, 7_000);
-    assert_eq!(batch.records.len(), 8_000);
+    assert_eq!(batch.missed, 10_000);
+    assert_eq!(batch.records.len(), 50_000);
+    assert_eq!(batch.records[0].message, "10000");
     assert_eq!(subscription.try_next(10).expect("open").missed, 0);
 }
 
 #[test]
 fn a_subscription_that_starts_late_does_not_count_what_was_gone_before() {
     let collector = on();
-    for i in 0..9_000 {
-        collector.push(record(Level::Debug, format!("{i}")));
+    for n in 0..60_000 {
+        collector.push(record(cycling_level(n), format!("{n}")));
     }
     let mut subscription = collector.subscribe().expect("on");
-    assert_eq!(subscription.try_next(100_000).expect("open").missed, 0);
+    let batch = subscription.try_next(100_000).expect("open");
+    assert_eq!(batch.missed, 0);
+    assert_eq!(batch.records.len(), 50_000);
 }
 
 #[test]
@@ -1034,14 +1127,8 @@ fn a_subscription_started_mid_stream_reads_every_record_of_a_running_writer_once
     let collector = Collector::with_limits(
         true,
         Limits {
-            important: RingLimits {
-                max_records: 10,
-                max_bytes: 1 << 20,
-            },
-            other: RingLimits {
-                max_records: 2 * TOTAL,
-                max_bytes: 1 << 30,
-            },
+            max_records: 2 * TOTAL,
+            max_bytes: 1 << 30,
         },
     );
     let writer = collector.clone();

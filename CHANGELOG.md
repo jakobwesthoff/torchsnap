@@ -606,6 +606,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The developer console holds its records in one ring for every level, up
+  to 50,000 records or 64 MiB, and drops the oldest record first. Before,
+  warnings and errors had a ring of their own (2,000 records, 4 MiB) and
+  the other levels one of 8,000 records and 12 MiB, so an error stayed
+  after the records around it were gone. Now a flood of Debug records
+  pushes an old warning out of the console as well; the log file still
+  holds it.
+
 - A console record and a line of the log file keep every field they are
   given; the cap of 16 fields is gone. A record larger than the byte
   budget of the console's buffer loses its last fields and ends with the

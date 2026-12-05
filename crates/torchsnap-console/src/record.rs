@@ -47,8 +47,8 @@ impl Level {
         self as usize
     }
 
-    /// Warn and Error live in their own ring so that a stream of
-    /// Debug records cannot push the errors out.
+    /// Warn and Error, which the log file limits of a gadget budget apart
+    /// from the levels below (ADR 0087).
     pub(super) fn is_important(self) -> bool {
         self >= Level::Warn
     }
