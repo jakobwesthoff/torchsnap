@@ -30,6 +30,7 @@ current SDK (ADR 0115, ADR 0117).
 - [Lifecycle](#lifecycle)
 - [Search](#search)
 - [Actions and messages](#actions-and-messages)
+- [Views](#views)
 - [Effects](#effects)
 - [Work that takes time](#work-that-takes-time)
 - [Timers](#timers)
@@ -444,7 +445,6 @@ repairs at most one a second per gadget.
 
 ### Inline view
 
-<!-- docs-rewrite: changes with U5 (image, markdown and code inside an inline view) -->
 An inline view is one framed answer above the results, such as the
 calculator's value of `2+2`. It needs `[permissions] inline-view = true`;
 without it the host drops the view with a `gadget.ui` warn record. The
@@ -469,8 +469,12 @@ slots are those of a row, and their messages reach `update` as
 `GadgetEvent::Msg`. The content is a `ui::Content`, which holds display
 nodes only: `ui::vstack`, `hstack`, `divider`, `spacer`, `text` (with a
 style such as `display` or `caption`, a tone such as `muted` or
-`accent`, and `max_lines`), `icon`, `badge`, `facts`, `progress` and
-`time`. A `ui::Content` cannot hold an action, so a button inside the
+`accent`, and `max_lines`), `icon`, `badge`, `facts`, `progress`, `time`,
+and `code`, `markdown` and `image` (see
+[Scroll areas, groups, code, markdown and status](#scroll-areas-groups-code-markdown-and-status)
+and [Images](#images)). Scroll areas, groups and the nodes that only a
+view has (lists, split, detail) are refused in an inline view. A
+`ui::Content` cannot hold an action, so a button inside the
 view does not compile. `ui::content::value(value, caption)` and
 `ui::content::error(message, caption)` build the common shapes.
 
@@ -486,6 +490,15 @@ bottom; `ui::fit(&content, room)` gives an author's rough estimate, not
 the height the launcher measures. On a new query the view holds the
 selection: Down moves to the first row, Up from the first row back to
 the view, and the slot keys run the view's actions while it is selected.
+
+An inline view's pictures need care. A search's inline view has no
+session, so only `ImageRef::asset(..)` pictures (files of the gadget's
+package) reach it. A picture given as bytes or by key shows the tinted
+box, and the SDK writes a warn record when a search builds one. The
+markdown links of a search's inline view show as text and open nothing.
+In the inline view of a view, bytes and keys work and links open like
+the view's other links. Content taller than the frame is clipped, and
+the validator reports it as a repair.
 
 A view the host refuses costs the gadget none of its rows. The
 launcher's footer names the gadget and the rule for four seconds or
@@ -567,8 +580,8 @@ catalog again. The list ends when the gadget stops.
 
 ### Icons
 
-Rows, catalog entries and the `icon` node of an inline view take an
-`Icon`, with five cases:
+Rows, catalog entries, a view's items, cells and accessories, and the
+`icon` node of an inline view take an `Icon`, with five cases:
 
 ```rust
 pub enum Icon {
@@ -793,6 +806,414 @@ in time".
 
 ---
 
+## Views
+
+A view is a screen of the gadget's own that the launcher shows in the
+place of the result list (ADR 0124). Each open view is a session: the
+gadget keeps one model per session, and the host calls it with that
+session's events. A gadget has at most 8 sessions at once.
+
+### The `View` trait
+
+`View` (`gadgets/gadget-ui/src/view.rs`) is implemented on the type that
+holds one session's model:
+
+| Item | Required | What it is |
+|---|---|---|
+| `const NAME` | yes | The view's name. `ViewRequest` and the host's routing use it. |
+| `const PREFIX: Option<&str>` | no | Typing this prefix opens the view. The host reads it once after the gadget is enabled, before any query, and checks it against the rules of [Prefix routing](#prefix-routing-adr-0012-adr-0119). Default: none. |
+| `const RECORD_FRECENCY` | no | Whether the host records frecency for the view's items when one of their actions runs. Default: `false`. |
+| `type Context` | yes | What the view shares with its gadget, which is the gadget type. `open`, `update` and `close` get it; `view` does not, as a tree is a function of the model alone. |
+| `type Msg` | yes | The view's messages. They ride in the tree as action payloads and in `notify`, so they are `Serialize + DeserializeOwned`. |
+| `open(context, OpenRequest) -> Result<(Self, Cmd<Msg>), String>` | yes | Builds the model. It runs again when the view stack goes back to the view, so keep it cheap: that rebuild carries no user event, and the host drops every effect of it but `show_message`. An `Err` opens nothing, and the host shows the text with the gadget's name. |
+| `update(&mut self, context, Event<Msg>) -> Cmd<Msg>` | yes | Reacts to one event. |
+| `view(&self) -> ui::Node<Msg>` | yes | The whole view. |
+| `subscriptions(&self) -> Sub<Msg>` | no | What the session listens to while the model is as it is. |
+| `close(self, context)` | no | The session ended while the gadget still runs. After a crash it is not called. |
+
+`OpenRequest` holds the launcher's text after the prefix (`query`) and
+the free text of the request that opened the view (`argument`, such as
+an item id). `Event<Msg>` is `#[non_exhaustive]`, so a `match` on it ends
+in a `_` arm:
+
+| Variant | When |
+|---|---|
+| `Query(text)` | The launcher's text after the prefix changed. The host sends only the newest of several that wait. |
+| `Selected { stop }` | The selection rested on a stop, the key of an item or of the inline, or on none. Only while the view subscribes with `Sub::selection()`. It is also the first event after the open, and one the host sends when a new tree removed the selected key. |
+| `SettingChanged { key, value }` | A setting the view subscribed to with `Sub::setting(key)` changed. |
+| `Msg(msg)` | An action the user ran, a timer of `Sub::every(key, interval, msg)` or a `notify`. |
+
+The gadget lists its views in `define_gadget!`. Each view's `Context` is
+the gadget type:
+
+```rust
+define_gadget!(Notes, views: [NotesView, NoteView]);
+```
+
+One call runs `update` once per event, in order, then `view` and
+`subscriptions` once, and sends the tree only when it changed. The host
+opens only the views of that list. A request for another shows
+`<gadget>: this view is not available` in the footer.
+
+A gadget whose actions all belong to its views has no use for
+`Gadget::Msg`. It names `Never`, a type with no values, as the emoji
+picker does: `type Msg = Never;`.
+
+### Opening a view
+
+- By prefix: `const PREFIX`. A gadget's Settings card lists these under
+  "View prefixes".
+- By an effect: `Cmd::open_view(ViewRequest::new::<NoteView>().argument(id))`
+  from the action of a row or a catalog entry, or from a shortcut. The
+  tables under [Effects](#effects) say where `open-view` is honoured.
+  `.query(text)` sets the query the launcher opens with.
+
+`ViewRequest::new::<V>()` takes the view's type. Where Escape leads after
+an open is described under [What an action answers](#what-an-action-answers)
+and [Effects](#effects).
+
+### What a view's calls may ask for
+
+The host judges the `Cmd` of a view call by what the call was:
+
+| Call | Effects the host honours |
+|---|---|
+| The user's open, and an update with a user event (typing, an action, a selection) | `dismiss`, `close`, `open-view`, `show-message`, `set-query` and `select`; `open-settings` only when the call answers what the user typed or ran |
+| The rebuild when the view stack goes back to the view, and an open without a user event | `show-message` |
+| An update without a user event (a timer, a `notify`, a setting change) | `show-message` and `close` |
+| Any of them | `refresh-search`, `report-problem` and `clear-problem`, which a view asks for through `to_gadget` |
+
+`extension` is dropped. A tree the host refused loses its `set-query`
+and `select`, which point into a tree the launcher never shows. The
+gadget's console names an effect the host dropped.
+
+A view cannot run tasks. The SDK drops the tasks of a view's `Cmd` with a
+warn record, and a test fails on them. Work that waits starts in the
+gadget, through `to_gadget`.
+
+### Talking to the gadget and to other sessions
+
+- `Self::to_gadget(message)` in a view's `update` (`ViewExt`, or
+  `torchsnap_gadget_sdk::to_gadget::<Gadget, _>(message)`) delivers
+  `message` to the gadget's `update` as `GadgetEvent::Msg`, in the same
+  call. In one view call the order is: the view's `update`, the gadget's
+  `update` for each `to_gadget`, each reply asked for with `.then(reply)`
+  to the view's `update`, and last the view's `view`, so the tree of the
+  call shows what the gadget did. The gadget's `update` shares the view
+  call's time limit, so long work belongs in a task it starts.
+- `Self::to_gadget(Delete(key)).then(Reload)` hands the view `Reload`
+  once the gadget's `update` ran for `Delete`. One event leads to at most
+  16 replies.
+- `notify::<V>(&message)` delivers `message` to every open session of the
+  view `V` as `Event::Msg`, in each session's next call. It returns at
+  once and does nothing without a session.
+
+### Lists
+
+A view's list is a `ui::list(label)`. The label names the list for a
+screen reader, and a list without one refuses the tree. Items come from
+a slice:
+
+```rust
+fn view(&self) -> ui::Node<Msg> {
+    ui::list("Notes")
+        .rows(ui::RowSize::Double)
+        .section("Pinned", &self.pinned, |n| n.id.as_str(), |n| row(n))
+        .items(&self.notes, |n| n.id.as_str(), |n| row(n))
+        .empty(ui::empty("No notes").action("New Note", Msg::New))
+        .into()
+}
+
+fn row(note: &Note) -> ui::Item<Msg> {
+    ui::item(note.id.as_str(), note.title.as_str())
+        .subtitle(note.excerpt.as_str())
+        .accessory(ui::Accessory::time(note.changed))
+        .primary("Open", Msg::Open(note.id.clone()))
+        .delete(Action::new(Msg::Delete(note.id.clone())).destructive())
+}
+```
+
+- `.items(slice, key, build)` adds an item for each element, in order.
+  `key` gives an element's item key without building the item, and
+  `build` makes the item. Both run when the list turns into a node, and
+  `build` only for the elements one tree carries (see
+  [Long lists](#long-lists)). A key borrowed from the element costs no
+  copy; one the element does not hold as text is written out
+  (`|row| row.id.to_string()`).
+- `.item(item)` adds one item. `.section(title, slice, key, build)`
+  starts a section titled `title` with an item for each element.
+  Section titles are one-line text and count toward the text cap of the
+  tree, so keep them short.
+- `.rows(ui::RowSize::Double)` sets the row height for the whole list:
+  `Single` (56 points, the default) is a title with one subtitle line,
+  `Double` (76 points) two, `Triple` (96 points) three. A list has one
+  row height.
+- `.initial(key)` selects that item when the view opens and when the
+  query changes, unless an inline stands above the list. When the item is
+  not held yet, the launcher asks for a window around it.
+- `.empty(..)` is what shows while the list has no item: `ui::empty(title)`
+  with `.description(..)` and `.icon(..)`, or, for an empty state with an
+  action Enter runs, `ui::empty(title).action(label, message)`. A
+  display node outside a list takes no such action.
+- `.loading(true)` tells the host to show progress and keep the items it
+  shows.
+- `.filter_matcher()` filters the list by the query with the launcher's
+  matcher: title, subtitle and keywords, ordered by score inside each
+  section, with the highlights computed. Highlights the gadget set are
+  dropped, the host shows its own "No matches", and sections with no
+  match leave the list. Without it the gadget filters in `update` from
+  `Event::Query`.
+
+An item is built with `ui::item(key, title)`. It takes the builders of a
+result row (see [Search](#searchquery-matched_prefix)) and, in a view,
+`.accessory(..)`: at most three things at the row's right edge, which can
+be `Accessory::text(..)`, `time(unix_seconds)`, `badge(label, tone)`,
+`icon(icon)` and `labelled_icon(icon, label)`. A screen reader skips an
+icon without a label, so give one that tells something the row does not
+say in words a label. The host drops accessories past the third with a
+diagnostic. A slot's `Action` can be built with `Action::new(msg)`.
+
+An item whose key is empty, over 128 bytes after cleaning or already used
+in the tree, and one whose action payload is over 4 KiB, stays in its
+place as an inert slot: selectable, with no actions, drawn as a muted
+"Item not shown". An item with a usable key and a blank title stays a
+real stop with all its slots, and the host draws a muted "Untitled" for
+it and reads "Untitled" aloud. The validator writes a diagnostic for the
+blank title.
+
+### Long lists
+
+A list of at most 300 items whose nodes stay under 1 000 goes to the
+launcher whole. A longer list goes in windows: the launcher says which
+items it shows and asks for the part around them, and the SDK calls
+`build` for those only (at most 512 items within 1 000 nodes). The author
+writes the plain list over the model and does not see the threshold.
+
+- Turn the list into a node inside `View::view`. A list converted
+  anywhere else, such as one built in `update` and cloned in `view`,
+  shows its first items wherever the user scrolls. The SDK writes a warn
+  record, and the testing session fails the test.
+- Keys must be unique in the tree and 1 to 128 bytes. The SDK finds the
+  selected item by `key` without building it.
+- When the list is long and `.filter_matcher()` is set, the SDK filters
+  before it cuts the window. It keeps the result for the query while the
+  list's keys stay the same, and matches again when the texts it matched
+  change, so a window move under one query builds only the items of its
+  window.
+- A window that came back short is asked for again from the first place
+  the launcher shows, so every shown place is held after two calls.
+- `Cmd::select(key)` selects an item, and the window centres on it even
+  when it lies outside the held part. On open the host passes the key it
+  remembered for the view, and the window centres on that key.
+- A place not held yet draws as a skeleton row after 120 ms. A window
+  that arrives sooner is drawn with no skeleton.
+- Sections count by items, and the table of sections always goes whole.
+  A list sends at most 4 096 sections. Sections past the 4 096th join the
+  last one, and the validator writes a `SectionsMerged` diagnostic.
+
+### Grids
+
+`ui::grid(label, CellSize, Aspect)` is a list whose items are cells.
+`CellSize` is `Small`, `Medium` or `Large` (cells at least 64, 120 or 200
+points wide); `Aspect` is `Square`, `Landscape` (4:3) or `Portrait`
+(3:4). The host fits as many columns as the pane holds and sets one cell
+box for the whole grid. Every section starts a new cell row.
+
+A cell shows the item's `.cell(..)` content: `Cell::icon(icon)`,
+`Cell::image(source, alt)` or `Cell::leaves(content)` with texts, icons,
+badges and times in stacks. An item without a cell shows its icon. The
+title is the cell's name and, with the subtitle and its highlights, the
+caption the launcher draws under the grid for the selected cell. A list
+row ignores `.cell(..)`.
+
+Up and Down move by cell row and keep the column. Left and Right move by
+cell while the grid has more than one column; with one column they move
+the cursor in the search field. A screen reader says a cell's title with
+its row and column.
+
+```rust
+ui::grid("Emoji", ui::CellSize::Small, ui::Aspect::Square)
+    .items(&self.matches, |m| m.emoji.as_str(), |m| cell(m))
+    .empty(ui::empty("No emoji match"))
+    .into()
+```
+
+### Ranking and frecency in a view
+
+`ui::rank(query, rows)` ranks rows with the matcher the host's catalog
+and `.filter_matcher()` use, on the catalog's score scale: the best match
+first, non-matches dropped, title and subtitle highlights set. A blank
+query keeps every row in the order given, with a score of 0.
+`ui::highlight::chars(text, char_indices)` and
+`ui::highlight::range(text, byte_range)` turn char indices or a byte
+range into the UTF-16 offsets highlights take, for a gadget that matches
+itself.
+
+A view with `RECORD_FRECENCY` has its items recorded when one of their
+actions runs, under `view:<view name>:<item key>`. The host adds frecency
+to the score of search rows only. A view that ranks its own list adds
+the score of `frecency::top_items` itself. It needs
+`[permissions] frecency = true` (see [`frecency`](#frecency)). The emoji
+picker does so: it ranks in two passes (shortcodes, then name with
+keywords), and adds each emoji's frecency score to its match score.
+
+### A detail beside the list
+
+`ui::with_detail(list, detail)` puts the list on the left, in two fifths
+of the width, and the detail of its selected item on the right.
+`ui::detail(for_key, content)` is the detail of one item. The host shows
+it only while that item is selected, and its own "Loading" while the
+selection has moved on and the view has not answered. `with_detail(list,
+None)` shows "Loading" always. A view loads its detail by subscribing to
+the selection:
+
+```rust
+fn subscriptions(&self) -> Sub<Msg> {
+    Sub::selection()
+}
+
+fn update(&mut self, _: &Notes, event: Event<Msg>) -> Cmd<Msg> {
+    if let Event::Selected { stop: Some(key) } = event {
+        self.shown = self.notes.get(&key).cloned();
+    }
+    Cmd::none()
+}
+
+fn view(&self) -> ui::Node<Msg> {
+    let list = ui::list("Notes").items(&self.notes, |n| n.id.as_str(), |n| row(n));
+    let detail = self
+        .shown
+        .as_ref()
+        .map(|n| ui::detail(n.id.as_str(), ui::markdown(n.body.as_str())));
+    ui::with_detail(list, detail).into()
+}
+```
+
+`Event::Selected` arrives once the selection has rested for 50 ms. When
+the list is empty, its empty state stands in the detail pane.
+
+`ui::split(Share, first, second)` is the general form: `Share::Third`,
+`TwoFifths` or `Half` of the width goes to the first pane. The first pane
+holds the collection when the view has one, and the second holds display
+content or the collection's detail.
+
+- A split is the last thing of the view, at the root or inside vertical
+  stacks. Nodes after it refuse the tree, and so does a collection above
+  it.
+- The display nodes and the inline before the split keep their natural
+  height across the whole width, and the split takes the rest of the
+  room. The list's pane keeps at least one row of its class, and the
+  content above is clipped to what is left. The validator reports a
+  `TallAboveSplit` diagnostic, an author's check, when that content is
+  estimated taller than half the room.
+- Both panes scroll on their own. The list has its own scrollbar.
+- Ctrl+D and Ctrl+U scroll a detail that holds more than it shows by
+  half a pane, from the search field, and the footer shows "⌃D ⌃U
+  Scroll". Tab reaches the detail, and with focus in it Up and Down
+  scroll by a line.
+
+### Scroll areas, groups, code, markdown and status
+
+- `ui::scroll(key, child)` is an area that fills its pane and scrolls on
+  its own. It needs a key and holds exactly one child. Outside a split's
+  pane, a scroll area and code are as tall as their content, at most the
+  launcher's room, and scroll the rest.
+- `ui::group(title)` draws its display-node children as a bordered
+  section with the title, which must not be blank. A group with no child
+  the validator keeps is dropped.
+- `ui::code(text)` draws text line by line in a monospaced face and lays
+  out only the lines in view. Lines are clipped at the pane's edge unless
+  `.wrap(true)` breaks them. Block text, code and markdown, is cut at
+  128 000 characters.
+- `ui::markdown(source)` is drawn from Torchsnap's own parse of `source`,
+  never from the source as written. A link opens when the gadget's
+  `[permissions.opener]` schemes include its scheme and the host's link
+  rule accepts it; otherwise it keeps its text without a target. A click
+  right after the view changed on its own is held back like Enter, and
+  the footer says "Changed, press again". Tab reaches the links in
+  reading order, and a focused link shows "Opens <host>" in the footer.
+  A tree opens at most 200 links. Later links keep their text, and the
+  gadget's console gets one `gadget.ui` warning per tree.
+- A scroll area, code or markdown with links keeps its position while its
+  key path stays: the keys of its keyed ancestors plus its own key.
+  Give a code node and a markdown node with links a key, and keep the
+  keys of these nodes unique in the tree. A node whose key path an earlier
+  one has keeps no state, and the validator says so.
+- `ui::status(text)` is one caption line, which the host announces to a
+  screen reader when its text changes. A view has at most one.
+
+### Images
+
+`ui::image(source, alt)` draws a picture. The source is an `ImageRef`:
+
+- `ImageRef::asset(path)`: a file of the gadget's package, by its path
+  inside the package.
+- `ImageRef::bytes(key, bytes)`: bytes the view holds, under a key of its
+  choice. The SDK sends them once per session, and the tree names the
+  key.
+- `ImageRef::key(key)`: bytes sent before in the same session by a
+  `bytes` source.
+
+`alt` is required: `Alt::text("A sunset")`, or `Alt::decorative()` for a
+picture that adds nothing the text around it does not say. A tree with an
+image that has neither is refused. `.fit(ImageFit::Contain)` shows the
+whole picture inside the box (the default), `ImageFit::Cover` fills the
+box and crops around the middle. The box spans the view's width at
+4:3 and is at most as tall as the launcher's room. A tinted
+box stands in while the picture decodes and for one that does not decode.
+
+| Limit | Value |
+|---|---|
+| One image's bytes | 8 MiB (`IMAGE_BYTES`). A longer one is never sent, shows the tinted box, and the SDK writes a warn record. |
+| Bytes the host keeps per session | 32 MiB (`LIVE_IMAGE_BYTES`), the bytes of every key the trees from the shown one to the newest name. A key that does not fit stays unsent, and a later call sends it when it fits. |
+| Image sources per tree | 256 (`MAX_IMAGES`). The rest keep their place and show the tinted box. |
+| A raster picture's size | 4 096 pixels a side and 64 MiB to decode (`MAX_DECODE_SIDE`, `MAX_DECODE_BYTES`), checked from the file's header. |
+| Decoded pictures per gadget | 64 MiB held for drawing, and 32 million decoded pixels a second. |
+
+The SDK sends the bytes of visible items first, then those below them,
+then those above, and forgets a key when no tree names it any more. Icons
+(`Icon`) have their own limits (see [Icons](#icons)). They are drawn at
+36 points, which is 72 or 108 pixels, and an icon near that size is the
+recommended one.
+
+### Inline content in a view
+
+A view's inline (`ui::inline(..)` in the view's tree) stands above the
+list as the first stop of the selection. It holds the content kinds of
+[Inline view](#inline-view). A link in its markdown opens like the view's
+other links, and a click beside it runs the inline's action.
+
+### When pictures do not show
+
+All pictures of a gadget (icons, view images) and of a website decode on
+one pool of three threads shared by the whole app. A gadget has at most
+two decodes in flight on it, a website one. A queue of at most 8 waits per
+source, and the pool holds at most 64 jobs in all; a picture the pool
+refuses is asked for again once a place frees or when the view sends its
+next tree.
+
+A decode counts as hung after it has itself run for 15 seconds. The time
+it waited for its place does not count, so a slow first icon on a busy
+machine is not the rule at work. The pool then gives the thread's turn
+to others and starts another thread in its place, for at most 6 hung
+decodes in all. What happens to the gadget:
+
+- One hung decode: the gadget goes on with the other place. Its card in
+  Settings shows the `Pictures` note "A picture has been decoding for
+  over 15 seconds. Until it ends, the gadget's pictures decode one at a
+  time." and its console gets one warning.
+- Two hung decodes: the gadget gets no pictures until one of them ends
+  or the gadget is turned off and on. The note reads "Two pictures have
+  been decoding for over 15 seconds. The gadget gets no pictures until
+  one of them ends or you turn the gadget off and on."
+- When the last hung decode ends, the note goes and the console gets
+  "The pictures that were decoding for over 15 seconds have ended."
+
+Other gadgets and websites keep their pictures. A gadget whose pictures
+all fall back should look for one picture that makes the decoder hang.
+
+---
+
 ## Effects
 
 An effect is something a gadget asks the host to do. The effect
@@ -810,10 +1231,13 @@ depends on where the call came from (ADR 0119):
 | A settings page action | `show-message` (the action's failure), `refresh-search`, `report-problem`, `clear-problem`; `open-settings` does nothing |
 | `start`, a setting change, a scheduled task, a timer | `refresh-search`, `report-problem`, `clear-problem` |
 | The message of a task | `refresh-search`, `report-problem`, `clear-problem`, and `dismiss` and `show-message` while the user action the task descends from is recent |
+| A view's call | see [What a view's calls may ask for](#what-a-views-calls-may-ask-for) |
 | `search` | none |
 
-`close`, `set-query`, `select` and `extension` are dropped wherever they
-come from. An effect that its entry point does not honour is dropped
+At these gadget-scope entry points `close`, `set-query`, `select` and
+`extension` are dropped. A view's calls honour `close`, `set-query` and
+`select` (see [What a view's calls may ask for](#what-a-views-calls-may-ask-for)).
+An effect that its entry point does not honour is dropped
 with one warn record per kind (`gadget.effect`) naming the effect and
 the entry point.
 
@@ -1305,6 +1729,38 @@ search answer as the host takes them, with the repairs it made.
 snapshot tests, and `testing::content_text(&content)` lists the texts of
 a validated view in reading order.
 
+### Views
+
+`testing::open::<V>(&gadget, OpenRequest::new(query))` opens a session of
+the view `V` on a started gadget and returns a `TestSession<V>`, or the
+text the view's `open` refused with. It fails the test when `V` is not
+in the gadget's `define_gadget!` list. Each call of the session checks
+what the host checks: the tree passes the validator with the host's caps
+without a repair (unless the test allows repairs), every effect is one the
+host honours for the call that caused it, the view starts no task, and a
+long list is turned into a node inside `view`. A tree that holds an inert
+slot fails the test unless it calls
+`Fakes::current().allow_inert_slots(true)`.
+
+| Method | What it does |
+|---|---|
+| `query(text)` | Types `text` after the view's prefix. |
+| `run_slot(key, slot)` | Runs the action in `slot` of the stop `key`, the inline or an item. |
+| `send(message)` | Delivers `message` as an action the user ran, for one the tree does not carry. |
+| `run_empty()` | Runs the action of the list's empty state. |
+| `select(key)` | The selection came to rest on `key` (or on nothing). Later calls carry it as the host's selection. |
+| `scroll_to(start, count)` | Asks for `count` items from `start`, as the launcher does near the edge of what it holds. |
+| `tick(key)`, `notify(&message)`, `setting(key, value)` | Fire a timer, deliver a `notify`, change a setting. |
+| `close()` | Ends the session. |
+
+Each call returns the `Cmd` the view answered. The readers are `tree()`,
+`collection()` (total, window and indices), `slots()`, `items()`,
+`item_keys()`, `item_titles()`, `detail()` (the key of the item the
+detail shows), `images()` (the keys and byte counts the last call
+sent), `outline()` (the selection stops as a screen reader meets them),
+`subscriptions()` and `open_effects()`. `Fakes::current().notified()`
+lists the `notify` calls the gadget made, with the session each named.
+
 ### Repairs
 
 A repair is anything the host's validator reports about a tree it
@@ -1340,7 +1796,8 @@ answers: the clipboard (`clipboard_text`, `clipboard_writes`,
 (`set_platform`, `set_path_variable`), HTTP (`http_requests`,
 `http_urls`), website metadata (`set_website`), requests
 (`started_requests`, `cancelled_requests`), logging (`set_log_level`,
-`take_logs`) and repairs (`allow_repairs`, `repairs`). SQL runs on the in-memory database, so a test reads and
+`take_logs`), views (`notified`, `allow_inert_slots`) and repairs
+(`allow_repairs`, `repairs`). SQL runs on the in-memory database, so a test reads and
 writes it through `sql_storage::connection()`. The state of the fakes
 belongs to the test's thread; `testing::start` and `testing::fakes()`
 begin a fresh one.
@@ -1374,6 +1831,24 @@ the host included" or "grew past its memory limit of 256 MiB".
 - **A busy gadget.** While a call on the gadget's lane has run for more
   than 2 seconds, searches skip the gadget. Its catalog still matches:
   the host keeps the published list and needs no call for it.
+- **Views.** A gadget has at most 8 sessions open at once. One tree holds
+  at most 2 000 nodes and 2 MiB of text, 24 levels, 256 children per
+  container and 4 KiB per action command; a key is 1 to 128 bytes and a
+  line of text 256 graphemes. A list holds at most 512 items
+  (`LIST_ITEMS`). It goes whole up to 300 items under 1 000 nodes
+  (`WHOLE_ITEMS`, `WHOLE_NODES`), and in a window of at most 512 items
+  within 1 000 nodes (`WINDOW_ITEMS`, `WINDOW_NODES`) beyond that. A collection keeps at most 4 096
+  sections, and the later ones join the last. A row shows at most 3
+  accessories. Code and markdown text is cut at 128 000 characters, and
+  one tree opens at most 200 markdown links. An inline view is at most 140
+  points tall and cuts off what does not fit.
+- **Images.** One image is at most 8 MiB, and the host keeps at most
+  32 MiB of image bytes for a session. A tree names at most 256 image
+  sources. A raster picture is decoded only up to 4 096 pixels a side
+  and 64 MiB; a gadget's decoded pictures take at most 64 MiB and its
+  decodes at most 32 million pixels a second. A gadget has two decodes in
+  flight and a website one, and a decode counts as hung after 15
+  seconds (see [When pictures do not show](#when-pictures-do-not-show)).
 
 The limits of SQL, files, HTTP and commands are under each service in
 [Host APIs](#host-apis-wit-imports).
@@ -1918,7 +2393,10 @@ frecency::top_items(limit: u32) -> Vec<FrecencyItem>
 Use `top_items` to drive empty-query "most-used first" ordering
 in an empty-query browse mode (e.g. the emoji picker's). There is
 **no `record` operation** in the WIT, so gadgets cannot push
-synthetic frecency events.
+synthetic frecency events. A view that sets `RECORD_FRECENCY` has its
+items recorded by the host, and the view reads them with `top_items`
+under `view:<view name>:<item key>` (see
+[Ranking and frecency in a view](#ranking-and-frecency-in-a-view)).
 
 ### `settings`
 

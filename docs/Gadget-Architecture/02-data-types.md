@@ -86,18 +86,18 @@ a catalog into a `CatalogEntry`
 
 ### `ts.inline`
 
-<!-- docs-rewrite: changes with U5 (markdown, code and images inside an inline view) -->
 The root of an inline view, with a key of 1 to 128 bytes. Its
 properties are `title` (required), `score` (0 to 1 000) and the action
 pairs of `ts.item`; its one child is the content, built from the display
 kinds `ts.stack`, `ts.divider`, `ts.spacer`, `ts.text`, `ts.icon`,
-`ts.badge`, `ts.facts`, `ts.progress` and `ts.time`. A content node
-with an action property refuses the view, and so do `ts.collection`,
-`ts.detail`, `ts.form`, `ts.section`, `ts.item`, `ts.results` and a
-nested `ts.inline`, and the kinds of a later step (`ts.markdown`,
-`ts.code`, `ts.image`). The host converts a valid view into an
-`InlineOffer` with the gadget id, key, title, score, actions and the
-validated content.
+`ts.badge`, `ts.facts`, `ts.progress`, `ts.time`, `ts.code`,
+`ts.markdown` and `ts.image`. A content node with an action property
+refuses the view, and so do `ts.collection`, `ts.empty`, `ts.status`,
+`ts.detail`, `ts.split`, `ts.form`, `ts.item`, `ts.results` and a
+nested `ts.inline`, and so do `ts.scroll` and `ts.group`. Content
+estimated taller than 140 points is clipped, and the validator reports
+it. The host converts a valid view into an `InlineOffer` with the gadget id, key,
+title, score, actions and the validated content.
 
 ### Icons
 
@@ -344,6 +344,109 @@ interface (`text`, `int`, `float`, `flag`, `nodes`, `texts`, `ints`,
 `open-view` request it gets (`outcome_of` in `wasm/bindings.rs`) and
 drops an extension subscription with a warn record; the SDK drops an
 extension event with a warn record (`adapter.rs` `decode_event`).
+
+## Views (`ui` export)
+
+The `ui` export of `torchsnap-gadget.wit` carries a gadget's views (ADR
+0124). `ui-host.notify` is its import.
+
+```wit
+describe: func() -> list<view-info>;
+open: func(session: session-id, request: open-request) -> result<view-update, string>;
+update: func(session: session-id, events: list<event>, state: host-state) -> result<view-update, string>;
+close: func(session: session-id);
+```
+
+`describe` runs once after `enable` and `gadget-events.describe`, before
+the gadget takes part in any query. Each `view-info` holds the view's
+`name`, its `prefix`, and `record-frecency`. The host mints a
+`session-id` (a `u64`, never reused while the process runs) for each open
+view, calls `open` once, `update` with every event that waited, oldest
+first, and `close` when the session ends. An `err` from `open` opens
+nothing, and the host shows the text. `ui-host.notify(session, message)`
+queues a message for one session of the gadget, or for all of them with
+`none`, and returns at once.
+
+`open-request` holds the view's `name`, the `argument` of the
+`view-request` that opened it, the launcher's `query` and an optional
+`collection-state`. `host-state` carries what the host owns for the next
+tree:
+
+| Field | Meaning |
+|---|---|
+| `resend` | The host refused the previous tree, so the next tree is sent even when it did not change, with every image it names. |
+| `collection.start`, `collection.count` | The first item the host wants and how many from there, counted in items. Section headers are not counted. |
+| `collection.selected` | The key of the selected item, if one is selected. |
+| `collection.props` `visible-start`, `visible-count` | The items the launcher shows now, which the SDK sends the images of first. |
+| `props` `images-missing` | Image keys whose bytes reached the host and were dropped there, which the SDK sends again. |
+
+An `event` is `query-changed`, `selection-changed` (the key of the
+selected stop, an item or the inline, or `none`), `action` (the command
+of the action the user ran), `tick` (a timer's key), `setting-changed`,
+`message` (queued by `notify`), `completed` (a request of a task of the
+session) or `extension`. A `view-update` holds `render` (the whole tree,
+or `none` to leave what the host shows as it is), `images` (`image-bytes`
+not sent before in the session), `effects`, `subscriptions`, `wake` (the
+SDK sends it empty) and `wake-gadget`, which the SDK sets after a
+`to_gadget` so the host calls `gadget-events.update` next. In a view
+`subscription.selection` and `subscription.setting` are honoured.
+
+### View trees
+
+The validator checks a view's tree with `validate_view` against
+`Caps::HOST`. A valid view holds display nodes above, an optional
+`ts.inline`, display nodes between, at most one `ts.collection`, display
+nodes after, at most one `ts.status` and, last, an optional `ts.split`.
+
+| Kind | Properties and children |
+|---|---|
+| `ts.collection` | `label` (required), `layout` (`rows` or `grid`), `row-size` (`single`, `double`, `triple`), `cell-size` (`small`, `medium`, `large`), `aspect` (`square`, `landscape`, `portrait`), `initial`, `filter` (`gadget` or `matcher`), `loading`, `empty` (a `ts.empty`), `section-titles`, `section-firsts`, `total`, `offset`, `selected-index`, `select-index`, `initial-index`, `matcher-applied`, `no-matches`. Its children are `ts.item` nodes. |
+| `ts.item` in a collection | The properties of a result row, and `accessories` (at most three nodes) and `cell` (a grid's cell content, which a list's row ignores). |
+| `ts.empty` | `title` (required), `description`, `icon-kind`, `icon`, and in a collection's `empty` the `action.primary` pair. |
+| `ts.status` | `text` (required), one caption line. |
+| `ts.split` | `share` (`third`, `two-fifths`, `half`) and two children: the first pane, which holds the collection when the view has one, and the second, a `ts.detail` or display content. |
+| `ts.detail` | `for`, the key of the item it shows, and one content child. |
+| `ts.scroll` | One child; it needs a key. |
+| `ts.group` | `title` (required) and display-node children. |
+| `ts.code` | `text` (required) and `wrap`. |
+| `ts.markdown` | `source` (required). |
+| `ts.image` | `source-kind` (`asset` or `key`) and `source` (both required), `alt`, `decorative` and `fit` (`contain` or `cover`). |
+
+`ts.icon` has an optional `label`, which a screen reader speaks. An icon
+without one is skipped.
+
+How a collection travels:
+
+- `total` is the number of items of the whole list, and `offset` is the
+  index of the first item the tree carries. An offset without a total,
+  or items from the offset on that do not fit the total, refuses the
+  tree. A list sent whole has neither.
+- `section-titles` and `section-firsts` name the same sections, with the
+  index of each section's first item in the whole list. The table always
+  goes whole. A table that does not fit the items refuses the tree. A
+  section that holds no item is dropped, and sections past the 4 096th
+  join the last one.
+- `selected-index` answers the host's selected key, `select-index` the key
+  of a `select` effect of the call, and `initial-index` the collection's
+  `initial` key. An index outside the list is ignored.
+- `matcher-applied` says the SDK filtered the list with the matcher, so
+  the host does not filter it again. `no-matches` says the filter left
+  nothing.
+- An item that cannot be used (a key that is empty, over 128 bytes or
+  repeated, or an action over 4 KiB) keeps its index as an inert slot.
+  An item with a usable key and a blank title stays an item, and the
+  host draws a placeholder title. In a result list's tree both are
+  dropped.
+
+An image names its pixels by `source-kind`: `asset` is a path inside the
+gadget's package, `key` names bytes the session sent in a `view-update`'s
+`images`. A tree names at most 256 image sources, and the rest show the
+host's placeholder. An image needs `alt` or `decorative`, or the tree is
+refused. The host keeps the bytes of every key the trees from the shown
+one to the newest name, 8 MiB per image and 32 MiB per session.
+
+The effects of a view's calls are judged by the call: see
+[What a view's calls may ask for](../api/gadget-development.md#what-a-views-calls-may-ask-for).
 
 ## Requests (`torchsnap:host/requests`)
 
