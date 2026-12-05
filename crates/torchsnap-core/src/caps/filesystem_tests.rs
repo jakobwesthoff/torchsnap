@@ -273,7 +273,7 @@ fn a_backslash_matches_a_literal_backslash_in_a_name() {
 /// system must be denied for every file a gadget could ask for.
 #[test]
 fn nothing_the_review_sets_aside_is_readable_here() {
-    use crate::gadget_install::permission_groups::{Platform, is_for_other_system};
+    use crate::paths::{Platform, is_for_other_system};
 
     let tmp = TempDir::new().expect("tempdir");
     let home = ctx_for(&tmp).platform.home.clone();

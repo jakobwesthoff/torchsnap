@@ -2,6 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+//! A settings store in memory, for tests of this crate and, behind the
+//! `test-support` feature, of the crates above it.
+
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Mutex;

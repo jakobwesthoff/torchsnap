@@ -65,7 +65,7 @@ fn remove_reports_both_forms_when_present() {
 // Deferred uninstall cleanup
 // =========================================================
 
-use crate::gadget_install::store::MemorySettings;
+use crate::settings::memory::MemorySettings;
 
 fn with_gadget_state(paths: &InstallPaths, id: &str) {
     std::fs::create_dir_all(paths.home(id)).expect("create gadget home");

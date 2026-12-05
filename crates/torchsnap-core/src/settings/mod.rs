@@ -5,6 +5,8 @@
 pub mod coalescing_dispatcher;
 pub mod console_start;
 pub mod keys;
+#[cfg(any(test, feature = "test-support"))]
+pub mod memory;
 pub mod notifier;
 pub mod store;
 

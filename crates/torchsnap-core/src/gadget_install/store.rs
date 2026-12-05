@@ -28,17 +28,6 @@ pub fn strip_gadget_settings(settings: &dyn SettingsStore, gadget_id: &str) -> a
         .context("persist settings after removing the gadget's keys")
 }
 
-// =========================================================
-// In-memory test double
-// =========================================================
-
-#[cfg(test)]
-pub use memory::MemorySettings;
-
-#[cfg(test)]
-#[path = "store_memory_tests.rs"]
-mod memory;
-
 #[cfg(test)]
 #[path = "store_tests.rs"]
 mod tests;

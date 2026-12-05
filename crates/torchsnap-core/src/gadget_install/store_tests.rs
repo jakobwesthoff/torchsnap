@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use crate::settings::memory::MemorySettings;
 
 #[test]
 fn strips_the_enabled_key_and_the_gadget_prefix() {

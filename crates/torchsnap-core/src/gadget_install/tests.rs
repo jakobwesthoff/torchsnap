@@ -937,7 +937,7 @@ fn uninstalling_a_gadget_that_no_longer_loads_keeps_its_archive_as_the_backup_an
     ));
     assert!(data_kept(&paths, "weather"), "data stays until the restart");
 
-    let settings = crate::gadget_install::store::MemorySettings::with_keys(&[]);
+    let settings = crate::settings::memory::MemorySettings::with_keys(&[]);
     let cleaned = process_uninstall_markers(&paths, &settings).expect("the next start cleans up");
 
     assert_eq!(cleaned, vec!["weather".to_owned()]);
@@ -1166,7 +1166,7 @@ fn a_gadget_that_no_longer_loads_behind_a_symlink_leaves_its_target_alone() {
     assert!(target_is_untouched());
 
     uninstall_unloaded_id(&paths, &registered, &mut pending, "weather").expect("uninstall again");
-    let settings = crate::gadget_install::store::MemorySettings::with_keys(&[]);
+    let settings = crate::settings::memory::MemorySettings::with_keys(&[]);
     process_uninstall_markers(&paths, &settings).expect("the next start cleans up");
 
     assert!(!paths.home("weather").exists());

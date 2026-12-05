@@ -26,28 +26,7 @@ use super::review::{
     ArgvRule, Change, CommandLimits, Permission, PermissionItem, PrivatePlace, Severity,
     private_place,
 };
-use crate::paths::is_windows_drive_path;
-
-/// The operating system a review is shown on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Platform {
-    MacOs,
-    Linux,
-    Windows,
-}
-
-impl Platform {
-    /// The system this build runs on.
-    pub fn current() -> Self {
-        if cfg!(target_os = "windows") {
-            Platform::Windows
-        } else if cfg!(target_os = "linux") {
-            Platform::Linux
-        } else {
-            Platform::MacOs
-        }
-    }
-}
+pub use crate::paths::{Platform, is_for_other_system};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GroupId {
@@ -405,42 +384,6 @@ pub fn shorten_path(pattern: &str) -> String {
         .fold(pattern.to_string(), |text, (variable, word)| {
             text.replace(variable, word)
         })
-}
-
-const MACOS_ONLY: [&str; 4] = [
-    "/Library/",
-    "/Applications/",
-    "/System/",
-    "${home}/Library/",
-];
-const LINUX_ONLY: [&str; 3] = ["/proc/", "/sys/", "/run/"];
-/// Directories that exist on macOS and Linux and not on Windows. A grant
-/// below them is live on macOS (`/etc` and `/var` are links into
-/// `/private`), so the review lists it with the rest.
-const UNIX_ONLY: [&str; 3] = ["/var/lib/", "/etc/", "/usr/share/"];
-
-/// Whether a path pattern can only exist on another operating system.
-///
-/// The decision rests on the text of the pattern alone. A prefix is
-/// foreign only where no such directory is expected: a Linux user who
-/// created `~/Library` can still read there while the review sets
-/// `${home}/Library/` grants aside.
-pub fn is_for_other_system(pattern: &str, platform: Platform) -> bool {
-    // A backslash is an ordinary character in a pattern on macOS and
-    // Linux, so only a drive letter marks a Windows pattern.
-    if is_windows_drive_path(pattern) {
-        return platform != Platform::Windows;
-    }
-    if MACOS_ONLY.iter().any(|prefix| pattern.starts_with(prefix)) {
-        return platform != Platform::MacOs;
-    }
-    if LINUX_ONLY.iter().any(|prefix| pattern.starts_with(prefix)) {
-        return platform != Platform::Linux;
-    }
-    if UNIX_ONLY.iter().any(|prefix| pattern.starts_with(prefix)) {
-        return platform == Platform::Windows;
-    }
-    false
 }
 
 /// What a replacing version asks for that the installed one did not, and
