@@ -22,6 +22,7 @@ mod controls;
 mod facts;
 mod layout;
 mod primitives;
+mod rows;
 mod text_blocks;
 
 use super::super::actions::{MoveSelection, ViewSelectionMove};
@@ -267,7 +268,7 @@ fn picture(appearance: WindowAppearance, scene: &GalleryScene) -> RgbaImage {
         .unwrap_or_else(|refusal| panic!("scene {}: {refusal}", scene.name));
     let radius = Rc::new(Cell::new(0.0));
     let radius_in_drive = Rc::clone(&radius);
-    let snappy = DefaultSnappy::load();
+    let snappy = Figure::load(FigureSpec::DEFAULT);
     let shown = snappy.prepared.clone();
     let window = capture(Scene::new(
         size(px(WINDOW_WIDTH), px(unplaced_window_height())),
@@ -410,15 +411,31 @@ fn with_images(update: ViewMessage, images: HashMap<ImageSource, Arc<[u8]>>) -> 
 }
 
 // =========================================================
-// The default Snappy
+// The figure on the card
 // =========================================================
 
 /// The scale of the test platform's window: pixels to a point.
 const SCALE: u32 = 2;
 
-/// The plain Snappy as the launcher shows it in its centre mode, and its
-/// pixels, which tell the picture where the figure is.
-struct DefaultSnappy {
+/// Which Snappy stands on the card, and how.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FigureSpec {
+    variant: &'static str,
+    mode: MascotMode,
+}
+
+impl FigureSpec {
+    /// The plain Snappy in the centre, as the launcher shows it by default.
+    const DEFAULT: Self = Self::new(ORIGINAL, MascotMode::Center);
+
+    const fn new(variant: &'static str, mode: MascotMode) -> Self {
+        Self { variant, mode }
+    }
+}
+
+/// A [`FigureSpec`] as the launcher shows it, and its pixels, which tell
+/// the picture where the figure is.
+struct Figure {
     prepared: PreparedMascot,
     placement: MascotPlacement,
     /// The file the launcher decoded, at one pixel to a pixel of the
@@ -426,24 +443,31 @@ struct DefaultSnappy {
     pixels: RgbaImage,
 }
 
-impl DefaultSnappy {
-    fn load() -> Self {
+impl Figure {
+    fn load(spec: FigureSpec) -> Self {
         let store = dir_store();
         let data = MascotData::load(&store).expect("the export's data files are readable");
-        let info = data.info(ORIGINAL).cloned();
-        let mode = MascotMode::Center;
+        let info = data.info(spec.variant).cloned();
+        let mode = spec.mode;
         let file_size = mascot::file_size_for(mode.size(), SCALE as f32);
-        let name = mascot::image_name(ORIGINAL, file_size);
-        let bytes = store.read(&name).expect("the export has the plain Snappy");
-        let pixels = image::load_from_memory_with_format(&bytes, image::ImageFormat::WebP)
-            .expect("the plain Snappy decodes")
+        let name = mascot::image_name(spec.variant, file_size);
+        let bytes = store.read(&name).expect("the export has the variant");
+        let mut pixels = image::load_from_memory_with_format(&bytes, image::ImageFormat::WebP)
+            .expect("the variant decodes")
             .into_rgba8();
+        // The launcher shows the sidekick mirrored, so the figure's alpha
+        // has to lie mirrored too, or the headroom is cut for the wrong
+        // side of the figure.
+        if mode == MascotMode::Sidekick {
+            image::imageops::flip_horizontal_in_place(&mut pixels);
+        }
         let placement = mascot::place(mode, info.as_ref(), CARD_WIDTH);
-        let image = mascot::decode(&store, &name, false).expect("the plain Snappy decodes");
+        let image = mascot::decode(&store, &name, mode == MascotMode::Sidekick)
+            .expect("the variant decodes");
         Self {
             prepared: PreparedMascot {
                 mode,
-                variant: ORIGINAL.into(),
+                variant: spec.variant.into(),
                 info,
                 image,
                 file_size,
@@ -462,7 +486,7 @@ impl DefaultSnappy {
 /// card and the figure is transparent, the card's corners are rounded by
 /// `radius` and the figure's edges are blended with what lies behind the
 /// picture and not with black.
-fn card_with_snappy(window: RgbaImage, radius: f32, snappy: &DefaultSnappy) -> RgbaImage {
+fn card_with_snappy(window: RgbaImage, radius: f32, snappy: &Figure) -> RgbaImage {
     let left = SHADOW_PADDING as u32 * SCALE;
     let top = CARD_TOP_OFFSET.round() as u32 * SCALE;
     let width = CARD_WIDTH as u32 * SCALE;
@@ -559,6 +583,26 @@ macro_rules! gallery_tests {
 #[cfg(test)]
 #[path = "docs_gallery_tests.rs"]
 mod tests;
+
+/// The same for the pictures of the docs site's own file names, which the
+/// rows scenes write into the site folder.
+macro_rules! site_tests {
+    ($($test:ident => $scene:expr),+ $(,)?) => {
+        $(
+            #[test]
+            #[ignore = "writes the docs site pictures; `just docs-gallery` runs it"]
+            fn $test() {
+                rows::write(&$scene);
+            }
+        )+
+    };
+}
+
+site_tests! {
+    docs_gallery_site_launcher => rows::LAUNCHER,
+    docs_gallery_site_mascot_cosplay => rows::MASCOT_COSPLAY,
+    docs_gallery_site_mascot_sidekick => rows::MASCOT_SIDEKICK,
+}
 
 gallery_tests! {
     docs_gallery_primitives_div => primitives::DIV,

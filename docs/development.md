@@ -802,6 +802,19 @@ in a second, so a later picture waits for its turn and its `image` shows
 the placeholder of a picture on its way. The pictures cannot show motion:
 `animate` is drawn as the still frame the host draws under Reduce Motion.
 
+The pictures of the docs site's app screenshots go into the `site/` folder
+of the gallery directory, under the file names the site uses
+(`site/launcher-light.png`, `site/mascot-cosplay-dark.png`), so one copy of
+that folder fills the site's `src/assets/screenshots/`. They come from the
+second kind of scene, `RowsScene` in `docs_gallery/rows.rs`: the plain
+launcher with a query typed, result rows from a fixture backend, an icon
+table that maps the rows' asset icon paths to picture bytes, the selected
+row and a figure on the card. A `FigureSpec` names the figure's variant and
+mode: `FigureSpec::DEFAULT` is the plain Snappy in the centre, and the
+sidekick mode shows the half size figure mirrored on the right edge, with
+its pixels mirrored too so that the crop above the card follows the figure.
+A scene is a `RowsScene` const and a line in `site_tests!`.
+
 The same recipe renders the window samples of the docs
 (`window-settings-general-*` and `window-welcome-*`), each in two framings:
 `plain`, the window as the renderer draws it with the corners of a macOS

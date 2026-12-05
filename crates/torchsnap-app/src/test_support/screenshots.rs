@@ -36,6 +36,19 @@ pub fn docs_gallery_dir() -> PathBuf {
     }
 }
 
+/// The folder of the gallery directory that holds the pictures under the
+/// docs site's own file names, so that one copy of it fills the site's
+/// `src/assets/screenshots/`.
+pub fn site_dir(gallery: &Path) -> PathBuf {
+    gallery.join("site")
+}
+
+/// Writes the pictures of the docs site's `name` into the gallery's
+/// [`site_dir`], light and dark.
+pub fn write_site(name: &str, image: impl Fn(WindowAppearance) -> RgbaImage) {
+    write_both(&site_dir(&docs_gallery_dir()), name, image);
+}
+
 /// Renders the window `image` draws in both appearances and writes
 /// `<name>-light.png` and `<name>-dark.png` into `directory`, which it
 /// creates. The docs gallery compares nothing: the pictures are for the
