@@ -6,8 +6,8 @@
 //! foreground task. No tokio runtime exists in these tests: if the
 //! receivers needed one to `recv`, they would panic here.
 
+use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
 
 use gpui::TestAppContext;
 use tokio::sync::broadcast::error::RecvError;
@@ -15,15 +15,22 @@ use tokio::sync::{broadcast, watch};
 
 /// Real threads cannot be driven by the deterministic test scheduler, so
 /// the executor has to be told it may sleep until a wake-up arrives.
+///
+/// The sender waits for the task's acknowledgement after each value, so
+/// `watch`, which keeps only the latest value, never has two to coalesce.
 #[gpui::test]
-async fn watch_values_from_a_std_thread_reach_a_foreground_task(cx: &mut TestAppContext) {
+async fn each_watch_value_from_a_std_thread_reaches_a_foreground_task(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let (tx, mut rx) = watch::channel(0u32);
+    let (ack_tx, ack_rx) = mpsc::channel::<()>();
 
     let task = cx.spawn(async move |_| {
         let mut seen = Vec::new();
         while rx.changed().await.is_ok() {
             seen.push(*rx.borrow_and_update());
+            ack_tx
+                .send(())
+                .expect("the sender thread waits for the ack");
             if seen.len() == 3 {
                 break;
             }
@@ -33,18 +40,53 @@ async fn watch_values_from_a_std_thread_reach_a_foreground_task(cx: &mut TestApp
 
     #[expect(
         clippy::disallowed_methods,
-        reason = "a foreign thread stands in for core's tokio sender at a real pace"
+        reason = "a foreign thread stands in for core's tokio sender and waits for the task"
     )]
     thread::spawn(move || {
         for value in 1..=3u32 {
-            thread::sleep(Duration::from_millis(20));
+            tx.send(value).expect("receiver is alive");
+            ack_rx.recv().expect("the task is alive");
+        }
+    });
+
+    assert_eq!(task.await, vec![1, 2, 3]);
+}
+
+/// Values sent back to back may coalesce, which is the `watch` contract.
+/// What must hold is the order and that the last value is never lost.
+#[gpui::test]
+async fn the_last_watch_value_from_a_std_thread_wins(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (tx, mut rx) = watch::channel(0u32);
+
+    let task = cx.spawn(async move |_| {
+        let mut seen = Vec::new();
+        while rx.changed().await.is_ok() {
+            let value = *rx.borrow_and_update();
+            seen.push(value);
+            if value == 3 {
+                break;
+            }
+        }
+        seen
+    });
+
+    thread::spawn(move || {
+        for value in 1..=3u32 {
             tx.send(value).expect("receiver is alive");
         }
     });
 
-    // `watch` keeps only the latest value, so a slow task may skip some;
-    // the sender sleeps between sends to make every value observable.
-    assert_eq!(task.await, vec![1, 2, 3]);
+    let seen = task.await;
+    assert_eq!(
+        seen.last(),
+        Some(&3),
+        "the last value is delivered: {seen:?}"
+    );
+    assert!(
+        seen.windows(2).all(|pair| pair[0] < pair[1]),
+        "values arrive in order: {seen:?}"
+    );
 }
 
 #[gpui::test]
