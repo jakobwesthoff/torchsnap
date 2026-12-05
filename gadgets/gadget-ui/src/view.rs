@@ -56,7 +56,10 @@ pub trait View: Sized + 'static {
     /// React to one event.
     fn update(&mut self, context: &Self::Context, event: Event<Self::Msg>) -> Cmd<Self::Msg>;
 
-    /// The whole view.
+    /// The whole view. Build its list here: a long list turns into a node
+    /// with the window the launcher asks for only inside this call, and
+    /// one built earlier, in `update` for one, shows its first items
+    /// wherever the user scrolls.
     fn view(&self) -> ui::Node<Self::Msg>;
 
     /// What the session listens to while the model is as it is.

@@ -215,6 +215,8 @@ pub(crate) struct Answer {
     pub(crate) dropped_tasks: Vec<String>,
     /// Image bytes the host does not hold yet, by key.
     pub(crate) images: Vec<(String, Arc<[u8]>)>,
+    /// The tree holds a long list built outside the view's window.
+    pub(crate) unscoped: bool,
 }
 
 impl Answer {
@@ -414,6 +416,17 @@ fn render<V: View>(
             Err(error) => return fail(error),
         };
         node = again;
+    }
+
+    // A list built before `view` ran, in `update` for one, never saw the
+    // host's window and shows its first items wherever the user scrolls.
+    if window::built_outside_scope(&node) {
+        crate::warn!(
+            view = V::NAME;
+            "The view {} built a long list outside its view: it shows the list's first items whatever the launcher asks for; turn the list into a node inside view()",
+            V::NAME
+        );
+        answer.unscoped = true;
     }
 
     send_images::<V>(&node, sent, &ask, answer);

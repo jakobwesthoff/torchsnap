@@ -13,6 +13,7 @@
 
 use std::cell::RefCell;
 
+use crate::node::{Kind, Node};
 use crate::ui::Key;
 
 /// The most items a list sends whole: one of at most this many items
@@ -97,9 +98,23 @@ pub fn scope<R>(request: WindowRequest, view: impl FnOnce() -> R) -> R {
     view()
 }
 
-/// The request in force, or the default outside any scope.
-pub(crate) fn current() -> WindowRequest {
-    REQUEST.with(|current| current.borrow().clone().unwrap_or_default())
+/// The request in force, or `None` outside any scope.
+pub(crate) fn current() -> Option<WindowRequest> {
+    REQUEST.with(|current| current.borrow().clone())
+}
+
+/// Whether `node` holds a long list that turned into a node outside
+/// [`scope`], such as one built in `update` and shown by `view`. Such a
+/// list shows its first items whatever the host asks for. A collection
+/// stands only in vertical stacks and a split's first pane, so the walk
+/// looks there.
+pub fn built_outside_scope<M>(node: &Node<M>) -> bool {
+    match node.kind() {
+        Kind::Collection(collection) => collection.unscoped,
+        Kind::Stack(stack) => stack.children.iter().any(built_outside_scope),
+        Kind::Split(split) => built_outside_scope(&split.first),
+        _ => false,
+    }
 }
 
 // =========================================================

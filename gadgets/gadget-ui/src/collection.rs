@@ -26,7 +26,8 @@ pub const MAX_SECTIONS: usize = 4_096;
 
 /// A list of items, see [`list`] and [`grid`]. It borrows the slices its
 /// items come from and builds the items only when it turns into a node,
-/// then only those of the window the host asked for. `L` says whether its
+/// then only those of the window the host asked for, which it knows only
+/// inside [`View::view`](crate::View::view): turn it into a node there. `L` says whether its
 /// items are rows or cells, so a method of one layout is missing on the
 /// other.
 ///
@@ -120,6 +121,7 @@ fn collection<'a, M, L>(
             layout,
             matcher_applied: false,
             no_matches: false,
+            unscoped: false,
         },
         parts: Vec::new(),
         firsts: Vec::new(),
@@ -473,7 +475,10 @@ fn tree_nodes<M>(node: &Node<M>) -> u32 {
 impl<M, L> From<Collection<'_, M, L>> for Node<M> {
     fn from(collection: Collection<'_, M, L>) -> Self {
         let key = collection.key.clone();
-        let node = collection.finish(window::current());
+        let request = window::current();
+        let scoped = request.is_some();
+        let mut node = collection.finish(request.unwrap_or_default());
+        node.unscoped = !scoped && (node.offset > 0 || (node.items.len() as u32) < node.total);
         Node::new(key, Kind::Collection(node))
     }
 }

@@ -202,6 +202,11 @@ pub struct CollectionNode<M> {
     pub matcher_applied: bool,
     /// The query left no item of a list that had some.
     pub no_matches: bool,
+    /// The list turned into a node outside `window::scope` while too long
+    /// to go whole, so it carries the default window (the first items, no
+    /// query) instead of the one the host asked for. The SDK warns about a
+    /// view's tree that holds one; it never reaches the wire.
+    pub unscoped: bool,
 }
 
 /// A title in the place of content that is not there.

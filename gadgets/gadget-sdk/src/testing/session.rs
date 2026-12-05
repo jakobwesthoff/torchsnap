@@ -360,6 +360,12 @@ where
             .map(|(key, bytes)| (key.clone(), bytes.len()))
             .collect();
         assert!(
+            !answer.unscoped,
+            "the view {} built a long list outside its view, so it never gets the launcher's \
+             window: turn the list into a node inside view()",
+            V::NAME
+        );
+        assert!(
             answer.dropped_tasks.is_empty(),
             "the view {} asked for the tasks {:?}, which a view cannot run: start them in the \
              gadget through to_gadget",

@@ -56,6 +56,9 @@ struct Checklist {
     query: String,
     done: Vec<String>,
     mistake: Option<Mistake>,
+    /// A list built in `update` and shown by `view`, which never gets the
+    /// host's window.
+    prebuilt: Option<ui::Node<ChecklistMsg>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -64,6 +67,8 @@ enum Mistake {
     TwoStatus,
     /// Settings from a timer, which the host drops.
     SettingsOnTick,
+    /// A long list built in `update`, outside the view's window.
+    ListInUpdate,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -90,6 +95,7 @@ impl View for Checklist {
                 query: request.query,
                 done: tasks.done.clone(),
                 mistake: None,
+                prebuilt: None,
             },
             Cmd::none(),
         ))
@@ -116,6 +122,19 @@ impl View for Checklist {
             Event::Msg(ChecklistMsg::Show(view)) => {
                 Cmd::open_view(torchsnap_gadget_ui::ViewRequest::named(view))
             }
+            Event::Msg(ChecklistMsg::Make(Mistake::ListInUpdate)) => {
+                let names: Vec<String> = (0..400).map(|n| format!("task {n}")).collect();
+                self.prebuilt = Some(
+                    ui::list("Many")
+                        .items(
+                            &names,
+                            |name| name.as_str(),
+                            |name| ui::item(name.as_str(), name.as_str()),
+                        )
+                        .into(),
+                );
+                Cmd::none()
+            }
             Event::Msg(ChecklistMsg::Make(mistake)) => {
                 self.mistake = Some(mistake);
                 Cmd::none()
@@ -132,6 +151,9 @@ impl View for Checklist {
     }
 
     fn view(&self) -> ui::Node<ChecklistMsg> {
+        if let Some(prebuilt) = &self.prebuilt {
+            return prebuilt.clone();
+        }
         let mut stack = ui::vstack();
         if !self.query.is_empty() {
             stack = stack.child(
@@ -518,4 +540,26 @@ fn replies_that_keep_asking_for_replies_end_with_a_warning() {
             .contains("Dropped the replies of the view books after 16")
     });
     assert!(warned);
+}
+
+#[test]
+fn a_long_list_built_outside_view_warns_and_fails_the_test() {
+    let mut checklist = session("");
+    let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        checklist.send(ChecklistMsg::Make(Mistake::ListInUpdate))
+    }))
+    .expect_err("the test fails");
+    let message = failure
+        .downcast_ref::<String>()
+        .cloned()
+        .unwrap_or_default();
+    assert!(
+        message.contains("the view checklist built a long list outside its view"),
+        "{message}"
+    );
+    let warned = testing::Fakes::current()
+        .take_logs()
+        .into_iter()
+        .any(|record| record.message.contains("outside its view"));
+    assert!(warned, "the SDK writes a warning the gadget's log shows");
 }

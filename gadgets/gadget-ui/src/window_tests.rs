@@ -699,3 +699,32 @@ fn a_borrowed_key_still_compiles() {
     );
     assert_eq!(item_keys(&alone(list)), ["k0", "k1", "k2"]);
 }
+
+// --- a list converted outside a scope ------------------------------------------------
+
+#[test]
+fn a_long_list_converted_outside_a_scope_is_marked() {
+    let keys = keys(10_000);
+    let outside = alone(list(&keys, 0));
+    assert!(
+        outside.unscoped,
+        "it carries the default window, not the host's"
+    );
+    assert_eq!(outside.items.len() as u32, window::DEFAULT_COUNT);
+
+    assert!(!under(ask(0, 50), list(&keys, 0)).unscoped);
+    let short = keys[..10].to_vec();
+    assert!(
+        !alone(list(&short, 0)).unscoped,
+        "a whole list loses nothing"
+    );
+
+    let node: ui::Node<Msg> = ui::vstack()
+        .child(ui::text("above"))
+        .child(list(&keys, 0))
+        .into();
+    assert!(window::built_outside_scope(&node));
+    let scoped: ui::Node<Msg> =
+        window::scope(ask(0, 50), || ui::vstack().child(list(&keys, 0)).into());
+    assert!(!window::built_outside_scope(&scoped));
+}
