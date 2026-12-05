@@ -110,8 +110,9 @@ Build a small in-tree abstraction inside the host:
    data models on paper before locking it in.
 5. Host-side fuzzy index built on first capability use, invalidated
    on `CNContactStoreDidChange`.
-6. Expose host capability to WASM gadgets via the existing gadget
-   host API surface.
+6. Expose it to WASM gadgets as a new interface of the `torchsnap:host`
+   WIT package (`gadgets/gadget-sdk/wit/deps/host/host.wit`), gated by a
+   manifest permission and fail-closed like the other services.
 
 Open questions for the design discussion:
 
@@ -122,11 +123,12 @@ Open questions for the design discussion:
   phones) or just a free-text query? Launcher use case is free-text;
   a directory-style "find everyone at company X" use case wants
   structure.
-- Permission UX: do we prompt on first gadget install, on first
-  search, or expose a manual "grant access" affordance in settings?
-- Whether the contacts capability should be opt-in per gadget
-  (capability grant in manifest). Almost certainly yes, given the
-  privacy sensitivity.
+- Permission UX for the macOS prompt: on first gadget install, on first
+  search, or a manual "grant access" button in Settings?
+- The per-gadget grant is settled by the gadget API plan: consent for a
+  privileged host service is a manifest permission shown in the install
+  review, for every gadget (decision Q35, architecture section 15 in the
+  GPUI rewrite logbook's `plans/gadget-ui2/architecture.md`).
 
 ### Tests and docs (required before merge)
 

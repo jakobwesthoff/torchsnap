@@ -16,6 +16,12 @@ and a full reindex of `clipboard_fts`. Land it together with the substring
 search todo, which also rebuilds the index, so the user's history is
 reindexed only once.
 
+The search runs in the storage layer (the FTS queries in `storage.rs`), so the
+work and its tests need no UI. In the GPUI rewrite the clipboard history
+view is not reachable until step U5 of the gadget API plan migrates it, so
+the result is visible in the app only from then on. Code checked at base
+`93d8336a` on 2026-11-20.
+
 Related work already done (branch `clipboard-search-escaping`): FTS5
 query escaping, recency ordering, and a search error state. Those fixed
 how the query is *built*; this todo is about what the index *contains*.
@@ -161,7 +167,7 @@ after the backfill. This is the single easiest thing to get wrong here.
 
 ## Test coverage
 
-Extend the suite added in `storage.rs` (currently 18 integration tests
+Extend the suite added in `storage.rs` (41 tests on 2026-11-20
 against a real SQLite database with the production schema) and
 `search.rs` (20 unit tests).
 

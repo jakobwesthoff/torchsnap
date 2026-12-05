@@ -30,21 +30,26 @@ code outside `clipboard-rs`:
 ## Future implementation
 
 - On clipboard change, capture the frontmost app's bundle ID via
-  `NSWorkspace.shared.frontmostApplication.bundleIdentifier`
-- Resolve bundle ID to `.app` path via
-  `NSWorkspace.urlForApplication(withBundleIdentifier:)`
-- Extract icon using the existing icon cache infrastructure
-- Store the bundle ID alongside the clipboard entry in SqlStorage
-- Platform trait to abstract this across macOS, Linux and Windows
+  `NSWorkspace.shared.frontmostApplication.bundleIdentifier`, through a
+  new method on the `ClipboardPlatform` trait
+  (`crates/torchsnap-core/src/platform/clipboard.rs`), which the watcher
+  (`WatcherHandler` in `gadgets/clipboard/watcher.rs`) already calls for
+  the self-written and sensitive checks.
+- Store the bundle ID with the entry in the clipboard's `SqlStorage`
+  database (a migration after `MIGRATION_001` in `schema.rs`).
+- Show it with the `EntryIcon::AppIcon(bundle_id)` variant
+  (`crates/torchsnap-core/src/commands/types.rs`, ADR 0045), which the
+  host already resolves to the app's icon through the icon cache; no
+  path resolution or icon extraction of its own is needed.
+- Fall back to the content-type icon when no bundle ID was captured.
 
-## Current approach
+## Current state
 
-Use heroicons in the clipboard history list based on content type:
-- Text: document-text icon
-- Image: photo icon
-- Files: document icon
-- Rich text / HTML: code-bracket icon
-- URL: link icon
+The Tauri build showed a heroicon per content type in the history list
+(text, image, files, rich text, URL). In the GPUI rewrite the clipboard
+history view does not exist until step U5 of the gadget API plan
+migrates it; its rows then choose the icons, and this todo extends that
+choice. Checked at base `93d8336a` on 2026-11-20.
 
 ## Revisit when
 
