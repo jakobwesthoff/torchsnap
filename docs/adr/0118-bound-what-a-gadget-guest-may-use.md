@@ -35,17 +35,31 @@ while none does. Before instantiating and before every export call, on
 whichever thread makes it, the host sets the deadline. A call gets 2 seconds
 for `search`, `execute`, `entries`, `shortcut-pressed`, `on-setting-changed`
 and `disable`, and 10 seconds for `enable`, `run-task` and `handle-message`.
-A call that has had its limit stops, and the gadget is turned off like one
-that crashed.
+Instantiating a component also gets 10 seconds. A call that has had its limit
+stops, and the gadget is turned off like one that crashed.
 
-**Time in the host.** The limit counts the guest's own compute. Time inside
-a host call (a request, a command, a WASI wait) is not charged to it, since
-the guest is not computing. It is charged to a ceiling of the limit plus 30
-seconds, and a call that reaches the ceiling stops. A request or command
-timeout the guest asks for is lowered to what is left of the ceiling. The
-WASI `poll` and `pollable.block` calls are replaced by versions that end at
-the ceiling. The host learns when the guest enters and leaves a host call
-through wasmtime's `call-hook` feature.
+**Time in the host.** The limit counts the guest's own compute. An import
+that waits does not charge its time to the limit, since the guest is not
+computing: `http.fetch`, `command.run`, the WASI `poll` and `pollable.block`
+calls, a `website-metadata` lookup and a SQL statement. Every other host
+call, a copy of a large argument included, counts as guest compute. The
+waiting time is charged to a ceiling of the limit plus 30 seconds, and a call
+that reaches the ceiling stops. A request or command timeout the guest asks
+for is lowered to what is left of the ceiling. The WASI `poll` and
+`pollable.block` calls are replaced by versions that end at the ceiling.
+
+**Commands.** Writing a command's stdin, waiting for it and draining its
+stdout and stderr share the command's timeout. When the timeout passes, the
+process group is killed and the pipe readers and the stdin writer are
+abandoned, so a process that left the group and keeps the pipes open cannot
+hold the call. A command that exits while another process still holds its
+pipes open ends the call with a timeout 500 ms after the exit, and the group
+is killed.
+
+**SQL.** A gadget's SQL statement is interrupted at what is left of the
+ceiling. A query collects at most 16 MiB of rows, and a statement cannot
+build a value longer than 16 MiB. The host's own stores are not under these
+limits.
 
 **Memory.** All linear memories and tables of one store share 256 MiB. A
 store may declare at most 128 instances, 16 memories and 16 tables.
@@ -58,7 +72,9 @@ to 48 MiB.
 **Files.** `filesystem.read_file` reads regular files only. It checks the type
 before opening, opens without blocking and, on Unix, without following a
 symlink at the last component, checks the type of the handle again, and refuses a file over
-16 MiB. A refusal reaches the guest as an `io` error that names no path.
+16 MiB. On macOS and Linux it also compares the handle's own path with the
+resolved path, which refuses a file whose directory was swapped for a symlink
+after the path was resolved. A refusal reaches the guest as an `io` error that names no path.
 
 **HTTP.** A response to a gadget request is capped at 16 MiB. The guest's
 `max_body_size` can lower the cap and never raises it.
@@ -70,13 +86,11 @@ ceiling or the memory limit.
 
 ## Consequences
 
-The values are not measured against real gadgets. The cost of the `call-hook`
-feature per guest and host transition and the lateness of the epoch ticker on
-a resident app are not measured.
+The values are not measured against real gadgets. The lateness of the epoch
+ticker on a resident app is not measured.
 
 A disable or quit that meets a stuck call waits at most until that call's
 ceiling: 32 seconds for a call with the 2 second limit and 40 seconds for one
-with the 10 second limit.
-
-A blocking `website-metadata` lookup and a write to a full stdout or stderr
-pipe are host calls that this decision does not shorten to the ceiling.
+with the 10 second limit. Two host calls are the exception, since this
+decision does not shorten them to the ceiling: a blocking `website-metadata`
+lookup and a write to a full stdout or stderr pipe.
