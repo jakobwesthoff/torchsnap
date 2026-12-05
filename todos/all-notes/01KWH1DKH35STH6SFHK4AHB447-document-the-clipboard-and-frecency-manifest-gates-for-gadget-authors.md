@@ -5,61 +5,30 @@ component: gadget-sdk
 ---
 # Document the clipboard and frecency manifest gates for gadget authors
 
-A gadget that uses the clipboard or frecency interfaces needs
-`clipboard = true` or `frecency = true` under `[permissions]` in its
-manifest, or it fails to load. The gadget guide and the WIT doc-comments do
-not say so, although the manifest parser and the interface gate enforce it.
+A gadget that imports the `clipboard` or `frecency` interface needs `clipboard = true` or `frecency = true` under `[permissions]` in its manifest, or it fails to load. The published author docs say so; the WIT doc comments and the repository's gadget guide do not.
 
-## Problem
+## State (checked 2026-11-20)
 
-Read in the code and docs.
+The manifest parser has the boolean opt-ins (`clipboard`, `frecency`, also `settings`, `sql-storage` and `path-resolver`, in `crates/torchsnap-core/src/wasm/manifest/permissions/mod.rs`), and the interface gate refuses a component that imports a gated interface without its permission (`is_provisioned` in `crates/torchsnap-core/src/wasm/interface_gate.rs`).
 
-The manifest parser recognizes boolean opt-ins for clipboard and
-frecency (the `frecency` and `clipboard` fields of the permissions struct in `crates/torchsnap-core/src/wasm/manifest/permissions/mod.rs`):
+Already documented:
 
-```rust
-/// `permissions.frecency` — opt-in for the WIT frecency interface ...
-pub frecency: bool,
-/// `permissions.clipboard` — opt-in for clipboard write.
-pub clipboard: bool,
-```
+- torchsnap-docs (branches `next` and `gpui-rewrite`): `src/content/docs/development/manifest.mdx` lists the flags, and `interfaces/imports.mdx` says "Requires permission `clipboard = true`" and "`frecency = true`" in each section.
+- The WIT's package comment (`gadgets/gadget-sdk/wit/deps/host/host.wit`) says every service is gated by the manifest except the type-only interfaces, `logging`, `platform` and `assets`.
 
-and the interface gate enforces them at load time: a component
-that imports a gated interface without the matching permission is
-rejected with "imports interfaces without matching permissions"
-(`crates/torchsnap-core/src/wasm/interface_gate.rs`, `is_provisioned` arms).
-`docs/Gadget-Architecture/01-overview.md` (the capability table) documents both
-gates correctly.
+Still missing:
 
-Two gadget-author-facing sources do not:
-
-1. **`docs/api/gadget-development.md`**: the `[permissions]`
-   schema section lists only `website-metadata`,
-   `opener`, `http`, `filesystem`, `command`. The `clipboard` interface
-   section and the `frecency` section describe the APIs with no mention that using them requires
-   `[permissions] clipboard = true` / `frecency = true`.
-2. **The WIT itself** (`gadgets/gadget-sdk/wit/torchsnap-gadget.wit`): the
-   `clipboard` interface doc-comment and the `frecency`
-   doc-comment say nothing about a manifest
-   gate, while the neighboring `website-metadata` comment
-   explicitly documents its gate
-   and `opener`/`http`/`filesystem`/`command` document theirs.
-   The guide declares "when this guide and the WIT disagree, the
-   WIT wins" (the opening of `gadget-development.md`), so the WIT staying
-   silent on the gates matters doubly.
+1. **The WIT interface comments.** The `clipboard` and `frecency` comments in `gadgets/gadget-sdk/wit/deps/host/host.wit` name no gate, while `website-metadata`, `opener`, `http` and `filesystem` name theirs. The WIT feeds the SDK's rustdoc.
+2. **`docs/api/gadget-development.md`**: the `[permissions]` example lists only `website-metadata` among the flags, and the `clipboard` and `frecency` sections do not mention their gate. The guide's opening says the WIT wins where the two disagree.
 
 ## Impact
 
-A gadget author adds `clipboard::write_text` (or
-`frecency::top_items`) following the documented API, ships
-without the manifest flag, and the gadget fails to load with an
-interface-gate error the docs never prepared them for.
+A gadget author who follows the WIT or the repository guide adds `clipboard::write_text` or `frecency::top_items`, ships without the flag, and the gadget fails to load with an interface-gate error.
 
 ## Suggested fix
 
-Add `clipboard = true` / `frecency = true` to the
-`[permissions]` example in `gadget-development.md`, one sentence
-in each interface section, and gate sentences in the two WIT
-doc-comments (mirroring the `website-metadata` wording). Note in
-both places that enforcement happens at load time (interface
-gate), not per call.
+One gate sentence in each of the two WIT interface comments, mirroring the `website-metadata` wording, and a note that the gate applies at load time (interface gate), not per call. Add the flags to the `[permissions]` example and the two sections of `docs/api/gadget-development.md`, or leave the guide to the todo in Relations, which covers the same section.
+
+## Relations
+
+- Relates to: [Update the gadget developer docs after the provisioning refactor](01KR6K1J31B0P9J2R5PVCSHEYW-update-the-gadget-developer-docs-after-the-provisioning-refactor.md), the same `[permissions]` section of the repository guide
