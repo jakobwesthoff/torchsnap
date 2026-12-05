@@ -18,12 +18,11 @@ use torchsnap_ui::text::label::ScaleStyled;
 use torchsnap_ui_kit::tokens::TextSize;
 
 use gpui::{
-    Animation, AnimationExt as _, Context, ElementId, MouseButton, SharedString, Task, Text,
+    Animation, AnimationExt as _, Context, ElementId, Hsla, MouseButton, SharedString, Task, Text,
     Window, div, prelude::*, px,
 };
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::a11y_text;
-use torchsnap_ui::primitive::style;
 use torchsnap_ui::theme::Theme;
 
 /// How long the text stays after the last double click.
@@ -31,8 +30,12 @@ pub const VISIBLE_DURATION: Duration = Duration::from_secs(3);
 /// Length of the fade in and the fade out.
 pub const FADE_DURATION: Duration = Duration::from_millis(150);
 
-/// Opacity of the card's surface colour behind the text.
-const BACKDROP_OPACITY: f32 = 0.9;
+/// The colour that covers the card while the text shows. It is the plain
+/// surface colour: any transparency lets the search field's placeholder and
+/// caret read through the first line.
+fn backdrop(surface: Hsla) -> Hsla {
+    surface
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
@@ -147,7 +150,7 @@ impl Render for MascotInfoOverlay {
             .px(px(32.))
             // The card's corners; its clip is a rectangle.
             .rounded(torchsnap_ui::theme::metrics(cx).radius_2xl)
-            .bg(style::tint(palette.surface, BACKDROP_OPACITY))
+            .bg(backdrop(palette.surface))
             // `text-sm`.
             .text_scale(TextSize::Base, &torchsnap_ui::theme::metrics(cx))
             .italic()

@@ -1498,6 +1498,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The launcher mascot's info overlay covers the card fully. The search
+  field's placeholder, icon and caret no longer show through behind the
+  text.
 - The Source title in the console's column header stands over the source
   names of the rows, not over the dot before each name.
 - On a system set to show scrollbars always, a scrolling area gives each

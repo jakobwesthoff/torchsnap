@@ -5,6 +5,7 @@
 use gpui::{Entity, TestAppContext};
 
 use super::*;
+use torchsnap_ui::theme::Colors;
 
 fn overlay(reduce_motion: bool, cx: &mut TestAppContext) -> Entity<MascotInfoOverlay> {
     cx.update(|cx| {
@@ -99,4 +100,15 @@ fn the_shown_text_is_announced_as_a_status(cx: &mut TestAppContext) {
         accessible,
         Accessible::labelled(Role::Status, "Snappy waves.")
     );
+}
+
+#[test]
+fn the_backdrop_is_opaque_so_the_search_row_never_shows_through() {
+    for colors in [Colors::light(), Colors::dark()] {
+        assert_eq!(
+            backdrop(colors.surface).a,
+            1.0,
+            "the search field's placeholder and caret must not read through the overlay"
+        );
+    }
 }

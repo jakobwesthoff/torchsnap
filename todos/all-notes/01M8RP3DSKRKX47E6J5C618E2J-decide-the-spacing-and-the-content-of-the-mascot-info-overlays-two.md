@@ -1,12 +1,13 @@
 ---
-title: "Draw the mascot info overlay over an opaque surface so the search field never shows through"
+title: "Decide the spacing and the content of the mascot info overlay's two scenes"
 kind: bug
 component: ui
 horizon: next
+status: needs-discussion
 origin: review
 tags: [rendering, gpui-rewrite]
 ---
-# Draw the mascot info overlay over an opaque surface so the search field never shows through
+# Decide the spacing and the content of the mascot info overlay's two scenes
 
 In the picture `launcher-mascot-info-light`, the alt text of the mascot overlay is drawn on top of the faded search field: the placeholder "Type to search", the search icon and the caret show through behind the first line, so the two texts overlap. The first line of the text also sits very close to the top border of the short panel. Linux shows the same (checked by the lead). Severity: fault, sure.
 
@@ -27,9 +28,18 @@ The first line near the top border: the overlay centres the wrapped text (`items
 - Update the references of both themes. The two scenes show different content (empty query against "ca"); decide whether they should show the same one so the pair compares.
 - A test that fails while a pixel of the search field shows through the overlay, for example by drawing the overlay over a high-contrast background.
 
+## Done since (2026-12-02)
+
+The overlay's backdrop is the surface colour at full opacity (`backdrop()` in `crates/torchsnap-app/src/shared/launcher_parts/mascot_info_overlay.rs`; `BACKDROP_OPACITY` is gone), with a unit test that its alpha is 1.0 in both themes; the search field and the result rows no longer show through (`launcher-mascot-info-*` updated). The fade of the whole overlay is unchanged.
+
+## What remains (for Jakob)
+
+- The short-card case: a long alt text in a card with an empty query sits close to the top border. In the light picture after the fix the text has about 20 px above and below; decide whether the card grows or the text gets vertical padding, or whether it is fine as it is.
+- The two scenes show different content (empty query against "ca"); decide whether they should show the same so the light and dark pair compares.
+
 ## Evidence
 
-- [R03, the text over the search field](_assets/01M8RP3DSKRKX47E6J5C618E2J-draw-the-mascot-info-overlay-over-an-opaque-surface-so-the-search-field/R03.png) and [the whole picture](_assets/01M8RP3DSKRKX47E6J5C618E2J-draw-the-mascot-info-overlay-over-an-opaque-surface-so-the-search-field/R03-full.png) (`launcher-mascot-info-light.png`).
+- [R03, the text over the search field](_assets/01M8RP3DSKRKX47E6J5C618E2J-decide-the-spacing-and-the-content-of-the-mascot-info-overlays-two/R03.png) and [the whole picture](_assets/01M8RP3DSKRKX47E6J5C618E2J-decide-the-spacing-and-the-content-of-the-mascot-info-overlays-two/R03-full.png) (`launcher-mascot-info-light.png`).
 
 ## Decisions
 
