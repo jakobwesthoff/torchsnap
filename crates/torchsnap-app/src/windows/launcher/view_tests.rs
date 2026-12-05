@@ -6918,6 +6918,12 @@ fn what_does_not_fit_a_view_without_a_list_is_clipped_and_a_scroll_node_scrolls(
     let (_, area, area_top, _) = box_of(cx, "gadget-view-room");
     let (_, _, _, last_bottom) = box_of(cx, "view-text:/lines/l39");
     assert!(last_bottom > area_top + area, "the last line is clipped");
+    // The text keeps its own height, it does not give way to the area.
+    let (_, kept, _, _) = box_of(cx, "view-display-0");
+    assert!(
+        kept > area,
+        "the text keeps its height: {kept} in an area of {area}"
+    );
     let top = first_line_top(cx, false);
     let room = cx.debug_bounds("gadget-view-room").expect("the area");
     wheel_at(room.center(), cx);

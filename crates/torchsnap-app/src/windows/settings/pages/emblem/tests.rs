@@ -489,6 +489,30 @@ fn the_picture_is_the_frame_and_the_owls_rise_at_the_size_it_is_drawn() {
 }
 
 #[test]
+fn the_crop_puts_the_frame_at_the_corner_and_leaves_what_the_file_lacks_transparent() {
+    // Each pixel of this file says where it stands, so the crop shows
+    // which part of the file it took.
+    let side = SOURCE_SIDE as u32;
+    let file = RgbaImage::from_fn(side, side, |x, y| {
+        image::Rgba([(x % 256) as u8, (y % 256) as u8, 7, 255])
+    });
+    let cropped = crop_to_frame(&file, side);
+    let (x, y, width, height) = frame();
+    assert_eq!(cropped.width(), width.round() as u32);
+    assert_eq!(cropped.height(), (height + LIFT * OWL.3).round() as u32);
+    let (left, top) = (x.round() as i64, y.round() as i64);
+    // The frame reaches past the file's left edge and its top edge.
+    assert!(left < 0 && top < 0, "the frame starts at {left}, {top}");
+    assert_eq!(cropped.get_pixel(0, 0).0[3], 0);
+    let (at_x, at_y) = (100_u32, 120_u32);
+    let source = file.get_pixel(
+        (i64::from(at_x) + left) as u32,
+        (i64::from(at_y) + top) as u32,
+    );
+    assert_eq!(cropped.get_pixel(at_x, at_y), source);
+}
+
+#[test]
 fn a_transparent_rim_is_not_added_to_the_picture() {
     let rimmed = rasterise(gpui::transparent_black(), 64, 2.0).expect("the emblem rasterises");
     let plain = rgba_from_render_image(&rimmed).expect("one frame");
