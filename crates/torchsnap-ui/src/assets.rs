@@ -24,6 +24,7 @@
 
 use std::borrow::Cow;
 
+use anyhow::Context as _;
 use gpui::{App, AssetSource, FontStyle, FontWeight, SharedString};
 
 include!(concat!(env!("OUT_DIR"), "/heroicons.rs"));
@@ -77,20 +78,28 @@ pub static FONT_FACES: [FontFace; 5] = [
 /// system font stands in.
 pub fn init(cx: &mut App) {
     if let Err(error) = load_fonts(cx) {
-        log::warn!("{error}; the system font stands in");
+        log::warn!("{error:#}; the system font stands in");
     }
 }
 
 /// Registers the embedded Inter faces.
-pub fn load_fonts(cx: &App) -> Result<(), String> {
-    cx.text_system()
-        .add_fonts(
-            FONT_FACES
-                .iter()
-                .map(|face| Cow::Borrowed(face.bytes))
-                .collect(),
-        )
-        .map_err(|error| format!("register fonts: {error}"))
+pub fn load_fonts(cx: &App) -> gpui::Result<()> {
+    register_fonts(
+        |fonts| cx.text_system().add_fonts(fonts),
+        FONT_FACES
+            .iter()
+            .map(|face| Cow::Borrowed(face.bytes))
+            .collect(),
+    )
+}
+
+/// Hands `fonts` to `add`, the text system's registration, and says
+/// what was being registered when it refuses.
+fn register_fonts(
+    add: impl FnOnce(Vec<Cow<'static, [u8]>>) -> gpui::Result<()>,
+    fonts: Vec<Cow<'static, [u8]>>,
+) -> gpui::Result<()> {
+    add(fonts).context("register the Inter fonts")
 }
 
 /// Serves `heroicons/<name>.svg` from the embedded table.
@@ -150,6 +159,25 @@ mod tests {
     use gpui::PlatformTextSystem;
 
     use super::*;
+
+    #[test]
+    fn a_font_registration_the_text_system_refuses_keeps_its_cause() {
+        let refusal = |_: Vec<Cow<'static, [u8]>>| Err(anyhow::anyhow!("no face in the file"));
+
+        let error = register_fonts(refusal, Vec::new()).expect_err("the text system refuses");
+
+        assert_eq!(error.to_string(), "register the Inter fonts");
+        assert_eq!(
+            format!("{error:#}"),
+            "register the Inter fonts: no face in the file"
+        );
+    }
+
+    #[gpui::test]
+    fn the_embedded_fonts_register(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| load_fonts(cx))
+            .expect("the crate ships its Inter fonts");
+    }
 
     #[test]
     fn hero_icons_fall_back_to_command_line() {

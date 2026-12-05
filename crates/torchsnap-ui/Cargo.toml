@@ -37,6 +37,7 @@ unicode-segmentation = "1.13"
 gpui_platform = { workspace = true, optional = true }
 gpui_apple = { workspace = true, optional = true }
 image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+anyhow = "1.0.104"
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }

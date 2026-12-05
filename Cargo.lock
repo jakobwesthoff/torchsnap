@@ -7575,6 +7575,7 @@ dependencies = [
 name = "torchsnap-ui"
 version = "0.0.0"
 dependencies = [
+ "anyhow",
  "comrak",
  "global-hotkey",
  "gpui",
