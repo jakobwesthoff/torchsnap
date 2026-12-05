@@ -119,11 +119,12 @@ fn crate_dir() -> Result<PathBuf, String> {
         })
 }
 
-/// A bundled gadget's prefixes in code are the ones `bundled.toml` lists
-/// for it, since the host reserves those before the gadget runs. The list
-/// sits beside the gadget's directory, as `gadgets/bundled.toml` does. A
-/// gadget it does not name, or one without such a list or a manifest, has
-/// nothing to compare.
+/// A manifest names no prefixes, since the host refuses one that does. A
+/// bundled gadget's prefixes in code are the ones `bundled.toml` lists for
+/// it, since the host reserves those before the gadget runs. The list sits
+/// beside the gadget's directory, as `gadgets/bundled.toml` does. A gadget
+/// it does not name, or one without such a list or a manifest, has nothing
+/// to compare.
 fn check_prefixes<G: Gadget>(manifest_dir: &Path) -> Result<(), String> {
     #[derive(serde::Deserialize)]
     struct Bundled {
@@ -135,6 +136,13 @@ fn check_prefixes<G: Gadget>(manifest_dir: &Path) -> Result<(), String> {
     let Some(manifest) = manifest::read(manifest_dir)? else {
         return Ok(());
     };
+    if manifest.declares_prefixes() {
+        return Err(
+            "`[gadget] prefixes` is gone from the manifest: list the prefixes in the gadget's \
+                    code (`Gadget::PREFIXES`)"
+                .to_owned(),
+        );
+    }
     let Some(id) = manifest.id() else {
         return Ok(());
     };

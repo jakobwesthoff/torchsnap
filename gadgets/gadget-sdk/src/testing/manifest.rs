@@ -43,6 +43,14 @@ pub(super) fn load(dir: &Path) -> Result<(), String> {
 }
 
 impl Manifest {
+    /// Whether `[gadget]` has a `prefixes` key, which the host refuses.
+    pub(super) fn declares_prefixes(&self) -> bool {
+        self.table
+            .get("gadget")
+            .and_then(toml::Value::as_table)
+            .is_some_and(|gadget| gadget.contains_key("prefixes"))
+    }
+
     /// The gadget's `[gadget] id`, if the manifest names one.
     pub(super) fn id(&self) -> Option<&str> {
         self.table

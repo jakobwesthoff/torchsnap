@@ -1164,6 +1164,19 @@ fn a_bundled_gadget_whose_prefixes_differ_from_bundled_toml_fails_to_start() {
 }
 
 #[test]
+fn a_manifest_with_prefixes_fails_to_start_with_the_hosts_wording() {
+    fakes_fresh();
+    let error = testing::start_from::<Prefixed>(&fixture("manifest-prefixes"))
+        .err()
+        .expect("the host refuses the key");
+    assert_eq!(
+        error,
+        "`[gadget] prefixes` is gone from the manifest: list the prefixes in the gadget's code \
+         (`Gadget::PREFIXES`)"
+    );
+}
+
+#[test]
 fn a_bundled_gadget_whose_prefixes_match_bundled_toml_starts() {
     fakes_fresh();
     testing::start_from::<Prefixed>(&fixture("bundled-prefixes/listed"))
