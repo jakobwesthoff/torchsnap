@@ -143,6 +143,11 @@ pub fn register_builtin_gadgets(
 // the bundled copy fails, because the id decides which home,
 // database, settings and usage history a gadget runs on.
 //
+// The display name of a gadget that ships with the app is protected
+// against later gadgets from the moment its source opens, whether or not
+// the gadget then loads. A source that cannot be opened has no readable
+// name to protect.
+//
 // Per-root precedence (archive-over-directory) is owned by
 // `crate::gadget_source::discovery::scan_gadget_entries`.
 // =========================================================
@@ -185,9 +190,10 @@ fn load_wasm_gadgets_listing(
     let mut loaded_ids: std::collections::HashSet<GadgetId> = std::collections::HashSet::new();
     let mut count: usize = 0;
 
-    // Bundled gadgets load first, so their names are protected for the
-    // user's gadgets by the time those are checked.
+    // The roots of bundled gadgets come before the User root, so their
+    // names are protected by the time the user's gadgets are checked.
     let mut protected = crate::gadget_name::fixed_protected_names();
+    let fixed_name_count = protected.len();
     let mut ctx = GadgetLoadContext::new(
         bundled,
         runtime,
@@ -289,14 +295,18 @@ fn load_wasm_gadgets_listing(
 
             let version = source.manifest().gadget.version.clone();
             let name = source.manifest().gadget.name.clone();
+
+            // The name is protected from here on, before the gadget loads:
+            // a bundled gadget that fails to load still owns its name, so
+            // a user gadget cannot pass for it in its place.
+            if source_kind.ships_with_app(&gadget_id, &ctx.bundled_ids) {
+                protected.push(crate::gadget_name::ProtectedName::new(
+                    Some(&gadget_id),
+                    &name,
+                ));
+            }
             match load_single_wasm_gadget(&mut ctx, source, source_kind) {
                 Ok(gadget_id) => {
-                    if source_kind.ships_with_app(&gadget_id, &ctx.bundled_ids) {
-                        protected.push(crate::gadget_name::ProtectedName::new(
-                            Some(&gadget_id),
-                            &name,
-                        ));
-                    }
                     crate::record!(
                         console.for_gadget(gadget_id.as_str()),
                         Info,
@@ -318,6 +328,10 @@ fn load_wasm_gadgets_listing(
     }
 
     ctx.host.set_bundled_dev_ids(ctx.bundled_ids.clone());
+    // What follows the fixed names are the bundled gadgets' own, which the
+    // install review reserves as well.
+    ctx.host
+        .set_bundled_names(protected.split_off(fixed_name_count));
     Ok(count)
 }
 

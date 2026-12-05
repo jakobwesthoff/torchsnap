@@ -40,6 +40,16 @@ fn user_gadget_without_a_loaded_source_is_left_out() {
 }
 
 #[test]
+fn the_bundled_names_are_kept_beside_the_registrations() {
+    let names = vec![ProtectedName::new(Some(&gid("calculator")), "Calculator")];
+    let registered = RegisteredGadgets::default().with_bundled_names(names.clone());
+
+    assert_eq!(registered.bundled_names(), names);
+    assert!(registered.get(&gid("calculator")).is_none());
+    assert!(RegisteredGadgets::default().bundled_names().is_empty());
+}
+
+#[test]
 fn the_bundled_ids_are_kept_beside_the_registrations() {
     let registered = RegisteredGadgets::from_host(HashMap::new(), &HashMap::new())
         .with_bundled_ids(vec![gid("calculator")]);

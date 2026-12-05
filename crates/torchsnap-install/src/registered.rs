@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 use torchsnap_gadget_manifest::{GadgetId, Manifest};
 use torchsnap_gadget_source::source::{GadgetSource, GadgetSourceKind};
+use torchsnap_host_api::gadget_name::ProtectedName;
 
 /// How a gadget id was registered at startup.
 #[derive(Debug, Clone)]
@@ -39,6 +40,9 @@ pub struct RegisteredGadgets {
     /// The ids of the gadgets that ship with the app, whether or not
     /// they loaded.
     bundled_ids: Vec<GadgetId>,
+    /// The display names reserved for the gadgets that ship with the app,
+    /// whether or not each loaded.
+    bundled_names: Vec<ProtectedName>,
 }
 
 impl RegisteredGadgets {
@@ -57,6 +61,7 @@ impl RegisteredGadgets {
             entries,
             names,
             bundled_ids: Vec::new(),
+            bundled_names: Vec::new(),
         }
     }
 
@@ -67,6 +72,23 @@ impl RegisteredGadgets {
             bundled_ids,
             ..self
         }
+    }
+
+    /// The display names the loader reserved for the gadgets that ship
+    /// with the app.
+    #[must_use]
+    pub fn with_bundled_names(self, bundled_names: Vec<ProtectedName>) -> Self {
+        Self {
+            bundled_names,
+            ..self
+        }
+    }
+
+    /// The display names reserved for the gadgets that ship with the app,
+    /// also that of a bundled gadget that failed to load and so has no
+    /// registration.
+    pub fn bundled_names(&self) -> &[ProtectedName] {
+        &self.bundled_names
     }
 
     /// The ids reserved for the gadgets that ship with the app, also

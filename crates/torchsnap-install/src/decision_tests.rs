@@ -181,6 +181,39 @@ fn a_name_that_looks_like_an_installed_gadget_is_refused_and_the_incumbent_wins(
 }
 
 #[test]
+fn the_name_of_a_bundled_gadget_that_failed_to_load_is_refused() {
+    let registry = RegisteredGadgets::default().with_bundled_names(vec![ProtectedName::new(
+        Some(&gid("calculator")),
+        "Calculator",
+    )]);
+    for name in ["Calculator", "CALCULATOR", "Calcul\u{430}tor"] {
+        let reason = name_problem(
+            &registry,
+            &PendingChanges::default(),
+            &named("my-calc", name),
+        )
+        .unwrap_or_else(|| panic!("{name:?} was accepted"));
+        assert!(reason.contains("looks like \"Calculator\""), "{reason}");
+    }
+}
+
+#[test]
+fn a_gadget_of_a_bundled_id_may_use_the_bundled_name() {
+    let registry = RegisteredGadgets::default().with_bundled_names(vec![ProtectedName::new(
+        Some(&gid("calculator")),
+        "Calculator",
+    )]);
+    assert_eq!(
+        name_problem(
+            &registry,
+            &PendingChanges::default(),
+            &named("calculator", "Calculator")
+        ),
+        None
+    );
+}
+
+#[test]
 fn a_new_version_of_a_gadget_keeps_its_own_name() {
     let registry = registry_with(&[("weather", "Weather")]);
     let incoming = named("weather", "WEATHER");

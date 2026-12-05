@@ -992,6 +992,10 @@ pub struct GadgetHost {
     /// The ids of `gadgets/bundled.toml` a debug build reads: a development
     /// gadget with one of them counts as bundled.
     bundled_dev_ids: BundledDevIds,
+    /// The display names of the gadgets that ship with the app, as the
+    /// loader reserved them, also those of a bundled gadget that failed
+    /// to load.
+    bundled_names: Vec<torchsnap_host_api::gadget_name::ProtectedName>,
     load_failures: Vec<LoadFailure>,
     /// Where the host's own records go. Off until the app hands in
     /// the collector's handle with `set_console`.
@@ -1082,6 +1086,7 @@ impl GadgetHost {
                 torchsnap_gadget_runtime::runtime::clock::SystemClock,
             )),
             bundled_dev_ids: BundledDevIds::default(),
+            bundled_names: Vec::new(),
             load_failures: Vec::new(),
             console: Collector::new(false).log(),
         }
@@ -1104,6 +1109,21 @@ impl GadgetHost {
             .bundled_dev_ids
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = ids;
+    }
+
+    /// Keep the display names the loader reserved for the bundled gadgets,
+    /// so the install review refuses them too.
+    pub fn set_bundled_names(
+        &mut self,
+        names: Vec<torchsnap_host_api::gadget_name::ProtectedName>,
+    ) {
+        self.bundled_names = names;
+    }
+
+    /// The display names reserved for the bundled gadgets, whether or not
+    /// each loaded.
+    pub fn bundled_names(&self) -> &[torchsnap_host_api::gadget_name::ProtectedName] {
+        &self.bundled_names
     }
 
     #[cfg(any(test, feature = "test-support"))]

@@ -773,6 +773,145 @@ fn a_user_copy_of_a_bundled_id_is_recorded_as_refused_beside_the_loaded_bundled_
     assert!(failure_at(&fixture, "minimal-gadget-copy").is_some());
 }
 
+// ---- reserved bundled names -----------------------------
+
+/// Installs the minimal gadget in the User root as `folder` under the
+/// id `own_id`, keeping the display name the fixture carries.
+fn install_user_gadget_under_id(fixture: &Fixture, folder: &str, own_id: &str) {
+    install_minimal(fixture.dir.path(), folder);
+    let manifest = fixture
+        .dir
+        .path()
+        .join("gadgets")
+        .join(folder)
+        .join("manifest.toml");
+    let text = std::fs::read_to_string(&manifest).expect("read manifest");
+    std::fs::write(
+        &manifest,
+        text.replace("id = \"minimal-gadget\"", &format!("id = \"{own_id}\"")),
+    )
+    .expect("write manifest");
+}
+
+/// Makes the bundled copy of `minimal-gadget` fail while the host builds
+/// its caps: the manifest names a migration that the folder lacks.
+fn break_bundled_minimal_gadget(resources: &Path) {
+    let manifest = resources.join("gadgets/minimal-gadget/manifest.toml");
+    let mut text = std::fs::read_to_string(&manifest).expect("read manifest");
+    text.push_str("\n[storage.sql]\nmigrations = [\"absent.sql\"]\n");
+    std::fs::write(&manifest, text).expect("write manifest");
+}
+
+#[test]
+fn a_bundled_copy_that_fails_to_load_keeps_its_name_from_a_user_gadget() {
+    let mut fixture = fixture();
+    let resources = fixture.dir.path().join("resources");
+    install_minimal(&resources, "minimal-gadget");
+    break_bundled_minimal_gadget(&resources);
+    install_user_gadget_under_id(&fixture, "lookalike", "lookalike");
+
+    load_with_minimal_gadget_bundled(&mut fixture, &quiet_console()).expect("scan succeeds");
+
+    assert!(failure_at(&fixture, "minimal-gadget").is_some());
+    assert_eq!(fixture.host.gadget_sources().get("lookalike"), None);
+    let refused = failure_at(&fixture, "lookalike").expect("the user gadget is refused");
+    assert_eq!(refused.name, "Minimal Test Gadget");
+    assert!(
+        refused.reason().contains("the name looks like"),
+        "{}",
+        refused.reason()
+    );
+    assert!(
+        refused.reason().contains("Minimal Test Gadget"),
+        "{}",
+        refused.reason()
+    );
+}
+
+#[test]
+fn the_host_keeps_the_names_reserved_for_bundled_gadgets_loaded_or_not() {
+    use torchsnap_host_api::gadget_name::ProtectedName;
+
+    let mut fixture = fixture();
+    let resources = fixture.dir.path().join("resources");
+    install_minimal(&resources, "minimal-gadget");
+    break_bundled_minimal_gadget(&resources);
+    install_user_gadget_under_id(&fixture, "lookalike", "lookalike");
+
+    load_with_minimal_gadget_bundled(&mut fixture, &quiet_console()).expect("scan succeeds");
+
+    assert_eq!(
+        fixture.host.bundled_names(),
+        [ProtectedName::new(
+            Some(&gid("minimal-gadget")),
+            "Minimal Test Gadget"
+        )]
+    );
+}
+
+#[test]
+fn a_bundled_copy_that_loads_keeps_its_name_from_a_user_gadget() {
+    let mut fixture = fixture();
+    let resources = fixture.dir.path().join("resources");
+    install_minimal(&resources, "minimal-gadget");
+    install_user_gadget_under_id(&fixture, "lookalike", "lookalike");
+
+    load_with_minimal_gadget_bundled(&mut fixture, &quiet_console()).expect("scan succeeds");
+
+    assert_eq!(
+        fixture.host.gadget_sources().get("minimal-gadget"),
+        Some(&GadgetSourceKind::System)
+    );
+    assert!(failure_at(&fixture, "minimal-gadget").is_none());
+    let refused = failure_at(&fixture, "lookalike").expect("the user gadget is refused");
+    assert!(
+        refused.reason().contains("the name looks like"),
+        "{}",
+        refused.reason()
+    );
+}
+
+#[test]
+fn a_bundled_copy_that_fails_to_load_still_passes_its_own_name_check() {
+    let mut fixture = fixture();
+    let resources = fixture.dir.path().join("resources");
+    install_minimal(&resources, "minimal-gadget");
+    break_bundled_minimal_gadget(&resources);
+
+    load_with_minimal_gadget_bundled(&mut fixture, &quiet_console()).expect("scan succeeds");
+
+    let failure = failure_at(&fixture, "minimal-gadget").expect("the bundled copy fails");
+    assert!(
+        !failure.reason().contains("the name looks like"),
+        "{}",
+        failure.reason()
+    );
+}
+
+#[test]
+fn a_user_gadget_with_another_name_loads_beside_a_failed_bundled_copy() {
+    let mut fixture = fixture();
+    let resources = fixture.dir.path().join("resources");
+    install_minimal(&resources, "minimal-gadget");
+    break_bundled_minimal_gadget(&resources);
+    install_user_gadget_under_id(&fixture, "other", "other");
+    let manifest = fixture.dir.path().join("gadgets/other/manifest.toml");
+    let text = std::fs::read_to_string(&manifest).expect("read manifest");
+    std::fs::write(
+        &manifest,
+        text.replace("Minimal Test Gadget", "Weather & Time"),
+    )
+    .expect("write manifest");
+
+    load_with_minimal_gadget_bundled(&mut fixture, &quiet_console()).expect("scan succeeds");
+
+    assert_eq!(
+        fixture.host.gadget_sources().get("other"),
+        Some(&GadgetSourceKind::User)
+    );
+    assert!(failure_at(&fixture, "other").is_none());
+}
+
 #[test]
 fn the_listed_ids_are_the_ones_the_loader_reserves() {
     assert_eq!(bundled_gadget_ids(), BundledGadgets::embedded().gadgets);

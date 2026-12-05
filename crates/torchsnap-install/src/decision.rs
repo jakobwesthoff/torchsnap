@@ -65,6 +65,9 @@ pub fn name_problem(
         names.insert(id, manifest.gadget.name.as_str());
     }
     let mut protected = fixed_protected_names();
+    // A bundled gadget that failed to load has no registration, so its
+    // name comes from what the loader reserved.
+    protected.extend(registered.bundled_names().iter().cloned());
     protected.extend(
         names
             .into_iter()

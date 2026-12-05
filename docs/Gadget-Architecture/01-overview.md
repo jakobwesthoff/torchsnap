@@ -166,7 +166,11 @@ root takes its place. The ids of `gadgets/bundled.toml` are reserved
 for the System and Dev roots. A gadget of the User root with such an id
 does not load and is recorded as a load failure, whether or not the
 bundled gadget loaded, because the id decides whose home, database,
-settings and usage history the gadget runs on. Source kinds (`Builtin`, `System`, `User`, `Dev`) are tracked
+settings and usage history the gadget runs on. The display name of a
+bundled gadget is reserved the same way: a gadget of another source that
+has a name looking like it does not load, also when the bundled gadget
+failed to load. A bundled source that cannot be opened has no readable
+name to reserve. Source kinds (`Builtin`, `System`, `User`, `Dev`) are tracked
 on `GadgetSourceKind`; only `User` gadgets can be uninstalled. See ADR 0035 for the full distribution flow and
 ADR 0036 for the trust model.
 

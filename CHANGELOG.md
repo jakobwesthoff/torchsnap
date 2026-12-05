@@ -1382,6 +1382,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A user gadget can no longer take the display name of a bundled gadget
+  that failed to load. The name stayed free in that case, so two gadgets
+  could look alike in Settings and the launcher. The user gadget now fails
+  to load with the name in its reason, and the install review refuses the
+  name too.
+
 - The Calculator reads its history 2,000 entries at a time. A history of
   more than about 85,000 entries went past the 16 MiB the host allows one
   database result and the view showed an error instead of the list.
