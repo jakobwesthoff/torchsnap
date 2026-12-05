@@ -6,6 +6,7 @@
 //! [`Unsupported`](crate::unsupported::Unsupported); the TODO next to it
 //! names the package that implements it.
 
+pub mod appearance;
 pub mod clipboard;
 pub mod hotkeys;
 pub mod icons;
@@ -28,8 +29,7 @@ pub fn platform(_sinks: &PlatformSinks) -> Platform {
         clipboard: Arc::new(clipboard::MacClipboard),
         // TODO: launch at login (F8d).
         login_item: unsupported.clone(),
-        // TODO: Reduce Motion (F8a).
-        appearance: unsupported.clone(),
+        appearance: Arc::new(appearance::MacAppearance),
         // TODO: bundle resources (F2b); the app resolves them itself until then.
         resources: unsupported.clone(),
         // TODO: the single-instance endpoint (F8a), which forwards later
