@@ -18,7 +18,7 @@ use std::path::Path;
 
 /// Why a bounded read failed.
 #[derive(Debug, thiserror::Error)]
-pub(crate) enum FileReadError {
+pub enum FileReadError {
     /// The path is not a regular file: a directory, a FIFO, a device.
     #[error("not a regular file")]
     NotRegular,
@@ -35,7 +35,7 @@ pub(crate) enum FileReadError {
 
 /// Most bytes reserved before a read starts. A larger file grows its
 /// buffer while it is read.
-pub(crate) const MAX_INITIAL_RESERVATION_BYTES: u64 = 1024 * 1024;
+pub const MAX_INITIAL_RESERVATION_BYTES: u64 = 1024 * 1024;
 
 /// How many bytes to reserve before reading a file that declares
 /// `declared` bytes under a limit of `cap`. The declared size is the
@@ -44,7 +44,7 @@ pub(crate) const MAX_INITIAL_RESERVATION_BYTES: u64 = 1024 * 1024;
 /// past the cap, the room for the sentinel that shows a file is too long.
 /// A claim of gigabytes over a few real bytes therefore does not leave a
 /// buffer of that size behind.
-pub(crate) fn initial_capacity(declared: u64, cap: u64) -> usize {
+pub fn initial_capacity(declared: u64, cap: u64) -> usize {
     let limit = cap.saturating_add(1).min(MAX_INITIAL_RESERVATION_BYTES);
     usize::try_from(declared.min(limit)).unwrap_or(usize::MAX)
 }
@@ -53,7 +53,7 @@ pub(crate) fn initial_capacity(declared: u64, cap: u64) -> usize {
 /// stops one byte past the cap, so a deflate bomb never gets to fill
 /// memory. `declared` is the size the source claims for the content, used
 /// only to reserve the start of the buffer.
-pub(crate) fn read_capped(
+pub fn read_capped(
     reader: &mut (impl Read + ?Sized),
     cap: u64,
     declared: u64,
@@ -73,7 +73,7 @@ pub(crate) fn read_capped(
 /// non-blocking, and the handle's type is checked again, which covers a
 /// file swapped for a FIFO in between. `canonical` holds no symlink, so one
 /// anywhere in the path is a swap after resolution and is not followed.
-pub(crate) fn open_regular_file(canonical: &Path) -> Result<(std::fs::File, u64), FileReadError> {
+pub fn open_regular_file(canonical: &Path) -> Result<(std::fs::File, u64), FileReadError> {
     open_checked(canonical, false)
 }
 
@@ -172,7 +172,7 @@ fn open_without_symlinks(path: &Path) -> std::io::Result<std::fs::File> {
 }
 
 /// The length of the file behind `file`, which must be a regular file.
-pub(crate) fn regular_length(file: &std::fs::File) -> Result<u64, FileReadError> {
+pub fn regular_length(file: &std::fs::File) -> Result<u64, FileReadError> {
     let opened = file.metadata()?;
     if !opened.is_file() {
         return Err(FileReadError::NotRegular);
@@ -183,7 +183,7 @@ pub(crate) fn regular_length(file: &std::fs::File) -> Result<u64, FileReadError>
 /// Read the regular file at the canonical path `canonical`, refusing more
 /// than `cap` bytes, and a dataless file when `refuse_dataless`. The
 /// file's length only sizes the buffer.
-pub(crate) fn read_regular_file(
+pub fn read_regular_file(
     canonical: &Path,
     cap: u64,
     refuse_dataless: bool,

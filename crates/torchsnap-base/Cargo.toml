@@ -1,0 +1,27 @@
+[package]
+name = "torchsnap-base"
+version = "0.0.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+description = "Torchsnap's foundation: error chains, best-effort helpers, panic recovery, paths, unicode helpers, the app directories, bounded file reads and the async runtime handle"
+
+[dependencies]
+anyhow = "1"
+dirs = "7.0.0"
+log = { version = "0.4.35", features = ["kv"] }
+serde = { version = "1.0.228", features = ["derive"] }
+thiserror = "2"
+tokio = { version = "1.50.0", default-features = false, features = ["sync", "time", "net", "io-util", "process", "rt", "rt-multi-thread", "macros"] }
+torchsnap-gadget-manifest = { version = "0.1.0", path = "../../gadgets/gadget-manifest" }
+unicode-segmentation = "1.13"
+
+[target."cfg(unix)".dependencies]
+libc = "0.2.186"
+
+[dev-dependencies]
+torchsnap-test-support = { path = "../torchsnap-test-support" }
+tempfile = "3.27.0"
+
+[lints]
+workspace = true

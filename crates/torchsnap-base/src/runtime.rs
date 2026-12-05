@@ -31,7 +31,7 @@ pub const APP_RUNTIME_THREAD: &str = "torchsnap-core";
 /// when none was installed.
 pub const DEFAULT_RUNTIME_THREAD: &str = "torchsnap-default-runtime";
 
-/// The thread name of the image pool ([`crate::image_pool::ImagePool`]).
+/// The thread name of the workers of the image pool in `torchsnap-images`.
 pub const IMAGE_DECODE_THREAD: &str = "torchsnap-image-decode";
 
 /// Whether a thread of this name belongs to one of the runtimes or the

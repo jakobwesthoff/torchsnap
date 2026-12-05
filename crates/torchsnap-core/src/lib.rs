@@ -10,15 +10,16 @@
 //! `torchsnap-app` crate) supplies windows, shortcuts and the
 //! launcher's view through the traits this crate defines.
 
-pub mod app_dirs;
-pub mod best_effort;
+// The foundation lives in `torchsnap-base`; these re-exports keep the
+// `torchsnap_core::<module>` paths valid.
+use torchsnap_base::fs_read;
+pub use torchsnap_base::{app_dirs, best_effort, error, panics, paths, runtime, unicode};
+
 pub mod caps;
 pub mod commands;
 pub mod console;
 pub mod entry_store;
-pub mod error;
 pub mod frecency;
-mod fs_read;
 pub mod gadget_contract;
 pub mod gadget_host;
 pub mod gadget_loader;
@@ -32,17 +33,13 @@ pub mod image_pool;
 pub(crate) mod inline_pool;
 pub mod mascot;
 pub mod network;
-pub mod panics;
-pub mod paths;
 pub mod platform;
-pub mod runtime;
 pub mod settings;
 pub mod shortcuts;
 pub mod sinks;
 pub mod storage;
 #[cfg(test)]
 mod test_support;
-pub mod unicode;
 pub mod user_stamp;
 pub mod views;
 pub mod wasm;
