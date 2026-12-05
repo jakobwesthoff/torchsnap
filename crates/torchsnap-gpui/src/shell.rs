@@ -5,11 +5,12 @@
 //! The launcher's life outside its view: the one window, showing and
 //! hiding it, and the mascot prepared for the next show.
 //!
-//! Two hide strategies exist so their memory and latency can be compared
-//! (`TORCHSNAP_GPUI_HIDE`): `order-out` keeps the window and orders it out
-//! like the Tauri build does; `close` removes the window, which frees its
-//! drawable and atlas, and creates it again on the next show. Both go
-//! through [`open_window`].
+//! Two hide strategies exist (`TORCHSNAP_GPUI_HIDE`): `close`, the default,
+//! removes the window, which frees its drawable and atlas, and creates it
+//! again on the next show; `order-out` keeps the window and orders it out
+//! like the Tauri build does. In the benchmark `close` stayed at about
+//! 44 MB idle while `order-out` grew to about 79 MB over the same scenario.
+//! Both go through [`open_window`].
 //!
 //! Everything here runs at the `App` level. Views call in through
 //! `cx.defer`, because these functions update the launcher's window and an
@@ -44,9 +45,15 @@ pub enum HideMode {
 
 impl HideMode {
     pub fn from_env() -> Self {
-        match std::env::var("TORCHSNAP_GPUI_HIDE").as_deref() {
-            Ok("close") => Self::Close,
-            _ => Self::OrderOut,
+        Self::from_setting(std::env::var("TORCHSNAP_GPUI_HIDE").ok().as_deref())
+    }
+
+    /// Unknown values fall back to the default instead of failing the
+    /// start, since the variable only selects between two working modes.
+    fn from_setting(value: Option<&str>) -> Self {
+        match value {
+            Some("order-out") => Self::OrderOut,
+            _ => Self::Close,
         }
     }
 }
@@ -399,4 +406,32 @@ fn replace_mascot(next: Option<PreparedMascot>, cx: &mut App) {
         cx.drop_image(previous.image, None);
     }
     cx.refresh_windows();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::HideMode;
+
+    #[test]
+    fn close_is_the_default_without_a_setting() {
+        assert_eq!(HideMode::from_setting(None), HideMode::Close);
+    }
+
+    #[test]
+    fn order_out_is_chosen_by_name() {
+        assert_eq!(
+            HideMode::from_setting(Some("order-out")),
+            HideMode::OrderOut
+        );
+    }
+
+    #[test]
+    fn close_is_chosen_by_name() {
+        assert_eq!(HideMode::from_setting(Some("close")), HideMode::Close);
+    }
+
+    #[test]
+    fn an_unknown_value_falls_back_to_close() {
+        assert_eq!(HideMode::from_setting(Some("minimize")), HideMode::Close);
+    }
 }

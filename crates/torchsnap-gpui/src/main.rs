@@ -6,8 +6,8 @@
 //! WebView, built to compare memory use with the Tauri build.
 //!
 //! Environment:
-//! - `TORCHSNAP_GPUI_HIDE=order-out|close`: how the launcher hides (see
-//!   `shell.rs`), default `order-out`.
+//! - `TORCHSNAP_GPUI_HIDE=close|order-out`: how the launcher hides (see
+//!   `shell.rs`), default `close`.
 //! - `TORCHSNAP_GPUI_SHOW=1`: show the launcher right after start.
 //! - `TORCHSNAP_GPUI_QUERY=<text>`: type `<text>` after start.
 //! - `TORCHSNAP_REPO_ROOT`: the repository with the mascot export, by
