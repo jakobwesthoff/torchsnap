@@ -849,6 +849,64 @@
           "values": [],
           "class": "decorative",
           "since": 1
+        },
+        {
+          "name": "total",
+          "type": "int",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "must-understand",
+          "since": 1
+        },
+        {
+          "name": "offset",
+          "type": "int",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "must-understand",
+          "since": 1
+        },
+        {
+          "name": "selected-index",
+          "type": "int",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "decorative",
+          "since": 1
+        },
+        {
+          "name": "select-index",
+          "type": "int",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "decorative",
+          "since": 1
+        },
+        {
+          "name": "initial-index",
+          "type": "int",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "decorative",
+          "since": 1
+        },
+        {
+          "name": "row-size",
+          "type": "text",
+          "required": false,
+          "default": "single",
+          "values": [
+            "single",
+            "double",
+            "triple"
+          ],
+          "class": "decorative",
+          "since": 1
         }
       ]
     },

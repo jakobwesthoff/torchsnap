@@ -11,6 +11,7 @@ use std::ops::Range;
 
 use crate::Action;
 use crate::filter::{Fields, Filtered, MatchFields, filter_items};
+use crate::geometry::RowSize;
 use crate::valid::{ValidInline, ValidItem, ValidNode};
 
 /// A view that passed the validator. Only this crate builds one, so the
@@ -185,11 +186,17 @@ pub struct ValidCollection<I> {
     pub(crate) path: String,
     pub(crate) label: String,
     pub(crate) items: Vec<ValidSlot<I>>,
+    pub(crate) total: u32,
+    pub(crate) offset: u32,
     pub(crate) sections: Vec<SectionRun>,
     pub(crate) empty: Option<ValidEmpty<I>>,
     pub(crate) initial: Option<String>,
+    pub(crate) initial_index: Option<u32>,
+    pub(crate) selected_index: Option<u32>,
+    pub(crate) select_index: Option<u32>,
     pub(crate) filter: Filter,
     pub(crate) loading: bool,
+    pub(crate) row_size: RowSize,
 }
 
 impl<I> ValidCollection<I> {
@@ -202,15 +209,54 @@ impl<I> ValidCollection<I> {
         &self.label
     }
 
-    /// At most 512 slots in the gadget's order. No two items share a key,
-    /// and none has the inline's key.
+    /// At most 512 slots in the gadget's order, the first of them at
+    /// [`ValidCollection::offset`] of the whole list. No two items share a
+    /// key, and none has the inline's key.
     pub fn items(&self) -> &[ValidSlot<I>] {
         &self.items
     }
 
-    /// The items as runs, in order, covering every item once. Items before
-    /// the first titled section form an untitled run; a list without
-    /// sections is one untitled run. No run is empty.
+    /// How many items the whole list holds.
+    pub fn total(&self) -> u32 {
+        self.total
+    }
+
+    /// The index of the first of [`ValidCollection::items`] in the whole
+    /// list.
+    pub fn offset(&self) -> u32 {
+        self.offset
+    }
+
+    /// Whether the tree holds the whole list.
+    pub fn is_whole(&self) -> bool {
+        self.offset == 0 && self.items.len() == self.total as usize
+    }
+
+    /// The index of the key the host has selected, as the gadget found it.
+    pub fn selected_index(&self) -> Option<u32> {
+        self.selected_index
+    }
+
+    /// The index of the key of the `select` effect of the call that sent
+    /// the tree.
+    pub fn select_index(&self) -> Option<u32> {
+        self.select_index
+    }
+
+    /// The index of the item selected when the view opens or the query
+    /// changes, which the window may not hold.
+    pub fn initial_index(&self) -> Option<u32> {
+        self.initial_index
+    }
+
+    pub fn row_size(&self) -> RowSize {
+        self.row_size
+    }
+
+    /// The whole list's items as runs, in order, covering every index of
+    /// the list once, held or not. Items before the first titled section
+    /// form an untitled run; a list without sections is one untitled run.
+    /// No run is empty.
     pub fn sections(&self) -> &[SectionRun] {
         &self.sections
     }
@@ -251,6 +297,8 @@ impl<I> ValidCollection<I> {
                 .into_iter()
                 .map(|slot| slot.map_icons(&mut *resolve))
                 .collect(),
+            total: self.total,
+            offset: self.offset,
             sections: self.sections,
             empty: self.empty.map(|empty| ValidEmpty {
                 title: empty.title,
@@ -259,8 +307,12 @@ impl<I> ValidCollection<I> {
                 action: empty.action,
             }),
             initial: self.initial,
+            initial_index: self.initial_index,
+            selected_index: self.selected_index,
+            select_index: self.select_index,
             filter: self.filter,
             loading: self.loading,
+            row_size: self.row_size,
         }
     }
 }
@@ -274,9 +326,10 @@ impl<I> ValidCollection<I> {
 
 impl ValidCollection<crate::Icon> {
     /// What the host shows of a matcher list for `query`; `None` for a
-    /// list the gadget filters itself.
+    /// list the gadget filters itself, and for a window, since the host
+    /// holds only part of the list.
     pub fn filter_by(&self, query: &str) -> Option<Filtered> {
-        (self.filter == Filter::Matcher)
+        (self.filter == Filter::Matcher && self.is_whole())
             .then(|| filter_items(&self.section_ranges(), &self.items, query))
     }
 }
@@ -294,7 +347,8 @@ impl SectionRun {
         self.title.as_deref()
     }
 
-    /// The indices into [`ValidCollection::items`].
+    /// Indices into the whole list. Subtract [`ValidCollection::offset`]
+    /// for an index into [`ValidCollection::items`].
     pub fn items(&self) -> Range<usize> {
         self.items.clone()
     }

@@ -9,6 +9,7 @@
 use std::marker::PhantomData;
 
 use crate::filter::MatcherFilter;
+use crate::geometry::RowSize;
 use crate::inline::Inline;
 use crate::item::Item;
 use crate::ui::Key;
@@ -149,31 +150,46 @@ pub struct TimeNode {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SectionStart {
     pub title: String,
-    /// An index into [`CollectionNode::items`].
+    /// The index of the section's first item in the whole list.
     pub first: usize,
 }
 
-/// The one list of a view the user moves through.
+/// The one list of a view the user moves through, as one tree carries it:
+/// the items of a window of the whole list, or all of them.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CollectionNode<M> {
     /// What a screen reader names the list by.
     pub label: String,
-    /// The items in the gadget's order.
+    /// The items from `offset` on, in the gadget's order.
     pub items: Vec<Item<M>>,
-    /// In the order of their first items. Items before the first section
-    /// belong to no section.
+    /// How many items the whole list holds.
+    pub total: u32,
+    /// The index of the first of `items` in the whole list.
+    pub offset: u32,
+    /// Every section of the whole list, in the order of their first items.
+    /// Items before the first section belong to no section.
     pub sections: Vec<SectionStart>,
     /// What shows when the list has no item.
     pub empty: Option<EmptyNode>,
     /// The empty state's primary action.
     pub empty_action: Option<Action<M>>,
-    /// The key selected when the view opens or the query changes.
+    /// The key selected when the view opens or the query changes. Only a
+    /// list that goes whole carries it; `initial_index` answers it always.
     pub initial: Option<Key>,
+    /// The index of the `initial` key in the whole list.
+    pub initial_index: Option<u32>,
+    /// The index of the key the host has selected, while the query is the
+    /// one it was selected under.
+    pub selected_index: Option<u32>,
+    /// The index of the key of this call's `select` effect.
+    pub select_index: Option<u32>,
     /// Set when the host filters the list by the query with the model
     /// crate's matcher; without it the gadget filters.
     pub matcher: Option<MatcherFilter>,
     /// The host shows progress and keeps the items it has.
     pub loading: bool,
+    /// The height class of the rows.
+    pub row_size: RowSize,
 }
 
 /// A title in the place of content that is not there.

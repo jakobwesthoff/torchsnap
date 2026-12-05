@@ -92,6 +92,9 @@ pub enum RefusalKind {
     /// first indices differ in number, or a first index goes back or lies
     /// past the items.
     SectionTable,
+    /// A collection's window does not fit its list: an offset without a
+    /// total, or more items from the offset on than the total holds.
+    Window,
 }
 
 /// A tree that is not shown at all.

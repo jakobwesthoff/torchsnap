@@ -108,7 +108,7 @@ pub fn estimate_height<M>(node: &Node<M>, metrics: &LayoutMetrics) -> f32 {
         Kind::Collection(collection) => match &collection.empty {
             Some(empty) if collection.items.is_empty() => empty_height(empty, metrics),
             _ => {
-                collection.items.len() as f32 * ROW_HEIGHT
+                collection.items.len() as f32 * collection.row_size.points()
                     + collection.sections.len() as f32 * SECTION_HEADER_HEIGHT
             }
         },

@@ -14,6 +14,7 @@ use std::collections::{HashMap, HashSet};
 
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::geometry::RowSize;
 use crate::node::{Align, Axis, FactValue, Gap, IconSize, TextStyle, TimeStyle, Tone};
 use crate::report::{Caps, Checked, DiagnosticKind, Diagnostics, Refusal, RefusalKind};
 use crate::text::{clean_block_text, clean_text, is_blank};
@@ -1837,7 +1838,12 @@ impl<'a> Walker<'a> {
             .iter()
             .map(|inline| inline.key.clone())
             .collect();
-        let table = self.section_table(&props, node.children.len(), &path)?;
+        // A list sent whole names no total: it holds what it sent, less
+        // the items past the cap. A window names the whole list's total and
+        // where its items start in it.
+        let window = self.window(&props, node.children.len(), &path)?;
+        let table_total = window.map_or(node.children.len(), |(total, _)| total as usize);
+        let table = self.section_table(&props, table_total, &path)?;
         let item_def = vocabulary::find("ts.item").expect("the vocabulary lists ts.item");
         let mut items = Vec::new();
         let mut cut = 0usize;
@@ -1877,17 +1883,22 @@ impl<'a> Walker<'a> {
                 format!("{cut} items over the limit of {} are cut", self.caps.items),
             );
         }
-        // Each run starts with its title and the index of its first item;
-        // a section that starts past the cut holds no item.
+        let (total, offset) = window.unwrap_or((items.len() as u32, 0));
+
+        // Each run starts with its title and the index of its first item in
+        // the whole list; in a list sent whole, a section that starts past
+        // the cut holds no item.
         let mut starts: Vec<(Option<String>, usize)> = vec![(None, 0)];
         starts.extend(
             table
                 .into_iter()
-                .map(|(title, first)| (Some(title), first.min(items.len()))),
+                .map(|(title, first)| (Some(title), first.min(total as usize))),
         );
         let mut sections = Vec::new();
         for (run, (title, first)) in starts.iter().enumerate() {
-            let end = starts.get(run + 1).map_or(items.len(), |(_, next)| *next);
+            let end = starts
+                .get(run + 1)
+                .map_or(total as usize, |(_, next)| *next);
             if *first == end {
                 if let Some(title) = title {
                     self.diagnostics.push(
@@ -1937,22 +1948,79 @@ impl<'a> Walker<'a> {
             _ => None,
         };
 
+        let selected_index = self.index(&props, "selected-index", total, &path);
+        let select_index = self.index(&props, "select-index", total, &path);
+        let initial_index = self.index(&props, "initial-index", total, &path);
+
         view.collection = Some(ValidCollection {
             path,
             label,
             items,
+            total,
+            offset,
             sections,
             empty,
             initial,
+            initial_index,
+            selected_index,
+            select_index,
             filter,
             loading: props.values.get("loading") == Some(&&Value::Flag(true)),
+            row_size: props.named("row-size", RowSize::from_wire_name, RowSize::Single),
         });
         Ok(None)
     }
 
+    /// The total and the offset of a collection sent as a window, or
+    /// `None` for a list sent whole. A window its items do not fit refuses
+    /// the tree, as only code can get it wrong.
+    fn window(
+        &mut self,
+        props: &Props<'a>,
+        sent: usize,
+        path: &str,
+    ) -> Result<Option<(u32, u32)>, Refusal> {
+        let bad = |detail: String| Err(refuse(RefusalKind::Window, format!("{path}: {detail}")));
+        let Some(total) = props.int("total") else {
+            return match props.int("offset") {
+                Some(_) => bad("an offset needs the total of the list".to_owned()),
+                None => Ok(None),
+            };
+        };
+        let offset = props.int("offset").unwrap_or(0);
+        let (Ok(total), Ok(offset)) = (u32::try_from(total), u32::try_from(offset)) else {
+            return bad(format!(
+                "a total of {total} and an offset of {offset} name no window"
+            ));
+        };
+        if u64::from(offset) + sent as u64 > u64::from(total) {
+            return bad(format!(
+                "{sent} items from item {offset} do not fit a list of {total}"
+            ));
+        }
+        Ok(Some((total, offset)))
+    }
+
+    /// An index property of a collection, kept when it names an item of
+    /// the whole list.
+    fn index(&mut self, props: &Props<'a>, name: &str, total: u32, path: &str) -> Option<u32> {
+        let raw = props.int(name)?;
+        match u32::try_from(raw) {
+            Ok(index) if index < total => Some(index),
+            _ => {
+                self.diagnostics.push(
+                    DiagnosticKind::BadPropertyValue,
+                    path,
+                    format!("{name} names item {raw} of a list of {total}, it is ignored"),
+                );
+                None
+            }
+        }
+    }
+
     /// The titled sections of a collection, as the title and the index of
-    /// the first item of each, in order. `sent` is the number of items the
-    /// gadget sent. A table that does not fit the items refuses the tree,
+    /// the first item of each, in order. `sent` is the number of items of
+    /// the whole list: the total of a window, or what a whole list sent. A table that does not fit the items refuses the tree,
     /// as only code can get it wrong; a section with a blank title is
     /// dropped, and its items join the section before it.
     fn section_table(

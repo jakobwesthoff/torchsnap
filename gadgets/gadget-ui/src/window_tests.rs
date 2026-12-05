@@ -1,0 +1,580 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Tests of the window of a collection: which items one tree carries for
+//! the host's request, what the indices on the wire answer, and what the
+//! validator makes of a window.
+
+use std::cell::Cell;
+
+use crate::geometry::RowSize;
+use crate::node::CollectionNode;
+use crate::ui::{self, Accessory, Caps, DiagnosticKind, RefusalKind, ValidCollection};
+use crate::window::{self, WindowRequest};
+use crate::wire::{WireNode, WireTree};
+use crate::{Icon, Prop, Value};
+
+type Msg = &'static str;
+
+fn keys(count: usize) -> Vec<String> {
+    (0..count).map(|n| format!("k{n}")).collect()
+}
+
+/// A plain item with `extra` accessories, so it takes `1 + extra` nodes.
+fn item(key: &str, extra: usize) -> ui::Item<Msg> {
+    (0..extra).fold(ui::item(key, "Title"), |item, n| {
+        item.accessory(Accessory::text(format!("a{n}")))
+    })
+}
+
+fn list(keys: &[String], extra: usize) -> ui::Collection<'_, Msg> {
+    ui::list("Many").items(keys, |key| key.as_str(), move |key| item(key, extra))
+}
+
+/// The collection as it turns into a node under `request`.
+fn under(request: WindowRequest, list: ui::Collection<'_, Msg>) -> CollectionNode<Msg> {
+    let node: ui::Node<Msg> = window::scope(request, || list.into());
+    collection_of(node)
+}
+
+/// The collection as it turns into a node outside any scope.
+fn alone(list: ui::Collection<'_, Msg>) -> CollectionNode<Msg> {
+    collection_of(list.into())
+}
+
+fn collection_of(node: ui::Node<Msg>) -> CollectionNode<Msg> {
+    match node.kind() {
+        ui::Kind::Collection(collection) => collection.clone(),
+        other => panic!("not a collection: {other:?}"),
+    }
+}
+
+fn item_keys(collection: &CollectionNode<Msg>) -> Vec<&str> {
+    collection.items.iter().map(|item| item.key()).collect()
+}
+
+fn ask(start: u32, count: u32) -> WindowRequest {
+    WindowRequest {
+        start,
+        count,
+        ..WindowRequest::default()
+    }
+}
+
+// --- whole or windowed -----------------------------------------------------------
+
+#[test]
+fn a_long_list_crosses_as_one_window_of_at_most_512_items() {
+    let keys = keys(10_000);
+    let collection = under(ask(0, 600), list(&keys, 0));
+    assert_eq!(collection.items.len(), 512);
+    assert_eq!(collection.total, 10_000);
+    assert_eq!(collection.offset, 0);
+}
+
+#[test]
+fn a_list_within_the_inline_budget_crosses_whole() {
+    let keys = keys(300);
+    let collection = alone(list(&keys, 0));
+    assert_eq!(collection.items.len(), 300);
+    assert_eq!(collection.total, 300);
+
+    let collection = under(ask(100, 10), list(&keys, 0));
+    assert_eq!(
+        collection.items.len(),
+        300,
+        "a whole list ignores the window it was asked"
+    );
+    assert_eq!(collection.offset, 0);
+}
+
+#[test]
+fn a_list_over_300_items_crosses_as_a_window() {
+    let keys = keys(301);
+    let collection = alone(list(&keys, 0));
+    assert_eq!(collection.items.len(), window::DEFAULT_COUNT as usize);
+    assert_eq!(item_keys(&collection)[0], "k0");
+    assert_eq!(collection.total, 301);
+}
+
+#[test]
+fn a_list_whose_nodes_reach_1000_crosses_as_a_window() {
+    // 300 items of 4 nodes take 1 200.
+    let keys300 = keys(300);
+    let collection = alone(list(&keys300, 3));
+    assert_eq!(collection.items.len(), 50);
+    assert_eq!(collection.total, 300);
+
+    // 249 items of 4 nodes and one of 3 take 999 and go whole.
+    let keys250 = keys(250);
+    let at_999 = ui::list("Many").items(
+        &keys250,
+        |key| key.as_str(),
+        |key| item(key, if key == "k249" { 2 } else { 3 }),
+    );
+    assert_eq!(alone(at_999).items.len(), 250);
+
+    // 250 items of 4 nodes take exactly 1 000, which is too many.
+    let at_1000 = alone(list(&keys250, 3));
+    assert_eq!(at_1000.total, 250);
+    assert_eq!(at_1000.items.len(), 50);
+}
+
+#[test]
+fn the_node_budget_stops_a_window_at_or_under_1000_nodes() {
+    let keys = keys(1_000);
+    let three_nodes = under(ask(0, 400), list(&keys, 2));
+    assert_eq!(three_nodes.items.len(), 333, "999 nodes");
+
+    let two_nodes = under(ask(0, 500), list(&keys, 1));
+    assert_eq!(two_nodes.items.len(), 500, "exactly 1 000 nodes");
+
+    let lower = WindowRequest {
+        node_budget: 30,
+        ..ask(0, 500)
+    };
+    assert_eq!(under(lower, list(&keys, 1)).items.len(), 15);
+    let none = WindowRequest {
+        node_budget: 0,
+        ..ask(0, 500)
+    };
+    assert!(under(none, list(&keys, 0)).items.is_empty());
+}
+
+#[test]
+fn an_empty_list_has_a_total_of_0() {
+    let collection = alone(ui::list::<Msg>("Nothing"));
+    assert_eq!(collection.total, 0);
+    assert!(collection.items.is_empty());
+}
+
+// --- where the window starts --------------------------------------------------
+
+#[test]
+fn the_window_starts_where_the_host_asked_and_the_selected_key_does_not_move_it() {
+    let keys = keys(10_000);
+    let request = WindowRequest {
+        selected: Some("k10".into()),
+        ..ask(5_000, 24)
+    };
+    let collection = under(request, list(&keys, 0));
+    assert_eq!(collection.offset, 5_000);
+    assert_eq!(collection.items.len(), 24);
+    assert_eq!(collection.selected_index, Some(10));
+    assert_eq!(collection.select_index, None);
+}
+
+#[test]
+fn a_changed_query_starts_at_the_top_and_drops_the_selected_key() {
+    let keys = keys(10_000);
+    let request = WindowRequest {
+        selected: Some("k6000".into()),
+        query_changed: true,
+        ..ask(5_000, 24)
+    };
+    let collection = under(request, list(&keys, 0));
+    assert_eq!(collection.offset, 0);
+    assert_eq!(collection.selected_index, None);
+}
+
+#[test]
+fn a_select_effect_centres_the_window_on_its_key() {
+    let keys = keys(10_000);
+    let request = WindowRequest {
+        select: Some("k7000".into()),
+        selected: Some("k10".into()),
+        query_changed: true,
+        ..ask(0, 50)
+    };
+    let collection = under(request, list(&keys, 0));
+    assert_eq!(collection.offset, 6_975);
+    assert_eq!(collection.select_index, Some(7_000));
+    assert_eq!(
+        collection.selected_index, None,
+        "the query changed in the same call"
+    );
+
+    let gone = WindowRequest {
+        select: Some("nowhere".into()),
+        ..ask(40, 50)
+    };
+    let collection = under(gone, list(&keys, 0));
+    assert_eq!(collection.select_index, None);
+    assert_eq!(collection.offset, 40, "a key that is gone moves nothing");
+}
+
+#[test]
+fn opening_centres_on_the_remembered_key() {
+    let keys = keys(10_000);
+    let request = WindowRequest {
+        selected: Some("k7000".into()),
+        opening: true,
+        ..ask(0, 50)
+    };
+    let collection = under(request, list(&keys, 0));
+    assert!(item_keys(&collection).contains(&"k7000"));
+    assert_eq!(collection.offset, 6_975);
+    assert_eq!(collection.selected_index, Some(7_000));
+
+    let forgotten = WindowRequest {
+        selected: Some("gone".into()),
+        opening: true,
+        ..ask(0, 50)
+    };
+    let collection = under(forgotten, list(&keys, 0));
+    assert_eq!(collection.offset, 0);
+    assert_eq!(collection.selected_index, None);
+}
+
+#[test]
+fn the_start_is_clamped_so_the_window_ends_with_the_list() {
+    let keys = keys(10_000);
+    assert_eq!(under(ask(9_990, 50), list(&keys, 0)).offset, 9_950);
+    assert_eq!(under(ask(20_000, 50), list(&keys, 0)).offset, 9_950);
+    let centred = WindowRequest {
+        select: Some("k3".into()),
+        ..ask(500, 50)
+    };
+    assert_eq!(under(centred, list(&keys, 0)).offset, 0);
+}
+
+#[test]
+fn the_initial_key_is_answered_by_its_index() {
+    let keys = keys(10_000);
+    let collection = alone(list(&keys, 0).initial("k3000"));
+    assert_eq!(collection.initial_index, Some(3_000));
+    assert_eq!(
+        collection.offset, 0,
+        "the initial key does not move the window"
+    );
+    assert_eq!(collection.initial, None, "a window carries the index only");
+
+    let short = keys[..3].to_vec();
+    let whole = alone(list(&short, 0).initial("k2"));
+    assert_eq!(whole.initial_index, Some(2));
+    assert_eq!(whole.initial.as_deref(), Some("k2"));
+
+    assert_eq!(alone(list(&keys, 0).initial("gone")).initial_index, None);
+}
+
+// --- keys and builds ---------------------------------------------------------------
+
+#[test]
+fn only_the_window_s_items_are_built() {
+    let keys = keys(10_000);
+    let builds = Cell::new(0);
+    let lookups = Cell::new(0);
+    let counted = ui::list::<Msg>("Many").items(
+        &keys,
+        |key| {
+            lookups.set(lookups.get() + 1);
+            key.as_str()
+        },
+        |key| {
+            builds.set(builds.get() + 1);
+            item(key, 0)
+        },
+    );
+    let request = WindowRequest {
+        selected: Some("k20".into()),
+        ..ask(100, 50)
+    };
+    let collection = under(request, counted);
+    assert_eq!(collection.items.len(), 50);
+    assert_eq!(builds.get(), 50);
+    assert!(lookups.get() > 20, "the selected key was looked up by key");
+}
+
+#[test]
+fn a_key_scan_compares_cleaned_keys() {
+    let keys = vec!["a\u{200B}b".to_owned(), "c".to_owned()];
+    let request = WindowRequest {
+        selected: Some("ab".into()),
+        ..ask(0, 50)
+    };
+    let collection = under(request, list(&keys, 0));
+    assert_eq!(collection.selected_index, Some(0));
+}
+
+#[test]
+fn a_list_of_ascii_keys_is_scanned_without_the_cleaner() {
+    let keys = keys(10_000);
+    let before = window::cleaned_keys();
+    let request = WindowRequest {
+        selected: Some("k9999".into()),
+        ..ask(0, 50)
+    };
+    let collection = under(request, list(&keys, 0));
+    assert_eq!(collection.selected_index, Some(9_999));
+    assert_eq!(window::cleaned_keys(), before);
+}
+
+#[test]
+fn a_key_that_cleans_to_nothing_or_is_too_long_never_matches() {
+    let keys = vec!["\u{200B}".to_owned(), "k".repeat(129), "ok".to_owned()];
+    for wanted in ["", &"k".repeat(129)] {
+        let request = WindowRequest {
+            selected: Some(wanted.into()),
+            ..ask(0, 50)
+        };
+        assert_eq!(
+            under(request, list(&keys, 0)).selected_index,
+            None,
+            "{wanted:?}"
+        );
+    }
+}
+
+// --- sections -----------------------------------------------------------------------
+
+#[test]
+fn the_section_table_is_whole_while_the_window_holds_one_section_s_tail() {
+    let keys = keys(10_000);
+    let mut sectioned = ui::list::<Msg>("Many");
+    for chunk in keys.chunks(1_000) {
+        sectioned = sectioned.section(
+            format!("From {}", chunk[0]),
+            chunk,
+            |key| key.as_str(),
+            |key| item(key, 0),
+        );
+    }
+    let collection = under(ask(1_990, 50), sectioned);
+    assert_eq!(collection.offset, 1_990);
+    let firsts: Vec<usize> = collection.sections.iter().map(|s| s.first).collect();
+    assert_eq!(firsts, (0..10).map(|n| n * 1_000).collect::<Vec<_>>());
+}
+
+#[test]
+fn sections_after_the_4096th_join_the_last() {
+    let keys = keys(4_100);
+    let mut sectioned = ui::list::<Msg>("Many");
+    for key in &keys {
+        sectioned = sectioned.section(
+            key.as_str(),
+            std::slice::from_ref(key),
+            |key| key.as_str(),
+            |key| item(key, 0),
+        );
+    }
+    let collection = alone(sectioned);
+    assert_eq!(collection.sections.len(), 4_096);
+    assert_eq!(collection.total, 4_100);
+}
+
+// --- the wire and the validator -------------------------------------------------
+
+fn prop<'a>(node: &'a WireNode, name: &str) -> Option<&'a Value> {
+    node.props
+        .iter()
+        .find(|prop| prop.name == name)
+        .map(|prop| &prop.value)
+}
+
+fn encode(node: ui::Node<Msg>) -> WireTree {
+    node.encode_with(|message| Ok(message.to_string()))
+        .expect("encodes")
+}
+
+fn valid(wire: &WireTree) -> ui::Checked<ui::ValidView<Icon>> {
+    ui::validate_view(wire, &Caps::HOST).unwrap_or_else(|refusal| panic!("refused: {refusal}"))
+}
+
+fn collection(view: &ui::ValidView<Icon>) -> &ValidCollection<Icon> {
+    view.collection().expect("a collection")
+}
+
+#[test]
+fn a_window_writes_its_total_offset_and_indices() {
+    let keys = keys(10_000);
+    let request = WindowRequest {
+        selected: Some("k5010".into()),
+        select: Some("k5020".into()),
+        ..ask(5_000, 24)
+    };
+    let node = window::scope(request, || list(&keys, 0).initial("k4").into());
+    let wire = encode(node);
+    let root = &wire.nodes[0];
+    assert_eq!(prop(root, "total"), Some(&Value::Int(10_000)));
+    assert_eq!(prop(root, "offset"), Some(&Value::Int(5_008)));
+    assert_eq!(prop(root, "selected-index"), Some(&Value::Int(5_010)));
+    assert_eq!(prop(root, "select-index"), Some(&Value::Int(5_020)));
+    assert_eq!(prop(root, "initial-index"), Some(&Value::Int(4)));
+    assert_eq!(prop(root, "initial"), None);
+    assert_eq!(root.children.len(), 24);
+
+    let checked = valid(&wire);
+    assert!(checked.diagnostics.is_empty(), "{:?}", checked.diagnostics);
+    let collection = collection(&checked.value);
+    assert_eq!(collection.total(), 10_000);
+    assert_eq!(collection.offset(), 5_008);
+    assert_eq!(collection.selected_index(), Some(5_010));
+    assert_eq!(collection.select_index(), Some(5_020));
+    assert_eq!(collection.initial_index(), Some(4));
+    assert!(!collection.is_whole());
+    assert_eq!(collection.items().len(), 24);
+}
+
+#[test]
+fn a_whole_list_writes_its_total_and_no_offset() {
+    let keys = keys(3);
+    let wire = encode(list(&keys, 0).into());
+    let root = &wire.nodes[0];
+    assert_eq!(prop(root, "total"), Some(&Value::Int(3)));
+    assert_eq!(prop(root, "offset"), None);
+    assert_eq!(prop(root, "row-size"), None, "single rows are the default");
+    let checked = valid(&wire);
+    assert!(collection(&checked.value).is_whole());
+}
+
+#[test]
+fn rows_writes_the_row_size_class() {
+    let keys = keys(3);
+    let node: ui::Node<Msg> = list(&keys, 0).rows(RowSize::Triple).into();
+    assert_eq!(collection_of(node.clone()).row_size, RowSize::Triple);
+    let wire = encode(node);
+    assert_eq!(
+        prop(&wire.nodes[0], "row-size"),
+        Some(&Value::Text("triple".into()))
+    );
+    assert_eq!(collection(&valid(&wire).value).row_size(), RowSize::Triple);
+}
+
+fn t(name: &str, value: &str) -> Prop {
+    Prop::new(name, Value::Text(value.into()))
+}
+
+fn i(name: &str, value: i64) -> Prop {
+    Prop::new(name, Value::Int(value))
+}
+
+/// A collection written by hand with `props` and one item per key.
+fn by_hand(props: Vec<Prop>, keys: &[&str]) -> WireTree {
+    let mut all = vec![t("label", "L")];
+    all.extend(props);
+    let mut nodes = vec![WireNode {
+        kind: "ts.collection".into(),
+        key: None,
+        props: all,
+        children: (1..=keys.len() as u32).collect(),
+    }];
+    for key in keys {
+        nodes.push(WireNode {
+            kind: "ts.item".into(),
+            key: Some((*key).into()),
+            props: vec![t("title", key)],
+            children: Vec::new(),
+        });
+    }
+    WireTree {
+        root: 0,
+        nodes,
+        props: Vec::new(),
+    }
+}
+
+fn refusal(wire: &WireTree) -> RefusalKind {
+    match ui::validate_view(wire, &Caps::HOST) {
+        Ok(checked) => panic!("expected a refusal, got {checked:?}"),
+        Err(refusal) => refusal.kind,
+    }
+}
+
+#[test]
+fn a_window_that_does_not_fit_its_total_refuses_the_tree() {
+    let cases = [
+        ("past the total", vec![i("total", 10), i("offset", 9)]),
+        ("an offset without a total", vec![i("offset", 1)]),
+        ("a negative total", vec![i("total", -1)]),
+        ("a negative offset", vec![i("total", 10), i("offset", -1)]),
+        ("fewer items than sent", vec![i("total", 1)]),
+    ];
+    for (case, props) in cases {
+        assert_eq!(
+            refusal(&by_hand(props, &["a", "b"])),
+            RefusalKind::Window,
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn an_index_past_the_total_is_dropped() {
+    for name in ["selected-index", "select-index", "initial-index"] {
+        let checked = valid(&by_hand(vec![i("total", 5), i(name, 5)], &["a"]));
+        let collection = collection(&checked.value);
+        assert_eq!(collection.selected_index(), None, "{name}");
+        assert_eq!(collection.select_index(), None, "{name}");
+        assert_eq!(collection.initial_index(), None, "{name}");
+        let kinds: Vec<_> = checked.diagnostics.iter().map(|d| d.kind).collect();
+        assert_eq!(kinds, [DiagnosticKind::BadPropertyValue], "{name}");
+    }
+}
+
+#[test]
+fn a_window_s_sections_count_over_the_whole_list() {
+    let checked = valid(&by_hand(
+        vec![
+            i("total", 100),
+            i("offset", 40),
+            Prop::new("section-titles", Value::Texts(vec!["A".into(), "B".into()])),
+            Prop::new("section-firsts", Value::Ints(vec![0, 50])),
+        ],
+        &["x", "y"],
+    ));
+    let runs: Vec<_> = collection(&checked.value)
+        .sections()
+        .iter()
+        .map(|run| (run.title(), run.items()))
+        .collect();
+    assert_eq!(runs, [(Some("A"), 0..50), (Some("B"), 50..100)]);
+    assert!(checked.diagnostics.is_empty(), "{:?}", checked.diagnostics);
+
+    assert_eq!(
+        refusal(&by_hand(
+            vec![
+                i("total", 100),
+                Prop::new("section-titles", Value::Texts(vec!["A".into()])),
+                Prop::new("section-firsts", Value::Ints(vec![101])),
+            ],
+            &["x"],
+        )),
+        RefusalKind::SectionTable
+    );
+}
+
+#[test]
+fn a_window_keeps_its_total_when_items_past_512_are_cut() {
+    let keys = keys(600);
+    let refs: Vec<&str> = keys.iter().map(String::as_str).collect();
+    let checked = valid(&by_hand(vec![i("total", 1_000)], &refs));
+    let collection = collection(&checked.value);
+    assert_eq!(collection.items().len(), 512);
+    assert_eq!(collection.total(), 1_000);
+}
+
+#[test]
+fn the_host_matcher_filters_only_a_whole_list() {
+    let keys = keys(1_000);
+    let windowed = encode(list(&keys, 0).filter_matcher().into());
+    let checked = valid(&windowed);
+    assert!(collection(&checked.value).filter_by("k1").is_none());
+
+    let short = keys[..3].to_vec();
+    let whole = encode(list(&short, 0).filter_matcher().into());
+    assert!(collection(&valid(&whole).value).filter_by("k1").is_some());
+}
+
+#[test]
+fn a_scope_ends_with_its_call_and_restores_the_outer_one() {
+    let keys = keys(10_000);
+    let outer = window::scope(ask(100, 10), || {
+        let inner: ui::Node<Msg> = window::scope(ask(200, 10), || list(&keys, 0).into());
+        assert_eq!(collection_of(inner).offset, 200);
+        let outer: ui::Node<Msg> = list(&keys, 0).into();
+        outer
+    });
+    assert_eq!(collection_of(outer).offset, 100);
+    assert_eq!(alone(list(&keys, 0)).offset, 0, "no scope after the call");
+}

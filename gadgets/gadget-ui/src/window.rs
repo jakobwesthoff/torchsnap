@@ -1,0 +1,145 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The window of a collection: which part of a long list one tree
+//! carries.
+//!
+//! A view returns its whole list from `view`. The caller of `view` (the
+//! SDK for a WASM gadget, core for a native one) installs the host's
+//! request with [`scope`] around the call, and the collection builds only
+//! the items of that window when it turns into a node. A list short
+//! enough to send whole goes whole.
+
+use std::cell::RefCell;
+
+use crate::ui::Key;
+
+/// The most items a list sends whole: one of at most this many items
+/// whose nodes stay under [`WHOLE_NODES`] crosses as it is.
+pub const WHOLE_ITEMS: u32 = 300;
+
+/// A list sent whole has fewer nodes than this.
+pub const WHOLE_NODES: u32 = 1_000;
+
+/// The most nodes the items of one window take, unless the caller sets a
+/// lower budget.
+pub const WINDOW_NODES: u32 = 1_000;
+
+/// The most items one window holds: the validator's cap of a list.
+pub const WINDOW_ITEMS: u32 = 512;
+
+/// How many items a window holds when no host asked for one.
+pub const DEFAULT_COUNT: u32 = 50;
+
+/// What the host asks of the collection in one call of `view`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindowRequest {
+    /// The first item the host wants, counted over the whole list.
+    pub start: u32,
+    /// How many items from there; at most [`WINDOW_ITEMS`] are built.
+    pub count: u32,
+    /// The key the host has selected. The tree answers its index; it never
+    /// moves the window.
+    pub selected: Option<Key>,
+    /// The key of a `select` effect of this call. The window centres on
+    /// it when the list holds it.
+    pub select: Option<Key>,
+    /// The query changed in this call: the window starts at the top and
+    /// the host's selected key no longer counts.
+    pub query_changed: bool,
+    /// The view opens: the window centres on `selected`, the key the
+    /// host remembered for this view.
+    pub opening: bool,
+    /// The most nodes the window's items may take.
+    pub node_budget: u32,
+}
+
+impl Default for WindowRequest {
+    /// The request of a call without a host, as in an author's test: the
+    /// first items from the top.
+    fn default() -> Self {
+        Self {
+            start: 0,
+            count: DEFAULT_COUNT,
+            selected: None,
+            select: None,
+            query_changed: false,
+            opening: false,
+            node_budget: WINDOW_NODES,
+        }
+    }
+}
+
+thread_local! {
+    static REQUEST: RefCell<Option<WindowRequest>> = const { RefCell::new(None) };
+}
+
+/// Run `view` with `request` as the window every collection it builds
+/// answers. A nested scope replaces the outer one for its duration.
+pub fn scope<R>(request: WindowRequest, view: impl FnOnce() -> R) -> R {
+    let outer = REQUEST.with(|current| current.replace(Some(request)));
+    // Put the outer request back even when `view` panics, so a test that
+    // catches the panic does not leak its window into the next one.
+    struct Restore(Option<Option<WindowRequest>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            if let Some(outer) = self.0.take() {
+                REQUEST.with(|current| *current.borrow_mut() = outer);
+            }
+        }
+    }
+    let _restore = Restore(Some(outer));
+    view()
+}
+
+/// The request in force, or the default outside any scope.
+pub(crate) fn current() -> WindowRequest {
+    REQUEST.with(|current| current.borrow().clone().unwrap_or_default())
+}
+
+// =========================================================
+// Key scans
+// =========================================================
+
+/// The longest key the host accepts, in bytes after cleaning.
+const KEY_BYTES: usize = 128;
+
+/// `raw` as the host compares it: the key after cleaning, or `None` for a
+/// key the validator would refuse. A key of printable ASCII cleans to
+/// itself, so it is compared as it is and the cleaner never runs for the
+/// usual list of plain ids.
+pub(crate) fn comparable_key(raw: &str) -> Option<std::borrow::Cow<'_, str>> {
+    if raw.bytes().all(|byte| (0x20..=0x7e).contains(&byte)) {
+        // The only blank printable ASCII character is the space.
+        let usable = raw.len() <= KEY_BYTES && raw.bytes().any(|byte| byte != b' ');
+        return usable.then_some(std::borrow::Cow::Borrowed(raw));
+    }
+    #[cfg(test)]
+    CLEANED.with(|count| count.set(count.get() + 1));
+    let key = crate::text::clean_text(raw);
+    let usable = !key.is_empty() && key.len() <= KEY_BYTES && !crate::text::is_blank(&key);
+    usable.then_some(std::borrow::Cow::Owned(key))
+}
+
+/// The index of the first of `count` keys that equals `wanted` after
+/// cleaning.
+pub(crate) fn find_key<'k>(
+    wanted: &str,
+    count: u32,
+    key_at: impl Fn(u32) -> &'k str,
+) -> Option<u32> {
+    let wanted = comparable_key(wanted)?;
+    (0..count).find(|&index| comparable_key(key_at(index)).is_some_and(|key| key == wanted))
+}
+
+#[cfg(test)]
+thread_local! {
+    static CLEANED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// How many keys the scans of this thread passed through the cleaner.
+#[cfg(test)]
+pub(crate) fn cleaned_keys() -> u64 {
+    CLEANED.with(std::cell::Cell::get)
+}

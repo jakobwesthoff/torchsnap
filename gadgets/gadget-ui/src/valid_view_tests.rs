@@ -65,7 +65,7 @@ fn item(key: &str) -> ui::Item<Msg> {
     ui::item(key, key.to_uppercase()).primary("Copy", "copy")
 }
 
-fn list() -> ui::Collection<Msg> {
+fn list() -> ui::Collection<'static, Msg> {
     ui::list("History").item(item("a")).item(item("b"))
 }
 
@@ -403,18 +403,19 @@ fn an_item_of_a_newer_level_follows_the_same_rule() {
 #[test]
 fn more_than_512_items_are_cut_and_sections_past_the_cut_with_them() {
     let keys: Vec<String> = (0..513).map(|n| format!("k{n}")).collect();
-    let view = ok(&wire(
-        ui::list("Many")
-            .items(&keys[..512], |key| key, |key| ui::item(key.as_str(), "T"))
-            .section(
-                "Last",
-                &keys[512..],
-                |key| key,
-                |key| ui::item(key.as_str(), "T"),
-            ),
+    let refs: Vec<&str> = keys.iter().map(String::as_str).collect();
+    let view = ok(&sectioned(
+        vec![Value::Texts(vec!["Last".into()])],
+        vec![Value::Ints(vec![512])],
+        &refs,
     ));
     let collection = view.value.collection().expect("kept");
     assert_eq!(collection.items().len(), 512);
+    assert_eq!(
+        collection.total(),
+        512,
+        "a list sent whole holds what is left"
+    );
     assert_eq!(
         collection.sections().len(),
         1,
@@ -430,7 +431,7 @@ fn more_than_512_items_are_cut_and_sections_past_the_cut_with_them() {
 /// every later item keeps its position in the list the gadget sent.
 #[test]
 fn a_repaired_item_keeps_its_index_as_an_inert_slot() {
-    let cases: Vec<(&str, ui::Collection<Msg>, DiagnosticKind)> = vec![
+    let cases: Vec<(&str, ui::Collection<'static, Msg>, DiagnosticKind)> = vec![
         (
             "a duplicate key",
             ui::list("History")
@@ -1013,7 +1014,7 @@ fn slots_of_view_stops_keep_their_order() {
 
 #[test]
 fn an_empty_state_fingerprint_changes_with_its_text_and_action() {
-    let print_of = |list: ui::Collection<Msg>| {
+    let print_of = |list: ui::Collection<'static, Msg>| {
         ok(&wire(list))
             .value
             .collection()

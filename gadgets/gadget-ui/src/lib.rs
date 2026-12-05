@@ -59,6 +59,9 @@ mod view_tests;
 pub mod vocabulary;
 #[cfg(test)]
 mod vocabulary_tests;
+pub mod window;
+#[cfg(test)]
+mod window_tests;
 pub mod wire;
 
 pub use actions::{Action, Actions, Slot};
@@ -80,12 +83,13 @@ pub mod ui {
         Badge, Divider, Facts, IconBuilder, Progress, Spacer, Stack, Text, Time, badge, divider,
         facts, hstack, icon, progress, spacer, text, time, vstack,
     };
-    pub use crate::collection::{Collection, Empty, Status, empty, list, status};
+    pub use crate::collection::{Collection, Empty, MAX_SECTIONS, Status, empty, list, status};
     pub use crate::dump;
     pub use crate::encode::{
         DroppedRow, EncodeError, EncodedResults, encode_catalog, encode_results,
     };
     pub use crate::geometry;
+    pub use crate::geometry::RowSize;
     pub use crate::inline::{Inline, InlineParts, ScoredInline, content, inline};
     pub use crate::item::{Accessory, Item, item};
     pub use crate::layout;

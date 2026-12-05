@@ -194,7 +194,26 @@ fn push_collection<M>(
     let mut props = vec![
         text_prop("label", &collection.label),
         text_prop("layout", "rows"),
+        Prop::new("total", Value::Int(i64::from(collection.total))),
     ];
+    if collection.offset > 0 {
+        props.push(Prop::new(
+            "offset",
+            Value::Int(i64::from(collection.offset)),
+        ));
+    }
+    for (name, index) in [
+        ("selected-index", collection.selected_index),
+        ("select-index", collection.select_index),
+        ("initial-index", collection.initial_index),
+    ] {
+        if let Some(index) = index {
+            props.push(Prop::new(name, Value::Int(i64::from(index))));
+        }
+    }
+    if collection.row_size != crate::geometry::RowSize::Single {
+        props.push(text_prop("row-size", collection.row_size.wire_name()));
+    }
     if let Some(initial) = &collection.initial {
         props.push(text_prop("initial", initial));
     }

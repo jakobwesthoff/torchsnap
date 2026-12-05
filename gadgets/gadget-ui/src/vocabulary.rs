@@ -173,6 +173,7 @@ pub const ICON_SIZES: &[&str] = &["small", "regular"];
 pub const ICON_KINDS: &[&str] = &["hero-icon", "data-url", "asset-icon", "emoji", "app-icon"];
 pub const FACT_KINDS: &[&str] = &["text", "relative", "date", "date-time"];
 pub const LAYOUTS: &[&str] = &["rows"];
+pub const ROW_SIZES: &[&str] = &["single", "double", "triple"];
 pub const FILTERS: &[&str] = &["gadget", "matcher"];
 
 pub const KINDS: &[KindDef] = &[
@@ -332,6 +333,12 @@ pub const KINDS: &[KindDef] = &[
             PropDef::new("empty", PropType::Nodes),
             PropDef::new("section-titles", PropType::Texts),
             PropDef::new("section-firsts", PropType::Ints),
+            PropDef::new("total", PropType::Int).must(),
+            PropDef::new("offset", PropType::Int).must(),
+            PropDef::new("selected-index", PropType::Int),
+            PropDef::new("select-index", PropType::Int),
+            PropDef::new("initial-index", PropType::Int),
+            PropDef::new("row-size", PropType::Text).one_of("single", ROW_SIZES),
         ],
     },
     KindDef {
