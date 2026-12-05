@@ -154,7 +154,7 @@ mod tests {
         let records = failures(&collector, "gadget.cap.opener");
         assert_eq!(
             records[0].message,
-            "open_url failed: invalid URL: not a url: relative URL without a base"
+            "open_url failed: invalid URL: relative URL without a base"
         );
     }
 

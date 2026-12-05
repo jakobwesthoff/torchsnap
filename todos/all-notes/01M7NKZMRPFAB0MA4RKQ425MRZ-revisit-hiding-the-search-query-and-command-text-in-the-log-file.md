@@ -17,6 +17,8 @@ Whether a search query or a command line belongs in a file that users attach to 
 
 What else to hide belongs here too. The file hides the keys `query`, `command` and `argv`. A gadget can log typed text under any other key: the website-metadata helper of the gadget SDK logs `domain` (`gadgets/gadget-sdk/src/website_metadata.rs`), and open-url passes the host it parsed from the typed query to it.
 
+Two more leaks are known and left: an `Undetermined` reason of the path checks can quote a path (`wasm/path_safety.rs`), which happens only when a canonicalisation races with a change of the file system, and a gadget's own message text and `execute()` error message reach the file as written.
+
 ## Revisit when
 
 Someone needs query or command text from a user's log to debug a report. The log level setting of the Developer page exists (ADR 0111).

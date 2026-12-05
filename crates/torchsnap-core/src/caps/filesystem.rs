@@ -315,19 +315,15 @@ fn validate_request_path(path: &str) -> Result<(), FilesystemError> {
         return Err(FilesystemError::InvalidPath("contains NUL".into()));
     }
     if !Path::new(path).is_absolute() {
-        return Err(FilesystemError::InvalidPath(format!(
-            "must be absolute: {path}"
-        )));
+        return Err(FilesystemError::InvalidPath("must be absolute".into()));
     }
     if path.contains("//") {
-        return Err(FilesystemError::InvalidPath(format!(
-            "contains `//` segment: {path}"
-        )));
+        return Err(FilesystemError::InvalidPath("contains `//` segment".into()));
     }
     for segment in path.split('/') {
         if segment == ".." || segment == "." {
             return Err(FilesystemError::InvalidPath(format!(
-                "contains `{segment}` traversal segment: {path}"
+                "contains `{segment}` traversal segment"
             )));
         }
     }
@@ -350,8 +346,10 @@ fn resolve_request(allowlist: &FsAllowlist, path: &str) -> Result<PathBuf, Files
     };
 
     if !allowlist.globset.is_match(&canonical) {
+        // The message names no path: the one a gadget asked for can come from
+        // what a person typed, and the text reaches the log file.
         return Err(FilesystemError::PermissionDenied(
-            canonical.display().to_string(),
+            "the path is outside the paths the gadget may use".into(),
         ));
     }
 
@@ -754,6 +752,32 @@ mod tests {
             Err(FilesystemError::PermissionDenied(_)) => {}
             other => panic!("expected PermissionDenied, got {other:?}"),
         }
+    }
+
+    /// The path a gadget asked for can come from what a person typed, and
+    /// the error text reaches the log file.
+    #[test]
+    fn a_rejected_request_path_is_not_quoted_in_its_error() {
+        for path in ["relative-SECRET.txt", "/a//SECRET", "/a/../SECRET"] {
+            let error = validate_request_path(path).expect_err("rejected");
+            assert!(!error.to_string().contains("SECRET"), "{path}: {error}");
+        }
+    }
+
+    #[test]
+    fn a_denied_request_names_no_path() {
+        let tmp = TempDir::new().expect("tempdir");
+        let ctx = ctx_for(&tmp);
+        std::fs::create_dir_all(&ctx.platform.xdg_config).expect("mkdir xdg");
+        std::fs::create_dir_all(&ctx.platform.home).expect("mkdir home");
+        let outside = ctx.platform.home.join("SECRET-denied.txt");
+        std::fs::write(&outside, b"nope").expect("write");
+        let allowlist =
+            compile_fs_patterns(&["${xdg-config}/*.txt".into()], &ctx).expect("compile");
+
+        let error = resolve_request(&allowlist, outside.to_str().unwrap()).expect_err("denied");
+
+        assert!(!error.to_string().contains("SECRET"), "{error}");
     }
 
     #[test]

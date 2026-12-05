@@ -25,7 +25,7 @@ use crate::host::HostError;
 pub enum OpenerError {
     #[error("permission denied: {0}")]
     PermissionDenied(String),
-    #[error("invalid URL: {url}")]
+    #[error("invalid URL")]
     InvalidUrl {
         url: String,
         #[source]
@@ -224,6 +224,19 @@ mod tests {
                 .open_url("https://example.com")
                 .is_err()
         );
+    }
+
+    /// An unparsable URL can hold what a person typed, and the error text
+    /// reaches the log file. The gadget gets its own URL back.
+    #[test]
+    fn an_unparsable_url_is_not_quoted_in_the_error_text() {
+        let err = cap_with_schemes(&["https"])
+            .open_url("not a url SECRET")
+            .unwrap_err();
+
+        assert!(!err.to_string().contains("SECRET"), "{err}");
+        assert!(!Chain(&err).to_string().contains("SECRET"));
+        assert_eq!(err.guest_message(), "not a url SECRET");
     }
 
     #[test]
@@ -444,7 +457,7 @@ mod tests {
             url: "bad-url".into(),
             source: url::ParseError::RelativeUrlWithoutBase,
         };
-        assert!(err.to_string().contains("bad-url"));
+        assert_eq!(err.to_string(), "invalid URL", "the text carries no URL");
 
         let err = OpenerError::BackendFailure("oops".into());
         assert!(err.guest_message().contains("oops"));

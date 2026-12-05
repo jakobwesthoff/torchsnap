@@ -95,6 +95,23 @@ pub fn register(application: Application) -> Application {
     application
 }
 
+/// The scheme of `url` for a log line, or a word when it has none: at most
+/// 32 characters of letters, digits, `+`, `-` and `.`.
+fn scheme_of(url: &str) -> String {
+    match url.split_once(':') {
+        Some((scheme, _))
+            if !scheme.is_empty()
+                && scheme.len() <= 32
+                && scheme
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')) =>
+        {
+            scheme.to_owned()
+        }
+        _ => "no scheme".to_owned(),
+    }
+}
+
 /// The local paths among `urls`. macOS hands over `file://` URLs with
 /// percent-encoded paths; any other scheme is logged and dropped.
 pub fn paths_from_urls(urls: &[String]) -> Vec<PathBuf> {
@@ -102,7 +119,12 @@ pub fn paths_from_urls(urls: &[String]) -> Vec<PathBuf> {
         .filter_map(|url| match url.strip_prefix("file://") {
             Some(path) => percent_decode(path).map(PathBuf::from),
             None => {
-                log::warn!("ignored an opened URL that is not a file: {url}");
+                // Only the scheme is named: the rest of a URL can hold what a
+                // person typed, and a warning reaches the log file.
+                log::warn!(
+                    "ignored an opened URL that is not a file ({})",
+                    scheme_of(url)
+                );
                 None
             }
         })
@@ -141,6 +163,22 @@ mod tests {
             move |paths| received.lock().expect("no panics while held").push(paths)
         };
         (received, sink)
+    }
+
+    #[test]
+    fn a_url_that_is_not_a_file_is_logged_by_its_scheme_only() {
+        let records = crate::test_support::log_capture::logged_during(|| {
+            let paths = paths_from_urls(&["https://example.org/?q=SECRET".to_owned()]);
+            assert!(paths.is_empty());
+        });
+
+        let ours: Vec<_> = records
+            .iter()
+            .filter(|record| record.message.contains("not a file"))
+            .collect();
+        assert_eq!(ours.len(), 1, "{records:?}");
+        assert!(ours[0].message.contains("https"), "{}", ours[0].message);
+        assert!(!ours[0].message.contains("SECRET"), "{}", ours[0].message);
     }
 
     #[test]

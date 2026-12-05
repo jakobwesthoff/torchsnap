@@ -157,13 +157,13 @@ mod tests {
             .expect_err("not absolute");
 
         assert!(
-            matches!(&error, Wit::InvalidPath(why) if why == "must be absolute: relative.txt"),
+            matches!(&error, Wit::InvalidPath(why) if why == "must be absolute"),
             "{error:?}"
         );
         let records = failures(&collector, "gadget.cap.filesystem");
         assert_eq!(
             records[0].message,
-            "read_file failed: invalid path: must be absolute: relative.txt"
+            "read_file failed: invalid path: must be absolute"
         );
     }
 

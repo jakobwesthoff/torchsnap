@@ -205,7 +205,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A refused command call tells a gadget which argument (by number) or that
   its working directory is refused, without quoting the value, and the
   record of a command that ran no longer names the command. The values reach
-  neither the developer console message nor `torchsnap.log`.
+  neither the developer console message nor `torchsnap.log`. The same holds
+  for a refused file path of a gadget (the text says "must be absolute" or
+  "outside the paths the gadget may use", without the path), an unparsable
+  URL of the opener, an install input that is no `.torchsnap` file and a
+  URL that is not a file when macOS opens one with the app (the scheme only).
 - The Control API and Developer console switches are on the Developer page
   of Settings, no longer in the Advanced section of General, which is gone.
 - Key caps, code in the update notes and the Developer Tools console are

@@ -1495,8 +1495,6 @@ migrations = ["migrations/001_init.sql"]
         );
     }
 
-    /// ADR 0101: with the console off, the trap's backtrace still reaches
-    /// the log file, and what the person typed does not.
     /// The finish of a successful execute is an info record. At the level of
     /// info the file takes it, and it must not say what the person typed.
     #[test]
@@ -1542,6 +1540,8 @@ migrations = ["migrations/001_init.sql"]
         );
     }
 
+    /// ADR 0101: with the console off, the trap's backtrace still reaches
+    /// the log file, and what the person typed does not.
     #[test]
     fn a_trap_with_the_console_off_reaches_the_file_with_its_backtrace_and_without_the_command() {
         let tmp = tempfile::tempdir().expect("tempdir");

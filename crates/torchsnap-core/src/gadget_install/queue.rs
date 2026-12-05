@@ -230,10 +230,9 @@ impl InstallQueue {
     /// against `cwd`.
     pub fn submit(&self, input: &OsStr, cwd: &Path, origin: InstallOrigin) -> Submitted {
         let Some(path) = archive_path(input, cwd) else {
-            log::warn!(
-                "ignoring install input `{}`: not a .torchsnap file",
-                input.to_string_lossy()
-            );
+            // The text names no path: it can hold what a person dropped or
+            // typed, and a warning reaches the log file.
+            log::warn!("ignoring an install input that is not a .torchsnap file");
             return Submitted::Ignored;
         };
 
@@ -604,6 +603,29 @@ mod tests {
         assert!(matches!(submitted, Submitted::Ignored));
         assert!(fixture.queue.snapshot().is_empty());
         assert!(!fixture.announced());
+    }
+
+    /// The raw input can hold what a person dropped or typed, and a warning
+    /// reaches the log file.
+    #[test]
+    fn an_ignored_install_input_is_not_logged_by_its_text() {
+        crate::log_capture::install();
+        let fixture = Fixture::started(RegisteredGadgets::default());
+
+        let submitted = fixture.queue.submit(
+            OsStr::new("/tmp/SECRET-notes.txt"),
+            Path::new("/"),
+            InstallOrigin::SettingsDrop,
+        );
+
+        assert!(matches!(submitted, Submitted::Ignored));
+        let records = crate::log_capture::records_of(std::thread::current().id());
+        let ours: Vec<_> = records
+            .iter()
+            .filter(|record| record.target.ends_with("gadget_install::queue"))
+            .collect();
+        assert!(!ours.is_empty(), "the input is logged as ignored");
+        assert!(ours.iter().all(|record| !record.message.contains("SECRET")));
     }
 
     #[test]

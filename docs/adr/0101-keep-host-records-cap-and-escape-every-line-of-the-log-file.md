@@ -82,6 +82,12 @@ Core builds one file copy of each record and the app formats it.
   typed, and the key rule cannot see it. A message names what a gadget
   chose by position, not by value: the denials of a command call name an
   argument by its number and a working directory without its path.
+- Text a gadget wrote reaches the file as written. The message of a
+  gadget's record, the error message that its `execute()` returns, and,
+  at the level info and below, its `info!`, `debug!` and `trace!`
+  records go through the text rule (escape, URL redaction, caps) and
+  nothing else: only the value under a hidden key is masked. A gadget
+  that logs what a person typed does so under its own responsibility.
 - A per-gadget limit of 600 lines and 320 KiB per fixed window of 60 s,
   counted apart for two classes: what the gadget writes (guest), and the
   host records of its capability calls (target starting with

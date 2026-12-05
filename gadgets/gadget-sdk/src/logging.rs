@@ -18,13 +18,17 @@
 //!
 //! The macros ask the host whether it takes a record of their level
 //! and format nothing when it does not. A release build of Torchsnap
-//! takes warn and error records only, so `trace!`, `debug!` and
-//! `info!` cost one host call there.
+//! takes warn and error records by default, and the user can choose a
+//! more verbose level for the log file (error, warn, info, debug or
+//! trace) in Settings, Developer. `trace!`, `debug!` and `info!` cost
+//! one host call when the host takes no record of their level.
 //!
-//! Warn and error records, their pairs included, go into a log file that
-//! users attach to bug reports. The file writes the value of the key
-//! `query` as `<hidden>`, so a value the user typed belongs under that
-//! key or stays out of the record.
+//! Records, their pairs included, go into a log file that users attach to
+//! bug reports, and the file writes a message as the gadget wrote it. The
+//! value of the keys `query`, `command` and `argv` is written as
+//! `<hidden>`, so a value the user typed belongs under one of those keys
+//! or stays out of the record. Text inside a message or under another key
+//! is not masked.
 //!
 //! Something that takes time is an [`Op`]. It writes one record when
 //! it ends, with the time it took:
