@@ -54,6 +54,8 @@ enum Decoded {
     /// The decoder does not take the bytes, as for an SVG.
     NotRaster,
     Unavailable,
+    /// A decode of these bytes started and did not end.
+    Hung,
 }
 
 /// Manages favicon image files on disk.
@@ -76,13 +78,45 @@ pub struct FaviconStore {
     stall_window: Duration,
     /// Until when decoding is refused, after the pool was unavailable.
     stalled_until: Mutex<Option<Instant>>,
+    /// Decodes sniffed raster bytes to WebP. Replaced in tests to make
+    /// a decode hang or panic.
+    decoder: Decoder,
+    /// The keys of favicons whose decode started and did not end in time.
+    /// Their bytes hang the decoder, so they are never decoded again in
+    /// this process.
+    hung: Mutex<std::collections::HashSet<String>>,
+}
+
+/// Decodes `bytes` of the given `format` and encodes them as WebP; `None`
+/// when they do not decode.
+type Decoder = std::sync::Arc<dyn Fn(&[u8], image::ImageFormat) -> Option<Vec<u8>> + Send + Sync>;
+
+/// The widest and tallest favicon that is decoded, and the most memory a
+/// decode may allocate. The launcher refuses an icon beyond 1024 pixels
+/// the same way.
+const MAX_FAVICON_EDGE: u32 = 1024;
+const MAX_FAVICON_ALLOC: u64 = 64 * 1024 * 1024;
+
+/// How many favicons that hung a decoder are remembered.
+const MAX_HUNG_FAVICONS: usize = 1024;
+
+fn decode_to_webp(bytes: &[u8], format: image::ImageFormat) -> Option<Vec<u8>> {
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_FAVICON_EDGE);
+    limits.max_image_height = Some(MAX_FAVICON_EDGE);
+    limits.max_alloc = Some(MAX_FAVICON_ALLOC);
+    let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
+    reader.limits(limits);
+    let img = reader.decode().ok()?;
+    icons::process_icon(img).ok()
 }
 
 /// What [`FaviconStore::store`] made of a favicon.
 pub enum StoreOutcome {
     /// The favicon is on disk.
     Stored(StoredFavicon),
-    /// The bytes could not be stored. Asking again gives the same answer.
+    /// The bytes could not be stored, or hang the decoder. Asking again
+    /// gives the same answer.
     Unstorable,
     /// The image pool did not decode in time, refused the job or is in
     /// its stall window. Asking again later may succeed, so the answer
@@ -126,7 +160,16 @@ impl FaviconStore {
             decode_timeout,
             stall_window,
             stalled_until: Mutex::new(None),
+            decoder: std::sync::Arc::new(decode_to_webp),
+            hung: Mutex::new(std::collections::HashSet::new()),
         }
+    }
+
+    /// The same store with `decoder` in place of the real one.
+    #[cfg(test)]
+    pub(crate) fn with_decoder(mut self, decoder: Decoder) -> Self {
+        self.decoder = decoder;
+        self
     }
 
     /// Store a favicon image, converting rasters to WebP where possible.
@@ -142,6 +185,7 @@ impl FaviconStore {
         match self.try_store_as_webp(&key, image_bytes) {
             Decoded::Stored(stored) => return StoreOutcome::Stored(stored),
             Decoded::Unavailable => return StoreOutcome::Unavailable,
+            Decoded::Hung => return StoreOutcome::Unstorable,
             Decoded::NotRaster => {}
         }
 
@@ -195,8 +239,13 @@ impl FaviconStore {
         }
     }
 
-    /// Remove all stored favicon files.
+    /// Remove all stored favicon files, and forget that the pool was
+    /// unavailable.
     pub fn clear(&self) {
+        *self
+            .stalled_until
+            .lock()
+            .expect("stalled_until not poisoned") = None;
         for (key, ext, _meta) in self.storage.entries() {
             if let Err(error) = self.storage.delete(&key, &ext) {
                 log::debug!("website metadata: remove a cached favicon: {error:#}");
@@ -209,7 +258,9 @@ impl FaviconStore {
     // ---------------------------------------------------------
 
     /// Attempt to decode image bytes as a raster format and store
-    /// as WebP. Returns `None` if decoding fails (e.g. SVG input).
+    /// as WebP. Bytes of no raster format (an SVG, say) or that do not
+    /// decode are [`Decoded::NotRaster`]; a pool that cannot decode now is
+    /// [`Decoded::Unavailable`].
     fn try_store_as_webp(&self, key: &StorageKey, image_bytes: &[u8]) -> Decoded {
         // Check if already cached.
         if self.storage.metadata(key, WEBP_EXT).is_some() {
@@ -221,27 +272,38 @@ impl FaviconStore {
             });
         }
 
+        if self.hung_on(key) {
+            return Decoded::Hung;
+        }
+
+        // The format is sniffed here, on the caller, from the first bytes:
+        // bytes of no raster format never reach the pool, so an SVG is
+        // stored even while the pool is unavailable.
+        let Ok(format) = image::guess_format(image_bytes) else {
+            return Decoded::NotRaster;
+        };
+
         if self.is_stalled() {
             return Decoded::Unavailable;
         }
 
         let bytes = image_bytes.to_vec();
-        let webp = self.pool.run_blocking(
-            move || {
-                let reader = ImageReader::new(Cursor::new(bytes))
-                    .with_guessed_format()
-                    .ok()?;
-                let img = reader.decode().ok()?;
-                icons::process_icon(img).ok()
-            },
-            self.decode_timeout,
-        );
+        let decoder = std::sync::Arc::clone(&self.decoder);
+        let webp = self
+            .pool
+            .run_blocking(move || decoder(&bytes, format), self.decode_timeout);
         let webp_bytes = match webp {
             Ok(Some(webp_bytes)) => webp_bytes,
             Ok(None) => return Decoded::NotRaster,
-            Err(ImageDecodeError::TimedOut) => {
+            Err(ImageDecodeError::TimedOut { started: true }) => {
+                // These bytes hang the decoder: leave them undecoded.
+                self.remember_hung(key);
+                log::warn!("website metadata: a favicon hangs the decoder");
+                return Decoded::Hung;
+            }
+            Err(ImageDecodeError::TimedOut { started: false }) => {
                 self.stall();
-                log::warn!("website metadata: decoding a favicon took too long");
+                log::warn!("website metadata: a favicon waited too long for the image pool");
                 return Decoded::Unavailable;
             }
             Err(ImageDecodeError::Refused) => {
@@ -266,7 +328,21 @@ impl FaviconStore {
         })
     }
 
-    fn is_stalled(&self) -> bool {
+    fn hung_on(&self, key: &StorageKey) -> bool {
+        self.hung
+            .lock()
+            .expect("hung not poisoned")
+            .contains(&key.to_string())
+    }
+
+    fn remember_hung(&self, key: &StorageKey) {
+        let mut hung = self.hung.lock().expect("hung not poisoned");
+        if hung.len() < MAX_HUNG_FAVICONS {
+            hung.insert(key.to_string());
+        }
+    }
+
+    pub(super) fn is_stalled(&self) -> bool {
         self.stalled_until
             .lock()
             .expect("stalled_until not poisoned")
@@ -645,5 +721,228 @@ mod tests {
             "{}",
             debug[0]
         );
+    }
+
+    // ---------------------------------------------------------
+    // The image pool
+    // ---------------------------------------------------------
+
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::mpsc::{Receiver, channel};
+
+    use crate::runtime::MAX_PENDING;
+
+    /// The longest a held pool job waits when nobody opens its gate.
+    const GATE_LIMIT: Duration = Duration::from_secs(30);
+
+    fn private_pool() -> &'static ImagePool {
+        Box::leak(Box::new(ImagePool::new(2)))
+    }
+
+    /// A store that decodes on `pool` with `decoder`, waits 100 ms for a
+    /// decode and keeps a stall for `stall_window`.
+    fn store_on(
+        tmp: &TempDir,
+        pool: &'static ImagePool,
+        stall_window: Duration,
+        decoder: Decoder,
+    ) -> FaviconStore {
+        FaviconStore::with_decode_pool(
+            tmp.path().to_path_buf(),
+            pool,
+            Duration::from_millis(100),
+            stall_window,
+        )
+        .with_decoder(decoder)
+    }
+
+    fn real_decoder() -> Decoder {
+        Arc::new(decode_to_webp)
+    }
+
+    /// A decoder that counts its calls and answers `None`.
+    fn counting_decoder(calls: &Arc<AtomicUsize>) -> Decoder {
+        let calls = Arc::clone(calls);
+        Arc::new(move |_, _| {
+            calls.fetch_add(1, Ordering::SeqCst);
+            None
+        })
+    }
+
+    /// A job that holds a pool thread until its gate is dropped.
+    fn held(gate: Receiver<()>) -> impl FnOnce() + Send + 'static {
+        move || {
+            crate::best_effort::discard(gate.recv_timeout(GATE_LIMIT), "an opened or dropped gate");
+        }
+    }
+
+    #[test]
+    fn an_svg_is_stored_even_while_the_pool_is_stalled() {
+        let tmp = TempDir::new().expect("temp dir");
+        let s = store_on(
+            &tmp,
+            private_pool(),
+            Duration::from_secs(3600),
+            real_decoder(),
+        );
+        s.stall();
+
+        let outcome = s.store("https://example.test/icon.svg", SVG_BYTES, "image/svg+xml");
+
+        let stored = outcome.stored().expect("the svg is stored");
+        assert_eq!(stored.ext, "svg");
+    }
+
+    #[test]
+    fn bytes_of_no_raster_format_never_reach_the_pool() {
+        let tmp = TempDir::new().expect("temp dir");
+        let calls = Arc::new(AtomicUsize::new(0));
+        let s = store_on(
+            &tmp,
+            private_pool(),
+            Duration::ZERO,
+            counting_decoder(&calls),
+        );
+
+        s.store("https://example.test/icon.svg", SVG_BYTES, "image/svg+xml");
+
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn a_favicon_beyond_the_size_limit_is_kept_raw_and_not_decoded() {
+        let tmp = TempDir::new().expect("temp dir");
+        let s = store_on(&tmp, private_pool(), Duration::ZERO, real_decoder());
+        let image = image::RgbaImage::from_pixel(2000, 1, image::Rgba([1, 2, 3, 255]));
+        let mut wide = Vec::new();
+        image::DynamicImage::ImageRgba8(image)
+            .write_to(&mut Cursor::new(&mut wide), image::ImageFormat::Png)
+            .expect("encode a wide png");
+
+        let stored = s
+            .store("https://example.test/wide.png", &wide, "image/png")
+            .stored()
+            .expect("the bytes are stored raw");
+
+        assert_eq!(stored.ext, "png", "a decode would have made it webp");
+    }
+
+    #[test]
+    fn a_stalled_store_answers_a_second_url_without_the_pool() {
+        let tmp = TempDir::new().expect("temp dir");
+        let calls = Arc::new(AtomicUsize::new(0));
+        let s = store_on(
+            &tmp,
+            private_pool(),
+            Duration::from_secs(3600),
+            counting_decoder(&calls),
+        );
+        s.stall();
+
+        let outcome = s.store("https://example.test/b.png", &make_png_bytes(), "image/png");
+
+        assert!(matches!(outcome, StoreOutcome::Unavailable));
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn a_refused_job_is_unavailable_and_stalls_the_store() {
+        let tmp = TempDir::new().expect("temp dir");
+        let pool = private_pool();
+        let mut gates = Vec::new();
+        let mut jobs = Vec::new();
+        for _ in 0..MAX_PENDING {
+            let (gate, at) = channel();
+            gates.push(gate);
+            jobs.push(pool.spawn(held(at)).expect("the pool has room"));
+        }
+        let s = store_on(&tmp, pool, Duration::from_secs(3600), real_decoder());
+
+        let outcome = s.store("https://example.test/a.png", &make_png_bytes(), "image/png");
+
+        assert!(matches!(outcome, StoreOutcome::Unavailable));
+        assert!(s.is_stalled());
+        drop(gates);
+        drop(jobs);
+    }
+
+    #[test]
+    fn a_decoder_that_panics_leaves_the_bytes_stored_raw() {
+        let tmp = TempDir::new().expect("temp dir");
+        let s = store_on(
+            &tmp,
+            private_pool(),
+            Duration::ZERO,
+            Arc::new(|_, _| panic!("the decoder fails on these bytes")),
+        );
+
+        let stored = s
+            .store("https://example.test/a.png", &make_png_bytes(), "image/png")
+            .stored()
+            .expect("the bytes are stored raw");
+
+        assert_eq!(stored.ext, "png");
+        assert!(std::path::Path::new(&stored.path).exists());
+        assert!(!s.is_stalled(), "bytes that fail do not stall the pool");
+    }
+
+    #[test]
+    fn a_decode_that_hangs_is_not_attempted_again() {
+        let tmp = TempDir::new().expect("temp dir");
+        let calls = Arc::new(AtomicUsize::new(0));
+        let (gate, at) = channel::<()>();
+        let at = std::sync::Mutex::new(at);
+        let counted = Arc::clone(&calls);
+        let s = store_on(
+            &tmp,
+            private_pool(),
+            Duration::ZERO,
+            Arc::new(move |_, _| {
+                counted.fetch_add(1, Ordering::SeqCst);
+                crate::best_effort::discard(
+                    at.lock()
+                        .expect("no panic holds it")
+                        .recv_timeout(GATE_LIMIT),
+                    "an opened or dropped gate",
+                );
+                None
+            }),
+        );
+        let url = "https://example.test/hang.png";
+
+        let first = s.store(url, &make_png_bytes(), "image/png");
+        let second = s.store(url, &make_png_bytes(), "image/png");
+
+        assert!(matches!(first, StoreOutcome::Unstorable), "the bytes hang");
+        assert!(matches!(second, StoreOutcome::Unstorable));
+        assert_eq!(calls.load(Ordering::SeqCst), 1, "submitted once");
+        drop(gate);
+    }
+
+    #[test]
+    fn a_decode_that_never_left_the_queue_is_attempted_again_later() {
+        let tmp = TempDir::new().expect("temp dir");
+        let pool = private_pool();
+        let (first, first_at) = channel();
+        let (second, second_at) = channel();
+        let jobs = [
+            pool.spawn(held(first_at)).expect("room"),
+            pool.spawn(held(second_at)).expect("room"),
+        ];
+        let calls = Arc::new(AtomicUsize::new(0));
+        let s = store_on(&tmp, pool, Duration::ZERO, counting_decoder(&calls));
+
+        let queued = s.store("https://example.test/q.png", &make_png_bytes(), "image/png");
+        drop((first, second));
+        drop(jobs);
+        let retried = s.store("https://example.test/q.png", &make_png_bytes(), "image/png");
+
+        assert!(matches!(queued, StoreOutcome::Unavailable));
+        assert!(
+            matches!(retried, StoreOutcome::Stored(_)),
+            "the retry reached the decoder"
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
     }
 }

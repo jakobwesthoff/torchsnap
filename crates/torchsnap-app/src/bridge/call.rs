@@ -13,7 +13,7 @@ use std::future::Future;
 
 use gpui::{App, Task};
 use tokio::task::JoinHandle;
-use torchsnap_core::runtime::{ImagePool, PoolRefused};
+use torchsnap_core::runtime::{ImagePool, PoolJob, PoolRefused};
 
 use super::main_thread::BridgeError;
 
@@ -26,12 +26,32 @@ impl<T> Drop for AbortOnDrop<T> {
     }
 }
 
+/// Cancels the pool job when the GPUI task awaiting it is dropped. A job
+/// no thread has taken drops its closure and gives its place back.
+struct CancelOnDrop<T>(PoolJob<T>);
+
+impl<T> Drop for CancelOnDrop<T> {
+    fn drop(&mut self) {
+        self.0.cancel();
+    }
+}
+
 #[expect(
     clippy::map_err_ignore,
     reason = "a failed task is reported as `TaskFailed`; the join error only says whether it panicked or was cancelled"
 )]
 fn await_join<T: Send + 'static>(cx: &App, join: JoinHandle<T>) -> Task<Result<T, BridgeError>> {
     let mut guard = AbortOnDrop(join);
+    cx.background_executor()
+        .spawn(async move { (&mut guard.0).await.map_err(|_| BridgeError::TaskFailed) })
+}
+
+#[expect(
+    clippy::map_err_ignore,
+    reason = "a failed job is reported as `TaskFailed`; the end only says whether it panicked or was cancelled"
+)]
+fn await_pool_job<T: Send + 'static>(cx: &App, job: PoolJob<T>) -> Task<Result<T, BridgeError>> {
+    let mut guard = CancelOnDrop(job);
     cx.background_executor()
         .spawn(async move { (&mut guard.0).await.map_err(|_| BridgeError::TaskFailed) })
 }
@@ -67,7 +87,7 @@ pub fn call_image_decode<T: Send + 'static>(
     f: impl FnOnce() -> T + Send + 'static,
 ) -> Task<Result<T, BridgeError>> {
     match pool.spawn(f) {
-        Ok(join) => await_join(cx, join),
+        Ok(job) => await_pool_job(cx, job),
         Err(PoolRefused) => cx
             .background_executor()
             .spawn(async { Err(BridgeError::PoolFull) }),

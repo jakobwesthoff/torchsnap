@@ -453,6 +453,10 @@ impl WebsiteMetadataService {
     pub fn clear_cache(&self) -> anyhow::Result<()> {
         cache::clear_all(&self.db).context("clear the website metadata cache")?;
         self.favicons.clear();
+        self.favicon_unavailable
+            .lock()
+            .expect("favicon_unavailable not poisoned")
+            .clear();
 
         // Also clear the negative cache so domains can be retried.
         self.negative_cache
@@ -515,10 +519,14 @@ impl WebsiteMetadataService {
         result: &MetadataResult,
     ) {
         if favicon_unavailable {
-            self.favicon_unavailable
+            let mut kept = self
+                .favicon_unavailable
                 .lock()
-                .expect("favicon_unavailable not poisoned")
-                .insert(entry.domain.to_owned(), (Instant::now(), result.clone()));
+                .expect("favicon_unavailable not poisoned");
+            // Results that served their time are of no use, and a domain
+            // that is never asked for again would keep its entry.
+            kept.retain(|_, (since, _)| since.elapsed() < self.unavailable_ttl);
+            kept.insert(entry.domain.to_owned(), (Instant::now(), result.clone()));
         } else {
             cache::store(&self.db, entry);
         }

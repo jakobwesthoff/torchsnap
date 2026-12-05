@@ -671,7 +671,7 @@ fn a_failed_key_query_leaves_the_favicon_files_alone() {
 struct HeldPool {
     pool: &'static crate::runtime::ImagePool,
     gates: Vec<std::sync::mpsc::Sender<()>>,
-    jobs: Vec<tokio::task::JoinHandle<()>>,
+    jobs: Vec<crate::runtime::PoolJob<()>>,
 }
 
 impl HeldPool {
@@ -808,4 +808,90 @@ async fn the_favicon_is_stored_once_the_pool_is_back_and_the_kept_result_expired
     );
     let row = super::cache::lookup(&env.service.db, domain, 30).expect("the result is cached");
     assert!(row.favicon_key.is_some());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn clearing_the_cache_forgets_the_kept_result_and_the_stall() {
+    let mut held = HeldPool::new();
+    let env = new_test_env_on(held.pool, std::time::Duration::from_secs(3600));
+    let domain = "cleared.test";
+    let _page = mock_page_and_icon(&env, domain);
+    blocking_lookup(&env.service, domain).await;
+    assert!(
+        env.service.favicons.is_stalled(),
+        "the lookup stalled the store"
+    );
+
+    env.service.clear_cache().expect("the cache clears");
+
+    assert!(
+        env.service
+            .favicon_unavailable
+            .lock()
+            .expect("not poisoned")
+            .is_empty(),
+        "a kept result survived the clear"
+    );
+    assert!(
+        !env.service.favicons.is_stalled(),
+        "the stall survived the clear"
+    );
+    held.release().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn expired_kept_results_are_pruned_when_another_is_kept() {
+    let mut held = HeldPool::new();
+    let env = new_test_env_on(held.pool, std::time::Duration::ZERO);
+    for domain in ["a.test", "b.test", "c.test"] {
+        let _page = mock_page_and_icon(&env, domain);
+        blocking_lookup(&env.service, domain).await;
+    }
+
+    let kept = env
+        .service
+        .favicon_unavailable
+        .lock()
+        .expect("not poisoned")
+        .len();
+    assert!(kept <= 1, "{kept} expired results are still kept");
+    held.release().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fallback_search_stops_at_a_candidate_the_pool_could_not_decode() {
+    let mut held = HeldPool::new();
+    let env = new_test_env_on(held.pool, std::time::Duration::from_secs(3600));
+    let domain = "api.test";
+    let _page = env.server.mock(|when, then| {
+        when.method(GET).path(format!("/{domain}/"));
+        then.status(200)
+            .header("content-type", "application/json")
+            .body("{}");
+    });
+    let _png = env.server.mock(|when, then| {
+        when.method(GET).path(format!("/{domain}/favicon.png"));
+        then.status(200)
+            .header("content-type", "image/png")
+            .body(make_png_bytes());
+    });
+    let ico = env.server.mock(|when, then| {
+        when.method(GET).path(format!("/{domain}/favicon.ico"));
+        then.status(200)
+            .header("content-type", "image/x-icon")
+            .body(make_png_bytes());
+    });
+
+    let result = blocking_lookup(&env.service, domain).await;
+
+    assert!(
+        matches!(result, LookupResult::ReachableNoData),
+        "{result:?}"
+    );
+    ico.assert_calls(0);
+    assert!(
+        super::cache::lookup(&env.service.db, domain, 30).is_none(),
+        "a result without a favicon only for want of the pool was cached"
+    );
+    held.release().await;
 }

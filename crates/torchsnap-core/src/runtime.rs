@@ -19,7 +19,7 @@
 use std::future::Future;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use tokio::runtime::{Builder, Handle, Runtime};
@@ -130,12 +130,22 @@ pub struct PoolRefused;
 /// Why a blocking run on an [`ImagePool`] gave no result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImageDecodeError {
-    /// The job did not finish in time.
-    TimedOut,
+    /// The job did not finish in time. `started` tells whether a thread
+    /// had taken it: a job that started and does not finish hangs on its
+    /// input, while one that never left the queue only waited.
+    TimedOut { started: bool },
     /// The pool was full.
     Refused,
     /// The job panicked or was lost.
     Failed,
+}
+
+/// Why an awaited [`PoolJob`] gave no output.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JobEnd {
+    Panicked,
+    /// The job was cancelled before a thread took it.
+    Cancelled,
 }
 
 /// A pool of a few threads for decoding pictures from untrusted sources.
@@ -149,24 +159,136 @@ pub enum ImageDecodeError {
 /// work inside a job.
 ///
 /// The pool holds at most [`MAX_PENDING`] jobs, running and queued, and
-/// refuses more at once. A cancelled job that no thread has taken keeps
-/// what it captured until a thread takes and drops it, and a job that
-/// never ends keeps its thread. The count therefore includes both: once
-/// hung and cancelled jobs fill the pool, it refuses every job until the
-/// process restarts.
+/// refuses more at once. Cancelling a job that no thread has taken drops
+/// its closure and gives its place back at once. A job that never ends
+/// keeps its thread and its place until the process restarts.
 #[derive(Debug)]
 pub struct ImagePool {
     runtime: Runtime,
     pending: Arc<AtomicUsize>,
 }
 
-/// One place in the pool's count, given back when the job's closure is
-/// dropped, whether it ran or was cancelled and discarded.
+/// One place in the pool's count, given back when it is dropped.
 struct Slot(Arc<AtomicUsize>);
 
 impl Drop for Slot {
     fn drop(&mut self) {
         self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Where a job stands. The closure and the place in the pool's count stay
+/// here until a thread takes them or the job is cancelled, so cancelling
+/// drops the closure's captures at once and not when a thread would have
+/// taken the job.
+enum Stage<F> {
+    Queued(F, Slot),
+    Started,
+    Cancelled,
+}
+
+struct Cell<F> {
+    stage: Mutex<Stage<F>>,
+}
+
+/// What a job's holders can do with it, whatever its closure type.
+trait Control: Send + Sync {
+    /// Cancels a job no thread has taken; reports whether a thread had
+    /// taken it.
+    fn cancel(&self) -> bool;
+    fn started(&self) -> bool;
+}
+
+impl<F: Send> Cell<F> {
+    fn stage(&self) -> std::sync::MutexGuard<'_, Stage<F>> {
+        // The lock is held for a swap of the stage and never across the
+        // closure.
+        self.stage.lock().expect("stage lock is not poisoned")
+    }
+
+    /// Takes the closure for running; `None` when the job was cancelled.
+    fn start(&self) -> Option<(F, Slot)> {
+        let mut stage = self.stage();
+        match std::mem::replace(&mut *stage, Stage::Started) {
+            Stage::Queued(work, slot) => Some((work, slot)),
+            Stage::Cancelled => {
+                *stage = Stage::Cancelled;
+                None
+            }
+            Stage::Started => None,
+        }
+    }
+}
+
+impl<F: Send> Control for Cell<F> {
+    fn cancel(&self) -> bool {
+        let dropped = {
+            let mut stage = self.stage();
+            match std::mem::replace(&mut *stage, Stage::Cancelled) {
+                Stage::Queued(work, slot) => Some((work, slot)),
+                Stage::Started => {
+                    *stage = Stage::Started;
+                    return true;
+                }
+                Stage::Cancelled => None,
+            }
+        };
+        // The captures are dropped outside the lock.
+        drop(dropped);
+        false
+    }
+
+    fn started(&self) -> bool {
+        matches!(*self.stage(), Stage::Started)
+    }
+}
+
+/// Tells whether a [`PoolJob`] has been taken by a thread.
+#[derive(Clone)]
+pub struct JobProbe(Arc<dyn Control>);
+
+impl JobProbe {
+    pub fn started(&self) -> bool {
+        self.0.started()
+    }
+}
+
+/// A job on an [`ImagePool`]. Awaiting it gives the closure's output.
+pub struct PoolJob<R> {
+    handle: JoinHandle<Option<R>>,
+    control: Arc<dyn Control>,
+}
+
+impl<R> PoolJob<R> {
+    /// Cancels the job. One that no thread has taken never runs and drops
+    /// its closure at once. Returns whether a thread had taken it, in which
+    /// case it runs on.
+    pub fn cancel(&self) -> bool {
+        let started = self.control.cancel();
+        self.handle.abort();
+        started
+    }
+
+    pub fn probe(&self) -> JobProbe {
+        JobProbe(Arc::clone(&self.control))
+    }
+}
+
+impl<R> Future for PoolJob<R> {
+    type Output = Result<R, JobEnd>;
+
+    fn poll(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Self::Output> {
+        std::pin::Pin::new(&mut self.handle)
+            .poll(cx)
+            .map(|joined| match joined {
+                Ok(Some(output)) => Ok(output),
+                Ok(None) => Err(JobEnd::Cancelled),
+                Err(error) if error.is_panic() => Err(JobEnd::Panicked),
+                Err(_cancelled) => Err(JobEnd::Cancelled),
+            })
     }
 }
 
@@ -199,9 +321,8 @@ impl ImagePool {
     }
 
     /// Queues `work`. A panic of the job is caught by tokio and counts as
-    /// recovered for the panic hook; aborting the handle cancels a job
-    /// that no thread has taken.
-    pub fn spawn<F, R>(&self, work: F) -> Result<JoinHandle<R>, PoolRefused>
+    /// recovered for the panic hook.
+    pub fn spawn<F, R>(&self, work: F) -> Result<PoolJob<R>, PoolRefused>
     where
         F: FnOnce() -> R + Send + 'static,
         R: Send + 'static,
@@ -212,10 +333,18 @@ impl ImagePool {
             })
             .map_err(|_full| PoolRefused)?;
         let slot = Slot(Arc::clone(&self.pending));
-        Ok(self.runtime.handle().spawn_blocking(move || {
-            let _slot = slot;
-            crate::panics::recovering(work)
-        }))
+        let cell = Arc::new(Cell {
+            stage: Mutex::new(Stage::Queued(work, slot)),
+        });
+        let runner = Arc::clone(&cell);
+        let handle = self.runtime.handle().spawn_blocking(move || {
+            let (work, _slot) = runner.start()?;
+            Some(crate::panics::recovering(work))
+        });
+        Ok(PoolJob {
+            handle,
+            control: cell,
+        })
     }
 
     /// Runs `work` and waits for its output from synchronous code, for at
@@ -236,8 +365,8 @@ impl ImagePool {
         match receiver.recv_timeout(timeout) {
             Ok(output) => Ok(output),
             Err(RecvTimeoutError::Timeout) => {
-                job.abort();
-                Err(ImageDecodeError::TimedOut)
+                let started = job.cancel();
+                Err(ImageDecodeError::TimedOut { started })
             }
             Err(RecvTimeoutError::Disconnected) => Err(ImageDecodeError::Failed),
         }
@@ -369,7 +498,17 @@ mod tests {
 
     /// Awaits `job` from the default runtime, a runtime other than the
     /// pool's own, within a bound.
-    fn finished<R>(job: JoinHandle<R>) -> R {
+    fn finished<R>(job: PoolJob<R>) -> R {
+        block_on(async {
+            tokio::time::timeout(GATE_LIMIT, job)
+                .await
+                .expect("the job ends")
+                .expect("the job does not panic")
+        })
+    }
+
+    /// Awaits a core-pool job from the default runtime within a bound.
+    fn core_finished<R>(job: JoinHandle<R>) -> R {
         block_on(async {
             tokio::time::timeout(GATE_LIMIT, job)
                 .await
@@ -449,7 +588,7 @@ mod tests {
                 .expect("the pool has room")
                 .await
         });
-        assert!(outcome.expect_err("the job panicked").is_panic());
+        assert_eq!(outcome, Err(JobEnd::Panicked));
         assert_eq!(finished(pool.spawn(|| 5).expect("room")), 5);
         assert_eq!(pool.pending(), 0);
     }
@@ -463,7 +602,31 @@ mod tests {
             pool.spawn(held(first_at)).expect("room"),
             pool.spawn(held(second_at)).expect("room"),
         ];
-        assert_eq!(finished(spawn_blocking(|| 9)), 9);
+        assert_eq!(core_finished(spawn_blocking(|| 9)), 9);
+        drop((first, second));
+        for job in jobs {
+            finished(job);
+        }
+    }
+
+    #[test]
+    fn abandoned_queued_jobs_give_their_slots_back() {
+        let pool = ImagePool::new(2);
+        let (first, first_at) = channel();
+        let (second, second_at) = channel();
+        let jobs = [
+            pool.spawn(held(first_at)).expect("room"),
+            pool.spawn(held(second_at)).expect("room"),
+        ];
+
+        for round in 0..2 * MAX_PENDING {
+            let queued = pool
+                .spawn(|| ())
+                .unwrap_or_else(|_| panic!("round {round}: the pool refused a job"));
+            assert!(!queued.cancel(), "the job had not started");
+        }
+        assert_eq!(pool.pending(), 2, "only the two held jobs keep a place");
+
         drop((first, second));
         for job in jobs {
             finished(job);
@@ -499,7 +662,7 @@ mod tests {
             move || flag.store(true, std::sync::atomic::Ordering::SeqCst),
             Duration::from_millis(100),
         );
-        assert_eq!(outcome, Err(ImageDecodeError::TimedOut));
+        assert_eq!(outcome, Err(ImageDecodeError::TimedOut { started: false }));
 
         drop((first, second));
         for job in jobs {
@@ -509,6 +672,51 @@ mod tests {
         // had its turn.
         finished(pool.spawn(|| ()).expect("room"));
         assert!(!ran.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    #[test]
+    fn a_blocking_run_whose_job_started_reports_it_as_started_when_it_times_out() {
+        let pool = ImagePool::new(2);
+        let (gate, at) = channel::<()>();
+        let (entered, entered_at) = channel();
+        let outcome = pool.run_blocking(
+            move || {
+                crate::best_effort::discard(entered.send(()), "the test may be over");
+                crate::best_effort::discard(at.recv_timeout(GATE_LIMIT), "an opened gate");
+            },
+            Duration::from_millis(100),
+        );
+        assert_eq!(outcome, Err(ImageDecodeError::TimedOut { started: true }));
+        assert!(entered_at.try_recv().is_ok(), "the job ran");
+        drop(gate);
+    }
+
+    #[test]
+    fn a_cancelled_queued_job_drops_what_it_captured_at_once() {
+        let pool = ImagePool::new(2);
+        let (first, first_at) = channel();
+        let (second, second_at) = channel();
+        let jobs = [
+            pool.spawn(held(first_at)).expect("room"),
+            pool.spawn(held(second_at)).expect("room"),
+        ];
+        let probe = Arc::new(());
+        let capture = Arc::clone(&probe);
+        let queued = pool
+            .spawn(move || {
+                let _capture = capture;
+            })
+            .expect("room");
+        assert_eq!(Arc::strong_count(&probe), 2);
+
+        let started = queued.cancel();
+
+        assert!(!started);
+        assert_eq!(Arc::strong_count(&probe), 1, "the bytes are still held");
+        drop((first, second));
+        for job in jobs {
+            finished(job);
+        }
     }
 
     #[test]

@@ -235,7 +235,7 @@ mod tests {
 
     /// Holds the threads of `pool` and the room it has left, so that no
     /// further job gets a thread.
-    fn fill(pool: PrivatePool, gate: &Arc<Gate>) -> Vec<tokio::task::JoinHandle<()>> {
+    fn fill(pool: PrivatePool, gate: &Arc<Gate>) -> Vec<torchsnap_core::runtime::PoolJob<()>> {
         (0..torchsnap_core::runtime::MAX_PENDING)
             .map(|_| {
                 let gate = gate.clone();
