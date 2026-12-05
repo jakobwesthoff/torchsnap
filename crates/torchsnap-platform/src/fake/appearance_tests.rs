@@ -27,11 +27,6 @@ fn a_change_reaches_the_registered_watcher() {
     fake.watch_reduce_motion(watcher);
     fake.set_reduce_motion(true);
     assert_eq!(calls.load(Ordering::SeqCst), 1);
-    assert_eq!(
-        fake.calls(),
-        ["SystemAppearance::watch_reduce_motion"],
-        "the registration is recorded"
-    );
 }
 
 #[test]
@@ -44,13 +39,4 @@ fn watching_again_replaces_the_watcher() {
     fake.set_reduce_motion(true);
     assert_eq!(first.load(Ordering::SeqCst), 0);
     assert_eq!(second.load(Ordering::SeqCst), 1);
-}
-
-#[test]
-fn a_change_without_a_watcher_only_stores_the_value() {
-    let fake = Fake::new();
-    fake.set_reduce_motion(true);
-    assert!(fake.reduce_motion());
-    fake.set_reduce_motion(false);
-    assert!(!fake.reduce_motion());
 }

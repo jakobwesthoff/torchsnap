@@ -13,7 +13,3 @@ impl Resources for Fake {
         self.state().resource_dir.clone()
     }
 }
-
-#[cfg(test)]
-#[path = "resources_tests.rs"]
-mod tests;

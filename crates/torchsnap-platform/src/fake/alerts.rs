@@ -13,7 +13,3 @@ impl Alerts for Fake {
         Ok(())
     }
 }
-
-#[cfg(test)]
-#[path = "alerts_tests.rs"]
-mod tests;

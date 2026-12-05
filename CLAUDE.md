@@ -16,6 +16,10 @@
 - Every piece of code you touch gets thorough test coverage, edited code
   as much as new code. Cover the behavior of each changed path,
   including its error and edge cases, not just the happy path.
+  A test double (a fake of the operating system, a mock of a port) gets
+  tests only for the rules it takes over from the real code, such as a
+  hotkey pause or a mount match. It gets none for recording a call or
+  returning what a test chose, as the tests that use it cover that.
 - Work test-first. For a bug, write a regression test that reproduces
   it, run it and see it fail, then fix the code until it passes.
 - Keep every quality gate green at all times: `just fmt-check`,

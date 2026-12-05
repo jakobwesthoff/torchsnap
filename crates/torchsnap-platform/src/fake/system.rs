@@ -15,7 +15,3 @@ impl SystemInfo for Fake {
         Ok(self.state().os_version)
     }
 }
-
-#[cfg(test)]
-#[path = "system_tests.rs"]
-mod tests;

@@ -500,6 +500,15 @@ services answer (`FakeState` has a field per service) and `Fake::calls()`
 lists what the code did, one `Trait::method args` string per call.
 `Fake::fail("Trait::method")` makes that operation fail.
 
+A fake gets tests only for the rules it copies from the real service: the
+hotkey pause, replace and resume semantics, the whole-path-component match
+of a mount point, a tray item's relabel and hide. That it records a call,
+returns the error or answer a test chose or refuses as `Unsupported` is not
+tested in the fake's own module. The tests of the code that uses the fake
+read the same records and fail with a name that says what broke. The same
+holds for the other test doubles (`torchsnap-app/src/test_support/`,
+`torchsnap-control/src/host_testing_tests.rs`).
+
 The app calls the operating system only through these traits. A direct
 `objc2` dependency of `torchsnap-app` or `torchsnap-ui` fails the
 architecture test.
