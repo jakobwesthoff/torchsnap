@@ -186,8 +186,12 @@ back, and sends `SearchMessage::Inline` when the winner changes; a
 refused view becomes a `SearchMessage::Note` (at most once every two
 seconds per gadget, `gadget_notes.rs`). Each winner gets a new serial,
 and the entry store keeps its actions under `(owner, key, serial)`
-(`insert_inline`). When the search ends and no inline message went out,
-`finish_inline` sends `Inline(None)`. Messages go out under the inline
+(`insert_inline`). Once every gadget of the fan-out that may offer an
+inline view (`Gadget::may_offer_inline`, for a WASM gadget its
+`inline-view` permission) has answered and no inline message went out,
+`finish_inline` sends `Inline(None)`; with no such gadget, right after the
+catalog batch, and on the prefix path after its one gadget. Messages go
+out under the inline
 lock, so the winners of a refresh and of the fan-out reach the launcher
 in the order the host picked them.
 

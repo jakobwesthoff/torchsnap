@@ -2069,6 +2069,10 @@ impl GadgetHost {
         let mut join_set = JoinSet::new();
         // Each gadget is held out of refreshing until its batch is sent.
         let mut keystrokes = HashMap::new();
+        // Only these gadgets can offer an inline view, so the launcher
+        // hears that none comes once they answered, not once the slowest
+        // gadget did.
+        let mut inline_pending = 0usize;
 
         for slot in &self.slots {
             if !slot.is_active() {
@@ -2079,17 +2083,25 @@ impl GadgetHost {
             keystrokes.insert(source.clone(), self.refresh.keystroke(&source));
             let gadget = Arc::clone(&slot.gadget);
             let query = query_owned.clone();
+            let may_offer = gadget.may_offer_inline();
+            inline_pending += usize::from(may_offer);
 
-            join_set.spawn_blocking(move || (source, gadget.search(&query, None)));
+            join_set.spawn_blocking(move || (source, may_offer, gadget.search(&query, None)));
+        }
+        if inline_pending == 0 {
+            self.finish_inline(generation, on_results);
         }
 
         // Drain the JoinSet — each completed task yields one
         // gadget's results, preserving incremental delivery.
         while let Some(result) = join_set.join_next().await {
-            let (source, response) = result.expect("query search task not panicked");
+            let (source, may_offer, response) = result.expect("query search task not panicked");
 
             let Some(mut response) = response else {
                 keystrokes.remove(&source);
+                if may_offer {
+                    self.inline_answered(&mut inline_pending, generation, on_results);
+                }
                 continue;
             };
             let inline = take_inline(&mut response);
@@ -2118,6 +2130,9 @@ impl GadgetHost {
             // The receiver may be gone; the other gadgets' answers are
             // drained all the same.
             self.update_inline(generation, &source, inline, false, on_results);
+            if may_offer {
+                self.inline_answered(&mut inline_pending, generation, on_results);
+            }
             self.refresh.record(generation, &source, query, None);
             keystrokes.remove(&source);
         }
@@ -2127,6 +2142,21 @@ impl GadgetHost {
             on_results.send(SearchMessage::Done),
             "the receiver may be gone",
         );
+    }
+
+    /// One more gadget of the fan-out that may offer an inline view
+    /// answered. After the last of them, the launcher gets the definitive
+    /// word on the inline view, if no other message gave it yet.
+    fn inline_answered(
+        &self,
+        pending: &mut usize,
+        generation: SearchGeneration,
+        sink: &dyn ResultSink,
+    ) {
+        *pending -= 1;
+        if *pending == 0 {
+            self.finish_inline(generation, sink);
+        }
     }
 
     /// Insert all entries from a `SourcedEntry` slice into the
@@ -2968,6 +2998,7 @@ pub(super) mod tests {
         searches: std::sync::atomic::AtomicUsize,
         catalog_entries: Vec<CatalogEntry>,
         search_response: Option<GadgetResponse>,
+        may_offer_inline: bool,
         execute_response: NativeOutcome,
         settings_page: Option<crate::settings::page::SettingsPage>,
     }
@@ -2982,6 +3013,7 @@ pub(super) mod tests {
                 searches: std::sync::atomic::AtomicUsize::new(0),
                 catalog_entries: vec![],
                 search_response: None,
+                may_offer_inline: false,
                 execute_response: NativeOutcome::none(),
                 settings_page: None,
             }
@@ -3023,6 +3055,13 @@ pub(super) mod tests {
             self
         }
 
+        /// The gadget may offer an inline view, as one with the
+        /// `inline-view` permission.
+        pub(super) fn with_inline_permission(mut self) -> Self {
+            self.may_offer_inline = true;
+            self
+        }
+
         pub(super) fn with_execute_response(mut self, response: NativeOutcome) -> Self {
             self.execute_response = response;
             self
@@ -3032,6 +3071,10 @@ pub(super) mod tests {
     impl Gadget for MockGadget {
         fn id(&self) -> &str {
             &self.id
+        }
+
+        fn may_offer_inline(&self) -> bool {
+            self.may_offer_inline
         }
 
         fn search_prefixes(&self) -> Arc<[String]> {
@@ -7535,6 +7578,10 @@ mod host_services_tests {
         fn set_crash_hook(&self, hook: crate::gadgets::CrashHook) {
             *self.hook.lock().expect("not poisoned") = Some(hook);
         }
+
+        fn may_offer_inline(&self) -> bool {
+            true
+        }
     }
 
     impl ErasedSearch for ScriptedGadget {
@@ -7637,6 +7684,72 @@ mod host_services_tests {
         );
         assert!(!inlines.contains(&"inline none".to_owned()), "{lines:?}");
         assert_eq!(lines.last().map(String::as_str), Some("done"));
+    }
+
+    // ---- when the definitive "no inline" goes out ------------
+
+    /// The lines of a fan-out search over `quick` and a [`RefreshGadget`]
+    /// that holds its answer, read once `inline none` arrived (or the
+    /// wait for it ran out) and before the held gadget answers.
+    fn lines_while_a_slow_gadget_answers(quick: MockGadget) -> Vec<String> {
+        let mut fixture = fixture();
+        fixture.add_gadget(Arc::new(quick));
+        let (slow, _sink_slot) = RefreshGadget::new();
+        fixture.add_gadget(Arc::clone(&slow) as Arc<dyn Gadget>);
+        let context = fixture.context();
+        fixture.host.initialize_and_start(context);
+        let host = Arc::new(fixture.host);
+        host.refresh.bind(Arc::downgrade(&host));
+        for slot in &host.slots {
+            slot.running.store(true, Ordering::SeqCst);
+        }
+        let (entered, release) = slow.hold_next_search();
+        let (sink, received, arrived) = collecting_sink();
+        let searching = Arc::clone(&host);
+        let search = std::thread::spawn(move || {
+            crate::runtime::block_on(searching.search("q", sink));
+        });
+        entered
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the search reaches the slow gadget");
+
+        // Well inside the 10 s the held gadget waits for its release, so
+        // a search that sends nothing yet fails on the lines, not on the
+        // gadget giving up.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while !messages_of(&received).contains(&"inline none".to_owned()) {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            if arrived.recv_timeout(left).is_err() {
+                break;
+            }
+        }
+        let lines = messages_of(&received);
+        release.send(()).expect("the slow gadget waits");
+        search.join().expect("the search does not panic");
+        lines
+    }
+
+    #[test]
+    fn an_inline_gadget_answering_nothing_sends_the_none_before_a_slow_gadget_answers() {
+        let lines =
+            lines_while_a_slow_gadget_answers(MockGadget::new("calc").with_inline_permission());
+        assert_eq!(only(&lines, "inline"), ["inline none"], "{lines:?}");
+    }
+
+    #[test]
+    fn an_inline_gadget_answering_without_a_view_sends_the_none_before_a_slow_gadget_answers() {
+        let lines = lines_while_a_slow_gadget_answers(
+            MockGadget::new("calc")
+                .with_inline_permission()
+                .with_search_response(taking_back()),
+        );
+        assert_eq!(only(&lines, "inline"), ["inline none"], "{lines:?}");
+    }
+
+    #[test]
+    fn without_an_inline_gadget_the_none_follows_the_catalog_batch() {
+        let lines = lines_while_a_slow_gadget_answers(MockGadget::new("plain"));
+        assert_eq!(lines, ["results ", "inline none"]);
     }
 
     #[test]

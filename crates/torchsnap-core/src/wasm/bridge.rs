@@ -979,6 +979,15 @@ fn fire_task(slot: &InstanceSlot, task_id: &str) -> ControlFlow<()> {
 }
 
 impl WasmGadgetBridge {
+    /// Whether the manifest grants the `inline-view` permission. Without
+    /// it, an inline view in the gadget's answer is dropped.
+    fn inline_permitted(&self) -> bool {
+        self.manifest
+            .permissions
+            .as_ref()
+            .is_some_and(|permissions| permissions.inline_view)
+    }
+
     /// Whether the lane's running call has run for longer than `limit`.
     fn lane_busy_longer_than(&self, limit: std::time::Duration) -> bool {
         self.slot
@@ -1609,6 +1618,10 @@ impl Gadget for WasmGadgetBridge {
         Arc::clone(&self.slot.views.read().expect("views not poisoned"))
     }
 
+    fn may_offer_inline(&self) -> bool {
+        self.inline_permitted()
+    }
+
     fn view_sessions(&self) -> Option<Arc<dyn ViewSessions>> {
         self.slot.lane().map(|lane| lane as Arc<dyn ViewSessions>)
     }
@@ -1683,15 +1696,10 @@ impl ErasedSearch for WasmGadgetBridge {
                 if wake && let Some(lane) = self.slot.lane() {
                     lane.request_wake();
                 }
-                let inline_permitted = self
-                    .manifest
-                    .permissions
-                    .as_ref()
-                    .is_some_and(|permissions| permissions.inline_view);
                 let converted = super::ui_tree::convert_answer(
                     answer,
                     &self.gadget_id,
-                    inline_permitted,
+                    self.inline_permitted(),
                     self.app_icon_resolver
                         .as_ref()
                         .map(|r| r as &dyn super::bindings::ResolveAppIcon),
@@ -3592,6 +3600,17 @@ mod tests {
             Gadget::handle_shortcut(&bridge, "id").expect("the press is taken"),
             NativeOutcome::none()
         );
+    }
+
+    #[test]
+    fn may_offer_inline_follows_the_inline_view_permission() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let permitted =
+            bridge_with_manifest_extra("[permissions]\ninline-view = true\n", tmp.path());
+        let plain = test_bridge("minimal-gadget", tmp.path()).expect("bridge");
+
+        assert!(Gadget::may_offer_inline(&permitted));
+        assert!(!Gadget::may_offer_inline(&plain));
     }
 
     /// A search that a newer one overtook while it waited for the store was

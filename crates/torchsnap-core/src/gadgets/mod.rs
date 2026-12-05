@@ -215,6 +215,14 @@ pub trait Gadget: ErasedSearch {
     /// nothing.
     fn abort_start(&self) {}
 
+    /// Whether the gadget may answer a search with an inline view. The
+    /// host waits for these gadgets alone before it tells the launcher
+    /// that no view comes, so a gadget that answers with one returns
+    /// `true`. The default is `false`.
+    fn may_offer_inline(&self) -> bool {
+        false
+    }
+
     /// Whether `disable()` does anything. The host waits for a gadget's
     /// `enable()` still in flight at quit so that `disable()` runs after
     /// it, and skips that wait for a gadget with nothing to disable.

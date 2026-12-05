@@ -1599,6 +1599,10 @@ mod tests {
         fn id(&self) -> &str {
             "inline-gadget"
         }
+
+        fn may_offer_inline(&self) -> bool {
+            true
+        }
     }
 
     /// A launcher whose last search showed `InlineGadget`'s view, the
