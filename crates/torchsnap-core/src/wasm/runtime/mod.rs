@@ -928,6 +928,58 @@ icon = "heroicons:beaker"
         }
     }
 
+    /// An archive whose entry `damaged.txt` has a broken local header, so
+    /// the central directory still lists it but opening it fails.
+    fn state_with_damaged_archive() -> (tempfile::TempDir, GadgetState) {
+        use super::super::source::ArchiveSource;
+
+        let manifest = r#"
+[gadget]
+id = "assets-unit-gadget"
+name = "Assets Unit Gadget"
+description = "fixture for runtime unit tests"
+version = "0.0.0"
+wasm = "gadget.wasm"
+icon = "heroicons:beaker"
+"#;
+        let (dir, path) = crate::wasm::manifest::test_helpers::write_archive(
+            manifest,
+            &[("gadget.wasm", b"wasm"), ("damaged.txt", b"hello")],
+        );
+        let mut bytes = std::fs::read(&path).expect("read the archive back");
+        // A local header is 30 bytes of fixed fields, then the name.
+        let name_at = bytes
+            .windows(b"damaged.txt".len())
+            .position(|window| window == b"damaged.txt")
+            .expect("the entry name is in the local header");
+        bytes[name_at - 30..name_at - 26].copy_from_slice(b"XXXX");
+        std::fs::write(&path, bytes).expect("write the damaged archive");
+
+        let source: Arc<dyn super::super::source::GadgetSource + Send + Sync> =
+            Arc::new(ArchiveSource::open(&path).expect("the manifest is intact"));
+        (dir, state_with_source(source))
+    }
+
+    #[test]
+    fn a_damaged_archive_reaches_the_guest_with_the_lookup_sentence() {
+        use bindings::torchsnap::gadget::assets::{AssetsError, Host};
+
+        let (_dir, mut state) = state_with_damaged_archive();
+
+        let exists = state.exists("damaged.txt".to_string());
+        let read = state.read("damaged.txt".to_string());
+
+        for outcome in [exists.map(|_| ()), read.map(|_| ())] {
+            match outcome {
+                Err(AssetsError::IoError(message)) => assert!(
+                    message.starts_with("archive lookup for `damaged.txt` failed: "),
+                    "{message}"
+                ),
+                other => panic!("expected an io-error, got {other:?}"),
+            }
+        }
+    }
+
     #[test]
     fn assets_read_returns_bytes_for_existing_file() {
         use bindings::torchsnap::gadget::assets::Host;

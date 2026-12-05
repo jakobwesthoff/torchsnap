@@ -467,8 +467,10 @@ impl GadgetSource for ArchiveSource {
         match archive.by_name(&normalized_str) {
             Ok(_) => Ok(true),
             Err(zip::result::ZipError::FileNotFound) => Ok(false),
+            // A gadget reads this context as the start of its io-error, so
+            // it keeps the sentence the gadget has always received.
             Err(e) => {
-                Err(anyhow::Error::new(e).context(format!("look up `{path}` in the archive")))
+                Err(anyhow::Error::new(e).context(format!("archive lookup for `{path}` failed")))
             }
         }
     }
