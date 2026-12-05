@@ -14,7 +14,7 @@
 //! launcher stores the text as its query first, so the field's change
 //! handler sees nothing new.
 
-use gpui::{Context, Window};
+use gpui::{Context, Focusable as _, Window};
 use torchsnap_core::commands::types::ViewRequest;
 use torchsnap_core::gadgets::UserStamp;
 
@@ -141,25 +141,27 @@ impl Launcher {
         }
     }
 
-    /// What Escape does now.
-    pub(super) fn escape_outcome(&self) -> EscapeOutcome {
+    /// What Escape does now, with focus on a control of the card other
+    /// than the field when `in_content`.
+    pub(super) fn escape_outcome(&self, in_content: bool) -> EscapeOutcome {
         let (query, activation) = self.escape_inputs();
         escape::escape_outcome(&EscapeState {
             overlay_open: self.overlay_open(),
-            focus_in_surface: false,
+            focus_in_surface: in_content,
             query_after_prefix: &query,
             activation: &activation,
         })
     }
 
     /// The footer's words for Escape.
-    pub(super) fn escape_hint(&self) -> &'static str {
-        escape::hint(self.escape_outcome())
+    pub(super) fn escape_hint(&self, in_content: bool) -> &'static str {
+        escape::hint(self.escape_outcome(in_content))
     }
 
     /// Escape.
     pub(super) fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match self.escape_outcome() {
+        let in_content = self.content_focused(window, cx);
+        match self.escape_outcome(in_content) {
             EscapeOutcome::ClearQuery => {
                 // The prefix stays; the change routes as typing would.
                 let keep = match self.escape_inputs().1 {
@@ -176,8 +178,10 @@ impl Launcher {
             EscapeOutcome::Dismiss => cx.defer(session::dismiss),
             EscapeOutcome::Back => self.go_back(window, cx),
             EscapeOutcome::CloseOverlay => self.cancel_confirmation(cx),
-            // Focus never leaves the field yet (D14).
-            EscapeOutcome::FocusQuery => {}
+            EscapeOutcome::FocusQuery => {
+                window.focus(&self.input.focus_handle(cx), cx);
+                cx.notify();
+            }
         }
     }
 

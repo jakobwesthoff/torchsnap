@@ -16,9 +16,10 @@ use torchsnap_ui::layout::SearchRow;
 const HINT_CENTER_FROM_RIGHT: f32 = 15.2 + SearchRow::PADDING_RIGHT;
 
 /// The slot of the Escape hint. The caps are drawn text no reader sees, so
-/// the group says what the key does, as the footer's hints do.
-fn escape_hint() -> Stateful<Div> {
-    Accessible::labelled(Role::Group, "Escape, Close").apply(div().id("search-row-escape"))
+/// the group says what the key does, `does`, as the footer's hints do.
+fn escape_hint(does: &str) -> Stateful<Div> {
+    Accessible::labelled(Role::Group, format!("Escape, {does}"))
+        .apply(div().id("search-row-escape"))
 }
 
 /// How far the Escape hint moves left so that its centre sits under a
@@ -28,10 +29,14 @@ fn hint_margin(anchor_from_right: Option<f32>) -> f32 {
     anchor_from_right.map_or(0.0, |anchor| (anchor - HINT_CENTER_FROM_RIGHT).max(0.0))
 }
 
-/// The launcher's search row around `input`.
-pub fn search_row(input: impl IntoElement, anchor_from_right: Option<f32>) -> SearchRow {
+/// The launcher's search row around `input`, with what Escape `does` now.
+pub fn search_row(
+    input: impl IntoElement,
+    anchor_from_right: Option<f32>,
+    does: &str,
+) -> SearchRow {
     SearchRow::new(input)
-        .trailing(escape_hint().child(ShortcutKeys::new(Combo::key("Escape").caps())))
+        .trailing(escape_hint(does).child(ShortcutKeys::new(Combo::key("Escape").caps())))
         .trailing_margin_right(hint_margin(anchor_from_right))
 }
 
@@ -43,11 +48,19 @@ mod tests {
 
     #[test]
     fn the_escape_hint_is_a_group_that_says_what_the_key_does() {
-        let hint = escape_hint();
+        let hint = escape_hint("Close");
         assert_eq!(Element::a11y_role(&hint), Some(Role::Group));
         let mut node = Node::new(Role::Group);
         Element::write_a11y_info(&hint, &mut node);
         assert_eq!(node.label(), Some("Escape, Close"));
+    }
+
+    #[test]
+    fn the_escape_hint_says_what_escape_does_now() {
+        let hint = escape_hint("Back to search");
+        let mut node = Node::new(Role::Group);
+        Element::write_a11y_info(&hint, &mut node);
+        assert_eq!(node.label(), Some("Escape, Back to search"));
     }
 
     #[test]

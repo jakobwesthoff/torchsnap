@@ -450,6 +450,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and Right move from cell to cell while the grid has more than one
   column; with one column they move the cursor in the search field. A
   screen reader says a cell's title with its row and column.
+- Tab and Shift+Tab move between the launcher's search field and the
+  buttons of a notice or of a confirmation, and back to the field. While
+  such a button has focus, Return presses it and the arrows leave the
+  selection alone; Escape takes focus back to the search field first, and
+  the Escape hints say "Back to search" until it has.
 - A gadget view that is taller than the launcher shows a scrollbar beside
   it, which can be dragged or clicked. One step of the mouse wheel scrolls
   the view by one row of its list, or one row of cells of its grid.

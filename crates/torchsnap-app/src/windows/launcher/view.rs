@@ -1672,6 +1672,9 @@ impl Launcher {
                 label,
                 title,
             });
+            // Return and Escape answer the confirmation from the field,
+            // also when a control of the content ran the slot.
+            self.refocus_field = true;
             cx.notify();
             return;
         }

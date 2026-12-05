@@ -17,7 +17,7 @@ use crate::ports::launcher::ActionSlot;
 use crate::shared::launcher_parts::slots::{self, ALL_SLOTS};
 use crate::views::activation::UserActivation;
 
-actions!(launcher, [Cancel, TrapTab]);
+actions!(launcher, [Cancel]);
 
 /// How far a selection move goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,6 +65,10 @@ pub struct RunSlot(pub ActionSlot);
 
 pub(super) const LAUNCHER_CONTEXT: &str = "Launcher";
 
+/// The launcher's context key while focus is on a control of the card
+/// other than the field. The arrows and Return then reach that control.
+pub(crate) const CONTENT_FOCUS: &str = "content_focus";
+
 /// The launcher's context key while the shown view's grid has more than one
 /// column. Left and Right then move through its cells; the search field
 /// leaves them alone, its bindings require the key's absence.
@@ -76,7 +80,7 @@ pub(crate) const GRID_COLUMNS: &str = torchsnap_ui::text::text_field::GRID_COLUM
 /// its key to the input.
 fn slot_binding_context(slot: ActionSlot) -> String {
     match slot {
-        ActionSlot::Primary => LAUNCHER_CONTEXT.to_owned(),
+        ActionSlot::Primary => format!("{LAUNCHER_CONTEXT} && !{CONTENT_FOCUS}"),
         _ => format!("{LAUNCHER_CONTEXT} && {}", slots::slot_context_key(slot)),
     }
 }
@@ -85,18 +89,19 @@ fn slot_binding_context(slot: ActionSlot) -> String {
 /// text field's, from the keymap's component entry.
 pub fn bindings() -> Vec<KeyBinding> {
     let ctx = Some(LAUNCHER_CONTEXT);
+    let selection = format!("{LAUNCHER_CONTEXT} && !{CONTENT_FOCUS}");
     let mut bindings: Vec<KeyBinding> = Step::BINDINGS
-        .map(|(keystroke, step)| KeyBinding::new(keystroke, MoveSelection(step), ctx))
+        .map(|(keystroke, step)| KeyBinding::new(keystroke, MoveSelection(step), Some(&selection)))
         .into();
-    let grid = format!("{LAUNCHER_CONTEXT} && {GRID_COLUMNS}");
+    let grid = format!("{LAUNCHER_CONTEXT} && {GRID_COLUMNS} && !{CONTENT_FOCUS}");
     bindings.extend([
         KeyBinding::new("left", MoveSelection(Step::Left), Some(&grid)),
         KeyBinding::new("right", MoveSelection(Step::Right), Some(&grid)),
         KeyBinding::new("escape", Cancel, ctx),
-        // Focus trap: Tab does nothing, so focus never leaves the input.
-        KeyBinding::new("tab", TrapTab, ctx),
-        KeyBinding::new("shift-tab", TrapTab, ctx),
     ]);
+    // Tab and Shift+Tab walk the card's controls; its focus trap keeps
+    // them inside.
+    bindings.extend(torchsnap_ui::actions::focus_bindings(LAUNCHER_CONTEXT));
     bindings.extend(ALL_SLOTS.map(|slot| {
         KeyBinding::new(
             &slots::slot_key(slot)
@@ -116,7 +121,6 @@ impl Launcher {
         element
             .on_action(cx.listener(Self::move_selection_action))
             .on_action(cx.listener(Self::cancel))
-            .on_action(cx.listener(Self::trap_tab))
             .on_action(cx.listener(Self::run_slot_action))
     }
 
@@ -170,8 +174,6 @@ impl Launcher {
         self.escape(window, cx);
     }
 
-    fn trap_tab(&mut self, _: &TrapTab, _: &mut Window, _: &mut Context<Self>) {}
-
     fn run_slot_action(&mut self, action: &RunSlot, window: &mut Window, cx: &mut Context<Self>) {
         if self.view.is_some() {
             // The key press is the user's input that runs the view's action.
@@ -213,7 +215,7 @@ mod tests {
         assert_eq!(
             contexts,
             [
-                "Launcher",
+                "Launcher && !content_focus",
                 "Launcher && slot_secondary",
                 "Launcher && slot_copy",
                 "Launcher && slot_reveal",

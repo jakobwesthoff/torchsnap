@@ -1001,7 +1001,7 @@ fn field(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> String {
 }
 
 fn outcome(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> EscapeOutcome {
-    launcher.read_with(cx, |launcher, _| launcher.escape_outcome())
+    launcher.read_with(cx, |launcher, _| launcher.escape_outcome(false))
 }
 
 fn escape(cx: &mut VisualTestContext) {
@@ -3791,7 +3791,7 @@ fn a_page_key_in_a_grid_keeps_the_column(cx: &mut TestAppContext) {
 fn a_grid_of_columns_takes_left_and_right_from_the_field(cx: &mut TestAppContext) {
     let port = calc();
     let (launcher, cx) = on_grid(&port, 30, false, cx);
-    let context = launcher.read_with(cx, |launcher, _| launcher.key_context());
+    let context = launcher.update_in(cx, |launcher, window, cx| launcher.key_context(window, cx));
     assert!(context.contains(GRID_COLUMNS));
 }
 
@@ -3799,7 +3799,7 @@ fn a_grid_of_columns_takes_left_and_right_from_the_field(cx: &mut TestAppContext
 fn a_list_leaves_left_and_right_to_the_field(cx: &mut TestAppContext) {
     let port = calc();
     let (launcher, cx) = on_letters(&port, None, cx);
-    let context = launcher.read_with(cx, |launcher, _| launcher.key_context());
+    let context = launcher.update_in(cx, |launcher, window, cx| launcher.key_context(window, cx));
     assert!(!context.contains(GRID_COLUMNS), "a list has one column");
 
     cx.simulate_keystrokes("right");
@@ -4073,4 +4073,223 @@ fn a_grid_and_a_list_give_the_card_the_same_height(cx: &mut TestAppContext) {
         cx.debug_bounds("view-grid-caption").is_none(),
         "a list has no caption"
     );
+}
+
+// =========================================================
+// Focus and the keys that follow it (part C)
+// =========================================================
+
+use gpui::Focusable as _;
+
+fn field_focused(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> bool {
+    launcher.update_in(cx, |launcher, window, cx| {
+        launcher.input.focus_handle(cx).is_focused(window)
+    })
+}
+
+fn field_text(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> String {
+    launcher.read_with(cx, |launcher, cx| {
+        launcher.input.read(cx).text().to_string()
+    })
+}
+
+fn in_content(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> bool {
+    launcher.update_in(cx, |launcher, window, cx| {
+        launcher.content_focused(window, cx)
+    })
+}
+
+/// The calculator's view under a notice with Open and Dismiss buttons.
+fn calc_with_notice<'a>(
+    port: &Arc<ViewPort>,
+    cx: &'a mut TestAppContext,
+) -> (Entity<Launcher>, &'a mut VisualTestContext) {
+    let (launcher, cx) = on_fruit(port, false, cx);
+    launcher.update(cx, |launcher, cx| {
+        launcher.notice = Some("Clipboard could not start".to_owned());
+        cx.notify();
+    });
+    cx.run_until_parked();
+    (launcher, cx)
+}
+
+#[gpui::test]
+fn tab_walks_the_notices_buttons_and_comes_back_to_the_field(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = calc_with_notice(&port, cx);
+    assert!(field_focused(&launcher, cx));
+
+    cx.simulate_keystrokes("tab");
+    assert!(in_content(&launcher, cx), "Tab reached a notice button");
+    cx.simulate_keystrokes("tab tab");
+    assert!(
+        field_focused(&launcher, cx),
+        "the walk came back to the field"
+    );
+
+    cx.simulate_keystrokes("shift-tab");
+    assert!(
+        in_content(&launcher, cx),
+        "Shift+Tab reached the last button"
+    );
+}
+
+#[gpui::test]
+fn tab_with_no_other_control_stays_on_the_field(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_fruit(&port, false, cx);
+    cx.simulate_keystrokes("tab");
+    assert!(field_focused(&launcher, cx));
+    cx.simulate_keystrokes("shift-tab");
+    assert!(field_focused(&launcher, cx));
+}
+
+#[gpui::test]
+fn return_on_a_focused_notice_button_runs_nothing_of_the_view(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = calc_with_notice(&port, cx);
+    port.calls();
+    cx.simulate_keystrokes("tab tab");
+    assert!(in_content(&launcher, cx));
+
+    cx.simulate_keystrokes("enter");
+
+    assert!(
+        !port
+            .calls()
+            .iter()
+            .any(|call| matches!(call, ViewCall::Activate { .. })),
+        "the selected stop ran"
+    );
+}
+
+#[gpui::test]
+fn the_arrows_leave_the_selection_alone_while_a_notice_button_has_focus(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = calc_with_notice(&port, cx);
+    let before = selected(&launcher, cx);
+    cx.simulate_keystrokes("tab");
+
+    cx.simulate_keystrokes("down down pagedown up");
+
+    assert_eq!(selected(&launcher, cx), before);
+}
+
+#[gpui::test]
+fn escape_from_a_control_of_the_card_only_takes_focus_back_to_the_field(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = calc_with_notice(&port, cx);
+    type_query(&launcher, "=12", cx);
+    cx.simulate_keystrokes("tab");
+    assert!(in_content(&launcher, cx));
+
+    cx.simulate_keystrokes("escape");
+
+    assert!(field_focused(&launcher, cx));
+    assert_eq!(field_text(&launcher, cx), "=12", "the query stayed");
+    assert!(launcher.read_with(cx, |launcher, _| launcher.view.is_some()));
+}
+
+#[gpui::test]
+fn the_escape_labels_say_back_to_search_while_a_control_of_the_card_has_focus(
+    cx: &mut TestAppContext,
+) {
+    let port = calc();
+    let (launcher, cx) = calc_with_notice(&port, cx);
+    type_query(&launcher, "=12", cx);
+    let escape_hint = |launcher: &Entity<Launcher>, cx: &mut VisualTestContext| {
+        launcher.update_in(cx, |launcher, window, cx| {
+            let in_content = launcher.content_focused(window, cx);
+            launcher.escape_hint(in_content)
+        })
+    };
+    assert_eq!(escape_hint(&launcher, cx), "Clear");
+
+    cx.simulate_keystrokes("tab");
+    assert_eq!(escape_hint(&launcher, cx), "Back to search");
+
+    cx.simulate_keystrokes("escape");
+    assert_eq!(escape_hint(&launcher, cx), "Clear");
+}
+
+#[gpui::test]
+fn a_focused_button_that_leaves_the_card_hands_focus_to_the_field(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = calc_with_notice(&port, cx);
+    cx.simulate_keystrokes("tab");
+    assert!(in_content(&launcher, cx));
+
+    launcher.update(cx, |launcher, cx| {
+        launcher.notice = None;
+        cx.notify();
+    });
+    cx.run_until_parked();
+
+    assert!(field_focused(&launcher, cx));
+    let before = selected(&launcher, cx);
+    cx.simulate_keystrokes("down");
+    assert_ne!(selected(&launcher, cx), before, "the arrows work again");
+}
+
+#[gpui::test]
+fn return_with_a_button_of_the_confirmation_focused_confirms_nothing(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_trash(&port, cx);
+    press(cx, "cmd-backspace");
+    assert!(waiting(&launcher, cx));
+
+    cx.simulate_keystrokes("tab");
+    assert!(
+        in_content(&launcher, cx),
+        "Tab reached the overlay's Cancel"
+    );
+    press(cx, "enter");
+
+    assert!(
+        activations(&port.calls()).is_empty(),
+        "Return ran the launcher's primary slot, which confirms"
+    );
+}
+
+#[gpui::test]
+fn the_delete_key_with_a_control_of_the_card_focused_asks_and_return_confirms(
+    cx: &mut TestAppContext,
+) {
+    let port = calc();
+    let (launcher, cx) = on_trash(&port, cx);
+    launcher.update(cx, |launcher, cx| {
+        launcher.notice = Some("Clipboard could not start".to_owned());
+        cx.notify();
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("tab");
+    assert!(in_content(&launcher, cx));
+
+    press(cx, "cmd-backspace");
+    assert!(waiting(&launcher, cx));
+    assert!(
+        field_focused(&launcher, cx),
+        "the confirmation took focus home"
+    );
+
+    press(cx, "enter");
+    assert_eq!(activations(&port.calls()).len(), 1);
+}
+
+#[gpui::test]
+fn a_click_on_a_view_row_leaves_the_arrows_to_the_selection(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_fruit(&port, false, cx);
+    let room = cx
+        .debug_bounds("gadget-view-room")
+        .expect("the room is drawn");
+    cx.simulate_click(
+        gpui::point(room.center().x, room.origin.y + gpui::px(120.0)),
+        gpui::Modifiers::default(),
+    );
+    assert!(field_focused(&launcher, cx), "the click took focus");
+
+    let before = selected(&launcher, cx);
+    cx.simulate_keystrokes("down");
+    assert_ne!(selected(&launcher, cx), before);
 }

@@ -87,7 +87,7 @@ mod view_stops;
 mod window;
 
 pub use actions::bindings;
-use actions::{GRID_COLUMNS, LAUNCHER_CONTEXT};
+use actions::{CONTENT_FOCUS, GRID_COLUMNS, LAUNCHER_CONTEXT};
 pub use gadget_effects::apply as apply_gadget_effects;
 pub use view_stack::show_with_view;
 
@@ -311,6 +311,12 @@ enum ProblemKind {
 
 pub struct Launcher {
     focus_handle: FocusHandle,
+    /// Keeps Tab and Shift+Tab among the card's controls: the field, a
+    /// notice's buttons and what a view's content offers.
+    trap: torchsnap_ui::overlay::focus_trap::FocusTrap,
+    /// A confirmation opened: the next render gives focus to the field,
+    /// whose Return and Escape answer it.
+    refocus_field: bool,
     input: Entity<TextField>,
     /// The text the current search runs for.
     query: String,
@@ -514,8 +520,33 @@ impl Launcher {
 
         window.focus(&input.focus_handle(cx), cx);
 
+        // An element that held focus and leaves the frame, such as a notice
+        // button the notice took away, hands focus to the field, so the
+        // window's keys keep working.
+        let focus_lost = {
+            let field = input.focus_handle(cx);
+            cx.on_focus_lost(window, move |_, window, cx| {
+                // A launcher fading out takes no input; its focus stays
+                // gone until it shows again, which focuses the field.
+                if motion::fading_out(window, cx) {
+                    return;
+                }
+                window.focus(&field, cx);
+                // GPUI draws no frame for a focus move made while it reports
+                // a loss.
+                window.defer(cx, |window, _| window.refresh());
+            })
+        };
+        // The key context says whether focus is in the field or on another
+        // control of the card; a move between them draws the launcher
+        // again, so the next key finds the context it belongs to.
+        let field_focus = input.focus_handle(cx);
+        let focus_in = cx.on_focus_in(&field_focus, window, |_, _, cx| cx.notify());
+        let focus_out = cx.on_focus_out(&field_focus, window, |_, _, _, cx| cx.notify());
         let mut launcher = Self {
             focus_handle: cx.focus_handle(),
+            trap: torchsnap_ui::overlay::focus_trap::FocusTrap::new(cx),
+            refocus_field: false,
             input,
             query: String::new(),
             results: ResultSet::default(),
@@ -549,12 +580,20 @@ impl Launcher {
             rendered_since_show: false,
             mascot: None,
             mascot_info: cx.new(|_| MascotInfoOverlay::new()),
-            _subscriptions: vec![input_changed, activation, keystrokes, content_changed]
-                .into_iter()
-                .chain(gadgets_changed)
-                .chain(session_changed)
-                .chain(settings_changed)
-                .collect(),
+            _subscriptions: vec![
+                input_changed,
+                activation,
+                keystrokes,
+                content_changed,
+                focus_lost,
+                focus_in,
+                focus_out,
+            ]
+            .into_iter()
+            .chain(gadgets_changed)
+            .chain(session_changed)
+            .chain(settings_changed)
+            .collect(),
         };
         launcher.refresh_notice(cx);
         launcher.refresh_recovery(cx);
@@ -1357,9 +1396,20 @@ impl Launcher {
         CARD_TOP_OFFSET + self.frame_card_height() + SHADOW_PADDING
     }
 
-    fn key_context(&self) -> KeyContext {
+    /// Whether focus is on a control of the card other than the field: a
+    /// notice's or a confirmation's button, or something in a view's
+    /// content. The arrows and Return then belong to that control.
+    pub(super) fn content_focused(&self, window: &Window, cx: &App) -> bool {
+        self.trap.handle().contains_focused(window, cx)
+            && !self.input.focus_handle(cx).is_focused(window)
+    }
+
+    fn key_context(&self, window: &Window, cx: &App) -> KeyContext {
         let mut context = KeyContext::default();
         context.add(LAUNCHER_CONTEXT);
+        if self.content_focused(window, cx) {
+            context.add(CONTENT_FOCUS);
+        }
         if let Some(open) = &self.view {
             // A view's stop binds the keys of the slots it fills; a waiting
             // confirmation leaves only Return and Escape.
@@ -1408,9 +1458,20 @@ impl Render for Launcher {
             .as_ref()
             .map(|prepared| mascot::place(prepared.mode, prepared.info.as_ref(), CARD_WIDTH));
 
+        if std::mem::take(&mut self.refocus_field) {
+            window.focus(&self.input.focus_handle(cx), cx);
+        }
+        let in_content = self.content_focused(window, cx);
         let search_row = search_row(
             self.input.clone(),
             mascot_placement.and_then(|p| p.anchor_from_right),
+            // Escape first takes focus back to the field from a control
+            // in the card.
+            if in_content {
+                escape::hint(escape::EscapeOutcome::FocusQuery)
+            } else {
+                escape::hint(escape::EscapeOutcome::Dismiss)
+            },
         );
         let content = if self.view.is_some() {
             Some(self.render_view(&palette, window, cx).into_any_element())
@@ -1463,13 +1524,14 @@ impl Render for Launcher {
 
         let root = theme::window_root(cx)
             .id("launcher-window")
-            .key_context(self.key_context())
+            .key_context(self.key_context(window, cx))
             .track_focus(&self.focus_handle)
             .map(|root| Self::on_actions(root, cx))
             // A click on the transparent area around the card dismisses.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.defer(session::dismiss))
             .child(
-                div()
+                self.trap
+                    .attach(div())
                     .absolute()
                     .top(px(CARD_TOP_OFFSET))
                     .left(px(SHADOW_PADDING))
@@ -1663,6 +1725,7 @@ impl Launcher {
     ) -> impl IntoElement + use<> {
         self.paint_view(cx);
         self.follow_view_scrollbar(cx);
+        let in_content = self.content_focused(window, cx);
         let room = self.view_room();
         let filtered = self.view.as_mut().and_then(view::OpenedView::filtered);
         let now = cx.background_executor().now();
@@ -1752,10 +1815,14 @@ impl Launcher {
             (None, Some(line)) => Some(LauncherFooter::error(line.to_owned())),
             (None, None) => {
                 let mut state = open.footer_state();
+                // Return belongs to a focused control of the card then.
+                if in_content {
+                    state.primary = None;
+                }
                 // Escape's hint says what the key does in this view.
                 state.hints.push(slots::Hint {
                     combo: torchsnap_ui::keys::Combo::key("Escape"),
-                    label: self.escape_hint().to_owned(),
+                    label: self.escape_hint(in_content).to_owned(),
                 });
                 Some(LauncherFooter::hints(state))
             }

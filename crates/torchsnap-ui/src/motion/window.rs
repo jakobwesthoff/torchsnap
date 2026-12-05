@@ -111,6 +111,14 @@ pub fn fade_out(window: &mut Window, duration: Duration, cx: &mut App) {
     window.refresh();
 }
 
+/// Whether the window fades out or stays hidden: it takes no keyboard
+/// focus then.
+pub fn fading_out(window: &Window, cx: &App) -> bool {
+    cx.try_global::<Fades>()
+        .and_then(|fades| fades.map.get(&key(window)))
+        .is_some_and(|tween| tween.target() == 0.0)
+}
+
 /// Holds the window at `alpha` without moving, for tests that look at a
 /// frame of the fade.
 #[cfg(any(test, feature = "test-support"))]
@@ -191,6 +199,18 @@ mod tests {
         draw(cx);
         draw(cx);
         (clicks, focus, cx)
+    }
+
+    #[gpui::test]
+    fn a_window_fades_out_from_the_fade_out_until_it_fades_in(cx: &mut TestAppContext) {
+        let (_, _, cx) = open(FADE, cx);
+        assert!(!cx.update(|window, cx| fading_out(window, cx)));
+
+        cx.update(|window, cx| fade_out(window, FADE, cx));
+        assert!(cx.update(|window, cx| fading_out(window, cx)));
+
+        cx.update(|window, cx| fade_in(window, FADE, cx));
+        assert!(!cx.update(|window, cx| fading_out(window, cx)));
     }
 
     fn draw(cx: &mut VisualTestContext) {
