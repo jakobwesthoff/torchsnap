@@ -1359,3 +1359,37 @@ fn a_path_without_a_parent_opens_a_private_temporary_database() {
 
     assert_eq!(one, 1);
 }
+
+#[test]
+fn binding_a_list_directly_is_an_error_not_a_panic() {
+    use rusqlite::types::ToSql;
+    let list = SqlValue::List(vec![SqlValue::Integer(1), SqlValue::Integer(2)]);
+
+    let result = list.to_sql();
+
+    assert!(matches!(
+        result,
+        Err(rusqlite::Error::ToSqlConversionFailure(_))
+    ));
+}
+
+#[test]
+fn a_list_bound_through_rusqlite_fails_the_statement() {
+    use rusqlite::types::ToSql;
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let storage = SqlStorage::open(
+        dir.path().join("test.sqlite3"),
+        &["CREATE TABLE t (id INTEGER);"],
+    )
+    .expect("open database");
+    let conn = storage.connection();
+    let list = SqlValue::List(vec![SqlValue::Integer(1)]);
+    let params: [&dyn ToSql; 1] = [&list];
+
+    let result = conn.query_row("SELECT ?1", params.as_slice(), |row| row.get::<_, i64>(0));
+
+    assert!(matches!(
+        result,
+        Err(rusqlite::Error::ToSqlConversionFailure(_))
+    ));
+}

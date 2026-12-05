@@ -110,8 +110,9 @@ impl<T: Into<SqlValue>> From<Option<T>> for SqlValue {
 
 /// Convert `SqlValue` to a rusqlite-compatible parameter.
 ///
-/// `List` is never bound directly — it is expanded before reaching
-/// rusqlite. Attempting to bind a `List` is a programming error.
+/// `List` is never bound directly, [`expand_params`] flattens it before
+/// rusqlite sees it. A `List` that reaches binding anyway fails the
+/// statement with a conversion error instead of taking the thread down.
 impl rusqlite::types::ToSql for SqlValue {
     fn to_sql(&self) -> rusqlite::Result<rusqlite::types::ToSqlOutput<'_>> {
         use rusqlite::types::{ToSqlOutput, Value};
@@ -121,7 +122,9 @@ impl rusqlite::types::ToSql for SqlValue {
             SqlValue::Real(f) => Ok(ToSqlOutput::Owned(Value::Real(*f))),
             SqlValue::Text(s) => Ok(ToSqlOutput::Owned(Value::Text(s.clone()))),
             SqlValue::Blob(b) => Ok(ToSqlOutput::Owned(Value::Blob(b.clone()))),
-            SqlValue::List(_) => panic!("List values must be expanded before binding"),
+            SqlValue::List(_) => Err(rusqlite::Error::ToSqlConversionFailure(
+                "List values must be expanded before binding".into(),
+            )),
         }
     }
 }
