@@ -620,7 +620,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   trusted. Files are now refused above 32 MiB, the WASM component above
   64 MiB, `manifest.toml` above 1 MiB, and an icon above its 1 MiB limit
   while it is read. The archive's own size claim no longer sizes a
-  buffer.
+  buffer. Installing an archive whose WASM component is over its limit
+  or missing fails at once instead of when the gadget first runs.
 - The shortcut recorder in Settings takes a combination at the press of
   its key, as the shortcut fields of System Settings do, instead of
   waiting for the key to be released. Holding the key down does not

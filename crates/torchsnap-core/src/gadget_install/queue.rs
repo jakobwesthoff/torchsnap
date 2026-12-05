@@ -462,7 +462,7 @@ mod tests {
     use crate::gadget_install::review::ReviewAction;
     use crate::gadget_install::staging::StagingArea;
     use crate::wasm::manifest::test_helpers::{
-        archive_with_manifest, write_archive_without_manifest,
+        archive_with_manifest, write_archive, write_archive_without_manifest,
     };
     use crate::wasm::source::{ArchiveSource, GadgetSource};
     use std::ffi::OsStr;
@@ -769,6 +769,31 @@ mod tests {
             panic!("expected a failed request");
         };
         assert!(message.contains("staged gadget archive"), "{message}");
+        assert!(fixture.staged_files().is_empty());
+    }
+
+    #[test]
+    fn an_archive_without_its_component_fails_with_the_read_error() {
+        let fixture = Fixture::started(RegisteredGadgets::default());
+        let (_src, archive) = write_archive(
+            r#"
+            [gadget]
+            id = "weather"
+            name = "Weather"
+            description = "Test gadget"
+            version = "1.0.0"
+            wasm = "gadget.wasm"
+            icon = "heroicons:beaker"
+            "#,
+            &[],
+        );
+
+        let id = fixture.submit_and_process(&archive);
+
+        let RequestStateView::Failed { message } = state_of(&fixture.queue, &id) else {
+            panic!("expected a failed request");
+        };
+        assert!(message.contains("gadget.wasm"), "{message}");
         assert!(fixture.staged_files().is_empty());
     }
 

@@ -72,15 +72,15 @@ pub enum GadgetSourceKind {
 // =========================================================
 // Size limits for files read out of a gadget
 //
-// A zip entry declares its own uncompressed size and the `zip`
-// crate checks it against nothing, while a deflate stream of a
-// few kilobytes can expand to gigabytes. Install caps only the
-// compressed archive, so every read of a decompressed file
-// carries its own cap.
+// A zip entry declares its own uncompressed size. The `zip` crate
+// enforces that size but does not bound it: a header may claim
+// gigabytes, and a deflate stream of a few kilobytes can expand to
+// them. Install caps only the compressed archive, so every read of a
+// decompressed file carries its own cap.
 // =========================================================
 
 /// Largest WASM component read from an archive.
-const MAX_WASM_BYTES: u64 = 64 * 1024 * 1024;
+pub(crate) const MAX_WASM_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Largest file read from an archive through [`GadgetSource::read_file`]:
 /// assets, migrations and data files.
@@ -114,7 +114,7 @@ fn initial_capacity(declared: u64, cap: u64) -> usize {
 /// reports `read_failure` as its context; an over-long file reports the
 /// size limit alone.
 fn read_capped(
-    reader: &mut impl std::io::Read,
+    reader: &mut (impl std::io::Read + ?Sized),
     path: &str,
     cap: u64,
     declared: u64,
@@ -127,6 +127,23 @@ fn read_capped(
         .with_context(|| read_failure.to_string())?;
     ensure_within_cap(path, bytes.len() as u64, cap)?;
     Ok(bytes)
+}
+
+/// Read `reader` to its end like [`read_capped`] without keeping the
+/// bytes, so checking a file against its cap allocates nothing. Reaching
+/// the end of a zip entry also makes the `zip` crate verify its CRC.
+fn count_capped(
+    reader: &mut (impl std::io::Read + ?Sized),
+    path: &str,
+    cap: u64,
+    read_failure: &str,
+) -> anyhow::Result<()> {
+    let counted = std::io::copy(
+        &mut reader.take(cap.saturating_add(1)),
+        &mut std::io::sink(),
+    )
+    .with_context(|| read_failure.to_string())?;
+    ensure_within_cap(path, counted, cap)
 }
 
 // =========================================================
@@ -500,18 +517,34 @@ impl ArchiveSource {
             archive_path: path.to_path_buf(),
         })
     }
-}
 
-impl GadgetSource for ArchiveSource {
-    fn manifest(&self) -> &Manifest {
-        &self.manifest
+    /// Refuse an archive whose WASM component decompresses past
+    /// [`MAX_WASM_BYTES`], is missing, or fails its checksum. Install runs
+    /// this on the staged copy, so a component that activation would refuse
+    /// never gets installed.
+    pub fn check_wasm_within_cap(&self) -> anyhow::Result<()> {
+        self.check_within(&self.manifest.gadget.wasm, MAX_WASM_BYTES)
     }
 
-    fn read_file(&self, path: &str) -> anyhow::Result<Vec<u8>> {
-        self.read_file_capped(path, MAX_ASSET_BYTES)
+    fn check_within(&self, path: &str, cap: u64) -> anyhow::Result<()> {
+        self.with_entry(path, |entry, _declared| {
+            count_capped(
+                entry,
+                path,
+                cap,
+                &format!("decompress the gadget file `{path}`"),
+            )
+        })
     }
 
-    fn read_file_capped(&self, path: &str, cap: u64) -> anyhow::Result<Vec<u8>> {
+    /// Run `read` on the archive entry at the gadget-relative `path`,
+    /// together with the size the entry declares. The archive stays locked
+    /// while `read` runs, as the entry borrows it.
+    fn with_entry<T>(
+        &self,
+        path: &str,
+        read: impl FnOnce(&mut dyn std::io::Read, u64) -> anyhow::Result<T>,
+    ) -> anyhow::Result<T> {
         // Validate and normalize before touching the archive.
         // The guard rejects absolute / Windows / backslash /
         // NUL / traversal paths in one place; the normalized
@@ -526,13 +559,29 @@ impl GadgetSource for ArchiveSource {
             .with_context(|| format!("read the gadget file `{path}` from the archive"))?;
 
         let declared = entry.size();
-        read_capped(
-            &mut entry,
-            path,
-            cap,
-            declared,
-            &format!("decompress the gadget file `{path}`"),
-        )
+        read(&mut entry, declared)
+    }
+}
+
+impl GadgetSource for ArchiveSource {
+    fn manifest(&self) -> &Manifest {
+        &self.manifest
+    }
+
+    fn read_file(&self, path: &str) -> anyhow::Result<Vec<u8>> {
+        self.read_file_capped(path, MAX_ASSET_BYTES)
+    }
+
+    fn read_file_capped(&self, path: &str, cap: u64) -> anyhow::Result<Vec<u8>> {
+        self.with_entry(path, |entry, declared| {
+            read_capped(
+                entry,
+                path,
+                cap,
+                declared,
+                &format!("decompress the gadget file `{path}`"),
+            )
+        })
     }
 
     fn read_wasm(&self) -> anyhow::Result<Vec<u8>> {
@@ -1821,5 +1870,117 @@ mod tests {
             .expect("ten bytes are within the cap");
 
         assert_eq!(bytes, b"0123456789");
+    }
+
+    // =====================================================
+    // Checking a component without keeping it
+    // =====================================================
+
+    #[test]
+    fn a_component_of_exactly_the_cap_passes_and_one_byte_more_is_refused() {
+        let (_dir, path) = write_archive(
+            MINIMAL_MANIFEST,
+            &[("ten.bin", &[7; 10]), ("eleven.bin", &[7; 11])],
+        );
+        let source = ArchiveSource::open(&path).expect("open");
+
+        source.check_within("ten.bin", 10).expect("at the cap");
+        let error = source
+            .check_within("eleven.bin", 10)
+            .expect_err("one byte over the cap");
+        assert_eq!(
+            format!("{error:#}"),
+            "gadget file `eleven.bin` exceeds the 10-byte decompressed size limit"
+        );
+    }
+
+    #[test]
+    fn the_component_check_reads_the_wasm_entry_the_manifest_names() {
+        let (_dir, path) = write_archive(MINIMAL_MANIFEST, &[("gadget.wasm", b"wasm")]);
+        let source = ArchiveSource::open(&path).expect("open");
+
+        source.check_wasm_within_cap().expect("a small component");
+    }
+
+    #[test]
+    fn a_missing_component_fails_the_check_naming_the_read() {
+        let (_dir, path) = write_archive(MINIMAL_MANIFEST, &[]);
+        let source = ArchiveSource::open(&path).expect("open");
+
+        let error = source
+            .check_wasm_within_cap()
+            .expect_err("no component in the archive");
+
+        assert!(
+            format!("{error:#}").starts_with("read the gadget file `gadget.wasm` from the archive"),
+            "{error:#}"
+        );
+    }
+
+    #[test]
+    fn an_entry_that_declares_too_much_is_judged_by_its_real_bytes() {
+        let (_dir, path) =
+            write_archive_declaring(MINIMAL_MANIFEST, "big.bin", b"0123456789", u64::MAX);
+        let source = ArchiveSource::open(&path).expect("open");
+
+        source
+            .check_within("big.bin", 10)
+            .expect("ten real bytes are within the cap");
+        assert!(source.check_within("big.bin", 9).is_err());
+    }
+
+    #[test]
+    fn an_entry_that_declares_less_than_it_holds_fails_the_decompression() {
+        let (_dir, path) = write_archive_declaring(MINIMAL_MANIFEST, "lie.bin", &[7; 64], 10);
+        let source = ArchiveSource::open(&path).expect("open");
+
+        let error = source
+            .check_within("lie.bin", 1024)
+            .expect_err("64 bytes under a declared size of 10");
+
+        assert!(
+            format!("{error:#}").starts_with("decompress the gadget file `lie.bin`"),
+            "{error:#}"
+        );
+    }
+
+    #[test]
+    fn an_entry_with_a_wrong_checksum_fails_the_check() {
+        use std::io::Write as _;
+
+        let mut buf = std::io::Cursor::new(Vec::new());
+        {
+            let mut writer = zip::ZipWriter::new(&mut buf);
+            let options = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored);
+            writer.start_file("manifest.toml", options).expect("start");
+            writer
+                .write_all(MINIMAL_MANIFEST.as_bytes())
+                .expect("write");
+            writer.start_file("gadget.wasm", options).expect("start");
+            writer.write_all(b"ABCDEFGHIJ").expect("write");
+            writer.finish().expect("finish");
+        }
+        let mut bytes = buf.into_inner();
+        // A stored entry keeps its bytes as they are, so changing one leaves
+        // the checksum in both headers stale.
+        let at = bytes
+            .windows(10)
+            .position(|window| window == b"ABCDEFGHIJ")
+            .expect("the stored component is in the archive");
+        bytes[at] = b'Z';
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("gadget.torchsnap");
+        std::fs::write(&path, bytes).expect("write archive");
+        let source = ArchiveSource::open(&path).expect("open");
+
+        let error = source
+            .check_wasm_within_cap()
+            .expect_err("the checksum no longer matches");
+
+        assert!(
+            format!("{error:#}").starts_with("decompress the gadget file `gadget.wasm`"),
+            "{error:#}"
+        );
     }
 }

@@ -59,8 +59,9 @@ impl StagingArea {
         &self.dir
     }
 
-    /// Copy `source` into the staging directory and parse the copy.
-    /// On any failure the partial copy is removed.
+    /// Copy `source` into the staging directory, parse the copy and check
+    /// that its WASM component is present and within its size limit. On any
+    /// failure the partial copy is removed.
     pub fn stage(&self, source: &Path) -> anyhow::Result<StagedArchive> {
         std::fs::create_dir_all(&self.dir).context("create the install staging directory")?;
         let staged_path = self.dir.join(format!(
@@ -68,12 +69,14 @@ impl StagingArea {
             ulid::Ulid::generate().to_string().to_lowercase()
         ));
 
-        let result = self
-            .copy_capped(source, &staged_path)
-            .and_then(|()| {
-                ArchiveSource::open(&staged_path).context("open the staged gadget archive")
-            })
-            .map(|archive| archive.manifest().clone());
+        let result = self.copy_capped(source, &staged_path).and_then(|()| {
+            let archive =
+                ArchiveSource::open(&staged_path).context("open the staged gadget archive")?;
+            archive
+                .check_wasm_within_cap()
+                .context("check the staged gadget component")?;
+            Ok(archive.manifest().clone())
+        });
 
         match result {
             Ok(manifest) => Ok(StagedArchive {
@@ -139,8 +142,23 @@ impl StagedArchive {
 mod tests {
     use super::*;
     use crate::wasm::manifest::test_helpers::{
-        archive_with_manifest, write_archive_without_manifest,
+        archive_with_manifest, write_archive, write_archive_without_manifest,
     };
+    use crate::wasm::source::MAX_WASM_BYTES;
+
+    fn gadget_manifest(id: &str) -> String {
+        format!(
+            r#"
+            [gadget]
+            id = "{id}"
+            name = "Gadget {id}"
+            description = "Test gadget {id}"
+            version = "1.0.0"
+            wasm = "gadget.wasm"
+            icon = "heroicons:beaker"
+            "#
+        )
+    }
 
     fn staging() -> (tempfile::TempDir, StagingArea) {
         let root = tempfile::tempdir().expect("create temp cache dir");
@@ -197,6 +215,47 @@ mod tests {
             .expect_err("oversized archive must be rejected");
 
         assert!(format!("{error:#}").contains("larger than"));
+        assert!(staged_files(&area).is_empty());
+    }
+
+    /// The archive is far below the archive cap while its component
+    /// inflates past the component cap, so only a look into the component
+    /// can refuse it.
+    #[test]
+    fn a_component_past_the_wasm_cap_is_rejected_at_staging_without_leftovers() {
+        let (_root, area) = staging();
+        let component = vec![0u8; MAX_WASM_BYTES as usize + 1];
+        let (_src, archive) =
+            write_archive(&gadget_manifest("weather"), &[("gadget.wasm", &component)]);
+        let compressed = std::fs::metadata(&archive).expect("archive metadata").len();
+        assert!(compressed < MAX_ARCHIVE_BYTES, "{compressed} bytes");
+
+        let error = area
+            .stage(&archive)
+            .expect_err("an oversized component must be rejected");
+
+        assert!(
+            format!("{error:#}").contains(&format!(
+                "exceeds the {MAX_WASM_BYTES}-byte decompressed size limit"
+            )),
+            "{error:#}"
+        );
+        assert!(staged_files(&area).is_empty());
+    }
+
+    #[test]
+    fn a_missing_component_entry_is_rejected_at_staging_without_leftovers() {
+        let (_root, area) = staging();
+        let (_src, archive) = write_archive(&gadget_manifest("weather"), &[]);
+
+        let error = area
+            .stage(&archive)
+            .expect_err("an archive without its component must be rejected");
+
+        assert!(
+            format!("{error:#}").contains("read the gadget file `gadget.wasm` from the archive"),
+            "{error:#}"
+        );
         assert!(staged_files(&area).is_empty());
     }
 
