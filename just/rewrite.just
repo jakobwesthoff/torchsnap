@@ -22,6 +22,38 @@
 test-workspace: build-gadgets stage-bundled-gadgets
     TORCHSNAP_REQUIRE_GADGET_BUILDS=1 cargo test --workspace
 
+# The three recipes below build only the test executable a run needs.
+# `cargo test --workspace` links every test executable downstream of an
+# edit. `--workspace --test <name>` builds one and keeps the workspace's
+# feature resolution; `-p <crate>` resolves the features of that package
+# alone, and in a worktree that has not built them yet it compiles much
+# of the dependency graph once. A test may be a file or a directory
+# (`tests/architecture/main.rs`) in any package, so a name cargo does not
+# know is left to cargo's own error.
+
+# Run one integration test of the root workspace, e.g. `just test-target crash_hook`
+[positional-arguments]
+test-target name *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    name="$1"
+    shift
+    cargo test --workspace --test "$name" "$@"
+
+# Run the unit tests of one crate, e.g. `just test-unit torchsnap-ui keys::`
+[positional-arguments]
+test-unit crate *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    crate="$1"
+    shift
+    cargo test -p "$crate" --lib "$@"
+
+# Build once, then run the named tests `runs` times, e.g. `just test-repeat 10 torchsnap-base paths::tests::platform_resolves_known_variables`
+[positional-arguments]
+test-repeat runs target-or-crate +names:
+    tools/test-repeat "$@"
+
 # Check that the root workspace compiles, tests and examples included
 check-workspace:
     cargo check --workspace --all-targets

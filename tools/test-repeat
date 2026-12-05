@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#
+# Build one test executable, then run chosen tests of it several times.
+# `just test-repeat` calls it.
+#
+# Thread, timer and ordering tests need many runs to show a flaw. A
+# `cargo test` per run would check the build each time and link again
+# after any change; here cargo runs once, and the repeats start the
+# executable directly. Each test is named in full and matched exactly
+# (`--exact`), so a repeat runs only the tests concerned and writes
+# nothing for the others.
+#
+# The selection is a crate under `crates/` (its unit tests, `--lib`) or
+# the name of an integration test (`--workspace --test <name>`).
+#
+# The executable starts in the package directory with `CARGO_MANIFEST_DIR`
+# set, as cargo starts it. The other variables cargo sets for a test run
+# (`CARGO_PKG_*`, `CARGO_BIN_EXE_*`) are not set.
+#
+# Exit codes:
+#   0  the build and every run passed
+#   1  a run failed
+#   2  usage error, build failure, or no single test executable
+#
+# Usage:
+#   tools/test-repeat <runs> <crate-or-test> <test name>...
+#
+# Examples:
+#   tools/test-repeat 10 torchsnap-base paths::tests::platform_resolves_known_variables
+#   tools/test-repeat 5 crash_hook a_recovered_panic_leaves_exactly_one_log_line_with_its_stack
+
+import json
+import os
+import re
+import subprocess
+import sys
+
+USAGE = "Usage: test-repeat <runs> <crate-or-test> <test name>..."
+
+
+def selection(crate_or_test):
+    """The cargo arguments that select one test executable."""
+    if os.path.isfile(os.path.join("crates", crate_or_test, "Cargo.toml")):
+        return ["-p", crate_or_test, "--lib"]
+    return ["--workspace", "--test", crate_or_test]
+
+
+def build(select):
+    """Build with cargo and return the test executables it reports, each
+    with the manifest of its package, or None when the build failed."""
+    process = subprocess.run(
+        ["cargo", "test", *select, "--no-run", "--message-format=json-render-diagnostics"],
+        stdout=subprocess.PIPE, text=True)
+    if process.returncode != 0:
+        return None
+    executables = []
+    for line in process.stdout.splitlines():
+        try:
+            message = json.loads(line)
+        except ValueError:
+            continue
+        if message.get("reason") != "compiler-artifact":
+            continue
+        if message.get("profile", {}).get("test") and message.get("executable"):
+            executables.append((message["executable"], message["manifest_path"]))
+    return executables
+
+
+def run_once(executable, manifest_path, names):
+    """Run the named tests once; return the names that failed, or None
+    when the executable failed without naming a failing test."""
+    directory = os.path.dirname(manifest_path)
+    environment = {**os.environ, "CARGO_MANIFEST_DIR": directory}
+    process = subprocess.run([executable, "--exact", *names], cwd=directory, env=environment,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if process.returncode == 0:
+        return []
+    failed = re.findall(r"^test (\S+) \.\.\. FAILED$", process.stdout, re.MULTILINE)
+    return failed or None
+
+
+def main(argv):
+    if len(argv) < 3 or not argv[0].isdigit() or int(argv[0]) < 1:
+        print(USAGE, file=sys.stderr)
+        return 2
+    runs = int(argv[0])
+    crate_or_test, names = argv[1], argv[2:]
+
+    executables = build(selection(crate_or_test))
+    if executables is None:
+        print("test-repeat: the build failed", file=sys.stderr)
+        return 2
+    if len(executables) != 1:
+        print(f"test-repeat: expected one test executable for {crate_or_test}, cargo built {len(executables)}",
+              file=sys.stderr)
+        return 2
+    executable, manifest_path = executables[0]
+
+    failing_runs = 0
+    for number in range(1, runs + 1):
+        failed = run_once(executable, manifest_path, names)
+        if failed == []:
+            print(f"run {number}/{runs}: passed")
+            continue
+        failing_runs += 1
+        detail = ", ".join(failed) if failed else "the executable failed without naming a test"
+        print(f"run {number}/{runs}: FAILED {detail}")
+    print(f"{runs - failing_runs} of {runs} runs passed")
+    return 1 if failing_runs else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
