@@ -137,25 +137,14 @@ impl Rig {
     }
 
     /// The lines the fixture logged, oldest first: the values of its stats
-    /// facts, which a facts tree in rows lays out as label, value, label, …
+    /// facts.
     fn log(&self) -> Vec<String> {
-        use torchsnap_gadget_ui_host::{Caps, FromWire, Root};
         let tree = self
             .instance
             .stats("log")
             .expect("the call does not trap")
             .expect("the gadget answers");
-        let tree = torchsnap_ui_kit::Primitive::<String>::from_wire(
-            &tree.into(),
-            Root::Stats,
-            &Caps::HOST,
-        )
-        .expect("the log is a facts tree");
-        crate::test_trees::texts(&tree)
-            .into_iter()
-            .skip(1)
-            .step_by(2)
-            .collect()
+        crate::test_trees::stat_values(&tree.into())
     }
 
     /// The table the instance's requests live in.

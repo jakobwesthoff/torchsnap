@@ -1521,13 +1521,15 @@ is shown, and another note's detail starts at its top.
   body text between two children of a row; `ui::spacer()` pushes what
   follows it to the end of its parent.
 - `ui::facts(facts, layout, size)` lists `ui::Fact`s, each a label and a
-  text or a relative time: `ui::FactsLayout::Rows`, a label beside its
-  value per line, or `Cells`, cells of a label over its value, as many to
-  a line as fit. `size` is the `ui::tokens::TextSize` of the text: in rows
+  text or a relative time: `ui::FactsLayout::Rows`, a column of labels
+  beside a column of values, so that the values start at one x position
+  whatever the width of the labels, or `Cells`, cells of a label over its
+  value, as many to a line as fit. `size` is the `ui::tokens::TextSize` of the text: in rows
   label and value take it, in cells the value takes it and the label is
   one step smaller. A view passes `TextSize::Base`; the statistics of a
   settings page use `ui::STATS_TEXT_SIZE`, the size of a settings row's
-  secondary line.
+  secondary line. The two columns of rows hold every label, then every
+  value, so a screen reader reads all labels before the values.
 - `ui::status_line(text)` is a line of quiet status text, such as "3
   items, updated just now". Like `ui::facts` it has no padding: the view
   or the container that shows it places it, for example in a
@@ -2075,10 +2077,11 @@ section and the item, for example `section 2 "History", item 1 (slider
 A `stats` item's `id` names the rows the gadget answers in
 `Gadget::stats(&self, request)`; `request.item` is that id. The answer is
 a `StatsReply`, built row by row; the value is text the gadget formats,
-and the SDK sends the rows as the kit's `facts` laid out in rows, one
-fact a row, each label and value cleaned and cut to a line and set in
-`ui::STATS_TEXT_SIZE`. `Err(text)` shows as the item's error. The default answers every item
-with the error `gadget has no statistics: <item>`, and
+and the SDK sends the rows as the kit's `facts` laid out in rows, the
+labels in one column and the values in the next, each label and value
+cleaned and cut to a line and set in `ui::STATS_TEXT_SIZE`. `Err(text)`
+shows as the item's error. The default answers every item with the
+error `gadget has no statistics: <item>`, and
 `StatsReply::unknown_item(item)` gives a gadget's own fall-through arm the
 same error:
 

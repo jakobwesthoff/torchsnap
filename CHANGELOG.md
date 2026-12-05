@@ -805,6 +805,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- For gadget authors: `ui::facts` with `FactsLayout::Rows` lines the values
+  up in one column, next to the widest label, instead of each value
+  following its own label. The gadgets' views and the statistics of the
+  settings pages show it. A screen reader reads all labels, then all
+  values.
 - In the launcher, scrollbars show on hover only: in the results, in the
   lists, grids and scrolling areas of a view, and in an inline view. This no
   longer depends on the system's "Show scroll bars" setting, so a mouse

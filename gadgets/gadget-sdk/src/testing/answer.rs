@@ -104,14 +104,14 @@ pub fn texts<A>(tree: &Primitive<A>) -> Vec<String> {
 }
 
 /// The label and value of each fact of a stats tree as `StatsReply`
-/// writes it, read as the host checks a stats tree: one fact a row, label
-/// then value.
+/// writes it, read as the host checks a stats tree: the texts of the
+/// facts are all the labels, then all the values, in the order of the
+/// facts.
 pub fn facts_of(
     tree: &torchsnap_gadget_ui::wire::TreeJson,
 ) -> Result<Vec<(String, String)>, Refusal> {
     let tree = Primitive::<String>::from_wire(tree, Root::Stats, &Caps::HOST)?;
-    Ok(texts(&tree)
-        .chunks(2)
-        .map(|pair| (pair[0].clone(), pair.get(1).cloned().unwrap_or_default()))
-        .collect())
+    let texts = texts(&tree);
+    let (labels, values) = texts.split_at(texts.len() / 2);
+    Ok(labels.iter().cloned().zip(values.iter().cloned()).collect())
 }

@@ -415,10 +415,9 @@ fn stats_of(bridge: &WasmGadgetBridge) -> Vec<(String, String)> {
     let tree = ask_stats(bridge, "stats").expect("stats answers");
     let tree = Primitive::<String>::from_wire(&tree, Root::Stats, &Caps::HOST)
         .expect("the stats are a display-only tree");
-    texts(&tree)
-        .chunks(2)
-        .map(|pair| (pair[0].clone(), pair.get(1).cloned().unwrap_or_default()))
-        .collect()
+    let texts = texts(&tree);
+    let (labels, values) = texts.split_at(texts.len() / 2);
+    labels.iter().cloned().zip(values.iter().cloned()).collect()
 }
 
 fn declared_page(id: &str) -> SettingsPage {

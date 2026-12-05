@@ -58,7 +58,7 @@ impl StatsReply {
         self.rows
     }
 
-    /// The reply as the tree the host reads: the rows as facts, one a row,
+    /// The reply as the tree the host reads: the rows as facts in rows,
     /// each label and value cleaned and cut to a line.
     pub fn into_tree(self) -> torchsnap_gadget_ui::wire::TreeJson {
         use torchsnap_gadget_ui::ui::{Fact, FactValue, FactsLayout, Line, STATS_TEXT_SIZE, facts};

@@ -24,6 +24,10 @@ pub const FACT_CELL_WIDTH: f32 = 128.0;
 pub const FACT_COLUMN_GAP: f32 = 24.0;
 pub const FACT_ROW_GAP: f32 = 12.0;
 
+/// The space between the label column and the value column of facts as
+/// rows.
+const FACT_ROW_LABEL_GAP: f32 = 8.0;
+
 /// One fact: what it is, and its value.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Fact {
@@ -43,7 +47,8 @@ pub enum FactValue {
 /// How a list of facts lays out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum FactsLayout {
-    /// One fact a row, the label before its value.
+    /// One fact a row, the labels in one column and the values in the
+    /// next, so that the values start at one x position.
     #[default]
     Rows,
     /// Cells of a label over its value, as many to a line as fit: the
@@ -55,12 +60,7 @@ pub enum FactsLayout {
 /// their text.
 pub fn facts<A>(facts: Vec<Fact>, layout: FactsLayout, size: TextSize) -> Primitive<A> {
     match layout {
-        FactsLayout::Rows => {
-            let rows = facts.into_iter().map(|fact| fact_row(fact, size)).collect();
-            let mut column = flex(Axis::Vertical, 0.0, rows);
-            column.layout.align = Align::Stretch;
-            Primitive::from(column)
-        }
+        FactsLayout::Rows => fact_columns(facts, size),
         FactsLayout::Cells => {
             let cells = facts
                 .into_iter()
@@ -90,31 +90,52 @@ fn value<A>(value: FactValue, size: TextSize) -> Primitive<A> {
     }
 }
 
-/// The label, then the value, both in `size`, the value taking the rest of
-/// the row and ending in an ellipsis when it does not fit.
-fn fact_row<A>(fact: Fact, size: TextSize) -> Primitive<A> {
-    let mut label = flex(
+/// The labels in one column and the values in another, both in `size`. The
+/// label column is as wide as its widest label, so the values start at one
+/// x position. The value column takes the rest of the width, and a value
+/// that does not fit ends in an ellipsis.
+///
+/// A screen reader reads the labels of all facts, then the values, as the
+/// tree has the columns one after the other.
+/// TODO: a label of its own on each row would restore the order of a
+/// label before its value
+/// (01M7H1V4WEHCZ8FVYWXDX45Y3F-check-that-voiceover-announces-the-launcher-selection.md).
+fn fact_columns<A>(facts: Vec<Fact>, size: TextSize) -> Primitive<A> {
+    let mut labels = Vec::with_capacity(facts.len());
+    let mut values = Vec::with_capacity(facts.len());
+    for fact in facts {
+        let label = line_text(&fact.label, size, Weight::Regular, Color::TextSecondary);
+        labels.push(fact_row_cell(label, false));
+        values.push(fact_row_cell(value(fact.value, size), true));
+    }
+
+    let mut label_column = flex(Axis::Vertical, 0.0, labels);
+    label_column.layout.align = Align::Start;
+    label_column.sizing.shrink = 0.0;
+    let mut value_column = flex(Axis::Vertical, 0.0, values);
+    value_column.layout.align = Align::Stretch;
+    value_column.sizing.grow = 1.0;
+    value_column.sizing.min.width = Size::Points(0.0);
+
+    let mut columns = flex(
         Axis::Horizontal,
-        0.0,
-        vec![line_text(
-            &fact.label,
-            size,
-            Weight::Regular,
-            Color::TextSecondary,
-        )],
+        FACT_ROW_LABEL_GAP,
+        vec![Primitive::from(label_column), Primitive::from(value_column)],
     );
-    label.sizing.shrink = 0.0;
-    let label = Primitive::from(label);
-    let mut value_box = flex(Axis::Horizontal, 0.0, vec![value(fact.value, size)]);
-    value_box.sizing.grow = 1.0;
-    value_box.sizing.min.width = Size::Points(0.0);
-    let mut row = flex(
-        Axis::Horizontal,
-        8.0,
-        vec![label, Primitive::from(value_box)],
-    );
-    row.sizing.size.height = Size::Points(FACT_ROW_HEIGHT);
-    Primitive::from(row)
+    columns.layout.align = Align::Start;
+    Primitive::from(columns)
+}
+
+/// One fact's label or value, `FACT_ROW_HEIGHT` high so that both columns
+/// keep their facts on one line. A value may get narrower than its
+/// content, which cuts it.
+fn fact_row_cell<A>(content: Primitive<A>, shrinkable: bool) -> Primitive<A> {
+    let mut cell = flex(Axis::Horizontal, 0.0, vec![content]);
+    cell.sizing.size.height = Size::Points(FACT_ROW_HEIGHT);
+    if shrinkable {
+        cell.sizing.min.width = Size::Points(0.0);
+    }
+    Primitive::from(cell)
 }
 
 /// The label in a caption size one step below `size`, over the value in

@@ -66,7 +66,7 @@ pub struct StatLine {
     pub value: String,
 }
 
-/// The stats tree that shows `lines` as facts, one a row, as a host page
+/// The stats tree that shows `lines` as facts in rows, as a host page
 /// builds it.
 #[cfg(any(test, feature = "test-support"))]
 pub fn stats_tree(lines: &[StatLine]) -> StatsTree {
@@ -1153,11 +1153,13 @@ impl PageView {
                 texts.push(text.text.as_str().to_owned());
             }
         });
-        texts
-            .chunks(2)
-            .map(|pair| StatLine {
-                label: pair[0].clone(),
-                value: pair.get(1).cloned().unwrap_or_default(),
+        let (labels, values) = texts.split_at(texts.len() / 2);
+        labels
+            .iter()
+            .zip(values)
+            .map(|(label, value)| StatLine {
+                label: label.clone(),
+                value: value.clone(),
             })
             .collect()
     }

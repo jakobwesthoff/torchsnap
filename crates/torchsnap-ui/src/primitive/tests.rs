@@ -3746,3 +3746,6 @@ mod colour;
 
 #[path = "corner_tests.rs"]
 mod corners;
+
+#[path = "facts_tests.rs"]
+mod facts_rows;

@@ -702,15 +702,46 @@ fn the_statistics_of_settings_pages_are_set_in_the_size_of_a_rows_secondary_line
 }
 
 #[test]
-fn facts_as_rows_put_each_label_before_its_value() {
+fn facts_as_rows_are_a_column_of_labels_beside_a_column_of_values() {
     let tree: Tree = facts(sample_facts(), FactsLayout::Rows, TextSize::Base);
-    assert_eq!(texts(&tree), ["Size", "2 KB", "Copied"]);
+    assert_eq!(texts(&tree), ["Size", "Copied", "2 KB"]);
     assert!(
         nodes(&tree)
             .iter()
             .any(|node| matches!(node, Primitive::Time(_)))
     );
     assert!(checks_clean(&tree));
+
+    let Primitive::Div(columns) = &tree else {
+        panic!("facts are a div");
+    };
+    assert_eq!(columns.layout.axis, Axis::Horizontal);
+    assert_eq!(columns.children.len(), 2, "labels, then values");
+    let (Primitive::Div(labels), Primitive::Div(values)) =
+        (&columns.children[0], &columns.children[1])
+    else {
+        panic!("both columns are divs");
+    };
+    for column in [labels, values] {
+        assert_eq!(column.layout.axis, Axis::Vertical);
+        assert_eq!(column.children.len(), 2, "one cell per fact");
+        for cell in &column.children {
+            let Primitive::Div(cell) = cell else {
+                panic!("a cell is a div");
+            };
+            assert_eq!(cell.sizing.size.height, Size::Points(FACT_ROW_HEIGHT));
+        }
+    }
+    assert_eq!(
+        labels.sizing.shrink, 0.0,
+        "the label column is as wide as its widest label"
+    );
+    assert_eq!(values.sizing.grow, 1.0, "the values take the rest");
+    assert_eq!(
+        values.sizing.min.width,
+        Size::Points(0.0),
+        "a value that does not fit ends in an ellipsis"
+    );
 }
 
 #[test]

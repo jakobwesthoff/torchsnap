@@ -421,8 +421,47 @@ fn fact_of(node: &Tree) -> Option<(String, String)> {
     Some((label.text.as_str().to_owned(), value))
 }
 
+/// The facts of `facts` laid out as rows: a column of labels beside a
+/// column of values.
+fn row_facts_of(node: &Tree) -> Option<Vec<(String, String)>> {
+    let Primitive::Div(div) = node else {
+        return None;
+    };
+    let [Primitive::Div(labels), Primitive::Div(values)] = &div.children[..] else {
+        return None;
+    };
+    if labels.children.len() != values.children.len() {
+        return None;
+    }
+    labels
+        .children
+        .iter()
+        .zip(&values.children)
+        .map(|(label, value)| {
+            let Primitive::Text(label) = unwrapped(label) else {
+                return None;
+            };
+            if label.color != Color::TextSecondary {
+                return None;
+            }
+            let value = match unwrapped(value) {
+                Primitive::Text(text) => text.text.as_str().to_owned(),
+                Primitive::Time(_) => "<time>".to_owned(),
+                _ => return None,
+            };
+            Some((label.text.as_str().to_owned(), value))
+        })
+        .collect()
+}
+
 /// One line per leaf of a detail, in tree order.
 fn describe(node: &Tree, lines: &mut Vec<String>) {
+    if let Some(facts) = row_facts_of(node) {
+        for (label, value) in facts {
+            lines.push(format!("fact {label}: {value}"));
+        }
+        return;
+    }
     if let Some((label, value)) = fact_of(node) {
         lines.push(format!("fact {label}: {value}"));
         return;

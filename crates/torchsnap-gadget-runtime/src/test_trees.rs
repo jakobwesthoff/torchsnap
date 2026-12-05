@@ -106,16 +106,15 @@ pub(crate) fn item_keys(tree: &torchsnap_ui_kit::Primitive<String>) -> Vec<Strin
 }
 
 /// The facts of a stats tree as label and value: the tree passes the
-/// host's check for stats, and a facts tree in rows shows label, value,
-/// label, … as its texts.
+/// host's check for stats, and a facts tree in rows shows all labels, then
+/// all values as its texts.
 pub(crate) fn stat_facts(tree: &TreeJson) -> Vec<(String, String)> {
     use torchsnap_gadget_ui_host::{Caps, FromWire, Root};
     let tree = torchsnap_ui_kit::Primitive::<String>::from_wire(tree, Root::Stats, &Caps::HOST)
         .expect("the stats are a display-only tree");
-    texts(&tree)
-        .chunks(2)
-        .map(|pair| (pair[0].clone(), pair.get(1).cloned().unwrap_or_default()))
-        .collect()
+    let texts = texts(&tree);
+    let (labels, values) = texts.split_at(texts.len() / 2);
+    labels.iter().cloned().zip(values.iter().cloned()).collect()
 }
 
 /// The values of the facts of a stats tree, in order.
