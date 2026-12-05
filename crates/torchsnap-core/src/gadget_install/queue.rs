@@ -793,7 +793,10 @@ mod tests {
         let RequestStateView::Failed { message } = state_of(&fixture.queue, &id) else {
             panic!("expected a failed request");
         };
-        assert!(message.contains("gadget.wasm"), "{message}");
+        assert!(
+            message.contains("read the gadget file `gadget.wasm` from the archive"),
+            "{message}"
+        );
         assert!(fixture.staged_files().is_empty());
     }
 

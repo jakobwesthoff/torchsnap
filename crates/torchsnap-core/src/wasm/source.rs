@@ -2156,10 +2156,23 @@ mod tests {
 
     /// Only a read that stops at the cap returns for a file this long;
     /// one that reads it all, or sizes a buffer by it, runs out of memory.
+    /// The size only costs nothing on a file system with sparse files, so
+    /// the test stands down where the file takes real blocks.
+    #[cfg(unix)]
     #[test]
     fn a_directory_file_of_sixteen_gibibytes_is_refused_at_the_cap() {
+        use std::os::unix::fs::MetadataExt as _;
+
+        const LENGTH: u64 = 16 << 30;
         let (_dir, root) = make_gadget_dir(MINIMAL_MANIFEST, &[("gadget.wasm", b"wasm")]);
-        write_sparse(&root.join("huge.bin"), 16 << 30);
+        write_sparse(&root.join("huge.bin"), LENGTH);
+        let allocated = std::fs::metadata(root.join("huge.bin"))
+            .expect("metadata of the sparse file")
+            .blocks()
+            * 512;
+        if allocated >= LENGTH / 2 {
+            return;
+        }
         let source = DirectorySource::open(&root).expect("open");
 
         let error = source
@@ -2211,7 +2224,12 @@ mod tests {
         let (_dir, root) = make_gadget_dir(MINIMAL_MANIFEST, &[("sub/inner.txt", b"x")]);
         let source = DirectorySource::open(&root).expect("open");
 
-        assert!(source.read_file("sub").is_err());
+        let error = source.read_file("sub").expect_err("a directory");
+
+        assert_eq!(
+            format!("{error:#}"),
+            "gadget file `sub` is not a regular file"
+        );
     }
 
     #[cfg(unix)]
