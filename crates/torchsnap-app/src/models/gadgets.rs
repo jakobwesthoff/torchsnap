@@ -67,6 +67,7 @@ pub struct GadgetsModel {
     failures: BTreeMap<String, String>,
     crashes: BTreeMap<String, String>,
     problems: BTreeMap<String, String>,
+    host_notes: BTreeMap<String, Vec<String>>,
     load_failures: Vec<LoadFailure>,
     retrying: HashMap<String, Task<()>>,
     pool: BlockingPool,
@@ -134,6 +135,7 @@ impl GadgetsModel {
             failures: port.enable_failures(),
             crashes: port.crashes(),
             problems: port.problems(),
+            host_notes: port.host_notes(),
             load_failures: port.load_failures(),
             port,
             settings,
@@ -296,6 +298,12 @@ impl GadgetsModel {
         self.problems.get(id).map(String::as_str)
     }
 
+    /// What the host says about the gadget `id`, in the order of the notes'
+    /// kinds. Unlike a problem, these also show while the gadget is off.
+    pub fn host_notes(&self, id: &str) -> &[String] {
+        self.host_notes.get(id).map_or(&[], Vec::as_slice)
+    }
+
     /// The prefixes the running gadget `id` claims, each with the gadget
     /// that owns it instead when this one lost it.
     pub fn prefixes(&self, id: &str) -> Vec<PrefixClaim> {
@@ -381,6 +389,7 @@ impl GadgetsModel {
         self.failures = self.port.enable_failures();
         self.crashes = self.port.crashes();
         self.problems = self.port.problems();
+        self.host_notes = self.port.host_notes();
         cx.notify();
     }
 }
@@ -581,6 +590,33 @@ mod tests {
         cx.run_until_parked();
         rig.model.read_with(cx, |model, _| {
             assert_eq!(model.problem("clipboard-manager"), None)
+        });
+    }
+
+    #[gpui::test]
+    fn host_notes_follow_the_hosts_notes_in_kind_order(cx: &mut TestAppContext) {
+        let rig = rig(&[], cx);
+        rig.model.read_with(cx, |model, _| {
+            assert!(model.host_notes("clipboard-manager").is_empty());
+        });
+
+        rig.gadgets.set_host_notes([(
+            "clipboard-manager",
+            vec!["pictures are off", "a call ran long"],
+        )]);
+        cx.run_until_parked();
+        rig.model.read_with(cx, |model, _| {
+            assert_eq!(
+                model.host_notes("clipboard-manager"),
+                ["pictures are off", "a call ran long"]
+            );
+            assert!(model.host_notes("app-launcher").is_empty());
+        });
+
+        rig.gadgets.set_host_notes([]);
+        cx.run_until_parked();
+        rig.model.read_with(cx, |model, _| {
+            assert!(model.host_notes("clipboard-manager").is_empty());
         });
     }
 

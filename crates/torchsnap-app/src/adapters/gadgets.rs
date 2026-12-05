@@ -176,6 +176,14 @@ impl GadgetsPort for CoreGadgets {
         self.host.problems()
     }
 
+    fn host_notes(&self) -> BTreeMap<String, Vec<String>> {
+        self.host
+            .host_notes()
+            .into_iter()
+            .map(|(id, notes)| (id, notes.into_iter().map(|note| note.text).collect()))
+            .collect()
+    }
+
     fn prefixes(&self, id: &str) -> Vec<PrefixClaim> {
         self.host.prefixes(id)
     }

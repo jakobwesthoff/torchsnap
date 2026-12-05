@@ -498,6 +498,9 @@ fn render_row(
     } else if row.loaded {
         column = column.children(crash_card(row, gadgets, dim, cx));
     }
+    if row.loaded {
+        column = column.children(host_note_cards(row, gadgets, dim, cx));
+    }
 
     div()
         .id(SharedString::from(format!("gadget-row-{}", row.id)))
@@ -727,6 +730,37 @@ fn problem_card(
             .child(banner)
             .into_any_element(),
     )
+}
+
+/// One card per note the host keeps about the gadget, in every state of
+/// the row: a note about a turned-off gadget (a given-up SQL worker still
+/// runs) is as true as one about a running gadget. The text is the
+/// host's own, so it carries no "the gadget reported" prefix.
+fn host_note_cards(
+    row: &GadgetRow,
+    gadgets: &Entity<GadgetsModel>,
+    opacity: f32,
+    cx: &App,
+) -> Vec<AnyElement> {
+    gadgets
+        .read(cx)
+        .host_notes(&row.id)
+        .iter()
+        .enumerate()
+        .map(|(index, text)| {
+            let selector = format!("host-note-{}-{index}", row.id);
+            let banner = Banner::new(
+                SharedString::from(selector.clone()),
+                BannerKind::Notice,
+                text.clone(),
+            );
+            div()
+                .debug_selector(move || selector.clone())
+                .opacity(opacity)
+                .child(banner)
+                .into_any_element()
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -1375,6 +1409,103 @@ mod tests {
         rig.gadgets.set_problems([]);
         cx.run_until_parked();
         assert!(cx.debug_bounds("problem-calculator").is_none());
+    }
+
+    #[gpui::test]
+    fn host_notes_show_one_card_each_on_a_running_gadget(cx: &mut TestAppContext) {
+        let rig = app(
+            cx,
+            vec![description(
+                "calculator",
+                "Calculator",
+                GadgetSourceKind::System,
+            )],
+            Vec::new(),
+            Vec::new(),
+        );
+        let mut cx = open_gadgets(cx);
+        assert!(cx.debug_bounds("host-note-calculator-0").is_none());
+
+        rig.gadgets.set_host_notes([(
+            "calculator",
+            vec!["pictures are not allowed", "a call took too long"],
+        )]);
+        cx.run_until_parked();
+
+        assert!(cx.debug_bounds("host-note-calculator-0").is_some());
+        assert!(cx.debug_bounds("host-note-calculator-1").is_some());
+        assert!(cx.debug_bounds("host-note-calculator-2").is_none());
+        assert!(cx.debug_bounds("banner-action").is_none());
+        rig.gadgets.set_host_notes([]);
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("host-note-calculator-0").is_none());
+    }
+
+    #[gpui::test]
+    fn host_notes_stay_on_a_gadget_that_is_turned_off(cx: &mut TestAppContext) {
+        let rig = app(
+            cx,
+            vec![description(
+                "calculator",
+                "Calculator",
+                GadgetSourceKind::System,
+            )],
+            Vec::new(),
+            Vec::new(),
+        );
+        rig.gadgets
+            .set_host_notes([("calculator", vec!["the SQL worker gave up"])]);
+        let mut cx = open_gadgets(cx);
+
+        click_on(&mut cx, "switch", "calculator");
+
+        assert!(cx.debug_bounds("host-note-calculator-0").is_some());
+    }
+
+    #[gpui::test]
+    fn host_notes_show_beside_the_cause_of_a_crash(cx: &mut TestAppContext) {
+        let rig = app(
+            cx,
+            vec![description(
+                "calculator",
+                "Calculator",
+                GadgetSourceKind::System,
+            )],
+            Vec::new(),
+            Vec::new(),
+        );
+        rig.gadgets.set_crashes([("calculator", "wasm trap")]);
+        rig.gadgets
+            .set_host_notes([("calculator", vec!["the SQL worker gave up"])]);
+        let mut cx = open_gadgets(cx);
+
+        click_on(&mut cx, "switch", "calculator");
+
+        assert!(cx.debug_bounds("crash-calculator").is_some());
+        assert!(cx.debug_bounds("host-note-calculator-0").is_some());
+    }
+
+    #[gpui::test]
+    fn host_notes_show_beside_a_start_failure_and_a_problem(cx: &mut TestAppContext) {
+        let rig = app(
+            cx,
+            vec![description(
+                "calculator",
+                "Calculator",
+                GadgetSourceKind::System,
+            )],
+            Vec::new(),
+            Vec::new(),
+        );
+        rig.gadgets.set_failures([("calculator", "no memory")]);
+        rig.gadgets
+            .set_problems([("calculator", "the token expired")]);
+        rig.gadgets
+            .set_host_notes([("calculator", vec!["a call took too long"])]);
+        let mut cx = open_gadgets(cx);
+
+        assert!(cx.debug_bounds("host-note-calculator-0").is_some());
+        assert!(cx.debug_bounds("problem-calculator").is_some());
     }
 
     #[gpui::test]

@@ -74,6 +74,11 @@ pub trait GadgetsPort: Send + Sync + 'static {
     /// stays until the gadget is turned off, crashes or starts again.
     fn problems(&self) -> BTreeMap<String, String>;
 
+    /// What the host itself says about gadgets, by gadget id: the texts
+    /// of its notes in the order of their kind. Unlike `problems`, a note
+    /// can outlive the gadget being turned off.
+    fn host_notes(&self) -> BTreeMap<String, Vec<String>>;
+
     /// The prefixes the gadget `id` claims while it runs, each with the
     /// gadget that owns it instead when this one lost it. Empty while the
     /// gadget is off.

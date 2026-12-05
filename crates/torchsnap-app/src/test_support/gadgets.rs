@@ -36,6 +36,7 @@ struct State {
     failures: BTreeMap<String, String>,
     crashes: BTreeMap<String, String>,
     problems: BTreeMap<String, String>,
+    host_notes: BTreeMap<String, Vec<String>>,
     prefixes: BTreeMap<String, Vec<PrefixClaim>>,
     load_failures: Vec<LoadFailure>,
     /// What `retry_enable` answers per gadget; `Ok` when not scripted.
@@ -181,6 +182,24 @@ impl FakeGadgets {
         self.lock().problems = problems
             .into_iter()
             .map(|(id, text)| (id.to_owned(), text.to_owned()))
+            .collect();
+        self.announce(GadgetsChange::StatusChanged);
+    }
+
+    /// Sets the host's notes per gadget, texts in kind order, and
+    /// announces the change.
+    pub fn set_host_notes(
+        &self,
+        notes: impl IntoIterator<Item = (&'static str, Vec<&'static str>)>,
+    ) {
+        self.lock().host_notes = notes
+            .into_iter()
+            .map(|(id, texts)| {
+                (
+                    id.to_owned(),
+                    texts.into_iter().map(str::to_owned).collect(),
+                )
+            })
             .collect();
         self.announce(GadgetsChange::StatusChanged);
     }
@@ -366,6 +385,10 @@ impl GadgetsPort for FakeGadgets {
 
     fn problems(&self) -> BTreeMap<String, String> {
         self.lock().problems.clone()
+    }
+
+    fn host_notes(&self) -> BTreeMap<String, Vec<String>> {
+        self.lock().host_notes.clone()
     }
 
     fn prefixes(&self, id: &str) -> Vec<PrefixClaim> {
