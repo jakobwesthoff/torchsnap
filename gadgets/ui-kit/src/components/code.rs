@@ -1,0 +1,83 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Code: a block of monospaced text, drawn a line at a time so a long one
+//! costs only the lines in view.
+
+use super::{flex, padding};
+use crate::check::LIST_ROWS;
+use crate::primitives::{TextProps, VirtualListProps};
+use crate::text::{Block, Line};
+use crate::tokens::{Align, Axis, Family, Overflow, OverflowMode, TextSize};
+use crate::{Key, Primitive, Size};
+
+/// How tall one line of code is.
+pub const CODE_LINE_HEIGHT: f32 = 20.0;
+
+/// The space between a line of code and the sides of its area.
+const CODE_INSET: f32 = 12.0;
+
+/// `text` as code under `key`, which keeps its scroll offset from tree to
+/// tree; `label` names it for a screen reader.
+///
+/// Unwrapped, each line is a row of a `virtual_list`, cut at the area's
+/// edge, so only the lines in view are drawn. The list sends its first
+/// `LIST_ROWS` lines and the count of all, and the host asks for the
+/// others as the user scrolls. Wrapped, the lines take the room they need,
+/// which a list of equal rows cannot, so the whole text is one `text` in a
+/// scrolling `div`.
+pub fn code<A>(key: impl Into<Key>, label: Line, text: &Block, wrap: bool) -> Primitive<A> {
+    let key = key.into();
+    if wrap {
+        let mut area = flex(Axis::Vertical, 0.0, vec![mono(text.clone(), None)]);
+        area.key = Some(key);
+        area.layout.align = Align::Stretch;
+        area.layout.padding = padding(CODE_INSET, CODE_INSET, 0.0, 0.0);
+        area.overflow = Overflow {
+            x: OverflowMode::Hidden,
+            y: OverflowMode::Auto,
+        };
+        area.sizing.min.height = Size::Points(0.0);
+        return Primitive::from(area);
+    }
+
+    let lines: Vec<&str> = text.split('\n').collect();
+    let total = lines.len();
+    let rows = lines.into_iter().take(LIST_ROWS).map(code_line).collect();
+    Primitive::from(VirtualListProps {
+        key,
+        label,
+        row_height: CODE_LINE_HEIGHT,
+        section_height: None,
+        total: (total > LIST_ROWS).then(|| u32::try_from(total).unwrap_or(u32::MAX)),
+        offset: 0,
+        rows,
+        sections: Vec::new(),
+        placeholder: code_line(""),
+    })
+}
+
+/// One line of code in its row, inset from the area's sides.
+// TODO: an unwrapped line ends in an ellipsis at the edge, where the host's
+// code view clips it without one; `text` has no clip without an ellipsis.
+fn code_line<A>(line: &str) -> Primitive<A> {
+    let mut row = flex(
+        Axis::Horizontal,
+        0.0,
+        vec![mono(Block::sanitized(line), Some(1))],
+    );
+    row.layout.padding = padding(CODE_INSET, CODE_INSET, 0.0, 0.0);
+    row.sizing.size.height = Size::Points(CODE_LINE_HEIGHT);
+    Primitive::from(row)
+}
+
+fn mono<A>(text: Block, max_lines: Option<u16>) -> Primitive<A> {
+    Primitive::from(TextProps {
+        text,
+        size: TextSize::Sm,
+        family: Family::Mono,
+        max_lines,
+        ..TextProps::default()
+    })
+}

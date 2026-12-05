@@ -1,0 +1,215 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Stories of the shared components, drawn by the renderer as a gadget's
+//! tree is. The spinner, indeterminate progress and the placeholders are
+//! left out: they animate, and a placeholder shows only after the loading
+//! wait, so a capture would hold nothing fixed.
+
+use gpui::{AnyElement, App, Window};
+use torchsnap_ui_kit::components::*;
+use torchsnap_ui_kit::primitives::{DivProps, Layout, TextProps};
+use torchsnap_ui_kit::tokens::{Align, Axis, Tone};
+use torchsnap_ui_kit::{Actions, Icon, Primitive, Space};
+
+use super::Story;
+use super::primitives::{block, drawn, line};
+
+pub const STORIES: &[Story] = &[
+    Story::new("Components", "list entries", entries).sized(400.0, 240.0),
+    Story::new("Components", "badges", badges).sized(360.0, 40.0),
+    Story::new("Components", "card", card_story).sized(400.0, 80.0),
+    Story::new("Components", "group", group_story).sized(360.0, 160.0),
+    Story::new("Components", "facts", facts_story).sized(360.0, 190.0),
+    Story::new("Components", "buttons", buttons).sized(400.0, 80.0),
+    Story::new("Components", "empty state", empty).sized(360.0, 160.0),
+    Story::new("Components", "split with detail", split_story).sized(560.0, 240.0),
+    Story::new("Components", "code", code_story).sized(360.0, 100.0),
+    Story::new("Components", "progress", progress_story).sized(360.0, 60.0),
+];
+
+/// `children` stacked with `gap` points between them.
+fn column(gap: f32, children: Vec<Primitive<String>>) -> Primitive<String> {
+    Primitive::from(DivProps {
+        layout: Layout {
+            axis: Axis::Vertical,
+            align: Align::Stretch,
+            gap: Space::Points(gap),
+            ..Layout::default()
+        },
+        children,
+        ..DivProps::default()
+    })
+}
+
+fn text(text: &str) -> Primitive<String> {
+    Primitive::from(TextProps {
+        text: block(text),
+        ..TextProps::default()
+    })
+}
+
+fn entry(key: &str, title: &str, size: EntrySize) -> Primitive<String> {
+    list_entry(ListEntry {
+        icon: Some(Icon::HeroIcon("clipboard".into())),
+        subtitle: Some(line(
+            "Copied from the terminal, with a subtitle long enough to wrap onto a second line",
+        )),
+        size,
+        accessories: vec![
+            Accessory::Text(line("2 KB")),
+            Accessory::Badge {
+                label: line("Pinned"),
+                tone: Tone::Accent,
+            },
+        ],
+        highlights: vec![0, 1, 2],
+        ..ListEntry::new(key, line(title))
+    })
+}
+
+fn entries(_: &mut Window, _: &mut App) -> AnyElement {
+    drawn(column(
+        0.0,
+        vec![
+            entry("row-1", "cargo test", EntrySize::Single),
+            entry("row-2", "cargo build", EntrySize::Single),
+            entry("row-3", "cargo clippy", EntrySize::Double),
+        ],
+    ))
+}
+
+fn badges(_: &mut Window, _: &mut App) -> AnyElement {
+    let tones = [
+        ("Draft", Tone::Normal),
+        ("New", Tone::Accent),
+        ("Done", Tone::Success),
+        ("Beta", Tone::Warning),
+        ("Failed", Tone::Danger),
+    ];
+    let badges = tones
+        .into_iter()
+        .map(|(label, tone)| badge(&line(label), tone))
+        .collect();
+    drawn(Primitive::from(DivProps {
+        layout: Layout {
+            gap: Space::Points(6.0),
+            ..Layout::default()
+        },
+        children: badges,
+        ..DivProps::default()
+    }))
+}
+
+fn card_story(_: &mut Window, _: &mut App) -> AnyElement {
+    drawn(card(text("2 + 2 = 4")))
+}
+
+fn group_story(_: &mut Window, _: &mut App) -> AnyElement {
+    drawn(group(
+        Some(&line("Recent")),
+        vec![
+            entry("row-1", "cargo test", EntrySize::Single),
+            entry("row-2", "cargo build", EntrySize::Single),
+        ],
+    ))
+}
+
+fn sample_facts() -> Vec<Fact> {
+    vec![
+        Fact {
+            label: line("Size"),
+            value: FactValue::Text(line("2 KB")),
+        },
+        Fact {
+            label: line("Source"),
+            value: FactValue::Text(line("Terminal")),
+        },
+        Fact {
+            label: line("Copied"),
+            value: FactValue::Time {
+                unix_seconds: 1_764_201_000,
+            },
+        },
+    ]
+}
+
+fn facts_story(_: &mut Window, _: &mut App) -> AnyElement {
+    drawn(column(
+        16.0,
+        vec![
+            facts(sample_facts(), FactsLayout::Rows),
+            facts(sample_facts(), FactsLayout::Cells),
+        ],
+    ))
+}
+
+fn buttons(_: &mut Window, _: &mut App) -> AnyElement {
+    let kinds = [
+        ("primary", "Save", ButtonKind::Primary),
+        ("destructive", "Delete", ButtonKind::Destructive),
+        ("quiet", "Skip", ButtonKind::Quiet),
+        ("outline", "Cancel", ButtonKind::Outline),
+    ];
+    let row = kinds
+        .into_iter()
+        .map(|(key, label, kind)| {
+            button(Button {
+                kind,
+                ..Button::new(key, line(label), Actions::new())
+            })
+        })
+        .chain([button(Button {
+            size: ButtonSize::Small,
+            icon: Some(Icon::HeroIcon("star".into())),
+            ..Button::new("small", line("Star"), Actions::new())
+        })])
+        .collect();
+    drawn(Primitive::from(DivProps {
+        layout: Layout {
+            gap: Space::Points(8.0),
+            align: Align::Center,
+            ..Layout::default()
+        },
+        children: row,
+        ..DivProps::default()
+    }))
+}
+
+fn empty(_: &mut Window, _: &mut App) -> AnyElement {
+    drawn(empty_state(EmptyState {
+        key: "empty".into(),
+        icon: Some(Icon::HeroIcon("inbox".into())),
+        title: line("No clips yet"),
+        description: Some(line("Copy something to see it here.")),
+        actions: Actions::new(),
+    }))
+}
+
+fn split_story(_: &mut Window, _: &mut App) -> AnyElement {
+    let list = column(
+        0.0,
+        vec![
+            entry("row-1", "cargo test", EntrySize::Single),
+            entry("row-2", "cargo build", EntrySize::Single),
+        ],
+    );
+    let detail = Detail {
+        key: "detail-row-2".into(),
+        content: vec![text(
+            "cargo build --release --target x86_64-unknown-linux-gnu, copied from the terminal",
+        )],
+        facts: sample_facts(),
+    };
+    drawn(split(list, detail, Share::default()))
+}
+
+fn code_story(_: &mut Window, _: &mut App) -> AnyElement {
+    let source = block("fn main() {\n    println!(\"Hello, world!\");\n}");
+    drawn(code("source", line("Source"), &source, false))
+}
+
+fn progress_story(_: &mut Window, _: &mut App) -> AnyElement {
+    drawn(progress(Some(&line("Copying 3 of 4")), Some(0.75)))
+}

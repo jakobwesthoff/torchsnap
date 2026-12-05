@@ -148,3 +148,142 @@ fn an_image_past_the_cap_is_refused() {
     let one_more = json!({ "div": { "children": vec![row; MAX_IMAGES / 16 + 1] } });
     assert_eq!(refused(one_more).0, RefusalKind::TooManyImages);
 }
+
+// =========================================================
+// The shared components
+// =========================================================
+
+mod components {
+    use torchsnap_ui_kit::components::*;
+    use torchsnap_ui_kit::primitives::{Alt, ImageProps, ImageSource};
+    use torchsnap_ui_kit::text::{Block, Line};
+    use torchsnap_ui_kit::tokens::{Axis, Tone};
+    use torchsnap_ui_kit::{Actions, Icon, Primitive};
+
+    use super::*;
+
+    fn line(text: &str) -> Line {
+        Line::new(text).expect("a test's line fits")
+    }
+
+    fn passes(name: &str, tree: Primitive<String>) {
+        let wire = serde_json::to_string(&tree).expect("a component's tree writes");
+        if let Err(refusal) =
+            Primitive::<String>::from_wire(&TreeJson::from_json(wire), "view", &Caps::HOST)
+        {
+            panic!("{name} is refused: {refusal:?}");
+        }
+    }
+
+    fn entry(key: &str) -> Primitive<String> {
+        list_entry(ListEntry {
+            icon: Some(Icon::HeroIcon("clipboard".into())),
+            subtitle: Some(line("Copied from the terminal")),
+            accessories: vec![
+                Accessory::Text(line("2 KB")),
+                Accessory::Badge {
+                    label: line("Pinned"),
+                    tone: Tone::Accent,
+                },
+            ],
+            actions: Actions::new().primary("Paste", format!("paste:{key}")),
+            ..ListEntry::new(key, line("cargo test"))
+        })
+    }
+
+    fn sample_facts() -> Vec<Fact> {
+        vec![Fact {
+            label: line("Size"),
+            value: FactValue::Text(line("2 KB")),
+        }]
+    }
+
+    #[test]
+    fn the_host_check_accepts_every_shared_component() {
+        let text = |text: &str| {
+            Primitive::from(torchsnap_ui_kit::primitives::TextProps {
+                text: Block::new(text).expect("a test's block fits"),
+                ..Default::default()
+            })
+        };
+        passes("list entry", entry("one"));
+        passes("badge", badge(&line("Beta"), Tone::Warning));
+        passes("card", card(text("2 + 2 = 4")));
+        passes(
+            "group",
+            group(Some(&line("Recent")), vec![entry("a"), entry("b")]),
+        );
+        passes("divider", divider(Axis::Vertical));
+        passes("spacer", spacer());
+        passes("facts as rows", facts(sample_facts(), FactsLayout::Rows));
+        passes("facts as cells", facts(sample_facts(), FactsLayout::Cells));
+        passes("status line", status_line(&line("3 items")));
+        passes(
+            "button",
+            button(Button::new(
+                "save",
+                line("Save"),
+                Actions::new().primary("Save", "save".to_owned()),
+            )),
+        );
+        passes(
+            "empty state",
+            empty_state(EmptyState {
+                key: "empty".into(),
+                icon: Some(Icon::HeroIcon("inbox".into())),
+                title: line("No clips yet"),
+                description: Some(line("Copy something to see it here.")),
+                actions: Actions::new().primary("Open settings", "settings".to_owned()),
+            }),
+        );
+        passes(
+            "dialog",
+            dialog(Dialog {
+                title: line("Delete this clip?"),
+                body: Some(text("It cannot be undone.")),
+                buttons: vec![
+                    Button::new("cancel", line("Cancel"), Actions::new()),
+                    Button {
+                        kind: ButtonKind::Destructive,
+                        ..Button::new(
+                            "delete",
+                            line("Delete"),
+                            Actions::new().primary("Delete", "delete".to_owned()),
+                        )
+                    },
+                ],
+                dismiss: Some("cancel".to_owned()),
+            }),
+        );
+        let image = ImageProps {
+            source: ImageSource::Asset("preview.png".into()),
+            alt: Alt::Decorative,
+            fit: Default::default(),
+        };
+        passes(
+            "split with detail",
+            split(
+                entry("one"),
+                Detail {
+                    key: "detail-one".into(),
+                    content: vec![text("The whole clip"), detail_image(image)],
+                    facts: sample_facts(),
+                },
+                Share::default(),
+            ),
+        );
+        let source = Block::new("fn main() {}\n").expect("a test's block fits");
+        passes("code", code("source", line("Source"), &source, false));
+        passes(
+            "wrapped code",
+            code("source", line("Source"), &source, true),
+        );
+        passes("progress", progress(Some(&line("Copying")), Some(0.5)));
+        passes("indeterminate progress", progress(None, None));
+        passes("spinner", spinner());
+        passes("placeholder entry", placeholder_entry(EntrySize::Single));
+        passes("placeholder cell", placeholder_cell());
+        passes("placeholder block", placeholder_block());
+        passes("placeholder detail", placeholder_detail());
+    }
+}

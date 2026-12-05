@@ -9,19 +9,33 @@
 //! gadget lays out by are constants here.
 
 mod badge;
+mod code;
+mod controls;
 mod facts;
+mod feedback;
 mod frames;
 mod list_entry;
+mod split;
 
 pub use badge::{BADGE_HEIGHT, badge};
+pub use code::{CODE_LINE_HEIGHT, code};
+pub use controls::{
+    BUTTON_HEIGHT, Button, ButtonKind, ButtonSize, Dialog, EmptyState, SMALL_BUTTON_HEIGHT, button,
+    dialog, empty_state,
+};
 pub use facts::{
     FACT_CELL_HEIGHT, FACT_CELL_WIDTH, FACT_COLUMN_GAP, FACT_ROW_GAP, FACT_ROW_HEIGHT, Fact,
     FactValue, FactsLayout, facts, status_line,
+};
+pub use feedback::{
+    PROGRESS_BAR_HEIGHT, PROGRESS_GAP, placeholder_block, placeholder_cell, placeholder_detail,
+    placeholder_entry, progress, spinner,
 };
 pub use frames::{
     CARD_MAX_HEIGHT, CARD_MIN_HEIGHT, GROUP_TITLE_HEIGHT, card, divider, group, spacer,
 };
 pub use list_entry::{Accessory, ENTRY_ICON_BOX, EntrySize, ListEntry, list_entry};
+pub use split::{DETAIL_IMAGE_MAX_WIDTH, DETAIL_PADDING, Detail, Share, detail_image, split};
 
 use crate::primitives::{DivProps, Layout, Sizing, TextProps};
 use crate::text::{Block, Line};

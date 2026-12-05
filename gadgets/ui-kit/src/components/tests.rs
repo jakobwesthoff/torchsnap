@@ -294,3 +294,283 @@ fn a_status_line_is_one_muted_line() {
     });
     assert_eq!(tone, Some((Tone::Muted, Some(1))));
 }
+
+// =========================================================
+// Controls
+// =========================================================
+
+fn delete_button() -> Button<String> {
+    Button {
+        kind: ButtonKind::Destructive,
+        ..Button::new(
+            "delete",
+            line("Delete"),
+            crate::Actions::new().primary("Delete", "delete".to_owned()),
+        )
+    }
+}
+
+fn frame_of(tree: &Tree) -> &crate::primitives::DivProps<Tree> {
+    let Primitive::Actionable(actionable) = tree else {
+        panic!("a button is an actionable: {tree:?}");
+    };
+    let Primitive::Div(frame) = &actionable.child else {
+        panic!("a button's child is its frame");
+    };
+    frame
+}
+
+#[test]
+fn a_button_is_an_actionable_whose_frame_follows_its_kind() {
+    let primary: Tree = button(Button {
+        kind: ButtonKind::Primary,
+        ..Button::new("save", line("Save"), crate::Actions::new())
+    });
+    let frame = frame_of(&primary);
+    assert_eq!(frame.look.base.fill, Some(Fill::Accent));
+    assert_eq!(
+        frame.look.hover.and_then(|s| s.fill),
+        Some(Fill::AccentHover)
+    );
+    assert_eq!(frame.sizing.size.height, Size::Points(BUTTON_HEIGHT));
+    let tone = nodes(&primary).into_iter().find_map(|node| match node {
+        Primitive::Text(text) => Some(text.tone),
+        _ => None,
+    });
+    assert_eq!(tone, Some(Tone::OnAccent));
+    assert!(checks_clean(&primary));
+
+    let outline: Tree = button(Button::new("cancel", line("Cancel"), crate::Actions::new()));
+    let frame = frame_of(&outline);
+    assert_eq!(frame.look.base.fill, None);
+    assert_eq!(frame.look.base.border.top, Some(Border::Strong));
+    assert_eq!(
+        frame.look.focused.and_then(|s| s.border.top),
+        Some(Border::Accent)
+    );
+}
+
+#[test]
+fn a_disabled_button_keeps_its_base_look() {
+    let tree: Tree = button(Button {
+        disabled: true,
+        ..delete_button()
+    });
+    let frame = frame_of(&tree);
+    assert_eq!(frame.look.hover, None);
+    assert_eq!(frame.look.pressed, None);
+    let Primitive::Actionable(actionable) = &tree else {
+        unreachable!("checked in frame_of");
+    };
+    assert!(actionable.disabled);
+}
+
+#[test]
+fn an_empty_state_with_an_action_is_selectable() {
+    let with_action: Tree = empty_state(EmptyState {
+        key: "empty".into(),
+        icon: Some(Icon::HeroIcon("inbox".into())),
+        title: line("No clips yet"),
+        description: Some(line("Copy something to see it here.")),
+        actions: crate::Actions::new().primary("Open settings", "settings".to_owned()),
+    });
+    assert!(matches!(with_action, Primitive::Actionable(_)));
+    assert_eq!(
+        texts(&with_action),
+        ["No clips yet", "Copy something to see it here."]
+    );
+    assert!(checks_clean(&with_action));
+
+    let bare: Tree = empty_state(EmptyState {
+        key: "empty".into(),
+        icon: None,
+        title: line("No matches"),
+        description: None,
+        actions: crate::Actions::new(),
+    });
+    assert!(matches!(bare, Primitive::Div(_)));
+}
+
+#[test]
+fn a_dialog_is_an_overlay_with_its_buttons_as_the_active_group() {
+    let tree: Tree = dialog(Dialog {
+        title: line("Delete this clip?"),
+        body: None,
+        buttons: vec![
+            Button::new("cancel", line("Cancel"), crate::Actions::new()),
+            delete_button(),
+        ],
+        dismiss: Some("cancel".to_owned()),
+    });
+    let Primitive::Overlay(overlay) = &tree else {
+        panic!("a dialog is an overlay");
+    };
+    assert_eq!(overlay.label, "Delete this clip?");
+    let group = nodes(&tree).into_iter().find_map(|node| match node {
+        Primitive::Tabgroup(group) => Some(group.active),
+        _ => None,
+    });
+    assert_eq!(group, Some(true));
+    assert_eq!(texts(&tree), ["Delete this clip?", "Cancel", "Delete"]);
+    assert!(checks_clean(&tree));
+}
+
+// =========================================================
+// Split with detail
+// =========================================================
+
+#[test]
+fn a_split_puts_the_list_at_its_share_beside_the_scrolling_detail() {
+    let list = list_entry(ListEntry::new("one", line("One")));
+    let detail = Detail {
+        key: "detail-one".into(),
+        content: vec![text_node("The whole clip")],
+        facts: sample_facts(),
+    };
+    let tree: Tree = split(list, detail, Share::Third);
+    let Primitive::Div(row) = &tree else {
+        panic!("a split is a div");
+    };
+    let Primitive::Div(list_pane) = &row.children[0] else {
+        panic!("the list pane is a div");
+    };
+    assert_eq!(list_pane.sizing.size.width, Size::Fraction(1.0 / 3.0));
+    let scrolled = nodes(&tree).into_iter().find_map(|node| match node {
+        Primitive::Div(div) if div.scroll_from_field => Some(div),
+        _ => None,
+    });
+    let scrolled = scrolled.expect("the detail scrolls from the field");
+    assert_eq!(scrolled.key.as_deref(), Some("detail-one"));
+    assert_eq!(
+        texts(&tree),
+        ["One", "The whole clip", "Size", "2 KB", "Copied"]
+    );
+    assert!(checks_clean(&tree));
+}
+
+#[test]
+fn a_detail_image_takes_a_third_of_its_row_in_a_four_by_three_box() {
+    let image = crate::primitives::ImageProps {
+        source: crate::primitives::ImageSource::Asset("preview.png".into()),
+        alt: crate::primitives::Alt::Decorative,
+        fit: Default::default(),
+    };
+    let tree: Tree = detail_image(image);
+    let Primitive::Div(frame) = &tree else {
+        panic!("the image stands in a div");
+    };
+    assert_eq!(frame.sizing.size.width, Size::Fraction(1.0 / 3.0));
+    assert_eq!(frame.sizing.max.width, Size::Points(DETAIL_IMAGE_MAX_WIDTH));
+    assert_eq!(frame.sizing.aspect, Some(4.0 / 3.0));
+    assert!(checks_clean(&tree));
+}
+
+// =========================================================
+// Code
+// =========================================================
+
+fn block(text: &str) -> crate::text::Block {
+    crate::text::Block::new(text).expect("a test's block fits")
+}
+
+#[test]
+fn unwrapped_code_is_a_list_of_one_row_a_line() {
+    let tree: Tree = code(
+        "source",
+        line("Source"),
+        &block("fn main() {\n\tprintln!();\n}"),
+        false,
+    );
+    let Primitive::VirtualList(list) = &tree else {
+        panic!("unwrapped code is a virtual list");
+    };
+    assert_eq!(list.row_height, CODE_LINE_HEIGHT);
+    assert_eq!(list.rows.len(), 3);
+    assert_eq!(list.total, None, "a list sent whole has no total");
+    assert_eq!(
+        texts(&tree),
+        ["fn main() {", "\tprintln!();", "}", ""],
+        "the lines, then the placeholder"
+    );
+    assert!(checks_clean(&tree));
+}
+
+#[test]
+fn long_code_sends_its_first_rows_and_the_count_of_all() {
+    let long = (0..2_000)
+        .map(|n| n.to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let tree: Tree = code("source", line("Source"), &block(&long), false);
+    let Primitive::VirtualList(list) = &tree else {
+        panic!("unwrapped code is a virtual list");
+    };
+    assert_eq!(list.rows.len(), crate::check::LIST_ROWS);
+    assert_eq!(list.total, Some(2_000));
+}
+
+#[test]
+fn wrapped_code_is_one_text_in_a_scrolling_div() {
+    let tree: Tree = code("source", line("Source"), &block("a\nb"), true);
+    let Primitive::Div(area) = &tree else {
+        panic!("wrapped code is a div");
+    };
+    assert!(area.overflow.y.scrolls());
+    assert_eq!(area.key.as_deref(), Some("source"));
+    assert_eq!(texts(&tree), ["a\nb"]);
+    assert!(checks_clean(&tree));
+}
+
+// =========================================================
+// Progress, spinner, placeholders
+// =========================================================
+
+#[test]
+fn progress_fills_its_track_to_the_fraction_or_slides_without_one() {
+    let known: Tree = progress(Some(&line("Copying")), Some(0.25));
+    assert_eq!(texts(&known), ["Copying"]);
+    assert!(nodes(&known).into_iter().any(|node| matches!(
+        node,
+        Primitive::Div(div) if div.sizing.size.width == Size::Fraction(0.25)
+    )));
+    assert!(checks_clean(&known));
+
+    let unknown: Tree = progress(None, None);
+    assert!(nodes(&unknown).into_iter().any(|node| matches!(
+        node,
+        Primitive::Animate(animate) if animate.animation == crate::tokens::Animation::Slide
+    )));
+    let over: Tree = progress(None, Some(3.0));
+    assert!(checks_clean(&over), "a fraction past 1 is held at 1");
+}
+
+#[test]
+fn a_spinner_turns_an_icon() {
+    let tree: Tree = spinner();
+    let Primitive::Animate(animate) = &tree else {
+        panic!("a spinner is an animate");
+    };
+    assert_eq!(animate.animation, crate::tokens::Animation::Spin);
+    assert!(matches!(animate.child, Primitive::Icon(_)));
+}
+
+#[test]
+fn every_placeholder_pulses_in_the_placeholder_fill() {
+    let placeholders: [Tree; 4] = [
+        placeholder_entry(EntrySize::Double),
+        placeholder_cell(),
+        placeholder_block(),
+        placeholder_detail(),
+    ];
+    for tree in &placeholders {
+        assert!(
+            matches!(tree, Primitive::Animate(animate) if animate.animation == crate::tokens::Animation::Pulse),
+            "{tree:?}"
+        );
+        assert!(nodes(tree).into_iter().any(|node| matches!(
+            node,
+            Primitive::Div(div) if div.look.base.fill == Some(Fill::Placeholder)
+        )));
+        assert!(checks_clean(tree));
+    }
+}

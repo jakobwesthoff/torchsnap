@@ -34,9 +34,10 @@ pub const STORIES: &[Story] = &[
     Story::new("Primitives", "virtual grid", grid).sized(360.0, 180.0),
 ];
 
-/// Fixed answers for the stories: "row-2" is selected and the clock
-/// stands still, so a relative time reads the same in every run.
-struct StoryHost;
+/// Fixed answers for the stories of primitives and of the components
+/// built from them: "row-2" is selected and the clock stands still, so a
+/// relative time reads the same in every run.
+pub(super) struct StoryHost;
 
 impl TreeOwner<String> for StoryHost {
     fn run(&self, _: &String, _: &mut Window, _: &mut App) {}
@@ -66,15 +67,15 @@ impl TreeOwner<String> for StoryHost {
     }
 }
 
-fn line(text: &str) -> Line {
+pub(super) fn line(text: &str) -> Line {
     Line::new(text).expect("a story's line fits")
 }
 
-fn block(text: &str) -> Block {
+pub(super) fn block(text: &str) -> Block {
     Block::new(text).expect("a story's block fits")
 }
 
-fn drawn(tree: Primitive<String>) -> AnyElement {
+pub(super) fn drawn(tree: Primitive<String>) -> AnyElement {
     let owner = Rc::new(StoryHost) as Rc<dyn TreeOwner<String>>;
     TreeElement::new("story", Rc::new(tree), owner).into_any_element()
 }

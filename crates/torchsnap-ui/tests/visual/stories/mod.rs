@@ -30,6 +30,7 @@
 
 pub mod base_controls;
 pub mod columns;
+pub mod components;
 pub mod containers;
 pub mod layout;
 pub mod list;
@@ -130,6 +131,7 @@ pub const SOURCES: &[&[Story]] = &[
     text_field::STORIES,
     shared_states::STORIES,
     primitives::STORIES,
+    components::STORIES,
 ];
 
 /// Every registered story.

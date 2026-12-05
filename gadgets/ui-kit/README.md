@@ -19,6 +19,8 @@ It holds:
 - the text types of the props, `Line` and `Block`, and the cleaning
   every string from a gadget passes (`src/text.rs`: `clean_text`,
   `clean_block_text`, `cut_graphemes`);
+- the shared components in `src/components/`, functions that return a
+  tree of primitives, with the heights a gadget lays out by;
 - the actions of a row or an entry (`Action`, `Actions`, `Slot`), `Icon`
   and `Key`, which the model crate, the host and the SDK import from here.
 

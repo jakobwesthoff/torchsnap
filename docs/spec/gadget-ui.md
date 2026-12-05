@@ -307,13 +307,17 @@ component.
 
 ## Shared components
 
-Built from primitives, in the GPUI-free crate, used by the SDK and by the
-host: list entry, `card`, facts, badge, group, empty state, status line,
-split with detail, button, divider, spacer, code, progress, spinner,
-placeholders, dialog frame.
+Built from primitives in `torchsnap_ui_kit::components`, used by the SDK
+and by the host: list entry, `card`, facts, badge, group, empty state,
+status line, split with detail, button, divider, spacer, code, progress,
+spinner, placeholders, dialog frame. Each is a function that returns a
+`Primitive<A>`, sized as the host drew the kinds of API 0.11.
 
 - **Code** is a `virtual_list` with one `mono` text line per row, so only
-  the lines in view are drawn. For 5 000 lines in a 600 by 400 point pane,
+  the lines in view are drawn. It sends its first 512 lines (the row cap
+  of a list) and the count of all; the host asks for the rest as the user
+  scrolls. Wrapped code takes the room each line needs, which equal rows
+  cannot, so it is one `text` in a scrolling `div`. For 5 000 lines in a 600 by 400 point pane,
   one `text` element took 6.4 ms a frame, the windowed code view 0.3 ms.
 - **Progress** is a track `div` with an inner `div` whose width is a
   fraction. The indeterminate state uses `animate`.

@@ -2,7 +2,6 @@
 title: "Switch the launcher to trees of primitives and ship gadget API 0.12"
 kind: feature
 component: gadget-host
-status: blocked
 origin: discussion
 tags: [gpui-rewrite]
 ---
@@ -40,4 +39,3 @@ Ctrl+U scrolling the `div` marked `scroll_from_field`.
 ## Relations
 
 - Part of: [Build the gadget UI from layout primitives shared by host and SDK](01M8DAX86ZNK4KTT792XYBC2R7-build-the-gadget-ui-from-layout-primitives-shared-by-host-and-sdk.md)
-- Depends on: [Write the shared components of the gadget UI](01M8DAX8HEX59XTTBH7C36BNSX-write-the-shared-components-of-the-gadget-ui.md)
