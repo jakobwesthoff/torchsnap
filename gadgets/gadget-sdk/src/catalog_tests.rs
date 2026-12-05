@@ -128,6 +128,30 @@ impl Gadget for Huge {
     }
 }
 
+/// A catalog of as many entries as the setting `count` says when it starts.
+struct Counted {
+    count: usize,
+}
+
+impl Gadget for Counted {
+    type Msg = Msg;
+
+    fn start(_ctx: StartContext) -> Result<(Self, Cmd<Msg>), String> {
+        Ok((
+            Counted {
+                count: crate::settings::get_or("count", 0),
+            },
+            Cmd::none(),
+        ))
+    }
+
+    fn catalog(&self) -> Vec<ui::Item<Msg>> {
+        (0..self.count)
+            .map(|index| ui::item(format!("c{index}"), "Counted"))
+            .collect()
+    }
+}
+
 /// A message whose `Bad` case does not encode.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 enum Odd {
@@ -301,6 +325,26 @@ fn a_change_through_with_gadget_publishes_at_the_next_call() {
     assert_eq!(testing::published(&gadget), 2);
     let keys: Vec<&str> = entries.iter().map(|entry| entry.key()).collect();
     assert_eq!(keys, ["a", "z"]);
+}
+
+#[test]
+fn an_empty_catalog_after_a_restart_is_what_the_new_instance_holds() {
+    let mut gadget =
+        testing::start_with::<Counted>(|fakes| fakes.set_setting("count", "1")).expect("starts");
+    assert_eq!(testing::catalog(&gadget).len(), 1);
+
+    Fakes::current().set_setting("count", "0");
+    testing::restart(&mut gadget).expect("restarts");
+
+    assert!(
+        testing::catalog(&gadget).is_empty(),
+        "the new instance published nothing and holds nothing"
+    );
+    assert_eq!(
+        testing::published(&gadget),
+        1,
+        "only the first start published"
+    );
 }
 
 // ---- the adapter --------------------------------------------

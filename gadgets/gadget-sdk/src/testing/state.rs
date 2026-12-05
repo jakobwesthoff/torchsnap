@@ -132,6 +132,10 @@ pub(crate) struct State {
     /// Every catalog the gadget published, oldest first, as the host
     /// lifts it.
     pub published: Vec<WireTree>,
+    /// Where in `published` the running instance's publishes start. A
+    /// restart builds a new instance on the host, which holds nothing of
+    /// what the one before it was sent.
+    pub instance_publishes_from: usize,
 }
 
 impl Default for State {
@@ -158,6 +162,7 @@ impl Default for State {
             min_level: Some(Level::Trace),
             sql: None,
             published: Vec::new(),
+            instance_publishes_from: 0,
         }
     }
 }

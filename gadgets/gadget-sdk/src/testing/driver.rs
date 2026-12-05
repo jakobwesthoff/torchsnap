@@ -106,6 +106,7 @@ fn start_and_drive<G: Gadget>() -> Result<Vec<Effect>, String> {
 /// host does when the user switches the gadget off and on.
 pub fn restart<G: Gadget>(gadget: &mut TestGadget<G>) -> Result<(), String> {
     runtime::stop();
+    state::with(|s| s.instance_publishes_from = s.published.len());
     gadget.start_effects = start_and_drive::<G>()?;
     Ok(())
 }
@@ -508,7 +509,8 @@ pub fn with_gadget<G: Gadget, R>(_gadget: &mut TestGadget<G>, f: impl FnOnce(&mu
 ///
 /// A change made through [`with_gadget`] or [`message`] is published
 /// first, as the next host call would. The test fails when the list the
-/// gadget declares now is not the one it published last (its catalog
+/// gadget declares now is not the one its running instance published
+/// last, nothing since a [`restart`] meaning an empty list (its catalog
 /// reads state outside its value, which the host does not see change),
 /// when the host would refuse the published tree, and when an action's
 /// message does not survive its JSON. The host's repairs are printed.
@@ -531,7 +533,7 @@ pub fn catalog<G: Gadget>(_gadget: &TestGadget<G>) -> Vec<ui::Item<G::Msg>> {
             dropped.key, dropped.error
         );
     }
-    let held = state::with(|s| s.published.last().cloned());
+    let held = state::with(|s| s.published[s.instance_publishes_from..].last().cloned());
     match &held {
         Some(tree) => assert!(
             *tree == declared.tree,
