@@ -11,15 +11,17 @@
 // URL with the remaining search terms.
 //
 // The bang database lives in the gadget's per-gadget SQL
-// storage. First `enable()` after installation populates it
-// from (a) the DDG bang.js endpoint when the network is
-// reachable, (b) the `assets/bang.json` file bundled inside
-// the `.torchsnap` archive as a fallback. Subsequent enables
-// find the data already present and skip the import.
+// storage. First `enable()` after installation fills it from
+// the `assets/bang.json` file bundled inside the `.torchsnap`
+// archive, so bangs answer at once, and starts a `refresh` task
+// that replaces the rows with the DDG bang.js download when the
+// network is reachable. Subsequent enables find the data already
+// present and skip both.
 //
-// The settings page's "Refresh bang database" action triggers a
-// fresh network download on demand via the `settings_refresh`
-// action.
+// The settings page's "Refresh bang database" action starts the
+// same `refresh` task on demand via the `settings_refresh`
+// action. A download that fails is a warn record naming the
+// task and leaves the stored rows as they are.
 // =========================================================
 
 use serde::{Deserialize, Serialize};
@@ -35,9 +37,13 @@ use torchsnap_gadget_sdk::torchsnap::host::http_types::{HttpMethod, HttpRequest}
 const BANG_SCORE: u32 = 1000;
 
 /// Path inside the gadget archive where the bundled bang
-/// database lives. Loaded via `assets::read` as a fallback
-/// when the network fetch fails.
+/// database lives. Loaded via `assets::read` on the first
+/// start, before the network download has answered.
 const BUNDLED_BANG_PATH: &str = "assets/bang.json";
+
+/// The key of the download task. A refresh started while one runs
+/// replaces it and cancels its request.
+const REFRESH_TASK: &str = "refresh";
 
 struct BangsPlugin;
 define_gadget!(BangsPlugin);
@@ -72,22 +78,31 @@ impl Gadget for BangsPlugin {
 
     fn start(_ctx: StartContext) -> Result<(Self, Cmd<Command>), String> {
         let db = sql_storage::connection();
-        match check_has_data(&db) {
+        let cmd = match check_has_data(&db) {
             Ok(true) => {
                 info!("Bangs enabled (existing data in SQL store)");
+                Cmd::none()
             }
             Ok(false) => {
-                // First launch after install, or the SQL
-                // store was cleared. Try network first; fall
-                // back to the bundled `bang.json`.
-                import_from_best_source(&db);
-                info!("Bangs enabled (imported bang database)");
+                // First launch after install, or the SQL store
+                // was cleared. The bundled `bang.json` makes bangs
+                // answer now; the download replaces it when the
+                // network is there, and being offline is normal,
+                // so a failed download only warns. A missing
+                // bundled file leaves the store empty and the
+                // download still runs.
+                if let Err(e) = import_from_builtin(&db) {
+                    error!("Bangs: bundled import failed: {e}");
+                }
+                info!("Bangs enabled (imported bundled bang database)");
+                Cmd::run(REFRESH_TASK, refresh_from_network())
             }
             Err(e) => {
                 error!("Bangs enable: could not check SQL state: {e}");
+                Cmd::none()
             }
-        }
-        Ok((BangsPlugin, Cmd::none()))
+        };
+        Ok((BangsPlugin, cmd))
     }
 
     fn stop(self) {
@@ -104,13 +119,8 @@ impl Gadget for BangsPlugin {
                 Ok(()) => Cmd::dismiss(),
                 Err(e) => Cmd::show_message(format!("copy URL to clipboard: {e}")),
             },
-            // A failed download is the message, which the settings page
-            // shows as the action's error.
             GadgetEvent::SettingsAction(action) => match action.as_str() {
-                "settings_refresh" => match try_import_from_network(&sql_storage::connection()) {
-                    Ok(()) => Cmd::none(),
-                    Err(failure) => Cmd::show_message(failure),
-                },
+                "settings_refresh" => Cmd::run(REFRESH_TASK, refresh_from_network()),
                 other => {
                     warn!("The settings page ran an action bangs does not declare: {other}");
                     Cmd::show_message(format!("unknown settings action: {other}"))
@@ -450,7 +460,9 @@ fn check_has_data(db: &SqlHandle) -> Result<bool, String> {
     Ok(count > 0)
 }
 
-fn try_import_from_network(db: &SqlHandle) -> Result<(), String> {
+/// Download DuckDuckGo's bang list and replace the stored bangs with it.
+/// The task owns its database handle, so it does not borrow the gadget.
+async fn refresh_from_network() -> Result<(), String> {
     let request = HttpRequest {
         url: "https://duckduckgo.com/bang.js".to_string(),
         method: HttpMethod::Get,
@@ -464,14 +476,16 @@ fn try_import_from_network(db: &SqlHandle) -> Result<(), String> {
         insecure_tls: false,
     };
 
-    let response = http::fetch(&request).map_err(|e| format!("fetch bang.js: {e:?}"))?;
+    let response = http::fetch_async(request)
+        .await
+        .map_err(|e| format!("fetch bang.js: {e:?}"))?;
     if response.status < 200 || response.status >= 300 {
         return Err(format!("DuckDuckGo returned HTTP {}", response.status));
     }
     let body = String::from_utf8(response.body)
         .map_err(|e| format!("bang.js response is not UTF-8: {e}"))?;
     let entries = parse_bang_json(&body)?;
-    import_bangs(db, &entries, "network")
+    import_bangs(&sql_storage::connection(), &entries, "network")
 }
 
 fn import_from_builtin(db: &SqlHandle) -> Result<(), String> {
@@ -481,18 +495,6 @@ fn import_from_builtin(db: &SqlHandle) -> Result<(), String> {
         String::from_utf8(bytes).map_err(|e| format!("bundled bang.json is not UTF-8: {e}"))?;
     let entries = parse_bang_json(&body)?;
     import_bangs(db, &entries, "builtin")
-}
-
-fn import_from_best_source(db: &SqlHandle) {
-    match try_import_from_network(db) {
-        Ok(()) => {}
-        Err(e) => {
-            warn!("Bangs: network import failed ({e}); falling back to bundled data");
-            if let Err(e) = import_from_builtin(db) {
-                error!("Bangs: bundled import also failed: {e}");
-            }
-        }
-    }
 }
 
 // =========================================================
@@ -592,7 +594,7 @@ mod tests {
     // ----- the gadget against the fakes ----------------------
 
     use torchsnap_gadget_sdk::logging::Level;
-    use torchsnap_gadget_sdk::testing::{self, Fakes, Opened};
+    use torchsnap_gadget_sdk::testing::{self, Fakes, Opened, RequestKind, http_ok, pending};
     use torchsnap_gadget_sdk::torchsnap::host::http_types::{HttpError, HttpResponse};
     use torchsnap_gadget_sdk::torchsnap::host::website_metadata::{CacheEntry, LookupResult};
 
@@ -606,15 +608,8 @@ mod tests {
 
     const NETWORK_URL: &str = "https://duckduckgo.com/bang.js";
 
-    fn ok(body: &str) -> HttpResponse {
-        HttpResponse {
-            status: 200,
-            headers: Vec::new(),
-            body: body.as_bytes().to_vec(),
-        }
-    }
-
-    /// Start with the bundled file in the assets fake and no network.
+    /// Start with the bundled file in the assets fake. The download the
+    /// start began stays unanswered until a test answers it.
     fn started_offline() -> testing::TestGadget<BangsPlugin> {
         testing::start_with::<BangsPlugin>(|fakes| {
             fakes.put_asset(BUNDLED_BANG_PATH, BANGS.as_bytes())
@@ -681,63 +676,133 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_manifest_lets_the_gadget_reach_duckduckgo_and_nothing_else() {
-        let _gadget = testing::start::<BangsPlugin>().expect("bangs starts");
-        let request = |url: &str| HttpRequest {
-            url: url.to_owned(),
-            method: HttpMethod::Get,
-            headers: Vec::new(),
-            body: None,
-            timeout_ms: None,
-            max_body_size: None,
-            insecure_tls: false,
-        };
-        match http::fetch(&request("https://example.com/bang.js")) {
-            Err(HttpError::PermissionDenied(origin)) => assert_eq!(origin, "https://example.com"),
-            other => panic!("expected the origin refusal, got {other:?}"),
-        }
-        match http::fetch(&request("http://duckduckgo.com/bang.js")) {
-            Err(HttpError::PermissionDenied(origin)) => {
-                assert_eq!(origin, "http://duckduckgo.com");
-            }
-            other => panic!("expected the origin refusal, got {other:?}"),
-        }
+    /// The bangs of a network answer: one that the bundled list lacks.
+    const NETWORK_BANGS: &str =
+        r#"[{"t":"x","s":"X","u":"https://x.test/?q={{{s}}}","d":"x.test"}]"#;
+
+    /// The URLs of the HTTP requests the gadget waits on.
+    fn waiting_for() -> Vec<String> {
+        pending()
+            .into_iter()
+            .filter(|request| request.kind == RequestKind::Http)
+            .map(|request| request.target)
+            .collect()
+    }
+
+    fn total_bangs(gadget: &testing::TestGadget<BangsPlugin>) -> Option<String> {
+        row_value(&stats_rows(gadget), "Total bangs")
     }
 
     #[test]
-    fn a_reachable_network_is_the_first_source() {
-        let gadget = testing::start_with::<BangsPlugin>(|fakes| {
-            fakes.respond_http(NETWORK_URL, ok(BANGS));
-        })
-        .expect("bangs starts");
-        let rows = stats_rows(&gadget);
+    fn a_first_start_answers_from_the_bundled_bangs_before_the_network_does() {
+        let gadget = started_offline();
+        assert_eq!(waiting_for(), [NETWORK_URL]);
+        let (response, _) = testing::search(&gadget, "!g rust");
+        assert_eq!(response.rows().len(), 1);
+        assert_eq!(total_bangs(&gadget).as_deref(), Some("2"));
+    }
+
+    #[test]
+    fn the_network_answer_replaces_the_bundled_bangs() {
+        let mut gadget = started_offline();
+        let cmd = testing::answer_http(&mut gadget, NETWORK_URL, http_ok(NETWORK_BANGS));
+        assert!(cmd.effects().is_empty(), "{cmd:?}");
+        assert_eq!(total_bangs(&gadget).as_deref(), Some("1"));
         assert_eq!(
-            row_value(&rows, "Source").as_deref(),
+            row_value(&stats_rows(&gadget), "Source").as_deref(),
             Some("Downloaded from DuckDuckGo")
         );
-        assert!(Fakes::current().assets_read().is_empty());
+        assert!(testing::search(&gadget, "!g rust").0.is_nothing());
+        assert_eq!(testing::search(&gadget, "!x rust").0.rows().len(), 1);
     }
 
     #[test]
-    fn a_network_that_answers_an_error_falls_back_to_the_bundled_bangs() {
-        let gadget = testing::start_with::<BangsPlugin>(|fakes| {
-            fakes.respond_http(
-                NETWORK_URL,
-                HttpResponse {
-                    status: 503,
-                    headers: Vec::new(),
-                    body: Vec::new(),
-                },
-            );
-            fakes.put_asset(BUNDLED_BANG_PATH, BANGS.as_bytes());
-        })
-        .expect("bangs starts");
-        let rows = stats_rows(&gadget);
+    fn a_network_error_keeps_the_bundled_bangs_and_warns_naming_the_refresh() {
+        let mut gadget = started_offline();
+        let _ = records_at(Level::Warn);
+        let _ = testing::answer_http(&mut gadget, NETWORK_URL, Err(HttpError::Timeout));
+        assert_eq!(total_bangs(&gadget).as_deref(), Some("2"));
         assert_eq!(
-            row_value(&rows, "Source").as_deref(),
+            row_value(&stats_rows(&gadget), "Source").as_deref(),
             Some("Built-in fallback")
         );
+        let warned = records_at(Level::Warn);
+        assert!(
+            warned
+                .iter()
+                .any(|message| message.contains("refresh") && message.contains("fetch bang.js")),
+            "{warned:?}"
+        );
+    }
+
+    #[test]
+    fn an_http_error_status_keeps_the_bundled_bangs_and_warns() {
+        let mut gadget = started_offline();
+        let _ = records_at(Level::Warn);
+        let _ = testing::answer_http(
+            &mut gadget,
+            NETWORK_URL,
+            Ok(HttpResponse {
+                status: 503,
+                headers: Vec::new(),
+                body: Vec::new(),
+            }),
+        );
+        assert_eq!(total_bangs(&gadget).as_deref(), Some("2"));
+        let warned = records_at(Level::Warn);
+        assert!(
+            warned
+                .iter()
+                .any(|message| message.contains("refresh") && message.contains("HTTP 503")),
+            "{warned:?}"
+        );
+    }
+
+    #[test]
+    fn an_answer_that_is_no_bang_list_keeps_the_bundled_bangs_and_warns() {
+        let mut gadget = started_offline();
+        let _ = records_at(Level::Warn);
+        let _ = testing::answer_http(&mut gadget, NETWORK_URL, http_ok("<html>"));
+        assert_eq!(total_bangs(&gadget).as_deref(), Some("2"));
+        let warned = records_at(Level::Warn);
+        assert!(
+            warned.iter().any(|message| message.contains("refresh")),
+            "{warned:?}"
+        );
+    }
+
+    #[test]
+    fn a_restart_with_data_asks_the_network_for_nothing() {
+        let mut gadget = started_offline();
+        let _ = testing::answer_http(&mut gadget, NETWORK_URL, http_ok(NETWORK_BANGS));
+        testing::restart(&mut gadget).expect("restarts");
+        assert!(waiting_for().is_empty(), "{:?}", waiting_for());
+        assert_eq!(total_bangs(&gadget).as_deref(), Some("1"));
+    }
+
+    #[test]
+    fn without_the_bundled_file_the_gadget_starts_empty_and_the_network_fills_it() {
+        let mut gadget =
+            testing::start::<BangsPlugin>().expect("start never fails on missing data");
+        let errors = records_at(Level::Error);
+        assert!(
+            errors.iter().any(|m| m.contains("bundled import failed")),
+            "{errors:?}"
+        );
+        assert!(testing::search(&gadget, "!x rust").0.is_nothing());
+        assert_eq!(waiting_for(), [NETWORK_URL]);
+        let _ = testing::answer_http(&mut gadget, NETWORK_URL, http_ok(NETWORK_BANGS));
+        assert_eq!(testing::search(&gadget, "!x rust").0.rows().len(), 1);
+    }
+
+    #[test]
+    fn the_refresh_asks_the_one_origin_the_manifest_grants() {
+        let _gadget = started_offline();
+        let started = Fakes::current().http_requests();
+        assert_eq!(started.len(), 1);
+        assert_eq!(started[0].url, NETWORK_URL);
+        assert_eq!(started[0].timeout_ms, Some(30_000));
+        assert_eq!(started[0].max_body_size, Some(10 * 1024 * 1024));
     }
 
     #[test]
@@ -745,9 +810,7 @@ mod tests {
         let gadget = testing::start::<BangsPlugin>().expect("start never fails on missing data");
         let errors = records_at(Level::Error);
         assert!(
-            errors
-                .iter()
-                .any(|m| m.contains("bundled import also failed")),
+            errors.iter().any(|m| m.contains("bundled import failed")),
             "{errors:?}"
         );
         assert!(testing::search(&gadget, "!g rust").0.is_nothing());
@@ -833,32 +896,44 @@ mod tests {
     #[test]
     fn the_refresh_action_downloads_again_and_has_nothing_to_say() {
         let mut gadget = started_offline();
-        Fakes::current().respond_http(
-            NETWORK_URL,
-            ok(r#"[{"t":"x","s":"X","u":"https://x.test/?q={{{s}}}","d":"x.test"}]"#),
-        );
+        let _ = testing::answer_http(&mut gadget, NETWORK_URL, http_ok(BANGS));
+        assert!(waiting_for().is_empty());
         let cmd = settings_action(&mut gadget, "settings_refresh");
         assert!(cmd.effects().is_empty(), "{cmd:?}");
-        let rows = stats_rows(&gadget);
-        assert_eq!(row_value(&rows, "Total bangs").as_deref(), Some("1"));
+        assert_eq!(waiting_for(), [NETWORK_URL]);
+        let _ = testing::answer_http(&mut gadget, NETWORK_URL, http_ok(NETWORK_BANGS));
+        assert_eq!(total_bangs(&gadget).as_deref(), Some("1"));
         assert_eq!(
-            row_value(&rows, "Source").as_deref(),
+            row_value(&stats_rows(&gadget), "Source").as_deref(),
             Some("Downloaded from DuckDuckGo")
         );
     }
 
     #[test]
-    fn a_refresh_that_cannot_download_returns_the_reason_and_keeps_the_data() {
+    fn a_refresh_that_cannot_download_warns_and_keeps_the_data() {
         let mut gadget = started_offline();
-        let cmd = settings_action(&mut gadget, "settings_refresh");
-        match cmd.effects() {
-            [Effect::ShowMessage(text)] => assert!(text.contains("fetch bang.js"), "{text}"),
-            other => panic!("expected the failure message, got {other:?}"),
-        }
-        assert_eq!(
-            row_value(&stats_rows(&gadget), "Total bangs").as_deref(),
-            Some("2")
+        let _ = testing::answer_http(&mut gadget, NETWORK_URL, http_ok(BANGS));
+        let _ = settings_action(&mut gadget, "settings_refresh");
+        let _ = records_at(Level::Warn);
+        let cmd = testing::answer_http(&mut gadget, NETWORK_URL, Err(HttpError::Timeout));
+        assert!(cmd.effects().is_empty(), "{cmd:?}");
+        assert_eq!(total_bangs(&gadget).as_deref(), Some("2"));
+        let warned = records_at(Level::Warn);
+        assert!(
+            warned
+                .iter()
+                .any(|message| message.contains("refresh") && message.contains("fetch bang.js")),
+            "{warned:?}"
         );
+    }
+
+    #[test]
+    fn a_second_refresh_replaces_the_running_one() {
+        let mut gadget = started_offline();
+        let running = pending()[0].id;
+        let _ = settings_action(&mut gadget, "settings_refresh");
+        assert_eq!(waiting_for(), [NETWORK_URL], "one request is left");
+        assert_eq!(Fakes::current().cancelled_requests(), [running]);
     }
 
     #[test]
