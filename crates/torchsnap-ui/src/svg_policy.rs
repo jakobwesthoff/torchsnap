@@ -60,6 +60,27 @@ const MAX_OPACITY_CHAIN: u32 = 8;
 /// number in the worst case.
 const MAX_GEOMETRY_TOKENS: u64 = 16_384;
 
+/// The side the pictures are rendered at, at most (`image.rs` clamps to it).
+const RENDER_SIDE: f64 = 512.0;
+
+/// The farthest a point may lie from the origin on the rendered picture, in
+/// pixels. tiny-skia's stroker works in f32 and subdivides until a curve is
+/// within a quarter of a pixel; once the coordinates are millions of pixels
+/// wide it stops converging. Measured with 2700 random cubics stroked as wide
+/// as they are long on a 24 unit view box: 2e6 pixels took 0.7 s, 4.3e6
+/// took 5.6 s, 8.6e6 took more than 15 s and 2e7 more than 300 s.
+const DEVICE_BOUND: f64 = 500_000.0;
+
+/// The largest number of user units in any value, whatever the view box.
+/// kurbo splits an arc into (1.1163 r / 0.1)^(1/6) cubics per turn at least
+/// four: at 1e5 that is 11, so a bound keeps the arcs of circles, ellipses,
+/// rounded rectangles and `A` commands small.
+const USER_BOUND: f64 = 100_000.0;
+
+/// The size usvg gives an `svg` element that has neither a view box nor a
+/// width and a height.
+const DEFAULT_VIEW: f64 = 100.0;
+
 /// Why an SVG is not drawn.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Refusal {
@@ -79,6 +100,9 @@ pub(crate) enum Refusal {
     Attribute(String),
     /// A `style` declaration outside the allowlist. Carries its name.
     Style(String),
+    /// A number past the bound of its place, or a value of a numeric
+    /// attribute that is not numbers. Carries the attribute's name.
+    Number(String),
     /// A reference that names no gradient of the document, spells itself
     /// outside the grammar, or makes a gradient chain too long or circular.
     Reference(&'static str),
@@ -103,6 +127,7 @@ impl fmt::Display for Refusal {
             Self::Element(name) => write!(formatter, "it has an element '{name}'"),
             Self::Attribute(name) => write!(formatter, "it has an attribute '{name}'"),
             Self::Style(name) => write!(formatter, "it has a style property '{name}'"),
+            Self::Number(name) => write!(formatter, "'{name}' has a number out of bounds"),
             Self::Reference(reason) => write!(formatter, "a reference is refused: {reason}"),
             Self::DuplicateId => formatter.write_str("two gradients share an id"),
             Self::TooManyElements => formatter.write_str("it has too many elements"),
@@ -250,6 +275,261 @@ fn is_none_only(name: &str) -> bool {
             | "marker-mid"
             | "marker-end"
     )
+}
+
+// =========================================================
+// Numbers
+// =========================================================
+
+/// The size of the root's view, which sets how far from the origin the
+/// picture may reach.
+#[derive(Clone, Copy)]
+struct View {
+    smaller: f64,
+    larger: f64,
+}
+
+impl View {
+    /// The largest number of user units a value may have in the root's space:
+    /// [`DEVICE_BOUND`] pixels at the scale the picture is rendered with, and
+    /// never more than [`USER_BOUND`].
+    fn limit(self) -> f64 {
+        (DEVICE_BOUND * self.smaller / RENDER_SIDE).min(USER_BOUND)
+    }
+}
+
+/// How far the user space of an element is scaled and shifted against the
+/// root's, as upper bounds: a point at `x` of the element lies at most
+/// `scale * x + offset` from the origin of the root's space.
+#[derive(Clone, Copy)]
+struct Space {
+    scale: f64,
+    offset: f64,
+}
+
+impl Space {
+    const ROOT: Self = Self {
+        scale: 1.0,
+        offset: 0.0,
+    };
+
+    /// The largest number a value may have in this space.
+    fn limit(self, view: View) -> f64 {
+        (view.limit() - self.offset) / self.scale
+    }
+}
+
+/// Calls `visit` with every number in `value` and the letters or `%` that
+/// follow it directly (only when `units` is set; path data has none).
+/// `false` when `visit` says so. Anything that is not part of a number is
+/// skipped: separators, command letters, function names, parentheses.
+fn for_each_number(value: &str, units: bool, mut visit: impl FnMut(f64, &str) -> bool) -> bool {
+    let bytes = value.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        let start = index;
+        let mut end = index;
+        if matches!(bytes[end], b'+' | b'-') {
+            end += 1;
+        }
+        let integer_start = end;
+        while bytes.get(end).is_some_and(u8::is_ascii_digit) {
+            end += 1;
+        }
+        let integer_digits = end - integer_start;
+        let mut fraction_digits = 0;
+        if bytes.get(end) == Some(&b'.') {
+            let fraction_start = end + 1;
+            let mut fraction_end = fraction_start;
+            while bytes.get(fraction_end).is_some_and(u8::is_ascii_digit) {
+                fraction_end += 1;
+            }
+            fraction_digits = fraction_end - fraction_start;
+            if integer_digits > 0 || fraction_digits > 0 {
+                end = fraction_end;
+            }
+        }
+        if integer_digits == 0 && fraction_digits == 0 {
+            index = start + 1;
+            continue;
+        }
+        if matches!(bytes.get(end), Some(b'e' | b'E')) {
+            let mut exponent_end = end + 1;
+            if matches!(bytes.get(exponent_end), Some(b'+' | b'-')) {
+                exponent_end += 1;
+            }
+            let digits_start = exponent_end;
+            while bytes.get(exponent_end).is_some_and(u8::is_ascii_digit) {
+                exponent_end += 1;
+            }
+            if exponent_end > digits_start {
+                end = exponent_end;
+            }
+        }
+        // Only ASCII bytes were consumed, so the slices are on boundaries.
+        let Ok(number) = value[start..end].parse::<f64>() else {
+            return false;
+        };
+        let mut unit_end = end;
+        if units {
+            while bytes
+                .get(unit_end)
+                .is_some_and(|byte| byte.is_ascii_alphabetic() || *byte == b'%')
+            {
+                unit_end += 1;
+            }
+        }
+        if !visit(number, &value[end..unit_end]) {
+            return false;
+        }
+        index = unit_end;
+    }
+    true
+}
+
+/// How many user units one of `unit` is, rounded up. The font size is the
+/// 12 that usvg starts from, as `font-size` is not kept. A percentage is of
+/// the larger side of the view.
+fn unit_factor(unit: &str, view: View) -> Option<f64> {
+    Some(match unit {
+        "" | "px" => 1.0,
+        "em" => 12.0,
+        "ex" => 6.0,
+        "in" => 96.0,
+        "cm" => 38.0,
+        "mm" => 3.8,
+        "pt" => 1.4,
+        "pc" => 16.0,
+        "%" => view.larger / 100.0,
+        _ => return None,
+    })
+}
+
+/// Checks that every number of `value` is at most `limit` user units, and
+/// for path data (`sum`) that all of them together are: relative commands
+/// add up. Anything else in a value of a numeric attribute that is not a
+/// number refuses it if the unit is unknown.
+fn check_numbers(
+    name: &str,
+    value: &str,
+    units: bool,
+    sum: bool,
+    limit: f64,
+    view: View,
+) -> Result<(), Refusal> {
+    let mut total = 0.0;
+    let ok = for_each_number(value, units, |number, unit| {
+        let Some(factor) = unit_factor(unit, view) else {
+            return false;
+        };
+        let size = number.abs() * factor;
+        total += size;
+        size <= limit && (!sum || total <= limit)
+    });
+    if ok {
+        Ok(())
+    } else {
+        Err(Refusal::Number(name.to_owned()))
+    }
+}
+
+/// What a `transform` does to the space below it, as upper bounds: how much
+/// it scales and how far it shifts, in the parent's units. Only `translate`,
+/// `scale`, `rotate` and `matrix` pass, with the number of arguments they
+/// take: a skew has no bound on its scale.
+fn transform_effect(name: &str, value: &str, limit: f64) -> Result<(f64, f64), Refusal> {
+    let refuse = || Refusal::Number(name.to_owned());
+    let mut scale: f64 = 1.0;
+    let mut shift = 0.0;
+    let mut rest = value.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == ',');
+    while !rest.is_empty() {
+        let function_end = rest
+            .find(|c: char| !c.is_ascii_alphabetic())
+            .ok_or_else(refuse)?;
+        let function = &rest[..function_end];
+        let after = rest[function_end..].trim_start();
+        let arguments = after.strip_prefix('(').ok_or_else(refuse)?;
+        let close = arguments.find(')').ok_or_else(refuse)?;
+        let argument_text = &arguments[..close];
+        if !argument_text.chars().all(|c| {
+            c.is_ascii_digit()
+                || matches!(c, '+' | '-' | '.' | 'e' | 'E' | ',')
+                || c.is_ascii_whitespace()
+        }) {
+            return Err(refuse());
+        }
+        let mut numbers = Vec::new();
+        let finite = for_each_number(argument_text, false, |number, _| {
+            numbers.push(number);
+            numbers.len() <= 6 && number.abs() <= limit
+        });
+        if !finite {
+            return Err(refuse());
+        }
+        match (function, numbers.as_slice()) {
+            ("translate", [x]) => shift += x.abs(),
+            ("translate", [x, y]) => shift += x.abs() + y.abs(),
+            ("scale", [s]) => scale *= s.abs().max(1.0),
+            ("scale", [x, y]) => scale *= x.abs().max(y.abs()).max(1.0),
+            ("rotate", [_]) => {}
+            ("rotate", [_, x, y]) => shift += x.abs() + y.abs(),
+            ("matrix", [a, b, c, d, e, f]) => {
+                scale *= (2.0 * a.abs().max(b.abs()).max(c.abs()).max(d.abs())).max(1.0);
+                shift += e.abs() + f.abs();
+            }
+            _ => return Err(refuse()),
+        }
+        rest = arguments[close + 1..]
+            .trim_start_matches(|c: char| c.is_ascii_whitespace() || c == ',');
+    }
+    // A shift is applied in the space of the functions that come after it,
+    // so it is counted at the scale of the whole list.
+    Ok((scale, shift * scale))
+}
+
+/// The view of the root: its view box, else its width and height, else the
+/// size usvg uses.
+fn root_view(root: Node) -> Result<View, Refusal> {
+    let sides = if let Some(view_box) = root.attribute("viewBox") {
+        let mut numbers = Vec::new();
+        let ok = for_each_number(view_box, false, |number, _| {
+            numbers.push(number);
+            numbers.len() <= 4
+        });
+        match numbers.as_slice() {
+            [_, _, width, height] if ok => Some((*width, *height)),
+            _ => return Err(Refusal::Attribute("viewBox".to_owned())),
+        }
+    } else {
+        let side = |name: &str| {
+            let value = root.attribute(name)?;
+            let mut found = None;
+            for_each_number(value, true, |number, unit| {
+                found = match unit {
+                    "%" => None,
+                    other => unit_factor(
+                        other,
+                        View {
+                            smaller: DEFAULT_VIEW,
+                            larger: DEFAULT_VIEW,
+                        },
+                    )
+                    .map(|factor| number * factor),
+                };
+                false
+            });
+            found
+        };
+        side("width").zip(side("height"))
+    };
+    let (width, height) = sides.unwrap_or((DEFAULT_VIEW, DEFAULT_VIEW));
+    if !(width > 0.0 && height > 0.0 && width.is_finite() && height.is_finite()) {
+        return Err(Refusal::Attribute("viewBox".to_owned()));
+    }
+    Ok(View {
+        smaller: width.min(height),
+        larger: width.max(height),
+    })
 }
 
 // =========================================================
@@ -468,6 +748,8 @@ fn build(
     node: Node,
     depth: u32,
     opacity_chain: u32,
+    space: Space,
+    view: View,
     counters: &mut Counters,
 ) -> Result<Option<Element>, Refusal> {
     if node.tag_name().namespace() != Some(SVG_NAMESPACE) {
@@ -506,6 +788,34 @@ fn build(
         ..
     } = reading;
 
+    // The element's own values live in the space its `transform` makes; the
+    // transform itself is written in the space above.
+    let mut inner = space;
+    if let Some(value) = attributes.get("transform") {
+        let (scale, shift) = transform_effect("transform", value, space.limit(view))?;
+        inner = Space {
+            scale: space.scale * scale,
+            offset: space.offset + space.scale * shift,
+        };
+    }
+    if let Some(value) = attributes.get("gradientTransform") {
+        transform_effect("gradientTransform", value, space.limit(view))?;
+    }
+    let limit = inner.limit(view);
+    if !limit.is_finite() || limit <= 0.0 {
+        return Err(Refusal::Number("transform".to_owned()));
+    }
+    for (name, value) in &attributes {
+        match name.as_str() {
+            "d" | "points" => check_numbers(name, value, false, true, limit, view)?,
+            "viewBox" => check_numbers(name, value, false, false, limit, view)?,
+            "width" | "height" | "x" | "y" | "x1" | "y1" | "x2" | "y2" | "cx" | "cy" | "r"
+            | "rx" | "ry" | "fx" | "fy" | "fr" | "offset" | "stroke-width"
+            | "stroke-miterlimit" => check_numbers(name, value, true, false, limit, view)?,
+            _ => {}
+        }
+    }
+
     let mut paint_ids = Vec::new();
     for name in ["fill", "stroke"] {
         if let Some(value) = attributes.get(name) {
@@ -538,7 +848,7 @@ fn build(
 
     let mut children = Vec::new();
     for child in node.children().filter(Node::is_element) {
-        if let Some(child) = build(child, depth + 1, opacity_chain, counters)? {
+        if let Some(child) = build(child, depth + 1, opacity_chain, inner, view, counters)? {
             children.push(child);
         }
     }
@@ -683,7 +993,8 @@ pub(crate) fn sanitize(document: &Document) -> Result<String, Refusal> {
         return Err(Refusal::NotSvg);
     }
     let mut counters = Counters::default();
-    let model = build(root, 1, 0, &mut counters)?.ok_or(Refusal::NotSvg)?;
+    let view = root_view(root)?;
+    let model = build(root, 1, 0, Space::ROOT, view, &mut counters)?.ok_or(Refusal::NotSvg)?;
 
     let mut gradients = Gradients {
         by_id: HashMap::new(),
@@ -890,14 +1201,28 @@ mod tests {
         assert!(clean.contains(r#"id="g""#));
     }
 
+    /// The value of the `display` attribute of the first `rect` of `clean`.
+    fn display_of(clean: &str) -> String {
+        Document::parse(clean)
+            .expect("the output is XML")
+            .descendants()
+            .find(|node| node.has_tag_name("rect"))
+            .and_then(|rect| rect.attribute("display").map(str::to_owned))
+            .expect("the rect keeps its display")
+    }
+
     #[test]
-    fn a_value_is_escaped_where_it_is_written() {
-        let clean = run(&svg(r#"<rect transform="a&amp;b&lt;c&quot;d&#10;e"/>"#)).expect("allowed");
-        assert!(
-            clean.contains(r#"transform="a&amp;b&lt;c&quot;d&#10;e""#),
-            "{clean}"
-        );
-        Document::parse(&clean).expect("the output is XML");
+    fn a_value_is_escaped_where_it_is_written_and_reads_back_unchanged() {
+        let from_attribute = run(&svg(
+            r#"<rect display="a&#13;b&#9;c&#10;d &quot;&amp;&lt;e"/>"#,
+        ))
+        .expect("allowed");
+        assert_eq!(display_of(&from_attribute), "a\rb\tc\nd \"&<e");
+        // simplecss reads a value up to the first character it takes for
+        // markup (a quote, `&`, `;`), so the style test keeps to controls.
+        let from_style =
+            run(&svg(r#"<rect style="display:a&#13;b&#9;c&#10;d"/>"#)).expect("allowed");
+        assert_eq!(display_of(&from_style), "a\rb\tc\nd");
     }
 
     // ---------------------------------------------------------
@@ -1226,13 +1551,13 @@ mod tests {
 
     #[test]
     fn at_most_16384_geometry_tokens_in_all() {
-        let path = |tokens: usize| refusal(&format!(r#"<path d="M{}"/>"#, " 1".repeat(tokens - 1)));
+        let path = |tokens: usize| refusal(&format!(r#"<path d="M{}"/>"#, " 0".repeat(tokens - 1)));
         assert_eq!(path(16_384), None);
         assert_eq!(path(16_385), Some(Refusal::TooManyGeometryTokens));
         let split = format!(
             r#"<path d="M{}"/><polygon points="{}"/>"#,
-            " 1".repeat(8_191),
-            "1 ".repeat(8_193)
+            " 0".repeat(8_191),
+            "0 ".repeat(8_193)
         );
         assert_eq!(refusal(&split), Some(Refusal::TooManyGeometryTokens));
         assert_eq!(
@@ -1249,5 +1574,284 @@ mod tests {
     fn a_bounded_document_deeper_than_the_stack_allows_is_still_refused_not_overflowed() {
         let nested = bare(&format!("{}{}", "<g>".repeat(1000), "</g>".repeat(1000)));
         assert_eq!(run(&nested), Err(Refusal::TooDeep));
+    }
+
+    // ---------------------------------------------------------
+    // Numbers
+    // ---------------------------------------------------------
+
+    fn numbers(value: &str, units: bool) -> Vec<(f64, String)> {
+        let mut found = Vec::new();
+        assert!(for_each_number(value, units, |number, unit| {
+            found.push((number, unit.to_owned()));
+            true
+        }));
+        found
+    }
+
+    #[test]
+    fn numbers_are_read_as_svg_writes_them() {
+        let plain = |values: &[f64]| {
+            values
+                .iter()
+                .map(|v| (*v, String::new()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(numbers("1 2,3", false), plain(&[1.0, 2.0, 3.0]));
+        assert_eq!(numbers("-.5+2.-3", false), plain(&[-0.5, 2.0, -3.0]));
+        assert_eq!(numbers("1.5.5", false), plain(&[1.5, 0.5]));
+        assert_eq!(
+            numbers("1e3 2E-1 1e+2", false),
+            plain(&[1000.0, 0.2, 100.0])
+        );
+        assert_eq!(numbers("M1,2l3 4z", false), plain(&[1.0, 2.0, 3.0, 4.0]));
+        assert_eq!(numbers("a.5.5.5 00.5.5", false).len(), 5);
+        assert_eq!(
+            numbers("1e", false),
+            plain(&[1.0]),
+            "an exponent needs digits"
+        );
+        assert_eq!(
+            numbers("translate(10) 2em 3% 4px 5", true),
+            vec![
+                (10.0, String::new()),
+                (2.0, "em".to_owned()),
+                (3.0, "%".to_owned()),
+                (4.0, "px".to_owned()),
+                (5.0, String::new()),
+            ]
+        );
+        assert_eq!(numbers("1em", true), vec![(1.0, "em".to_owned())]);
+        assert_eq!(numbers("1e3em", true), vec![(1000.0, "em".to_owned())]);
+    }
+
+    fn sized(view_box: &str, body: &str) -> String {
+        format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="{view_box}">{body}</svg>"#)
+    }
+
+    fn number_refusal(name: &str) -> Option<Refusal> {
+        Some(Refusal::Number(name.to_owned()))
+    }
+
+    #[test]
+    fn a_value_may_reach_the_device_bound_and_not_more() {
+        // 500000 pixels at 512 pixels for 64 units: 62500 units.
+        let circle =
+            |radius: &str| run(&sized("0 0 64 64", &format!(r#"<circle r="{radius}"/>"#))).err();
+        assert_eq!(circle("62500"), None);
+        assert_eq!(circle("62501"), number_refusal("r"));
+        assert_eq!(circle("-62501"), number_refusal("r"));
+        assert_eq!(circle("1e70"), number_refusal("r"));
+        assert_eq!(circle("3e38"), number_refusal("r"));
+        // The user bound caps a large view box.
+        let huge = |radius: &str| {
+            run(&sized(
+                "0 0 4096 4096",
+                &format!(r#"<circle r="{radius}"/>"#),
+            ))
+            .err()
+        };
+        assert_eq!(huge("100000"), None);
+        assert_eq!(huge("100001"), number_refusal("r"));
+    }
+
+    #[test]
+    fn the_arc_that_asks_kurbo_for_billions_of_cubics_is_refused() {
+        let arc = sized("0 0 24 24", r#"<path d="M0 0A1 1 0 0 1 1e70 0"/>"#);
+        assert_eq!(run(&arc).err(), number_refusal("d"));
+    }
+
+    #[test]
+    fn units_count_in_user_units() {
+        let radius =
+            |radius: &str| run(&sized("0 0 64 64", &format!(r#"<circle r="{radius}"/>"#))).err();
+        assert_eq!(radius("5000em"), None, "60000 units");
+        assert_eq!(radius("5209em"), number_refusal("r"), "62508 units");
+    }
+
+    #[test]
+    fn a_length_with_a_unit_that_is_not_known_is_refused() {
+        let radius =
+            |radius: &str| run(&sized("0 0 64 64", &format!(r#"<circle r="{radius}"/>"#))).err();
+        assert_eq!(radius("1furlong"), number_refusal("r"));
+        assert_eq!(
+            radius("1 px"),
+            None,
+            "a space ends the number, px is no number"
+        );
+        assert_eq!(radius("1in"), None);
+        assert_eq!(radius("700in"), number_refusal("r"));
+        assert_eq!(radius("1e9%"), number_refusal("r"));
+        assert_eq!(radius("100%"), None);
+    }
+
+    #[test]
+    fn the_numbers_of_a_path_add_up_because_commands_are_relative() {
+        let triangle = |side: &str| {
+            run(&sized(
+                "0 0 64 64",
+                &format!(r#"<path d="M0 0 l{side} 0 l0 {side} z"/>"#),
+            ))
+            .err()
+        };
+        assert_eq!(triangle("31250"), None, "62500 in all");
+        assert_eq!(triangle("31251"), number_refusal("d"));
+        let points = run(&sized(
+            "0 0 64 64",
+            r#"<polygon points="0,0 40000,0 40000,40000"/>"#,
+        ));
+        assert_eq!(points.err(), number_refusal("points"));
+    }
+
+    #[test]
+    fn the_view_sets_the_bound() {
+        // 0.5 units are 256 pixels: 500000 pixels reach 976 of them.
+        let radius = |view_box: &str, radius: &str| {
+            run(&sized(view_box, &format!(r#"<circle r="{radius}"/>"#))).err()
+        };
+        assert_eq!(radius("0 0 1 1", "976"), None);
+        assert_eq!(radius("0 0 1 1", "977"), number_refusal("r"));
+        // The smaller side counts.
+        assert_eq!(radius("0 0 900 1", "976"), None);
+        assert_eq!(radius("0 0 900 1", "977"), number_refusal("r"));
+    }
+
+    #[test]
+    fn the_view_comes_from_the_view_box_then_the_size_then_a_default() {
+        let view = |root: &str| root_view(Document::parse(root).expect("XML").root_element());
+        let svg =
+            |attributes: &str| format!(r#"<svg xmlns="http://www.w3.org/2000/svg" {attributes}/>"#);
+        let measured = |attributes: &str| {
+            let view = view(&svg(attributes)).expect("a view");
+            (view.smaller, view.larger)
+        };
+        assert_eq!(measured(r#"viewBox="0 0 24 48""#), (24.0, 48.0));
+        assert_eq!(
+            measured(r#"viewBox="1,2,3,4" width="9" height="9""#),
+            (3.0, 4.0)
+        );
+        assert_eq!(measured(r#"width="32" height="16px""#), (16.0, 32.0));
+        assert_eq!(measured(r#"width="1in" height="2in""#), (96.0, 192.0));
+        assert_eq!(measured(r#"width="50%" height="50%""#), (100.0, 100.0));
+        assert_eq!(measured(r#"width="32""#), (100.0, 100.0));
+        assert_eq!(measured(""), (100.0, 100.0));
+        for bad in [
+            r#"viewBox="0 0 24""#,
+            r#"viewBox="0 0 0 24""#,
+            r#"viewBox="0 0 -1 1""#,
+            r#"viewBox="0 0 24 24 24""#,
+            r#"viewBox="0 0 1e999 1""#,
+            r#"width="0" height="1""#,
+        ] {
+            assert!(view(&svg(bad)).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_transform_may_translate_scale_rotate_and_matrix() {
+        let transform = |value: &str| {
+            run(&sized(
+                "0 0 64 64",
+                &format!(r#"<rect transform="{value}"/>"#),
+            ))
+            .err()
+        };
+        for value in [
+            "translate(1)",
+            "translate(1 2)",
+            "translate(1,2) scale(2)",
+            "scale(2 3)",
+            "rotate(45)",
+            "rotate(45 8 8)",
+            "matrix(1 0 0 1 5 5)",
+            "  translate( 1 ,2 ) ,scale(2)  ",
+            "",
+        ] {
+            assert_eq!(transform(value), None, "{value:?}");
+        }
+        for value in [
+            "skewX(30)",
+            "skewY(30)",
+            "translate()",
+            "translate(1 2 3)",
+            "scale(1 2 3)",
+            "rotate(1 2)",
+            "matrix(1 2 3)",
+            "translate(1",
+            "translate 1",
+            "foo(1)",
+            "translate(1)x",
+            "translate(1furlong)",
+        ] {
+            assert_eq!(transform(value), number_refusal("transform"), "{value:?}");
+        }
+        assert_eq!(transform("translate(62501)"), number_refusal("transform"));
+        assert_eq!(
+            transform("matrix(1 0 0 1 0 1e9)"),
+            number_refusal("transform")
+        );
+    }
+
+    #[test]
+    fn scales_and_shifts_add_up_along_a_chain() {
+        let nested = |transform: &str, depth: usize| {
+            run(&sized(
+                "0 0 64 64",
+                &format!(
+                    r#"{}<circle r="1"/>{}"#,
+                    format!(r#"<g transform="{transform}">"#).repeat(depth),
+                    "</g>".repeat(depth)
+                ),
+            ))
+            .err()
+        };
+        // Each translation is in the space the ones above made.
+        assert_eq!(nested("translate(30000)", 2), None);
+        assert_eq!(nested("translate(30000)", 3), number_refusal("transform"));
+        assert_eq!(nested("scale(10)", 3), None, "1000");
+        assert_eq!(
+            nested("scale(10)", 5),
+            number_refusal("transform"),
+            "the bound is gone"
+        );
+        // A shrinking scale does not make room.
+        assert_eq!(nested("scale(0.001)", 62), None);
+    }
+
+    #[test]
+    fn a_value_in_a_scaled_space_has_a_lower_bound() {
+        let circle = |radius: &str| {
+            run(&sized(
+                "0 0 64 64",
+                &format!(r#"<g transform="scale(10)"><circle r="{radius}"/></g>"#),
+            ))
+            .err()
+        };
+        assert_eq!(circle("6250"), None);
+        assert_eq!(circle("6251"), number_refusal("r"));
+    }
+
+    #[test]
+    fn the_stroke_width_the_gradient_geometry_and_the_view_box_are_bounded_too() {
+        for (attribute, element) in [
+            ("stroke-width", "rect"),
+            ("stroke-miterlimit", "rect"),
+            ("x", "rect"),
+            ("width", "rect"),
+            ("cx", "ellipse"),
+            ("rx", "ellipse"),
+            ("x2", "line"),
+            ("fx", "radialGradient"),
+            ("fr", "radialGradient"),
+            ("offset", "stop"),
+            ("viewBox", "rect"),
+        ] {
+            let body = format!(r#"<{element} {attribute}="1e9"/>"#);
+            assert_eq!(
+                run(&sized("0 0 64 64", &body)).err(),
+                number_refusal(attribute),
+                "{attribute}"
+            );
+        }
     }
 }

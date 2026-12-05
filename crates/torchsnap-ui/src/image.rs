@@ -1117,10 +1117,10 @@ mod tests {
 
     #[test]
     fn more_than_16384_path_tokens_are_refused() {
-        // `M0 0` is 3 tokens and each ` L16 0 L16 16` 6 more; the path
+        // `M0 0` is 3 tokens and each ` L1 0 L1 1` 6 more; the path
         // encloses a triangle, so it leaves ink when it is drawn.
         let path = |repeats: usize| {
-            let data = format!("M0 0{}", " L16 0 L16 16".repeat(repeats));
+            let data = format!("M0 0{}", " L1 0 L1 1".repeat(repeats));
             svg16(&format!(r##"<path d="{data}" fill="#000"/>"##))
         };
         assert!(draws(&path(2730)), "16383 tokens");
@@ -1193,5 +1193,96 @@ mod tests {
         for icon in icons {
             assert!(draws(icon), "{icon}");
         }
+    }
+
+    // =========================================================
+    // Numbers
+    // =========================================================
+    //
+    // A drawing may only use numbers that keep the geometry small: kurbo
+    // splits an arc into about (1.1163 r / 0.1)^(1/6) cubics per full turn,
+    // so a radius of 1e70 asks for 3e11 of them, and the stroker loses
+    // precision once the picture reaches millions of device pixels. The
+    // fixtures use numbers past the bound that the old code still survives;
+    // the radius that kurbo needs 3e11 cubics for would not return there.
+
+    fn svg64(body: &str) -> String {
+        format!(r#"<svg {SVG_HEAD} viewBox="0 0 64 64">{body}</svg>"#)
+    }
+
+    #[test]
+    fn an_arc_with_a_radius_past_the_bound_is_refused() {
+        let arc = |end: &str| {
+            svg64(&format!(
+                r##"<path d="M0 32A1 1 0 0 0 {end} 32" fill="none" stroke="#000" stroke-width="4"/>"##
+            ))
+        };
+        assert!(draws(&arc("60")), "the control does not draw");
+        assert!(!draws(&arc("1e18")));
+    }
+
+    #[test]
+    fn a_circle_past_the_bound_is_refused() {
+        let circle = |radius: &str| svg64(&format!(r#"<circle cx="32" cy="32" r="{radius}"/>"#));
+        assert!(draws(&circle("62500")), "the bound itself");
+        assert!(!draws(&circle("62501")));
+        assert!(!draws(&circle("1e20")));
+    }
+
+    #[test]
+    fn a_length_in_a_unit_counts_in_user_units() {
+        let circle = |radius: &str| svg64(&format!(r#"<circle cx="32" cy="32" r="{radius}"/>"#));
+        assert!(draws(&circle("100em")), "1200 units");
+        assert!(!draws(&circle("6000em")), "72000 units");
+        assert!(!draws(&circle("700in")), "67200 units");
+        assert!(!draws(&circle("1e9%")));
+    }
+
+    #[test]
+    fn the_sum_of_a_paths_numbers_is_bounded_too() {
+        let triangle = |side: &str| {
+            svg64(&format!(
+                r##"<path d="M0 0 l{side} 0 l0 {side} z" fill="#000"/>"##
+            ))
+        };
+        assert!(draws(&triangle("30000")), "60000 in all");
+        assert!(!draws(&triangle("40000")), "80000 in all");
+    }
+
+    #[test]
+    fn a_tiny_view_box_lowers_the_bound() {
+        let tiny = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 0.001 0.001"><circle cx="0" cy="0" r="2"/></svg>"##;
+        assert!(!draws(tiny));
+    }
+
+    #[test]
+    fn a_stroke_width_past_the_bound_is_refused() {
+        let wide = |width: &str| {
+            svg64(&format!(
+                r##"<path d="M0 0 L60 60" stroke="#000" stroke-width="{width}"/>"##
+            ))
+        };
+        assert!(draws(&wide("62500")));
+        assert!(!draws(&wide("1e9")));
+    }
+
+    #[test]
+    fn transforms_that_scale_past_the_bound_in_a_chain_are_refused() {
+        let nested = |scale: &str, depth: usize| {
+            svg64(&format!(
+                "{}{}{}",
+                format!(r#"<g transform="scale({scale})">"#).repeat(depth),
+                r#"<circle cx="0" cy="0" r="1"/>"#,
+                "</g>".repeat(depth)
+            ))
+        };
+        assert!(draws(&nested("10", 1)));
+        assert!(!draws(&nested("1000", 3)));
+    }
+
+    #[test]
+    fn a_skew_is_refused() {
+        let skewed = svg64(r#"<rect width="8" height="8" transform="skewX(30)"/>"#);
+        assert!(!draws(&skewed));
     }
 }
