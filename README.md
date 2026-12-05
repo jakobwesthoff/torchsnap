@@ -97,6 +97,9 @@ variables, tests and accessibility.
 Common recipes (run `just --list` for the full set):
 
 - `just start` runs the app from the checkout as a debug build.
+- `just start-bundle` runs `just bundle` and opens
+  `target/bundle/Torchsnap.app`: a release build with the mascots and the
+  emblem, which a release binary run by cargo outside a bundle lacks.
 - `just bundle` stages the gadgets of `gadgets/bundled.toml`, builds
   the release binary and assembles `target/bundle/Torchsnap.app`, then
   checks it with `tools/verify-bundle --check-paths`. The bundle is
