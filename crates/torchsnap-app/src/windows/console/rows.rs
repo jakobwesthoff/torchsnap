@@ -63,6 +63,18 @@ pub(super) fn level_color(palette: &Palette, level: Level) -> gpui::Hsla {
     }
 }
 
+/// The diameter of the dot before a source's name.
+pub(super) const SOURCE_DOT: f32 = 8.0;
+/// The space between that dot and the name.
+pub(super) const SOURCE_DOT_GAP: f32 = 6.0;
+
+/// The colour of the dot before a source's name. A gadget takes the colour
+/// of its position among the gadgets seen. The host is not one of them and
+/// gets a neutral dot, so that its name still lines up with the others.
+pub(super) fn source_dot_color(palette: &Palette, position: Option<usize>) -> gpui::Hsla {
+    position.map_or(palette.text_muted, |position| palette.gadget_dot(position))
+}
+
 /// The fill of the row the keyboard selected, so it reads as marked in
 /// either theme. A row that is not selected keeps the window's surface.
 pub(super) fn row_background(palette: &Palette, selected: bool) -> Option<gpui::Hsla> {
@@ -277,6 +289,8 @@ fn record_row(
     let source_target = source.clone();
     let id = ElementId::NamedInteger("console-row".into(), seq);
 
+    let dot_color = source_dot_color(&palette, model.read(cx).dot_position(&source));
+
     let columns = columns.read(cx);
     let source_cell = source_accessible(&source)
         .apply(
@@ -285,16 +299,33 @@ fn record_row(
                 .id(ElementId::NamedInteger("console-source".into(), seq)),
         )
         .debug_selector(cell_selector("console-source", seq))
+        .flex()
+        .items_center()
+        .gap(px(SOURCE_DOT_GAP))
         .overflow_hidden()
-        .text_ellipsis()
-        .whitespace_nowrap()
         .cursor_pointer()
         .text_color(palette.text_secondary)
         .hover(|style| style.text_color(palette.text_primary))
         .on_click(move |_, _, cx| {
             source_model.update(cx, |model, cx| model.only_source(&source_target, cx));
         })
-        .child(source_label);
+        .child(
+            div()
+                .debug_selector(cell_selector("console-source-dot", seq))
+                .size(px(SOURCE_DOT))
+                .flex_none()
+                .rounded_full()
+                .bg(dot_color),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .child(source_label),
+        );
 
     // The message wraps inside its column, so the duration, the operation
     // and the copy slot beside it always keep their room.
@@ -494,6 +525,23 @@ mod tests {
             operation_accessible(12),
             Accessible::labelled(Role::Button, "Only show operation 12")
         );
+    }
+
+    #[test]
+    fn a_gadgets_dot_follows_its_position_and_the_hosts_is_neutral() {
+        for palette in [Palette::light(), Palette::dark()] {
+            assert_ne!(
+                source_dot_color(&palette, Some(0)),
+                source_dot_color(&palette, Some(1))
+            );
+            assert_eq!(
+                source_dot_color(&palette, Some(0)),
+                source_dot_color(&palette, Some(16))
+            );
+            assert_eq!(source_dot_color(&palette, Some(3)), palette.gadget_dot(3));
+            assert_eq!(source_dot_color(&palette, None), palette.text_muted);
+            assert!(!palette.gadget_dots.contains(&palette.text_muted));
+        }
     }
 
     #[test]

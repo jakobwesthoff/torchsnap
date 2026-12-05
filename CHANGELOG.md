@@ -80,6 +80,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The closed source filter of the GPUI developer console reads "All
   sources" while every source is shown, the source's name while one is,
   and "N sources" otherwise.
+- A colour dot before the source name in the GPUI developer console's
+  rows and in its source filter tells the gadgets apart. A gadget's
+  colour is its place in the sorted list of gadgets that wrote a record
+  since the window opened, from 16 colours that repeat beyond the 16th,
+  so it stays while the set of gadgets does. Torchsnap's own records get
+  a grey dot.
 - Debug builds of the GPUI app write gadget log records of level info
   and above to stderr as `torchsnap WARN gadget:<id>: <message>`, also
   while the developer console is off. Nothing is collected for the

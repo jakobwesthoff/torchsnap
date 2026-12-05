@@ -32,10 +32,13 @@ use super::checkbox::check_box;
 use super::interaction::DISABLED_OPACITY;
 
 /// One choice: the value that is reported and the text shown for it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SelectOption {
     pub value: SharedString,
     pub label: SharedString,
+    /// A colour dot drawn before the label in the open list, which lets
+    /// a reader follow the option's meaning elsewhere on the screen.
+    pub dot: Option<gpui::Hsla>,
 }
 
 impl SelectOption {
@@ -43,7 +46,13 @@ impl SelectOption {
         Self {
             value: value.into(),
             label: label.into(),
+            dot: None,
         }
+    }
+
+    pub fn dot(mut self, color: gpui::Hsla) -> Self {
+        self.dot = Some(color);
+        self
     }
 }
 
@@ -191,6 +200,8 @@ impl Select {
     pub const DEFAULT_WIDTH: f32 = 200.0;
     const LIST_PADDING: f32 = 4.0;
     const LIST_BORDER: f32 = 1.0;
+    /// The diameter of an option's colour dot.
+    pub const DOT: f32 = 8.0;
     /// The width of the 2 px ring slot around the closed control.
     const RING: f32 = 2.0;
 
@@ -482,6 +493,7 @@ impl RenderOnce for Select {
                 (
                     index,
                     option.label.clone(),
+                    option.dot,
                     selected.contains(&option.value),
                 )
             })
@@ -552,46 +564,57 @@ impl RenderOnce for Select {
                 ),
         );
 
-        let rows_view = list_rows.into_iter().map(|(index, label, is_selected)| {
-            let click = shared.clone();
-            let hover = shared.clone();
-            let row = div()
-                .id((id.clone(), format!("option-{index}")))
-                .debug_selector(move || format!("select-option-{index}"))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .h(px(Self::ROW_HEIGHT))
-                .px(px(8.))
-                .rounded(px(4.))
-                .text_size(px(13.))
-                .line_height(px(16.))
-                .text_color(palette.text_primary)
-                .cursor_pointer()
-                .aria_selected(is_selected)
-                .when(index == highlighted, |row| row.bg(palette.selection))
-                .on_mouse_move(move |_, _, cx| hover.highlight(index, cx))
-                .on_click(move |_, window, cx| click.commit(index, window, cx));
-            let row = option_accessible(&label, index, rows).apply(row);
-            let marker = if multi {
-                check_box(is_selected, &palette).into_any_element()
-            } else {
-                let slot = div().size(px(14.)).flex_none();
-                if is_selected {
-                    slot.child(
-                        svg()
-                            .path(CHECK_PATH)
-                            .size(px(14.))
-                            .text_color(palette.accent),
-                    )
-                    .into_any_element()
+        let rows_view = list_rows
+            .into_iter()
+            .map(|(index, label, dot, is_selected)| {
+                let click = shared.clone();
+                let hover = shared.clone();
+                let row = div()
+                    .id((id.clone(), format!("option-{index}")))
+                    .debug_selector(move || format!("select-option-{index}"))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .h(px(Self::ROW_HEIGHT))
+                    .px(px(8.))
+                    .rounded(px(4.))
+                    .text_size(px(13.))
+                    .line_height(px(16.))
+                    .text_color(palette.text_primary)
+                    .cursor_pointer()
+                    .aria_selected(is_selected)
+                    .when(index == highlighted, |row| row.bg(palette.selection))
+                    .on_mouse_move(move |_, _, cx| hover.highlight(index, cx))
+                    .on_click(move |_, window, cx| click.commit(index, window, cx));
+                let row = option_accessible(&label, index, rows).apply(row);
+                let marker = if multi {
+                    check_box(is_selected, &palette).into_any_element()
                 } else {
-                    slot.into_any_element()
-                }
-            };
-            row.child(marker)
-                .child(div().flex_1().truncate().child(label))
-        });
+                    let slot = div().size(px(14.)).flex_none();
+                    if is_selected {
+                        slot.child(
+                            svg()
+                                .path(CHECK_PATH)
+                                .size(px(14.))
+                                .text_color(palette.accent),
+                        )
+                        .into_any_element()
+                    } else {
+                        slot.into_any_element()
+                    }
+                };
+                let dot = dot.map(|color| {
+                    div()
+                        .debug_selector(move || format!("select-option-dot-{index}"))
+                        .size(px(Self::DOT))
+                        .flex_none()
+                        .rounded_full()
+                        .bg(color)
+                });
+                row.child(marker)
+                    .children(dot)
+                    .child(div().flex_1().truncate().child(label))
+            });
 
         let list = list_accessible(accessible.label.as_ref())
             .apply(div().id((id.clone(), "list")))
@@ -823,6 +846,23 @@ mod tests {
     fn row(cx: &mut VisualTestContext, index: usize) {
         let selector: &'static str = Box::leak(format!("select-option-{index}").into_boxed_str());
         click_selector(cx, selector);
+    }
+
+    #[gpui::test]
+    fn only_an_option_with_a_dot_draws_one_before_its_label(cx: &mut TestAppContext) {
+        let palette = theme::Palette::light();
+        let (_, cx) = probe(cx, move || {
+            let mut options = options(3);
+            options[1] = options[1].clone().dot(palette.gadget_dot(0));
+            target(Select::new("level", "Level", options, None).default_open(true))
+        });
+        assert!(cx.debug_bounds("select-option-dot-0").is_none());
+        let dot = bounds(cx, "select-option-dot-1");
+        let label_row = bounds(cx, "select-option-1");
+        assert_eq!(f32::from(dot.size.width), Select::DOT);
+        assert_eq!(f32::from(dot.size.height), Select::DOT);
+        assert!(dot.left() >= label_row.left() && dot.right() <= label_row.right());
+        assert!(cx.debug_bounds("select-option-dot-2").is_none());
     }
 
     #[gpui::test]

@@ -11,7 +11,7 @@
 //! list of rows that pass the filters, indexable by position for the
 //! virtual list, the pump task that applies batches, and the crash note.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
 
 use futures::StreamExt as _;
@@ -78,6 +78,10 @@ pub struct ConsoleModel {
     /// a filter changes. Gap markers carry no number and are never
     /// selected.
     selected: Option<u64>,
+    /// Every gadget that has written a record since the window opened,
+    /// sorted. A gadget's position here picks its colour, so clearing the
+    /// buffer or evicting its records does not recolour the others.
+    gadgets: BTreeSet<String>,
     crash: CrashProgress,
     _pump: Task<()>,
     _crash_task: Task<()>,
@@ -125,6 +129,7 @@ impl ConsoleModel {
             open,
             hovered: None,
             selected: None,
+            gadgets: BTreeSet::new(),
             crash: CrashProgress::default(),
             _pump: pump_task,
             _crash_task: crash_task,
@@ -154,6 +159,15 @@ impl ConsoleModel {
     /// Every visible row as one line, for "Copy all".
     pub fn copy_all(&self) -> String {
         self.view.copy_all()
+    }
+
+    /// The source's place in the sorted list of gadgets the window has
+    /// seen. The host is no gadget and has none.
+    pub fn dot_position(&self, source: &Source) -> Option<usize> {
+        match source {
+            Source::Torchsnap => None,
+            Source::Gadget(id) => self.gadgets.iter().position(|seen| seen == id),
+        }
     }
 
     pub fn hovered(&self) -> Option<u64> {
@@ -252,6 +266,12 @@ impl ConsoleModel {
         {
             self.crash.displayed = true;
         }
+        self.gadgets.extend(
+            batch
+                .records
+                .iter()
+                .filter_map(|record| record.gadget.clone()),
+        );
         let applied = self.view.apply(batch);
         for _ in 0..applied.removed_front.min(self.visible.len()) {
             self.visible.pop_front();
@@ -391,6 +411,65 @@ mod tests {
         fake.send(vec![FakeConsole::record(Level::Info, None, "live")], 0);
         cx.run_until_parked();
         assert_eq!(messages(&model, cx), ["held", "live"]);
+    }
+
+    fn from_gadget(gadget: Option<&str>) -> Arc<torchsnap_core::console::Record> {
+        FakeConsole::record(Level::Info, gadget, "x")
+    }
+
+    fn positions(
+        model: &Entity<ConsoleModel>,
+        gadgets: &[Option<&str>],
+        cx: &mut TestAppContext,
+    ) -> Vec<Option<usize>> {
+        model.read_with(cx, |model, _| {
+            gadgets
+                .iter()
+                .map(|gadget| {
+                    let source =
+                        gadget.map_or(Source::Torchsnap, |id| Source::Gadget(id.to_owned()));
+                    model.dot_position(&source)
+                })
+                .collect()
+        })
+    }
+
+    #[gpui::test]
+    fn a_gadgets_dot_position_is_its_place_among_the_sorted_gadgets_seen(cx: &mut TestAppContext) {
+        let fake = FakeConsole::new();
+        let model = model(&fake, cx);
+        fake.send(
+            vec![
+                from_gadget(Some("emoji")),
+                from_gadget(None),
+                from_gadget(Some("calculator")),
+            ],
+            0,
+        );
+        cx.run_until_parked();
+        let all = [None, Some("calculator"), Some("emoji"), Some("unseen")];
+        assert_eq!(positions(&model, &all, cx), [None, Some(0), Some(1), None]);
+
+        // A gadget that sorts first moves the others down by one: the
+        // colours are stable only while the set of gadgets is.
+        fake.send(vec![from_gadget(Some("aardvark"))], 0);
+        cx.run_until_parked();
+        assert_eq!(positions(&model, &all, cx), [None, Some(1), Some(2), None]);
+    }
+
+    #[gpui::test]
+    fn clearing_the_buffer_keeps_the_gadgets_positions(cx: &mut TestAppContext) {
+        let fake = FakeConsole::new();
+        let model = model(&fake, cx);
+        fake.send(vec![from_gadget(Some("b")), from_gadget(Some("a"))], 0);
+        cx.run_until_parked();
+
+        model.update(cx, |model, cx| model.clear(cx));
+
+        assert_eq!(
+            positions(&model, &[Some("a"), Some("b")], cx),
+            [Some(0), Some(1)]
+        );
     }
 
     #[gpui::test]

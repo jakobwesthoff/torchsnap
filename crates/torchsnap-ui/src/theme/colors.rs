@@ -11,6 +11,9 @@
 
 use gpui::{Hsla, WindowAppearance, rgb, rgba};
 
+/// How many gadgets get a colour of their own before the colours repeat.
+pub const GADGET_DOT_COUNT: usize = 16;
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Colors {
     // Text
@@ -75,6 +78,13 @@ pub struct Colors {
     pub log_debug: Hsla,
     pub log_trace: Hsla,
 
+    /// The dots that tell the gadgets apart in the console, in the order
+    /// they are handed out: neighbours differ in hue, and the hues of the
+    /// log levels (red, amber, blue) come last so that the first gadgets
+    /// are not mistaken for a level. Each is readable against `surface`
+    /// as a graphic (3:1).
+    pub gadget_dots: [Hsla; GADGET_DOT_COUNT],
+
     // The launcher card
     /// The card's inset top highlight.
     pub card_highlight: Hsla,
@@ -128,6 +138,27 @@ impl Colors {
             log_debug: gray_400,
             log_trace: rgb(0x6a7282).into(),
 
+            // Tailwind's 600 steps, as the other tokens come from its palette,
+            // with 700 for yellow, whose 600 is below 3:1 on white.
+            gadget_dots: [
+                rgb(0x9333ea).into(),
+                rgb(0x0d9488).into(),
+                rgb(0xdb2777).into(),
+                rgb(0x65a30d).into(),
+                rgb(0x0891b2).into(),
+                rgb(0xc026d3).into(),
+                rgb(0x16a34a).into(),
+                rgb(0x4f46e5).into(),
+                rgb(0xea580c).into(),
+                rgb(0x059669).into(),
+                rgb(0x0284c7).into(),
+                rgb(0x7c3aed).into(),
+                rgb(0xa16207).into(),
+                rgb(0x2563eb).into(),
+                rgb(0xd97706).into(),
+                rgb(0xdc2626).into(),
+            ],
+
             card_highlight: rgba(0xffffff0f).into(),
             card_shadow_near: rgba(0x0000001f).into(),
             card_shadow_far: rgba(0x00000029).into(),
@@ -177,10 +208,36 @@ impl Colors {
             log_debug: rgba(0xffffff66).into(),
             log_trace: rgba(0xffffff40).into(),
 
+            // The 400 steps, which keep their contrast on the dark surface.
+            gadget_dots: [
+                rgb(0xc084fc).into(),
+                rgb(0x2dd4bf).into(),
+                rgb(0xf472b6).into(),
+                rgb(0xa3e635).into(),
+                rgb(0x22d3ee).into(),
+                rgb(0xe879f9).into(),
+                rgb(0x4ade80).into(),
+                rgb(0x818cf8).into(),
+                rgb(0xfb923c).into(),
+                rgb(0x34d399).into(),
+                rgb(0x38bdf8).into(),
+                rgb(0xa78bfa).into(),
+                rgb(0xfacc15).into(),
+                rgb(0x60a5fa).into(),
+                rgb(0xfbbf24).into(),
+                rgb(0xf87171).into(),
+            ],
+
             card_highlight: rgba(0xffffff0f).into(),
             card_shadow_near: rgba(0x0000001f).into(),
             card_shadow_far: rgba(0x00000029).into(),
         }
+    }
+
+    /// The dot of the gadget at `position` in the sorted list of gadgets.
+    /// The colours repeat after [`GADGET_DOT_COUNT`] gadgets.
+    pub fn gadget_dot(&self, position: usize) -> Hsla {
+        self.gadget_dots[position % GADGET_DOT_COUNT]
     }
 
     /// The vibrant variants are macOS's translucent chrome flavours of
@@ -196,6 +253,53 @@ impl Colors {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// WCAG relative luminance of an opaque colour.
+    fn luminance(colour: gpui::Rgba) -> f32 {
+        let linear = |c: f32| {
+            if c <= 0.03928 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * linear(colour.r) + 0.7152 * linear(colour.g) + 0.0722 * linear(colour.b)
+    }
+
+    fn contrast(a: Hsla, b: Hsla) -> f32 {
+        let (a, b) = (luminance(a.into()), luminance(b.into()));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn two_gadgets_get_different_dots_and_the_seventeenth_repeats_the_first() {
+        for colors in [Colors::light(), Colors::dark()] {
+            assert_ne!(colors.gadget_dot(0), colors.gadget_dot(1));
+            assert_eq!(colors.gadget_dot(0), colors.gadget_dot(16));
+            assert_eq!(colors.gadget_dot(5), colors.gadget_dot(21));
+        }
+    }
+
+    #[test]
+    fn the_sixteen_dots_are_all_different_in_both_appearances() {
+        for colors in [Colors::light(), Colors::dark()] {
+            for (i, a) in colors.gadget_dots.iter().enumerate() {
+                for b in &colors.gadget_dots[i + 1..] {
+                    assert_ne!(a, b);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_dot_reads_against_the_surface_as_a_graphic_in_both_appearances() {
+        for colors in [Colors::light(), Colors::dark()] {
+            for (i, dot) in colors.gadget_dots.iter().enumerate() {
+                let ratio = contrast(*dot, colors.surface);
+                assert!(ratio >= 3.0, "dot {i} has a contrast of {ratio}");
+            }
+        }
+    }
 
     #[test]
     fn vibrant_appearances_use_their_plain_palette() {

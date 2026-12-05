@@ -824,7 +824,8 @@ impl ConsoleWindow {
 
         let time = measure(&mono, &clocks).max(measure(&mono, &[text("Time")]));
         let level = measure(&semibold, &levels).max(measure(&mono, &[text("Level")]));
-        let source = measure(&mono, &sources).max(measure(&mono, &[text("Source")]));
+        let source = (measure(&mono, &sources) + px(rows::SOURCE_DOT + rows::SOURCE_DOT_GAP))
+            .max(measure(&mono, &[text("Source")]));
         let host = measure(&mono, &[text("host")]);
         let source_min = measure(&mono, &[text("0000")]);
         let source_max = window.viewport_size().width * SOURCE_MAX_SHARE;
@@ -853,11 +854,12 @@ impl ConsoleWindow {
         let all_shown = sources.iter().all(|source| view.source_shown(source));
 
         let mut options = vec![SelectOption::new(ALL_SOURCES, "All sources")];
-        options.extend(
-            sources
-                .iter()
-                .map(|source| SelectOption::new(source_value(source), source.label().to_owned())),
-        );
+        let palette = theme::palette(cx);
+        let model = self.model.read(cx);
+        options.extend(sources.iter().map(|source| {
+            let dot = rows::source_dot_color(&palette, model.dot_position(source));
+            SelectOption::new(source_value(source), source.label().to_owned()).dot(dot)
+        }));
         let mut selected: Vec<SharedString> = Vec::new();
         if all_shown {
             selected.push(ALL_SOURCES.into());

@@ -981,6 +981,79 @@ fn a_long_source_name_is_not_cut_off(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn every_source_cell_starts_with_a_dot_before_the_name(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open_in_utc(&fake, cx);
+    let (_, visual) = window(cx);
+    fake.send(vec![timed(1, None), timed(2, Some("clipboard"))], 0);
+    visual.run_until_parked();
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+
+    for seq in [1, 2] {
+        let cell = cell(visual, "console-source", seq);
+        let dot = visual
+            .debug_bounds(Box::leak(
+                format!("console-source-dot-{seq}").into_boxed_str(),
+            ))
+            .unwrap_or_else(|| panic!("the source cell of record {seq} has no dot"));
+        assert_eq!(f32::from(dot.size.width), rows::SOURCE_DOT);
+        assert_eq!(f32::from(dot.size.height), rows::SOURCE_DOT);
+        assert_eq!(dot.left(), cell.left(), "the dot leads the cell");
+        assert!(dot.right() < cell.right());
+    }
+}
+
+#[gpui::test]
+fn the_open_source_filter_gives_every_source_but_all_a_dot(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open_in_utc(&fake, cx);
+    let (_, visual) = window(cx);
+    fake.send(vec![timed(1, None), timed(2, Some("clipboard"))], 0);
+    visual.run_until_parked();
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+
+    let trigger = visual
+        .debug_bounds("select-trigger")
+        .expect("the source filter");
+    visual.simulate_click(trigger.center(), gpui::Modifiers::default());
+    visual.run_until_parked();
+
+    // Options: All sources, Torchsnap, clipboard.
+    assert!(visual.debug_bounds("select-option-dot-0").is_none());
+    assert!(visual.debug_bounds("select-option-dot-1").is_some());
+    assert!(visual.debug_bounds("select-option-dot-2").is_some());
+}
+
+#[gpui::test]
+fn the_source_column_holds_the_dot_and_the_longest_name(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open_in_utc(&fake, cx);
+    let (_, visual) = window(cx);
+    let name = "a-gadget-with-a-rather-long-identifier";
+    fake.send(vec![timed(1, Some(name))], 0);
+    visual.run_until_parked();
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+
+    let cell = cell(visual, "console-source", 1);
+    let needed = visual.update(|window, _| {
+        torchsnap_ui::scroll::columns::widest(
+            window,
+            &gpui::font(torchsnap_ui::assets::MONO_FONT_FAMILY),
+            gpui::px(rows::ROW_TEXT_SIZE),
+            &[name.into()],
+        )
+    });
+    assert!(
+        cell.size.width >= needed + gpui::px(rows::SOURCE_DOT + rows::SOURCE_DOT_GAP),
+        "{:?} leaves no room for the dot next to {needed:?}",
+        cell.size.width
+    );
+}
+
+#[gpui::test]
 fn the_cells_of_every_row_line_up(cx: &mut TestAppContext) {
     let fake = FakeConsole::new();
     open_in_utc(&fake, cx);

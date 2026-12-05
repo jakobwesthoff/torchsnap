@@ -19,7 +19,7 @@ Jakob reported it on 2026-11-16 from the Developer Tools window of the bundle bu
 
 ## Steps
 
-Done: the Page key caps (`PgUp`/`PgDn`), the level pill colours, the content-sized columns (timestamp on one line), the wrapping of messages and fields, the copy icon, the resizable Source column with its header, the reveal of an off-screen selection (Page keys page by the rows in view) and the closed source filter that says "All sources", the one name or "N sources" and the key hint strip, whose hints wrap whole onto a second line. Open: "Compare the GPUI console with the Tauri console feature by feature" finds what Jakob did not get to; its findings become further steps.
+Done: the Page key caps (`PgUp`/`PgDn`), the level pill colours, the content-sized columns (timestamp on one line), the wrapping of messages and fields, the copy icon, the resizable Source column with its header, the reveal of an off-screen selection (Page keys page by the rows in view) and the closed source filter that says "All sources", the one name or "N sources" and the key hint strip, whose hints wrap whole onto a second line, and a colour dot per gadget (Jakob, 2026-11-16: by position in the sorted list of gadgets, 16 colours that repeat; none for the host). Open: "Compare the GPUI console with the Tauri console feature by feature" finds what Jakob did not get to; its findings become further steps.
 
 ## Relations
 
