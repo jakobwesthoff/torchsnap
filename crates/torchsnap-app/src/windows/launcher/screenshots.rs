@@ -65,6 +65,39 @@ impl LauncherPort for FixtureBackend {
     fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
         None
     }
+
+    // A fixture port opens no view.
+    fn open_view(
+        &self,
+        _: crate::ports::launcher::OpenViewRequest,
+        _: crate::ports::launcher::ViewSink,
+    ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::ViewRefused> {
+        Err(crate::ports::launcher::ViewRefused::Closed)
+    }
+
+    fn send(
+        &self,
+        _: &crate::ports::launcher::ViewSession,
+        _: crate::ports::launcher::ViewInput,
+        _: Option<torchsnap_core::gadgets::UserStamp>,
+    ) -> Option<u64> {
+        None
+    }
+
+    fn activate(
+        &self,
+        _: &crate::ports::launcher::ViewSession,
+        _: u64,
+        _: &str,
+        _: ActionSlot,
+        _: torchsnap_core::gadgets::UserStamp,
+    ) -> bool {
+        false
+    }
+
+    fn report_painted(&self, _: &crate::ports::launcher::ViewSession, _: u64) {}
+
+    fn close(&self, _: &crate::ports::launcher::ViewSession) {}
 }
 
 /// Answers every query with the same rows and the same inline view.
@@ -108,6 +141,39 @@ impl LauncherPort for InlineFixtureBackend {
     fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
         None
     }
+
+    // A fixture port opens no view.
+    fn open_view(
+        &self,
+        _: crate::ports::launcher::OpenViewRequest,
+        _: crate::ports::launcher::ViewSink,
+    ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::ViewRefused> {
+        Err(crate::ports::launcher::ViewRefused::Closed)
+    }
+
+    fn send(
+        &self,
+        _: &crate::ports::launcher::ViewSession,
+        _: crate::ports::launcher::ViewInput,
+        _: Option<torchsnap_core::gadgets::UserStamp>,
+    ) -> Option<u64> {
+        None
+    }
+
+    fn activate(
+        &self,
+        _: &crate::ports::launcher::ViewSession,
+        _: u64,
+        _: &str,
+        _: ActionSlot,
+        _: torchsnap_core::gadgets::UserStamp,
+    ) -> bool {
+        false
+    }
+
+    fn report_painted(&self, _: &crate::ports::launcher::ViewSession, _: u64) {}
+
+    fn close(&self, _: &crate::ports::launcher::ViewSession) {}
 }
 
 /// An inline view of the calculator with `content`, as the host's

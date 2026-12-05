@@ -11,17 +11,19 @@
 //! another thread, then `Done`. Some entries fail on purpose so the
 //! footer's error line can be seen.
 
+use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use torchsnap_core::error::SharedError;
 
 use torchsnap_platform::{OpenLimit, Platform};
 
 use crate::ports::launcher::{
-    Action, ActionSlot, EntryIcon, IconBytes, IconFormat, LauncherPort, PostAction, SearchHandle,
-    SearchMessage, SearchSink, SourcedEntry,
+    Action, ActionSlot, EntryIcon, IconBytes, IconFormat, LauncherPort, OpenViewRequest,
+    PostAction, Route, SearchHandle, SearchMessage, SearchSink, SourcedEntry, ViewInput,
+    ViewMessage, ViewRefused, ViewSession, ViewSink,
 };
 
 /// Folders the app catalog lists, one level deep.
@@ -49,6 +51,34 @@ struct CatalogItem {
 pub struct MockLauncher {
     catalog: Arc<Vec<CatalogItem>>,
     platform: Platform,
+    views: Mutex<MockViews>,
+}
+
+/// A view call the mock received, in the order it came.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ViewCall {
+    Open(OpenViewRequest),
+    Send(ViewSession, ViewInput),
+    Activate {
+        session: ViewSession,
+        version: u64,
+        path: String,
+        slot: ActionSlot,
+    },
+    Painted(ViewSession, u64),
+    Close(ViewSession),
+}
+
+/// What the mock knows of views: the routes a test scripted, every call,
+/// and the sink of each session it opened, which a test drives.
+#[derive(Default)]
+struct MockViews {
+    /// Prefixes that lead to a view, as `(prefix, gadget, view)`.
+    routes: Vec<(String, String, String)>,
+    calls: Vec<ViewCall>,
+    sinks: HashMap<u64, ViewSink>,
+    next_id: u64,
+    next_seq: u64,
 }
 
 impl MockLauncher {
@@ -58,6 +88,38 @@ impl MockLauncher {
         Self {
             catalog: Arc::new(catalog),
             platform,
+            views: Mutex::default(),
+        }
+    }
+
+    fn views(&self) -> std::sync::MutexGuard<'_, MockViews> {
+        self.views
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Lets `prefix` lead to the view `view` of `gadget`.
+    pub fn route_to_view(&self, prefix: &str, gadget: &str, view: &str) {
+        self.views()
+            .routes
+            .push((prefix.to_owned(), gadget.to_owned(), view.to_owned()));
+    }
+
+    /// Every view call so far, in order.
+    pub fn view_calls(&self) -> Vec<ViewCall> {
+        self.views().calls.clone()
+    }
+
+    /// Hands `message` to the sink of session `id`, as the host would.
+    /// `false` when no session of that id was opened.
+    pub fn deliver(&self, id: u64, message: ViewMessage) -> bool {
+        let views = self.views();
+        match views.sinks.get(&id) {
+            Some(sink) => {
+                sink(message);
+                true
+            }
+            None => false,
         }
     }
 
@@ -371,6 +433,84 @@ impl LauncherPort for MockLauncher {
             bytes: std::fs::read(path).ok()?,
         })
     }
+
+    // The mock opens every view it is asked for and records each call; a
+    // test drives the session through `deliver`.
+
+    fn route(&self, query: &str) -> Route {
+        let views = self.views();
+        views
+            .routes
+            .iter()
+            .filter(|(prefix, _, _)| query.starts_with(prefix.as_str()))
+            .max_by_key(|(prefix, _, _)| prefix.len())
+            .map_or(Route::Plain, |(prefix, gadget, view)| Route::View {
+                gadget: gadget.clone(),
+                view: view.clone(),
+                prefix: prefix.clone(),
+            })
+    }
+
+    fn open_view(
+        &self,
+        request: OpenViewRequest,
+        sink: ViewSink,
+    ) -> Result<ViewSession, ViewRefused> {
+        let mut views = self.views();
+        views.next_id += 1;
+        let session = ViewSession {
+            gadget: request.gadget.clone(),
+            id: views.next_id,
+        };
+        views.calls.push(ViewCall::Open(request));
+        views.sinks.insert(session.id, sink);
+        Ok(session)
+    }
+
+    fn send(
+        &self,
+        session: &ViewSession,
+        input: ViewInput,
+        _stamp: Option<torchsnap_core::gadgets::UserStamp>,
+    ) -> Option<u64> {
+        let mut views = self.views();
+        if !views.sinks.contains_key(&session.id) {
+            return None;
+        }
+        views.calls.push(ViewCall::Send(session.clone(), input));
+        views.next_seq += 1;
+        Some(views.next_seq)
+    }
+
+    fn activate(
+        &self,
+        session: &ViewSession,
+        version: u64,
+        path: &str,
+        slot: ActionSlot,
+        _stamp: torchsnap_core::gadgets::UserStamp,
+    ) -> bool {
+        let mut views = self.views();
+        views.calls.push(ViewCall::Activate {
+            session: session.clone(),
+            version,
+            path: path.to_owned(),
+            slot,
+        });
+        views.sinks.contains_key(&session.id)
+    }
+
+    fn report_painted(&self, session: &ViewSession, version: u64) {
+        self.views()
+            .calls
+            .push(ViewCall::Painted(session.clone(), version));
+    }
+
+    fn close(&self, session: &ViewSession) {
+        let mut views = self.views();
+        views.calls.push(ViewCall::Close(session.clone()));
+        views.sinks.remove(&session.id);
+    }
 }
 
 fn url_encode(text: &str) -> String {
@@ -510,5 +650,113 @@ mod tests {
     #[test]
     fn url_encoding_escapes_reserved_bytes() {
         assert_eq!(url_encode("a b&ü"), "a%20b%26%C3%BC");
+    }
+
+    // ---- views ----
+
+    fn calc_request() -> OpenViewRequest {
+        OpenViewRequest {
+            gadget: "calculator".into(),
+            view: "calc".into(),
+            argument: None,
+            query: String::new(),
+            stamp: None,
+            rebuild: false,
+        }
+    }
+
+    #[test]
+    fn a_scripted_prefix_routes_to_its_view_and_the_longest_prefix_wins() {
+        let backend = MockLauncher::new(Fake::new().platform());
+        assert_eq!(backend.route("=2"), Route::Plain);
+        backend.route_to_view("=", "calculator", "calc");
+        backend.route_to_view("==", "calculator", "entry");
+        assert_eq!(
+            backend.route("=2"),
+            Route::View {
+                gadget: "calculator".into(),
+                view: "calc".into(),
+                prefix: "=".into()
+            }
+        );
+        assert!(matches!(backend.route("==x"), Route::View { view, .. } if view == "entry"));
+    }
+
+    #[test]
+    fn view_calls_are_recorded_in_the_order_they_came() {
+        let backend = MockLauncher::new(Fake::new().platform());
+        let first = backend
+            .open_view(calc_request(), Box::new(|_| {}))
+            .expect("the mock opens every view");
+        let stamp = torchsnap_core::gadgets::UserStamp {
+            value: 1,
+            user_event_at: std::time::Instant::now(),
+        };
+        assert_eq!(
+            backend.send(&first, ViewInput::Query("2".into()), None),
+            Some(1)
+        );
+        assert!(backend.activate(&first, 1, "/c/h1", ActionSlot::Primary, stamp));
+        backend.report_painted(&first, 1);
+        backend.close(&first);
+        let second = backend
+            .open_view(calc_request(), Box::new(|_| {}))
+            .expect("the mock opens every view");
+
+        assert_eq!(
+            backend.view_calls(),
+            [
+                ViewCall::Open(calc_request()),
+                ViewCall::Send(first.clone(), ViewInput::Query("2".into())),
+                ViewCall::Activate {
+                    session: first.clone(),
+                    version: 1,
+                    path: "/c/h1".into(),
+                    slot: ActionSlot::Primary
+                },
+                ViewCall::Painted(first.clone(), 1),
+                ViewCall::Close(first.clone()),
+                ViewCall::Open(calc_request()),
+            ],
+            "close(old) then open(new) arrive in that order"
+        );
+        assert!(second.id > first.id);
+        assert_eq!(
+            backend.send(&first, ViewInput::Query("x".into()), None),
+            None
+        );
+    }
+
+    #[test]
+    fn a_test_drives_a_session_through_its_sink() {
+        let backend = MockLauncher::new(Fake::new().platform());
+        let (seen, received) = std::sync::mpsc::channel();
+        let session = backend
+            .open_view(
+                calc_request(),
+                Box::new(move |message| {
+                    seen.send(message).expect("the test keeps its receiver");
+                }),
+            )
+            .expect("opens");
+        assert!(backend.deliver(
+            session.id,
+            ViewMessage::Failed {
+                session: session.id,
+                reason: "no".into()
+            }
+        ));
+        assert!(matches!(
+            received.try_recv(),
+            Ok(ViewMessage::Failed { reason, .. }) if reason == "no"
+        ));
+        backend.close(&session);
+        assert!(!backend.deliver(
+            session.id,
+            ViewMessage::Ended {
+                session: session.id,
+                reason: crate::ports::launcher::ViewEnd::Disabled
+            }
+        ));
     }
 }

@@ -26,9 +26,12 @@ use torchsnap_core::runtime;
 use torchsnap_core::sinks::{ResultSink, SinkClosed};
 use torchsnap_core::wasm::source_registry::GadgetSourceRegistry;
 
+use torchsnap_core::views::{self as core_views, OpenRefused, SessionId, UiEvent};
+
 use crate::ports::launcher::{
-    Action, ActionSlot, EntryIcon, IconBytes, InlineView, LauncherPort, PostAction, SearchHandle,
-    SearchMessage, SearchSink, SourcedEntry,
+    Action, ActionSlot, EntryIcon, IconBytes, InlineView, LauncherPort, OpenViewRequest,
+    PostAction, Route, SearchHandle, SearchMessage, SearchSink, SourcedEntry, ViewEnd, ViewEntry,
+    ViewInput, ViewMessage, ViewRefused, ViewSession, ViewSink, ViewTree,
 };
 use crate::shared::gadget_icon;
 
@@ -147,6 +150,80 @@ impl LauncherPort for CoreLauncher {
     fn decode_source(&self, owner: &str, icon: &EntryIcon) -> runtime::DecodeSource {
         favicon_source(icon, &self.favicons)
             .unwrap_or_else(|| runtime::DecodeSource::Gadget(owner.to_owned()))
+    }
+
+    fn route(&self, query: &str) -> Route {
+        match self.host.route(query) {
+            torchsnap_core::gadget_host::Route::Plain => Route::Plain,
+            torchsnap_core::gadget_host::Route::Search { gadget, prefix } => {
+                Route::Search { gadget, prefix }
+            }
+            torchsnap_core::gadget_host::Route::View {
+                gadget,
+                view,
+                prefix,
+            } => Route::View {
+                gadget,
+                view,
+                prefix,
+            },
+        }
+    }
+
+    fn open_view(
+        &self,
+        request: OpenViewRequest,
+        sink: ViewSink,
+    ) -> Result<ViewSession, ViewRefused> {
+        let (core_sink, messages) = tokio::sync::mpsc::unbounded_channel();
+        let gadget = request.gadget.clone();
+        let id = self
+            .host
+            .open_view(&gadget, core_open(request), core_sink)
+            .map_err(convert_refused)?;
+        forward_view_messages(messages, sink);
+        Ok(ViewSession { gadget, id: id.0 })
+    }
+
+    fn send(
+        &self,
+        session: &ViewSession,
+        input: ViewInput,
+        stamp: Option<torchsnap_core::gadgets::UserStamp>,
+    ) -> Option<u64> {
+        self.host.send_view(
+            &session.gadget,
+            SessionId(session.id),
+            ui_event(input),
+            stamp,
+        )
+    }
+
+    fn activate(
+        &self,
+        session: &ViewSession,
+        version: u64,
+        path: &str,
+        slot: ActionSlot,
+        stamp: torchsnap_core::gadgets::UserStamp,
+    ) -> bool {
+        self.host.activate_view(
+            &session.gadget,
+            SessionId(session.id),
+            version,
+            path,
+            core_slot(slot),
+            stamp,
+        )
+    }
+
+    fn report_painted(&self, session: &ViewSession, version: u64) {
+        self.host
+            .report_view_painted(&session.gadget, SessionId(session.id), version);
+    }
+
+    fn close(&self, session: &ViewSession) {
+        self.host.close_view(&session.gadget, SessionId(session.id));
     }
 }
 
@@ -441,6 +518,104 @@ fn convert_icon(icon: core_types::EntryIcon) -> Option<EntryIcon> {
         // The host rewrites app icons into asset icons before entries
         // leave it.
         core_types::EntryIcon::AppIcon(_) => None,
+    }
+}
+
+fn core_open(request: OpenViewRequest) -> core_views::OpenView {
+    core_views::OpenView {
+        view: request.view,
+        argument: request.argument,
+        query: request.query,
+        stamp: request.stamp,
+        rebuild: request.rebuild,
+    }
+}
+
+fn ui_event(input: ViewInput) -> UiEvent {
+    match input {
+        ViewInput::Query(query) => UiEvent::Query(query),
+        ViewInput::Selected(key) => UiEvent::Selected(key),
+    }
+}
+
+/// Hands a session's messages to `sink` in the order the lane sent them.
+/// The lane drops its end when the session is gone, which ends the task.
+fn forward_view_messages(
+    mut messages: tokio::sync::mpsc::UnboundedReceiver<core_views::ViewMessage>,
+    sink: ViewSink,
+) {
+    runtime::handle().spawn(async move {
+        while let Some(message) = messages.recv().await {
+            sink(convert_view_message(message));
+        }
+    });
+}
+
+fn convert_refused(refused: OpenRefused) -> ViewRefused {
+    match refused {
+        OpenRefused::TooMany(_) => ViewRefused::TooMany,
+        OpenRefused::AlreadyOpen => ViewRefused::AlreadyOpen,
+        OpenRefused::Closed => ViewRefused::Closed,
+        OpenRefused::NoSuchView(_) => ViewRefused::NoSuchView,
+    }
+}
+
+/// A view's tree in the launcher's icons, its highlights as char indices
+/// as a row's are.
+fn convert_tree(tree: &torchsnap_gadget_ui::ui::ValidView<core_types::EntryIcon>) -> ViewTree {
+    tree.clone()
+        .map_icons(&mut convert_icon)
+        .map_highlights(&mut |text, offsets| {
+            utf16_to_char_indices(text, &offsets)
+                .into_iter()
+                .map(|index| u32::try_from(index).unwrap_or(u32::MAX))
+                .collect()
+        })
+}
+
+fn convert_view_message(message: core_views::ViewMessage) -> ViewMessage {
+    match message {
+        core_views::ViewMessage::Update {
+            session,
+            version,
+            tree,
+            refused,
+            failed,
+            subscribes_selection,
+            covered,
+            effects,
+            stamp,
+            entry,
+            answers_input,
+        } => ViewMessage::Update {
+            session: session.0,
+            version,
+            tree: tree.map(|tree| Arc::new(convert_tree(&tree))),
+            refused,
+            failed,
+            covered,
+            effects,
+            stamp,
+            answers_input,
+            entry: match entry {
+                core_views::UpdateEntry::OpenUser => ViewEntry::OpenUser,
+                core_views::UpdateEntry::Rebuild => ViewEntry::Rebuild,
+                core_views::UpdateEntry::Update => ViewEntry::Update,
+            },
+            subscribes_selection,
+        },
+        core_views::ViewMessage::Failed { session, reason } => ViewMessage::Failed {
+            session: session.0,
+            reason,
+        },
+        core_views::ViewMessage::Ended { session, reason } => ViewMessage::Ended {
+            session: session.0,
+            reason: match reason {
+                core_views::EndReason::Crashed => ViewEnd::Crashed,
+                core_views::EndReason::Disabled => ViewEnd::Disabled,
+                core_views::EndReason::Failed => ViewEnd::Failed,
+            },
+        },
     }
 }
 
@@ -1602,5 +1777,211 @@ mod tests {
         assert!(!launcher.is_host_icon(&dotted));
         assert!(!launcher.is_host_icon(&EntryIcon::DataUrl("data:,x".into())));
         assert!(!launcher.is_host_icon(&EntryIcon::HeroIcon("bolt".into())));
+    }
+
+    // ---- views ----
+
+    use crate::ports::launcher::{OpenViewRequest, ViewEnd, ViewEntry, ViewInput, ViewRefused};
+    use torchsnap_core::views as core_views;
+
+    fn stamp() -> torchsnap_core::gadgets::UserStamp {
+        torchsnap_core::gadgets::UserStamp {
+            value: 7,
+            user_event_at: std::time::Instant::now(),
+        }
+    }
+
+    #[test]
+    fn an_open_request_reaches_the_host_with_every_field() {
+        let open = core_open(OpenViewRequest {
+            gadget: "calculator".into(),
+            view: "calc".into(),
+            argument: Some("h1".into()),
+            query: "2+".into(),
+            stamp: Some(stamp()),
+            rebuild: true,
+        });
+        assert_eq!(open.view, "calc");
+        assert_eq!(open.argument.as_deref(), Some("h1"));
+        assert_eq!(open.query, "2+");
+        assert_eq!(open.stamp.map(|stamp| stamp.value), Some(7));
+        assert!(open.rebuild);
+    }
+
+    #[test]
+    fn the_launchers_inputs_become_the_hosts_events() {
+        assert_eq!(
+            ui_event(ViewInput::Query("2+".into())),
+            core_views::UiEvent::Query("2+".into())
+        );
+        assert_eq!(
+            ui_event(ViewInput::Selected(Some("h1".into()))),
+            core_views::UiEvent::Selected(Some("h1".into()))
+        );
+    }
+
+    #[test]
+    fn every_refusal_of_the_host_has_its_launcher_twin() {
+        assert_eq!(
+            convert_refused(core_views::OpenRefused::TooMany(8)),
+            ViewRefused::TooMany
+        );
+        assert_eq!(
+            convert_refused(core_views::OpenRefused::AlreadyOpen),
+            ViewRefused::AlreadyOpen
+        );
+        assert_eq!(
+            convert_refused(core_views::OpenRefused::Closed),
+            ViewRefused::Closed
+        );
+        assert_eq!(
+            convert_refused(core_views::OpenRefused::NoSuchView("x".into())),
+            ViewRefused::NoSuchView
+        );
+    }
+
+    /// A view with one item titled "😀 é" whose title matches at the
+    /// UTF-16 offset of "é", behind an emoji of two UTF-16 units.
+    fn core_tree() -> Arc<torchsnap_gadget_ui::ui::ValidView<core_types::EntryIcon>> {
+        let node: gadget_ui::Node<String> = gadget_ui::list("Notes")
+            .item(
+                gadget_ui::item("c", "😀 é")
+                    .icon(GadgetIcon::HeroIcon("star".into()))
+                    .primary("Copy", "copy".to_owned()),
+            )
+            .into();
+        let view = node
+            .validate_view_with(|message| Ok(message.clone()))
+            .expect("a valid view")
+            .value
+            .map_icons(&mut |icon| match icon {
+                GadgetIcon::HeroIcon(name) => Some(core_types::EntryIcon::HeroIcon(name)),
+                _ => None,
+            })
+            .map_highlights(&mut |_, _| vec![3]);
+        Arc::new(view)
+    }
+
+    fn update(session: u64, tree: bool) -> core_views::ViewMessage {
+        core_views::ViewMessage::Update {
+            session: core_views::SessionId(session),
+            version: 1,
+            tree: tree.then(core_tree),
+            refused: None,
+            failed: None,
+            subscribes_selection: true,
+            covered: 3,
+            effects: vec![torchsnap_gadget_ui::Effect::Dismiss],
+            stamp: Some(stamp()),
+            entry: core_views::UpdateEntry::Rebuild,
+            answers_input: true,
+        }
+    }
+
+    #[test]
+    fn an_update_reaches_the_launcher_with_its_tree_in_the_launchers_terms() {
+        let ViewMessage::Update {
+            session,
+            version,
+            tree,
+            covered,
+            effects,
+            stamp,
+            answers_input,
+            entry,
+            subscribes_selection,
+            ..
+        } = convert_view_message(update(4, true))
+        else {
+            panic!("an update");
+        };
+        assert_eq!((session, version, covered), (4, 1, 3));
+        assert_eq!(effects, [torchsnap_gadget_ui::Effect::Dismiss]);
+        assert_eq!(stamp.map(|stamp| stamp.value), Some(7));
+        assert!(answers_input && subscribes_selection);
+        assert_eq!(entry, ViewEntry::Rebuild);
+        let tree = tree.expect("a tree");
+        let item = tree.collection().expect("a list").items()[0]
+            .item()
+            .expect("an item");
+        assert_eq!(item.icon(), Some(&EntryIcon::HeroIcon("star".into())));
+        assert_eq!(
+            item.title_highlights(),
+            [2],
+            "é is UTF-16 unit 3 and char 2"
+        );
+    }
+
+    #[test]
+    fn a_failed_open_and_an_end_reach_the_launcher_with_their_reason() {
+        assert!(matches!(
+            convert_view_message(core_views::ViewMessage::Failed {
+                session: core_views::SessionId(2),
+                reason: "no notes".into(),
+            }),
+            ViewMessage::Failed { session: 2, reason } if reason == "no notes"
+        ));
+        for (core, ui) in [
+            (core_views::EndReason::Crashed, ViewEnd::Crashed),
+            (core_views::EndReason::Disabled, ViewEnd::Disabled),
+            (core_views::EndReason::Failed, ViewEnd::Failed),
+        ] {
+            assert!(matches!(
+                convert_view_message(core_views::ViewMessage::Ended {
+                    session: core_views::SessionId(2),
+                    reason: core,
+                }),
+                ViewMessage::Ended { session: 2, reason } if reason == ui
+            ));
+        }
+    }
+
+    #[test]
+    fn a_sessions_messages_reach_the_launcher_in_the_order_the_host_sent_them() {
+        let (core_sink, messages) = tokio::sync::mpsc::unbounded_channel();
+        let (seen, mut received) = tokio::sync::mpsc::unbounded_channel();
+        forward_view_messages(
+            messages,
+            Box::new(move |message| {
+                let label = match message {
+                    ViewMessage::Update { session, .. } => format!("update {session}"),
+                    ViewMessage::Failed { session, .. } => format!("failed {session}"),
+                    ViewMessage::Ended { session, .. } => format!("ended {session}"),
+                };
+                seen.send(label)
+                    .expect("the test listens until it has all four");
+            }),
+        );
+        for session in 1..=3 {
+            core_sink
+                .send(update(session, false))
+                .expect("the forwarder listens");
+        }
+        core_sink
+            .send(core_views::ViewMessage::Ended {
+                session: core_views::SessionId(3),
+                reason: core_views::EndReason::Disabled,
+            })
+            .expect("the forwarder listens");
+        // The test waits on a runtime of its own; the forwarder runs on
+        // core's.
+        let waiter = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .expect("a test runtime builds");
+        let order: Vec<String> = waiter.block_on(async {
+            let mut order = Vec::new();
+            for _ in 0..4 {
+                let next =
+                    tokio::time::timeout(std::time::Duration::from_secs(10), received.recv());
+                order.push(
+                    next.await
+                        .expect("a message comes")
+                        .expect("the sink lives"),
+                );
+            }
+            order
+        });
+        assert_eq!(order, ["update 1", "update 2", "update 3", "ended 3"]);
     }
 }

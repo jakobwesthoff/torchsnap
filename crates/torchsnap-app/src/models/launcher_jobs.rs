@@ -236,6 +236,40 @@ mod tests {
         fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
             unreachable!("a lost job never runs")
         }
+
+        // A test port opens no view.
+        fn open_view(
+            &self,
+            _: crate::ports::launcher::OpenViewRequest,
+            _: crate::ports::launcher::ViewSink,
+        ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::ViewRefused>
+        {
+            Err(crate::ports::launcher::ViewRefused::Closed)
+        }
+
+        fn send(
+            &self,
+            _: &crate::ports::launcher::ViewSession,
+            _: crate::ports::launcher::ViewInput,
+            _: Option<torchsnap_core::gadgets::UserStamp>,
+        ) -> Option<u64> {
+            None
+        }
+
+        fn activate(
+            &self,
+            _: &crate::ports::launcher::ViewSession,
+            _: u64,
+            _: &str,
+            _: ActionSlot,
+            _: torchsnap_core::gadgets::UserStamp,
+        ) -> bool {
+            false
+        }
+
+        fn report_painted(&self, _: &crate::ports::launcher::ViewSession, _: u64) {}
+
+        fn close(&self, _: &crate::ports::launcher::ViewSession) {}
     }
 
     fn lost_jobs() -> LauncherJobs {
@@ -388,6 +422,40 @@ mod tests {
         fn is_host_icon(&self, icon: &EntryIcon) -> bool {
             matches!(icon, EntryIcon::AssetIcon(path) if path.starts_with("host"))
         }
+
+        // A test port opens no view.
+        fn open_view(
+            &self,
+            _: crate::ports::launcher::OpenViewRequest,
+            _: crate::ports::launcher::ViewSink,
+        ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::ViewRefused>
+        {
+            Err(crate::ports::launcher::ViewRefused::Closed)
+        }
+
+        fn send(
+            &self,
+            _: &crate::ports::launcher::ViewSession,
+            _: crate::ports::launcher::ViewInput,
+            _: Option<torchsnap_core::gadgets::UserStamp>,
+        ) -> Option<u64> {
+            None
+        }
+
+        fn activate(
+            &self,
+            _: &crate::ports::launcher::ViewSession,
+            _: u64,
+            _: &str,
+            _: ActionSlot,
+            _: torchsnap_core::gadgets::UserStamp,
+        ) -> bool {
+            false
+        }
+
+        fn report_painted(&self, _: &crate::ports::launcher::ViewSession, _: u64) {}
+
+        fn close(&self, _: &crate::ports::launcher::ViewSession) {}
     }
 
     fn png(edge: u32) -> Vec<u8> {
@@ -688,6 +756,40 @@ mod tests {
                 bytes: png(16),
             })
         }
+
+        // A test port opens no view.
+        fn open_view(
+            &self,
+            _: crate::ports::launcher::OpenViewRequest,
+            _: crate::ports::launcher::ViewSink,
+        ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::ViewRefused>
+        {
+            Err(crate::ports::launcher::ViewRefused::Closed)
+        }
+
+        fn send(
+            &self,
+            _: &crate::ports::launcher::ViewSession,
+            _: crate::ports::launcher::ViewInput,
+            _: Option<torchsnap_core::gadgets::UserStamp>,
+        ) -> Option<u64> {
+            None
+        }
+
+        fn activate(
+            &self,
+            _: &crate::ports::launcher::ViewSession,
+            _: u64,
+            _: &str,
+            _: ActionSlot,
+            _: torchsnap_core::gadgets::UserStamp,
+        ) -> bool {
+            false
+        }
+
+        fn report_painted(&self, _: &crate::ports::launcher::ViewSession, _: u64) {}
+
+        fn close(&self, _: &crate::ports::launcher::ViewSession) {}
     }
 
     /// The pool's only turn is held by gadget A's hung decode and gadget

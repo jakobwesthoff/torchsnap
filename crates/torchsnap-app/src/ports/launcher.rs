@@ -10,6 +10,7 @@
 //! show (settings windows) are folded into the ones it can.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use torchsnap_core::error::SharedError;
 use torchsnap_core::gadgets::UserStamp;
@@ -208,6 +209,135 @@ pub struct IconBytes {
     pub bytes: Vec<u8>,
 }
 
+// =========================================================
+// Gadget views
+// =========================================================
+
+/// A gadget's view as the host's validator passed it, with the icons the
+/// launcher can draw.
+pub type ViewTree = torchsnap_gadget_ui::ui::ValidView<EntryIcon>;
+
+/// Where a query goes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Route {
+    /// No prefix matched: every gadget searches.
+    Plain,
+    /// Behind `prefix`, the gadget's search answers alone.
+    Search { gadget: String, prefix: String },
+    /// Behind `prefix`, the launcher shows the gadget's view `view`.
+    View {
+        gadget: String,
+        view: String,
+        prefix: String,
+    },
+}
+
+/// One open view: the gadget and the session id the host minted for it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ViewSession {
+    pub gadget: String,
+    pub id: u64,
+}
+
+/// What opens a view.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OpenViewRequest {
+    pub gadget: String,
+    pub view: String,
+    /// Free text from the `open-view` that asked for it.
+    pub argument: Option<String>,
+    /// The text after the prefix.
+    pub query: String,
+    /// The interaction that opened it; `None` for a rebuild.
+    pub stamp: Option<UserStamp>,
+    /// The view stack went back to the view, which opens again from its
+    /// gadget's state.
+    pub rebuild: bool,
+}
+
+/// Why the host opened no view.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ViewRefused {
+    /// The gadget holds the most sessions it may.
+    TooMany,
+    /// A session of the gadget is open already.
+    AlreadyOpen,
+    /// The gadget does not run.
+    Closed,
+    NoSuchView,
+}
+
+/// What the launcher tells an open view.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ViewInput {
+    /// The text after the prefix changed.
+    Query(String),
+    /// The resting selection moved to an item or the inline, by key.
+    Selected(Option<String>),
+}
+
+/// Which call of the view an update answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ViewEntry {
+    /// The open the user asked for.
+    OpenUser,
+    /// The open of a view the stack went back to.
+    Rebuild,
+    Update,
+}
+
+/// Why a view's session ended without the launcher closing it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ViewEnd {
+    /// The gadget crashed.
+    Crashed,
+    /// The gadget was turned off, or the app quits.
+    Disabled,
+    /// The host failed in the session's call.
+    Failed,
+}
+
+/// What an open view reports.
+#[derive(Debug, Clone)]
+pub enum ViewMessage {
+    /// A call of the view ended.
+    Update {
+        session: u64,
+        /// Grows with every new tree; an activation names it.
+        version: u64,
+        /// The new tree; `None` when it did not change, was refused or the
+        /// call failed.
+        tree: Option<Arc<ViewTree>>,
+        /// Why the host refused the tree the call sent.
+        refused: Option<String>,
+        /// The error the view's call returned; the session stays open.
+        failed: Option<String>,
+        /// The highest number of the inputs the call took.
+        covered: u64,
+        effects: Vec<torchsnap_gadget_ui::Effect>,
+        /// The newest interaction among the call's inputs.
+        stamp: Option<UserStamp>,
+        /// The call answered what the user typed or ran.
+        answers_input: bool,
+        entry: ViewEntry,
+        /// The view wants to hear where the selection rests.
+        subscribes_selection: bool,
+    },
+    /// The view did not open.
+    Failed {
+        session: u64,
+        reason: String,
+    },
+    Ended {
+        session: u64,
+        reason: ViewEnd,
+    },
+}
+
+/// Receives an open view's messages in the order the host sent them, on
+/// whatever thread the backend sends from.
+pub type ViewSink = Box<dyn Fn(ViewMessage) + Send + Sync>;
+
 /// The host as the launcher UI sees it.
 ///
 /// `execute` and `icon_bytes` block and can run gadget code or read bytes a
@@ -272,4 +402,47 @@ pub trait LauncherPort: Send + Sync + 'static {
     fn decode_source(&self, owner: &str, _icon: &EntryIcon) -> DecodeSource {
         DecodeSource::Gadget(owner.to_owned())
     }
+
+    // The view calls change the host's session table and return; none
+    // waits on a gadget, so the launcher makes them on the main thread in
+    // the order of the user's input.
+
+    /// Where `query` goes. In memory.
+    fn route(&self, _query: &str) -> Route {
+        Route::Plain
+    }
+
+    /// Opens a view. Its messages go to `sink`.
+    fn open_view(
+        &self,
+        request: OpenViewRequest,
+        sink: ViewSink,
+    ) -> Result<ViewSession, ViewRefused>;
+
+    /// Tells an open view what changed and returns the input's number,
+    /// `None` when the session is gone.
+    fn send(
+        &self,
+        session: &ViewSession,
+        input: ViewInput,
+        stamp: Option<UserStamp>,
+    ) -> Option<u64>;
+
+    /// Runs the action in `slot` of the stop at `path` of the view's tree
+    /// `version`. `false` when the host dropped it: the version, the
+    /// action or the session is gone.
+    fn activate(
+        &self,
+        session: &ViewSession,
+        version: u64,
+        path: &str,
+        slot: ActionSlot,
+        stamp: UserStamp,
+    ) -> bool;
+
+    /// The launcher painted the view's tree `version`.
+    fn report_painted(&self, session: &ViewSession, version: u64);
+
+    /// Ends the view's session.
+    fn close(&self, session: &ViewSession);
 }

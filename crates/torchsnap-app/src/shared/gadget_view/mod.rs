@@ -32,9 +32,7 @@ use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::controls::badge::Badge;
 use torchsnap_ui::controls::time_label::{self, TimeSource};
 use torchsnap_ui::layout::empty_state::EmptyState;
-use torchsnap_ui::list::{
-    ListIcon, ListRow, PlaceholderLook, PlaceholderRow, RowHeight, SectionHeader,
-};
+use torchsnap_ui::list::{ListIcon, ListRow, RowHeight, SectionHeader};
 use torchsnap_ui::theme::Theme;
 use torchsnap_ui::traits::Selectable as _;
 
@@ -46,8 +44,11 @@ use content::{Drawer, badge_tone, time_label_entity};
 
 /// The host's words for a filtered list that kept nothing.
 const NO_MATCHES: &str = "No matches";
-/// What a reader hears for an inert slot.
-const UNAVAILABLE: &str = "Unavailable";
+/// What an inert slot shows and a reader hears for it, followed by its
+/// place in the list.
+const ITEM_NOT_SHOWN: &str = "Item not shown";
+/// Room left of an inert slot's text, where a row's icon starts.
+const INERT_PADDING_X: f32 = 16.0;
 
 /// A place of a view the selection can rest on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -196,9 +197,12 @@ fn row_height(size: torchsnap_gadget_ui::ui::RowSize) -> RowHeight {
     }
 }
 
-/// An inert slot is an option of the list a reader hears as unavailable.
-fn inert_accessible(selected: bool) -> Accessible {
-    Accessible::labelled(Role::ListBoxOption, UNAVAILABLE).selected(selected)
+/// An inert slot is an option of the list a reader hears as "Item not
+/// shown, 3 of 40": `index` is its place from 0, `total` the list's length.
+fn inert_accessible(selected: bool, index: usize, total: usize) -> Accessible {
+    Accessible::labelled(Role::ListBoxOption, ITEM_NOT_SHOWN)
+        .in_set(index + 1, total)
+        .selected(selected)
 }
 
 /// The inline's name for assistive technology: its title and caption.
@@ -404,7 +408,8 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
             .get(shown.index)
             .and_then(|slot| slot.item())
         else {
-            return self.inert(id, stop, selected, size, cx);
+            let place = (shown.index, collection.items().len());
+            return self.inert(id, stop, place, selected, size, cx);
         };
         let mut row = ListRow::new(id, item.title().to_owned())
             .title_matches(positions(&shown.title_highlights))
@@ -497,27 +502,32 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
         row
     }
 
-    /// An inert slot: the row's room, a placeholder look, and the
-    /// selection like a row's.
+    /// An inert slot: the row's room with a muted "Item not shown", and
+    /// the selection like a row's. `place` is its index and the list's
+    /// length.
     fn inert(
         &self,
         id: SharedString,
         stop: SurfaceStop,
+        place: (usize, usize),
         selected: bool,
         size: torchsnap_gadget_ui::ui::RowSize,
         cx: &mut App,
     ) -> AnyElement {
         let theme = Theme::of(cx);
-        let placeholder = PlaceholderRow::new(
-            SharedString::from(format!("{id}:placeholder")),
-            PlaceholderLook::Tint,
-            size.points(),
-        );
-        let slot = inert_accessible(selected)
+        let body = content::text_size(torchsnap_gadget_ui::ui::TextStyle::Body, &theme.metrics);
+        let slot = inert_accessible(selected, place.0, place.1)
             .apply(div().id(ElementId::from(id)))
             .w_full()
+            .h(px(size.points()))
+            .flex()
+            .items_center()
+            .px(px(INERT_PADDING_X))
+            .text_size(body.size)
+            .line_height(body.line_height)
+            .text_color(theme.colors.text_secondary)
             .when(selected, |slot| slot.bg(theme.colors.selection))
-            .child(placeholder);
+            .child(ITEM_NOT_SHOWN);
         let slot = match &self.on_hover {
             Some(hover) => {
                 let hover = Rc::clone(hover);

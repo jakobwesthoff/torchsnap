@@ -146,10 +146,12 @@ fn an_inline_is_named_by_its_title_and_caption() {
 }
 
 #[test]
-fn an_inert_slot_is_an_option_a_reader_hears_as_unavailable() {
+fn an_inert_slot_is_an_option_a_reader_hears_as_an_item_not_shown_with_its_place() {
     assert_eq!(
-        inert_accessible(true),
-        Accessible::labelled(Role::ListBoxOption, "Unavailable").selected(true)
+        inert_accessible(true, 2, 40),
+        Accessible::labelled(Role::ListBoxOption, "Item not shown")
+            .in_set(3, 40)
+            .selected(true)
     );
 }
 
