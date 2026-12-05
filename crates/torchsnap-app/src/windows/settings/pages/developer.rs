@@ -9,7 +9,6 @@
 
 use std::path::PathBuf;
 use std::rc::Rc;
-use torchsnap_ui::flex::v_flex;
 use torchsnap_ui::text::label::{StepStyled, TextStep};
 
 use gpui::{
@@ -30,7 +29,7 @@ use torchsnap_ui::theme;
 
 use crate::models::opener_jobs::OpenerJobs;
 use crate::models::settings::SettingsModel;
-use crate::windows::settings::routes::heading;
+use crate::windows::settings::page_frame::SettingsPage;
 
 use super::super::Settings;
 
@@ -270,9 +269,7 @@ impl Render for Developer {
                 |settings, enabled, cx| settings.set::<DevConsoleEnabled>(enabled, cx),
             ));
 
-        v_flex()
-            .gap(px(16.))
-            .child(heading("page-title-Developer", "Developer", cx))
+        SettingsPage::new("page-title-Developer", "Developer")
             .child(log)
             .child(tools)
     }

@@ -53,7 +53,7 @@ use crate::models::settings::SettingsModel;
 use crate::ports::gadgets::{GadgetDescription, GadgetIconRef};
 use crate::shared::gadget_icon::gadget_icon;
 use crate::windows::settings::install as install_ui;
-use crate::windows::settings::routes::heading;
+use crate::windows::settings::page_frame::SettingsPage;
 use crate::windows::settings::{Settings, gadgets_model};
 
 /// The width of the slot after the switch. It is fixed so every switch
@@ -356,21 +356,15 @@ pub fn render(window: &mut Window, cx: &mut Context<Settings>) -> AnyElement {
         .as_ref()
         .map(|installs| install_ui::drop_area(installs, cx));
 
-    v_flex()
-        .gap(px(16.))
-        .child(
-            v_flex()
-                .gap(px(4.))
-                .child(heading("page-title-Gadgets", "Gadgets", cx))
-                .child(
-                    Label::part(
-                        &ElementId::from("gadgets-page"),
-                        "description",
-                        "Enable, disable, install and uninstall gadgets. Built-in and \
-                         bundled gadgets ship with the app and cannot be removed.",
-                    )
-                    .tone(LabelTone::Muted),
-                ),
+    SettingsPage::new("page-title-Gadgets", "Gadgets")
+        .description(
+            Label::part(
+                &ElementId::from("gadgets-page"),
+                "description",
+                "Enable, disable, install and uninstall gadgets. Built-in and \
+                 bundled gadgets ship with the app and cannot be removed.",
+            )
+            .tone(LabelTone::Muted),
         )
         .children(restart)
         .children(error)

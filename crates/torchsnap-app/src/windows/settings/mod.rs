@@ -35,6 +35,7 @@ use crate::shell::registry;
 
 mod destination;
 mod navigation;
+mod page_frame;
 mod routes;
 mod window;
 

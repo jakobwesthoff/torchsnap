@@ -52,7 +52,7 @@ use crate::shell::key_source::PlatformKeySource;
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
 use crate::shortcuts;
-use crate::windows::settings::routes::heading;
+use crate::windows::settings::page_frame::SettingsPage;
 
 use super::super::Settings;
 use super::emblem::EmblemLink;
@@ -558,9 +558,7 @@ impl Render for General {
                     .child(build_line_text(line))
             }));
 
-        v_flex()
-            .gap(px(16.))
-            .child(heading("page-title-General", "General", cx))
+        SettingsPage::new("page-title-General", "General")
             .child(startup)
             .child(shortcut)
             .child(launcher)

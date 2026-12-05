@@ -18,17 +18,6 @@ use crate::shell::spec::OpenRequest;
 use crate::test_support::gadgets::{FakeGadgets, gadgets_model, native};
 use crate::test_support::settings::{FakeSettings, settings_model};
 
-#[gpui::test]
-fn a_page_title_is_a_level_one_heading_named_after_the_page(cx: &mut TestAppContext) {
-    use gpui::{Element as _, Role, accesskit::Node};
-    let title = cx.update(|cx| heading("page-title-General", "General", cx));
-    assert_eq!(title.a11y_role(), Some(Role::Heading));
-    let mut node = Node::new(Role::Heading);
-    title.write_a11y_info(&mut node);
-    assert_eq!(node.label(), Some("General"));
-    assert_eq!(node.level(), Some(1));
-}
-
 /// The app state over fakes, with `calculator` declaring a page of
 /// one switch and a stats block, and `bangs` declaring none.
 fn app(cx: &mut TestAppContext) -> (Arc<FakeSettings>, Arc<FakeGadgets>) {

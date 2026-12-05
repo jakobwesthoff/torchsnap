@@ -10,12 +10,11 @@
 //! draw one. A gadget that declares no page ends after the switch.
 
 use std::rc::Rc;
-use torchsnap_ui::flex::v_flex;
 use torchsnap_ui::text::label::{StepStyled, TextStep};
 
 use gpui::{
     AnyElement, App, Context, ElementId, Entity, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, SharedString, Styled as _, Window, div, px,
+    ParentElement as _, SharedString, Styled as _, Window, div,
 };
 use serde_json::json;
 use torchsnap_core::gadgets::PrefixClaim;
@@ -36,9 +35,9 @@ use crate::shared::shortcut_section::{ShortcutSection, ShortcutSpec};
 use crate::shell::key_source::PlatformKeySource;
 use crate::shortcuts;
 use crate::windows::settings::Settings;
+use crate::windows::settings::page_frame::SettingsPage;
 use crate::windows::settings::page_view::{PageSource, PageView, ShortcutRenderer};
 use crate::windows::settings::pages::gadgets;
-use crate::windows::settings::routes::heading;
 use crate::windows::settings::sources::gadget::GadgetSource;
 
 /// The page of the gadget `id`.
@@ -67,23 +66,14 @@ pub fn render(id: &str, window: &mut Window, cx: &mut Context<Settings>) -> AnyE
     let switch_disabled = gadgets::switch_disabled(loaded, change.as_ref());
 
     let palette = theme::palette(cx);
-    let heading = v_flex()
-        .gap(px(4.))
-        .child(heading(
-            SharedString::from(format!("page-title-{id}")),
-            name.clone(),
-            cx,
-        ))
-        .child(
-            div()
-                .text_step_size(TextStep::Control, &torchsnap_ui::theme::metrics(cx))
-                .text_color(palette.text_secondary)
-                .child(a11y_text::text(
-                    &ElementId::from(SharedString::from(format!("gadget-page-{id}"))),
-                    "description",
-                    description,
-                )),
-        );
+    let description = div()
+        .text_step_size(TextStep::Control, &torchsnap_ui::theme::metrics(cx))
+        .text_color(palette.text_secondary)
+        .child(a11y_text::text(
+            &ElementId::from(SharedString::from(format!("gadget-page-{id}"))),
+            "description",
+            description,
+        ));
 
     let enabled_key = format!("enabled.{id}");
     let settings = models.settings.clone();
@@ -105,7 +95,10 @@ pub fn render(id: &str, window: &mut Window, cx: &mut Context<Settings>) -> AnyE
     let enable_section = Section::new(SharedString::from(format!("gadget-enable-{id}")))
         .child(Row::new("gadget-enable-row", "Enabled").control(switch));
 
-    let mut column = v_flex().gap(px(16.)).child(heading).child(enable_section);
+    let mut column =
+        SettingsPage::new(SharedString::from(format!("page-title-{id}")), name.clone())
+            .description(description)
+            .child(enable_section);
     for prefixes in prefix_sections(id, &models.gadgets, cx) {
         column = column.child(prefixes);
     }

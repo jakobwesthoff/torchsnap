@@ -7,14 +7,9 @@
 //! Appearance, Frecency and Website Metadata pages are declared as data
 //! in `pages::host_pages`.
 
-use gpui::{
-    AnyElement, App, Context, Div, ElementId, FontWeight, IntoElement, ParentElement, SharedString,
-    Stateful, Styled, Window, px,
-};
-use torchsnap_ui::flex::v_flex;
-use torchsnap_ui::text::label::{StepStyled, TextStep};
-use torchsnap_ui::{a11y_text, theme};
+use gpui::{AnyElement, Context, IntoElement, ParentElement, SharedString, Window};
 
+use super::page_frame::SettingsPage;
 use super::pages::host_pages::{self, HostPage};
 use super::{Destination, Settings, pages};
 
@@ -37,20 +32,6 @@ pub fn page(
     }
 }
 
-/// The title line of a page: a level 1 heading that screen readers list
-/// and that names the page. `id` is unique per page, as only one page is
-/// shown at a time.
-pub(super) fn heading(
-    id: impl Into<ElementId>,
-    title: impl Into<SharedString>,
-    cx: &App,
-) -> Stateful<Div> {
-    a11y_text::heading(id, 1, title)
-        .text_step(TextStep::Title, &torchsnap_ui::theme::metrics(cx))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(theme::palette(cx).text_primary)
-}
-
 /// A page of the host's own: its title, then the declared page.
 fn host_page(
     title: &str,
@@ -58,15 +39,12 @@ fn host_page(
     window: &mut Window,
     cx: &mut Context<Settings>,
 ) -> AnyElement {
-    v_flex()
-        .gap(px(16.))
-        .child(heading(
-            SharedString::from(format!("page-title-{title}")),
-            title.to_owned(),
-            cx,
-        ))
-        .child(host_pages::page_view(page, window, cx))
-        .into_any_element()
+    SettingsPage::new(
+        SharedString::from(format!("page-title-{title}")),
+        title.to_owned(),
+    )
+    .child(host_pages::page_view(page, window, cx))
+    .into_any_element()
 }
 
 #[cfg(test)]
