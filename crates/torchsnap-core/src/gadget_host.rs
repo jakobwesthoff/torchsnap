@@ -42,7 +42,7 @@ use crate::entry_store::{EntryStore, SearchGeneration};
 use crate::error::{Chain, SharedError};
 use crate::frecency::FrecencyStore;
 use crate::gadget_status::{
-    CrashNotes, EnableFailures, apply_enabled_setting, retry_with, start_gadget,
+    CrashNotes, EnableFailures, ProblemNotes, apply_enabled_setting, retry_with, start_gadget,
 };
 use crate::gadgets::{CrashHook, Gadget, GadgetEffectSink, UserStamp};
 use crate::host::{HostEvent, HostServices, ShortcutRegistration};
@@ -127,7 +127,12 @@ where
 // Shortcut dispatch
 // =========================================================
 
-fn dispatch_shortcut(services: &dyn HostServices, console: &Log, target: &ShortcutTarget) {
+fn dispatch_shortcut(
+    services: &dyn HostServices,
+    problems: &ProblemNotes,
+    console: &Log,
+    target: &ShortcutTarget,
+) {
     match target {
         ShortcutTarget::Launcher => services.on_launcher_shortcut(),
         ShortcutTarget::Gadget {
@@ -139,6 +144,7 @@ fn dispatch_shortcut(services: &dyn HostServices, console: &Log, target: &Shortc
                 apply_host_effect(services, outcome.host);
                 apply_effects(
                     services,
+                    problems,
                     console,
                     gadget_id,
                     EntryPoint::Shortcut,
@@ -162,9 +168,30 @@ fn dispatch_shortcut(services: &dyn HostServices, console: &Log, target: &Shortc
 // Effects of a gadget's background calls
 // =========================================================
 
+/// What Settings show when a gadget reports a problem and has no words for
+/// it.
+const BLANK_PROBLEM: &str = "The gadget did not say what is wrong";
+
+/// How many characters of a reported problem Settings keep.
+const PROBLEM_TEXT_LIMIT: usize = 500;
+
+/// Keeps what a gadget reported as wrong for Settings, cleaned of
+/// characters that do not belong in a line and cut to a length the page
+/// can show.
+fn report_problem(problems: &ProblemNotes, gadget_id: &str, text: String) {
+    let cleaned = torchsnap_gadget_ui::ui::clean_text(&text);
+    let kept = if torchsnap_gadget_ui::ui::is_blank(&cleaned) {
+        BLANK_PROBLEM.to_owned()
+    } else {
+        cleaned.chars().take(PROBLEM_TEXT_LIMIT).collect()
+    };
+    problems.record(gadget_id, kept);
+}
+
 /// Hands the effects of a gadget's background calls to the host services.
 struct ServicesSink {
     services: Arc<dyn HostServices>,
+    problems: Arc<ProblemNotes>,
 }
 
 impl GadgetEffectSink for ServicesSink {
@@ -174,8 +201,18 @@ impl GadgetEffectSink for ServicesSink {
     fn apply(&self, gadget_id: &str, stamp: Option<UserStamp>, effects: Vec<Effect>) {
         let now = std::time::Instant::now();
         let stamp = stamp.filter(|stamp| stamp.is_alive(now));
-        self.services
-            .apply_gadget_effects(gadget_id, stamp, effects);
+        let (problems, for_launcher): (Vec<_>, Vec<_>) = effects
+            .into_iter()
+            .partition(|effect| matches!(effect, Effect::ReportProblem(_)));
+        for problem in problems {
+            if let Effect::ReportProblem(text) = problem {
+                report_problem(&self.problems, gadget_id, text);
+            }
+        }
+        if !for_launcher.is_empty() {
+            self.services
+                .apply_gadget_effects(gadget_id, stamp, for_launcher);
+        }
     }
 }
 
@@ -219,6 +256,7 @@ impl EntryPoint {
 /// about the gadget for each kind.
 fn apply_effects(
     services: &dyn HostServices,
+    problems: &ProblemNotes,
     console: &Log,
     gadget_id: &str,
     entry_point: EntryPoint,
@@ -232,6 +270,7 @@ fn apply_effects(
                 for_launcher.push(kept);
             }
             (EntryPoint::Result, kept @ Effect::ShowMessage(_)) => for_launcher.push(kept),
+            (_, Effect::ReportProblem(text)) => report_problem(problems, gadget_id, text),
             // Settings sections are keyed by gadget id. Opening Settings
             // hides the launcher.
             (EntryPoint::Result, Effect::OpenSettings) => {
@@ -316,6 +355,8 @@ struct SlotLinks {
     failures: Arc<EnableFailures>,
     /// Why gadgets that crashed were turned off.
     crashes: Arc<CrashNotes>,
+    /// What running gadgets reported as wrong.
+    problems: Arc<ProblemNotes>,
     /// The settings a crash writes the gadget's switch to.
     store: Arc<dyn SettingsStore>,
     /// Wakes the host's shortcut reactor after a switch change.
@@ -355,6 +396,9 @@ struct GadgetSlot {
     /// Why gadgets that crashed were turned off.
     crashes: Arc<CrashNotes>,
 
+    /// What running gadgets reported as wrong.
+    problems: Arc<ProblemNotes>,
+
     /// Wakes the host's shortcut reactor after a switch change.
     shortcut_signal: mpsc::Sender<()>,
 
@@ -393,6 +437,7 @@ impl GadgetSlot {
         let SlotLinks {
             failures,
             crashes,
+            problems,
             store,
             shortcut_signal,
         } = links;
@@ -407,6 +452,7 @@ impl GadgetSlot {
                 shutting_down: Arc::clone(&shutting_down),
             },
             Arc::clone(&crashes),
+            Arc::clone(&problems),
             store,
             shortcut_signal.clone(),
             console.for_gadget(gadget.id()),
@@ -418,6 +464,7 @@ impl GadgetSlot {
             dispatcher: CoalescingDispatcher::new(),
             failures,
             crashes,
+            problems,
             shortcut_signal,
             running,
             start_order: AtomicU64::new(0),
@@ -486,6 +533,7 @@ impl GadgetSlot {
                             &self.running,
                             &self.failures,
                             &self.crashes,
+                            &self.problems,
                             new_enabled,
                         );
 
@@ -552,6 +600,7 @@ fn crash_hook(
     id: String,
     state: CrashHookState,
     crashes: Arc<CrashNotes>,
+    problems: Arc<ProblemNotes>,
     store: Arc<dyn SettingsStore>,
     shortcut_signal: mpsc::Sender<()>,
     console: Log,
@@ -570,6 +619,7 @@ fn crash_hook(
         }
         state.running.store(false, Ordering::SeqCst);
         crashes.record(&id, cause);
+        problems.clear(&id);
 
         // A failed save leaves the switch in memory only, which keeps the
         // gadget off for this run, so it is a warning. The save runs on the
@@ -682,6 +732,7 @@ pub struct GadgetHost {
     last_registered: std::sync::Mutex<BTreeMap<String, Shortcut>>,
     enable_failures: Arc<EnableFailures>,
     crash_notes: Arc<CrashNotes>,
+    problem_notes: Arc<ProblemNotes>,
     load_failures: Vec<LoadFailure>,
     /// Where the host's own records go. Off until the app hands in
     /// the collector's handle with `set_console`.
@@ -773,6 +824,7 @@ impl GadgetHost {
             last_registered: std::sync::Mutex::default(),
             enable_failures: Arc::new(EnableFailures::default()),
             crash_notes: Arc::new(CrashNotes::default()),
+            problem_notes: Arc::new(ProblemNotes::default()),
             load_failures: Vec::new(),
             console: Collector::new(false).log(),
         }
@@ -1043,6 +1095,7 @@ impl GadgetHost {
 
             slot.gadget.set_effect_sink(Arc::new(ServicesSink {
                 services: Arc::clone(&ctx.services),
+                problems: Arc::clone(&self.problem_notes),
             }));
 
             // Host-managed enabled key: `enabled.<id>`.
@@ -1099,6 +1152,15 @@ impl GadgetHost {
         let services = Arc::clone(&ctx.services);
         self.crash_notes
             .set_on_change(move || services.emit(HostEvent::GadgetEnableFailuresChanged));
+        let services = Arc::clone(&ctx.services);
+        self.problem_notes
+            .set_on_change(move || services.emit(HostEvent::GadgetEnableFailuresChanged));
+    }
+
+    /// What running gadgets reported as wrong, keyed by gadget id. Read by
+    /// the Settings gadget pages.
+    pub fn problems(&self) -> std::collections::BTreeMap<String, String> {
+        self.problem_notes.snapshot()
     }
 
     /// Start the gadgets whose switch is on, in parallel and in the
@@ -1184,6 +1246,7 @@ impl GadgetHost {
         SlotLinks {
             failures: Arc::clone(&self.enable_failures),
             crashes: Arc::clone(&self.crash_notes),
+            problems: Arc::clone(&self.problem_notes),
             store: Arc::clone(&self.store),
             shortcut_signal: self.shortcut_signal_tx.clone(),
         }
@@ -1232,11 +1295,17 @@ impl GadgetHost {
                 } = request;
                 let press_services = Arc::clone(services);
                 let press_console = self.console.clone();
+                let press_problems = Arc::clone(&self.problem_notes);
                 ShortcutRegistration {
                     settings_key,
                     shortcut,
                     on_press: Arc::new(move || {
-                        dispatch_shortcut(&*press_services, &press_console, &target)
+                        dispatch_shortcut(
+                            &*press_services,
+                            &press_problems,
+                            &press_console,
+                            &target,
+                        )
                     }),
                 }
             })
@@ -1735,6 +1804,7 @@ impl GadgetHost {
         }
         Ok(apply_effects(
             services,
+            &self.problem_notes,
             &self.console,
             source,
             EntryPoint::Result,
@@ -2317,6 +2387,7 @@ pub(super) mod tests {
             SlotLinks {
                 failures: Arc::new(EnableFailures::default()),
                 crashes: Arc::new(CrashNotes::default()),
+                problems: Arc::new(ProblemNotes::default()),
                 store: Arc::new(MemorySettings::with_keys(&[])),
                 shortcut_signal,
             },
@@ -2897,6 +2968,7 @@ pub(super) mod tests {
             SlotLinks {
                 failures: Arc::new(EnableFailures::default()),
                 crashes: Arc::new(CrashNotes::default()),
+                problems: Arc::new(ProblemNotes::default()),
                 store: Arc::new(MemorySettings::with_keys(&[])),
                 shortcut_signal,
             },
@@ -2922,6 +2994,7 @@ pub(super) mod tests {
             SlotLinks {
                 failures: Arc::clone(&failures),
                 crashes: Arc::new(CrashNotes::default()),
+                problems: Arc::new(ProblemNotes::default()),
                 store: Arc::new(MemorySettings::with_keys(&[])),
                 shortcut_signal,
             },
@@ -3379,6 +3452,7 @@ pub(super) mod tests {
                 SlotLinks {
                     failures: Arc::clone(&failures),
                     crashes: Arc::clone(&crashes),
+                    problems: Arc::new(ProblemNotes::default()),
                     store: Arc::clone(&store) as Arc<dyn SettingsStore>,
                     shortcut_signal,
                 },
@@ -4371,6 +4445,7 @@ mod host_services_tests {
                 SlotLinks {
                     failures: Arc::new(EnableFailures::default()),
                     crashes: Arc::new(CrashNotes::default()),
+                    problems: Arc::new(ProblemNotes::default()),
                     store: Arc::clone(&self.store),
                     shortcut_signal,
                 },
@@ -4941,6 +5016,158 @@ mod host_services_tests {
     }
 
     // -------------------------------------------------------
+    // Problems a gadget reports
+    // -------------------------------------------------------
+
+    /// The sink the host gave the gadget of [`stamp_fixture`], once the
+    /// host started.
+    fn started_sink(
+        fixture: &mut Fixture,
+        sink: &SinkSlot,
+    ) -> Arc<dyn crate::gadgets::GadgetEffectSink> {
+        let context = fixture.context();
+        fixture.host.initialize_and_start(context);
+        sink.lock()
+            .expect("not poisoned")
+            .clone()
+            .expect("the host gave the gadget a sink")
+    }
+
+    #[test]
+    fn a_reported_problem_is_kept_for_settings_and_announced_and_goes_no_further() {
+        let (mut fixture, _seen, sink) = stamp_fixture();
+        let sink = started_sink(&mut fixture, &sink);
+
+        sink.apply(
+            "stamper",
+            None,
+            vec![Effect::ReportProblem("token expired".into())],
+        );
+
+        assert_eq!(
+            fixture.host.problems().get("stamper").map(String::as_str),
+            Some("token expired")
+        );
+        assert_eq!(
+            fixture.services.calls().last().map(String::as_str),
+            Some("emit GadgetEnableFailuresChanged"),
+            "settings re-read the notes, and the launcher is not asked to do anything"
+        );
+    }
+
+    #[test]
+    fn a_reported_problem_is_cleaned_and_cut_at_500_characters() {
+        let (mut fixture, _seen, sink) = stamp_fixture();
+        let sink = started_sink(&mut fixture, &sink);
+
+        sink.apply(
+            "stamper",
+            None,
+            vec![Effect::ReportProblem(format!(
+                "x\u{202e}y{}",
+                "z".repeat(600)
+            ))],
+        );
+
+        let kept = fixture.host.problems().remove("stamper").expect("kept");
+        assert_eq!(kept.chars().count(), 500);
+        assert!(kept.starts_with("xyz"), "{kept}");
+    }
+
+    #[test]
+    fn a_reported_problem_without_words_still_shows_a_text() {
+        let (mut fixture, _seen, sink) = stamp_fixture();
+        let sink = started_sink(&mut fixture, &sink);
+
+        sink.apply("stamper", None, vec![Effect::ReportProblem("  \n".into())]);
+
+        assert_eq!(
+            fixture.host.problems().get("stamper").map(String::as_str),
+            Some("The gadget did not say what is wrong")
+        );
+    }
+
+    #[test]
+    fn the_other_effects_of_a_background_call_still_reach_the_host_services() {
+        let (mut fixture, _seen, sink) = stamp_fixture();
+        let sink = started_sink(&mut fixture, &sink);
+
+        sink.apply(
+            "stamper",
+            None,
+            vec![Effect::ReportProblem("lost".into()), Effect::Dismiss],
+        );
+
+        assert!(
+            fixture
+                .services
+                .calls()
+                .contains(&"apply_gadget_effects stamper None [\"dismiss\"]".to_string()),
+            "{:?}",
+            fixture.services.calls()
+        );
+    }
+
+    #[test]
+    fn a_crash_drops_the_problem_note_of_the_gadget() {
+        let mut fixture = fixture();
+        let probe = register_crasher(&mut fixture);
+        fixture
+            .store
+            .set("enabled.crasher", serde_json::json!(true));
+        fixture.host.problem_notes.record("crasher", "lost".into());
+
+        assert!(probe.crash("wasm trap: unreachable"));
+
+        assert!(fixture.host.problems().is_empty());
+    }
+
+    /// A host over a gadget whose action answers `outcome`, after the
+    /// action ran.
+    fn executed_fixture(outcome: NativeOutcome) -> Fixture {
+        let mut fixture = fixture();
+        fixture.add_gadget(Arc::new(
+            MockGadget::new("gadget-a").with_execute_response(outcome),
+        ));
+        let generation = fixture.host.entry_store.begin_search();
+        let mut entry = scored_entry("e1", 1);
+        entry.actions = EntryActions {
+            primary: Some(Action::labeled("Do", "do-it".to_string())),
+            ..EntryActions::new()
+        };
+        fixture
+            .host
+            .entry_store
+            .insert(generation, "gadget-a", &[entry]);
+        fixture
+            .host
+            .execute("gadget-a", "e1", Slot::Primary, None, &*fixture.services)
+            .expect("executes");
+        fixture
+    }
+
+    #[test]
+    fn an_action_that_reports_a_problem_leaves_a_note() {
+        let fixture = executed_fixture(outcome_of(vec![Effect::ReportProblem("lost".into())]));
+
+        assert_eq!(
+            fixture.host.problems().get("gadget-a").map(String::as_str),
+            Some("lost")
+        );
+    }
+
+    #[test]
+    fn a_shortcut_that_reports_a_problem_leaves_a_note() {
+        let (_calls, _records, fixture) =
+            press_shortcut_answering_in(outcome_of(vec![Effect::ReportProblem("lost".into())]));
+
+        assert_eq!(
+            fixture.host.problems().get("things").map(String::as_str),
+            Some("lost")
+        );
+    }
+
+    // -------------------------------------------------------
     // Effects of an executed action
     // -------------------------------------------------------
 
@@ -5257,6 +5484,14 @@ mod host_services_tests {
     fn press_shortcut_answering(
         outcome: NativeOutcome,
     ) -> (Vec<String>, Vec<Arc<crate::console::Record>>) {
+        let (calls, records, _fixture) = press_shortcut_answering_in(outcome);
+        (calls, records)
+    }
+
+    /// [`press_shortcut_answering`], and the fixture the press ran in.
+    fn press_shortcut_answering_in(
+        outcome: NativeOutcome,
+    ) -> (Vec<String>, Vec<Arc<crate::console::Record>>, Fixture) {
         let mut fixture = fixture();
         fixture
             .store
@@ -5276,7 +5511,7 @@ mod host_services_tests {
             .into_iter()
             .filter(|record| record.target == "gadget.effect")
             .collect();
-        (fixture.services.calls(), records)
+        (fixture.services.calls(), records, fixture)
     }
 
     #[test]

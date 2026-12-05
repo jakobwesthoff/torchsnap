@@ -65,6 +65,7 @@ pub struct GadgetsModel {
     gadgets: Vec<GadgetDescription>,
     failures: BTreeMap<String, String>,
     crashes: BTreeMap<String, String>,
+    problems: BTreeMap<String, String>,
     load_failures: Vec<LoadFailure>,
     retrying: HashMap<String, Task<()>>,
     pool: BlockingPool,
@@ -131,6 +132,7 @@ impl GadgetsModel {
             gadgets: port.list(),
             failures: port.enable_failures(),
             crashes: port.crashes(),
+            problems: port.problems(),
             load_failures: port.load_failures(),
             port,
             settings,
@@ -284,6 +286,11 @@ impl GadgetsModel {
     /// The gadgets that crashed and were turned off, as `(id, name)` in
     /// id order. A crash of a gadget the list does not know shows under
     /// its id.
+    /// What the running gadget `id` reported as wrong.
+    pub fn problem(&self, id: &str) -> Option<&str> {
+        self.problems.get(id).map(String::as_str)
+    }
+
     pub fn crashed_gadgets(&self) -> Vec<(String, String)> {
         self.crashes
             .keys()
@@ -359,6 +366,7 @@ impl GadgetsModel {
         }
         self.failures = self.port.enable_failures();
         self.crashes = self.port.crashes();
+        self.problems = self.port.problems();
         cx.notify();
     }
 }
@@ -384,6 +392,12 @@ pub fn crash_notice_plural_text(count: usize) -> String {
 /// developer console.
 pub fn crash_banner_text(name: &str) -> String {
     format!("{name} crashed and was turned off. Details in the log file.")
+}
+
+/// What Settings say under a gadget's switch when the gadget reported a
+/// problem while it runs.
+pub fn problem_banner_text(text: &str) -> String {
+    format!("The gadget reported a problem: {text}")
 }
 
 fn enabled_key(id: &str) -> String {
@@ -530,6 +544,33 @@ mod tests {
         cx.run_until_parked();
         rig.model
             .read_with(cx, |model, _| assert!(model.crashed_gadgets().is_empty()));
+    }
+
+    #[gpui::test]
+    fn reported_problems_follow_the_hosts_notes(cx: &mut TestAppContext) {
+        let rig = rig(&[], cx);
+        rig.gadgets
+            .set_problems([("clipboard-manager", "token expired")]);
+        cx.run_until_parked();
+
+        rig.model.read_with(cx, |model, _| {
+            assert_eq!(model.problem("clipboard-manager"), Some("token expired"));
+            assert_eq!(model.problem("app-launcher"), None);
+        });
+
+        rig.gadgets.set_problems([]);
+        cx.run_until_parked();
+        rig.model.read_with(cx, |model, _| {
+            assert_eq!(model.problem("clipboard-manager"), None)
+        });
+    }
+
+    #[test]
+    fn the_problem_text_says_that_the_gadget_reported_it() {
+        assert_eq!(
+            problem_banner_text("token expired"),
+            "The gadget reported a problem: token expired"
+        );
     }
 
     #[test]

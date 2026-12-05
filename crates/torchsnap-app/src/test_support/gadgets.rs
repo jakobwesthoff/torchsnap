@@ -35,6 +35,7 @@ struct State {
     gadgets: Vec<GadgetDescription>,
     failures: BTreeMap<String, String>,
     crashes: BTreeMap<String, String>,
+    problems: BTreeMap<String, String>,
     load_failures: Vec<LoadFailure>,
     /// What `retry_enable` answers per gadget; `Ok` when not scripted.
     retry_results: BTreeMap<String, Result<(), PortError>>,
@@ -132,6 +133,16 @@ impl FakeGadgets {
         self.lock().failures = failures
             .into_iter()
             .map(|(id, reason)| (id.to_owned(), reason.to_owned()))
+            .collect();
+        self.announce(GadgetsChange::EnableFailuresChanged);
+    }
+
+    /// Sets the problem notes and announces the change, as the host's
+    /// `GadgetEnableFailuresChanged` event does.
+    pub fn set_problems(&self, problems: impl IntoIterator<Item = (&'static str, &'static str)>) {
+        self.lock().problems = problems
+            .into_iter()
+            .map(|(id, text)| (id.to_owned(), text.to_owned()))
             .collect();
         self.announce(GadgetsChange::EnableFailuresChanged);
     }
@@ -308,6 +319,10 @@ impl GadgetsPort for FakeGadgets {
 
     fn crashes(&self) -> BTreeMap<String, String> {
         self.lock().crashes.clone()
+    }
+
+    fn problems(&self) -> BTreeMap<String, String> {
+        self.lock().problems.clone()
     }
 
     fn load_failures(&self) -> Vec<LoadFailure> {

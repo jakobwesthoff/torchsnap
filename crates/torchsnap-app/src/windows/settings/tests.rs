@@ -345,6 +345,26 @@ fn the_page_of_a_crashed_gadget_says_why_it_was_turned_off_and_offers_no_retry(
     );
 }
 
+#[gpui::test]
+fn the_page_of_a_running_gadget_shows_the_problem_it_reported_and_offers_no_retry(
+    cx: &mut TestAppContext,
+) {
+    let fake = app(cx, &[("calculator", "Calculator")]);
+    fake.set_problems([("calculator", "the token expired")]);
+    let (_, mut cx) = open_at(cx, Some("calculator"));
+    cx.run_until_parked();
+
+    assert!(
+        cx.debug_bounds("gadget-banner").is_some(),
+        "the banner shows"
+    );
+    assert!(cx.debug_bounds("banner-action").is_none(), "no Retry");
+
+    fake.set_problems([]);
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("gadget-banner").is_none());
+}
+
 // =========================================================
 // Window contract (architecture 9.1)
 // =========================================================

@@ -41,7 +41,9 @@ use torchsnap_ui::theme;
 
 use crate::app_state;
 use crate::install;
-use crate::models::gadgets::{GadgetsModel, crash_banner_text, load_failure_text};
+use crate::models::gadgets::{
+    GadgetsModel, crash_banner_text, load_failure_text, problem_banner_text,
+};
 use crate::models::install::InstallModel;
 use crate::models::settings::SettingsModel;
 use crate::ports::gadgets::{GadgetDescription, GadgetIconRef};
@@ -492,6 +494,7 @@ fn render_row(
         .child(head);
     if row.loaded && enabled {
         column = column.children(failure_card(row, gadgets, !switch_disabled, dim, cx));
+        column = column.children(problem_card(row, gadgets, dim, cx));
     } else if row.loaded {
         column = column.children(crash_card(row, gadgets, dim, cx));
     }
@@ -695,6 +698,31 @@ fn crash_card(
     Some(
         div()
             .debug_selector(move || format!("crash-{id}"))
+            .opacity(opacity)
+            .child(banner)
+            .into_any_element(),
+    )
+}
+
+/// The card under a row whose running gadget reported a problem. Like the
+/// crash card it has no button: the gadget keeps running, and the switch
+/// restarts it.
+fn problem_card(
+    row: &GadgetRow,
+    gadgets: &Entity<GadgetsModel>,
+    opacity: f32,
+    cx: &App,
+) -> Option<AnyElement> {
+    let text = gadgets.read(cx).problem(&row.id)?;
+    let banner = Banner::new(
+        SharedString::from(format!("problem-{}", row.id)),
+        BannerKind::Error,
+        problem_banner_text(text),
+    );
+    let id = row.id.clone();
+    Some(
+        div()
+            .debug_selector(move || format!("problem-{id}"))
             .opacity(opacity)
             .child(banner)
             .into_any_element(),
@@ -1321,6 +1349,32 @@ mod tests {
         rig.gadgets.set_crashes([]);
         cx.run_until_parked();
         assert!(cx.debug_bounds("crash-calculator").is_none());
+    }
+
+    #[gpui::test]
+    fn a_gadget_that_reported_a_problem_shows_a_card_without_retry(cx: &mut TestAppContext) {
+        let rig = app(
+            cx,
+            vec![description(
+                "calculator",
+                "Calculator",
+                GadgetSourceKind::System,
+            )],
+            Vec::new(),
+            Vec::new(),
+        );
+        let mut cx = open_gadgets(cx);
+        assert!(cx.debug_bounds("problem-calculator").is_none());
+
+        rig.gadgets
+            .set_problems([("calculator", "the token expired")]);
+        cx.run_until_parked();
+
+        assert!(cx.debug_bounds("problem-calculator").is_some());
+        assert!(cx.debug_bounds("banner-action").is_none());
+        rig.gadgets.set_problems([]);
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("problem-calculator").is_none());
     }
 
     #[gpui::test]

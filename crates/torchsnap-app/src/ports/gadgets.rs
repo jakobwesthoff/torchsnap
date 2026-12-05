@@ -49,7 +49,7 @@ pub enum GadgetIconRef {
 /// Something about the gadgets changed in the host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GadgetsChange {
-    /// `enable_failures` or `crashes` has new content.
+    /// `enable_failures`, `crashes` or `problems` has new content.
     EnableFailuresChanged,
     /// Changes were missed; read everything again.
     Resync,
@@ -69,6 +69,10 @@ pub trait GadgetsPort: Send + Sync + 'static {
     /// switches the gadget off in the settings; the cause stays here
     /// until the gadget is turned on again or the app restarts.
     fn crashes(&self) -> BTreeMap<String, String>;
+
+    /// What gadgets that run reported as wrong, by gadget id. The note
+    /// stays until the gadget is turned off, crashes or starts again.
+    fn problems(&self) -> BTreeMap<String, String>;
 
     /// The gadgets the loader skipped at start: their source could not be
     /// opened or the host could not register them. Fixed for the process.

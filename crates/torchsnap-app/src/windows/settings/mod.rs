@@ -26,7 +26,7 @@ use torchsnap_ui::scroll::scroll_view::ScrollView;
 use torchsnap_ui::theme;
 
 use crate::app_state;
-use crate::models::gadgets::{GadgetsModel, crash_banner_text};
+use crate::models::gadgets::{GadgetsModel, crash_banner_text, problem_banner_text};
 use crate::models::install::InstallRequestArrived;
 use crate::models::settings::SettingsModel;
 use crate::ports::PortError;
@@ -193,10 +193,13 @@ impl Settings {
             .find(|gadget| gadget.id == *id)
             .map_or_else(|| id.clone(), |gadget| gadget.name.clone());
         let Some(reason) = model.enable_failure(id).map(str::to_owned) else {
-            // A crashed gadget is off; its page says why until it is
-            // turned on again.
+            // A gadget that runs says what it reported as wrong. A crashed
+            // gadget is off; its page says why until it is turned on
+            // again.
             if model.is_enabled(id, cx) {
-                return None;
+                return model.problem(id).map(|text| {
+                    Banner::new("problem", BannerKind::Error, problem_banner_text(text))
+                });
             }
             model.crash(id)?;
             return Some(Banner::new(
