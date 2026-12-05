@@ -141,17 +141,17 @@ pub struct SqlRow {
 }
 
 impl SqlRow {
-    /// What the row holds in memory, roughly: the length of each text and
-    /// blob plus a fixed cost per column.
+    /// What the row holds in memory, roughly: [`cell_cost`] summed over
+    /// the columns.
     fn size_in_bytes(&self) -> usize {
         self.columns
             .iter()
             .map(|value| {
-                8 + match value {
+                cell_cost(match value {
                     SqlValue::Text(text) => text.len(),
                     SqlValue::Blob(bytes) => bytes.len(),
                     _ => 0,
-                }
+                })
             })
             .sum()
     }
@@ -185,12 +185,49 @@ impl SqlRow {
     }
 }
 
-/// Materialize a rusqlite `Row` into a `SqlRow` by reading all
-/// columns as generic `Value`s.
-fn materialize_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SqlRow> {
-    let count = row.as_ref().column_count();
-    let mut columns = Vec::with_capacity(count);
+/// What one result cell costs in memory, roughly: a fixed amount plus the
+/// length of its text or blob.
+fn cell_cost(len: usize) -> usize {
+    8 + len
+}
 
+/// The length of the text or blob of a cell, zero for the other types.
+fn value_len(value: rusqlite::types::ValueRef<'_>) -> usize {
+    match value {
+        rusqlite::types::ValueRef::Text(bytes) | rusqlite::types::ValueRef::Blob(bytes) => {
+            bytes.len()
+        }
+        _ => 0,
+    }
+}
+
+/// A result row that holds more than the cap a gadget's statement may
+/// collect.
+#[derive(Debug, thiserror::Error)]
+#[error("the result is larger than {0} bytes")]
+struct RowTooLarge(usize);
+
+/// Materialize a rusqlite `Row` into a `SqlRow` by reading all
+/// columns as generic `Value`s. With `max_bytes`, the lengths of the
+/// columns are added up first and a row over the cap is refused before
+/// any column is copied: `SQLITE_LIMIT_LENGTH` limits one value, so a
+/// row of many columns can still be as large as the columns allow.
+fn materialize_row(row: &rusqlite::Row<'_>, max_bytes: Option<usize>) -> rusqlite::Result<SqlRow> {
+    let count = row.as_ref().column_count();
+
+    if let Some(max_bytes) = max_bytes {
+        let mut total = 0usize;
+        for i in 0..count {
+            total = total.saturating_add(cell_cost(value_len(row.get_ref(i)?)));
+            if total > max_bytes {
+                return Err(rusqlite::Error::ToSqlConversionFailure(Box::new(
+                    RowTooLarge(max_bytes),
+                )));
+            }
+        }
+    }
+
+    let mut columns = Vec::with_capacity(count);
     for i in 0..count {
         let value: rusqlite::types::Value = row.get(i)?;
         columns.push(match value {
@@ -490,7 +527,9 @@ fn query_map_on<T>(
     let mut stmt = conn.prepare(&expanded_sql).context("prepare SQL query")?;
 
     let rows = stmt
-        .query_map(param_refs.as_slice(), materialize_row)
+        .query_map(param_refs.as_slice(), |row| {
+            materialize_row(row, bounds.map(|b| b.max_result_bytes))
+        })
         .context("execute SQL query")?;
 
     let mut result = Vec::new();
@@ -511,6 +550,10 @@ fn query_map_on<T>(
     Ok(result)
 }
 
+/// The most columns one statement of a gadget may have. A row's size is
+/// checked column by column, so this keeps that check short.
+const MAX_GUEST_COLUMNS: i32 = 256;
+
 /// Instructions between two looks at the clock while a bounded statement
 /// runs. SQLite counts virtual machine instructions, so the check costs
 /// one clock read per this many of them.
@@ -521,6 +564,7 @@ const PROGRESS_INTERVAL: std::ffi::c_int = 1000;
 struct BoundsGuard<'conn> {
     conn: &'conn Connection,
     previous_length_limit: i32,
+    previous_column_limit: i32,
     interrupted: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
@@ -530,6 +574,17 @@ impl<'conn> BoundsGuard<'conn> {
         let previous_length_limit = conn
             .set_limit(Limit::SQLITE_LIMIT_LENGTH, max_length)
             .context("limit the length of a value")?;
+        let previous_column_limit =
+            match conn.set_limit(Limit::SQLITE_LIMIT_COLUMN, MAX_GUEST_COLUMNS) {
+                Ok(previous) => previous,
+                Err(e) => {
+                    crate::best_effort::discard(
+                        conn.set_limit(Limit::SQLITE_LIMIT_LENGTH, previous_length_limit),
+                        "the column limit error is the one reported",
+                    );
+                    return Err(e).context("limit the columns of a statement");
+                }
+            };
         let interrupted = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let deadline = bounds.deadline;
         let flag = std::sync::Arc::clone(&interrupted);
@@ -544,9 +599,13 @@ impl<'conn> BoundsGuard<'conn> {
             }),
         );
         if let Err(e) = installed {
-            // The limit is the only thing installed so far.
+            // Only the two limits are installed so far.
             crate::best_effort::discard(
                 conn.set_limit(Limit::SQLITE_LIMIT_LENGTH, previous_length_limit),
+                "the progress handler error is the one reported",
+            );
+            crate::best_effort::discard(
+                conn.set_limit(Limit::SQLITE_LIMIT_COLUMN, previous_column_limit),
                 "the progress handler error is the one reported",
             );
             return Err(e).context("install the statement deadline");
@@ -554,6 +613,7 @@ impl<'conn> BoundsGuard<'conn> {
         Ok(Self {
             conn,
             previous_length_limit,
+            previous_column_limit,
             interrupted,
         })
     }
@@ -581,6 +641,11 @@ impl Drop for BoundsGuard<'_> {
         crate::best_effort::discard(
             self.conn
                 .set_limit(Limit::SQLITE_LIMIT_LENGTH, self.previous_length_limit),
+            "restoring a limit to a value the connection had cannot fail",
+        );
+        crate::best_effort::discard(
+            self.conn
+                .set_limit(Limit::SQLITE_LIMIT_COLUMN, self.previous_column_limit),
             "restoring a limit to a value the connection had cannot fail",
         );
     }
@@ -1667,6 +1732,65 @@ mod tests {
             error_chain(&err).contains("larger than 65536 bytes"),
             "unexpected error: {err:#}"
         );
+    }
+
+    /// A row is refused before its columns are copied, however many
+    /// columns share it: the value limit alone would let 100 columns of
+    /// 1 MB each through.
+    #[test]
+    fn a_wide_row_is_refused_before_it_is_copied() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let storage = items_storage(&dir);
+        let columns = vec!["randomblob(1000000)"; 100].join(", ");
+        let conn = storage.connection();
+
+        let materialized = conn
+            .query_row(&format!("SELECT {columns}"), [], |row| {
+                Ok(materialize_row(row, Some(16 * 1024 * 1024)).map(|_| ()))
+            })
+            .expect("the row is produced");
+
+        let error = materialized.expect_err("100 MB in one row is past 16 MiB");
+        assert!(
+            error.to_string().contains("larger than 16777216 bytes"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_row_within_the_cap_is_materialized() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let storage = items_storage(&dir);
+        let conn = storage.connection();
+
+        let row = conn
+            .query_row("SELECT 1, 'two', randomblob(10)", [], |row| {
+                materialize_row(row, Some(1024))
+            })
+            .expect("a small row fits");
+
+        assert_eq!(row.columns.len(), 3);
+    }
+
+    #[test]
+    fn a_statement_with_hundreds_of_columns_is_refused_and_the_limit_is_restored() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let storage = items_storage(&dir);
+        let columns = vec!["1"; 300].join(", ");
+        let sql = format!("SELECT {columns}");
+
+        let err = storage
+            .query_map_bounded(&sql, &[], &bounds_in(8_000, 1 << 20), |_| Ok(()))
+            .expect_err("300 columns are over the limit");
+        assert!(
+            error_chain(&err).contains("too many columns"),
+            "unexpected error: {err:#}"
+        );
+
+        let rows: Vec<()> = storage
+            .query_map(&sql, &[], |_| Ok(()))
+            .expect("the host's own statements keep the default limit");
+        assert_eq!(rows.len(), 1);
     }
 
     #[test]
