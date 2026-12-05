@@ -29,7 +29,7 @@ static DEFAULT: OnceLock<Runtime> = OnceLock::new();
 /// first call has an effect, and it has to come before the first use,
 /// since a use without an installed handle starts the default runtime.
 pub fn init(handle: Handle) {
-    let _ = INSTALLED.set(handle);
+    crate::best_effort::discard(INSTALLED.set(handle), "only the first value is kept");
 }
 
 /// The installed handle, or the default runtime's.

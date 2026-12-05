@@ -1055,6 +1055,10 @@ mod tests {
 
     impl Drop for ReadOnly<'_> {
         fn drop(&mut self) {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "a failed restore in a test guard leaves a temp dir the OS cleans up"
+            )]
             let _ = fs::set_permissions(self.0, fs::Permissions::from_mode(0o755));
         }
     }

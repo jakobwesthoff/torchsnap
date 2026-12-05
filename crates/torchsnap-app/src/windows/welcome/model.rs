@@ -156,11 +156,10 @@ impl WelcomeModel {
                 })
                 .await;
             if let Err(actual) = outcome {
-                this.update(cx, |this, cx| {
+                torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
                     this.launch_at_login = Some(actual);
                     cx.notify();
-                })
-                .ok();
+                }));
             }
         }));
     }
@@ -173,11 +172,10 @@ impl WelcomeModel {
             let enabled = cx
                 .background_spawn(async move { is_enabled_or_off(login_item.as_ref()) })
                 .await;
-            this.update(cx, |this, cx| {
+            torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
                 this.launch_at_login = Some(enabled);
                 cx.notify();
-            })
-            .ok();
+            }));
         }));
     }
 }

@@ -15,7 +15,7 @@ impl Hotkeys for Fake {
             .map(|binding| binding.key.as_str())
             .collect();
         // A refused registration is the result, not a failure of the call.
-        self.record("Hotkeys::replace", keys.join(",")).ok();
+        self.record_infallible("Hotkeys::replace", keys.join(","));
         let mut state = self.state();
         let refused: BTreeMap<String, PlatformError> = bindings
             .iter()

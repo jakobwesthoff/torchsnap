@@ -129,9 +129,11 @@ impl ConsolePort for CoreConsole {
     fn mark_crash_seen(&self, note: CrashNote) -> BoxFuture<'static, ()> {
         let this = self.clone();
         async move {
-            torchsnap_core::runtime::spawn_blocking(move || this.mark_crash_seen_now(&note))
-                .await
-                .ok();
+            torchsnap_core::best_effort::discard(
+                torchsnap_core::runtime::spawn_blocking(move || this.mark_crash_seen_now(&note))
+                    .await,
+                "a mark that did not run leaves the note unseen, and the next start shows it again",
+            );
         }
         .boxed()
     }

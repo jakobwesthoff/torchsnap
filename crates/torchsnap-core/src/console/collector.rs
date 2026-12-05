@@ -102,7 +102,10 @@ fn stderr_mirror() -> Option<Mirror> {
     cfg!(debug_assertions).then(|| {
         Box::new(|line: &str| {
             // A failed write to stderr has nowhere left to be reported.
-            writeln!(std::io::stderr().lock(), "{line}").ok();
+            crate::best_effort::discard(
+                writeln!(std::io::stderr().lock(), "{line}"),
+                "a failed write to stderr has nowhere left to be reported",
+            );
         }) as Mirror
     })
 }

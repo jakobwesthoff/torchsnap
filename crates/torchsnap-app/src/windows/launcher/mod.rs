@@ -375,7 +375,10 @@ impl Launcher {
             query,
             Box::new(move |message| {
                 // A send error means the search was superseded.
-                sender.unbounded_send(message).ok();
+                torchsnap_core::best_effort::discard(
+                    sender.unbounded_send(message),
+                    "the receiver may be gone",
+                );
             }),
         );
         let pump = cx.spawn(async move |this, cx| {
@@ -464,11 +467,10 @@ impl Launcher {
                 }
                 Err(message) => format!("{} failed: {message}", entry.title),
             };
-            this.update(cx, |this, cx| {
+            torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
                 this.action_error = Some(footer_line);
                 cx.notify();
-            })
-            .ok();
+            }));
         })
         .detach();
     }
@@ -859,12 +861,13 @@ impl Launcher {
             // stray result.
             cx.update(|cx| {
                 if let Some(handle) = session::launcher_window(cx) {
-                    handle
-                        .update(cx, |launcher, window, cx| {
+                    torchsnap_ui::released::ignore_released(handle.update(
+                        cx,
+                        |launcher, window, cx| {
                             launcher.icons.finish(key, image, window, cx);
                             cx.notify();
-                        })
-                        .ok();
+                        },
+                    ));
                 }
             });
         })
@@ -930,11 +933,11 @@ fn show_on_start(cx: &mut App) {
         cx.update(|cx| {
             session::show(cx);
             if let (Some(query), Some(handle)) = (query, session::launcher_window(cx)) {
-                handle
-                    .update(cx, |launcher, window, cx| {
+                torchsnap_ui::released::ignore_released(
+                    handle.update(cx, |launcher, window, cx| {
                         launcher.set_query(&query, window, cx)
-                    })
-                    .ok();
+                    }),
+                );
             }
         });
     })

@@ -136,7 +136,10 @@ pub fn init_with(
             UpdateModelEvent::Installed => on_installed(cx),
             // `open` logs a failure itself.
             UpdateModelEvent::ShowWindow => {
-                registry::open(OpenRequest::Update, cx).ok();
+                torchsnap_core::best_effort::discard(
+                    registry::open(OpenRequest::Update, cx),
+                    "open logs its own failure",
+                );
             }
         }
     })

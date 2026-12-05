@@ -162,7 +162,10 @@ impl Log for Logger {
     fn log(&self, record: &Record) {
         if self.writes_stderr(record.metadata()) {
             // A failed write to stderr has nowhere left to be reported.
-            writeln!(std::io::stderr().lock(), "{}", format_line(record)).ok();
+            torchsnap_core::best_effort::discard(
+                writeln!(std::io::stderr().lock(), "{}", format_line(record)),
+                "a failed write has nowhere left to be reported",
+            );
         }
         if self.feeds_sink(record.metadata())
             && let Some(sink) = self.sink.get()
@@ -180,7 +183,10 @@ impl Log for Logger {
     /// Waits for the log file's writer, so quitting loses no record that
     /// was already logged.
     fn flush(&self) {
-        std::io::stderr().flush().ok();
+        torchsnap_core::best_effort::discard(
+            std::io::stderr().flush(),
+            "a failed write has nowhere left to be reported",
+        );
         if let Some(file) = self.file.get() {
             file.flush();
         }

@@ -45,9 +45,9 @@ pub fn sidebar(
             .icon(icon)
             .selected(destination == *selected)
             .on_click(move |_: &mut Window, cx| {
-                settings
-                    .update(cx, |settings, cx| settings.select(target.clone(), cx))
-                    .ok();
+                torchsnap_ui::released::ignore_released(
+                    settings.update(cx, |settings, cx| settings.select(target.clone(), cx)),
+                );
             })
     };
     let fixed = |destination: Destination, cx: &mut Context<Settings>| {

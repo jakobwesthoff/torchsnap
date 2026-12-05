@@ -13,7 +13,7 @@ impl KeyCapture for Fake {
         Ok(())
     }
     fn end(&self) {
-        self.record("KeyCapture::end", "").ok();
+        self.record_infallible("KeyCapture::end", "");
         self.state().capturing = false;
     }
     fn current_key(&self) -> Option<KeyCode> {

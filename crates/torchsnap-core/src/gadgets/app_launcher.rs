@@ -491,7 +491,10 @@ mod tests {
         fn discover(&self) -> Result<Vec<DiscoveredApp>, AppDiscoveryError> {
             self.calls.fetch_add(1, Ordering::SeqCst);
             if let Some(started) = &self.started {
-                let _ = started.lock().expect("sender lock").send(());
+                crate::best_effort::discard(
+                    started.lock().expect("sender lock").send(()),
+                    "the receiver may be gone",
+                );
             }
             if let Some(release) = &self.release {
                 release

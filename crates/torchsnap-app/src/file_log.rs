@@ -120,11 +120,13 @@ pub fn stderr_report() -> ErrorReport {
         if cfg!(debug_assertions) {
             // The logger cannot log its own failure, and a failed write
             // to stderr has nowhere left to be reported.
-            writeln!(
-                io::stderr().lock(),
-                "torchsnap: the log file cannot be written: {error}"
-            )
-            .ok();
+            torchsnap_core::best_effort::discard(
+                writeln!(
+                    io::stderr().lock(),
+                    "torchsnap: the log file cannot be written: {error}"
+                ),
+                "a failed write has nowhere left to be reported",
+            );
         }
     })
 }
@@ -160,7 +162,10 @@ impl FileSink {
                         Message::Line(line) => file.append(&line),
                         Message::Flush(done) => {
                             // The asker may have stopped waiting.
-                            done.send(()).ok();
+                            torchsnap_core::best_effort::discard(
+                                done.send(()),
+                                "the receiver may be gone",
+                            );
                         }
                     }
                 }
@@ -192,7 +197,10 @@ impl FileSink {
                 clippy::disallowed_methods,
                 reason = "flush exists to wait for the writer"
             )]
-            written.recv().ok();
+            torchsnap_core::best_effort::discard(
+                written.recv(),
+                "a writer that ended has nothing left to flush",
+            );
         }
     }
 }
@@ -202,7 +210,10 @@ impl Drop for FileSink {
         self.queue = None;
         if let Some(writer) = self.writer.take() {
             // A panic of the writer has no one left to report to.
-            writer.join().ok();
+            torchsnap_core::best_effort::discard(
+                writer.join(),
+                "a panic of the writer has no one left to report to",
+            );
         }
     }
 }

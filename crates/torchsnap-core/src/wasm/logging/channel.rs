@@ -276,7 +276,7 @@ async fn logging_task(
         // Broadcast to live subscribers. Ignore errors — they
         // occur when no subscribers are connected, which is
         // normal (devtools window may not be open).
-        let _ = broadcast_tx.send(item);
+        crate::best_effort::discard(broadcast_tx.send(item), "the receiver may be gone");
     }
 }
 

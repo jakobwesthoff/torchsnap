@@ -548,24 +548,30 @@ mod tests {
         // OR IGNORE collisions from same-millisecond record() calls.
         let now = now_ms();
         for i in 0..3 {
-            let _ = store.db.execute(
-                "INSERT OR IGNORE INTO frecency_events (gadget_id, item_id, timestamp) \
+            crate::best_effort::discard(
+                store.db.execute(
+                    "INSERT OR IGNORE INTO frecency_events (gadget_id, item_id, timestamp) \
                  VALUES (?, ?, ?)",
-                &[
-                    SqlValue::from("p"),
-                    SqlValue::from("a"),
-                    SqlValue::from(now - 100 + i as i64),
-                ],
+                    &[
+                        SqlValue::from("p"),
+                        SqlValue::from("a"),
+                        SqlValue::from(now - 100 + i as i64),
+                    ],
+                ),
+                "the test looks at the side effect, not at the result",
             );
         }
-        let _ = store.db.execute(
-            "INSERT OR IGNORE INTO frecency_events (gadget_id, item_id, timestamp) \
+        crate::best_effort::discard(
+            store.db.execute(
+                "INSERT OR IGNORE INTO frecency_events (gadget_id, item_id, timestamp) \
              VALUES (?, ?, ?)",
-            &[
-                SqlValue::from("p"),
-                SqlValue::from("b"),
-                SqlValue::from(now),
-            ],
+                &[
+                    SqlValue::from("p"),
+                    SqlValue::from("b"),
+                    SqlValue::from(now),
+                ],
+            ),
+            "the test looks at the side effect, not at the result",
         );
 
         let top = store.top_items("p", 10);
@@ -659,14 +665,17 @@ mod tests {
         let count = MAX_EVENTS_PER_ITEM as usize + 5;
         let base_ts = now_ms() - 1000;
         for i in 0..count {
-            let _ = store.db.execute(
-                "INSERT OR IGNORE INTO frecency_events (gadget_id, item_id, timestamp) \
+            crate::best_effort::discard(
+                store.db.execute(
+                    "INSERT OR IGNORE INTO frecency_events (gadget_id, item_id, timestamp) \
                  VALUES (?, ?, ?)",
-                &[
-                    SqlValue::from("p"),
-                    SqlValue::from("item"),
-                    SqlValue::from(base_ts + i as i64),
-                ],
+                    &[
+                        SqlValue::from("p"),
+                        SqlValue::from("item"),
+                        SqlValue::from(base_ts + i as i64),
+                    ],
+                ),
+                "the test looks at the side effect, not at the result",
             );
         }
 

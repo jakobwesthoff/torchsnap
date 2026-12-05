@@ -227,11 +227,10 @@ impl PageView {
         subscriptions.push(source.observe(
             cx,
             Box::new(move |cx| {
-                this.update(cx, |this, cx| {
+                torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
                     this.load_missing_stats(cx);
                     cx.notify();
-                })
-                .ok();
+                }));
             }),
         ));
         // A draft that was typed but never committed is written when the
@@ -385,8 +384,9 @@ impl PageView {
         // newest answer is the one that shows.
         block.task = Some(cx.spawn(async move |this, cx| {
             let result = loading.await;
-            this.update(cx, |this, cx| this.stats_loaded(pos, result, cx))
-                .ok();
+            torchsnap_ui::released::ignore_released(
+                this.update(cx, |this, cx| this.stats_loaded(pos, result, cx)),
+            );
         }));
         cx.notify();
     }
@@ -460,8 +460,9 @@ impl PageView {
         state.fade = None;
         state.task = Some(cx.spawn(async move |this, cx| {
             let result = running.await;
-            this.update(cx, |this, cx| this.action_finished(pos, result, cx))
-                .ok();
+            torchsnap_ui::released::ignore_released(
+                this.update(cx, |this, cx| this.action_finished(pos, result, cx)),
+            );
         }));
         cx.notify();
     }
@@ -514,11 +515,10 @@ impl PageView {
                 return;
             }
             cx.background_executor().timer(MESSAGE_FADE).await;
-            this.update(cx, |this, cx| {
+            torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
                 this.actions.entry(pos).or_default().message = None;
                 cx.notify();
-            })
-            .ok();
+            }));
         });
         self.actions.entry(pos).or_default().fade = Some(fade);
     }
@@ -931,7 +931,9 @@ impl PageView {
                     .size(ButtonSize::Small)
                     .disabled(block.loading || !enabled)
                     .on_click(move |_, cx| {
-                        weak.update(cx, |this, cx| this.load_stats(pos, cx)).ok();
+                        torchsnap_ui::released::ignore_released(
+                            weak.update(cx, |this, cx| this.load_stats(pos, cx)),
+                        );
                     });
                 header =
                     header.control(selected_as(format!("refresh-{}-{}", pos.0, pos.1), button));
@@ -974,7 +976,9 @@ impl PageView {
         let caption = action_caption(button).to_owned();
         let id = self.element_id(pos, "action");
         let run = move |_: &mut Window, cx: &mut App| {
-            weak.update(cx, |this, cx| this.run_action(pos, cx)).ok();
+            torchsnap_ui::released::ignore_released(
+                weak.update(cx, |this, cx| this.run_action(pos, cx)),
+            );
         };
         match confirm {
             // The question the item asks is the label of the button that

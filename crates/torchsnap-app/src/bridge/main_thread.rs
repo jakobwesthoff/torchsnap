@@ -144,7 +144,10 @@ impl MainThread {
         if self.is_closing() {
             return;
         }
-        self.sender.unbounded_send(Box::new(f)).ok();
+        torchsnap_core::best_effort::discard(
+            self.sender.unbounded_send(Box::new(f)),
+            "the receiver may be gone",
+        );
     }
 
     /// Runs `f` on the GPUI foreground and waits up to [`ASK_TIMEOUT`] for
@@ -171,9 +174,9 @@ impl MainThread {
                 if skip.load(Ordering::SeqCst) {
                     return;
                 }
-                reply.send(f(cx)).ok();
+                torchsnap_core::best_effort::discard(reply.send(f(cx)), "the receiver may be gone");
             }))
-            .map_err(|_| BridgeError::ShuttingDown)?;
+            .map_err(|_canceled| BridgeError::ShuttingDown)?;
         #[expect(
             clippy::disallowed_methods,
             reason = "`ask` is the one call that waits for the main thread; it runs off it"

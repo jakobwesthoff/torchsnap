@@ -182,7 +182,10 @@ impl FakeUpdate {
     fn send(&self, event: UpdateEvent) {
         let subscribers = self.lock().subscribers.clone();
         for subscriber in subscribers {
-            subscriber.unbounded_send(event.clone()).ok();
+            torchsnap_core::best_effort::discard(
+                subscriber.unbounded_send(event.clone()),
+                "the receiver may be gone",
+            );
         }
     }
 

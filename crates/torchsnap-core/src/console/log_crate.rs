@@ -102,7 +102,10 @@ impl Collector {
             fields: Vec::new(),
         };
         // A key-value source that fails to visit leaves the pairs it got to.
-        let _ = record.key_values().visit(&mut kv);
+        crate::best_effort::discard(
+            record.key_values().visit(&mut kv),
+            "a key-value source that fails to visit leaves the pairs it got",
+        );
 
         let mut stored = Record::new(
             level(record.level()),

@@ -940,13 +940,13 @@ mod tests {
                 keywords: vec![],
                 actions: native::EntryActions::new(),
             }];
-            let _ =
+            let _warnings =
                 resolve_catalog_entries_asset_icons(&mut catalog_entries, "awake", resolver_ref);
             assert_no_app_icon_remains(&catalog_entries[0].icon, "catalog entry");
 
             let mut results_response =
                 native::GadgetResponse::Results(vec![scored_entry_with_app_icon("r1")]);
-            let _ =
+            let _warnings =
                 resolve_search_response_asset_icons(&mut results_response, "awake", resolver_ref);
             match &results_response {
                 native::GadgetResponse::Results(entries) => {
@@ -960,7 +960,7 @@ mod tests {
                 data: None,
                 results: vec![scored_entry_with_app_icon("c1")],
             };
-            let _ =
+            let _warnings =
                 resolve_search_response_asset_icons(&mut custom_ui_response, "awake", resolver_ref);
             match &custom_ui_response {
                 native::GadgetResponse::CustomUI { results, .. } => {
@@ -974,7 +974,7 @@ mod tests {
                 data: None,
                 results: vec![scored_entry_with_app_icon("i1")],
             };
-            let _ =
+            let _warnings =
                 resolve_search_response_asset_icons(&mut inline_ui_response, "awake", resolver_ref);
             match &inline_ui_response {
                 native::GadgetResponse::InlineUI { results, .. } => {

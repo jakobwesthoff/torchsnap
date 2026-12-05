@@ -490,7 +490,10 @@ async fn scheduler_loop(
             // The instance writes the record: Info for a task that ran,
             // Error for one that failed. A failed task does not
             // disable the gadget.
-            let _ = instance.run_task(id);
+            crate::best_effort::discard(
+                instance.run_task(id),
+                "the instance records its own failures in the console",
+            );
         }
     }
 }
@@ -616,7 +619,10 @@ impl Gadget for WasmGadgetBridge {
             return;
         };
 
-        let _ = instance.disable();
+        crate::best_effort::discard(
+            instance.disable(),
+            "the instance records its own failures in the console",
+        );
 
         instance.clear_caps();
 
@@ -647,7 +653,10 @@ impl Gadget for WasmGadgetBridge {
             self.log_dispatched_while_disabled(&format!("setting_changed({key})"));
             return;
         };
-        let _ = instance.on_setting_changed(key, &json);
+        crate::best_effort::discard(
+            instance.on_setting_changed(key, &json),
+            "the instance records its own failures in the console",
+        );
     }
 
     /// Calls the guest's `shortcut-pressed` export (ADR 77) and returns

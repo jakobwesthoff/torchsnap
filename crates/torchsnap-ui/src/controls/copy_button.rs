@@ -100,12 +100,11 @@ impl RenderOnce for CopyButton {
                 // newest copy always gets the full delay.
                 state.reset = Some(cx.spawn(async move |this, cx| {
                     cx.background_executor().timer(COPIED_FOR).await;
-                    this.update(cx, |state, cx| {
+                    crate::released::ignore_released(this.update(cx, |state, cx| {
                         state.copied = false;
                         state.reset = None;
                         cx.notify();
-                    })
-                    .ok();
+                    }));
                 }));
                 cx.notify();
             });

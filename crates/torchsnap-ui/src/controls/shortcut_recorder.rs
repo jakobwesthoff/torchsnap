@@ -321,7 +321,7 @@ impl Render for ShortcutRecorder {
             )
             .size(ButtonSize::Small)
             .on_click(move |_, cx| {
-                this.update(cx, |this, cx| this.cancel(cx)).ok();
+                crate::released::ignore_released(this.update(cx, |this, cx| this.cancel(cx)));
             });
             div()
                 .flex()
@@ -335,7 +335,9 @@ impl Render for ShortcutRecorder {
                 .size(ButtonSize::Small)
                 .disabled(self.disabled)
                 .on_click(move |window, cx| {
-                    this.update(cx, |this, cx| this.start(window, cx)).ok();
+                    crate::released::ignore_released(
+                        this.update(cx, |this, cx| this.start(window, cx)),
+                    );
                 });
             div()
                 .flex()

@@ -70,3 +70,8 @@ libc = "0.2.186"
 httpmock = "0.9"
 minisign = "0.10.0"
 tokio = { version = "1.50.0", features = ["macros", "rt"] }
+
+[lints.clippy]
+let_underscore_must_use = "deny"
+map_err_ignore = "deny"
+unused_result_ok = "deny"

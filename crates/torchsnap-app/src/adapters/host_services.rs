@@ -190,14 +190,20 @@ impl HostServices for GpuiHostServices {
         let section = gadget_id.map(str::to_owned);
         self.main_thread.post(move |cx| {
             // `open` logs a failure itself.
-            registry::open(OpenRequest::Settings { section }, cx).ok();
+            torchsnap_core::best_effort::discard(
+                registry::open(OpenRequest::Settings { section }, cx),
+                "open logs its own failure",
+            );
         });
     }
     fn show_devtools(&self) {
         self.main_thread.post(|cx| {
             // A refusal is logged by the registry: the console opens only
             // while its setting is on.
-            registry::open(crate::shell::spec::OpenRequest::Console, cx).ok();
+            torchsnap_core::best_effort::discard(
+                registry::open(crate::shell::spec::OpenRequest::Console, cx),
+                "open logs its own failure",
+            );
         });
     }
     // Gadget views have no host (ADR 0078): the request is logged and the
@@ -249,7 +255,7 @@ impl HostServices for GpuiHostServices {
     /// Nobody listening is not an error: the models subscribe after core
     /// started.
     fn emit(&self, event: HostEvent) {
-        self.events.send(event).ok();
+        torchsnap_core::best_effort::discard(self.events.send(event), "the receiver may be gone");
     }
 }
 
@@ -485,7 +491,10 @@ mod tests {
             settings_key: "gadgets.clipboard-manager.shortcut.open-clipboard".into(),
             shortcut: "Alt+KeyV".parse::<HotKey>().expect("parses"),
             on_press: Arc::new(move || {
-                host.write_clipboard("copied by a gadget").ok();
+                torchsnap_core::best_effort::discard(
+                    host.write_clipboard("copied by a gadget"),
+                    "the test reads the event, not the result",
+                );
             }),
         };
         replace_hotkeys(

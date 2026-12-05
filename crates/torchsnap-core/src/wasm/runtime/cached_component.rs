@@ -265,7 +265,7 @@ impl CachedComponent {
                         Vec::new(),
                         None,
                     );
-                    let _ = std::fs::remove_file(&cache_path);
+                    crate::best_effort::remove_file(&cache_path);
                 }
             }
         }

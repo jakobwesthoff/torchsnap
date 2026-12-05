@@ -128,8 +128,9 @@ impl UpdateModel {
         let job = self.pool.run(cx, move || port.install());
         cx.spawn(async move |this, cx| match job.await {
             Ok(InstallOutcome::Installed) => {
-                this.update(cx, |_, cx| cx.emit(UpdateModelEvent::Installed))
-                    .ok();
+                torchsnap_ui::released::ignore_released(
+                    this.update(cx, |_, cx| cx.emit(UpdateModelEvent::Installed)),
+                );
             }
             // The machine put the reason into the phase.
             Ok(InstallOutcome::Failed | InstallOutcome::NothingToInstall) => {}

@@ -220,7 +220,7 @@ impl InstallModel {
                     Err(PortError::new("Torchsnap did not restart").with_detail(error.to_string()))
                 }
             };
-            this.update(cx, |this, cx| match outcome {
+            torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| match outcome {
                 Ok(()) => cx.emit(RestartStarted),
                 Err(error) => {
                     log::warn!("the restart failed: {error}");
@@ -228,8 +228,7 @@ impl InstallModel {
                     this.error = Some(error);
                     cx.notify();
                 }
-            })
-            .ok();
+            }));
         })
         .detach();
     }
@@ -261,12 +260,11 @@ impl InstallModel {
                 Ok(Err(error)) => error,
                 Err(error) => PortError::new(failure).with_detail(error.to_string()),
             };
-            this.update(cx, |this, cx| {
+            torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
                 log::warn!("{failure}: {error}");
                 this.error = Some(error);
                 cx.notify();
-            })
-            .ok();
+            }));
         })
         .detach();
     }

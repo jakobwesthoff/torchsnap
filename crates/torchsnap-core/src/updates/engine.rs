@@ -275,7 +275,7 @@ impl UpdateBackend for FeedBackend {
         let bundle = self
             .swap
             .locate()
-            .map_err(|_| InstallError::Location(LocationProblem::NotInBundle))?;
+            .map_err(|_unreadable| InstallError::Location(LocationProblem::NotInBundle))?;
         if let Some(problem) = location::install_location_problem(&bundle) {
             return Err(InstallError::Location(problem));
         }
@@ -361,7 +361,7 @@ impl UpdateBackend for FeedBackend {
             || std::fs::symlink_metadata(&bundle).is_err()
             || std::fs::symlink_metadata(&previous).is_ok()
         {
-            let _ = staging.keep();
+            let _kept = staging.keep();
         }
         Err(match error {
             SwapError::AuthorizationCancelled => InstallError::AuthorizationCancelled,
@@ -383,7 +383,7 @@ impl UpdateBackend for FeedBackend {
         let bundle = self
             .swap
             .locate()
-            .map_err(|_| InstallError::Location(LocationProblem::NotInBundle))?;
+            .map_err(|_unreadable| InstallError::Location(LocationProblem::NotInBundle))?;
         self.swap
             .relaunch(&bundle)
             .map_err(|error| InstallError::Relaunch(Box::new(error)))

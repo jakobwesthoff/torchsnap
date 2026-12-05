@@ -484,15 +484,18 @@ mod tests {
 
         assert!(cap.insecure_client.get().is_none());
 
-        let _ = cap.fetch(HttpRequest {
-            url: server.url("/test"),
-            method: HttpMethod::Get,
-            headers: vec![],
-            body: None,
-            timeout_ms: None,
-            max_body_size: None,
-            insecure_tls: true,
-        });
+        crate::best_effort::discard(
+            cap.fetch(HttpRequest {
+                url: server.url("/test"),
+                method: HttpMethod::Get,
+                headers: vec![],
+                body: None,
+                timeout_ms: None,
+                max_body_size: None,
+                insecure_tls: true,
+            }),
+            "the test looks at the side effect, not at the result",
+        );
 
         assert!(
             cap.insecure_client.get().is_some(),
@@ -512,15 +515,18 @@ mod tests {
         let client = Arc::new(Http::new());
         let cap = HttpCap::with_client(vec!["*".into()], client);
 
-        let _ = cap.fetch(HttpRequest {
-            url: server.url("/test"),
-            method: HttpMethod::Get,
-            headers: vec![],
-            body: None,
-            timeout_ms: None,
-            max_body_size: None,
-            insecure_tls: false,
-        });
+        crate::best_effort::discard(
+            cap.fetch(HttpRequest {
+                url: server.url("/test"),
+                method: HttpMethod::Get,
+                headers: vec![],
+                body: None,
+                timeout_ms: None,
+                max_body_size: None,
+                insecure_tls: false,
+            }),
+            "the test looks at the side effect, not at the result",
+        );
 
         assert!(
             cap.insecure_client.get().is_none(),

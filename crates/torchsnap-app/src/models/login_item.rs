@@ -99,15 +99,14 @@ impl LoginItemModel {
         let job = self.pool.run(cx, move || port.is_enabled());
         self.task = Some(cx.spawn(async move |this, cx| {
             let result = job.await;
-            this.update(cx, |this, cx| {
+            torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
                 let enabled = flatten(result).unwrap_or_else(|error| {
                     log::error!("reading launch at login failed: {error:#}");
                     false
                 });
                 this.state = State::Settled(enabled);
                 cx.notify();
-            })
-            .ok();
+            }));
         }));
         cx.notify();
     }
@@ -124,7 +123,7 @@ impl LoginItemModel {
         let job = self.pool.run(cx, move || port.set_enabled(enabled));
         self.task = Some(cx.spawn(async move |this, cx| {
             let result = job.await;
-            this.update(cx, |this, cx| {
+            torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
                 match flatten(result) {
                     Ok(()) => this.state = State::Settled(enabled),
                     Err(error) => {
@@ -134,8 +133,7 @@ impl LoginItemModel {
                     }
                 }
                 cx.notify();
-            })
-            .ok();
+            }));
         }));
         cx.notify();
     }

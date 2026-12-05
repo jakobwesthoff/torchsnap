@@ -281,13 +281,26 @@ fn output_within(command: &mut Command, limit: Duration) -> anyhow::Result<Outpu
         thread::sleep(POLL_INTERVAL);
     }
 
-    let _ = child.kill();
+    // A child that exited on its own between the last poll and now
+    // cannot be killed, which is the outcome wanted.
+    if let Err(error) = child.kill() {
+        log::debug!("{program} was not killed: {error}");
+    }
     let (reaped_tx, reaped_rx) = mpsc::channel();
+    let waited_for = program.clone();
     thread::spawn(move || {
-        let _ = child.wait();
+        if let Err(error) = child.wait() {
+            log::warn!("cannot wait for {waited_for} to exit: {error}");
+        }
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the receiver stops waiting after the grace period, so a send can find it gone"
+        )]
         let _ = reaped_tx.send(());
     });
-    let _ = reaped_rx.recv_timeout(REAP_GRACE);
+    if reaped_rx.recv_timeout(REAP_GRACE).is_err() {
+        log::warn!("{program} was still running {REAP_GRACE:?} after it was killed");
+    }
 
     anyhow::bail!("{program} did not finish within {limit:?}")
 }
@@ -301,7 +314,7 @@ fn finished_bytes(
     // only the fact that the thread panicked is reported.
     let read = reader
         .join()
-        .map_err(|_| anyhow::anyhow!("reader thread of {program} panicked"))?;
+        .map_err(|_panic_payload| anyhow::anyhow!("reader thread of {program} panicked"))?;
     read.with_context(|| format!("read {program} output"))
 }
 

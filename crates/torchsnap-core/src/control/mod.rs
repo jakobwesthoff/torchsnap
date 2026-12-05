@@ -103,7 +103,7 @@ fn bind_over(path: &std::path::Path) -> std::io::Result<(tokio::net::UnixListene
             path.display()
         );
     }
-    let _ = std::fs::remove_file(path);
+    crate::best_effort::remove_file(path);
     sweep_stale_private_dirs(path, own_uid(), process_runs);
     let listener = bind_restricted(path, restrict_to_owner)?;
     let id = SocketId::of(path)
@@ -187,7 +187,7 @@ impl ControlServer {
 
     fn stop(&mut self) {
         if let Some(tx) = self.shutdown_tx.take() {
-            let _ = tx.send(true);
+            crate::best_effort::discard(tx.send(true), "the receiver may be gone");
         }
         if let Some((path, id)) = self.bound.lock().expect("not poisoned").take() {
             remove_socket_if(&path, id);
@@ -364,7 +364,10 @@ async fn handle_connection(
                 let mut response_bytes =
                     serde_json::to_vec(&response).expect("a `serde_json::Value` always serializes");
                 response_bytes.push(b'\n');
-                let _ = writer.write_all(&response_bytes).await;
+                crate::best_effort::discard(
+                    writer.write_all(&response_bytes).await,
+                    "a client that went away needs no reply",
+                );
                 break;
             }
             Ok(RequestLine::Line(line)) => {
@@ -479,12 +482,12 @@ fn bind_restricted(
 ) -> std::io::Result<tokio::net::UnixListener> {
     let private_dir = private_dir(path);
     // A run that crashed under the same pid may have left it behind.
-    let _ = std::fs::remove_dir_all(&private_dir);
+    crate::best_effort::remove_dir_all(&private_dir);
     std::fs::DirBuilder::new()
         .mode(0o700)
         .create(&private_dir)?;
     let result = bind_and_move(&private_dir.join("control.sock"), path, restrict);
-    let _ = std::fs::remove_dir_all(&private_dir);
+    crate::best_effort::remove_dir_all(&private_dir);
     result
 }
 
@@ -1153,7 +1156,7 @@ mod takeover_tests {
         // successor removes the file and tries again.
         let mut successor = None;
         for _ in 0..20 {
-            let _ = std::fs::remove_file(&socket);
+            crate::best_effort::remove_file(&socket);
             if let Ok(listener) = StdListener::bind(&socket) {
                 successor = Some(listener);
                 break;
@@ -1561,11 +1564,17 @@ mod peer_tests {
         let (reader, mut writer) = stream.into_split();
         // A server that already closed the connection makes the write
         // fail; the reply below tells the outcome either way.
-        let _ = writer
-            .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"status\"}\n")
-            .await;
+        crate::best_effort::discard(
+            writer
+                .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"status\"}\n")
+                .await,
+            "a client that went away needs no reply",
+        );
         let mut line = String::new();
-        let _ = BufReader::new(reader).read_line(&mut line).await;
+        crate::best_effort::discard(
+            BufReader::new(reader).read_line(&mut line).await,
+            "a client that went away needs no reply",
+        );
         line
     }
 

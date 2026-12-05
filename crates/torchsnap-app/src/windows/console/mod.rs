@@ -332,11 +332,10 @@ impl ConsoleWindow {
             cx.background_executor()
                 .timer(Duration::from_millis(1500))
                 .await;
-            this.update(cx, |this, cx| {
+            torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
                 this.copied_record = None;
                 cx.notify();
-            })
-            .ok();
+            }));
         }));
         cx.notify();
     }
@@ -350,11 +349,10 @@ impl ConsoleWindow {
             cx.background_executor()
                 .timer(Duration::from_millis(1500))
                 .await;
-            this.update(cx, |this, cx| {
+            torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
                 this.copied_all = false;
                 cx.notify();
-            })
-            .ok();
+            }));
         }));
         cx.notify();
     }
@@ -614,7 +612,9 @@ impl Render for ConsoleWindow {
                 .variant(ButtonVariant::Quiet)
                 .size(ButtonSize::Small)
                 .on_click(move |_, cx| {
-                    this.update(cx, |this, cx| this.copy_all(cx)).ok();
+                    torchsnap_ui::released::ignore_released(
+                        this.update(cx, |this, cx| this.copy_all(cx)),
+                    );
                 })
         };
         let clear = {
@@ -623,7 +623,9 @@ impl Render for ConsoleWindow {
                 .variant(ButtonVariant::Quiet)
                 .size(ButtonSize::Small)
                 .on_click(move |_, cx| {
-                    this.update(cx, |this, cx| this.clear(cx)).ok();
+                    torchsnap_ui::released::ignore_released(
+                        this.update(cx, |this, cx| this.clear(cx)),
+                    );
                 })
         };
 

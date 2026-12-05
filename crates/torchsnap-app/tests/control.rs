@@ -203,8 +203,8 @@ impl Instance {
 
 impl Drop for Instance {
     fn drop(&mut self) {
-        self.child.kill().ok();
-        self.child.wait().ok();
+        torchsnap_core::best_effort::discard(self.child.kill(), "test cleanup");
+        torchsnap_core::best_effort::discard(self.child.wait(), "test cleanup");
         // The socket directory lives next to `/tmp`, outside the profile.
         if let Some(dir) = self.socket.parent()
             && dir.starts_with("/tmp")
@@ -212,7 +212,7 @@ impl Drop for Instance {
                 .file_name()
                 .is_some_and(|name| name.to_string_lossy().starts_with("torchsnap-"))
         {
-            std::fs::remove_dir_all(dir).ok();
+            torchsnap_core::best_effort::discard(std::fs::remove_dir_all(dir), "test cleanup");
         }
     }
 }

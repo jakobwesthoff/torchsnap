@@ -441,7 +441,9 @@ impl Render for VirtualList {
             .child(
                 canvas(
                     move |_, _, cx| {
-                        this.update(cx, |list, cx| list.after_layout(cx)).ok();
+                        crate::released::ignore_released(
+                            this.update(cx, |list, cx| list.after_layout(cx)),
+                        );
                     },
                     |_, _, _, _| {},
                 )

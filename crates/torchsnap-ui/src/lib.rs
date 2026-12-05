@@ -16,6 +16,7 @@ pub mod icon;
 pub mod layout;
 pub mod markdown;
 pub mod overlay;
+pub mod released;
 pub(crate) mod roving;
 pub mod scroll;
 #[cfg(any(test, feature = "test-support"))]

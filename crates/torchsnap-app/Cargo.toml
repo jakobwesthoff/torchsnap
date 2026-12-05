@@ -63,3 +63,6 @@ torchsnap-core = { version = "0.16.0", path = "../torchsnap-core", features = ["
 
 [lints.clippy]
 unwrap_used = "deny"
+let_underscore_must_use = "deny"
+map_err_ignore = "deny"
+unused_result_ok = "deny"

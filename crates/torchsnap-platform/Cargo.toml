@@ -43,3 +43,6 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [lints.clippy]
 unwrap_used = "deny"
+let_underscore_must_use = "deny"
+map_err_ignore = "deny"
+unused_result_ok = "deny"

@@ -36,10 +36,16 @@ pub fn init(cx: &mut App) {
     cx.on_action(|_: &Minimize, cx| minimize_active_window(cx));
     cx.on_action(|_: &OpenSettings, cx| {
         // `open` logs a failure itself.
-        registry::open(OpenRequest::Settings { section: None }, cx).ok();
+        torchsnap_core::best_effort::discard(
+            registry::open(OpenRequest::Settings { section: None }, cx),
+            "open logs its own failure",
+        );
     });
     cx.on_action(|_: &OpenConsole, cx| {
-        registry::open(OpenRequest::Console, cx).ok();
+        torchsnap_core::best_effort::discard(
+            registry::open(OpenRequest::Console, cx),
+            "open logs its own failure",
+        );
     });
     cx.on_action(|_: &CheckForUpdates, cx| crate::update::check_for_updates(cx));
 }

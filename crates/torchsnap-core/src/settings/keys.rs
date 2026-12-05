@@ -125,7 +125,7 @@ pub fn read<K: SettingKey>(stored: Option<&Value>) -> Result<K::Value, (K::Value
     if found.is_null() {
         return Ok(K::default());
     }
-    serde_json::from_value(found.clone()).map_err(|_| {
+    serde_json::from_value(found.clone()).map_err(|_serde_error| {
         (
             K::default(),
             WrongType {

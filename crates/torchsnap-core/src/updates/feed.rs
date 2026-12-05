@@ -198,7 +198,7 @@ pub fn parse_macos_version(text: &str) -> Result<MacosVersion, FeedError> {
         if index == parts.len() || part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()) {
             return Err(invalid());
         }
-        parts[index] = part.parse().map_err(|_| invalid())?;
+        parts[index] = part.parse().map_err(|_not_a_number| invalid())?;
     }
     Ok((parts[0], parts[1], parts[2]))
 }

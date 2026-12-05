@@ -34,7 +34,10 @@ impl EnableFailures {
     /// Run `on_change` after every change to the failures. Set once,
     /// when the app handle that announces the change exists.
     pub fn set_on_change(&self, on_change: impl Fn() + Send + Sync + 'static) {
-        let _ = self.on_change.set(Box::new(on_change));
+        crate::best_effort::discard(
+            self.on_change.set(Box::new(on_change)),
+            "only the first value is kept",
+        );
     }
 
     pub fn record(&self, gadget_id: &str, reason: String) {

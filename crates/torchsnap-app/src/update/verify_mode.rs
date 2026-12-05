@@ -67,7 +67,10 @@ pub fn run_with(args: &[String], public_key: &str) -> Option<i32> {
 /// does not exist yet at this point of the start, so the line goes to the
 /// stream directly. A closed pipe loses the line, not the exit code.
 fn say(out: &mut impl std::io::Write, line: std::fmt::Arguments<'_>) {
-    writeln!(out, "{line}").ok();
+    torchsnap_core::best_effort::discard(
+        writeln!(out, "{line}"),
+        "a failed write has nowhere left to be reported",
+    );
 }
 
 /// What an installed app checks of a download before it touches the

@@ -235,9 +235,9 @@ fn open_spec<W: WindowSpec>(params: W::Params, cx: &mut App) -> Result<(), Shell
             sync_close_button(W::ID, cx);
             // The window becomes key only once the app is active.
             present::activate_app(cx);
-            handle
-                .update(cx, |_, window, _| window.activate_window())
-                .ok();
+            torchsnap_ui::released::ignore_released(
+                handle.update(cx, |_, window, _| window.activate_window()),
+            );
             count_creation(W::ID, cx);
             Ok(())
         }
@@ -296,11 +296,9 @@ pub fn sync_close_button(id: WindowId, cx: &mut App) {
     };
     let enabled = may_close(handle, cx);
     let platform = MainThreadPlatform::current();
-    handle
-        .update(cx, |_, window, _| {
-            present::set_close_enabled(window, platform.as_ref(), enabled)
-        })
-        .ok();
+    torchsnap_ui::released::ignore_released(handle.update(cx, |_, window, _| {
+        present::set_close_enabled(window, platform.as_ref(), enabled)
+    }));
 }
 
 // =========================================================
@@ -330,7 +328,9 @@ pub fn close(id: WindowId, cx: &mut App) -> bool {
 /// window that finished its job.
 pub fn force_close(id: WindowId, cx: &mut App) {
     if let Some(handle) = registry(cx).open.remove(&id) {
-        handle.update(cx, |_, window, _| remove_window(window)).ok();
+        torchsnap_ui::released::ignore_released(
+            handle.update(cx, |_, window, _| remove_window(window)),
+        );
     }
 }
 
@@ -399,9 +399,9 @@ pub fn active_window(cx: &mut App) -> Option<WindowId> {
 /// Minimizes the window `id`.
 pub fn minimize(id: WindowId, cx: &mut App) {
     if let Some(handle) = registry(cx).open.get(&id).copied() {
-        handle
-            .update(cx, |_, window, _| window.minimize_window())
-            .ok();
+        torchsnap_ui::released::ignore_released(
+            handle.update(cx, |_, window, _| window.minimize_window()),
+        );
     }
 }
 

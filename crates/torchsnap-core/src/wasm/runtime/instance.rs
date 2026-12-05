@@ -110,7 +110,10 @@ impl WasmGadgetInstance {
             for rep in reps {
                 let resource: wasmtime::component::Resource<super::host::sql::SqlHandleEntry> =
                     wasmtime::component::Resource::new_own(rep);
-                let _ = state.wasi_table.delete(resource);
+                crate::best_effort::discard(
+                    state.wasi_table.delete(resource),
+                    "a handle the guest already dropped is not in the table",
+                );
             }
         });
     }
