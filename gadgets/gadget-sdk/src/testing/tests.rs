@@ -809,6 +809,26 @@ fn a_migration_that_commits_is_refused_and_keeps_nothing() {
     assert!(table_names().is_empty(), "{:?}", table_names());
 }
 
+/// SQLite checks the existing rows against a new column with a CHECK
+/// constraint, and against any new column of a STRICT table, through a
+/// nested `pragma_quick_check` of the table.
+#[test]
+fn a_migration_adds_a_checked_column_and_a_column_of_a_strict_table() {
+    load_migrations(
+        "add-column",
+        &[
+            "CREATE TABLE plain (n INTEGER); \
+             CREATE TABLE strict_kept (n INTEGER) STRICT; \
+             INSERT INTO plain VALUES (1); INSERT INTO strict_kept VALUES (1);",
+            "ALTER TABLE plain ADD COLUMN label TEXT CHECK (length(label) < 10); \
+             ALTER TABLE strict_kept ADD COLUMN label TEXT;",
+        ],
+    )
+    .expect("both columns are added");
+
+    assert_eq!(table_names(), ["plain", "strict_kept"]);
+}
+
 #[test]
 fn a_failing_migration_rolls_back_the_files_before_it() {
     let error = load_migrations(

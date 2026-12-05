@@ -1135,6 +1135,89 @@ fn a_migration_that_renames_and_drops_columns_and_tables_runs() {
     );
 }
 
+/// SQLite checks the existing rows against a column `ALTER TABLE` adds
+/// with a CHECK constraint, a generated NOT NULL column, and any column of
+/// a STRICT table, in a nested query of `pragma_quick_check`.
+fn assert_a_column_is_added(table: &str, column: &str) {
+    let dir = tempfile::tempdir().expect("create temp dir");
+
+    let database = open_migrated(
+        &dir,
+        &[
+            &format!("CREATE TABLE kept (n INTEGER) {table}; INSERT INTO kept (n) VALUES (1);"),
+            &format!("ALTER TABLE kept ADD COLUMN {column};"),
+        ],
+    )
+    .unwrap_or_else(|error| panic!("{column}: {error}"));
+
+    assert_eq!(
+        run(&database, "SELECT n FROM kept").expect("read"),
+        [[SqlValue::Integer(1)]]
+    );
+    assert_eq!(
+        run(&database, "SELECT count(*) FROM pragma_table_xinfo('kept')").expect("read"),
+        [[SqlValue::Integer(2)]]
+    );
+}
+
+#[test]
+fn a_migration_adds_a_column_with_a_check_constraint() {
+    assert_a_column_is_added("", "label TEXT CHECK (length(label) < 10)");
+}
+
+#[test]
+fn a_migration_adds_a_generated_not_null_column() {
+    assert_a_column_is_added("", "twice INTEGER AS (n * 2) NOT NULL");
+}
+
+#[test]
+fn a_migration_adds_a_column_to_a_strict_table() {
+    assert_a_column_is_added("STRICT", "label TEXT");
+}
+
+/// The nested check runs and refuses a default that breaks a STRICT
+/// table's types.
+#[test]
+fn a_column_whose_default_breaks_a_strict_table_is_refused() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_migrated(
+        &dir,
+        &["CREATE TABLE kept (n INTEGER) STRICT; INSERT INTO kept (n) VALUES (1);"],
+    )
+    .expect("the table is created");
+
+    let added = run(
+        &database,
+        "ALTER TABLE kept ADD COLUMN m INTEGER NOT NULL DEFAULT 'abc'",
+    );
+
+    match added {
+        Err(GuestSqlError::Failed(error)) => assert!(
+            format!("{error:#}").contains("type mismatch on DEFAULT"),
+            "{error:#}"
+        ),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_gadget_runs_quick_check_over_a_table_and_the_whole_database() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+    insert(&database, "a");
+    let ok = [[SqlValue::Text("ok".into())]];
+
+    assert_eq!(run(&database, "PRAGMA quick_check").expect("whole"), ok);
+    assert_eq!(
+        run(&database, "PRAGMA quick_check(1)").expect("one error"),
+        ok
+    );
+    assert_eq!(
+        run(&database, "SELECT * FROM pragma_quick_check('items')").expect("one table"),
+        ok
+    );
+}
+
 #[test]
 fn a_migration_with_a_strftime_default_and_many_rows_runs() {
     let dir = tempfile::tempdir().expect("create temp dir");

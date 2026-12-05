@@ -73,6 +73,17 @@ fn pragma_allowed(name: &str, value: Option<&str>) -> bool {
     if listed(SETTABLE_PRAGMAS, name) || listed(SCHEMA_PRAGMAS, name) {
         return true;
     }
+    // `ALTER TABLE ... ADD COLUMN` checks the rows against a new column
+    // with a CHECK constraint, a generated NOT NULL column or any column of
+    // a STRICT table in a nested query of `pragma_quick_check` of that
+    // table, which asks this authorizer. With no value, or a number of
+    // errors as its value, it checks the whole database, FTS5 indexes
+    // included; either way its time is in proportion to the gadget's own
+    // database, and SQLite looks at the progress handler on each B-tree
+    // page it checks.
+    if name.eq_ignore_ascii_case("quick_check") {
+        return true;
+    }
     // The host runs every gadget database in WAL mode; a migration that
     // asks for it again changes nothing and keeps working.
     if name.eq_ignore_ascii_case("journal_mode")

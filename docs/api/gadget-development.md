@@ -1774,7 +1774,9 @@ keeps working.
   table itself instead.
 - Of the pragmas, a gadget may set `user_version`, `application_id`,
   `foreign_keys`, `defer_foreign_keys` and `query_only`; set
-  `journal_mode` to `wal`, the mode the host uses; read the schema
+  `journal_mode` to `wal`, the mode the host uses; run `quick_check`
+  over the whole database or one table, which takes time in proportion
+  to the database; read the schema
   (`table_info`, `table_xinfo`, `table_list`, `index_list`, `index_info`,
   `index_xinfo`, `foreign_key_list`, `foreign_key_check`); and read the
   settings the host chose (`journal_mode`, `synchronous`, `busy_timeout`,
@@ -1799,6 +1801,9 @@ keeps working.
   `<name>() is not allowed in a gadget's SQL`.
 - `ALTER TABLE` renames tables and columns, adds and drops columns, and
   drops constraints (`DROP CONSTRAINT`, `ALTER COLUMN ... DROP NOT NULL`).
+  A column added with a CHECK constraint, a generated column added NOT
+  NULL and a column added to a STRICT table work too: SQLite checks the
+  existing rows with `quick_check` over the table.
   Adding a constraint (`ADD CHECK`, `ADD CONSTRAINT`) and `ALTER COLUMN
   ... SET NOT NULL` fail with `not authorized to use function:
   sqlite_fail`. SQLite checks the existing rows against an added

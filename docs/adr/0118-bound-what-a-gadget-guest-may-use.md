@@ -112,8 +112,9 @@ gadget starts cuts them as it cuts a statement.
 A gadget's connection allows only the pragmas and SQL functions that keep
 to these bounds; every other one fails with "not authorized". A gadget may
 set `user_version`, `application_id`, `foreign_keys`, `defer_foreign_keys`
-and `query_only`, set `journal_mode` to `wal`, read the schema pragmas and
-read the settings the host chose, `recursive_triggers` among them. It may
+and `query_only`, set `journal_mode` to `wal`, run `quick_check` with any
+value, read the schema pragmas and read the settings the host chose,
+`recursive_triggers` among them. It may
 call the functions whose time grows no faster than their arguments, and
 FTS3's `optimize`; `json_patch`, `jsonb_patch`, `json_pretty`, `unhex`, the
 R*Tree check functions, and every function a later SQLite adds are refused
@@ -133,7 +134,11 @@ schema at an index it does not check, and the four that test SQLite's
 expression code. SQLite runs its own `ALTER TABLE` functions in the nested
 parse of `ALTER TABLE`, which prefers built-in functions, so renaming,
 adding and dropping columns and dropping constraints keep working. A
-gadget cannot add a constraint with `ALTER TABLE`: SQLite checks the
+column added with a CHECK constraint, a generated column added NOT NULL,
+and any column added to a STRICT table make SQLite check the existing
+rows in a nested query of `pragma_quick_check` over the table, which the
+authorizer allows. A gadget cannot add a CHECK constraint to a table with
+`ADD CHECK` or `ADD CONSTRAINT`: SQLite checks the
 existing rows against it in that nested parse, where its own `instr`,
 `like` and the other replaced functions run, which no deadline stops. The
 authorizer refuses the `sqlite_fail` that check asks for, which also
@@ -268,7 +273,15 @@ the size of the database. At the 256 MiB bound, measured through a gadget's
 connection in a debug build on an Apple Silicon Mac, `'rebuild'` took 3.1
 seconds and `'integrity-check'` 0.8 seconds, `count(*)` and `DROP TABLE`
 less than 0.04 seconds, and `'optimize'` and a delete of a tenth of an FTS5
-index's rows failed with "database or disk is full". Sorter spill files and
+index's rows failed with "database or disk is full". `quick_check`, which a
+gadget may run over the whole database or one table, also takes time in
+proportion to its size: at the bound, `quick_check(1)` over the whole
+database took 0.08 seconds with rows of 1000 bytes, 0.03 seconds with
+rows of 64 KiB and 1.1 seconds with an FTS5 index (Apple M4 Pro). SQLite
+looks at the progress handler on each page of a B-tree it checks, and a
+deadline of 20 ms stopped the check of the first and of the FTS5 database
+after 20 to 22 ms; the check of the database of 64 KiB rows ended at
+33 ms and failed on the deadline then. Sorter spill files and
 the tables SQLite builds for one statement stay on disk without a bound for
 as long as that statement runs. A gadget's database otherwise takes at most
 256 MiB for the gadget's own writes, 16 MiB more for each update whose

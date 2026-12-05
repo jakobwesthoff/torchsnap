@@ -95,14 +95,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   own databases are not counted against it. A gadget's SQL may use only
   the pragmas that keep to these bounds: it may set `user_version`,
   `application_id`, `foreign_keys`, `defer_foreign_keys` and `query_only`,
-  set `journal_mode` to `wal`, and read the schema and the settings
-  Torchsnap chose; every other pragma fails with "not authorized". Of
+  set `journal_mode` to `wal`, run `quick_check`, and read the schema and
+  the settings Torchsnap chose; every other pragma fails with "not
+  authorized". Of
   SQLite's functions, `json_patch`, `json_pretty`, `unhex` and the R*Tree
   check functions fail with "not authorized" too, as does reading `dbstat`.
   Called from a column's default, or from a constraint of a database
   written before, such a function fails with "<name>() is not allowed in a
-  gadget's SQL". `ALTER TABLE` can drop a constraint or a NOT NULL, but
-  not add a constraint or set NOT NULL. Triggers may fire each other at
+  gadget's SQL". `ALTER TABLE` can drop a constraint or a NOT NULL, and
+  add a column with a CHECK constraint, a generated NOT NULL column or a
+  column of a STRICT table, but not add a CHECK constraint to a table or
+  set NOT NULL. Triggers may fire each other at
   most 16 levels deep, and a trigger cannot fire itself. A function takes
   at most 127 arguments, and a statement at most 1 MiB of SQL that
   compiles to at most 16 384 instructions; a statement past that fails
