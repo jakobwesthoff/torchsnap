@@ -51,4 +51,4 @@ A wholly empty result no longer does harm: `discover_from` returns `Err` and the
 
 ## Relations
 
-- Relates to: [Decide whether macOS app discovery should use a direct API instead of mdfind](01KMJPBR2SAEHJHHGKH3JDSGNA-decide-whether-macos-app-discovery-should-use-a-direct-api-instead-of.md), option 4 there is directory scanning, and this incident adds a correctness argument for it.
+- Relates to: [Replace mdfind polling with a live NSMetadataQuery for macOS app discovery](01KXJEARRC1FX4NBDDXZAGVQ0P-replace-mdfind-polling-with-a-live-nsmetadataquery-for-macos-app.md), whose alternatives include directory scanning, and this incident adds a correctness argument for it.

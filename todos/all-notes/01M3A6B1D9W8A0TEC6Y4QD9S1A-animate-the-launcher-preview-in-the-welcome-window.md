@@ -3,6 +3,7 @@ title: "Animate the launcher preview in the welcome window"
 kind: feature
 component: ui
 status: needs-discussion
+horizon: someday
 tags: [ux]
 ---
 # Animate the launcher preview in the welcome window
@@ -13,25 +14,20 @@ The first page of the welcome window shows a still picture of the launcher (`cra
 
 torchsnap-web had an animated version in its hero and removed it in
 commit `1e02fd0` ("Drop the launcher React island, render the hero
-statically") because it distracted there. Its files, retrievable with
-`git show 1e02fd0^:<path>` in torchsnap-web:
-
-- `web/src/launcher/useScriptedDemo.ts`: types each query letter by
-  letter (80 to 140 ms per letter), waits 3 s, clears, moves on;
-  keeps the first frame for `prefers-reduced-motion: reduce`.
-- `web/src/launcher/scenarios.ts`: four queries, `gho`, `zen`, a URL
-  and a bang search (`pulp fiction !g`).
-- `web/src/launcher/candidates.ts`, `match.ts`: the canned results and
-  a fuzzy matcher for them.
-- `web/src/launcher/DemoLauncher.tsx`: the card.
+statically") because it distracted there. The old demo typed each query
+letter by letter (80 to 140 ms per letter), waited 3 s, cleared and
+moved on, with the queries `gho`, `zen`, a URL and `pulp fiction !g`.
 
 ## To decide
 
 - Storyboard: which queries, how many, and whether the results change
   while typing or only at the end.
-- The preview already uses the app's real launcher components, so the web
-  demo code would serve as a script (queries and timing), not as code to
-  reuse.
+- The preview already uses the app's real launcher components, so only
+  the query script and timing of the old demo would carry over.
 - Reduced motion keeps the still picture; `reduce_motion` is read from the
   platform (`crates/torchsnap-ui/src/theme/mod.rs`) and the welcome pages
   already honour it.
+
+## Revisit when
+
+The launcher drop-in animation, todo 01M7ME9C455Y, is built.

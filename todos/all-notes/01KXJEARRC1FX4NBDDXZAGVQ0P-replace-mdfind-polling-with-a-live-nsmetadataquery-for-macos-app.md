@@ -264,6 +264,37 @@ mechanism.
 - Decide whether this warrants an ADR. The project records decisions as
   ADRs, e.g. 0018 and 0035.
 
+## Alternatives considered
+
+A first analysis of direct APIs instead of `mdfind` (2026-03-25) found
+four options. Only the third is this todo's proposal.
+
+- `_LSCopyAllApplicationURLs`: a private, undocumented LaunchServices
+  call, `void _LSCopyAllApplicationURLs(NSArray **outURLs)`. No Rust crate
+  wraps it, so it needs `unsafe` FFI (an `unsafe extern "C"` declaration
+  against CoreServices that returns a `CFArrayRef` of `CFURLRef`s). Risks
+  are App Store rejection and breakage in a future macOS release. It reads
+  the cached Launch Services database, so it is fast. On 2026-07-15 a
+  Swift probe on macOS 26.5.1 returned 365 registered apps, 177 of them
+  under Applications directories, including Ghostty.app, which `mdfind`
+  missed while the Spotlight store was corrupt. LaunchServices is kept
+  independently of the volume metadata store, so this backend is immune to
+  that failure mode.
+- `LSCopyApplicationURLsForBundleIdentifier`: public, in the
+  `core-services` crate (1.0.0), but it needs the bundle ID up front, so
+  it cannot discover apps.
+- `NSMetadataQuery`: the framework form of the Spotlight query that
+  `mdfind` wraps, available through `objc2`. A one-shot use is async and
+  callback-based, which is more than polling needs. The live use is what
+  this todo proposes.
+- Directory scanning with `std::fs::read_dir` over `/Applications`,
+  `~/Applications` and `/System/Applications`: simple, public, no
+  framework dependency, but it misses apps installed elsewhere.
+
+The app uses `mdfind` behind the `AppDiscovery` trait, so the backend can
+be swapped without touching gadget logic. The trait is also the platform
+abstraction point (Linux: `.desktop` files, Windows: Start Menu).
+
 ## Open questions
 
 - Trait shape: a callback listener as sketched, or a channel

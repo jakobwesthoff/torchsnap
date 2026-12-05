@@ -2,6 +2,7 @@
 title: "Add the missing visual assets for Linux, Windows, the README and GitHub"
 kind: feature
 component: project
+horizon: someday
 ---
 # Add the missing visual assets for Linux, Windows, the README and GitHub
 
@@ -18,3 +19,7 @@ Torchsnap's visual identity exists: the app icon (ADR 0060), the macOS tray temp
 
 - The four assets exist and are wired up: the SVG and the tray icons in the bundle and the tray implementation of each platform, the banner in the README, the preview set in the GitHub repository settings.
 - Generated assets follow the repository's asset rules (ADR 0061).
+
+## Revisit when
+
+A Linux or Windows release is prepared.

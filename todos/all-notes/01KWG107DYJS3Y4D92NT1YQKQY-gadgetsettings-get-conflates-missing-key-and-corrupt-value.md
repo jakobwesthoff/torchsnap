@@ -11,7 +11,7 @@ tags: [error-handling]
 
 ## Problem
 `GadgetSettings::get` maps a deserialization failure to `None`
-(`crates/torchsnap-core/src/settings/mod.rs:161-166`):
+(`crates/torchsnap-core/src/settings/mod.rs:170-175`):
 
 ```rust
 pub fn get<T: DeserializeOwned>(&self, key: &str) -> Option<T> {
