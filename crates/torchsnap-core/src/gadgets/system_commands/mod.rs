@@ -123,6 +123,11 @@ impl Gadget for SystemCommandsGadget {
     fn id(&self) -> &str {
         "system-commands"
     }
+
+    // `disable()` is the default no-op, so quit does not wait for `enable()`.
+    fn has_disable(&self) -> bool {
+        false
+    }
 }
 
 impl Search for SystemCommandsGadget {

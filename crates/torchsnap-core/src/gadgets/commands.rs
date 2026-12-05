@@ -22,6 +22,11 @@ impl Gadget for BuiltInCommandsGadget {
     fn id(&self) -> &str {
         "builtin-commands"
     }
+
+    // `disable()` is the default no-op, so quit does not wait for `enable()`.
+    fn has_disable(&self) -> bool {
+        false
+    }
 }
 
 /// What each built-in entry does. Each maps to a host-level

@@ -163,25 +163,46 @@ fn shown_reason(error: &anyhow::Error) -> String {
     }
 }
 
+/// Start `gadget` and remember that it runs. `running` says that
+/// `enable()` returned and no `disable()` or crash followed; `active`
+/// only says the gadget is meant to run, and is already set before the
+/// first start. A gadget switched off or crashed while `enable()` ran is
+/// not running. Returns whether `enable()` failed.
+pub(crate) fn start_gadget(
+    gadget: &dyn Gadget,
+    active: &AtomicBool,
+    running: &AtomicBool,
+    failures: &EnableFailures,
+) -> bool {
+    let failed = enable_gadget(gadget, active, failures);
+    if !failed && active.load(Ordering::SeqCst) {
+        running.store(true, Ordering::SeqCst);
+    }
+    failed
+}
+
 /// Apply a change of the stored `enabled.<id>` setting to the gadget:
-/// turning it on starts it, turning a running gadget off stops it.
-/// A gadget that is off is not failed, whether or not it started.
-/// Turning a crashed gadget on drops the note of its crash.
+/// turning it on starts a gadget that does not run, turning a running
+/// gadget off stops it. A gadget that is off is not failed, whether or not
+/// it started. Turning a crashed gadget on drops the note of its crash.
 pub(crate) fn apply_enabled_setting(
     gadget: &dyn Gadget,
     active: &AtomicBool,
+    running: &AtomicBool,
     failures: &EnableFailures,
     crashes: &CrashNotes,
     new_enabled: bool,
 ) {
-    let was_active = active.swap(new_enabled, Ordering::SeqCst);
-    if new_enabled && !was_active {
-        crashes.clear(gadget.id());
-        enable_gadget(gadget, active, failures);
-    } else if !new_enabled && was_active {
-        gadget.disable();
-    }
-    if !new_enabled {
+    active.store(new_enabled, Ordering::SeqCst);
+    if new_enabled {
+        if !running.load(Ordering::SeqCst) {
+            crashes.clear(gadget.id());
+            start_gadget(gadget, active, running, failures);
+        }
+    } else {
+        if running.swap(false, Ordering::SeqCst) {
+            gadget.disable();
+        }
         failures.clear(gadget.id());
     }
 }
@@ -410,7 +431,14 @@ mod tests {
             std::thread::spawn(move || enable_gadget(&*gadget, &active, &failures))
         };
         started.recv().expect("enable starts");
-        apply_enabled_setting(&*gadget, &active, &failures, &CrashNotes::default(), false);
+        apply_enabled_setting(
+            &*gadget,
+            &active,
+            &AtomicBool::new(false),
+            &failures,
+            &CrashNotes::default(),
+            false,
+        );
         release.send(()).expect("enable waits");
         let failed = worker.join().expect("enable finishes");
 
@@ -428,9 +456,17 @@ mod tests {
         let gadget = TestGadget::failing("no clipboard");
         let active = AtomicBool::new(true);
         let failures = EnableFailures::default();
+        let running = AtomicBool::new(false);
         enable_gadget(&gadget, &active, &failures);
 
-        apply_enabled_setting(&gadget, &active, &failures, &CrashNotes::default(), false);
+        apply_enabled_setting(
+            &gadget,
+            &active,
+            &running,
+            &failures,
+            &CrashNotes::default(),
+            false,
+        );
 
         assert_eq!(failure_of(&failures), None);
         assert_eq!(gadget.disables.load(Ordering::SeqCst), 0);
@@ -441,11 +477,26 @@ mod tests {
         let gadget = TestGadget::failing("no clipboard");
         let active = AtomicBool::new(true);
         let failures = EnableFailures::default();
+        let running = AtomicBool::new(false);
         enable_gadget(&gadget, &active, &failures);
         gadget.fail_with(None);
 
-        apply_enabled_setting(&gadget, &active, &failures, &CrashNotes::default(), false);
-        apply_enabled_setting(&gadget, &active, &failures, &CrashNotes::default(), true);
+        apply_enabled_setting(
+            &gadget,
+            &active,
+            &running,
+            &failures,
+            &CrashNotes::default(),
+            false,
+        );
+        apply_enabled_setting(
+            &gadget,
+            &active,
+            &running,
+            &failures,
+            &CrashNotes::default(),
+            true,
+        );
 
         assert_eq!(gadget.enables.load(Ordering::SeqCst), 2);
         assert!(active.load(Ordering::SeqCst));
@@ -457,8 +508,16 @@ mod tests {
         let gadget = TestGadget::failing("no clipboard");
         let active = AtomicBool::new(false);
         let failures = EnableFailures::default();
+        let running = AtomicBool::new(false);
 
-        apply_enabled_setting(&gadget, &active, &failures, &CrashNotes::default(), true);
+        apply_enabled_setting(
+            &gadget,
+            &active,
+            &running,
+            &failures,
+            &CrashNotes::default(),
+            true,
+        );
 
         assert!(!active.load(Ordering::SeqCst));
         assert_eq!(
@@ -472,8 +531,16 @@ mod tests {
         let gadget = TestGadget::new();
         let active = AtomicBool::new(true);
         let failures = EnableFailures::default();
+        let running = AtomicBool::new(true);
 
-        apply_enabled_setting(&gadget, &active, &failures, &CrashNotes::default(), false);
+        apply_enabled_setting(
+            &gadget,
+            &active,
+            &running,
+            &failures,
+            &CrashNotes::default(),
+            false,
+        );
 
         assert_eq!(gadget.disables.load(Ordering::SeqCst), 1);
         assert!(!active.load(Ordering::SeqCst));
@@ -484,8 +551,16 @@ mod tests {
         let gadget = TestGadget::new();
         let active = AtomicBool::new(true);
         let failures = EnableFailures::default();
+        let running = AtomicBool::new(true);
 
-        apply_enabled_setting(&gadget, &active, &failures, &CrashNotes::default(), true);
+        apply_enabled_setting(
+            &gadget,
+            &active,
+            &running,
+            &failures,
+            &CrashNotes::default(),
+            true,
+        );
 
         assert_eq!(gadget.enables.load(Ordering::SeqCst), 0);
         assert_eq!(gadget.disables.load(Ordering::SeqCst), 0);
@@ -649,10 +724,11 @@ mod tests {
         let gadget = TestGadget::new();
         let active = AtomicBool::new(false);
         let failures = EnableFailures::default();
+        let running = AtomicBool::new(false);
         let crashes = CrashNotes::default();
         crashes.record("broken", "unreachable".into());
 
-        apply_enabled_setting(&gadget, &active, &failures, &crashes, true);
+        apply_enabled_setting(&gadget, &active, &running, &failures, &crashes, true);
 
         assert!(crashes.snapshot().is_empty());
         assert_eq!(gadget.enables.load(Ordering::SeqCst), 1);
@@ -663,12 +739,66 @@ mod tests {
         let gadget = TestGadget::new();
         let active = AtomicBool::new(false);
         let failures = EnableFailures::default();
+        let running = AtomicBool::new(false);
         let crashes = CrashNotes::default();
         crashes.record("broken", "unreachable".into());
 
-        apply_enabled_setting(&gadget, &active, &failures, &crashes, false);
+        apply_enabled_setting(&gadget, &active, &running, &failures, &crashes, false);
 
         assert_eq!(crashes.snapshot().len(), 1);
         assert_eq!(gadget.disables.load(Ordering::SeqCst), 0);
+    }
+
+    // -----------------------------------------------------
+    // start_gadget
+    // -----------------------------------------------------
+
+    #[test]
+    fn a_started_gadget_runs() {
+        let gadget = TestGadget::new();
+        let active = AtomicBool::new(true);
+        let running = AtomicBool::new(false);
+
+        let failed = start_gadget(&gadget, &active, &running, &EnableFailures::default());
+
+        assert!(!failed);
+        assert!(running.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn a_gadget_whose_enable_failed_does_not_run() {
+        let gadget = TestGadget::failing("no clipboard");
+        let active = AtomicBool::new(true);
+        let running = AtomicBool::new(false);
+
+        let failed = start_gadget(&gadget, &active, &running, &EnableFailures::default());
+
+        assert!(failed);
+        assert!(!running.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn a_gadget_switched_off_while_it_started_does_not_run() {
+        let (gadget, started, release) = TestGadget::new().gated();
+        let gadget = Arc::new(gadget);
+        let active = Arc::new(AtomicBool::new(true));
+        let running = Arc::new(AtomicBool::new(false));
+
+        let worker = {
+            let (gadget, active, running) = (
+                Arc::clone(&gadget),
+                Arc::clone(&active),
+                Arc::clone(&running),
+            );
+            std::thread::spawn(move || {
+                start_gadget(&*gadget, &active, &running, &EnableFailures::default())
+            })
+        };
+        started.recv().expect("enable starts");
+        active.store(false, Ordering::SeqCst);
+        release.send(()).expect("enable waits");
+        worker.join().expect("enable finishes");
+
+        assert!(!running.load(Ordering::SeqCst));
     }
 }

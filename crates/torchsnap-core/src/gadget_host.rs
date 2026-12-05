@@ -42,7 +42,7 @@ use crate::entry_store::{EntryStore, SearchGeneration};
 use crate::error::{Chain, SharedError};
 use crate::frecency::FrecencyStore;
 use crate::gadget_status::{
-    CrashNotes, EnableFailures, apply_enabled_setting, enable_gadget, retry_with,
+    CrashNotes, EnableFailures, apply_enabled_setting, retry_with, start_gadget,
 };
 use crate::gadgets::{CrashHook, Gadget};
 use crate::host::{HostEvent, HostServices, ShortcutRegistration};
@@ -268,6 +268,21 @@ struct GadgetSlot {
     /// Wakes the host's shortcut reactor after a switch change.
     shortcut_signal: mpsc::Sender<()>,
 
+    /// Whether the gadget's `enable()` returned and no `disable()` or crash
+    /// followed. `enabled` only says it is meant to run, and is already
+    /// set before the first start, so `running` decides whether a start
+    /// or a `disable()` is due.
+    running: Arc<AtomicBool>,
+
+    /// Held for the whole of every change delivered to the gadget, an
+    /// `enable()` included, and by the exit of the app, so a `disable()`
+    /// never overlaps an `enable()` and the exit waits for one in flight.
+    lifecycle: std::sync::Mutex<()>,
+
+    /// Set once the app exits: changes that arrive from then on are
+    /// dropped, and a crash is no longer recorded.
+    shutting_down: Arc<AtomicBool>,
+
     /// Where a panic of the gadget while it handles a setting is
     /// recorded.
     console: Log,
@@ -287,9 +302,15 @@ impl GadgetSlot {
             shortcut_signal,
         } = links;
         let enabled = Arc::new(AtomicBool::new(true));
+        let running = Arc::new(AtomicBool::new(false));
+        let shutting_down = Arc::new(AtomicBool::new(false));
         gadget.set_crash_hook(crash_hook(
             gadget.id().to_string(),
-            Arc::clone(&enabled),
+            CrashHookState {
+                enabled: Arc::clone(&enabled),
+                running: Arc::clone(&running),
+                shutting_down: Arc::clone(&shutting_down),
+            },
             Arc::clone(&crashes),
             store,
             shortcut_signal.clone(),
@@ -302,6 +323,9 @@ impl GadgetSlot {
             failures,
             crashes,
             shortcut_signal,
+            running,
+            lifecycle: std::sync::Mutex::new(()),
+            shutting_down,
             console,
         }
     }
@@ -310,6 +334,11 @@ impl GadgetSlot {
     /// this flag — gadgets never manage their own enabled state.
     fn is_active(&self) -> bool {
         self.enabled.load(Ordering::Relaxed)
+    }
+
+    /// Start the gadget at launch, if its switch is still on.
+    fn start(&self) {
+        self.submit(SlotChange::Start, serde_json::Value::Null);
     }
 
     /// Deliver a settings change to this gadget. When another caller
@@ -322,6 +351,16 @@ impl GadgetSlot {
         // the dispatcher's drain flag set and silence this gadget for
         // good, and it would kill the settings-dispatch thread.
         self.dispatcher.dispatch(|change, value| {
+            // The guard is taken outside the catch below, so a panic of the
+            // gadget does not poison the lock; it guards no data, which
+            // makes a poisoned lock harmless anyway.
+            let _lifecycle = self
+                .lifecycle
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if self.shutting_down.load(Ordering::SeqCst) {
+                return;
+            }
             let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 crate::panics::recovering(|| match change {
                     SlotChange::Enabled => {
@@ -329,6 +368,7 @@ impl GadgetSlot {
                         apply_enabled_setting(
                             &*self.gadget,
                             &self.enabled,
+                            &self.running,
                             &self.failures,
                             &self.crashes,
                             new_enabled,
@@ -340,6 +380,24 @@ impl GadgetSlot {
                             self.shortcut_signal.try_send(()),
                             "a full or closed channel means the signal is pending or moot",
                         );
+                    }
+                    SlotChange::Start => {
+                        if self.enabled.load(Ordering::SeqCst)
+                            && !self.running.load(Ordering::SeqCst)
+                        {
+                            let failed = start_gadget(
+                                &*self.gadget,
+                                &self.enabled,
+                                &self.running,
+                                &self.failures,
+                            );
+                            if failed {
+                                crate::best_effort::discard(
+                                    self.shortcut_signal.try_send(()),
+                                    "a full or closed channel means the signal is pending or moot",
+                                );
+                            }
+                        }
                     }
                     SlotChange::Setting(key) => self.gadget.setting_changed(key, value.clone()),
                 })
@@ -357,6 +415,13 @@ impl GadgetSlot {
     }
 }
 
+/// The flags of a slot the crash hook reads and sets.
+struct CrashHookState {
+    enabled: Arc<AtomicBool>,
+    running: Arc<AtomicBool>,
+    shutting_down: Arc<AtomicBool>,
+}
+
 /// What the host does when the gadget `id` reports that it crashed and
 /// tore itself down. The gadget is switched off in the stored settings,
 /// so it stays off after a restart, and the cause is kept for the
@@ -369,18 +434,24 @@ impl GadgetSlot {
 /// the gadget off, so it calls no `disable()` on the torn-down instance.
 fn crash_hook(
     id: String,
-    enabled: Arc<AtomicBool>,
+    state: CrashHookState,
     crashes: Arc<CrashNotes>,
     store: Arc<dyn SettingsStore>,
     shortcut_signal: mpsc::Sender<()>,
 ) -> CrashHook {
     Arc::new(move |cause| {
-        if enabled
+        // The app is exiting: the switch stays as the user left it.
+        if state.shutting_down.load(Ordering::SeqCst) {
+            return;
+        }
+        if state
+            .enabled
             .compare_exchange(true, false, Ordering::SeqCst, Ordering::SeqCst)
             .is_err()
         {
             return;
         }
+        state.running.store(false, Ordering::SeqCst);
         crashes.record(&id, cause);
 
         // A failed save leaves the switch in memory only, which keeps the
@@ -406,6 +477,8 @@ fn crash_hook(
 /// What a settings key changes for the gadget it belongs to.
 #[derive(Debug, PartialEq, Eq)]
 enum SlotChange {
+    /// The first start of a gadget whose switch was on at launch.
+    Start,
     /// The host-managed `enabled.<id>` switch.
     Enabled,
     /// One of the gadget's own settings, by its key relative to
@@ -861,14 +934,11 @@ impl GadgetHost {
         self.register_all_shortcuts(&ctx.services);
 
         // -------------------------------------------------------
-        // Phase 2: Parallel gadget startup (background)
+        // Phase 2: announce failures
         //
-        // Each gadget's `enable()` runs on a blocking thread.
-        // On failure the shared `enabled` flag is set to false
-        // so the host stops dispatching to the gadget, and the
-        // error is kept for Settings. The shortcuts registered
-        // above still include a gadget that failed, so a failure
-        // asks the reactor to register them again without it.
+        // The kept enable failures and crash notes tell the app when
+        // they change. The gadgets themselves start in `start_gadgets`,
+        // once the host is shared.
         // -------------------------------------------------------
         let services = Arc::clone(&ctx.services);
         self.enable_failures
@@ -876,25 +946,28 @@ impl GadgetHost {
         let services = Arc::clone(&ctx.services);
         self.crash_notes
             .set_on_change(move || services.emit(HostEvent::GadgetEnableFailuresChanged));
+    }
 
+    /// Start the gadgets whose switch is on, in parallel and in the
+    /// background. Call once after `initialize_and_start`, when the host
+    /// is in its `Arc`.
+    ///
+    /// Each gadget's `enable()` runs on a blocking thread, as a change
+    /// delivered through the gadget's slot: a switch-off that arrives while
+    /// it runs waits for it, and the exit of the app does too. On failure
+    /// the shared `enabled` flag is set to false so the host stops
+    /// dispatching to the gadget, and the error is kept for Settings. The
+    /// shortcuts registered by `initialize_and_start` still include a
+    /// gadget that failed, so a failure asks the reactor to register them
+    /// again without it.
+    pub fn start_gadgets(self: &Arc<Self>) {
         let runtime = crate::runtime::handle();
-        for slot in &self.slots {
-            if !slot.enabled.load(Ordering::Relaxed) {
+        for index in 0..self.slots.len() {
+            if !self.slots[index].enabled.load(Ordering::Relaxed) {
                 continue;
             }
-
-            let gadget = Arc::clone(&slot.gadget);
-            let enabled = Arc::clone(&slot.enabled);
-            let failures = Arc::clone(&self.enable_failures);
-            let shortcut_signal = self.shortcut_signal_tx.clone();
-            runtime.spawn_blocking(move || {
-                if enable_gadget(&*gadget, &enabled, &failures) {
-                    crate::best_effort::discard(
-                        shortcut_signal.try_send(()),
-                        "a full or closed channel means the signal is pending or moot",
-                    );
-                }
-            });
+            let host = Arc::clone(self);
+            runtime.spawn_blocking(move || host.slots[index].start());
         }
     }
 
@@ -1520,9 +1593,7 @@ impl GadgetHost {
 
     /// Disable all gadgets during app exit.
     pub fn disable_all(&self) {
-        for slot in &self.slots {
-            slot.gadget.disable();
-        }
+        disable_slots(&self.slots);
     }
 
     // =========================================================
@@ -1538,6 +1609,32 @@ impl GadgetHost {
     /// for serialization and dedup.
     pub fn handle_setting_changed(&self, key: &str, value: serde_json::Value) {
         deliver_setting_change(&self.slots, key, value);
+    }
+}
+
+/// Disable every gadget for the exit of the app.
+///
+/// Every slot stops taking changes first, so nothing starts while the
+/// others are disabled. A gadget with a `disable()` to run is waited for:
+/// the lock is held by the `enable()` still in flight, which then finishes
+/// before `disable()` runs. A gadget that is not running has nothing to
+/// disable, and one without a `disable()` is not waited for.
+fn disable_slots(slots: &[GadgetSlot]) {
+    for slot in slots {
+        slot.shutting_down.store(true, Ordering::SeqCst);
+    }
+    for slot in slots {
+        if !slot.gadget.has_disable() {
+            continue;
+        }
+        let _lifecycle = slot
+            .lifecycle
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if slot.running.swap(false, Ordering::SeqCst) {
+            slot.enabled.store(false, Ordering::SeqCst);
+            slot.gadget.disable();
+        }
     }
 }
 
@@ -2771,6 +2868,13 @@ pub(super) mod tests {
             setting_gate: Mutex<Option<Gate>>,
             /// The hook the host installed, to call as a crashing gadget would.
             crash_hook: Mutex<Option<CrashHook>>,
+            /// `enable()` and `disable()` start and end, in order.
+            events: Mutex<Vec<&'static str>>,
+            /// How many of `enable()` and `disable()` run at this moment.
+            in_flight: AtomicUsize,
+            /// The most `enable()` and `disable()` calls that ran at once.
+            max_in_flight: AtomicUsize,
+            has_disable: bool,
         }
 
         impl Default for RecordingGadget {
@@ -2786,11 +2890,31 @@ pub(super) mod tests {
                     enable_gate: Mutex::new(None),
                     setting_gate: Mutex::new(None),
                     crash_hook: Mutex::new(None),
+                    events: Mutex::new(Vec::new()),
+                    in_flight: AtomicUsize::new(0),
+                    max_in_flight: AtomicUsize::new(0),
+                    has_disable: true,
                 }
             }
         }
 
         impl RecordingGadget {
+            fn begin(&self, event: &'static str) {
+                let running = self.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+                self.max_in_flight.fetch_max(running, Ordering::SeqCst);
+                self.events.lock().expect("not poisoned").push(event);
+            }
+
+            fn end(&self, event: &'static str) {
+                self.events.lock().expect("not poisoned").push(event);
+                self.in_flight.fetch_sub(1, Ordering::SeqCst);
+            }
+
+            fn without_disable(mut self) -> Self {
+                self.has_disable = false;
+                self
+            }
+
             fn with_enable_gate(mut self) -> (Self, GateControl) {
                 let (gate, control) = gate();
                 self.enable_gate = gate;
@@ -2817,7 +2941,9 @@ pub(super) mod tests {
 
             fn enable(&self) -> anyhow::Result<()> {
                 self.enables.fetch_add(1, Ordering::SeqCst);
+                self.begin("enable-start");
                 pass(&self.enable_gate);
+                self.end("enable-end");
                 if self.fail_enable {
                     anyhow::bail!("no display");
                 }
@@ -2826,6 +2952,12 @@ pub(super) mod tests {
 
             fn disable(&self) {
                 self.disables.fetch_add(1, Ordering::SeqCst);
+                self.begin("disable-start");
+                self.end("disable-end");
+            }
+
+            fn has_disable(&self) -> bool {
+                self.has_disable
             }
 
             fn set_crash_hook(&self, hook: CrashHook) {
@@ -2919,12 +3051,33 @@ pub(super) mod tests {
         }
 
         impl Fixture {
+            /// The gadget started earlier: its `enable()` returned.
+            fn already_running(self) -> Self {
+                self.slot.running.store(true, Ordering::SeqCst);
+                self
+            }
+
             fn enables(&self) -> usize {
                 self.gadget.enables.load(Ordering::SeqCst)
             }
 
             fn disables(&self) -> usize {
                 self.gadget.disables.load(Ordering::SeqCst)
+            }
+
+            fn events(&self) -> Vec<&'static str> {
+                self.gadget.events.lock().expect("not poisoned").clone()
+            }
+
+            fn max_in_flight(&self) -> usize {
+                self.gadget.max_in_flight.load(Ordering::SeqCst)
+            }
+
+            /// Start the gadget at launch on a thread of its own, as the
+            /// blocking job of `start_gadgets` does.
+            fn start_on_thread(&self) -> std::thread::JoinHandle<()> {
+                let slot = Arc::clone(&self.slot);
+                std::thread::spawn(move || slot.start())
             }
 
             fn setting_changes(&self) -> Vec<(String, serde_json::Value)> {
@@ -3116,14 +3269,16 @@ pub(super) mod tests {
                     ..RecordingGadget::default()
                 },
                 true,
-            );
+            )
+            .already_running();
             let second = fixture(
                 RecordingGadget {
                     id: "second",
                     ..RecordingGadget::default()
                 },
                 true,
-            );
+            )
+            .already_running();
             let (first_gadget, second_gadget) =
                 (Arc::clone(&first.gadget), Arc::clone(&second.gadget));
             let slots = [first.slot, second.slot]
@@ -3182,7 +3337,7 @@ pub(super) mod tests {
 
         #[test]
         fn switching_a_running_gadget_off_stops_it_and_signals_the_shortcut_reactor() {
-            let mut f = fixture(RecordingGadget::default(), true);
+            let mut f = fixture(RecordingGadget::default(), true).already_running();
 
             f.slot.submit(SlotChange::Enabled, json!(false));
 
@@ -3334,7 +3489,7 @@ pub(super) mod tests {
         #[test]
         fn a_switch_off_that_lands_while_a_setting_is_delivered_stops_the_gadget() {
             let (gadget, control) = RecordingGadget::default().with_setting_gate();
-            let f = fixture(gadget, true);
+            let f = fixture(gadget, true).already_running();
 
             let drainer = f.submit_on_thread(setting("theme"), json!("dark"));
             control.wait_until_started();
@@ -3369,7 +3524,7 @@ pub(super) mod tests {
         #[test]
         fn the_shortcut_signal_follows_a_switch_applied_by_another_caller() {
             let (gadget, control) = RecordingGadget::default().with_setting_gate();
-            let mut f = fixture(gadget, true);
+            let mut f = fixture(gadget, true).already_running();
 
             let drainer = f.submit_on_thread(setting("theme"), json!("dark"));
             control.wait_until_started();
@@ -3381,6 +3536,178 @@ pub(super) mod tests {
             assert_eq!(before_the_switch_applied, 0);
             assert_eq!(f.disables(), 1);
             assert_eq!(f.take_shortcut_signals(), 1);
+        }
+
+        // ---------------------------------------------------
+        // Start and quit go through the slot
+        // ---------------------------------------------------
+
+        #[test]
+        fn the_start_enables_a_gadget_that_is_switched_on() {
+            let f = fixture(RecordingGadget::default(), true);
+
+            f.slot.start();
+
+            assert_eq!(f.enables(), 1);
+        }
+
+        #[test]
+        fn a_switch_off_during_the_startup_enable_waits_for_it() {
+            let (gadget, control) = RecordingGadget::default().with_enable_gate();
+            let f = fixture(gadget, true);
+
+            let starter = f.start_on_thread();
+            control.wait_until_started();
+            f.slot.submit(SlotChange::Enabled, json!(false));
+            control.release();
+            starter.join().expect("the starter finishes");
+
+            assert_eq!(
+                f.events(),
+                ["enable-start", "enable-end", "disable-start", "disable-end"]
+            );
+            assert_eq!(f.max_in_flight(), 1);
+        }
+
+        #[test]
+        fn a_switch_off_before_the_start_ran_is_not_undone_by_it() {
+            let f = fixture(RecordingGadget::default(), true);
+
+            f.slot.submit(SlotChange::Enabled, json!(false));
+            f.slot.start();
+
+            assert_eq!(f.enables(), 0);
+        }
+
+        #[test]
+        fn off_on_and_start_enable_the_gadget_once() {
+            let f = fixture(RecordingGadget::default(), true);
+
+            f.slot.submit(SlotChange::Enabled, json!(false));
+            f.slot.submit(SlotChange::Enabled, json!(true));
+            f.slot.start();
+
+            assert_eq!(f.enables(), 1);
+        }
+
+        #[test]
+        fn a_failed_start_is_recorded_and_signals_the_reactor() {
+            let mut f = fixture(
+                RecordingGadget {
+                    fail_enable: true,
+                    ..RecordingGadget::default()
+                },
+                true,
+            );
+
+            f.slot.start();
+
+            assert!(!f.slot.is_active());
+            assert_eq!(f.failures.snapshot().len(), 1);
+            assert_eq!(f.take_shortcut_signals(), 1);
+        }
+
+        #[test]
+        fn quit_waits_for_an_enable_in_flight_and_then_disables() {
+            let (gadget, control) = RecordingGadget::default().with_enable_gate();
+            let f = fixture(gadget, false);
+
+            let enabler = f.submit_on_thread(SlotChange::Enabled, json!(true));
+            control.wait_until_started();
+            let slot = Arc::clone(&f.slot);
+            let quitter = std::thread::spawn(move || disable_slots(std::slice::from_ref(&*slot)));
+            control.release();
+            enabler.join().expect("the enabler finishes");
+            quitter.join().expect("the quit finishes");
+
+            assert_eq!(
+                f.events(),
+                ["enable-start", "enable-end", "disable-start", "disable-end"]
+            );
+            assert_eq!(f.max_in_flight(), 1);
+        }
+
+        #[test]
+        fn nothing_starts_after_quit() {
+            let f = fixture(RecordingGadget::default(), false);
+
+            disable_slots(std::slice::from_ref(&*f.slot));
+            f.slot.submit(SlotChange::Enabled, json!(true));
+            f.slot.start();
+
+            assert_eq!(f.enables(), 0);
+        }
+
+        #[test]
+        fn quit_before_the_start_ran_calls_no_disable() {
+            let f = fixture(RecordingGadget::default(), true);
+
+            disable_slots(std::slice::from_ref(&*f.slot));
+            f.slot.start();
+
+            assert_eq!(f.disables(), 0);
+            assert_eq!(f.enables(), 0);
+        }
+
+        #[test]
+        fn quit_disables_a_running_gadget_once_and_skips_one_that_is_off() {
+            let running = fixture(RecordingGadget::default(), true);
+            running.slot.start();
+            let off = fixture(RecordingGadget::default(), false);
+
+            disable_slots(std::slice::from_ref(&*running.slot));
+            disable_slots(std::slice::from_ref(&*off.slot));
+
+            assert_eq!(running.disables(), 1);
+            assert_eq!(off.disables(), 0);
+        }
+
+        #[test]
+        fn quit_does_not_wait_for_a_gadget_with_nothing_to_disable() {
+            let (gadget, control) = RecordingGadget::default()
+                .without_disable()
+                .with_enable_gate();
+            let f = fixture(gadget, true);
+
+            let starter = f.start_on_thread();
+            control.wait_until_started();
+            disable_slots(std::slice::from_ref(&*f.slot));
+            control.release();
+            starter.join().expect("the starter finishes");
+            f.slot.submit(SlotChange::Enabled, json!(true));
+
+            assert_eq!(f.disables(), 0);
+            assert_eq!(f.enables(), 1, "nothing starts after the quit");
+        }
+
+        #[test]
+        fn a_gadget_panic_does_not_block_a_later_switch_or_the_quit() {
+            let f = fixture(
+                RecordingGadget {
+                    panic_on_setting: Some("boom"),
+                    ..RecordingGadget::default()
+                },
+                true,
+            );
+            f.slot.start();
+            f.slot.submit(setting("boom"), json!(1));
+
+            f.slot.submit(SlotChange::Enabled, json!(false));
+            disable_slots(std::slice::from_ref(&*f.slot));
+
+            assert_eq!(f.disables(), 1, "the switch still disables the gadget");
+        }
+
+        #[test]
+        fn a_crash_during_quit_changes_nothing() {
+            let f = fixture(RecordingGadget::default(), true);
+            f.slot.start();
+            disable_slots(std::slice::from_ref(&*f.slot));
+
+            f.crash("unreachable");
+
+            assert!(f.crashes.snapshot().is_empty());
+            assert_eq!(f.store.get("enabled.recorder"), Some(json!(true)));
         }
 
         // ---------------------------------------------------

@@ -143,6 +143,15 @@ pub trait Gadget: ErasedSearch {
 
     fn disable(&self) {}
 
+    /// Whether `disable()` does anything. The host waits for a gadget's
+    /// `enable()` still in flight at quit so that `disable()` runs after
+    /// it, and skips that wait for a gadget with nothing to disable.
+    /// Return `false` only when `disable()` is the default no-op above;
+    /// a gadget that overrides `disable()` keeps the default `true`.
+    fn has_disable(&self) -> bool {
+        true
+    }
+
     /// Receive the hook the host calls, with a one-line cause, when the
     /// gadget crashes and tears itself down (a WASM component whose call
     /// trapped). Only a gadget that can crash on its own keeps the hook;

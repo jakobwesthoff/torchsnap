@@ -340,6 +340,7 @@ fn main() -> anyhow::Result<()> {
     )?;
     host.initialize_and_start(context);
     let host = Arc::new(host);
+    host.start_gadgets();
     host.start_shortcut_reactor(Arc::clone(&services));
     spawn_settings_dispatch(&settings, Arc::clone(&notifier), Arc::clone(&host));
     eprintln!(

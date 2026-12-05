@@ -295,6 +295,11 @@ impl Gadget for AppLauncherGadget {
         "app-launcher"
     }
 
+    // `disable()` is the default no-op, so quit does not wait for `enable()`.
+    fn has_disable(&self) -> bool {
+        false
+    }
+
     fn enable(&self) -> anyhow::Result<()> {
         let icon_cache = self.caps.icon_cache();
 

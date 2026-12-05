@@ -873,6 +873,7 @@ mod tests {
         .expect("the gadget registers");
         host.initialize_and_start(context);
         let host = Arc::new(host);
+        host.start_gadgets();
         let launcher = CoreLauncher::new(
             Arc::clone(&host),
             services,
