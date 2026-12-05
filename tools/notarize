@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#
+# Submit a zip or DMG to Apple's notary service, wait for the verdict
+# and optionally staple the ticket. The app and the DMG of a release
+# share this script (ADR 0080).
+#
+# Credentials come from the environment, as they did for Tauri: an App
+# Store Connect API key (`APPLE_API_KEY`, `APPLE_API_ISSUER`,
+# `APPLE_API_KEY_PATH`) or an Apple ID (`APPLE_ID`, `APPLE_PASSWORD`,
+# `APPLE_TEAM_ID`). The key wins when both are set.
+#
+# Nothing is submitted, and the exit status is 0, when the signing
+# identity is ad hoc (`APPLE_SIGNING_IDENTITY` unset or `-`, which Apple
+# rejects) or when no credentials are set. A line says which.
+#
+# Only a submission whose JSON says "Accepted" has a ticket, so that
+# status decides, whatever the exit status of `notarytool` is. On any
+# other status the notary log of the submission is printed and the exit
+# status is 1.
+#
+# Usage:
+#   tools/notarize <file.zip|file.dmg> [--staple <path>]
+#
+# `--staple` runs `xcrun stapler staple` on <path> after an accepted
+# submission: the app for a zip (a zip cannot carry a ticket), the DMG
+# itself for a DMG.
+#
+
+set -euo pipefail
+
+fail() {
+    echo "notarize: $*" >&2
+    exit 1
+}
+
+file=""
+staple=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --staple)
+            [ $# -ge 2 ] || fail "--staple needs a path"
+            staple="$2"
+            shift 2
+            ;;
+        -*) fail "unknown option $1" ;;
+        *)
+            [ -z "$file" ] || fail "only one file can be submitted"
+            file="$1"
+            shift
+            ;;
+    esac
+done
+[ -n "$file" ] || fail "usage: tools/notarize <file.zip|file.dmg> [--staple <path>]"
+
+if [ "${APPLE_SIGNING_IDENTITY:--}" = "-" ]; then
+    echo "notarize: ad-hoc signed build, skipping notarization of $file."
+    exit 0
+fi
+
+if [ -n "${APPLE_API_KEY:-}" ]; then
+    : "${APPLE_API_KEY_PATH:?notarize: APPLE_API_KEY is set but APPLE_API_KEY_PATH is not}"
+    : "${APPLE_API_ISSUER:?notarize: APPLE_API_KEY is set but APPLE_API_ISSUER is not}"
+    credentials=(--key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER")
+elif [ -n "${APPLE_ID:-}" ]; then
+    : "${APPLE_PASSWORD:?notarize: APPLE_ID is set but APPLE_PASSWORD is not}"
+    : "${APPLE_TEAM_ID:?notarize: APPLE_ID is set but APPLE_TEAM_ID is not}"
+    credentials=(--apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID")
+else
+    echo "notarize: no notarization credentials set, skipping notarization of $file."
+    exit 0
+fi
+
+[ -f "$file" ] || fail "$file does not exist"
+command -v jq >/dev/null || fail "jq is needed to read the notary verdict"
+
+echo "notarize: submitting $file"
+# `notarytool` exits non-zero for some verdicts and zero for others, so
+# its status is ignored and the JSON decides below.
+result=$(xcrun notarytool submit "$file" "${credentials[@]}" --wait --output-format json) || true
+echo "$result"
+
+status=$(jq -r '.status // empty' <<<"$result" 2>/dev/null || true)
+if [ "$status" != "Accepted" ]; then
+    id=$(jq -r '.id // empty' <<<"$result" 2>/dev/null || true)
+    if [ -n "$id" ]; then
+        xcrun notarytool log "$id" "${credentials[@]}" || true
+    fi
+    fail "notarization of $file was not accepted (status: ${status:-none})"
+fi
+
+if [ -n "$staple" ]; then
+    xcrun stapler staple "$staple"
+fi
