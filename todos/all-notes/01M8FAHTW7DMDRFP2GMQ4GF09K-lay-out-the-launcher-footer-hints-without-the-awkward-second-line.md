@@ -2,7 +2,6 @@
 title: "Lay out the launcher footer hints without the awkward second line"
 kind: improvement
 component: ui
-status: needs-discussion
 origin: request
 tags: [ux, gpui-rewrite]
 ---
@@ -54,6 +53,10 @@ The review of the new macOS references (`design/mac-refs-18f8930f/review.md` in 
 ## Stopgap in place (2026-12-01)
 
 Jakob, asqr round 103: until the layout is decided, the bar grows by every line its hints need (`5ac85c39`: `max_h` and `overflow_hidden` removed from `hints_bar`; test `hints_on_a_third_line_stay_inside_the_bar`). Side effect, read in the code, not seen in a picture: in list mode the window reserves two footer lines (`LauncherFooter::MAX_HEIGHT` in `page_rows`), so a third line makes the card about 24 pt taller than that and it reaches into the 64 pt shadow pad below the card; in view mode the view's content gives up the room. The layout this todo decides replaces the stopgap; comparison pictures of the three candidates are being rendered.
+
+## Decided: one line, the rest behind "… N more" (2026-12-01)
+
+Jakob, asqr round 117, after comparison pictures of the three candidates (Linux logbook `design/round-103/pictures-hints-keycaps/hints-*`; prototype diffs `hints-1.diff` to `hints-3.diff` there, against `c79732e5`, before the stopgap): **candidate 1**, one line with the primary hint and as many others as fit, the rest behind one more hint "… N more". His question how the hidden hints are reached went to asqr round 120 (popover on "… N more", or the action palette of ADR 9). The prototype measures each hint with `scroll::columns::widest` and needs the bar's width (`HintBar::within(width)`, the launcher passing `CARD_WIDTH`); a real implementation should measure the element instead of that estimate. Build after the key caps take Inter (todo `01M8RTS7TA…`), so the widths are measured with the final font. Once built, the stopgap's growing bar is no longer needed for the footer.
 
 ## Relations
 
