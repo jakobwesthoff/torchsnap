@@ -99,12 +99,6 @@ impl UpdateModel {
         tray_text(&self.phase)
     }
 
-    /// Whether the tray should show the update that waits after "Later"
-    /// instead of starting a check.
-    pub fn has_postponed_update(&self) -> bool {
-        self.port.has_postponed_update()
-    }
-
     /// Whether the user agreed to automatic checks.
     pub fn automatic_checks(&self, cx: &App) -> bool {
         automatic_checks_enabled(self.settings.read(cx).get_raw(AUTOMATIC_CHECKS_KEY))
@@ -355,16 +349,6 @@ mod tests {
             model.check_if_due(Duration::from_secs(86_400), cx);
         });
         assert_eq!(rig.fake.calls(), ["check_if_due 86400"]);
-    }
-
-    #[gpui::test]
-    fn the_postponed_flag_is_the_ports(cx: &mut TestAppContext) {
-        let rig = rig(Phase::Idle, cx);
-        let postponed =
-            |cx: &mut TestAppContext| rig.model.read_with(cx, |m, _| m.has_postponed_update());
-        assert!(!postponed(cx));
-        rig.fake.set_postponed(true);
-        assert!(postponed(cx));
     }
 
     #[gpui::test]

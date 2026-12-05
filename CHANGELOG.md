@@ -570,6 +570,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   saved are lost at quit. Quit used to skip the save when nothing was
   queued, so settings from an earlier failed save were lost even when the
   disk had recovered.
+- "Check for Updates" while another check runs shows that check's result
+  in the update window, also when it is a failure, instead of an empty
+  window. Choosing "Check for Updates" or "Update to X..." while an update
+  waits brings that update up and keeps it, where it started a new check
+  that could replace it. A second Install press, or a check that ends
+  during a download, no longer starts a second install or puts the window
+  back on the Install button.
 
 ## [0.16.0] - 2026-11-06
 

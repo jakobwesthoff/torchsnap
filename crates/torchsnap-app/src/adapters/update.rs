@@ -146,10 +146,6 @@ impl UpdatePort for CoreUpdate {
         .boxed()
     }
 
-    fn has_postponed_update(&self) -> bool {
-        self.machine.has_postponed_update()
-    }
-
     fn check(&self, trigger: Trigger) {
         self.machine.run_check(trigger);
     }
@@ -421,14 +417,34 @@ mod tests {
     }
 
     #[test]
-    fn an_offer_that_waits_is_postponed_and_closing_the_window_keeps_it() {
+    fn closing_the_window_keeps_an_offer_that_waits() {
         let rig = rig();
-        assert!(!rig.update.has_postponed_update(), "nothing offered yet");
         rig.backend
             .push_check(Ok(CheckOutcome::Available(offer("0.17.0"))));
         rig.update.check(Trigger::Manual);
-        assert!(rig.update.has_postponed_update(), "the offer waits");
+        assert!(matches!(rig.update.phase(), Phase::Available(_)));
         rig.update.window_closed();
-        assert!(rig.update.has_postponed_update(), "Later keeps the offer");
+        assert!(
+            matches!(rig.update.phase(), Phase::Available(_)),
+            "Later keeps the offer"
+        );
+    }
+
+    /// The tray item "Update to X..." and the Settings button both start
+    /// a manual check; with an offer waiting the machine shows the offer.
+    #[test]
+    fn a_manual_check_while_an_offer_waits_shows_the_window_and_asks_the_feed_nothing() {
+        let rig = rig();
+        rig.backend
+            .push_check(Ok(CheckOutcome::Available(offer("0.17.0"))));
+        rig.update.check(Trigger::Manual);
+        let mut changes = rig.update.changes();
+        let waiting = rig.update.phase();
+
+        rig.update.check(Trigger::Manual);
+
+        assert_eq!(drain(&mut changes), [UpdateEvent::ShowWindow]);
+        assert_eq!(rig.update.phase(), waiting);
+        assert_eq!(rig.backend.calls(), ["check"]);
     }
 }

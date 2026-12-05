@@ -24,11 +24,9 @@ pub trait UpdatePort: Send + Sync + 'static {
     /// between the two is then on the stream instead of lost.
     fn changes(&self) -> BoxStream<'static, UpdateEvent>;
 
-    /// Whether the tray should show the update that waits after "Later"
-    /// instead of starting a check.
-    fn has_postponed_update(&self) -> bool;
-
-    /// Runs one check and applies its outcome to the phase.
+    /// Runs one check and applies its outcome to the phase. While an
+    /// update waits or installs, or a check runs, a manual request only
+    /// asks for the window.
     fn check(&self, trigger: Trigger);
 
     /// Downloads and installs the offered update. The caller quits the

@@ -128,7 +128,6 @@ pub fn offer(version: &str) -> Offer {
 #[derive(Default)]
 struct PortState {
     phase: Option<Phase>,
-    postponed: bool,
     calls: Vec<String>,
     install_outcome: Option<InstallOutcome>,
     subscribers: Vec<mpsc::UnboundedSender<UpdateEvent>>,
@@ -189,10 +188,6 @@ impl FakeUpdate {
         }
     }
 
-    pub fn set_postponed(&self, postponed: bool) {
-        self.lock().postponed = postponed;
-    }
-
     /// What the next `install` returns.
     pub fn set_install_outcome(&self, outcome: InstallOutcome) {
         self.lock().install_outcome = Some(outcome);
@@ -223,10 +218,6 @@ impl UpdatePort for FakeUpdate {
         let (sender, receiver) = mpsc::unbounded();
         self.lock().subscribers.push(sender);
         receiver.boxed()
-    }
-
-    fn has_postponed_update(&self) -> bool {
-        self.lock().postponed
     }
 
     fn check(&self, trigger: Trigger) {

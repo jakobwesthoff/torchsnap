@@ -18,6 +18,24 @@
 // tray item then names it until it is installed or skipped. Nothing of
 // that survives a restart: the next check finds it again.
 //
+// Requests overlap, because the tray, the Settings button, the update
+// window, the control API and the scheduler call in from different
+// threads. The machine answers each overlap itself, so every entry point
+// behaves alike:
+//
+// - A manual request during an automatic check takes the run over: the
+//   window shows "Checking" and its result.
+// - A manual request while an update waits or installs only brings the
+//   window up; it never starts a check that would replace the offer.
+// - The first install request claims the offer; a second one finds
+//   nothing to install.
+// - A check that ends while an update installs records the time of the
+//   check and changes nothing else.
+//
+// Every change of the phase happens in `UpdateMachine::step`: the
+// transition, the new phase and the announcement of it are one unit, so
+// the announcements reach the app in the order the machine took them.
+//
 // The machine asks an `UpdateBackend` for checks and installs and never
 // touches the network or the bundle itself. Every method that calls the
 // backend blocks, so callers run it off the main thread. What the app
@@ -30,7 +48,7 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use semver::Version;
@@ -161,7 +179,10 @@ struct Inner {
     update: Option<Offer>,
     /// Last failed check in this process, for the retry floor.
     last_failure: Option<i64>,
-    check_running: bool,
+    /// Who the running check reports to, if one runs. A manual request
+    /// during an automatic check turns it into a manual one, so its end
+    /// is shown in the window.
+    check: Option<Trigger>,
 }
 
 /// How a check against the feed ended.
@@ -180,13 +201,25 @@ enum CheckEnd {
     Failed(SharedError),
 }
 
-/// What the machine does after a transition, in this order: set the
-/// phase, remember the successful check, show the update window.
+/// What a transition asks of the machine. The machine stores the phase
+/// and announces it and the window request in one step. Writing the time
+/// of the last check to the settings follows afterwards, off the lock, as
+/// it touches the disk.
 #[derive(Debug, Default, PartialEq)]
 struct Effects {
     phase: Option<Phase>,
     record_last_check: bool,
     show_window: bool,
+}
+
+/// How [`Inner::begin_check`] answered a request for a check.
+#[derive(Debug, PartialEq)]
+enum Begin {
+    /// The caller runs the check against the backend.
+    Started(Effects),
+    /// No new check starts: the request joined the running one, or only
+    /// asks for the window.
+    Declined(Effects),
 }
 
 impl Inner {
@@ -195,35 +228,68 @@ impl Inner {
             phase: Phase::Idle,
             update: None,
             last_failure: None,
-            check_running: false,
+            check: None,
         }
     }
 
-    /// Start a check, or `None` when one runs or an update installs.
-    fn begin_check(&mut self, trigger: Trigger) -> Option<Effects> {
-        if is_busy(self.check_running, &self.phase) {
-            return None;
-        }
-        self.check_running = true;
-        Some(match trigger {
-            Trigger::Manual => Effects {
-                phase: Some(Phase::Checking),
-                show_window: true,
-                ..Effects::default()
-            },
-            Trigger::Automatic => Effects::default(),
-        })
-    }
-
-    fn finish_check(
-        &mut self,
-        trigger: Trigger,
-        end: CheckEnd,
-        skipped: Option<&str>,
-        now: i64,
-    ) -> Effects {
-        self.check_running = false;
+    /// Answer a request for a check. A manual request always ends up
+    /// with the window; an automatic one stays silent when it cannot run.
+    fn begin_check(&mut self, trigger: Trigger) -> Begin {
         let manual = trigger == Trigger::Manual;
+        let window_only = Effects {
+            show_window: manual,
+            ..Effects::default()
+        };
+        // A check now would replace the offer the user is looking at, or
+        // race the install of it.
+        if installing(&self.phase) || (manual && matches!(self.phase, Phase::Available(_))) {
+            return Begin::Declined(window_only);
+        }
+        match self.check {
+            Some(Trigger::Automatic) if manual => {
+                self.check = Some(Trigger::Manual);
+                Begin::Declined(Effects {
+                    phase: Some(Phase::Checking),
+                    show_window: true,
+                    ..Effects::default()
+                })
+            }
+            Some(_) => Begin::Declined(window_only),
+            None => {
+                self.check = Some(trigger);
+                Begin::Started(match trigger {
+                    Trigger::Manual => Effects {
+                        phase: Some(Phase::Checking),
+                        show_window: true,
+                        ..Effects::default()
+                    },
+                    Trigger::Automatic => Effects::default(),
+                })
+            }
+        }
+    }
+
+    /// Apply the outcome of the running check.
+    fn finish_check(&mut self, end: CheckEnd, skipped: Option<&str>, now: i64) -> Effects {
+        let trigger = self.check.take().expect("a check ends only after it began");
+        let manual = trigger == Trigger::Manual;
+        // An install owns the phase and the offer from its claim on. The
+        // check still tells when the feed was last reached or not.
+        if installing(&self.phase) {
+            return match end {
+                CheckEnd::Failed(_) => {
+                    self.last_failure = Some(now);
+                    Effects::default()
+                }
+                _ => {
+                    self.last_failure = None;
+                    Effects {
+                        record_last_check: true,
+                        ..Effects::default()
+                    }
+                }
+            };
+        }
         match end {
             CheckEnd::Found { offer, available } => {
                 self.last_failure = None;
@@ -275,25 +341,40 @@ impl Inner {
         }
     }
 
-    /// An update postponed with "Later" waits in the tray.
-    fn has_postponed_update(&self) -> bool {
-        matches!(self.phase, Phase::Available(_))
+    /// Take the update to install, if the phase allows installing or a
+    /// failed install step left the offer for a retry. The effects carry
+    /// the `Downloading` phase, which stops every later request from
+    /// taking the same offer once the caller applies them.
+    fn claim_install(&mut self) -> Option<(Offer, Effects)> {
+        if !(installable(&self.phase) || retryable(&self.phase)) {
+            return None;
+        }
+        let offer = self.update.clone()?;
+        let effects = Effects {
+            phase: Some(Phase::Downloading {
+                version: offer.version.to_string(),
+                downloaded: 0,
+                total: None,
+            }),
+            ..Effects::default()
+        };
+        Some((offer, effects))
     }
 
-    /// The update to install, if the phase allows installing, or a failed
-    /// install step left the offer for a retry.
-    fn install_target(&self) -> Option<Offer> {
-        if installable(&self.phase) || retryable(&self.phase) {
-            self.update.clone()
-        } else {
-            None
+    /// Store what a transition asked for.
+    fn apply(&mut self, effects: &Effects) {
+        if let Some(phase) = &effects.phase {
+            self.phase = phase.clone();
         }
     }
 
     /// Forget the offered update; returns its version for the skip list.
+    /// Only an offer that waits can be skipped: in any other phase the
+    /// request is a stale click.
     fn skip(&mut self) -> Option<String> {
+        let version = skip_target(&self.phase)?;
         self.update = None;
-        skip_target(&self.phase)
+        Some(version)
     }
 
     /// A failed install keeps the offer when "Try Again" can run the
@@ -305,10 +386,9 @@ impl Inner {
     }
 }
 
-/// A second check while one runs, or while an update installs, would
-/// only race the first.
-fn is_busy(check_running: bool, phase: &Phase) -> bool {
-    check_running || matches!(phase, Phase::Downloading { .. } | Phase::Installing { .. })
+/// Whether an install holds the phase.
+fn installing(phase: &Phase) -> bool {
+    matches!(phase, Phase::Downloading { .. } | Phase::Installing { .. })
 }
 
 /// Whether a found update is offered. Automatic checks keep quiet about
@@ -338,12 +418,11 @@ fn skip_target(phase: &Phase) -> Option<String> {
 
 /// Closing the window after "up to date" or an error returns to idle;
 /// an offered update keeps its phase, which is what "Later" means, and
-/// so does one that is installing.
+/// so does one that is installing. A running check keeps its phase too:
+/// its end sets the result, and an idle phase would hide that a check
+/// runs.
 fn settles_on_close(phase: &Phase) -> bool {
-    !matches!(
-        phase,
-        Phase::Available(_) | Phase::Downloading { .. } | Phase::Installing { .. }
-    )
+    !matches!(phase, Phase::Available(_) | Phase::Checking) && !installing(phase)
 }
 
 /// Only an explicit `true` turns automatic checks on; a missing or
@@ -411,7 +490,9 @@ pub struct UpdateConfig {
     pub pending_gadget_changes: Box<dyn Fn() -> usize + Send + Sync>,
     /// Unix seconds.
     pub now: Box<dyn Fn() -> i64 + Send + Sync>,
-    /// Called outside the machine's lock, so it may read the machine.
+    /// Called in the order the machine took its phases, while the machine
+    /// holds its announcement lock. It may read the machine (`phase`); it
+    /// must not call a method that changes it.
     pub events: Box<dyn Fn(UpdateEvent) + Send + Sync>,
 }
 
@@ -437,6 +518,10 @@ impl UpdateConfig {
 
 pub struct UpdateMachine {
     inner: Mutex<Inner>,
+    /// Held from the moment a transition starts until its events are out,
+    /// so two threads cannot store their phases in one order and announce
+    /// them in the other. Taken before `inner`, never the other way round.
+    announcing: Mutex<()>,
     config: UpdateConfig,
 }
 
@@ -444,6 +529,7 @@ impl UpdateMachine {
     pub fn new(config: UpdateConfig) -> Self {
         Self {
             inner: Mutex::new(Inner::new()),
+            announcing: Mutex::new(()),
             config,
         }
     }
@@ -459,44 +545,62 @@ impl UpdateMachine {
         self.lock().phase.clone()
     }
 
-    /// Whether the tray should show the postponed update instead of
-    /// starting a check.
-    pub fn has_postponed_update(&self) -> bool {
-        self.lock().has_postponed_update()
-    }
-
-    fn emit(&self, event: UpdateEvent) {
-        (self.config.events)(event);
+    /// Run one transition and announce what it did. The phase is stored
+    /// inside the lock the transition ran under; the events go out before
+    /// the next transition can start. The settings are written by the
+    /// callers afterwards, from the result, so a thread that only closes
+    /// the window never waits for the disk.
+    fn step<R>(&self, transition: impl FnOnce(&mut Inner) -> (R, Effects)) -> R {
+        // The lock guards no data, so a panic of an `events` callback
+        // that poisoned it leaves nothing to distrust.
+        let _announcing = self
+            .announcing
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let (result, effects) = {
+            let mut inner = self.lock();
+            let (result, effects) = transition(&mut inner);
+            inner.apply(&effects);
+            (result, effects)
+        };
+        if let Some(phase) = effects.phase {
+            (self.config.events)(UpdateEvent::PhaseChanged(phase));
+        }
+        if effects.show_window {
+            (self.config.events)(UpdateEvent::ShowWindow);
+        }
+        result
     }
 
     fn set_phase(&self, phase: Phase) {
-        self.lock().phase = phase.clone();
-        self.emit(UpdateEvent::PhaseChanged(phase));
-    }
-
-    /// Carry out the phase change and the window part of [`Effects`].
-    fn apply(&self, effects: Effects) {
-        if let Some(phase) = effects.phase {
-            self.set_phase(phase);
-        }
-        if effects.show_window {
-            self.emit(UpdateEvent::ShowWindow);
-        }
+        self.step(|_| {
+            (
+                (),
+                Effects {
+                    phase: Some(phase),
+                    ..Effects::default()
+                },
+            )
+        });
     }
 
     // ---- checking ----
 
-    /// Run one check against the backend and apply its outcome.
+    /// Run one check against the backend and apply its outcome. A request
+    /// that cannot start a check (one runs, an update waits or installs)
+    /// returns at once, after asking for the window when it is manual.
     pub fn run_check(&self, trigger: Trigger) {
-        let begun = self.lock().begin_check(trigger);
-        let Some(effects) = begun else {
-            if trigger == Trigger::Manual {
-                self.emit(UpdateEvent::ShowWindow);
-            }
+        let started = self.step(|inner| match inner.begin_check(trigger) {
+            Begin::Started(effects) => (true, effects),
+            Begin::Declined(effects) => (false, effects),
+        });
+        if !started {
             return;
-        };
-        self.apply(effects);
+        }
 
+        // The run must end however the backend call goes: a panic that
+        // left it open would keep the window on "Checking" for good.
+        let mut open_run = OpenRun::new(self);
         let end = match self.config.backend.check(&self.config.context) {
             Ok(CheckOutcome::Available(offer)) => CheckEnd::Found {
                 available: Box::new(available_from_offer(
@@ -518,16 +622,23 @@ impl UpdateMachine {
                 CheckEnd::Failed(SharedError::new(e))
             }
         };
-
         let skipped = self.skipped_version();
         let now = (self.config.now)();
-        let effects = self
-            .lock()
-            .finish_check(trigger, end, skipped.as_deref(), now);
-        if effects.record_last_check {
+        // From here the run ends below. A panic out of this step must not
+        // make the guard end it a second time while the stack unwinds.
+        open_run.close();
+        self.end_check(end, skipped.as_deref(), now);
+    }
+
+    /// End the running check with `end` and remember a successful one.
+    fn end_check(&self, end: CheckEnd, skipped: Option<&str>, now: i64) {
+        let record = self.step(|inner| {
+            let effects = inner.finish_check(end, skipped, now);
+            (effects.record_last_check, effects)
+        });
+        if record {
             self.store(LAST_CHECK_KEY, now.into());
         }
-        self.apply(effects);
     }
 
     // ---- window actions ----
@@ -536,15 +647,16 @@ impl UpdateMachine {
     /// for the same offer after a failed install step. The caller quits
     /// the app on [`InstallOutcome::Installed`].
     pub fn install(&self) -> InstallOutcome {
-        let Some(offer) = self.lock().install_target() else {
+        // The claim and the move to `Downloading` are one step, so of
+        // several requests at once only the first gets the offer.
+        let claimed = self.step(|inner| match inner.claim_install() {
+            Some((offer, effects)) => (Some(offer), effects),
+            None => (None, Effects::default()),
+        });
+        let Some(offer) = claimed else {
             return InstallOutcome::NothingToInstall;
         };
         let version = offer.version.to_string();
-        self.set_phase(Phase::Downloading {
-            version: version.clone(),
-            downloaded: 0,
-            total: None,
-        });
 
         let reported = AtomicU64::new(0);
         let installing_shown = AtomicBool::new(false);
@@ -588,10 +700,20 @@ impl UpdateMachine {
             Ok(()) => InstallOutcome::Installed,
             Err(e) => {
                 log::error!("installing the update failed: {}", e.detail());
-                self.lock().install_failed(e.step());
-                self.set_phase(Phase::Failed {
-                    step: e.step(),
+                let step = e.step();
+                let failed = Phase::Failed {
+                    step,
                     error: SharedError::new(e),
+                };
+                self.step(|inner| {
+                    inner.install_failed(step);
+                    (
+                        (),
+                        Effects {
+                            phase: Some(failed),
+                            ..Effects::default()
+                        },
+                    )
                 });
                 InstallOutcome::Failed
             }
@@ -599,21 +721,33 @@ impl UpdateMachine {
     }
 
     /// Never offer this version again in automatic checks. Returns the
-    /// machine to idle; closing the window is the caller's part.
+    /// machine to idle; closing the window is the caller's part. Does
+    /// nothing unless an offer waits.
     pub fn skip(&self) {
-        let version = self.lock().skip();
-        if let Some(version) = version {
+        let skipped = self.step(|inner| match inner.skip() {
+            Some(version) => (
+                Some(version),
+                Effects {
+                    phase: Some(Phase::Idle),
+                    ..Effects::default()
+                },
+            ),
+            None => (None, Effects::default()),
+        });
+        if let Some(version) = skipped {
             self.store(SKIPPED_VERSION_KEY, version.into());
         }
-        self.set_phase(Phase::Idle);
     }
 
     /// The update window was closed, by any of its controls.
     pub fn window_closed(&self) {
-        let settles = settles_on_close(&self.lock().phase);
-        if settles {
-            self.set_phase(Phase::Idle);
-        }
+        self.step(|inner| {
+            let effects = Effects {
+                phase: settles_on_close(&inner.phase).then_some(Phase::Idle),
+                ..Effects::default()
+            };
+            ((), effects)
+        });
     }
 
     // ---- scheduling ----
@@ -655,9 +789,46 @@ impl UpdateMachine {
     }
 }
 
+/// The check a thread started and has not finished. Dropping it open ends
+/// the run as failed, which is what a panic in the backend call looks
+/// like to the rest of the machine.
+struct OpenRun<'a> {
+    machine: &'a UpdateMachine,
+    open: bool,
+}
+
+impl<'a> OpenRun<'a> {
+    fn new(machine: &'a UpdateMachine) -> Self {
+        Self {
+            machine,
+            open: true,
+        }
+    }
+
+    /// The caller ends the run itself from here on.
+    fn close(&mut self) {
+        self.open = false;
+    }
+}
+
+impl Drop for OpenRun<'_> {
+    fn drop(&mut self) {
+        if !self.open {
+            return;
+        }
+        log::error!("the update check stopped unexpectedly");
+        let end = CheckEnd::Failed(SharedError::from(anyhow::anyhow!(
+            "the update check stopped unexpectedly"
+        )));
+        let now = (self.machine.config.now)();
+        self.machine.end_check(end, None, now);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::VecDeque;
+    use std::sync::mpsc;
 
     use serde_json::json;
 
@@ -744,13 +915,14 @@ mod tests {
     }
 
     #[test]
-    fn busy_while_checking_downloading_or_installing() {
-        assert!(is_busy(true, &Phase::Idle));
-        assert!(is_busy(false, &downloading()));
-        assert!(is_busy(false, &installing()));
-        assert!(!is_busy(false, &Phase::Idle));
-        assert!(!is_busy(false, &available("0.12.0", None)));
-        assert!(!is_busy(false, &failed(FailedStep::Check, "x")));
+    fn only_downloading_and_installing_hold_the_phase_for_an_install() {
+        let holds = super::installing;
+        assert!(holds(&downloading()));
+        assert!(holds(&installing()));
+        assert!(!holds(&Phase::Idle));
+        assert!(!holds(&Phase::Checking));
+        assert!(!holds(&available("0.12.0", None)));
+        assert!(!holds(&failed(FailedStep::Check, "x")));
     }
 
     #[test]
@@ -776,7 +948,7 @@ mod tests {
 
     #[test]
     fn closing_settles_finished_phases_only() {
-        assert!(settles_on_close(&Phase::Checking));
+        assert!(!settles_on_close(&Phase::Checking));
         assert!(settles_on_close(&Phase::UpToDate {
             installed: "0.12.0".into()
         }));
@@ -827,18 +999,15 @@ mod tests {
     #[test]
     fn manual_check_shows_the_window_while_checking() {
         let mut inner = Inner::new();
-        let effects = inner
-            .begin_check(Trigger::Manual)
-            .expect("idle state starts a check");
         assert_eq!(
-            effects,
-            Effects {
+            inner.begin_check(Trigger::Manual),
+            Begin::Started(Effects {
                 phase: Some(Phase::Checking),
                 record_last_check: false,
                 show_window: true
-            }
+            })
         );
-        assert!(inner.check_running);
+        assert_eq!(inner.check, Some(Trigger::Manual));
     }
 
     #[test]
@@ -846,26 +1015,99 @@ mod tests {
         let mut inner = Inner::new();
         assert_eq!(
             inner.begin_check(Trigger::Automatic),
-            Some(Effects::default())
+            Begin::Started(Effects::default())
         );
+        assert_eq!(inner.check, Some(Trigger::Automatic));
     }
 
-    #[test]
-    fn no_second_check_while_one_runs() {
-        let mut inner = Inner::new();
-        inner
-            .begin_check(Trigger::Automatic)
-            .expect("first check starts");
-        assert_eq!(inner.begin_check(Trigger::Manual), None);
+    fn window_only() -> Begin {
+        Begin::Declined(Effects {
+            show_window: true,
+            ..Effects::default()
+        })
     }
 
+    fn nothing() -> Begin {
+        Begin::Declined(Effects::default())
+    }
+
+    /// What a request does in each situation, whoever sends it: the
+    /// rows are the running check (none, automatic, manual) and the
+    /// phase, the columns the request.
     #[test]
-    fn no_check_while_an_update_installs() {
-        let mut inner = Inner::new();
-        inner.phase = downloading();
-        assert_eq!(inner.begin_check(Trigger::Manual), None);
-        inner.phase = installing();
-        assert_eq!(inner.begin_check(Trigger::Automatic), None);
+    fn a_request_for_a_check_by_situation() {
+        struct Case {
+            running: Option<Trigger>,
+            phase: Phase,
+            automatic: Begin,
+            manual: Begin,
+        }
+        let takes_over = Begin::Declined(Effects {
+            phase: Some(Phase::Checking),
+            show_window: true,
+            ..Effects::default()
+        });
+        let cases = [
+            Case {
+                running: Some(Trigger::Automatic),
+                phase: Phase::Idle,
+                automatic: nothing(),
+                manual: takes_over,
+            },
+            Case {
+                running: Some(Trigger::Manual),
+                phase: Phase::Checking,
+                automatic: nothing(),
+                manual: window_only(),
+            },
+            Case {
+                running: None,
+                phase: available("0.12.0", None),
+                automatic: Begin::Started(Effects::default()),
+                manual: window_only(),
+            },
+            Case {
+                running: Some(Trigger::Automatic),
+                phase: available("0.12.0", None),
+                automatic: nothing(),
+                manual: window_only(),
+            },
+            Case {
+                running: None,
+                phase: downloading(),
+                automatic: nothing(),
+                manual: window_only(),
+            },
+            Case {
+                running: Some(Trigger::Automatic),
+                phase: installing(),
+                automatic: nothing(),
+                manual: window_only(),
+            },
+        ];
+        for (index, case) in cases.into_iter().enumerate() {
+            for (trigger, expected) in [
+                (Trigger::Automatic, case.automatic),
+                (Trigger::Manual, case.manual),
+            ] {
+                let mut inner = Inner::new();
+                inner.check = case.running;
+                inner.phase = case.phase.clone();
+                let answered = inner.begin_check(trigger);
+                assert_eq!(answered, expected, "case {index}, {trigger:?}");
+                if let Begin::Declined(Effects {
+                    phase: Some(phase), ..
+                }) = &answered
+                {
+                    assert_eq!(*phase, Phase::Checking);
+                    assert_eq!(
+                        inner.check,
+                        Some(Trigger::Manual),
+                        "case {index}: a run that shows Checking reports to the window"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
@@ -873,20 +1115,20 @@ mod tests {
         let mut inner = Inner::new();
         inner.begin_check(Trigger::Automatic);
         inner.last_failure = Some(NOW - 10);
-        let effects = inner.finish_check(Trigger::Automatic, found("0.12.0"), None, NOW);
+        let effects = inner.finish_check(found("0.12.0"), None, NOW);
         assert_eq!(effects.phase, Some(available("0.12.0", None)));
         assert!(effects.record_last_check);
         assert!(effects.show_window);
         assert_eq!(inner.update.map(|o| o.version), Some(v("0.12.0")));
         assert_eq!(inner.last_failure, None);
-        assert!(!inner.check_running);
+        assert_eq!(inner.check, None);
     }
 
     #[test]
     fn automatic_check_keeps_a_skipped_update_to_itself() {
         let mut inner = Inner::new();
         inner.begin_check(Trigger::Automatic);
-        let effects = inner.finish_check(Trigger::Automatic, found("0.12.0"), Some("0.12.0"), NOW);
+        let effects = inner.finish_check(found("0.12.0"), Some("0.12.0"), NOW);
         assert_eq!(
             effects,
             Effects {
@@ -902,7 +1144,7 @@ mod tests {
     fn manual_check_offers_a_skipped_update() {
         let mut inner = Inner::new();
         inner.begin_check(Trigger::Manual);
-        let effects = inner.finish_check(Trigger::Manual, found("0.12.0"), Some("0.12.0"), NOW);
+        let effects = inner.finish_check(found("0.12.0"), Some("0.12.0"), NOW);
         assert_eq!(effects.phase, Some(available("0.12.0", None)));
         assert!(inner.update.is_some());
     }
@@ -912,7 +1154,6 @@ mod tests {
         let mut inner = Inner::new();
         inner.begin_check(Trigger::Manual);
         let effects = inner.finish_check(
-            Trigger::Manual,
             CheckEnd::NothingNew {
                 installed: "0.12.0".into(),
             },
@@ -936,7 +1177,6 @@ mod tests {
         let mut inner = Inner::new();
         inner.begin_check(Trigger::Automatic);
         let effects = inner.finish_check(
-            Trigger::Automatic,
             CheckEnd::NothingNew {
                 installed: "0.12.0".into(),
             },
@@ -952,7 +1192,6 @@ mod tests {
         let mut inner = Inner::new();
         inner.begin_check(Trigger::Manual);
         let effects = inner.finish_check(
-            Trigger::Manual,
             CheckEnd::Unsupported {
                 version: "0.13.0".into(),
                 needs_macos: "15.0".into(),
@@ -979,7 +1218,6 @@ mod tests {
         let mut inner = Inner::new();
         inner.begin_check(Trigger::Automatic);
         let effects = inner.finish_check(
-            Trigger::Automatic,
             CheckEnd::Unsupported {
                 version: "0.13.0".into(),
                 needs_macos: "15.0".into(),
@@ -997,8 +1235,7 @@ mod tests {
         let mut inner = Inner::new();
         inner.begin_check(Trigger::Manual);
         let error = SharedError::from(anyhow::anyhow!("offline: dns"));
-        let effects =
-            inner.finish_check(Trigger::Manual, CheckEnd::Failed(error.clone()), None, NOW);
+        let effects = inner.finish_check(CheckEnd::Failed(error.clone()), None, NOW);
         assert_eq!(
             effects,
             Effects {
@@ -1011,7 +1248,7 @@ mod tests {
             }
         );
         assert_eq!(inner.last_failure, Some(NOW));
-        assert!(!inner.check_running);
+        assert_eq!(inner.check, None);
     }
 
     #[test]
@@ -1019,7 +1256,6 @@ mod tests {
         let mut inner = Inner::new();
         inner.begin_check(Trigger::Automatic);
         let effects = inner.finish_check(
-            Trigger::Automatic,
             CheckEnd::Failed(SharedError::from(anyhow::anyhow!("offline: dns"))),
             None,
             NOW,
@@ -1029,22 +1265,37 @@ mod tests {
     }
 
     #[test]
-    fn an_offered_update_is_postponed_until_installed_or_skipped() {
+    fn a_claim_needs_an_installable_phase() {
         let mut inner = Inner::new();
-        assert!(!inner.has_postponed_update());
+        inner.update = Some(offer("0.12.0", Value::Null, None));
+        assert!(inner.claim_install().is_none());
         inner.phase = available("0.12.0", None);
-        assert!(inner.has_postponed_update());
+        assert!(inner.claim_install().is_some());
+        inner.phase = available("0.12.0", Some(LocationProblem::DiskImage));
+        assert!(inner.claim_install().is_none());
     }
 
     #[test]
-    fn install_target_needs_an_installable_phase() {
+    fn a_claim_moves_to_downloading_so_the_next_one_finds_nothing() {
         let mut inner = Inner::new();
         inner.update = Some(offer("0.12.0", Value::Null, None));
-        assert!(inner.install_target().is_none());
         inner.phase = available("0.12.0", None);
-        assert!(inner.install_target().is_some());
-        inner.phase = available("0.12.0", Some(LocationProblem::DiskImage));
-        assert!(inner.install_target().is_none());
+
+        let (claimed, effects) = inner.claim_install().expect("the offer waits");
+        assert_eq!(claimed.version, v("0.12.0"));
+        assert_eq!(effects.phase, Some(downloading()));
+        inner.apply(&effects);
+
+        assert!(inner.claim_install().is_none());
+    }
+
+    #[test]
+    fn a_stale_skip_outside_an_offer_changes_nothing() {
+        let mut inner = Inner::new();
+        inner.update = Some(offer("0.12.0", Value::Null, None));
+        inner.phase = downloading();
+        assert_eq!(inner.skip(), None);
+        assert!(inner.update.is_some(), "the install keeps its offer");
     }
 
     #[test]
@@ -1061,7 +1312,7 @@ mod tests {
         let mut inner = Inner::new();
         inner.update = Some(offer("0.12.0", Value::Null, None));
         inner.phase = failed(FailedStep::Download, "x");
-        assert!(inner.install_target().is_some());
+        assert!(inner.claim_install().is_some());
     }
 
     #[test]
@@ -1071,7 +1322,7 @@ mod tests {
         inner.install_failed(FailedStep::Relaunch);
         inner.phase = failed(FailedStep::Relaunch, "x");
         assert!(inner.update.is_none());
-        assert!(inner.install_target().is_none());
+        assert!(inner.claim_install().is_none());
     }
 
     #[test]
@@ -1079,7 +1330,7 @@ mod tests {
         let mut inner = Inner::new();
         inner.update = Some(offer("0.12.0", Value::Null, None));
         inner.phase = failed(FailedStep::Check, "x");
-        assert!(inner.install_target().is_none());
+        assert!(inner.claim_install().is_none());
     }
 
     // ---- what the window shows ----
@@ -1137,11 +1388,72 @@ mod tests {
         check_contexts: Mutex<Vec<CheckContext>>,
         installed_versions: Mutex<Vec<Version>>,
         relaunch_calls: Mutex<u32>,
+        /// Held by the next checks in turn: the check reports that it
+        /// entered the backend and waits until the test releases it.
+        check_gates: Mutex<VecDeque<Gate>>,
+        /// The same for installs, after they reported their progress.
+        install_gates: Mutex<VecDeque<Gate>>,
+        /// The next check panics instead of answering.
+        panic_in_check: Mutex<bool>,
+    }
+
+    /// The backend's side of a gate.
+    struct Gate {
+        entered: mpsc::Sender<()>,
+        release: mpsc::Receiver<()>,
+    }
+
+    /// The test's side of a gate: a thread can be held inside the backend
+    /// while the test drives the machine from another one, without sleeps.
+    struct GateHandle {
+        entered: mpsc::Receiver<()>,
+        release: mpsc::Sender<()>,
+    }
+
+    impl GateHandle {
+        fn wait_entered(&self) {
+            self.entered.recv().expect("the backend call was reached");
+        }
+
+        fn release(&self) {
+            self.release
+                .send(())
+                .expect("the backend call still waits for its release");
+        }
+    }
+
+    fn gate() -> (Gate, GateHandle) {
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        (
+            Gate {
+                entered: entered_tx,
+                release: release_rx,
+            },
+            GateHandle {
+                entered: entered_rx,
+                release: release_tx,
+            },
+        )
+    }
+
+    impl Gate {
+        fn pass(self) {
+            self.entered.send(()).expect("the test waits for the entry");
+            self.release.recv().expect("the test releases the gate");
+        }
     }
 
     impl UpdateBackend for FakeBackend {
         fn check(&self, context: &CheckContext) -> Result<CheckOutcome, CheckError> {
             self.check_contexts.lock().unwrap().push(context.clone());
+            if std::mem::take(&mut *self.panic_in_check.lock().unwrap()) {
+                panic!("scripted panic of the check");
+            }
+            let gate = self.check_gates.lock().unwrap().pop_front();
+            if let Some(gate) = gate {
+                gate.pass();
+            }
             self.checks
                 .lock()
                 .unwrap()
@@ -1156,6 +1468,10 @@ mod tests {
                 .push(offer.version.clone());
             for step in self.progress.lock().unwrap().drain(..) {
                 progress(step);
+            }
+            let gate = self.install_gates.lock().unwrap().pop_front();
+            if let Some(gate) = gate {
+                gate.pass();
             }
             self.installs
                 .lock()
@@ -1222,6 +1538,26 @@ mod tests {
 
         fn script_install(&self, result: Result<(), InstallError>) {
             self.backend.installs.lock().unwrap().push_back(result);
+        }
+
+        fn gate_next_check(&self) -> GateHandle {
+            let (backend_side, test_side) = gate();
+            self.backend
+                .check_gates
+                .lock()
+                .unwrap()
+                .push_back(backend_side);
+            test_side
+        }
+
+        fn gate_next_install(&self) -> GateHandle {
+            let (backend_side, test_side) = gate();
+            self.backend
+                .install_gates
+                .lock()
+                .unwrap()
+                .push_back(backend_side);
+            test_side
         }
 
         fn events(&self) -> Vec<UpdateEvent> {
@@ -1304,7 +1640,6 @@ mod tests {
         assert_eq!(available.pending_gadget_changes, 2);
         assert_eq!(available.releases.len(), 1);
         assert!(rig.events().contains(&UpdateEvent::ShowWindow));
-        assert!(rig.machine.has_postponed_update());
         assert_eq!(rig.settings.get(LAST_CHECK_KEY), Some(json!(NOW)));
     }
 
@@ -1374,7 +1709,7 @@ mod tests {
     #[test]
     fn a_manual_check_during_a_running_one_only_shows_the_window() {
         let rig = rig();
-        rig.machine.lock().check_running = true;
+        rig.machine.lock().check = Some(Trigger::Manual);
         rig.machine.run_check(Trigger::Manual);
         assert_eq!(rig.events(), [UpdateEvent::ShowWindow]);
         assert_eq!(rig.checks_made(), 0);
@@ -1383,9 +1718,359 @@ mod tests {
     #[test]
     fn an_automatic_check_during_a_running_one_does_nothing() {
         let rig = rig();
-        rig.machine.lock().check_running = true;
+        rig.machine.lock().check = Some(Trigger::Automatic);
         rig.machine.run_check(Trigger::Automatic);
         assert!(rig.events().is_empty());
+    }
+
+    // ---- requests that overlap another one ----
+
+    fn up_to_date() -> Phase {
+        Phase::UpToDate {
+            installed: "0.11.1".into(),
+        }
+    }
+
+    /// A check the scheduler started and a backend that holds it, then
+    /// the machine's state after `during` ran on the main thread and the
+    /// held check was released.
+    fn with_held_automatic_check(
+        rig: &Rig,
+        during: impl FnOnce(&Rig) -> (Phase, Vec<UpdateEvent>),
+    ) -> (Phase, Vec<UpdateEvent>) {
+        let gate = rig.gate_next_check();
+        std::thread::scope(|scope| {
+            scope.spawn(|| rig.machine.run_check(Trigger::Automatic));
+            gate.wait_entered();
+            let seen = during(rig);
+            gate.release();
+            seen
+        })
+    }
+
+    #[test]
+    fn a_manual_check_joining_an_automatic_one_shows_its_result() {
+        let rig = rig();
+        rig.script_check(Ok(CheckOutcome::UpToDate));
+
+        let (while_running, events) = with_held_automatic_check(&rig, |rig| {
+            rig.machine.run_check(Trigger::Manual);
+            (rig.machine.phase(), rig.events())
+        });
+
+        assert_eq!(while_running, Phase::Checking);
+        assert_eq!(
+            events,
+            [
+                UpdateEvent::PhaseChanged(Phase::Checking),
+                UpdateEvent::ShowWindow
+            ]
+        );
+        assert_eq!(rig.machine.phase(), up_to_date());
+        assert_eq!(rig.checks_made(), 1, "the manual request joined the run");
+    }
+
+    #[test]
+    fn a_manual_check_joining_an_automatic_one_shows_its_failure() {
+        let rig = rig();
+        rig.script_check(Err(unreachable_feed()));
+
+        with_held_automatic_check(&rig, |rig| {
+            rig.machine.run_check(Trigger::Manual);
+            (rig.machine.phase(), rig.events())
+        });
+
+        assert!(
+            matches!(
+                rig.machine.phase(),
+                Phase::Failed {
+                    step: FailedStep::Check,
+                    ..
+                }
+            ),
+            "{:?}",
+            rig.machine.phase()
+        );
+    }
+
+    #[test]
+    fn a_manual_check_joining_a_manual_one_only_shows_the_window() {
+        let rig = rig();
+        rig.script_check(Ok(CheckOutcome::UpToDate));
+        let gate = rig.gate_next_check();
+
+        let events = std::thread::scope(|scope| {
+            scope.spawn(|| rig.machine.run_check(Trigger::Manual));
+            gate.wait_entered();
+            let before = rig.events().len();
+            rig.machine.run_check(Trigger::Manual);
+            let events = rig.events().split_off(before);
+            gate.release();
+            events
+        });
+
+        assert_eq!(events, [UpdateEvent::ShowWindow]);
+        assert_eq!(rig.checks_made(), 1);
+    }
+
+    #[test]
+    fn closing_the_window_during_a_check_keeps_checking() {
+        let rig = rig();
+        rig.script_check(Ok(CheckOutcome::UpToDate));
+        let gate = rig.gate_next_check();
+
+        let after_close = std::thread::scope(|scope| {
+            scope.spawn(|| rig.machine.run_check(Trigger::Manual));
+            gate.wait_entered();
+            rig.machine.window_closed();
+            let after_close = rig.machine.phase();
+            gate.release();
+            after_close
+        });
+
+        assert_eq!(after_close, Phase::Checking);
+        assert_eq!(rig.machine.phase(), up_to_date());
+    }
+
+    #[test]
+    fn a_manual_check_while_an_update_waits_only_shows_the_window() {
+        let rig = rig();
+        rig.offered("0.12.0");
+        rig.machine.run_check(Trigger::Automatic);
+        let waiting = rig.machine.phase();
+        rig.events.lock().unwrap().clear();
+        rig.script_check(Ok(CheckOutcome::UpToDate));
+
+        rig.machine.run_check(Trigger::Manual);
+
+        assert_eq!(rig.events(), [UpdateEvent::ShowWindow]);
+        assert_eq!(rig.machine.phase(), waiting);
+        assert_eq!(rig.checks_made(), 1, "no second check ran");
+        rig.script_install(Ok(()));
+        assert_eq!(
+            rig.machine.install(),
+            InstallOutcome::Installed,
+            "the offer survived the request"
+        );
+    }
+
+    #[test]
+    fn an_automatic_check_while_an_update_waits_keeps_the_offer_when_nothing_is_new() {
+        let rig = rig();
+        rig.offered("0.12.0");
+        rig.machine.run_check(Trigger::Automatic);
+        let waiting = rig.machine.phase();
+        rig.events.lock().unwrap().clear();
+        rig.script_check(Ok(CheckOutcome::UpToDate));
+
+        rig.machine.run_check(Trigger::Automatic);
+
+        assert_eq!(rig.machine.phase(), waiting);
+        assert!(rig.events().is_empty(), "{:?}", rig.events());
+    }
+
+    /// The daily check shows the window again for an update the user
+    /// postponed with "Later", as the Tauri build did.
+    #[test]
+    fn an_automatic_check_finding_the_waiting_version_shows_the_window_again() {
+        let rig = rig();
+        rig.offered("0.12.0");
+        rig.machine.run_check(Trigger::Automatic);
+        rig.machine.window_closed();
+        rig.events.lock().unwrap().clear();
+        rig.offered("0.12.0");
+
+        rig.machine.run_check(Trigger::Automatic);
+
+        assert!(rig.events().contains(&UpdateEvent::ShowWindow));
+        assert!(matches!(rig.machine.phase(), Phase::Available(_)));
+    }
+
+    /// An update is installing while a check that started before it
+    /// finishes. Only the time of the check's last write is recorded.
+    fn check_ends_during_an_install(end: Result<CheckOutcome, CheckError>) -> Rig {
+        let rig = rig();
+        rig.offered("0.12.0");
+        rig.machine.run_check(Trigger::Automatic);
+        let check_gate = rig.gate_next_check();
+        rig.script_check(end);
+        let install_gate = rig.gate_next_install();
+        rig.script_install(Ok(()));
+        rig.events.lock().unwrap().clear();
+
+        let (during, outcome) = std::thread::scope(|scope| {
+            let check = scope.spawn(|| rig.machine.run_check(Trigger::Automatic));
+            check_gate.wait_entered();
+            let install = scope.spawn(|| rig.machine.install());
+            install_gate.wait_entered();
+            *rig.clock.lock().unwrap() += 100;
+            check_gate.release();
+            check.join().expect("the check did not panic");
+            let during = (rig.machine.phase(), rig.events());
+            install_gate.release();
+            (during, install.join().expect("the install did not panic"))
+        });
+
+        assert_eq!(outcome, InstallOutcome::Installed);
+        let (phase, events) = during;
+        assert_eq!(
+            phase,
+            Phase::Downloading {
+                version: "0.12.0".into(),
+                downloaded: 0,
+                total: None
+            },
+            "the check must not touch the phase of the install"
+        );
+        assert_eq!(
+            events,
+            [UpdateEvent::PhaseChanged(phase)],
+            "only the install's own phase, and no window"
+        );
+        assert_eq!(
+            *rig.backend.installed_versions.lock().unwrap(),
+            [v("0.12.0")],
+            "the install keeps the offer it started with"
+        );
+        rig
+    }
+
+    #[test]
+    fn a_found_update_during_an_install_changes_nothing_visible() {
+        let rig = check_ends_during_an_install(Ok(CheckOutcome::Available(offer(
+            "0.13.0",
+            Value::Null,
+            None,
+        ))));
+        assert_eq!(rig.settings.get(LAST_CHECK_KEY), Some(json!(NOW + 100)));
+    }
+
+    #[test]
+    fn a_check_without_news_during_an_install_changes_nothing_visible() {
+        let rig = check_ends_during_an_install(Ok(CheckOutcome::UpToDate));
+        assert_eq!(rig.settings.get(LAST_CHECK_KEY), Some(json!(NOW + 100)));
+    }
+
+    #[test]
+    fn a_failed_check_during_an_install_changes_nothing_visible() {
+        let rig = check_ends_during_an_install(Err(unreachable_feed()));
+        assert_eq!(rig.settings.get(LAST_CHECK_KEY), Some(json!(NOW)));
+    }
+
+    #[test]
+    fn skipping_during_a_download_is_ignored() {
+        let rig = rig();
+        rig.offered("0.12.0");
+        rig.machine.run_check(Trigger::Automatic);
+        let gate = rig.gate_next_install();
+        rig.script_install(Ok(()));
+
+        let during = std::thread::scope(|scope| {
+            let install = scope.spawn(|| rig.machine.install());
+            gate.wait_entered();
+            rig.machine.skip();
+            let during = rig.machine.phase();
+            gate.release();
+            install.join().expect("the install did not panic");
+            during
+        });
+
+        assert!(matches!(during, Phase::Downloading { .. }), "{during:?}");
+        assert_eq!(rig.settings.get(SKIPPED_VERSION_KEY), None);
+    }
+
+    #[test]
+    fn a_panicking_check_ends_its_run() {
+        let rig = rig();
+        *rig.backend.panic_in_check.lock().unwrap() = true;
+
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            rig.machine.run_check(Trigger::Manual);
+        }));
+
+        assert!(panicked.is_err(), "the panic reaches the caller");
+        assert_ne!(rig.machine.phase(), Phase::Checking);
+        rig.script_check(Ok(CheckOutcome::UpToDate));
+        rig.machine.run_check(Trigger::Manual);
+        assert_eq!(rig.machine.phase(), up_to_date());
+    }
+
+    /// Both threads press Install at the same time; the backend installs
+    /// once and the other press finds nothing to install.
+    #[test]
+    fn two_installs_at_once_run_the_backend_once() {
+        for round in 0..100 {
+            let rig = rig();
+            rig.offered("0.12.0");
+            rig.machine.run_check(Trigger::Automatic);
+            rig.script_install(Ok(()));
+            let start = std::sync::Barrier::new(2);
+
+            let outcomes = std::thread::scope(|scope| {
+                let press = || {
+                    start.wait();
+                    rig.machine.install()
+                };
+                let first = scope.spawn(press);
+                let second = scope.spawn(press);
+                [
+                    first.join().expect("no panic"),
+                    second.join().expect("no panic"),
+                ]
+            });
+
+            assert_eq!(
+                rig.backend.installed_versions.lock().unwrap().len(),
+                1,
+                "round {round}: {outcomes:?}"
+            );
+            assert_eq!(
+                outcomes
+                    .iter()
+                    .filter(|o| **o == InstallOutcome::Installed)
+                    .count(),
+                1,
+                "round {round}: {outcomes:?}"
+            );
+        }
+    }
+
+    /// A manual request arrives while the check ends. Either it joined
+    /// the run or it started the next one; the window must never be left
+    /// on "Checking" and its last announcement must be the machine's phase.
+    #[test]
+    fn a_manual_request_racing_the_end_of_a_check_never_strands_checking() {
+        for round in 0..300 {
+            let rig = rig();
+            rig.script_check(Ok(CheckOutcome::UpToDate));
+            rig.script_check(Ok(CheckOutcome::UpToDate));
+            let gate = rig.gate_next_check();
+            let start = std::sync::Barrier::new(2);
+
+            std::thread::scope(|scope| {
+                scope.spawn(|| rig.machine.run_check(Trigger::Automatic));
+                gate.wait_entered();
+                scope.spawn(|| {
+                    start.wait();
+                    rig.machine.run_check(Trigger::Manual);
+                });
+                start.wait();
+                gate.release();
+            });
+
+            let phase = rig.machine.phase();
+            assert_ne!(phase, Phase::Checking, "round {round}");
+            assert!(
+                (1..=2).contains(&rig.checks_made()),
+                "round {round}: {} checks",
+                rig.checks_made()
+            );
+            assert_eq!(
+                rig.phases().last(),
+                Some(&phase),
+                "round {round}: the last announcement is the machine's phase"
+            );
+        }
     }
 
     #[test]
@@ -1523,9 +2208,22 @@ mod tests {
         let rig = rig();
         rig.offered("0.12.0");
         rig.machine.run_check(Trigger::Manual);
+        // A failed download keeps the offer for "Try Again"; a check that
+        // fails afterwards must not leave that offer installable.
+        rig.script_install(Err(InstallError::Download {
+            host: None,
+            source: DownloadError::Transport("dns error".into()),
+        }));
+        assert_eq!(rig.machine.install(), InstallOutcome::Failed);
         rig.script_check(Err(unreachable_feed()));
         rig.machine.run_check(Trigger::Manual);
-        assert!(matches!(rig.machine.phase(), Phase::Failed { .. }));
+        assert!(matches!(
+            rig.machine.phase(),
+            Phase::Failed {
+                step: FailedStep::Check,
+                ..
+            }
+        ));
         assert_eq!(rig.machine.install(), InstallOutcome::NothingToInstall);
     }
 
