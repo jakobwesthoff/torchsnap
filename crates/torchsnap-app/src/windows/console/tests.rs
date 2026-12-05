@@ -410,12 +410,22 @@ fn the_filter_draws_its_focus_ring_round_a_frame_with_room_for_the_text(cx: &mut
         })
         .expect("alive");
     visual.simulate_keystrokes("cmd-f");
-    let (ring, _) = ring_quad(visual).expect("a ring round the focused filter");
-    assert_eq!(
-        f32::from(ring.size.height),
-        FILTER_FRAME_HEIGHT + 2. * REACH,
-        "{ring:?}"
-    );
+    let frame = visual
+        .debug_bounds("console-filter-frame")
+        .expect("laid out");
+    let (ring, radius) = ring_quad(visual).expect("a ring round the focused filter");
+    let reach = gpui::px(REACH);
+    assert_eq!(ring.origin, frame.origin - gpui::point(reach, reach));
+    assert_eq!(ring.size, frame.size + gpui::size(reach * 2., reach * 2.));
+    assert_eq!(radius, FILTER_FRAME_RADIUS + REACH);
+}
+
+#[test]
+fn the_toolbar_keeps_its_controls_further_apart_than_a_ring_reaches() {
+    // Rings are drawn in the controls' own order, so a neighbour that
+    // comes later and has a fill covers a ring that reaches it. The pills
+    // have fills.
+    const { assert!(TOOLBAR_GAP > torchsnap_ui::focus_ring::REACH) };
 }
 
 fn selected(handle: WindowHandle<ConsoleWindow>, visual: &mut VisualTestContext) -> Option<u64> {

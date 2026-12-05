@@ -765,6 +765,43 @@ mod tests {
 
     /// A sidebar of `LONG_LIST` items in a window too short to show them
     /// all, with item `selected` marked as the selection.
+    #[gpui::test]
+    fn the_ring_stands_off_the_focused_item_with_grown_corners_and_follows_the_arrows(
+        cx: &mut TestAppContext,
+    ) {
+        use crate::controls::testing::{focus_first_tab_stop, press, ring_quad};
+        use crate::focus_ring::REACH;
+
+        let log = Rc::new(RefCell::new(Vec::new()));
+        let (_, cx) = probe(cx, two_groups(&log));
+        let reach = px(REACH);
+        focus_first_tab_stop(cx);
+        for (selector, key) in [("sidebar-item-a", Some("down")), ("sidebar-item-b", None)] {
+            if let Some(key) = key {
+                // Down moves the focus to b, which the next pass checks.
+                let item = cx.debug_bounds(selector).expect(selector);
+                let (ring, radius) = ring_quad(cx).expect("a ring round the focused item");
+                assert_eq!(
+                    ring.origin,
+                    item.origin - gpui::point(reach, reach),
+                    "{selector}"
+                );
+                assert_eq!(ring.size, item.size + gpui::size(reach * 2., reach * 2.));
+                assert_eq!(radius, 8. + REACH, "{selector}");
+                press(cx, key);
+                cx.run_until_parked();
+            } else {
+                let item = cx.debug_bounds(selector).expect(selector);
+                let (ring, _) = ring_quad(cx).expect("the ring moved with the focus");
+                assert_eq!(
+                    ring.origin,
+                    item.origin - gpui::point(reach, reach),
+                    "{selector}"
+                );
+            }
+        }
+    }
+
     fn long_list(selected: Option<usize>, lights: bool) -> impl Fn() -> gpui::AnyElement + 'static {
         move || {
             div()

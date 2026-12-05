@@ -293,10 +293,18 @@ mod tests {
                 colors.surface,
                 3.0,
             ),
+            // The fills a ring is drawn on besides the surface: the sidebar
+            // paints `surface_inset` and the modal card `surface_group`.
             on(
-                "focus_ring on surface_sidebar",
+                "focus_ring on surface_inset",
                 colors.focus_ring,
-                colors.surface_sidebar,
+                colors.surface_inset,
+                3.0,
+            ),
+            on(
+                "focus_ring on surface_group",
+                colors.focus_ring,
+                colors.surface_group,
                 3.0,
             ),
         ]);

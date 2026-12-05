@@ -316,6 +316,36 @@ mod tests {
     }
 
     #[gpui::test]
+    fn the_rings_of_the_buttons_stand_off_them_with_grown_corners(cx: &mut TestAppContext) {
+        use crate::controls::testing::{focus_first_tab_stop, ring_quad};
+        use crate::focus_ring::REACH;
+
+        let (action, dismissed) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+        let (_, cx) = probe(cx, counting(&action, &dismissed));
+        let reach = px(REACH);
+        focus_first_tab_stop(cx);
+        for (selector, step) in [("banner-action", false), ("banner-dismiss", true)] {
+            if step {
+                cx.update(|window, cx| window.focus_next(cx));
+                cx.run_until_parked();
+            }
+            let button = cx.debug_bounds(selector).expect(selector);
+            let (ring, radius) = ring_quad(cx).expect("a ring round the focused button");
+            assert_eq!(
+                ring.origin,
+                button.origin - gpui::point(reach, reach),
+                "{selector}"
+            );
+            assert_eq!(
+                ring.size,
+                button.size + gpui::size(reach * 2., reach * 2.),
+                "{selector}"
+            );
+            assert_eq!(radius, 6. + REACH, "{selector}");
+        }
+    }
+
+    #[gpui::test]
     fn a_banner_without_buttons_draws_none(cx: &mut TestAppContext) {
         let (_, cx) = probe(cx, || {
             Banner::new("b", BannerKind::Notice, "Dropped 12 lines").into_any_element()

@@ -1673,6 +1673,17 @@ mod tests {
     }
 
     #[gpui::test]
+    fn the_query_field_shows_no_focus_ring_while_the_person_types(cx: &mut TestAppContext) {
+        let (launcher, cx) = launcher(backend(entries(&[("app", &[])])), cx);
+        type_query(&launcher, "app", cx);
+        cx.simulate_keystrokes("a");
+        assert!(
+            torchsnap_ui::test_support::ring::ring_quad(cx).is_none(),
+            "the field always holds focus, so a ring would stay painted"
+        );
+    }
+
+    #[gpui::test]
     fn escape_on_an_empty_query_dismisses_the_launcher(cx: &mut TestAppContext) {
         let (handle, _fake) = open_launcher(backend(entries(&[("alpha", &[])])), cx);
         let mut window = VisualTestContext::from_window(handle.into(), cx);

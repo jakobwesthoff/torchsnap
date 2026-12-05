@@ -238,6 +238,23 @@ mod tests {
         assert!(!content_shows(cx));
     }
 
+    #[gpui::test]
+    fn the_ring_stands_off_the_header_with_grown_corners(cx: &mut TestAppContext) {
+        use crate::controls::testing::{focus_first_tab_stop, ring_quad};
+        use crate::focus_ring::REACH;
+
+        let (_, cx) = probe(cx, || {
+            Disclosure::new("d", "Permissions").into_any_element()
+        });
+        let header = cx.debug_bounds("disclosure-header").expect("laid out");
+        focus_first_tab_stop(cx);
+        let (ring, radius) = ring_quad(cx).expect("a ring after Tab");
+        let reach = px(REACH);
+        assert_eq!(ring.origin, header.origin - gpui::point(reach, reach));
+        assert_eq!(ring.size, header.size + gpui::size(reach * 2., reach * 2.));
+        assert_eq!(radius, 6. + REACH);
+    }
+
     #[test]
     fn a_focused_header_shows_the_focus_ring() {
         let (before, after) = crate::controls::testing::ring_pixels(

@@ -90,6 +90,9 @@ actions!(
 const ESTIMATED_ROW_HEIGHT: f32 = 40.0;
 
 const TOOLBAR_HEIGHT: f32 = 40.0;
+/// The space between the controls of a toolbar row. A focus ring reaches
+/// less far, so no control's fill covers a neighbour's ring.
+const TOOLBAR_GAP: f32 = 8.0;
 /// The filter's frame: its height, the room beside the text and its corner
 /// radius, which the focus ring follows.
 const FILTER_FRAME_HEIGHT: f32 = 28.0;
@@ -677,7 +680,7 @@ impl Render for ConsoleWindow {
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(8.))
+            .gap(px(TOOLBAR_GAP))
             .h(px(TOOLBAR_HEIGHT))
             .px(px(12.))
             .children(pills)
@@ -863,6 +866,7 @@ impl ConsoleWindow {
     /// stands off the text instead of touching it.
     fn filter_frame(&self, cx: &App) -> impl IntoElement {
         div()
+            .debug_selector(|| "console-filter-frame".into())
             .flex()
             .items_center()
             .flex_1()

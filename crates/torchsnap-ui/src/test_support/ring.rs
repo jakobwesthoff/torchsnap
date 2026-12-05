@@ -66,11 +66,11 @@ pub fn ring_is_clipped(cx: &mut VisualTestContext) -> Option<bool> {
     })
 }
 
-/// A keyboard input that moves nothing, so that the focus ring shows for
-/// whatever has focus.
+/// A keyboard input that moves nothing and that no binding takes, so that
+/// the focus ring shows for whatever has focus.
 pub fn keyboard_input(cx: &mut VisualTestContext) {
     cx.simulate_event(KeyDownEvent {
-        keystroke: Keystroke::parse("tab").expect("tab is a valid key"),
+        keystroke: Keystroke::parse("f19").expect("f19 is a valid key"),
         is_held: false,
         prefer_character_input: false,
     });
