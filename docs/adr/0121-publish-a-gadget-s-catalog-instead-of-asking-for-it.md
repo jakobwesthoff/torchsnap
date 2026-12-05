@@ -1,0 +1,70 @@
+# 121. Publish a gadget's catalog instead of asking for it
+
+Date: 2026-11-21
+
+## Status
+
+Accepted
+
+Builds on [114. Describe gadget UI as a declarative tree of generic host
+components](0114-describe-gadget-ui-as-a-declarative-tree-of-generic-host-components.md)
+and [120. Show one gadget-drawn inline view above the
+results](0120-show-one-gadget-drawn-inline-view-above-the-results.md).
+
+## Context
+
+A gadget's catalog is the list of always-on entries the host matches
+against every query without a prefix. The host called the `search.entries`
+export of every running WASM gadget on each keystroke, and behind a lane
+call that had run for more than 250 ms it answered the list the gadget had
+returned last (ADR 119).
+
+## Decision
+
+**A gadget publishes its catalog.** The gadget package gains the imported,
+ungated interface `catalog` with one function, `publish(entries: tree)`,
+which replaces the gadget's whole catalog with a `ts.results` tree of
+`ts.item` nodes. An empty tree clears it. `search.entries` and the
+`catalog-entry` record leave the WIT, and both packages move to 0.7.0. The
+`types` interface stays until the step that removes the old interfaces.
+Native gadgets keep `entries()`.
+
+**The host keeps the list per instance.** Each instance has its own store,
+built with it. The list dies with the instance when the gadget is turned
+off, crashes or is removed, and a publish from an instance that is going
+away reaches only that instance's store. The host's catalog search reads
+the current instance's list without a guest call and without the store
+lock, so it answers at once while a lane call runs; the 250 ms rule of
+ADR 119 is gone.
+
+**A publish is checked like the rows of a search answer.** The tree passes
+the validator with `Caps::HOST`, so a catalog holds at most 512 entries
+(the rest are cut) and a tree over 2 000 nodes, 2 MiB of text or 64
+properties on a node is refused. A refused tree leaves the previous list
+in place and writes one `gadget.catalog` warn record, at most one per
+second per gadget; repairs are written the same way. `publish` never
+traps and may be called from every export. An item's score and highlights
+are ignored, since the host scores and highlights each entry against the
+query itself. Icons pass the host's icon gate when the host first reads a
+newly published list, not inside the guest call.
+
+**A new list counts from the next keystroke.** A publish does not match
+the query on screen again, and `refresh-search` asks only the gadget's
+`search` again.
+
+**In the SDK the catalog is a declaration.** `Gadget::catalog(&self) ->
+Vec<ui::Item<Msg>>` returns the whole list. The SDK asks for it after
+`start` and at the end of every call that ran `update` (`enable`,
+`gadget-events.update`, `search` when a task it started delivered a
+message, and `handle-message`), once per call, and publishes it only when
+the encoded tree differs from the one it published last. A search that
+ran no update asks for nothing. The test harness ends its calls the same
+way; `testing::catalog` returns the declared list and fails when it
+differs from the published one, when the host would refuse the tree or
+when an action's message does not survive its JSON.
+
+## Consequences
+
+A gadget built for API 0.6 does not load until it is rebuilt.
+hello-world and template declare their catalog with `ui::item`. The SDK's
+`CatalogEntry` and the old `Search::entries` are gone.

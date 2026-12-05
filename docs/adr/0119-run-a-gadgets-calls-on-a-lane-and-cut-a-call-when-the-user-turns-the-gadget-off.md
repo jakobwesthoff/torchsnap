@@ -30,8 +30,8 @@ shortcut press and a scheduled task each run alone in their own `update`
 call. Ticks, setting changes and request completions that wait together run
 in one `update` call, oldest first. A completion bounds coalescing: a tick or
 setting change after it does not replace one of the same key before it. Both
-run in the same call, in arrival order. `search` and `entries` are direct
-calls and do not go through the lane.
+run in the same call, in arrival order. `search` is a direct call and does
+not go through the lane.
 
 A caller that waits for a lane call waits at most 3 seconds for the call to
 start; a call that has not started by then is removed and never runs. Once it
@@ -74,8 +74,8 @@ action's failure: Settings show it as a red error under the item that stays
 until the next run.
 
 **Busy lane.** While a lane call has run for more than 2 seconds, `search` of
-that gadget is skipped. While it has run for more than 250 ms, `entries()`
-answers the last list it returned.
+that gadget is skipped. The catalog search does not call the gadget: it
+reads the list the gadget published (ADR 121).
 
 **Turning a gadget off.** A turn-off closes the lane: queued calls are
 dropped, timers stop and the open requests are cancelled. The host then waits

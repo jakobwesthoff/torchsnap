@@ -339,6 +339,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Torchsnap matches a gadget's always-on entries without asking the gadget
+  on each keystroke: the gadget sends them when they change. A gadget that
+  is slow or busy no longer delays them.
+- For gadget authors: the gadget API is 0.7. A gadget publishes its
+  always-on entries through the new `catalog.publish` import, and
+  `search.entries` and `catalog-entry` are gone. In the SDK,
+  `Gadget::catalog` returns `ui::Item`s and the SDK publishes the list
+  after `start` and after every call that changed it; the score and
+  highlights of an entry are ignored and at most 512 entries are kept.
+  `testing::catalog` fails a test whose catalog changed without being
+  published or would be refused, and `testing::published` counts the
+  publishes. `CatalogEntry` and `Search::entries` are gone. Gadgets built
+  for API 0.6 must be rebuilt.
 - A gadget's database is opened, and its migrations run, when the gadget
   is turned on, no longer while Torchsnap starts. A gadget that is off
   opens no database and no longer holds up the start, and a migration
@@ -584,8 +597,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   waits for its running call for at most 3 seconds, then stops it and waits
   1 second more. A call that has run for more than 2 seconds is not waited
   for. While a gadget's call has run for more than 2 seconds, searches skip
-  that gadget, and after 250 ms the gadget's catalog entries are the ones
-  it answered last.
+  that gadget.
 - The text of a settings action that fails shows as a red error under the
   item and stays until the next run.
 - For gadget authors: a gadget's website lookup of a domain that is not

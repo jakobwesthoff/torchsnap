@@ -2,7 +2,6 @@
 title: "Remove the legacy gadget interfaces the new API replaced"
 kind: refactor
 component: gadget-sdk
-status: blocked
 origin: discussion
 tags: [gpui-rewrite, api-design, migration]
 ---
@@ -12,7 +11,7 @@ Step R6 of the gadget UI and API plan. R1 to R5 give every gadget the `Gadget` t
 
 ## Scope
 
-- WIT (`torchsnap:gadget`, `gadgets/gadget-sdk/wit/torchsnap-gadget.wit`): drop `types` (icons and action slots are tree properties by then), `setting-events`, `shortcuts`, `messaging`, `tasks` and `search.execute` (actions arrive through `gadget-events.action`, `settings-action`, `setting-changed`, `shortcut` and `scheduled`). The world is section 13's without `ui` and `ui-host`.
+- WIT (`torchsnap:gadget`, `gadgets/gadget-sdk/wit/torchsnap-gadget.wit`): drop `types` (icons and action slots are tree properties by then), `setting-events`, `shortcuts`, `messaging`, `tasks` and `search.execute` (actions arrive through `gadget-events.action`, `settings-action`, `setting-changed`, `shortcut` and `scheduled`). The world is section 13's without `ui` and `ui-host`. With `types` go the SDK's public `EntryIcon` (the generated `types.entry-icon`, which the SDK's `generate!` keeps with `generate_unused_types: true` because no function uses it), its `From` impls with `Icon` in `gadget-sdk/src/search.rs`, and core's `From` impls from `types` in `wasm/bindings.rs`.
 - Host (`crates/torchsnap-core/src/`): remove the calls and conversions for the removed exports (`handle_message`, `execute`, `run_task`, `on-setting-changed`, `shortcut-pressed` in `wasm/bridge.rs`, `wasm/runtime/instance.rs`, `gadget_host.rs`), and the interface gate entries for the removed names.
 - SDK (`gadgets/gadget-sdk/src/`): remove the deprecated `Lifecycle`, `Search`, `Messaging` and `TasksGuest` traits and their forwarding, `ScoredEntry`, `PostAction`, `impl_noop_messaging!` and `impl_noop_tasks!` (`lib.rs`, `lifecycle.rs`, `search.rs`, `messaging.rs`).
 - SDK, R1's interim pieces: `define_legacy_gadget!` (the old `define_gadget!` form), the `handle_message` hook and `testing::message`, which zerotier's handlers and the calculator's `copy` message of its former views still use after R2, and the mapping of a `Cmd::show_message` from an action's `update` to the `Err` of `execute` (R1 plan G9; from here the message travels as an effect).
@@ -46,4 +45,3 @@ None in the architecture for R6. The order of the steps (O3) is the plan's open 
 ## Relations
 
 - Part of: [Rebuild the gadget API and gadget UI on one declarative model](01M7V7NPYBDJYBJDA0HGQHS6R5-rebuild-the-gadget-api-and-gadget-ui-on-one-declarative-model.md)
-- Depends on: [Let gadgets publish their catalog entries instead of the host asking per keystroke](01M7V7XKJW422MMF75WCVQEPK5-let-gadgets-publish-their-catalog-entries-instead-of-the-host-asking.md)

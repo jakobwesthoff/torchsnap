@@ -41,7 +41,7 @@ Only `lifecycle` (`enable`, `disable`) is required. The host loads
 the component has them. It checks each present interface on its own and
 names the interface in the error when its types differ. A call for an
 export the component lacks is a no-op for setting changes and an empty
-answer for `entries` and `search`; for `execute`, `shortcut-pressed`,
+answer for `search`; for `execute`, `shortcut-pressed`,
 `handle-message` and `run-task` it fails with an error that names the
 interface.
 
