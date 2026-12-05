@@ -27,6 +27,8 @@ use std::sync::Mutex;
 
 use anyhow::Context as _;
 
+use crate::fs_read::{self, FileReadError};
+
 use super::manifest::Manifest;
 use super::path_safety::{self, PathError};
 
@@ -99,28 +101,9 @@ fn ensure_within_cap(path: &str, length: u64, cap: u64) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Most bytes reserved before a read starts. A larger file grows its
-/// buffer while it is read.
-const MAX_INITIAL_RESERVATION_BYTES: u64 = 1024 * 1024;
-
-/// How many bytes to reserve before reading an entry that declares
-/// `declared` bytes under a limit of `cap`. The declared size is the
-/// archive's own claim, so it only ever lowers the reservation, and the
-/// reservation stops at [`MAX_INITIAL_RESERVATION_BYTES`] and at one byte
-/// past the cap, the room for the sentinel that shows a file is too long.
-/// A claim of gigabytes over a few real bytes therefore does not leave a
-/// buffer of that size behind.
-fn initial_capacity(declared: u64, cap: u64) -> usize {
-    let limit = cap.saturating_add(1).min(MAX_INITIAL_RESERVATION_BYTES);
-    usize::try_from(declared.min(limit)).unwrap_or(usize::MAX)
-}
-
-/// Read `reader` to its end, refusing more than `cap` bytes. The read
-/// stops one byte past the cap, so a deflate bomb never gets to fill
-/// memory. `declared` is the size the archive claims for the file, used
-/// only to reserve the start of the buffer. A failing read
+/// Read `reader` to its end, refusing more than `cap` bytes. A failing read
 /// reports `read_failure` as its context; an over-long file reports the
-/// size limit alone.
+/// size limit alone. `declared` is the size the archive claims for the file.
 fn read_capped(
     reader: &mut (impl std::io::Read + ?Sized),
     path: &str,
@@ -128,13 +111,10 @@ fn read_capped(
     declared: u64,
     read_failure: &str,
 ) -> anyhow::Result<Vec<u8>> {
-    let mut bytes = Vec::with_capacity(initial_capacity(declared, cap));
-    reader
-        .take(cap.saturating_add(1))
-        .read_to_end(&mut bytes)
-        .with_context(|| read_failure.to_string())?;
-    ensure_within_cap(path, bytes.len() as u64, cap)?;
-    Ok(bytes)
+    fs_read::read_capped(reader, cap, declared).map_err(|error| match error {
+        FileReadError::Io(io) => anyhow::Error::new(io).context(read_failure.to_string()),
+        other => gadget_file_error(path, other),
+    })
 }
 
 /// Read `reader` to its end like [`read_capped`] without keeping the
@@ -293,42 +273,30 @@ fn existing_inside_root(root: &Path, relative: &Path) -> anyhow::Result<Option<P
 }
 
 /// Open `canonical` for reading, which must be a regular file, and return
-/// the handle with its length. Opening a FIFO for reading blocks until a
-/// writer shows up, so the type is checked before the open. The open itself
-/// is non-blocking, and the handle's type is checked again, which covers a
-/// file swapped for a FIFO in between. `canonical` holds no symlink, so one
-/// at its last component is a swap after resolution and is not followed.
+/// the handle with its length. `label` names the file in errors,
+/// `open_failure` is the context of an I/O failure.
 fn open_regular_file(
     canonical: &Path,
     label: &str,
     open_failure: &str,
 ) -> anyhow::Result<(std::fs::File, u64)> {
-    let kind = std::fs::metadata(canonical).with_context(|| open_failure.to_string())?;
-    anyhow::ensure!(kind.is_file(), not_a_regular_file(label));
+    fs_read::open_regular_file(canonical).map_err(|error| match error {
+        FileReadError::Io(io) => anyhow::Error::new(io).context(open_failure.to_string()),
+        other => gadget_file_error(label, other),
+    })
+}
 
-    let mut options = std::fs::OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
+/// The error a failed read of the gadget file `label` carries.
+fn gadget_file_error(label: &str, error: FileReadError) -> anyhow::Error {
+    match error {
+        FileReadError::NotRegular => {
+            anyhow::anyhow!("gadget file `{label}` is not a regular file")
+        }
+        FileReadError::TooLarge(cap) => {
+            anyhow::anyhow!("gadget file `{label}` exceeds the {cap}-byte decompressed size limit")
+        }
+        FileReadError::Io(io) => anyhow::Error::new(io),
     }
-    let file = options
-        .open(canonical)
-        .with_context(|| open_failure.to_string())?;
-    let length = regular_length(&file, label, open_failure)?;
-    Ok((file, length))
-}
-
-/// The length of the file behind `file`, which must be a regular file.
-fn regular_length(file: &std::fs::File, label: &str, failure: &str) -> anyhow::Result<u64> {
-    let opened = file.metadata().with_context(|| failure.to_string())?;
-    anyhow::ensure!(opened.is_file(), not_a_regular_file(label));
-    Ok(opened.len())
-}
-
-fn not_a_regular_file(label: &str) -> anyhow::Error {
-    anyhow::anyhow!("gadget file `{label}` is not a regular file")
 }
 
 /// Read the regular file at the canonical path `canonical`, refusing more
@@ -1835,26 +1803,6 @@ mod tests {
     }
 
     #[test]
-    fn the_initial_capacity_never_trusts_a_declared_size_past_the_cap() {
-        assert_eq!(initial_capacity(5, 100), 5);
-        assert_eq!(initial_capacity(100, 100), 100);
-        // One byte of room for the sentinel, so reading small files never grows the buffer.
-        assert_eq!(initial_capacity(101, 100), 101);
-        assert_eq!(initial_capacity(102, 100), 101);
-        assert_eq!(initial_capacity(u64::MAX, 100), 101);
-        // A large honest or lying claim is reserved only up to the bound.
-        let bound = MAX_INITIAL_RESERVATION_BYTES as usize;
-        assert_eq!(initial_capacity(1 << 62, MAX_ASSET_BYTES), bound);
-        assert_eq!(initial_capacity(2 * bound as u64, MAX_ASSET_BYTES), bound);
-        assert_eq!(
-            initial_capacity(bound as u64 - 1, MAX_ASSET_BYTES),
-            bound - 1
-        );
-        // A cap of `u64::MAX` must not overflow the sentinel byte.
-        assert_eq!(initial_capacity(7, u64::MAX), 7);
-    }
-
-    #[test]
     fn a_directory_file_of_exactly_the_cap_reads_and_one_byte_more_is_refused() {
         let (_dir, root) = make_gadget_dir(
             MINIMAL_MANIFEST,
@@ -2435,7 +2383,9 @@ mod tests {
             .open(&fifo)
             .expect("a FIFO opens for reading without a writer when non-blocking");
 
-        let error = regular_length(&handle, "pipe", "read pipe").expect_err("a FIFO");
+        let error = fs_read::regular_length(&handle)
+            .map_err(|error| gadget_file_error("pipe", error))
+            .expect_err("a FIFO");
 
         assert_eq!(
             format!("{error:#}"),
