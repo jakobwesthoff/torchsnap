@@ -37,5 +37,6 @@ pub use key_cap::KeyCap;
 pub use progress_bar::ProgressBar;
 pub use segmented_control::{SegmentOption, SegmentedControl};
 pub use shortcut_keys::ShortcutKeys;
+pub use slider::Slider;
 pub use switch::Switch;
 pub use tag::Tag;

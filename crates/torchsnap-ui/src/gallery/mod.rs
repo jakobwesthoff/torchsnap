@@ -31,7 +31,9 @@
 pub mod base_controls;
 pub mod containers;
 pub mod layout;
+pub mod markdown;
 pub mod scroll;
+pub mod slider;
 pub mod theme;
 
 use gpui::{AnyElement, App, Context, Render, Subscription, Window, div, prelude::*};
@@ -95,6 +97,8 @@ pub const SOURCES: &[&[Story]] = &[
     layout::STORIES,
     containers::STORIES,
     scroll::STORIES,
+    slider::STORIES,
+    markdown::STORIES,
 ];
 
 /// Every registered story.
@@ -232,6 +236,8 @@ mod tests {
             "Tooltip",
             "Scroll view",
             "Virtual list",
+            "Slider",
+            "MarkdownView",
         ] {
             assert!(groups.contains(&expected), "no story for {expected}");
         }
