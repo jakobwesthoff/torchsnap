@@ -228,8 +228,9 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let root = dir.path().canonicalize().expect("canonical root");
         std::fs::write(root.join("Note.txt"), "fine").expect("file");
+        // On a case-sensitive volume the other spelling is another file and
+        // there is nothing to test; the source may not print a skip notice.
         if !root.join("NOTE.TXT").exists() {
-            eprintln!("skipped: the temporary volume is case-sensitive");
             return;
         }
 
