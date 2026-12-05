@@ -23,7 +23,7 @@ use torchsnap_core::network::website_metadata::favicon_url::{
     HOST_FAVICON_SCHEME, parse_host_favicon_url,
 };
 use torchsnap_core::runtime;
-use torchsnap_core::sinks::SinkClosed;
+use torchsnap_core::sinks::{ResultSink, SinkClosed};
 use torchsnap_core::wasm::source_registry::GadgetSourceRegistry;
 
 use crate::ports::launcher::{
@@ -68,22 +68,30 @@ impl LauncherPort for CoreLauncher {
     fn search(&self, query: String, sink: SearchSink) -> SearchHandle {
         let cancelled = Arc::new(AtomicBool::new(false));
         let cancelled_in_search = Arc::clone(&cancelled);
+        // A closed sink tells the host to stop delivering; the host's
+        // entry store drops what an older search still produces.
+        let forward = move |message: core_types::SearchMessage| -> Result<(), SinkClosed> {
+            if cancelled_in_search.load(Ordering::Relaxed) {
+                return Err(SinkClosed);
+            }
+            if let Some(message) = convert_message(message) {
+                sink(message);
+            }
+            Ok(())
+        };
+        let core_sink: Arc<dyn ResultSink> = Arc::new(forward);
+        let handle_sink = Arc::clone(&core_sink);
         let host = Arc::clone(&self.host);
         runtime::handle().spawn(async move {
-            // A closed sink tells the host to stop delivering; the host's
-            // entry store drops what an older search still produces.
-            let forward = move |message: core_types::SearchMessage| -> Result<(), SinkClosed> {
-                if cancelled_in_search.load(Ordering::Relaxed) {
-                    return Err(SinkClosed);
-                }
-                if let Some(message) = convert_message(message) {
-                    sink(message);
-                }
-                Ok(())
-            };
-            host.search(&query, &forward).await;
+            host.search(&query, core_sink).await;
         });
-        SearchHandle::new(move || cancelled.store(true, Ordering::Relaxed))
+        // The host forgets the search with its handle, so a gadget's
+        // later refresh has nowhere to go.
+        let host = Arc::clone(&self.host);
+        SearchHandle::new(move || {
+            cancelled.store(true, Ordering::Relaxed);
+            host.end_search(&handle_sink);
+        })
     }
 
     fn execute(
@@ -268,6 +276,12 @@ fn convert_message(message: core_types::SearchMessage) -> Option<SearchMessage> 
             },
             entries: entries.into_iter().map(convert_entry).collect(),
         }),
+        core_types::SearchMessage::Refreshed { source, entries } => {
+            Some(SearchMessage::Refreshed {
+                source,
+                entries: entries.into_iter().map(convert_entry).collect(),
+            })
+        }
         core_types::SearchMessage::Done => Some(SearchMessage::Done),
     }
 }
@@ -360,6 +374,32 @@ mod tests {
             "{}",
             records[0].message
         );
+    }
+
+    #[test]
+    fn a_refresh_of_the_core_reaches_the_launcher_as_a_refresh_of_its_source() {
+        let entry = torchsnap_core::commands::types::ScoredEntry {
+            id: "e1".into(),
+            title: "Weather".into(),
+            subtitle: None,
+            icon: None,
+            score: 10,
+            title_positions: torchsnap_core::unicode::Utf16Positions::empty(),
+            subtitle_positions: torchsnap_core::unicode::Utf16Positions::empty(),
+            actions: torchsnap_core::commands::types::EntryActions::new(),
+        };
+        let message = core_types::SearchMessage::Refreshed {
+            source: "weather".into(),
+            entries: vec![core_types::SourcedEntry::new("weather".into(), entry)],
+        };
+
+        let Some(SearchMessage::Refreshed { source, entries }) = convert_message(message) else {
+            panic!("a refresh stays a refresh");
+        };
+
+        assert_eq!(source, "weather");
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].title, "Weather");
     }
 
     #[test]
@@ -959,7 +999,7 @@ mod tests {
             torchsnap_core::wasm::source_registry::new_registry(),
         );
         let searched = |_message: core_types::SearchMessage| -> Result<(), SinkClosed> { Ok(()) };
-        runtime::block_on(host.search("run", &searched));
+        runtime::block_on(host.search("run", Arc::new(searched)));
         (launcher, dir)
     }
 

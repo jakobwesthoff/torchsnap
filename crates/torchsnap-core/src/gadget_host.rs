@@ -23,7 +23,7 @@
 // interior mutability (AtomicBool, watch channels).
 // =========================================================
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
@@ -49,6 +49,7 @@ use crate::gadgets::{CrashHook, Gadget, GadgetEffectSink, PrefixClaim, UserStamp
 use crate::host::{HostEvent, HostServices, ShortcutRegistration};
 use crate::icons::IconCache;
 use crate::network::website_metadata::WebsiteMetadataService;
+use crate::search_refresh::{RefreshHub, Searched};
 use crate::settings::coalescing_dispatcher::CoalescingDispatcher;
 use crate::settings::{SettingsInit, SettingsStore};
 use crate::shortcuts::{
@@ -131,6 +132,7 @@ where
 fn dispatch_shortcut(
     services: &dyn HostServices,
     problems: &ProblemNotes,
+    refresh: &RefreshHub,
     console: &Log,
     target: &ShortcutTarget,
 ) {
@@ -146,6 +148,7 @@ fn dispatch_shortcut(
                 apply_effects(
                     services,
                     problems,
+                    refresh,
                     console,
                     gadget_id,
                     EntryPoint::Shortcut,
@@ -193,6 +196,7 @@ fn report_problem(problems: &ProblemNotes, gadget_id: &str, text: String) {
 struct ServicesSink {
     services: Arc<dyn HostServices>,
     problems: Arc<ProblemNotes>,
+    refresh: Arc<RefreshHub>,
 }
 
 impl GadgetEffectSink for ServicesSink {
@@ -202,12 +206,12 @@ impl GadgetEffectSink for ServicesSink {
     fn apply(&self, gadget_id: &str, stamp: Option<UserStamp>, effects: Vec<Effect>) {
         let now = std::time::Instant::now();
         let stamp = stamp.filter(|stamp| stamp.is_alive(now));
-        let (problems, for_launcher): (Vec<_>, Vec<_>) = effects
-            .into_iter()
-            .partition(|effect| matches!(effect, Effect::ReportProblem(_)));
-        for problem in problems {
-            if let Effect::ReportProblem(text) = problem {
-                report_problem(&self.problems, gadget_id, text);
+        let mut for_launcher = Vec::new();
+        for effect in effects {
+            match effect {
+                Effect::ReportProblem(text) => report_problem(&self.problems, gadget_id, text),
+                Effect::RefreshSearch => self.refresh.ask(gadget_id),
+                other => for_launcher.push(other),
             }
         }
         if !for_launcher.is_empty() {
@@ -258,6 +262,7 @@ impl EntryPoint {
 fn apply_effects(
     services: &dyn HostServices,
     problems: &ProblemNotes,
+    refresh: &RefreshHub,
     console: &Log,
     gadget_id: &str,
     entry_point: EntryPoint,
@@ -272,6 +277,7 @@ fn apply_effects(
             }
             (EntryPoint::Result, kept @ Effect::ShowMessage(_)) => for_launcher.push(kept),
             (_, Effect::ReportProblem(text)) => report_problem(problems, gadget_id, text),
+            (_, Effect::RefreshSearch) => refresh.ask(gadget_id),
             // Settings sections are keyed by gadget id. Opening Settings
             // hides the launcher.
             (EntryPoint::Result, Effect::OpenSettings) => {
@@ -745,6 +751,8 @@ pub struct GadgetHost {
     crash_notes: Arc<CrashNotes>,
     problem_notes: Arc<ProblemNotes>,
     status: Arc<StatusAnnouncer>,
+    /// The search on screen and when a gadget may refresh its part of it.
+    refresh: Arc<RefreshHub>,
     load_failures: Vec<LoadFailure>,
     /// Where the host's own records go. Off until the app hands in
     /// the collector's handle with `set_console`.
@@ -838,6 +846,7 @@ impl GadgetHost {
             crash_notes: Arc::new(CrashNotes::default()),
             problem_notes: Arc::new(ProblemNotes::default()),
             status: Arc::new(StatusAnnouncer::default()),
+            refresh: RefreshHub::new(),
             load_failures: Vec::new(),
             console: Collector::new(false).log(),
         }
@@ -1109,6 +1118,7 @@ impl GadgetHost {
             slot.gadget.set_effect_sink(Arc::new(ServicesSink {
                 services: Arc::clone(&ctx.services),
                 problems: Arc::clone(&self.problem_notes),
+                refresh: Arc::clone(&self.refresh),
             }));
 
             // Host-managed enabled key: `enabled.<id>`.
@@ -1173,6 +1183,69 @@ impl GadgetHost {
             .set_on_change(move || services.emit(HostEvent::GadgetStatusChanged));
     }
 
+    /// The search that owns `sink` is over: its handle was dropped. A
+    /// gadget's refresh no longer reaches the sink.
+    pub fn end_search(&self, sink: &Arc<dyn ResultSink>) {
+        self.refresh.end(sink);
+    }
+
+    /// Runs `gadget_id`'s search again for the search on screen and sends
+    /// the answer as `Refreshed`. Dropped when the gadget was not asked in
+    /// that search, is off, or the search has moved on.
+    pub(crate) async fn refresh_run(&self, gadget_id: &str) {
+        let Some((search, searched)) = self.refresh.ticket(gadget_id) else {
+            crate::record!(
+                self.console.for_gadget(gadget_id),
+                Debug,
+                "gadget.search";
+                "Dropped a refresh of {gadget_id}: the search on screen did not ask it"
+            );
+            return;
+        };
+        let generation = search.generation;
+        if !self.entry_store.is_current(generation) {
+            return;
+        }
+        let Some(gadget) = self
+            .slots
+            .iter()
+            .find(|slot| slot.gadget.id() == gadget_id && slot.is_active())
+            .map(|slot| Arc::clone(&slot.gadget))
+        else {
+            return;
+        };
+
+        let prefix_mode = searched.prefix.is_some();
+        let Searched { query, prefix } = searched;
+        let response =
+            tokio::task::spawn_blocking(move || gadget.search(&query, prefix.as_deref()))
+                .await
+                .expect("refresh search task not panicked");
+
+        // The gadget took its time: the user may have typed on.
+        if !self.entry_store.is_current(generation) {
+            return;
+        }
+        let Some(response) = response else {
+            return;
+        };
+        let (_view, mut entries) = self.process_gadget_response(response, gadget_id, prefix_mode);
+        self.frecency.apply_scores(gadget_id, &mut entries);
+        if prefix_mode {
+            entries.sort_by_key(|entry| std::cmp::Reverse(entry.inner.score));
+        } else {
+            entries.sort_by(|a, b| a.cmp_sort_key(b));
+        }
+        self.store_sourced_entries(generation, &entries);
+        let sent = search.sink.send(SearchMessage::Refreshed {
+            source: gadget_id.to_owned(),
+            entries,
+        });
+        if sent.is_err() {
+            self.refresh.end(&search.sink);
+        }
+    }
+
     /// The prefixes the gadget `id` claims while it runs, each with the
     /// gadget that owns it instead when this one lost it. Read by the
     /// Settings gadget pages.
@@ -1199,6 +1272,7 @@ impl GadgetHost {
     /// gadget that failed, so a failure asks the reactor to register them
     /// again without it.
     pub fn start_gadgets(self: &Arc<Self>) {
+        self.refresh.bind(Arc::downgrade(self));
         let runtime = crate::runtime::handle();
         for index in 0..self.slots.len() {
             if !self.slots[index].enabled.load(Ordering::Relaxed) {
@@ -1320,6 +1394,7 @@ impl GadgetHost {
                 let press_services = Arc::clone(services);
                 let press_console = self.console.clone();
                 let press_problems = Arc::clone(&self.problem_notes);
+                let press_refresh = Arc::clone(&self.refresh);
                 ShortcutRegistration {
                     settings_key,
                     shortcut,
@@ -1327,6 +1402,7 @@ impl GadgetHost {
                         dispatch_shortcut(
                             &*press_services,
                             &press_problems,
+                            &press_refresh,
                             &press_console,
                             &target,
                         )
@@ -1461,10 +1537,12 @@ impl GadgetHost {
     /// are dispatched concurrently on the blocking thread pool and
     /// their results stream to the launcher as each gadget
     /// completes.
-    pub async fn search(&self, query: &str, on_results: &dyn ResultSink) {
+    pub async fn search(&self, query: &str, sink: Arc<dyn ResultSink>) {
         // Entries of an older, still-running search arrive tagged
         // with its generation and are dropped by the store.
         let generation = self.entry_store.begin_search();
+        self.refresh.begin(generation, Arc::clone(&sink));
+        let on_results: &dyn ResultSink = &*sink;
 
         if query.is_empty() {
             crate::best_effort::discard(
@@ -1487,6 +1565,10 @@ impl GadgetHost {
             let gadget = Arc::clone(gadget);
 
             let prefix_for_search = prefix_owned.clone();
+            // Held until the batch is sent, so a refresh of this gadget
+            // cannot overtake it.
+            let keystroke = self.refresh.keystroke(&source);
+            let searched_text = stripped.clone();
             let response = tokio::task::spawn_blocking(move || {
                 gadget.search(&stripped, Some(&prefix_for_search))
             })
@@ -1529,10 +1611,13 @@ impl GadgetHost {
                     entries,
                     custom_gadget_view,
                     inline_gadget_view,
-                    matched_prefix: Some(prefix_owned),
+                    matched_prefix: Some(prefix_owned.clone()),
                 }),
                 "the receiver may be gone",
             );
+            self.refresh
+                .record(generation, &source, &searched_text, Some(&prefix_owned));
+            drop(keystroke);
             crate::best_effort::discard(
                 on_results.send(SearchMessage::Done),
                 "the receiver may be gone",
@@ -1581,6 +1666,8 @@ impl GadgetHost {
         // Phase 2: query gadgets — spawn concurrently, deliver
         // results to the frontend as each gadget completes.
         let mut join_set = JoinSet::new();
+        // Each gadget is held out of refreshing until its batch is sent.
+        let mut keystrokes = HashMap::new();
 
         for slot in &self.slots {
             if !slot.is_active() {
@@ -1588,6 +1675,7 @@ impl GadgetHost {
             }
 
             let source = slot.gadget.id().to_string();
+            keystrokes.insert(source.clone(), self.refresh.keystroke(&source));
             let gadget = Arc::clone(&slot.gadget);
             let query = query_owned.clone();
 
@@ -1603,7 +1691,10 @@ impl GadgetHost {
 
             let response = match response {
                 Some(r) => r,
-                None => continue,
+                None => {
+                    keystrokes.remove(&source);
+                    continue;
+                }
             };
 
             let (view_ref, mut entries) = self.process_gadget_response(
@@ -1636,7 +1727,7 @@ impl GadgetHost {
             // relies on this message to evict its prior entries.
             crate::best_effort::discard(
                 on_results.send(SearchMessage::SearchResults {
-                    source: ResultSource::Gadget { id: source },
+                    source: ResultSource::Gadget { id: source.clone() },
                     entries,
                     custom_gadget_view: None,
                     inline_gadget_view,
@@ -1644,6 +1735,8 @@ impl GadgetHost {
                 }),
                 "the receiver may be gone",
             );
+            self.refresh.record(generation, &source, query, None);
+            keystrokes.remove(&source);
         }
 
         crate::best_effort::discard(
@@ -1829,6 +1922,7 @@ impl GadgetHost {
         Ok(apply_effects(
             services,
             &self.problem_notes,
+            &self.refresh,
             &self.console,
             source,
             EntryPoint::Result,
@@ -5283,6 +5377,402 @@ mod host_services_tests {
         assert_eq!(
             fixture.host.problems().get("things").map(String::as_str),
             Some("lost")
+        );
+    }
+
+    // -------------------------------------------------------
+    // Refreshing a gadget's search results
+    // -------------------------------------------------------
+
+    /// What a [`RefreshGadget`] does at its next `search`.
+    #[derive(Default)]
+    struct SearchGate {
+        /// Told when the search started.
+        entered: Option<std::sync::mpsc::Sender<()>>,
+        /// The search waits for this before it answers.
+        release: Option<std::sync::mpsc::Receiver<()>>,
+    }
+
+    /// A gadget that answers every search with one entry named after how
+    /// often it was asked, claims the prefix `r:`, and keeps the sink the
+    /// host gave it.
+    struct RefreshGadget {
+        calls: std::sync::atomic::AtomicUsize,
+        asked: Mutex<Vec<(String, Option<String>)>>,
+        gate: Mutex<SearchGate>,
+        sink: SinkSlot,
+    }
+
+    impl RefreshGadget {
+        fn new() -> (Arc<Self>, SinkSlot) {
+            let sink: SinkSlot = Arc::default();
+            let gadget = Arc::new(Self {
+                calls: std::sync::atomic::AtomicUsize::new(0),
+                asked: Mutex::default(),
+                gate: Mutex::default(),
+                sink: Arc::clone(&sink),
+            });
+            (gadget, sink)
+        }
+
+        fn calls(&self) -> usize {
+            self.calls.load(Ordering::SeqCst)
+        }
+
+        /// The next `search` announces itself and waits to be released.
+        fn hold_next_search(&self) -> (std::sync::mpsc::Receiver<()>, std::sync::mpsc::Sender<()>) {
+            let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+            let (release_tx, release_rx) = std::sync::mpsc::channel();
+            *self.gate.lock().expect("not poisoned") = SearchGate {
+                entered: Some(entered_tx),
+                release: Some(release_rx),
+            };
+            (entered_rx, release_tx)
+        }
+    }
+
+    impl ErasedSearch for RefreshGadget {
+        fn search(&self, query: &str, matched_prefix: Option<&str>) -> Option<GadgetResponse> {
+            let call = self.calls.fetch_add(1, Ordering::SeqCst) + 1;
+            self.asked
+                .lock()
+                .expect("not poisoned")
+                .push((query.to_owned(), matched_prefix.map(str::to_owned)));
+            let gate = std::mem::take(&mut *self.gate.lock().expect("not poisoned"));
+            if let Some(entered) = gate.entered {
+                crate::best_effort::discard(entered.send(()), "the test listens");
+            }
+            if let Some(release) = gate.release {
+                release
+                    .recv_timeout(std::time::Duration::from_secs(10))
+                    .expect("the test releases the search");
+            }
+            Some(GadgetResponse::Results(vec![scored_entry(
+                &format!("answer {call}"),
+                100,
+            )]))
+        }
+
+        fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
+            Ok(NativeOutcome::none())
+        }
+    }
+
+    impl Gadget for RefreshGadget {
+        fn id(&self) -> &str {
+            "refresher"
+        }
+
+        fn search_prefixes(&self) -> Arc<[String]> {
+            Arc::from(["r:".to_owned()])
+        }
+
+        fn set_effect_sink(&self, sink: Arc<dyn crate::gadgets::GadgetEffectSink>) {
+            *self.sink.lock().expect("not poisoned") = Some(sink);
+        }
+    }
+
+    /// The messages a search sends, in order.
+    type Received = Arc<Mutex<Vec<SearchMessage>>>;
+
+    fn collecting_sink() -> (Arc<dyn ResultSink>, Received, std::sync::mpsc::Receiver<()>) {
+        let received: Received = Arc::default();
+        let kept = Arc::clone(&received);
+        let (arrived_tx, arrived_rx) = std::sync::mpsc::channel();
+        let sink: Arc<dyn ResultSink> = Arc::new(
+            move |message: SearchMessage| -> Result<(), crate::sinks::SinkClosed> {
+                kept.lock().expect("not poisoned").push(message);
+                crate::best_effort::discard(arrived_tx.send(()), "the test may stop listening");
+                Ok(())
+            },
+        );
+        (sink, received, arrived_rx)
+    }
+
+    /// The titles of the entries of each `Refreshed` message, and of the
+    /// results of a gadget, in the order the messages came.
+    fn titles(received: &Received) -> Vec<String> {
+        received
+            .lock()
+            .expect("not poisoned")
+            .iter()
+            .map(|message| match message {
+                SearchMessage::SearchResults { entries, .. } => format!(
+                    "results {}",
+                    entries
+                        .iter()
+                        .map(|e| e.inner.title.as_str())
+                        .collect::<Vec<_>>()
+                        .join(",")
+                ),
+                SearchMessage::Refreshed { source, entries } => format!(
+                    "refreshed {source} {}",
+                    entries
+                        .iter()
+                        .map(|e| e.inner.title.as_str())
+                        .collect::<Vec<_>>()
+                        .join(",")
+                ),
+                SearchMessage::Done => "done".to_owned(),
+            })
+            .collect()
+    }
+
+    /// The host of [`refreshing_host`], its gadget and the gadget's sink
+    /// slot, the search's sink, what the sink received, a signal per
+    /// message and the host services.
+    type RefreshRig = (
+        Arc<GadgetHost>,
+        Arc<RefreshGadget>,
+        SinkSlot,
+        Arc<dyn ResultSink>,
+        Received,
+        std::sync::mpsc::Receiver<()>,
+        Arc<RecordingHost>,
+    );
+
+    /// A started host over a [`RefreshGadget`], after a search for `query`.
+    fn refreshing_host(query: &str) -> RefreshRig {
+        let mut fixture = fixture();
+        let (gadget, sink_slot) = RefreshGadget::new();
+        fixture.add_gadget(Arc::clone(&gadget) as Arc<dyn Gadget>);
+        let services = Arc::clone(&fixture.services);
+        let context = fixture.context();
+        fixture.host.initialize_and_start(context);
+        let host = Arc::new(fixture.host);
+        host.refresh.bind(Arc::downgrade(&host));
+        host.slots[0].running.store(true, Ordering::SeqCst);
+        let (sink, received, arrived) = collecting_sink();
+        crate::runtime::block_on(host.search(query, Arc::clone(&sink)));
+        (host, gadget, sink_slot, sink, received, arrived, services)
+    }
+
+    #[test]
+    fn a_refresh_answers_the_prefix_search_again_and_sends_the_new_entries() {
+        let (host, gadget, _, _sink, received, _arrived, _services) = refreshing_host("r:weather");
+        assert_eq!(titles(&received), ["results answer 1", "done"]);
+
+        crate::runtime::block_on(host.refresh_run("refresher"));
+
+        assert_eq!(
+            titles(&received).last().map(String::as_str),
+            Some("refreshed refresher answer 2")
+        );
+        assert_eq!(
+            gadget.asked.lock().expect("not poisoned").last(),
+            Some(&("weather".to_owned(), Some("r:".to_owned()))),
+            "it asks what the keystroke asked"
+        );
+    }
+
+    #[test]
+    fn a_refresh_after_a_fan_out_search_asks_the_whole_query_without_a_prefix() {
+        let (host, gadget, _, _sink, received, _arrived, _services) = refreshing_host("weather");
+
+        crate::runtime::block_on(host.refresh_run("refresher"));
+
+        assert!(
+            titles(&received)
+                .iter()
+                .any(|line| line == "refreshed refresher answer 2"),
+            "{:?}",
+            titles(&received)
+        );
+        assert_eq!(
+            gadget.asked.lock().expect("not poisoned").last(),
+            Some(&("weather".to_owned(), None))
+        );
+    }
+
+    #[test]
+    fn a_refresh_of_a_gadget_the_search_did_not_ask_is_dropped() {
+        let (host, gadget, _, _sink, received, _arrived, _services) = refreshing_host("r:weather");
+
+        crate::runtime::block_on(host.refresh_run("somebody-else"));
+
+        assert_eq!(gadget.calls(), 1);
+        assert_eq!(titles(&received), ["results answer 1", "done"]);
+    }
+
+    #[test]
+    fn a_refresh_after_a_newer_search_began_is_dropped() {
+        let (host, gadget, _, _sink, received, _arrived, _services) = refreshing_host("r:weather");
+        host.entry_store.begin_search();
+
+        crate::runtime::block_on(host.refresh_run("refresher"));
+
+        assert_eq!(gadget.calls(), 1, "the gadget is not even asked");
+        assert_eq!(titles(&received), ["results answer 1", "done"]);
+    }
+
+    #[test]
+    fn a_refresh_whose_search_moved_on_while_the_gadget_answered_is_dropped() {
+        let (host, gadget, _, _sink, received, _arrived, _services) = refreshing_host("r:weather");
+        let (entered, release) = gadget.hold_next_search();
+        let refreshing = {
+            let host = Arc::clone(&host);
+            std::thread::spawn(move || crate::runtime::block_on(host.refresh_run("refresher")))
+        };
+        entered
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the refresh asks the gadget");
+
+        host.entry_store.begin_search();
+        release.send(()).expect("the search waits");
+        refreshing.join().expect("the refresh ends");
+
+        assert_eq!(titles(&received), ["results answer 1", "done"]);
+    }
+
+    #[test]
+    fn a_refresh_for_a_gadget_that_is_off_is_dropped() {
+        let (host, gadget, _, _sink, received, _arrived, _services) = refreshing_host("r:weather");
+        host.slots[0].enabled.store(false, Ordering::SeqCst);
+
+        crate::runtime::block_on(host.refresh_run("refresher"));
+
+        assert_eq!(gadget.calls(), 1);
+        assert_eq!(titles(&received), ["results answer 1", "done"]);
+    }
+
+    #[test]
+    fn a_refresh_after_the_search_ended_is_dropped() {
+        let (host, gadget, _, sink, received, _arrived, _services) = refreshing_host("r:weather");
+
+        host.end_search(&sink);
+        crate::runtime::block_on(host.refresh_run("refresher"));
+
+        assert_eq!(gadget.calls(), 1);
+        assert_eq!(titles(&received), ["results answer 1", "done"]);
+    }
+
+    #[test]
+    fn a_refresh_into_a_closed_sink_ends_the_search() {
+        let mut fixture = fixture();
+        let (gadget, _sink_slot) = RefreshGadget::new();
+        fixture.add_gadget(Arc::clone(&gadget) as Arc<dyn Gadget>);
+        let host = Arc::new(fixture.host);
+        host.refresh.bind(Arc::downgrade(&host));
+        host.slots[0].running.store(true, Ordering::SeqCst);
+        let open = Arc::new(AtomicBool::new(true));
+        let still_open = Arc::clone(&open);
+        let sink: Arc<dyn ResultSink> = Arc::new(
+            move |_message: SearchMessage| -> Result<(), crate::sinks::SinkClosed> {
+                if still_open.load(Ordering::SeqCst) {
+                    Ok(())
+                } else {
+                    Err(crate::sinks::SinkClosed)
+                }
+            },
+        );
+        crate::runtime::block_on(host.search("r:weather", sink));
+        open.store(false, Ordering::SeqCst);
+
+        crate::runtime::block_on(host.refresh_run("refresher"));
+        crate::runtime::block_on(host.refresh_run("refresher"));
+
+        assert_eq!(gadget.calls(), 2, "the second refresh finds no search");
+    }
+
+    #[test]
+    fn a_refresh_search_effect_of_a_background_call_refreshes_and_goes_no_further() {
+        let (_host, _gadget, sink_slot, _sink, received, arrived, services) =
+            refreshing_host("r:weather");
+        arrived.try_iter().for_each(drop);
+        let effect_sink = sink_slot
+            .lock()
+            .expect("not poisoned")
+            .clone()
+            .expect("the host gave the gadget a sink");
+
+        effect_sink.apply("refresher", None, vec![Effect::RefreshSearch]);
+
+        arrived
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the refresh arrives");
+        assert_eq!(
+            titles(&received).last().map(String::as_str),
+            Some("refreshed refresher answer 2")
+        );
+        assert!(
+            !services
+                .calls()
+                .iter()
+                .any(|call| call.starts_with("apply_gadget_effects")),
+            "{:?}",
+            services.calls()
+        );
+    }
+
+    #[test]
+    fn a_refresh_asked_while_the_gadget_answers_a_keystroke_arrives_after_the_keystroke_batch() {
+        let mut fixture = fixture();
+        let (gadget, sink_slot) = RefreshGadget::new();
+        fixture.add_gadget(Arc::clone(&gadget) as Arc<dyn Gadget>);
+        let context = fixture.context();
+        fixture.host.initialize_and_start(context);
+        let host = Arc::new(fixture.host);
+        host.refresh.bind(Arc::downgrade(&host));
+        host.slots[0].running.store(true, Ordering::SeqCst);
+        let (sink, received, arrived) = collecting_sink();
+        let (entered, release) = gadget.hold_next_search();
+        let searching = {
+            let host = Arc::clone(&host);
+            let sink = Arc::clone(&sink);
+            std::thread::spawn(move || crate::runtime::block_on(host.search("r:weather", sink)))
+        };
+        entered
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the keystroke search started");
+        let effect_sink = sink_slot
+            .lock()
+            .expect("not poisoned")
+            .clone()
+            .expect("the host gave the gadget a sink");
+
+        effect_sink.apply("refresher", None, vec![Effect::RefreshSearch]);
+        release.send(()).expect("the search waits");
+        searching.join().expect("the search ends");
+        while titles(&received).len() < 3 {
+            arrived
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .expect("the refresh arrives");
+        }
+
+        assert_eq!(
+            titles(&received),
+            ["results answer 1", "done", "refreshed refresher answer 2"]
+        );
+    }
+
+    #[test]
+    fn an_action_that_asks_for_a_refresh_refreshes() {
+        let (host, _gadget, _sink_slot, _sink, received, arrived, services) =
+            refreshing_host("r:weather");
+        arrived.try_iter().for_each(drop);
+        host.slots[0].gadget.set_effect_sink(Arc::new(ServicesSink {
+            services: Arc::clone(&services) as Arc<dyn HostServices>,
+            problems: Arc::clone(&host.problem_notes),
+            refresh: Arc::clone(&host.refresh),
+        }));
+
+        let leftover = apply_effects(
+            &*services,
+            &host.problem_notes,
+            &host.refresh,
+            &Collector::new(false).log(),
+            "refresher",
+            EntryPoint::Result,
+            vec![Effect::RefreshSearch],
+        );
+
+        assert!(leftover.is_empty(), "the launcher has nothing to do");
+        arrived
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the refresh arrives");
+        assert_eq!(
+            titles(&received).last().map(String::as_str),
+            Some("refreshed refresher answer 2")
         );
     }
 

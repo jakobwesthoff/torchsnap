@@ -87,6 +87,14 @@ pub enum SearchMessage {
         source: String,
         entries: Vec<SourcedEntry>,
     },
+    /// A gadget answered the search again, because it asked for a refresh.
+    /// The entries replace the ones of `source`, as a later `Results` does,
+    /// but the user did not type anything: the rows may change under their
+    /// eyes.
+    Refreshed {
+        source: String,
+        entries: Vec<SourcedEntry>,
+    },
     /// Every source has answered.
     Done,
 }

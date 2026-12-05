@@ -71,6 +71,15 @@ impl EntryStore {
         inner.generation
     }
 
+    /// Whether `generation` is the one search whose inserts are kept.
+    pub fn is_current(&self, generation: SearchGeneration) -> bool {
+        self.inner
+            .read()
+            .expect("entry store not poisoned")
+            .generation
+            == generation
+    }
+
     /// Insert entries for a given source, produced by the search
     /// of `generation`. Dropped when a newer search has started.
     pub fn insert(&self, generation: SearchGeneration, source: &str, entries: &[ScoredEntry]) {
@@ -160,6 +169,18 @@ mod tests {
         let first = store.begin_search();
         let second = store.begin_search();
         assert_ne!(first, second);
+    }
+
+    #[test]
+    fn only_the_latest_generation_is_current() {
+        let store = EntryStore::new();
+        let first = store.begin_search();
+        assert!(store.is_current(first));
+
+        let second = store.begin_search();
+
+        assert!(!store.is_current(first));
+        assert!(store.is_current(second));
     }
 
     #[test]

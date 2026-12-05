@@ -496,6 +496,13 @@ pub enum SearchMessage {
         /// matched. `None` when no prefix routing occurred.
         matched_prefix: Option<String>,
     },
+    /// A gadget answered its last search again, because it asked for a
+    /// refresh. The entries replace the ones the launcher holds for
+    /// `source`.
+    Refreshed {
+        source: String,
+        entries: Vec<SourcedEntry>,
+    },
     Done,
 }
 

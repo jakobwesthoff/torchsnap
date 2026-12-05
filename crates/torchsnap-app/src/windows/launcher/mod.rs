@@ -121,6 +121,20 @@ const ICON_CACHE_CAPACITY: usize = 4 * PAGE_SIZE;
 // State
 // =========================================================
 
+/// How long a row that a refresh changed under the selection is not run.
+/// A key press that was meant for the old row lands within this time.
+const ROW_CHANGE_DWELL: std::time::Duration = std::time::Duration::from_millis(400);
+
+/// Whether `a` and `b` show the user the same row: what they read and what
+/// they can do with it.
+fn same_row(a: &SourcedEntry, b: &SourcedEntry) -> bool {
+    a.source == b.source
+        && a.id == b.id
+        && a.title == b.title
+        && a.subtitle == b.subtitle
+        && a.actions == b.actions
+}
+
 /// The running search: dropping it drops the pump (stale batches never
 /// apply) and the backend handle (the backend stops working on it).
 struct ActiveSearch {
@@ -165,6 +179,9 @@ pub struct Launcher {
     /// `<title> failed: <message>` (ADR 0062), or `<title>: view not
     /// available yet` for an entry that asks for a gadget view.
     action_error: Option<String>,
+    /// When a refresh last changed the row that is selected, so an Enter
+    /// meant for the old row does not run the new one.
+    rows_changed_at: Option<std::time::Instant>,
     /// The line that names gadgets which failed to start, until the
     /// user dismisses it. `None` while no gadget has failed.
     notice: Option<String>,
@@ -321,6 +338,7 @@ impl Launcher {
             searching: false,
             search: None,
             action_error: None,
+            rows_changed_at: None,
             notice: None,
             recovery: None,
             save_failure: None,
@@ -534,30 +552,50 @@ impl Launcher {
     /// one, which replaces the previous query's rows.
     fn apply_message(&mut self, message: SearchMessage, fresh: bool, cx: &App) {
         match message {
-            SearchMessage::Results {
-                source,
-                mut entries,
-            } => {
-                // Read from the settings model, so a switch flipped a moment
-                // ago counts before it is saved.
-                if !session::session(cx)
-                    .settings
-                    .read(cx)
-                    .get::<keys::DevConsoleEnabled>()
+            SearchMessage::Results { source, entries } => {
+                self.merge_batch(source, entries, fresh, cx);
+            }
+            SearchMessage::Refreshed { source, entries } => {
+                let before = self.selected_entry().cloned();
+                self.merge_batch(source, entries, false, cx);
+                let after = self.selected_entry();
+                if before
+                    .as_ref()
+                    .is_some_and(|before| after.is_none_or(|after| !same_row(before, after)))
                 {
-                    entries.retain(|entry| !is_developer_tools(entry));
+                    self.rows_changed_at = Some(cx.background_executor().now());
                 }
-                if fresh {
-                    self.results.clear();
-                }
-                let previous = self.selected_entry().cloned();
-                self.results.apply_batch(source, entries);
-                self.hover.rows_changed();
-                self.list
-                    .keep_entry_after_merge(previous.as_ref(), self.results.entries());
             }
             SearchMessage::Done => self.searching = false,
         }
+    }
+
+    /// Puts the rows of `source` into the list and keeps the selection on
+    /// the row it was on.
+    fn merge_batch(
+        &mut self,
+        source: String,
+        mut entries: Vec<SourcedEntry>,
+        fresh: bool,
+        cx: &App,
+    ) {
+        // Read from the settings model, so a switch flipped a moment
+        // ago counts before it is saved.
+        if !session::session(cx)
+            .settings
+            .read(cx)
+            .get::<keys::DevConsoleEnabled>()
+        {
+            entries.retain(|entry| !is_developer_tools(entry));
+        }
+        if fresh {
+            self.results.clear();
+        }
+        let previous = self.selected_entry().cloned();
+        self.results.apply_batch(source, entries);
+        self.hover.rows_changed();
+        self.list
+            .keep_entry_after_merge(previous.as_ref(), self.results.entries());
     }
 
     fn selected_entry(&self) -> Option<&SourcedEntry> {
@@ -573,6 +611,17 @@ impl Launcher {
         self.run_entry(entry.clone(), slot, cx);
     }
 
+    /// Whether a refresh changed the selected row less than
+    /// [`ROW_CHANGE_DWELL`] ago.
+    fn row_changed_just_now(&self, cx: &App) -> bool {
+        self.rows_changed_at.is_some_and(|changed| {
+            cx.background_executor()
+                .now()
+                .saturating_duration_since(changed)
+                < ROW_CHANGE_DWELL
+        })
+    }
+
     /// Runs `slot` of `entry` on core's blocking pool. A failure shows in
     /// the footer.
     ///
@@ -584,6 +633,18 @@ impl Launcher {
     /// then.
     fn run_entry(&mut self, entry: SourcedEntry, slot: ActionSlot, cx: &mut Context<Self>) {
         if !entry.actions.iter().any(|action| action.slot == slot) {
+            return;
+        }
+        if self.row_changed_just_now(cx) {
+            // The footer clears itself on a key press, after the action of
+            // the key ran, so the line is set once that is over.
+            cx.spawn(async move |this, cx| {
+                torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
+                    this.action_error = Some("Changed, press again".to_owned());
+                    cx.notify();
+                }));
+            })
+            .detach();
             return;
         }
         self.action_error = None;
@@ -3382,6 +3443,8 @@ mod tests {
     #[derive(Default)]
     struct HeldSearches {
         sinks: Mutex<Vec<crate::ports::launcher::SearchSink>>,
+        /// How many actions ran.
+        executed: std::sync::atomic::AtomicUsize,
     }
 
     impl LauncherPort for HeldSearches {
@@ -3400,12 +3463,202 @@ mod tests {
             _: ActionSlot,
             _: torchsnap_core::gadgets::UserStamp,
         ) -> Result<PostAction, torchsnap_core::error::SharedError> {
+            self.executed
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Ok(PostAction::KeepOpen)
         }
 
         fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
             None
         }
+    }
+
+    /// A launcher over `port` whose search for "a" is running, with the
+    /// rows `alpha` and `beta` of source "test" shown and `alpha`
+    /// selected.
+    fn launcher_with_rows<'a>(
+        port: &Arc<HeldSearches>,
+        cx: &'a mut TestAppContext,
+    ) -> (Entity<Launcher>, &'a mut VisualTestContext) {
+        cx.update(|cx| {
+            cx.bind_keys(crate::keymap::all_bindings());
+            let launcher_session = cx.new(|_| LauncherSession::default());
+            let settings = test_settings(cx);
+            cx.set_global(
+                LauncherWindow::new(
+                    port.clone(),
+                    Arc::new(HeroIconAssets::new()),
+                    launcher_session,
+                    settings,
+                )
+                .on_test_executor(),
+            );
+        });
+        let (launcher, cx) = cx.add_window_view(Launcher::new);
+        type_query(&launcher, "a", cx);
+        send(
+            port,
+            SearchMessage::Results {
+                source: "test".into(),
+                entries: entries(&[
+                    ("alpha", &[ActionSlot::Primary]),
+                    ("beta", &[ActionSlot::Primary]),
+                ]),
+            },
+            cx,
+        );
+        (launcher, cx)
+    }
+
+    /// Sends `message` into the search the launcher started last.
+    fn send(port: &HeldSearches, message: SearchMessage, cx: &mut VisualTestContext) {
+        {
+            let sinks = port
+                .sinks
+                .lock()
+                .expect("no test thread panics while holding the lock");
+            sinks.last().expect("a search is running")(message);
+        }
+        cx.run_until_parked();
+    }
+
+    fn row_titles(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> Vec<String> {
+        launcher.read_with(cx, |launcher, _| {
+            launcher
+                .results
+                .entries()
+                .iter()
+                .map(|entry| entry.title.clone())
+                .collect()
+        })
+    }
+
+    #[gpui::test]
+    fn a_refresh_replaces_the_rows_of_its_source_and_keeps_the_others(cx: &mut TestAppContext) {
+        let port = Arc::new(HeldSearches::default());
+        let (launcher, vcx) = launcher_with_rows(&port, cx);
+        send(
+            &port,
+            SearchMessage::Results {
+                source: "other".into(),
+                entries: vec![SourcedEntry {
+                    source: "other".into(),
+                    ..entry(5, "gamma", &[])
+                }],
+            },
+            vcx,
+        );
+
+        send(
+            &port,
+            SearchMessage::Refreshed {
+                source: "test".into(),
+                entries: entries(&[("alpha", &[ActionSlot::Primary]), ("delta", &[])]),
+            },
+            vcx,
+        );
+
+        assert_eq!(row_titles(&launcher, vcx), ["alpha", "delta", "gamma"]);
+    }
+
+    #[gpui::test]
+    fn an_action_right_after_the_selected_row_changed_is_ignored_and_says_why(
+        cx: &mut TestAppContext,
+    ) {
+        let port = Arc::new(HeldSearches::default());
+        let (launcher, vcx) = launcher_with_rows(&port, cx);
+
+        send(
+            &port,
+            SearchMessage::Refreshed {
+                source: "test".into(),
+                entries: entries(&[("aardvark", &[ActionSlot::Primary]), ("beta", &[])]),
+            },
+            vcx,
+        );
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+
+        assert_eq!(port.executed.load(std::sync::atomic::Ordering::SeqCst), 0);
+        launcher.read_with(vcx, |launcher, _| {
+            assert_eq!(
+                launcher.action_error.as_deref(),
+                Some("Changed, press again")
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn the_action_runs_once_the_changed_row_has_been_there_for_400_ms(cx: &mut TestAppContext) {
+        let port = Arc::new(HeldSearches::default());
+        let (_launcher, vcx) = launcher_with_rows(&port, cx);
+        send(
+            &port,
+            SearchMessage::Refreshed {
+                source: "test".into(),
+                entries: entries(&[("aardvark", &[ActionSlot::Primary]), ("beta", &[])]),
+            },
+            vcx,
+        );
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_millis(399));
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        assert_eq!(port.executed.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_millis(1));
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+
+        assert_eq!(port.executed.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[gpui::test]
+    fn a_refresh_that_leaves_the_selected_row_as_it_was_does_not_hold_the_action_back(
+        cx: &mut TestAppContext,
+    ) {
+        let port = Arc::new(HeldSearches::default());
+        let (_launcher, vcx) = launcher_with_rows(&port, cx);
+
+        send(
+            &port,
+            SearchMessage::Refreshed {
+                source: "test".into(),
+                entries: entries(&[
+                    ("alpha", &[ActionSlot::Primary]),
+                    ("beta", &[ActionSlot::Primary]),
+                    ("alphabet", &[]),
+                ]),
+            },
+            vcx,
+        );
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+
+        assert_eq!(port.executed.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[gpui::test]
+    fn a_new_action_slot_on_the_selected_row_counts_as_a_changed_row(cx: &mut TestAppContext) {
+        let port = Arc::new(HeldSearches::default());
+        let (_launcher, vcx) = launcher_with_rows(&port, cx);
+
+        send(
+            &port,
+            SearchMessage::Refreshed {
+                source: "test".into(),
+                entries: entries(&[
+                    ("alpha", &[ActionSlot::Primary, ActionSlot::Copy]),
+                    ("beta", &[ActionSlot::Primary]),
+                ]),
+            },
+            vcx,
+        );
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+
+        assert_eq!(port.executed.load(std::sync::atomic::Ordering::SeqCst), 0);
     }
 
     #[gpui::test]

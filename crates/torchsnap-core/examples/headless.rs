@@ -175,8 +175,9 @@ struct HeadlessControl {
 
 impl HeadlessControl {
     fn run_query(&self, text: &str) -> Vec<SnapshotEntry> {
-        let entries = Mutex::new(Vec::new());
-        let sink = |message: SearchMessage| -> Result<(), SinkClosed> {
+        let entries = Arc::new(Mutex::new(Vec::new()));
+        let kept = Arc::clone(&entries);
+        let sink = move |message: SearchMessage| -> Result<(), SinkClosed> {
             if let SearchMessage::SearchResults {
                 source,
                 entries: batch,
@@ -187,7 +188,7 @@ impl HeadlessControl {
                     ResultSource::Gadget { id } => id,
                     ResultSource::Catalog => "catalog".to_string(),
                 };
-                let mut entries = entries.lock().expect("not poisoned");
+                let mut entries = kept.lock().expect("not poisoned");
                 entries.extend(batch.into_iter().map(|entry| SnapshotEntry {
                     source: source.clone(),
                     id: entry.inner.id,
@@ -199,8 +200,8 @@ impl HeadlessControl {
             }
             Ok(())
         };
-        runtime::block_on(self.host.search(text, &sink));
-        entries.into_inner().expect("not poisoned")
+        runtime::block_on(self.host.search(text, Arc::new(sink)));
+        std::mem::take(&mut *entries.lock().expect("not poisoned"))
     }
 }
 
