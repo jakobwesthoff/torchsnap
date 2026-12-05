@@ -63,9 +63,9 @@ const CRATES: &[&str] = &[
 
 /// The crates the app is built from that live in the gadgets workspace and
 /// keep the source rules all the same, by their directory below the
-/// workspace root: the SQL rules of a gadget's connection, which core
-/// links.
-const GADGET_WORKSPACE_CRATES: &[&str] = &["gadgets/gadget-sql"];
+/// workspace root: the SQL rules of a gadget's connection and the rules
+/// of a gadget's manifest, which core links.
+const GADGET_WORKSPACE_CRATES: &[&str] = &["gadgets/gadget-sql", "gadgets/gadget-manifest"];
 
 /// The directories of the [`CRATES`] and the [`GADGET_WORKSPACE_CRATES`].
 fn source_crate_dirs() -> Vec<PathBuf> {
@@ -224,6 +224,7 @@ const CRATE_RULES: &[CrateRule] = &[
             "torchsnap-app",
             "torchsnap-gadget-ui",
             "torchsnap-gadget-sql",
+            "torchsnap-gadget-manifest",
             "torchsnap-sign-update",
         ],
         direct_bans: &["objc2*"],
@@ -253,7 +254,15 @@ const CRATE_RULES: &[CrateRule] = &[
             "torchsnap-app",
             "torchsnap-markdown",
             "torchsnap-sign-update",
+            "torchsnap-gadget-manifest",
         ],
+        direct_bans: &[],
+    },
+    // The rules of a gadget's manifest, which the SDK's test harness takes
+    // as well, so it depends on no other `torchsnap-*` crate.
+    CrateRule {
+        name: "torchsnap-gadget-manifest",
+        transitive_bans: &["gpui*", "tauri*", "torchsnap-*"],
         direct_bans: &[],
     },
     CrateRule {
@@ -1190,6 +1199,26 @@ mod planted {
             [
                 "torchsnap-gadget-sql depends on gpui (banned: gpui*)",
                 "torchsnap-gadget-sql depends on torchsnap-core (banned: torchsnap-core)",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_manifest_rules_crate_depending_on_core_or_gpui_is_caught() {
+        let graph = graph(&[
+            ("torchsnap-gadget-manifest", "torchsnap-core"),
+            ("torchsnap-gadget-manifest", "torchsnap-gadget-ui"),
+            ("torchsnap-gadget-manifest", "helper"),
+            ("helper", "gpui"),
+        ]);
+        let mut violations = dependency_violations(&graph, CRATE_RULES);
+        violations.sort();
+        assert_eq!(
+            violations,
+            [
+                "torchsnap-gadget-manifest depends on gpui (banned: gpui*)",
+                "torchsnap-gadget-manifest depends on torchsnap-core (banned: torchsnap-*)",
+                "torchsnap-gadget-manifest depends on torchsnap-gadget-ui (banned: torchsnap-*)",
             ]
         );
     }

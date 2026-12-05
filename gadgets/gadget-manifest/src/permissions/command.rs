@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::super::error::{ConstraintSite, PermissionError, ValueSpot};
-use crate::paths::{ParseTimeResolver, PathResolver};
+use crate::vars::{ParseTimeResolver, PathResolver};
 
 /// `[[permissions.command]]` rule — a single binary +
 /// argv-shape pattern the gadget is permitted to invoke
@@ -96,26 +96,10 @@ const OPENER_BINARIES: &[&str] = &["open", "xdg-open", "start"];
 /// Whether `file_name` names an opener. The comparison ignores case
 /// because the default macOS file system does: `/usr/bin/OPEN` runs
 /// `open`.
-pub(crate) fn is_opener_name(file_name: &str) -> bool {
+pub fn is_opener_name(file_name: &str) -> bool {
     OPENER_BINARIES
         .iter()
         .any(|opener| file_name.eq_ignore_ascii_case(opener))
-}
-
-// ─── Domain conversions ──────────────────────────────────
-
-impl From<Vec<CommandPermissionDef>> for crate::caps::CommandPermissions {
-    fn from(rules: Vec<CommandPermissionDef>) -> Self {
-        Self { rules }
-    }
-}
-
-impl From<Vec<CommandPermissionDef>> for crate::caps::CapRequest {
-    fn from(rules: Vec<CommandPermissionDef>) -> Self {
-        Self::Command {
-            permissions: rules.into(),
-        }
-    }
 }
 
 impl CommandPermissionDef {
@@ -271,8 +255,8 @@ pub enum ArgvConstraint {
 
 // Substitution variables recognized in `literal`, `enum`,
 // `path-under`, and per-rule `cwd` fields are validated via
-// `crate::paths::ParseTimeResolver` and resolved at runtime
-// through `crate::paths::PathResolver` implementations.
+// `crate::vars::ParseTimeResolver` and resolved at runtime
+// through `crate::vars::PathResolver` implementations.
 
 // =========================================================
 // Internal validators
@@ -805,7 +789,7 @@ fn validate_fixed_env_value(
 /// a Windows drive letter off its path. Other platforms need their own
 /// separators (todo
 /// `01M5DN71VBN0H0AVSQT2GMDK49-decide-how-command-confinement-works-on-linux-and-windows.md`).
-pub(crate) fn path_tokens(value: &str) -> Vec<&str> {
+pub fn path_tokens(value: &str) -> Vec<&str> {
     if let Some((scheme, rest)) = value.split_once("://")
         && !scheme.is_empty()
         && scheme
@@ -826,57 +810,8 @@ pub(crate) fn path_tokens(value: &str) -> Vec<&str> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::caps::{CapRequest, CommandPermissions};
-    use crate::wasm::manifest::Manifest;
-    use crate::wasm::manifest::test_helpers::minimal;
-
-    // ─── Domain conversions ─────────────────────────────────
-
-    #[test]
-    fn into_command_permissions_maps_rules() {
-        let rules = vec![CommandPermissionDef {
-            binary: "/usr/bin/echo".into(),
-            argv: vec![],
-            cwd: None,
-            timeout_ms_max: None,
-            max_output_bytes: None,
-            max_stdin_bytes: None,
-            env: Default::default(),
-        }];
-        let perms: CommandPermissions = rules.into();
-        assert_eq!(perms.rules.len(), 1);
-        assert_eq!(perms.rules[0].binary, "/usr/bin/echo");
-    }
-
-    #[test]
-    fn into_command_permissions_empty_rules() {
-        let rules: Vec<CommandPermissionDef> = vec![];
-        let perms: CommandPermissions = rules.into();
-        assert!(perms.rules.is_empty());
-    }
-
-    #[test]
-    fn into_cap_request_produces_command_variant() {
-        let rules = vec![CommandPermissionDef {
-            binary: "ls".into(),
-            argv: vec![ArgvConstraint::AnyString],
-            cwd: Some("/tmp".into()),
-            timeout_ms_max: Some(5000),
-            max_output_bytes: Some(1024),
-            max_stdin_bytes: None,
-            env: Default::default(),
-        }];
-        let req: CapRequest = rules.into();
-        match req {
-            CapRequest::Command { permissions } => {
-                assert_eq!(permissions.rules.len(), 1);
-                assert_eq!(permissions.rules[0].binary, "ls");
-                assert_eq!(permissions.rules[0].timeout_ms_max, Some(5000));
-            }
-            _ => panic!("expected Command variant"),
-        }
-    }
+    use crate::Manifest;
+    use crate::test_helpers::minimal;
 
     // =====================================================
     // Permissions: command rules
@@ -1405,7 +1340,7 @@ mod tests {
         ))
         .unwrap_err();
         assert!(
-            crate::error::Chain(&err)
+            crate::chain::Chain(&err)
                 .to_string()
                 .contains("unknown variable")
         );

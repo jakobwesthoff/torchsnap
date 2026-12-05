@@ -42,7 +42,7 @@ pub use filesystem::FsPermissionsDef;
 
 pub(super) mod command;
 pub use command::{ArgvConstraint, CommandPermissionDef};
-pub(crate) use command::{is_opener_name, path_tokens};
+pub use command::{is_opener_name, path_tokens};
 
 /// `[permissions]` block.
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -143,8 +143,8 @@ pub(super) fn validate_permissions(
 
 #[cfg(test)]
 mod tests {
-    use crate::wasm::manifest::Manifest;
-    use crate::wasm::manifest::test_helpers::minimal;
+    use crate::Manifest;
+    use crate::test_helpers::minimal;
 
     // =====================================================
     // Permissions: happy paths
@@ -348,7 +348,7 @@ mod tests {
         .unwrap_err();
         // Confirm parsing fails on a type mismatch rather than
         // silently coercing the string to a bool.
-        let msg = crate::error::Chain(&err).to_string();
+        let msg = crate::chain::Chain(&err).to_string();
         assert!(
             msg.contains("website-metadata") || msg.contains("bool") || msg.contains("type"),
             "expected type error for non-bool flag, got: {msg}"

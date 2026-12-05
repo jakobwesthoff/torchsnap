@@ -15,9 +15,9 @@ use std::fmt;
 
 use super::api::ApiParseError;
 use super::tasks::ScheduleError;
-use crate::error::Cause;
-use crate::paths::{ResolveError, VariableError};
-use crate::settings::page::SettingsPageError;
+use crate::chain::Cause;
+use crate::page::SettingsPageError;
+use crate::vars::{ResolveError, VariableError};
 
 /// Why a manifest is rejected. Each variant words only its own part;
 /// the problem a page or a permission carries is its source, and
@@ -406,16 +406,4 @@ impl fmt::Display for ValueSpot {
             Self::EnvRoot(key) => write!(f, "the path-under root of {key}"),
         }
     }
-}
-
-/// The error of a failed gadget load that tells where in the manifest
-/// the problem sits, if the chain holds one. Its own message names the
-/// location and its sources hold the cause, so the whole of it, not the
-/// root cause, is what an author needs to read.
-pub(crate) fn located<'a>(
-    error: &'a (dyn std::error::Error + 'static),
-) -> Option<&'a (dyn std::error::Error + 'static)> {
-    crate::error::find_source::<ManifestError>(error)
-        .map(|found| found as _)
-        .or_else(|| crate::error::find_source::<PermissionError>(error).map(|found| found as _))
 }

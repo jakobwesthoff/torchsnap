@@ -145,7 +145,7 @@ mod tests {
         // rejects the resulting 8-field intermediate.
         let err = validate_task_definitions(&[task("bad", "0 */30 * * * *")]).unwrap_err();
         assert!(
-            crate::error::Chain(&err).to_string().contains("schedule"),
+            crate::chain::Chain(&err).to_string().contains("schedule"),
             "{err}"
         );
     }
@@ -154,7 +154,7 @@ mod tests {
     fn malformed_cron_rejected() {
         let err = validate_task_definitions(&[task("bad", "not a cron")]).unwrap_err();
         assert!(
-            crate::error::Chain(&err).to_string().contains("schedule"),
+            crate::chain::Chain(&err).to_string().contains("schedule"),
             "{err}"
         );
     }
@@ -167,7 +167,7 @@ mod tests {
         ])
         .unwrap_err();
         assert!(
-            crate::error::Chain(&err).to_string().contains("duplicate"),
+            crate::chain::Chain(&err).to_string().contains("duplicate"),
             "{err}"
         );
     }
@@ -176,7 +176,7 @@ mod tests {
     fn empty_schedule_rejected() {
         let err = validate_task_definitions(&[task("bad", "")]).unwrap_err();
         assert!(
-            crate::error::Chain(&err).to_string().contains("5-field"),
+            crate::chain::Chain(&err).to_string().contains("5-field"),
             "{err}"
         );
     }
@@ -185,7 +185,7 @@ mod tests {
     fn four_field_schedule_rejected() {
         let err = validate_task_definitions(&[task("bad", "* * * *")]).unwrap_err();
         assert!(
-            crate::error::Chain(&err).to_string().contains("5-field"),
+            crate::chain::Chain(&err).to_string().contains("5-field"),
             "{err}"
         );
     }
@@ -194,7 +194,7 @@ mod tests {
     fn seven_field_schedule_rejected() {
         let err = validate_task_definitions(&[task("bad", "0 */30 * * * * *")]).unwrap_err();
         assert!(
-            crate::error::Chain(&err).to_string().contains("5-field"),
+            crate::chain::Chain(&err).to_string().contains("5-field"),
             "{err}"
         );
     }
@@ -215,7 +215,7 @@ mod tests {
         // it as a 1-field input first.
         let err = validate_task_definitions(&[task("bad", "@daily")]).unwrap_err();
         assert!(
-            crate::error::Chain(&err).to_string().contains("5-field"),
+            crate::chain::Chain(&err).to_string().contains("5-field"),
             "{err}"
         );
     }

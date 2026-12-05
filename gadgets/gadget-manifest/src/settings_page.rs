@@ -18,7 +18,7 @@ use serde_json::Value;
 
 use super::ShortcutDef;
 use super::error::ManifestError;
-use crate::settings::page::{
+use crate::page::{
     ActionStyle, ChoiceOption, Condition, GadgetNamespace, Item, Link, PageLocation, PageProblem,
     SHORTCUT_KEY_PREFIX, Section, SettingsPage, SettingsPageError, Test, ValueFormat,
 };
@@ -509,12 +509,12 @@ fn toml_to_json(value: &toml::Value) -> Option<Value> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::Manifest;
-    use super::super::test_helpers::minimal;
-    use crate::settings::page::{ActionStyle, Item, Test};
+    use crate::Manifest;
+    use crate::page::{ActionStyle, Item, Test};
+    use crate::test_helpers::minimal;
     use serde_json::json;
 
-    fn page(extra: &str) -> crate::settings::page::SettingsPage {
+    fn page(extra: &str) -> crate::page::SettingsPage {
         Manifest::parse(&minimal(extra))
             .expect("manifest parses")
             .settings_page
@@ -523,7 +523,7 @@ mod tests {
 
     fn rejection(extra: &str) -> String {
         let error = Manifest::parse(&minimal(extra)).expect_err("page breaks a rule");
-        crate::error::Chain(&error).to_string()
+        crate::chain::Chain(&error).to_string()
     }
 
     #[test]
@@ -540,7 +540,7 @@ mod tests {
             "{source}"
         );
         assert!(
-            crate::error::Chain(&error)
+            crate::chain::Chain(&error)
                 .to_string()
                 .starts_with("invalid settings page: "),
         );
@@ -877,7 +877,7 @@ mod tests {
             ),
             Item::Note {
                 text: "Data from DuckDuckGo.".into(),
-                link: Some(crate::settings::page::Link {
+                link: Some(crate::page::Link {
                     label: "DuckDuckGo".into(),
                     url: "https://duckduckgo.com".into(),
                 }),
@@ -1038,7 +1038,7 @@ mod tests {
     const TOGGLE: &str = "type = \"toggle\"\nkey = \"b\"\nlabel = \"B\"\n";
     const SETTINGS: &str = "a = true\nb = false\nmode = \"full\"";
 
-    fn conditions_of(enabled_when: &str) -> Vec<crate::settings::page::Condition> {
+    fn conditions_of(enabled_when: &str) -> Vec<crate::page::Condition> {
         only_item(SETTINGS, &format!("{TOGGLE}enabled-when = {enabled_when}"))
             .enabled_when()
             .to_vec()

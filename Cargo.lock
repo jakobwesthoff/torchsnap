@@ -7467,6 +7467,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "toml 1.2.1+spec-1.1.0",
+ "torchsnap-gadget-manifest",
  "torchsnap-gadget-sql",
  "torchsnap-gadget-ui",
  "ulid",
@@ -7480,6 +7481,21 @@ dependencies = [
  "wasmtime-wasi-io",
  "wit-parser",
  "zip",
+]
+
+[[package]]
+name = "torchsnap-gadget-manifest"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "cron",
+ "globset",
+ "regex",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "toml 1.2.1+spec-1.1.0",
+ "url",
 ]
 
 [[package]]

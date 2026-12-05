@@ -34,9 +34,10 @@ dependencies count, not dev-dependencies and build-dependencies.
 | `torchsnap-core` | `gpui*`, `tauri*`, `torchsnap-platform`, `torchsnap-ui`, `torchsnap-app` | |
 | `torchsnap-platform` | `gpui*`, `tauri*`, `torchsnap-core`, `torchsnap-ui`, `torchsnap-app` | |
 | `torchsnap-markdown` | `gpui*`, `tauri*`, every `torchsnap-*` crate | |
-| `torchsnap-ui` | `tauri*`, `torchsnap-core`, `torchsnap-platform`, `torchsnap-app`, `torchsnap-gadget-ui`, `torchsnap-gadget-sql`, `torchsnap-sign-update` | `objc2*` |
+| `torchsnap-ui` | `tauri*`, `torchsnap-core`, `torchsnap-platform`, `torchsnap-app`, `torchsnap-gadget-ui`, `torchsnap-gadget-sql`, `torchsnap-gadget-manifest`, `torchsnap-sign-update` | `objc2*` |
 | `torchsnap-app` | `tauri*` | `objc2*` |
 | `torchsnap-gadget-sql` | `gpui*`, `tauri*`, every `torchsnap-*` crate but `torchsnap-gadget-ui` | |
+| `torchsnap-gadget-manifest` | `gpui*`, `tauri*`, every `torchsnap-*` crate | |
 
 So `torchsnap-app` is the only crate that sees core, platform and ui
 together, and calls into the operating system go through

@@ -4,7 +4,7 @@
 
 use super::error::{ManifestError, ManifestPath};
 use super::{GadgetIcon, Manifest};
-use crate::wasm::source::validate_gadget_path;
+use crate::gadget_path::validate_gadget_path;
 
 /// Walk every path-like field of a parsed manifest and run
 /// it through [`validate_gadget_path`]. Rejects any manifest
@@ -46,7 +46,7 @@ pub(super) fn validate_manifest_paths(manifest: &Manifest) -> Result<(), Manifes
 
 #[cfg(test)]
 mod tests {
-    use crate::wasm::manifest::Manifest;
+    use crate::Manifest;
 
     // =====================================================
     // Manifest path guard
@@ -76,13 +76,13 @@ mod tests {
         "#;
         let err = Manifest::parse(toml).unwrap_err();
         assert!(
-            crate::error::Chain(&err)
+            crate::chain::Chain(&err)
                 .to_string()
                 .contains("gadget.wasm"),
             "{err}"
         );
         assert!(
-            crate::error::Chain(&err).to_string().contains("escapes"),
+            crate::chain::Chain(&err).to_string().contains("escapes"),
             "{err}"
         );
     }
@@ -102,7 +102,7 @@ mod tests {
         "#;
         let err = Manifest::parse(toml).unwrap_err();
         assert!(
-            crate::error::Chain(&err)
+            crate::chain::Chain(&err)
                 .to_string()
                 .contains("gadget.wasm"),
             "{err}"
@@ -124,7 +124,7 @@ mod tests {
         "#;
         let err = Manifest::parse(toml).unwrap_err();
         assert!(
-            crate::error::Chain(&err)
+            crate::chain::Chain(&err)
                 .to_string()
                 .contains("gadget.icon"),
             "{err}"
@@ -164,11 +164,11 @@ mod tests {
         "#;
         let err = Manifest::parse(toml).unwrap_err();
         assert!(
-            crate::error::Chain(&err).to_string().contains("migrations"),
+            crate::chain::Chain(&err).to_string().contains("migrations"),
             "{err}"
         );
         assert!(
-            crate::error::Chain(&err).to_string().contains("secret.sql"),
+            crate::chain::Chain(&err).to_string().contains("secret.sql"),
             "{err}"
         );
     }

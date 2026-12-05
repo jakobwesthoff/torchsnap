@@ -6,11 +6,13 @@ pub mod coalescing_dispatcher;
 pub mod dispatch;
 pub mod keys;
 pub mod notifier;
-pub mod page;
-pub mod page_error;
 pub mod store;
 
 pub use store::{FileSettingsStore, Recovered, SettingChange, SettingsStore, SettingsStoreError};
+
+// A gadget's settings page is part of its manifest, so its model and
+// its checks live with the manifest rules (`torchsnap-gadget-manifest`).
+pub use torchsnap_gadget_manifest::{page, page_error};
 
 // =========================================================
 // Settings Infrastructure

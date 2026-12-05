@@ -14,30 +14,9 @@
 use std::fmt;
 use std::sync::Arc;
 
-/// The cause of a boundary error that comes from another crate, from
-/// `anyhow`, or from a message with no error behind it.
-///
-/// A `Cause` built from an `anyhow::Error` cannot be downcast, because
-/// anyhow boxes its own wrapper. A caller that must branch on the
-/// concrete type builds the `Cause` from the typed error itself.
-pub type Cause = Box<dyn std::error::Error + Send + Sync + 'static>;
-
-/// An error and its sources on one line, `outer: inner: root`, the form
-/// `anyhow` prints for `{:#}`. A thiserror type's `{:#}` prints only its
-/// own message, so log lines and copied details render it through this.
-pub struct Chain<'a>(pub &'a (dyn std::error::Error + 'static));
-
-impl fmt::Display for Chain<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.0)?;
-        let mut source = self.0.source();
-        while let Some(cause) = source {
-            write!(f, ": {cause}")?;
-            source = cause.source();
-        }
-        Ok(())
-    }
-}
+/// `Cause` and `Chain` live with the manifest rules, whose errors are
+/// built from them, so the host and a gadget's tests print one way.
+pub use torchsnap_gadget_manifest::chain::{Cause, Chain};
 
 /// The first error of type `T` among `error`'s sources, `error`
 /// included.
@@ -134,20 +113,6 @@ mod tests {
 
     fn missing() -> io::Error {
         io::Error::new(io::ErrorKind::NotFound, "no such file")
-    }
-
-    #[test]
-    fn chain_prints_the_outer_message_and_every_source() {
-        let error = ReadFailed(missing());
-        assert_eq!(
-            Chain(&error).to_string(),
-            "could not read the file: no such file"
-        );
-    }
-
-    #[test]
-    fn chain_of_an_error_without_source_is_its_message() {
-        assert_eq!(Chain(&missing()).to_string(), "no such file");
     }
 
     #[test]

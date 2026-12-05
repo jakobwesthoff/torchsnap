@@ -5,36 +5,28 @@
 // =========================================================
 // Gadget Manifest
 //
-// Typed representation of the `manifest.toml` that every
-// `.torchsnap` gadget archive (or development directory)
-// must contain. The manifest carries all metadata the host
-// needs to display, configure, and load the gadget without
-// instantiating the WASM module.
+// The `manifest.toml` of every gadget: its schema and every
+// check that reads it live in `torchsnap-gadget-manifest`,
+// which the SDK's test harness calls too (ADR 0127). This
+// module names them where the host's code finds them, and
+// keeps what only the host does with a manifest: the prefix
+// rules for a gadget's code, the capability requests built
+// from its tables, and finding the manifest error in a
+// failed load.
 // =========================================================
 
-use std::collections::HashMap;
+#[cfg(test)]
+pub(crate) use torchsnap_gadget_manifest::tasks;
+pub use torchsnap_gadget_manifest::{
+    ArgvConstraint, CommandPermissionDef, ConstraintSite, GadgetIcon, GadgetId, GadgetIdError,
+    GadgetMeta, Manifest, ManifestError, ManifestPath, PermissionError, PermissionsDef,
+    ShortcutDef, StorageDef, TaskDef, ValueSpot, api, validate_gadget_id,
+};
+pub(crate) use torchsnap_gadget_manifest::{permissions, storage};
 
-use serde::{Deserialize, Serialize};
-
-pub mod api;
 pub mod prefix_rules;
 
-mod error;
-pub(crate) use error::located;
-pub use error::{
-    ConstraintSite, GadgetIdError, ManifestError, ManifestPath, PermissionError, ValueSpot,
-};
-
-pub(crate) mod permissions;
-pub use permissions::{ArgvConstraint, CommandPermissionDef, PermissionsDef};
-
-pub(crate) mod tasks;
-pub use tasks::TaskDef;
-
-pub(crate) mod storage;
-pub use storage::StorageDef;
-
-mod paths;
+mod conversions;
 
 #[cfg(test)]
 mod error_texts;
@@ -42,389 +34,21 @@ mod error_texts;
 #[cfg(test)]
 mod page_error_texts;
 
-pub(crate) mod settings_page;
-
 /// Manifest and `.torchsnap` archive builders for tests. Public with the
 /// `test-support` feature so the install tests of other crates can use them.
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_helpers;
 
-// =========================================================
-// Top-Level Manifest
-//
-// Serde naming conventions:
-//
-// This struct tree serves two formats:
-// - `deserialize` = TOML input (manifest.toml, kebab-case keys)
-// - `serialize`   = JSON output (camelCase keys)
-//
-// Example: `launcher-bundle` in TOML ↔ `launcherBundle` in JSON.
-//
-// Fields that need different names in each direction use dual
-// rename attributes:
-//   `#[serde(rename(deserialize = "kebab-case", serialize = "camelCase"))]`
-//
-// Types with custom serde impls (`GadgetId`, `GadgetIcon`) handle
-// their own format: `GadgetId` serializes as a plain string,
-// `GadgetIcon` serializes back to the `"heroicons:<name>"` or
-// bare path format matching the TOML input.
-// =========================================================
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct Manifest {
-    pub gadget: GadgetMeta,
-
-    /// Gadget-specific settings defaults. Each key-value pair
-    /// is applied to the settings store on first load (existing
-    /// user values are never overwritten). The values are
-    /// arbitrary JSON-compatible types.
-    #[serde(default)]
-    pub settings: HashMap<String, toml::Value>,
-
-    /// Global keyboard shortcuts the gadget wants to register.
-    /// Keys are stable shortcut IDs (e.g., `"open-clipboard"`),
-    /// values describe the shortcut.
-    #[serde(default)]
-    pub shortcuts: HashMap<String, ShortcutDef>,
-
-    /// Per-gadget storage configuration. Currently only the
-    /// SQL sub-table is supported, but the wrapping
-    /// `[storage]` namespace leaves room for future
-    /// `[storage.kv]` / `[storage.files]` blocks without
-    /// breaking existing manifests.
-    pub storage: Option<StorageDef>,
-
-    /// Scheduled background tasks. Each `[[tasks]]` entry
-    /// declares a unique `id` and a 5-field POSIX cron
-    /// expression. The host's per-gadget scheduler walks
-    /// the list, sleeps until the earliest next fire, and
-    /// sends the due task's `id` as the `scheduled` event of
-    /// the WIT `gadget-events.update` export.
-    #[serde(default, rename = "tasks")]
-    pub tasks: Vec<TaskDef>,
-
-    /// Host capability permissions. Gadgets opt into `opener`,
-    /// `http`, and `command` by declaring the relevant sub-tables
-    /// or `[[permissions.command]]` arrays. Omitting `[permissions]`
-    /// entirely means no capability is available (deny by default).
-    pub permissions: Option<PermissionsDef>,
-
-    /// The gadget's settings page from `[settings-page]` (ADR 77),
-    /// checked against `[settings]` and `[shortcuts]` by `parse`.
-    /// Read only by the Rust host, so it is left out of the JSON.
-    #[serde(skip)]
-    pub settings_page: Option<crate::settings::page::SettingsPage>,
-}
-
-// =========================================================
-// Gadget Identity & Core Properties
-// =========================================================
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct GadgetMeta {
-    /// Stable identifier. Lowercase alphanumeric and hyphens
-    /// only (e.g., `"clipboard-manager"`). Used as the key
-    /// for settings namespaces, frecency storage
-    /// and data directories.
-    pub id: GadgetId,
-
-    /// Human-readable display name shown in the settings
-    /// sidebar and section header.
-    pub name: String,
-
-    /// Short description shown in the settings section header
-    /// below the gadget name.
-    pub description: String,
-
-    /// Gadget version (e.g., `"0.1.0"`). For display and
-    /// future update checking.
-    pub version: String,
-
-    /// Path to the WASM component binary within the archive
-    /// or directory (e.g., `"hello_world.wasm"`).
-    pub wasm: String,
-
-    /// Gadget icon for the settings sidebar and section header.
-    ///
-    /// Two formats are supported:
-    /// - `"heroicons:<name>"` — resolved to a HeroIcon component
-    /// - Any other string — treated as a path to a WebP image
-    ///   within the gadget archive/directory
-    pub icon: GadgetIcon,
-
-    /// The gadget API the component was built for, as `major.minor` of
-    /// the WIT package (e.g., `"0.5"`). The host compares it with its own
-    /// when it enables the gadget and when it reviews an install, and
-    /// names the mismatch. `just build-gadget` writes it. Omit it and a
-    /// component for another API fails with a linker message instead.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub api: Option<String>,
-
-    /// The UI level the gadget was built for. The host refuses a level
-    /// above its own. `just build-gadget` writes it; absent means the
-    /// gadget makes no claim.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub level: Option<i64>,
-}
-
-// =========================================================
-// Gadget ID (validated newtype)
-// =========================================================
-
-/// A validated gadget identifier. Lowercase ASCII alphanumeric
-/// characters and hyphens only, must not be empty, must not
-/// start or end with a hyphen.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct GadgetId(String);
-
-impl GadgetId {
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl std::fmt::Display for GadgetId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl Serialize for GadgetId {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        serializer.serialize_str(&self.0)
-    }
-}
-
-impl<'de> Deserialize<'de> for GadgetId {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let raw = String::deserialize(deserializer)?;
-        validate_gadget_id(&raw).map_err(serde::de::Error::custom)?;
-        Ok(GadgetId(raw))
-    }
-}
-
-pub fn validate_gadget_id(id: &str) -> Result<(), GadgetIdError> {
-    if id.is_empty() {
-        return Err(GadgetIdError::Empty);
-    }
-    if id.starts_with('-') || id.ends_with('-') {
-        return Err(GadgetIdError::HyphenAtEdge { id: id.to_string() });
-    }
-    if let Some(character) = id
-        .chars()
-        .find(|c| !c.is_ascii_lowercase() && !c.is_ascii_digit() && *c != '-')
-    {
-        return Err(GadgetIdError::InvalidCharacter {
-            id: id.to_string(),
-            character,
-        });
-    }
-    Ok(())
-}
-
-// =========================================================
-// Gadget Icon
-// =========================================================
-
-/// Either a HeroIcon reference or a path to an image file
-/// within the gadget source (archive or directory).
-///
-/// The image variant stores a path relative to the gadget
-/// root — it is not a filesystem path. At load time the host
-/// reads the image bytes via `GadgetSource::read_file`.
-#[derive(Debug, Clone)]
-pub enum GadgetIcon {
-    /// A HeroIcon name (e.g., `"clipboard-document-list"`).
-    HeroIcon(String),
-
-    /// A relative path to a WebP image within the gadget
-    /// source (e.g., `"assets/icon.webp"`). MUST be read via
-    /// `GadgetSource::read_file` — this is never a filesystem
-    /// path.
-    Asset(String),
-}
-
-impl Serialize for GadgetIcon {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        match self {
-            GadgetIcon::HeroIcon(name) => serializer.serialize_str(&format!("heroicons:{name}")),
-            GadgetIcon::Asset(path) => serializer.serialize_str(path),
-        }
-    }
-}
-
-impl<'de> Deserialize<'de> for GadgetIcon {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let raw = String::deserialize(deserializer)?;
-        if let Some(name) = raw.strip_prefix("heroicons:") {
-            if name.is_empty() {
-                return Err(serde::de::Error::custom(
-                    "heroicons: prefix requires an icon name",
-                ));
-            }
-            Ok(GadgetIcon::HeroIcon(name.to_string()))
-        } else {
-            Ok(GadgetIcon::Asset(raw))
-        }
-    }
-}
-
-// =========================================================
-// Shortcuts
-// =========================================================
-
-/// Declaration of a single global keyboard shortcut.
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct ShortcutDef {
-    /// Human-readable label (e.g., "Open Clipboard History").
-    pub label: String,
-
-    /// Default key combination (e.g., "CmdOrCtrl+Shift+V").
-    /// The host stores the actual binding — this is only used
-    /// as the initial default.
-    pub default: String,
-}
-
-// =========================================================
-// Parsing
-// =========================================================
-
-/// The `[gadget]` table of a manifest, read before the rest of it.
-#[derive(Deserialize)]
-struct Header {
-    gadget: GadgetMeta,
-}
-
-impl Manifest {
-    /// Whether the gadget API the manifest declares is the host's.
-    ///
-    /// The `api` is judged first, then the `level`.
-    pub fn check_gadget_api(&self) -> Result<(), api::ApiMismatch> {
-        api::check(self.gadget.api.as_deref())?;
-        // `parse` rejected a level below 1 and one beyond `u32`.
-        api::check_level(
-            self.gadget
-                .level
-                .and_then(|level| u32::try_from(level).ok()),
-        )
-    }
-
-    /// Parse a manifest from TOML source text.
-    ///
-    /// The `[gadget]` table is judged first. A gadget built for another API
-    /// or level is refused with the version message at `enable` and in the
-    /// install review, which tells the user what to do. Its manifest may
-    /// use tables, rule kinds or item types this host does not know, so
-    /// nothing past the header is read for it: the manifest holds the
-    /// `[gadget]` table with its paths checked, and declares nothing else.
-    ///
-    /// A gadget for this host's API names its search prefixes in code
-    /// (`Gadget::PREFIXES`), so a `[gadget] prefixes` key is refused rather
-    /// than ignored: the author would otherwise lose the routing without a
-    /// word.
-    pub fn parse(toml_source: &str) -> Result<Self, ManifestError> {
-        let Header { gadget } =
-            toml::from_str(toml_source).map_err(|source| ManifestError::NotToml { source })?;
-
-        // The comparison with the host's API waits for `enable` and the
-        // install review, which can show it. A value that is no
-        // `major.minor` fails the load here.
-        if let Some(api) = &gadget.api {
-            api::parse(api).map_err(|source| ManifestError::InvalidApi { source })?;
-        }
-        if let Some(level) = gadget.level
-            && !(1..=i64::from(u32::MAX)).contains(&level)
-        {
-            return Err(ManifestError::InvalidLevel { found: level });
-        }
-        let header_only = Manifest {
-            gadget,
-            settings: HashMap::new(),
-            shortcuts: HashMap::new(),
-            storage: None,
-            tasks: Vec::new(),
-            permissions: None,
-            settings_page: None,
-        };
-        if header_only.check_gadget_api().is_err() {
-            paths::validate_manifest_paths(&header_only)?;
-            return Ok(header_only);
-        }
-
-        let raw: toml::Table =
-            toml::from_str(toml_source).map_err(|source| ManifestError::NotToml { source })?;
-        if raw
-            .get("gadget")
-            .and_then(toml::Value::as_table)
-            .is_some_and(|gadget| gadget.contains_key("prefixes"))
-        {
-            return Err(ManifestError::PrefixesMoved);
-        }
-
-        let manifest: Manifest =
-            toml::from_str(toml_source).map_err(|source| ManifestError::NotToml { source })?;
-
-        // Validate `[[tasks]]` entries early so a malformed
-        // cron expression or a duplicate id fails gadget
-        // load instead of waiting for the scheduler to
-        // crash at runtime.
-        tasks::validate_task_definitions(&manifest.tasks)?;
-
-        // Validate and normalize `[permissions]` entries.
-        // `validate_permissions` consumes the raw value and returns a
-        // normalized copy — origins are stored as `ascii_serialization()`
-        // so runtime checks can use plain string equality.
-        let manifest = Manifest {
-            permissions: manifest
-                .permissions
-                .map(permissions::validate_permissions)
-                .transpose()?,
-            ..manifest
-        };
-
-        // Every user-supplied path must be gadget-relative and
-        // free of traversal. Rejecting at parse time keeps the
-        // guarantee load-bearing: no downstream code ever sees
-        // an unvalidated path. See the "Gadget Path Guard"
-        // comment in `source.rs` for the rationale.
-        paths::validate_manifest_paths(&manifest)?;
-
-        // The host provisions SQL storage only when both halves are
-        // present: the permission grants the database that
-        // `[storage.sql]` declares. Either half alone is an authoring
-        // mistake, so both must appear together.
-        let wants_sql_storage = manifest.permissions.as_ref().is_some_and(|p| p.sql_storage);
-        let has_storage_sql = manifest.storage.as_ref().is_some_and(|s| s.sql.is_some());
-        if wants_sql_storage && !has_storage_sql {
-            return Err(ManifestError::SqlStorageWithoutTable);
-        }
-        if has_storage_sql && !wants_sql_storage {
-            return Err(ManifestError::SqlTableWithoutPermission);
-        }
-
-        let settings_page = settings_page::parse_settings_page(
-            toml_source,
-            &manifest.settings,
-            &manifest.shortcuts,
-        )?;
-
-        Ok(Manifest {
-            settings_page,
-            ..manifest
-        })
-    }
+/// The error of a failed gadget load that tells where in the manifest
+/// the problem sits, if the chain holds one. Its own message names the
+/// location and its sources hold the cause, so the whole of it, not the
+/// root cause, is what an author needs to read.
+pub(crate) fn located<'a>(
+    error: &'a (dyn std::error::Error + 'static),
+) -> Option<&'a (dyn std::error::Error + 'static)> {
+    crate::error::find_source::<ManifestError>(error)
+        .map(|found| found as _)
+        .or_else(|| crate::error::find_source::<PermissionError>(error).map(|found| found as _))
 }
 
 #[cfg(test)]

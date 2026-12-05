@@ -213,8 +213,8 @@ mod tests {
 
     #[test]
     fn the_api_of_this_host_is_the_version_of_both_wit_packages() {
-        let gadget = include_str!("../../../../../gadgets/gadget-sdk/wit/torchsnap-gadget.wit");
-        let host = include_str!("../../../../../gadgets/gadget-sdk/wit/deps/host/host.wit");
+        let gadget = include_str!("../../gadget-sdk/wit/torchsnap-gadget.wit");
+        let host = include_str!("../../gadget-sdk/wit/deps/host/host.wit");
         for (wit, package) in [(gadget, "torchsnap:gadget"), (host, "torchsnap:host")] {
             let version = package_version(wit, package);
             let mut parts = version.split('.');

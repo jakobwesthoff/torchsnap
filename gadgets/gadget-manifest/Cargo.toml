@@ -1,0 +1,34 @@
+[package]
+name = "torchsnap-gadget-manifest"
+version = "0.1.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+description = "The rules of a gadget's manifest.toml: its schema and every check the host runs when it reads one, shared by the host and the SDK's test harness"
+
+# Native only: `torchsnap-core` takes it, and the SDK under its `testing`
+# feature. On the gadgets' `wasm32-wasip2` the crate is empty and takes no
+# dependency, so a check of the whole gadgets workspace for that target
+# builds none of them.
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+anyhow = "1"
+cron = "0.17"
+globset = "0.4.18"
+regex = "1.12.3"
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.149"
+thiserror = "2"
+toml = "1.1.2"
+url = "2"
+
+[lints.clippy]
+let_underscore_must_use = "deny"
+map_err_ignore = "deny"
+unused_result_ok = "deny"
+return_self_not_must_use = "warn"
+
+# `just lint-gadgets-docs` documents private items too, so a link from a
+# public item to a private one resolves in the docs it checks.
+[lints.rustdoc]
+private_intra_doc_links = "allow"

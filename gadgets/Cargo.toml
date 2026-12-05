@@ -19,6 +19,7 @@ members = [
     "gadget-ui",
     "gadget-sdk",
     "gadget-sql",
+    "gadget-manifest",
     "awake",
     "hello-world",
     "calculator",

@@ -51,25 +51,6 @@ pub struct HttpPermissionsDef {
     pub local_network: Option<Vec<String>>,
 }
 
-// ─── Domain conversions ──────────────────────────────────
-
-impl From<HttpPermissionsDef> for crate::caps::HttpPermissions {
-    fn from(def: HttpPermissionsDef) -> Self {
-        Self {
-            origins: def.origins,
-            local_network: def.local_network.unwrap_or_default(),
-        }
-    }
-}
-
-impl From<HttpPermissionsDef> for crate::caps::CapRequest {
-    fn from(def: HttpPermissionsDef) -> Self {
-        Self::Http {
-            permissions: def.into(),
-        }
-    }
-}
-
 impl HttpPermissionsDef {
     /// Reject an empty origins list; normalize all other
     /// entries to `ascii_serialization()` form so runtime
@@ -138,50 +119,8 @@ fn normalize_origin(origin: String) -> Result<String, PermissionError> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::caps::{CapRequest, HttpPermissions};
-    use crate::wasm::manifest::Manifest;
-    use crate::wasm::manifest::test_helpers::minimal;
-
-    // ─── Domain conversions ─────────────────────────────────
-
-    #[test]
-    fn into_http_permissions_maps_origins() {
-        let def = HttpPermissionsDef {
-            origins: vec!["https://example.com".into(), "https://other.com".into()],
-            local_network: None,
-        };
-        let perms: HttpPermissions = def.into();
-        assert_eq!(
-            perms.origins,
-            vec!["https://example.com", "https://other.com"]
-        );
-    }
-
-    #[test]
-    fn into_http_permissions_wildcard() {
-        let def = HttpPermissionsDef {
-            origins: vec!["*".into()],
-            local_network: None,
-        };
-        let perms: HttpPermissions = def.into();
-        assert_eq!(perms.origins, vec!["*"]);
-    }
-
-    #[test]
-    fn into_cap_request_produces_http_variant() {
-        let def = HttpPermissionsDef {
-            origins: vec!["https://api.example.com".into()],
-            local_network: None,
-        };
-        let req: CapRequest = def.into();
-        match req {
-            CapRequest::Http { permissions } => {
-                assert_eq!(permissions.origins, vec!["https://api.example.com"]);
-            }
-            _ => panic!("expected Http variant"),
-        }
-    }
+    use crate::Manifest;
+    use crate::test_helpers::minimal;
 
     // =====================================================
     // Permissions: origin normalization
@@ -381,16 +320,6 @@ mod tests {
             .expect_err("an empty list")
             .to_string();
         assert!(msg.contains("empty `local-network`"), "{msg}");
-    }
-
-    #[test]
-    fn into_http_permissions_carries_local_network() {
-        let def = HttpPermissionsDef {
-            origins: vec!["http://nas.lan:8123".into()],
-            local_network: Some(vec!["http://nas.lan:8123".into()]),
-        };
-        let perms: HttpPermissions = def.into();
-        assert_eq!(perms.local_network, vec!["http://nas.lan:8123"]);
     }
 
     #[test]
