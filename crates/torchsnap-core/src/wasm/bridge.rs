@@ -823,7 +823,13 @@ impl Gadget for WasmGadgetBridge {
         let instance = self.ensure_instance().map_err(|error| {
             // A component without `api` that was built for another WIT
             // version fails to link. The error names the version.
-            match api::from_linker_error(&format!("{error:#}")) {
+            // The interface gate reports another API as a typed error; a
+            // component the gate let through can still fail to link.
+            let mismatch = error
+                .downcast_ref::<api::ApiMismatch>()
+                .cloned()
+                .or_else(|| api::from_linker_error(&format!("{error:#}")));
+            match mismatch {
                 Some(mismatch) => self.api_mismatch_error(&mismatch),
                 None => error,
             }

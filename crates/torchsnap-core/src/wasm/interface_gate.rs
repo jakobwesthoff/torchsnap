@@ -24,6 +24,8 @@ use wasmtime::component::Component;
 
 use crate::caps::ProvisionedCaps;
 
+use super::manifest::api;
+
 // =========================================================
 // Constants
 // =========================================================
@@ -35,14 +37,66 @@ const GADGET_PACKAGE_PREFIX: &str = "torchsnap:gadget/";
 /// new host capabilities are gated by default.
 const UNGATED: &[&str] = &["logging", "platform", "types", "assets"];
 
+/// The interfaces that need the capability of the same name. Every one
+/// has an arm in `is_provisioned`.
+const GATED: &[&str] = &[
+    "clipboard",
+    "command",
+    "filesystem",
+    "frecency",
+    "http",
+    "opener",
+    "path-resolver",
+    "settings",
+    "sql-storage",
+    "website-metadata",
+];
+
 // =========================================================
 // Public API
 // =========================================================
 
+/// How one import of a component is judged.
+#[derive(Debug, PartialEq, Eq)]
+enum Import {
+    /// A WASI import: the host's WASI layer answers it.
+    Wasi,
+    /// An interface of this host's gadget package that needs no permission.
+    Ungated,
+    /// An interface that needs the capability of the same name.
+    Gated(String),
+    /// A versioned `torchsnap:*` name of another API than this host's. It is
+    /// reported as such, so the user hears "update" or "rebuild" and not
+    /// that an interface is unknown.
+    Mismatch(api::ApiMismatch),
+    /// Anything else: another package, another namespace, a name that is
+    /// no interface, or an interface this host does not have.
+    Unknown(String),
+}
+
+/// Judge one import by its package and interface. Only `wasi:` imports
+/// are skipped: a name the gate does not know is refused, so a package
+/// added to the host later cannot slip a gadget past the permissions.
+fn classify(import: &str) -> Import {
+    if import.starts_with("wasi:") {
+        return Import::Wasi;
+    }
+    if let Some(mismatch) = api::from_linker_error(import) {
+        return Import::Mismatch(mismatch);
+    }
+    match extract_interface_name(import) {
+        Some(interface) if is_ungated(interface) => Import::Ungated,
+        Some(interface) if GATED.contains(&interface) => Import::Gated(interface.to_owned()),
+        _ => Import::Unknown(import.to_owned()),
+    }
+}
+
 /// Validate that `component`'s WIT imports are covered by
 /// `caps`. Returns `Ok(())` when every gated import has a
 /// corresponding provisioned capability, or a descriptive
-/// error listing the missing interfaces.
+/// error listing the missing interfaces. An import of another
+/// gadget API is an [`api::ApiMismatch`] in the error, which the
+/// bridge turns into the message for the user.
 pub fn validate(
     component: &Component,
     engine: &Engine,
@@ -50,32 +104,51 @@ pub fn validate(
     gadget_id: &str,
 ) -> anyhow::Result<()> {
     let component_type = component.component_type();
+    validate_imports(
+        component_type.imports(engine).map(|(name, _)| name),
+        caps,
+        gadget_id,
+    )
+}
+
+fn validate_imports<'a>(
+    imports: impl Iterator<Item = &'a str>,
+    caps: &ProvisionedCaps,
+    gadget_id: &str,
+) -> anyhow::Result<()> {
     let mut missing: Vec<String> = Vec::new();
+    let mut unknown: Vec<String> = Vec::new();
 
-    for (import_name, _) in component_type.imports(engine) {
-        let Some(interface) = extract_interface_name(import_name) else {
-            continue;
-        };
-
-        if is_ungated(interface) {
-            continue;
-        }
-
-        if !is_provisioned(interface, caps) {
-            missing.push(interface.to_string());
+    for import in imports {
+        match classify(import) {
+            Import::Wasi | Import::Ungated => {}
+            Import::Mismatch(mismatch) => return Err(anyhow::Error::new(mismatch)),
+            Import::Gated(interface) => {
+                if !is_provisioned(&interface, caps) {
+                    missing.push(interface);
+                }
+            }
+            Import::Unknown(name) => unknown.push(name),
         }
     }
 
-    if missing.is_empty() {
-        Ok(())
-    } else {
-        missing.sort();
-        missing.dedup();
+    if unknown.is_empty() && missing.is_empty() {
+        return Ok(());
+    }
+    unknown.sort();
+    unknown.dedup();
+    missing.sort();
+    missing.dedup();
+    if !unknown.is_empty() {
         anyhow::bail!(
-            "gadget `{gadget_id}` imports interfaces without matching permissions: [{}]",
-            missing.join(", "),
+            "gadget `{gadget_id}` imports interfaces this Torchsnap does not provide: [{}]",
+            unknown.join(", "),
         )
     }
+    anyhow::bail!(
+        "gadget `{gadget_id}` imports interfaces without matching permissions: [{}]",
+        missing.join(", "),
+    )
 }
 
 // =========================================================
@@ -431,5 +504,95 @@ mod tests {
         let mut sorted = interfaces.clone();
         sorted.sort();
         assert_eq!(interfaces, sorted, "missing interfaces should be sorted");
+    }
+
+    // =====================================================
+    // classify
+    // =====================================================
+
+    #[test]
+    fn classify_skips_wasi_and_judges_the_rest_by_package_and_interface() {
+        assert_eq!(classify("wasi:cli/stdout@0.2.9"), Import::Wasi);
+        assert_eq!(classify("torchsnap:gadget/logging@0.3.0"), Import::Ungated);
+        assert_eq!(
+            classify("torchsnap:gadget/opener@0.3.0"),
+            Import::Gated("opener".to_owned())
+        );
+        assert_eq!(
+            classify("torchsnap:gadget/opener"),
+            Import::Gated("opener".to_owned())
+        );
+    }
+
+    #[test]
+    fn classify_refuses_every_name_it_does_not_know() {
+        for name in [
+            "torchsnap:gadget/search@0.3.0",
+            "torchsnap:gadget/telepathy@0.3.0",
+            "torchsnap:other/clipboard@0.3.0",
+            "torchsnap:gadget",
+            "foo:bar/clipboard@0.3.0",
+            "clipboard",
+            "",
+        ] {
+            assert_eq!(classify(name), Import::Unknown(name.to_owned()), "{name}");
+        }
+    }
+
+    #[test]
+    fn classify_reports_another_gadget_api_as_a_mismatch_before_judging_the_name() {
+        let older = classify("torchsnap:gadget/clipboard@0.1.0");
+        assert!(
+            matches!(&older, Import::Mismatch(m) if m.to_string().contains("API 0.1")),
+            "{older:?}"
+        );
+        let newer = classify("torchsnap:gadget/no-such-interface@0.9.0");
+        assert!(
+            matches!(&newer, Import::Mismatch(m) if m.to_string().contains("update Torchsnap")),
+            "{newer:?}"
+        );
+        let host_package = classify("torchsnap:host/clipboard@0.9.1");
+        assert!(
+            matches!(host_package, Import::Mismatch(_)),
+            "{host_package:?}"
+        );
+    }
+
+    #[test]
+    fn every_gated_interface_has_a_capability_arm() {
+        let full = full_caps().0;
+        for interface in GATED {
+            // `full_caps` leaves these three capabilities unprovisioned.
+            if !["website-metadata", "frecency", "settings"].contains(interface) {
+                assert!(is_provisioned(interface, &full), "{interface}");
+            }
+            assert!(!is_provisioned(interface, &empty_caps()), "{interface}");
+        }
+    }
+
+    #[test]
+    fn validate_imports_refuses_unknown_names_and_lists_them_sorted() {
+        let imports = [
+            "wasi:cli/stdout@0.2.9",
+            "torchsnap:gadget/zzz@0.3.0",
+            "foo:bar/x@1.0.0",
+        ];
+        let error = validate_imports(imports.into_iter(), &empty_caps(), "g").expect_err("unknown");
+        assert_eq!(
+            error.to_string(),
+            "gadget `g` imports interfaces this Torchsnap does not provide: \
+             [foo:bar/x@1.0.0, torchsnap:gadget/zzz@0.3.0]"
+        );
+    }
+
+    #[test]
+    fn validate_imports_returns_the_mismatch_as_a_typed_error() {
+        let imports = ["torchsnap:gadget/clipboard@0.1.0"];
+        let error = validate_imports(imports.into_iter(), &empty_caps(), "g").expect_err("old api");
+        let mismatch = error.downcast_ref::<api::ApiMismatch>().expect("typed");
+        assert!(
+            mismatch.user_message("G").contains("older version"),
+            "{mismatch}"
+        );
     }
 }
