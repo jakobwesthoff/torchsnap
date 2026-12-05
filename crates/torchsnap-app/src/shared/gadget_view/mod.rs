@@ -188,8 +188,9 @@ pub struct ViewSurface<I: Eq + Hash + Clone + 'static> {
     /// Whether a place of the list the tree does not hold draws its
     /// stand-in; until then it keeps its room empty.
     stand_ins: bool,
-    /// The list's width, which sets a grid's columns.
-    list_width: f32,
+    /// The list's width, which sets a grid's columns; `None` until the
+    /// caller names it.
+    list_width: Option<f32>,
     /// Where the surface leaves the scroll of the detail it draws, for the
     /// owner to scroll it from outside.
     detail_scroll: Option<DetailScroll>,
@@ -230,7 +231,7 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
             above: 0.0,
             list_viewport: None,
             stand_ins: false,
-            list_width: LIST_WIDTH,
+            list_width: None,
             detail_scroll: None,
             link_focus: None,
             state: SharedString::new_static("view"),
@@ -310,10 +311,18 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
 
     /// The list's width when it is not [`LIST_WIDTH`]; a grid fits its
     /// columns to it, and the caller's [`list_layout`] must take the same.
+    /// With a split it is the width of the list's pane, the share of
+    /// [`LIST_WIDTH`] the split gives the list, and the detail pane has the
+    /// rest. Left out, a split's list has that share.
     #[must_use]
     pub fn list_width(mut self, width: f32) -> Self {
-        self.list_width = width;
+        self.list_width = Some(width);
         self
+    }
+
+    /// The list's width: the one named, or the card's.
+    fn list_width_or_card(&self) -> f32 {
+        self.list_width.unwrap_or(LIST_WIDTH)
     }
 
     /// Draw the stand-ins of the places the tree does not hold.
@@ -802,7 +811,7 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
             // The list's pane keeps at least one of its rows; what stands
             // above is cut to the rest of the room.
             let row = self.view.collection().map_or(HOST.text_body, |collection| {
-                let layout = layout_geometry(collection, self.list_width);
+                let layout = layout_geometry(collection, self.list_width_or_card());
                 split_room(self.room, self.room, layout).pane
             });
             div()
@@ -885,7 +894,7 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
         if sections.iter().all(|section| section.rows.is_empty()) {
             return self.empty(collection);
         }
-        let layout = layout_geometry(collection, self.list_width);
+        let layout = layout_geometry(collection, self.list_width_or_card());
         let size = row_size(layout);
         let geometry = geometry(&sections, layout);
         // The list scrolls with the surface, unless it has a viewport of

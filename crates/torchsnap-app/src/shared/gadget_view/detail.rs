@@ -28,15 +28,24 @@ use torchsnap_ui::loading::Loading;
 
 use super::collection::{held, shown};
 use super::content::{Drawer, facts_grid_height};
-use super::{SurfaceStop, ViewSurface};
+use super::{LIST_WIDTH, SurfaceStop, ViewSurface};
 
 /// Room between a pane's edge and its content, as the display nodes have.
 pub(super) const PANE_PADDING: f32 = 16.0;
 
+/// The width of what a detail pane's content spans, for a split whose list
+/// pane is `list_width` points wide, which is `share` of the split's width.
+/// The detail pane is what the list pane and the divider leave.
+pub(super) fn detail_inner_width(list_width: f32, share: Share) -> f32 {
+    let split_width = list_width / split_share(share).fraction();
+    let pane = split_width - list_width - SplitPane::DIVIDER;
+    pane - 2.0 * DetailPane::BORDER - 2.0 * PANE_PADDING
+}
+
 /// The facts at the end of a detail's root stack, which the pane keeps at
 /// its bottom at their natural height while the rest of the detail takes
 /// the room that is left.
-struct Tail {
+pub(super) struct Tail {
     /// Where in the stack's children the body ends: before the facts, or
     /// before the divider that precedes them.
     body_end: usize,
@@ -47,14 +56,14 @@ struct Tail {
     gap: f32,
     /// What the tail takes: the hairline, the facts, the gap between them
     /// and the space below.
-    height: f32,
+    pub(super) height: f32,
 }
 
 /// The tail of `content` in a pane whose content is `inner_width` points
 /// wide: the root is a vertical stack whose last child is
 /// facts, optionally after a divider, and something stands before them.
 /// Any other detail has none and is drawn as one.
-fn tail<I>(content: &ValidNode<I>, inner_width: f32) -> Option<Tail> {
+pub(super) fn tail<I>(content: &ValidNode<I>, inner_width: f32) -> Option<Tail> {
     let ValidKind::Stack {
         axis: Axis::Vertical,
         gap,
@@ -120,10 +129,10 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
     ) -> AnyElement {
         match split.second() {
             ValidPane::Detail(detail) => {
-                // The second pane is what the first and the divider leave.
-                let pane = self.list_width * (1.0 - split_share(split.share()).fraction())
-                    - SplitPane::DIVIDER;
-                let inner = pane - 2.0 * DetailPane::BORDER - 2.0 * PANE_PADDING;
+                let list_width = self
+                    .list_width
+                    .unwrap_or_else(|| LIST_WIDTH * split_share(split.share()).fraction());
+                let inner = detail_inner_width(list_width, split.share());
                 self.detail(detail, inner, drawer, window, cx)
             }
             ValidPane::Content(node) => {

@@ -1497,7 +1497,7 @@ fn detail_room_of<'a>(
                     DETAIL_ROOM,
                 )
                 .session(1)
-                .list_width(width)
+                .list_width(width * detail::split_share(ui::Share::TwoFifths).fraction())
                 .selected(Some(SurfaceStop::Item(0)))
                 .detail_scroll(owner.clone()),
             )
@@ -1668,6 +1668,64 @@ fn a_long_text_scrolls_inside_the_body_and_the_facts_stay_in_view(cx: &mut TestA
     // keys reach the code.
     assert!(scroll.borrow().overflows(), "the owner sees no overflow");
     assert!(scroll.borrow().code.is_some(), "the code's list is unknown");
+}
+
+// ----- the width of the detail pane ---------------------------------------------
+
+#[gpui::test]
+fn the_width_and_the_footer_the_host_works_out_are_the_detail_panes_real_ones(
+    cx: &mut TestAppContext,
+) {
+    // The launcher passes the width its list pane has, the share of the
+    // card the split gives the list.
+    let share = ui::Share::TwoFifths;
+    let list_width = LIST_WIDTH * detail::split_share(share).fraction();
+    let facts = [("Type", "Text"), ("Copied", "52 min ago")]
+        .map(|(label, value)| (label.to_owned(), value.to_owned()));
+    cx.update(torchsnap_ui::theme::init);
+    let view = detail_with_facts(code_of("one\ntwo"), &facts);
+    let shown = Arc::clone(&view);
+    let (_, cx) = torchsnap_ui::test_support::probe(cx, move || {
+        ViewSurface::new(
+            Arc::clone(&shown),
+            HashMap::new(),
+            Arc::new(SystemClock),
+            8.0 * ROW_HEIGHT,
+        )
+        .session(1)
+        .list_width(list_width)
+        .selected(Some(SurfaceStop::Item(0)))
+        .into_any_element()
+    });
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    let content = cx
+        .debug_bounds("view-detail-content")
+        .expect("the detail's content");
+    let real_inner = f32::from(content.size.width) - 2.0 * detail::PANE_PADDING;
+    let worked_out = detail::detail_inner_width(list_width, share);
+    assert!(
+        (worked_out - real_inner).abs() <= 1.0,
+        "the host works out {worked_out} points, the pane has {real_inner}"
+    );
+
+    let pane = cx.debug_bounds("view-split-second").expect("the pane");
+    let hairline = cx
+        .debug_bounds("view-detail-hairline")
+        .expect("the hairline");
+    let real_footer = f32::from(pane.bottom() - hairline.top()) - DetailPane::BORDER;
+    let split = view.split().expect("a split");
+    let model::ValidPane::Detail(detail) = split.second() else {
+        panic!("a detail pane");
+    };
+    let node = detail.content().expect("the detail's content");
+    let worked_out = detail::tail(node, worked_out).expect("a tail").height;
+    assert!(
+        (worked_out - real_footer).abs() <= 1.0,
+        "the host works out a footer of {worked_out} points, it is {real_footer}"
+    );
 }
 
 // ----- a wrapped code block in a detail pane -------------------------------
