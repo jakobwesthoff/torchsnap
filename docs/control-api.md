@@ -222,17 +222,39 @@ echo '{"jsonrpc":"2.0","id":1,"method":"status"}' | socat - UNIX-CONNECT:"$SOCK"
 
 ### `windows`
 
-List Torchsnap's open windows: the launcher (`main`) while it is shown
-and whichever of the settings, developer tools, update and welcome
-windows are open.
+List every kind of window Torchsnap has, open or not: the launcher
+(`main`), settings, developer tools, update and welcome.
 
 **Parameters:** none
 
-**Response:** `{"windows": [...]}`, sorted by label, one entry per
-window:
+**Response:** `{"windows": [...]}`, always five entries sorted by label:
 
 | Field | Type | Description |
 |-------|------|-------------|
+| `label` | string | The window's label: `devtools`, `main`, `settings`, `update` or `welcome` |
+| `open` | boolean | Whether the window exists. A launcher that is fading out after a dismiss is not open |
+| `focused` | boolean | Whether the window has keyboard focus. Always `false` for a window that is not open |
+| `title` | string | The title the app gives the window, the same while it is closed |
+
+The titles are `Torchsnap` (`main`), `Torchsnap Settings`
+(`settings`), `Developer Tools` (`devtools`), `Software Update`
+(`update`) and `Welcome to Torchsnap` (`welcome`). `devtools` is listed
+as not open while the developer console is off. A script that waits for
+the launcher polls until `main` has `open: true`. `status.visible` says
+whether the launcher shows.
+
+**Example:**
+```bash
+echo '{"jsonrpc":"2.0","id":1,"method":"windows"}' | socat - UNIX-CONNECT:"$SOCK"
+# → {"jsonrpc":"2.0","id":1,"result":{"windows":[
+#    {"label":"devtools","open":false,"focused":false,"title":"Developer Tools"},
+#    {"label":"main","open":true,"focused":false,"title":"Torchsnap"},
+#    {"label":"settings","open":true,"focused":true,"title":"Torchsnap Settings"},
+#    {"label":"update","open":false,"focused":false,"title":"Software Update"},
+#    {"label":"welcome","open":false,"focused":false,"title":"Welcome to Torchsnap"}]}}
+```
+
+-------|------|-------------|
 | `label` | string | The window's label: `main`, `settings`, `devtools`, `update` or `welcome` |
 | `title` | string | Always empty |
 | `visible` | boolean | Always `true`, as only open windows are listed |

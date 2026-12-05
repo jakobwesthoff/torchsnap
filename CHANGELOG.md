@@ -249,10 +249,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   nothing. A relative path used to resolve against the working directory of
   Torchsnap, and a string shaped like a URL (`https://...`, `file://...`,
   `zoommtg:...`) was opened as a URL past the gadget's `schemes` list.
-- Control API in the GPUI build: `windows` lists the launcher (`main`)
-  only while it is shown, where 0.16.0 always listed it, with `visible`
-  false while it was hidden. Every `title` is empty, where 0.16.0 gave
-  the window's title, and `visible` is true for every listed window.
+- Control API in the GPUI build: `windows` lists all five window kinds
+  (`devtools`, `main`, `settings`, `update`, `welcome`) at all times,
+  each with `open`, `focused` and `title`. `open` replaces the `visible`
+  field of 0.16.0, which is gone; `status.visible` still says whether
+  the launcher shows. `title` is the title the app gives the window,
+  also while it is closed.
 - A refused command call tells a gadget which argument (by number) or that
   its working directory is refused, without quoting the value, and the
   record of a command that ran no longer names the command. The values reach
