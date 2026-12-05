@@ -21,17 +21,22 @@ released-API check covers only the WIT (R1 to R6) and the manifest schema
 
 ### 1.1 Count and measure
 
+Done; the counting script came in `38574ddf8`.
+
 - Count the code with one method: non-blank lines, without `*_tests.rs`,
   `tests.rs`, `test_support.rs` and `tests/` directories, comments
-  included and also counted without comments. The places:
-  `gadgets/gadget-ui/src`, `gadgets/gadget-ui-host/src`,
-  `crates/torchsnap-app/src/windows/launcher/gadget_view/`, the launcher
-  files that handle gadget trees (`view.rs`, `view_stops.rs`,
+  included and also counted without comments. The places of the count
+  before the conversion: `gadgets/gadget-ui/src`,
+  `gadgets/gadget-ui-host/src`, the launcher's `gadget_view/`, the
+  launcher files that handled gadget trees (`view.rs`, `view_stops.rs`,
   `view_panel.rs`, `view_stack.rs`, `inline_view.rs`, `confirm.rs`), and
   the `torchsnap-ui` parts the primitives and shared components replace
   (`controls/badge.rs`, `overlay/modal.rs`, `loading/`,
-  `scroll/scroll_view.rs`, `text/code_view.rs`). The counting
-  script goes into `tools/` so phase 4 runs the same one.
+  `scroll/scroll_view.rs`, `text/code_view.rs`). `8640c595` deleted
+  `gadget_view/` and `view_stops.rs`; the default places of
+  `tools/count-gadget-ui-code`, which phase 4 runs, add
+  `gadgets/ui-kit/src` and the launcher's `view_owner.rs`,
+  `view_keyboard.rs` and `view_excerpts.rs`.
 - Measure a long text, 128 000 characters in several thousand lines, in
   one GPUI text element inside a scrolling `div`, against the virtualized
   code view. One text element took 6.4 ms a frame, the virtualized view
@@ -39,6 +44,8 @@ released-API check covers only the WIT (R1 to R6) and the manifest schema
   row, and `text` draws its whole text.
 
 ### 1.2 The crate `torchsnap-ui-kit`
+
+Done, from `b2d0510b1` on.
 
 - The props types of every primitive, each implementing `PrimitiveProps`:
   serde, `deny_unknown_fields`, the wire name, the key and `check`.
@@ -48,6 +55,8 @@ released-API check covers only the WIT (R1 to R6) and the manifest schema
   refused; `check` reports values outside their bounds.
 
 ### 1.3 The renderer in `torchsnap-ui`
+
+Done, from `bf832cd96` on.
 
 - One module with a `render` function per primitive, the dispatch
   generated from the kit's list, and a `Context` passed from the root
@@ -63,6 +72,8 @@ released-API check covers only the WIT (R1 to R6) and the manifest schema
 
 ### 1.4 Decoding, checking and the bridge
 
+Done, from `de5c43c9f` on.
+
 - `gadgets/gadget-ui-host` decodes and checks trees of primitives:
   strict decode, the limits of `Caps::HOST`, `check` of each type, the
   `tabgroup` and `actionable` rules (an empty or a nested tabgroup and a
@@ -71,6 +82,8 @@ released-API check covers only the WIT (R1 to R6) and the manifest schema
 - Tests: the placement rules and the refusals.
 
 ### 1.5 Element state and scrolling
+
+Done in `7f4decdce`.
 
 - Scroll and focus handles through `use_keyed_state`, keyed by the view
   session and the node's key path.
@@ -84,6 +97,8 @@ released-API check covers only the WIT (R1 to R6) and the manifest schema
   that scrolls both ways.
 
 ### 1.6 Tab stops and keys
+
+Done in `8cbe59d96`.
 
 - The walk that collects the `TabStop` list with its one rule, by the
   renderer's paths; an open overlay keeps the stops to itself. The
@@ -102,6 +117,8 @@ primitives.
 
 ### 1.7 The shared components
 
+Done in `e3180c15c` and `0f0fe3f7a`.
+
 - List entry, `card`, facts, badge, group, empty state, status line,
   list with detail, button, divider, spacer, column, scroll area, code,
   progress, spinner, placeholders and dialog frame, each a function that
@@ -109,6 +126,8 @@ primitives.
 - Tests: each component's tree, and each drawn by the renderer.
 
 ## Phase 2: the switch
+
+Done in `8640c595`, which also deleted the launcher's `gadget_view/`.
 
 - The launcher reads only trees of primitives: the host decodes and
   checks a gadget's tree and the renderer draws it, with the launcher as
@@ -129,6 +148,8 @@ primitives.
 
 ## Phase 3: moving over, one after the other
 
+Done in `8640c595`.
+
 ### 3.1 The host's own UI
 
 - The result list draws its rows with the shared list entry.
@@ -141,9 +162,9 @@ primitives.
 
 - `crates/torchsnap-builtin-gadgets/src/clipboard/view.rs` builds its
   view from primitives and shared components; its list entries have the
-  title in `sm` (12 px) and the subtitle in `xs` (11 px). Todo
-  `01M854WZA8CM6QVBKXR93ABYKC-let-a-list-row-show-more-of-its-entry-up-to-a-row-the-gadget-lays-out.md`
-  is closed with it.
+  title in `sm` (12 px) and the subtitle in `xs` (11 px). The todo that
+  asked for a list row to show more of its entry, up to a row the gadget
+  lays out itself, is closed with it.
 
 ### 3.3 The bundled gadgets
 
@@ -155,14 +176,15 @@ primitives.
 ## Phase 4: the old kinds go
 
 1. Remove the API 0.11 node kinds, their builders, their validator rules
-   and the launcher code that drew them.
+   and the launcher code that drew them. Done in `8640c595`.
 2. The released copy in `gadgets/released-api/` reset to the live 0.12
    contract with an empty `accepted-breaks.toml` and the release check's
-   fallback in `just/release.just` moved to that commit.
+   fallback in `just/release.just` moved to that commit. Open; it goes
+   into the release commit.
 3. The docs: `docs/Gadget-Architecture/`, `docs/api/gadget-development.md`
-   and the gadget pages of `../torchsnap-docs`.
+   and the gadget pages of `../torchsnap-docs`. Open.
 4. Count the code again with the script of step 1.1 and report the
-   difference per place.
+   difference per place. Open.
 
 ## After the conversion
 

@@ -28,12 +28,12 @@ effects, the events of `gadget-events`, and ancillary settings shapes.
 | Answer to a query | `query.query-response` | `Option<GadgetResponse>` |
 | Rows of a query answer | a tree `{"items": [...]}` in `query-response.results` | `ScoredEntry` |
 | Inline view | an inline tree in `query-response.inline` | `InlineTree`, then `InlineOffer`, `InlineAnswer` |
-| Catalog | a tree `{"items": [...]}` passed to `catalog.publish`, which answers with a `publish-outcome` | `CatalogEntry` in `PublishedCatalog` (`wasm/published_catalog.rs`) |
+| Catalog | a tree `{"items": [...]}` passed to `catalog.publish`, which answers with a `publish-outcome` | `CatalogEntry` in `PublishedCatalog` (`crates/torchsnap-gadget-runtime/src/published_catalog.rs`) |
 | Action, action slots | the `actions` object of an item and of an inline view, one `{command, label, destructive}` object per slot | `Action<C>`, `EntryActions<C>`, `Slot` |
 | Icon | the `icon` object, such as `{"hero-icon": "bolt"}` | `EntryIcon` |
 | Effect | `ui-types.effect`, one list of effects per command | `Effect` (`torchsnap-gadget-ui`) |
-| Subscription | `ui-types.subscription` | read by `TimerSet` (`wasm/timer_set.rs`) |
-| Event to a gadget | `gadget-events.gadget-event`, in an `update-request` | `Event` of the lane (`wasm/runtime/lane.rs`) |
+| Subscription | `ui-types.subscription` | read by `TimerSet` (`crates/torchsnap-gadget-runtime/src/timer_set.rs`) |
+| Event to a gadget | `gadget-events.gadget-event`, in an `update-request` | `Event` of the lane (`crates/torchsnap-gadget-runtime/src/runtime/lane.rs`) |
 | A gadget's answer to events | `gadget-events.gadget-update` | `GadgetUpdate` (generated bindings) |
 | A stats item | a display-only tree of primitives, the answer of `gadget-events.stats` | `Primitive<String>`, read as `Root::Stats` (`crates/torchsnap-gadget-host/src/lib.rs`) |
 | A view's tree | a tree of primitives in `view-update.render` | `Primitive<String>`, read as `Root::View`, then `ViewTree` (`crates/torchsnap-host-api/src/views/tree.rs`) |
@@ -228,9 +228,9 @@ sent before. `inline: none` takes the gadget's inline view back for the
 query, on a rerun too. `wake-gadget` says that tasks `answer` started
 were still ready when the call had to stop, or asked for effects that
 leave with an update, so the host calls `gadget-events.update` again
-(`lift_search_response` in `wasm/bindings.rs`).
+(`lift_search_response` in `crates/torchsnap-gadget-runtime/src/bindings.rs`).
 
-The bridge checks both trees (`convert_answer` in `wasm/ui_tree.rs`)
+The bridge checks both trees (`convert_answer` in `crates/torchsnap-gadget-runtime/src/ui_tree.rs`)
 and maps the answer to `Option<GadgetResponse>`:
 
 | Answer | Host |
@@ -290,7 +290,7 @@ The host judges a list as a whole: a list that holds an `extension` it
 does not know is dropped with every effect in it, unless the extension's
 `args` carry `optional: flag(true)`, and the other lists stay. The drops of
 one call are one warn record, with the counts per extension kind
-(`outcome_of` in `wasm/bindings.rs`).
+(`outcome_of` in `crates/torchsnap-gadget-runtime/src/bindings.rs`).
 
 `GadgetHost::execute` holds the effects of a result action against the
 result entry point (`apply_effects` in `crates/torchsnap-gadget-host/src/lib.rs`). It keeps
@@ -378,7 +378,7 @@ The host replaces the whole list with every `gadget-update`. At gadget
 scope only `every` runs: a timer that keeps its key and interval keeps
 its phase, the interval is at least 50 ms, a gadget keeps at most 16
 timers and the first entry of a key wins. `selection`, `setting` and
-extension kinds are dropped with a warn record (`wasm/timer_set.rs`).
+extension kinds are dropped with a warn record (`crates/torchsnap-gadget-runtime/src/timer_set.rs`).
 
 ### Open records
 
@@ -393,7 +393,7 @@ with the host package's own `prop` (`text`, `int`, `float`, `flag`,
 `file-metadata`, `cache-entry` and `frecency-item`. A host ignores a
 property it does not know, and so does a gadget. The host writes a warn
 record for the `props` of an `open-view` request it gets (`outcome_of`
-in `wasm/bindings.rs`) and drops an extension subscription with a warn
+in `crates/torchsnap-gadget-runtime/src/bindings.rs`) and drops an extension subscription with a warn
 record; the SDK drops an extension event with a warn record
 (`adapter.rs` `decode_event`).
 
@@ -656,7 +656,7 @@ item's error (`GadgetHost::stats` in
 `crates/torchsnap-gadget-host/src/lib.rs`). The bridge reads the first `show-message` of an
 action's answer as its failure, honours `rerun-query`, `report-problem`
 and `clear-problem`, and drops the rest (`judge_settings_action` in
-`wasm/judge.rs`). A native gadget answers both in its own
+`crates/torchsnap-gadget-runtime/src/judge.rs`). A native gadget answers both in its own
 `Gadget::stats` and `Gadget::settings_action` (see
 [05-gadget-messaging.md](05-gadget-messaging.md)).
 
@@ -667,5 +667,5 @@ and `clear-problem`, and drops the rest (`judge_settings_action` in
   `Utf16Positions` newtype. The launcher keeps the offsets to the end:
   its result rows are the kit's list entry, which takes UTF-16 offsets.
 - Type sync: the host Rust structs of rows, entries and inline views
-  are built from the validated trees by hand (`wasm/ui_tree.rs`,
-  `wasm/published_catalog.rs`).
+  are built from the validated trees by hand (`crates/torchsnap-gadget-runtime/src/ui_tree.rs`,
+  `crates/torchsnap-gadget-runtime/src/published_catalog.rs`).

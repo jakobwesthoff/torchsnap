@@ -41,7 +41,7 @@ use crate::decode::decode;
 use crate::report::{Caps, Refusal, RefusalKind};
 use crate::rows::{too_deep, usable_key};
 
-/// The most images one tree shows, the cap of API 0.11's image nodes.
+/// The most `image` primitives one tree holds; one more refuses the tree.
 const MAX_IMAGES: usize = 256;
 
 /// The roots a gadget sends a tree for. Each has its own rules, and a

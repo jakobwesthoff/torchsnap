@@ -455,8 +455,8 @@ Built from primitives in `torchsnap_ui_kit::components`, used by the SDK
 and by the host: list entry, `card`, facts, badge, group, empty state,
 status line, list with detail, button, divider, spacer, column, scroll
 area, code, progress, spinner, placeholders, dialog. Each is a
-function that returns a `Primitive<A>`, sized as the host drew the kinds
-of API 0.11.
+function that returns a `Primitive<A>`. The heights a gadget lays out
+by are constants of `torchsnap_ui_kit::components`, in points.
 
 - **Code** is a `virtual_list` with one `mono` text line per row, so only
   the lines in view are drawn; a line keeps whole and the rows scroll

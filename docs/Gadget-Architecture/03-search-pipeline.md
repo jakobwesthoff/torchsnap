@@ -148,7 +148,7 @@ After the `JoinSet` drains, the host emits `Done`.
 - A WASM gadget whose guest call has held the store for more than 500 ms,
   or whose start still runs, is skipped: `WasmGadgetBridge::search`
   answers `None` without calling the guest (`BusyTimes::skip_search` in
-  `wasm/bridge.rs`, ADR 0101). The skip is owed: when that call or the
+  `crates/torchsnap-gadget-runtime/src/bridge.rs`, ADR 0101). The skip is owed: when that call or the
   start ends, the bridge raises a `rerun-query` for the gadget
   (`owe_search`). Its catalog still matches, since `entries()` reads the
   published list without a call.
@@ -200,7 +200,7 @@ highest score (0 to 1 000), a tie to a bundled gadget, then to the lower
 gadget id. `update_inline` takes in each answer, `None` taking an offer
 back, and sends `SearchMessage::Inline` when the winner changes; a
 refused view becomes a `SearchMessage::Note` (at most once every two
-seconds per gadget, `wasm/gadget_notes.rs`). Each winner gets a new serial,
+seconds per gadget, `crates/torchsnap-gadget-runtime/src/gadget_notes.rs`). Each winner gets a new serial,
 and the entry store keeps its actions under `(owner, key, serial)`
 (`insert_inline`). Once every gadget of the fan-out that may offer an
 inline view (`Gadget::may_offer_inline`, for a WASM gadget its
@@ -329,7 +329,7 @@ decodes the command string again before `Search::execute`.
 
 WASM gadgets implement the WIT `query` and `gadget-events` interfaces
 (`gadget-sdk/wit/torchsnap-gadget.wit`) and reach the host through
-`WasmGadgetBridge` (`wasm/bridge.rs`), which implements `Gadget` and
+`WasmGadgetBridge` (`crates/torchsnap-gadget-runtime/src/bridge.rs`), which implements `Gadget` and
 `ErasedSearch` directly and passes command strings through unchanged.
 The bridge's `search_prefixes()` returns the prefixes the gadget
 described when it started (`query.describe`, kept in the bridge's slot),

@@ -45,28 +45,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in the launcher, and a screen reader says the label of an icon that
   has one, also as a row's accessory.
 - Gadget views draw code (`ui::code`), which lays out only the lines in
-  view, and scroll areas (`ui::scroll`). Outside a split's pane each is
-  as tall as its content up to the launcher's room and scrolls the rest.
-  A scroll area keeps its position while the view's other nodes come and
-  go, as long as its key stays.
-- Gadget views draw markdown (`ui::markdown`) as Torchsnap parsed it. A
+  view unless it wraps, and scroll areas (`ui::scroll_area`), which take
+  the free height of what holds them and scroll the rest. Each keeps its
+  scroll position from tree to tree as long as its key stays.
+- Gadget views draw markdown (the `markdown` primitive). A
   click on one of its links opens it when the gadget's permissions allow
   the link's scheme; a click right after the view changed on its own is
   held back like Enter, and the footer says "Changed, press again". A
   view opens the first 200 links of its tree; later links show as text.
-- Gadget views draw pictures (`ui::image`) the gadget sent or ships in its
-  package, in a box across the view's width at 4:3, no taller than the
-  launcher's room, whole (`contain`) or filling the box (`cover`). A
-  tinted box stands in while a picture decodes, and for one that does not
-  decode. The decoded pictures of one gadget take at most 64 MiB, and its
-  decodes at most 32 million pixels a second.
-- Gadget views show a list beside the detail of its selected item
-  (`ui::with_detail`) or beside content of their own (`ui::split`). The
-  detail shows only while its item is selected and says "Loading" in
-  between; an empty list's empty state stands in the detail pane. What
-  the view shows above the split keeps its height, and the list's pane
-  keeps at least one row; the list scrolls in its pane with its own
-  scrollbar, and the detail scrolls on its own.
+- Gadget views draw pictures (the `image` primitive) the gadget sent or
+  ships in its package, whole (`contain`) or filling their box (`cover`).
+  The decoded pictures of one gadget take at most 64 MiB, and its decodes
+  at most 32 million pixels a second.
+- Gadget views show a list beside the detail of its selected row
+  (`ui::list_with_detail`), the list at a third, two fifths or half of the
+  width. The detail takes the rest of the width and the whole height, and
+  its pane shows a placeholder while the detail is on its way or nothing
+  is selected.
 - An inline view, of a search or of a view, can show code, markdown and
   pictures. A search's inline view shows only pictures of the gadget's
   package; the SDK warns about others, which stay a tinted box, and its
@@ -113,19 +108,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gets an error at once instead of holding the launcher; the gadget reads
   such a file in a task of its own, which the view starts through
   `to_gadget`.
-- For gadget authors: a view's list is `ui::list(label)` or
-  `ui::grid(label, size, aspect)`, filled with `.items(slice, key, build)`
-  and `.section(..)`. A list of at most 300 items under 1 000 nodes goes to
-  the launcher whole; a longer one goes in the window of at most 512 items
-  the launcher asks for, which the list turns into a node only inside
-  `View::view`. `.filter_matcher()` filters the list by the query with the
-  launcher's matcher, `ui::rank(query, rows)` ranks rows with it for a
-  gadget that filters itself, and `ui::empty(title)` is a list's empty
-  state, with an action through `.action(label, message)`. A gadget whose
-  rows run nothing names `Never` as its message type. In a test,
-  `TestSession::scroll_to` asks for a window and a tree with an item the
-  launcher cannot use fails the test unless
-  `Fakes::current().allow_inert_slots(true)` allows it.
+- For gadget authors: a view's list is
+  `ui::list(key, label, size, rows, sections)` and its grid
+  `ui::grid(key, label, min_cell_width, aspect, cells, sections)`; the key
+  keeps the scroll offset. A list of at most 300 items under 1 000 nodes
+  goes to the launcher whole; a longer one goes in the excerpt of at most
+  512 items the launcher asks for. `ui::filter_list(items, query)` and,
+  for a list with sections, `ui::filter_items(sections, items, query)`
+  filter by the query with the launcher's matcher, `ui::rank(query, rows)`
+  ranks rows with it for a gadget that filters itself, and
+  `ui::empty_state(EmptyState { .. })` is a list's empty state, with
+  actions that run on Return. A gadget whose rows run nothing names
+  `Never` as its message type. In a test, `TestSession::scroll_to` asks
+  for an excerpt.
 - The calculator answers math typed without a prefix again: `2+2` shows
   `4` over the expression in a frame of its own above the results, the
   first thing selected. Enter or Cmd+C copies the value and records it in
@@ -190,8 +185,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `inline-view = true`. A test about a repair allows it with
   `Fakes::current().allow_repairs(true)` and reads it with
   `testing::repairs()`. `testing::validate` returns the rows and the view
-  above the results as Torchsnap takes them, `testing::dump` writes a view as text
-  for snapshot tests, and `testing::content_text` lists a view's texts.
+  above the results as Torchsnap takes them, `testing::dump` writes the
+  view above the results as the JSON Torchsnap receives, for snapshot
+  tests, and `testing::texts` lists the texts and markdown of a tree.
 - The control channel's `snapshot` reports the gadget view above the
   results as `inlineView` with its gadget, key and title, and
   `inlineViewSelected` says whether it holds the selection.
@@ -573,26 +569,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Schedule, shortcut and settings item ids and view names use lowercase
   letters, digits and inner hyphens. `[storage.sql]` grants the database
   by itself, and the `icon-cache` permission is now `app-icons`.
-- For gadget authors: the SDK's `ui` module holds builders only. The
-  validators, the encoders and the node structs are in `model`, which
-  promises nothing and is meant for the host and for tests. The enums of
-  the UI model, `Slot`, `Action` and `Actions` can grow: match the enums
-  with a wildcard arm and build an action with `Action::new` or
-  `Action::labeled`.
-- For gadget authors: the gadget API is 0.11. The `search` export is now
-  `query`: `describe` reports the prefixes and `answer` takes a request
-  record. `gadget-events.update`, `gadget-events.stats` and `ui.close`
-  take request records, a settings `stats` item answers with a tree of
-  facts, timers carry properties and name their interval `interval-ms`,
-  and the effects `close` and `refresh-search` are `close-view` and
-  `rerun-query`. In the Rust SDK `Gadget::query` and `Gadget::stats` take
+- For gadget authors: the SDK's `ui` module holds what a gadget builds
+  with: the shared components, the primitives and the rows. The encoders
+  and the wire text are in `model`, which promises nothing and is meant
+  for the host and for tests. The enums of the UI model, `Slot`, `Action`
+  and `Actions` can grow: match the enums with a wildcard arm and build an
+  action with `Action::new` or `Action::labeled`.
+- For gadget authors: the gadget API is 0.12. Views, inline views and
+  the rows of a settings page `stats` item are trees of layout primitives
+  (`div`, `text`, `time`, `icon`, `image`, `markdown`, `virtual_list`,
+  `virtual_grid`, `actionable`, `tabgroup`, `overlay`, `animate`). A
+  gadget builds them with the shared components of the SDK's `ui`
+  module, such as `ui::list_entry`, `ui::card`, `ui::facts` and
+  `ui::list_with_detail`, and `StatsReply` builds the stats tree. The
+  launcher draws these trees and its own result rows with one renderer. A
+  gadget built for API 0.11 is refused at load and must be rebuilt.
+- For gadget authors: API 0.11 changed the exports. The `search` export is
+  now `query`: `describe` reports the prefixes and `answer` takes a
+  request record. `gadget-events.update`, `gadget-events.stats` and
+  `ui.close` take request records, timers carry properties and name their
+  interval `interval-ms`, and the effects `close` and `refresh-search` are
+  `close-view` and `rerun-query`. In the Rust SDK `Gadget::query` and `Gadget::stats` take
   request structs (`QueryRequest`, `StatsRequest`), `testing::search` is
   `testing::query`, `Cmd::close` is `Cmd::close_view`,
   `Cmd::refresh_search` is `Cmd::rerun_query`, `SearchResponse` is
   `QueryResponse`, and the async helpers drop `_async`
   (`http::fetch`, `website_metadata::lookup`,
-  `command::run(..).output()`). Gadgets built for API 0.10 must be
-  rebuilt.
+  `command::run(..).output()`).
 - For gadget authors: the effects of a call come as one list per command.
   Torchsnap drops a command that asks for an extension it does not know
   (unless the extension is marked `optional`) and keeps the commands
@@ -669,25 +672,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for it, so a gadget installed later under the same id starts without
   it.
 
-- The detail pane of a view with a split gives its content all the height
-  the facts do not need and keeps the facts at the bottom, at their own
-  height. A scrollbar shows only for content taller than its area; a
-  one-line text or an emoji no longer shows one.
-
-- The facts at the bottom of a detail pane are drawn as small labels over
-  their values, side by side under a hairline, and wrap into more rows
-  when they do not fit the width.
-
-- The detail pane shows its loading state only when the detail has not
-  arrived after 150 ms, so a quick one never flashes it. The state is an
-  outline of the coming detail, text lines above and facts below, with a
-  shimmer that stands still under Reduce Motion. The clipboard history
-  shows it while the preview of a copied image is made, in place of the
-  entry's type and time.
-
-- An image in a view that is still being decoded shows a tinted box with
-  the same shimmer, after 150 ms; a quick decode shows no flash. An image
-  the decode refused keeps a still tinted box.
+- Facts can be drawn as small labels over their values, side by side,
+  wrapping into more rows when they do not fit the width
+  (`FactsLayout::Cells`), as the footer of a detail pane.
 
 - The result of a gadget's request that a key press started may show its
   line in the launcher's footer, or dismiss the launcher, up to 30 minutes

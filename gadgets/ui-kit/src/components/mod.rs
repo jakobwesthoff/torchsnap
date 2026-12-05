@@ -4,9 +4,8 @@
 
 //! The shared components: functions that return a tree of primitives, which
 //! the host and the gadgets call alike, so both look the same through the
-//! same code (`docs/spec/gadget-ui.md`, "Shared components"). Their sizes
-//! are the host's of API 0.11, so a view looks as it did; the heights a
-//! gadget lays out by are constants here.
+//! same code (`docs/spec/gadget-ui.md`, "Shared components"). The heights
+//! a gadget lays out by are constants here, in points.
 
 mod badge;
 mod code;

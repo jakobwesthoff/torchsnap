@@ -10,8 +10,8 @@
 //! What the types cannot hold refuses the tree here: a wrong type, a number
 //! past its declared width, a missing field, a value outside a closed set,
 //! an unknown kind, malformed JSON. A primitive refuses a field it does not
-//! know as well; the row types ignore one, so a host can drop a row field
-//! that gadgets built before still send.
+//! know as well. The row types ignore one, so a host that drops a row
+//! field still reads the rows of a gadget that sends it.
 
 use std::fmt;
 
