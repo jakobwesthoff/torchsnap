@@ -727,10 +727,10 @@ the same English text on every platform. `primary` and `secondary`
 have no default label because their meaning differs per gadget, so
 always give them one.
 
-Each action is an `Action<Msg> { label: Option<String>, command: Msg }`.
-`Action::new(msg)` leaves the label to the slot default,
-`Action::labeled(label, msg)` sets it, and a bare message converts into
-an action with the default label. The slot builders on `ui::item` and
+Each action is an `Action<Msg> { label: Option<String>, command: Msg,
+destructive: bool }`. `Action::new(msg)` leaves the label to the slot
+default, `Action::labeled(label, msg)` sets it, and a bare message
+converts into an action with the default label. The slot builders on `ui::item` and
 `ui::inline` (and on `Actions`, which a row's `with_actions` takes)
 take a label for `primary` and `secondary` and an action for the other
 slots:
@@ -754,6 +754,15 @@ filled slots as `(Slot, &Action<C>)` in the order of the table above.
 The same message may fill several slots. The calculator's history
 rows put one `Command::Copy { .. }` into both `primary` and `copy`,
 so Enter and Cmd+C both copy the result.
+
+`.destructive()` marks an action that cannot be undone, such as a
+delete. On a result row and on a view's stop, the launcher asks before
+it runs the action while the user has "Confirm destructive actions" on
+in Settings (off by default): a dialog over the launcher asks
+`<label>: <title>?`, or `<title>?` when the title starts with the label
+as a whole word, with Cancel and a button that runs the action. With
+the setting off, the action runs at once. A search's inline view drops
+the flag, and the validator says so in a diagnostic.
 
 ### What an action answers
 
@@ -783,8 +792,8 @@ launcher does next:
   a prefix for, such as the calculator's `=`, opens as if the prefix and
   the query were typed: the field shows both, and Escape treats them as
   typed text, by default clearing the field and closing the view, with no
-  way back to the result list. A view the gadget does not list shows `<gadget>: this view is
-  not available` in the footer.
+  way back to the result list. A view the gadget does not list shows
+  `<gadget>: this view is not available` in the footer.
 
 An action that has work to wait for (a request, a command) answers at
 once, usually with `Cmd::dismiss()`, and starts that work as a task in
@@ -825,6 +834,7 @@ holds one session's model:
 | Item | Required | What it is |
 |---|---|---|
 | `const NAME` | yes | The view's name. `ViewRequest` and the host's routing use it. |
+| `const TITLE: Option<&str>` | no | What people call the view, such as "Calculator". The gadget's Settings card says "Opens the Calculator view" by it. Default: none, and the card shows `NAME`. |
 | `const PREFIX: Option<&str>` | no | Typing this prefix opens the view. The host reads it once after the gadget is enabled, before any query, and checks it against the rules of [Prefix routing](#prefix-routing-adr-0012-adr-0119). Default: none. |
 | `const RECORD_FRECENCY` | no | Whether the host records frecency for the view's items when one of their actions runs. Default: `false`. |
 | `type Context` | yes | What the view shares with its gadget, which is the gadget type. `open`, `update` and `close` get it; `view` does not, as a tree is a function of the model alone. |

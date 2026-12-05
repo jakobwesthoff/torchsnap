@@ -325,9 +325,9 @@ the app's main thread, so the answer can take up to two seconds.
 | `selectedIndex` | number or null | Index into `results`; `null` when no list is shown, the inline view holds the selection, or nothing is selected |
 | `inlineView` | object or null | The view above the results: `gadgetId` (the gadget that drew it), `view` (its key) and `title`; `null` when no gadget shows one for this query |
 | `inlineViewSelected` | boolean | The inline view holds the selection |
-| `gadgetView` | null | Always `null` |
+| `gadgetView` | object or null | The gadget's view shown in the result list's place: `gadgetId` (the gadget that draws it), `view` (its name) and `title` (always `null`); `null` when no view shows |
 | `contentVisible` | boolean | The launcher is visible and has drawn a frame since it was last shown |
-| `inputFocused` | boolean | The launcher is visible, its window is the active window and the search input has focus |
+| `inputFocused` | boolean | The launcher is visible, its window is the active window and the search input has focus. `false` while a confirmation of a destructive action waits, as its buttons hold focus |
 
 Right after `query`,
 `searching` can still be `true`, or the results can still belong to the
