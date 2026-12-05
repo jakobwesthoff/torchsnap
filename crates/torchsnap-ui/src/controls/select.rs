@@ -698,7 +698,7 @@ mod tests {
 
     use super::*;
     use crate::controls::testing::{
-        click, click_selector, focus_first_tab_stop, paints_border, press, target,
+        click, click_selector, focus_first_tab_stop, press, ring_pixels, target,
     };
     use crate::test_support::probe;
 
@@ -1025,8 +1025,15 @@ mod tests {
         press(cx, "enter");
         assert!(!is_open(cx));
         assert!(seen.borrow().is_empty());
-        let ring = cx.update(|_, cx| theme::palette(cx).focus_ring);
-        assert!(!paints_border(cx, ring));
+        let (before, after) = ring_pixels(
+            || {
+                Select::new("level", "Level", options(3), None)
+                    .disabled(true)
+                    .into_any_element()
+            },
+            1,
+        );
+        assert_eq!(before, after, "a disabled control takes no focus ring");
     }
 
     #[gpui::test]
@@ -1041,13 +1048,16 @@ mod tests {
         assert!(!is_open(cx));
     }
 
-    #[gpui::test]
-    fn the_select_is_a_tab_stop_and_shows_the_focus_ring(cx: &mut TestAppContext) {
-        let (_, cx) = probe(cx, || target(single(3, None, &reports())));
-        let ring = cx.update(|_, cx| theme::palette(cx).focus_ring);
-        assert!(!paints_border(cx, ring));
-        focus_first_tab_stop(cx);
-        assert!(paints_border(cx, ring));
+    #[test]
+    fn the_select_is_a_tab_stop_and_shows_the_focus_ring() {
+        let (before, after) = ring_pixels(
+            || Select::new("level", "Level", options(3), None).into_any_element(),
+            1,
+        );
+        assert!(
+            after > before,
+            "{before} ring pixels before Tab, {after} after"
+        );
     }
 
     #[test]

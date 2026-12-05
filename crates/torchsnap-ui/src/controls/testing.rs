@@ -10,9 +10,9 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, Bounds, Context, InteractiveElement, IntoElement, KeyDownEvent, KeyUpEvent,
-    Keystroke, Modifiers, ParentElement, Pixels, Render, Styled, VisualTestContext, Window, div,
-    px,
+    AnyElement, AnyView, Bounds, Context, InteractiveElement, IntoElement, KeyDownEvent,
+    KeyUpEvent, Keystroke, Modifiers, ParentElement, Pixels, Render, Styled, VisualTestContext,
+    Window, div, px,
 };
 
 /// Counts how often a handler ran.
@@ -94,9 +94,9 @@ pub(crate) fn paints_border(cx: &mut VisualTestContext, colour: gpui::Hsla) -> b
     })
 }
 
-/// A window with one control on the card colour, for [`ring_pixels`].
+/// A window with one view on the card colour, for [`ring_pixels`].
 struct RingWindow {
-    build: fn() -> AnyElement,
+    view: AnyView,
 }
 
 impl Render for RingWindow {
@@ -105,7 +105,19 @@ impl Render for RingWindow {
             .size_full()
             .p(px(16.))
             .bg(crate::theme::palette(cx).surface)
-            .child((self.build)())
+            .child(self.view.clone())
+    }
+}
+
+/// A view that draws what `build` returns, so that a plain element can
+/// stand in for a [`RingWindow`]'s content.
+struct Plain {
+    build: fn() -> AnyElement,
+}
+
+impl Render for Plain {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        (self.build)()
     }
 }
 
@@ -117,17 +129,32 @@ impl Render for RingWindow {
 /// A control whose own fill is the ring colour already has such pixels
 /// before the focus, so a test compares the two counts.
 pub(crate) fn ring_pixels(build: fn() -> AnyElement, n: usize) -> (usize, usize) {
+    use gpui::AppContext as _;
+
+    ring_pixels_of_view(move |_, cx| cx.new(|_| Plain { build }).into(), n)
+}
+
+/// Like [`ring_pixels`], for a view that `make` creates once per window
+/// (an entity that owns a focus handle, such as the text field).
+pub(crate) fn ring_pixels_of_view(
+    make: impl Fn(&mut Window, &mut gpui::App) -> AnyView + Clone + 'static,
+    n: usize,
+) -> (usize, usize) {
     use crate::test_support::screenshot::{Scene, capture};
     use gpui::AppContext as _;
 
     let colour = Rc::new(Cell::new(gpui::Rgba::default()));
     let count = |tab_stops: usize| {
         let drive_colour = colour.clone();
+        let make = make.clone();
         let image = capture(Scene {
             size: gpui::size(px(320.), px(120.)),
             appearance: gpui::WindowAppearance::Light,
             setup: |_: &mut gpui::App| {},
-            build: move |_: &mut Window, cx: &mut gpui::App| cx.new(|_| RingWindow { build }),
+            build: move |window: &mut Window, cx: &mut gpui::App| {
+                let view = make(window, cx);
+                cx.new(|_| RingWindow { view })
+            },
             drive: move |cx: &mut gpui::HeadlessAppContext,
                          handle: &gpui::WindowHandle<RingWindow>| {
                 drive_colour.set(cx.update(|cx| crate::theme::palette(cx).focus_ring.into()));
