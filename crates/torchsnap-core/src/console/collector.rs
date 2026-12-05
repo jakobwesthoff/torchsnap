@@ -485,14 +485,17 @@ impl Collector {
 
     /// The stack to attach to a host record of `level`, or `None`.
     ///
-    /// Errors always capture, warnings only while the console collects,
-    /// since only the console shows a warning's stack. A record about a
-    /// gadget captures only for the console: the log file takes no stack of
-    /// what a gadget can provoke, and a capture nobody reads is wasted.
+    /// Errors capture while the console collects, and with the console off
+    /// when a log file mirror takes the record. Warnings capture only while
+    /// the console collects, since only the console shows a warning's
+    /// stack. A record about a gadget captures only for the console: the log
+    /// file takes no stack of what a gadget can provoke. A capture nobody
+    /// reads is wasted, so nothing is captured for a collector that has
+    /// neither the console nor a mirror.
     pub(super) fn capture_stack(&self, level: Level, about_gadget: bool) -> Option<Stack> {
         let console = self.is_enabled();
         let wanted = match level {
-            Level::Error => console || !about_gadget,
+            Level::Error => console || (!about_gadget && self.shared.file_mirror.get().is_some()),
             Level::Warn => console,
             _ => false,
         };
@@ -2098,6 +2101,23 @@ mod tests {
             stack
                 .text()
                 .contains("a_host_error_with_the_console_off_hands_its_stack_to_the_file_mirror")
+        );
+    }
+
+    #[test]
+    fn an_error_with_the_console_off_and_no_file_mirror_captures_nothing() {
+        let _serial = serial();
+        let collector = Collector::build(false, Limits::default(), None);
+        let before = Stack::captured_by_this_thread();
+
+        // `Log::write` asks `wants` first and never gets here; the answer of
+        // `capture_stack` must not depend on its callers' checks.
+        assert!(collector.capture_stack(Level::Error, false).is_none());
+
+        assert_eq!(
+            Stack::captured_by_this_thread(),
+            before,
+            "nobody takes the stack: no console and no file"
         );
     }
 
