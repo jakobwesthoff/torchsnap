@@ -6,71 +6,35 @@ component: gadget-host
 
 # Keep a panicking gadget from aborting the whole search and execute pipeline
 
-Every place where the host runs gadget code on the blocking pool unwraps
-the `JoinHandle` result with an `expect` that panics. A panic in any
-single gadget therefore aborts the host task that handles the request,
-which stops the search result stream and drops other gadgets' results.
-Read in the code, not reproduced.
+The search path of the host unwraps the `JoinHandle` result of gadget code on the blocking pool with an `expect` that panics. A panic in any single gadget's `search()` or `entries()` therefore aborts the host task that handles the request, which stops the search result stream and drops other gadgets' results. Read in the code, not reproduced. The execute path and the settings delivery are fixed since the rewrite; the three search sites remain.
 
 ## Problem
 
-Every place the host runs gadget code on the blocking pool
-unwraps the `JoinHandle` result with a panic-on-panic `expect`:
+Three places run gadget code with `spawn_blocking` and unwrap the result with a panic-on-panic `expect` (`GadgetHost::search` in `crates/torchsnap-core/src/gadget_host.rs`):
 
 - prefix search: `.expect("prefix search task not panicked")`
-  (`GadgetHost::search` in `src-tauri/src/gadget_host.rs`)
 - catalog search: `.expect("catalog search task not panicked")`
-  (`GadgetHost::search` in `gadget_host.rs`)
-- query fan-out: `result.expect("query search task not
-  panicked")` (`GadgetHost::search` in `gadget_host.rs`)
-- execute: `.expect("search_execute task must not panic")`
-  (`search_execute` in `src-tauri/src/commands/mod.rs`)
+- query fan-out: `result.expect("query search task not panicked")`
 
-A panic inside any single gadget's `search()` / `entries()` /
-`execute()` (a native gadget bug, or a WASM-bridge panic such as the
-poisoned-mutex cascade described in the related todo) therefore
-re-panics the *host* task handling the whole request:
+A panic inside any single gadget's `search()` / `entries()` (a native gadget bug, or a WASM-bridge panic such as the poisoned-mutex cascade described in the related todo) therefore re-panics the *host* task handling the whole request:
 
-- In `search()`, the panic unwinds the async command task before
-  `SearchMessage::Done` is sent (`GadgetHost::search`). The
-  frontend's result channel never terminates for that
-  generation.
-- In the query fan-out specifically, one panicking gadget
-  discards the not-yet-drained results of every other gadget in
-  the `JoinSet`.
+- In `search()`, the panic unwinds the async task before `SearchMessage::Done` is sent. The launcher's result stream never terminates for that generation, so the search keeps showing as running.
+- In the query fan-out specifically, one panicking gadget discards the not-yet-drained results of every other gadget in the `JoinSet`.
 
-The comment on the test `MockGadget` in `gadget_host.rs`
-shows the trait contract assumes well-behaved gadgets. For
-third-party WASM gadgets that assumption doesn't hold, and the
-bridge itself has known panic paths.
+The comment on the test `MockGadget` in `gadget_host.rs` shows the trait contract assumes well-behaved gadgets. For third-party WASM gadgets that assumption doesn't hold, and the bridge itself has known panic paths.
+
+## Already fixed
+
+- Execute: `search_execute` is a plain synchronous call now, with no `JoinHandle` to unwrap.
+- Settings delivery: `catch_unwind` guards each reaction in `crates/torchsnap-core/src/settings/dispatch.rs` and each gadget callback in `gadget_host.rs`. Tests `a_panic_in_setting_changed_leaves_the_slot_delivering` and `a_panic_keeps_the_rest_of_its_batch` cover it.
 
 ## Impact
 
-One faulty gadget degrades the entire launcher search for every
-keystroke that reaches it, instead of being isolated. Search
-appears to hang (missing `Done`) or silently drops other
-gadgets' results.
+One faulty gadget degrades the entire launcher search for every keystroke that reaches it, instead of being isolated. Search appears to hang (missing `Done`) or silently drops other gadgets' results.
 
 ## Suggested fix
 
-Treat `JoinError::is_panic()` as "this gadget produced no
-results": log which gadget panicked, optionally flip its
-`enabled` flag (self-quarantine, matching the existing
-enable-failure pattern in `enable_gadget` in `gadget_host.rs`), and
-continue draining the JoinSet. `Done` must be sent on all paths.
-
-## The same class in settings delivery
-
-Found on 2026-10-21 in the review of the settings dispatcher fix. A
-gadget panicking inside `on_setting_changed` or `enable()` while its
-slot's settings dispatcher runs leaves that dispatcher dead: later
-switches and setting changes for that gadget are never delivered. On
-the Tauri listener path the panic also poisons Tauri's global
-`handlers` mutex, which stops every Rust event listener in the app.
-The reviewers weighed a batch guard that keeps the dispatcher alive
-(it does not help the listener path) and `catch_unwind` per callback
-(protects both); the fix should cover this path together with the
-search and execute pipeline.
+Treat `JoinError::is_panic()` as "this gadget produced no results": log which gadget panicked, optionally flip its `enabled` flag (self-quarantine, matching the existing enable-failure pattern in `enable_gadget` in `gadget_host.rs`), and continue draining the JoinSet. `Done` must be sent on all paths. Write the regression test first with a `MockGadget` whose `search` panics: it must show that `Done` arrives and that the other gadgets' results are delivered.
 
 ## Relations
 

@@ -44,4 +44,4 @@ length at the `logging::log` host import boundary
 
 ## Relations
 
-- Relates to: [Bound and own the span registry's open spans](01KWFZ4KKAQ7SPWNM2NCKET1GN-bound-and-own-the-span-registrys-open-spans.md), the same bounding concern on the logging path
+- Relates to: [Bound and own the span registry's open spans](01KWFZ4KKAQ7SPWNM2NCKET1GN-remove-the-unused-span-registry-from-the-gadget-logging-module.md), the same bounding concern on the logging path

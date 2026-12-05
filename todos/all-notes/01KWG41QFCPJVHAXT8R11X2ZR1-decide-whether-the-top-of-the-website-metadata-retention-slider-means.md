@@ -1,30 +1,16 @@
 ---
 title: "Decide whether the top of the website metadata retention slider means keep forever"
 kind: investigation
-component: frontend
+component: ui
 status: needs-discussion
 ---
 # Decide whether the top of the website metadata retention slider means keep forever
 
-The website metadata retention slider in `src/settings/sections/WebsiteMetadataSection.tsx` shows its maximum of 90 days as `90d`, the same label as every other value. The dead `formatRetentionDays` branch for 90 suggests the maximum was meant to read as unlimited retention, which only the user can confirm. The question has no runtime effect today.
+The website metadata retention slider on the Website Metadata settings page (`crates/torchsnap-app/src/windows/settings/pages/host_pages.rs`, key `websiteMetadata.cacheTtlDays`) runs from 1 to 90 days and shows its maximum as "90 days", like every other value. The React page it replaced carried a dead `formatRetentionDays` branch for 90, which suggested that the maximum was meant to read as unlimited retention. Only the user can confirm that. The question has no runtime effect today.
 
 ## Context
 
-`src/settings/sections/WebsiteMetadataSection.tsx:17-20`:
-
-```ts
-function formatRetentionDays(days: number): string {
-  if (days === 90) return "90d";
-  return `${days}d`;
-}
-```
-
-Both branches produce the identical string for `days === 90`; the
-special case is dead code. The shape strongly suggests the slider
-maximum (`max={90}`, `src/settings/sections/WebsiteMetadataSection.tsx:92`) was at some
-point intended to display a distinct label ("∞" / "forever" /
-"unlimited"), that is, max means never expire. The mapping was either
-never finished or removed without deleting the branch.
+The React page (`src/settings/sections/WebsiteMetadataSection.tsx`, now deleted) special-cased `days === 90` and returned the same `"90d"` string as the general case, so the branch was dead. It strongly suggested that the slider maximum (`max={90}`) was at some point intended to display a distinct label ("∞" / "forever" / "unlimited"), that is, max means never expire. The GPUI page carries over the slider bounds (`max: 90.0`, with a test that the slider cannot pass them) but no keep-forever meaning.
 
 ## Impact
 
@@ -37,15 +23,11 @@ semantics are missing.
 
 ## Options
 
-Either delete the dead branch, or implement the presumed intent:
-`if (days === 90) return "∞"` plus a backend interpretation that
-skips expiry at the sentinel value.
+Either leave the slider as it is, or implement the presumed intent: a distinct label at the maximum ("Forever", through the slider's `ValueFormat`) plus a backend interpretation that skips expiry at the sentinel value.
 
 ## Open questions
 
-- Which was meant: a "keep forever" label at the slider maximum, or a
-  branch that was removed without its label change? Only the user can
-  decide.
+- Which was meant: a "keep forever" label at the slider maximum, or nothing? Only the user can decide.
 
 ## Relations
 
