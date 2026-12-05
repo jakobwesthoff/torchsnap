@@ -190,6 +190,12 @@ pub struct CollectionNode<M> {
     pub loading: bool,
     /// The height class of the rows.
     pub row_size: RowSize,
+    /// The matcher filtered the list by the query where it was built, so
+    /// `items` and `total` count the matches and the host does not filter
+    /// again.
+    pub matcher_applied: bool,
+    /// The query left no item of a list that had some.
+    pub no_matches: bool,
 }
 
 /// A title in the place of content that is not there.

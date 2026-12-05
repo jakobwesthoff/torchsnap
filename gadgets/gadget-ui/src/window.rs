@@ -53,6 +53,9 @@ pub struct WindowRequest {
     pub opening: bool,
     /// The most nodes the window's items may take.
     pub node_budget: u32,
+    /// The query the view shows. A matcher list too long to go whole is
+    /// filtered by it before the window is cut.
+    pub query: String,
 }
 
 impl Default for WindowRequest {
@@ -67,6 +70,7 @@ impl Default for WindowRequest {
             query_changed: false,
             opening: false,
             node_budget: WINDOW_NODES,
+            query: String::new(),
         }
     }
 }

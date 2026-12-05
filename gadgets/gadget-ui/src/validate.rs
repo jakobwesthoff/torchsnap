@@ -361,6 +361,13 @@ fn cut_graphemes(text: &str, limit: usize) -> Option<String> {
     Some(cut)
 }
 
+/// A line of text as the validator cleans it: cleaned, and cut at the
+/// host's grapheme limit of a line.
+pub(crate) fn clean_line(raw: &str) -> String {
+    let cleaned = clean_text(raw);
+    cut_graphemes(&cleaned, Caps::HOST.line_graphemes).unwrap_or(cleaned)
+}
+
 fn cut_block(text: &str, limit: usize) -> Option<String> {
     let total = text.chars().count();
     if total <= limit {
@@ -1826,9 +1833,12 @@ impl<'a> Walker<'a> {
             Some("matcher") => Filter::Matcher,
             _ => Filter::Gadget,
         };
+        // Highlights are the host matcher's to set, unless the matcher ran
+        // where the list was built and set them already.
+        let matcher_applied = flag_of(node, "matcher-applied");
         let in_list = InList {
             path: &path,
-            matcher: filter == Filter::Matcher,
+            matcher: filter == Filter::Matcher && !matcher_applied,
         };
 
         // The inline and the items are stops of one selection, so an
@@ -1967,6 +1977,8 @@ impl<'a> Walker<'a> {
             filter,
             loading: props.values.get("loading") == Some(&&Value::Flag(true)),
             row_size: props.named("row-size", RowSize::from_wire_name, RowSize::Single),
+            matcher_applied,
+            no_matches: props.values.get("no-matches") == Some(&&Value::Flag(true)),
         });
         Ok(None)
     }

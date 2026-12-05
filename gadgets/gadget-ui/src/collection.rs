@@ -6,12 +6,14 @@
 //! moves through, its empty state, and the status line.
 
 use std::fmt;
+use std::ops::Range;
 
-use crate::filter::MatcherFilter;
+use crate::filter::{MatchText, MatcherFilter};
 use crate::geometry::RowSize;
 use crate::inline::Inline;
 use crate::item::Item;
 use crate::node::{CollectionNode, EmptyNode, Kind, Node, SectionStart, StatusNode};
+use crate::text::is_blank;
 use crate::ui::Key;
 use crate::window::{self, WindowRequest};
 use crate::{Action, Icon};
@@ -76,6 +78,8 @@ pub fn list<'a, M>(label: impl Into<String>) -> Collection<'a, M> {
             matcher: None,
             loading: false,
             row_size: RowSize::Single,
+            matcher_applied: false,
+            no_matches: false,
         },
         parts: Vec::new(),
         firsts: Vec::new(),
@@ -156,10 +160,13 @@ impl<'a, M> Collection<'a, M> {
         self
     }
 
-    /// Let the host filter the whole list by the query: it matches each
-    /// item's title, subtitle and keywords, orders the matches inside each
-    /// section and highlights them. Highlights the gadget set are dropped.
-    /// Without it the gadget filters, reading the query in its `update`.
+    /// Filter the list by the query with the host's matcher: it matches
+    /// each item's title, subtitle and keywords, orders the matches inside
+    /// each section and highlights them. Highlights the gadget set are
+    /// dropped. The host filters a list it holds whole; a list too long for
+    /// that is filtered here, before its window is cut, so each window
+    /// holds matches only. Without it the gadget filters, reading the query
+    /// in its `update`.
     pub fn filter_matcher(mut self) -> Self {
         self.node.matcher = Some(MatcherFilter::new());
         self
@@ -214,13 +221,9 @@ impl<'a, M> Collection<'a, M> {
         window::find_key(key?, self.total(), |index| self.key_at(index))
     }
 
-    /// The collection one tree carries under `request`: the whole list
-    /// when it is small (at most [`window::WHOLE_ITEMS`] items under
-    /// [`window::WHOLE_NODES`] nodes), else the window the request names,
-    /// at most [`window::WINDOW_ITEMS`] items whose nodes stay within the
-    /// request's budget.
-    fn finish(mut self, request: WindowRequest) -> CollectionNode<M> {
-        let total = self.total();
+    /// Note where each part starts, so finding an item's part is a binary
+    /// search. Runs again whenever the parts change.
+    fn index_parts(&mut self) {
         let mut first = 0u32;
         self.firsts = self
             .parts
@@ -234,6 +237,112 @@ impl<'a, M> Collection<'a, M> {
                 this
             })
             .collect();
+    }
+
+    /// Build every item now, so the list's nodes can be counted and its
+    /// items moved without building one twice.
+    fn materialise(&mut self) {
+        if self.parts.iter().all(|part| matches!(part, Part::One(_))) {
+            return;
+        }
+        let items: Vec<Item<M>> = (0..self.total())
+            .map(|index| self.build_at(index))
+            .collect();
+        self.set_items(items);
+    }
+
+    fn set_items(&mut self, items: Vec<Item<M>>) {
+        self.parts = items
+            .into_iter()
+            .map(|item| Part::One(Some(Box::new(item))))
+            .collect();
+        self.index_parts();
+    }
+
+    /// The nodes of the whole list; only for a list built whole.
+    fn nodes(&self) -> u32 {
+        self.parts
+            .iter()
+            .map(|part| match part {
+                Part::One(Some(item)) => nodes_of(item),
+                _ => 0,
+            })
+            .sum()
+    }
+
+    /// Whether the list goes whole: at most [`window::WHOLE_ITEMS`]
+    /// items under [`window::WHOLE_NODES`] nodes. Builds a list that
+    /// short, so its nodes can be counted.
+    fn fits_whole(&mut self) -> bool {
+        if self.total() > window::WHOLE_ITEMS {
+            return false;
+        }
+        self.materialise();
+        self.nodes() < window::WHOLE_NODES
+    }
+
+    /// Keep only the items that match `query`, best first inside each
+    /// section, with the matcher's highlights in place of the gadget's.
+    /// Sections without a match leave the table.
+    fn filter(&mut self, matcher: MatcherFilter, query: &str) {
+        self.materialise();
+        let items: Vec<Item<M>> = (0..self.total())
+            .map(|index| self.build_at(index))
+            .collect();
+        let texts: Vec<MatchText> = items.iter().map(MatchText::of).collect();
+
+        // The run before the first section has no title; each section runs
+        // to the next one's first item.
+        let total = items.len();
+        let mut bounds: Vec<usize> = vec![0];
+        bounds.extend(self.node.sections.iter().map(|section| section.first));
+        bounds.push(total);
+        let ranges: Vec<Range<usize>> = bounds.windows(2).map(|pair| pair[0]..pair[1]).collect();
+        let filtered = matcher.filter(&ranges, &texts, query);
+        let no_matches = filtered.no_matches();
+
+        let titles: Vec<String> = self.node.sections.drain(..).map(|s| s.title).collect();
+        let mut slots: Vec<Option<Item<M>>> = items.into_iter().map(Some).collect();
+        let mut kept = Vec::new();
+        for section in filtered.sections {
+            if section.section > 0 {
+                self.node.sections.push(SectionStart {
+                    title: titles[section.section - 1].clone(),
+                    first: kept.len(),
+                });
+            }
+            for hit in section.items {
+                let item = slots[hit.index].take().expect("each item matches once");
+                let text = &texts[hit.index];
+                let title = utf16_offsets(&text.title, &hit.title_highlights);
+                let subtitle = text
+                    .subtitle
+                    .as_deref()
+                    .map(|subtitle| utf16_offsets(subtitle, &hit.subtitle_highlights))
+                    .unwrap_or_default();
+                kept.push(item.title_highlights(title).subtitle_highlights(subtitle));
+            }
+        }
+        self.node.matcher_applied = true;
+        self.node.no_matches = no_matches;
+        self.set_items(kept);
+    }
+
+    /// The collection one tree carries under `request`: the whole list
+    /// when it is small, else the window the request names, at most
+    /// [`window::WINDOW_ITEMS`] items whose nodes stay within the
+    /// request's budget. A matcher list too long to go whole is filtered
+    /// by the query first, since the host could filter only what it holds.
+    fn finish(mut self, request: WindowRequest) -> CollectionNode<M> {
+        self.index_parts();
+        if let Some(matcher) = self.node.matcher
+            && !is_blank(&request.query)
+            && !self.fits_whole()
+        {
+            self.filter(matcher, &request.query);
+        }
+
+        let total = self.total();
         let select_index = self.find(request.select.as_deref());
         let selected_index = match request.query_changed {
             true => None,
@@ -241,47 +350,31 @@ impl<'a, M> Collection<'a, M> {
         };
         let initial_index = self.find(self.node.initial.as_deref());
 
-        // A small list is built whole first; when its nodes stay under the
-        // budget it goes whole, else the window takes its items from the
-        // ones already built.
-        let mut built = Vec::new();
-        if total <= window::WHOLE_ITEMS {
-            built = (0..total).map(|index| self.build_at(index)).collect();
-            if built.iter().map(nodes_of).sum::<u32>() < window::WHOLE_NODES {
-                let mut node = self.node;
-                node.items = built;
-                node.total = total;
-                node.initial_index = initial_index;
-                node.selected_index = selected_index;
-                node.select_index = select_index;
-                node.sections.truncate(MAX_SECTIONS);
-                return node;
-            }
-        }
-
-        // The window starts at the `select` effect's key, the top after a
-        // new query, the remembered key on open, or where the host asked.
-        let count = request.count.min(window::WINDOW_ITEMS);
-        let centred = |index: u32| index.saturating_sub(count / 2);
-        let wanted = match (select_index, request.query_changed, request.opening) {
-            (Some(index), _, _) => centred(index),
-            (None, true, _) => 0,
-            (None, false, true) => selected_index.map_or(0, centred),
-            (None, false, false) => request.start,
+        let whole = self.fits_whole();
+        let (start, end) = if whole {
+            (0, total)
+        } else {
+            // The window starts at the `select` effect's key, the top after
+            // a new query, the remembered key on open, or where the host
+            // asked.
+            let count = request.count.min(window::WINDOW_ITEMS);
+            let centred = |index: u32| index.saturating_sub(count / 2);
+            let wanted = match (select_index, request.query_changed, request.opening) {
+                (Some(index), _, _) => centred(index),
+                (None, true, _) => 0,
+                (None, false, true) => selected_index.map_or(0, centred),
+                (None, false, false) => request.start,
+            };
+            let start = wanted.min(total.saturating_sub(count));
+            (start, start.saturating_add(count).min(total))
         };
-        let start = wanted.min(total.saturating_sub(count));
-        let end = start.saturating_add(count).min(total);
 
         let mut items = Vec::new();
         let mut nodes = 0u32;
-        let mut built = built.into_iter().skip(start as usize);
         for index in start..end {
-            let item = match built.next() {
-                Some(item) => item,
-                None => self.build_at(index),
-            };
+            let item = self.build_at(index);
             let cost = nodes_of(&item);
-            if nodes + cost > request.node_budget {
+            if !whole && nodes + cost > request.node_budget {
                 break;
             }
             nodes += cost;
@@ -292,15 +385,33 @@ impl<'a, M> Collection<'a, M> {
         node.items = items;
         node.total = total;
         node.offset = start;
-        // The key travels as an index only, since the window may not hold
-        // the item it names.
-        node.initial = None;
+        // A window carries the initial key as an index only, since it may
+        // not hold the item the key names.
+        if !whole {
+            node.initial = None;
+        }
         node.initial_index = initial_index;
         node.selected_index = selected_index;
         node.select_index = select_index;
         node.sections.truncate(MAX_SECTIONS);
         node
     }
+}
+
+/// The UTF-16 offsets of the chars at `chars` in `text`: every unit of
+/// each char, as the wire counts highlights.
+fn utf16_offsets(text: &str, chars: &[u32]) -> Vec<u32> {
+    let mut offsets = Vec::new();
+    let mut wanted = chars.iter().copied().peekable();
+    let mut unit = 0u32;
+    for (index, c) in text.chars().enumerate() {
+        let width = c.len_utf16() as u32;
+        if wanted.next_if_eq(&(index as u32)).is_some() {
+            offsets.extend(unit..unit + width);
+        }
+        unit += width;
+    }
+    offsets
 }
 
 /// The nodes an item takes on the wire: its own and one per accessory.

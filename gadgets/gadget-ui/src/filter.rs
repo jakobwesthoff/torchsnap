@@ -2,9 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The matcher filter of a list the gadget sent whole: the host matches
-//! each item's title, subtitle and keywords against the query, orders the
-//! matches by score inside each section and computes the highlights.
+//! The matcher filter of a list: it matches each item's title, subtitle
+//! and keywords against the query, orders the matches by score inside
+//! each section and computes the highlights. The host runs it over a list
+//! the gadget sent whole; a list too long for that is filtered where it is
+//! built, before its window is cut, through the same function.
 //!
 //! It uses `nucleo-matcher` with the configuration core's catalog search
 //! uses, so a list filtered here ranks like the result list.
@@ -16,7 +18,6 @@ use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::Icon;
 use crate::valid::ValidItem;
 
 /// The matcher as a collection holds it once the gadget asked for it.
@@ -26,18 +27,20 @@ use crate::valid::ValidItem;
 #[derive(Clone, Copy)]
 pub struct MatcherFilter(MatcherFn);
 
-type MatcherFn = fn(&[Range<usize>], &[ValidItem<Icon>], &str) -> Filtered;
+type MatcherFn = fn(&[Range<usize>], &[MatchText], &str) -> Filtered;
 
 impl MatcherFilter {
     pub(crate) fn new() -> Self {
-        Self(filter_items::<ValidItem<Icon>>)
+        Self(filter_items::<MatchText>)
     }
 
-    /// Run the matcher, as [`filter_items`] does.
-    pub fn filter(
+    /// Run the matcher over the cleaned text of a list's items, as
+    /// [`filter_items`] does. A collection calls it when it filters itself
+    /// before it is windowed.
+    pub(crate) fn filter(
         &self,
         sections: &[Range<usize>],
-        items: &[ValidItem<Icon>],
+        items: &[MatchText],
         query: &str,
     ) -> Filtered {
         (self.0)(sections, items, query)
@@ -115,6 +118,39 @@ impl<I> MatchFields for ValidItem<I> {
             title: self.title(),
             subtitle: self.subtitle(),
             keywords: self.keywords(),
+        })
+    }
+}
+
+/// The text the matcher reads of an item: its title, subtitle and
+/// keywords as the validator cleans them, so the matcher's highlights
+/// point into the text the host shows.
+pub(crate) struct MatchText {
+    pub(crate) title: String,
+    pub(crate) subtitle: Option<String>,
+    keywords: Vec<String>,
+}
+
+impl MatchText {
+    pub(crate) fn of<M>(item: &crate::item::Item<M>) -> Self {
+        Self {
+            title: crate::validate::clean_line(item.title_text()),
+            subtitle: item.subtitle_text().map(crate::validate::clean_line),
+            keywords: item
+                .keyword_list()
+                .iter()
+                .map(|k| crate::validate::clean_line(k))
+                .collect(),
+        }
+    }
+}
+
+impl MatchFields for MatchText {
+    fn match_fields(&self) -> Option<Fields<'_>> {
+        Some(Fields {
+            title: &self.title,
+            subtitle: self.subtitle.as_deref(),
+            keywords: &self.keywords,
         })
     }
 }

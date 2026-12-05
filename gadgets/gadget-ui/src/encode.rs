@@ -220,6 +220,14 @@ fn push_collection<M>(
     if collection.matcher.is_some() {
         props.push(text_prop("filter", "matcher"));
     }
+    for (name, set) in [
+        ("matcher-applied", collection.matcher_applied),
+        ("no-matches", collection.no_matches),
+    ] {
+        if set {
+            props.push(Prop::new(name, Value::Flag(true)));
+        }
+    }
     if collection.loading {
         props.push(Prop::new("loading", Value::Flag(true)));
     }

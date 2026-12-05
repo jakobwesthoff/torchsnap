@@ -61,6 +61,8 @@ pub mod vocabulary;
 mod vocabulary_tests;
 pub mod window;
 #[cfg(test)]
+mod window_matcher_tests;
+#[cfg(test)]
 mod window_tests;
 pub mod wire;
 

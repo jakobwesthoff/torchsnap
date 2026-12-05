@@ -907,6 +907,24 @@
           ],
           "class": "decorative",
           "since": 1
+        },
+        {
+          "name": "matcher-applied",
+          "type": "flag",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "must-understand",
+          "since": 1
+        },
+        {
+          "name": "no-matches",
+          "type": "flag",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "decorative",
+          "since": 1
         }
       ]
     },

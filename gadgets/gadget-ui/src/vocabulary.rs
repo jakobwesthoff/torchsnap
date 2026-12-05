@@ -339,6 +339,8 @@ pub const KINDS: &[KindDef] = &[
             PropDef::new("select-index", PropType::Int),
             PropDef::new("initial-index", PropType::Int),
             PropDef::new("row-size", PropType::Text).one_of("single", ROW_SIZES),
+            PropDef::new("matcher-applied", PropType::Flag).must(),
+            PropDef::new("no-matches", PropType::Flag),
         ],
     },
     KindDef {

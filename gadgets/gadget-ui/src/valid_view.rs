@@ -197,6 +197,8 @@ pub struct ValidCollection<I> {
     pub(crate) filter: Filter,
     pub(crate) loading: bool,
     pub(crate) row_size: RowSize,
+    pub(crate) matcher_applied: bool,
+    pub(crate) no_matches: bool,
 }
 
 impl<I> ValidCollection<I> {
@@ -251,6 +253,18 @@ impl<I> ValidCollection<I> {
 
     pub fn row_size(&self) -> RowSize {
         self.row_size
+    }
+
+    /// The gadget's side filtered the list by the query with the matcher,
+    /// so the items are the matches and carry its highlights.
+    pub fn matcher_applied(&self) -> bool {
+        self.matcher_applied
+    }
+
+    /// The query left no item of a list that had some; the host shows its
+    /// own "No matches" in the place of the empty state.
+    pub fn no_matches(&self) -> bool {
+        self.no_matches
     }
 
     /// The whole list's items as runs, in order, covering every index of
@@ -313,6 +327,8 @@ impl<I> ValidCollection<I> {
             filter: self.filter,
             loading: self.loading,
             row_size: self.row_size,
+            matcher_applied: self.matcher_applied,
+            no_matches: self.no_matches,
         }
     }
 }
@@ -326,10 +342,10 @@ impl<I> ValidCollection<I> {
 
 impl ValidCollection<crate::Icon> {
     /// What the host shows of a matcher list for `query`; `None` for a
-    /// list the gadget filters itself, and for a window, since the host
-    /// holds only part of the list.
+    /// list the gadget filters itself, for a window, since the host holds
+    /// only part of the list, and for a list the matcher filtered already.
     pub fn filter_by(&self, query: &str) -> Option<Filtered> {
-        (self.filter == Filter::Matcher && self.is_whole())
+        (self.filter == Filter::Matcher && self.is_whole() && !self.matcher_applied)
             .then(|| filter_items(&self.section_ranges(), &self.items, query))
     }
 }
