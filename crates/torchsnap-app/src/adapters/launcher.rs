@@ -26,9 +26,11 @@ use torchsnap_core::runtime;
 use torchsnap_core::sinks::{ResultSink, SinkClosed};
 use torchsnap_core::wasm::source_registry::GadgetSourceRegistry;
 
+use torchsnap_gadget_ui::ui::ValidKind;
+
 use crate::ports::launcher::{
-    Action, ActionSlot, EntryIcon, IconBytes, LauncherPort, PostAction, SearchHandle,
-    SearchMessage, SearchSink, SourcedEntry,
+    Action, ActionSlot, EntryIcon, IconBytes, InlineContent, InlineView, LauncherPort, PostAction,
+    SearchHandle, SearchMessage, SearchSink, SourcedEntry,
 };
 use crate::shared::gadget_icon;
 
@@ -106,6 +108,28 @@ impl LauncherPort for CoreLauncher {
             .execute(
                 source,
                 entry_id,
+                core_slot(slot),
+                Some(stamp),
+                self.services.as_ref(),
+            )
+            .map_err(SharedError::from)?;
+        convert_effects(&effects).map_err(SharedError::msg)
+    }
+
+    fn execute_inline(
+        &self,
+        owner: &str,
+        key: &str,
+        serial: u64,
+        slot: ActionSlot,
+        stamp: torchsnap_core::gadgets::UserStamp,
+    ) -> Result<PostAction, SharedError> {
+        let effects = self
+            .host
+            .execute_inline(
+                owner,
+                key,
+                serial,
                 core_slot(slot),
                 Some(stamp),
                 self.services.as_ref(),
@@ -331,8 +355,56 @@ fn convert_message(message: core_types::SearchMessage) -> Option<SearchMessage> 
             })
         }
         core_types::SearchMessage::Done => Some(SearchMessage::Done),
-        // The launcher has no inline view or gadget note line yet.
-        core_types::SearchMessage::Inline(_) | core_types::SearchMessage::Note { .. } => None,
+        core_types::SearchMessage::Inline(view) => {
+            Some(SearchMessage::Inline(view.map(convert_inline)))
+        }
+        // The launcher has no gadget note line yet.
+        core_types::SearchMessage::Note { .. } => None,
+    }
+}
+
+fn convert_inline(view: core_types::InlineView) -> InlineView {
+    let offer = view.offer;
+    let mut content = offer.content.map_icons(&mut convert_icon);
+    highlights_to_char_indices(&mut content);
+    InlineView {
+        owner: offer.owner,
+        key: offer.key,
+        serial: view.serial,
+        title: offer.title,
+        score: offer.score,
+        actions: offer
+            .actions
+            .iter()
+            .map(|(slot, action)| Action {
+                slot: ui_slot(slot),
+                label: action.label.clone(),
+            })
+            .collect(),
+        content,
+        refreshed: view.refreshed,
+    }
+}
+
+/// Rewrites the UTF-16 highlight offsets of every text in `node` as char
+/// indices, the unit the launcher highlights rows by.
+fn highlights_to_char_indices(node: &mut InlineContent) {
+    match &mut node.kind {
+        ValidKind::Stack { children, .. } => {
+            children.iter_mut().for_each(highlights_to_char_indices);
+        }
+        ValidKind::Text {
+            content,
+            highlights,
+            ..
+        } => {
+            *highlights = utf16_to_char_indices(content, highlights)
+                .into_iter()
+                .map(|index| u32::try_from(index).unwrap_or(u32::MAX))
+                .collect();
+        }
+        // No other kind carries text offsets.
+        _ => {}
     }
 }
 
@@ -500,6 +572,148 @@ mod tests {
         assert_eq!(source, "weather");
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].title, "Weather");
+    }
+
+    // ---- inline views ----
+
+    use torchsnap_gadget_ui::ui::{Align, Axis, Gap, IconSize, TextStyle, Tone, ValidNode};
+
+    fn text_node(content: &str, highlights: Vec<u32>) -> ValidNode<core_types::EntryIcon> {
+        ValidNode {
+            key: None,
+            path: "/0".into(),
+            kind: ValidKind::Text {
+                content: content.into(),
+                style: TextStyle::Body,
+                tone: Tone::Normal,
+                highlights,
+                max_lines: None,
+            },
+        }
+    }
+
+    fn icon_node(icon: core_types::EntryIcon) -> ValidNode<core_types::EntryIcon> {
+        ValidNode {
+            key: Some("icon".into()),
+            path: "/icon".into(),
+            kind: ValidKind::Icon {
+                icon: Some(icon),
+                size: IconSize::Regular,
+                tone: Tone::Accent,
+            },
+        }
+    }
+
+    fn stack(children: Vec<ValidNode<core_types::EntryIcon>>) -> ValidNode<core_types::EntryIcon> {
+        ValidNode {
+            key: None,
+            path: "/".into(),
+            kind: ValidKind::Stack {
+                axis: Axis::Vertical,
+                gap: Gap::Medium,
+                align: Align::Start,
+                children,
+            },
+        }
+    }
+
+    fn core_inline(
+        serial: u64,
+        content: ValidNode<core_types::EntryIcon>,
+    ) -> core_types::SearchMessage {
+        core_types::SearchMessage::Inline(Some(core_types::InlineView {
+            serial,
+            offer: core_types::InlineOffer {
+                owner: "calculator".into(),
+                key: "result".into(),
+                title: "4".into(),
+                score: 1000,
+                actions: EntryActions {
+                    copy: Some(core_types::Action {
+                        label: None,
+                        command: "copy-4".into(),
+                    }),
+                    ..EntryActions::new().primary("Copy to Clipboard", "copy-4".to_owned())
+                },
+                content,
+            },
+            refreshed: true,
+        }))
+    }
+
+    #[test]
+    fn an_inline_of_the_core_reaches_the_launcher_with_its_address_and_actions() {
+        let Some(SearchMessage::Inline(Some(view))) =
+            convert_message(core_inline(7, stack(vec![text_node("2+2", vec![])])))
+        else {
+            panic!("an inline stays an inline");
+        };
+
+        assert_eq!(
+            (view.owner.as_str(), view.key.as_str(), view.serial),
+            ("calculator", "result", 7)
+        );
+        assert_eq!((view.title.as_str(), view.score), ("4", 1000));
+        assert!(view.refreshed);
+        assert_eq!(
+            view.actions,
+            [
+                crate::ports::launcher::Action::labeled(ActionSlot::Primary, "Copy to Clipboard"),
+                crate::ports::launcher::Action::unlabeled(ActionSlot::Copy),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_highlights_of_an_inline_text_become_char_indices() {
+        let message = core_inline(1, stack(vec![text_node("🙂ab", vec![2, 3])]));
+
+        let Some(SearchMessage::Inline(Some(view))) = convert_message(message) else {
+            panic!("an inline stays an inline");
+        };
+
+        let ValidKind::Stack { children, .. } = &view.content.kind else {
+            panic!("the root stays a stack");
+        };
+        let ValidKind::Text { highlights, .. } = &children[0].kind else {
+            panic!("the child stays a text");
+        };
+        assert_eq!(highlights, &[1, 2]);
+    }
+
+    #[test]
+    fn an_inline_icon_the_launcher_cannot_draw_is_dropped_and_its_node_stays() {
+        let message = core_inline(
+            1,
+            stack(vec![
+                icon_node(core_types::EntryIcon::AppIcon("com.apple.Safari".into())),
+                icon_node(core_types::EntryIcon::Emoji("🧮".into())),
+            ]),
+        );
+
+        let Some(SearchMessage::Inline(Some(view))) = convert_message(message) else {
+            panic!("an inline stays an inline");
+        };
+
+        let ValidKind::Stack { children, .. } = &view.content.kind else {
+            panic!("the root stays a stack");
+        };
+        let icons: Vec<Option<EntryIcon>> = children
+            .iter()
+            .map(|child| match &child.kind {
+                ValidKind::Icon { icon, .. } => icon.clone(),
+                other => panic!("an icon node stays one: {other:?}"),
+            })
+            .collect();
+        assert_eq!(icons, [None, Some(EntryIcon::Emoji("🧮".into()))]);
+    }
+
+    #[test]
+    fn no_inline_reaches_the_launcher_as_none() {
+        assert_eq!(
+            convert_message(core_types::SearchMessage::Inline(None)),
+            Some(SearchMessage::Inline(None))
+        );
     }
 
     #[test]
@@ -1023,7 +1237,9 @@ mod tests {
     // ---- execute ----
 
     use torchsnap_core::app_dirs::AppDirs;
-    use torchsnap_core::commands::types::{Action, CatalogEntry, EntryActions, NativeOutcome};
+    use torchsnap_core::commands::types::{
+        Action, CatalogEntry, EntryActions, GadgetResponse, NativeOutcome,
+    };
     use torchsnap_core::frecency::FrecencyStore;
     use torchsnap_core::gadget_host::ProvisioningContext;
     use torchsnap_core::gadgets::{ErasedSearch, Gadget};
@@ -1072,11 +1288,23 @@ mod tests {
 
     /// A launcher over a real host that holds `CommandGadget`, after a
     /// search put its entries into the host's entry store.
+    fn launcher_after_a_search() -> (CoreLauncher, tempfile::TempDir) {
+        let searched = |_message: core_types::SearchMessage| -> Result<(), SinkClosed> { Ok(()) };
+        launcher_over("command-gadget", CommandGadget, "run", Arc::new(searched))
+    }
+
+    /// A launcher over a real host that holds `gadget` as `id`, after a
+    /// search for `query` whose messages went to `sink`.
     #[expect(
         clippy::disallowed_methods,
         reason = "the search runs on core's runtime and the test waits for it to fill the entry store"
     )]
-    fn launcher_after_a_search() -> (CoreLauncher, tempfile::TempDir) {
+    fn launcher_over<G: Gadget + 'static>(
+        id: &str,
+        gadget: G,
+        query: &str,
+        sink: Arc<dyn ResultSink>,
+    ) -> (CoreLauncher, tempfile::TempDir) {
         let dir = tempfile::tempdir().expect("tempdir");
         let store = crate::adapters::core::open_settings(dir.path()).expect("settings open");
         let notifier = Arc::new(SettingsNotifier::new());
@@ -1115,12 +1343,12 @@ mod tests {
             metadata_service: Arc::clone(&metadata),
         };
         let mut host = GadgetHost::new(Arc::clone(&store), frecency);
-        host.register_with_caps::<CommandGadget, _>(
-            "command-gadget",
+        host.register_with_caps::<G, _>(
+            id,
             vec![],
             &context,
             None,
-            |_caps| Ok(CommandGadget),
+            |_caps| Ok(gadget),
             GadgetSourceKind::Builtin,
         )
         .expect("the gadget registers");
@@ -1135,9 +1363,136 @@ mod tests {
             icon_cache,
             torchsnap_core::wasm::source_registry::new_registry(),
         );
-        let searched = |_message: core_types::SearchMessage| -> Result<(), SinkClosed> { Ok(()) };
-        runtime::block_on(host.search("run", Arc::new(searched)));
+        runtime::block_on(host.search(query, sink));
         (launcher, dir)
+    }
+
+    /// A gadget that answers every search with an inline view whose
+    /// primary slot passes and whose secondary slot fails, and records the
+    /// commands it ran.
+    struct InlineGadget {
+        ran: Arc<std::sync::Mutex<Vec<String>>>,
+    }
+
+    impl ErasedSearch for InlineGadget {
+        fn search(&self, _query: &str, _prefix: Option<&str>) -> Option<GadgetResponse> {
+            let offer = core_types::InlineOffer {
+                owner: "inline-gadget".into(),
+                key: "answer".into(),
+                title: "42".into(),
+                score: 500,
+                actions: EntryActions::new()
+                    .primary("Run", "pass".to_owned())
+                    .secondary("Break", "fail".to_owned()),
+                content: stack(vec![text_node("42", vec![])]),
+            };
+            Some(GadgetResponse::WithInline {
+                inline: core_types::InlineAnswer::Offer(Box::new(offer)),
+                results: None,
+            })
+        }
+
+        fn execute(&self, command: &str) -> anyhow::Result<NativeOutcome> {
+            self.ran
+                .lock()
+                .expect("no test thread panics while holding the lock")
+                .push(command.to_owned());
+            match command {
+                "fail" => Err(anyhow::anyhow!("the socket is closed")),
+                _ => Ok(NativeOutcome::dismiss()),
+            }
+        }
+    }
+
+    impl Gadget for InlineGadget {
+        fn id(&self) -> &str {
+            "inline-gadget"
+        }
+    }
+
+    /// A launcher whose last search showed `InlineGadget`'s view, the
+    /// serial it was shown under, and the gadget's record of commands.
+    fn launcher_with_an_inline() -> (
+        CoreLauncher,
+        u64,
+        Arc<std::sync::Mutex<Vec<String>>>,
+        tempfile::TempDir,
+    ) {
+        let ran = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let serials = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let record = Arc::clone(&serials);
+        let searched = move |message: core_types::SearchMessage| -> Result<(), SinkClosed> {
+            if let core_types::SearchMessage::Inline(Some(view)) = message {
+                record
+                    .lock()
+                    .expect("no test thread panics while holding the lock")
+                    .push(view.serial);
+            }
+            Ok(())
+        };
+        let gadget = InlineGadget {
+            ran: Arc::clone(&ran),
+        };
+        let (launcher, dir) = launcher_over("inline-gadget", gadget, "x", Arc::new(searched));
+        let serial = *serials
+            .lock()
+            .expect("no test thread panics while holding the lock")
+            .last()
+            .expect("the search showed the inline view");
+        (launcher, serial, ran, dir)
+    }
+
+    #[test]
+    fn an_inline_action_runs_the_command_of_the_view_on_screen() {
+        let (launcher, serial, ran, _dir) = launcher_with_an_inline();
+
+        let post_action = launcher
+            .execute_inline(
+                "inline-gadget",
+                "answer",
+                serial,
+                ActionSlot::Primary,
+                crate::interaction::stamp_for_test(),
+            )
+            .expect("the action passes");
+
+        assert_eq!(post_action, PostAction::Dismiss);
+        assert_eq!(*ran.lock().expect("not poisoned"), ["pass"]);
+    }
+
+    #[test]
+    fn an_inline_action_of_an_earlier_view_runs_nothing_and_keeps_the_launcher_open() {
+        let (launcher, serial, ran, _dir) = launcher_with_an_inline();
+
+        let post_action = launcher
+            .execute_inline(
+                "inline-gadget",
+                "answer",
+                serial + 1,
+                ActionSlot::Primary,
+                crate::interaction::stamp_for_test(),
+            )
+            .expect("a stale view is not an error");
+
+        assert_eq!(post_action, PostAction::KeepOpen);
+        assert!(ran.lock().expect("not poisoned").is_empty());
+    }
+
+    #[test]
+    fn a_failing_inline_action_gives_the_footer_the_gadgets_error() {
+        let (launcher, serial, _ran, _dir) = launcher_with_an_inline();
+
+        let error = launcher
+            .execute_inline(
+                "inline-gadget",
+                "answer",
+                serial,
+                ActionSlot::Secondary,
+                crate::interaction::stamp_for_test(),
+            )
+            .expect_err("the action fails");
+
+        assert_eq!(error.to_string(), "the socket is closed");
     }
 
     #[test]

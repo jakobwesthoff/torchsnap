@@ -93,6 +93,22 @@ impl LauncherPort for Probe {
         }
     }
 
+    fn execute_inline(
+        &self,
+        _: &str,
+        _: &str,
+        _: u64,
+        _: ActionSlot,
+        _: torchsnap_core::gadgets::UserStamp,
+    ) -> Result<PostAction, SharedError> {
+        self.execute(
+            "",
+            "",
+            ActionSlot::Primary,
+            crate::interaction::stamp_for_test(),
+        )
+    }
+
     fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
         self.icon_calls.fetch_add(1, Ordering::SeqCst);
         self.record();
@@ -172,7 +188,7 @@ fn start_action(handle: WindowHandle<Launcher>, cx: &mut TestAppContext) {
     cx.update(|cx| {
         handle
             .update(cx, |launcher, _, cx| {
-                launcher.run_entry(action_entry(), ActionSlot::Primary, cx)
+                launcher.run(Runnable::row(&action_entry()), ActionSlot::Primary, cx)
             })
             .expect("the window exists");
     });

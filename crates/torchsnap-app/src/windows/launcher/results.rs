@@ -110,9 +110,15 @@ impl ListState {
     }
 
     /// Shows `rows` rows at once, between 1 and [`PAGE_SIZE`]. The rest of
-    /// the list scrolls, and the window moves if the selection fell out.
+    /// the list scrolls, and the window moves if the selection fell out. A
+    /// page that keeps its size leaves the window where the wheel put it.
     pub fn set_page_size(&mut self, rows: usize, count: usize) {
-        self.page = rows.clamp(1, PAGE_SIZE);
+        let page = rows.clamp(1, PAGE_SIZE);
+        if page == self.page {
+            self.window_start = self.window_start.min(count.saturating_sub(self.page));
+            return;
+        }
+        self.page = page;
         self.follow(count);
     }
 
@@ -128,6 +134,13 @@ impl ListState {
     /// Back to the first row, as for a new query.
     pub fn reset(&mut self) {
         *self = Self::default();
+    }
+
+    /// Selects the first row and shows the list from the top, keeping the
+    /// page size.
+    pub fn select_first(&mut self) {
+        self.selected = 0;
+        self.window_start = 0;
     }
 
     /// Moves the selection by `delta` rows, clamped to the list without
@@ -172,6 +185,24 @@ impl ListState {
         true
     }
 
+    /// Shifts the window by one row per wheel event and leaves the
+    /// selection where it is, for while the selection is not on a row.
+    /// Returns whether the window moved.
+    pub fn scroll(&mut self, delta: f32, count: usize) -> bool {
+        let step = if delta > 0.0 {
+            1
+        } else if delta < 0.0 {
+            -1
+        } else {
+            return false;
+        };
+        let max_start = count.saturating_sub(self.page) as isize;
+        let new_start = (self.window_start as isize + step).clamp(0, max_start) as usize;
+        let moved = new_start != self.window_start;
+        self.window_start = new_start;
+        moved
+    }
+
     /// Keeps the selection on the same entry after a late batch re-sorted
     /// the list. Only a selection the user moved is kept: at row 0 the
     /// selection stays on whatever ranks first, so a better late match
@@ -207,6 +238,13 @@ impl ListState {
 // Hover
 // =========================================================
 
+/// What the pointer is over: a row by its index, or the inline view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hovered {
+    Row(usize),
+    Inline,
+}
+
 /// Decides when the pointer moves the selection (`mouseActiveRef` in
 /// `ResultList.tsx`, `onMouseEnter` in `ResultRow.tsx`, both under
 /// `src/launcher/` at `548d921b`).
@@ -217,23 +255,24 @@ impl ListState {
 /// not undone by the next tiny move inside that row.
 #[derive(Debug, Default)]
 pub struct HoverGate {
-    row: Option<usize>,
+    under: Option<Hovered>,
     position: Option<(f32, f32)>,
 }
 
 impl HoverGate {
-    /// Whether a move event over `row` at `position` should select it.
-    pub fn follows(&mut self, row: usize, position: (f32, f32)) -> bool {
+    /// Whether a move event over `target` at `position` should select it.
+    pub fn follows(&mut self, target: Hovered, position: (f32, f32)) -> bool {
         if self.position.replace(position) == Some(position) {
             return false;
         }
-        self.row.replace(row) != Some(row)
+        self.under.replace(target) != Some(target)
     }
 
-    /// Forgets the row under the pointer, for when the rows change: the
-    /// row there now is a new one, which the next move may select.
+    /// Forgets what is under the pointer, for when the rows or the inline
+    /// view change: what is there now is new, and the next move may
+    /// select it.
     pub fn rows_changed(&mut self) {
-        self.row = None;
+        self.under = None;
     }
 }
 
@@ -406,25 +445,73 @@ mod tests {
     #[test]
     fn the_pointer_selects_a_row_it_arrives_on_once() {
         let mut gate = HoverGate::default();
-        assert!(gate.follows(2, (10.0, 120.0)));
+        assert!(gate.follows(Hovered::Row(2), (10.0, 120.0)));
         // Moving inside the same row leaves a selection made by keys alone.
-        assert!(!gate.follows(2, (11.0, 121.0)));
-        assert!(gate.follows(3, (11.0, 180.0)));
+        assert!(!gate.follows(Hovered::Row(2), (11.0, 121.0)));
+        assert!(gate.follows(Hovered::Row(3), (11.0, 180.0)));
     }
 
     #[test]
     fn an_event_that_does_not_move_the_pointer_selects_nothing() {
         let mut gate = HoverGate::default();
-        assert!(gate.follows(1, (10.0, 60.0)));
-        assert!(!gate.follows(2, (10.0, 60.0)));
+        assert!(gate.follows(Hovered::Row(1), (10.0, 60.0)));
+        assert!(!gate.follows(Hovered::Row(2), (10.0, 60.0)));
     }
 
     #[test]
     fn new_rows_under_the_pointer_can_be_selected_after_a_move() {
         let mut gate = HoverGate::default();
-        assert!(gate.follows(2, (10.0, 120.0)));
+        assert!(gate.follows(Hovered::Row(2), (10.0, 120.0)));
         gate.rows_changed();
-        assert!(gate.follows(2, (11.0, 121.0)));
+        assert!(gate.follows(Hovered::Row(2), (11.0, 121.0)));
+    }
+
+    #[test]
+    fn the_inline_view_is_a_target_of_its_own() {
+        let mut gate = HoverGate::default();
+        assert!(gate.follows(Hovered::Inline, (10.0, 20.0)));
+        assert!(!gate.follows(Hovered::Inline, (11.0, 21.0)));
+        // Row 0 is a different target from the inline view above it.
+        assert!(gate.follows(Hovered::Row(0), (11.0, 90.0)));
+        assert!(gate.follows(Hovered::Inline, (11.0, 20.0)));
+    }
+
+    #[test]
+    fn scrolling_moves_the_window_and_leaves_the_selection() {
+        let mut list = ListState::default();
+        assert!(list.scroll(1.0, 12));
+        assert!(list.scroll(1.0, 12));
+        assert_eq!((list.selected(), list.visible(12)), (0, 2..10));
+        assert!(list.scroll(-1.0, 12));
+        assert_eq!((list.selected(), list.visible(12)), (0, 1..9));
+        assert!(!list.scroll(0.0, 12));
+        let mut fitting = ListState::default();
+        assert!(
+            !fitting.scroll(1.0, PAGE_SIZE),
+            "a list that fits does not scroll"
+        );
+    }
+
+    #[test]
+    fn a_page_that_keeps_its_size_leaves_a_scrolled_window_alone() {
+        let mut list = ListState::default();
+        list.scroll(1.0, 12);
+        list.scroll(1.0, 12);
+        list.set_page_size(PAGE_SIZE, 12);
+        assert_eq!(list.visible(12), 2..10);
+        // Fewer rows than the window reaches pull it back.
+        list.set_page_size(PAGE_SIZE, 9);
+        assert_eq!(list.visible(9), 1..9);
+    }
+
+    #[test]
+    fn selecting_the_first_row_shows_the_list_from_the_top() {
+        let mut list = ListState::default();
+        list.set_page_size(3, 10);
+        list.move_by(6, 10);
+        list.select_first();
+        assert_eq!((list.selected(), list.visible(10)), (0, 0..3));
+        assert_eq!(list.page_size(), 3);
     }
 
     #[test]

@@ -341,6 +341,19 @@ impl LauncherPort for MockLauncher {
         }
     }
 
+    /// The mock's searches answer with rows only, so no inline view can be
+    /// on screen to run.
+    fn execute_inline(
+        &self,
+        _owner: &str,
+        _key: &str,
+        _serial: u64,
+        _slot: ActionSlot,
+        _stamp: torchsnap_core::gadgets::UserStamp,
+    ) -> Result<PostAction, SharedError> {
+        Err(SharedError::msg("the mock backend shows no inline view"))
+    }
+
     fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes> {
         let EntryIcon::AssetIcon(path) = icon else {
             return None;

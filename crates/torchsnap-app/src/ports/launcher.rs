@@ -79,8 +79,33 @@ pub struct SourcedEntry {
     pub actions: Vec<Action>,
 }
 
+/// The content of an inline view: the display tree a gadget drew, as the
+/// host's validator passed it, with the icons the launcher can draw.
+/// Highlights of a text are char indices into it, like a row's matches.
+pub type InlineContent = torchsnap_gadget_ui::ui::ValidNode<EntryIcon>;
+
+/// The one gadget-drawn view above the rows (ADR 0120). It is a stop of
+/// the selection like a row, with its own actions.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InlineView {
+    /// The gadget that drew it. With `key` and `serial` it addresses the
+    /// view for `LauncherPort::execute_inline`.
+    pub owner: String,
+    pub key: String,
+    /// Names this showing of the view: an action of an earlier view the
+    /// key press meant runs nothing.
+    pub serial: u64,
+    pub title: String,
+    pub score: u32,
+    /// Filled slots, in slot order.
+    pub actions: Vec<Action>,
+    pub content: InlineContent,
+    /// A gadget's refresh replaced the view the user was looking at.
+    pub refreshed: bool,
+}
+
 /// One message of a running search.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum SearchMessage {
     /// All current entries of one result source. A later batch of the same
     /// source replaces this one; an empty batch removes the source.
@@ -96,6 +121,10 @@ pub enum SearchMessage {
         source: String,
         entries: Vec<SourcedEntry>,
     },
+    /// The inline view that wins for this search, or `None` when no gadget
+    /// offers one. The first one of a search is definitive for it; a later
+    /// one replaces it.
+    Inline(Option<InlineView>),
     /// Every source has answered.
     Done,
 }
@@ -199,6 +228,19 @@ pub trait LauncherPort: Send + Sync + 'static {
         &self,
         source: &str,
         entry_id: &str,
+        slot: ActionSlot,
+        stamp: UserStamp,
+    ) -> Result<PostAction, SharedError>;
+
+    /// Runs the action in `slot` of the inline view `owner`/`key` shown as
+    /// `serial`. A view that is no longer the one the host holds runs
+    /// nothing and keeps the launcher open. Errors and `stamp` as for
+    /// [`execute`](Self::execute).
+    fn execute_inline(
+        &self,
+        owner: &str,
+        key: &str,
+        serial: u64,
         slot: ActionSlot,
         stamp: UserStamp,
     ) -> Result<PostAction, SharedError>;

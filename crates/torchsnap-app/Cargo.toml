@@ -52,6 +52,7 @@ tempfile = "3"
 thiserror = "2.0.21"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 torchsnap-core = { version = "0.16.0", path = "../torchsnap-core" }
+torchsnap-gadget-ui = { path = "../../gadgets/gadget-ui" }
 torchsnap-platform = { path = "../torchsnap-platform" }
 torchsnap-ui = { path = "../torchsnap-ui" }
 
@@ -64,7 +65,6 @@ tempfile = "3"
 minisign = "0.10.0"
 tar = { version = "0.4.46", default-features = false }
 torchsnap-core = { version = "0.16.0", path = "../torchsnap-core", features = ["test-support"] }
-torchsnap-gadget-ui = { path = "../../gadgets/gadget-ui" }
 
 [lints.clippy]
 unwrap_used = "deny"

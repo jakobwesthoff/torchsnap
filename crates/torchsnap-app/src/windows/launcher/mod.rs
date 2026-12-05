@@ -43,7 +43,8 @@ use crate::models::launcher_session::LauncherSession;
 use crate::models::opener_jobs::OpenerJobs;
 use crate::models::settings::{RETRYING_SAVE, SaveState, SettingsModel};
 use crate::ports::launcher::{
-    ActionSlot, EntryIcon, LauncherPort, PostAction, SearchHandle, SearchMessage, SourcedEntry,
+    Action, ActionSlot, EntryIcon, InlineView, LauncherPort, PostAction, SearchHandle,
+    SearchMessage, SourcedEntry,
 };
 use crate::shared::launcher_parts::icons::{IconCache, IconKey, IconState};
 use crate::shared::launcher_parts::mascot;
@@ -53,14 +54,20 @@ use crate::shared::launcher_parts::{LauncherFooter, LauncherMascot, LauncherNoti
 use crate::shell::registry::{self, LauncherControl};
 use crate::shell::spec::OpenRequest;
 use crate::shell::spec::WindowId;
+use inline_view::{InlineFrame, InlineIcon};
 use mascot_lifecycle::PreparedMascot;
-use results::{HoverGate, ListState, PAGE_SIZE, ResultSet};
+use results::{HoverGate, Hovered, ListState, PAGE_SIZE, ResultSet};
+use torchsnap_gadget_ui::ui::layout::INLINE_MAX_HEIGHT;
+use torchsnap_ui::controls::time_label::{SystemClock, TimeSource};
 use torchsnap_ui::text::text_field::{TextField, TextFieldEvent};
 use torchsnap_ui::theme::{self, Palette};
 
 mod actions;
 mod announce;
 mod gadget_effects;
+#[cfg(test)]
+mod inline_tests;
+mod inline_view;
 #[cfg(test)]
 mod jobs_tests;
 mod mascot_data;
@@ -145,6 +152,81 @@ struct ActiveSearch {
     _handle: SearchHandle,
 }
 
+/// The inline view on screen. A new query keeps the previous query's view
+/// until the new search names its own or ends, so typing does not flash
+/// the frame away; until then the view is `stale` and cannot be selected
+/// or run.
+struct ShownInline {
+    view: InlineView,
+    stale: bool,
+}
+
+/// Where the selection is: on the inline view, or on the row
+/// `ListState::selected` names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stop {
+    Inline,
+    Row,
+}
+
+/// The inline frame's height as GPUI last laid it out, and the view it was
+/// laid out for.
+#[derive(Debug, Clone, PartialEq)]
+struct InlineMeasure {
+    owner: String,
+    key: String,
+    height: f32,
+}
+
+/// What an action runs on: a row, or the inline view in the showing the
+/// key press meant.
+#[derive(Debug, Clone)]
+enum Address {
+    Row {
+        source: String,
+        id: String,
+    },
+    Inline {
+        owner: String,
+        key: String,
+        serial: u64,
+    },
+}
+
+/// A row or the inline view, as far as running one of its actions goes.
+#[derive(Debug, Clone)]
+struct Runnable {
+    address: Address,
+    /// What the footer names it by when its action fails.
+    title: String,
+    actions: Vec<Action>,
+}
+
+impl Runnable {
+    fn row(entry: &SourcedEntry) -> Self {
+        Self {
+            address: Address::Row {
+                source: entry.source.clone(),
+                id: entry.id.clone(),
+            },
+            title: entry.title.clone(),
+            actions: entry.actions.clone(),
+        }
+    }
+
+    fn inline(view: &InlineView) -> Self {
+        Self {
+            address: Address::Inline {
+                owner: view.owner.clone(),
+                key: view.key.clone(),
+                serial: view.serial,
+            },
+            title: view.title.clone(),
+            actions: view.actions.clone(),
+        }
+    }
+}
+
 /// A gadget the launcher notice reports.
 struct GadgetProblem {
     /// What dismissing the notice remembers the problem by.
@@ -171,6 +253,16 @@ pub struct Launcher {
     query: String,
     results: ResultSet,
     list: ListState,
+    /// The gadget-drawn view above the rows, if a gadget offers one.
+    inline: Option<ShownInline>,
+    stop: Stop,
+    /// The user moved the selection since the query last changed. Until
+    /// then the selection follows the best answer: the inline view when
+    /// there is one, else the first row.
+    user_moved: bool,
+    inline_measure: Option<InlineMeasure>,
+    /// Where the inline view's times read the present.
+    time_source: Arc<dyn TimeSource>,
     /// The tallest card the window has room for, fixed when the window is
     /// placed. `None` until then, and then the list shows a full page.
     card_room: Option<f64>,
@@ -332,6 +424,11 @@ impl Launcher {
             query: String::new(),
             results: ResultSet::default(),
             list: ListState::default(),
+            inline: None,
+            stop: Stop::Row,
+            user_moved: false,
+            inline_measure: None,
+            time_source: Arc::new(SystemClock),
             card_room: None,
             hover: HoverGate::default(),
             searching: false,
@@ -505,12 +602,17 @@ impl Launcher {
         self.list.reset();
         self.action_error = None;
         self.searching = true;
-        // An empty query clears at once. Otherwise the old rows stay until
-        // the new search's first batch replaces them, so typing does not
-        // flash an empty card.
+        self.user_moved = false;
+        // An empty query clears at once. Otherwise the old rows and inline
+        // view stay until the new search's first message replaces them, so
+        // typing does not flash an empty card.
         if query.is_empty() {
             self.results.clear();
+            self.inline = None;
+        } else if let Some(shown) = &mut self.inline {
+            shown.stale = true;
         }
+        self.settle_selection();
 
         let (sender, mut receiver) = futures::channel::mpsc::unbounded::<SearchMessage>();
         let handle = session::session(cx).port.search(
@@ -547,13 +649,16 @@ impl Launcher {
     /// Applies one message of the current search. `fresh` marks the first
     /// one, which replaces the previous query's rows.
     fn apply_message(&mut self, message: SearchMessage, fresh: bool, cx: &App) {
+        if fresh {
+            self.results.clear();
+        }
         match message {
             SearchMessage::Results { source, entries } => {
-                self.merge_batch(source, entries, fresh, cx);
+                self.merge_batch(source, entries, cx);
             }
             SearchMessage::Refreshed { source, entries } => {
                 let before = self.selected_entry().cloned();
-                self.merge_batch(source, entries, false, cx);
+                self.merge_batch(source, entries, cx);
                 let after = self.selected_entry();
                 if before
                     .as_ref()
@@ -562,19 +667,49 @@ impl Launcher {
                     self.rows_changed_at = Some(cx.background_executor().now());
                 }
             }
-            SearchMessage::Done => self.searching = false,
+            SearchMessage::Inline(view) => self.show_inline(view),
+            SearchMessage::Done => {
+                self.searching = false;
+                // The search named no view of its own.
+                if self.inline.as_ref().is_some_and(|shown| shown.stale) {
+                    self.inline = None;
+                }
+            }
+        }
+        self.settle_selection();
+    }
+
+    /// Shows `view` above the rows instead of the view shown so far.
+    fn show_inline(&mut self, view: Option<InlineView>) {
+        // A measurement belongs to the view of one gadget and key; another
+        // view is assumed at the tallest until it is laid out.
+        let measured_this = |measure: &InlineMeasure| {
+            view.as_ref()
+                .is_some_and(|view| view.owner == measure.owner && view.key == measure.key)
+        };
+        if !self.inline_measure.as_ref().is_some_and(measured_this) {
+            self.inline_measure = None;
+        }
+        self.inline = view.map(|view| ShownInline { view, stale: false });
+        self.hover.rows_changed();
+    }
+
+    /// Puts the selection where it belongs after the rows or the inline
+    /// view changed: on the best answer while the user has not moved it,
+    /// and off an inline view that went away.
+    fn settle_selection(&mut self) {
+        let live = self.live_inline().is_some();
+        if !self.user_moved {
+            self.stop = if live { Stop::Inline } else { Stop::Row };
+        } else if self.stop == Stop::Inline && !live {
+            self.stop = Stop::Row;
+            self.list.select_first();
         }
     }
 
     /// Puts the rows of `source` into the list and keeps the selection on
     /// the row it was on.
-    fn merge_batch(
-        &mut self,
-        source: String,
-        mut entries: Vec<SourcedEntry>,
-        fresh: bool,
-        cx: &App,
-    ) {
+    fn merge_batch(&mut self, source: String, mut entries: Vec<SourcedEntry>, cx: &App) {
         // Read from the settings model, so a switch flipped a moment
         // ago counts before it is saved.
         if !session::session(cx)
@@ -584,9 +719,6 @@ impl Launcher {
         {
             entries.retain(|entry| !is_developer_tools(entry));
         }
-        if fresh {
-            self.results.clear();
-        }
         let previous = self.selected_entry().cloned();
         self.results.apply_batch(source, entries);
         self.hover.rows_changed();
@@ -595,16 +727,42 @@ impl Launcher {
     }
 
     fn selected_entry(&self) -> Option<&SourcedEntry> {
-        self.results.entries().get(self.list.selected())
+        match self.stop {
+            Stop::Row => self.results.entries().get(self.list.selected()),
+            Stop::Inline => None,
+        }
+    }
+
+    /// The inline view of this search, which the user can select and run.
+    fn live_inline(&self) -> Option<&InlineView> {
+        self.inline
+            .as_ref()
+            .filter(|shown| !shown.stale)
+            .map(|shown| &shown.view)
+    }
+
+    fn selected_inline(&self) -> Option<&InlineView> {
+        match self.stop {
+            Stop::Inline => self.live_inline(),
+            Stop::Row => None,
+        }
+    }
+
+    /// What the selection is on, as far as its actions go.
+    fn selected_runnable(&self) -> Option<Runnable> {
+        match self.selected_inline() {
+            Some(view) => Some(Runnable::inline(view)),
+            None => self.selected_entry().map(Runnable::row),
+        }
     }
 
     // ---- running actions ----
 
     fn run_slot(&mut self, slot: ActionSlot, cx: &mut Context<Self>) {
-        let Some(entry) = self.selected_entry() else {
+        let Some(target) = self.selected_runnable() else {
             return;
         };
-        self.run_entry(entry.clone(), slot, cx);
+        self.run(target, slot, cx);
     }
 
     /// Whether a refresh changed the selected row less than
@@ -618,7 +776,7 @@ impl Launcher {
         })
     }
 
-    /// Runs `slot` of `entry` on core's blocking pool. A failure shows in
+    /// Runs `slot` of `target` on core's blocking pool. A failure shows in
     /// the footer.
     ///
     /// The task is not owned by the launcher: an action that moved focus
@@ -627,8 +785,8 @@ impl Launcher {
     /// (`Dismiss`) checks that the show it started in is still the one on
     /// screen; the footer line goes through the view, which is gone by
     /// then.
-    fn run_entry(&mut self, entry: SourcedEntry, slot: ActionSlot, cx: &mut Context<Self>) {
-        if !entry.actions.iter().any(|action| action.slot == slot) {
+    fn run(&mut self, target: Runnable, slot: ActionSlot, cx: &mut Context<Self>) {
+        if !target.actions.iter().any(|action| action.slot == slot) {
             return;
         }
         if self.row_changed_just_now(cx) {
@@ -650,7 +808,12 @@ impl Launcher {
         // here, on the key press, and not when the job runs.
         let stamp = session::interaction(cx).bump();
         cx.spawn(async move |this, cx| {
-            let job = cx.update(|cx| jobs.execute(&entry.source, &entry.id, slot, stamp, cx));
+            let job = cx.update(|cx| match &target.address {
+                Address::Row { source, id } => jobs.execute(source, id, slot, stamp, cx),
+                Address::Inline { owner, key, serial } => {
+                    jobs.execute_inline(owner, key, *serial, slot, stamp, cx)
+                }
+            });
             let footer_line = match job.await {
                 Ok(PostAction::Dismiss) => {
                     return cx.update(|cx| session::dismiss_if_current(show, cx));
@@ -658,9 +821,9 @@ impl Launcher {
                 Ok(PostAction::KeepOpen) => return,
                 Ok(PostAction::Quit) => return cx.update(|cx| cx.quit()),
                 Ok(PostAction::ViewUnavailable) => {
-                    format!("{}: view not available yet", entry.title)
+                    format!("{}: view not available yet", target.title)
                 }
-                Err(message) => format!("{} failed: {message}", entry.title),
+                Err(message) => format!("{} failed: {message}", target.title),
             };
             torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
                 this.action_error = Some(footer_line);
@@ -675,8 +838,14 @@ impl Launcher {
     fn on_scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
         // A positive y scrolls the content down, which moves the window of
         // rows up the list.
-        let delta = event.delta.pixel_delta(px(ListRow::HEIGHT)).y;
-        if self.list.wheel(-f32::from(delta), self.results.len()) {
+        let delta = -f32::from(event.delta.pixel_delta(px(ListRow::HEIGHT)).y);
+        // The wheel scrolls the rows only: with the inline view selected
+        // the window moves under it and the selection stays.
+        let moved = match self.stop {
+            Stop::Inline => self.list.scroll(delta, self.results.len()),
+            Stop::Row => self.list.wheel(delta, self.results.len()),
+        };
+        if moved {
             cx.notify();
         }
     }
@@ -825,9 +994,46 @@ impl Launcher {
     // ---- layout ----
 
     fn footer_state(&self) -> FooterState {
-        self.selected_entry()
-            .map(|entry| FooterState::for_entry(&entry.actions, &entry.title))
+        self.selected_runnable()
+            .map(|target| FooterState::for_entry(&target.actions, &target.title))
             .unwrap_or_default()
+    }
+
+    /// The height the inline frame takes from the rows: as laid out, or
+    /// the tallest a frame can be while its view has not been laid out
+    /// yet, so a new view never pushes the card out of the window.
+    fn inline_height(&self) -> f32 {
+        let Some(shown) = &self.inline else {
+            return 0.0;
+        };
+        match &self.inline_measure {
+            Some(measure) if measure.owner == shown.view.owner && measure.key == shown.view.key => {
+                measure.height
+            }
+            _ => INLINE_MAX_HEIGHT,
+        }
+    }
+
+    /// Takes the frame's height as GPUI laid it out. A height that
+    /// differs from the one known redraws once, so the next frame's page
+    /// fits it; the same height does nothing.
+    fn measured_inline(&mut self, height: f32, cx: &mut Context<Self>) {
+        let Some(shown) = &self.inline else {
+            return;
+        };
+        let measure = InlineMeasure {
+            owner: shown.view.owner.clone(),
+            key: shown.view.key.clone(),
+            height,
+        };
+        if self.inline_measure.as_ref() != Some(&measure) {
+            self.inline_measure = Some(measure);
+            // The measurement arrives while the frame is drawn, where a
+            // notify does not reach the content observer, so the page
+            // follows it here.
+            self.apply_card_room();
+            cx.notify();
+        }
     }
 
     fn notice_height(&self) -> f32 {
@@ -842,18 +1048,20 @@ impl Launcher {
     /// is now: the tallest card the list can show.
     fn full_page_card_height(&self) -> f32 {
         let notice = self.notice_height();
-        full_page_card(notice, self.page_rows(notice))
+        full_page_card(notice, self.page_rows(notice, 0.0))
     }
 
-    /// How many rows a page has next to a notice of `notice` points: as
-    /// many as the room allows, up to [`PAGE_SIZE`]. Room for the tallest
-    /// footer is always reserved, so a row count does not change when the
-    /// footer comes, goes or wraps.
-    fn page_rows(&self, notice: f32) -> usize {
-        let Some(room) = self.card_room else {
-            return PAGE_SIZE;
-        };
-        let fixed = SearchRow::HEIGHT + notice + 1.0 + LauncherFooter::MAX_HEIGHT;
+    /// How many rows a page has next to a notice of `notice` points and
+    /// an inline frame of `inline` points: as many as the room allows, up
+    /// to [`PAGE_SIZE`], and at least one. Room for the tallest footer is
+    /// always reserved, so a row count does not change when the footer
+    /// comes, goes or wraps. Before placement the room is the window's
+    /// first size, a full page.
+    fn page_rows(&self, notice: f32, inline: f32) -> usize {
+        let room = self
+            .card_room
+            .unwrap_or_else(|| f64::from(full_page_card(notice, PAGE_SIZE)));
+        let fixed = SearchRow::HEIGHT + notice + 1.0 + inline + LauncherFooter::MAX_HEIGHT;
         placement::rows_that_fit(
             room,
             f64::from(fixed),
@@ -880,11 +1088,11 @@ impl Launcher {
         self.apply_card_room();
     }
 
+    /// Fits the page to the room the window has left for rows. The inline
+    /// frame takes its room from the rows, so the window, sized for a full
+    /// page without one, never changes for it.
     fn apply_card_room(&mut self) {
-        if self.card_room.is_none() {
-            return;
-        }
-        let rows = self.page_rows(self.notice_height());
+        let rows = self.page_rows(self.notice_height(), self.inline_height());
         self.list.set_page_size(rows, self.results.len());
     }
 
@@ -907,8 +1115,8 @@ impl Launcher {
     fn key_context(&self) -> KeyContext {
         let mut context = KeyContext::default();
         context.add(LAUNCHER_CONTEXT);
-        if let Some(entry) = self.selected_entry() {
-            for action in &entry.actions {
+        if let Some(target) = self.selected_runnable() {
+            for action in &target.actions {
                 context.add(slots::slot_context_key(action.slot));
             }
         }
@@ -925,6 +1133,12 @@ fn icon_pixel_size(window: &Window) -> u32 {
     (ListIcon::SIZE * window.scale_factor()).round() as u32
 }
 
+/// The size an inline view's icon of `size` is decoded at, in device
+/// pixels.
+fn inline_icon_pixels(size: torchsnap_gadget_ui::ui::IconSize, window: &Window) -> u32 {
+    (inline_view::icon_points(size) * window.scale_factor()).round() as u32
+}
+
 impl Render for Launcher {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = theme::palette(cx);
@@ -939,8 +1153,8 @@ impl Render for Launcher {
             self.input.clone(),
             mascot_placement.and_then(|p| p.anchor_from_right),
         );
-        let content =
-            (!self.results.is_empty()).then(|| self.render_content(&palette, icon_pixels, cx));
+        let content = (!self.results.is_empty() || self.inline.is_some())
+            .then(|| self.render_content(&palette, icon_pixels, window, cx));
 
         let card = Card::new("card")
             .debug_selector(|| "launcher-card".into())
@@ -953,9 +1167,19 @@ impl Render for Launcher {
             // Last, so it paints over the rest of the card.
             .child(self.mascot_info.clone());
 
-        let announcement =
-            announce::announcement(self.results.entries(), &self.query, self.searching);
-        let active_option = announce::active_option(self.results.entries(), self.list.selected());
+        let live_inline = self.live_inline();
+        let announcement = announce::announcement(
+            self.results.entries(),
+            live_inline.is_some(),
+            &self.query,
+            self.searching,
+        );
+        let active_option = announce::active_option(
+            self.results.entries(),
+            live_inline,
+            self.stop == Stop::Inline,
+            self.list.selected(),
+        );
         self.input
             .update(cx, |input, cx| input.set_active_option(active_option, cx));
 
@@ -1081,16 +1305,24 @@ impl Launcher {
         )
     }
 
-    /// Divider, the visible rows, the footer.
+    /// Divider, the inline view and the visible rows, the footer.
     fn render_content(
         &self,
         palette: &Palette,
         icon_pixels: u32,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let count = self.results.len();
         let visible: Range<usize> = self.list.visible(count);
-        let selected = self.list.selected();
+        let selected = match self.stop {
+            Stop::Row => Some(self.list.selected()),
+            Stop::Inline => None,
+        };
+        let inline = self
+            .inline
+            .as_ref()
+            .map(|shown| self.render_inline(shown, window, cx));
 
         let rows: Vec<ListRow> = visible
             .map(|index| {
@@ -1101,19 +1333,22 @@ impl Launcher {
                     .when_some(entry.subtitle.clone(), ListRow::subtitle)
                     .subtitle_matches(entry.subtitle_positions.clone())
                     .icon(self.result_icon(entry.icon.as_ref(), icon_pixels, cx))
-                    .selected(index == selected)
+                    .selected(Some(index) == selected)
                     // The pointer selects a row only on arriving at it by a
                     // move (see `HoverGate`).
                     .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
                         let position = (f32::from(event.position.x), f32::from(event.position.y));
-                        if this.hover.follows(index, position) && this.list.selected() != index {
+                        let on_it = this.stop == Stop::Row && this.list.selected() == index;
+                        if this.hover.follows(Hovered::Row(index), position) && !on_it {
                             session::interaction(cx).bump();
+                            this.user_moved = true;
+                            this.stop = Stop::Row;
                             this.list.select(index, this.results.len());
                             cx.notify();
                         }
                     }))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.run_entry(clicked.clone(), ActionSlot::Primary, cx);
+                        this.run(Runnable::row(&clicked), ActionSlot::Primary, cx);
                     }))
             })
             .collect();
@@ -1136,9 +1371,80 @@ impl Launcher {
                     .flex()
                     .flex_col()
                     .on_scroll(cx.listener(Self::on_scroll))
+                    .children(inline)
                     .children(rows),
             )
             .children(footer)
+    }
+
+    /// The inline frame of `shown`, selected when the selection is on it.
+    /// The pointer selects it on arriving, a click runs its primary slot,
+    /// and its laid-out height comes back to the page arithmetic.
+    fn render_inline(
+        &self,
+        shown: &ShownInline,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> InlineFrame {
+        let icons = inline_view::icons(&shown.view.content)
+            .into_iter()
+            .map(|(icon, size)| (icon.clone(), self.inline_icon(icon, size, window, cx)))
+            .collect();
+        let selected = !shown.stale && self.stop == Stop::Inline;
+        let frame = InlineFrame::new(shown.view.clone(), icons, self.time_source.clone())
+            .selected(selected)
+            .stale(shown.stale);
+        let launcher = cx.weak_entity();
+        let frame = frame.on_measure(move |height, _, cx| {
+            torchsnap_ui::released::ignore_released(
+                launcher.update(cx, |this, cx| this.measured_inline(height, cx)),
+            );
+        });
+        if shown.stale {
+            return frame;
+        }
+        let clicked = Runnable::inline(&shown.view);
+        frame
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+                let position = (f32::from(event.position.x), f32::from(event.position.y));
+                if this.hover.follows(Hovered::Inline, position)
+                    && this.stop != Stop::Inline
+                    && this.live_inline().is_some()
+                {
+                    session::interaction(cx).bump();
+                    this.user_moved = true;
+                    this.stop = Stop::Inline;
+                    cx.notify();
+                }
+            }))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.run(clicked.clone(), ActionSlot::Primary, cx);
+            }))
+    }
+
+    /// An icon of the inline view as the icon cache has it, at the size
+    /// the frame draws it.
+    fn inline_icon(
+        &self,
+        icon: &EntryIcon,
+        size: torchsnap_gadget_ui::ui::IconSize,
+        window: &Window,
+        cx: &App,
+    ) -> InlineIcon {
+        match icon {
+            EntryIcon::HeroIcon(name) => InlineIcon::Hero(torchsnap_ui::assets::hero_icon_path(
+                &session::session(cx).hero_icons,
+                name,
+            )),
+            EntryIcon::Emoji(emoji) => InlineIcon::Emoji(emoji.clone().into()),
+            EntryIcon::AssetIcon(_) | EntryIcon::DataUrl(_) => {
+                let key = IconKey::new(icon.clone(), inline_icon_pixels(size, window));
+                match self.icons.peek(&key) {
+                    Some(IconState::Ready(image)) => InlineIcon::Image(image.clone()),
+                    _ => InlineIcon::Empty,
+                }
+            }
+        }
     }
 
     fn result_icon(&self, icon: Option<&EntryIcon>, icon_pixels: u32, cx: &App) -> ListIcon {
@@ -1170,15 +1476,28 @@ impl Launcher {
     fn request_visible_icons(&mut self, window: &Window, cx: &mut Context<Self>) {
         let pixel_size = icon_pixel_size(window);
         let visible = self.list.visible(self.results.len());
-        // Each icon comes with the gadget whose row shows it, whose share
-        // of the image pool its decode takes.
-        let assets: Vec<(EntryIcon, String)> = self.results.entries()[visible]
+        // Each icon comes with the gadget whose row or inline view shows
+        // it, whose share of the image pool its decode takes.
+        let rows = self.results.entries()[visible]
             .iter()
-            .filter_map(|entry| Some((entry.icon.clone()?, entry.source.clone())))
-            .filter(|(icon, _)| matches!(icon, EntryIcon::AssetIcon(_) | EntryIcon::DataUrl(_)))
+            .filter_map(|entry| Some((entry.icon.clone()?, pixel_size, entry.source.clone())));
+        let inline = self.inline.iter().flat_map(|shown| {
+            inline_view::icons(&shown.view.content)
+                .into_iter()
+                .map(|(icon, size)| {
+                    (
+                        icon.clone(),
+                        inline_icon_pixels(size, window),
+                        shown.view.owner.clone(),
+                    )
+                })
+        });
+        let assets: Vec<(EntryIcon, u32, String)> = inline
+            .chain(rows)
+            .filter(|(icon, _, _)| matches!(icon, EntryIcon::AssetIcon(_) | EntryIcon::DataUrl(_)))
             .collect();
         let mut in_view = HashSet::new();
-        for (asset, owner) in assets {
+        for (asset, pixel_size, owner) in assets {
             let key = IconKey::new(asset, pixel_size);
             in_view.insert(key.clone());
             if self.icons.get(&key).is_none() {
@@ -1422,6 +1741,17 @@ mod tests {
             } else {
                 Ok(PostAction::KeepOpen)
             }
+        }
+
+        fn execute_inline(
+            &self,
+            _: &str,
+            _: &str,
+            _: u64,
+            _: ActionSlot,
+            _: torchsnap_core::gadgets::UserStamp,
+        ) -> Result<PostAction, torchsnap_core::error::SharedError> {
+            Ok(PostAction::KeepOpen)
         }
 
         fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
@@ -2772,6 +3102,17 @@ mod tests {
             Ok(PostAction::KeepOpen)
         }
 
+        fn execute_inline(
+            &self,
+            _: &str,
+            _: &str,
+            _: u64,
+            _: ActionSlot,
+            _: torchsnap_core::gadgets::UserStamp,
+        ) -> Result<PostAction, torchsnap_core::error::SharedError> {
+            Ok(PostAction::KeepOpen)
+        }
+
         fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
             None
         }
@@ -3678,6 +4019,17 @@ mod tests {
         ) -> Result<PostAction, torchsnap_core::error::SharedError> {
             self.executed
                 .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(PostAction::KeepOpen)
+        }
+
+        fn execute_inline(
+            &self,
+            _: &str,
+            _: &str,
+            _: u64,
+            _: ActionSlot,
+            _: torchsnap_core::gadgets::UserStamp,
+        ) -> Result<PostAction, torchsnap_core::error::SharedError> {
             Ok(PostAction::KeepOpen)
         }
 

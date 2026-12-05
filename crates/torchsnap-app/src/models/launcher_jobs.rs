@@ -113,6 +113,30 @@ impl LauncherJobs {
         })
     }
 
+    /// Runs `slot` of the inline view `owner`/`key` shown as `serial`, as
+    /// [`execute`](Self::execute) runs a row's.
+    pub fn execute_inline(
+        &self,
+        owner: &str,
+        key: &str,
+        serial: u64,
+        slot: ActionSlot,
+        stamp: torchsnap_core::gadgets::UserStamp,
+        cx: &App,
+    ) -> Task<Result<PostAction, SharedError>> {
+        let port = self.port.clone();
+        let (owner, key) = (owner.to_owned(), key.to_owned());
+        let job = self.pool.run(cx, move || {
+            port.execute_inline(&owner, &key, serial, slot, stamp)
+        });
+        cx.background_executor().spawn(async move {
+            match job.await {
+                Ok(outcome) => outcome,
+                Err(failure) => Err(SharedError::from(failure)),
+            }
+        })
+    }
+
     /// The icon behind `request`, read and decoded to `pixel_size` square
     /// in one job. An icon the host made itself (see
     /// `LauncherPort::is_host_icon`) runs on core's pool, any other on the
@@ -198,6 +222,17 @@ mod tests {
             unreachable!("a lost job never runs")
         }
 
+        fn execute_inline(
+            &self,
+            _: &str,
+            _: &str,
+            _: u64,
+            _: ActionSlot,
+            _: torchsnap_core::gadgets::UserStamp,
+        ) -> Result<PostAction, SharedError> {
+            unreachable!("a lost job never runs")
+        }
+
         fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
             unreachable!("a lost job never runs")
         }
@@ -223,6 +258,54 @@ mod tests {
 
         let error = outcome.expect_err("the job was lost");
         assert_eq!(error.to_string(), "a background task failed");
+    }
+
+    #[gpui::test]
+    async fn a_lost_inline_action_answers_with_the_failure_the_footer_shows(
+        cx: &mut TestAppContext,
+    ) {
+        let outcome = cx
+            .update(|cx| {
+                lost_jobs().execute_inline(
+                    "calculator",
+                    "result",
+                    1,
+                    ActionSlot::Primary,
+                    crate::interaction::stamp_for_test(),
+                    cx,
+                )
+            })
+            .await;
+
+        let error = outcome.expect_err("the job was lost");
+        assert_eq!(error.to_string(), "a background task failed");
+    }
+
+    #[gpui::test]
+    async fn an_inline_action_runs_on_the_core_pool_and_answers_with_the_ports_outcome(
+        cx: &mut TestAppContext,
+    ) {
+        cx.executor().allow_parking();
+        let (gate, _arrivals) = Gate::new();
+        let port = HungIcons::new(gate);
+        let jobs = LauncherJobs::new(port.clone());
+
+        let outcome = cx
+            .update(|cx| {
+                jobs.execute_inline(
+                    "calculator",
+                    "result",
+                    1,
+                    ActionSlot::Primary,
+                    crate::interaction::stamp_for_test(),
+                    cx,
+                )
+            })
+            .await;
+
+        assert_eq!(outcome.expect("the action ran"), PostAction::Dismiss);
+        let action_thread = port.action_thread.lock().expect("no panic holds the lock");
+        assert_eq!(action_thread.as_deref(), Some(DEFAULT_RUNTIME_THREAD));
     }
 
     #[gpui::test]
@@ -273,6 +356,19 @@ mod tests {
             *self.action_thread.lock().expect("no panic holds the lock") =
                 std::thread::current().name().map(str::to_owned);
             Ok(PostAction::KeepOpen)
+        }
+
+        fn execute_inline(
+            &self,
+            _: &str,
+            _: &str,
+            _: u64,
+            _: ActionSlot,
+            _: torchsnap_core::gadgets::UserStamp,
+        ) -> Result<PostAction, SharedError> {
+            *self.action_thread.lock().expect("no panic holds the lock") =
+                std::thread::current().name().map(str::to_owned);
+            Ok(PostAction::Dismiss)
         }
 
         fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes> {
@@ -560,6 +656,17 @@ mod tests {
             &self,
             _: &str,
             _: &str,
+            _: ActionSlot,
+            _: torchsnap_core::gadgets::UserStamp,
+        ) -> Result<PostAction, SharedError> {
+            unreachable!("the tests run no action")
+        }
+
+        fn execute_inline(
+            &self,
+            _: &str,
+            _: &str,
+            _: u64,
             _: ActionSlot,
             _: torchsnap_core::gadgets::UserStamp,
         ) -> Result<PostAction, SharedError> {

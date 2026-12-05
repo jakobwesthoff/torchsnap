@@ -12,12 +12,28 @@ use gpui::{ElementId, InteractiveElement, Styled, div, px};
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::text::text_field::ActiveOption;
 
-use crate::ports::launcher::SourcedEntry;
+use super::inline_view;
+use crate::ports::launcher::{InlineView, SourcedEntry};
 
 /// The selected result as the field's active option, spelled like the
-/// result row's own label with its position in the list. `None` without
-/// results.
-pub(super) fn active_option(entries: &[SourcedEntry], selected: usize) -> Option<ActiveOption> {
+/// result row's own label with its position in the list. The inline view,
+/// when there is one, is the list's first option and the rows follow it.
+/// `None` without results.
+pub(super) fn active_option(
+    entries: &[SourcedEntry],
+    inline: Option<&InlineView>,
+    inline_selected: bool,
+    selected: usize,
+) -> Option<ActiveOption> {
+    let size = entries.len() + usize::from(inline.is_some());
+    if let Some(view) = inline.filter(|_| inline_selected) {
+        return Some(ActiveOption {
+            key: inline_view::option_key(view).into(),
+            label: inline_view::label(view).into(),
+            position: 1,
+            size,
+        });
+    }
     let entry = entries.get(selected)?;
     let label = match &entry.subtitle {
         Some(subtitle) => format!("{}, {subtitle}", entry.title),
@@ -26,21 +42,22 @@ pub(super) fn active_option(entries: &[SourcedEntry], selected: usize) -> Option
     Some(ActiveOption {
         key: format!("{}/{}", entry.source, entry.id).into(),
         label: label.into(),
-        position: selected + 1,
-        size: entries.len(),
+        position: selected + 1 + usize::from(inline.is_some()),
+        size,
     })
 }
 
 /// "No results" once the search for a non-empty query finished and found
-/// nothing. `None` otherwise: while results are listed the active option
-/// speaks, and "no results" would be premature while the search runs or
-/// the field is empty.
+/// nothing, not even an inline view. `None` otherwise: while results are
+/// listed the active option speaks, and "no results" would be premature
+/// while the search runs or the field is empty.
 pub(super) fn announcement(
     entries: &[SourcedEntry],
+    has_inline: bool,
     query: &str,
     searching: bool,
 ) -> Option<&'static str> {
-    (entries.is_empty() && !query.is_empty() && !searching).then_some("No results")
+    (entries.is_empty() && !has_inline && !query.is_empty() && !searching).then_some("No results")
 }
 
 /// The announcement as a node without size. Its id carries a hash of the
@@ -84,10 +101,10 @@ mod tests {
     #[test]
     fn the_selected_entry_is_the_active_option_with_its_position() {
         let entries = [entry("Safari", Some("Web browser")), entry("Mail", None)];
-        let safari = active_option(&entries, 0).expect("an entry is selected");
+        let safari = active_option(&entries, None, false, 0).expect("an entry is selected");
         assert_eq!(safari.label, "Safari, Web browser");
         assert_eq!((safari.position, safari.size), (1, 2));
-        let mail = active_option(&entries, 1).expect("an entry is selected");
+        let mail = active_option(&entries, None, false, 1).expect("an entry is selected");
         assert_eq!(mail.label, "Mail");
         assert_eq!((mail.position, mail.size), (2, 2));
         assert_ne!(safari.key, mail.key, "each result is a node of its own");
@@ -99,30 +116,95 @@ mod tests {
         other.source = "bookmarks".to_owned();
         let entries = [entry("Safari", None), other];
         assert_ne!(
-            active_option(&entries, 0).map(|option| option.key),
-            active_option(&entries, 1).map(|option| option.key)
+            active_option(&entries, None, false, 0).map(|option| option.key),
+            active_option(&entries, None, false, 1).map(|option| option.key)
         );
     }
 
     #[test]
     fn nothing_listed_has_no_active_option() {
-        assert_eq!(active_option(&[], 0), None);
+        assert_eq!(active_option(&[], None, false, 0), None);
+    }
+
+    fn calculator() -> InlineView {
+        use torchsnap_gadget_ui::ui::{TextStyle, Tone, ValidKind, ValidNode};
+        InlineView {
+            owner: "apps".into(),
+            key: "Safari".into(),
+            serial: 1,
+            title: "4".into(),
+            score: 1000,
+            actions: Vec::new(),
+            content: ValidNode {
+                key: None,
+                path: "/".into(),
+                kind: ValidKind::Text {
+                    content: "2+2".into(),
+                    style: TextStyle::Caption,
+                    tone: Tone::Muted,
+                    highlights: Vec::new(),
+                    max_lines: None,
+                },
+            },
+            refreshed: false,
+        }
+    }
+
+    #[test]
+    fn the_selected_inline_view_is_the_first_option_of_the_list() {
+        let entries = [entry("Safari", None), entry("Mail", None)];
+        let view = calculator();
+        let option = active_option(&entries, Some(&view), true, 0).expect("the view is selected");
+        assert_eq!(option.label, "4, 2+2");
+        assert_eq!((option.position, option.size), (1, 3));
+    }
+
+    #[test]
+    fn the_rows_follow_the_inline_view_in_the_list() {
+        let entries = [entry("Safari", None), entry("Mail", None)];
+        let view = calculator();
+        let mail = active_option(&entries, Some(&view), false, 1).expect("a row is selected");
+        assert_eq!(mail.label, "Mail");
+        assert_eq!((mail.position, mail.size), (3, 3));
+    }
+
+    #[test]
+    fn an_inline_view_and_a_row_with_the_same_name_are_two_options() {
+        // The view's owner and key spell the row's source and id.
+        let entries = [entry("Safari", None)];
+        let view = calculator();
+        let row = active_option(&entries, Some(&view), false, 0).map(|option| option.key);
+        let inline = active_option(&entries, Some(&view), true, 0).map(|option| option.key);
+        assert_eq!(row.as_deref(), Some("apps/Safari"));
+        assert_ne!(row, inline);
+    }
+
+    #[test]
+    fn an_inline_view_alone_has_a_list_of_one() {
+        let view = calculator();
+        let option = active_option(&[], Some(&view), true, 0).expect("the view is selected");
+        assert_eq!((option.position, option.size), (1, 1));
     }
 
     #[test]
     fn an_empty_result_for_a_query_says_so_once_the_search_finished() {
-        assert_eq!(announcement(&[], "zzz", false), Some("No results"));
-        assert_eq!(announcement(&[], "zzz", true), None);
+        assert_eq!(announcement(&[], false, "zzz", false), Some("No results"));
+        assert_eq!(announcement(&[], false, "zzz", true), None);
+    }
+
+    #[test]
+    fn an_inline_view_without_rows_is_a_result() {
+        assert_eq!(announcement(&[], true, "2+2", false), None);
     }
 
     #[test]
     fn a_listed_result_is_not_announced_by_the_status() {
         let entries = [entry("Safari", None)];
-        assert_eq!(announcement(&entries, "s", false), None);
+        assert_eq!(announcement(&entries, false, "s", false), None);
     }
 
     #[test]
     fn an_empty_field_with_nothing_listed_announces_nothing() {
-        assert_eq!(announcement(&[], "", false), None);
+        assert_eq!(announcement(&[], false, "", false), None);
     }
 }

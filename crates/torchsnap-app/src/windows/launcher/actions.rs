@@ -11,8 +11,8 @@
 
 use gpui::{Context, InteractiveElement, KeyBinding, Window, actions};
 
-use super::Launcher;
 use super::session;
+use super::{Launcher, Stop};
 use crate::ports::launcher::ActionSlot;
 use crate::shared::launcher_parts::slots::{self, ALL_SLOTS};
 
@@ -113,9 +113,33 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) {
         session::interaction(cx).bump();
-        self.list
-            .move_by(action.0.delta(self.list.page_size()), self.results.len());
+        self.move_selection(action.0);
         cx.notify();
+    }
+
+    /// Moves the selection one step through the inline view, which sits
+    /// above the first row, and the rows.
+    pub(super) fn move_selection(&mut self, step: Step) {
+        self.user_moved = true;
+        let count = self.results.len();
+        let page = self.list.page_size();
+        let up = matches!(step, Step::Previous | Step::PageUp);
+        match self.stop {
+            // Down from the view starts the rows at the top: the first row,
+            // or for a page key the last row of the first page.
+            Stop::Inline if !up && count > 0 => {
+                self.stop = Stop::Row;
+                self.list.select_first();
+                if step == Step::PageDown {
+                    self.list.move_by(page as isize - 1, count);
+                }
+            }
+            Stop::Inline => {}
+            Stop::Row if up && self.list.selected() == 0 && self.live_inline().is_some() => {
+                self.stop = Stop::Inline;
+            }
+            Stop::Row => self.list.move_by(step.delta(page), count),
+        }
     }
 
     fn cancel(&mut self, _: &Cancel, window: &mut Window, cx: &mut Context<Self>) {

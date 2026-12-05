@@ -20,8 +20,8 @@ use super::session::LauncherWindow;
 use super::{Launcher, WINDOW_WIDTH, unplaced_window_height};
 use crate::models::launcher_session::LauncherSession;
 use crate::ports::launcher::{
-    Action, ActionSlot, EntryIcon, IconBytes, LauncherPort, SearchHandle, SearchMessage,
-    SearchSink, SourcedEntry,
+    Action, ActionSlot, EntryIcon, IconBytes, InlineView, LauncherPort, SearchHandle,
+    SearchMessage, SearchSink, SourcedEntry,
 };
 use crate::shared::launcher_parts::slots::ALL_SLOTS;
 use crate::test_support::settings::{
@@ -51,9 +51,161 @@ impl LauncherPort for FixtureBackend {
         Ok(crate::ports::launcher::PostAction::KeepOpen)
     }
 
+    fn execute_inline(
+        &self,
+        _: &str,
+        _: &str,
+        _: u64,
+        _: ActionSlot,
+        _: torchsnap_core::gadgets::UserStamp,
+    ) -> Result<crate::ports::launcher::PostAction, torchsnap_core::error::SharedError> {
+        Ok(crate::ports::launcher::PostAction::KeepOpen)
+    }
+
     fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
         None
     }
+}
+
+/// Answers every query with the same rows and the same inline view.
+struct InlineFixtureBackend {
+    entries: Vec<SourcedEntry>,
+    view: InlineView,
+}
+
+impl LauncherPort for InlineFixtureBackend {
+    fn search(&self, _query: String, sink: SearchSink) -> SearchHandle {
+        sink(SearchMessage::Results {
+            source: "fixture".into(),
+            entries: self.entries.clone(),
+        });
+        sink(SearchMessage::Inline(Some(self.view.clone())));
+        sink(SearchMessage::Done);
+        SearchHandle::new(|| {})
+    }
+
+    fn execute(
+        &self,
+        _: &str,
+        _: &str,
+        _: ActionSlot,
+        _: torchsnap_core::gadgets::UserStamp,
+    ) -> Result<crate::ports::launcher::PostAction, torchsnap_core::error::SharedError> {
+        Ok(crate::ports::launcher::PostAction::KeepOpen)
+    }
+
+    fn execute_inline(
+        &self,
+        _: &str,
+        _: &str,
+        _: u64,
+        _: ActionSlot,
+        _: torchsnap_core::gadgets::UserStamp,
+    ) -> Result<crate::ports::launcher::PostAction, torchsnap_core::error::SharedError> {
+        Ok(crate::ports::launcher::PostAction::KeepOpen)
+    }
+
+    fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
+        None
+    }
+}
+
+/// An inline view of the calculator with `content`, as the host's
+/// validator passes it.
+fn fixture_view(title: &str, content: torchsnap_gadget_ui::ui::Content) -> InlineView {
+    use torchsnap_gadget_ui::ui::{Caps, validate_content};
+    InlineView {
+        owner: "calculator".into(),
+        key: "result".into(),
+        serial: 1,
+        title: title.into(),
+        score: 1000,
+        actions: vec![
+            Action::labeled(ActionSlot::Primary, "Copy to Clipboard"),
+            Action::unlabeled(ActionSlot::Copy),
+        ],
+        content: validate_content(&content.encode(), &Caps::HOST)
+            .expect("the fixture is valid")
+            .value
+            .map_icons(&mut |_| None),
+        refreshed: false,
+    }
+}
+
+/// The calculator's answer to `2+2`.
+fn fixture_answer() -> InlineView {
+    fixture_view("4", torchsnap_gadget_ui::ui::content::value("4", "2+2"))
+}
+
+/// A view whose text wraps past the tallest frame.
+fn fixture_long_view() -> InlineView {
+    use torchsnap_gadget_ui::ui;
+    let content = ui::vstack()
+        .gap(ui::Gap::Small)
+        .child(ui::text("Definition").title())
+        .child(ui::text(
+            "A calculator is a device that performs arithmetic operations on numbers. \
+             The simplest ones add, subtract, multiply and divide; others handle \
+             square roots, logarithms, trigonometry and statistics, and some can \
+             plot graphs or run programs written by their owners. Mechanical \
+             calculators came first, with gears and levers; electronic ones \
+             followed in the 1960s and fitted into a pocket a decade later. The \
+             text goes on past the frame, so the frame clips it at its tallest \
+             and the last lines of this paragraph never show.",
+        ))
+        .into();
+    fixture_view("Definition", content)
+}
+
+/// The launcher with three rows under `view`, after typing "ca". `rows`
+/// moves the selection that many rows down from the view.
+fn launcher_inline(
+    appearance: WindowAppearance,
+    view: fn() -> InlineView,
+    rows: usize,
+) -> RgbaImage {
+    capture(Scene {
+        size: size(px(WINDOW_WIDTH), px(unplaced_window_height())),
+        appearance,
+        setup: move |cx: &mut App| {
+            Theme::set_reduce_motion(true, cx);
+            cx.bind_keys(crate::keymap::all_bindings());
+            let launcher_session = cx.new(|_| LauncherSession::default());
+            let settings = super::tests::test_settings(cx);
+            let mut entries = fixture_entries();
+            entries.truncate(3);
+            cx.set_global(
+                LauncherWindow::new(
+                    Arc::new(InlineFixtureBackend {
+                        entries,
+                        view: view(),
+                    }),
+                    Arc::new(HeroIconAssets::new()),
+                    launcher_session,
+                    settings,
+                )
+                .on_test_executor(),
+            );
+        },
+        build: |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
+        drive: move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
+            handle
+                .update(cx, |launcher, window, cx| {
+                    launcher.set_query("ca", window, cx)
+                })
+                .expect("the window is open");
+            cx.run_until_parked();
+            for _ in 0..rows {
+                handle
+                    .update(cx, |launcher, _, cx| {
+                        launcher.move_selection(super::actions::Step::Next);
+                        cx.notify();
+                    })
+                    .expect("the window is open");
+            }
+        },
+        view: std::marker::PhantomData,
+    })
 }
 
 fn fixture_entries() -> Vec<SourcedEntry> {
@@ -608,6 +760,66 @@ fn launcher_half_faded_dark() {
         &references(),
         "launcher-fade-half-dark",
         &launcher_faded(WindowAppearance::Dark, 0.5),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_inline_light() {
+    assert_matches_reference(
+        &references(),
+        "launcher-inline-light",
+        &launcher_inline(WindowAppearance::Light, fixture_answer, 0),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_inline_dark() {
+    assert_matches_reference(
+        &references(),
+        "launcher-inline-dark",
+        &launcher_inline(WindowAppearance::Dark, fixture_answer, 0),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_inline_row_selected_light() {
+    assert_matches_reference(
+        &references(),
+        "launcher-inline-row-selected-light",
+        &launcher_inline(WindowAppearance::Light, fixture_answer, 1),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_inline_row_selected_dark() {
+    assert_matches_reference(
+        &references(),
+        "launcher-inline-row-selected-dark",
+        &launcher_inline(WindowAppearance::Dark, fixture_answer, 1),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_inline_long_light() {
+    assert_matches_reference(
+        &references(),
+        "launcher-inline-long-light",
+        &launcher_inline(WindowAppearance::Light, fixture_long_view, 0),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_inline_long_dark() {
+    assert_matches_reference(
+        &references(),
+        "launcher-inline-long-dark",
+        &launcher_inline(WindowAppearance::Dark, fixture_long_view, 0),
         Tolerance::EXACT,
     );
 }

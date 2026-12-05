@@ -304,6 +304,17 @@ mod tests {
         ) -> Result<PostAction, torchsnap_core::error::SharedError> {
             Ok(PostAction::KeepOpen)
         }
+
+        fn execute_inline(
+            &self,
+            _: &str,
+            _: &str,
+            _: u64,
+            _: ActionSlot,
+            _: torchsnap_core::gadgets::UserStamp,
+        ) -> Result<PostAction, torchsnap_core::error::SharedError> {
+            Ok(PostAction::KeepOpen)
+        }
         fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
             None
         }
