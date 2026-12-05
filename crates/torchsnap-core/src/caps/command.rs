@@ -3378,8 +3378,12 @@ end if";
     #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread")]
     async fn a_detached_process_does_not_outlive_a_normal_exit() {
+        // The shell applies the redirections before it forks, so the
+        // background process never holds the call's pipes. Redirecting
+        // inside the forked process leaves a window in which it does, and
+        // a loaded machine stretches that window past the drain grace.
         let (result, group) = run_script_noting_its_group(
-            "(sleep 1000 </dev/null >/dev/null 2>&1 &); exit 0",
+            "{ sleep 1000 & } </dev/null >/dev/null 2>&1; exit 0",
             10_000,
         )
         .await;
