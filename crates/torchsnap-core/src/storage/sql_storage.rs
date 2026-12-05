@@ -141,19 +141,21 @@ pub struct SqlRow {
 }
 
 impl SqlRow {
-    /// What the row holds in memory, roughly: [`cell_cost`] summed over
-    /// the columns.
+    /// What the row holds in memory, roughly: [`ROW_OVERHEAD`] and
+    /// [`cell_cost`] summed over the columns.
     fn size_in_bytes(&self) -> usize {
-        self.columns
-            .iter()
-            .map(|value| {
-                cell_cost(match value {
-                    SqlValue::Text(text) => text.len(),
-                    SqlValue::Blob(bytes) => bytes.len(),
-                    _ => 0,
+        ROW_OVERHEAD
+            + self
+                .columns
+                .iter()
+                .map(|value| {
+                    cell_cost(match value {
+                        SqlValue::Text(text) => text.len(),
+                        SqlValue::Blob(bytes) => bytes.len(),
+                        _ => 0,
+                    })
                 })
-            })
-            .sum()
+                .sum::<usize>()
     }
 
     /// Read a column by index, converting to the target type.
@@ -185,11 +187,14 @@ impl SqlRow {
     }
 }
 
-/// What one result cell costs in memory, roughly: a fixed amount plus the
-/// length of its text or blob.
+/// What one result cell costs in memory: the room of a [`SqlValue`], which
+/// every cell takes whatever it holds, plus the length of its text or blob.
 fn cell_cost(len: usize) -> usize {
-    8 + len
+    std::mem::size_of::<SqlValue>() + len
 }
+
+/// What a result row costs besides its cells: the `Vec` that holds them.
+const ROW_OVERHEAD: usize = std::mem::size_of::<SqlRow>();
 
 /// The length of the text or blob of a cell, zero for the other types.
 fn value_len(value: rusqlite::types::ValueRef<'_>) -> usize {
@@ -216,7 +221,7 @@ fn materialize_row(row: &rusqlite::Row<'_>, max_bytes: Option<usize>) -> rusqlit
     let count = row.as_ref().column_count();
 
     if let Some(max_bytes) = max_bytes {
-        let mut total = 0usize;
+        let mut total = ROW_OVERHEAD;
         for i in 0..count {
             total = total.saturating_add(cell_cost(value_len(row.get_ref(i)?)));
             if total > max_bytes {
@@ -1872,6 +1877,29 @@ mod tests {
             .query_map("SELECT length(zeroblob(2000000))", &[], |row| row.get(0))
             .expect("the limits of the migration are lifted");
         assert_eq!(sizes, vec![2_000_000]);
+    }
+
+    /// An integer takes as much room in a row as any value, so a result of
+    /// integers only is no smaller than its cells.
+    #[test]
+    fn many_small_rows_count_with_the_room_their_cells_take() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let storage = items_storage(&dir);
+
+        let err = storage
+            .query_map_bounded(
+                "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 1500) \
+                 SELECT x FROM c",
+                &[],
+                &bounds_in(8_000, 64 * 1024),
+                |_| Ok(()),
+            )
+            .expect_err("1500 rows of one integer take more than 64 KiB in memory");
+
+        assert!(
+            error_chain(&err).contains("larger than 65536 bytes"),
+            "unexpected error: {err:#}"
+        );
     }
 
     #[test]
