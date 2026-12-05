@@ -25,6 +25,23 @@ use crate::views::{ErasedUi, HostView, NativeReply, OpenView, SessionId, UiEvent
 
 const ONE: SessionId = SessionId(1);
 
+/// A platform that marks what it writes, as the macOS one does.
+struct MarkingClipboard;
+
+impl ClipboardPlatform for MarkingClipboard {
+    fn is_sensitive(&self) -> bool {
+        false
+    }
+
+    fn is_self_written(&self) -> bool {
+        false
+    }
+
+    fn ownership_marker(&self) -> Option<ClipboardContent> {
+        Some(ClipboardContent::Other("test.marker".into(), vec![1]))
+    }
+}
+
 struct QuietClipboard;
 
 impl ClipboardPlatform for QuietClipboard {
@@ -71,6 +88,10 @@ fn rig() -> Rig {
 }
 
 fn rig_with(decode: Decode, deadline: Deadline) -> Rig {
+    rig_on(decode, deadline, Arc::new(QuietClipboard))
+}
+
+fn rig_on(decode: Decode, deadline: Deadline, platform: Arc<dyn ClipboardPlatform>) -> Rig {
     let dir = tempfile::tempdir().expect("tempdir");
     let state = Arc::new(SharedState::open(dir.path()).expect("a fresh temp dir holds a database"));
     let cell: StateCell = Arc::new(std::sync::Mutex::new(Some(Arc::clone(&state))));
@@ -82,7 +103,7 @@ fn rig_with(decode: Decode, deadline: Deadline) -> Rig {
     let host = ClipboardViews::host(
         Arc::clone(&cell),
         Arc::clone(&bring_to_front),
-        Arc::new(QuietClipboard),
+        platform,
         Arc::new(move |contents| into.lock().unwrap().push(contents)),
         Previews::new(pool, decode, deadline),
         Arc::clone(&book),
@@ -976,6 +997,29 @@ fn removing_an_entry_forgets_its_preview() {
 }
 
 #[test]
+fn a_ticket_nobody_waits_for_cannot_be_settled_or_taken() {
+    let book = PreviewBook::default();
+
+    assert!(!book.settle(41, None), "an unknown ticket hears nothing");
+    assert!(book.take(41).is_none());
+    assert_eq!(book.waiting_count(), 0);
+}
+
+#[test]
+fn a_ticket_whose_decode_runs_is_kept_until_it_is_settled() {
+    let book = PreviewBook::default();
+    let ticket = book.wait();
+
+    assert!(book.take(ticket).is_none(), "the decode has not ended");
+    assert_eq!(book.waiting_count(), 1, "the ticket still waits");
+
+    assert!(book.settle(ticket, None));
+    assert!(matches!(book.take(ticket), Some(None)));
+    assert_eq!(book.waiting_count(), 0, "a taken ticket is done with");
+    assert!(book.take(ticket).is_none());
+}
+
+#[test]
 fn the_book_keeps_the_last_four_previews() {
     let book = PreviewBook::default();
     let preview = |byte: u8| Preview {
@@ -995,6 +1039,32 @@ fn the_book_keeps_the_last_four_previews() {
 
     book.forget_all();
     assert!(!book.has_ready("f"));
+}
+
+#[test]
+fn a_files_entry_whose_list_is_no_json_shows_no_files() {
+    let rig = rig();
+    rig.store(
+        "odd",
+        "files",
+        &[("files", b"not a json list")],
+        "2026-11-01T10:00:00.000Z",
+    );
+    rig.open("");
+
+    let (_, lines) = detail(&valid(&rig.select("odd"))).expect("a detail");
+
+    assert!(lines.contains(&"text 0 files".to_owned()), "{lines:?}");
+}
+
+#[test]
+fn a_format_without_a_name_of_its_own_is_labelled_by_its_capitalised_id() {
+    assert_eq!(format_label("text"), "Text");
+    assert_eq!(format_label("rtf"), "Rich Text");
+    assert_eq!(format_label("pdf"), "Pdf");
+    assert_eq!(format_label("x"), "X");
+    assert_eq!(format_label("ßtatus"), "SStatus");
+    assert_eq!(format_label(""), "");
 }
 
 // ----- the titles ---------------------------------------------------------------
@@ -1147,6 +1217,47 @@ fn a_failed_paste_says_so_and_keeps_the_launcher() {
 }
 
 #[test]
+fn paste_adds_the_platforms_ownership_marker_after_the_contents() {
+    let rig = rig_on(Arc::new(read_preview), never(), Arc::new(MarkingClipboard));
+    rig.store_text("e1", "apple", "2026-11-01T10:00:00.000Z");
+    rig.open("");
+
+    let reply = rig.update(&[action(&HistoryMsg::Paste("e1".into()))]);
+
+    assert_eq!(reply.effects, [Effect::Dismiss]);
+    let pasted = std::mem::take(&mut *rig.pasted.lock().unwrap());
+    assert_eq!(pasted.len(), 1);
+    assert!(
+        matches!(
+            &pasted[0][..],
+            [ClipboardContent::Text(text), ClipboardContent::Other(format, bytes)]
+                if text == "apple" && format == "test.marker" && bytes == &[1]
+        ),
+        "{} items",
+        pasted[0].len()
+    );
+}
+
+/// An entry whose formats the clipboard cannot take back leaves the
+/// clipboard as it is, and so no marker is written either.
+#[test]
+fn paste_of_an_entry_without_contents_writes_nothing_and_dismisses() {
+    let rig = rig_on(Arc::new(read_preview), never(), Arc::new(MarkingClipboard));
+    rig.store(
+        "broken",
+        "Image (1x1)",
+        &[("image", b"not a picture")],
+        "2026-11-01T10:00:00.000Z",
+    );
+    rig.open("");
+
+    let reply = rig.update(&[action(&HistoryMsg::Paste("broken".into()))]);
+
+    assert_eq!(reply.effects, [Effect::Dismiss]);
+    assert!(rig.pasted.lock().unwrap().is_empty());
+}
+
+#[test]
 fn delete_removes_the_entry_and_tells_the_other_sessions() {
     let rig = rig();
     rig.store_text("e1", "apple", "2026-11-01T10:00:00.000Z");
@@ -1190,6 +1301,40 @@ fn a_change_of_the_history_reloads_and_an_unchanged_one_sends_no_tree() {
     rig.store_text("e2", "banana", "2026-11-01T11:00:00.000Z");
     let grown = rig.update(&[UiEvent::Message(changed())]);
     assert_eq!(keys(&valid(&grown)), ["e2", "e1"]);
+}
+
+#[test]
+fn an_event_the_history_does_not_handle_changes_nothing() {
+    let rig = rig();
+    rig.store_text("e1", "apple", "2026-11-01T10:00:00.000Z");
+    rig.open("");
+
+    let reply = rig.update(&[UiEvent::Setting {
+        key: "retentionDays".into(),
+        value: "7".into(),
+    }]);
+
+    assert!(reply.tree.is_none());
+    assert!(reply.effects.is_empty(), "{:?}", reply.effects);
+}
+
+#[test]
+fn a_selection_that_cannot_be_loaded_says_so_and_shows_no_detail() {
+    let rig = rig();
+    rig.store_text("e1", "apple", "2026-11-01T10:00:00.000Z");
+    rig.open("");
+    rig.state
+        .sql
+        .execute("DROP TABLE clipboard_entries", &[])
+        .expect("drop the table");
+
+    let reply = rig.select("e1");
+
+    let [Effect::ShowMessage(text)] = &reply.effects[..] else {
+        panic!("one message, got {:?}", reply.effects);
+    };
+    assert!(text.starts_with("Loading the entry failed: "), "{text}");
+    assert!(sends_no_detail(&reply));
 }
 
 #[test]
