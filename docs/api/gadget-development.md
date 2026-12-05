@@ -1830,9 +1830,10 @@ the host included" or "grew past its memory limit of 256 MiB".
   returns as one result, is limited to 48 MiB.
 - **A busy gadget.** While one of the gadget's calls (an `update`, a
   `stats` call, a view call or a search) has run for more than 500 ms,
-  and while the gadget starts, searches skip the gadget. Its catalog
-  still matches: the host keeps the published list and needs no call for
-  it.
+  and while the gadget starts, searches skip the gadget. When that call
+  or the start ends, the host searches the gadget again for the query on
+  screen, as a `refresh_search` asks. Its catalog still matches: the host
+  keeps the published list and needs no call for it.
 - **Views.** A gadget has at most 8 sessions open at once. One tree holds
   at most 2 000 nodes and 2 MiB of text, 24 levels, 256 children per
   container and 4 KiB per action command; a key is 1 to 128 bytes and a

@@ -462,9 +462,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The launcher skips a gadget's search while one of its calls has run for
   more than 500 ms, a search of its own included, and while the gadget
-  starts, instead of waiting behind it; a turn-off or quit cuts a search
-  that has run for more than 2 seconds at once, as it did a background
-  call.
+  starts, instead of waiting behind it, and searches it again for the
+  query on screen once that call or the start ended; a turn-off or quit
+  cuts a search that has run for more than 2 seconds at once, as it did a
+  background call.
 - For gadget authors: `testing::start` and `Fakes::load_manifest` read
   the manifest with Torchsnap's own rules, so a gadget's test fails where
   Torchsnap would refuse the gadget: a bad cron schedule or task id, a

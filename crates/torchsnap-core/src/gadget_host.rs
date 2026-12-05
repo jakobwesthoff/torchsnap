@@ -2124,6 +2124,10 @@ impl GadgetHost {
         // gadget's results, preserving incremental delivery.
         while let Some(result) = join_set.join_next().await {
             let (source, may_offer, response) = result.expect("query search task not panicked");
+            // Recorded whatever it answered: a gadget that skipped the search
+            // (busy or starting) answers nothing and asks for this search
+            // again once it can answer.
+            self.refresh.record(generation, &source, query, None);
 
             let Some(mut response) = response else {
                 keystrokes.remove(&source);
@@ -2161,7 +2165,6 @@ impl GadgetHost {
             if may_offer {
                 self.inline_answered(&mut inline_pending, generation, on_results);
             }
-            self.refresh.record(generation, &source, query, None);
             keystrokes.remove(&source);
         }
 
@@ -7102,6 +7105,9 @@ mod host_services_tests {
         asked: Mutex<Vec<(String, Option<String>)>>,
         gate: Mutex<SearchGate>,
         sink: SinkSlot,
+        /// How many of the next searches answer nothing, as a gadget that
+        /// skipped them answers.
+        silent_searches: std::sync::atomic::AtomicUsize,
     }
 
     impl RefreshGadget {
@@ -7112,8 +7118,14 @@ mod host_services_tests {
                 asked: Mutex::default(),
                 gate: Mutex::default(),
                 sink: Arc::clone(&sink),
+                silent_searches: std::sync::atomic::AtomicUsize::new(0),
             });
             (gadget, sink)
+        }
+
+        /// The next `count` searches answer nothing.
+        fn answer_nothing_to(&self, count: usize) {
+            self.silent_searches.store(count, Ordering::SeqCst);
         }
 
         fn calls(&self) -> usize {
@@ -7147,6 +7159,15 @@ mod host_services_tests {
                 release
                     .recv_timeout(std::time::Duration::from_secs(10))
                     .expect("the test releases the search");
+            }
+            let silent = self
+                .silent_searches
+                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                    left.checked_sub(1)
+                })
+                .is_ok();
+            if silent {
+                return None;
             }
             Some(GadgetResponse::Results(vec![scored_entry(
                 &format!("answer {call}"),
@@ -7251,8 +7272,18 @@ mod host_services_tests {
 
     /// A started host over a [`RefreshGadget`], after a search for `query`.
     fn refreshing_host(query: &str) -> RefreshRig {
+        refreshing_host_whose_gadget(query, |_| {})
+    }
+
+    /// [`refreshing_host`], with `prepare` run on the gadget before the
+    /// search.
+    fn refreshing_host_whose_gadget(
+        query: &str,
+        prepare: impl FnOnce(&RefreshGadget),
+    ) -> RefreshRig {
         let mut fixture = fixture();
         let (gadget, sink_slot) = RefreshGadget::new();
+        prepare(&gadget);
         fixture.add_gadget(Arc::clone(&gadget) as Arc<dyn Gadget>);
         let services = Arc::clone(&fixture.services);
         let context = fixture.context();
@@ -7446,6 +7477,37 @@ mod host_services_tests {
             gadget.asked.lock().expect("not poisoned").last(),
             Some(&("weather".to_owned(), None))
         );
+    }
+
+    /// A gadget that skipped the keystroke's search (it was busy) answers
+    /// nothing; the refresh it asks for once its call ended still runs.
+    #[test]
+    fn a_gadget_that_answered_nothing_is_searched_again_on_its_refresh() {
+        let (host, _gadget, _, _sink, received, _arrived, _services) =
+            refreshing_host_whose_gadget("weather", |gadget| gadget.answer_nothing_to(1));
+        let before = titles(&received);
+        assert!(
+            !before.iter().any(|line| line.contains("answer")),
+            "{before:?}"
+        );
+
+        crate::runtime::block_on(host.refresh_run("refresher"));
+
+        assert_eq!(
+            titles(&received).last().map(String::as_str),
+            Some("refreshed refresher answer 2")
+        );
+    }
+
+    #[test]
+    fn a_refresh_that_answers_nothing_again_sends_nothing() {
+        let (host, _gadget, _, _sink, received, _arrived, _services) =
+            refreshing_host_whose_gadget("weather", |gadget| gadget.answer_nothing_to(2));
+        let before = titles(&received);
+
+        crate::runtime::block_on(host.refresh_run("refresher"));
+
+        assert_eq!(titles(&received), before, "no batch, so nothing is evicted");
     }
 
     #[test]

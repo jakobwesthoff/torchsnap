@@ -269,6 +269,10 @@ struct InstanceSlot {
     /// looks here before it opens the database and once the instance is in
     /// the slot.
     abort_requested: Arc<AtomicBool>,
+    /// A search of the gadget was skipped because a call of it ran long or
+    /// it was starting. When that call or the start ends, the host is asked
+    /// to search the gadget again for the query on screen.
+    search_owed: AtomicBool,
     /// Set when the last `enable()` failed, until the next one begins. The
     /// host turns the gadget off only once `enable()` returned, so calls
     /// that passed its gate before find the slot empty.
@@ -319,6 +323,16 @@ impl InstanceSlot {
             },
         ));
         instance.set_requests(Arc::clone(&table));
+        // A search skipped behind a long call is owed until the last call of
+        // the instance ends.
+        instance.set_on_idle({
+            let slot = Arc::downgrade(self);
+            move || {
+                if let Some(slot) = slot.upgrade() {
+                    slot.pay_owed_search();
+                }
+            }
+        });
         #[cfg(test)]
         self.built_tables
             .lock()
@@ -510,6 +524,24 @@ impl InstanceSlot {
             );
         }
         true
+    }
+
+    /// Marks a skipped search as owed. The skip may come right after the
+    /// end it waited for has looked for owed searches, so when `still_busy`
+    /// says that end is past, the skip asks for the search itself.
+    fn owe_search(&self, still_busy: impl FnOnce() -> bool) {
+        self.search_owed.store(true, Ordering::SeqCst);
+        if !still_busy() {
+            self.pay_owed_search();
+        }
+    }
+
+    /// Asks the host to search the gadget again when a skipped search is
+    /// owed, once per skip run.
+    fn pay_owed_search(&self) {
+        if self.search_owed.swap(false, Ordering::SeqCst) {
+            self.honour(None, vec![torchsnap_gadget_ui::Effect::RefreshSearch]);
+        }
     }
 
     /// Signal the running scheduler to stop and abort its tokio task.
@@ -779,6 +811,7 @@ impl WasmGadgetBridge {
             published: std::sync::RwLock::new(None),
             starting: AtomicBool::new(false),
             abort_requested: Arc::new(AtomicBool::new(false)),
+            search_owed: AtomicBool::new(false),
             start_failed: AtomicBool::new(false),
             #[cfg(test)]
             built_tables: Mutex::new(Vec::new()),
@@ -1386,6 +1419,10 @@ impl Gadget for WasmGadgetBridge {
             self.slot.start_failed.store(true, Ordering::SeqCst);
         }
         self.slot.starting.store(false, Ordering::SeqCst);
+        if started.is_err() {
+            // A gadget that did not start has no answer to give.
+            self.slot.search_owed.store(false, Ordering::SeqCst);
+        }
         started?;
 
         // A cut that saw `starting` set may have stopped the instance after
@@ -1416,6 +1453,9 @@ impl Gadget for WasmGadgetBridge {
             }
             anyhow::bail!(TURNED_OFF_WHILE_STARTING);
         }
+        // The searches skipped while the gadget started: it can answer them
+        // now.
+        self.slot.pay_owed_search();
         Ok(())
     }
 
@@ -1755,6 +1795,8 @@ impl ErasedSearch for WasmGadgetBridge {
         // instantiates, which runs guest code under the long call limit, and
         // the gadget has nothing to answer before its start ends.
         if self.slot.starting.load(Ordering::SeqCst) {
+            self.slot
+                .owe_search(|| self.slot.starting.load(Ordering::SeqCst));
             return None;
         }
         let Some(instance) = self.current_instance() else {
@@ -1772,6 +1814,7 @@ impl ErasedSearch for WasmGadgetBridge {
             .running_for()
             .is_some_and(|spent| spent > self.busy_times.skip_search)
         {
+            self.slot.owe_search(|| instance.running_for().is_some());
             return None;
         }
         match self.guest_result(&instance, instance.search(query, matched_prefix, order)) {
@@ -5452,6 +5495,100 @@ migrations = ["migrations/001_init.sql"]
             started.elapsed()
         );
         assert!(!bridge.instance_is_some());
+    }
+
+    /// What reaches the gadget's effect sink, read by a test.
+    fn recording_sink(bridge: &WasmGadgetBridge) -> std::sync::mpsc::Receiver<Applied> {
+        let (sender, applied) = std::sync::mpsc::channel();
+        Gadget::set_effect_sink(bridge, Arc::new(RecordingSink(Mutex::new(sender))));
+        applied
+    }
+
+    /// The gadget asks the host to search `gadget` again, as `refresh-search`
+    /// does.
+    fn assert_refresh_asked(applied: &std::sync::mpsc::Receiver<Applied>, gadget: &str) {
+        let (asking, stamp, effects) = applied
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the gadget is searched again");
+        assert_eq!(asking, gadget);
+        assert_eq!(stamp, None);
+        assert_eq!(effects, [Effect::RefreshSearch]);
+    }
+
+    #[test]
+    fn a_skipped_search_is_asked_again_when_the_call_ends() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, sleeping) = bridge_behind_a_direct_search(
+            tmp.path(),
+            std::time::Duration::from_millis(50),
+            "sleep-300ms",
+        );
+        let applied = recording_sink(&bridge);
+
+        assert!(bridge.search("grow-ok", None).is_none(), "skipped");
+        sleeping.join().expect("the first search ends");
+
+        assert_refresh_asked(&applied, "bounds-gadget");
+        assert!(applied.try_recv().is_err(), "asked once");
+        bridge.disable();
+    }
+
+    #[test]
+    fn a_call_without_a_skipped_search_asks_for_no_refresh() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _collector, _causes) = cutting_bridge(tmp.path());
+        let applied = recording_sink(&bridge);
+
+        bridge.search("sleep-300ms", None);
+
+        assert!(applied.try_recv().is_err());
+        bridge.disable();
+    }
+
+    /// A search skipped while the call that made it busy was ending has
+    /// missed that call's end: the skip asks for the search itself.
+    #[test]
+    fn a_search_owed_after_the_call_ended_is_asked_at_once_and_once() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _collector, _causes) = cutting_bridge(tmp.path());
+        let applied = recording_sink(&bridge);
+
+        bridge.slot.owe_search(|| false);
+        bridge.slot.pay_owed_search();
+
+        assert_refresh_asked(&applied, "bounds-gadget");
+        assert!(applied.try_recv().is_err(), "asked once");
+        bridge.disable();
+    }
+
+    #[test]
+    fn a_search_owed_while_the_call_runs_is_asked_when_it_ends() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _collector, _causes) = cutting_bridge(tmp.path());
+        let applied = recording_sink(&bridge);
+
+        bridge.slot.owe_search(|| true);
+        assert!(applied.try_recv().is_err(), "the call still runs");
+        bridge.slot.pay_owed_search();
+
+        assert_refresh_asked(&applied, "bounds-gadget");
+        bridge.disable();
+    }
+
+    #[test]
+    fn a_search_skipped_during_the_start_is_asked_again_once_started() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _collector) = catalog_bridge(tmp.path());
+        bridge.disable();
+        let applied = recording_sink(&bridge);
+        *bridge.before_instance.lock().expect("not poisoned") = Some(Box::new(|bridge| {
+            assert!(bridge.search("anything", None).is_none());
+        }));
+
+        Gadget::enable(&bridge).expect("enables");
+
+        assert_refresh_asked(&applied, "catalog-gadget");
+        bridge.disable();
     }
 
     /// A start holds the instance slot while it compiles and instantiates

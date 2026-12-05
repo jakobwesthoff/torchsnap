@@ -93,6 +93,8 @@ struct RunningCalls {
     /// When the call that holds the store took it. Calls of one instance
     /// hold the store one at a time, so there is at most one.
     holding_since: Mutex<Option<Instant>>,
+    /// Runs each time the last running call ends, outside the count's lock.
+    on_idle: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
 /// Counts one guest call while it lives.
@@ -107,10 +109,25 @@ impl CountedCall {
 
 impl Drop for CountedCall {
     fn drop(&mut self) {
-        let mut count = self.0.count.lock().expect("call count not poisoned");
-        *count -= 1;
-        if *count == 0 {
-            self.0.none.notify_all();
+        let idle = {
+            let mut count = self.0.count.lock().expect("call count not poisoned");
+            *count -= 1;
+            *count == 0
+        };
+        if !idle {
+            return;
+        }
+        self.0.none.notify_all();
+        if let Some(on_idle) = self.0.on_idle.get() {
+            // The hook calls into the host. A panic in it must not end a
+            // thread the call was made on, nor panic in a drop that runs
+            // while a trap unwinds.
+            crate::best_effort::discard(
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    crate::panics::recovering(on_idle)
+                })),
+                "a panic of the hook is recorded by the panic hook",
+            );
         }
     }
 }
@@ -162,6 +179,15 @@ impl WasmGadgetInstance {
     /// Whether a guest call of this instance runs now.
     pub(crate) fn has_running_calls(&self) -> bool {
         *self.calls.count.lock().expect("call count not poisoned") > 0
+    }
+
+    /// Runs `on_idle` each time the last running call of the instance ends.
+    /// Set once, by the bridge when it builds the instance.
+    pub(crate) fn set_on_idle(&self, on_idle: impl Fn() + Send + Sync + 'static) {
+        crate::best_effort::discard(
+            self.calls.on_idle.set(Box::new(on_idle)),
+            "the bridge sets the hook once per instance",
+        );
     }
 
     /// How long the guest call that holds the store has held it, `None`

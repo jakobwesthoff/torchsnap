@@ -81,8 +81,11 @@ such as a search, has held the gadget's store for more than 500 ms,
 starts. Every search that waits behind a call that does not end keeps a
 blocking-pool thread until the call's limit, so only the searches of those
 500 ms wait; a shorter call is waited for, and the query typed last still
-gets the gadget's answer. The catalog search does not call the gadget: it
-reads the list the gadget published (ADR 121).
+gets the gadget's answer. A skipped search is owed: when the gadget's last
+running call ends, or its start, the host searches the gadget again for the
+query on screen as a `refresh-search` does. The host counts a gadget that
+answered nothing as asked, so that refresh runs. The catalog search does not
+call the gadget: it reads the list the gadget published (ADR 121).
 
 **Turning a gadget off.** A turn-off closes the lane: queued calls are
 dropped, timers stop and the open requests are cancelled. The host then waits
