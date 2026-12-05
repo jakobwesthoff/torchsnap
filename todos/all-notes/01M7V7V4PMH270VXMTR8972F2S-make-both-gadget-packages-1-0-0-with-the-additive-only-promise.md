@@ -14,11 +14,11 @@ Until this step `torchsnap:host` and `torchsnap:gadget` stay at 0.x minors, each
 
 ## Scope
 
-**Precondition:** if step U0 shows that neither an epoch deadline nor wasm fuel bounds guest time under Winch (9.11 point 2, 6.12), a working time limit for guest calls is built before this step ships.
+**Precondition, met:** a working time limit for guest calls. U0 showed that an epoch deadline bounds guest time under Winch, and step U2 built it (`3c506adb`, ADR 0118).
 
 **Versions and the refusal rule** (10.2, 10.4):
 
-- Both packages 1.0.0. Until now ADR 0093's check is today's exact track (wasmtime matches a `0.4.x` import only to `0.4.x`); from 1.x it becomes "same major and gadget minor at most host minor", with the same user-facing wording.
+- Both packages 1.0.0. Until now ADR 0093's check is the exact track (wasmtime matches a `0.5.x` import only to `0.5.x`; both packages are at 0.5.0 from R3, `HOST_GADGET_API` in `crates/torchsnap-core/src/wasm/manifest/api.rs`); from 1.x it becomes "same major and gadget minor at most host minor", with the same user-facing wording.
 - `HOST_GADGET_API` becomes a table of supported (package, major, max minor); `from_linker_error` reads the package from the failing name; a gadget that imports a newer `torchsnap:host` minor fails to link on an older host and is reported as "needs a newer Torchsnap". `api` is the major.minor of `torchsnap:gadget`, and a test asserts it moves with either package. `level` is a second number with the same wording; the stamp tool writes `api` always and `level` only when absent.
 - An ADR amending ADR 0056 and ADR 0093 records the additive rule.
 

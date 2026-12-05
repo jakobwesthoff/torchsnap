@@ -10,19 +10,30 @@ export and restore their entire torchsnap configuration.
 
 ## What needs to be exportable
 
-- **Settings**: Global shortcut, theme preference, search engine
-  config, all user preferences from `settings.json`
-- **Frecency data**: Usage history that drives result ranking.
-  Without this, a fresh install feels like starting over.
-- **Gadget settings**: Per-gadget configuration (namespaced in
-  the settings store or separate files)
-- **Pinned items / favorites**: If we implement pinning
-- **Clipboard history**: If the clipboard manager gadget stores
-  history locally
-- **Custom keybinds**: User-configured shortcut overrides
-- **Installed gadgets**: List of installed gadgets (paths or
-  registry references) so they can be re-fetched on import
-- **Custom themes**: User-installed theme files
+Where the data lives today (checked 2026-11-20; `app_data_dir` is
+`~/Library/Application Support/app.torchsnap`, `AppDirs` in
+`crates/torchsnap-core/src/app_dirs.rs`):
+
+- **Settings**: `settings.json`, every user preference including the
+  global shortcut, the gadget shortcuts and the gadgets' own settings
+  under `gadgets.<id>.*` and `enabled.<id>`.
+- **Frecency data**: `frecency.sqlite3` in `app_data_dir`
+  (`FrecencyStore::new` in `crates/torchsnap-core/src/frecency/mod.rs`),
+  the usage history that drives result ranking. Without it a fresh
+  install feels like starting over.
+- **Gadget data**: each gadget's directory `gadget-home/<id>/` with its
+  SQLite database, for example the calculator's history.
+- **Clipboard history**: the native clipboard gadget keeps it in
+  `sql/clipboard.sqlite3` and large entries as files beside it
+  (`crates/torchsnap-core/src/gadgets/clipboard/storage.rs`). It is the
+  most sensitive part of an export.
+- **Installed gadgets**: the archives in `app_data_dir/gadgets/`
+  (`crates/torchsnap-core/src/gadget_install/paths.rs`), or a list of
+  them so they can be fetched again on import.
+- **Pinned items / favorites**: if pinning is ever built.
+
+The theme follows the OS and there are no user themes, so nothing
+theme-related needs exporting.
 
 ## Export format
 

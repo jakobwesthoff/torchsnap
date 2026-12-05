@@ -26,3 +26,5 @@ Slow, unbounded memory growth over a long session. Entries are small (a domain s
 ## Suggested fix
 
 Evict opportunistically: drop an entry inside `is_negatively_cached` when it is found expired. Let the existing retention loop sweep the map as well, with `retain(|_, t| t.elapsed() < NEGATIVE_CACHE_TTL)`, alongside the SQLite eviction. A size cap is probably unnecessary once expired entries actually leave.
+
+The service's other short-lived map already does this: `settle` prunes `favicon_unavailable` with `retain` before each insert (checked 2026-11-20 on R3's branch `rw-r3async`), so the negative cache can follow the same shape in `record_negative`.

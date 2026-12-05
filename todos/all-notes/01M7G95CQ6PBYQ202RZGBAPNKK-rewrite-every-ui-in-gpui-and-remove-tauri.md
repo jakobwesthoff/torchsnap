@@ -60,17 +60,19 @@ Architecture facts the steps rely on (details in ARCH): core owns truth and mode
 
 Changes the review ledger made to the package plan, which a step todo repeats where it matters: the pin raise package (PB1) is gone and F0 folded into F1; the early mascot move (X4) moves to the removal wave; `VisualTestAppContext` is replaced by the headless screenshot harness of probe 48715292; the single-instance guard runs first in `main()`; settings writes go through one ordered writer with per-key coalescing; only `torchsnap-app` carries the release version.
 
-## State (2026-11-16)
+## State (2026-11-16, open list updated 2026-11-20)
 
 Merged on the integration branch: the four-crate skeleton and gates, the platform services, the bridge, models, window shell and control API, the component library, the update engine, installer and window, logging and the dev console, the settings window with every page, the gadget install flow, the welcome window, the launcher at parity with seasonal mascots, bundle, signing, DMG and archive tools, the removal of Tauri and the React frontend (ADR 0078), the release log file (ADR 0091) and the accessibility passes. The step todos of those parts are closed; their person-only checks moved into the verification todo.
 
-Open, as todos that point here with `Part of`:
+Open, as todos that point here with `Part of` (updated 2026-11-20):
 
 - "Verify parity, accessibility and memory before the GPUI release": the checks that need Jakob at the machine (QA2 parity run, the person checks, the update hops R11, a VoiceOver walk).
-- "Cut over the repository to the new recipes and move the mascot assets": R9 and X4, running.
-- "Finish the ADRs, repository docs and todo sweep after the rewrite": X5 backlinks, X7, R12 and X8.
-- "Assemble, sign and package the GPUI app without the Tauri bundler": R5 final release recipes and R12.
-- "Decide how gadgets provide UI without a WebView": must be settled before a real release.
-- The accessibility umbrella (`01KMH2C7PEM81PX3TWGQHSZ4TJ`) with its gap todos, the Linux build of the GPUI app and the Homebrew cask todo, filed during the sweep.
+- "Check the repository cutover on a fresh clone, a signed DMG and CI": R9 and X4 are merged; a fresh `just start`, a signed DMG from the new recipes and the first CI run remain, the last two waiting for Jakob's go.
+- "Finish the ADRs, repository docs and todo sweep after the rewrite": doc notes, the release notes in `CHANGELOG.md`, the CLAUDE.md release order, and X8 after the release.
+- "Let the launcher drop in from slightly above and grow into place" (component `ui`).
+
+Closed since 2026-11-16: "Assemble, sign and package the GPUI app without the Tauri bundler" (its recipes, tools and tests are merged; the trial release build is part of the cutover todo), and "Decide how gadgets provide UI without a WebView", decided by ADR 0114 (`a24ebcdc`). That decision overrides two lines above: custom gadget views come back, drawn by the host from a declarative tree, through the plan todo "Rebuild the gadget API and gadget UI on one declarative model" and its steps; and gadget settings actions and stats left the message channel for their own calls (step R2, `92b80f1c`).
+
+Other open todos of the rewrite, filed during the sweep: the accessibility umbrella (`01KMH2C7PEM81PX3TWGQHSZ4TJ`) with its gap todos, the Linux build of the GPUI app and the Homebrew cask todo.
 
 The release itself (version decided later, not 0.17.0 yet) and the sibling docs and website follow once the open steps close. The 43 React and Tauri todos were deleted or converted by the sweep (the Tauri 3 tracking todo went with them).

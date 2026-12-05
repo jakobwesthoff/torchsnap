@@ -41,6 +41,8 @@ The recommended order of architecture 14.1, by what each step delivers:
 12. Async tasks in views.
 13. Third-party readiness: both packages 1.0.0.
 
+Progress (2026-11-20): steps 1 to 5 are done on `gpui-rewrite`, each closed with its step todo: the spike (`9af65f01`), the new interface (`593d24c8`, ADR 0117), the guest bounds (`556bc7ed`, ADR 0118), gadget state as a value (`0c133459`) and the settings actions (`92b80f1c`). Step 6 (R3) is done on branch `rw-r3async` (ADR 0119), whose merge deletes its step todo (`da9115f9`). Step 7 is next.
+
 The order is decided (2026-11-20, Jakob; architecture open point O3): the gadget API first, then the views. The steps run in the order of the list above, which is U0, U1, U2, R1, R2, R3, U3 with R5, R4, R6, U4, U5, U6, U7 in the architecture's step names. The API rebuild and the migration of every gadget come before the first view, so views are built once on the final shape and the blocking imports are gone before any view exists. The price: the calculator's `2+2` answers again from step 7, the `=` view from step 10 and the clipboard history from step 11. In the rewrite today the clipboard history cannot be opened at all (the launcher says the view is not available), `2+2` without a prefix shows nothing, `=2+2` lists history rows without the result, and `:` lists emoji as rows; that stays so until those steps.
 
 Panels and forms and a revisit of the gadget chip are later options outside this sequence (architecture 3.4, 9.4).

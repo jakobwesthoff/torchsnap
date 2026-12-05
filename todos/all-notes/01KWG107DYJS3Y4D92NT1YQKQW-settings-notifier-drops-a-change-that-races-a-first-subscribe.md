@@ -36,12 +36,15 @@ The same shape exists for two subscribers: the second caller's
 first-subscription race window is real and invisible.
 
 ## Impact
-A settings change performed exactly during subsystem startup
-(frontend restores UI state and writes settings while the backend
-is still wiring up FrecencyStore / control socket / metadata
-service) is lost. The affected subsystem runs with the old value
-indefinitely. Low probability, but the failure is permanent until
-the next change and leaves no trace.
+A settings change written exactly while a subscriber wires up is
+lost, and the subsystem runs with the old value until the next
+change. The subscribers in the GPUI app (`FrecencyStore`, the
+control server, the website metadata service, the console's
+followers in `crates/torchsnap-core/src/console/start.rs` and
+`crates/torchsnap-app/src/adapters/console.rs`) are created during
+app start, before a window can write a setting, so no writer is
+known to hit the window today. Any later subscriber, or a writer
+that runs during start, would. The failure leaves no trace.
 
 ## Suggested fix
 Have `watch_with_initial` take the store (or a value-provider

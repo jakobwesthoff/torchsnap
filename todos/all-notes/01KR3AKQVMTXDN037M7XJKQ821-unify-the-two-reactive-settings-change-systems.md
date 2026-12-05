@@ -43,6 +43,26 @@ host.handle_setting_changed(key, value);  // path 2
   `setting_changed()` callback, a design gap, not a fundamental
   constraint.
 
+## What step R3 adds (branch `rw-r3async`)
+
+Each gadget slot's `CoalescingDispatcher<SlotChange>` carries three
+kinds of change (`SlotChange` in `crates/torchsnap-core/src/gadget_host.rs`):
+the first `Start`, the host-managed `enabled.<id>` switch and the
+gadget's own `Setting(key)`. With R3 a WASM gadget's
+`setting_changed` no longer calls the guest: `WasmGadgetBridge`
+(`crates/torchsnap-core/src/wasm/bridge.rs`) queues a
+`setting` event on the gadget's lane, and the lane coalesces again per
+key, keeping the newest value
+(`crates/torchsnap-core/src/wasm/runtime/lane.rs`, test
+`setting_changes_coalesce_per_key_keeping_the_newest_value`). For WASM
+gadgets a setting change therefore passes two coalescing layers. Native
+gadgets still take the change from the dispatcher directly.
+
+A unified bus has to keep what the dispatcher does beyond coalescing:
+it orders the `Enabled` switch against the gadget's own settings and
+serializes start and disable per slot (ADR 0067). The lane only exists
+while a WASM gadget runs.
+
 ## Target shape
 
 Unify on a single settings-change bus. One approach: extend

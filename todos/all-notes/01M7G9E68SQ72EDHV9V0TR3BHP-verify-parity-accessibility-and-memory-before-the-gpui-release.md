@@ -32,7 +32,9 @@ What the code and the tests of the packages already cover is merged. These check
 
 ## Done when
 
-QA2 signed off by Jakob; the person checks and the VoiceOver walk done with their findings filed; both update hops passed and written into the release notes; the todo "Decide how gadgets provide UI without a WebView" is decided, so the release does not ship without it.
+QA2 signed off by Jakob; the person checks and the VoiceOver walk done with their findings filed; both update hops passed and written into the release notes.
+
+The fourth condition, a decision on how gadgets provide UI without a WebView, is met: ADR 0114 (`a24ebcdc`, 2026-11-20) decided it, and the plan todo "Rebuild the gadget API and gadget UI on one declarative model" builds it in steps. Which of those steps the first GPUI release waits for is not recorded; until the inline view (U3) lands, `2+2` without a prefix shows nothing and the clipboard history cannot be opened (that plan's Steps section).
 
 ## Relations
 

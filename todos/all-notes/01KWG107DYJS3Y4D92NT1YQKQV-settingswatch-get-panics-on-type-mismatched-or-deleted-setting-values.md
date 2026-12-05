@@ -40,22 +40,33 @@ Either value makes every later `get()` panic. `changed()` and
 `blocking_changed()` (`notifier.rs:56-70`) call `get()`, so they
 panic too. This happens when:
 
-- the frontend writes a value of the wrong type to the store key
-  (nothing on the Rust side validates types on write),
-- the frontend (or anything else) *deletes* the key, so subscribers
-  receive `Null`,
-- a user hand-edits the store JSON file on disk to a wrong type
-  and the key later gets notified.
+- a writer stores a value of the wrong type under the key (nothing
+  validates types on write),
+- a writer *deletes* the key, so subscribers receive `Null`: the
+  Settings window's writer `CoreSettings::write`
+  (`crates/torchsnap-app/src/adapters/settings.rs`) deletes every key
+  it is handed a `null` for, then notifies it,
+- a user hand-edits `settings.json` on disk to a wrong type and the
+  key later gets notified.
 
 ## Impact
 Subscribers of `SettingsWatch` are long-lived background
-consumers (per the module comment: FrecencyStore, control
-socket, WebsiteMetadataService). A panic inside
+consumers: `FrecencyStore` (`frecency.enabled`), the control
+server (`controlChannel.enabled`), the console and the log file
+level (`crates/torchsnap-core/src/console/start.rs`,
+`crates/torchsnap-app/src/adapters/console.rs`) and the website
+metadata service, whose TTL watcher is a plain thread on
+`blocking_changed` (`WebsiteMetadataService::new`). A panic inside
 `changed().await` unwinds the owning tokio task; a panic inside
 `blocking_changed()` kills the dedicated background thread (e.g.
 a retention-cleanup loop). Either way the subsystem silently
 stops reacting to settings, or stops working entirely, based
 on a store write the backend never validated.
+
+One subscriber already works around the panic: `follow_file_level`
+in `crates/torchsnap-app/src/adapters/console.rs` watches
+`logFile.level` as plain `serde_json::Value` because "a typed watch
+panics on a value that is no level".
 
 ## Suggested fix
 Make `get()` fall back instead of panicking: return

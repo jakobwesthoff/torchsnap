@@ -52,7 +52,7 @@ If `wasm-opt` fails on a component, it operates on core modules. The fallbacks a
 ## Acceptance
 
 - `just install-tools` installs `wasm-opt`, or documents the manual step if `brew` or apt is not available. `just doctor` flags a missing `wasm-opt`.
-- `just build-gadget <id>` produces a `.wasm` smaller than today's baseline. Record before and after sizes for the four bundled gadgets: `hello-world`, `template`, `calculator` and `emoji-picker`, in the commit.
+- `just build-gadget <id>` produces a `.wasm` smaller than today's baseline. Record before and after sizes for the bundled gadgets of `gadgets/bundled.toml` (calculator, emoji-picker, bangs, open-url and awake on 2026-11-20) in the commit. The sizes in Context predate the gadget API rebuild, which added the SDK executor and the model crate to every gadget, so measure the baseline again first.
 - Every existing test (`check-gadgets`, the host loader integration tests, runtime smoke tests) still passes against the optimised binaries.
 - `just build-gadgets` and `just stage-bundled-gadgets` keep working on a machine without Binaryen, falling back to the Cargo-only output with a single informational warning.
 - CI, if any, either installs Binaryen in its setup or tolerates the fallback path.
