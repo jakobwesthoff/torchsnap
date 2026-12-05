@@ -20,17 +20,18 @@ pub mod style;
 
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui::{
-    AnyElement, App, Div, ElementId, InteractiveElement, IntoElement, ParentElement, RenderImage,
-    RenderOnce, SharedString, StatefulInteractiveElement, Styled, StyledImage, StyledText, Window,
-    div, img, px, svg,
+    AnimationExt, AnyElement, App, Div, ElementId, InteractiveElement, IntoElement, ParentElement,
+    RenderImage, RenderOnce, SharedString, StatefulInteractiveElement, Styled, StyledImage,
+    StyledText, Window, div, img, px, svg,
 };
 use torchsnap_ui_kit::primitives::{
     ActionableProps, AnimateProps, DivProps, IconProps, ImageProps, ImageSource, MarkdownProps,
     OverlayProps, TabgroupProps, TextProps, TimeProps, VirtualGridProps, VirtualListProps,
 };
-use torchsnap_ui_kit::tokens::{Look, OverflowMode, States, Style, TimeStyle, Tone};
+use torchsnap_ui_kit::tokens::{Animation, Look, OverflowMode, States, Style, TimeStyle, Tone};
 use torchsnap_ui_kit::{Icon, Size, Ui};
 
 use crate::assets::{HeroIconAssets, hero_icon_path};
@@ -49,7 +50,22 @@ pub struct Scope {
     /// looks key on: GPUI tracks the pointer, so they are no flag here.
     group: Option<SharedString>,
     state: EntryState,
+    /// Set inside an `animate` that spins: the icon below turns, keyed by
+    /// the animation's element id. GPUI rotates only SVG, so the icon
+    /// applies it, not the `animate`.
+    spin: Option<ElementId>,
 }
+
+/// One cycle of a `pulse` and of a `slide`, as long as a sweep of the
+/// loading shimmer.
+const PULSE_PERIOD: Duration = Duration::from_millis(1400);
+
+/// One turn of a spinning icon.
+const SPIN_PERIOD: Duration = Duration::from_millis(1000);
+
+/// The part of its parent's width a sliding child starts left of the
+/// parent at, so it enters from outside.
+const SLIDE_LEAD: f32 = 0.4;
 
 /// The state of an actionable that its owner decides.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -352,11 +368,26 @@ impl<A: Clone + 'static> Ui for GpuiUi<A> {
                 .items_center()
                 .justify_center();
             let picture: AnyElement = match &props.icon {
-                Icon::HeroIcon(name) => svg()
-                    .path(hero_icon_path(&HeroIconAssets, name))
-                    .size(side)
-                    .text_color(colour)
-                    .into_any_element(),
+                Icon::HeroIcon(name) => {
+                    let glyph = svg()
+                        .path(hero_icon_path(&HeroIconAssets, name))
+                        .size(side)
+                        .text_color(colour);
+                    match scope.spin.clone() {
+                        None => glyph.into_any_element(),
+                        Some(id) => glyph
+                            .with_animation(
+                                id,
+                                gpui::Animation::new(SPIN_PERIOD).repeat(),
+                                |glyph, turn| {
+                                    glyph.with_transformation(gpui::Transformation::rotate(
+                                        gpui::percentage(turn),
+                                    ))
+                                },
+                            )
+                            .into_any_element(),
+                    }
+                }
                 // An emoji takes 80 % of its box, as a list row's does.
                 Icon::Emoji(emoji) => div()
                     .text_size(side * 0.8)
@@ -447,6 +478,7 @@ impl<A: Clone + 'static> Ui for GpuiUi<A> {
             let inner = Scope {
                 group: Some(group.clone()),
                 state,
+                spin: None,
             };
             let child = props.child.element(&inner, window, cx);
             let selector = props.key.clone();
@@ -489,9 +521,62 @@ impl<A: Clone + 'static> Ui for GpuiUi<A> {
     }
 
     fn animate(&mut self, props: AnimateProps<Built>) -> Built {
-        // TODO: `pulse`, `slide` and `spin`, still under Reduce Motion.
-        Built::new(move |scope, window, cx| props.child.element(scope, window, cx))
+        let id = self.unique_id("animate");
+        Built::new(move |scope, window, cx| {
+            let still = Theme::of(cx).reduce_motion;
+            match props.animation {
+                Animation::Spin => {
+                    let inner = Scope {
+                        spin: (!still).then_some(id),
+                        ..scope.clone()
+                    };
+                    props.child.element(&inner, window, cx)
+                }
+                _ if still => props.child.element(scope, window, cx),
+                Animation::Pulse => {
+                    let child = props.child.element(scope, window, cx);
+                    div()
+                        .child(child)
+                        .with_animation(
+                            id,
+                            gpui::Animation::new(PULSE_PERIOD)
+                                .repeat()
+                                .with_easing(gpui::pulsating_between(0.4, 1.0)),
+                            |element, opacity| element.opacity(opacity),
+                        )
+                        .into_any_element()
+                }
+                Animation::Slide => {
+                    let child = props.child.element(scope, window, cx);
+                    let mover = div()
+                        .absolute()
+                        .top_0()
+                        .bottom_0()
+                        .child(child)
+                        .with_animation(
+                            id,
+                            gpui::Animation::new(PULSE_PERIOD).repeat(),
+                            |element, progress| {
+                                element.left(gpui::relative(slide_offset(progress)))
+                            },
+                        );
+                    div()
+                        .relative()
+                        .size_full()
+                        .overflow_hidden()
+                        .child(mover)
+                        .into_any_element()
+                }
+            }
+        })
     }
+}
+
+/// Where a sliding child's left edge stands at `progress` of a cycle, as
+/// a share of its parent's width: from [`SLIDE_LEAD`] left of the parent
+/// to its right edge.
+fn slide_offset(progress: f32) -> f32 {
+    -SLIDE_LEAD + (1.0 + SLIDE_LEAD) * progress
 }
 
 /// The byte ranges of `text` that the UTF-16 code unit offsets

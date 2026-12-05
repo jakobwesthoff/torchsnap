@@ -224,6 +224,7 @@ fn disabled_wins_over_focused_and_selected() {
             focused,
             disabled,
         },
+        spin: None,
     };
     assert_eq!(
         in_state(Tone::Normal, &states, &scope(false, false, false)),
@@ -312,4 +313,50 @@ fn a_highlight_offset_marks_the_whole_character() {
     assert_eq!(spans(&[6]), [(7, 11)]);
     assert_eq!(spans(&[7]), [(7, 11)]);
     assert_eq!(spans(&[0, 2]), [(0, 1), (3, 4)]);
+}
+
+/// A 100 point wide `div` keyed "track" whose child, keyed "moving",
+/// is animated by `animation`.
+fn animated(animation: torchsnap_ui_kit::tokens::Animation) -> Node<String> {
+    let mut ui = WireUi::new();
+    let moving = keyed("moving", width(20.0), Overflow::default(), Vec::new());
+    let animate = ui.animate(AnimateProps {
+        animation,
+        child: moving,
+    });
+    keyed("track", width(100.0), Overflow::default(), vec![animate])
+}
+
+#[gpui::test]
+fn every_animation_draws_its_child(cx: &mut TestAppContext) {
+    use torchsnap_ui_kit::tokens::Animation;
+    for animation in [Animation::Pulse, Animation::Slide, Animation::Spin] {
+        let cx = draw(cx, Rc::default(), animated(animation));
+        assert!(cx.debug_bounds("moving").is_some(), "{animation:?}");
+    }
+}
+
+#[gpui::test]
+fn a_slide_starts_left_of_its_track(cx: &mut TestAppContext) {
+    let cx = draw(
+        cx,
+        Rc::default(),
+        animated(torchsnap_ui_kit::tokens::Animation::Slide),
+    );
+    let track = cx.debug_bounds("track").expect("laid out");
+    let moving = cx.debug_bounds("moving").expect("laid out");
+    assert_eq!(moving.origin.x, track.origin.x - px(SLIDE_LEAD * 100.0));
+}
+
+#[gpui::test]
+fn a_slide_stands_still_under_reduce_motion(cx: &mut TestAppContext) {
+    cx.update(|cx| Theme::set_reduce_motion(true, cx));
+    let cx = draw(
+        cx,
+        Rc::default(),
+        animated(torchsnap_ui_kit::tokens::Animation::Slide),
+    );
+    let track = cx.debug_bounds("track").expect("laid out");
+    let moving = cx.debug_bounds("moving").expect("laid out");
+    assert_eq!(moving.origin.x, track.origin.x);
 }

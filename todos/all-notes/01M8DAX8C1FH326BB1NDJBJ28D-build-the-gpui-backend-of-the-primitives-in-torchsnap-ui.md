@@ -15,13 +15,13 @@ and the time. Landed on 2026-11-27: the text steps `2xs` to `3xl`
 (`2ff6c4a5`), the layout, sizing and look of `div` with the state looks
 (selected, focused, disabled from the host; hover and pressed through GPUI
 groups), `text` with `tone_in`, line limit and highlights, `time`, `icon`,
-`image`, `markdown`, the actionable's click, and GPUI tests of the layout
+`image`, `markdown`, the actionable's click, `animate` (`pulse`, `slide`,
+and `spin` passed to the icon below, all still under Reduce Motion), and
+GPUI tests of the layout
 defaults, the token mapping and the selected look.
 
 ## What remains
 
-- `animate`: `pulse`, `slide`, `spin` (only around an `icon`), still under
-  Reduce Motion. Today the child draws as it is.
 - `virtual_list` and `virtual_grid` as `RenderOnce` elements that draw only
   the rows in view, fit the grid's columns to the width and draw the
   placeholder for rows not sent. Today the sent rows stack.
