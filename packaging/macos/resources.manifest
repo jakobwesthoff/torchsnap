@@ -23,3 +23,8 @@ assets/mascot/*.webp mascot/images
 assets/mascot/mascots.json mascot/derived/mascots.json
 assets/mascot/mascot-groups.json mascot/derived/mascot-groups.json
 assets/mascot/timezone-coordinates.json mascot/derived/timezone-coordinates.json
+
+# The fonts embedded in the binary (crates/torchsnap-ui/assets/fonts)
+# are under the SIL Open Font License 1.1, which asks for its text to
+# travel with them.
+crates/torchsnap-ui/assets/fonts/LICENSE.txt licenses/Inter-OFL.txt

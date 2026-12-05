@@ -127,9 +127,14 @@ audit-crates:
     done
     exit "$status"
 
-# Run the full quality cycle: format check, lint, compile check, then test
+# The last step is `bundle-smoke` (`bundle.just`): it assembles a debug
+# bundle and checks it, so a broken assembly shows on every push and not
+# at release time. Signing, notarization and the DMG stay out of it.
+
+# Run the full quality cycle: format check, lint, compile check, test, bundle smoke test
 fullcycle:
     just fmt-check
     just lint
     just check
     just test
+    just bundle-smoke

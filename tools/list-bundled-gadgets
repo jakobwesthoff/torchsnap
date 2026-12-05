@@ -1,88 +1,74 @@
-#!/usr/bin/env bun
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+#!/usr/bin/env python3
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//
-// Read `gadgets/bundled.toml` (or the path given as $1), validate the
-// gadget list, and print each gadget id on its own line.
-//
-// Exit codes:
-//   0  — success; zero or more ids printed to stdout
-//   1  — structural error (duplicate id, non-string id, malformed TOML)
-//
-// Warnings (missing file, empty list) are printed to stderr and exit 0
-// so the caller can distinguish "nothing to do" from "something is wrong".
-//
-// Usage:
-//   tools/list-bundled-gadgets [bundled.toml path]
-//
+#
+# Read `gadgets/bundled.toml` (or the path given as $1), validate the
+# gadget list, and print each gadget id on its own line.
+#
+# Exit codes:
+#   0  success; zero or more ids printed to stdout
+#   1  structural error (duplicate id, non-string id, malformed TOML)
+#
+# Warnings (missing file, empty list) are printed to stderr and exit 0
+# so the caller can distinguish "nothing to do" from "something is wrong".
+#
+# Usage:
+#   tools/list-bundled-gadgets [bundled.toml path]
+#
 
-import { readFileSync } from "fs";
-import { parse } from "smol-toml";
+import json
+import sys
 
-const tomlPath = process.argv[2] ?? "gadgets/bundled.toml";
+try:
+    import tomllib
+except ImportError:
+    sys.exit("Error: list-bundled-gadgets needs Python 3.11 or newer for tomllib")
 
-// =========================================================
-// Read the manifest — a missing file is a valid "no gadgets"
-// state, not an error. This happens during early development
-// before any gadget is ready to ship.
-// =========================================================
 
-let raw: string;
-try {
-  raw = readFileSync(tomlPath, "utf8");
-} catch {
-  console.error(
-    `Warning: ${tomlPath} not found — no gadgets will be bundled with the release.`,
-  );
-  process.exit(0);
-}
+def main(argv):
+    path = argv[0] if argv else "gadgets/bundled.toml"
 
-const config = parse(raw);
+    # A missing file is a valid "no gadgets" state, not an error.
+    try:
+        with open(path, "rb") as handle:
+            config = tomllib.load(handle)
+    except FileNotFoundError:
+        print(f"Warning: {path} not found, no gadgets will be bundled with the release.",
+              file=sys.stderr)
+        return 0
+    except tomllib.TOMLDecodeError as err:
+        print(f"Error: {path} is not valid TOML: {err}", file=sys.stderr)
+        return 1
 
-// =========================================================
-// Validate and extract the gadget list
-// =========================================================
+    # An absent or empty `gadgets` key is allowed: it means the author
+    # cleared the list rather than deleting the file.
+    ids = config.get("gadgets")
+    if not isinstance(ids, list) or not ids:
+        print(f"Warning: {path} declares no gadgets, no gadgets will be bundled with the release.",
+              file=sys.stderr)
+        return 0
 
-// An absent or empty `gadgets` key is allowed — it means the author
-// explicitly cleared the list rather than deleting the file.
-const ids: unknown = (config as Record<string, unknown>).gadgets;
+    # A non-string id is most likely a missing pair of quotes.
+    for gadget in ids:
+        if not isinstance(gadget, str):
+            print(f"Error: non-string gadget id in {path}: {json.dumps(gadget)}", file=sys.stderr)
+            return 1
 
-if (!Array.isArray(ids) || ids.length === 0) {
-  console.error(
-    `Warning: ${tomlPath} declares no gadgets — no gadgets will be bundled with the release.`,
-  );
-  process.exit(0);
-}
+    # Two entries for one gadget would build it twice and let one archive
+    # shadow the other.
+    seen = set()
+    for gadget in ids:
+        if gadget in seen:
+            print(f"Error: duplicate gadget id in {path}: {gadget}", file=sys.stderr)
+            return 1
+        seen.add(gadget)
 
-// All entries must be strings — a non-string id in the TOML is most
-// likely a copy-paste mistake (forgot the quotes) and should fail loudly.
-for (const id of ids) {
-  if (typeof id !== "string") {
-    console.error(
-      `Error: non-string gadget id in ${tomlPath}: ${JSON.stringify(id)}`,
-    );
-    process.exit(1);
-  }
-}
+    for gadget in ids:
+        print(gadget)
+    return 0
 
-// Duplicate ids cause ambiguous staging behaviour — two entries for the
-// same gadget would build it twice and could silently shadow one archive
-// with another. Fail early so the mistake surfaces at build time.
-const seen = new Set<string>();
-for (const id of ids as string[]) {
-  if (seen.has(id)) {
-    console.error(`Error: duplicate gadget id in ${tomlPath}: ${id}`);
-    process.exit(1);
-  }
-  seen.add(id);
-}
 
-// =========================================================
-// Emit — one id per line so the caller can do `mapfile -t`
-// =========================================================
-
-for (const id of ids as string[]) {
-  console.log(id);
-}
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

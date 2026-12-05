@@ -43,8 +43,43 @@ doctor:
     echo "Required:"
     check rustup      "installs the Rust release pinned in rust-toolchain.toml" "https://rustup.rs"
     check cargo       "Rust toolchain"              "https://rustup.rs"
-    check jq          "read the app name and version in the build and release recipes" "brew install jq"
+    check jq          "read the app version in the bundle and release recipes" "brew install jq"
     check shellcheck  "lint shell scripts in \`just lint\`" "brew install shellcheck"
+    check python3     "tool scripts and their tests under tools/" "brew install python"
+
+    # `tools/toml-get` and `tools/list-bundled-gadgets` read TOML with
+    # `tomllib`, which Python has from 3.11.
+    if python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then
+        printf "  ${green}✓${reset}  %-14s 3.11 or newer\n" "python3 tomllib"
+        ok=$((ok + 1))
+    else
+        printf "  ${red}✗${reset}  %-14s missing — Python 3.11 or newer for tools/toml-get\n" "python3 tomllib"
+        printf "     %-14s install: %s\n" "" "brew install python"
+        missing=$((missing + 1))
+    fi
+
+    # GPUI compiles its Metal shaders with Xcode's `metal`, which on
+    # macOS 26 is a separate download.
+    echo ""
+    echo "macOS app toolchain:"
+    # `check` would take the first flag that prints something, and
+    # xcodebuild answers `--version` with an error bundle path.
+    if xcode=$(xcodebuild -version 2>/dev/null | sed -n 1p) && [ -n "$xcode" ]; then
+        printf "  ${green}✓${reset}  %-14s %s\n" "xcodebuild" "$xcode"
+        ok=$((ok + 1))
+    else
+        printf "  ${red}✗${reset}  %-14s missing — Xcode, for the Metal shaders of GPUI and the app icon\n" "xcodebuild"
+        printf "     %-14s install: %s\n" "" "install Xcode from the App Store"
+        missing=$((missing + 1))
+    fi
+    if xcrun metal --version &>/dev/null; then
+        printf "  ${green}✓${reset}  %-14s installed\n" "metal"
+        ok=$((ok + 1))
+    else
+        printf "  ${red}✗${reset}  %-14s missing — Metal shader compiler of GPUI\n" "metal"
+        printf "     %-14s install: %s\n" "" "xcodebuild -downloadComponent MetalToolchain"
+        missing=$((missing + 1))
+    fi
 
     echo ""
     echo "WASM gadget toolchain:"
@@ -66,6 +101,10 @@ doctor:
     echo "Asset pipeline:"
     check magick      "app and tray icons (ImageMagick 7)" "brew install imagemagick"
     check curl        "download the DuckDuckGo bang database"    "brew install curl"
+
+    echo ""
+    echo "Release (only \`just release-build\` and the DMG recipes need these):"
+    check uv          "run dmgbuild and the tool tests that need packages" "brew install uv"
 
     echo ""
     echo "Optional:"

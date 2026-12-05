@@ -7,7 +7,7 @@
 # bench-memory — End-to-end memory benchmark for Torchsnap
 #
 # Performs a full benchmark cycle:
-# 1. Builds the release app (app bundle only, no DMG)
+# 1. Builds the release bundle with `just bundle` (no DMG)
 # 2. Ensures the Control API is enabled in settings
 # 3. Launches the app
 # 4. Waits for the control socket to become available
@@ -39,7 +39,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-APP_BUNDLE="$PROJECT_DIR/src-tauri/target/release/bundle/macos/Torchsnap.app"
+APP_BUNDLE="$PROJECT_DIR/target/bundle/Torchsnap.app"
 SETTINGS_DIR="$HOME/Library/Application Support/app.torchsnap"
 SETTINGS_FILE="$SETTINGS_DIR/settings.json"
 SOCK="$SETTINGS_DIR/control.sock"
@@ -52,7 +52,6 @@ LOG_FILE="$PROJECT_DIR/memory-benchmark.log"
 DESCRIPTION=""
 SKIP_BUILD=false
 PROCESS_NAME="torchsnap"
-STAGE_GADGETS=false
 BUILD_COMMAND=""
 REPORT_FILE=""
 
@@ -69,8 +68,6 @@ Options:
   --app <PATH>               App to launch: a .app bundle (started with
                              `open`) or an executable (started directly)
                              [default: the release bundle of this checkout]
-  --stage-gadgets            Run `just stage-bundled-gadgets` before the
-                             default build, which skips gadget staging
   --build-command <CMD>      Build with this shell command, run in the
                              project directory, instead of the default
   --report-file <FILE>       Write the report to FILE (replacing it)
@@ -96,10 +93,6 @@ while [[ $# -gt 0 ]]; do
     --app)
         APP_BUNDLE="$2"
         shift 2
-        ;;
-    --stage-gadgets)
-        STAGE_GADGETS=true
-        shift
         ;;
     --build-command)
         BUILD_COMMAND="$2"
@@ -215,12 +208,9 @@ else
     if [[ -n "$BUILD_COMMAND" ]]; then
         (cd "$PROJECT_DIR" && bash -c "$BUILD_COMMAND")
     else
-        # The bundle ships the gadget archives staged by this recipe,
-        # so a bundle built without it can carry stale or missing gadgets.
-        if [[ "$STAGE_GADGETS" == true ]]; then
-            (cd "$PROJECT_DIR" && just stage-bundled-gadgets)
-        fi
-        (cd "$PROJECT_DIR" && bun run tauri build -b app)
+        # `just bundle` stages the bundled gadgets before it assembles
+        # the bundle, so the archives measured are the current ones.
+        (cd "$PROJECT_DIR" && just bundle)
     fi
     echo
 fi
@@ -380,18 +370,18 @@ send "dismiss"
 sleep 2
 snap "after emoji dismiss"
 
-# --- HelloWorld WASM search ---
+# --- Calculator (a bundled WASM gadget) ---
 send "show"
 sleep 1
-send "query" '{"text":"uni"}'
+send "query" '{"text":"=12*7"}'
 sleep 2
-snap "query: uni"
-send "query" '{"text":"able"}'
+snap "query: =12*7 (calculator)"
+send "query" '{"text":"=100/8+3"}'
 sleep 2
-snap "query: able"
+snap "query: =100/8+3 (calculator)"
 send "dismiss"
 sleep 2
-snap "after hello-world-wasm search dismiss"
+snap "after calculator dismiss"
 
 # --- Rapid show/dismiss cycles ---
 for _ in 1 2 3 4 5; do

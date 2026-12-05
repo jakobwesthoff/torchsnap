@@ -52,6 +52,7 @@ pub const REQUIRED_RESOURCES: &[&str] = &[
     "mascot/derived/mascots.json",
     "mascot/derived/mascot-groups.json",
     "mascot/derived/timezone-coordinates.json",
+    "licenses/Inter-OFL.txt",
 ];
 
 #[cfg(test)]
