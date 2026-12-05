@@ -1386,11 +1386,14 @@ impl GadgetHost {
                     // instance as the gadget starts, not here: provisioning
                     // runs for every installed gadget while the app starts,
                     // whether the gadget is on or off.
-                    caps.sql_storage = Some(Arc::new(SqlStorageCap::new(
-                        db_path,
-                        config.migrations.clone(),
-                        migration_time_limit(),
-                    )));
+                    caps.sql_storage = Some(Arc::new(
+                        SqlStorageCap::new(
+                            db_path,
+                            config.migrations.clone(),
+                            migration_time_limit(),
+                        )
+                        .with_database_bound(config.max_bytes),
+                    ));
                 }
                 CapRequest::Clipboard => {
                     let services = Arc::clone(&ctx.services);
@@ -6529,6 +6532,7 @@ mod host_services_tests {
             &[CapRequest::SqlStorage {
                 config: crate::caps::SqlStorageConfig {
                     migrations: vec!["CREATE TABLE notes (id INTEGER PRIMARY KEY);".to_string()],
+                    max_bytes: torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES,
                 },
             }],
             &fixture.context(),
@@ -6581,6 +6585,7 @@ mod host_services_tests {
                              (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT count(*) AS n FROM c;"
                                 .to_string(),
                         ],
+                        max_bytes: torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES,
                     },
                 }],
                 &fixture.context(),

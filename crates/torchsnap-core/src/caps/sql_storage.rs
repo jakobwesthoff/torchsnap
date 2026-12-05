@@ -36,6 +36,18 @@ use crate::storage::{GivenUpChange, GivenUpWorkers, GuestDatabase, StatementBoun
 /// by the host from the gadget ID and app data directory.
 pub struct SqlStorageConfig {
     pub migrations: Vec<String>,
+    /// The size the database may grow to (`[storage.sql] max-size`).
+    pub max_bytes: u64,
+}
+
+/// `bytes` in the largest binary unit that divides it.
+fn size_text(bytes: u64) -> String {
+    const KIB: u64 = 1024;
+    match bytes {
+        b if b.is_multiple_of(KIB * KIB * KIB) => format!("{} GiB", b / (KIB * KIB * KIB)),
+        b if b.is_multiple_of(KIB * KIB) => format!("{} MiB", b / (KIB * KIB)),
+        b => format!("{} KiB", b / KIB),
+    }
 }
 
 /// The gadget's card and console while a statement it gave up still runs.
@@ -62,6 +74,8 @@ pub struct SqlStorageCap {
     migrations: Vec<String>,
     /// How long the migrations of one `open` may run.
     migration_limit: Duration,
+    /// The size the database and its temporary tables may grow to.
+    max_bytes: u64,
     /// The workers of this gadget's database that a call gave up and that
     /// still run their statement.
     given_up: Arc<GivenUpWorkers>,
@@ -79,6 +93,7 @@ impl SqlStorageCap {
             db_path,
             migrations,
             migration_limit,
+            max_bytes: crate::storage::DatabaseLimits::GADGET.max_bytes,
             given_up: Arc::default(),
             host_notes: std::sync::OnceLock::new(),
             #[cfg(test)]
@@ -89,6 +104,12 @@ impl SqlStorageCap {
     #[cfg(test)]
     pub(crate) fn set_before_migrations(&self, hook: Box<dyn FnOnce() + Send>) {
         *self.before_migrations.lock().expect("not poisoned") = Some(hook);
+    }
+
+    /// The cap with `max_bytes` as the size its database may grow to.
+    #[must_use]
+    pub fn with_database_bound(self, max_bytes: u64) -> Self {
+        Self { max_bytes, ..self }
     }
 
     /// Hand the storage the host's notes about its gadget. The first
@@ -146,15 +167,20 @@ impl SqlStorageCap {
             max_result_bytes: crate::wasm::runtime::host::sql::MAX_RESULT_BYTES,
             abort: abort.cloned(),
         };
-        GuestDatabase::open(
+        let database = GuestDatabase::open(
             &self.db_path,
             self.migrations.clone(),
             bounds,
             Arc::clone(&self.given_up),
-            crate::storage::DatabaseLimits::GADGET,
+            crate::storage::DatabaseLimits {
+                max_bytes: self.max_bytes,
+                ..crate::storage::DatabaseLimits::GADGET
+            },
         )
         .map_err(crate::storage::GuestSqlError::into_anyhow)
-        .inspect_err(|error| self.record_refused_schema(error))
+        .inspect_err(|error| self.record_refused_schema(error))?;
+        self.warn_when_past_the_bound(&database);
+        Ok(database)
     }
 
     /// A database whose schema names one of SQLite's internal `ALTER TABLE`
@@ -169,6 +195,32 @@ impl SqlStorageCap {
         if let Some(notes) = self.host_notes.get() {
             crate::record!(notes.console(), Error, "gadget.cap.sql"; "{refused}");
         }
+    }
+
+    /// A database larger than its bound, after an update lowered it, keeps
+    /// its data and takes no new page, so a write that needs one fails as
+    /// on a full disk. The gadget's console says why.
+    fn warn_when_past_the_bound(&self, database: &GuestDatabase) {
+        const MIB: u64 = 1024 * 1024;
+        let Some(notes) = self.host_notes.get() else {
+            return;
+        };
+        let Ok(taken) = database.database_bytes() else {
+            return;
+        };
+        if taken <= self.max_bytes {
+            return;
+        }
+        crate::record!(
+            notes.console(),
+            Warn,
+            "gadget.cap.sql";
+            "The gadget's database takes {} MiB, more than the {} its manifest allows. It \
+             keeps its data, but writes that need more room fail with \"database or disk is \
+             full\" until the gadget deletes rows and runs VACUUM.",
+            taken.div_ceil(MIB),
+            size_text(self.max_bytes)
+        );
     }
 }
 
@@ -202,6 +254,7 @@ mod tests {
     fn sql_storage_config_stores_migrations() {
         let config = SqlStorageConfig {
             migrations: vec!["CREATE TABLE t (id INTEGER);".into()],
+            max_bytes: torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES,
         };
         assert_eq!(config.migrations.len(), 1);
         assert_eq!(config.migrations[0], "CREATE TABLE t (id INTEGER);");
@@ -209,7 +262,10 @@ mod tests {
 
     #[test]
     fn sql_storage_config_empty_migrations() {
-        let config = SqlStorageConfig { migrations: vec![] };
+        let config = SqlStorageConfig {
+            migrations: vec![],
+            max_bytes: torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES,
+        };
         assert!(config.migrations.is_empty());
     }
 
@@ -243,9 +299,119 @@ mod tests {
 
         let bounds = items_cap(&tmp).open().expect("open").size_bounds();
 
-        let pages = torchsnap_gadget_ui::limits::SQL_DATABASE_BYTES / 4096;
+        let pages = torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES / 4096;
         assert_eq!((bounds.main_pages, bounds.main_page_size), (pages, 4096));
         assert_eq!((bounds.temp_pages, bounds.temp_page_size), (pages, 4096));
+    }
+
+    #[test]
+    fn a_cap_with_another_bound_bounds_the_database_at_it() {
+        let tmp = TempDir::new().expect("temp dir");
+
+        let bounds = items_cap(&tmp)
+            .with_database_bound(512 * 1024 * 1024)
+            .open()
+            .expect("open")
+            .size_bounds();
+
+        let pages = 512 * 1024 * 1024 / 4096;
+        assert_eq!((bounds.main_pages, bounds.main_page_size), (pages, 4096));
+        assert_eq!((bounds.temp_pages, bounds.temp_page_size), (pages, 4096));
+    }
+
+    /// An update lowered the bound below the database's size: the gadget
+    /// starts and reads its data, a write that needs a new page fails as on
+    /// a full disk, and its console says why. After the gadget deletes rows
+    /// and runs VACUUM, the file is back under the bound, which holds.
+    #[test]
+    fn a_bound_below_the_databases_size_keeps_the_data_and_says_why_writes_fail() {
+        use crate::console::{Collector, Level};
+        use crate::gadget_status::{HostNotes, ProblemNotes};
+
+        const MIB: u64 = 1024 * 1024;
+        let fill = |rows: u32| {
+            format!(
+                "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {rows}) \
+                 INSERT INTO items (name) SELECT printf('%.*c', 1024, 'x') FROM n"
+            )
+        };
+        let tmp = TempDir::new().expect("temp dir");
+        items_cap(&tmp)
+            .open()
+            .expect("open with the default bound")
+            .execute(fill(2048), vec![], roomy())
+            .expect("2 MiB fit 256 MiB");
+        let cap = items_cap(&tmp).with_database_bound(MIB);
+        let collector = Collector::new(true);
+        cap.set_host_notes(HostNotes::new(
+            "things",
+            Arc::new(ProblemNotes::default()),
+            collector.log().for_gadget("things"),
+        ));
+
+        let database = cap.open().expect("the gadget still starts");
+
+        assert_eq!(
+            database
+                .query("SELECT count(*) FROM items".into(), vec![], roomy())
+                .expect("reads work"),
+            [[crate::storage::SqlValue::Integer(2048)]]
+        );
+        let refused = database
+            .execute(fill(1024), vec![], roomy())
+            .map_err(crate::storage::GuestSqlError::into_anyhow)
+            .expect_err("no new page past the bound");
+        assert!(
+            format!("{refused:#}").contains("database or disk is full"),
+            "{refused:#}"
+        );
+        let warnings: Vec<String> = collector
+            .records()
+            .iter()
+            .filter(|record| record.level == Level::Warn && record.target == "gadget.cap.sql")
+            .map(|record| record.message.to_string())
+            .collect();
+        let pragma = |name: &str| match database
+            .query(format!("PRAGMA {name}"), vec![], roomy())
+            .expect("read the pragma")
+            .as_slice()
+        {
+            [row] => match row.as_slice() {
+                [crate::storage::SqlValue::Integer(value)] => {
+                    u64::try_from(*value).expect("positive")
+                }
+                other => panic!("{other:?}"),
+            },
+            other => panic!("{other:?}"),
+        };
+        let taken = (pragma("page_count") * pragma("page_size")).div_ceil(MIB);
+        assert!(taken > 1, "{taken}");
+        assert_eq!(
+            warnings,
+            [format!(
+                "The gadget's database takes {taken} MiB, more than the 1 MiB its manifest \
+                 allows. It keeps its data, but writes that need more room fail with \
+                 \"database or disk is full\" until the gadget deletes rows and runs VACUUM."
+            )]
+        );
+
+        database
+            .execute("DELETE FROM items WHERE id > 10".into(), vec![], roomy())
+            .expect("delete");
+        database.vacuum(roomy()).expect("the VACUUM runs");
+        // About 1.3 MiB: past the bound, within the pages the database had.
+        let refused_again = database
+            .execute(fill(1000), vec![], roomy())
+            .map_err(crate::storage::GuestSqlError::into_anyhow)
+            .expect_err("the bound holds after the VACUUM");
+        assert!(
+            format!("{refused_again:#}").contains("database or disk is full"),
+            "{refused_again:#}"
+        );
+        assert!(
+            std::fs::metadata(cap.db_path()).expect("the file").len() <= MIB,
+            "the file is under the bound"
+        );
     }
 
     #[test]

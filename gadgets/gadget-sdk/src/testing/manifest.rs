@@ -132,7 +132,15 @@ fn apply_migrations(manifest: &Manifest, dir: &Path) -> Result<(), String> {
         .iter()
         .map(|(name, sql)| (*name, sql.as_str()))
         .collect();
+    // The manifest's bound replaces the default the connection opened with,
+    // as the host sets the bound on every open. The allowlists refuse the
+    // pragma that sets it to the gadget.
+    let connection = shared_connection();
+    torchsnap_gadget_sql::size::as_host(&connection, |connection| {
+        torchsnap_gadget_sql::size::bound(connection, sql.database_bytes())
+    })
+    .map_err(|error| format!("bound the database: {error:#}"))?;
     // The fake has no deadline, so nothing stops its migrations.
-    torchsnap_gadget_sql::migrate::run(&shared_connection(), &named, &|| false)
+    torchsnap_gadget_sql::migrate::run(&connection, &named, &|| false)
         .map_err(|error| format!("apply migrations: {error:#}"))
 }

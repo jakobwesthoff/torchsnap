@@ -62,7 +62,10 @@ pub enum Permission {
     WebsiteMetadata,
     Settings,
     Frecency,
-    SqlStorage,
+    /// Its own database, which may grow to `max_bytes`.
+    SqlStorage {
+        max_bytes: u64,
+    },
     IconCache,
     PathResolver,
     InlineView,
@@ -142,11 +145,24 @@ pub struct PermissionItem {
 /// Every grant in `manifest`, in display order: the broad ones
 /// (processes, network, opening paths) first.
 fn permissions_of(manifest: &Manifest) -> Vec<Permission> {
-    declared_permissions(manifest.permissions.as_ref())
+    declared_permissions(manifest.permissions.as_ref(), database_bytes(manifest))
 }
 
-/// Every grant in `declared`, in display order.
-fn declared_permissions(declared: Option<&PermissionsDef>) -> Vec<Permission> {
+/// The bound of the SQL database `manifest` declares, if it declares one.
+pub fn database_bytes(manifest: &Manifest) -> Option<u64> {
+    manifest
+        .storage
+        .as_ref()
+        .and_then(|storage| storage.sql.as_ref())
+        .map(|sql| sql.database_bytes())
+}
+
+/// Every grant in `declared`, in display order. `database_bytes` is the
+/// bound of the gadget's SQL database, the default when `None`.
+fn declared_permissions(
+    declared: Option<&PermissionsDef>,
+    database_bytes: Option<u64>,
+) -> Vec<Permission> {
     let Some(declared) = declared else {
         return Vec::new();
     };
@@ -205,7 +221,13 @@ fn declared_permissions(declared: Option<&PermissionsDef>) -> Vec<Permission> {
         (declared.website_metadata, Permission::WebsiteMetadata),
         (declared.settings, Permission::Settings),
         (declared.frecency, Permission::Frecency),
-        (declared.sql_storage, Permission::SqlStorage),
+        (
+            declared.sql_storage,
+            Permission::SqlStorage {
+                max_bytes: database_bytes
+                    .unwrap_or(torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES),
+            },
+        ),
         (declared.icon_cache, Permission::IconCache),
         (declared.path_resolver, Permission::PathResolver),
         (declared.inline_view, Permission::InlineView),
@@ -274,7 +296,7 @@ pub fn severity(permission: &Permission) -> Severity {
         | Permission::InlineView => Severity::Notice,
         Permission::Settings
         | Permission::Frecency
-        | Permission::SqlStorage
+        | Permission::SqlStorage { .. }
         | Permission::IconCache
         | Permission::PathResolver => Severity::Info,
     }
@@ -302,7 +324,10 @@ pub fn permission_items(
     let items = incoming_permissions
         .iter()
         .map(|permission| {
-            let change = if previous_permissions.contains(permission) {
+            let change = if previous_permissions
+                .iter()
+                .any(|previous| covers(previous, permission))
+            {
                 Change::Unchanged
             } else {
                 Change::Added
@@ -312,18 +337,50 @@ pub fn permission_items(
         .collect();
     let removed = previous_permissions
         .into_iter()
-        .filter(|permission| !incoming_permissions.contains(permission))
+        .filter(|permission| {
+            !incoming_permissions
+                .iter()
+                .any(|incoming| same_grant(permission, incoming))
+        })
         .map(|permission| item(permission, Change::Removed))
         .collect();
 
     (items, removed)
 }
 
+/// Whether the installed grant `previous` already allows `incoming`, so
+/// the update asks for nothing new: an equal grant, or a database bound at
+/// least as large.
+fn covers(previous: &Permission, incoming: &Permission) -> bool {
+    match (previous, incoming) {
+        (
+            Permission::SqlStorage {
+                max_bytes: installed,
+            },
+            Permission::SqlStorage { max_bytes: asked },
+        ) => asked <= installed,
+        _ => previous == incoming,
+    }
+}
+
+/// Whether `previous` and `incoming` are the same grant, a database of any
+/// bound being one.
+fn same_grant(previous: &Permission, incoming: &Permission) -> bool {
+    matches!(
+        (previous, incoming),
+        (Permission::SqlStorage { .. }, Permission::SqlStorage { .. })
+    ) || previous == incoming
+}
+
 /// The grants of one manifest's `[permissions]` table as items for the
-/// gadget cards, every one `Unchanged`. A gadget that declares nothing
+/// gadget cards, every one `Unchanged`, with `database_bytes` the bound of
+/// its SQL database ([`database_bytes`]). A gadget that declares nothing
 /// has no items.
-pub fn declared_permission_items(declared: Option<&PermissionsDef>) -> Vec<PermissionItem> {
-    declared_permissions(declared)
+pub fn declared_permission_items(
+    declared: Option<&PermissionsDef>,
+    database_bytes: Option<u64>,
+) -> Vec<PermissionItem> {
+    declared_permissions(declared, database_bytes)
         .into_iter()
         .map(|permission| item(permission, Change::Unchanged))
         .collect()
@@ -338,7 +395,11 @@ pub fn installed_gadget_permissions(
     sources
         .iter()
         .map(|(id, source)| {
-            let items = declared_permission_items(source.manifest().permissions.as_ref());
+            let manifest = source.manifest();
+            let items = declared_permission_items(
+                manifest.permissions.as_ref(),
+                self::database_bytes(manifest),
+            );
             (id.clone(), items)
         })
         .collect()
@@ -455,6 +516,88 @@ mod tests {
         .expect("test manifest parses")
     }
 
+    /// A manifest with SQL storage whose database may grow to `max_size`,
+    /// the default when empty.
+    fn with_database(version: &str, max_size: &str) -> Manifest {
+        let max_size = if max_size.is_empty() {
+            String::new()
+        } else {
+            format!("max-size = \"{max_size}\"")
+        };
+        manifest(
+            version,
+            &format!(
+                "[storage.sql]\nmigrations = []\n{max_size}\n[permissions]\nsql-storage = true"
+            ),
+        )
+    }
+
+    /// The change of the database grant when `incoming` replaces
+    /// `previous`, and what the review lists as removed.
+    fn database_change(previous: &Manifest, incoming: &Manifest) -> (Vec<Change>, usize) {
+        let (items, removed) = permission_items(incoming, Some(previous));
+        let changes = items
+            .iter()
+            .filter(|item| matches!(item.permission, Permission::SqlStorage { .. }))
+            .map(|item| item.change)
+            .collect();
+        (changes, removed.len())
+    }
+
+    /// A larger database is a new grant the user reviews; a smaller or an
+    /// equal one asks for nothing new.
+    #[test]
+    fn an_update_that_raises_the_database_bound_counts_as_a_changed_permission() {
+        let installed = with_database("1.0.0", "");
+
+        assert_eq!(
+            database_change(&installed, &with_database("1.1.0", "1 GiB")),
+            (vec![Change::Added], 0)
+        );
+        assert_eq!(
+            database_change(
+                &with_database("1.0.0", "1 GiB"),
+                &with_database("1.1.0", "512 MiB")
+            ),
+            (vec![Change::Unchanged], 0)
+        );
+        assert_eq!(
+            database_change(&installed, &with_database("1.1.0", "256 MiB")),
+            (vec![Change::Unchanged], 0)
+        );
+    }
+
+    #[test]
+    fn an_update_that_drops_the_database_lists_it_as_removed() {
+        let (items, removed) = permission_items(
+            &manifest("1.1.0", ""),
+            Some(&with_database("1.0.0", "1 GiB")),
+        );
+
+        assert!(items.is_empty());
+        assert_eq!(
+            kinds(&removed),
+            [&Permission::SqlStorage {
+                max_bytes: 1024 * 1024 * 1024
+            }]
+        );
+    }
+
+    #[test]
+    fn the_cards_name_the_database_bound_of_the_manifest() {
+        let manifest = with_database("1.0.0", "1 GiB");
+
+        let items =
+            declared_permission_items(manifest.permissions.as_ref(), database_bytes(&manifest));
+
+        assert_eq!(
+            kinds(&items),
+            [&Permission::SqlStorage {
+                max_bytes: 1024 * 1024 * 1024
+            }]
+        );
+    }
+
     fn kinds(items: &[PermissionItem]) -> Vec<&Permission> {
         items.iter().map(|item| &item.permission).collect()
     }
@@ -569,7 +712,9 @@ mod tests {
                 &Permission::WebsiteMetadata,
                 &Permission::Settings,
                 &Permission::Frecency,
-                &Permission::SqlStorage,
+                &Permission::SqlStorage {
+                    max_bytes: torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES
+                },
                 &Permission::IconCache,
                 &Permission::PathResolver,
                 &Permission::InlineView,
@@ -764,7 +909,12 @@ mod tests {
             (Permission::WebsiteMetadata, Severity::Notice),
             (Permission::Settings, Severity::Info),
             (Permission::Frecency, Severity::Info),
-            (Permission::SqlStorage, Severity::Info),
+            (
+                Permission::SqlStorage {
+                    max_bytes: torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES,
+                },
+                Severity::Info,
+            ),
             (Permission::IconCache, Severity::Info),
             (Permission::PathResolver, Severity::Info),
             (Permission::InlineView, Severity::Notice),
@@ -1082,11 +1232,11 @@ mod tests {
     fn a_manifests_declared_grants_list_as_unchanged_items() {
         let loaded = manifest("1.0.0", "[permissions]\nclipboard = true\n");
 
-        let items = declared_permission_items(loaded.permissions.as_ref());
+        let items = declared_permission_items(loaded.permissions.as_ref(), None);
 
         assert_eq!(kinds(&items), vec![&Permission::Clipboard]);
         assert_eq!(items[0].change, Change::Unchanged);
-        assert!(declared_permission_items(None).is_empty());
+        assert!(declared_permission_items(None, None).is_empty());
     }
 
     #[test]

@@ -84,10 +84,14 @@ pub fn start_from_with<G: Gadget + GadgetViews>(
     runtime::stop();
     let fakes = super::fakes();
     let manifest = manifest::load(manifest_dir)?;
-    // The host loads a gadget with keys it does not read and warns in the
-    // gadget's console, so the test goes on and its output carries the
-    // same warning.
-    for warning in manifest.iter().flat_map(|m| m.unknown_key_warnings()) {
+    // The host loads a gadget with keys it does not read, or with a
+    // database bound past its cap, and warns in the gadget's console, so
+    // the test goes on and its output carries the same warning.
+    for warning in manifest.iter().flat_map(|m| {
+        m.unknown_key_warnings()
+            .into_iter()
+            .chain(m.max_size_warning())
+    }) {
         eprintln!("{warning}");
     }
     check_prefixes::<G>(manifest.as_ref(), manifest_dir)?;

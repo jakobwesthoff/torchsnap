@@ -73,6 +73,8 @@ pub enum ManifestError {
          `permissions.sql-storage = true`; add the permission or remove the table"
     )]
     SqlTableWithoutPermission,
+    #[error(transparent)]
+    MaxSize(#[from] crate::storage::MaxSizeError),
     #[error("invalid settings page")]
     InvalidSettingsPage {
         #[from]

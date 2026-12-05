@@ -95,6 +95,7 @@ pub fn native(id: &str, name: &str) -> GadgetDescription {
         version: None,
         source: GadgetSourceKind::Builtin,
         permissions: None,
+        database_bytes: None,
         settings_page: None,
     }
 }

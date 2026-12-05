@@ -832,6 +832,7 @@ impl WasmGadgetBridge {
             requests.push(CapRequest::SqlStorage {
                 config: crate::caps::SqlStorageConfig {
                     migrations: migration_contents,
+                    max_bytes: sql_def.database_bytes(),
                 },
             });
         }
@@ -4808,6 +4809,66 @@ migrations = ["migrations/001_init.sql"]
         assert!(
             msg.contains("001_init.sql"),
             "error should name the missing migration (got: {msg})"
+        );
+    }
+
+    /// The SQL storage request carries the bound of `[storage.sql]
+    /// max-size`, held to the host's cap.
+    #[test]
+    fn cap_requests_carry_the_manifest_s_database_bound() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bound_of = |max_size: &str| {
+            let gadget_dir = tmp.path().join(format!("sql-gadget-{}", max_size.len()));
+            std::fs::create_dir_all(&gadget_dir).expect("mkdir");
+            std::fs::copy(
+                std::path::Path::new(FIXTURE_ROOT).join("minimal-gadget/minimal_gadget.wasm"),
+                gadget_dir.join("minimal_gadget.wasm"),
+            )
+            .expect("copy wasm");
+            std::fs::write(
+                gadget_dir.join("manifest.toml"),
+                format!(
+                    r#"
+[gadget]
+id = "sql-gadget"
+name = "SQL Gadget"
+description = "a bound"
+version = "0.0.0"
+wasm = "minimal_gadget.wasm"
+icon = "heroicons:circle-stack"
+
+[permissions]
+sql-storage = true
+
+[storage.sql]
+migrations = []
+{max_size}
+"#
+                ),
+            )
+            .expect("write manifest");
+            let source: Arc<dyn GadgetSource + Send + Sync> =
+                Arc::new(DirectorySource::open(&gadget_dir).expect("open directory"));
+            let manifest = source.manifest().clone();
+            let requests = WasmGadgetBridge::cap_requests_from_manifest(&manifest, &*source)
+                .expect("the requests build");
+            requests
+                .into_iter()
+                .find_map(|request| match request {
+                    crate::caps::CapRequest::SqlStorage { config } => Some(config.max_bytes),
+                    _ => None,
+                })
+                .expect("a SQL storage request")
+        };
+
+        assert_eq!(
+            bound_of(""),
+            torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES
+        );
+        assert_eq!(bound_of(r#"max-size = "1 GiB""#), 1024 * 1024 * 1024);
+        assert_eq!(
+            bound_of(r#"max-size = "64 GiB""#),
+            torchsnap_gadget_manifest::storage::MAX_DATABASE_BYTES
         );
     }
 

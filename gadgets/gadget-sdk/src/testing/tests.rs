@@ -411,8 +411,8 @@ fn the_database_and_its_temporary_tables_have_the_host_s_size_bound() {
         })
         .expect("reads the bound")
     };
-    let expected =
-        i64::try_from(torchsnap_gadget_ui::limits::SQL_DATABASE_BYTES / 4096).expect("fits an i64");
+    let expected = i64::try_from(torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES / 4096)
+        .expect("fits an i64");
 
     assert_eq!(pages("main"), expected);
     assert_eq!(pages("temp"), expected);
@@ -933,6 +933,26 @@ fn gadget_with_migrations(name: &str, migrations: &[&str]) -> PathBuf {
         std::fs::write(dir.join(file), sql).expect("writes the migration");
     }
     dir
+}
+
+/// A manifest's `[storage.sql] max-size` bounds the fake's database as
+/// it bounds the host's.
+#[test]
+fn a_manifests_max_size_bounds_the_database() {
+    fakes()
+        .load_manifest(&fixture("sql-small-bound"))
+        .expect("the manifest loads");
+    let db = sql_storage::connection();
+
+    let refused = db
+        .execute(
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2048) \
+             INSERT INTO notes SELECT randomblob(1024) FROM n",
+            &[],
+        )
+        .expect_err("2 MiB do not fit 1 MiB");
+
+    assert!(refused.contains("database or disk is full"), "{refused}");
 }
 
 /// Loads the manifest of a gadget with `migrations` and removes its

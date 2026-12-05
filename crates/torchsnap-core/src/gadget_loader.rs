@@ -228,8 +228,15 @@ pub fn load_wasm_gadgets(
             }
 
             // A key the host does not read is most likely a typo. The
-            // gadget loads all the same; its console names each key.
-            for warning in source.manifest().unknown_key_warnings() {
+            // gadget loads all the same; its console names each key, and
+            // a database bound past the host's cap, which the host holds
+            // to the cap.
+            let manifest = source.manifest();
+            for warning in manifest
+                .unknown_key_warnings()
+                .into_iter()
+                .chain(manifest.max_size_warning())
+            {
                 crate::record!(
                     console.for_gadget(&gadget_id),
                     Warn,

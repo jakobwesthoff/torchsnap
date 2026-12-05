@@ -75,6 +75,9 @@ fn describe(
                     version: Some(manifest.gadget.version.clone()),
                     source,
                     permissions: manifest.permissions.clone(),
+                    database_bytes: torchsnap_core::gadget_install::review::database_bytes(
+                        manifest,
+                    ),
                     settings_page,
                     id,
                 });
@@ -87,6 +90,7 @@ fn describe(
                 version: None,
                 source,
                 permissions: None,
+                database_bytes: None,
                 settings_page,
                 id,
             })

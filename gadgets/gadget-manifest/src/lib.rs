@@ -339,6 +339,23 @@ impl Manifest {
             .collect()
     }
 
+    /// The warning for a `[storage.sql] max-size` past what this host
+    /// allows, in the words the host writes to the gadget's console and the
+    /// SDK's test harness prints.
+    pub fn max_size_warning(&self) -> Option<String> {
+        let asked = self
+            .storage
+            .as_ref()?
+            .sql
+            .as_ref()?
+            .max_size_past_the_cap()?;
+        let cap = crate::storage::MAX_DATABASE_BYTES / (1024 * 1024 * 1024);
+        Some(format!(
+            "manifest.toml asks for a database of up to {asked}, which this Torchsnap holds to \
+             {cap} GiB"
+        ))
+    }
+
     /// Whether the gadget API the manifest declares is the host's.
     ///
     /// The `api` is judged first, then the `level`.
@@ -451,6 +468,14 @@ impl Manifest {
         }
         if has_storage_sql && !wants_sql_storage {
             return Err(ManifestError::SqlTableWithoutPermission);
+        }
+        if let Some(max_size) = manifest
+            .storage
+            .as_ref()
+            .and_then(|storage| storage.sql.as_ref())
+            .and_then(|sql| sql.max_size.as_ref())
+        {
+            storage::parse_max_size(max_size)?;
         }
 
         let settings_page = settings_page::parse_settings_page(

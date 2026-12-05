@@ -187,6 +187,25 @@ struct Described<'a> {
 }
 
 /// The entry of a grant with nothing but a sentence.
+/// The SQL database grant: as it reads for the default bound, with the
+/// bound when the gadget asks for another.
+fn database_text(max_bytes: u64) -> String {
+    const KIB: u64 = 1024;
+    const MIB: u64 = 1024 * KIB;
+    const GIB: u64 = 1024 * MIB;
+    if max_bytes == torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES {
+        return "its own database".to_owned();
+    }
+    let size = if max_bytes.is_multiple_of(GIB) {
+        format!("{} GiB", max_bytes / GIB)
+    } else if max_bytes.is_multiple_of(MIB) {
+        format!("{} MiB", max_bytes / MIB)
+    } else {
+        format!("{} KiB", max_bytes / KIB)
+    };
+    format!("its own database of up to {size}")
+}
+
 fn plain(item: &PermissionItem, text: impl Into<String>) -> GroupEntry {
     GroupEntry {
         text: text.into(),
@@ -290,7 +309,11 @@ fn describe(item: &PermissionItem) -> Described<'_> {
             plain(item, "which results you pick most often"),
             None,
         ),
-        Permission::SqlStorage => (GroupId::OwnData, plain(item, "its own database"), None),
+        Permission::SqlStorage { max_bytes } => (
+            GroupId::OwnData,
+            plain(item, database_text(*max_bytes)),
+            None,
+        ),
         Permission::IconCache => (GroupId::OwnData, plain(item, "the app icon cache"), None),
         Permission::PathResolver => (
             GroupId::OwnData,
@@ -466,8 +489,35 @@ mod tests {
             notice(read("C:\\ProgramData\\ZeroTier\\One\\authtoken.secret")),
             notice(Permission::Clipboard),
             info(Permission::Settings),
-            info(Permission::SqlStorage),
+            info(Permission::SqlStorage {
+                max_bytes: torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES,
+            }),
         ]
+    }
+
+    #[test]
+    fn the_database_grant_names_a_bound_other_than_the_default() {
+        for (max_bytes, text) in [
+            (
+                torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES,
+                "its own database",
+            ),
+            (512 * 1024 * 1024, "its own database of up to 512 MiB"),
+            (4 * 1024 * 1024 * 1024, "its own database of up to 4 GiB"),
+            (1536 * 1024, "its own database of up to 1536 KiB"),
+        ] {
+            let groups = group_permissions(
+                &[info(Permission::SqlStorage { max_bytes })],
+                &[],
+                Platform::MacOs,
+            );
+            let entries: Vec<&GroupEntry> = groups
+                .iter()
+                .flat_map(|group| group.entries.iter())
+                .collect();
+            assert_eq!(entries.len(), 1);
+            assert_eq!(entries[0].text, text);
+        }
     }
 
     fn texts(entries: &[GroupEntry]) -> Vec<&str> {
@@ -671,7 +721,9 @@ mod tests {
                 notice(Permission::WebsiteMetadata),
                 info(Permission::IconCache),
                 info(Permission::PathResolver),
-                info(Permission::SqlStorage),
+                info(Permission::SqlStorage {
+                    max_bytes: torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES,
+                }),
                 info(Permission::Settings),
                 notice(Permission::HttpOrigin {
                     origin: "https://api.example.com".to_string(),

@@ -2057,6 +2057,24 @@ migrations = [
 
 Each path is gadget-relative. The files are plain SQL, so a unit test
 can share them through `include_str!`.
+
+`max-size` names the size the database may grow to, a whole number with
+`KiB`, `MiB` or `GiB` (`max-size = "512 MiB"`), and so do its temporary
+tables. Without it the bound is 256 MiB. A value below 1 MiB, a TOML
+number or another form refuses the manifest; a value past 4 GiB is held
+to 4 GiB with a warning in the gadget's console (and in `testing::start`'s
+output). The install review names a bound other than 256 MiB, and an
+update that raises it asks the user again. A write past the bound fails
+with "database or disk is full". An update that lowers the bound below
+the database's size keeps the data: the gadget starts and reads, writes
+that need room fail, and the console says so until the gadget deletes
+rows and calls `db.vacuum()`.
+
+```toml
+[storage.sql]
+migrations = ["migrations/001_init.sql"]
+max-size = "1 GiB"
+```
 Migrations follow the same rules as the gadget's other SQL (see
 "What gadget SQL can reach" under `sql_storage`); a migration
 that the host refuses fails the gadget's enable.

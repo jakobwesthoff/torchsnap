@@ -1,0 +1,14 @@
+[gadget]
+id = "fixture"
+name = "Fixture"
+description = "A gadget of the SDK harness tests"
+version = "0.1.0"
+wasm = "fixture.wasm"
+icon = "heroicons:beaker"
+
+[storage.sql]
+migrations = ["migrations/001_init.sql"]
+max-size = "1 MiB"
+
+[permissions]
+sql-storage = true

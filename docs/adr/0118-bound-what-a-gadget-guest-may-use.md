@@ -283,8 +283,17 @@ database does not open. SQLite is built without
 cache of its own: with one cache for all, a connection at its limit would
 take another's page, which stays charged to the gadget that allocated it.
 
-A gadget's database file may grow to 256 MiB, and its temporary tables to
-256 MiB more in a pager of their own, each counted in pages of its own size.
+A gadget's database file may grow to the size its manifest names with
+`[storage.sql] max-size`, a whole number of KiB, MiB or GiB such as
+`"512 MiB"`, and to 256 MiB without one; its temporary tables may take as
+much again in a pager of their own, each counted in pages of its own
+size. A `max-size` below 1 MiB, or in another form, refuses the manifest.
+One past 4 GiB, the cap of this host, is held to 4 GiB, and the host
+writes a warning to the gadget's console when it loads the gadget; the
+SDK's test harness prints the same line. The install review names a bound
+other than 256 MiB ("its own database of up to 1 GiB"), and an update
+that raises the bound counts as a changed permission; a lower or an
+equal one does not.
 SQLite keeps these bounds on the connection, not in the file, so the host
 sets them on every open. A write past a bound fails with SQLite's "database
 or disk is full", the text a full disk gives as well; it is an ordinary
@@ -297,8 +306,13 @@ active". FTS5 writes its index at the commit, so its inserts succeed and
 the commit fails. Rows deleted from a plain table free pages for later
 writes. Deleting many rows of an FTS5 index at the bound fails, since FTS5
 writes each deletion as an entry of its own; `DROP TABLE` frees its pages.
-A database that grew past the bound before keeps its data and takes no new
-page. The
+A database that grew past the bound before, or whose update lowered the
+bound below its size, keeps its data and takes no new page: the gadget
+starts, reads work, and a write that needs a new page fails as on a full
+disk. The host then writes to the gadget's console how much the database
+takes against its bound, and that writes fail until the gadget deletes
+rows and runs VACUUM; once a VACUUM shrank it, the bound applies again as
+far as the file allows. The
 migrations of an open get 16 MiB of room past the bound, or past the file's
 size if it is larger, so a full or an oversized database still takes an
 update that adds a table; the bound afterwards keeps the pages they added,
@@ -312,8 +326,9 @@ The SQL fake of the gadget SDK's `testing` feature puts the same rules on
 its connection, from the crate `torchsnap-gadget-sql` that the host takes
 them from as well: the confinement, the pragma and function allowlists,
 the function replacements, the limits on values, columns, function
-arguments, SQL length, instructions and trigger depth, the 256 MiB
-bound of the database and of its temporary tables, and the loop that runs
+arguments, SQL length, instructions and trigger depth, the bound of
+the database and of its temporary tables that its manifest names, and the
+loop that runs
 the migrations in one transaction. It has no deadline and
 no memory budget, and its database
 is in memory, without the WAL limit or the migration headroom.
@@ -406,9 +421,14 @@ at 20 ms: it reads the index through statements of its own, which the
 progress handler sees. Sorter spill files and
 the tables SQLite builds for one statement stay on disk without a bound for
 as long as that statement runs. A gadget's database otherwise takes at most
-256 MiB for the gadget's own writes, 16 MiB more for each update whose
-migrations ran, 256 MiB for its temporary tables, and its WAL, which an
-FTS5 `'rebuild'` at the bound grew to 100 MB.
+its bound for the gadget's own writes, 16 MiB more for each update whose
+migrations ran, its bound again for its temporary tables, and its WAL,
+which an FTS5 `'rebuild'` at the 256 MiB bound grew to 100 MB.
+An FTS5 `'rebuild'` through a gadget's connection, in a release build on
+an Apple M4 Pro, took 4.9 seconds over a database filled to 256 MiB, 10.2
+seconds at 512 MiB and 25.5 seconds at 1 GiB, so from 512 MiB on one
+`'rebuild'` outlasts the 10 seconds of a call; extrapolated from those
+three, a database of 4 GiB takes about 100 to 160 seconds for it.
 FTS5 parses a `MATCH` query in one step whose time grows with the square of
 its `AND` and `OR` terms, and no deadline reaches into that step. The
 memory its database may use ends it at about 200 000 terms, after about 16

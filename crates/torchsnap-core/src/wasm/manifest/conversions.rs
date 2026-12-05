@@ -80,6 +80,7 @@ impl From<Vec<CommandPermissionDef>> for crate::caps::CapRequest {
 impl From<SqlStorageDef> for crate::caps::SqlStorageConfig {
     fn from(def: SqlStorageDef) -> Self {
         Self {
+            max_bytes: def.database_bytes(),
             migrations: def.migrations,
         }
     }
@@ -272,6 +273,7 @@ mod tests {
     fn into_sql_storage_config_maps_migrations() {
         let def = SqlStorageDef {
             migrations: vec!["001_init.sql".into(), "002_add_index.sql".into()],
+            max_size: None,
         };
         let config: SqlStorageConfig = def.into();
         assert_eq!(config.migrations, vec!["001_init.sql", "002_add_index.sql"]);
@@ -279,7 +281,10 @@ mod tests {
 
     #[test]
     fn into_sql_storage_config_empty_migrations() {
-        let def = SqlStorageDef { migrations: vec![] };
+        let def = SqlStorageDef {
+            migrations: vec![],
+            max_size: None,
+        };
         let config: SqlStorageConfig = def.into();
         assert!(config.migrations.is_empty());
     }
@@ -288,11 +293,13 @@ mod tests {
     fn into_cap_request_produces_sql_storage_variant() {
         let def = SqlStorageDef {
             migrations: vec!["001_init.sql".into()],
+            max_size: Some(toml::Value::String("1 GiB".into())),
         };
         let req: CapRequest = def.into();
         match req {
             CapRequest::SqlStorage { config } => {
                 assert_eq!(config.migrations, vec!["001_init.sql"]);
+                assert_eq!(config.max_bytes, 1024 * 1024 * 1024);
             }
             _ => panic!("expected SqlStorage variant"),
         }

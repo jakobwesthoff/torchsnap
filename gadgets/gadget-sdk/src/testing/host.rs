@@ -788,8 +788,9 @@ pub mod sql_storage {
     /// temporary tables, and the allowlists. Each statement of a call adds
     /// the limits on its own size (`sized`).
     pub(in crate::testing) fn shared_connection() -> Rc<rusqlite::Connection> {
+        use torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES;
         use torchsnap_gadget_sql::limits::value_limits;
-        use torchsnap_gadget_ui::limits::{SQL_DATABASE_BYTES, SQL_RESULT_BYTES};
+        use torchsnap_gadget_ui::limits::SQL_RESULT_BYTES;
         state::with(|s| {
             s.sql
                 .get_or_insert_with(|| {
@@ -805,7 +806,7 @@ pub mod sql_storage {
                             .set_limit(limit, value)
                             .expect("an open connection takes a limit");
                     }
-                    torchsnap_gadget_sql::size::bound(&connection, SQL_DATABASE_BYTES)
+                    torchsnap_gadget_sql::size::bound(&connection, DEFAULT_DATABASE_BYTES)
                         .expect("an open connection takes a page count");
                     torchsnap_gadget_sql::restrict(&connection)
                         .expect("an in-memory connection takes the gadget's rules");

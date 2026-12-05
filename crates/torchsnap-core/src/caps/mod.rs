@@ -243,6 +243,7 @@ mod tests {
         let req = CapRequest::SqlStorage {
             config: SqlStorageConfig {
                 migrations: vec!["CREATE TABLE t (id INT);".into()],
+                max_bytes: torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES,
             },
         };
         match req {

@@ -34,6 +34,8 @@ pub struct GadgetDescription {
     /// What a WASM gadget's manifest grants; `None` for native gadgets
     /// and for gadgets that ask for nothing.
     pub permissions: Option<PermissionsDef>,
+    /// The bound of a WASM gadget's SQL database; `None` without one.
+    pub database_bytes: Option<u64>,
     pub settings_page: Option<SettingsPage>,
 }
 

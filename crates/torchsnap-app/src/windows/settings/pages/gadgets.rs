@@ -98,7 +98,10 @@ fn rows(gadgets: &[GadgetDescription], pending: &HashMap<String, PendingGadget>)
             icon: gadget.icon.clone(),
             source: gadget.source,
             version: gadget.version.clone(),
-            permissions: declared_permission_items(gadget.permissions.as_ref()),
+            permissions: declared_permission_items(
+                gadget.permissions.as_ref(),
+                gadget.database_bytes,
+            ),
             loaded: true,
             change: pending.get(&gadget.id).cloned(),
         })
@@ -1063,7 +1066,10 @@ mod tests {
             "#,
         )
         .expect("the manifest parses");
-        let items = declared_permission_items(manifest.permissions.as_ref());
+        let items = declared_permission_items(
+            manifest.permissions.as_ref(),
+            torchsnap_core::gadget_install::review::database_bytes(&manifest),
+        );
         let groups = group_permissions(&items, &[], Platform::MacOs);
 
         assert_eq!(

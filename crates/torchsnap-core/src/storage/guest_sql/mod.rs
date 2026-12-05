@@ -61,7 +61,7 @@ impl DatabaseLimits {
     /// The limits of every gadget's database.
     pub const GADGET: Self = Self {
         memory_budget: GADGET_BUDGET,
-        max_bytes: torchsnap_gadget_ui::limits::SQL_DATABASE_BYTES,
+        max_bytes: torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES,
         wal_limit: 16 * 1024 * 1024,
         migration_headroom: 16 * 1024 * 1024,
     };
@@ -291,6 +291,8 @@ pub struct GuestDatabase {
     shared: Arc<Shared>,
     /// The memory the worker's connection holds of SQLite's.
     owner: Arc<alloc::Owner>,
+    /// The size the database may grow to.
+    max_bytes: u64,
     /// Disconnects when the worker has closed the connection and ended.
     exited: Mutex<mpsc::Receiver<()>>,
     /// Where the worker's connection finds the bounds of its statement.
@@ -378,6 +380,7 @@ impl GuestDatabase {
             jobs: Some(jobs),
             shared,
             owner,
+            max_bytes: limits.max_bytes,
             exited: Mutex::new(exited),
             #[cfg(test)]
             clock,
@@ -419,10 +422,33 @@ impl GuestDatabase {
     /// Runs SQLite's `VACUUM` for the gadget under `bounds`, as a statement
     /// of the gadget runs (`torchsnap_gadget_sql::vacuum`).
     pub fn vacuum(&self, bounds: StatementBounds) -> Result<(), GuestSqlError> {
+        let max_bytes = self.max_bytes;
         self.run(bounds, move |conn, bounds, guest| {
             let guard = BoundsGuard::install(conn, bounds, Some(guest))?;
-            let vacuumed = torchsnap_gadget_sql::vacuum::vacuum(conn);
-            guard.report(vacuumed)
+            let vacuumed = guard.report(torchsnap_gadget_sql::vacuum::vacuum(conn));
+            drop(guard);
+            vacuumed?;
+            // A database that was past its bound kept its pages; once the
+            // VACUUM shrank it, the bound applies as far as the file allows.
+            size::bound_as_host(conn, max_bytes).context("bound the vacuumed database")
+        })
+    }
+
+    /// The bytes the database takes: its pages times their size.
+    pub fn database_bytes(&self) -> Result<u64, GuestSqlError> {
+        let bounds = StatementBounds {
+            deadline: Instant::now() + HOST_STATEMENT,
+            max_result_bytes: 0,
+            abort: None,
+        };
+        self.run(bounds, |conn, _bounds, _guest| {
+            let pragma = |name: &str| -> anyhow::Result<u64> {
+                let value: i64 = conn
+                    .pragma_query_value(Some("main"), name, |row| row.get(0))
+                    .with_context(|| format!("read {name}"))?;
+                u64::try_from(value).context("a page count and size are positive")
+            };
+            Ok(pragma("page_count")?.saturating_mul(pragma("page_size")?))
         })
     }
 

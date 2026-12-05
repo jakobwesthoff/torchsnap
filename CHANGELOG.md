@@ -59,6 +59,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its size in pixels.
   A row shows its text on one line, and an entry of only spaces, tabs or
   line breaks is listed by what it holds, such as "2 line breaks".
+- A gadget's manifest can name the size its database may grow to,
+  `[storage.sql] max-size = "512 MiB"`, up to 4 GiB; without it the bound
+  stays 256 MiB. The install review shows a larger bound, and an update
+  that raises it asks again. A value past 4 GiB is held to 4 GiB with a
+  warning in the gadget's console. When an update lowers the bound below
+  the database's size, the gadget keeps its data and its console says why
+  writes fail.
 - A gadget's SQL statement that ran past its time limit and still runs
   shows on the gadget's card in Settings until it ends, also while the
   gadget is off. The gadget's console says when it was given up and when
@@ -226,8 +233,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   migration that begins, commits, ends or rolls back a transaction fails
   with "not authorized". A migration file or a statement that holds a NUL
   byte is refused.
-  A gadget's database may grow to 256 MiB, and its temporary tables to
-  256 MiB more. A write past that fails with "database or disk is full"
+  A gadget's database may grow to 256 MiB, or the size its manifest
+  names, and its temporary tables as much more. A write past that fails with "database or disk is full"
   and can end the gadget's open transaction; the gadget stays on. A
   database already larger keeps its data and takes no new pages; the
   gadget's VACUUM can shrink it. Migrations may grow it 16 MiB past the bound, or past its size
