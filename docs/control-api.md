@@ -20,11 +20,9 @@ clients.
 ## Connecting
 
 The socket is located in the Torchsnap application data directory:
-
-| Platform | Path |
-|----------|------|
-| macOS | `~/Library/Application Support/app.torchsnap/control.sock` |
-| Linux | `~/.local/share/app.torchsnap/control.sock` (XDG default) |
+`~/Library/Application Support/app.torchsnap/control.sock`. Torchsnap has
+platform code for macOS only. Under a test profile the socket moves to a
+short `/tmp` directory (see "Test instances").
 
 The socket file has mode `0600`, read and write for your user only, from
 the moment it appears at this path, whatever the umask. The server
@@ -35,8 +33,7 @@ response line. A tool that runs under `sudo` or as another user cannot
 drive the launcher. The server logs the refusal as a warning.
 
 Connect with any tool that speaks Unix sockets. Examples use `socat`, which
-is available via Homebrew (`brew install socat`) or most Linux package
-managers.
+is available via Homebrew (`brew install socat`).
 
 ### Interactive session
 
@@ -267,7 +264,7 @@ them apart.
 | `gitHash` | string | The short git hash the app was built from |
 | `dataDir` | string | The app data folder |
 | `socketPath` | string | The control socket's path, in the data folder. Under a test profile (see "Test instances") it is in a short `/tmp/torchsnap-<uid>-<hash>/` directory |
-| `trayId` | string | The tray icon's id, or `null` until the tray is shown |
+| `trayId` | string | The tray icon's id, `<pid>-<n>` with the process id and a per-process counter, or `null` until the tray is shown |
 | `display` | null | Always `null` in this build |
 
 **Example:**
@@ -366,6 +363,50 @@ Report the state of an open window, in the terms of that window.
 `snapshot`: the two methods read the same function, so they never
 differ. Error `-1` when the window is not open.
 
+The other windows answer these fields:
+
+`settings`:
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `section` | string | The page on show: `general`, `gadgets`, `appearance`, `frecency`, `website-metadata` or a gadget's id |
+| `sections` | array of strings | The page ids in sidebar order. Each installed gadget with a settings page adds its id after `website-metadata` |
+
+`update`:
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `state` | string | The phase, as in `update.status` |
+| `step` | string or null | The failed step while `state` is `failed`, otherwise `null` |
+| `title` | string | The window's heading |
+| `subtitle` | string or null | The line under the heading |
+| `choices` | array of strings | The button labels from left to right, for example `Skip This Version`, `Later`, `Install and Restart` |
+| `primary` | string or null | The label of the default button; `null` while checking, downloading or installing |
+| `releases` | number | How many releases the notes of the offer hold |
+| `progress` | string or null | While downloading: a percentage such as `42%`, or megabytes such as `12.3 MB` when the download length is unknown. Otherwise `null` |
+
+`console` (the developer console, label `devtools`):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `shown` | number | Records that pass the filters |
+| `total` | number | Records held |
+| `missed` | number | Records dropped before the console read them, since it was opened or cleared |
+| `open` | boolean | Whether records can still arrive |
+| `text` | string | The text filter, in lower case |
+
+`welcome`:
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `page` | number | The page on show, counted from 1 |
+| `pages` | number | The number of pages, 4 |
+| `heading` | string | The page's heading |
+| `forwardLabel` | string or null | The label of the forward button; `null` on the last page |
+| `canGoBack` | boolean | Whether a page precedes this one |
+| `automaticChecks` | boolean | The state of the automatic update checks choice |
+| `launchAtLogin` | boolean or null | The state of the launch at login choice; `null` until the login item has answered |
+
 ---
 
 ### `window.screenshot`
@@ -390,6 +431,15 @@ answers `-1` with a message that names the `window-screenshot` feature.
 Build with `cargo build --features window-screenshot` (which `just
 test-control` does) when you need the command. The documentation's
 screenshots come from such a build.
+
+`crates/torchsnap-app/tests/architecture.rs` keeps the feature out of
+shipped builds with two checks:
+
+- No crate's `default` feature and no normal dependency (not a
+  `[dev-dependencies]` entry) enables GPUI's `test-support` or
+  `window-screenshot`.
+- Of the recipes in `just/`, only `test-control` names `window-screenshot`.
+
 ---
 
 ### `update.check`, `update.install`, `update.status`
