@@ -113,6 +113,8 @@ fn key_label(name: &str) -> String {
         "Tab" => "⇥",
         "Backspace" => "⌫",
         "Delete" => "⌦",
+        "PageUp" => "PgUp",
+        "PageDown" => "PgDn",
         other if other.len() == 1 => return other.to_uppercase(),
         other => return other.to_owned(),
     }
@@ -524,6 +526,13 @@ mod tests {
         assert_eq!(combo(CMD, "ArrowUp").caps(), ["⌘", "↑"]);
         assert_eq!(combo(CMD, "Enter").caps(), ["⌘", "↵"]);
         assert_eq!(combo(CMD, "Backspace").caps(), ["⌘", "⌫"]);
+    }
+
+    #[test]
+    fn the_page_keys_read_as_pgup_and_pgdn_like_the_key_hints() {
+        assert_eq!(combo(NONE, "PageUp").caps(), ["PgUp"]);
+        assert_eq!(combo(CMD, "PageDown").caps(), ["⌘", "PgDn"]);
+        assert_eq!(caps_of_accelerator("PageDown"), ["PgDn"]);
     }
 
     #[test]
