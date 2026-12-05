@@ -174,6 +174,22 @@ pub fn estimate_valid_height<I>(node: &ValidNode<I>, metrics: &LayoutMetrics) ->
             metrics.progress_label + metrics.progress_gap + metrics.progress_bar
         }
         ValidKind::Time { .. } => metrics.text_body,
+        ValidKind::Empty {
+            icon, description, ..
+        } => {
+            let icon = if icon.is_some() {
+                metrics.icon_regular
+            } else {
+                0.0
+            };
+            let description = if description.is_some() {
+                metrics.text_body
+            } else {
+                0.0
+            };
+            icon + metrics.text_title + description
+        }
+        ValidKind::Status { .. } => metrics.text_caption,
     }
 }
 

@@ -4,6 +4,8 @@
 
 //! What the validator hands out: nodes that passed every rule.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
+
 use crate::Actions;
 use crate::node::{Align, Axis, FactValue, Gap, IconSize, TextStyle, TimeStyle, Tone};
 
@@ -89,6 +91,16 @@ pub enum ValidKind<I> {
     },
     #[non_exhaustive]
     Time { unix_seconds: i64, style: TimeStyle },
+    /// A view's empty state standing on its own, without an action.
+    #[non_exhaustive]
+    Empty {
+        title: String,
+        description: Option<String>,
+        icon: Option<I>,
+    },
+    /// A view's status line; a view has at most one.
+    #[non_exhaustive]
+    Status { text: String },
 }
 
 impl<I> ValidNode<I> {
@@ -156,6 +168,16 @@ impl<I> ValidNode<I> {
                 unix_seconds,
                 style,
             },
+            ValidKind::Empty {
+                title,
+                description,
+                icon,
+            } => ValidKind::Empty {
+                title,
+                description,
+                icon: icon.and_then(&mut *resolve),
+            },
+            ValidKind::Status { text } => ValidKind::Status { text },
         };
         ValidNode {
             key: self.key,
@@ -189,6 +211,51 @@ impl<I> ValidNode<I> {
             _ => {}
         }
     }
+
+    /// Feed what the user reads of this tree into `hasher`: every text,
+    /// label and value, without highlights or layout.
+    fn hash_text(&self, hasher: &mut DefaultHasher) {
+        match &self.kind {
+            ValidKind::Stack { children, .. } => {
+                for child in children {
+                    child.hash_text(hasher);
+                }
+            }
+            ValidKind::Text { content, .. } => content.hash(hasher),
+            ValidKind::Badge { label, .. } | ValidKind::Progress { label, .. } => {
+                label.hash(hasher);
+            }
+            ValidKind::Facts { facts } => {
+                for (label, value) in facts {
+                    label.hash(hasher);
+                    match value {
+                        FactValue::Text(text) => text.hash(hasher),
+                        FactValue::Time { unix_seconds, .. } => unix_seconds.hash(hasher),
+                    }
+                }
+            }
+            ValidKind::Time { unix_seconds, .. } => unix_seconds.hash(hasher),
+            ValidKind::Empty {
+                title, description, ..
+            } => {
+                title.hash(hasher);
+                description.hash(hasher);
+            }
+            ValidKind::Status { text } => text.hash(hasher),
+            ValidKind::Divider | ValidKind::Spacer | ValidKind::Icon { .. } => {}
+        }
+    }
+}
+
+/// Feed every filled slot's label, command and destructive flag into
+/// `hasher`, in slot order.
+fn hash_actions(actions: &Actions<String>, hasher: &mut DefaultHasher) {
+    for (slot, action) in actions.iter() {
+        slot.wire_name().hash(hasher);
+        action.label.hash(hasher);
+        action.command.hash(hasher);
+        action.destructive.hash(hasher);
+    }
 }
 
 /// An inline view that passed the validator.
@@ -211,6 +278,7 @@ impl<I> ValidNode<I> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ValidInline<I> {
     pub(crate) key: String,
+    pub(crate) path: String,
     pub(crate) title: String,
     /// 0 to 1 000.
     pub(crate) score: u32,
@@ -226,6 +294,7 @@ pub struct ValidInline<I> {
 #[non_exhaustive]
 pub struct ValidInlineParts<I> {
     pub key: String,
+    pub path: String,
     pub title: String,
     /// 0 to 1 000.
     pub score: u32,
@@ -240,9 +309,26 @@ impl<I> ValidInline<I> {
         &self.key
     }
 
+    /// Where the inline stands in its tree, built like a node's path.
+    /// The inline of a search response is the root, `/`.
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
     /// Cleaned, never blank.
     pub fn title(&self) -> &str {
         &self.title
+    }
+
+    /// A digest of what the user reads and runs here: the title, the
+    /// content's text and the actions. Two trees whose inline has the same
+    /// fingerprint show the user the same stop.
+    pub fn fingerprint(&self) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        self.title.hash(&mut hasher);
+        self.content.hash_text(&mut hasher);
+        hash_actions(&self.actions, &mut hasher);
+        hasher.finish()
     }
 
     /// 0 to 1 000.
@@ -263,6 +349,7 @@ impl<I> ValidInline<I> {
     pub fn into_parts(self) -> ValidInlineParts<I> {
         ValidInlineParts {
             key: self.key,
+            path: self.path,
             title: self.title,
             score: self.score,
             actions: self.actions,
@@ -275,10 +362,45 @@ impl<I> ValidInline<I> {
     pub fn map_icons<J>(self, resolve: &mut impl FnMut(I) -> Option<J>) -> ValidInline<J> {
         ValidInline {
             key: self.key,
+            path: self.path,
             title: self.title,
             score: self.score,
             actions: self.actions,
             content: self.content.map_icons(resolve),
+        }
+    }
+
+    /// The same inline with the highlights of its content passed through
+    /// `convert`, as [`ValidNode::map_highlights`] does.
+    pub fn map_highlights(mut self, convert: &mut impl FnMut(&str, Vec<u32>) -> Vec<u32>) -> Self {
+        self.content = self.content.map_highlights(convert);
+        self
+    }
+}
+
+/// What a row of a view's list shows at its right edge.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum ValidAccessory<I> {
+    Text(String),
+    Time {
+        unix_seconds: i64,
+    },
+    Badge {
+        label: String,
+        tone: Tone,
+    },
+    /// `None` once the icon failed the host's gate: the slot stays empty.
+    Icon(Option<I>),
+}
+
+impl<I> ValidAccessory<I> {
+    fn map_icon<J>(self, resolve: &mut impl FnMut(I) -> Option<J>) -> ValidAccessory<J> {
+        match self {
+            ValidAccessory::Text(text) => ValidAccessory::Text(text),
+            ValidAccessory::Time { unix_seconds } => ValidAccessory::Time { unix_seconds },
+            ValidAccessory::Badge { label, tone } => ValidAccessory::Badge { label, tone },
+            ValidAccessory::Icon(icon) => ValidAccessory::Icon(icon.and_then(resolve)),
         }
     }
 }
@@ -307,6 +429,7 @@ impl<I> ValidInline<I> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ValidItem<I> {
     pub(crate) key: String,
+    pub(crate) path: String,
     pub(crate) title: String,
     pub(crate) subtitle: Option<String>,
     pub(crate) score: u32,
@@ -314,6 +437,7 @@ pub struct ValidItem<I> {
     pub(crate) subtitle_highlights: Vec<u32>,
     pub(crate) keywords: Vec<String>,
     pub(crate) icon: Option<I>,
+    pub(crate) accessories: Vec<ValidAccessory<I>>,
     pub(crate) actions: Actions<String>,
 }
 
@@ -323,6 +447,7 @@ pub struct ValidItem<I> {
 #[non_exhaustive]
 pub struct ValidItemParts<I> {
     pub key: String,
+    pub path: String,
     pub title: String,
     pub subtitle: Option<String>,
     pub score: u32,
@@ -330,6 +455,7 @@ pub struct ValidItemParts<I> {
     pub subtitle_highlights: Vec<u32>,
     pub keywords: Vec<String>,
     pub icon: Option<I>,
+    pub accessories: Vec<ValidAccessory<I>>,
     pub actions: Actions<String>,
 }
 
@@ -338,6 +464,12 @@ impl<I> ValidItem<I> {
     /// one results tree share it.
     pub fn key(&self) -> &str {
         &self.key
+    }
+
+    /// Where the row stands: `/` and its key in a results tree, the
+    /// collection's path and its key in a view, escaped like a node's path.
+    pub fn path(&self) -> &str {
+        &self.path
     }
 
     /// Cleaned, never blank.
@@ -371,15 +503,73 @@ impl<I> ValidItem<I> {
         self.icon.as_ref()
     }
 
+    /// At most three, in a view's list only.
+    pub fn accessories(&self) -> &[ValidAccessory<I>] {
+        &self.accessories
+    }
+
     /// The commands are the strings the gadget encoded its messages to.
     pub fn actions(&self) -> &Actions<String> {
         &self.actions
+    }
+
+    /// A digest of what the user reads and runs on this row: the title,
+    /// the subtitle, the accessories' text and the actions. Highlights,
+    /// keywords and the icon do not count.
+    pub fn fingerprint(&self) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        self.title.hash(&mut hasher);
+        self.subtitle.hash(&mut hasher);
+        for accessory in &self.accessories {
+            match accessory {
+                ValidAccessory::Text(text) => text.hash(&mut hasher),
+                ValidAccessory::Time { unix_seconds } => unix_seconds.hash(&mut hasher),
+                ValidAccessory::Badge { label, .. } => label.hash(&mut hasher),
+                ValidAccessory::Icon(_) => {}
+            }
+        }
+        hash_actions(&self.actions, &mut hasher);
+        hasher.finish()
+    }
+
+    /// The same row with its icons passed through `resolve`. An icon
+    /// `resolve` refuses is dropped; the row stays.
+    pub fn map_icons<J>(self, resolve: &mut impl FnMut(I) -> Option<J>) -> ValidItem<J> {
+        ValidItem {
+            key: self.key,
+            path: self.path,
+            title: self.title,
+            subtitle: self.subtitle,
+            score: self.score,
+            title_highlights: self.title_highlights,
+            subtitle_highlights: self.subtitle_highlights,
+            keywords: self.keywords,
+            icon: self.icon.and_then(&mut *resolve),
+            accessories: self
+                .accessories
+                .into_iter()
+                .map(|accessory| accessory.map_icon(&mut *resolve))
+                .collect(),
+            actions: self.actions,
+        }
+    }
+
+    /// The same row with its title and subtitle highlights passed through
+    /// `convert`, as [`ValidNode::map_highlights`] does.
+    pub fn map_highlights(mut self, convert: &mut impl FnMut(&str, Vec<u32>) -> Vec<u32>) -> Self {
+        self.title_highlights = convert(&self.title, std::mem::take(&mut self.title_highlights));
+        if let Some(subtitle) = &self.subtitle {
+            self.subtitle_highlights =
+                convert(subtitle, std::mem::take(&mut self.subtitle_highlights));
+        }
+        self
     }
 
     /// The row's parts, for a host that moves them into its own types.
     pub fn into_parts(self) -> ValidItemParts<I> {
         ValidItemParts {
             key: self.key,
+            path: self.path,
             title: self.title,
             subtitle: self.subtitle,
             score: self.score,
@@ -387,6 +577,7 @@ impl<I> ValidItem<I> {
             subtitle_highlights: self.subtitle_highlights,
             keywords: self.keywords,
             icon: self.icon,
+            accessories: self.accessories,
             actions: self.actions,
         }
     }
@@ -432,17 +623,7 @@ impl<I> ValidResults<I> {
             items: self
                 .items
                 .into_iter()
-                .map(|item| ValidItem {
-                    key: item.key,
-                    title: item.title,
-                    subtitle: item.subtitle,
-                    score: item.score,
-                    title_highlights: item.title_highlights,
-                    subtitle_highlights: item.subtitle_highlights,
-                    keywords: item.keywords,
-                    icon: item.icon.and_then(&mut *resolve),
-                    actions: item.actions,
-                })
+                .map(|item| item.map_icons(resolve))
                 .collect(),
         }
     }

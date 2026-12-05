@@ -1,0 +1,298 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! A view's tree that passed the validator, laid out as the host draws
+//! it: the display nodes above, the inline, the collection, the display
+//! nodes below.
+
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::ops::Range;
+
+use crate::Action;
+use crate::filter::{Filtered, filter_items};
+use crate::valid::{ValidInline, ValidItem, ValidNode};
+
+/// A view that passed the validator. Only this crate builds one, so the
+/// inline stands before the collection, there is at most one of each and
+/// at most one status line.
+///
+/// ```compile_fail
+/// // The fields are private, so no code outside the crate can put two
+/// // valid lists into one view.
+/// use torchsnap_gadget_ui::ui;
+/// let _forged = ui::ValidView::<torchsnap_gadget_ui::Icon> {
+///     header: Vec::new(),
+///     inline: None,
+///     between: Vec::new(),
+///     collection: None,
+///     footer: Vec::new(),
+///     status: None,
+/// };
+/// ```
+#[derive(Debug, Clone, PartialEq)]
+pub struct ValidView<I> {
+    pub(crate) header: Vec<ValidNode<I>>,
+    pub(crate) inline: Option<ValidInline<I>>,
+    pub(crate) between: Vec<ValidNode<I>>,
+    pub(crate) collection: Option<ValidCollection<I>>,
+    pub(crate) footer: Vec<ValidNode<I>>,
+    pub(crate) status: Option<String>,
+}
+
+impl<I> ValidView<I> {
+    /// The display nodes before the inline and the collection, in tree
+    /// order. The vertical stacks that held the inline or the collection
+    /// are taken apart; a view with neither is all header.
+    pub fn header(&self) -> &[ValidNode<I>] {
+        &self.header
+    }
+
+    pub fn inline(&self) -> Option<&ValidInline<I>> {
+        self.inline.as_ref()
+    }
+
+    /// The display nodes between the inline and the collection; empty
+    /// unless the view has both.
+    pub fn between(&self) -> &[ValidNode<I>] {
+        &self.between
+    }
+
+    pub fn collection(&self) -> Option<&ValidCollection<I>> {
+        self.collection.as_ref()
+    }
+
+    /// The display nodes after the collection, or after the inline when
+    /// the view has no collection.
+    pub fn footer(&self) -> &[ValidNode<I>] {
+        &self.footer
+    }
+
+    /// The text of the view's status line, which stands as a node in the
+    /// header or the footer.
+    pub fn status(&self) -> Option<&str> {
+        self.status.as_deref()
+    }
+
+    /// The same view with every icon passed through `resolve`.
+    pub fn map_icons<J>(self, resolve: &mut impl FnMut(I) -> Option<J>) -> ValidView<J> {
+        let nodes = |nodes: Vec<ValidNode<I>>, resolve: &mut _| {
+            nodes
+                .into_iter()
+                .map(|node| node.map_icons(&mut *resolve))
+                .collect()
+        };
+        ValidView {
+            header: nodes(self.header, &mut *resolve),
+            inline: self.inline.map(|inline| inline.map_icons(&mut *resolve)),
+            between: nodes(self.between, &mut *resolve),
+            collection: self
+                .collection
+                .map(|collection| collection.map_icons(&mut *resolve)),
+            footer: nodes(self.footer, &mut *resolve),
+            status: self.status,
+        }
+    }
+
+    /// The same view with every highlight passed through `convert`, as
+    /// [`ValidNode::map_highlights`] does.
+    pub fn map_highlights(self, convert: &mut impl FnMut(&str, Vec<u32>) -> Vec<u32>) -> Self {
+        let nodes = |nodes: Vec<ValidNode<I>>, convert: &mut _| {
+            nodes
+                .into_iter()
+                .map(|node| node.map_highlights(&mut *convert))
+                .collect()
+        };
+        ValidView {
+            header: nodes(self.header, &mut *convert),
+            inline: self
+                .inline
+                .map(|inline| inline.map_highlights(&mut *convert)),
+            between: nodes(self.between, &mut *convert),
+            collection: self.collection.map(|mut collection| {
+                collection.items = collection
+                    .items
+                    .into_iter()
+                    .map(|item| item.map_highlights(&mut *convert))
+                    .collect();
+                collection
+            }),
+            footer: nodes(self.footer, &mut *convert),
+            status: self.status,
+        }
+    }
+}
+
+/// Who filters a collection by the query.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Filter {
+    /// The gadget reads the query and sends the items that match.
+    Gadget,
+    /// The gadget sends every item and the host filters with the model
+    /// crate's matcher.
+    Matcher,
+}
+
+/// The one list of a view, as the validator passed it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ValidCollection<I> {
+    pub(crate) path: String,
+    pub(crate) label: String,
+    pub(crate) items: Vec<ValidItem<I>>,
+    pub(crate) sections: Vec<SectionRun>,
+    pub(crate) empty: Option<ValidEmpty<I>>,
+    pub(crate) initial: Option<String>,
+    pub(crate) filter: Filter,
+    pub(crate) loading: bool,
+}
+
+impl<I> ValidCollection<I> {
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
+    /// What a screen reader names the list by. Never blank.
+    pub fn label(&self) -> &str {
+        &self.label
+    }
+
+    /// At most 512, no key twice and none equal to the inline's key.
+    pub fn items(&self) -> &[ValidItem<I>] {
+        &self.items
+    }
+
+    /// The items as runs, in order, covering every item once. Items before
+    /// the first titled section form an untitled run; a list without
+    /// sections is one untitled run. No run is empty.
+    pub fn sections(&self) -> &[SectionRun] {
+        &self.sections
+    }
+
+    pub fn empty(&self) -> Option<&ValidEmpty<I>> {
+        self.empty.as_ref()
+    }
+
+    /// The path the empty state's action is addressed by. It ends in
+    /// `#empty`, which no item's path can, since a key's `#` is escaped.
+    pub fn empty_path(&self) -> String {
+        if self.path == "/" {
+            "/#empty".to_owned()
+        } else {
+            format!("{}/#empty", self.path)
+        }
+    }
+
+    /// The key of an item of the list, when the gadget named one.
+    pub fn initial(&self) -> Option<&str> {
+        self.initial.as_deref()
+    }
+
+    pub fn filter(&self) -> Filter {
+        self.filter
+    }
+
+    pub fn loading(&self) -> bool {
+        self.loading
+    }
+
+    fn map_icons<J>(self, resolve: &mut impl FnMut(I) -> Option<J>) -> ValidCollection<J> {
+        ValidCollection {
+            path: self.path,
+            label: self.label,
+            items: self
+                .items
+                .into_iter()
+                .map(|item| item.map_icons(&mut *resolve))
+                .collect(),
+            sections: self.sections,
+            empty: self.empty.map(|empty| ValidEmpty {
+                title: empty.title,
+                description: empty.description,
+                icon: empty.icon.and_then(&mut *resolve),
+                action: empty.action,
+            }),
+            initial: self.initial,
+            filter: self.filter,
+            loading: self.loading,
+        }
+    }
+}
+
+impl<I> ValidCollection<I> {
+    /// The ranges of item indices the sections hold, in order.
+    pub fn section_ranges(&self) -> Vec<Range<usize>> {
+        self.sections.iter().map(SectionRun::items).collect()
+    }
+}
+
+impl ValidCollection<crate::Icon> {
+    /// What the host shows of a matcher list for `query`; `None` for a
+    /// list the gadget filters itself.
+    pub fn filter_by(&self, query: &str) -> Option<Filtered> {
+        (self.filter == Filter::Matcher)
+            .then(|| filter_items(&self.section_ranges(), &self.items, query))
+    }
+}
+
+/// One run of a collection's items, under a section title or none.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SectionRun {
+    pub(crate) title: Option<String>,
+    pub(crate) items: Range<usize>,
+}
+
+impl SectionRun {
+    /// `None` for the untitled run before the first section.
+    pub fn title(&self) -> Option<&str> {
+        self.title.as_deref()
+    }
+
+    /// The indices into [`ValidCollection::items`].
+    pub fn items(&self) -> Range<usize> {
+        self.items.clone()
+    }
+}
+
+/// What a collection shows while it has no item. It is a stop of the
+/// selection with or without an action.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ValidEmpty<I> {
+    pub(crate) title: String,
+    pub(crate) description: Option<String>,
+    pub(crate) icon: Option<I>,
+    pub(crate) action: Option<Action<String>>,
+}
+
+impl<I> ValidEmpty<I> {
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    pub fn description(&self) -> Option<&str> {
+        self.description.as_deref()
+    }
+
+    pub fn icon(&self) -> Option<&I> {
+        self.icon.as_ref()
+    }
+
+    /// The Enter action, with a label that is never blank.
+    pub fn action(&self) -> Option<&Action<String>> {
+        self.action.as_ref()
+    }
+
+    /// A digest of what the user reads and runs on the empty state, as
+    /// [`ValidItem::fingerprint`] is for a row.
+    pub fn fingerprint(&self) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        self.title.hash(&mut hasher);
+        self.description.hash(&mut hasher);
+        if let Some(action) = &self.action {
+            action.label.hash(&mut hasher);
+            action.command.hash(&mut hasher);
+            action.destructive.hash(&mut hasher);
+        }
+        hasher.finish()
+    }
+}

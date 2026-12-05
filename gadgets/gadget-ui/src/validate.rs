@@ -17,7 +17,8 @@ use unicode_segmentation::UnicodeSegmentation;
 use crate::node::{Align, Axis, FactValue, Gap, IconSize, TextStyle, TimeStyle, Tone};
 use crate::report::{Caps, Checked, DiagnosticKind, Diagnostics, Refusal, RefusalKind};
 use crate::text::{clean_block_text, clean_text, is_blank};
-use crate::valid::{ValidInline, ValidItem, ValidKind, ValidNode, ValidResults};
+use crate::valid::{ValidAccessory, ValidInline, ValidItem, ValidKind, ValidNode, ValidResults};
+use crate::valid_view::{Filter, SectionRun, ValidCollection, ValidEmpty, ValidView};
 use crate::vocabulary::{self, HOST_LEVEL, KindDef, PropType};
 use crate::wire::{WireNode, WireTree};
 use crate::{Action, Actions, Icon, Prop, Slot, Value, layout};
@@ -318,12 +319,30 @@ enum Unusable {
 }
 
 /// What the tree under the walk is for. An inline's content may hold
-/// display nodes only, and no actions.
+/// display nodes only, and no actions. A view's display nodes may also be
+/// an empty state or the status line; the inline and the collection are
+/// placed by the view's own pass, so the walk meets them only where they
+/// are misplaced.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
     Content,
     InlineContent,
+    ViewContent,
 }
+
+/// Kinds a later step adds to views, refused with a reason that names the
+/// step.
+const VIEW_LATER_KINDS: &[&str] = &["ts.split", "ts.detail"];
+
+/// Kinds that only a view's placement pass decodes. Anywhere the walk
+/// meets one, it stands where the placement rules do not allow it.
+const VIEW_PLACED_KINDS: &[&str] = &[
+    "ts.inline",
+    "ts.collection",
+    "ts.item",
+    "ts.section",
+    "ts.results",
+];
 
 struct Walker<'a> {
     wire: &'a WireTree,
@@ -332,6 +351,8 @@ struct Walker<'a> {
     diagnostics: Diagnostics,
     /// A refusal found below a container: `children` cannot return it, so the walk parks it here and `validate_content` reports it.
     refused: Option<Refusal>,
+    /// The text of the view's status line, once the walk met it.
+    status: Option<String>,
 }
 
 fn cut_graphemes(text: &str, limit: usize) -> Option<String> {
@@ -465,6 +486,24 @@ impl<'a> Walker<'a> {
             return Err(too_deep(index, depth, self.caps));
         }
         let wire_node = &self.wire.nodes[index as usize];
+        if self.mode == Mode::ViewContent {
+            let kind = wire_node.kind.as_str();
+            if vocabulary::LATER_KINDS.contains(&kind) || VIEW_LATER_KINDS.contains(&kind) {
+                return Err(refuse(
+                    RefusalKind::LaterStep,
+                    format!("{kind} arrives with a later step and cannot be used in a view yet"),
+                ));
+            }
+            if VIEW_PLACED_KINDS.contains(&kind) {
+                return Err(refuse(
+                    RefusalKind::MisplacedKind,
+                    format!(
+                        "{kind} cannot stand here: a view's inline and collection stand in \
+                         vertical stacks only, items and sections inside the collection"
+                    ),
+                ));
+            }
+        }
         if self.mode == Mode::InlineContent {
             let kind = wire_node.kind.as_str();
             if vocabulary::LATER_KINDS.contains(&kind) {
@@ -483,45 +522,8 @@ impl<'a> Walker<'a> {
             }
         }
 
-        // A diagnostic needs the path before the key is known to be
-        // good, so the path uses the cleaned key when it has one.
-        let cleaned_key = wire_node.key.as_deref().map(clean_text);
-        let segment = match &cleaned_key {
-            Some(key) if !key.is_empty() => path_segment(key),
-            _ => format!("#{position}"),
-        };
-        let path = match parent {
-            None if cleaned_key.as_deref().is_some_and(|key| !key.is_empty()) => {
-                format!("/{segment}")
-            }
-            None => "/".to_owned(),
-            Some("/") => format!("/{segment}"),
-            Some(parent) => format!("{parent}/{segment}"),
-        };
-
-        let key = match cleaned_key {
-            None => None,
-            Some(key) => {
-                if key.is_empty() || is_blank(&key) || key.len() > self.caps.key_bytes {
-                    self.diagnostics.push(
-                        DiagnosticKind::KeyRejected,
-                        &path,
-                        "a key must be 1 to 128 bytes after cleaning, the node is dropped",
-                    );
-                    return Ok(None);
-                }
-                if !siblings.insert(key.clone()) {
-                    self.diagnostics.push(
-                        DiagnosticKind::DuplicateKey,
-                        &path,
-                        format!(
-                            "the key {key:?} is used by an earlier sibling, the node is dropped"
-                        ),
-                    );
-                    return Ok(None);
-                }
-                Some(key)
-            }
+        let Some((key, path)) = self.key_and_path(wire_node, parent, position, siblings) else {
+            return Ok(None);
         };
 
         let why = match self.decode(wire_node, &path, depth) {
@@ -563,6 +565,59 @@ impl<'a> Walker<'a> {
         Ok(None)
     }
 
+    /// The cleaned key of a node and its path. `None` when the key is
+    /// unusable or taken by an earlier sibling: the node is dropped, and
+    /// the diagnostic is reported.
+    fn key_and_path(
+        &mut self,
+        wire_node: &WireNode,
+        parent: Option<&str>,
+        position: usize,
+        siblings: &mut HashSet<String>,
+    ) -> Option<(Option<String>, String)> {
+        // A diagnostic needs the path before the key is known to be
+        // good, so the path uses the cleaned key when it has one.
+        let cleaned_key = wire_node.key.as_deref().map(clean_text);
+        let segment = match &cleaned_key {
+            Some(key) if !key.is_empty() => path_segment(key),
+            _ => format!("#{position}"),
+        };
+        let path = match parent {
+            None if cleaned_key.as_deref().is_some_and(|key| !key.is_empty()) => {
+                format!("/{segment}")
+            }
+            None => "/".to_owned(),
+            Some("/") => format!("/{segment}"),
+            Some(parent) => format!("{parent}/{segment}"),
+        };
+
+        let key = match cleaned_key {
+            None => None,
+            Some(key) => {
+                if key.is_empty() || is_blank(&key) || key.len() > self.caps.key_bytes {
+                    self.diagnostics.push(
+                        DiagnosticKind::KeyRejected,
+                        &path,
+                        "a key must be 1 to 128 bytes after cleaning, the node is dropped",
+                    );
+                    return None;
+                }
+                if !siblings.insert(key.clone()) {
+                    self.diagnostics.push(
+                        DiagnosticKind::DuplicateKey,
+                        &path,
+                        format!(
+                            "the key {key:?} is used by an earlier sibling, the node is dropped"
+                        ),
+                    );
+                    return None;
+                }
+                Some(key)
+            }
+        };
+        Some((key, path))
+    }
+
     /// The content of a node. `Err` says why it cannot be used;
     /// `Ok(None)` means a repair dropped it and has been reported.
     fn decode(
@@ -574,7 +629,9 @@ impl<'a> Walker<'a> {
         let Some(def) = vocabulary::find(&node.kind) else {
             return Err(Unusable::Unknown);
         };
-        if vocabulary::PLACEMENT_KINDS.contains(&def.kind) {
+        let view_display =
+            self.mode == Mode::ViewContent && matches!(def.kind, "ts.empty" | "ts.status");
+        if vocabulary::PLACEMENT_KINDS.contains(&def.kind) && !view_display {
             return Err(Unusable::Unknown);
         }
         let props = self.collect(def, node, path);
@@ -651,6 +708,32 @@ impl<'a> Walker<'a> {
                     unix_seconds,
                     style: props.named("style", TimeStyle::from_wire_name, TimeStyle::Relative),
                 }
+            }
+            "ts.empty" => {
+                if props.text("action.primary.command").is_some() {
+                    self.diagnostics.push(
+                        DiagnosticKind::MisplacedKind,
+                        path,
+                        "an empty state outside a list has no action, the action is ignored",
+                    );
+                }
+                ValidKind::Empty {
+                    title: self.line(props.text("title").expect("a required property"), path),
+                    description: props.text("description").map(|text| self.line(text, path)),
+                    icon: self.icon(props, path),
+                }
+            }
+            "ts.status" => {
+                if self.status.is_some() {
+                    self.park(refuse(
+                        RefusalKind::MisplacedKind,
+                        format!("{path}: a view has at most one status line"),
+                    ));
+                    return None;
+                }
+                let text = self.line(props.text("text").expect("a required property"), path);
+                self.status = Some(text.clone());
+                ValidKind::Status { text }
             }
             other => unreachable!("the vocabulary lists {other:?} without a decoder"),
         })
@@ -862,6 +945,7 @@ fn walker<'a>(wire: &'a WireTree, caps: &'a Caps, mode: Mode) -> Walker<'a> {
         mode,
         diagnostics: Diagnostics::default(),
         refused: None,
+        status: None,
     }
 }
 
@@ -889,7 +973,16 @@ impl<'a> Walker<'a> {
     /// The actions a `ts.inline` or `ts.item` node carries. `None` when
     /// a command is over the payload cap: the caller decides whether
     /// that refuses the tree or drops the row.
-    fn actions(&mut self, props: &Props<'a>, path: &str) -> Option<Actions<String>> {
+    ///
+    /// `destructive` reads each slot's destructive flag, which only a view
+    /// honours; a search response's flags are reported by
+    /// `ignore_view_only` and left out.
+    fn actions(
+        &mut self,
+        props: &Props<'a>,
+        path: &str,
+        destructive: bool,
+    ) -> Option<Actions<String>> {
         let mut actions = Actions::new();
         for slot in [
             Slot::Primary,
@@ -917,10 +1010,15 @@ impl<'a> Walker<'a> {
             let label = label
                 .map(|label| self.line(&label, path))
                 .filter(|label| !is_blank(label));
-            let action = match label {
+            let mut action = match label {
                 Some(label) => Action::labeled(label, command),
                 None => Action::new(command),
             };
+            action.destructive = destructive
+                && props
+                    .values
+                    .get(format!("action.{name}.destructive").as_str())
+                    == Some(&&Value::Flag(true));
             match slot {
                 Slot::Primary => actions.primary = Some(action),
                 Slot::Secondary => actions.secondary = Some(action),
@@ -1068,7 +1166,7 @@ pub fn validate_inline(
     let score = props
         .int("score")
         .map_or(0, |score| score.clamp(0, MAX_INLINE_SCORE));
-    let Some(actions) = walker.actions(&props, path) else {
+    let Some(actions) = walker.actions(&props, path, false) else {
         return Err(refuse(
             RefusalKind::ActionTooLarge,
             format!("an action command is over {} bytes", caps.action_payload),
@@ -1111,6 +1209,7 @@ pub fn validate_inline(
 
     let value = ValidInline {
         key,
+        path: "/".to_owned(),
         title,
         score: u32::try_from(score).expect("clamped to 0..=1000"),
         actions,
@@ -1149,7 +1248,7 @@ pub fn validate_results(
     for (position, &index) in root.children.iter().enumerate().take(caps.items) {
         let path = format!("/{position}");
         // The results root stands above its rows at depth 0.
-        if let Some(item) = walker.item(def, index, &path, 1, &mut keys)? {
+        if let Some(item) = walker.item(def, index, &path, 1, &mut keys, None)? {
             items.push(item);
         }
     }
@@ -1167,12 +1266,25 @@ pub fn validate_results(
     Ok(walker.diagnostics.finish(ValidResults { items }))
 }
 
+/// Where a row stands: in a search response, or in a view's collection,
+/// whose path its own path starts with.
+#[derive(Clone, Copy)]
+struct InList<'p> {
+    path: &'p str,
+    /// The host filters the list with the matcher, so the gadget's
+    /// highlights are dropped.
+    matcher: bool,
+}
+
+/// The most accessories a row shows.
+const MAX_ACCESSORIES: usize = 3;
+
 impl<'a> Walker<'a> {
     /// One row. A row that cannot be used is dropped with a diagnostic,
     /// as user data can be bad in ways code cannot prevent. A row of a
     /// newer vocabulary level follows the rule of a node in the walk: its
     /// fallback stands in, else a `required` row refuses the tree, else
-    /// it is dropped.
+    /// it is dropped. `list` is `None` for a search response's row.
     fn item(
         &mut self,
         def: &'static KindDef,
@@ -1180,6 +1292,7 @@ impl<'a> Walker<'a> {
         position_path: &str,
         depth: usize,
         keys: &mut HashSet<String>,
+        list: Option<InList<'_>>,
     ) -> Result<Option<ValidItem<Icon>>, Refusal> {
         if depth > self.caps.depth {
             return Err(too_deep(index, depth, self.caps));
@@ -1189,10 +1302,7 @@ impl<'a> Walker<'a> {
             self.diagnostics.push(
                 DiagnosticKind::MisplacedKind,
                 position_path,
-                format!(
-                    "a results tree holds ts.item nodes, {:?} is dropped",
-                    node.kind
-                ),
+                format!("a list holds ts.item nodes, {:?} is dropped", node.kind),
             );
             return Ok(None);
         }
@@ -1208,12 +1318,18 @@ impl<'a> Walker<'a> {
             );
             return Ok(None);
         };
-        let path = format!("/{key}");
+        let path = match list {
+            None => format!("/{key}"),
+            Some(InList { path: "/", .. }) => format!("/{}", path_segment(&key)),
+            Some(InList { path: parent, .. }) => format!("{parent}/{}", path_segment(&key)),
+        };
         if !keys.insert(key.clone()) {
             self.diagnostics.push(
                 DiagnosticKind::DuplicateKey,
                 &path,
-                format!("the key {key:?} is used by an earlier row, the row is dropped"),
+                format!(
+                    "the key {key:?} is used by an earlier row or the inline, the row is dropped"
+                ),
             );
             return Ok(None);
         }
@@ -1229,7 +1345,7 @@ impl<'a> Walker<'a> {
                 // The fallback stands where the row stood, so the unusable
                 // row's key is free again for it.
                 keys.remove(&key);
-                return self.item(def, fallback, position_path, depth + 1, keys);
+                return self.item(def, fallback, position_path, depth + 1, keys, list);
             }
             if flag_of(node, "required") {
                 return Err(refuse(
@@ -1248,8 +1364,10 @@ impl<'a> Walker<'a> {
             );
             return Ok(None);
         }
-        self.ignore_view_only(&props, &path);
-        let Some(actions) = self.actions(&props, &path) else {
+        if list.is_none() {
+            self.ignore_view_only(&props, &path);
+        }
+        let Some(actions) = self.actions(&props, &path, list.is_some()) else {
             self.diagnostics.push(
                 DiagnosticKind::ActionTooLarge,
                 &path,
@@ -1262,34 +1380,39 @@ impl<'a> Walker<'a> {
         };
 
         let subtitle = props.text("subtitle").map(|text| self.line(text, &path));
-        let title_highlights = self.offsets(&props, "title-highlights", &title, &path);
-        let subtitle_highlights = self.offsets(
+        let mut title_highlights = self.offsets(&props, "title-highlights", &title, &path);
+        let mut subtitle_highlights = self.offsets(
             &props,
             "subtitle-highlights",
             subtitle.as_deref().unwrap_or_default(),
             &path,
         );
+        if list.is_some_and(|list| list.matcher)
+            && !(title_highlights.is_empty() && subtitle_highlights.is_empty())
+        {
+            self.diagnostics.push(
+                DiagnosticKind::HighlightsDropped,
+                &path,
+                "the host's matcher highlights this list, the gadget's highlights are dropped",
+            );
+            title_highlights.clear();
+            subtitle_highlights.clear();
+        }
         let keywords = props
             .texts("keywords")
             .unwrap_or_default()
             .iter()
             .map(|keyword| self.line(keyword, &path))
             .collect();
-        let icon = match (props.text("icon-kind"), props.text("icon")) {
-            (Some(kind), Some(value)) => Icon::from_wire(kind, value),
-            (None, None) => None,
-            _ => {
-                self.diagnostics.push(
-                    DiagnosticKind::MissingProperty,
-                    &path,
-                    "icon-kind and icon belong together, the icon is dropped",
-                );
-                None
-            }
+        let icon = self.icon(&props, &path);
+        let accessories = match list {
+            Some(_) => self.accessories(&props, &path),
+            None => Vec::new(),
         };
 
         Ok(Some(ValidItem {
             key,
+            path,
             title,
             subtitle,
             score: u32::try_from(props.int("score").unwrap_or(0).max(0)).unwrap_or(u32::MAX),
@@ -1297,7 +1420,668 @@ impl<'a> Walker<'a> {
             subtitle_highlights,
             keywords,
             icon,
+            accessories,
             actions,
         }))
     }
+
+    /// The icon a node names through `icon-kind` and `icon`.
+    fn icon(&mut self, props: &Props<'a>, path: &str) -> Option<Icon> {
+        match (props.text("icon-kind"), props.text("icon")) {
+            (Some(kind), Some(value)) => Icon::from_wire(kind, value),
+            (None, None) => None,
+            _ => {
+                self.diagnostics.push(
+                    DiagnosticKind::MissingProperty,
+                    path,
+                    "icon-kind and icon belong together, the icon is dropped",
+                );
+                None
+            }
+        }
+    }
+
+    /// The accessories a view's row names: leaf nodes of four kinds, at
+    /// most three. A leaf of another kind or an unusable one is dropped.
+    fn accessories(&mut self, props: &Props<'a>, path: &str) -> Vec<ValidAccessory<Icon>> {
+        let Some(Value::Nodes(indices)) = props.values.get("accessories") else {
+            return Vec::new();
+        };
+        let mut accessories = Vec::new();
+        let mut over = 0;
+        for &index in indices.iter() {
+            let node = &self.wire.nodes[index as usize];
+            let Some(def) = vocabulary::find(&node.kind)
+                .filter(|def| matches!(def.kind, "ts.text" | "ts.time" | "ts.badge" | "ts.icon"))
+            else {
+                self.diagnostics.push(
+                    DiagnosticKind::MisplacedKind,
+                    path,
+                    format!(
+                        "an accessory is text, a time, a badge or an icon, {:?} is dropped",
+                        node.kind
+                    ),
+                );
+                continue;
+            };
+            let leaf = self.collect(def, node, path);
+            if leaf.needs_newer_level() {
+                self.diagnostics.push(
+                    DiagnosticKind::UnusableKind,
+                    path,
+                    newer_level_detail(&node.kind),
+                );
+                continue;
+            }
+            let accessory = match def.kind {
+                "ts.text" => leaf
+                    .text("text")
+                    .map(|text| ValidAccessory::Text(self.line(text, path))),
+                "ts.time" => leaf
+                    .int("unix-seconds")
+                    .filter(|seconds| (0..=MAX_UNIX_SECONDS).contains(seconds))
+                    .map(|unix_seconds| ValidAccessory::Time { unix_seconds }),
+                "ts.badge" => leaf.text("label").map(|label| ValidAccessory::Badge {
+                    label: self.line(label, path),
+                    tone: leaf.named("tone", Tone::from_wire_name, Tone::Normal),
+                }),
+                _ => Some(ValidAccessory::Icon(self.icon(&leaf, path))),
+            };
+            let Some(accessory) = accessory else {
+                self.diagnostics.push(
+                    DiagnosticKind::MissingProperty,
+                    path,
+                    format!("an accessory {} lacks its value, it is dropped", def.kind),
+                );
+                continue;
+            };
+            if accessories.len() == MAX_ACCESSORIES {
+                over += 1;
+                continue;
+            }
+            accessories.push(accessory);
+        }
+        if over > 0 {
+            self.diagnostics.push(
+                DiagnosticKind::ChildrenCut,
+                path,
+                format!("a row shows {MAX_ACCESSORIES} accessories, {over} more are dropped"),
+            );
+        }
+        accessories
+    }
+}
+
+// =========================================================
+// Views: the placement pass
+// =========================================================
+
+/// What the placement pass has found so far, in tree order.
+#[derive(Default)]
+struct ViewParts {
+    header: Vec<ValidNode<Icon>>,
+    inline: Option<ValidInline<Icon>>,
+    between: Vec<ValidNode<Icon>>,
+    collection: Option<ValidCollection<Icon>>,
+    footer: Vec<ValidNode<Icon>>,
+}
+
+impl ViewParts {
+    /// Where a display node goes: before the inline and the collection,
+    /// between the two, or after both.
+    fn display(&mut self, node: ValidNode<Icon>) {
+        match (&self.inline, &self.collection) {
+            (None, None) => self.header.push(node),
+            (Some(_), None) => self.between.push(node),
+            (_, Some(_)) => self.footer.push(node),
+        }
+    }
+}
+
+/// Whether a stack lays its children out one below the other, by its raw
+/// `axis` property, whose default is vertical.
+fn is_vertical_stack(node: &WireNode) -> bool {
+    node.kind == "ts.stack"
+        && node
+            .props
+            .iter()
+            .find(|prop| prop.name == "axis")
+            .is_none_or(|prop| prop.value == Value::Text("vertical".into()))
+}
+
+/// Whether a node asks for a newer vocabulary level, read from the raw
+/// properties without reporting anything about them.
+fn asks_newer_level(node: &WireNode) -> bool {
+    node.props.iter().any(|prop| {
+        prop.name == "requires-ui"
+            && matches!(prop.value, Value::Int(level) if level > i64::from(HOST_LEVEL))
+    })
+}
+
+/// Whether the inline or the collection stands anywhere below `index`.
+fn holds_placement(wire: &WireTree, index: u32) -> bool {
+    let node = &wire.nodes[index as usize];
+    matches!(node.kind.as_str(), "ts.inline" | "ts.collection")
+        || node
+            .children
+            .iter()
+            .any(|&child| holds_placement(wire, child))
+}
+
+/// A placement node of a newer vocabulary level: its fallback stands in,
+/// else a `required` node refuses the tree, else it is dropped (and a
+/// dropped root refuses the tree, as nothing is left to show).
+enum Unplaced {
+    Fallback(u32),
+    Dropped,
+}
+
+impl<'a> Walker<'a> {
+    /// Place node `index` of a view. Vertical stacks that hold the inline
+    /// or the collection are taken apart, so their children are placed in
+    /// order; every other node is a display node and goes through the walk.
+    fn place(
+        &mut self,
+        index: u32,
+        parent: Option<&str>,
+        position: usize,
+        depth: usize,
+        siblings: &mut HashSet<String>,
+        view: &mut ViewParts,
+    ) -> Result<(), Refusal> {
+        if depth > self.caps.depth {
+            return Err(too_deep(index, depth, self.caps));
+        }
+        let wire_node = &self.wire.nodes[index as usize];
+        // A stack of a newer level is not taken apart: the walk below
+        // gives it its fallback, as for any display node.
+        let usable_stack = is_vertical_stack(wire_node) && !asks_newer_level(wire_node);
+        let placed = match wire_node.kind.as_str() {
+            "ts.inline" => self.place_inline(index, parent, position, depth, siblings, view)?,
+            "ts.collection" => {
+                self.place_collection(index, parent, position, depth, siblings, view)?
+            }
+            _ if usable_stack && holds_placement(self.wire, index) => {
+                let Some((_, path)) = self.key_and_path(wire_node, parent, position, siblings)
+                else {
+                    return self.dropped_root(parent);
+                };
+                let limit = self.caps.container_children;
+                let mut inner = HashSet::new();
+                for (position, &child) in wire_node.children.iter().enumerate().take(limit) {
+                    self.place(child, Some(&path), position, depth + 1, &mut inner, view)?;
+                }
+                if wire_node.children.len() > limit {
+                    self.diagnostics.push(
+                        DiagnosticKind::ChildrenCut,
+                        &path,
+                        format!(
+                            "{} children over the limit of {limit} are cut",
+                            wire_node.children.len() - limit
+                        ),
+                    );
+                }
+                return Ok(());
+            }
+            _ => {
+                let node = self.node(index, parent, position, depth, siblings)?;
+                if let Some(refusal) = self.refused.take() {
+                    return Err(refusal);
+                }
+                return match node {
+                    Some(node) => {
+                        view.display(node);
+                        Ok(())
+                    }
+                    None => self.dropped_root(parent),
+                };
+            }
+        };
+        match placed {
+            None => Ok(()),
+            Some(Unplaced::Fallback(fallback)) => {
+                self.place(fallback, parent, position, depth + 1, siblings, view)
+            }
+            Some(Unplaced::Dropped) => self.dropped_root(parent),
+        }
+    }
+
+    fn dropped_root(&self, parent: Option<&str>) -> Result<(), Refusal> {
+        match parent {
+            None => Err(refuse(
+                RefusalKind::RootUnusable,
+                "the root node cannot be used",
+            )),
+            Some(_) => Ok(()),
+        }
+    }
+
+    /// The rule for a placement node of a newer level, after its
+    /// diagnostic.
+    fn unplaced(&mut self, node: &WireNode, path: &str) -> Result<Unplaced, Refusal> {
+        self.diagnostics.push(
+            DiagnosticKind::UnusableKind,
+            path,
+            newer_level_detail(&node.kind),
+        );
+        if let Some(fallback) = fallback_of(node) {
+            return Ok(Unplaced::Fallback(fallback));
+        }
+        if flag_of(node, "required") {
+            return Err(refuse(
+                RefusalKind::RequiredNodeUnusable,
+                format!("{path}: a required node is unusable"),
+            ));
+        }
+        Ok(Unplaced::Dropped)
+    }
+
+    fn place_inline(
+        &mut self,
+        index: u32,
+        parent: Option<&str>,
+        position: usize,
+        depth: usize,
+        siblings: &mut HashSet<String>,
+        view: &mut ViewParts,
+    ) -> Result<Option<Unplaced>, Refusal> {
+        if view.collection.is_some() {
+            return Err(refuse(
+                RefusalKind::MisplacedKind,
+                "a view's inline stands before its collection",
+            ));
+        }
+        if view.inline.is_some() {
+            return Err(refuse(
+                RefusalKind::MisplacedKind,
+                "a view has at most one inline",
+            ));
+        }
+        let node = &self.wire.nodes[index as usize];
+        let Some((key, path)) = self.key_and_path(node, parent, position, siblings) else {
+            return Ok(Some(Unplaced::Dropped));
+        };
+        let Some(key) = key else {
+            return Err(refuse(
+                RefusalKind::MissingKey,
+                format!("{path}: an inline needs a key of 1 to 128 bytes"),
+            ));
+        };
+        let def = vocabulary::find("ts.inline").expect("the vocabulary lists ts.inline");
+        let props = self.collect(def, node, &path);
+        if props.needs_newer_level() {
+            siblings.remove(&key);
+            return self.unplaced(node, &path).map(Some);
+        }
+        let title = self.line(props.text("title").unwrap_or_default(), &path);
+        if is_blank(&title) {
+            return Err(refuse(
+                RefusalKind::BlankTitle,
+                format!("{path}: an inline needs a title that shows something"),
+            ));
+        }
+        let Some(actions) = self.actions(&props, &path, true) else {
+            return Err(refuse(
+                RefusalKind::ActionTooLarge,
+                format!(
+                    "{path}: an action command is over {} bytes",
+                    self.caps.action_payload
+                ),
+            ));
+        };
+        let [content_index] = node.children[..] else {
+            return Err(refuse(
+                RefusalKind::InlineContent,
+                format!(
+                    "an inline view has exactly one content node, this one has {}",
+                    node.children.len()
+                ),
+            ));
+        };
+
+        self.mode = Mode::InlineContent;
+        let content = self.node(
+            content_index,
+            Some(&path),
+            0,
+            depth + 1,
+            &mut HashSet::new(),
+        );
+        self.mode = Mode::ViewContent;
+        if let Some(refusal) = self.refused.take() {
+            return Err(refusal);
+        }
+        let Some(content) = content? else {
+            return Err(refuse(
+                RefusalKind::InlineContent,
+                "the content node of the inline view cannot be used",
+            ));
+        };
+        let natural = layout::estimate_valid_height(&content, &layout::HOST)
+            + 2.0 * layout::HOST.frame_padding_y;
+        if natural > layout::INLINE_MAX_HEIGHT {
+            self.diagnostics.push(
+                DiagnosticKind::TallerThanFrame,
+                &path,
+                format!(
+                    "the content is about {natural} points tall, the frame shows {} and clips the rest",
+                    layout::INLINE_MAX_HEIGHT
+                ),
+            );
+        }
+        view.inline = Some(ValidInline {
+            key,
+            path,
+            title,
+            score: 0,
+            actions,
+            content,
+        });
+        Ok(None)
+    }
+
+    fn place_collection(
+        &mut self,
+        index: u32,
+        parent: Option<&str>,
+        position: usize,
+        depth: usize,
+        siblings: &mut HashSet<String>,
+        view: &mut ViewParts,
+    ) -> Result<Option<Unplaced>, Refusal> {
+        if view.collection.is_some() {
+            return Err(refuse(
+                RefusalKind::MisplacedKind,
+                "a view has at most one collection",
+            ));
+        }
+        let node = &self.wire.nodes[index as usize];
+        let Some((key, path)) = self.key_and_path(node, parent, position, siblings) else {
+            return Ok(Some(Unplaced::Dropped));
+        };
+        // A grid would decode as rows, since its layout is not a known
+        // value yet; it is refused before the properties are read.
+        if node
+            .props
+            .iter()
+            .any(|prop| prop.name == "layout" && prop.value == Value::Text("grid".into()))
+        {
+            return Err(refuse(
+                RefusalKind::LaterStep,
+                "the grid layout arrives with a later step and cannot be used in a view yet",
+            ));
+        }
+        let def = vocabulary::find("ts.collection").expect("the vocabulary lists ts.collection");
+        let props = self.collect(def, node, &path);
+        if props.needs_newer_level() {
+            if let Some(key) = &key {
+                siblings.remove(key);
+            }
+            return self.unplaced(node, &path).map(Some);
+        }
+        let label = self.line(props.text("label").unwrap_or_default(), &path);
+        if is_blank(&label) {
+            return Err(refuse(
+                RefusalKind::MissingLabel,
+                format!("{path}: a collection needs a label a screen reader can name it by"),
+            ));
+        }
+        let filter = match props.text("filter") {
+            Some("matcher") => Filter::Matcher,
+            _ => Filter::Gadget,
+        };
+        let in_list = InList {
+            path: &path,
+            matcher: filter == Filter::Matcher,
+        };
+
+        // The inline and the items are stops of one selection, so an
+        // item may not take the inline's key.
+        let mut keys: HashSet<String> = view
+            .inline
+            .iter()
+            .map(|inline| inline.key.clone())
+            .collect();
+        let item_def = vocabulary::find("ts.item").expect("the vocabulary lists ts.item");
+        let mut items = Vec::new();
+        // Each run starts with its title and the index of its first item.
+        let mut starts: Vec<(Option<String>, usize)> = vec![(None, 0)];
+        let mut cut = 0usize;
+        for (position, &child) in node.children.iter().enumerate() {
+            let position_path = format!("{path}/#{position}");
+            let child_node = &self.wire.nodes[child as usize];
+            match child_node.kind.as_str() {
+                "ts.section" => {
+                    if let Some(title) = self.section(child, &position_path, depth + 1)? {
+                        starts.push((Some(title), items.len()));
+                    }
+                }
+                "ts.item" => {
+                    if items.len() == self.caps.items {
+                        cut += 1;
+                        continue;
+                    }
+                    if let Some(item) = self.item(
+                        item_def,
+                        child,
+                        &position_path,
+                        depth + 1,
+                        &mut keys,
+                        Some(in_list),
+                    )? {
+                        items.push(item);
+                    }
+                }
+                other => {
+                    return Err(refuse(
+                        RefusalKind::MisplacedKind,
+                        format!(
+                            "{path}: a collection holds ts.section and ts.item nodes, not {other:?}"
+                        ),
+                    ));
+                }
+            }
+        }
+        if cut > 0 {
+            self.diagnostics.push(
+                DiagnosticKind::ChildrenCut,
+                &path,
+                format!("{cut} items over the limit of {} are cut", self.caps.items),
+            );
+        }
+        let mut sections = Vec::new();
+        for (run, (title, first)) in starts.iter().enumerate() {
+            let end = starts.get(run + 1).map_or(items.len(), |(_, next)| *next);
+            if *first == end {
+                if let Some(title) = title {
+                    self.diagnostics.push(
+                        DiagnosticKind::EmptySection,
+                        &path,
+                        format!("the section {title:?} holds no item, it is dropped"),
+                    );
+                }
+                continue;
+            }
+            sections.push(SectionRun {
+                title: title.clone(),
+                items: *first..end,
+            });
+        }
+
+        let initial = props.text("initial").map(clean_text);
+        let initial = match initial {
+            Some(initial) if items.iter().any(|item| item.key == initial) => Some(initial),
+            Some(initial) => {
+                self.diagnostics.push(
+                    DiagnosticKind::BadPropertyValue,
+                    &path,
+                    format!("initial names {initial:?}, which no item has, it is ignored"),
+                );
+                None
+            }
+            None => None,
+        };
+        let empty = match props.values.get("empty") {
+            Some(Value::Nodes(nodes)) => match nodes[..] {
+                [] => None,
+                [empty] => self.empty(empty, &path, depth + 1)?,
+                _ => {
+                    return Err(refuse(
+                        RefusalKind::MisplacedKind,
+                        format!("{path}: a collection has one empty state"),
+                    ));
+                }
+            },
+            _ => None,
+        };
+
+        view.collection = Some(ValidCollection {
+            path,
+            label,
+            items,
+            sections,
+            empty,
+            initial,
+            filter,
+            loading: props.values.get("loading") == Some(&&Value::Flag(true)),
+        });
+        Ok(None)
+    }
+
+    /// A section's title, or `None` when the section is dropped. A section
+    /// of a newer level follows the rule of the walk; its fallback must be
+    /// a section too.
+    fn section(&mut self, index: u32, path: &str, depth: usize) -> Result<Option<String>, Refusal> {
+        if depth > self.caps.depth {
+            return Err(too_deep(index, depth, self.caps));
+        }
+        let node = &self.wire.nodes[index as usize];
+        if node.kind != "ts.section" {
+            self.diagnostics.push(
+                DiagnosticKind::MisplacedKind,
+                path,
+                format!(
+                    "a section's fallback is a section, {:?} is dropped",
+                    node.kind
+                ),
+            );
+            return Ok(None);
+        }
+        let def = vocabulary::find("ts.section").expect("the vocabulary lists ts.section");
+        let props = self.collect(def, node, path);
+        if props.needs_newer_level() {
+            return match self.unplaced(node, path)? {
+                Unplaced::Fallback(fallback) => self.section(fallback, path, depth + 1),
+                Unplaced::Dropped => Ok(None),
+            };
+        }
+        let title = self.line(props.text("title").unwrap_or_default(), path);
+        if is_blank(&title) {
+            self.diagnostics.push(
+                DiagnosticKind::MissingProperty,
+                path,
+                "a section needs a title that shows something, the section is dropped",
+            );
+            return Ok(None);
+        }
+        Ok(Some(title))
+    }
+
+    /// The empty state of a collection. Its action is the collection's
+    /// last stop, so a blank label refuses the tree.
+    fn empty(
+        &mut self,
+        index: u32,
+        collection: &str,
+        depth: usize,
+    ) -> Result<Option<ValidEmpty<Icon>>, Refusal> {
+        if depth > self.caps.depth {
+            return Err(too_deep(index, depth, self.caps));
+        }
+        let path = if collection == "/" {
+            "/#empty".to_owned()
+        } else {
+            format!("{collection}/#empty")
+        };
+        let node = &self.wire.nodes[index as usize];
+        if node.kind != "ts.empty" {
+            return Err(refuse(
+                RefusalKind::MisplacedKind,
+                format!(
+                    "{path}: a collection's empty state is ts.empty, not {:?}",
+                    node.kind
+                ),
+            ));
+        }
+        let def = vocabulary::find("ts.empty").expect("the vocabulary lists ts.empty");
+        let props = self.collect(def, node, &path);
+        if props.needs_newer_level() {
+            return match self.unplaced(node, &path)? {
+                Unplaced::Fallback(fallback) => self.empty(fallback, collection, depth + 1),
+                Unplaced::Dropped => Ok(None),
+            };
+        }
+        let title = self.line(props.text("title").unwrap_or_default(), &path);
+        if is_blank(&title) {
+            self.diagnostics.push(
+                DiagnosticKind::MissingProperty,
+                &path,
+                "an empty state needs a title that shows something, it is dropped",
+            );
+            return Ok(None);
+        }
+        let Some(mut actions) = self.actions(&props, &path, true) else {
+            return Err(refuse(
+                RefusalKind::ActionTooLarge,
+                format!(
+                    "{path}: an action command is over {} bytes",
+                    self.caps.action_payload
+                ),
+            ));
+        };
+        let action = actions.primary.take();
+        if action.as_ref().is_some_and(|action| action.label.is_none()) {
+            return Err(refuse(
+                RefusalKind::MissingLabel,
+                format!("{path}: the empty state's action needs a label"),
+            ));
+        }
+        Ok(Some(ValidEmpty {
+            title,
+            description: props.text("description").map(|text| self.line(text, &path)),
+            icon: self.icon(&props, &path),
+            action,
+        }))
+    }
+}
+
+/// Check and decode a view's tree: display nodes, at most one inline
+/// before at most one collection, each standing only in vertical stacks,
+/// and at most one status line.
+pub fn validate_view(wire: &WireTree, caps: &Caps) -> Result<Checked<ValidView<Icon>>, Refusal> {
+    check_counts(wire, caps)?;
+    check_wire_rules(wire)?;
+
+    let mut walker = walker(wire, caps, Mode::ViewContent);
+    let mut parts = ViewParts::default();
+    walker.place(0, None, 0, 1, &mut HashSet::new(), &mut parts)?;
+    if let Some(refusal) = walker.refused.take() {
+        return Err(refusal);
+    }
+    let status = walker.status.take();
+    let ViewParts {
+        header,
+        inline,
+        between,
+        collection,
+        footer,
+    } = parts;
+    Ok(walker.diagnostics.finish(ValidView {
+        header,
+        inline,
+        between,
+        collection,
+        footer,
+        status,
+    }))
 }

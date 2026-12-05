@@ -534,6 +534,22 @@ impl<M> ScoredInline<M> {
     }
 }
 
+impl<M> Node<M> {
+    /// Encode and validate as a view's tree with the host's caps, as the
+    /// host does after a view's call: the outcome an author's test sees is
+    /// the host's.
+    pub fn validate_view_with(
+        &self,
+        messages: impl FnMut(&M) -> Result<String, String>,
+    ) -> Result<crate::Checked<crate::valid_view::ValidView<Icon>>, crate::Refusal> {
+        let wire = self.encode_with(messages).map_err(|error| crate::Refusal {
+            kind: crate::RefusalKind::ActionNotEncodable,
+            detail: error.to_string(),
+        })?;
+        crate::validate::validate_view(&wire, &crate::Caps::HOST)
+    }
+}
+
 impl Node<Never> {
     /// Encode and validate as a content tree with the host's caps.
     pub fn validate(

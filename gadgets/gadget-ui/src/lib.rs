@@ -44,6 +44,9 @@ mod text;
 #[cfg(test)]
 mod tree_tests;
 mod valid;
+mod valid_view;
+#[cfg(test)]
+mod valid_view_tests;
 mod validate;
 #[cfg(test)]
 mod validate_tests;
@@ -92,10 +95,11 @@ pub mod ui {
     pub use crate::report::{Caps, Checked, Diagnostic, DiagnosticKind, Refusal, RefusalKind};
     pub use crate::text::{clean_block_text, clean_text, is_blank};
     pub use crate::valid::{
-        ValidInline, ValidInlineParts, ValidItem, ValidItemParts, ValidKind, ValidNode,
-        ValidResults,
+        ValidAccessory, ValidInline, ValidInlineParts, ValidItem, ValidItemParts, ValidKind,
+        ValidNode, ValidResults,
     };
-    pub use crate::validate::{validate_content, validate_inline, validate_results};
+    pub use crate::valid_view::{Filter, SectionRun, ValidCollection, ValidEmpty, ValidView};
+    pub use crate::validate::{validate_content, validate_inline, validate_results, validate_view};
 
     /// The identity of an item or an inline view within one result list.
     pub type Key = String;

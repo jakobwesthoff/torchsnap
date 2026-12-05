@@ -85,6 +85,9 @@ pub enum RefusalKind {
     ActionInContent,
     ActionTooLarge,
     ActionNotEncodable,
+    /// A collection or the action of its empty state has no label a
+    /// screen reader can name it by.
+    MissingLabel,
 }
 
 /// A tree that is not shown at all.
@@ -131,6 +134,8 @@ pub enum DiagnosticKind {
     /// A property only a view's list draws, such as an accessory or a
     /// destructive flag, given outside a view; it is ignored.
     ViewOnly,
+    /// A section of a view's list holds no item; it is dropped.
+    EmptySection,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
