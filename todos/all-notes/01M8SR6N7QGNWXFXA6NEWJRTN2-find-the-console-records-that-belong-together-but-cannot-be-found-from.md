@@ -26,9 +26,13 @@ Go through what the console records and list every chain of records that belongs
 
 For each: is there already a shared number (an operation, a request, a session, a job id)? If not, what number exists that could be written on both ends, and is it as cheap as the request number was (a field on records that exist, no new state)?
 
+## A general mechanism (Jakob, 2026-12-01, chat)
+
+"maybe we should think about a generalized system in the logging system to track such threads of operations somehow easily and cleanly by having a generalized registry for something like that and therefore allowing to somehow build up tree like operation structures in the end a first version could be just grouping by identifier number or something". So the investigation also brings options for one mechanism in the console (a thread or correlation id to group by as a first version, a parent operation per operation for trees later, or a registry of named threads), with what producers and the console view would need and how the first version grows into trees without rework.
+
 ## Result expected
 
-A short list for Jakob with the chains, what links them today, and the proposed field per chain, so he can decide which to build.
+A short list for Jakob with the chains, what links them today, and the proposed field per chain, plus the options for the general mechanism with a recommendation, so he can decide what to build.
 
 ## Relations
 
