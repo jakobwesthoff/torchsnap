@@ -404,8 +404,14 @@ a missing file and an `AssetIcon` path that is absolute or leaves the
 gadget archive show the default icon, and the app logs why.
 An SVG image is drawn on its own: an `<image>` or `<feImage>` that names a
 path or a URL, a nested SVG and a GIF inside the SVG are left out, and so
-is a PNG, JPEG or WebP data URL of more than 1024 pixels a side. A
-compressed `.svgz` file, an SVG that declares an entity (`<!ENTITY>`) and an SVG that uses a `<pattern>` show the default icon. `<text>` is drawn in the installed system fonts. The favicon
+is a PNG, JPEG or WebP data URL of more than 1024 pixels a side. These SVGs
+show the default icon: a compressed `.svgz` file, one that declares an
+entity (`<!ENTITY>`), uses a `<pattern>`, a `<filter>` or a `<marker>`,
+has a `<style>` with a combinator (`a b`, `a > b`, `a + b`), an at-rule or
+more than 256 selectors, nests elements deeper than 64, has more than 64
+text elements or 2048 characters of text, or expands through `<use>` and
+`url(#id)` references to more than 250000 elements or 4 MiB. An SVG icon is
+drawn at most 512 pixels square. `<text>` is drawn in the installed system fonts. The favicon
 URLs `website-metadata` returns (`torchsnap-favicon://localhost/...`)
 are valid as an `AssetIcon` only as returned: a URL with that scheme
 that the host did not issue loses its icon.
