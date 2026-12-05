@@ -60,9 +60,7 @@ NOT_CHECKED = {
             "readlink expr"
         ).split()
     },
-    # Interpreters of the recipes. Only their presence is assumed, not
-    # their version.
-    "bash": "interpreter of the shell recipes, present on every macOS",
+    # The shell of the POSIX-only scripts. Present on every macOS.
     "sh": "POSIX shell, present on every macOS",
     # `just` is what runs the recipes.
     "just": "runs the recipe that names it",

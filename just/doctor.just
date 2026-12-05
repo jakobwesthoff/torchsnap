@@ -60,6 +60,20 @@ doctor:
         missing=$((missing + 1))
     fi
 
+    # The shell recipes start with `#!/usr/bin/env bash`, so the first bash
+    # on `PATH` runs them, and they use bash 5 features (`mapfile` in
+    # `stage-bundled-gadgets`). The `/bin/bash` of macOS is 3.2.
+    bash_line=$(bash --version 2>&1 | head -1 || true)
+    bash_major=$(sed -n 's/.*version \([0-9][0-9]*\).*/\1/p' <<<"$bash_line")
+    if [ "${bash_major:-0}" -ge 5 ]; then
+        printf "  ${green}✓${reset}  %-14s %s\n" "bash" "$bash_line"
+        ok=$((ok + 1))
+    else
+        printf "  ${red}✗${reset}  %-14s found \`%s\`, need bash 5 or newer\n" "bash" "$bash_line"
+        printf "     %-14s install: %s (and put it before /bin/bash on PATH)\n" "" "brew install bash"
+        missing=$((missing + 1))
+    fi
+
     # `just fullcycle` ends in `bundle-smoke`, which collects the licence
     # texts of the Rust crates and demands the cargo-about version pinned
     # in `packaging/licences` (`tools/generate-licences`).
