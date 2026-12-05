@@ -444,4 +444,17 @@ mod tests {
         distinct.dedup();
         assert_eq!(distinct.len(), FONT_FACES.len(), "{selected:?}");
     }
+
+    /// `svg()` draws these through GPUI's renderer, whose image resolver
+    /// reads files. That is safe only while no embedded icon references
+    /// another picture.
+    #[test]
+    fn no_heroicon_references_another_picture() {
+        for (name, bytes) in HEROICONS {
+            let text = std::str::from_utf8(bytes).expect("an SVG is UTF-8");
+            for needle in ["<image", "<feImage", "href"] {
+                assert!(!text.contains(needle), "{name} contains {needle}");
+            }
+        }
+    }
 }

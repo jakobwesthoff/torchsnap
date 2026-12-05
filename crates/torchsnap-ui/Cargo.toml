@@ -38,6 +38,7 @@ gpui_apple = { workspace = true, optional = true }
 anyhow = "1.0.104"
 image = { version = "0.25", default-features = false, features = ["png", "webp", "ico", "jpeg", "gif"] }
 smallvec = "1"
+resvg = { version = "0.46", default-features = false, features = ["text", "system-fonts", "memmap-fonts", "raster-images"] }
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
@@ -45,6 +46,8 @@ gpui_platform = { workspace = true, features = ["test-support"] }
 gpui_apple.workspace = true
 global-hotkey = "0.8"
 tempfile = "3.27.0"
+flate2 = "1.1"
+base64 = "0.22"
 
 [lints.clippy]
 unwrap_used = "deny"

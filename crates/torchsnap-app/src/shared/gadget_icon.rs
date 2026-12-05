@@ -392,4 +392,55 @@ mod tests {
         let over = encoded(MAX_EDGE + 1, 1, image::ImageFormat::Png);
         assert!(decode_image(&over, 36).is_none());
     }
+
+    /// An SVG icon whose `<image>` names the PNG at `href`. A control with
+    /// the same picture as a data URL proves the SVG draws when nothing
+    /// is refused.
+    fn svg_icon_naming(href: &str) -> Vec<u8> {
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><image x="0" y="0" width="16" height="16" href="{href}"/></svg>"#
+        )
+        .into_bytes()
+    }
+
+    fn has_ink(image: &gpui::RenderImage) -> bool {
+        image
+            .as_bytes(0)
+            .is_some_and(|bytes| bytes.as_chunks::<4>().0.iter().any(|pixel| pixel[3] > 0))
+    }
+
+    #[test]
+    fn an_svg_icon_file_naming_a_local_png_draws_nothing_of_it() {
+        let png = encoded(8, 8, image::ImageFormat::Png);
+        let control = svg_icon_naming(&format!("data:image/png;base64,{}", base64_of(&png)));
+        let control = decode_image(&control, 16).expect("the control icon decodes");
+        assert!(has_ink(&control), "the control does not draw");
+
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let foreign = dir.path().join("foreign.png");
+        std::fs::write(&foreign, &png).expect("the temp dir is writable");
+        let icon = svg_icon_naming(&foreign.to_string_lossy());
+        let drawn = decode_image(&icon, 16);
+        assert!(
+            !drawn.is_some_and(|image| has_ink(&image)),
+            "the file was drawn"
+        );
+    }
+
+    #[test]
+    fn a_data_url_svg_icon_naming_a_local_png_draws_nothing_of_it() {
+        let png = encoded(8, 8, image::ImageFormat::Png);
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let foreign = dir.path().join("foreign.png");
+        std::fs::write(&foreign, &png).expect("the temp dir is writable");
+        let svg = svg_icon_naming(&foreign.to_string_lossy());
+        let url = format!("data:image/svg+xml;base64,{}", base64_of(&svg));
+
+        let bytes = data_url_bytes(&url).expect("the data URL decodes");
+        let drawn = decode_image(&bytes, 16);
+        assert!(
+            !drawn.is_some_and(|image| has_ink(&image)),
+            "the file was drawn"
+        );
+    }
 }

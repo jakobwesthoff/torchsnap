@@ -7577,13 +7577,16 @@ name = "torchsnap-ui"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "comrak",
+ "flate2",
  "global-hotkey",
  "gpui",
  "gpui_apple",
  "gpui_platform",
  "image",
  "log",
+ "resvg",
  "smallvec",
  "tempfile",
  "unicode-segmentation",
