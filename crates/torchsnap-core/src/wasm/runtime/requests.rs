@@ -165,6 +165,9 @@ struct Entry {
 }
 
 enum Stage {
+    /// Waiting for a network permit: no work has begun, so a cancel can
+    /// still end the request outright.
+    Queued,
     Running,
     Done {
         outcome: Outcome,
@@ -211,7 +214,12 @@ impl RequestTable {
                 Entry {
                     kind,
                     stamp,
-                    stage: Stage::Running,
+                    // A sleep needs no permit, so it runs from the start.
+                    stage: if kind == Kind::Sleep {
+                        Stage::Running
+                    } else {
+                        Stage::Queued
+                    },
                     cancel,
                     stop: Some(stop),
                 },
@@ -263,7 +271,7 @@ impl RequestTable {
         }
         match state.remove(id)?.stage {
             Stage::Done { outcome, .. } => Some(outcome),
-            Stage::Running | Stage::Tombstone => None,
+            Stage::Queued | Stage::Running | Stage::Tombstone => None,
         }
     }
 
@@ -362,8 +370,9 @@ impl State {
         Some(entry)
     }
 
-    /// Ends one request, or turns it into a tombstone when its work cannot
-    /// be ended.
+    /// Ends one request, or turns it into a tombstone when its work runs
+    /// and cannot be ended. A request still waiting for its permit has no
+    /// work to end, so it goes whatever its `Stop` says.
     fn cancel(&mut self, id: RequestId) {
         let Some(entry) = self.entries.get_mut(&id) else {
             return;
@@ -407,6 +416,11 @@ async fn run(
             _ = cancelled.wait_for(|cancelled| *cancelled) => return,
         }
     };
+    // A cancel that landed together with the permit has removed the entry:
+    // the work never begins.
+    if !shared.begin(id) {
+        return;
+    }
 
     let outcome = if ends_by_drop {
         tokio::select! {
@@ -422,6 +436,20 @@ async fn run(
 }
 
 impl Shared {
+    /// Marks a request that holds its permit as running, which is what a
+    /// cancel tells from a queued one. `false` when the request was
+    /// cancelled and is gone.
+    fn begin(&self, id: RequestId) -> bool {
+        let mut state = self.lock();
+        let Some(entry) = state.entries.get_mut(&id) else {
+            return false;
+        };
+        if matches!(entry.stage, Stage::Queued) {
+            entry.stage = Stage::Running;
+        }
+        true
+    }
+
     /// Records the outcome of a request whose work ended and reports the
     /// completion, unless the request was cancelled meanwhile.
     fn finish(&self, id: RequestId, outcome: Outcome) {
@@ -1029,6 +1057,56 @@ mod tests {
             "the queued command should have been dropped unstarted"
         );
         assert!(!queued.has_started(), "a cancelled command must not run");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_lookup_cancelled_while_it_waits_for_a_slot_ends_at_once_and_never_runs() {
+        let h = harness();
+        let mut running = Vec::new();
+        for _ in 0..4 {
+            let (work, probe) = gated(Kind::Http, Stop::Drop);
+            h.table.start(work, None).expect("starts");
+            probe.wait_started();
+            running.push(probe);
+        }
+        let (work, queued) = gated(Kind::Metadata, Stop::RunsOn);
+        let id = h.table.start(work, None).expect("starts");
+        assert_eq!(h.table.open_requests(), 5);
+
+        h.table.cancel(id);
+
+        assert_eq!(
+            h.table.open_requests(),
+            4,
+            "a lookup that never began leaves no tombstone"
+        );
+        running[0].finish_with(body_of(1));
+        next(&h.completions);
+        assert_eq!(
+            queued.ended.recv_timeout(WAIT),
+            Err(mpsc::RecvTimeoutError::Disconnected),
+            "the queued lookup should have been dropped unstarted"
+        );
+        assert!(!queued.has_started(), "a cancelled lookup must not run");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn cancel_all_ends_the_lookups_that_wait_for_a_slot() {
+        let h = harness();
+        let mut running = Vec::new();
+        for _ in 0..4 {
+            let (work, probe) = gated(Kind::Http, Stop::Drop);
+            h.table.start(work, None).expect("starts");
+            probe.wait_started();
+            running.push(probe);
+        }
+        let (work, queued) = gated(Kind::Metadata, Stop::RunsOn);
+        h.table.start(work, None).expect("starts");
+
+        h.table.cancel_all();
+
+        assert_eq!(h.table.open_requests(), 0);
+        assert!(!queued.has_started());
     }
 
     #[tokio::test(flavor = "multi_thread")]
