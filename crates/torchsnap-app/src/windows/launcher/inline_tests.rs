@@ -585,7 +585,7 @@ fn a_failing_view_action_names_the_view_in_the_footer(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
 
-    let line = launcher.read_with(cx, |launcher, _| launcher.action_error.clone());
+    let line = launcher.read_with(cx, |launcher, _| launcher.footer_text());
     assert_eq!(line.as_deref(), Some("4 failed: boom"));
 }
 

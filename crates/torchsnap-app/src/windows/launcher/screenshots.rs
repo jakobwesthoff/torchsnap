@@ -442,7 +442,10 @@ fn launcher_save_scene(appearance: WindowAppearance, retrying: bool) -> RgbaImag
 
 /// The launcher with results and `line` in the footer, as a gadget's
 /// `show-message` or the dropped key press of a changed row leaves it.
-fn launcher_footer_line(appearance: WindowAppearance, line: &'static str) -> RgbaImage {
+fn launcher_footer_line(
+    appearance: WindowAppearance,
+    line: fn() -> super::FooterLine,
+) -> RgbaImage {
     capture(Scene {
         size: size(px(WINDOW_WIDTH), px(unplaced_window_height())),
         appearance,
@@ -472,7 +475,8 @@ fn launcher_footer_line(appearance: WindowAppearance, line: &'static str) -> Rgb
             cx.run_until_parked();
             handle
                 .update(cx, |launcher, _, cx| {
-                    launcher.show_footer_line(line.to_owned(), cx)
+                    launcher.footer_line = Some(line());
+                    cx.notify();
                 })
                 .expect("the window is open");
         },
@@ -642,14 +646,20 @@ fn launcher_crash_notice_plural_dark() {
     );
 }
 
-const GADGET_MESSAGE: &str = "Calculator: the lookup of the exchange rates failed";
+fn gadget_message() -> super::FooterLine {
+    super::FooterLine::error("Calculator: the lookup of the exchange rates failed")
+}
+
+fn changed_row_notice() -> super::FooterLine {
+    super::FooterLine::warning(super::ROW_CHANGED_NOTICE)
+}
 
 #[test]
 fn launcher_gadget_message_light() {
     assert_matches_reference(
         &references(),
         "launcher-gadget-message-light",
-        &launcher_footer_line(WindowAppearance::Light, GADGET_MESSAGE),
+        &launcher_footer_line(WindowAppearance::Light, gadget_message),
         Tolerance::EXACT,
     );
 }
@@ -659,7 +669,7 @@ fn launcher_gadget_message_dark() {
     assert_matches_reference(
         &references(),
         "launcher-gadget-message-dark",
-        &launcher_footer_line(WindowAppearance::Dark, GADGET_MESSAGE),
+        &launcher_footer_line(WindowAppearance::Dark, gadget_message),
         Tolerance::EXACT,
     );
 }
@@ -669,7 +679,7 @@ fn launcher_changed_row_notice_light() {
     assert_matches_reference(
         &references(),
         "launcher-changed-row-notice-light",
-        &launcher_footer_line(WindowAppearance::Light, super::ROW_CHANGED_NOTICE),
+        &launcher_footer_line(WindowAppearance::Light, changed_row_notice),
         Tolerance::EXACT,
     );
 }
@@ -679,7 +689,7 @@ fn launcher_changed_row_notice_dark() {
     assert_matches_reference(
         &references(),
         "launcher-changed-row-notice-dark",
-        &launcher_footer_line(WindowAppearance::Dark, super::ROW_CHANGED_NOTICE),
+        &launcher_footer_line(WindowAppearance::Dark, changed_row_notice),
         Tolerance::EXACT,
     );
 }

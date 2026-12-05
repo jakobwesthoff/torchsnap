@@ -270,7 +270,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   results, so a row appears when a lookup ends without another key press.
   A gadget does this at most once per 250 ms. When that changes the
   selected row, an Enter within 400 ms is ignored and the footer says
-  "Changed, press again".
+  "Changed, press again" behind an amber warning sign, in the colour of
+  the text around it; failures stay red.
 - A gadget can report a problem. Settings show it under the gadget's
   switch until the gadget clears it, is turned off, crashes or starts
   again.

@@ -256,13 +256,13 @@ async fn a_panicking_action_shows_in_the_footer_instead_of_aborting(cx: &mut Tes
     let (port, _seen) = Probe::new(Outcome::Panic);
     setup(port, false, cx);
     let handle = open(cx);
-    let failed = when_launcher(handle, |launcher| launcher.action_error.is_some(), cx);
+    let failed = when_launcher(handle, |launcher| launcher.footer_line.is_some(), cx);
 
     start_action(handle, cx);
     cx.run_until_parked();
     failed.await.expect("the footer shows a failure");
 
-    let footer = cx.update(|cx| handle.read(cx).expect("open").action_error.clone());
+    let footer = cx.update(|cx| handle.read(cx).expect("open").footer_text());
     assert_eq!(
         footer.as_deref(),
         Some("Action failed: a background task failed")
@@ -633,7 +633,7 @@ fn a_footer_result_after_dismissal_is_dropped_without_panic(cx: &mut TestAppCont
 
     cx.run_until_parked();
 
-    let footer = cx.update(|cx| second.read(cx).expect("open").action_error.clone());
+    let footer = cx.update(|cx| second.read(cx).expect("open").footer_text());
     assert_eq!(footer, None);
 }
 

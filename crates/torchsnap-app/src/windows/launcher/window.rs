@@ -108,7 +108,7 @@ impl WindowSpec for Launcher {
                 if query != self.query {
                     self.set_query(&query, window, cx);
                 }
-                self.action_error = None;
+                self.footer_line = None;
                 cx.notify();
             }
             None => self.reset(window, cx),

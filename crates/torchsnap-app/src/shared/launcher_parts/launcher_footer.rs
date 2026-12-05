@@ -23,6 +23,7 @@ pub struct LauncherFooter {
 enum FooterContent {
     Hints(FooterState),
     Error(SharedString),
+    Warning(SharedString),
 }
 
 impl LauncherFooter {
@@ -47,6 +48,13 @@ impl LauncherFooter {
             content: FooterContent::Error(message.into()),
         }
     }
+
+    /// One line behind an amber warning icon, cut to the footer's width.
+    pub fn warning(message: impl Into<SharedString>) -> Self {
+        Self {
+            content: FooterContent::Warning(message.into()),
+        }
+    }
 }
 
 fn item(hint: Hint) -> HintItem {
@@ -62,6 +70,7 @@ impl RenderOnce for LauncherFooter {
                 state.hints.into_iter().map(item).collect(),
             ),
             FooterContent::Error(message) => HintBar::error(ID, message),
+            FooterContent::Warning(message) => HintBar::warning(ID, message),
         }
     }
 }
@@ -85,14 +94,21 @@ mod tests {
     }
 
     #[gpui::test]
-    fn the_footer_has_its_fixed_height_in_both_forms(cx: &mut TestAppContext) {
+    fn the_footer_has_its_fixed_height_in_every_form(cx: &mut TestAppContext) {
         let hints = laid_out_height(cx, || LauncherFooter::hints(state()).into_any_element());
         let error = laid_out_height(cx, || {
             LauncherFooter::error("Safari failed: no such file").into_any_element()
         });
+        let warning = laid_out_height(cx, || {
+            LauncherFooter::warning("Changed, press again").into_any_element()
+        });
         assert_eq!(
-            (hints, error),
-            (LauncherFooter::HEIGHT, LauncherFooter::HEIGHT)
+            (hints, error, warning),
+            (
+                LauncherFooter::HEIGHT,
+                LauncherFooter::HEIGHT,
+                LauncherFooter::HEIGHT
+            )
         );
     }
 

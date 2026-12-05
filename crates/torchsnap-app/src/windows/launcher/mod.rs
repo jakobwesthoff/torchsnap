@@ -229,6 +229,38 @@ impl Runnable {
     }
 }
 
+/// How the footer's line asks for attention.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FooterLevel {
+    /// Something did not work.
+    Error,
+    /// The user has to do something again.
+    Warning,
+}
+
+/// The line the footer shows in place of the hints, until the next key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FooterLine {
+    level: FooterLevel,
+    text: String,
+}
+
+impl FooterLine {
+    fn error(text: impl Into<String>) -> Self {
+        Self {
+            level: FooterLevel::Error,
+            text: text.into(),
+        }
+    }
+
+    fn warning(text: impl Into<String>) -> Self {
+        Self {
+            level: FooterLevel::Warning,
+            text: text.into(),
+        }
+    }
+}
+
 /// A gadget the launcher notice reports.
 struct GadgetProblem {
     /// What dismissing the notice remembers the problem by.
@@ -272,10 +304,12 @@ pub struct Launcher {
     /// A search was started and its `Done` has not arrived.
     searching: bool,
     search: Option<ActiveSearch>,
-    /// The footer's line for the last action that did not run to an end:
-    /// `<title> failed: <message>` (ADR 0062), or `<title>: view not
-    /// available yet` for an entry that asks for a gadget view.
-    action_error: Option<String>,
+    /// The footer's line in place of the hints: an error for the last
+    /// action that did not run to an end, `<title> failed: <message>` (ADR
+    /// 0062) or `<title>: view not available yet` for an entry that asks
+    /// for a gadget view, or a gadget's message; a warning for a key press
+    /// that was dropped because what it meant had just changed.
+    footer_line: Option<FooterLine>,
     /// When a refresh last changed the row that is selected, so an Enter
     /// meant for the old row does not run the new one.
     rows_changed_at: Option<std::time::Instant>,
@@ -371,7 +405,7 @@ impl Launcher {
                 event.keystroke.key.as_str(),
                 "shift" | "control" | "alt" | "platform" | "function"
             );
-            if !lone_modifier && this.action_error.take().is_some() {
+            if !lone_modifier && this.footer_line.take().is_some() {
                 cx.notify();
             }
         });
@@ -435,7 +469,7 @@ impl Launcher {
             hover: HoverGate::default(),
             searching: false,
             search: None,
-            action_error: None,
+            footer_line: None,
             rows_changed_at: None,
             notice: None,
             recovery: None,
@@ -528,8 +562,14 @@ impl Launcher {
     /// Shows `line` in the footer until the next key, as an action's
     /// failure is shown.
     fn show_footer_line(&mut self, line: String, cx: &mut Context<Self>) {
-        self.action_error = Some(line);
+        self.footer_line = Some(FooterLine::error(line));
         cx.notify();
+    }
+
+    /// The text of the footer's line, if one shows.
+    #[cfg(test)]
+    fn footer_text(&self) -> Option<String> {
+        self.footer_line.as_ref().map(|line| line.text.clone())
     }
 
     /// The reset on dismiss: query, selection and error. The query is set
@@ -538,7 +578,7 @@ impl Launcher {
         self.input
             .update(cx, |input, cx| input.set_text("", window, cx));
         self.start_search(String::new(), cx);
-        self.action_error = None;
+        self.footer_line = None;
         cx.notify();
     }
 
@@ -602,7 +642,7 @@ impl Launcher {
         session::interaction(cx).bump();
         self.query = query.clone();
         self.list.reset();
-        self.action_error = None;
+        self.footer_line = None;
         self.searching = true;
         self.user_moved = false;
         // An empty query clears at once. Otherwise the old rows and inline
@@ -799,14 +839,14 @@ impl Launcher {
             // the key ran, so the line is set once that is over.
             cx.spawn(async move |this, cx| {
                 torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
-                    this.action_error = Some(ROW_CHANGED_NOTICE.to_owned());
+                    this.footer_line = Some(FooterLine::warning(ROW_CHANGED_NOTICE));
                     cx.notify();
                 }));
             })
             .detach();
             return;
         }
-        self.action_error = None;
+        self.footer_line = None;
         let jobs = session::session(cx).jobs.clone();
         let show = session::current_show(cx);
         // The action is an interaction of its own. Its number is taken
@@ -831,7 +871,7 @@ impl Launcher {
                 Err(message) => format!("{} failed: {message}", target.title),
             };
             torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
-                this.action_error = Some(footer_line);
+                this.footer_line = Some(FooterLine::error(footer_line));
                 cx.notify();
             }));
         })
@@ -1358,8 +1398,15 @@ impl Launcher {
             })
             .collect();
 
-        let footer = match &self.action_error {
-            Some(error) => Some(LauncherFooter::error(error.clone())),
+        let footer = match &self.footer_line {
+            Some(FooterLine {
+                level: FooterLevel::Error,
+                text,
+            }) => Some(LauncherFooter::error(text.clone())),
+            Some(FooterLine {
+                level: FooterLevel::Warning,
+                text,
+            }) => Some(LauncherFooter::warning(text.clone())),
             None => {
                 let state = self.footer_state();
                 (!state.is_empty()).then(|| LauncherFooter::hints(state))
@@ -2212,12 +2259,12 @@ mod tests {
         cx.simulate_keystrokes("enter");
         launcher.read_with(cx, |launcher, _| {
             assert_eq!(
-                launcher.action_error.as_deref(),
-                Some("failing failed: boom")
+                launcher.footer_line,
+                Some(FooterLine::error("failing failed: boom"))
             );
         });
         cx.simulate_keystrokes("down");
-        launcher.read_with(cx, |launcher, _| assert_eq!(launcher.action_error, None));
+        launcher.read_with(cx, |launcher, _| assert_eq!(launcher.footer_line, None));
     }
 
     #[gpui::test]
@@ -2238,10 +2285,10 @@ mod tests {
             cx.simulate_modifiers_change(modifiers);
             cx.simulate_modifiers_change(gpui::Modifiers::none());
         }
-        launcher.read_with(cx, |launcher, _| assert!(launcher.action_error.is_some()));
+        launcher.read_with(cx, |launcher, _| assert!(launcher.footer_line.is_some()));
 
         cx.simulate_keystrokes("down");
-        launcher.read_with(cx, |launcher, _| assert!(launcher.action_error.is_none()));
+        launcher.read_with(cx, |launcher, _| assert!(launcher.footer_line.is_none()));
     }
 
     #[gpui::test]
@@ -2254,7 +2301,7 @@ mod tests {
         cx.run_until_parked();
         launcher.read_with(cx, |launcher, _| {
             assert_eq!(
-                launcher.action_error.as_deref(),
+                launcher.footer_text().as_deref(),
                 Some("view of things: view not available yet")
             );
         });
@@ -3727,7 +3774,7 @@ mod tests {
             "the late dismiss must not close the reopened launcher"
         );
         let handle = cx.update(|cx| session::launcher_window(cx).expect("open"));
-        let footer = cx.update(|cx| handle.read(cx).expect("open").action_error.clone());
+        let footer = cx.update(|cx| handle.read(cx).expect("open").footer_text());
         assert_eq!(
             footer, None,
             "the late message must not reach the new footer"
@@ -3791,7 +3838,7 @@ mod tests {
             cx,
         );
 
-        let footer = cx.update(|cx| handle.read(cx).expect("open").action_error.clone());
+        let footer = cx.update(|cx| handle.read(cx).expect("open").footer_text());
         assert_eq!(footer.as_deref(), Some("Calculator: lookup failed"));
     }
 
@@ -3810,7 +3857,7 @@ mod tests {
         apply_background(None, message(), cx);
         apply_background(Some(stale), message(), cx);
 
-        let footer = cx.update(|cx| handle.read(cx).expect("open").action_error.clone());
+        let footer = cx.update(|cx| handle.read(cx).expect("open").footer_text());
         assert_eq!(footer, None);
     }
 
@@ -3829,7 +3876,7 @@ mod tests {
             cx,
         );
 
-        let footer = cx.update(|cx| handle.read(cx).expect("open").action_error.clone());
+        let footer = cx.update(|cx| handle.read(cx).expect("open").footer_text());
         assert_eq!(footer.as_deref(), Some("calc: lookup failed"));
     }
 
@@ -3979,7 +4026,7 @@ mod tests {
         window.simulate_keystrokes("enter");
         window.run_until_parked();
         launcher.read_with(&window, |launcher, _| {
-            assert!(launcher.action_error.is_some())
+            assert!(launcher.footer_line.is_some())
         });
 
         cx.update(session::hide);
@@ -3991,8 +4038,7 @@ mod tests {
                 .expect("the launcher shows again")
                 .read(cx)
                 .expect("open")
-                .action_error
-                .clone()
+                .footer_text()
         });
         assert_eq!(reopened, None);
     }
@@ -4152,8 +4198,8 @@ mod tests {
         assert_eq!(port.executed.load(std::sync::atomic::Ordering::SeqCst), 0);
         launcher.read_with(vcx, |launcher, _| {
             assert_eq!(
-                launcher.action_error.as_deref(),
-                Some("Changed, press again")
+                launcher.footer_line,
+                Some(FooterLine::warning("Changed, press again"))
             );
         });
     }
