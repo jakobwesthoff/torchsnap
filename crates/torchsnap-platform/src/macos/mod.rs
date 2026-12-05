@@ -9,6 +9,7 @@
 pub mod alerts;
 pub mod app_discovery;
 pub mod appearance;
+pub mod application_lookup;
 pub mod bundle;
 pub mod clipboard;
 pub mod hotkeys;
@@ -17,6 +18,7 @@ pub mod key_capture;
 pub mod login_item;
 pub mod opener;
 pub mod resources;
+pub mod scripts;
 pub mod settings_discovery;
 pub mod single_instance;
 pub mod system;
@@ -55,6 +57,8 @@ pub fn platform(sinks: &PlatformSinks) -> Platform {
             system.clone(),
         )),
         icons: Arc::new(icons::MacIcons),
+        applications: Arc::new(application_lookup::MacApplicationLookup),
+        scripts: Arc::new(scripts::MacScripts),
         system,
     }
 }

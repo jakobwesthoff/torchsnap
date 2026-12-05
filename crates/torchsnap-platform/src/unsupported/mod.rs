@@ -10,6 +10,7 @@
 mod alerts;
 mod app_discovery;
 mod appearance;
+mod application_lookup;
 mod bundle;
 mod clipboard;
 mod hotkeys;
@@ -18,6 +19,7 @@ mod key_capture;
 mod login_item;
 mod opener;
 mod resources;
+mod scripts;
 mod settings_discovery;
 mod single_instance;
 mod system;

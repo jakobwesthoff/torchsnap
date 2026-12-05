@@ -154,9 +154,30 @@ pub trait Opener: Send + Sync {
     fn reveal_path(&self, path: &Path, limit: &OpenLimit) -> PlatformResult<()>;
 }
 
-/// The general pasteboard, write side only.
+/// The general pasteboard: writing text, and asking which types it holds.
 pub trait Clipboard: Send + Sync {
     fn write_text(&self, text: &str) -> PlatformResult<()>;
+
+    /// Whether the general pasteboard currently offers `type_name`. Apps
+    /// mark what they write with their own types, such as the concealed
+    /// type of a password manager, and this is how the host reads a mark.
+    fn has_type(&self, type_name: &str) -> PlatformResult<bool>;
+}
+
+/// Where an installed application lives.
+pub trait ApplicationLookup: Send + Sync {
+    /// The path of the application with the bundle identifier
+    /// `identifier`, wherever the user has moved or reinstalled it, or
+    /// `None` when no registered application has it.
+    fn path_for_bundle_identifier(&self, identifier: &str) -> PlatformResult<Option<PathBuf>>;
+}
+
+/// Scripts that drive other applications.
+pub trait Scripts: Send + Sync {
+    /// Runs an AppleScript expression and returns its trimmed output.
+    /// Blocks until the script ends, so a caller runs it off the main
+    /// thread.
+    fn run_apple_script(&self, script: &str) -> PlatformResult<String>;
 }
 
 /// Launch at login, compatible with the LaunchAgent the Tauri build's
@@ -551,6 +572,8 @@ pub struct Platform {
     pub app_discovery: Arc<dyn AppDiscovery>,
     pub settings_discovery: Arc<dyn SettingsDiscovery>,
     pub icons: Arc<dyn Icons>,
+    pub applications: Arc<dyn ApplicationLookup>,
+    pub scripts: Arc<dyn Scripts>,
     pub system: Arc<dyn SystemInfo>,
 }
 
@@ -579,6 +602,8 @@ impl Platform {
             app_discovery: unsupported.clone(),
             settings_discovery: unsupported.clone(),
             icons: unsupported.clone(),
+            applications: unsupported.clone(),
+            scripts: unsupported.clone(),
             system: unsupported,
         }
     }

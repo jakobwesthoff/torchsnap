@@ -24,4 +24,12 @@ impl Clipboard for MacClipboard {
             ))
         }
     }
+
+    fn has_type(&self, type_name: &str) -> PlatformResult<bool> {
+        let Some(types) = NSPasteboard::generalPasteboard().types() else {
+            return Ok(false);
+        };
+        let target = NSString::from_str(type_name);
+        Ok(types.iter().any(|offered| offered.isEqualToString(&target)))
+    }
 }

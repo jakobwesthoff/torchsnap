@@ -338,3 +338,95 @@ fn tray_has_an_id_only_while_shown() {
     tray.show(b"png", Vec::new()).expect("fake shows");
     assert!(tray.id().is_some());
 }
+
+#[test]
+fn the_clipboard_offers_the_types_a_test_set() {
+    let fake = Fake::new();
+    fake.state()
+        .clipboard_types
+        .insert("org.example.marker".to_owned());
+    let clipboard = fake.platform().clipboard;
+
+    assert!(
+        clipboard
+            .has_type("org.example.marker")
+            .expect("fake answers")
+    );
+    assert!(
+        !clipboard
+            .has_type("org.example.other")
+            .expect("fake answers")
+    );
+    assert_eq!(
+        fake.calls(),
+        [
+            "Clipboard::has_type org.example.marker",
+            "Clipboard::has_type org.example.other"
+        ]
+    );
+}
+
+#[test]
+fn an_application_is_found_by_its_bundle_identifier() {
+    let fake = Fake::new();
+    fake.state().applications.insert(
+        "com.example.app".to_owned(),
+        PathBuf::from("/Applications/App.app"),
+    );
+    let applications = fake.platform().applications;
+
+    assert_eq!(
+        applications
+            .path_for_bundle_identifier("com.example.app")
+            .expect("fake answers"),
+        Some(PathBuf::from("/Applications/App.app"))
+    );
+    assert_eq!(
+        applications
+            .path_for_bundle_identifier("com.example.missing")
+            .expect("fake answers"),
+        None
+    );
+}
+
+#[test]
+fn a_script_answers_with_the_output_a_test_set_and_fails_without_one() {
+    let fake = Fake::new();
+    fake.state()
+        .script_outputs
+        .insert("return 1".to_owned(), "1".to_owned());
+    let scripts = fake.platform().scripts;
+
+    assert_eq!(scripts.run_apple_script("return 1").expect("set"), "1");
+    assert!(matches!(
+        scripts.run_apple_script("return 2"),
+        Err(PlatformError::Failed {
+            operation: "Scripts::run_apple_script",
+            ..
+        })
+    ));
+}
+
+#[test]
+fn the_unsupported_services_refuse_the_new_calls() {
+    let platform = Platform::unsupported();
+
+    assert!(matches!(
+        platform.clipboard.has_type("x"),
+        Err(PlatformError::Unsupported {
+            operation: "Clipboard::has_type"
+        })
+    ));
+    assert!(matches!(
+        platform.applications.path_for_bundle_identifier("x"),
+        Err(PlatformError::Unsupported {
+            operation: "ApplicationLookup::path_for_bundle_identifier"
+        })
+    ));
+    assert!(matches!(
+        platform.scripts.run_apple_script("x"),
+        Err(PlatformError::Unsupported {
+            operation: "Scripts::run_apple_script"
+        })
+    ));
+}

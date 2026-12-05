@@ -10,8 +10,8 @@ neither GPUI nor `torchsnap-core`.
 The services come in two bundles, split by the thread they may run on.
 `Platform` holds the `Send + Sync` services: `Opener`, `Clipboard`,
 `LoginItem`, `SystemAppearance`, `Resources`, `SingleInstance`,
-`BundleInstaller`, `AppDiscovery`, `SettingsDiscovery`, `Icons` and
-`SystemInfo`. `MainThreadPlatform` holds the ones AppKit ties to the main
+`BundleInstaller`, `AppDiscovery`, `SettingsDiscovery`, `Icons`,
+`ApplicationLookup`, `Scripts` and `SystemInfo`. `MainThreadPlatform` holds the ones AppKit ties to the main
 thread: `NativeWindow`, `Hotkeys`, `Tray`, `KeyCapture` and `Alerts`.
 
 Events that start in the OS (a hotkey press, a tray click, a second

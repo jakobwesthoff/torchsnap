@@ -9,6 +9,7 @@
 mod alerts;
 mod app_discovery;
 mod appearance;
+mod application_lookup;
 mod bundle;
 mod clipboard;
 mod hotkeys;
@@ -17,6 +18,7 @@ mod key_capture;
 mod login_item;
 mod opener;
 mod resources;
+mod scripts;
 mod settings_discovery;
 mod single_instance;
 mod system;
@@ -85,6 +87,12 @@ pub struct FakeState {
     pub apps: Vec<DiscoveredApp>,
     pub settings_panes: Vec<SettingsPane>,
     pub file_icons: HashMap<PathBuf, Vec<u8>>,
+    /// The path of each application by its bundle identifier.
+    pub applications: HashMap<String, PathBuf>,
+    /// What each AppleScript answers with, by its text.
+    pub script_outputs: HashMap<String, String>,
+    /// The pasteboard types `Clipboard::has_type` finds.
+    pub clipboard_types: BTreeSet<String>,
     pub locale: Option<String>,
     pub os_version: (u32, u32, u32),
     /// The bindings `Hotkeys::replace` accepted last.
@@ -138,6 +146,9 @@ impl Default for FakeState {
             apps: Vec::new(),
             settings_panes: Vec::new(),
             file_icons: HashMap::new(),
+            applications: HashMap::new(),
+            script_outputs: HashMap::new(),
+            clipboard_types: BTreeSet::new(),
             locale: Some("en-US".to_owned()),
             os_version: (15, 0, 0),
             hotkeys: Vec::new(),
@@ -179,6 +190,8 @@ impl Fake {
             app_discovery: Arc::new(self.clone()),
             settings_discovery: Arc::new(self.clone()),
             icons: Arc::new(self.clone()),
+            applications: Arc::new(self.clone()),
+            scripts: Arc::new(self.clone()),
             system: Arc::new(self.clone()),
         }
     }
