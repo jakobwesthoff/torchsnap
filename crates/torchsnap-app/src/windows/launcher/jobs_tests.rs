@@ -46,6 +46,7 @@ struct Probe {
     icon_panics: bool,
     seen: mpsc::UnboundedSender<Seen>,
     icon_calls: AtomicUsize,
+    view_opens: AtomicUsize,
 }
 
 impl Probe {
@@ -56,6 +57,7 @@ impl Probe {
             icon_panics: false,
             seen,
             icon_calls: AtomicUsize::new(0),
+            view_opens: AtomicUsize::new(0),
         });
         (probe, receiver)
     }
@@ -124,6 +126,7 @@ impl LauncherPort for Probe {
         _: crate::ports::launcher::OpenViewRequest,
         _: crate::ports::launcher::ViewSink,
     ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::ViewRefused> {
+        self.view_opens.fetch_add(1, Ordering::SeqCst);
         Err(crate::ports::launcher::ViewRefused::Closed)
     }
 
@@ -658,6 +661,61 @@ fn a_late_dismiss_does_nothing_to_a_launcher_that_is_only_fading(cx: &mut TestAp
     cx.run_until_parked();
 
     assert_eq!(kept_query(cx).as_deref(), Some("typed"));
+}
+
+fn opens_a_view() -> Outcome {
+    Outcome::Return(PostAction::OpenView(crate::ports::launcher::ViewAsk {
+        view: "history".into(),
+        argument: None,
+        query: String::new(),
+    }))
+}
+
+#[gpui::test]
+fn a_late_open_view_leaves_a_launcher_alone_that_was_dismissed_and_came_back(
+    cx: &mut TestAppContext,
+) {
+    let (port, _seen) = Probe::new(opens_a_view());
+    setup(port.clone(), true, cx);
+    with_the_fade_on(cx);
+    let handle = open(cx);
+    type_into(handle, "typed", cx);
+    start_action(handle, cx);
+    cx.update(session::dismiss);
+    cx.update(session::show);
+
+    cx.run_until_parked();
+
+    assert_eq!(port.view_opens.load(Ordering::SeqCst), 0);
+    let query = cx.update(|cx| handle.read(cx).expect("the same window").query.clone());
+    assert_eq!(query, "");
+}
+
+#[gpui::test]
+fn a_late_open_view_leaves_what_was_typed_after_the_action(cx: &mut TestAppContext) {
+    let (port, _seen) = Probe::new(opens_a_view());
+    setup(port.clone(), true, cx);
+    let handle = open(cx);
+    start_action(handle, cx);
+    type_into(handle, "typed", cx);
+
+    cx.run_until_parked();
+
+    assert_eq!(port.view_opens.load(Ordering::SeqCst), 0);
+    let query = cx.update(|cx| handle.read(cx).expect("open").query.clone());
+    assert_eq!(query, "typed");
+}
+
+#[gpui::test]
+fn an_open_view_of_the_latest_action_opens_the_view(cx: &mut TestAppContext) {
+    let (port, _seen) = Probe::new(opens_a_view());
+    setup(port.clone(), true, cx);
+    let handle = open(cx);
+    start_action(handle, cx);
+
+    cx.run_until_parked();
+
+    assert_eq!(port.view_opens.load(Ordering::SeqCst), 1);
 }
 
 #[gpui::test]

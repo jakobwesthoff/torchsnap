@@ -1048,6 +1048,16 @@ impl Launcher {
                     return torchsnap_ui::released::ignore_released(this.update_in(
                         cx,
                         |this, window, cx| {
+                            // The view would take the place of what the
+                            // user turned to since: a hide, a new show or
+                            // more input, each an interaction of its own,
+                            // leaves the request unanswered.
+                            let current = session::current_show(cx) == show
+                                && session::interaction(cx).current() == stamp.value;
+                            if !current {
+                                log::debug!("dropped a late open-view of {}", request.view);
+                                return;
+                            }
                             this.open_requested_view(
                                 request,
                                 view_stack::OpenOrigin::Results,
