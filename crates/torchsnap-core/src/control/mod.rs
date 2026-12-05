@@ -97,6 +97,17 @@ fn bind_over(path: &std::path::Path) -> std::io::Result<(tokio::net::UnixListene
     Ok((listener, id))
 }
 
+/// Binds `path` again after its file went missing. Unlike `bind_over` it
+/// removes nothing: a socket that appeared at the path since the caller
+/// looked belongs to a process that took over, and this fails with
+/// `AlreadyExists` instead of replacing it.
+fn rebind(path: &std::path::Path) -> std::io::Result<(tokio::net::UnixListener, SocketId)> {
+    let listener = bind_restricted(path, restrict_to_owner)?;
+    let id = SocketId::of(path)
+        .ok_or_else(|| std::io::Error::other("the socket file is gone right after it was bound"))?;
+    Ok((listener, id))
+}
+
 /// What the accept loop serves its connections with, and whom.
 struct Service {
     registry: Arc<HandlerRegistry>,
@@ -209,13 +220,17 @@ async fn serve(
                     continue;
                 }
                 log::warn!("control: {} is gone, binding it again", path.display());
-                match bind_over(&path) {
+                match rebind(&path) {
                     Ok((rebound, id)) => {
                         listener = rebound;
                         if let Some(entry) = bound.lock().expect("not poisoned").as_mut() {
                             entry.1 = id;
                         }
                     }
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => log::info!(
+                        "control: another process bound {} first, leaving it",
+                        path.display()
+                    ),
                     Err(e) => log::error!("control: cannot bind {} again: {e}", path.display()),
                 }
             }
@@ -420,11 +435,16 @@ fn json_rpc_error(id: Value, code: i64, message: &str) -> Value {
 /// decides who can connect.
 ///
 /// The socket is bound inside a private 0700 directory next to `path`,
-/// given its final mode there by `restrict`, and only then renamed to
+/// given its final mode there by `restrict`, and only then linked to
 /// `path`. Other users cannot reach it inside the directory, and the
-/// rename makes it reachable only once it has its final mode. The
-/// directory is removed afterwards, also when a step fails; the rename
-/// is the last step, so a failure leaves `path` as it was.
+/// link makes it reachable only once it has its final mode. The
+/// directory is removed afterwards, also when a step fails; the link is
+/// the last step, so a failure leaves `path` as it was.
+///
+/// The final step is a hard link and not a rename because `link(2)` fails
+/// with `AlreadyExists` when something is at `path`, where `rename(2)`
+/// would silently replace a socket another process bound there in the
+/// meantime. A caller that wants to replace a file removes it first.
 fn bind_restricted(
     path: &std::path::Path,
     restrict: impl FnOnce(&std::path::Path) -> std::io::Result<()>,
@@ -447,7 +467,7 @@ fn bind_and_move(
 ) -> std::io::Result<tokio::net::UnixListener> {
     let listener = tokio::net::UnixListener::bind(private)?;
     restrict(private)?;
-    std::fs::rename(private, path)?;
+    std::fs::hard_link(private, path)?;
     Ok(listener)
 }
 
@@ -807,13 +827,13 @@ mod socket_tests {
     }
 
     #[tokio::test]
-    async fn a_failed_rename_removes_the_socket_and_its_private_dir() {
+    async fn a_failed_link_removes_the_socket_and_its_private_dir() {
         let dir = tempfile::tempdir().expect("temp dir");
         let path = dir.path().join("control.sock");
         std::fs::create_dir(&path).expect("directory in the socket's place");
         std::fs::write(path.join("keep"), "kept").expect("file in that directory");
 
-        bind_restricted(&path, restrict_to_owner).expect_err("rename onto a directory fails");
+        bind_restricted(&path, restrict_to_owner).expect_err("link onto a directory fails");
 
         assert_eq!(entries(dir.path()), vec!["control.sock"]);
         assert_eq!(
@@ -1095,14 +1115,68 @@ mod takeover_tests {
         let socket = dir.path().join("control.sock");
         let (mut server, host) = server(&socket, Duration::from_millis(20));
         server.start(&host).expect("starts");
-        std::fs::remove_file(&socket).expect("the file goes");
-        let _successor = StdListener::bind(&socket).expect("another process binds");
+        // The 20 ms watcher can bind the path again between the removal and
+        // the successor's bind. That is the server doing its job, so the
+        // successor removes the file and tries again.
+        let mut successor = None;
+        for _ in 0..20 {
+            let _ = std::fs::remove_file(&socket);
+            if let Ok(listener) = StdListener::bind(&socket) {
+                successor = Some(listener);
+                break;
+            }
+        }
+        let _successor = successor.expect("another process binds");
         let theirs = SocketId::of(&socket).expect("socket exists");
 
         tokio::time::sleep(Duration::from_millis(200)).await;
 
         assert_eq!(SocketId::of(&socket), Some(theirs));
         server.stop();
+    }
+
+    // A process that binds the path between the existence check and the
+    // final step of a bind must keep its socket: two live instances never
+    // fight over the path.
+    #[tokio::test]
+    async fn binding_never_replaces_a_socket_that_is_already_at_the_path() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let socket = dir.path().join("control.sock");
+        let _foreign = StdListener::bind(&socket).expect("another process binds");
+        let theirs = SocketId::of(&socket).expect("socket exists");
+
+        let error = bind_restricted(&socket, restrict_to_owner).expect_err("the path is taken");
+
+        assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(SocketId::of(&socket), Some(theirs));
+        assert!(!private_dir(&socket).exists());
+    }
+
+    #[tokio::test]
+    async fn the_rebind_step_leaves_a_socket_that_appeared_in_the_meantime() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let socket = dir.path().join("control.sock");
+        let _foreign = StdListener::bind(&socket).expect("another process binds");
+        let theirs = SocketId::of(&socket).expect("socket exists");
+
+        let error = rebind(&socket).expect_err("the path is taken");
+
+        assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(SocketId::of(&socket), Some(theirs));
+    }
+
+    #[tokio::test]
+    async fn the_startup_takeover_still_replaces_a_stale_socket() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let socket = dir.path().join("control.sock");
+        let stale = StdListener::bind(&socket).expect("predecessor binds");
+        let theirs = SocketId::of(&socket).expect("socket exists");
+        drop(stale);
+
+        let (_listener, id) = bind_over(&socket).expect("takes over");
+
+        assert_ne!(id, theirs);
+        assert_eq!(SocketId::of(&socket), Some(id));
     }
 
     #[tokio::test]
