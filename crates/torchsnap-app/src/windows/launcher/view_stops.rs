@@ -282,6 +282,61 @@ pub(super) fn stop_actions(stop: &StopKey, tree: &ViewTree) -> Option<(Vec<Actio
     }
 }
 
+/// Where the action in `slot` of `stop` runs: the stop's path in `tree`,
+/// when the stop fills the slot. An empty state has only its Enter action.
+pub(super) fn stop_path(stop: &StopKey, tree: &ViewTree, slot: ActionSlot) -> Option<String> {
+    let fills = |actions: &torchsnap_gadget_ui::Actions<String>| {
+        actions
+            .iter()
+            .any(|(filled, _)| launcher_slot(filled) == slot)
+    };
+    match stop {
+        StopKey::Inline(key) => tree
+            .inline()
+            .filter(|inline| inline.key() == key && fills(inline.actions()))
+            .map(|inline| inline.path().to_owned()),
+        StopKey::Item(key) => tree.collection().and_then(|collection| {
+            collection
+                .items()
+                .iter()
+                .filter_map(|slot| slot.item())
+                .find(|item| item.key() == key && fills(item.actions()))
+                .map(|item| item.path().to_owned())
+        }),
+        StopKey::Inert(_) => None,
+        StopKey::Empty => tree.collection().and_then(|collection| {
+            let empty = collection.empty()?;
+            (slot == ActionSlot::Primary && empty.action().is_some())
+                .then(|| collection.empty_path())
+        }),
+    }
+}
+
+/// What the user reads and runs on `stop` in `tree`, as one number; `None`
+/// when the tree does not hold the stop. Two trees with the same number
+/// for a stop show the user the same stop.
+pub(super) fn stop_fingerprint(stop: &StopKey, tree: &ViewTree) -> Option<u64> {
+    match stop {
+        StopKey::Inline(key) => tree
+            .inline()
+            .filter(|inline| inline.key() == key)
+            .map(|inline| inline.fingerprint()),
+        StopKey::Item(key) => tree.collection().and_then(|collection| {
+            collection
+                .items()
+                .iter()
+                .filter_map(|slot| slot.item())
+                .find(|item| item.key() == key)
+                .map(|item| item.fingerprint())
+        }),
+        StopKey::Inert(_) => None,
+        StopKey::Empty => tree
+            .collection()
+            .and_then(|collection| collection.empty())
+            .map(|empty| empty.fingerprint()),
+    }
+}
+
 #[cfg(test)]
 #[path = "view_stops_tests.rs"]
 mod tests;

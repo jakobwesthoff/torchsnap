@@ -368,6 +368,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The Clipboard History entry and Cmd+Shift+V say "Clipboard: this view
+  is not available" in the launcher's footer, naming the gadget, where
+  they said "view not available yet" after the entry's title.
 - Escape behind a search prefix such as `:` first clears what was typed
   after the prefix, then removes the prefix, and only then closes the
   launcher.

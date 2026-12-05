@@ -140,8 +140,7 @@ impl HostServices for HeadlessServices {
     fn show_launcher_with_gadget_view(
         &self,
         _gadget_id: &str,
-        _view: &str,
-        _data: Option<serde_json::Value>,
+        _request: torchsnap_core::commands::types::ViewRequest,
     ) {
     }
     fn register_shortcuts(

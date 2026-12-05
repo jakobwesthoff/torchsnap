@@ -1301,6 +1301,13 @@ impl Launcher {
     fn key_context(&self) -> KeyContext {
         let mut context = KeyContext::default();
         context.add(LAUNCHER_CONTEXT);
+        if let Some(open) = &self.view {
+            // A view's stop binds the keys of the slots it fills.
+            for action in open.selected_actions().0 {
+                context.add(slots::slot_context_key(action.slot));
+            }
+            return context;
+        }
         if let Some(target) = self.selected_runnable() {
             for action in &target.actions {
                 context.add(slots::slot_context_key(action.slot));
@@ -1585,6 +1592,7 @@ impl Launcher {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
+        self.paint_view(cx);
         let room = self.view_room();
         let filtered = self.view.as_mut().and_then(view::OpenedView::filtered);
         let open = self
@@ -1601,6 +1609,7 @@ impl Launcher {
                 .collect();
             let launcher = cx.weak_entity();
             let hover = cx.weak_entity();
+            let click = cx.weak_entity();
             ViewSurface::new(Arc::clone(tree), icons, self.time_source.clone(), room)
                 .filtered(filtered.clone())
                 .selected(open.surface_selection())
@@ -1614,6 +1623,11 @@ impl Launcher {
                 .on_hover(move |stop, _, cx| {
                     torchsnap_ui::released::ignore_released(
                         hover.update(cx, |this, cx| this.hover_view_stop(stop, cx)),
+                    );
+                })
+                .on_click(move |stop, _, cx| {
+                    torchsnap_ui::released::ignore_released(
+                        click.update(cx, |this, cx| this.click_view_stop(stop, cx)),
                     );
                 })
         });
@@ -2098,7 +2112,7 @@ mod tests {
             _: u64,
             _: &str,
             _: ActionSlot,
-            _: torchsnap_core::gadgets::UserStamp,
+            _: crate::views::activation::UserActivation,
         ) -> bool {
             false
         }
@@ -3528,7 +3542,7 @@ mod tests {
             _: u64,
             _: &str,
             _: ActionSlot,
-            _: torchsnap_core::gadgets::UserStamp,
+            _: crate::views::activation::UserActivation,
         ) -> bool {
             false
         }
@@ -4481,7 +4495,7 @@ mod tests {
             _: u64,
             _: &str,
             _: ActionSlot,
-            _: torchsnap_core::gadgets::UserStamp,
+            _: crate::views::activation::UserActivation,
         ) -> bool {
             false
         }

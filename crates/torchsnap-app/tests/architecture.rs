@@ -1059,12 +1059,65 @@ fn windows_start_no_background_task_outside_the_allowlist() {
     assert_eq!(found, allowed);
 }
 
+/// The files of the app that may build a `UserActivation`, the proof a
+/// view's action needs: its definition, the launcher's key handler and
+/// the view's click handler. A view's action then runs only for a key
+/// press or a click (ADR 0124). Test files count as well, so no test
+/// shortcut grows into a path that runs an action unasked.
+const ACTIVATION_FILES: &[&str] = &[
+    "src/views/activation.rs",
+    "src/windows/launcher/actions.rs",
+    "src/windows/launcher/view.rs",
+];
+
+/// Whether the code of `text` builds a `UserActivation`. Comments do not
+/// count, and a call split over lines does.
+fn builds_an_activation(text: &str) -> bool {
+    let code: String = text
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .flat_map(|line| line.chars().filter(|c| !c.is_whitespace()))
+        .collect();
+    // Split, so this file's own pattern is no call.
+    code.contains(concat!("from_user_input", "("))
+}
+
+#[test]
+fn only_the_key_and_click_handlers_build_a_user_activation() {
+    let app = crate_dir("torchsnap-app");
+    let found: Vec<String> = all_crate_files()
+        .into_iter()
+        .filter(|file| builds_an_activation(&read(file)))
+        .map(|file| {
+            file.strip_prefix(&app)
+                .unwrap_or(&file)
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    let mut found = found;
+    found.sort();
+    assert_eq!(found, ACTIVATION_FILES);
+}
+
 // =========================================================
 // Planted violations
 // =========================================================
 
 mod planted {
     use super::*;
+
+    #[test]
+    fn an_activation_built_anywhere_is_found_but_one_named_in_a_comment_is_not() {
+        // The call is put together here, or this file would build one.
+        let call = format!("UserActivation::{}(stamp)", "from_user_input");
+        let test = format!("#[test]\nfn runs() {{\n    let activation =\n        {call};\n}}\n");
+        assert!(builds_an_activation(&test));
+        assert!(!builds_an_activation(&format!("// {call}\n")));
+        assert!(!builds_an_activation(
+            "fn activate(activation: UserActivation) {}\n"
+        ));
+    }
 
     fn graph(edges: &[(&str, &str)]) -> Graph {
         let mut graph = Graph::new();

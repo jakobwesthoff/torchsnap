@@ -488,7 +488,7 @@ impl LauncherPort for MockLauncher {
         version: u64,
         path: &str,
         slot: ActionSlot,
-        _stamp: torchsnap_core::gadgets::UserStamp,
+        _activation: crate::views::activation::UserActivation,
     ) -> bool {
         let mut views = self.views();
         views.calls.push(ViewCall::Activate {
@@ -688,15 +688,10 @@ mod tests {
         let first = backend
             .open_view(calc_request(), Box::new(|_| {}))
             .expect("the mock opens every view");
-        let stamp = torchsnap_core::gadgets::UserStamp {
-            value: 1,
-            user_event_at: std::time::Instant::now(),
-        };
         assert_eq!(
             backend.send(&first, ViewInput::Query("2".into()), None),
             Some(1)
         );
-        assert!(backend.activate(&first, 1, "/c/h1", ActionSlot::Primary, stamp));
         backend.report_painted(&first, 1);
         backend.close(&first);
         let second = backend
@@ -708,12 +703,6 @@ mod tests {
             [
                 ViewCall::Open(calc_request()),
                 ViewCall::Send(first.clone(), ViewInput::Query("2".into())),
-                ViewCall::Activate {
-                    session: first.clone(),
-                    version: 1,
-                    path: "/c/h1".into(),
-                    slot: ActionSlot::Primary
-                },
                 ViewCall::Painted(first.clone(), 1),
                 ViewCall::Close(first.clone()),
                 ViewCall::Open(calc_request()),

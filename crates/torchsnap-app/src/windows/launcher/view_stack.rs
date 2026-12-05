@@ -15,6 +15,7 @@
 //! handler sees nothing new.
 
 use gpui::{Context, Window};
+use torchsnap_core::commands::types::ViewRequest;
 use torchsnap_core::gadgets::UserStamp;
 
 use super::escape::{self, Activation, EscapeOutcome, EscapeState};
@@ -69,12 +70,15 @@ pub(super) struct RequestedView {
     pub(super) query: String,
 }
 
-/// Shows the launcher on `gadget`'s view `view`, as a global shortcut asks.
-/// Escape at the view dismisses the launcher.
-pub fn show_with_view(gadget: String, view: String, argument: Option<String>, cx: &mut gpui::App) {
+/// Shows the launcher on the view of `gadget` that `request` names, as a
+/// global shortcut asks. Escape at the view dismisses the launcher.
+pub fn show_with_view(gadget: String, request: ViewRequest, cx: &mut gpui::App) {
     session::show(cx);
     let Some(handle) = session::launcher_window(cx) else {
-        log::warn!("the view {view} of {gadget} found no launcher window to show in");
+        log::warn!(
+            "the view {} of {gadget} found no launcher window to show in",
+            request.view
+        );
         return;
     };
     let stamp = session::interaction(cx).bump();
@@ -82,9 +86,9 @@ pub fn show_with_view(gadget: String, view: String, argument: Option<String>, cx
         launcher.open_requested_view(
             RequestedView {
                 gadget,
-                view,
-                argument,
-                query: String::new(),
+                view: request.view,
+                argument: request.argument,
+                query: request.query.unwrap_or_default(),
             },
             OpenOrigin::Shortcut,
             stamp,

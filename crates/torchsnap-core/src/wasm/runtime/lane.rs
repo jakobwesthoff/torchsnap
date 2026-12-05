@@ -34,6 +34,7 @@ use std::time::{Duration, Instant};
 
 use super::clock::Clock;
 use super::requests::{RequestId, Stamp};
+use crate::gadget_notes::GadgetNotes;
 use crate::views::{
     Activated, EndReason, OpenRefused, OpenView, SessionId, SessionOutcome, UiEvent, UiQueued,
     ViewSessions, ViewSink,
@@ -206,6 +207,8 @@ struct Shared<T: LaneTarget> {
     clock: Arc<dyn Clock>,
     timers: Arc<dyn Timers>,
     config: LaneConfig,
+    /// Holds back the footer lines of the gadget's sessions.
+    notes: GadgetNotes,
     state: Mutex<State<T>>,
     /// Signalled on every change of the state that a waiter may look for.
     changed: Condvar,
@@ -289,6 +292,7 @@ impl<T: LaneTarget> GadgetLane<T> {
                 Shared {
                     target,
                     session_ids,
+                    notes: GadgetNotes::new(Arc::clone(&clock)),
                     clock,
                     timers,
                     config,
@@ -924,7 +928,8 @@ impl<T: LaneTarget> Shared<T> {
         }
         let gadget_effects = std::mem::take(&mut finished.gadget_effects);
         let warnings = std::mem::take(&mut finished.warnings);
-        if let Some((sink, message)) = finished.message {
+        if let Some((sink, mut message)) = finished.message {
+            sessions::limit_lines(&self.notes, &mut message);
             crate::best_effort::discard(
                 sink.send(message),
                 "the launcher may have dropped its receiver",

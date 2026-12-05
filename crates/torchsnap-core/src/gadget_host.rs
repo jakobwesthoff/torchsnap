@@ -335,10 +335,8 @@ fn apply_effects(
             (EntryPoint::Shortcut, Effect::OpenSettings) => {
                 services.show_settings(Some(gadget_id));
             }
-            // No window draws gadget views yet, and the host answers a
-            // request for one as it always has.
             (EntryPoint::Shortcut, Effect::OpenView(request)) => {
-                services.show_launcher_with_gadget_view(gadget_id, &request.view, None);
+                services.show_launcher_with_gadget_view(gadget_id, request);
             }
             (_, dropped) => {
                 let name = dropped.name();
@@ -8258,10 +8256,25 @@ mod host_services_tests {
         let (calls, records) = press_shortcut_answering(outcome_of(vec![open_view("main")]));
 
         assert!(
-            calls.contains(&"show_view things main None".to_string()),
+            calls.contains(&"show_view things main None None".to_string()),
             "{calls:?}"
         );
         assert_eq!(records.len(), 0, "{records:#?}");
+    }
+
+    #[test]
+    fn a_shortcuts_view_keeps_the_argument_and_the_query_it_asked_for() {
+        let request = Effect::OpenView(
+            crate::commands::types::ViewRequest::named("main")
+                .argument("h7")
+                .query("2+"),
+        );
+        let (calls, _) = press_shortcut_answering(outcome_of(vec![request]));
+
+        assert!(
+            calls.contains(&r#"show_view things main Some("h7") Some("2+")"#.to_string()),
+            "{calls:?}"
+        );
     }
 
     #[test]

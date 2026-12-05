@@ -18,10 +18,12 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 
+use torchsnap_gadget_ui::Effect;
 use torchsnap_gadget_ui::Slot as ActionSlot;
 use torchsnap_gadget_ui::ui::ValidView;
 
 use crate::commands::types::EntryIcon;
+use crate::gadget_notes::GadgetNotes;
 
 use super::Timers;
 use crate::gadgets::UserStamp;
@@ -826,6 +828,37 @@ fn subscribe(
     interest.warnings
 }
 
+/// Holds back the footer lines of a session's update: the text of a
+/// failed call and each `show-message`. A session earns one line per
+/// note window, so a view that fails or talks on every keystroke does not
+/// make the launcher's footer flicker; the lines it lets through are
+/// cleaned and cut like any gadget text.
+pub(super) fn limit_lines(notes: &GadgetNotes, message: &mut ViewMessage) {
+    let ViewMessage::Update {
+        session,
+        failed,
+        effects,
+        ..
+    } = message
+    else {
+        return;
+    };
+    let key = format!("session {}", session.0);
+    if let Some(text) = failed.take() {
+        *failed = notes.note(&key, &text).map(|note| note.text);
+    }
+    effects.retain_mut(|effect| match effect {
+        Effect::ShowMessage(text) => match notes.note(&key, text) {
+            Some(note) => {
+                *text = note.text;
+                true
+            }
+            None => false,
+        },
+        _ => true,
+    });
+}
+
 /// The `Update` of a call whose reply arrived for an open session.
 fn publish(
     id: SessionId,
@@ -1421,5 +1454,95 @@ mod tests {
                 }
             );
         }
+    }
+
+    // ---- footer lines ----
+
+    fn update_saying(session: u64, failed: Option<&str>, messages: &[&str]) -> ViewMessage {
+        ViewMessage::Update {
+            session: SessionId(session),
+            version: 1,
+            tree: None,
+            refused: None,
+            failed: failed.map(str::to_owned),
+            subscribes_selection: false,
+            covered: 0,
+            effects: messages
+                .iter()
+                .map(|text| Effect::ShowMessage((*text).to_owned()))
+                .chain([Effect::Close])
+                .collect(),
+            stamp: None,
+            entry: UpdateEntry::Update,
+            answers_input: false,
+        }
+    }
+
+    fn lines(message: &ViewMessage) -> (Option<String>, Vec<String>, usize) {
+        let ViewMessage::Update {
+            failed, effects, ..
+        } = message
+        else {
+            panic!("an update");
+        };
+        let shown = effects
+            .iter()
+            .filter_map(|effect| match effect {
+                Effect::ShowMessage(text) => Some(text.clone()),
+                _ => None,
+            })
+            .collect();
+        (failed.clone(), shown, effects.len())
+    }
+
+    #[test]
+    fn a_session_earns_one_footer_line_per_note_window() {
+        let clock = crate::wasm::runtime::clock::FakeClock::new();
+        let notes =
+            GadgetNotes::new(Arc::clone(&clock) as Arc<dyn crate::wasm::runtime::clock::Clock>);
+
+        let mut first = update_saying(1, None, &["saved", "and again"]);
+        limit_lines(&notes, &mut first);
+        assert_eq!(
+            lines(&first),
+            (None, vec!["saved".to_owned()], 2),
+            "the second message of the window goes, the close stays"
+        );
+
+        let mut failed = update_saying(1, Some("no disk"), &[]);
+        limit_lines(&notes, &mut failed);
+        assert_eq!(lines(&failed), (None, Vec::new(), 1), "held back");
+
+        let mut other = update_saying(2, Some("no disk"), &[]);
+        limit_lines(&notes, &mut other);
+        assert_eq!(
+            lines(&other).0.as_deref(),
+            Some("no disk"),
+            "another session has a window of its own"
+        );
+
+        clock.advance(crate::gadget_notes::NOTE_WINDOW);
+        let mut later = update_saying(1, Some("no disk"), &["later"]);
+        limit_lines(&notes, &mut later);
+        assert_eq!(
+            lines(&later),
+            (Some("no disk".to_owned()), Vec::new(), 1),
+            "the failure takes the new window first"
+        );
+    }
+
+    #[test]
+    fn a_lines_text_is_cleaned_and_other_messages_pass_untouched() {
+        let notes = GadgetNotes::new(crate::wasm::runtime::clock::FakeClock::new());
+        let mut message = update_saying(1, None, &["two\u{202e}words"]);
+        limit_lines(&notes, &mut message);
+        assert_eq!(lines(&message).1, ["twowords"], "the bidi control goes");
+
+        let mut ended = ViewMessage::Ended {
+            session: SessionId(1),
+            reason: EndReason::Failed,
+        };
+        limit_lines(&notes, &mut ended);
+        assert!(matches!(ended, ViewMessage::Ended { .. }));
     }
 }

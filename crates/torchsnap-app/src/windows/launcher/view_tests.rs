@@ -43,6 +43,8 @@ struct ViewPort {
     entries: Vec<SourcedEntry>,
     /// The prefix each view declares, by gadget and view.
     declared: Vec<(String, String, String)>,
+    /// Views the gadget does not describe.
+    missing: Vec<String>,
     state: Mutex<PortState>,
 }
 
@@ -173,6 +175,9 @@ impl LauncherPort for ViewPort {
         if self.refuse_opens {
             return Err(ViewRefused::Closed);
         }
+        if self.missing.contains(&request.view) {
+            return Err(ViewRefused::NoSuchView);
+        }
         let mut state = self.state();
         state.next_id += 1;
         let session = ViewSession {
@@ -197,8 +202,21 @@ impl LauncherPort for ViewPort {
         Some(state.next_seq)
     }
 
-    fn activate(&self, _: &ViewSession, _: u64, _: &str, _: ActionSlot, _: UserStamp) -> bool {
-        false
+    fn activate(
+        &self,
+        session: &ViewSession,
+        version: u64,
+        path: &str,
+        slot: ActionSlot,
+        _: crate::views::activation::UserActivation,
+    ) -> bool {
+        self.state().calls.push(ViewCall::Activate {
+            session: session.clone(),
+            version,
+            path: path.to_owned(),
+            slot,
+        });
+        true
     }
 
     fn report_painted(&self, session: &ViewSession, version: u64) {
@@ -1310,4 +1328,954 @@ fn an_ended_action_opened_view_returns_to_its_result_list(cx: &mut TestAppContex
     });
     assert_eq!(field(&launcher, cx), "a");
     assert_eq!(port.searches(), ["a"]);
+}
+
+// =========================================================
+// Running a view's actions and the dwell (A28, A41)
+// =========================================================
+
+use super::super::{CHANGE_DWELL, CHANGED_NOTICE};
+use crate::shared::gadget_view::SurfaceStop;
+
+/// An inline titled `result` over `fruit`, each with a Paste action and
+/// `cherry` also with a delete action.
+fn fruit_view(result: &str, fruit: &[&str]) -> Arc<ViewTree> {
+    let fruit: Vec<String> = fruit.iter().map(|name| (*name).to_owned()).collect();
+    let node: ui::Node<String> = ui::vstack()
+        .child(ui::inline("result", result, ui::text(result)).primary("Copy", "copy".to_owned()))
+        .child(ui::list("Fruit").items(
+            &fruit,
+            |name| name.as_str(),
+            |name| {
+                let item = ui::item(name.as_str(), name.as_str())
+                    .primary("Paste", format!("paste {name}"));
+                if name == "cherry" {
+                    item.delete(format!("delete {name}"))
+                } else {
+                    item
+                }
+            },
+        ))
+        .into();
+    Arc::new(
+        node.validate_view_with(|message| Ok(message.clone()))
+            .expect("a valid view")
+            .value
+            .map_icons(&mut |icon| match icon {
+                Icon::HeroIcon(name) => Some(EntryIcon::HeroIcon(name)),
+                _ => None,
+            }),
+    )
+}
+
+/// An update of session `session` with what a test needs of it.
+fn view_update(
+    session: u64,
+    version: u64,
+    tree: Option<Arc<ViewTree>>,
+    effects: Vec<torchsnap_gadget_ui::Effect>,
+    stamp: Option<UserStamp>,
+    answers_input: bool,
+) -> ViewMessage {
+    ViewMessage::Update {
+        session,
+        version,
+        tree,
+        refused: None,
+        failed: None,
+        covered: 0,
+        effects,
+        stamp,
+        answers_input,
+        entry: ViewEntry::Update,
+        subscribes_selection: false,
+    }
+}
+
+/// The stamp of the launcher's latest interaction, or of the one `back`
+/// interactions before it.
+fn stamp_of(launcher: &Entity<Launcher>, back: u64, cx: &mut VisualTestContext) -> UserStamp {
+    let latest = launcher.update(cx, |_, cx| session::interaction(cx).current());
+    UserStamp {
+        value: latest - back,
+        user_event_at: Instant::now(),
+    }
+}
+
+fn latest(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> u64 {
+    launcher.update(cx, |_, cx| session::interaction(cx).current())
+}
+
+fn press(cx: &mut VisualTestContext, keys: &str) {
+    cx.simulate_keystrokes(keys);
+    cx.run_until_parked();
+}
+
+fn activations(calls: &[ViewCall]) -> Vec<(u64, String, ActionSlot)> {
+    calls
+        .iter()
+        .filter_map(|call| match call {
+            ViewCall::Activate {
+                version,
+                path,
+                slot,
+                ..
+            } => Some((*version, path.clone(), *slot)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn path_of(tree: &ViewTree, stop: &StopKey, slot: ActionSlot) -> String {
+    view_stops::stop_path(stop, tree, slot).expect("the stop fills the slot")
+}
+
+/// A launcher on `=` whose first tree, answering the open, is the fruit
+/// view, painted and past any dwell.
+fn on_fruit_view<'a>(
+    port: &Arc<ViewPort>,
+    fruit: &[&str],
+    cx: &'a mut TestAppContext,
+) -> (Entity<Launcher>, &'a mut VisualTestContext) {
+    let (launcher, cx) = launcher(port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(
+        1,
+        view_update(1, 1, Some(fruit_view("4", fruit)), Vec::new(), None, true),
+    );
+    cx.run_until_parked();
+    cx.executor().advance_clock(CHANGE_DWELL);
+    cx.run_until_parked();
+    port.calls();
+    (launcher, cx)
+}
+
+#[gpui::test]
+fn the_launcher_reports_each_tree_it_paints_once(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(
+        1,
+        view_update(
+            1,
+            1,
+            Some(fruit_view("4", &["apple"])),
+            Vec::new(),
+            None,
+            true,
+        ),
+    );
+    cx.run_until_parked();
+    port.deliver(1, view_update(1, 1, None, Vec::new(), None, true));
+    cx.run_until_parked();
+    port.deliver(
+        1,
+        view_update(
+            1,
+            2,
+            Some(fruit_view("5", &["apple"])),
+            Vec::new(),
+            None,
+            true,
+        ),
+    );
+    cx.run_until_parked();
+
+    let painted: Vec<u64> = port
+        .calls()
+        .into_iter()
+        .filter_map(|call| match call {
+            ViewCall::Painted(_, version) => Some(version),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(painted, [1, 2]);
+}
+
+#[gpui::test]
+fn enter_runs_the_selected_stops_enter_action_of_the_painted_tree(cx: &mut TestAppContext) {
+    let port = calc();
+    let (_launcher, cx) = on_fruit_view(&port, &["apple", "cherry"], cx);
+    let tree = fruit_view("4", &["apple", "cherry"]);
+
+    press(cx, "enter");
+    press(cx, "down enter");
+
+    assert_eq!(
+        activations(&port.calls()),
+        [
+            (
+                1,
+                path_of(&tree, &inline_stop(), ActionSlot::Primary),
+                ActionSlot::Primary
+            ),
+            (
+                1,
+                path_of(&tree, &item_stop("apple"), ActionSlot::Primary),
+                ActionSlot::Primary
+            ),
+        ]
+    );
+}
+
+#[gpui::test]
+fn a_slot_key_runs_the_stops_slot_and_falls_through_when_the_stop_lacks_it(
+    cx: &mut TestAppContext,
+) {
+    let port = calc();
+    let (launcher, cx) = on_fruit_view(&port, &["apple", "cherry"], cx);
+    let tree = fruit_view("4", &["apple", "cherry"]);
+
+    press(cx, "down down cmd-backspace");
+    assert_eq!(
+        activations(&port.calls()),
+        [(
+            1,
+            path_of(&tree, &item_stop("cherry"), ActionSlot::Delete),
+            ActionSlot::Delete
+        )]
+    );
+    assert_eq!(field(&launcher, cx), "=", "the key did not reach the field");
+
+    type_query(&launcher, "=2", cx);
+    port.calls();
+    // The inline fills no delete slot: the key deletes the field's text.
+    press(cx, "cmd-backspace");
+    assert!(activations(&port.calls()).is_empty());
+    assert_eq!(field(&launcher, cx), "");
+}
+
+#[gpui::test]
+fn a_click_on_a_stop_selects_it_and_runs_its_enter_action(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_fruit_view(&port, &["apple", "cherry"], cx);
+    let tree = fruit_view("4", &["apple", "cherry"]);
+    let before = latest(&launcher, cx);
+
+    launcher.update(cx, |launcher, cx| {
+        launcher.click_view_stop(SurfaceStop::Item(1), cx);
+    });
+    cx.run_until_parked();
+
+    assert_eq!(selected(&launcher, cx), Some(item_stop("cherry")));
+    assert_eq!(
+        activations(&port.calls()),
+        [(
+            1,
+            path_of(&tree, &item_stop("cherry"), ActionSlot::Primary),
+            ActionSlot::Primary
+        )]
+    );
+    assert!(
+        latest(&launcher, cx) > before,
+        "the click is an interaction"
+    );
+}
+
+#[gpui::test]
+fn a_resting_selection_reaches_the_view_before_the_action(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_fruit(&port, true, cx);
+    cx.executor().advance_clock(SELECTION_REST);
+    cx.run_until_parked();
+    cx.executor().advance_clock(CHANGE_DWELL);
+    port.calls();
+
+    press(cx, "down enter");
+
+    let calls = port.calls();
+    let selected_at = calls
+        .iter()
+        .position(|call| matches!(call, ViewCall::Send(_, ViewInput::Selected(Some(key))) if key == "apple"))
+        .expect("the selection went out");
+    let activated_at = calls
+        .iter()
+        .position(|call| matches!(call, ViewCall::Activate { .. }))
+        .expect("the action ran");
+    assert!(selected_at < activated_at, "{calls:?}");
+    cx.executor().advance_clock(SELECTION_REST);
+    cx.run_until_parked();
+    assert!(
+        !port
+            .calls()
+            .iter()
+            .any(|call| matches!(call, ViewCall::Send(..))),
+        "the rest sends nothing more"
+    );
+    drop(launcher);
+}
+
+#[gpui::test]
+fn a_changed_stop_holds_enter_for_the_dwell_then_runs(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_fruit_view(&port, &["apple"], cx);
+    port.deliver(
+        1,
+        view_update(
+            1,
+            2,
+            Some(fruit_view("5", &["apple"])),
+            Vec::new(),
+            None,
+            false,
+        ),
+    );
+    cx.run_until_parked();
+    port.calls();
+
+    cx.executor()
+        .advance_clock(CHANGE_DWELL - Duration::from_millis(1));
+    press(cx, "enter");
+    assert!(activations(&port.calls()).is_empty());
+    assert_eq!(
+        launcher.read_with(cx, |launcher, _| launcher.footer_text()),
+        Some(CHANGED_NOTICE.to_owned())
+    );
+
+    cx.executor().advance_clock(Duration::from_millis(1));
+    press(cx, "enter");
+    assert_eq!(activations(&port.calls()).len(), 1);
+}
+
+#[gpui::test]
+fn another_item_under_an_unmoved_selection_holds_enter(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_fruit_view(&port, &["apple", "banana", "cherry"], cx);
+    press(cx, "down down");
+    cx.executor().advance_clock(CHANGE_DWELL);
+    port.deliver(
+        1,
+        view_update(
+            1,
+            2,
+            Some(fruit_view("4", &["apple", "cherry"])),
+            Vec::new(),
+            None,
+            false,
+        ),
+    );
+    cx.run_until_parked();
+    assert_eq!(selected(&launcher, cx), Some(item_stop("cherry")));
+    port.calls();
+
+    press(cx, "enter");
+    assert!(activations(&port.calls()).is_empty(), "held");
+
+    // A move of the user's own lifts it.
+    press(cx, "up enter");
+    assert_eq!(activations(&port.calls()).len(), 1);
+}
+
+#[gpui::test]
+fn a_select_of_a_call_that_did_not_answer_the_user_holds_enter(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_fruit_view(&port, &["apple", "cherry"], cx);
+    let stamp = stamp_of(&launcher, 0, cx);
+    port.deliver(
+        1,
+        view_update(
+            1,
+            1,
+            None,
+            vec![torchsnap_gadget_ui::Effect::Select("cherry".into())],
+            Some(stamp),
+            false,
+        ),
+    );
+    cx.run_until_parked();
+    assert_eq!(selected(&launcher, cx), Some(item_stop("cherry")));
+    port.calls();
+
+    press(cx, "enter");
+    assert!(activations(&port.calls()).is_empty());
+}
+
+#[gpui::test]
+fn a_select_in_the_tree_that_answered_the_typing_runs_at_once(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_fruit_view(&port, &["apple", "cherry"], cx);
+    type_query(&launcher, "=c", cx);
+    let stamp = stamp_of(&launcher, 0, cx);
+    port.deliver(
+        1,
+        view_update(
+            1,
+            2,
+            Some(fruit_view("5", &["apple", "cherry"])),
+            vec![torchsnap_gadget_ui::Effect::Select("cherry".into())],
+            Some(stamp),
+            true,
+        ),
+    );
+    cx.run_until_parked();
+    port.calls();
+
+    press(cx, "enter");
+    let tree = fruit_view("5", &["apple", "cherry"]);
+    assert_eq!(
+        activations(&port.calls()),
+        [(
+            2,
+            path_of(&tree, &item_stop("cherry"), ActionSlot::Primary),
+            ActionSlot::Primary
+        )]
+    );
+}
+
+#[gpui::test]
+fn the_tree_answering_a_set_query_echo_takes_the_dwell(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_fruit_view(&port, &["apple"], cx);
+    let stamp = stamp_of(&launcher, 0, cx);
+    port.deliver(
+        1,
+        view_update(
+            1,
+            1,
+            None,
+            vec![torchsnap_gadget_ui::Effect::SetQuery("1".into())],
+            Some(stamp),
+            true,
+        ),
+    );
+    cx.run_until_parked();
+    port.deliver(
+        1,
+        view_update(
+            1,
+            2,
+            Some(fruit_view("1", &["apple"])),
+            Vec::new(),
+            None,
+            false,
+        ),
+    );
+    cx.run_until_parked();
+    port.calls();
+
+    press(cx, "enter");
+    assert!(activations(&port.calls()).is_empty());
+}
+
+#[gpui::test]
+fn enter_right_after_the_first_tree_of_a_typed_view_runs(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=1+1", cx);
+    port.deliver(
+        1,
+        view_update(
+            1,
+            1,
+            Some(fruit_view("2", &["apple"])),
+            Vec::new(),
+            None,
+            true,
+        ),
+    );
+    cx.run_until_parked();
+    cx.executor().advance_clock(Duration::from_millis(50));
+    port.calls();
+
+    press(cx, "enter");
+    assert_eq!(activations(&port.calls()).len(), 1);
+}
+
+#[gpui::test]
+fn enter_after_a_rebuild_lost_the_remembered_stop_is_held(cx: &mut TestAppContext) {
+    let port = stack_port();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(
+        1,
+        view_update(
+            1,
+            1,
+            Some(fruit_view("4", &["apple", "banana"])),
+            Vec::new(),
+            None,
+            true,
+        ),
+    );
+    cx.run_until_parked();
+    press(cx, "down down");
+    open_from(&launcher, request("entry", ""), OpenOrigin::View, cx);
+    escape(cx);
+    port.deliver(
+        3,
+        view_update(
+            3,
+            1,
+            Some(fruit_view("4", &["apple"])),
+            Vec::new(),
+            None,
+            false,
+        ),
+    );
+    cx.run_until_parked();
+    assert_eq!(selected(&launcher, cx), Some(inline_stop()));
+    port.calls();
+
+    press(cx, "enter");
+    assert!(activations(&port.calls()).is_empty());
+}
+
+// =========================================================
+// A view's effects in the launcher (A25 to A27, A30, A31)
+// =========================================================
+
+use torchsnap_gadget_ui::Effect;
+
+fn sends(calls: &[ViewCall]) -> Vec<ViewInput> {
+    calls
+        .iter()
+        .filter_map(|call| match call {
+            ViewCall::Send(_, input) => Some(input.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[gpui::test]
+fn a_set_query_writes_the_field_after_the_prefix_without_routing_or_counting(
+    cx: &mut TestAppContext,
+) {
+    let port = calc();
+    let (launcher, cx) = on_fruit_view(&port, &["apple"], cx);
+    let routes = port.state().routes_asked;
+    let counter = latest(&launcher, cx);
+    port.state().stamps.clear();
+
+    let stamp = stamp_of(&launcher, 0, cx);
+    port.deliver(
+        1,
+        view_update(
+            1,
+            1,
+            None,
+            vec![Effect::SetQuery("2+".into())],
+            Some(stamp),
+            true,
+        ),
+    );
+    cx.run_until_parked();
+
+    assert_eq!(field(&launcher, cx), "=2+");
+    assert_eq!(sends(&port.calls()), [ViewInput::Query("2+".into())]);
+    assert_eq!(port.state().stamps, [None], "the echo carries no stamp");
+    assert_eq!(latest(&launcher, cx), counter, "no interaction");
+    assert_eq!(port.state().routes_asked, routes, "no route");
+    launcher.read_with(cx, |launcher, _| {
+        assert_eq!(
+            launcher.view.as_ref().map(|open| open.query.as_str()),
+            Some("2+")
+        );
+    });
+}
+
+#[gpui::test]
+fn a_set_query_then_a_select_of_one_call_both_apply(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_fruit_view(&port, &["apple", "cherry"], cx);
+    let stamp = stamp_of(&launcher, 0, cx);
+    port.deliver(
+        1,
+        view_update(
+            1,
+            1,
+            None,
+            vec![
+                Effect::SetQuery("x".into()),
+                Effect::Select("cherry".into()),
+            ],
+            Some(stamp),
+            true,
+        ),
+    );
+    cx.run_until_parked();
+
+    assert_eq!(field(&launcher, cx), "=x");
+    assert_eq!(selected(&launcher, cx), Some(item_stop("cherry")));
+}
+
+#[gpui::test]
+fn a_set_query_or_select_of_an_older_interaction_is_dropped(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_fruit_view(&port, &["apple", "cherry"], cx);
+    type_query(&launcher, "=a", cx);
+    port.calls();
+    let stale = stamp_of(&launcher, 1, cx);
+
+    port.deliver(
+        1,
+        view_update(
+            1,
+            1,
+            None,
+            vec![
+                Effect::SetQuery("x".into()),
+                Effect::Select("cherry".into()),
+            ],
+            Some(stale),
+            true,
+        ),
+    );
+    cx.run_until_parked();
+
+    assert_eq!(field(&launcher, cx), "=a");
+    assert_eq!(selected(&launcher, cx), Some(inline_stop()));
+    assert!(sends(&port.calls()).is_empty());
+}
+
+#[gpui::test]
+fn a_select_of_a_key_the_view_does_not_show_leaves_the_selection(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_fruit_view(&port, &["apple"], cx);
+    let stamp = stamp_of(&launcher, 0, cx);
+    port.deliver(
+        1,
+        view_update(
+            1,
+            1,
+            None,
+            vec![Effect::Select("pear".into())],
+            Some(stamp),
+            true,
+        ),
+    );
+    cx.run_until_parked();
+    assert_eq!(selected(&launcher, cx), Some(inline_stop()));
+}
+
+#[gpui::test]
+fn a_close_at_a_typed_view_removes_the_prefix_only_with_the_latest_stamp(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_fruit_view(&port, &["apple"], cx);
+
+    port.deliver(1, view_update(1, 1, None, vec![Effect::Close], None, false));
+    cx.run_until_parked();
+    assert_eq!(field(&launcher, cx), "=", "an unstamped close stays");
+
+    let stamp = stamp_of(&launcher, 0, cx);
+    port.deliver(
+        1,
+        view_update(1, 1, None, vec![Effect::Close], Some(stamp), true),
+    );
+    cx.run_until_parked();
+    assert_eq!(field(&launcher, cx), "");
+    assert!(launcher.read_with(cx, |launcher, _| launcher.view.is_none()));
+}
+
+#[gpui::test]
+fn a_close_in_the_middle_of_the_stack_goes_back_without_or_with_a_stale_stamp(
+    cx: &mut TestAppContext,
+) {
+    let port = stack_port();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "a", cx);
+    open_from(&launcher, request("entry", ""), OpenOrigin::Results, cx);
+    open_from(&launcher, request("other", ""), OpenOrigin::View, cx);
+    port.calls();
+
+    port.deliver(2, view_update(2, 1, None, vec![Effect::Close], None, false));
+    cx.run_until_parked();
+    let calls = port.calls();
+    assert_eq!(calls[0], ViewCall::Close(session(2)));
+    assert_eq!(opened(&calls)[0].view, "entry", "the level below rebuilt");
+
+    let stale = stamp_of(&launcher, 1, cx);
+    port.deliver(
+        3,
+        view_update(3, 1, None, vec![Effect::Close], Some(stale), true),
+    );
+    cx.run_until_parked();
+    assert_eq!(field(&launcher, cx), "a", "back at the result list");
+    assert!(launcher.read_with(cx, |launcher, _| launcher.view.is_none()));
+}
+
+#[gpui::test]
+fn the_effects_after_one_that_replaced_the_view_are_dropped(cx: &mut TestAppContext) {
+    let port = stack_port();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "a", cx);
+    open_from(&launcher, request("entry", ""), OpenOrigin::Results, cx);
+    port.calls();
+
+    port.deliver(
+        1,
+        view_update(
+            1,
+            1,
+            None,
+            vec![Effect::Close, Effect::ShowMessage("late".into())],
+            None,
+            false,
+        ),
+    );
+    cx.run_until_parked();
+
+    assert_eq!(
+        launcher.read_with(cx, |launcher, _| launcher.footer_text()),
+        None
+    );
+}
+
+#[gpui::test]
+fn a_message_shows_unless_its_interaction_is_old(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_fruit_view(&port, &["apple"], cx);
+    let footer = |launcher: &Entity<Launcher>, cx: &mut VisualTestContext| {
+        launcher.read_with(cx, |launcher, _| launcher.footer_text())
+    };
+
+    port.deliver(
+        1,
+        view_update(
+            1,
+            1,
+            None,
+            vec![Effect::ShowMessage("ticked".into())],
+            None,
+            false,
+        ),
+    );
+    cx.run_until_parked();
+    assert_eq!(footer(&launcher, cx).as_deref(), Some("calculator: ticked"));
+
+    type_query(&launcher, "=2", cx);
+    let stale = stamp_of(&launcher, 1, cx);
+    port.deliver(
+        1,
+        view_update(
+            1,
+            1,
+            None,
+            vec![Effect::ShowMessage("old".into())],
+            Some(stale),
+            true,
+        ),
+    );
+    cx.run_until_parked();
+    assert_ne!(footer(&launcher, cx).as_deref(), Some("calculator: old"));
+
+    let stamp = stamp_of(&launcher, 0, cx);
+    port.deliver(
+        1,
+        view_update(
+            1,
+            1,
+            None,
+            vec![Effect::ShowMessage("saved".into())],
+            Some(stamp),
+            true,
+        ),
+    );
+    cx.run_until_parked();
+    assert_eq!(footer(&launcher, cx).as_deref(), Some("calculator: saved"));
+}
+
+#[gpui::test]
+fn an_open_settings_opens_the_gadgets_section(cx: &mut TestAppContext) {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use crate::shell::registry;
+    use crate::shell::spec::{OpenRequest, WindowId};
+
+    let opened: Rc<RefCell<Vec<OpenRequest>>> = Rc::default();
+    let record = opened.clone();
+    cx.update(|cx| {
+        registry::register_opener(
+            WindowId::Settings,
+            move |request, _| {
+                record.borrow_mut().push(request);
+                Ok(())
+            },
+            cx,
+        );
+    });
+    let port = calc();
+    let (launcher, cx) = on_fruit_view(&port, &["apple"], cx);
+
+    let stale = stamp_of(&launcher, 1, cx);
+    port.deliver(
+        1,
+        view_update(1, 1, None, vec![Effect::OpenSettings], Some(stale), true),
+    );
+    cx.run_until_parked();
+    assert!(opened.borrow().is_empty());
+
+    let stamp = stamp_of(&launcher, 0, cx);
+    port.deliver(
+        1,
+        view_update(1, 1, None, vec![Effect::OpenSettings], Some(stamp), true),
+    );
+    cx.run_until_parked();
+    assert_eq!(
+        *opened.borrow(),
+        [OpenRequest::Settings {
+            section: Some("calculator".into())
+        }]
+    );
+}
+
+#[gpui::test]
+fn an_open_view_of_a_view_the_gadget_lacks_says_it_is_not_available(cx: &mut TestAppContext) {
+    let port = Arc::new(ViewPort {
+        missing: vec!["history".into()],
+        ..ViewPort::default()
+    });
+    let (launcher, cx) = launcher(&port, cx);
+    open_from(&launcher, request("history", ""), OpenOrigin::Results, cx);
+    assert_eq!(
+        launcher.read_with(cx, |launcher, _| launcher.footer_text()),
+        Some("calculator: this view is not available".to_owned())
+    );
+    assert!(launcher.read_with(cx, |launcher, _| launcher.view.is_none()));
+}
+
+/// The launcher as the app shows it, with `port` behind it.
+fn shown_launcher(
+    port: &Arc<ViewPort>,
+    cx: &mut TestAppContext,
+) -> (gpui::WindowHandle<Launcher>, torchsnap_platform::fake::Fake) {
+    use crate::shell::registry;
+    use crate::shell::spec::OpenRequest;
+
+    let fake = torchsnap_platform::fake::Fake::new();
+    fake.main_thread().install();
+    cx.update(|cx| {
+        cx.bind_keys(crate::keymap::all_bindings());
+        let launcher_session = cx.new(|_| LauncherSession::default());
+        let settings = super::super::tests::test_settings(cx);
+        cx.set_global(
+            LauncherWindow::new(
+                port.clone(),
+                Arc::new(HeroIconAssets::new()),
+                launcher_session,
+                settings,
+            )
+            .on_test_executor(),
+        );
+        registry::register::<Launcher>(cx);
+        registry::open(OpenRequest::Launcher, cx).expect("the launcher opens");
+    });
+    let handle = cx.update(|cx| session::launcher_window(cx).expect("the window is open"));
+    cx.update(|cx| {
+        handle
+            .update(cx, |_, window, _| window.activate_window())
+            .expect("the window exists");
+    });
+    cx.run_until_parked();
+    (handle, fake)
+}
+
+#[gpui::test]
+fn a_shortcuts_view_shows_the_launcher_on_it_with_its_argument_and_query(cx: &mut TestAppContext) {
+    let port = stack_port();
+    let (handle, _fake) = shown_launcher(&port, cx);
+    let mut window = VisualTestContext::from_window(handle.into(), cx);
+    let launcher = handle.root(&mut window).expect("the root view");
+    cx.update(session::hide);
+    window.run_until_parked();
+    port.calls();
+
+    cx.update(|cx| {
+        super::super::show_with_view(
+            "calculator".into(),
+            torchsnap_gadget_ui::ViewRequest::named("entry")
+                .argument("h7")
+                .query("2"),
+            cx,
+        );
+    });
+    window.run_until_parked();
+
+    assert!(cx.update(|cx| session::is_visible(cx)));
+    let calls = port.calls();
+    let open = &opened(&calls)[0];
+    assert_eq!(
+        (
+            open.view.as_str(),
+            open.argument.as_deref(),
+            open.query.as_str()
+        ),
+        ("entry", Some("h7"), "2")
+    );
+    assert!(open.stamp.is_some());
+    assert_eq!(field(&launcher, &mut window), "2");
+    assert!(launcher.read_with(&window, |launcher, _| {
+        matches!(
+            launcher.view.as_ref().map(|open| &open.activation),
+            Some(Activation::Shortcut)
+        )
+    }));
+}
+
+#[gpui::test]
+fn a_close_at_a_shortcut_view_dismisses_only_with_the_latest_stamp(cx: &mut TestAppContext) {
+    let port = stack_port();
+    let (handle, _fake) = shown_launcher(&port, cx);
+    let mut window = VisualTestContext::from_window(handle.into(), cx);
+    let launcher = handle.root(&mut window).expect("the root view");
+    cx.update(|cx| {
+        super::super::show_with_view(
+            "calculator".into(),
+            torchsnap_gadget_ui::ViewRequest::named("entry"),
+            cx,
+        );
+    });
+    window.run_until_parked();
+
+    let stale = stamp_of(&launcher, 1, &mut window);
+    port.deliver(
+        1,
+        view_update(1, 1, None, vec![Effect::Close], Some(stale), true),
+    );
+    window.run_until_parked();
+    assert!(
+        cx.update(|cx| session::is_visible(cx)),
+        "a stale close stays"
+    );
+
+    let stamp = stamp_of(&launcher, 0, &mut window);
+    port.deliver(
+        1,
+        view_update(
+            1,
+            1,
+            None,
+            vec![Effect::Close, Effect::Dismiss],
+            Some(stamp),
+            true,
+        ),
+    );
+    window.run_until_parked();
+    assert!(!cx.update(|cx| session::is_visible(cx)));
+}
+
+#[gpui::test]
+fn a_dismiss_of_the_latest_interaction_hides_the_launcher(cx: &mut TestAppContext) {
+    let port = calc();
+    let (handle, _fake) = shown_launcher(&port, cx);
+    let mut window = VisualTestContext::from_window(handle.into(), cx);
+    let launcher = handle.root(&mut window).expect("the root view");
+    type_query(&launcher, "=", &mut window);
+
+    let stale = stamp_of(&launcher, 1, &mut window);
+    port.deliver(
+        1,
+        view_update(1, 1, None, vec![Effect::Dismiss], Some(stale), true),
+    );
+    window.run_until_parked();
+    assert!(cx.update(|cx| session::is_visible(cx)));
+
+    let stamp = stamp_of(&launcher, 0, &mut window);
+    port.deliver(
+        1,
+        view_update(1, 1, None, vec![Effect::Dismiss], Some(stamp), true),
+    );
+    window.run_until_parked();
+    assert!(!cx.update(|cx| session::is_visible(cx)));
 }

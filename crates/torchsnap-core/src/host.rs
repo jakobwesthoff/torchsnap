@@ -169,12 +169,12 @@ pub trait HostServices: Send + Sync + 'static {
     /// The launcher's global shortcut was pressed.
     fn on_launcher_shortcut(&self);
 
-    /// Show the launcher on the custom view `view` of a gadget.
+    /// Show the launcher on the view `request` names of a gadget, with the
+    /// request's argument and query.
     fn show_launcher_with_gadget_view(
         &self,
         gadget_id: &str,
-        view: &str,
-        data: Option<serde_json::Value>,
+        request: crate::commands::types::ViewRequest,
     );
 
     // -------------------------------------------------------
@@ -434,10 +434,12 @@ pub(crate) mod testing {
         fn show_launcher_with_gadget_view(
             &self,
             gadget_id: &str,
-            view: &str,
-            data: Option<serde_json::Value>,
+            request: crate::commands::types::ViewRequest,
         ) {
-            self.record(format!("show_view {gadget_id} {view} {data:?}"));
+            self.record(format!(
+                "show_view {gadget_id} {} {:?} {:?}",
+                request.view, request.argument, request.query
+            ));
         }
         fn register_shortcuts(
             &self,

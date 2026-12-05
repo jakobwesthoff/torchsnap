@@ -284,3 +284,61 @@ fn a_stops_footer_lists_its_filled_slots_under_its_title() {
     assert_eq!(stop_actions(&StopKey::Inert(0), &view), None);
     assert_eq!(launcher_slot(Slot::OpenSettings), ActionSlot::OpenSettings);
 }
+
+#[test]
+fn a_slots_path_is_the_stops_own_and_an_unfilled_slot_has_none() {
+    let view = calc_view(&names(&["apple"]), &names(&["hammer"]));
+    let inline = StopKey::Inline("result".into());
+    let inline_path = stop_path(&inline, &view, ActionSlot::Primary).expect("filled");
+    let apple_path = stop_path(&item_stop("apple"), &view, ActionSlot::Primary).expect("filled");
+    let hammer_path = stop_path(&item_stop("hammer"), &view, ActionSlot::Primary).expect("filled");
+    assert_eq!(inline_path, view.inline().expect("an inline").path());
+    assert_ne!(apple_path, hammer_path);
+    assert_eq!(
+        stop_path(&item_stop("apple"), &view, ActionSlot::Delete),
+        None
+    );
+    assert_eq!(
+        stop_path(&item_stop("pear"), &view, ActionSlot::Primary),
+        None
+    );
+    assert_eq!(
+        stop_path(&StopKey::Inert(0), &view, ActionSlot::Primary),
+        None
+    );
+}
+
+#[test]
+fn an_empty_state_runs_its_action_by_enter_only() {
+    let nothing: Vec<String> = Vec::new();
+    let node: ui::Node<String> = ui::list("Notes")
+        .items(&nothing, |name| name.as_str(), item)
+        .empty(ui::empty("No notes"))
+        .empty_action("New note", "new".to_owned())
+        .into();
+    let view = view_of(node);
+    let path = stop_path(&StopKey::Empty, &view, ActionSlot::Primary).expect("its action");
+    assert_eq!(path, view.collection().expect("a list").empty_path());
+    assert_eq!(stop_path(&StopKey::Empty, &view, ActionSlot::Copy), None);
+}
+
+#[test]
+fn a_stops_fingerprint_follows_what_it_shows_and_a_missing_stop_has_none() {
+    let before = calc_view(&names(&["apple"]), &names(&["hammer"]));
+    let same = calc_view(&names(&["apple"]), &names(&["hammer"]));
+    let apple = item_stop("apple");
+    assert_eq!(
+        stop_fingerprint(&apple, &before),
+        stop_fingerprint(&apple, &same)
+    );
+    let renamed: ui::Node<String> = ui::list("Things")
+        .item(ui::item("apple", "Apple pie").primary("Copy", "copy apple".to_owned()))
+        .into();
+    assert_ne!(
+        stop_fingerprint(&apple, &before),
+        stop_fingerprint(&apple, &view_of(renamed))
+    );
+    assert_eq!(stop_fingerprint(&item_stop("pear"), &before), None);
+    assert!(stop_fingerprint(&StopKey::Inline("result".into()), &before).is_some());
+    assert_eq!(stop_fingerprint(&StopKey::Empty, &before), None);
+}

@@ -14,6 +14,8 @@ use std::sync::Arc;
 
 use torchsnap_core::error::SharedError;
 use torchsnap_core::gadgets::UserStamp;
+
+use crate::views::activation::UserActivation;
 use torchsnap_core::runtime::DecodeSource;
 
 /// The fixed action slots of an entry (ADR 0055). The slot alone decides
@@ -443,15 +445,16 @@ pub trait LauncherPort: Send + Sync + 'static {
     ) -> Option<u64>;
 
     /// Runs the action in `slot` of the stop at `path` of the view's tree
-    /// `version`. `false` when the host dropped it: the version, the
-    /// action or the session is gone.
+    /// `version`, as the user's key press or click `activation` asked.
+    /// `false` when the host dropped it: the version, the action or the
+    /// session is gone.
     fn activate(
         &self,
         session: &ViewSession,
         version: u64,
         path: &str,
         slot: ActionSlot,
-        stamp: UserStamp,
+        activation: UserActivation,
     ) -> bool;
 
     /// The launcher painted the view's tree `version`.

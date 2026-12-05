@@ -30,5 +30,6 @@ pub mod test_support;
 pub mod tokens;
 pub mod tray;
 pub mod update;
+pub mod views;
 pub mod welcome;
 pub mod windows;

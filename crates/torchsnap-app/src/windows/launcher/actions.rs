@@ -15,6 +15,7 @@ use super::session;
 use super::{Launcher, Stop};
 use crate::ports::launcher::ActionSlot;
 use crate::shared::launcher_parts::slots::{self, ALL_SLOTS};
+use crate::views::activation::UserActivation;
 
 actions!(launcher, [Cancel, TrapTab]);
 
@@ -155,6 +156,12 @@ impl Launcher {
     fn trap_tab(&mut self, _: &TrapTab, _: &mut Window, _: &mut Context<Self>) {}
 
     fn run_slot_action(&mut self, action: &RunSlot, window: &mut Window, cx: &mut Context<Self>) {
+        if self.view.is_some() {
+            // The key press is the user's input that runs the view's action.
+            let stamp = session::interaction(cx).bump();
+            self.run_view_slot(action.0, UserActivation::from_user_input(stamp), cx);
+            return;
+        }
         self.run_slot(action.0, window, cx);
     }
 }

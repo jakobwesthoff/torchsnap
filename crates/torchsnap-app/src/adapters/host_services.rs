@@ -223,22 +223,14 @@ impl HostServices for GpuiHostServices {
             );
         });
     }
-    // A shortcut's view shows in the launcher; a text argument passes as
-    // it is, any other value as its JSON.
     fn show_launcher_with_gadget_view(
         &self,
         gadget_id: &str,
-        view: &str,
-        data: Option<serde_json::Value>,
+        request: torchsnap_core::commands::types::ViewRequest,
     ) {
         let gadget = gadget_id.to_owned();
-        let view = view.to_owned();
-        let argument = data.map(|value| match value {
-            serde_json::Value::String(text) => text,
-            other => other.to_string(),
-        });
         self.main_thread.post(move |cx| {
-            crate::windows::launcher::show_with_view(gadget, view, argument, cx);
+            crate::windows::launcher::show_with_view(gadget, request, cx);
         });
     }
 
@@ -913,6 +905,22 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[gpui::test]
+    fn a_shortcuts_view_is_shown_from_the_main_thread(cx: &mut TestAppContext) {
+        let fake = Fake::new();
+        let (main_thread, mut recorder) = MainThread::recording();
+        let (services, _events) = services(&fake, main_thread);
+
+        services.show_launcher_with_gadget_view(
+            "calculator",
+            torchsnap_core::commands::types::ViewRequest::named("calc").query("2"),
+        );
+
+        // No launcher window exists here, so the view finds none to show
+        // in and says so in the log; the post is what the test pins.
+        assert_eq!(cx.update(|cx| recorder.run_pending(cx)), 1);
     }
 
     #[gpui::test]

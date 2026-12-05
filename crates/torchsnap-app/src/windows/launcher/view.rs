@@ -21,14 +21,19 @@ use torchsnap_core::gadgets::UserStamp;
 use torchsnap_gadget_ui::filter::Filtered;
 
 use super::actions::Step;
-use super::escape::Activation;
+use super::escape::{self, Activation, EscapeOutcome, EscapeState};
+use super::view_stack::{OpenOrigin, RequestedView};
 use super::view_stops::{self, StopGeometry, StopKey};
-use super::{FooterLine, Launcher, gadget_effects, session};
+use super::{CHANGE_DWELL, CHANGED_NOTICE, FooterLine, Launcher, gadget_effects, session};
+use crate::ports::launcher::{Action, ActionSlot};
 use crate::ports::launcher::{
-    OpenViewRequest, Route, ViewEnd, ViewInput, ViewMessage, ViewSession, ViewTree,
+    OpenViewRequest, Route, ViewEnd, ViewInput, ViewMessage, ViewRefused, ViewSession, ViewTree,
 };
 use crate::shared::gadget_view::{self, ListLayout, SurfaceMeasure, SurfaceStop};
 use crate::shared::launcher_parts::slots::FooterState;
+use crate::shell::registry;
+use crate::shell::spec::OpenRequest;
+use crate::views::activation::UserActivation;
 
 /// How long a view may work on what the user sent before the launcher
 /// shows that it is busy.
@@ -155,8 +160,24 @@ pub(super) struct OpenedView {
     subscribes_selection: bool,
     /// The selection the view was last told of, or waits to be told of.
     told_selection: Option<Option<String>>,
-    /// Sends the selection once it rested for [`SELECTION_REST`].
+    /// The selection waiting for its rest, with the stamp of the move.
+    held_selection: Option<(Option<String>, Option<UserStamp>)>,
+    /// Sends the held selection once it rested for [`SELECTION_REST`].
     rest: Option<Task<()>>,
+    /// The tree the launcher painted last, by its version.
+    painted: Option<(u64, Arc<ViewTree>)>,
+    /// The tree painted before it, which the dwell compares the selected
+    /// stop with.
+    painted_before: Option<Arc<ViewTree>>,
+    /// When an update last changed what the view shows, by a new tree or
+    /// a `select`, and whether that update answered the user.
+    last_change: Option<(Instant, bool)>,
+    /// When the user last typed, moved, pointed or ran something here.
+    input_at: Option<Instant>,
+    /// Something other than the user moved the selection since their last
+    /// input: a `select`, or a tree that did not answer them and took the
+    /// selected key away.
+    host_moved: bool,
     /// Draws the busy indicator once [`BUSY_AFTER`] has passed.
     busy_timer: Option<Task<()>>,
     /// Hands the session's messages to the launcher.
@@ -278,16 +299,74 @@ impl OpenedView {
         view_stops::surface_stop(self.selected.as_ref()?, tree)
     }
 
-    /// The footer for the selected stop: its filled slots.
-    pub(super) fn footer_state(&self) -> FooterState {
-        let found = self
-            .selected
+    /// The filled slots of the selected stop and the title the footer
+    /// names them by; none without a selected stop that has actions.
+    pub(super) fn selected_actions(&self) -> (Vec<Action>, String) {
+        self.selected
             .as_ref()
             .zip(self.shown_tree())
-            .and_then(|(stop, tree)| view_stops::stop_actions(stop, tree));
-        found
-            .map(|(actions, title)| FooterState::for_entry(&actions, &title))
+            .and_then(|(stop, tree)| view_stops::stop_actions(stop, tree))
             .unwrap_or_default()
+    }
+
+    /// The footer for the selected stop: its filled slots.
+    pub(super) fn footer_state(&self) -> FooterState {
+        let (actions, title) = self.selected_actions();
+        FooterState::for_entry(&actions, &title)
+    }
+
+    /// The user typed, moved, pointed at or ran something in the view.
+    pub(super) fn user_input(&mut self, at: Instant) {
+        self.input_at = Some(at);
+        self.host_moved = false;
+    }
+
+    /// The launcher paints the shown tree. Returns its version when the
+    /// tree is one it did not paint before.
+    fn paint(&mut self) -> Option<u64> {
+        // A tree refused for a newer query shows nothing to paint.
+        self.shown_tree()?;
+        let (version, tree) = self.tree.as_ref()?;
+        if self
+            .painted
+            .as_ref()
+            .is_some_and(|(painted, _)| painted == version)
+        {
+            return None;
+        }
+        let shown = (*version, Arc::clone(tree));
+        self.painted_before = self.painted.replace(shown).map(|(_, tree)| tree);
+        Some(*version)
+    }
+
+    /// Whether running the selected stop at `now` is held back, as what it
+    /// shows may have changed under the user's key (R3's dwell). Only a
+    /// change the user did not cause counts: an update that did not answer
+    /// their input, less than [`CHANGE_DWELL`] ago, with no input of
+    /// theirs since. It holds when the selected stop reads or runs
+    /// otherwise than in the tree painted before, or when something other
+    /// than the user moved the selection. The first tree of a session has
+    /// nothing to compare with.
+    pub(super) fn in_dwell(&self, now: Instant) -> bool {
+        let Some((changed_at, answered)) = self.last_change else {
+            return false;
+        };
+        if answered || now.saturating_duration_since(changed_at) >= CHANGE_DWELL {
+            return false;
+        }
+        if self.input_at.is_some_and(|input| input >= changed_at) {
+            return false;
+        }
+        if self.host_moved {
+            return true;
+        }
+        let (Some(selected), Some((_, painted)), Some(before)) =
+            (&self.selected, &self.painted, &self.painted_before)
+        else {
+            return false;
+        };
+        view_stops::stop_fingerprint(selected, before)
+            != view_stops::stop_fingerprint(selected, painted)
     }
 
     pub(super) fn trouble_line(&self) -> Option<&str> {
@@ -436,9 +515,11 @@ impl Launcher {
             Err(refused) => {
                 log::warn!("the view {view} of {gadget} did not open: {refused:?}");
                 let name = gadget_effects::gadget_name(&gadget, cx);
-                self.footer_line = Some(FooterLine::error(format!(
-                    "{name}: the view could not open"
-                )));
+                let line = match refused {
+                    ViewRefused::NoSuchView => format!("{name}: this view is not available"),
+                    _ => format!("{name}: the view could not open"),
+                };
+                self.footer_line = Some(FooterLine::error(line));
                 cx.notify();
                 return;
             }
@@ -480,7 +561,13 @@ impl Launcher {
             filtered: None,
             subscribes_selection: false,
             told_selection: None,
+            held_selection: None,
             rest: None,
+            painted: None,
+            painted_before: None,
+            last_change: None,
+            input_at: None,
+            host_moved: false,
             busy_timer: Some(self.busy_timer(cx)),
             _pump: pump,
         });
@@ -498,9 +585,11 @@ impl Launcher {
 
     fn send_view_query(&mut self, query: String, cx: &mut Context<Self>) {
         let stamp = session::interaction(cx).bump();
+        let now = cx.background_executor().now();
         let Some(open) = &mut self.view else {
             return;
         };
+        open.user_input(now);
         open.query.clone_from(&query);
         // A new query selects its initial stop again.
         open.settle_selection(true);
@@ -540,24 +629,24 @@ impl Launcher {
             return;
         }
         open.told_selection = Some(selection.clone());
+        open.held_selection = Some((selection, stamp));
         let id = open.session.id;
         // A newer selection drops the task of the older one.
         open.rest = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SELECTION_REST).await;
             torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
-                this.send_view_selection(id, selection, stamp, cx);
+                this.send_held_selection(id, cx);
             }));
         }));
     }
 
-    fn send_view_selection(
-        &mut self,
-        id: u64,
-        selection: Option<String>,
-        stamp: Option<UserStamp>,
-        cx: &mut Context<Self>,
-    ) {
+    /// Sends the selection that waits for its rest to session `id` now.
+    fn send_held_selection(&mut self, id: u64, cx: &mut Context<Self>) {
         let Some(open) = self.view.as_mut().filter(|open| open.session.id == id) else {
+            return;
+        };
+        open.rest = None;
+        let Some((selection, stamp)) = open.held_selection.take() else {
             return;
         };
         let sent =
@@ -578,9 +667,11 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) {
         let room = self.view_room();
+        let now = cx.background_executor().now();
         let Some(open) = &mut self.view else {
             return;
         };
+        open.user_input(now);
         let (stops, layout) = open.stops();
         let geometry = StopGeometry {
             stops: &stops,
@@ -608,6 +699,7 @@ impl Launcher {
 
     /// The pointer arrived on a stop of the view: it takes the selection.
     pub(super) fn hover_view_stop(&mut self, stop: SurfaceStop, cx: &mut Context<Self>) {
+        let now = cx.background_executor().now();
         let Some(open) = &mut self.view else {
             return;
         };
@@ -620,6 +712,7 @@ impl Launcher {
         if open.selected.as_ref() == Some(&key) {
             return;
         }
+        open.user_input(now);
         let (stops, _) = open.stops();
         open.selected_position = stops
             .iter()
@@ -694,20 +787,35 @@ impl Launcher {
                 subscribes_selection,
                 effects,
                 stamp,
+                answers_input,
                 ..
             } => {
                 let name = gadget_effects::gadget_name(&gadget, cx);
+                let now = cx.background_executor().now();
                 let Some(open) = self.view.as_mut() else {
                     return;
                 };
                 let first_tree = open.tree.is_none() && tree.is_some();
+                if tree.is_some() {
+                    open.last_change = Some((now, answers_input));
+                }
+                let before = open.selected.clone();
                 let line = open.apply_update(version, tree, refused, failed, covered, &name);
                 if let Some(line) = line {
                     self.footer_line = Some(FooterLine::error(line));
                 }
                 open.settle_selection(first_tree);
+                // A tree the user did not ask for that took the selected
+                // key away moved the selection under them; so did the
+                // first tree of a rebuild that lacks the remembered stop.
+                if !first_tree && !answers_input && open.selected != before {
+                    open.host_moved = true;
+                }
                 if first_tree && let Some(remembered) = open.remembered.take() {
-                    open.select_if_present(remembered);
+                    open.select_if_present(remembered.clone());
+                    if !answers_input && open.selected.as_ref() != Some(&remembered) {
+                        open.host_moved = true;
+                    }
                 }
                 if subscribes_selection && !open.subscribes_selection {
                     // The first tree that asks for the selection hears it.
@@ -715,7 +823,7 @@ impl Launcher {
                 }
                 open.subscribes_selection = subscribes_selection;
                 self.tell_view_selection(None, cx);
-                self.open_views_asked(&gadget, effects, stamp, window, cx);
+                self.apply_view_effects(id, effects, stamp, answers_input, window, cx);
             }
             ViewMessage::Failed { reason, .. } => {
                 let rebuild = self.view.as_ref().is_some_and(|open| open.rebuild);
@@ -741,37 +849,235 @@ impl Launcher {
         }
     }
 
-    /// Opens the view a view's call asked for with `open-view`, when the
-    /// call answers the user's latest interaction.
-    fn open_views_asked(
+    /// The effects of a call of session `id` (3.5.8). An effect with the
+    /// stamp of an older interaction than the latest is dropped: the user
+    /// has moved on. The counter is read once, so a `set-query` that does
+    /// not count as an interaction leaves the next effect current. Once an
+    /// effect closed the session or replaced it, the rest belongs to a
+    /// view that no longer shows and goes.
+    fn apply_view_effects(
         &mut self,
-        gadget: &str,
+        id: u64,
         effects: Vec<torchsnap_gadget_ui::Effect>,
         stamp: Option<UserStamp>,
+        answers_input: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        use torchsnap_gadget_ui::Effect;
         let latest = session::interaction(cx).current();
-        let Some(stamp) = stamp.filter(|stamp| stamp.value == latest) else {
+        let current = stamp.is_some_and(|stamp| stamp.value == latest);
+        for effect in effects {
+            let Some(open) = self.view.as_ref().filter(|open| open.session.id == id) else {
+                log::debug!(
+                    "dropped the {} of the closed view session {id}",
+                    effect.name()
+                );
+                return;
+            };
+            let gadget = open.session.gadget.clone();
+            match effect {
+                Effect::ShowMessage(text) if stamp.is_none() || current => {
+                    let name = gadget_effects::gadget_name(&gadget, cx);
+                    self.footer_line = Some(FooterLine::error(format!("{name}: {text}")));
+                }
+                // The host judged `close` by the call alone; what it does
+                // here decides whether it needs the user's latest stamp.
+                Effect::Close => self.close_asked(current, window, cx),
+                Effect::SetQuery(text) if current => self.set_view_query(text, window, cx),
+                Effect::Select(key) if current => self.select_asked(&key, answers_input, cx),
+                Effect::Dismiss if current => cx.defer(session::dismiss),
+                Effect::OpenSettings if current => {
+                    cx.defer(move |cx| {
+                        // `open` logs a failure itself.
+                        torchsnap_core::best_effort::discard(
+                            registry::open(
+                                OpenRequest::Settings {
+                                    section: Some(gadget),
+                                },
+                                cx,
+                            ),
+                            "open logs its own failure",
+                        );
+                    });
+                }
+                Effect::OpenView(request) if current => {
+                    let stamp = stamp.expect("a current effect has a stamp");
+                    self.open_requested_view(
+                        RequestedView {
+                            gadget,
+                            view: request.view,
+                            argument: request.argument,
+                            query: request.query.unwrap_or_default(),
+                        },
+                        OpenOrigin::View,
+                        stamp,
+                        window,
+                        cx,
+                    );
+                }
+                other => log::debug!(
+                    "dropped the {} of {gadget}'s view: the user did something since",
+                    other.name()
+                ),
+            }
+        }
+    }
+
+    /// A view's `close`: what Escape would do at the view with its query
+    /// empty. Going back a level needs no stamp, as it leaves the user in
+    /// the launcher; closing the launcher or the typed prefix needs the
+    /// user's latest one.
+    fn close_asked(&mut self, current: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = &self.view else {
             return;
         };
-        let asked = effects.into_iter().find_map(|effect| match effect {
-            torchsnap_gadget_ui::Effect::OpenView(request) => Some(request),
-            _ => None,
+        let outcome = escape::escape_outcome(&EscapeState {
+            overlay_open: false,
+            focus_in_surface: false,
+            query_after_prefix: "",
+            activation: &open.activation,
         });
-        if let Some(request) = asked {
-            self.open_requested_view(
-                super::view_stack::RequestedView {
-                    gadget: gadget.to_owned(),
-                    view: request.view,
-                    argument: request.argument,
-                    query: request.query.unwrap_or_default(),
-                },
-                super::view_stack::OpenOrigin::View,
-                stamp,
-                window,
-                cx,
-            );
+        match outcome {
+            EscapeOutcome::Back => self.go_back(window, cx),
+            EscapeOutcome::Dismiss if current => cx.defer(session::dismiss),
+            EscapeOutcome::RemovePrefix if current => {
+                self.input
+                    .update(cx, |input, cx| input.set_text("", window, cx));
+            }
+            other => log::debug!("dropped a view's close to {other:?}: the user moved on"),
+        }
+    }
+
+    /// A view's `set-query`: the field shows the text after the view's
+    /// prefix, as if typed, without routing it, and the view hears it as
+    /// an unstamped `query-changed`, which is no interaction of the user.
+    fn set_view_query(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = &mut self.view else {
+            return;
+        };
+        let field = match &open.activation {
+            Activation::Prefix { prefix } => format!("{prefix}{text}"),
+            _ => text.clone(),
+        };
+        open.query.clone_from(&text);
+        open.settle_selection(true);
+        open.scroll = 0.0;
+        let sent =
+            session::session(cx)
+                .port
+                .send(&open.session, ViewInput::Query(text.clone()), None);
+        if let Some(seq) = sent {
+            let now = cx.background_executor().now();
+            open.outstanding.sent(seq, now, Some(text));
+        }
+        self.write_field(&field, window, cx);
+        self.tell_view_selection(None, cx);
+        cx.notify();
+    }
+
+    /// A view's `select`: the selection moves to the stop with `key` when
+    /// the view shows it, and the move holds the dwell, as the user did
+    /// not make it.
+    fn select_asked(&mut self, key: &str, answers_input: bool, cx: &mut Context<Self>) {
+        let room = self.view_room();
+        let now = cx.background_executor().now();
+        let Some(open) = &mut self.view else {
+            return;
+        };
+        let (stops, layout) = open.stops();
+        let Some(position) = stops
+            .iter()
+            .position(|stop| stop.selection().as_deref() == Some(key))
+        else {
+            log::debug!("a view's select named {key}, which it does not show");
+            return;
+        };
+        let target = stops[position].clone();
+        let geometry = StopGeometry {
+            stops: &stops,
+            layout: layout.as_ref(),
+            measure: open.measure,
+        };
+        open.scroll = geometry.scroll_to_show(&target, open.scroll, room);
+        open.remembered = None;
+        open.selected_position = position;
+        open.selected = Some(target);
+        open.host_moved = true;
+        open.last_change = Some((now, answers_input));
+        self.tell_view_selection(None, cx);
+        cx.notify();
+    }
+
+    /// Runs `slot` of the selected stop, as the user's `activation` asked.
+    /// Nothing runs for a slot the stop does not fill, and a stop that may
+    /// have changed under the key asks to be pressed again. A selection
+    /// still resting reaches the view before the action.
+    pub(super) fn run_view_slot(
+        &mut self,
+        slot: ActionSlot,
+        activation: UserActivation,
+        cx: &mut Context<Self>,
+    ) {
+        let now = cx.background_executor().now();
+        let Some(open) = &mut self.view else {
+            return;
+        };
+        let Some((version, tree)) = open.painted.clone() else {
+            return;
+        };
+        let Some(path) = open
+            .selected
+            .as_ref()
+            .and_then(|stop| view_stops::stop_path(stop, &tree, slot))
+        else {
+            return;
+        };
+        if open.in_dwell(now) {
+            // The footer clears itself on a key press, after the action of
+            // the key ran, so the line is set once that is over.
+            cx.spawn(async move |this, cx| {
+                torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
+                    this.footer_line = Some(FooterLine::warning(CHANGED_NOTICE));
+                    cx.notify();
+                }));
+            })
+            .detach();
+            return;
+        }
+        open.user_input(now);
+        let id = open.session.id;
+        self.send_held_selection(id, cx);
+        let Some(open) = &self.view else {
+            return;
+        };
+        let ran =
+            session::session(cx)
+                .port
+                .activate(&open.session, version, &path, slot, activation);
+        if !ran {
+            log::debug!("the host dropped the activation of {path} in view session {id}");
+        }
+    }
+
+    /// A click on a stop of the view: it takes the selection and runs its
+    /// Enter action.
+    pub(super) fn click_view_stop(&mut self, stop: SurfaceStop, cx: &mut Context<Self>) {
+        let activation = UserActivation::from_user_input(session::interaction(cx).bump());
+        self.hover_view_stop(stop, cx);
+        self.run_view_slot(ActionSlot::Primary, activation, cx);
+    }
+
+    /// The launcher paints the open view: a tree it did not paint before
+    /// is reported, so the host drops the action tables of older ones.
+    pub(super) fn paint_view(&mut self, cx: &mut Context<Self>) {
+        let Some(open) = &mut self.view else {
+            return;
+        };
+        if let Some(version) = open.paint() {
+            session::session(cx)
+                .port
+                .report_painted(&open.session, version);
         }
     }
 

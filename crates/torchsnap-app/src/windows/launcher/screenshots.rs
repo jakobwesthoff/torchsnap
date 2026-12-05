@@ -90,7 +90,7 @@ impl LauncherPort for FixtureBackend {
         _: u64,
         _: &str,
         _: ActionSlot,
-        _: torchsnap_core::gadgets::UserStamp,
+        _: crate::views::activation::UserActivation,
     ) -> bool {
         false
     }
@@ -166,7 +166,7 @@ impl LauncherPort for InlineFixtureBackend {
         _: u64,
         _: &str,
         _: ActionSlot,
-        _: torchsnap_core::gadgets::UserStamp,
+        _: crate::views::activation::UserActivation,
     ) -> bool {
         false
     }
@@ -362,7 +362,7 @@ impl LauncherPort for ViewFixtureBackend {
         _: u64,
         _: &str,
         _: ActionSlot,
-        _: torchsnap_core::gadgets::UserStamp,
+        _: crate::views::activation::UserActivation,
     ) -> bool {
         false
     }

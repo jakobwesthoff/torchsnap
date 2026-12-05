@@ -105,7 +105,7 @@ impl LauncherPort for InlinePort {
         _: u64,
         _: &str,
         _: ActionSlot,
-        _: torchsnap_core::gadgets::UserStamp,
+        _: crate::views::activation::UserActivation,
     ) -> bool {
         false
     }

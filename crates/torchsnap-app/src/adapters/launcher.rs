@@ -209,7 +209,7 @@ impl LauncherPort for CoreLauncher {
         version: u64,
         path: &str,
         slot: ActionSlot,
-        stamp: torchsnap_core::gadgets::UserStamp,
+        activation: crate::views::activation::UserActivation,
     ) -> bool {
         self.host.activate_view(
             &session.gadget,
@@ -217,7 +217,7 @@ impl LauncherPort for CoreLauncher {
             version,
             path,
             core_slot(slot),
-            stamp,
+            activation.stamp(),
         )
     }
 
