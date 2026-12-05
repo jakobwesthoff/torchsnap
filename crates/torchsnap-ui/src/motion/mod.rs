@@ -22,8 +22,8 @@ use crate::theme::Theme;
 mod window;
 
 #[cfg(any(test, feature = "test-support"))]
-pub use window::hold_alpha;
-pub use window::{fade_in, fade_out, window_fade};
+pub use window::{current_alpha, hold_alpha};
+pub use window::{fade_in, fade_out, hidden, window_fade};
 
 /// The curve of every transition: `1 - (1 - t)^EASE_EXPONENT`, fast at
 /// the start and settling at the end.
@@ -55,6 +55,8 @@ pub struct Tween {
     /// the move.
     since: Option<Instant>,
     running: bool,
+    /// The next sample only waits: see [`Tween::retarget_after_next_frame`].
+    skip_sample: bool,
     last: f32,
 }
 
@@ -67,6 +69,7 @@ impl Tween {
             duration: Duration::ZERO,
             since: None,
             running: false,
+            skip_sample: false,
             last: value,
         }
     }
@@ -102,12 +105,26 @@ impl Tween {
         self.duration = duration;
         self.since = None;
         self.running = true;
+        self.skip_sample = false;
+    }
+
+    /// Like [`Tween::retarget`], but the clock starts one sample later than
+    /// it otherwise would. For a window that was just shown: the sample
+    /// that follows the retarget is drawn at once, while the window is not
+    /// on screen yet, and the frames that people see come only when the
+    /// display delivers them.
+    pub fn retarget_after_next_frame(&mut self, to: f32, duration: Duration) {
+        self.retarget(to, duration);
+        self.skip_sample = self.running;
     }
 
     /// The value at `now`. The first sample after a retarget starts the
     /// clock.
     pub fn sample(&mut self, now: Instant) -> f32 {
         if !self.running {
+            return self.last;
+        }
+        if std::mem::take(&mut self.skip_sample) {
             return self.last;
         }
         let since = *self.since.get_or_insert(now);
@@ -193,6 +210,27 @@ mod tests {
         let t1 = t0 + SECOND / 2;
         assert_eq!(tween.sample(t1), midway);
         assert_eq!(tween.sample(t1 + SECOND), 0.0);
+    }
+
+    #[test]
+    fn a_move_after_the_next_frame_starts_its_clock_one_sample_later() {
+        let t0 = start();
+        let mut tween = Tween::new(0.0);
+        tween.retarget_after_next_frame(1.0, SECOND);
+        assert_eq!(tween.sample(t0), 0.0, "the first sample only waits");
+        // The display delivers its first frame late.
+        let frame = t0 + SECOND * 4;
+        assert_eq!(tween.sample(frame), 0.0, "the clock starts here");
+        assert!(tween.is_running());
+        assert_eq!(tween.sample(frame + SECOND), 1.0);
+    }
+
+    #[test]
+    fn a_zero_duration_move_after_the_next_frame_still_jumps() {
+        let mut tween = Tween::new(0.0);
+        tween.retarget_after_next_frame(1.0, Duration::ZERO);
+        assert_eq!(tween.current(), 1.0);
+        assert!(!tween.is_running());
     }
 
     #[test]

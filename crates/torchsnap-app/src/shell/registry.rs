@@ -289,6 +289,7 @@ fn open_spec<W: WindowSpec>(params: W::Params, cx: &mut App) -> Result<(), Shell
         }
         Presentation::Panel => {
             show_panel(handle, platform.as_ref(), cx)?;
+            fade::shown::<W>(handle, cx);
             count_creation(W::ID, cx);
             Ok(())
         }

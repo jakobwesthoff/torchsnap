@@ -31,7 +31,12 @@ Reduce motion is read: it turns every duration to zero. The fade uses the
 executor's clock, so tests move it together with the close timer.
 
 A window declares `WindowSpec::FADE` with its two durations. The registry
-fades it in while it is built, so the first frame is already transparent.
+makes it transparent while it is built, so the first frame is already
+transparent, and starts the fade-in once the panel is shown. The fade's
+clock starts one frame later, at the first frame the display delivers:
+creating and ordering the window front takes about 30 ms and the display
+delivers no frame before the window is on screen, so a clock that started
+earlier spent the fade out of sight.
 `fade::close_faded` fades it out and calls `registry::close_after`, which
 moves the window from `open` to a closing state and removes it through
 `remove_window` when the timer ends. While it is closing the registry

@@ -71,15 +71,30 @@ pub fn window_fade<E: Styled + ParentElement>(root: E, window: &mut Window, cx: 
     }
 }
 
+/// Makes the window transparent and keeps it so until [`fade_in`]. Call it
+/// while the window is built, so no frame before the window is on screen
+/// shows it, and start the fade once it is: the fade then runs where
+/// people see it and not behind the window's creation and ordering front.
+pub fn hidden(window: &mut Window, cx: &mut App) {
+    fades(cx).map.insert(key(window), Tween::new(0.0));
+    window.refresh();
+}
+
 /// Starts fading the window in from its current alpha, which is 0 for a
-/// window that was never faded. Call it while the window is built, so its
-/// first frame is already transparent. A zero `duration` shows it at once.
+/// window that was never faded. A zero `duration` shows it at once.
 pub fn fade_in(window: &mut Window, duration: Duration, cx: &mut App) {
-    fades(cx)
+    let tween = fades(cx)
         .map
         .entry(key(window))
-        .or_insert_with(|| Tween::new(0.0))
-        .retarget(1.0, duration);
+        .or_insert_with(|| Tween::new(0.0));
+    if tween.current() == 0.0 {
+        // A window that was just shown draws once at once and gets its
+        // next frame only when the display starts delivering them, so
+        // the fade waits for that frame.
+        tween.retarget_after_next_frame(1.0, duration);
+    } else {
+        tween.retarget(1.0, duration);
+    }
     window.refresh();
 }
 
@@ -106,8 +121,8 @@ pub fn hold_alpha(window: &mut Window, alpha: f32, cx: &mut App) {
 
 /// The alpha the window was last drawn at, or `None` for a window that
 /// is not faded.
-#[cfg(test)]
-fn current_alpha(window: &Window, cx: &App) -> Option<f32> {
+#[cfg(any(test, feature = "test-support"))]
+pub fn current_alpha(window: &Window, cx: &App) -> Option<f32> {
     cx.try_global::<Fades>()?
         .map
         .get(&key(window))
@@ -172,6 +187,8 @@ mod tests {
             }
         });
         let focus = handle.borrow().clone().expect("the window was built");
+        // The frame that starts the clock of a fade-in comes after the first.
+        draw(cx);
         draw(cx);
         (clicks, focus, cx)
     }
@@ -205,6 +222,39 @@ mod tests {
         let (_, _, cx) = open(FADE, cx);
         assert_eq!(painted_alpha(cx), 0.0);
         assert_eq!(alpha(cx), 0.0);
+    }
+
+    #[gpui::test]
+    fn a_hidden_window_stays_transparent_and_asks_for_no_frames_until_it_fades_in(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(|cx| crate::theme::Theme::force(WindowAppearance::Light, cx));
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            hidden(window, cx);
+            Faded {
+                focus: cx.focus_handle(),
+                clicks: Rc::new(Cell::new(0)),
+            }
+        });
+        draw(cx);
+        let frames = cx.update(|window, cx| window.simulate_next_frame(cx));
+        assert_eq!(frames, 0, "a hidden window requested frames");
+        cx.executor().advance_clock(FADE * 10);
+        draw(cx);
+        assert_eq!(painted_alpha(cx), 0.0);
+
+        // The window is shown a long time after it was built.
+        cx.update(|window, cx| fade_in(window, FADE, cx));
+        draw(cx);
+        assert_eq!(
+            alpha(cx),
+            0.0,
+            "the delay before the fade-in used up the fade"
+        );
+        cx.executor().advance_clock(FADE / 2);
+        draw(cx);
+        let midway = alpha(cx);
+        assert!(midway > 0.5 && midway < 1.0, "{midway}");
     }
 
     #[gpui::test]

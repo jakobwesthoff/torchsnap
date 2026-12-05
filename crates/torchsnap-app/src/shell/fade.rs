@@ -16,12 +16,31 @@ use torchsnap_ui::motion;
 use super::registry;
 use super::spec::{WindowId, WindowSpec};
 
-/// Starts the fade-in of a window being built, so its first frame is
-/// already transparent.
+/// Makes a window being built transparent, so no frame before it is on
+/// screen shows it. Under Reduce motion it stays opaque.
 pub(super) fn opened<W: WindowSpec>(window: &mut Window, cx: &mut App) {
-    if let Some(fade) = W::FADE {
-        motion::fade_in(window, motion::duration(fade.fade_in, cx), cx);
+    let Some(fade) = W::FADE else {
+        return;
+    };
+    if !motion::duration(fade.fade_in, cx).is_zero() {
+        motion::hidden(window, cx);
     }
+}
+
+/// Starts the fade-in of a window that was just shown. It starts here and
+/// not while the window is built: creating and ordering front take about
+/// 30 ms, which the fade would otherwise spend out of sight.
+pub(super) fn shown<W: WindowSpec>(handle: WindowHandle<W>, cx: &mut App) {
+    let Some(fade) = W::FADE else {
+        return;
+    };
+    let duration = motion::duration(fade.fade_in, cx);
+    if duration.is_zero() {
+        return;
+    }
+    handle
+        .update(cx, |_, window, cx| motion::fade_in(window, duration, cx))
+        .ok();
 }
 
 /// Turns the fade of a window that was closing back to a fade-in, from
