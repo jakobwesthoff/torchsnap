@@ -1,12 +1,12 @@
 ---
-title: "Make calculator history query failures visible"
+title: "Log calculator history rows that are dropped"
 kind: improvement
 component: gadgets
 impact: low
 origin: review
 tags: [error-handling, logging]
 ---
-# Make calculator history query failures visible
+# Log calculator history rows that are dropped
 
 A polish item from the post-migration validation review of 2026-04-08 (seven parallel review agents covering D1-D6 and the calculator port; items #29 and #33 there). A history row of the calculator gadget that cannot be read is dropped without a record, so the history list can silently lack entries.
 

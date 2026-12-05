@@ -2,6 +2,7 @@
 title: "Run gadget SQL in a helper process so a statement can be stopped for good"
 kind: improvement
 component: gadget-host
+horizon: next
 origin: discussion
 tags: [concurrency, capabilities, gpui-rewrite]
 ---
