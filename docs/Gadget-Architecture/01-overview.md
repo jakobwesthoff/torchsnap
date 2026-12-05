@@ -93,12 +93,12 @@ Only `lifecycle` is required. The host loads every other export when
 the component has it, checks each present interface on its own, and
 names the interface in the error when its types differ (ADR 0026).
 `instance.exports.check_manifest` (`crates/torchsnap-gadget-runtime/src/runtime/exports.rs`) refuses a
-gadget whose manifest declares `[schedules]`, `[shortcuts]` or a
+gadget whose manifest declares `[shortcuts]` or a
 settings page with `stats` or `action` items without `gadget-events`.
 `query` is optional: a component without it claims no prefix.
 
 The host calls `gadget-events` for actions, settings actions, setting
-changes, shortcuts, scheduled work, finished requests and timers, `query`
+changes, shortcuts, finished requests and timers, `query`
 for what the user types, and `ui` for the sessions of the gadget's views.
 The Rust SDK's `define_gadget!` implements every export from one
 `Gadget` value (`gadgets/gadget-sdk/src/adapter.rs`).
@@ -245,7 +245,7 @@ A gadget (whether archived or a directory) contains:
 - `manifest.toml`, typed by `wasm::manifest::Manifest`. Declares
   `[gadget]` metadata (with `api`), `[settings]` defaults,
   `[shortcuts]`, `[settings-page]`, `[storage.sql]` migrations,
-  `[schedules.<id>]`, and the `[permissions]` grants. `[frontend]` tables still
+  and the `[permissions]` grants. `[frontend]` tables still
   parse and are ignored (ADR 0035).
 - The compiled WASM component referenced by `[gadget] wasm = "..."`.
 - Optional bundled assets readable through the `assets` host
@@ -298,10 +298,10 @@ only a disk-cached compiled artifact, not a live store.
    as the prefixes and views the host routes by. A component without
    `query` claims no prefix and one without `ui` has no views. The bridge
    then calls `gadget-events.update` with no events, which carries the
-   effects of the guest's start, and opens the lane. Last, it spawns the
-   scheduler for `[schedules.<id>]`.
-4. **Disable.** `begin_shutdown` cuts a start that still runs, stops
-   the scheduler and closes the lane: queued calls are dropped, timers
+   effects of the guest's start, and opens the lane. The subscriptions
+   that call returns arm the gadget's timers.
+4. **Disable.** `begin_shutdown` cuts a start that still runs and
+   closes the lane: queued calls are dropped, timers
    stop and open requests are cancelled. `disable_by` then waits up to
    3 seconds for a running call; a call still running is aborted (an
    abort flag stops a guest loop at the next 50 ms epoch tick, and a
@@ -319,10 +319,10 @@ only a disk-cached compiled artifact, not a live store.
    3 seconds (`QUIT_TIMEOUT`).
 5. **The lane.** Everything that reaches a running gadget goes through
    its lane (`crates/torchsnap-gadget-runtime/src/runtime/lane.rs`, `crates/torchsnap-gadget-runtime/src/guest_lane.rs`): actions,
-   settings actions, shortcuts, setting changes, timer ticks, scheduled
-   work and request completions. One drain thread feeds them to
+   settings actions, shortcuts, setting changes, timer ticks and
+   request completions. One drain thread feeds them to
    `gadget-events.update` one call at a time. An action, a settings
-   action, a shortcut and a scheduled task each run alone in their own
+   action and a shortcut each run alone in their own
    call; ticks, setting changes and completions that wait together run
    in one call, oldest first. `gadget-events.stats` runs on the lane
    too. `query.answer` is a direct call and does not go through it, and
@@ -342,14 +342,15 @@ only a disk-cached compiled artifact, not a live store.
    against the result entry point. See
    [02-data-types.md](02-data-types.md#execution) for the type contract
    and the effects.
-8. **Scheduled work.** If the manifest declares `[schedules.<id>]`, the
-   bridge spawns a tokio scheduler loop that walks every parsed cron
-   expression and queues a `scheduled(schedule-id)` event on the lane at
-   each fire without waiting for the guest. The loop ends when the
-   gadget has no lane any more, and `stop_scheduler` shuts it down
-   through an `AtomicBool` flag on disable.
+8. **Periodic work.** A gadget asks for a timer with `Sub::every` in
+   `Gadget::subscriptions`. The subscription list comes back with every
+   `gadget-events.update` call, and the lane hands it to the gadget's
+   `TimerSet`, which arms each timer on the host's runtime. A fire queues a
+   `tick(key)` event on the lane without waiting for the guest and arms
+   the next one, as long as the lane is open. No view or window needs to
+   be open (ADR 0061).
 9. **Background effects.** A call that no user waits for (a tick, a
-   setting change, a completion, a scheduled task) still answers with
+   setting change, a completion) still answers with
    effects. `judge_background` (`crates/torchsnap-gadget-runtime/src/judge.rs`) keeps
    `rerun-query`, `report-problem` and `clear-problem`, and `dismiss` and
    `show-message` when the call carries a live user stamp, and the

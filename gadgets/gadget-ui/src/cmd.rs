@@ -160,8 +160,8 @@ impl Effect {
 pub enum Standing {
     /// A search. It answers with rows, so no effect counts.
     Search,
-    /// A call nobody waits for: the start, a setting change, a scheduled
-    /// task, a timer tick, or a task message the host cannot have tied to
+    /// A call nobody waits for: the start, a setting change, a timer
+    /// tick, or a task message the host cannot have tied to
     /// a user event.
     Background,
     /// A task message that may descend from a user event that is still

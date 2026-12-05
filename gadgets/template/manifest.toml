@@ -20,18 +20,6 @@ migrations = [
     "migrations/001_init.sql",
 ]
 
-# Scheduled background work. The host runs a per-gadget
-# tokio scheduler that walks every `[schedules.<id>]` table,
-# sleeps until the earliest next fire across all of them, and
-# hands the due schedule's id to `update` as
-# `GadgetEvent::Scheduled`.
-#
-# A `cron` value is a 5-field POSIX cron expression
-# (`minute hour day month weekday`). Sub-minute scheduling
-# is intentionally not supported.
-[schedules.heartbeat]
-cron = "*/5 * * * *"
-
 # The settings page the host draws from these tables (ADR 15). Each
 # item that stores a value names a key of `[settings]` above; the
 # `stats` item names the message the gadget answers with the rows

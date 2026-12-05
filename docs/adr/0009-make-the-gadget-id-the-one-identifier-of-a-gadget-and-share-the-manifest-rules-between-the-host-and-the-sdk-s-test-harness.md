@@ -6,6 +6,8 @@ Date: 2026-03-27
 
 Accepted
 
+Amended by [61. Run a gadget's periodic work from its timer subscriptions and remove the manifest schedules](0061-run-a-gadget-s-periodic-work-from-its-timer-subscriptions-and-remove-the-manifest-schedules.md)
+
 ## Context
 
 The host read a gadget's `manifest.toml` with `Manifest::parse` in

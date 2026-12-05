@@ -23,7 +23,7 @@
 // instantiating the WASM module.
 // =========================================================
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
@@ -42,9 +42,6 @@ pub use error::{
 
 pub mod permissions;
 pub use permissions::{ArgvConstraint, CommandPermissionDef, PermissionsDef};
-
-pub mod schedules;
-pub use schedules::ScheduleDef;
 
 pub mod storage;
 pub use storage::StorageDef;
@@ -95,14 +92,6 @@ pub struct Manifest {
     /// `[storage.kv]` / `[storage.files]` blocks without
     /// breaking existing manifests.
     pub storage: Option<StorageDef>,
-
-    /// Scheduled background work. Each `[schedules.<id>]` table holds a
-    /// 5-field POSIX cron expression under `cron`. The host's per-gadget
-    /// scheduler walks the schedules, sleeps until the earliest next fire,
-    /// and sends the due schedule's id as the `scheduled` event of the WIT
-    /// `gadget-events.update` export.
-    #[serde(default)]
-    pub schedules: BTreeMap<String, ScheduleDef>,
 
     /// Host capability permissions. Gadgets opt into `opener`,
     /// `http`, and `command` by declaring the relevant sub-tables
@@ -324,7 +313,7 @@ impl std::fmt::Display for EntryRef {
     }
 }
 
-/// Checks the id of a schedule, a shortcut, a settings page item or a view
+/// Checks the id of a shortcut, a settings page item or a view
 /// with the rule of gadget ids, naming `kind` in the refusal.
 pub fn validate_entry_id(kind: &str, id: &str) -> Result<(), EntryIdError> {
     if validate_gadget_id(id).is_err() {
@@ -506,7 +495,6 @@ impl Manifest {
             settings: HashMap::new(),
             shortcuts: HashMap::new(),
             storage: None,
-            schedules: BTreeMap::new(),
             permissions: None,
             settings_page: None,
             unknown_keys: Vec::new(),
@@ -525,19 +513,15 @@ impl Manifest {
         {
             return Err(ManifestError::PrefixesMoved);
         }
-        // Scheduled work that moved to `[schedules.<id>]` would otherwise
-        // load with a warning and never run.
-        if raw.contains_key("tasks") {
-            return Err(ManifestError::TasksMoved);
+        // Periodic work declared in the manifest would otherwise load with
+        // a warning and never run.
+        if raw.contains_key("tasks") || raw.contains_key("schedules") {
+            return Err(ManifestError::PeriodicWorkMoved);
         }
 
         let manifest: Manifest =
             toml::from_str(toml_source).map_err(|source| ManifestError::NotToml { source })?;
 
-        // Validate the schedules early so a malformed cron expression or
-        // id fails gadget load instead of waiting for the scheduler to
-        // crash at runtime.
-        schedules::validate_schedules(&manifest.schedules)?;
         for id in manifest.shortcuts.keys() {
             validate_entry_id("shortcut", id)?;
         }
@@ -587,12 +571,11 @@ impl Manifest {
 /// The keys of the manifest's root that the host reads, as their TOML
 /// names. `settings-page` is read by the page parser and the rest by
 /// [`Manifest`].
-pub(crate) const ROOT_KEYS: [&str; 7] = [
+pub(crate) const ROOT_KEYS: [&str; 6] = [
     "gadget",
     "settings",
     "shortcuts",
     "storage",
-    "schedules",
     "permissions",
     "settings-page",
 ];

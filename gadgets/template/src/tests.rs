@@ -36,7 +36,7 @@ fn counted_rows(gadget: &testing::TestGadget<TemplatePlugin>) -> String {
 fn the_statistics_item_counts_the_log_rows() {
     let mut gadget = started();
     assert_eq!(counted_rows(&gadget), "1");
-    let _ = testing::update(&mut gadget, GadgetEvent::Scheduled("heartbeat".into()));
+    let _ = testing::tick(&mut gadget, "heartbeat");
     assert_eq!(counted_rows(&gadget), "2");
 }
 
@@ -71,23 +71,23 @@ fn starting_records_one_row_in_the_log_table() {
 }
 
 #[test]
-fn the_heartbeat_task_records_another_row() {
-    let mut gadget = started();
-    let cmd = testing::update(&mut gadget, GadgetEvent::Scheduled("heartbeat".into()));
-    assert!(cmd.effects().is_empty());
-    assert_eq!(counted_rows(&gadget), "2");
+fn the_gadget_subscribes_a_heartbeat_timer_every_five_minutes() {
+    let gadget = started();
+
+    // A subscription equals another with the same key and period. What the
+    // tick does follows in the tests below, which fire it by its key.
+    assert_eq!(
+        testing::subscriptions(&gadget),
+        Sub::every("heartbeat", Duration::from_secs(5 * 60), Command::Heartbeat)
+    );
 }
 
 #[test]
-fn an_unknown_task_records_no_row_and_an_error() {
+fn the_heartbeat_timer_records_another_row() {
     let mut gadget = started();
-    let _ = testing::update(&mut gadget, GadgetEvent::Scheduled("nightly".into()));
-    assert_eq!(counted_rows(&gadget), "1");
-    let errors = records_at(Level::Error);
-    assert!(
-        errors.iter().any(|m| m.contains("unknown task: nightly")),
-        "{errors:?}"
-    );
+    let cmd = testing::tick(&mut gadget, "heartbeat");
+    assert!(cmd.effects().is_empty());
+    assert_eq!(counted_rows(&gadget), "2");
 }
 
 #[test]
@@ -96,7 +96,7 @@ fn a_heartbeat_that_cannot_write_reports_an_error_and_does_not_panic() {
     sql_storage::connection()
         .execute("DROP TABLE enable_log", &[])
         .expect("drops");
-    let _ = testing::update(&mut gadget, GadgetEvent::Scheduled("heartbeat".into()));
+    let _ = testing::tick(&mut gadget, "heartbeat");
     let errors = records_at(Level::Error);
     assert!(errors.iter().any(|m| m.contains("Heartbeat")), "{errors:?}");
 }

@@ -87,10 +87,6 @@ fn shortcut_pressed(id: String) -> Result<Vec<Effect>, String> {
     }
 }
 
-fn run_task(_task_id: String) -> Result<(), String> {
-    Ok(())
-}
-
 fn execute(_command: String) -> Result<Vec<Effect>, String> {
     Ok(Vec::new())
 }
@@ -112,7 +108,6 @@ impl GadgetEventsGuest for ShortcutPlugin {
                 GadgetEvent::Shortcut(id) => {
                     effects.extend(shortcut_pressed(id)?)
                 }
-                GadgetEvent::Scheduled(id) => run_task(id)?,
                 GadgetEvent::SettingChanged(change) => {
                     on_setting_changed(change.key, change.value)
                 }

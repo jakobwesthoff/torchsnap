@@ -28,8 +28,6 @@ torchsnap-gadget-ui-host = { version = "0.12.0", path = "../../gadgets/gadget-ui
 torchsnap-markdown = { version = "0.0.0", path = "../torchsnap-markdown" }
 anyhow = "1"
 blake3 = "1.8.3"
-chrono = { version = "0.4.44", default-features = false, features = ["clock"] }
-cron = "0.17"
 serde_json = "1.0.149"
 thiserror = "2"
 tokio = { version = "1.50.0", default-features = false, features = ["sync", "time", "net", "io-util", "process", "rt", "rt-multi-thread", "macros"] }

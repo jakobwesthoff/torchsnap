@@ -769,30 +769,17 @@ fn gadget_ids_that_break_a_rule() {
 }
 
 #[test]
-fn a_tasks_array_says_where_scheduled_work_went() {
-    assert_eq!(
-        rejected("[[tasks]]\nid = \"a\"\nschedule = \"* * * * *\""),
-        "scheduled work is declared as `[schedules.<id>]` with a `cron` key; `[[tasks]]` is gone"
-    );
-}
-
-#[test]
-fn a_schedule_with_the_wrong_number_of_fields() {
-    assert_eq!(
-        rejected("[schedules.a]\ncron = \"* * * *\""),
-        "invalid schedule `a`: expected 5-field POSIX cron `minute hour day month \
-         weekday`, got 4 field(s) \u{2014} sub-minute scheduling and 6/7-field Quartz syntax \
-         are not supported"
-    );
-}
-
-#[test]
-fn a_schedule_the_cron_parser_rejects() {
-    assert_eq!(
-        rejected("[schedules.a]\ncron = \"99 * * * *\""),
-        "invalid schedule `a`: 0 99 * * * * *\n  ^\nMinutes must be less than 59. ('99' \
-         specified.)"
-    );
+fn a_tasks_array_or_schedules_table_says_where_periodic_work_went() {
+    for extra in [
+        "[[tasks]]\nid = \"a\"\nschedule = \"* * * * *\"",
+        "[schedules.a]\ncron = \"* * * * *\"",
+    ] {
+        assert_eq!(
+            rejected(extra),
+            "`[schedules]` and `[[tasks]]` are gone from the manifest: a gadget does periodic \
+             work with `Sub::every` in its `subscriptions`"
+        );
+    }
 }
 
 #[test]
@@ -853,7 +840,7 @@ fn an_unknown_key_in_the_permissions() {
 #[test]
 fn the_gadgets_page_reason_is_the_shared_refusal_line() {
     for extra in [
-        "[schedules.a]\ncron = \"* * * *\"",
+        "[schedules.a]\ncron = \"* * * * *\"",
         "[permissions]\nsql_storage = true",
         "[[permissions.command]]\nbinary = \"\"",
         "[permissions.filesystem]\nread = []",
@@ -868,7 +855,6 @@ fn the_gadgets_page_reason_is_the_shared_refusal_line() {
 
 mod typed_manifest {
     use super::*;
-    use torchsnap_gadget_manifest::schedules::ScheduleError;
     use torchsnap_gadget_runtime::manifest::{
         GadgetIdError, ManifestError, ManifestPath, validate_gadget_id,
     };
@@ -878,23 +864,21 @@ mod typed_manifest {
     }
 
     #[test]
-    fn a_schedule_problem_keeps_its_task_and_its_cause() {
-        let error = error_of(&minimal("[schedules.a]\ncron = \"* * * *\""));
+    fn a_schedules_table_is_the_periodic_work_refusal() {
+        let error = error_of(&minimal("[schedules.a]\ncron = \"* * * * *\""));
 
-        assert!(matches!(
-            &error,
-            ManifestError::InvalidSchedule { id, source: ScheduleError::FieldCount { found: 4 } }
-                if id == "a"
-        ));
+        assert!(matches!(&error, ManifestError::PeriodicWorkMoved));
     }
 
     #[test]
     fn an_entry_id_problem_keeps_its_kind_and_its_id() {
-        let error = error_of(&minimal("[schedules.Bad]\ncron = \"* * * * *\""));
+        let error = error_of(&minimal(
+            "[shortcuts.Bad]\nlabel = \"Open\"\ndefault = \"CmdOrCtrl+O\"",
+        ));
 
         assert!(matches!(
             &error,
-            ManifestError::EntryId(problem) if problem.kind == "schedule" && problem.id == "Bad"
+            ManifestError::EntryId(problem) if problem.kind == "shortcut" && problem.id == "Bad"
         ));
     }
 

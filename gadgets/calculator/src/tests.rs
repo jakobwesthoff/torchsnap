@@ -4,6 +4,7 @@
 
 use super::*;
 use serde_json::json;
+use std::time::Duration;
 use torchsnap_gadget_sdk::logging::Level;
 use torchsnap_gadget_sdk::testing::{self, Fakes, FromWire};
 use torchsnap_gadget_sdk::ui::primitives::VirtualListProps;
@@ -529,7 +530,7 @@ fn a_statistics_item_the_calculator_does_not_declare_is_an_error() {
     );
 }
 
-// ----- the settings page's action and the schedule -------
+// ----- the settings page's action and the retention timer -------
 
 #[test]
 fn the_clear_action_empties_the_history_and_has_nothing_to_say() {
@@ -595,7 +596,23 @@ fn an_action_the_calculator_does_not_declare_says_so() {
 }
 
 #[test]
-fn the_retention_task_deletes_only_the_rows_older_than_the_setting() {
+fn the_gadget_subscribes_a_retention_timer_every_thirty_minutes() {
+    let gadget = started();
+
+    // A subscription equals another with the same key and period. What the
+    // tick does follows in the tests below, which fire it by its key.
+    assert_eq!(
+        testing::subscriptions(&gadget),
+        Sub::every(
+            "retention-cleanup",
+            Duration::from_secs(30 * 60),
+            Command::CleanUp
+        )
+    );
+}
+
+#[test]
+fn the_retention_tick_deletes_only_the_rows_older_than_the_setting() {
     let mut gadget = started();
     let db = sql_storage::connection();
     db.execute(
@@ -605,32 +622,25 @@ fn the_retention_task_deletes_only_the_rows_older_than_the_setting() {
     )
     .expect("inserts the old row");
     let _ = testing::update(&mut gadget, copy("fresh", "2"));
-    let cmd = testing::update(
-        &mut gadget,
-        GadgetEvent::Scheduled("retention-cleanup".into()),
-    );
+
+    let cmd = testing::tick(&mut gadget, "retention-cleanup");
+
     assert!(cmd.effects().is_empty());
     assert_eq!(history_titles(&gadget), ["fresh"]);
 }
 
 #[test]
-fn a_retention_task_that_cannot_run_reports_an_error() {
+fn a_retention_tick_that_cannot_run_reports_an_error() {
     let mut gadget = started();
     sql_storage::connection()
         .execute("DROP TABLE calc_history", &[])
         .expect("drops");
-    let _ = testing::update(
-        &mut gadget,
-        GadgetEvent::Scheduled("retention-cleanup".into()),
-    );
-    let _ = testing::update(&mut gadget, GadgetEvent::Scheduled("nightly".into()));
+
+    let _ = testing::tick(&mut gadget, "retention-cleanup");
+
     let reported = errors();
     assert!(
         reported.iter().any(|m| m.contains("delete expired")),
-        "{reported:?}"
-    );
-    assert!(
-        reported.iter().any(|m| m.contains("unknown task: nightly")),
         "{reported:?}"
     );
 }
@@ -1202,10 +1212,7 @@ fn clearing_the_history_notifies_open_calc_views() {
 #[test]
 fn the_retention_cleanup_notifies_open_calc_views() {
     let mut gadget = started();
-    let _ = testing::update(
-        &mut gadget,
-        GadgetEvent::Scheduled("retention-cleanup".into()),
-    );
+    let _ = testing::tick(&mut gadget, "retention-cleanup");
     assert_eq!(Fakes::current().notified().len(), 1);
 }
 

@@ -247,8 +247,15 @@ mod tests {
             &dir.path().join("wit"),
         );
         let (_, found) = findings(dir.path(), &Contract::live()).expect("compares");
+        // The corpus is the released copy's. Whether its manifests parse
+        // with the live parser is the business of the M4 tests, and the
+        // snapshot at a release replaces the corpus.
+        let wit_only: Vec<String> = ids(&found)
+            .into_iter()
+            .filter(|id| !id.starts_with("M4 "))
+            .collect();
         assert_eq!(
-            ids(&found),
+            wit_only,
             [
                 "R1 torchsnap:gadget/search",
                 "R1 torchsnap:host/command-types",
@@ -271,6 +278,7 @@ mod tests {
                 "R2 torchsnap:host/sql-storage/[method]sql-handle.execute",
                 "R2 torchsnap:host/sql-storage/[method]sql-handle.query",
                 "R2 torchsnap:host/sql-storage/connection",
+                "R3 torchsnap:gadget/gadget-events/gadget-event",
                 "R3 torchsnap:gadget/gadget-events/gadget-info",
                 "R3 torchsnap:gadget/gadget-events/gadget-update",
                 "R3 torchsnap:gadget/gadget-events/prop",

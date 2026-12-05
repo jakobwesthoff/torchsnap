@@ -32,7 +32,6 @@ Modes:
 - `fast-timer:<ms>`: subscribes to a timer `fast` of that period; each tick
   answers `rerun_query`.
 
-A setting change, a shortcut press, a scheduled task and a settings action
-are each logged as `setting <key>=<json>`, `shortcut <id>`,
-`scheduled <id>` and `settings action <item>`. The settings action `fails`
+A setting change, a shortcut press and a settings action are each logged
+as `setting <key>=<json>`, `shortcut <id>` and `settings action <item>`. The settings action `fails`
 answers a `show-message` effect with the text `the action failed`.

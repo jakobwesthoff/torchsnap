@@ -36,7 +36,7 @@ API is described in
 - [Work that takes time](#work-that-takes-time)
 - [Timers](#timers)
 - [Settings page](#settings-page)
-- [Scheduled work](#scheduled-work)
+- [Periodic work](#periodic-work)
 - [Testing a gadget](#testing-a-gadget)
 - [Limits](#limits)
 - [Manifest (`manifest.toml`)](#manifest-manifesttoml)
@@ -62,7 +62,7 @@ The component is shipped inside a **`.torchsnap` zip archive**
 containing:
 
 - `manifest.toml`: gadget metadata, settings defaults, declared
-  permissions, schedules, the settings page.
+  permissions, the settings page.
 - `<id>_gadget.wasm` (or whatever path `manifest.toml`'s
   `gadget.wasm` field points at): the compiled component.
 - Optional asset files (SQL migration scripts, JSON seed data,
@@ -92,7 +92,7 @@ The fastest path is to copy `gadgets/template/`. It is a working
 starter with one `Gadget` impl: a catalog entry, results behind the
 `tpl:` prefix, actions, a task that waits for the user to stop typing,
 settings, a settings page with a statistics block, SQL storage, a
-scheduled task, and tests that run on the host target.
+timer, and tests that run on the host target.
 
 ### Workspace layout
 
@@ -227,7 +227,7 @@ check passes:
    it enables a gadget or reviews an install. Whatever Torchsnap would
    refuse stops the command with the same words: a bad `version`, a path
    that leaves the gadget, a permission key that does not exist, a
-   `prefixes` key, a `[[tasks]]` table, and an `api` this Torchsnap does
+   `prefixes` key, a `[schedules]` or `[[tasks]]` table, and an `api` this Torchsnap does
    not run. A key Torchsnap ignores, or a database size
    past its cap, prints a `warning:` line and does not stop the build.
 4. It runs `cargo build --release --target wasm32-wasip2` for the
@@ -308,7 +308,6 @@ three are `#[non_exhaustive]`.
 | `SettingsAction(id)` | An `action` item of the settings page ran; `id` is the item's `id`. |
 | `SettingChanged { key, value }` | One of the gadget's settings changed. `key` is relative to the gadget's namespace, `value` the JSON the host holds. |
 | `Shortcut(id)` | A global shortcut of the manifest's `[shortcuts]` was pressed. |
-| `Scheduled(id)` | A schedule of the manifest's `[schedules.<id>]` is due. |
 
 `GadgetEvent` is `#[non_exhaustive]`, so a `match` on it ends in a `_`
 arm. `StartContext` has no fields.
@@ -323,8 +322,8 @@ gadget asks the host for and the [tasks](#work-that-takes-time) it
 starts. A `Cmd` is a value, so a test asserts on it.
 
 `Gadget` is the only way to write a gadget with the SDK: actions,
-settings actions, setting changes, shortcuts and scheduled work all
-reach `update` through the `gadget-events` export.
+settings actions, setting changes, shortcuts, timers and finished
+requests all reach `update` through the `gadget-events` export.
 
 ---
 
@@ -1734,7 +1733,7 @@ What the host honours depends on where the call came from (ADR 0044):
 | An action on a row or an inline view (`GadgetEvent::Msg`) | `dismiss`, `open-view`, `open-settings`, `show-message`, `rerun-query`, `report-problem`, `clear-problem` |
 | A global shortcut | `open-view`, `open-settings`, `rerun-query`, `report-problem`, `clear-problem` |
 | A settings page action | `show-message` (the action's failure), `rerun-query`, `report-problem`, `clear-problem`; `open-settings` does nothing |
-| `start`, a setting change, a scheduled task, a timer | `rerun-query`, `report-problem`, `clear-problem` |
+| `start`, a setting change, a timer | `rerun-query`, `report-problem`, `clear-problem` |
 | The message of a task | `rerun-query`, `report-problem`, `clear-problem`, and `dismiss` and `show-message` while the user action the task descends from is recent |
 | A view's call | see [What a view's calls may ask for](#what-a-views-calls-may-ask-for) |
 | `query` | none |
@@ -1927,7 +1926,8 @@ fn subscriptions(&self) -> Sub<Command> {
 `Sub::every(key, interval, msg)` delivers a copy of `msg` (so `Msg` is
 `Clone` here) to `update` as `GadgetEvent::Msg` every `interval`. A timer that stays in the list with
 the same interval keeps its phase. A shorter interval than 50 ms runs at
-50 ms, a gadget keeps at most 16 timers (the host drops the rest with a
+50 ms, a longer one than `u32::MAX` milliseconds (about 49.7 days) is cut
+to it, a gadget keeps at most 16 timers (the host drops the rest with a
 warn record), and of two timers with the same key the
 first counts. `Sub::batch` joins several lists. A tick carries no user
 action, so its `Cmd` honours `rerun_query`, `report_problem` and
@@ -2035,7 +2035,7 @@ section and the item, for example `section 2 "History", item 1 (slider
 - `note`: `text` is not empty. A `link` has a label that is not empty and
   an `http` or `https` URL with a host.
 - `stats` and `action`: `id` is not empty and uses lowercase letters,
-  digits and hyphens between them, as the ids of schedules, shortcuts
+  digits and hyphens between them, as the ids of shortcuts
   and views do, and no id is used twice on the page, whether by two
   `stats` items, two `action` items or one of each.
 - `view`: `view` uses the same characters as an id, and no view shows
@@ -2158,58 +2158,54 @@ the host draws. The `[frontend]` tables have no effect (see
 
 ---
 
-## Scheduled work
+## Periodic work
 
-WASM has no thread support, so gadgets cannot run their own
-clocks for work on a calendar. Declare a `[schedules.<id>]` table with a
-`cron` key in `manifest.toml` for each piece of work, and each due
-schedule reaches `update` as `GadgetEvent::Scheduled(id)`:
+WASM has no thread support, so a gadget cannot run its own clock. It asks
+the host for a [timer](#timers) in `subscriptions` and does the work when
+the timer's message reaches `update`. The calculator's retention cleanup
+runs every 30 minutes:
 
-```toml
-[schedules.retention-cleanup]
-cron = "*/30 * * * *"
+```rust
+fn subscriptions(&self) -> Sub<Command> {
+    Sub::every(
+        "retention-cleanup",
+        Duration::from_secs(30 * 60),
+        Command::CleanUp,
+    )
+}
 ```
 
 ```rust
-GadgetEvent::Scheduled(schedule) => {
-    let outcome = match schedule.as_str() {
-        "retention-cleanup" => cleanup_expired_history(self.retention_days),
-        other => Err(format!("unknown schedule: {other}")),
-    };
-    if let Err(failure) = outcome {
+GadgetEvent::Msg(Command::CleanUp) => {
+    if let Err(failure) = cleanup_expired_history(self.retention_days) {
         error!("{failure}");
     }
     Cmd::none()
 }
 ```
 
-`cron` is a 5-field POSIX cron expression
-(`minute hour day month weekday`); sub-minute scheduling is not
-supported. The id uses lowercase letters, digits and hyphens between
-them. A manifest with a `[[tasks]]` table is refused: "scheduled work is
-declared as `[schedules.<id>]` with a `cron` key; `[[tasks]]` is gone".
-The host runs a per-gadget tokio scheduler that walks every schedule,
-sleeps until the earliest next fire, and queues the due schedule on the
-gadget's lane (ADR 0016, ADR 0044). For work that repeats at a short
-interval, use a [timer](#timers).
+A manifest with a `[schedules]` table or a `[[tasks]]` array is refused:
+"`[schedules]` and `[[tasks]]` are gone from the manifest: a gadget does
+periodic work with `Sub::every` in its `subscriptions`" (ADR 0061).
 
 Semantics:
 
-- **First fire is at the next cron match.** No automatic
-  immediate fire on enable. Gadgets that want startup work
-  should do it in `start`.
-- **A schedule cannot ask the launcher for anything.** Its `Cmd`
-  honours `rerun_query`, `report_problem` and `clear_problem` only,
-  so the gadget logs
-  a failure itself with `error!`. A failure does not turn the gadget
+- **The first tick is one interval after the gadget starts.** There is no
+  immediate tick on enable. Work that belongs at startup goes in `start`.
+- **A timer fires while the gadget is on**, with no view open and the
+  launcher hidden. Its interval counts from the start of the gadget, not
+  from the wall clock.
+- **A tick cannot ask the launcher for anything.** Its `Cmd` honours
+  `rerun_query`, `report_problem` and `clear_problem` only, so the gadget
+  logs a failure itself with `error!`. A failure does not turn the gadget
   off.
-- **Missed fires across launcher restarts are not made up.**
-- **One at a time.** Each due schedule runs alone in its own `update`
-  call, and the gadget's calls on its lane run one at a time. The
-  scheduler does not wait for the gadget, so a slow schedule delays
-  nothing but itself.
-- **Gadgets without `[schedules.<id>]` pay nothing**: the host never
-  spawns the scheduler loop.
+- **Missed ticks across restarts are not made up.**
+- **A time of day is the gadget's own computation.** A gadget that wants
+  "at 03:00" returns a subscription whose interval runs to the next 03:00
+  and returns it again after each tick, or asks for `start-sleep`.
+- **One at a time.** A tick is one event of the gadget's lane. Ticks
+  that wait together run in one `update` call, and the gadget's calls on
+  its lane run one at a time (ADR 0044).
 
 ---
 
@@ -2262,7 +2258,7 @@ refuses the manifest, for any of the rules under
 [Manifest](#manifest-manifesttoml), with the host's text:
 
 ```text
-the host refuses /path/to/gadget/manifest.toml: invalid schedule `cleanup`: ...
+the host refuses /path/to/gadget/manifest.toml: `[schedules]` and `[[tasks]]` are gone from the manifest: ...
 ```
 
 After the manifest path comes the line the Gadgets page shows. A TOML
@@ -2383,7 +2379,7 @@ its time limit of 60 s" or "grew past its memory limit of 256 MiB".
   `ui.describe` included, get 60 seconds; `enable`, `query.describe`,
   `update` and `stats` get 120 seconds, and so does instantiating the
   component. Actions, settings actions, shortcuts, setting changes,
-  scheduled work and finished requests run in `update`, so each of them
+  timer ticks and finished requests run in `update`, so each of them
   gets 120 seconds. `stop`, and a view's `close` when the gadget is
   turned off, get 10 seconds, the same time the app gives every gadget
   when it quits.
@@ -2439,7 +2435,7 @@ The limits of SQL, files, HTTP and commands are under each service in
 
 The full schema is in the crate `torchsnap-gadget-manifest`
 (`gadgets/gadget-manifest/src/`: `lib.rs`, `api.rs`, `settings_page.rs`,
-`page.rs`, `permissions/*.rs`, `schedules.rs`, `storage.rs`, `paths.rs`).
+`page.rs`, `permissions/*.rs`, `storage.rs`, `paths.rs`).
 Every table is documented inline there. The host and the SDK's
 `testing` harness parse a manifest with the same code, so a gadget's
 tests refuse what Torchsnap refuses (see [Starting](#starting)). The
@@ -2584,14 +2580,6 @@ refused before any migration runs, since SQLite would end the text
 there; so is a statement of a call. The SDK's `testing` fake runs the
 migrations the same way.
 
-### `[schedules.<id>]`
-
-Scheduled background work, one table per schedule (see
-[Scheduled work](#scheduled-work)). The table name is the id, which uses
-lowercase letters, digits and hyphens between them and is delivered as
-`GadgetEvent::Scheduled(id)`. The one key is `cron`: a 5-field POSIX cron
-expression.
-
 ### `[settings-page]`
 
 The settings page, described in [Settings page](#settings-page).
@@ -2724,7 +2712,7 @@ both be registered. The launcher's shortcut is registered first and the
 gadgets follow in their registration order, so the first one keeps the
 combo and the Settings row of the other names the holder.
 
-A manifest that declares `[schedules.<id>]`, `[shortcuts]` or a settings
+A manifest that declares `[shortcuts]` or a settings
 page with a `stats` or `action` item needs the `gadget-events` export;
 without it the gadget does not start. `query` is optional: a component
 without it claims no prefix. A gadget written with the SDK has every
@@ -3609,7 +3597,7 @@ revisiting.
 
 `gadgets/calculator/` uses most of the gadget authoring API in one
 place: an inline view answering a query, two views (one behind the prefix
-`=`), SQL persistence, scheduled retention, a settings page with
+`=`), SQL persistence, a retention timer, a settings page with
 statistics and an action, and settings that change at run time.
 
 ### Manifest
@@ -3638,9 +3626,6 @@ retention_days = 30
 migrations = [
     "migrations/001_init.sql",
 ]
-
-[schedules.retention-cleanup]
-cron = "*/30 * * * *"
 
 [[settings-page.section]]
 [[settings-page.section.item]]
@@ -3724,7 +3709,7 @@ impl Gadget for CalculatorPlugin {
 
 `update` answers the five kinds of event the calculator gets: a copy
 from a history row or the inline view, the request to continue in the
-calculator view, a changed setting, the retention schedule and the
+calculator view, a changed setting, the retention timer and the
 "Clear history" action of its settings page:
 
 ```rust
@@ -3754,14 +3739,10 @@ calculator view, a changed setting, the retention schedule and the
                 self.apply_setting(&key, value);
                 Cmd::none()
             }
-            // Scheduled work cannot ask the launcher for anything, so a
-            // failure belongs in the console.
-            GadgetEvent::Scheduled(task_id) => {
-                let outcome = match task_id.as_str() {
-                    "retention-cleanup" => cleanup_expired_history(self.retention_days),
-                    other => Err(format!("unknown task: {other}")),
-                };
-                match outcome {
+            // A timer cannot ask the launcher for anything, so a failure
+            // belongs in the console.
+            GadgetEvent::Msg(Command::CleanUp) => {
+                match cleanup_expired_history(self.retention_days) {
                     // An open calculator view may still list the rows
                     // that went.
                     Ok(()) => notify::<CalcView>(&CalcMsg::HistoryChanged),

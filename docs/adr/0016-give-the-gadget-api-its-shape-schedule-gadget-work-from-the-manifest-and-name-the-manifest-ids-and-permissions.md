@@ -18,6 +18,8 @@ Amended by [47. Take search prefixes from gadget code and remove the 0.7 gadget 
 
 Amended by [59. Send effects as one flat list and drop an unknown extension effect alone](0059-send-effects-as-one-flat-list-and-drop-an-unknown-extension-effect-alone.md)
 
+Amended by [61. Run a gadget's periodic work from its timer subscriptions and remove the manifest schedules](0061-run-a-gadget-s-periodic-work-from-its-timer-subscriptions-and-remove-the-manifest-schedules.md)
+
 ## Context
 
 The gadget API 0.10 had names and shapes that had to be settled before the first

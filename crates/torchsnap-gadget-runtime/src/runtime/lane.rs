@@ -6,14 +6,13 @@
 // The gadget lane
 //
 // Everything that reaches a running gadget goes through its lane:
-// actions, shortcuts, setting changes, timer ticks, scheduled
-// tasks and the completions of requests. The lane queues events,
+// actions, shortcuts, setting changes, timer ticks and the
+// completions of requests. The lane queues events,
 // merges the ones that may be merged, and feeds them to the guest
 // one call at a time from a single drain thread, so the guest sees
 // its events in order and no caller waits on the store lock.
 //
-// Direct events (an action, a settings action, a shortcut, a
-// scheduled task) run alone in their own call. The host judges
+// Direct events (an action, a settings action, a shortcut) run alone in their own call. The host judges
 // the effects of a call by one entry class and one stamp, and a
 // guest cannot be trusted to judge a merged call for it. Ticks,
 // setting changes and completions between them batch.
@@ -66,8 +65,6 @@ pub enum Event {
     Setting { key: String, value: String },
     /// A shortcut id from `[[shortcuts]]`.
     Shortcut(String),
-    /// A schedule id from `[schedules.<id>]` is due.
-    Scheduled(String),
     /// A request the gadget started has finished.
     Completed(RequestId),
     /// A timer of the gadget fired.
@@ -84,7 +81,6 @@ impl std::fmt::Display for Event {
             Event::SettingsAction(message) => write!(f, "settings-action {message}"),
             Event::Setting { key, value } => write!(f, "setting {key}={value}"),
             Event::Shortcut(id) => write!(f, "shortcut {id}"),
-            Event::Scheduled(id) => write!(f, "scheduled {id}"),
             Event::Completed(_) => f.write_str("completed"),
             Event::Tick(id) => write!(f, "tick {id}"),
         }
@@ -111,12 +107,6 @@ pub fn call_stamp(events: &[Queued]) -> Option<Stamp> {
 /// it, whichever tick it is.
 pub(crate) fn timer_thread(key: &str) -> torchsnap_console::ThreadKey {
     torchsnap_console::ThreadKey::new(torchsnap_console::ThreadKind::Timer, key)
-}
-
-/// The console thread of a scheduled task: every run of the task, and its
-/// record, is in it.
-pub(crate) fn task_thread(name: &str) -> torchsnap_console::ThreadKey {
-    torchsnap_console::ThreadKey::new(torchsnap_console::ThreadKind::Task, name)
 }
 
 /// What one guest call answered, with the console operation it ran under.
@@ -502,10 +492,9 @@ impl<T: LaneTarget> GadgetLane<T> {
     /// Queues an event and returns at once. Never waits for the guest.
     pub fn enqueue(&self, queued: Queued) {
         self.shared.push(|state| match queued.event {
-            Event::Action(_)
-            | Event::SettingsAction(_)
-            | Event::Shortcut(_)
-            | Event::Scheduled(_) => state.pending.push_back(Job::Direct(queued, None)),
+            Event::Action(_) | Event::SettingsAction(_) | Event::Shortcut(_) => {
+                state.pending.push_back(Job::Direct(queued, None));
+            }
             Event::Setting { .. } | Event::Tick(_) | Event::Completed(_) => {
                 state.merge(queued);
             }

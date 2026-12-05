@@ -259,8 +259,8 @@ interface lifecycle {
 }
 
 /// Optional on the host side. Everything gadget-wide that is not a query:
-/// actions, settings actions, setting changes, shortcuts, scheduled tasks,
-/// finished requests and timers all arrive through `update`.
+/// actions, settings actions, setting changes, shortcuts, finished
+/// requests and timers all arrive through `update`.
 interface gadget-events {
   use ui-types.{effect, extension, setting-change, subscription, session-id};
   use tree.{tree};
@@ -273,8 +273,6 @@ interface gadget-events {
     setting-changed(setting-change),
     /// A shortcut id from `[shortcuts.<id>]`.
     shortcut(string),
-    /// A schedule id from `[schedules.<id>]` is due.
-    scheduled(string),
     /// A request a gadget-scope task started is done; read it with
     /// `http.take`, `command.take` or `website-metadata.take-fetch`.
     completed(u64),

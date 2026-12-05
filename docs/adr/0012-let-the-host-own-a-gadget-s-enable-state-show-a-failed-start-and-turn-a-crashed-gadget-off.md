@@ -8,6 +8,8 @@ Accepted
 
 Amends [39. Cross threads through a main-thread queue, reach core through one port per model and run blocking calls on core's pools](0039-cross-threads-through-a-main-thread-queue-reach-core-through-one-port-per-model-and-run-blocking-calls-on-core-s-pools.md)
 
+Amended by [61. Run a gadget's periodic work from its timer subscriptions and remove the manifest schedules](0061-run-a-gadget-s-periodic-work-from-its-timer-subscriptions-and-remove-the-manifest-schedules.md)
+
 ## Context
 
 Each gadget used to manage its own enable state: a flag, a settings key and

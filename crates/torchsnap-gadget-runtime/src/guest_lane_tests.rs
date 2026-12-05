@@ -28,12 +28,11 @@ fn a_warning_names_each_background_event_by_its_kind_and_identity() {
 }
 
 #[test]
-fn an_event_with_a_caller_or_its_own_record_has_no_label() {
+fn an_event_with_a_caller_has_no_label() {
     for event in [
         Event::Action("do".into()),
         Event::SettingsAction("item".into()),
         Event::Shortcut("id".into()),
-        Event::Scheduled("task".into()),
     ] {
         assert_eq!(background_label(&event), None, "{event:?}");
     }

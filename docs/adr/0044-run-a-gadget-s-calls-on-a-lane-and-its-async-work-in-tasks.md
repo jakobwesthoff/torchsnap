@@ -12,6 +12,8 @@ Amended by [5. Run launcher views as gadget sessions](0005-run-launcher-views-as
 
 Amended by [60. Count a gadget call's time limit in wall time and give a gadget one teardown time](0060-count-a-gadget-call-s-time-limit-in-wall-time-and-give-a-gadget-one-teardown-time.md)
 
+Amended by [61. Run a gadget's periodic work from its timer subscriptions and remove the manifest schedules](0061-run-a-gadget-s-periodic-work-from-its-timer-subscriptions-and-remove-the-manifest-schedules.md)
+
 ## Context
 
 Gadget code that waits on the network or a command must not block the

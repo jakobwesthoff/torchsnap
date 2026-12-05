@@ -22,10 +22,9 @@
 //   field goes back.
 //
 // History is persisted to per-gadget SQLite through the
-// `sql_storage` host service. Retention cleanup is the
-// scheduled task `retention-cleanup` declared in
-// `manifest.toml`, which reaches `update` as
-// `GadgetEvent::Scheduled`. `wasm32-wasip2` has no threads
+// `sql_storage` host service. Retention cleanup is the timer
+// `retention-cleanup` of `Gadget::subscriptions`, which reaches
+// `update` as `Command::CleanUp`. `wasm32-wasip2` has no threads
 // to run it otherwise.
 //
 // Settings (`heuristic_enabled`, `history_enabled`,
@@ -35,6 +34,7 @@
 
 use std::ops::Range;
 use std::sync::{Arc, LazyLock};
+use std::time::Duration;
 
 use evalexpr::{Node, Operator, Value, build_operator_tree};
 use regex::Regex;
@@ -92,7 +92,13 @@ enum Command {
     },
     /// Continue in the calculator view with this expression.
     OpenCalculator(String),
+    /// The retention timer fired: delete the history rows past their
+    /// retention period.
+    CleanUp,
 }
+
+/// How often the retention cleanup runs.
+const RETENTION_CLEANUP_INTERVAL: Duration = Duration::from_secs(30 * 60);
 
 impl Gadget for CalculatorPlugin {
     type Msg = Command;
@@ -113,6 +119,14 @@ impl Gadget for CalculatorPlugin {
 
     fn stop(self) {
         info!("Calculator disabled");
+    }
+
+    fn subscriptions(&self) -> Sub<Command> {
+        Sub::every(
+            "retention-cleanup",
+            RETENTION_CLEANUP_INTERVAL,
+            Command::CleanUp,
+        )
     }
 
     fn update(&mut self, event: GadgetEvent<Command>) -> Cmd<Command> {
@@ -141,14 +155,10 @@ impl Gadget for CalculatorPlugin {
                 self.apply_setting(&key, value);
                 Cmd::none()
             }
-            // Scheduled work cannot ask the launcher for anything, so a
-            // failure belongs in the console.
-            GadgetEvent::Scheduled(task_id) => {
-                let outcome = match task_id.as_str() {
-                    "retention-cleanup" => cleanup_expired_history(self.retention_days),
-                    other => Err(format!("unknown task: {other}")),
-                };
-                match outcome {
+            // A timer cannot ask the launcher for anything, so a failure
+            // belongs in the console.
+            GadgetEvent::Msg(Command::CleanUp) => {
+                match cleanup_expired_history(self.retention_days) {
                     // An open calculator view may still list the rows
                     // that went.
                     Ok(()) => notify::<CalcView>(&CalcMsg::HistoryChanged),
@@ -833,12 +843,11 @@ fn clear_history() -> Result<(), String> {
 }
 
 // =========================================================
-// Scheduled tasks (retention cleanup)
+// Retention cleanup
 // =========================================================
 
 /// Delete history rows older than the configured retention
-/// period. Called by the host's scheduler at the cadence
-/// declared in `manifest.toml`'s `[schedules.retention-cleanup]` table.
+/// period. Runs on every tick of the `retention-cleanup` timer.
 fn cleanup_expired_history(retention_days: u32) -> Result<(), String> {
     let days = retention_days.max(1);
     let db = sql_storage::connection();

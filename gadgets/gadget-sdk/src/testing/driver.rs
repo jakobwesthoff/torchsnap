@@ -292,7 +292,6 @@ pub fn update<G: Gadget>(_gadget: &mut TestGadget<G>, event: GadgetEvent<G::Msg>
         }
         GadgetEvent::Shortcut(_) => Entry::Shortcut,
         GadgetEvent::SettingChanged { .. } => Entry::Setting,
-        GadgetEvent::Scheduled(_) => Entry::Scheduled,
         GadgetEvent::SettingsAction(_) => Entry::SettingsAction,
     };
     let done = runtime::dispatch::<G>(entry, event)
@@ -313,8 +312,8 @@ pub fn update<G: Gadget>(_gadget: &mut TestGadget<G>, event: GadgetEvent<G::Msg>
         );
     }
     // A task that a user event started inherits its stamp, so its message
-    // may dismiss the launcher or show a line. A task a setting change, a
-    // schedule or a settings action started has none to inherit.
+    // may dismiss the launcher or show a line. A task a setting change or a
+    // settings action started has none to inherit.
     let tasks_entry = match entry {
         Entry::Result | Entry::Shortcut => Entry::Task,
         _ => Entry::Unstamped,

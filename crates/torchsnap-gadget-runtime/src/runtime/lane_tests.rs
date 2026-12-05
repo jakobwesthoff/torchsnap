@@ -588,10 +588,9 @@ fn direct_events_run_alone_and_the_others_batch_between_them() {
     rig.lane
         .enqueue(queued(Event::SettingsAction("item".into())));
     rig.lane.enqueue(queued(Event::Shortcut("s".into())));
-    rig.lane.enqueue(queued(Event::Scheduled("t".into())));
     release.send(()).unwrap();
 
-    let calls = after_hold(rig.fake.wait_for_calls(6));
+    let calls = after_hold(rig.fake.wait_for_calls(5));
     assert_eq!(
         calls,
         vec![
@@ -599,7 +598,6 @@ fn direct_events_run_alone_and_the_others_batch_between_them() {
             vec![tick("a"), setting("k", "v"), Event::Completed(5)],
             vec![Event::SettingsAction("item".into())],
             vec![Event::Shortcut("s".into())],
-            vec![Event::Scheduled("t".into())],
         ]
     );
 }
@@ -3450,10 +3448,6 @@ fn each_kind_of_event_is_written_as_its_kind_and_its_identifying_part() {
         "setting manual_token=abc"
     );
     assert_eq!(text(Event::Shortcut("toggle".into())), "shortcut toggle");
-    assert_eq!(
-        text(Event::Scheduled("nightly".into())),
-        "scheduled nightly"
-    );
     assert_eq!(text(Event::Completed(12)), "completed");
     assert_eq!(text(Event::Tick("refresh".into())), "tick refresh");
 }

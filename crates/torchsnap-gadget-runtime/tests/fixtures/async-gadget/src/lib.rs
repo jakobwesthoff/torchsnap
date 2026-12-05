@@ -187,10 +187,6 @@ impl Gadget for AsyncGadget {
                 self.log.push(format!("shortcut {id}"));
                 Cmd::none()
             }
-            GadgetEvent::Scheduled(id) => {
-                self.log.push(format!("scheduled {id}"));
-                Cmd::none()
-            }
             GadgetEvent::SettingsAction(item) => {
                 self.log.push(format!("settings action {item}"));
                 match item.as_str() {

@@ -98,23 +98,26 @@ fn refusal_line(name: &str, text: &str) -> String {
 // =========================================================
 
 #[test]
-fn a_bad_schedule_fails_the_start() {
+fn a_schedules_table_fails_the_start_and_points_to_the_timer() {
     assert_eq!(
-        refusal_line("cron", &manifest("", "[schedules.a]\ncron = \"* * * *\"")),
-        "invalid schedule `a`: expected 5-field POSIX cron `minute hour day month \
-         weekday`, got 4 field(s) \u{2014} sub-minute scheduling and 6/7-field Quartz syntax are \
-         not supported"
+        refusal_line(
+            "schedules",
+            &manifest("", "[schedules.a]\ncron = \"* * * * *\"")
+        ),
+        "`[schedules]` and `[[tasks]]` are gone from the manifest: a gadget does periodic work \
+         with `Sub::every` in its `subscriptions`"
     );
 }
 
 #[test]
-fn a_tasks_array_fails_the_start_with_the_new_form() {
+fn a_tasks_array_fails_the_start_with_the_same_pointer() {
     assert_eq!(
         refusal_line(
             "tasks",
             &manifest("", "[[tasks]]\nid = \"a\"\nschedule = \"* * * * *\"")
         ),
-        "scheduled work is declared as `[schedules.<id>]` with a `cron` key; `[[tasks]]` is gone"
+        "`[schedules]` and `[[tasks]]` are gone from the manifest: a gadget does periodic work \
+         with `Sub::every` in its `subscriptions`"
     );
 }
 

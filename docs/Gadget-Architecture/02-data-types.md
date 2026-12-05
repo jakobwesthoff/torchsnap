@@ -342,7 +342,6 @@ variant gadget-event {
   settings-action(string),      // the id of a settings page action item
   setting-changed(setting-change),
   shortcut(string),             // a shortcut id from [shortcuts]
-  scheduled(string),            // a schedule id from [schedules.<id>]
   completed(u64),               // a request is done; read it with http.take, command.take or website-metadata.take-fetch
   tick(string),                 // the key of a timer that fired
   extension(extension),

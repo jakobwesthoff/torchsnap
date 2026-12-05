@@ -3,7 +3,7 @@
 The starting point for a new gadget. It is a working gadget that shows
 the parts of the authoring API in one file: a `Gadget` impl, a catalog
 entry, a query behind the `tpl:` prefix, actions, settings, a settings
-page, SQL storage, a scheduled task and tests.
+page, SQL storage, a timer and tests.
 
 ## Starting a new gadget
 
@@ -31,7 +31,7 @@ in `docs/api/gadget-development.md`.
   `define_gadget!(TemplatePlugin)` exports it.
 - Permission: `[permissions.opener]` for `https` URLs.
 - Host APIs: `settings`, `sql_storage`, `opener` and logging.
-- `manifest.toml` also declares a `[storage.sql]` migration, a
-  `heartbeat` schedule and a settings page.
+- `manifest.toml` also declares a `[storage.sql]` migration and a
+  settings page. The `heartbeat` timer is in `subscriptions`.
 - Tests: `src/tests.rs`, run on the host target through the SDK's
   `testing` feature.

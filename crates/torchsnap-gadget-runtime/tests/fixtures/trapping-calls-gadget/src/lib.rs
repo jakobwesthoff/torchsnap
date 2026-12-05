@@ -89,11 +89,6 @@ fn shortcut_pressed(id: String) -> Result<Vec<Effect>, String> {
     Err(format!("declares no shortcuts: {id}"))
 }
 
-fn run_task(task_id: String) -> Result<(), String> {
-    trap_on(&task_id, "run_task");
-    Ok(())
-}
-
 fn execute(command: String) -> Result<Vec<Effect>, String> {
     trap_on(&command, "execute");
     Ok(Vec::new())
@@ -116,7 +111,6 @@ impl GadgetEventsGuest for TrappingCallsPlugin {
                 GadgetEvent::Shortcut(id) => {
                     effects.extend(shortcut_pressed(id)?)
                 }
-                GadgetEvent::Scheduled(id) => run_task(id)?,
                 GadgetEvent::SettingChanged(change) => {
                     on_setting_changed(change.key, change.value)
                 }

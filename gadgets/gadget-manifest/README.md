@@ -11,9 +11,9 @@ therefore refuse the manifest the host refuses, with the host's text. The
 tool `cargo torchsnap` reads manifests the same way.
 
 `Manifest` holds a `GadgetMeta` (`[gadget]`) and the tables the host
-knows: `settings`, shortcuts, permissions, storage, schedules and the
+knows: `settings`, shortcuts, permissions, storage and the
 settings page. The submodules hold their checks: `permissions`, `storage`,
-`schedules`, `page`, `paths` and `api`.
+`page`, `paths` and `api`.
 
 The crate is empty on WebAssembly, and its dependencies are for native
 targets only. No gadget links it.
@@ -27,11 +27,11 @@ targets only. No gadget links it.
    ```
 
 2. Read what the gadget declared, such as `manifest.gadget`,
-   `manifest.permissions` or `manifest.schedules`. A key the host does not
+   `manifest.permissions` or `manifest.shortcuts`. A key the host does not
    know does not refuse the manifest. `unknown_key_warnings` lists it.
 
 3. Add a rule where its table is: a permission check goes to
-   `src/permissions/`, a schedule check to `src/schedules.rs`. Put the
+   `src/permissions/`, a storage check to `src/storage.rs`. Put the
    test next to it in the `_tests.rs` file.
 
 ## Where to look next

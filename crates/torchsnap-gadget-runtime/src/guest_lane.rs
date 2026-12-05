@@ -29,8 +29,7 @@ use super::runtime::WasmGadgetInstance;
 use super::runtime::clock::Clock;
 use super::runtime::instance::Traced;
 use super::runtime::lane::{
-    Called, Event, GadgetLane, LaneTarget, Queued, TimerCancel, Timers, call_stamp, task_thread,
-    timer_thread,
+    Called, Event, GadgetLane, LaneTarget, Queued, TimerCancel, Timers, call_stamp, timer_thread,
 };
 use super::runtime::requests::{Completion, RequestId, RequestOwner, RequestTable, request_thread};
 use super::timer_set::{Fire, TimerSet};
@@ -205,8 +204,7 @@ impl GuestTarget {
     }
 
     /// Nobody waits for a background call, so a failed one would vanish
-    /// without a record. A direct event has a caller who reads the error,
-    /// and a scheduled task has its own record.
+    /// without a record. A direct event has a caller who reads the error.
     fn warn_background_failure(&self, events: &[Queued], op: Option<OpId>, message: &str) {
         let described: Vec<String> = events
             .iter()
@@ -430,7 +428,6 @@ pub(crate) fn open_view_link(
 fn background_label(event: &Event) -> Option<String> {
     match event {
         Event::Action(_) | Event::SettingsAction(_) | Event::Shortcut(_) => None,
-        Event::Scheduled(_) => None,
         Event::Setting { key, .. } => Some(format!("setting \"{key}\"")),
         Event::Completed(_) => Some("completion of a request".to_owned()),
         Event::Tick(key) => Some(format!("timer \"{key}\"")),
@@ -471,36 +468,6 @@ impl LaneTarget for GuestTarget {
 
     fn settle(&self, events: &[Queued], op: Option<OpId>, result: &Result<GuestUpdate, String>) {
         let console = self.console.with_op(op);
-        // A task has no caller to tell, so the console is where its outcome
-        // shows. A task that returns an error does not turn the gadget off;
-        // a crash does, and the slot has written that record.
-        if let [
-            Queued {
-                event: Event::Scheduled(task),
-                ..
-            },
-        ] = events
-        {
-            let name = self.instance.gadget_name();
-            let console = console.with_thread(task_thread(task));
-            match result {
-                Ok(_) => torchsnap_console::record!(
-                    console,
-                    Info,
-                    "gadget.task",
-                    task = task.as_str();
-                    "{name} ran task \"{task}\""
-                ),
-                Err(message) => torchsnap_console::record!(
-                    console,
-                    Error,
-                    "gadget.task",
-                    task = task.as_str(),
-                    error = message.as_str();
-                    "{name} task \"{task}\" failed"
-                ),
-            }
-        }
         let update = match result {
             Ok(guest) => &guest.update,
             Err(message) => {

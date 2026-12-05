@@ -110,14 +110,13 @@ fn the_schema_lists_exactly_what_the_parser_reads() {
         PermissionsDef,
     };
     use crate::storage::{SqlStorageDef, StorageDef};
-    use crate::{GadgetMeta, ScheduleDef, ShortcutDef};
+    use crate::{GadgetMeta, ShortcutDef};
 
     let schema = schema();
     let mut tables: Vec<(&str, BTreeSet<String>)> = vec![
         ("gadget", fields_of::<GadgetMeta>()),
         ("storage", fields_of::<StorageDef>()),
         ("storage.sql", fields_of::<SqlStorageDef>()),
-        ("schedules.<id>", fields_of::<ScheduleDef>()),
         ("shortcuts.<id>", fields_of::<ShortcutDef>()),
         ("permissions", fields_of::<PermissionsDef>()),
         ("permissions.opener", fields_of::<OpenerPermissionsDef>()),
@@ -157,7 +156,6 @@ fn every_table_of_the_schema_is_compared_with_a_type() {
         "gadget",
         "storage",
         "storage.sql",
-        "schedules.<id>",
         "shortcuts.<id>",
         "permissions",
         "permissions.opener",
@@ -356,7 +354,7 @@ fn the_manifest_that_uses_every_key_uses_each_key_of_the_schema() {
 }
 
 /// The TOML tables at the schema path `path`, such as `permissions.command[]`
-/// or `schedules.<id>`.
+/// or `shortcuts.<id>`.
 fn find_tables<'a>(root: &'a toml::Value, path: &str) -> Option<Vec<&'a toml::Table>> {
     let mut current: Vec<&toml::Value> = vec![root];
     if !path.is_empty() {
@@ -394,7 +392,7 @@ fn all_keys_json() -> Value {
 }
 
 /// The JSON pointers of the tables at the schema path `path`: `gadget`,
-/// `schedules.<id>`, `permissions.command[]` and the tables of the
+/// `shortcuts.<id>`, `permissions.command[]` and the tables of the
 /// settings page items, `settings-items.<type>` and what is inside them.
 fn pointers(root: &Value, path: &str) -> Vec<String> {
     let mut segments: Vec<&str> = if path.is_empty() {

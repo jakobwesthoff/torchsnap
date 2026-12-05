@@ -389,12 +389,10 @@ writes records follows these points.
   writes the host's records about the effects a view asks of the gadget as a
   whole under it. A call started while the console was off and a search's
   effect drops have no operation.
-- A timer tick is in the thread `timer:<key>` and a scheduled task in
-  `task:<name>` (`lane::timer_thread`, `lane::task_thread`): `Instance::update_traced`
-  adds the thread of each such event to the `gadget.update` operation, as it
-  adds `request:<id>` for a completion. The `gadget.task` record of a task
-  and the warning about a tick the gadget could not take are in the thread
-  too. A view's own timers (`UiEvent::Tick`) set no thread, as their keys
+- A timer tick is in the thread `timer:<key>` (`lane::timer_thread`):
+  `Instance::update_traced` adds the thread of each such event to the
+  `gadget.update` operation, as it adds `request:<id>` for a completion. The
+  warning about a tick the gadget could not take is in the thread too. A view's own timers (`UiEvent::Tick`) set no thread, as their keys
   belong to the session. Setting or stopping a timer writes no record.
 - The open of a gadget's database is the operation `gadget.database`
   (`WasmGadgetBridge::open_database`), which the guest's `enable` does not

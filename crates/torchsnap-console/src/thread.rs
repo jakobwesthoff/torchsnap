@@ -36,20 +36,17 @@ pub enum ThreadKind {
     Update,
     /// One timer of a gadget.
     Timer,
-    /// One scheduled task of a gadget.
-    Task,
     /// One database migration.
     Migration,
 }
 
 impl ThreadKind {
-    pub const ALL: [ThreadKind; 7] = [
+    pub const ALL: [ThreadKind; 6] = [
         ThreadKind::Request,
         ThreadKind::Session,
         ThreadKind::Install,
         ThreadKind::Update,
         ThreadKind::Timer,
-        ThreadKind::Task,
         ThreadKind::Migration,
     ];
 
@@ -61,7 +58,6 @@ impl ThreadKind {
             ThreadKind::Install => "install",
             ThreadKind::Update => "update",
             ThreadKind::Timer => "timer",
-            ThreadKind::Task => "task",
             ThreadKind::Migration => "migration",
         }
     }

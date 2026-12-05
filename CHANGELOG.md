@@ -27,9 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   trapped, so the operation chip shows them together. The records of one
   gadget install are in the thread `install:<id>`, and those of one update of
   Torchsnap are in `update:<version>`. A call that takes a timer tick is in
-  `timer:<key>`, and a call that takes a scheduled task is in `task:<name>`,
-  with the task's own record. The records written after a call about what it
-  caused (the record of a task, the warning about an event the gadget could not
+  `timer:<key>`. The records written after a call about what it
+  caused (the warning about an event the gadget could not
   take, the dropped effects and the record of a late answer) share the
   operation of that call. The opening of a gadget's database is an operation
   of its own, and the notes about its migrations share it. The warnings the
@@ -310,7 +309,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the gadget is turned off like one that crashed. A search and turning a
   gadget off get about 2 seconds. Starting the gadget and everything that
   reaches it as an event (an action, a shortcut, a settings change or
-  action, a scheduled task, a finished request) get about 10 seconds, and
+  action, a timer tick, a finished request) get about 10 seconds, and
   so does a settings page statistics block. Time a gadget
   spends waiting for Torchsnap (a web request, a command, opening a link or
   file) does not count
@@ -1000,10 +999,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A focused button of a gadget view has the focus ring round it, outside
   its edge, as the buttons of the settings window have, instead of an
   accent border on the button.
-- For gadget authors: scheduled work is declared as `[schedules.<id>]`
-  with a `cron` key instead of `[[tasks]]`, which is refused. Settings
+- For gadget authors: periodic work is a timer in `subscriptions`
+  (`Sub::every`) instead of `[[tasks]]`, which is refused. Settings
   page `stats` and `action` items name their `id` instead of `message`.
-  Schedule, shortcut and settings item ids and view names use lowercase
+  Shortcut and settings item ids and view names use lowercase
   letters, digits and inner hyphens. `[storage.sql]` grants the database
   by itself, and the `icon-cache` permission is now `app-icons`.
 - For gadget authors: the SDK's `ui` module holds what a gadget builds
@@ -1548,6 +1547,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- For gadget authors: the `[schedules.<id>]` table of the manifest, the
+  `scheduled` event of `gadget-events` (`GadgetEvent::Scheduled` in the SDK)
+  and the console thread `task:<name>`. A manifest that still has the table
+  is refused, and the message points to `Sub::every`. Periodic work is a
+  timer in `Gadget::subscriptions`, for example
+  `Sub::every("retention-cleanup", Duration::from_secs(30 * 60), Msg::CleanUp)`,
+  handled in `update`. A timer fires while the gadget is on, with no view
+  open and the launcher hidden. A time of day is an interval the gadget
+  computes to the next occurrence. The calculator and the template use
+  timers now.
 - The Undo button on the Gadgets page. An install, update or uninstall
   still takes effect after a restart, and a change that waits can no
   longer be taken back. Installing the old archive again reverts an update

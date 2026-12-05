@@ -53,13 +53,13 @@ fn effects_of(update: GadgetUpdate) -> Vec<Effect> {
 }
 
 #[test]
-fn an_action_a_task_and_a_setting_change_are_taken_in_one_update() {
+fn an_action_a_tick_and_a_setting_change_are_taken_in_one_update() {
     let (_runtime, instance) = enabled(MINIMAL);
 
     let update = instance
         .update(&[
             event(Event::Action("go".into())),
-            event(Event::Scheduled("cleanup".into())),
+            event(Event::Tick("cleanup".into())),
             event(Event::Setting {
                 key: "k".into(),
                 value: "1".into(),

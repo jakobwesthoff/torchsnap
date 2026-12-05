@@ -79,11 +79,11 @@ pub trait Gadget: Sized + 'static {
     /// Everything gadget-wide that is not a query, see [`GadgetEvent`].
     ///
     /// The effects of the answer are honoured for an action on a result
-    /// (`GadgetEvent::Msg`) and for a shortcut. A setting change, a
-    /// scheduled task and the message of a timer can ask for
-    /// `rerun_query`, `report_problem` and `clear_problem` only. The message of a task
-    /// can also `dismiss` and `show_message` while the user action that
-    /// started the task is recent.
+    /// (`GadgetEvent::Msg`) and for a shortcut. A setting change and the
+    /// message of a timer can ask for `rerun_query`, `report_problem` and
+    /// `clear_problem` only. The message of a task can also `dismiss` and
+    /// `show_message` while the user action that started the task is
+    /// recent.
     ///
     /// A settings page `action` item (`GadgetEvent::SettingsAction`) takes
     /// five effects. `Cmd::show_message(text)` is the action's failure: the
@@ -247,8 +247,6 @@ pub enum GadgetEvent<M> {
     },
     /// A global shortcut from the manifest's `[shortcuts]` was pressed.
     Shortcut(String),
-    /// A schedule from the manifest's `[schedules.<id>]` is due.
-    Scheduled(String),
 }
 
 /// What the host tells a gadget when it starts it. Empty so far; a

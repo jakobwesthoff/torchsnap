@@ -96,7 +96,6 @@ fn every_key_the_host_reads_is_known() {
         "[settings]\nflag = true\n\
              [shortcuts]\nopen = { label = \"Open\", default = \"CmdOrCtrl+O\" }\n\
              [storage.sql]\nmigrations = []\n\
-             [schedules.a]\ncron = \"* * * * *\"\n\
              [permissions]\napp-icons = true\n\
              [[settings-page.section]]\ntitle = \"Main\"\n\
              [[settings-page.section.item]]\ntype = \"toggle\"\nkey = \"flag\"\nlabel = \"Flag\"",
@@ -115,7 +114,6 @@ fn every_key_the_host_reads_is_known() {
 fn keys_inside_other_tables_are_not_listed() {
     let manifest = Manifest::parse(&minimal(
         "[storage]\nkv = true\n\
-             [schedules.a]\ncron = \"* * * * *\"\n\
              [shortcuts]\nopen = { label = \"Open\", default = \"CmdOrCtrl+O\", hint = \"x\" }",
     ))
     .expect("the manifest parses");

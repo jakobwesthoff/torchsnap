@@ -14,7 +14,6 @@
 use std::fmt;
 
 use super::api::ApiParseError;
-use super::schedules::ScheduleError;
 use crate::chain::Cause;
 use crate::page::SettingsPageError;
 use crate::vars::{ResolveError, VariableError};
@@ -53,17 +52,12 @@ pub enum ManifestError {
     #[error(transparent)]
     Permission(#[from] PermissionError),
     #[error(
-        "scheduled work is declared as `[schedules.<id>]` with a `cron` key; `[[tasks]]` is gone"
+        "`[schedules]` and `[[tasks]]` are gone from the manifest: a gadget does periodic work \
+         with `Sub::every` in its `subscriptions`"
     )]
-    TasksMoved,
+    PeriodicWorkMoved,
     #[error(transparent)]
     EntryId(#[from] EntryIdError),
-    #[error("invalid schedule `{id}`")]
-    InvalidSchedule {
-        id: String,
-        #[source]
-        source: ScheduleError,
-    },
     #[error("invalid {field}")]
     InvalidPath {
         field: ManifestPath,
@@ -107,7 +101,7 @@ impl fmt::Display for ManifestPath {
     }
 }
 
-/// An id of a schedule, a shortcut or a settings page item that the id rule
+/// An id of a shortcut, a settings page item or a view that the id rule
 /// refuses. The rule is the one of gadget ids: lowercase ASCII letters,
 /// digits and hyphens between them, not empty.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

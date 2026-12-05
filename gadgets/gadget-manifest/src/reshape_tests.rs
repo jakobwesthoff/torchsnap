@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The manifest of the gadget API 0.11: schedules, ids of entries,
+//! The manifest of the gadget API 0.11: periodic work, ids of entries,
 //! settings page item ids, and the permissions that are left.
 
 use crate::Manifest;
@@ -24,75 +24,43 @@ fn page_with_item_id(id: &str) -> String {
     ))
 }
 
-// ----- schedules ---------------------------------------------------------
+// ----- periodic work -----------------------------------------------------
 
 #[test]
-fn a_schedule_is_a_table_keyed_by_its_id() {
-    let manifest = Manifest::parse(&minimal(
-        "[schedules.heartbeat]\ncron = \"*/5 * * * *\"\n\
-         [schedules.cleanup]\ncron = \"0 3 * * *\"",
-    ))
-    .expect("the manifest parses");
-    assert!(
-        manifest.unknown_keys.is_empty(),
-        "{:?}",
-        manifest.unknown_keys
+fn a_schedules_table_is_refused_naming_the_table_and_pointing_to_sub_every() {
+    let text = refusal(&minimal("[schedules.heartbeat]\ncron = \"*/5 * * * *\""));
+    assert_eq!(
+        text,
+        "`[schedules]` and `[[tasks]]` are gone from the manifest: a gadget does periodic work \
+         with `Sub::every` in its `subscriptions`"
     );
-    let ids: Vec<&str> = manifest.schedules.keys().map(String::as_str).collect();
-    assert_eq!(ids, ["cleanup", "heartbeat"]);
-    assert_eq!(manifest.schedules["heartbeat"].cron, "*/5 * * * *");
 }
 
 #[test]
-fn a_schedule_with_a_bad_cron_expression_is_refused_naming_its_id() {
-    let text = refusal(&minimal("[schedules.heartbeat]\ncron = \"every minute\""));
-    assert!(text.contains("heartbeat"), "{text}");
-}
-
-#[test]
-fn a_schedule_takes_no_other_key() {
-    refusal(&minimal(
-        "[schedules.heartbeat]\ncron = \"* * * * *\"\nschedule = \"* * * * *\"",
-    ));
-}
-
-#[test]
-fn a_tasks_array_is_refused_with_the_new_form() {
+fn a_tasks_array_is_refused_with_the_same_pointer() {
     let text = refusal(&minimal(
         "[[tasks]]\nid = \"heartbeat\"\nschedule = \"* * * * *\"",
     ));
     assert!(
-        text.contains("[schedules.<id>]") && text.contains("cron"),
+        text.contains("[[tasks]]") && text.contains("Sub::every"),
         "{text}"
     );
 }
 
 #[test]
-fn a_tasks_array_of_a_gadget_for_another_api_is_not_judged() {
-    let manifest = Manifest::parse(&minimal_declaring(
-        "0.2",
+fn a_schedules_table_or_tasks_array_of_a_gadget_for_another_api_is_not_judged() {
+    for table in [
+        "[schedules.heartbeat]\ncron = \"* * * * *\"",
         "[[tasks]]\nid = \"heartbeat\"\nschedule = \"* * * * *\"",
-    ))
-    .expect("the header parses");
-    assert!(manifest.schedules.is_empty());
+    ] {
+        Manifest::parse(&minimal_declaring("0.2", table)).expect("the header parses");
+    }
 }
 
 // ----- ids of entries ----------------------------------------------------
 
 /// What an id may not look like, each refused on its own.
 const BAD_IDS: [&str; 5] = ["", "Bad", "-x", "a_b", "a b"];
-
-#[test]
-fn a_schedule_id_outside_the_charset_is_refused() {
-    for id in BAD_IDS {
-        let source = minimal(&format!("[schedules.{id:?}]\ncron = \"* * * * *\""));
-        let text = refusal(&source);
-        assert!(
-            text.contains("schedule id") && text.contains(&format!("`{id}`")),
-            "{id:?}: {text}"
-        );
-    }
-}
 
 #[test]
 fn a_shortcut_id_outside_the_charset_is_refused() {
@@ -124,22 +92,20 @@ fn a_settings_item_id_outside_the_charset_is_refused() {
 #[test]
 fn ids_of_lowercase_letters_digits_and_inner_hyphens_are_accepted() {
     let manifest = Manifest::parse(&minimal(
-        "[schedules.nightly-2]\ncron = \"0 3 * * *\"\n\
-         [shortcuts.open-history]\nlabel = \"Open\"\ndefault = \"CmdOrCtrl+O\"",
+        "[shortcuts.open-history]\nlabel = \"Open\"\ndefault = \"CmdOrCtrl+O\"",
     ))
     .expect("the manifest parses");
-    assert_eq!(manifest.schedules.len(), 1);
     assert_eq!(manifest.shortcuts.len(), 1);
 }
 
 #[test]
 fn an_entry_id_is_judged_by_the_same_rule_as_a_gadget_id() {
     for id in ["a", "a1", "a-b", "a--b", "1"] {
-        crate::validate_entry_id("schedule", id).expect(id);
+        crate::validate_entry_id("shortcut", id).expect(id);
     }
     for id in BAD_IDS {
-        let error = crate::validate_entry_id("schedule", id).expect_err(id);
-        assert!(error.to_string().contains("schedule id"), "{error}");
+        let error = crate::validate_entry_id("shortcut", id).expect_err(id);
+        assert!(error.to_string().contains("shortcut id"), "{error}");
     }
 }
 

@@ -17,8 +17,7 @@
 pub use torchsnap_gadget_manifest::{
     ArgvConstraint, CommandPermissionDef, ConstraintSite, EntryRef, GadgetIcon, GadgetId,
     GadgetIdError, GadgetMeta, ItemId, Manifest, ManifestError, ManifestPath, PermissionError,
-    PermissionsDef, ScheduleDef, ShortcutDef, StorageDef, ValueSpot, api, validate_entry_id,
-    validate_gadget_id,
+    PermissionsDef, ShortcutDef, StorageDef, ValueSpot, api, validate_entry_id, validate_gadget_id,
 };
 
 pub mod prefix_rules;

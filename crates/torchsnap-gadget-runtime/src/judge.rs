@@ -6,7 +6,7 @@
 // Judging the effects of a background call
 //
 // A call that no user is waiting for (a timer tick, a setting
-// change, a finished request, a scheduled task) still answers with
+// change, a finished request) still answers with
 // effects. The host honours the ones that mean something without a
 // caller and drops the rest. The table is `Effect::honoured_in`. The SDK
 // applies it on the guest side too, but a guest cannot be trusted to

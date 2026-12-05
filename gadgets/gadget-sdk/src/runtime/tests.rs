@@ -129,14 +129,6 @@ impl Gadget for Counter {
                     Cmd::none()
                 }
             }
-            GadgetEvent::Scheduled(id) => {
-                self.seen.push(format!("scheduled:{id}"));
-                if id == "dismiss" {
-                    Cmd::dismiss()
-                } else {
-                    Cmd::none()
-                }
-            }
             GadgetEvent::SettingsAction(id) => {
                 self.seen.push(format!("settings-action:{id}"));
                 match id.as_str() {
@@ -568,21 +560,6 @@ fn a_setting_change_cannot_ask_the_host_for_anything() {
 }
 
 #[test]
-fn a_scheduled_task_cannot_ask_the_host_for_anything() {
-    start_counter();
-    let done = dispatch::<Counter>(Entry::Scheduled, GadgetEvent::Scheduled("dismiss".into()))
-        .expect("started");
-    assert!(done.value.effects().is_empty());
-    assert_eq!(
-        done.dropped,
-        [Dropped {
-            effect: "dismiss",
-            entry: Entry::Scheduled
-        }]
-    );
-}
-
-#[test]
 fn a_search_drops_every_effect_it_asks_for() {
     start_counter();
     let done = query::<Counter>(&QueryRequest::new("dismiss")).expect("started");
@@ -635,12 +612,7 @@ fn the_host_honours_what_the_table_says_per_entry_point() {
             shortcut[index],
             "{effect:?}"
         );
-        for entry in [
-            Entry::Start,
-            Entry::Search,
-            Entry::Setting,
-            Entry::Scheduled,
-        ] {
+        for entry in [Entry::Start, Entry::Search, Entry::Setting] {
             assert!(!honoured(entry, effect), "{entry:?} {effect:?}");
         }
     }
@@ -660,17 +632,11 @@ fn each_case_of_an_update_reaches_the_gadget_as_its_event() {
             key: "retention".into(),
             value: "5".into(),
         }),
-        wit_events::GadgetEvent::Scheduled("cleanup".into()),
     ]))
     .expect("handled");
     assert_eq!(
         seen(),
-        [
-            "msg:Bump",
-            "shortcut:open-history",
-            "setting:retention=5",
-            "scheduled:cleanup"
-        ]
+        ["msg:Bump", "shortcut:open-history", "setting:retention=5"]
     );
 }
 
@@ -1398,13 +1364,7 @@ fn each_entry_point_honours_exactly_the_effects_of_the_host_table() {
             "clear-problem"
         ]
     );
-    for entry in [
-        Entry::Start,
-        Entry::Setting,
-        Entry::Scheduled,
-        Entry::Tick,
-        Entry::Unstamped,
-    ] {
+    for entry in [Entry::Start, Entry::Setting, Entry::Tick, Entry::Unstamped] {
         assert_eq!(honoured_by(entry), wide, "{}", entry.name());
     }
     assert!(honoured_by(Entry::Search).is_empty());

@@ -307,7 +307,7 @@ fn bound(bound: Option<f64>) -> String {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum CallProblem {
     /// A gadget's stats and action items are named by an id that follows
-    /// the id rule of schedules and shortcuts.
+    /// the id rule of shortcuts.
     #[error(
         "settings item id `{name}` is not valid: use lowercase letters, digits and hyphens \
          between them"

@@ -258,11 +258,12 @@ ends at 11:30. A wall-clock deadline (10:30) has passed during sleep, so a
 host that re-checks its deadline after wake (section 7.3) ends the session
 at about 11:10.
 
-Torchsnap's cron scheduler is no model for this. It reads wall time once
-per iteration and then waits with `tokio::time::sleep`
-(`src-tauri/src/wasm/bridge.rs`, `scheduler_loop`), so a task due while
-the Mac sleeps is skipped (todo
-`01kwfz4kkaq7spwnm2ncket1gk-scheduler-missed-fires`). The session timer
+Torchsnap's gadget timers are no model for this. A `Sub::every` timer
+makes up no tick that fell into sleep, so a tick due while the Mac sleeps
+is skipped. The cron scheduler this section first examined (at `82df0c9`,
+`scheduler_loop` in `src-tauri/src/wasm/bridge.rs`, read wall time once
+per iteration and waited with `tokio::time::sleep`) skipped such fires the
+same way and is gone from the manifest since ADR 0061. The session timer
 counts wall time (section 9).
 
 ---
@@ -371,7 +372,7 @@ list lid, power button and Start menu. For logind's `sleep` inhibitor in
 | # | Compartment | What it needs | Platform-specific | Can a WASM gadget do it today? |
 |---|---|---|---|---|
 | C1 | Wake lock | Acquire and release a "system" or "display" level with a reason string | Yes (section 3, 5) | No host API |
-| C2 | Session timer | End a lock after a duration; report remaining time; behavior across sleep (sections 3.5, 9) | macOS can delegate to the OS; Windows and Linux cannot | Cron tasks only, minimum 1 minute, no one-shot tasks (ADR 0016) |
+| C2 | Session timer | End a lock after a duration; report remaining time; behavior across sleep (sections 3.5, 9) | macOS can delegate to the OS; Windows and Linux cannot | `Sub::every` timers only, 50 ms at the shortest, no one-shot task (ADR 0061; the cron schedules of ADR 0016 are gone) |
 | C3 | Lifetime and cleanup | Release on stop, gadget disable, app quit, crash, guest trap | Crash covered by the OS on macOS (section 3.2) | Guest state dies with the instance on disable (ADR 0017); host must own release |
 | C4 | Status | Active, level, remaining, kind | Partly (OS-timed remaining time on macOS) | Only through a host API |
 | C5 | Mode change | Switch display level inside a running session | Release and re-acquire, or two locks | Through C1 |
@@ -416,8 +417,9 @@ does not block them later.
   knows SQL handles. The host's resource `drop` (when the guest drops a
   handle) and dropping the store's `ResourceTable` also release resource
   entries. The only WIT `resource` today is `sql-storage.sql-handle`.
-- WASM gadgets have no timers below one minute and cannot push to the UI
-  (ADR 0016).
+- A WASM gadget's `Sub::every` timer runs at 50 ms at the shortest
+  (ADR 0061; the cron schedules with their one-minute minimum, ADR 0016,
+  are gone), and a gadget cannot push to the UI on its own.
 - App quit runs `GadgetHost::disable_all()` from `RunEvent::Exit`.
 - The strategy document's decision log (2026-04-05) keeps gadgets native
   when they need "deep platform APIs or host operations", and plans to
@@ -640,8 +642,7 @@ Still open:
 - Torchsnap at `82df0c9`: `gadgets/awake/`, `src-tauri/src/wasm/`,
   `src-tauri/src/caps/`, `src-tauri/src/platform/`,
   `src-tauri/Entitlements.plist`, ADRs 0002, 0016, 0017, 0019,
-  `docs/strategy/Selfcontained-Gadget-System.md`, todo
-  `01kwfz4kkaq7spwnm2ncket1gk-scheduler-missed-fires`.
+  `docs/strategy/Selfcontained-Gadget-System.md`.
 - wasmtime 49.0.0 sources (`src/runtime/component/func.rs`,
   `src/runtime/component/store.rs`).
 - macOS 27.0 SDK: `IOKit.framework/Headers/pwr_mgt/IOPMLib.h`,

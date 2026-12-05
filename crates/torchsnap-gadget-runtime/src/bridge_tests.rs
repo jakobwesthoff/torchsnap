@@ -1927,6 +1927,38 @@ fn a_subscribed_timer_ticks_the_gadget_on_its_lane() {
     assert_eq!(effects, vec![Effect::RerunQuery]);
 }
 
+/// A gadget's own timer must do the periodic work a manifest schedule used
+/// to do: the bridge keeps the subscriptions after the call that made
+/// them, with no view session open and no launcher or window anywhere in
+/// the rig, and every period ticks the gadget on its lane again.
+#[test]
+fn a_gadget_scope_timer_keeps_ticking_with_no_view_open_and_no_launcher() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (context, collector) = collecting_console();
+    let (bridge, receiver) = async_bridge_in(tmp.path(), context);
+    let lane = bridge.lane().expect("an enabled gadget has a lane");
+
+    do_mode(&bridge, "fast-timer:50");
+
+    for round in 1..=3 {
+        let (gadget, stamp, effects) = receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .unwrap_or_else(|_| panic!("tick {round} arrives"));
+        assert_eq!(gadget, "async-gadget");
+        assert_eq!(stamp, None, "a tick has no user event behind it");
+        assert_eq!(effects, vec![Effect::RerunQuery]);
+    }
+    assert_eq!(lane.target().running_timers(), 1);
+    let ticked = collector
+        .records()
+        .iter()
+        .filter(|record| {
+            record.target == "gadget.update" && record.threads == [timer_thread("fast")]
+        })
+        .count();
+    assert!(ticked >= 3, "each tick is a call of its own: {ticked}");
+}
+
 #[test]
 fn a_list_without_the_timer_stops_it() {
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -2060,28 +2092,6 @@ fn bridge_with_manifest(
         test_caps(),
     )
     .expect("bridge construction")
-}
-
-#[test]
-fn enable_refuses_a_declared_task_the_component_cannot_run() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = bridge_with_manifest("lifecycle-only-gadget", tmp.path(), |manifest| {
-        manifest.schedules.insert(
-            "cleanup".to_owned(),
-            crate::manifest::ScheduleDef {
-                cron: "0 * * * *".to_owned(),
-            },
-        );
-    });
-    let error = Gadget::enable(&bridge).expect_err("no gadget-events export");
-    assert!(
-        format!("{error:#}").contains(&wit_name("gadget-events")),
-        "{error:#}"
-    );
-    assert!(
-        !bridge.instance_is_some(),
-        "a refused enable leaves no instance"
-    );
 }
 
 #[test]
@@ -3290,14 +3300,13 @@ fn several_events() -> Vec<Queued> {
             value: "abc".into(),
         }),
         event(Event::Shortcut("open-settings".into())),
-        event(Event::Scheduled("nightly".into())),
         event(Event::Tick("refresh".into())),
     ]
 }
 
 const SEVERAL_EVENTS_TEXT: &str = "action open https://u:pw@h.invalid/p?key=SECRET#f, \
     settings-action reset, setting manual_token=abc, shortcut open-settings, \
-    scheduled nightly, tick refresh";
+    tick refresh";
 
 /// The console shows which events a call took, in order and as written,
 /// next to the count in the message.
@@ -3341,7 +3350,7 @@ fn the_update_record_lists_every_event_it_took_unredacted() {
         .expect("the record lists its events");
     assert_eq!(events, format!("\"{SEVERAL_EVENTS_TEXT}\""));
     assert!(
-        record.message.ends_with("took 6 events"),
+        record.message.ends_with("took 5 events"),
         "{}",
         record.message
     );
@@ -3630,7 +3639,7 @@ fn the_crash_record_carries_the_operation_of_the_call_that_trapped() {
 }
 
 /// The gadget crashed once: its instance is gone, the host heard
-/// of it once, and no scheduler is left.
+/// of it once, and no lane is left.
 fn assert_turned_off(bridge: &WasmGadgetBridge, causes: &Causes) {
     assert!(
         !bridge.instance_is_some(),
@@ -3640,13 +3649,8 @@ fn assert_turned_off(bridge: &WasmGadgetBridge, causes: &Causes) {
     assert_eq!(causes.len(), 1, "the host hears of the crash once");
     assert!(causes[0].contains("unreachable"), "{}", causes[0]);
     assert!(
-        bridge
-            .slot
-            .scheduler_handle
-            .lock()
-            .expect("not poisoned")
-            .is_none(),
-        "no scheduler is left"
+        bridge.lane().is_none(),
+        "no lane is left, so no timer of the gadget runs"
     );
 }
 
@@ -5148,7 +5152,7 @@ fn a_search_that_waits_behind_a_trapping_enable_leaves_the_failure_to_enable() {
 }
 
 #[test]
-fn a_re_enable_between_the_teardown_and_the_hook_keeps_its_scheduler() {
+fn a_re_enable_between_the_teardown_and_the_hook_keeps_its_instance_and_lane() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let bridge = Arc::new(test_bridge("trapping-calls-gadget", tmp.path()).expect("bridge"));
     let in_hook = Arc::downgrade(&bridge);
@@ -5162,16 +5166,8 @@ fn a_re_enable_between_the_teardown_and_the_hook_keeps_its_scheduler() {
 
     assert!(bridge.search("trap", None).is_none());
 
-    assert!(
-        bridge
-            .slot
-            .scheduler_handle
-            .lock()
-            .expect("not poisoned")
-            .is_some(),
-        "the scheduler of the new instance runs"
-    );
-    assert!(!bridge.slot.scheduler_shutdown.load(Ordering::Relaxed));
+    assert!(bridge.instance_is_some(), "the new instance stays");
+    assert!(bridge.lane().is_some(), "the new instance has its lane");
 }
 
 #[test]
@@ -5263,66 +5259,6 @@ fn a_crash_writes_one_record_with_the_cause_and_the_backtrace() {
 }
 
 #[test]
-fn a_scheduled_task_that_traps_turns_the_gadget_off_and_ends_the_scheduler() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, causes) = crashing_bridge(tmp.path());
-    let lane = bridge.lane().expect("enabled");
-
-    // The fire is queued: the scheduler does not wait for the guest.
-    let flow = fire_task(&bridge.slot, "trap");
-    assert!(flow.is_continue());
-    assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
-
-    assert!(!bridge.instance_is_some());
-    assert_eq!(causes.lock().expect("not poisoned").len(), 1);
-    assert!(
-        bridge.slot.scheduler_shutdown.load(Ordering::Relaxed),
-        "the crash stops the scheduler"
-    );
-}
-
-#[test]
-fn a_scheduled_task_that_runs_keeps_the_scheduler_going() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, causes) = crashing_bridge(tmp.path());
-    let lane = bridge.lane().expect("enabled");
-
-    let flow = fire_task(&bridge.slot, "some-other-task");
-    assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
-
-    assert!(flow.is_continue());
-    assert!(bridge.instance_is_some());
-    assert!(causes.lock().expect("not poisoned").is_empty());
-}
-
-#[test]
-fn a_fire_on_a_gadget_without_a_lane_ends_the_scheduler() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _causes) = crashing_bridge(tmp.path());
-    Gadget::disable(&bridge);
-
-    assert!(fire_task(&bridge.slot, "some-other-task").is_break());
-}
-
-#[test]
-fn a_due_task_reaches_the_gadget_as_an_event_and_writes_its_record() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (context, collector) = collecting_console();
-    let bridge = async_bridge_in(tmp.path(), context).0;
-
-    assert!(fire_task(&bridge.slot, "cleanup").is_continue());
-
-    assert_eq!(log_after_idle(&bridge), vec!["scheduled cleanup"]);
-    let record = collector
-        .records()
-        .into_iter()
-        .find(|record| record.target == "gadget.task")
-        .expect("the task writes its record");
-    assert_eq!(record.level, Level::Info);
-    assert_eq!(record.message, "async-gadget ran task \"cleanup\"");
-}
-
-#[test]
 fn a_crash_releases_what_the_host_gave_the_instance() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, _causes) = crashing_bridge(tmp.path());
@@ -5356,38 +5292,7 @@ fn a_stale_instance_cannot_tear_down_its_successor() {
     let stored = bridge.current_instance().expect("the new instance stays");
     assert!(Arc::ptr_eq(&stored, &fresh));
     assert_eq!(causes.lock().expect("not poisoned").len(), 1);
-    assert!(
-        bridge
-            .slot
-            .scheduler_handle
-            .lock()
-            .expect("not poisoned")
-            .is_some(),
-        "the new instance keeps its scheduler"
-    );
-    assert!(!bridge.slot.scheduler_shutdown.load(Ordering::Relaxed));
-}
-
-#[test]
-fn a_crash_during_enable_leaves_no_scheduler_on_the_dead_instance() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = test_bridge("trapping-calls-gadget", tmp.path()).expect("bridge");
-    // The instance is stored before the guest's enable() runs, so a
-    // call that was waiting for it can crash it first.
-    let instance = bridge.ensure_instance().expect("instantiate");
-    assert!(bridge.search("trap", None).is_none());
-
-    bridge.spawn_scheduler(instance);
-
-    assert!(
-        bridge
-            .slot
-            .scheduler_handle
-            .lock()
-            .expect("not poisoned")
-            .is_none(),
-        "no scheduler keeps the poisoned store alive"
-    );
+    assert!(bridge.lane().is_some(), "the new instance keeps its lane");
 }
 
 #[test]
@@ -5558,13 +5463,6 @@ migrations = ["migrations/001_init.sql"]
     );
     drop(caps);
     drop(second);
-}
-
-#[test]
-fn manifest_without_tasks_parses_no_scheduler_entries() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = test_bridge("minimal-gadget", tmp.path()).expect("bridge construction");
-    assert!(bridge.parsed_tasks.is_empty());
 }
 
 // ---- a transaction an instance left open -----------
@@ -6155,60 +6053,6 @@ fn no_sql_config_creates_no_directory() {
     );
 }
 
-#[test]
-fn parses_task_schedules_when_present() {
-    // Tempdir manifest because no committed fixture
-    // declares two `[schedules]`.
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let gadget_dir = tmp.path().join("task-gadget");
-    std::fs::create_dir_all(&gadget_dir).expect("mkdir");
-
-    let wasm_src = std::path::Path::new(FIXTURE_ROOT).join("minimal-gadget/minimal_gadget.wasm");
-    std::fs::copy(&wasm_src, gadget_dir.join("minimal_gadget.wasm")).expect("copy wasm");
-
-    std::fs::write(
-        gadget_dir.join("manifest.toml"),
-        r#"
-[gadget]
-id = "task-gadget"
-name = "Task Gadget"
-description = "gadget with scheduled tasks"
-version = "0.0.0"
-wasm = "minimal_gadget.wasm"
-icon = "heroicons:clock"
-api = "0.12"
-
-[schedules.hourly]
-cron = "0 * * * *"
-
-[schedules.every-five]
-cron = "*/5 * * * *"
-"#,
-    )
-    .expect("write manifest");
-
-    let app_data = tempfile::tempdir().expect("tempdir");
-    let source: Arc<dyn GadgetSource + Send + Sync> =
-        Arc::new(DirectorySource::open(&gadget_dir).expect("open directory"));
-    let manifest = source.manifest().clone();
-    let compile_cache = shared_compile_cache(&source);
-    let bridge = WasmGadgetBridge::new(
-        manifest,
-        test_runtime(),
-        quiet_console(),
-        source,
-        app_data.path(),
-        compile_cache,
-        test_caps(),
-    )
-    .expect("bridge construction");
-
-    assert_eq!(bridge.parsed_tasks.len(), 2);
-    // The schedules are a table, so they come in the order of their ids.
-    assert_eq!(bridge.parsed_tasks[0].id, "every-five");
-    assert_eq!(bridge.parsed_tasks[1].id, "hourly");
-}
-
 // ---- records while the migrations run ------------------
 
 /// Timers a test fires by hand, oldest first.
@@ -6726,66 +6570,7 @@ fn a_start_whose_instance_left_the_slot_meanwhile_opens_no_lane() {
     assert_start_undone(&bridge);
 }
 
-// ---- the scheduler's loop -----------------------------------------------
-
-/// A schedule that is due every second.
-fn every_second() -> Schedule {
-    Schedule::from_str("* * * * * *").expect("six cron fields parse")
-}
-
-#[test]
-fn the_scheduler_ends_at_a_fire_that_finds_the_gadget_without_a_lane() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = test_bridge("minimal-gadget", tmp.path()).expect("bridge");
-    assert!(bridge.lane().is_none(), "the gadget never started");
-    let slot = Arc::clone(&bridge.slot);
-
-    finishes_within_ten_seconds(move || {
-        torchsnap_base::runtime::block_on(scheduler_loop(
-            slot,
-            vec![("tick".to_owned(), every_second())],
-            Arc::new(AtomicBool::new(false)),
-        ));
-    });
-}
-
-#[test]
-fn the_scheduler_keeps_firing_while_the_gadget_has_a_lane() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (context, collector) = collecting_console();
-    let (bridge, _applied) = async_bridge_in(tmp.path(), context);
-    let shutdown = Arc::new(AtomicBool::new(false));
-    let looping = torchsnap_base::runtime::spawn(scheduler_loop(
-        Arc::clone(&bridge.slot),
-        vec![("cleanup".to_owned(), every_second())],
-        Arc::clone(&shutdown),
-    ));
-    let ran = || {
-        collector
-            .records()
-            .iter()
-            .filter(|record| record.target == "gadget.task")
-            .count()
-    };
-
-    // The task's record comes from the guest, which runs it on the lane
-    // after the loop queued it and went on. A loop that ended at the fire
-    // has returned by then. A second fire would take up to another second
-    // of the cron's whole seconds, and `fire_task`'s own tests cover what
-    // one fire decides.
-    let fired = eventually(std::time::Duration::from_secs(60), || ran() >= 1);
-    let still_looping = !looping.is_finished();
-    shutdown.store(true, Ordering::Relaxed);
-
-    assert!(fired, "the task never ran");
-    assert!(still_looping, "the loop ended at its first fire");
-    torchsnap_base::runtime::block_on(async {
-        tokio::time::timeout(std::time::Duration::from_secs(10), looping)
-            .await
-            .expect("the loop sees the shutdown flag")
-            .expect("the loop does not panic");
-    });
-}
+// ---- polling ---------------------------------------------------------------
 
 /// Polls `condition` every 10 ms until it holds or `limit` passes.
 fn eventually(limit: std::time::Duration, mut condition: impl FnMut() -> bool) -> bool {
@@ -7008,43 +6793,6 @@ fn a_stats_call_that_traps_is_the_error_text_and_reaches_the_slot() {
         "call the gadget's stats(): wasm trap: cannot enter component instance"
     );
     assert_eq!(rig.failures(), [text], "the slot heard of the failure");
-}
-
-#[test]
-fn a_task_the_gadget_failed_writes_an_error_record_with_its_name_and_cause() {
-    let rig = target_rig("minimal-gadget", true);
-    let events = [Queued {
-        event: Event::Scheduled("nightly".into()),
-        stamp: None,
-    }];
-
-    rig.target
-        .settle(&events, None, &Err("the disk is full".into()));
-
-    let name = &rig.bridge.gadget_id;
-    let records: Vec<_> = rig
-        .collector
-        .records()
-        .into_iter()
-        .filter(|record| record.target == "gadget.task")
-        .collect();
-    assert_eq!(records.len(), 1);
-    assert_eq!(records[0].level, Level::Error);
-    assert_eq!(
-        records[0].message,
-        format!("{name} task \"nightly\" failed")
-    );
-    let field = |wanted: &str| {
-        records[0]
-            .fields
-            .iter()
-            .find(|(key, _)| key == wanted)
-            .map(|(_, value)| value.to_string())
-            .unwrap_or_else(|| panic!("the record has the field {wanted}"))
-    };
-    assert_eq!(field("task"), "nightly");
-    assert_eq!(field("error"), "\"the disk is full\"");
-    assert!(rig.honoured().is_empty());
 }
 
 #[test]
@@ -7449,21 +7197,6 @@ fn record_saying(
         .unwrap_or_else(|| panic!("no {target} record says {text:?}"))
 }
 
-#[test]
-fn the_record_of_a_task_that_ran_carries_the_operation_of_its_call() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (context, collector) = collecting_console();
-    let bridge = async_bridge_in(tmp.path(), context).0;
-
-    assert!(fire_task(&bridge.slot, "cleanup").is_continue());
-    log_after_idle(&bridge);
-
-    let record = record_saying(&collector, "gadget.task", "ran task");
-    let call = last_update_op(&collector);
-    assert!(call.is_some(), "an enabled console numbers the call");
-    assert_eq!(record.op, call);
-}
-
 /// An operation of the rig's console that a call could have run under.
 fn some_call(rig: &TargetRig) -> (torchsnap_console::Operation, torchsnap_console::OpId) {
     let call = rig.collector.log().op("gadget.update");
@@ -7483,50 +7216,44 @@ fn collected(rig: &TargetRig, target: &str) -> Vec<Arc<torchsnap_console::Record
 }
 
 #[test]
-fn the_records_of_a_failed_task_and_of_a_failed_background_event_join_the_call() {
+fn the_records_of_a_failed_tick_and_of_a_failed_setting_join_the_call() {
     let rig = target_rig("minimal-gadget", true);
     let (call, op) = some_call(&rig);
-    let task = [Queued {
-        event: Event::Scheduled("nightly".into()),
+    let tick = [Queued {
+        event: Event::Tick("nightly".into()),
         stamp: None,
     }];
 
     rig.target
-        .settle(&task, Some(op), &Err("the disk is full".into()));
+        .settle(&tick, Some(op), &Err("the disk is full".into()));
     rig.target
         .settle(&[setting_event()], Some(op), &Err("it failed".into()));
     call.finish("done");
 
-    let tasks = collected(&rig, "gadget.task");
-    assert_eq!(
-        tasks.iter().map(|record| record.op).collect::<Vec<_>>(),
-        [Some(op)]
-    );
     let lane = collected(&rig, "gadget.lane");
     assert_eq!(
         lane.iter().map(|record| record.op).collect::<Vec<_>>(),
-        [Some(op)]
+        [Some(op), Some(op)]
     );
 }
 
 #[test]
-fn the_record_of_a_task_that_ran_and_the_drops_of_its_effects_join_the_call() {
+fn the_drops_of_the_effects_of_a_tick_join_the_call() {
     use crate::bindings::torchsnap::gadget::ui_types::Effect as Wit;
     let rig = target_rig("minimal-gadget", true);
     let (call, op) = some_call(&rig);
-    let task = [Queued {
-        event: Event::Scheduled("nightly".into()),
+    let tick = [Queued {
+        event: Event::Tick("nightly".into()),
         stamp: None,
     }];
 
     rig.target.settle(
-        &task,
+        &tick,
         Some(op),
         &Ok(update_of(vec![Wit::CloseView, Wit::RerunQuery])),
     );
     call.finish("done");
 
-    assert_eq!(collected(&rig, "gadget.task")[0].op, Some(op));
     let dropped = collected(&rig, "gadget.effect");
     assert_eq!(dropped.len(), 1, "{dropped:?}");
     assert_eq!(dropped[0].op, Some(op));
@@ -7571,15 +7298,15 @@ fn the_records_of_a_late_answer_join_the_call() {
 #[test]
 fn a_call_without_an_operation_writes_its_records_without_one() {
     let rig = target_rig("minimal-gadget", true);
-    let task = [Queued {
-        event: Event::Scheduled("nightly".into()),
+    let tick = [Queued {
+        event: Event::Tick("nightly".into()),
         stamp: None,
     }];
 
     rig.target
-        .settle(&task, None, &Err("the disk is full".into()));
+        .settle(&tick, None, &Err("the disk is full".into()));
 
-    assert_eq!(collected(&rig, "gadget.task")[0].op, None);
+    assert_eq!(collected(&rig, "gadget.lane")[0].op, None);
 }
 
 #[test]
@@ -7613,56 +7340,10 @@ fn the_effect_drops_of_a_view_call_join_its_operation() {
     assert_eq!(dropped[0].op, Some(op));
 }
 
-// ----- timers and tasks are threads ----------------------------------------
-
-fn task_thread(name: &str) -> torchsnap_console::ThreadKey {
-    torchsnap_console::ThreadKey::new(torchsnap_console::ThreadKind::Task, name)
-}
+// ----- timers are threads ----------------------------------------
 
 fn timer_thread(key: &str) -> torchsnap_console::ThreadKey {
     torchsnap_console::ThreadKey::new(torchsnap_console::ThreadKind::Timer, key)
-}
-
-#[test]
-fn the_call_and_the_record_of_a_scheduled_task_are_in_the_thread_of_its_name() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (context, collector) = collecting_console();
-    let bridge = async_bridge_in(tmp.path(), context).0;
-
-    assert!(fire_task(&bridge.slot, "cleanup").is_continue());
-    log_after_idle(&bridge);
-
-    let call = record_saying(&collector, "gadget.update", "took 1 events");
-    assert_eq!(call.threads, [task_thread("cleanup")]);
-    let record = record_saying(&collector, "gadget.task", "ran task");
-    assert_eq!(record.threads, [task_thread("cleanup")]);
-}
-
-#[test]
-fn two_runs_of_a_task_share_its_thread_and_another_task_has_its_own() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (context, collector) = collecting_console();
-    let bridge = async_bridge_in(tmp.path(), context).0;
-
-    for name in ["cleanup", "cleanup", "other"] {
-        assert!(fire_task(&bridge.slot, name).is_continue());
-        log_after_idle(&bridge);
-    }
-
-    let threads: Vec<_> = collector
-        .records()
-        .iter()
-        .filter(|record| record.target == "gadget.task")
-        .map(|record| record.threads.clone())
-        .collect();
-    assert_eq!(
-        threads,
-        [
-            vec![task_thread("cleanup")],
-            vec![task_thread("cleanup")],
-            vec![task_thread("other")]
-        ]
-    );
 }
 
 #[test]
@@ -7683,7 +7364,44 @@ fn the_call_of_a_timer_tick_is_in_the_thread_of_its_key() {
 }
 
 #[test]
-fn a_call_with_no_timer_or_task_event_is_in_neither_thread() {
+fn two_ticks_of_a_timer_share_its_thread_and_another_timer_has_its_own() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (context, collector) = collecting_console();
+    let bridge = async_bridge_in(tmp.path(), context).0;
+    let lane = bridge.lane().expect("enabled");
+
+    for key in ["fast", "fast", "slow"] {
+        lane.enqueue(Queued {
+            event: Event::Tick(key.into()),
+            stamp: None,
+        });
+        log_after_idle(&bridge);
+    }
+
+    let threads: Vec<_> = collector
+        .records()
+        .iter()
+        .filter(|record| record.target == "gadget.update")
+        .filter(|record| {
+            record
+                .threads
+                .iter()
+                .any(|thread| thread.kind == torchsnap_console::ThreadKind::Timer)
+        })
+        .map(|record| record.threads.clone())
+        .collect();
+    assert_eq!(
+        threads,
+        [
+            vec![timer_thread("fast")],
+            vec![timer_thread("fast")],
+            vec![timer_thread("slow")]
+        ]
+    );
+}
+
+#[test]
+fn a_call_with_no_timer_event_is_in_no_thread() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (context, collector) = collecting_console();
     let bridge = async_bridge_in(tmp.path(), context).0;

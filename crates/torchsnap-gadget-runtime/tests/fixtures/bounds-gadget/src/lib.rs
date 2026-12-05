@@ -172,10 +172,6 @@ fn shortcut_pressed(id: String) -> Result<Vec<Effect>, String> {
     Err(format!("declares no shortcuts: {id}"))
 }
 
-fn run_task(_task_id: String) -> Result<(), String> {
-    Ok(())
-}
-
 fn execute(command: String) -> Result<Vec<Effect>, String> {
     if command == "loop" {
         loop {
@@ -214,7 +210,6 @@ impl GadgetEventsGuest for BoundsGadget {
                 GadgetEvent::Shortcut(id) => {
                     effects.extend(shortcut_pressed(id)?)
                 }
-                GadgetEvent::Scheduled(id) => run_task(id)?,
                 GadgetEvent::SettingChanged(change) => {
                     on_setting_changed(change.key, change.value)
                 }

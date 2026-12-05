@@ -21,12 +21,6 @@ migrations = [
     "migrations/001_init.sql",
 ]
 
-# Periodic retention cleanup. Deletes history rows older than
-# the configured `retention_days` setting. Runs every 30
-# minutes — sub-minute scheduling is not supported.
-[schedules.retention-cleanup]
-cron = "*/30 * * * *"
-
 # The settings page the host draws (ADR 15).
 [[settings-page.section]]
 [[settings-page.section.item]]

@@ -50,10 +50,10 @@ gadget's exports is running.
 
 Three ways were discussed then:
 
-- **(a) Cron poll.** A `[schedules.<id>]` entry that runs every minute, checks
-  the lock's `is-held` and calls `notify` when a session it started has
-  ended. Up to 60 s late (ADR 0016); fires due while the Mac sleeps are
-  skipped (see the missed-fires todo under Relations).
+- **(a) Timer poll.** A `Sub::every` timer of one minute whose message
+  checks the lock's `is-held` and calls `notify` when a session it started
+  has ended. Up to 60 s late; a tick due while the Mac sleeps is not made
+  up (the host does not catch up missed ticks).
 - **(b) Host-side notice.** The gadget passes the notice text when it
   acquires the wake lock, and the host's power service posts it when the
   deadline fires. On time, but it couples the power service to
@@ -88,7 +88,3 @@ A failed gadget enable shows in Settings (ADR 0012) but raises no toast or notif
 ## Revisit when
 
 No trigger known; reconsider at the next sweep.
-
-## Relations
-
-- Relates to: [Decide whether scheduled gadget tasks catch up after sleep](01KWFZ4KKAQ7SPWNM2NCKET1GK-decide-whether-scheduled-gadget-tasks-catch-up-after-sleep.md), the sleep-skipped fires that option (a) runs into.

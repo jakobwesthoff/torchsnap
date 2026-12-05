@@ -861,7 +861,7 @@ fn crash_hook(
 
         // A failed save leaves the switch in memory only, which keeps the
         // gadget off for this run, so it is a warning. The save runs on the
-        // thread that saw the crash, once per crash: for a scheduled task
+        // thread that saw the crash, once per crash: for a timer tick
         // that is a runtime worker whose guest call blocked it just the
         // same.
         let key = format!("enabled.{id}");

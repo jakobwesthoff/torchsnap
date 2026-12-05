@@ -15,16 +15,11 @@
 // pipeline alongside native gadgets.
 // =========================================================
 
-use std::ops::ControlFlow;
-use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use torchsnap_gadget_manifest::GadgetId;
 
 use anyhow::Context;
-use chrono::Utc;
-use cron::Schedule;
-use tokio::task::JoinHandle;
 use torchsnap_gadget_ui::ViewInfo;
 
 use torchsnap_host_api::commands::types::{CatalogEntry, GadgetResponse, NativeOutcome};
@@ -90,7 +85,7 @@ pub struct WasmGadgetBridge {
     ///
     /// The `+ Send + Sync` bound is required by the dyn
     /// type signature because the bridge crosses threads
-    /// via the scheduler tokio tasks. The `GadgetSource`
+    /// via the lane's tasks. The `GadgetSource`
     /// trait itself is already declared
     /// `pub trait GadgetSource: Send + Sync`, so every impl
     /// already qualifies — the bound here is purely a
@@ -102,17 +97,10 @@ pub struct WasmGadgetBridge {
     /// dropped with a warning when the catalog is read and when a
     /// search answer is converted.
     app_icon_resolver: Option<torchsnap_images::icons::AppIconResolver>,
-    /// The live guest instance and what tears it down. Shared with the
-    /// scheduler task, which must be able to report a crash.
+    /// The live guest instance and what tears it down.
     slot: Arc<InstanceSlot>,
     /// Console handle whose records are about this gadget.
     console: Log,
-    /// Pre-parsed `[schedules.<id>]` entries from the manifest. The
-    /// raw schedule strings are validated at manifest load
-    /// time; this list holds the parsed `cron::Schedule`s
-    /// alongside their ids ready to be consumed by the
-    /// scheduler loop in `enable()`.
-    parsed_tasks: Vec<ParsedTask>,
     /// How long a disable waits for a running call before it cuts it.
     teardown_times: TeardownTimes,
     /// How long a running lane call may last before the host stops
@@ -317,8 +305,6 @@ impl Default for TeardownTimes {
 // =========================================================
 
 /// The live guest instance of a bridge and what it takes to tear it down.
-/// The scheduler task holds a clone, so a crash it sees ends in the same
-/// teardown as one a search sees.
 struct InstanceSlot {
     gadget_id: GadgetId,
     /// Mints the ids of the gadget's view sessions across its instances.
@@ -347,23 +333,6 @@ struct InstanceSlot {
     /// built. Calls that find the slot empty while it is set are the
     /// expected tail of the crash.
     crashed: AtomicBool,
-    /// Tokio handle for the running scheduler loop. `None`
-    /// while the gadget is disabled or when the gadget has
-    /// no `[schedules]` declared. The `Mutex` covers the
-    /// `enable()` / `disable()` swap, not the loop itself.
-    scheduler_handle: Mutex<Option<JoinHandle<()>>>,
-    /// Co-operative shutdown flag the scheduler loop
-    /// checks before each due task it queues.
-    /// `tokio::JoinHandle::abort()` only takes effect at
-    /// the next `await` point, for the scheduler the next
-    /// `tokio::time::sleep`. Without this flag, a due task
-    /// would still be queued
-    /// against a half-disabled gadget between
-    /// `stop_scheduler()` and the actual abort. Setting
-    /// the flag in `stop_scheduler` and checking it both
-    /// before and after every guest call closes the
-    /// window.
-    scheduler_shutdown: Arc<AtomicBool>,
     /// Where the host wants to hear about a crash.
     crash_hook: std::sync::OnceLock<torchsnap_host_api::gadget_contract::CrashHook>,
     /// The host's notes about the gadget, for host code of its runtime.
@@ -546,7 +515,6 @@ impl InstanceSlot {
     /// guest had started, so a gadget that already spawned tasks gets to
     /// stop them.
     fn fail_start(&self, instance: Arc<WasmGadgetInstance>, guest_started: bool) {
-        self.stop_scheduler();
         let _ = self.take_instance();
         if guest_started {
             torchsnap_base::best_effort::discard(
@@ -613,10 +581,6 @@ impl InstanceSlot {
             *stored = None;
             self.drop_lane(EndReason::Crashed);
             self.crashed.store(true, Ordering::Relaxed);
-
-            // Stopped while the instance lock is held, so a new scheduler
-            // that a re-enable spawns afterwards is not stopped with it.
-            self.stop_scheduler();
         }
 
         failed.retire_slow_report(CRASHED_RESOLVED);
@@ -681,21 +645,6 @@ impl InstanceSlot {
             self.honour(None, None, vec![torchsnap_gadget_ui::Effect::RerunQuery]);
         }
     }
-
-    /// Signal the running scheduler to stop and abort its tokio task.
-    ///
-    /// `JoinHandle::abort()` only takes effect at the next `await` point,
-    /// which for the scheduler is the next `tokio::time::sleep`. The
-    /// shutdown flag is the co-operative early exit: the loop checks it at
-    /// the top of every iteration and right before each `run_task`, so a
-    /// guest call in flight finishes and the next one is suppressed even
-    /// before `abort()` takes hold.
-    fn stop_scheduler(&self) {
-        self.scheduler_shutdown.store(true, Ordering::Relaxed);
-        if let Some(handle) = self.scheduler_handle.lock().expect("not poisoned").take() {
-            handle.abort();
-        }
-    }
 }
 
 impl SlotLinks for InstanceSlot {
@@ -735,12 +684,6 @@ fn check_described_prefixes(
         prefix_rules::check_against_bundled(described, bundled)?;
     }
     Ok(())
-}
-
-/// A task definition with its cron schedule already parsed.
-struct ParsedTask {
-    id: String,
-    schedule: Schedule,
 }
 
 impl WasmGadgetBridge {
@@ -910,31 +853,10 @@ impl WasmGadgetBridge {
         compile_cache: std::path::PathBuf,
         caps: Arc<torchsnap_caps::ProvisionedCaps>,
     ) -> anyhow::Result<Self> {
-        use anyhow::Context;
-
         let gadget_id = manifest.gadget.id.clone();
         let console = log.for_gadget(gadget_id.as_str());
 
         let gadget_data = app_data_dir.join("gadget-home").join(gadget_id.as_str());
-
-        // Pre-parse every `[schedules.<id>]` cron expression.
-        let parsed_tasks = manifest
-            .schedules
-            .iter()
-            .map(|(id, definition)| {
-                let normalized = format!("0 {} *", definition.cron);
-                let schedule = Schedule::from_str(&normalized).with_context(|| {
-                    format!(
-                        "internal: parsing pre-validated cron schedule `{}` for schedule `{id}`",
-                        definition.cron
-                    )
-                })?;
-                Ok(ParsedTask {
-                    id: id.clone(),
-                    schedule,
-                })
-            })
-            .collect::<anyhow::Result<Vec<_>>>()?;
 
         // SqlConfig tracks whether SQL storage was configured,
         // used by test helpers that verify SQL lifecycle.
@@ -967,8 +889,6 @@ impl WasmGadgetBridge {
             caps: Arc::clone(&caps),
             console: console.clone(),
             crashed: AtomicBool::new(false),
-            scheduler_handle: Mutex::new(None),
-            scheduler_shutdown: Arc::new(AtomicBool::new(false)),
             crash_hook: std::sync::OnceLock::new(),
             host_notes: std::sync::OnceLock::new(),
             effect_sink: std::sync::OnceLock::new(),
@@ -994,7 +914,6 @@ impl WasmGadgetBridge {
             gadget_source: source,
             app_icon_resolver,
             console,
-            parsed_tasks,
             teardown_times: TeardownTimes::default(),
             busy_times: BusyTimes::default(),
             migration_notices: MigrationNotices::default(),
@@ -1009,198 +928,11 @@ impl WasmGadgetBridge {
     }
 
     /// Take the instance out of the slot. The caller must
-    /// drop every other `Arc` clone (notably the scheduler
-    /// task's) before the underlying `Store` can be freed.
+    /// drop every other `Arc` clone before the underlying `Store` can
+    /// be freed.
     fn take_instance(&self) -> Option<Arc<WasmGadgetInstance>> {
         self.slot.take_instance()
     }
-
-    /// Spawn the per-gadget scheduler tokio task that walks
-    /// every `[schedules.<id>]` table, sleeps until the earliest
-    /// next fire across all of them, and queues the due task's
-    /// `scheduled` event for `gadget-events.update`.
-    ///
-    /// The `instance` argument is passed in by
-    /// `Gadget::enable` from the already-cloned `Arc` it
-    /// holds — the scheduler task needs its own clone so
-    /// it can keep the instance alive for as long as the
-    /// task is running, independent of the bridge's
-    /// instance slot.
-    ///
-    /// Gadgets without `[schedules]` get nothing — no tokio
-    /// task is spawned at all, so the cost is zero for
-    /// gadgets that don't use the API.
-    fn spawn_scheduler(&self, instance: Arc<WasmGadgetInstance>) {
-        if self.parsed_tasks.is_empty() {
-            return;
-        }
-
-        // A call that crashed the instance while its `enable()` still ran
-        // took it out of the slot. A scheduler started now would keep the
-        // poisoned store alive until its first fire, which can be a day
-        // away. The lock is held until the handle is stored, so a crash
-        // cannot slip in between the check and the spawn; the order is
-        // always instance slot first, scheduler handle second.
-        let stored = self
-            .slot
-            .instance
-            .lock()
-            .expect("instance slot not poisoned");
-        if !stored
-            .as_ref()
-            .is_some_and(|current| Arc::ptr_eq(current, &instance))
-        {
-            return;
-        }
-
-        // Reset the shutdown flag — a previous disable
-        // cycle would have set it to true. Without this
-        // reset, the freshly-spawned scheduler would exit
-        // immediately on its first iteration.
-        self.slot.scheduler_shutdown.store(false, Ordering::Relaxed);
-
-        // Snapshot what the scheduler loop needs into Send
-        // clones — the parsed schedules, the log sender,
-        // the shutdown flag, and a gadget id for log
-        // tagging.
-        let shutdown = Arc::clone(&self.slot.scheduler_shutdown);
-        let schedules: Vec<(String, Schedule)> = self
-            .parsed_tasks
-            .iter()
-            .map(|t| (t.id.clone(), t.schedule.clone()))
-            .collect();
-
-        let slot_for_task = Arc::clone(&self.slot);
-        let handle = torchsnap_base::runtime::spawn(async move {
-            scheduler_loop(slot_for_task, schedules, shutdown).await;
-        });
-
-        let mut slot = self.slot.scheduler_handle.lock().expect("not poisoned");
-        // If a previous scheduler is somehow still running
-        // (re-enable without disable in between), abort it
-        // before installing the new one to avoid duplicate
-        // fires.
-        if let Some(prev) = slot.take() {
-            prev.abort();
-        }
-        *slot = Some(handle);
-        drop(stored);
-    }
-
-    /// Signal the running scheduler to stop and abort the
-    /// tokio task. Called from `disable()`.
-    ///
-    /// `JoinHandle::abort()` only takes effect at the next
-    /// `await` point — for the scheduler that's the next
-    /// `tokio::time::sleep`. The shutdown flag is the
-    /// co-operative early-exit path: the loop checks it
-    /// both at the top of every iteration and immediately
-    /// before each `run_task` call, so an in-flight
-    /// guest call finishes cleanly and the next would-be
-    /// invocation is suppressed even if `abort()` hasn't
-    /// taken hold yet.
-    fn stop_scheduler(&self) {
-        self.slot.stop_scheduler();
-    }
-}
-
-// =========================================================
-// Per-gadget scheduler loop
-//
-// Sequential by construction: a single tokio task walks
-// every `[schedules.<id>]` table, sleeps until the earliest next
-// fire across all of them, and queues the due task's
-// `scheduled` event for `gadget-events.update`. The wasmtime store mutex
-// already serializes guest calls, so spawning N tokio tasks
-// for N schedules would pay tokio overhead for zero added
-// concurrency.
-//
-// Re-querying every iteration handles clock jumps,
-// laptop sleep/wake, and DST naturally — no manual time
-// math.
-// =========================================================
-
-async fn scheduler_loop(
-    slot: Arc<InstanceSlot>,
-    schedules: Vec<(String, Schedule)>,
-    shutdown: Arc<AtomicBool>,
-) {
-    loop {
-        // Top-of-iteration shutdown check. Exits cleanly
-        // if `stop_scheduler` set the flag while we were
-        // sleeping or after a long-running guest call.
-        if shutdown.load(Ordering::Relaxed) {
-            return;
-        }
-
-        // Snapshot the next-fire time for every task
-        // relative to "now" at the top of this iteration.
-        // Sleeping past those snapshots tells us
-        // unambiguously which tasks should fire after the
-        // wake — comparing against re-queried `upcoming`
-        // results would skip everything because cron
-        // returns *future* fires only.
-        let now = Utc::now();
-        let next_fires: Vec<(usize, chrono::DateTime<Utc>)> = schedules
-            .iter()
-            .enumerate()
-            .filter_map(|(i, (_, sched))| sched.after(&now).next().map(|t| (i, t)))
-            .collect();
-
-        let Some(earliest) = next_fires.iter().map(|(_, t)| *t).min() else {
-            // No schedules left to fire (e.g. every cron
-            // expression has exhausted itself, which the
-            // `cron` crate doesn't actually do — but be
-            // defensive).
-            return;
-        };
-
-        let delta = (earliest - now).to_std().unwrap_or_default();
-        if !delta.is_zero() {
-            tokio::time::sleep(delta).await;
-        }
-
-        // Fire every task whose snapshotted next-fire
-        // matched the earliest. Multiple tasks can share
-        // the same fire time (e.g. `0 * * * *` and
-        // `*/30 * * * *` both at :00) — they run back-to-
-        // back in manifest declaration order.
-        for (i, fire) in &next_fires {
-            if *fire != earliest {
-                continue;
-            }
-
-            // Per-task shutdown check. Catches the race
-            // where `stop_scheduler` set the flag while
-            // we were inside the previous task's guest
-            // call (which holds the wasmtime store mutex
-            // and can't be interrupted by `JoinHandle::abort`).
-            if shutdown.load(Ordering::Relaxed) {
-                return;
-            }
-
-            let (id, _) = &schedules[*i];
-
-            if fire_task(&slot, id).is_break() {
-                return;
-            }
-        }
-    }
-}
-
-/// Queue one due task on the gadget's lane. The scheduler does not wait for
-/// the guest, so a slow task delays nothing but itself. A gadget that has no
-/// lane any more (turned off, crashed) ends the scheduler: no later fire
-/// could enter it.
-fn fire_task(slot: &InstanceSlot, task_id: &str) -> ControlFlow<()> {
-    let Some(lane) = slot.lane() else {
-        return ControlFlow::Break(());
-    };
-    lane.enqueue(Queued {
-        event: Event::Scheduled(task_id.to_owned()),
-        stamp: None,
-    });
-    ControlFlow::Continue(())
 }
 
 impl WasmGadgetBridge {
@@ -1399,8 +1131,6 @@ impl WasmGadgetBridge {
             lane.open();
         }
 
-        self.spawn_scheduler(instance);
-
         self.probe.after_start(self);
 
         Ok(())
@@ -1514,7 +1244,7 @@ impl WasmGadgetBridge {
     /// Wasmtime poisons the store on such a failure, so the instance
     /// could not be entered again. `InstanceSlot::quarantine` tears down
     /// only the instance the slot still holds, so a stale call does not
-    /// touch a newer instance or its scheduler.
+    /// touch a newer instance.
     fn guest_result<T>(
         &self,
         instance: &Arc<WasmGadgetInstance>,
@@ -1652,7 +1382,6 @@ impl Gadget for WasmGadgetBridge {
         // A start that still runs would hold the lifecycle lock that the
         // disable waits for until its time limit.
         self.abort_start();
-        self.stop_scheduler();
         if let Some(lane) = self.slot.lane() {
             lane.close_with(EndReason::Disabled);
         }
@@ -1663,8 +1392,6 @@ impl Gadget for WasmGadgetBridge {
     }
 
     fn disable_by(&self, deadline: std::time::Instant) {
-        self.stop_scheduler();
-
         // Out of the slot first: a call that the cut stops below is then
         // not the crash of the instance the slot holds.
         let lane = self.slot.lane();

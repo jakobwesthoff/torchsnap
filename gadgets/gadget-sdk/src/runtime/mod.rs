@@ -42,8 +42,6 @@ pub enum Entry {
     SettingsAction,
     /// A setting of the gadget changed.
     Setting,
-    /// A scheduled task is due.
-    Scheduled,
     /// A timer of `Gadget::subscriptions` fired.
     Tick,
     /// A task started by a `Cmd` finished, and its message reached
@@ -65,7 +63,6 @@ impl Entry {
             Entry::Shortcut => "shortcut",
             Entry::SettingsAction => "settings action",
             Entry::Setting => "setting change",
-            Entry::Scheduled => "scheduled task",
             Entry::Tick => "timer tick",
             Entry::Task => "task message",
             Entry::Unstamped => "task message without a stamp",
@@ -85,9 +82,7 @@ impl Entry {
             Entry::Shortcut => Standing::Shortcut,
             Entry::SettingsAction => Standing::SettingsAction,
             Entry::Task => Standing::StampedTask,
-            Entry::Start | Entry::Setting | Entry::Scheduled | Entry::Tick | Entry::Unstamped => {
-                Standing::Background
-            }
+            Entry::Start | Entry::Setting | Entry::Tick | Entry::Unstamped => Standing::Background,
             Entry::Search => Standing::Search,
         }
     }

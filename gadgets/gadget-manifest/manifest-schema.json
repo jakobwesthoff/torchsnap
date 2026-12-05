@@ -1,5 +1,5 @@
 {
-  "description": "The keys of a gadget's manifest.toml for the gadget API of this host. Every table lists the keys the parser reads, with the type of the value, whether the key is required and, for a closed set, its values. A table whose keys are chosen by the author (`settings`, `shortcuts`, `schedules`, `permissions.command[].env`) is a map: `keys` names the keys of one entry. The test `the_schema_lists_exactly_what_the_parser_reads` compares these lists with the parser's own.",
+  "description": "The keys of a gadget's manifest.toml for the gadget API of this host. Every table lists the keys the parser reads, with the type of the value, whether the key is required and, for a closed set, its values. A table whose keys are chosen by the author (`settings`, `shortcuts`, `permissions.command[].env`) is a map: `keys` names the keys of one entry. The test `the_schema_lists_exactly_what_the_parser_reads` compares these lists with the parser's own.",
   "tables": {
     "": {
       "shape": "table",
@@ -8,7 +8,6 @@
         "settings": { "type": "map", "required": false },
         "shortcuts": { "type": "map", "required": false },
         "storage": { "type": "table", "required": false },
-        "schedules": { "type": "map", "required": false },
         "permissions": { "type": "table", "required": false },
         "settings-page": { "type": "table", "required": false }
       }
@@ -35,12 +34,6 @@
       "keys": {
         "label": { "type": "string", "required": true },
         "default": { "type": "string", "required": true }
-      }
-    },
-    "schedules.<id>": {
-      "shape": "map",
-      "keys": {
-        "cron": { "type": "string", "required": true }
       }
     },
     "storage": {

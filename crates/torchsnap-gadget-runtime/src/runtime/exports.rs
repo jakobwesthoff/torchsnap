@@ -106,16 +106,12 @@ impl GadgetExports {
 impl GadgetExports {
     /// Check that the component exports what its manifest declares.
     ///
-    /// A `[schedules.<id>]` table sends a `scheduled` event and a `[shortcuts]` entry
-    /// a `shortcut` event to `gadget-events`, a settings page `stats` item
+    /// A `[shortcuts]` entry sends a `shortcut` event to `gadget-events`,
+    /// a settings page `stats` item
     /// asks it for rows and an `action` item sends it a `settings-action`
     /// event. Without the export each of them fails on every use, so the
     /// enable refuses and Settings shows which interface is missing.
     pub(crate) fn check_manifest(&self, manifest: &Manifest) -> anyhow::Result<()> {
-        if !manifest.schedules.is_empty() && self.gadget_events.is_none() {
-            return Err(missing_export("gadget-events"))
-                .context("the manifest declares [schedules]");
-        }
         if !manifest.shortcuts.is_empty() && self.gadget_events.is_none() {
             return Err(missing_export("gadget-events"))
                 .context("the manifest declares [shortcuts]");

@@ -40,10 +40,8 @@
 //   import and a `[storage.sql]` block in `manifest.toml`
 //   listing migration files. The host creates the database
 //   and applies migrations before `start` runs
-// - Scheduled background work via `[schedules.<id>]` tables in
-//   `manifest.toml`, which reach `update()` as
-//   `GadgetEvent::Scheduled`. The host runs a per-gadget tokio
-//   scheduler that fires them at the cron-scheduled time
+// - Periodic background work as a timer in `Gadget::subscriptions`
+//   (`Sub::every`), whose message reaches `update()`
 // - Tests on the host target with the SDK's `testing` feature:
 //   see the `tests` module at the bottom; `just test-gadget
 //   template` runs them
@@ -109,6 +107,13 @@ impl Gadget for TemplatePlugin {
         info!("Template gadget disabled");
     }
 
+    /// The whole list of what the gadget listens to, asked for after
+    /// every call. The heartbeat fires every 5 minutes while the gadget
+    /// is on, with or without a view open.
+    fn subscriptions(&self) -> Sub<Command> {
+        Sub::every("heartbeat", HEARTBEAT_INTERVAL, Command::Heartbeat)
+    }
+
     fn update(&mut self, event: GadgetEvent<Command>) -> Cmd<Command> {
         match event {
             // An action the user ran on one of the gadget's rows.
@@ -151,28 +156,17 @@ impl Gadget for TemplatePlugin {
                 Cmd::none()
             }
 
-            // Each `[schedules.<id>]` table in `manifest.toml` declares
-            // a 5-field POSIX cron expression. The host delivers the
-            // schedule's id when it is due. A
-            // scheduled task is best-effort background work: it
-            // cannot ask the launcher for anything, and a failure
-            // belongs in the console, which does not disable the
-            // gadget.
-            GadgetEvent::Scheduled(task_id) => {
-                match task_id.as_str() {
-                    // The `heartbeat` task fires every 5 minutes per
-                    // the manifest schedule. It records a row in the
-                    // SQL table and logs the timestamp so gadget
-                    // authors can see the scheduler firing in
-                    // devtools.
-                    "heartbeat" => {
-                        let db = sql_storage::connection();
-                        match db.execute("INSERT INTO enable_log DEFAULT VALUES", &[]) {
-                            Ok(_) => info!("Heartbeat fired"),
-                            Err(e) => error!("Heartbeat could not record its row: insert: {e}"),
-                        }
-                    }
-                    other => error!("unknown task: {other}"),
+            // The message of the `heartbeat` timer in `subscriptions`.
+            // A timer is best-effort background work: it cannot ask
+            // the launcher for anything, and a failure belongs in the
+            // console, which does not disable the gadget. The row and
+            // the log line let gadget authors see the timer firing in
+            // devtools.
+            GadgetEvent::Msg(Command::Heartbeat) => {
+                let db = sql_storage::connection();
+                match db.execute("INSERT INTO enable_log DEFAULT VALUES", &[]) {
+                    Ok(_) => info!("Heartbeat fired"),
+                    Err(e) => error!("Heartbeat could not record its row: insert: {e}"),
                 }
                 Cmd::none()
             }
@@ -269,7 +263,10 @@ fn logged_rows() -> Result<i64, String> {
 // Cmd+Enter, Cmd+C, and so on.
 // =========================================================
 
-#[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+/// How often the heartbeat timer fires.
+const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(5 * 60);
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 enum Command {
     /// The demo catalog entry's primary action.
     Demo,
@@ -279,6 +276,8 @@ enum Command {
     OpenUrl(String),
     /// The settle task finished for this query.
     Settled(String),
+    /// The heartbeat timer fired.
+    Heartbeat,
 }
 
 /// The row the `tpl:` prefix shows for `query`.

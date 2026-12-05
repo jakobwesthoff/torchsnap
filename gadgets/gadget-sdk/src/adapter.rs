@@ -198,7 +198,6 @@ fn decode_event<G: Gadget>(event: wit_events::GadgetEvent) -> Result<Decoded<G::
             )
         }
         Wit::Shortcut(id) => (Entry::Shortcut, GadgetEvent::Shortcut(id)),
-        Wit::Scheduled(id) => (Entry::Scheduled, GadgetEvent::Scheduled(id)),
         Wit::Tick(key) => match runtime::tick_message::<G>(&key) {
             Ok(Some(message)) => (Entry::Tick, GadgetEvent::Msg(message)),
             // The timer left the subscriptions while its tick waited.

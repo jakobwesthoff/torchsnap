@@ -26,9 +26,6 @@ default = "CmdOrCtrl+Shift+H"
 migrations = ["migrations/001_init.sql"]
 max-size = "512 MiB"
 
-[schedules.cleanup]
-cron = "*/30 * * * *"
-
 [permissions]
 website-metadata = true
 clipboard = true

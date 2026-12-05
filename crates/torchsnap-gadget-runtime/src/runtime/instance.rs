@@ -27,7 +27,7 @@ use torchsnap_host_api::gadget_contract::GadgetMessage;
 use super::epoch::{AbortSignal, CallTiming, RunningCall};
 use super::exports::{GadgetExports, missing_export};
 use super::into_anyhow;
-use super::lane::{Event, Queued, call_stamp, task_thread, timer_thread};
+use super::lane::{Event, Queued, call_stamp, timer_thread};
 use super::limits::{CallClass, GuestExport};
 use super::requests::{RequestAccess, RequestOwner, RequestTable, request_thread};
 use super::slow::{Ended, SlowCallReport};
@@ -764,7 +764,6 @@ impl WasmGadgetInstance {
             match &queued.event {
                 Event::Completed(id) => op.add_thread(request_thread(*id)),
                 Event::Tick(key) => op.add_thread(timer_thread(key)),
-                Event::Scheduled(task) => op.add_thread(task_thread(task)),
                 _ => {}
             }
         }
@@ -1289,7 +1288,6 @@ fn wit_event(event: &Event) -> wit_events::GadgetEvent {
             value: value.clone(),
         }),
         Event::Shortcut(id) => wit_events::GadgetEvent::Shortcut(id.clone()),
-        Event::Scheduled(id) => wit_events::GadgetEvent::Scheduled(id.clone()),
         Event::Completed(id) => wit_events::GadgetEvent::Completed(*id),
         Event::Tick(key) => wit_events::GadgetEvent::Tick(key.clone()),
     }

@@ -289,7 +289,7 @@ target is the dotted name in the first column.
 | `gadget.compile` | Info or Error | The component was compiled or prepared, or that failed. Nothing is written when it was already resident |
 | `gadget.enable`, `gadget.disable` | Info or Error | `enable()` or `disable()` returned or failed. `gadget.disable` is Error as well when a gadget panicked in its shutdown or `disable()` while the app quit |
 | `gadget.describe` | Debug or Error | A WASM gadget described itself after its start, or could not |
-| `gadget.update` | Debug or Error | A WASM gadget took its events in a `gadget-events.update` call, with an `events` field that lists each event as written (see below), and the count in the message, or answered with an error or trapped. Actions, settings actions, shortcuts, setting changes, scheduled tasks, timers and finished requests reach a WASM gadget this way |
+| `gadget.update` | Debug or Error | A WASM gadget took its events in a `gadget-events.update` call, with an `events` field that lists each event as written (see below), and the count in the message, or answered with an error or trapped. Actions, settings actions, shortcuts, setting changes, timers and finished requests reach a WASM gadget this way |
 | `gadget.stats` | Debug or Error | A WASM gadget answered a settings page `stats` item, with the `item`, or could not |
 | `gadget.lane` | Warn | A background call of a WASM gadget (a setting change, a timer, a finished request) failed, and no caller reads the error. Also the lane's own warnings, such as a gadget that asked to be called again 200 times in a row, or a view's footer line held back by the one-line-per-2-s rule (at most one record per view per 2 s, counting the lines held since; the count left when the view ends gets a record of its own), or an action, shortcut or settings action that answered after its caller stopped waiting, naming the effects applied and dropped |
 | `gadget.effect` | Warn | An effect a gadget asked for was dropped because its entry point does not honour it, with `effect` (one record per kind, with a `count` for several) |
@@ -301,7 +301,6 @@ target is the dotted name in the first column.
 | `gadget.crash` | Error | A gadget crashed and was turned off, with `cause` and `trap` |
 | `gadget.crash` | Warn | The switch of a crashed gadget could not be saved |
 | `gadget.setting` | Error | A setting value could not be encoded for a WASM gadget, or a native gadget panicked while handling a settings change |
-| `gadget.task` | Info or Error | A scheduled task of a WASM gadget ran or failed, with the `task` id |
 | `gadget.catalog` | Debug | A WASM gadget published its catalog: "published N catalog entries" |
 | `gadget.catalog` | Warn | The host refused a published catalog (the previous entries stay), naming the row; the icon gate dropped an icon of a new list; or a publish reached an instance that keeps no catalog |
 | `gadget.search` | Error | A search failed. A successful search writes no record |
@@ -334,7 +333,6 @@ word and its identifying part, written as it arrived and not redacted:
 | Action item of a settings page | `settings-action <message>` |
 | Setting of the gadget changed | `setting <key>=<value>` |
 | Shortcut | `shortcut <id>` |
-| Scheduled task | `scheduled <id>` |
 | Finished request | `completed` |
 | Timer | `tick <id>` |
 
@@ -386,14 +384,12 @@ and a check that fails, know no version: they write no thread, and neither
 does the warning that the time of the last check could not be saved.
 
 Every `gadget.update` call that takes a timer tick is in the thread
-`timer:<key>`, `<key>` being the key the gadget gave the timer, and every
-call that takes a scheduled task is in `task:<name>`, together with the
-`gadget.task` record of the task. The warning about a tick the gadget could
-not take is in the timer's thread. Setting and stopping a timer write no
+`timer:<key>`, `<key>` being the key the gadget gave the timer. The warning
+about a tick the gadget could not take is in the timer's thread. Setting and stopping a timer write no
 record. A view's own timers set no thread.
 
 The records written after a call about what it caused carry that call's
-operation: the `gadget.task` record, the `gadget.lane` warning about an event
+operation: the `gadget.lane` warning about an event
 the gadget could not take, the record of an action that answered after its
 caller stopped waiting, and the `gadget.effect` records of dropped effects,
 in a background call, a view call or a result action, and the records about

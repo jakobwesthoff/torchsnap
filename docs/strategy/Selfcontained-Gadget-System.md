@@ -77,7 +77,7 @@ interface name (which informed the as-built name) and the status:
 | Settings read | all with settings | `settings` | Done (ADR 0015) |
 | Settings reactivity | calculator, clipboard, bangs | `lifecycle::on-setting-changed` | Done (callback, ADR 0013/0029) |
 | Frecency read | emoji-picker | `frecency` | Done (read-only — host records writes automatically) |
-| Scheduled background tasks | clipboard retention, future | `tasks` (cron) | Done (ADR 0016) |
+| Scheduled background tasks | clipboard retention, future | `Sub::every` timer in `subscriptions` | Done (ADR 0061) |
 | Custom RPC frontend↔gadget | clipboard, calculator UI | `messaging::handle-message` | Replaced by view sessions and `gadget-events` (ADR 0047) |
 | Blob (large binary) storage | clipboard | `storage/blob` | Not yet — sibling dirs under `gadget-home/<id>/` planned (ADR 0010/0035) |
 | App discovery + launch | app-launcher | — | Stays native (see §11.4) |
@@ -1107,7 +1107,7 @@ WASM debugging is harder than native Rust. Gadget authors will need:
 | SQL storage | WIT `sql` interface | ADR 0010. DB at `<app_data_dir>/gadget-home/<id>/sql/storage.sqlite3`; migrations applied before `enable()` |
 | Settings read + reactivity | WIT `settings` + `lifecycle::on-setting-changed` | ADR 0015 |
 | Custom RPC | WIT `messaging::handle-message` | Removed with the 0.7 interfaces (ADR 0047) |
-| Scheduled tasks | WIT `tasks::run-task` + manifest cron | ADR 0016 |
+| Scheduled tasks | `Sub::every` timer in `Gadget::subscriptions` | ADR 0061 |
 | Opener (URL/path/reveal) | WIT `opener` interface | ADR 0020 |
 | HTTP fetch | WIT `http` interface | ADR 0020 |
 | Per-gadget asset reads | WIT `assets` interface | ADR 0020 |

@@ -73,8 +73,8 @@ fn a_manifest_with_prefixes_and_an_older_api_reports_the_api() {
 }
 
 /// Manifest parts that a later gadget API may add or relax and that this
-/// host refuses: an argv matcher kind, a schedule form, a path variable in
-/// a permission.
+/// host refuses: an argv matcher kind, a `[schedules]` table, a path variable
+/// in a permission.
 const NEWER_API_PARTS: [(&str, &str); 3] = [
     (
         "an unknown argv matcher kind",
@@ -85,7 +85,7 @@ const NEWER_API_PARTS: [(&str, &str); 3] = [
         "#,
     ),
     (
-        "an unknown schedule form",
+        "a schedules table",
         r#"
         [schedules.sync]
         cron = "@every 5m"
@@ -149,7 +149,6 @@ fn a_refused_manifest_keeps_the_header_and_declares_nothing_else() {
     assert_eq!(m.gadget.api, newer());
     assert!(m.settings.is_empty());
     assert!(m.shortcuts.is_empty());
-    assert!(m.schedules.is_empty());
     assert!(m.permissions.is_none());
     assert!(m.storage.is_none());
     assert!(m.settings_page.is_none());
