@@ -1295,6 +1295,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The Calculator reads its history 2,000 entries at a time. A history of
+  more than about 85,000 entries went past the 16 MiB the host allows one
+  database result and the view showed an error instead of the list.
+
 - Tab and Shift+Tab stay inside the dialog of a gadget's view while it
   shows. They used to walk on to the search field, the footer and the
   controls behind the dialog, and Return then acted on whatever had

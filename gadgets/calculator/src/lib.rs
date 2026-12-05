@@ -389,7 +389,7 @@ impl CalcView {
             self.history = Arc::default();
             return Cmd::none();
         }
-        match query_history(&sql_storage::connection()) {
+        match read_history(&sql_storage::connection(), HISTORY_PAGE) {
             Ok(rows) => {
                 self.history = rows.into_iter().map(ShownRow::of).collect();
                 Cmd::none()
@@ -1128,19 +1128,43 @@ impl HistoryRow {
 const HISTORY_COLUMNS: &str =
     "id, expression, result, result_type, CAST(strftime('%s', computed_at) AS INTEGER)";
 
+/// How many history rows one SQL query reads. The host refuses a result
+/// of more than 16 MiB, which these rows pass at about 85,000 of them, so
+/// the history is read in pages far below that.
+const HISTORY_PAGE: usize = 2_000;
+
 /// The whole history, newest first: what the calculator view lists and
-/// matches against its query.
-fn query_history(db: &SqlHandle) -> Result<Vec<HistoryRow>, String> {
-    let rows = db
-        .query(
-            &format!("SELECT {HISTORY_COLUMNS} FROM calc_history ORDER BY computed_at DESC"),
-            &[],
-        )
-        .map_err(|e| format!("read the history: {e}"))?;
-    Ok(rows
-        .iter()
-        .filter_map(|columns| HistoryRow::from_columns(columns))
-        .collect())
+/// matches against its query. It is read `page_size` rows at a time, so
+/// no single result grows with the history.
+///
+/// Rows copied in the same instant are ordered by id, so each row comes
+/// once across the pages even though the pages are cut by an offset.
+fn read_history(db: &SqlHandle, page_size: usize) -> Result<Vec<HistoryRow>, String> {
+    let page_size = page_size.max(1);
+    let limit = i64::try_from(page_size).map_err(|e| format!("size a history page: {e}"))?;
+    let mut history = Vec::new();
+    // Rows the database returned, which can be more than `history` holds
+    // as a row it cannot read as a history row is left out.
+    let mut seen = 0_i64;
+    loop {
+        let rows = db
+            .query(
+                &format!(
+                    "SELECT {HISTORY_COLUMNS} FROM calc_history \
+                     ORDER BY computed_at DESC, id DESC LIMIT ? OFFSET ?"
+                ),
+                &[SqlValue::Integer(limit), SqlValue::Integer(seen)],
+            )
+            .map_err(|e| format!("read the history: {e}"))?;
+        history.extend(
+            rows.iter()
+                .filter_map(|columns| HistoryRow::from_columns(columns)),
+        );
+        if rows.len() < page_size {
+            return Ok(history);
+        }
+        seen += limit;
+    }
 }
 
 /// One history row by its id; `None` when it is gone.

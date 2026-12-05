@@ -1014,6 +1014,101 @@ fn the_whole_history_is_listed_newest_first() {
     assert_eq!(session.item_keys()[0], "id0149", "the newest first");
 }
 
+/// More rows than one SQL result may hold: the host caps a result at
+/// 16 MiB, which these rows pass at about 85,000 of them.
+const PAST_THE_RESULT_CAP: u32 = 100_000;
+
+#[test]
+fn a_history_past_the_size_of_one_sql_result_loads_with_its_newest_rows_first() {
+    let gadget = started();
+    seed_history(PAST_THE_RESULT_CAP as usize);
+    assert!(
+        sql_storage::connection()
+            .query(&format!("SELECT {HISTORY_COLUMNS} FROM calc_history"), &[])
+            .is_err(),
+        "the rows no longer fit one result, or this test proves nothing"
+    );
+
+    let mut session = calc_view(&gadget, "");
+
+    let history = session.collection("history").expect("the history list");
+    assert_eq!(history.total, PAST_THE_RESULT_CAP);
+    assert_eq!(session.item_keys()[0], "id99999", "the newest first");
+    let _ = session.scroll_to("history", PAST_THE_RESULT_CAP - 50, 50);
+    assert_eq!(
+        session.item_keys().last().map(String::as_str),
+        Some("id0000"),
+        "the oldest row last"
+    );
+}
+
+#[test]
+fn a_history_past_the_size_of_one_sql_result_is_searched_to_its_oldest_row() {
+    let gadget = started();
+    seed_history(PAST_THE_RESULT_CAP as usize);
+
+    // `0+0` is the oldest row and the only one with its expression.
+    let session = calc_view(&gadget, "0+0");
+    let keys = session.item_keys();
+    assert!(
+        keys.iter().any(|key| key == "id0000"),
+        "the oldest row matches: {keys:?}"
+    );
+}
+
+/// The ids of `rows`, in order.
+fn ids(rows: &[HistoryRow]) -> Vec<&str> {
+    rows.iter().map(|row| row.id.as_str()).collect()
+}
+
+#[test]
+fn the_history_read_in_pages_is_the_whole_history_newest_first_for_any_page_size() {
+    let _gadget = started();
+    seed_history(20);
+    let newest_first: Vec<String> = (0..20).rev().map(|index| format!("id{index:04}")).collect();
+
+    for page_size in [1, 7, 10, 19, 20, 21, 500] {
+        let rows = read_history(&sql_storage::connection(), page_size).expect("the history reads");
+        assert_eq!(ids(&rows), newest_first, "pages of {page_size}");
+    }
+}
+
+#[test]
+fn rows_copied_in_the_same_instant_each_come_once_across_the_pages() {
+    let _gadget = started();
+    let db = sql_storage::connection();
+    for index in 0..12 {
+        db.execute(
+            "INSERT INTO calc_history (id, expression, result, result_type, computed_at, content_hash) \
+                 VALUES (?, ?, '1', 'number', '2024-01-01T00:00:00.000Z', ?)",
+            &[
+                SqlValue::Text(format!("id{index:04}")),
+                SqlValue::Text(format!("{index}+0")),
+                SqlValue::Text(format!("hash{index}")),
+            ],
+        )
+        .expect("a history row inserts");
+    }
+
+    let rows = read_history(&db, 5).expect("the history reads");
+
+    let mut seen = ids(&rows);
+    seen.sort_unstable();
+    seen.dedup();
+    assert_eq!(
+        seen.len(),
+        12,
+        "a row repeated or went missing across pages"
+    );
+}
+
+#[test]
+fn an_empty_history_reads_as_no_rows() {
+    let _gadget = started();
+    let rows = read_history(&sql_storage::connection(), 5).expect("the history reads");
+    assert!(rows.is_empty());
+}
+
 #[test]
 fn a_history_longer_than_one_excerpt_is_listed_to_its_oldest_row() {
     let gadget = started();
