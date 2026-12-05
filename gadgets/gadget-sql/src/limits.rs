@@ -17,8 +17,11 @@ pub const MAX_GUEST_FUNCTION_ARGS: i32 = 127;
 
 /// The most instructions one statement of a gadget may compile to. A
 /// statement without a loop is never looked at by the progress handler, so
-/// this is what keeps its work finite when its caller gave it up.
-pub const MAX_GUEST_INSTRUCTIONS: i32 = 25_000;
+/// this is what keeps its work finite when its caller gave it up. SQLite
+/// checks the limit when it doubles a program's room for instructions,
+/// from 32 up, so the limit is a power of two: any value up to the next one
+/// admits no larger program.
+pub const MAX_GUEST_INSTRUCTIONS: i32 = 16_384;
 
 /// The longest SQL text of one statement of a gadget.
 pub const MAX_GUEST_SQL_BYTES: i32 = 1024 * 1024;
@@ -31,7 +34,7 @@ pub const TRIGGER_DEPTH: i32 = 16;
 
 /// What a gadget reads when SQLite ran out of memory although the gadget's
 /// budget did not refuse anything.
-pub const TOO_LARGE: &str = "the statement compiles to more than 25 000 instructions \
+pub const TOO_LARGE: &str = "the statement compiles to more than 16 384 instructions \
                          or needs more memory than SQLite could get";
 
 /// The limits on what one statement of a gadget may hold, a migration's
@@ -57,8 +60,8 @@ pub const STATEMENT_SIZE_LIMITS: [(Limit, i32); 2] = [
 /// The most instructions one statement of a gadget's migration may compile
 /// to. A migration that seeds a table compiles larger than a call's
 /// statement: two instructions a row of a `VALUES` list. SQLite checks the
-/// limit when it doubles a program's room for instructions, from 32 up, so
-/// a power of two is the largest program that compiles.
+/// limit as for a call's statement (`MAX_GUEST_INSTRUCTIONS`), so this is a
+/// power of two too.
 pub const MAX_MIGRATION_INSTRUCTIONS: i32 = 32_768;
 
 /// The longest SQL text SQLite takes in one go during a migration: the

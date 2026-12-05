@@ -105,8 +105,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   not add a constraint or set NOT NULL. Triggers may fire each other at
   most 16 levels deep, and a trigger cannot fire itself. A function takes
   at most 127 arguments, and a statement at most 1 MiB of SQL that
-  compiles to at most 25 000 instructions; a statement past that fails
-  with "the statement compiles to more than 25 000 instructions or needs
+  compiles to at most 16 384 instructions; a statement past that fails
+  with "the statement compiles to more than 16 384 instructions or needs
   more memory than SQLite could get". `instr`, `replace`, `trim`, `ltrim`,
   `rtrim`, `like` and `glob` stop at the call's time limit like the rest
   of a statement, also inside one call over long values, and so does a
@@ -791,7 +791,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   refuses, the `dbstat` table, and a denied function in a default, a
   CHECK or a trigger with the host's "<name>() is not allowed in a
   gadget's SQL". A function call takes at most 127 arguments, a statement
-  at most 1 MiB of SQL and 25 000 instructions, and triggers fire each
+  at most 1 MiB of SQL and 16 384 instructions, and triggers fire each
   other at most 16 levels deep; a migration's statement may compile to
   32 768 instructions and the SQL of a migration file be 32 MiB long, as on
   the host. Before, such a test passed while the host

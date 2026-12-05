@@ -1809,8 +1809,8 @@ keeps working.
   levels deep; past that the statement fails with "too many levels of
   trigger recursion". A trigger does not fire itself.
 - A function takes at most 127 arguments. A statement may be at most
-  1 MiB of SQL and compile to at most 25 000 instructions; past that it
-  fails with "the statement compiles to more than 25 000 instructions or
+  1 MiB of SQL and compile to at most 16 384 instructions; past that it
+  fails with "the statement compiles to more than 16 384 instructions or
   needs more memory than SQLite could get". A statement of a migration
   may compile to at most 32 768 instructions, which a seed of about
   16 000 rows in one `INSERT ... VALUES` reaches; past that the start

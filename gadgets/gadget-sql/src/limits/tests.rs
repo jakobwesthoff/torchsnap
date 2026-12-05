@@ -40,7 +40,7 @@ fn a_call_s_statement_holds_its_instructions_and_its_sql_length() {
     assert_eq!(
         codes(&STATEMENT_SIZE_LIMITS),
         [
-            (ffi::SQLITE_LIMIT_VDBE_OP, 25_000),
+            (ffi::SQLITE_LIMIT_VDBE_OP, 16_384),
             (ffi::SQLITE_LIMIT_SQL_LENGTH, 1024 * 1024),
         ]
     );

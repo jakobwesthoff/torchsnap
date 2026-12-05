@@ -1366,7 +1366,54 @@ fn a_statement_past_the_instruction_limit_says_it_is_too_large() {
     match result {
         Err(GuestSqlError::Failed(error)) => assert!(
             format!("{error:#}").starts_with(
-                "the statement compiles to more than 25 000 instructions \
+                "the statement compiles to more than 16 384 instructions \
+                 or needs more memory than SQLite could get"
+            ),
+            "{error:#}"
+        ),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// An insert of `rows` rows into `items`, two instructions a row.
+fn insert_rows(rows: usize) -> String {
+    let values = (0..rows)
+        .map(|i| format!("('{i}')"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("INSERT INTO items (name) VALUES {values}")
+}
+
+/// The instructions `sql` compiles to on a connection without the limit.
+fn instructions(dir: &tempfile::TempDir, sql: &str) -> usize {
+    crate::storage::raw_connection(&dir.path().join("storage.sqlite3"))
+        .prepare(&format!("EXPLAIN {sql}"))
+        .expect("the statement explains")
+        .query_map([], |_| Ok(()))
+        .expect("the statement explains")
+        .count()
+}
+
+/// SQLite checks the instruction limit when it doubles a program's room for
+/// instructions, so 16 384 is the largest program that compiles under any
+/// limit below 32 768.
+#[test]
+fn a_statement_below_16_384_instructions_runs_and_one_past_them_is_refused() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+    let (fits, past) = (insert_rows(8100), insert_rows(8300));
+    let (small, large) = (instructions(&dir, &fits), instructions(&dir, &past));
+    assert!(small < 16_384, "{small}");
+    assert!((16_384..25_000).contains(&large), "{large}");
+
+    let inserted = database.execute(fits, vec![], bounds_in(Duration::from_secs(10)));
+    let refused = database.execute(past, vec![], bounds_in(Duration::from_secs(10)));
+
+    assert!(matches!(inserted, Ok(8100)), "{inserted:?}");
+    match refused {
+        Err(GuestSqlError::Failed(error)) => assert!(
+            format!("{error:#}").starts_with(
+                "the statement compiles to more than 16 384 instructions \
                  or needs more memory than SQLite could get"
             ),
             "{error:#}"

@@ -630,8 +630,8 @@ fn a_statement_takes_at_most_one_mib_of_sql() {
     assert!(error.contains("too long"), "{error}");
 }
 
-/// A VALUES clause of `rows` rows, which SQLite compiles to a few
-/// instructions a row: 20 000 rows take well over 25 000.
+/// A VALUES clause of `rows` rows, which SQLite compiles to two
+/// instructions a row.
 fn values(rows: usize) -> String {
     let rows = (0..rows)
         .map(|row| format!("({row})"))
@@ -641,14 +641,17 @@ fn values(rows: usize) -> String {
 }
 
 #[test]
-fn a_statement_of_more_than_25_000_instructions_fails_with_the_hosts_text() {
+fn a_statement_of_more_than_16_384_instructions_fails_with_the_hosts_text() {
     fakes();
     let db = sql_storage::connection();
     let count = |rows| format!("SELECT count(*) FROM ({})", values(rows));
-    sql_storage::query_all(&db, &count(100), &[]).expect("a short query");
-    let error = refused(sql_storage::query_all(&db, &count(20_000), &[]));
+    sql_storage::query_all(&db, &count(8100), &[]).expect("below 16 384 instructions");
+    let error = refused(sql_storage::query_all(&db, &count(8300), &[]));
     assert!(
-        error.contains(torchsnap_gadget_sql::limits::TOO_LARGE),
+        error.contains(
+            "the statement compiles to more than 16 384 instructions \
+             or needs more memory than SQLite could get"
+        ),
         "{error}"
     );
 }
