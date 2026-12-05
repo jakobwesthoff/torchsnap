@@ -27,7 +27,12 @@ The socket is located in the Torchsnap application data directory:
 | Linux | `~/.local/share/app.torchsnap/control.sock` (XDG default) |
 
 The socket file has mode `0600`, read and write for your user only, from
-the moment it appears at this path, whatever the umask.
+the moment it appears at this path, whatever the umask. The server
+also compares the effective user id of every connecting process with its
+own and closes a connection from another user right after it is made,
+before it reads a request. That client sees the connection end with no
+response line. A tool that runs under `sudo` or as another user cannot
+drive the launcher. The server logs the refusal as a warning.
 
 Connect with any tool that speaks Unix sockets. Examples use `socat`, which
 is available via Homebrew (`brew install socat`) or most Linux package
@@ -105,8 +110,8 @@ echo '{"jsonrpc":"2.0","id":1,"method":"show"}' | socat - UNIX-CONNECT:"$SOCK"
 
 ### `hide`
 
-Hide the launcher window. The search query, selection, and any active
-gadget view are cleared when the window loses focus.
+Hide the launcher window without resetting it. The next show starts
+with the query the launcher had.
 
 **Parameters:** none
 
@@ -120,8 +125,7 @@ gadget view are cleared when the window loses focus.
 ### `toggle`
 
 Toggle the launcher's visibility. If hidden, shows it. If visible,
-dismisses it — clearing the query and selection, just like pressing
-Escape. This matches the behavior of the global keyboard shortcut.
+dismisses it, which clears the query and selection like `dismiss`.
 
 **Parameters:** none
 
@@ -134,9 +138,8 @@ Escape. This matches the behavior of the global keyboard shortcut.
 
 ### `dismiss`
 
-Hide the launcher and reset its state — clears the search query,
-selection, and any active gadget view. This matches the behavior of
-pressing Escape in the launcher.
+Hide the launcher and reset its state: the search query and the
+selection are cleared.
 
 **Parameters:** none
 
@@ -145,11 +148,8 @@ pressing Escape in the launcher.
 {"ok": true}
 ```
 
-When the launcher's frontend is not connected, `dismiss` answers with
-error `-1` ("launcher frontend is not connected") and leaves the
-launcher as it is; `hide` still hides it. `ok` means the reset was
-handed to the launcher's page; while that page reloads, a reset can
-still be lost.
+Until the launcher window is registered, `dismiss` answers with error
+`-1` ("the launcher is not ready yet"), and so does `hide`.
 
 ---
 
@@ -175,11 +175,9 @@ echo '{"jsonrpc":"2.0","id":1,"method":"query","params":{"text":"firefox"}}' \
   | socat - UNIX-CONNECT:"$SOCK"
 ```
 
-When the launcher's frontend is not connected (it has not loaded yet,
-or its page is gone), `query` answers with error `-1` ("launcher
-frontend is not connected"). `ok` means the text was handed to the
-launcher's page; while that page reloads, the text can still be lost.
-`snapshot` shows whether it arrived.
+Until the launcher window is registered, `query` answers with error
+`-1` ("the launcher is not ready yet"). `ok` means the launcher took the
+text. `snapshot` shows whether the search has run on it.
 
 ---
 
@@ -194,22 +192,10 @@ Report the current launcher state.
 | Field | Type | Description |
 |-------|------|-------------|
 | `visible` | boolean | Whether the launcher window is currently visible |
-| `focused` | boolean | Whether the launcher window has keyboard focus. Some desktops (for example GNOME on Wayland) can refuse focus to a window that just appeared, so read it a moment after `show` |
-| `ready` | boolean | Whether the launcher has reported its layout and its frontend is connected. Until then `show` is queued and `query` and `dismiss` answer with error `-1` |
+| `focused` | boolean | Whether the launcher window is visible and the active window |
+| `ready` | boolean | Whether the launcher window is registered. Until then `show` is queued and `hide`, `toggle`, `dismiss`, `query` and `snapshot` answer with error `-1` |
 | `shownCount` | number | How often the launcher was shown since the app started. A script that waits for a show reads it before the command and waits for a higher value |
-| `targetMonitor` | object or null | The monitor Torchsnap last placed the launcher on, `null` before the first placement (see below) |
-
-`targetMonitor` has `name` (string or null), `x`, `y`, `width`,
-`height` (the monitor's rect in logical units) and `scaleFactor`. It is
-where Torchsnap aimed the window, which is the monitor under the mouse
-pointer, or the primary monitor when no monitor contains it. The name
-and scale factor are what the windowing toolkit reports: on Linux the
-name is the monitor's model string, which can be missing or the same
-for two identical monitors, and the scale factor is a whole number, not
-a fractional desktop scale. Match monitors by their rect. On Wayland
-Torchsnap does not learn where the pointer is, so the target is the
-monitor at (0,0), or the primary one, and the compositor decides where
-the window really appears.
+| `targetMonitor` | null | Always `null` in this build |
 
 `ready` is `false` from the moment the control socket
 opens until the launcher window is registered, a few start steps later.
@@ -219,15 +205,15 @@ queued and runs when the launcher registers. A script polls `status` until `read
 is `true`. The launcher is a panel that exists only while it is
 visible, so `visible` and the window's existence are the same fact.
 
-`ready` turns true one render before the launcher shows real content.
-A script that needs the launcher to have applied a command checks with
+`ready` says the window is registered, not that it has drawn. A script
+that needs the launcher to have applied a command checks with
 `snapshot`.
 
 **Example:**
 ```bash
 echo '{"jsonrpc":"2.0","id":1,"method":"status"}' | socat - UNIX-CONNECT:"$SOCK"
 # → {"jsonrpc":"2.0","id":1,"result":{"visible":false,"focused":false,"ready":true,
-#    "targetMonitor":{"name":"Built-in Retina Display","x":0.0,"y":0.0,"width":1512.0,"height":982.0,"scaleFactor":2.0}}}
+#    "shownCount":3,"targetMonitor":null}}
 ```
 
 ---
@@ -266,7 +252,7 @@ echo '{"jsonrpc":"2.0","id":1,"method":"windows"}' | socat - UNIX-CONNECT:"$SOCK
 ### `info`
 
 Identify the running Torchsnap: its process, build, folders, tray icon
-and, on Linux, the display it is connected to. With two instances
+and the display. With two instances
 running side by side, each with its own data folder, the answers tell
 them apart.
 
@@ -281,16 +267,16 @@ them apart.
 | `gitHash` | string | The short git hash the app was built from |
 | `dataDir` | string | The app data folder |
 | `socketPath` | string | The control socket's path, in the data folder. Under a test profile (see "Test instances") it is in a short `/tmp/torchsnap-<uid>-<hash>/` directory |
-| `trayId` | string | The tray icon's id, `<pid>-1`. On Linux the tray's AppIndicator is named `tray-icon tray app <trayId>` |
-| `display` | object or null | On Linux, the display Torchsnap's windows are on: `backend` (`wayland` or `x11`) and `name` (for example `wayland-0` or `:0`). `null` on other platforms |
+| `trayId` | string | The tray icon's id, or `null` until the tray is shown |
+| `display` | null | Always `null` in this build |
 
 **Example:**
 ```bash
 echo '{"jsonrpc":"2.0","id":1,"method":"info"}' | socat - UNIX-CONNECT:"$SOCK"
 # → {"jsonrpc":"2.0","id":1,"result":{"pid":4242,"version":"0.15.0","gitHash":"1d9cc637",
-#    "dataDir":"/home/pi/.local/share/app.torchsnap",
-#    "socketPath":"/home/pi/.local/share/app.torchsnap/control.sock",
-#    "trayId":"4242-1","display":{"backend":"wayland","name":"wayland-0"}}}
+#    "dataDir":"/Users/pi/Library/Application Support/app.torchsnap",
+#    "socketPath":"/Users/pi/Library/Application Support/app.torchsnap/control.sock",
+#    "trayId":"4242-1","display":null}}
 ```
 
 ---
@@ -299,8 +285,8 @@ echo '{"jsonrpc":"2.0","id":1,"method":"info"}' | socat - UNIX-CONNECT:"$SOCK"
 
 Report what the launcher shows: the query, the results, the selection,
 the gadget views, whether its content is visible and whether the search
-input is the active element. Unlike `status`, Torchsnap asks the
-launcher's frontend for these, so the answer can take up to two seconds.
+input is the active element. Unlike `status`, the launcher answers on
+the app's main thread, so the answer can take up to two seconds.
 
 **Parameters:** none
 
@@ -308,27 +294,25 @@ launcher's frontend for these, so the answer can take up to two seconds.
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `query` | string | Text in the search input. A gadget can change it without a new search, so it can differ from the text the results belong to |
+| `query` | string | Text in the search input |
 | `searching` | boolean | The last search started has not finished |
-| `results` | array | The result list on screen, in display order: `source`, `id`, `title`, `subtitle` (string or null) and `icon` (`asset:<path>`, `heroicon:<name>` or `emoji:<text>`, or null) and `actions` (the filled slots, such as `primary` or `reveal`). Empty while a gadget view replaces the list |
+| `results` | array | The result list on screen, in display order: `source`, `id`, `title`, `subtitle` (string or null) and `icon` (`asset:<path>`, `heroicon:<name>` or `emoji:<text>`, or null) and `actions` (the filled slots, such as `primary` or `reveal`) |
 | `selectedIndex` | number or null | Index into `results`; `null` when no list is shown, the inline view holds the selection, or nothing is selected |
-| `inlineView` | object or null | The inline gadget view above the list: `gadgetId`, `view` |
-| `inlineViewSelected` | boolean | The inline view holds the selection |
-| `gadgetView` | object or null | The gadget view that replaces the list: `gadgetId`, `view` |
-| `contentVisible` | boolean | The launcher's content is not blanked. On Linux the launcher blanks it while hiding and shows it again after showing; elsewhere it is always `true` |
-| `inputFocused` | boolean | The search input is the page's active element. It stays `true` while the window is hidden or unfocused, so combine it with `status.visible` and `status.focused` |
+| `inlineView` | null | Always `null`: no window draws gadget views (ADR 0078) |
+| `inlineViewSelected` | boolean | Always `false` |
+| `gadgetView` | null | Always `null` |
+| `contentVisible` | boolean | The launcher is visible and has drawn a frame since it was last shown |
+| `inputFocused` | boolean | The launcher is visible, its window is the active window and the search input has focus |
 
-The answer comes from the launcher's last render, except
-`contentVisible` and `inputFocused`, which are read from the page when
-the request arrives. Right after `query`,
+Right after `query`,
 `searching` can still be `true`, or the results can still belong to the
 previous text; poll until `searching` is `false` and `query` matches.
-`ready` turns true one render before the launcher shows real content,
-so a script waits for the state it expects here, not on `ready` alone.
+A script waits for the state it expects here, not on `ready` alone.
+While the launcher has no window, `snapshot` answers the state the next
+show starts from: the kept query and nothing else.
 
-Errors: `-1` when the launcher's frontend is not connected, `-4` when it
-does not answer within two seconds or its page reloads first, `-3` when
-its answer is malformed.
+Errors: `-1` when the launcher window is not registered yet, `-4` when
+the app's main thread does not answer within two seconds.
 
 **Example:**
 ```bash
@@ -491,9 +475,9 @@ These are returned by individual handlers.
 
 | Code | Meaning |
 |------|---------|
-| `-1` | Invalid state — a precondition is not met (for example, the launcher's frontend is not connected) or a required parameter is missing/invalid |
-| `-3` | Internal error — an unexpected failure in the handler, or a malformed answer from the launcher's frontend |
-| `-4` | Unanswered — the launcher's frontend did not answer in time, or its page reloaded before it did; a retry can succeed |
+| `-1` | Invalid state: a precondition is not met (for example, the launcher window is not registered yet) or a required parameter is missing or invalid |
+| `-3` | Internal error: an unexpected failure in the handler, such as the app shutting down or a window that GPUI could not open |
+| `-4` | Unanswered: the app's main thread did not answer within two seconds; a retry can succeed |
 
 ## Multiple Clients
 
