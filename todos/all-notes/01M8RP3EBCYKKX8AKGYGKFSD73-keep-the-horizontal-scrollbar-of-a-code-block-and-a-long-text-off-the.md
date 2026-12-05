@@ -2,7 +2,6 @@
 title: "Keep the horizontal scrollbar of a code block and a long text off the last line"
 kind: bug
 component: ui
-status: needs-discussion
 horizon: next
 origin: review
 tags: [rendering, gpui-rewrite, ux]
@@ -19,9 +18,19 @@ Found in the picture review of the macOS references on 2026-12-01 (one agent loo
 - `ScrollView` (`crates/torchsnap-ui/src/scroll/scroll_view.rs`, around line 209) builds both bars and calls `always_visible()` when the axis is `OverflowMode::Scroll`; the other modes auto-hide. The code story is a `virtual_list` of rows that scroll sideways together (`gadgets/ui-kit/src/components/code.rs`, `line_list`; stories `code_story` and `long_text_story` in `crates/torchsnap-ui/tests/visual/stories/components.rs`).
 - Why the macOS reference shows the bar at all was not found: either those lists run with the always-visible mode, or the test platform's answer to "hide idle scrollbars" is no (the comment in `scrollbar.rs` says GPUI's test platform always answers no, so the picture shows a bar a real Mac would hide). Check this first.
 
-## Jakob's question and the decision to prepare
+## Why the pictures show the bar (checked by the lead, 2026-12-01)
 
-Jakob asks: should the scrollbars not be hidden when they are not needed (no pointer trying to scroll, no scrolling under way), as the Mac nearly always does? The answer to bring to him: whether the pictures show a state a real Mac never shows (a visible idle bar), and if so, whether the fix is only in the pictures (the test platform answering "hides", as `crate::test_support::scrollbars` allows) or in the controls (an overlay bar still covers the last line while it is shown, so a bar that is visible while scrolling needs the text to leave room or accept covering a line). Also decide for systems set to always show scrollbars: room under the last line (a strip of its own) or an overlay.
+On a system that hides idle scrollbars (the Mac default) the bar already shows only when the pointer reaches the edge strip, as decided in round 62, and fades after. The references show it because GPUI's test platform always answers `should_auto_hide_scrollbars` with false (`gpui/src/platform/test/platform.rs`, Zed rev `faf8f0b`); `crate::test_support::scrollbars` could answer otherwise. So the pictures show the "always show scrollbars" setting (on the Mac set in System Settings, or automatic with a mouse attached), where today the overlay bar covers the last line.
+
+## Decided (Jakob, asqr round 127, 2026-12-01)
+
+- The reference pictures stay as they are: they show the always-show case and so also test that the bar is drawn. His note: "ist doch dann alles gut, dann testen die bilder sogar, dass es angezeigt wird".
+- On a system set to always show scrollbars, a scrolling area gives the bar a strip of its own, as the Mac does in that setting: the content ends above the horizontal bar (and beside the vertical one), instead of the bar lying over it. Only in that setting and only on an axis that really scrolls; on a hiding system the bar stays an overlay.
+
+## What to build
+
+- `ScrollView` (`crates/torchsnap-ui/src/scroll/scroll_view.rs`) and the scrolling `div` of the renderer: when the system does not hide scrollbars (`system_hides_scrollbars` in `scrollbar.rs`) or the axis is `OverflowMode::Scroll`, reserve the bar's thickness on that axis. Check the virtual lists (`line_list` in `gadgets/ui-kit/src/components/code.rs`, the code and long-text stories), which scroll sideways as one collection.
+- Tests for both answers of the system (the test switch exists), and the Linux references that change (`components-code-*`, `components-long-text-*` and any other picture with an always-visible bar); a CHANGELOG entry under Fixed.
 
 ## Evidence
 
@@ -31,3 +40,4 @@ Jakob asks: should the scrollbars not be hidden when they are not needed (no poi
 ## Decisions
 
 - 2026-12-01, Jakob, asqr round 106: file it (Todo anlegen). His note: "sollten die scrollbars nicht ausgeblendet sein, wenn sie nicht notwendig sind (also keine maus versucht zu scrollen oder wir gerade scrollen?) also so wie der mac das quasi immer tut?"
+- 2026-12-01, Jakob, asqr round 127: pictures stay; a strip of its own on always-show systems.
