@@ -16,12 +16,19 @@ pub struct Accessible {
     pub role: Role,
     /// The name read out, for a control that shows no text naming it.
     pub label: Option<SharedString>,
+    /// What the control currently holds, for a control whose value is text
+    /// that assistive technology cannot read off a child element.
+    pub value: Option<SharedString>,
 }
 
 impl Accessible {
     /// A control whose visible text names it.
     pub fn new(role: Role) -> Self {
-        Self { role, label: None }
+        Self {
+            role,
+            label: None,
+            value: None,
+        }
     }
 
     /// A control without visible text naming it, such as an icon button.
@@ -29,14 +36,26 @@ impl Accessible {
         Self {
             role,
             label: Some(label.into()),
+            value: None,
         }
+    }
+
+    /// Adds the text the control holds, such as the chosen option of a
+    /// select or what a field contains.
+    pub fn valued(mut self, value: impl Into<SharedString>) -> Self {
+        self.value = Some(value.into());
+        self
     }
 
     /// Sets the role and, if there is one, the label on `element`.
     pub fn apply<E: StatefulInteractiveElement>(&self, element: E) -> E {
         let element = element.role(self.role);
-        match &self.label {
+        let element = match &self.label {
             Some(label) => element.aria_label(label.clone()),
+            None => element,
+        };
+        match &self.value {
+            Some(value) => element.aria_value(value.clone()),
             None => element,
         }
     }
@@ -58,6 +77,14 @@ mod tests {
             Some("Close")
         );
         assert_eq!(Accessible::new(Role::Switch).label, None);
+    }
+
+    #[test]
+    fn a_valued_control_carries_its_value_next_to_its_label() {
+        let level = Accessible::labelled(Role::ComboBox, "Level").valued("Warnings");
+        assert_eq!(level.label.as_deref(), Some("Level"));
+        assert_eq!(level.value.as_deref(), Some("Warnings"));
+        assert_eq!(Accessible::new(Role::Button).value, None);
     }
 
     #[gpui::test]

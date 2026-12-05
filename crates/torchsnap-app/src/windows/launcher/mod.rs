@@ -24,6 +24,7 @@ use gpui::{
 use torchsnap_core::control::snapshot::{LauncherSnapshot, SnapshotEntry};
 
 use torchsnap_core::settings::keys;
+use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::assets::HeroIconAssets;
 
 use crate::app_state::AppState;
@@ -601,8 +602,8 @@ impl Launcher {
             .flex_col()
             .child(div().h(px(1.)).bg(palette.border))
             .child(
-                div()
-                    .id("results")
+                results_accessible()
+                    .apply(div().id("results"))
                     .flex()
                     .flex_col()
                     .on_scroll(cx.listener(Self::on_scroll))
@@ -746,6 +747,11 @@ fn show_on_start(cx: &mut App) {
         });
     })
     .detach();
+}
+
+/// The list the rows belong to, which gives their options a context.
+fn results_accessible() -> Accessible {
+    Accessible::labelled(Role::ListBox, "Results")
 }
 
 #[cfg(test)]
@@ -1097,6 +1103,48 @@ mod tests {
             assert_eq!(launcher.input.read(cx).text(), "");
             assert!(launcher.results.is_empty());
         });
+    }
+
+    #[test]
+    fn the_rows_sit_in_a_labelled_list_box() {
+        assert_eq!(
+            results_accessible(),
+            Accessible::labelled(Role::ListBox, "Results")
+        );
+    }
+
+    #[gpui::test]
+    fn tab_and_shift_tab_keep_the_focus_on_the_query_field(cx: &mut TestAppContext) {
+        let (launcher, cx) = launcher(backend(entries(&[("app", &[])])), cx);
+        type_query(&launcher, "app", cx);
+        let on_the_query = |launcher: &Entity<Launcher>, cx: &mut VisualTestContext| {
+            launcher.update_in(cx, |launcher, window, cx| {
+                launcher.input.focus_handle(cx).is_focused(window)
+            })
+        };
+        assert!(on_the_query(&launcher, cx), "the field starts focused");
+
+        cx.simulate_keystrokes("tab");
+        assert!(on_the_query(&launcher, cx), "tab left the field");
+        cx.simulate_keystrokes("shift-tab");
+        assert!(on_the_query(&launcher, cx), "shift-tab left the field");
+    }
+
+    #[gpui::test]
+    fn escape_on_an_empty_query_dismisses_the_launcher(cx: &mut TestAppContext) {
+        let (handle, _fake) = open_launcher(backend(entries(&[("alpha", &[])])), cx);
+        let mut window = VisualTestContext::from_window(handle.into(), cx);
+        let launcher = handle.root(&mut window).expect("the root view");
+        type_query(&launcher, "alpha", &mut window);
+
+        window.simulate_keystrokes("escape");
+        assert!(
+            cx.update(|cx| session::is_visible(cx)),
+            "the first escape only clears the query"
+        );
+        window.simulate_keystrokes("escape");
+        window.run_until_parked();
+        assert!(!cx.update(|cx| session::is_visible(cx)));
     }
 
     #[gpui::test]

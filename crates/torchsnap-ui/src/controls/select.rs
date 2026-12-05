@@ -120,6 +120,18 @@ pub(crate) fn trigger_text(
     }
 }
 
+/// What the trigger shows for a choice, or nothing while the placeholder
+/// shows: the value assistive technology reads after the label.
+pub(crate) fn chosen_text(
+    options: &[SelectOption],
+    selected: &[SharedString],
+) -> Option<SharedString> {
+    let any = options
+        .iter()
+        .any(|option| selected.contains(&option.value));
+    any.then(|| trigger_text(options, selected, &SharedString::default()))
+}
+
 /// The row highlighted when the list opens: the first selected one, or
 /// the first row.
 pub(crate) fn initial_highlight(options: &[SelectOption], selected: &[SharedString]) -> usize {
@@ -430,6 +442,7 @@ impl RenderOnce for Select {
         let highlighted = highlighted.min(rows.saturating_sub(1));
 
         let text = trigger_text(&options, &selected, &placeholder);
+        let chosen = chosen_text(&options, &selected);
         let showing_placeholder = !options
             .iter()
             .any(|option| selected.contains(&option.value));
@@ -463,6 +476,10 @@ impl RenderOnce for Select {
             .border_color(transparent_black())
             .rounded(px(8.))
             .aria_expanded(open);
+        let accessible = match chosen {
+            Some(chosen) => accessible.valued(chosen),
+            None => accessible,
+        };
         trigger = accessible.apply(trigger);
         trigger = if disabled {
             trigger.opacity(DISABLED_OPACITY).cursor_not_allowed()
@@ -1067,6 +1084,14 @@ mod tests {
             select.accessible(),
             &Accessible::labelled(Role::ComboBox, "Level")
         );
+    }
+
+    #[test]
+    fn a_chosen_option_is_the_value_of_the_select_and_no_choice_has_none() {
+        let options = options(3);
+        let chosen = chosen_text(&options, &["v1".into()]);
+        assert_eq!(chosen.as_deref(), Some("Option 1"));
+        assert_eq!(chosen_text(&options, &[]), None);
     }
 
     /// A window whose select can change its id, to see keyed state go.
