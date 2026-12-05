@@ -6,7 +6,7 @@
 //! position, whatever the width of their labels, and a value too long for
 //! the room it has is cut inside its column.
 
-use torchsnap_ui_kit::components::{Fact, FactValue, FactsLayout, facts};
+use torchsnap_ui_kit::components::{Fact, FactValue, Facts, facts};
 
 use torchsnap_ui_kit::tokens::Align;
 
@@ -22,7 +22,7 @@ fn fact(label: &str, value: &str) -> Fact {
 /// Facts as rows inside a `div` keyed `box`, 300 points wide, with the
 /// cell of each value keyed `value-<index>` so that its place can be read.
 fn rows_in_a_box(facts_to_show: Vec<Fact>) -> Primitive<String> {
-    let mut rows: Primitive<String> = facts(facts_to_show, FactsLayout::Rows, TextSize::Base);
+    let mut rows: Primitive<String> = facts(Facts::new(facts_to_show));
     let Primitive::Div(columns) = &mut rows else {
         panic!("facts are a div");
     };

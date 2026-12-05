@@ -56,9 +56,34 @@ pub enum FactsLayout {
     Cells,
 }
 
-/// `facts` laid out as `layout` says, with `size` as the base size of
-/// their text.
-pub fn facts<A>(facts: Vec<Fact>, layout: FactsLayout, size: TextSize) -> Primitive<A> {
+/// A list of facts. `layout` and `size` start as rows in the base text
+/// size.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Facts {
+    pub facts: Vec<Fact>,
+    pub layout: FactsLayout,
+    /// The base size of the facts' text.
+    pub size: TextSize,
+}
+
+impl Facts {
+    /// `facts` as rows in `TextSize::Base`.
+    pub fn new(facts: Vec<Fact>) -> Self {
+        Self {
+            facts,
+            layout: FactsLayout::default(),
+            size: TextSize::Base,
+        }
+    }
+}
+
+/// The tree of `facts`, laid out as its `layout` says.
+pub fn facts<A>(facts: Facts) -> Primitive<A> {
+    let Facts {
+        facts,
+        layout,
+        size,
+    } = facts;
     match layout {
         FactsLayout::Rows => fact_columns(facts, size),
         FactsLayout::Cells => {

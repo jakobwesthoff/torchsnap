@@ -757,23 +757,19 @@ impl View for EntryView {
             label: label.into(),
             value,
         };
-        let facts = ui::facts(
-            vec![
-                fact(
-                    "Expression",
-                    ui::FactValue::Text(row.expression.as_str().into()),
-                ),
-                fact("Type", ui::FactValue::Text(kind.into())),
-                fact(
-                    "Calculated",
-                    ui::FactValue::Time {
-                        unix_seconds: row.computed_at_unix_seconds,
-                    },
-                ),
-            ],
-            ui::FactsLayout::Rows,
-            ui::tokens::TextSize::Base,
-        );
+        let facts = ui::facts(ui::Facts::new(vec![
+            fact(
+                "Expression",
+                ui::FactValue::Text(row.expression.as_str().into()),
+            ),
+            fact("Type", ui::FactValue::Text(kind.into())),
+            fact(
+                "Calculated",
+                ui::FactValue::Time {
+                    unix_seconds: row.computed_at_unix_seconds,
+                },
+            ),
+        ]));
         ui::column(ui::Column {
             gap: 12.0,
             ..ui::Column::new(vec![

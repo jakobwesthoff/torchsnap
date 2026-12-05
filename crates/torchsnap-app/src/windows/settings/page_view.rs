@@ -70,7 +70,7 @@ pub struct StatLine {
 /// builds it.
 #[cfg(any(test, feature = "test-support"))]
 pub fn stats_tree(lines: &[StatLine]) -> StatsTree {
-    use torchsnap_ui_kit::components::{Fact, FactValue, FactsLayout, STATS_TEXT_SIZE, facts};
+    use torchsnap_ui_kit::components::{Fact, FactValue, Facts, STATS_TEXT_SIZE, facts};
     use torchsnap_ui_kit::text::Line;
     let facts_of = lines
         .iter()
@@ -79,7 +79,10 @@ pub fn stats_tree(lines: &[StatLine]) -> StatsTree {
             value: FactValue::Text(Line::sanitized(&line.value)),
         })
         .collect();
-    facts(facts_of, FactsLayout::Rows, STATS_TEXT_SIZE)
+    facts(Facts {
+        size: STATS_TEXT_SIZE,
+        ..Facts::new(facts_of)
+    })
 }
 
 /// What a finished action reports.

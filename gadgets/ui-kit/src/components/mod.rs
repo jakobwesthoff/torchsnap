@@ -27,7 +27,7 @@ pub use controls::{
 };
 pub use facts::{
     FACT_CELL_HEIGHT, FACT_CELL_WIDTH, FACT_COLUMN_GAP, FACT_ROW_GAP, FACT_ROW_HEIGHT, Fact,
-    FactValue, FactsLayout, STATS_TEXT_SIZE, facts, status_line,
+    FactValue, Facts, FactsLayout, STATS_TEXT_SIZE, facts, status_line,
 };
 pub use feedback::{
     PLACEHOLDER_ROWS_KEY, PROGRESS_BAR_HEIGHT, PROGRESS_GAP, placeholder_block, placeholder_cell,

@@ -600,7 +600,10 @@ fn detail_tree(detail: &Detail) -> ui::Primitive<HistoryMsg> {
         ),
         ..ui::Column::new(vec![
             ui::horizontal_divider(),
-            ui::facts(facts, ui::FactsLayout::Cells, ui::tokens::TextSize::Base),
+            ui::facts(ui::Facts {
+                layout: ui::FactsLayout::Cells,
+                ..ui::Facts::new(facts)
+            }),
         ])
     });
     let mut detail = ui::column(ui::Column::new(vec![
@@ -750,7 +753,7 @@ fn files_body(
     let mut body = vec![
         icon,
         muted(&count(paths.len(), "file", "files")),
-        ui::facts(facts, ui::FactsLayout::Rows, ui::tokens::TextSize::Base),
+        ui::facts(ui::Facts::new(facts)),
     ];
     let rest = paths.len().saturating_sub(MAX_FILE_FACTS);
     if rest > 0 {

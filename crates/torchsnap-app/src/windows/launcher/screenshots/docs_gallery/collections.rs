@@ -7,7 +7,7 @@
 
 use super::*;
 use torchsnap_ui_kit::components::{
-    EntryText, Fact, FactValue, FactsLayout, ListWithDetail, Share, facts, list_with_detail,
+    EntryText, Fact, FactValue, Facts, FactsLayout, ListWithDetail, Share, facts, list_with_detail,
     placeholder_rows, scroll_area,
 };
 use torchsnap_ui_kit::primitives::Section;
@@ -257,8 +257,9 @@ fn clipboard_history() -> Tree {
         },
         ..Column::new(vec![
             horizontal_divider(),
-            facts(
-                vec![
+            facts(Facts {
+                layout: FactsLayout::Cells,
+                ..Facts::new(vec![
                     Fact {
                         label: line("Type"),
                         value: FactValue::Text(line(format_label(copy.format))),
@@ -269,10 +270,8 @@ fn clipboard_history() -> Tree {
                             unix_seconds: minutes_ago(copy.minutes),
                         },
                     },
-                ],
-                FactsLayout::Cells,
-                TextSize::Base,
-            ),
+                ])
+            }),
         ])
     });
     // The detail fills the pane's height, so the facts stand at its bottom.

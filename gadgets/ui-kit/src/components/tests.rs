@@ -676,9 +676,24 @@ fn text_sizes(tree: &Tree) -> Vec<TextSize> {
 }
 
 #[test]
+fn facts_start_as_rows_in_the_base_size() {
+    let by_default: Tree = facts(Facts::new(sample_facts()));
+    let spelled_out: Tree = facts(Facts {
+        facts: sample_facts(),
+        layout: FactsLayout::Rows,
+        size: TextSize::Base,
+    });
+    assert_eq!(by_default, spelled_out);
+    assert_eq!(text_sizes(&by_default), [TextSize::Base; 4]);
+}
+
+#[test]
 fn facts_as_rows_set_label_and_value_in_the_size_given() {
     for size in [TextSize::Base, TextSize::Sm] {
-        let tree: Tree = facts(sample_facts(), FactsLayout::Rows, size);
+        let tree: Tree = facts(Facts {
+            size,
+            ..Facts::new(sample_facts())
+        });
         assert_eq!(
             text_sizes(&tree),
             [size; 4],
@@ -689,7 +704,13 @@ fn facts_as_rows_set_label_and_value_in_the_size_given() {
 
 #[test]
 fn facts_as_cells_set_the_value_in_the_size_given_and_the_label_one_step_below() {
-    let sizes_of = |size| text_sizes(&facts::<String>(sample_facts(), FactsLayout::Cells, size));
+    let sizes_of = |size| {
+        text_sizes(&facts::<String>(Facts {
+            layout: FactsLayout::Cells,
+            size,
+            ..Facts::new(sample_facts())
+        }))
+    };
     let (label, value) = (TextSize::Sm, TextSize::Base);
     assert_eq!(sizes_of(TextSize::Base), [label, value, label, value]);
     let (label, value) = (TextSize::Xs, TextSize::Sm);
@@ -703,7 +724,7 @@ fn the_statistics_of_settings_pages_are_set_in_the_size_of_a_rows_secondary_line
 
 #[test]
 fn facts_as_rows_are_a_column_of_labels_beside_a_column_of_values() {
-    let tree: Tree = facts(sample_facts(), FactsLayout::Rows, TextSize::Base);
+    let tree: Tree = facts(Facts::new(sample_facts()));
     assert_eq!(texts(&tree), ["Size", "Copied", "2 KB"]);
     assert!(
         nodes(&tree)
@@ -746,7 +767,10 @@ fn facts_as_rows_are_a_column_of_labels_beside_a_column_of_values() {
 
 #[test]
 fn facts_as_cells_wrap_at_their_width() {
-    let tree: Tree = facts(sample_facts(), FactsLayout::Cells, TextSize::Base);
+    let tree: Tree = facts(Facts {
+        layout: FactsLayout::Cells,
+        ..Facts::new(sample_facts())
+    });
     let Primitive::Div(grid) = &tree else {
         panic!("facts are a div");
     };

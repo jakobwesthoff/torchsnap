@@ -1043,7 +1043,7 @@ two inputs takes a struct of the same name: `new` takes what it needs,
 such as `ui::List::new(key, label, rows)`, the other fields start at
 their defaults, and a struct update (`..ui::List::new(..)`) sets them.
 `list_entry`, `list`, `grid`, `list_with_detail`, `column`, `code`,
-`button`, `empty_state` and `dialog` work this way. A text input takes
+`facts`, `button`, `empty_state` and `dialog` work this way. A text input takes
 anything that converts into a `ui::Line` or `ui::Block`, an optional one
 an `Option<ui::Line>`, and a length is a number of points (`f32`). A
 primitive the components do not wrap, such as a `text`, a `markdown` or
@@ -1422,16 +1422,15 @@ fn detail(note: &Note) -> ui::Primitive<Msg> {
         padding: ui::Edges::all(ui::DETAIL_PADDING),
         ..ui::Column::new(vec![body])
     });
-    let facts = ui::facts(
-        vec![ui::Fact {
+    let facts = ui::facts(ui::Facts {
+        layout: ui::FactsLayout::Cells,
+        ..ui::Facts::new(vec![ui::Fact {
             label: "Changed".into(),
             value: ui::FactValue::Time {
                 unix_seconds: note.changed,
             },
-        }],
-        ui::FactsLayout::Cells,
-        ui::tokens::TextSize::Base,
-    );
+        }])
+    });
     let mut detail = ui::column(ui::Column::new(vec![
         ui::scroll_area(note.id.as_str(), vec![content]).scrolled_by_search_field(),
         ui::horizontal_divider(),
@@ -1520,15 +1519,17 @@ is shown, and another note's detail starts at its top.
   two of its children, `ui::vertical_divider()` one as high as a line of
   body text between two children of a row; `ui::spacer()` pushes what
   follows it to the end of its parent.
-- `ui::facts(facts, layout, size)` lists `ui::Fact`s, each a label and a
-  text or a relative time: `ui::FactsLayout::Rows`, a column of labels
+- `ui::facts(ui::Facts)` lists `ui::Fact`s, each a label and a text or a
+  relative time. `ui::Facts::new(facts)` lays them out as rows in the base
+  size, and the fields `layout` and `size` change that.
+  `ui::FactsLayout::Rows` is a column of labels
   beside a column of values, so that the values start at one x position
   whatever the width of the labels, or `Cells`, cells of a label over its
-  value, as many to a line as fit. `size` is the `ui::tokens::TextSize` of the text: in rows
-  label and value take it, in cells the value takes it and the label is
-  one step smaller. A view passes `TextSize::Base`; the statistics of a
-  settings page use `ui::STATS_TEXT_SIZE`, the size of a settings row's
-  secondary line. The two columns of rows hold every label, then every
+  value, as many to a line as fit. `size` is the `ui::tokens::TextSize` of
+  the text: in rows label and value take it, in cells the value takes it
+  and the label is one step smaller. A view keeps `TextSize::Base`; the
+  statistics of a settings page set `ui::STATS_TEXT_SIZE`, the size of a
+  settings row's secondary line. The two columns of rows hold every label, then every
   value, so a screen reader reads all labels before the values.
 - `ui::status_line(text)` is a line of quiet status text, such as "3
   items, updated just now". Like `ui::facts` it has no padding: the view

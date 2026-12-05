@@ -25,9 +25,10 @@ use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::test_support::screenshot::{Scene, Tolerance, assert_matches_reference, capture};
 use torchsnap_ui::theme::Theme;
 use torchsnap_ui_kit::components::{
-    Accessory, Code, Column, DETAIL_PADDING, EmptyState, EntrySize, Fact, FactValue, FactsLayout,
-    Grid, List, ListEntry, ListWithDetail, Share, Subtitle, code, column as kit_column,
-    empty_state, facts, grid, horizontal_divider, list, list_entry, list_with_detail, scroll_area,
+    Accessory, Code, Column, DETAIL_PADDING, EmptyState, EntrySize, Fact, FactValue, Facts,
+    FactsLayout, Grid, List, ListEntry, ListWithDetail, Share, Subtitle, code,
+    column as kit_column, empty_state, facts, grid, horizontal_divider, list, list_entry,
+    list_with_detail, scroll_area,
 };
 use torchsnap_ui_kit::primitives::{
     ActionableProps, Alt, DivProps, IconProps, ImageProps, ImageSource, Layout, Section, Sizing,
@@ -1232,7 +1233,10 @@ fn list_with_detail_tree(scene: ViewScene) -> Tree {
             padding: padding(DETAIL_PADDING, DETAIL_PADDING, 12.0, DETAIL_PADDING),
             ..Column::new(vec![
                 horizontal_divider(),
-                facts(detail_facts, FactsLayout::Cells, TextSize::Base),
+                facts(Facts {
+                    layout: FactsLayout::Cells,
+                    ..Facts::new(detail_facts)
+                }),
             ])
         }));
     }

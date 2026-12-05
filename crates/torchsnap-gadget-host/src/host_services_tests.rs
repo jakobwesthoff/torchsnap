@@ -1750,16 +1750,15 @@ fn next_view_message(messages: &mut ViewMessages) -> torchsnap_host_api::views::
 
 /// The facts the native fixture answers for its `totals` item.
 fn totals() -> torchsnap_ui_kit::Primitive<String> {
-    use torchsnap_ui_kit::components::{Fact, FactValue, FactsLayout, STATS_TEXT_SIZE, facts};
+    use torchsnap_ui_kit::components::{Fact, FactValue, Facts, STATS_TEXT_SIZE, facts};
     use torchsnap_ui_kit::text::Line;
-    facts(
-        vec![Fact {
+    facts(Facts {
+        size: STATS_TEXT_SIZE,
+        ..Facts::new(vec![Fact {
             label: Line::sanitized("Entries"),
             value: FactValue::Text(Line::sanitized("3")),
-        }],
-        FactsLayout::Rows,
-        STATS_TEXT_SIZE,
-    )
+        }])
+    })
 }
 
 /// The next message, which must be an update: its tree version and the

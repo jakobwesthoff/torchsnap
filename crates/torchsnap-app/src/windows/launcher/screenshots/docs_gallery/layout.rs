@@ -6,7 +6,7 @@
 
 use super::*;
 use torchsnap_ui_kit::components::{
-    Button, ButtonKind, Fact, FactValue, FactsLayout, badge, button, card, facts, group, spacer,
+    Button, ButtonKind, Fact, FactValue, Facts, badge, button, card, facts, group, spacer,
     vertical_divider,
 };
 use torchsnap_ui_kit::primitives::TabgroupProps;
@@ -232,20 +232,16 @@ fn unit_conversion() -> Tree {
                             unit("Nautical miles", "2.70"),
                         ],
                     ),
-                    facts(
-                        vec![
-                            fact("Rate", FactValue::Text(line("1 km = 0.6214 miles"))),
-                            fact("Rounded to", FactValue::Text(line("2 decimals"))),
-                            fact(
-                                "Converted",
-                                FactValue::Time {
-                                    unix_seconds: minutes_ago(1),
-                                },
-                            ),
-                        ],
-                        FactsLayout::Rows,
-                        TextSize::Base,
-                    ),
+                    facts(Facts::new(vec![
+                        fact("Rate", FactValue::Text(line("1 km = 0.6214 miles"))),
+                        fact("Rounded to", FactValue::Text(line("2 decimals"))),
+                        fact(
+                            "Converted",
+                            FactValue::Time {
+                                unix_seconds: minutes_ago(1),
+                            },
+                        ),
+                    ])),
                 ])
             }),
         ])

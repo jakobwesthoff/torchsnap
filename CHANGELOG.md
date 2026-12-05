@@ -710,8 +710,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in a selected row is filled with step 4 of its scale instead of step 3,
   and the label of a badge on the danger or accent scale is on step 11 of
   that scale. `ui::status_line` has no padding of its own, like `ui::facts`,
-  which takes the base text size as a third parameter, `ui::facts(facts,
-  layout, size)`. `ui::STATS_TEXT_SIZE` is the size of the statistics of a
+  whose `ui::Facts` carries the base text size in `size`.
+  `ui::STATS_TEXT_SIZE` is the size of the statistics of a
   settings page, and the SDK's `StatsReply` uses it. `ui::ButtonKind` has
   the variants `Quiet`, `Outline` and `Filled(Scale)`. An unkeyed node that
   appears above a scrolling `div`, a list, a grid or a tabgroup, such as a
@@ -805,6 +805,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- For gadget authors: `ui::facts` takes a `ui::Facts` struct, like the
+  other components with more than two inputs. `ui::Facts::new(facts)` is
+  rows in the base text size, and a struct update sets `layout` or `size`:
+  `ui::facts(ui::Facts { layout: ui::FactsLayout::Cells, ..ui::Facts::new(facts) })`.
 - For gadget authors: `ui::facts` with `FactsLayout::Rows` lines the values
   up in one column, next to the widest label, instead of each value
   following its own label. The gadgets' views and the statistics of the

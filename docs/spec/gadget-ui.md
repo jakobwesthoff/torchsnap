@@ -705,7 +705,7 @@ divider, spacer, column, scroll area, code, long text, progress, spinner,
 placeholders, dialog. Each is a function that returns a `Primitive<A>`.
 A component with more than two inputs takes a struct with a `new` of
 what it needs (`List`, `Grid`, `Code`, `LongText`, `Column`, `ListWithDetail`,
-`ListEntry`, `Button`, `EmptyState`, `Dialog`); a text input converts
+`ListEntry`, `Facts`, `Button`, `EmptyState`, `Dialog`); a text input converts
 into a `Line` or `Block`, and lengths are `f32` points. The heights a
 gadget lays out by are constants of `torchsnap_ui_kit::components`, in
 points.

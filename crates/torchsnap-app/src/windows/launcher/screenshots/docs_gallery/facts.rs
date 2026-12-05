@@ -5,7 +5,7 @@
 //! Facts: label and value pairs.
 
 use super::*;
-use torchsnap_ui_kit::components::{Fact, FactValue, FactsLayout, facts};
+use torchsnap_ui_kit::components::{Fact, FactValue, Facts, FactsLayout, facts};
 
 pub(super) const WEATHER: GalleryScene =
     GalleryScene::new("facts-weather", "weather lisbon", "weather ", weather);
@@ -44,8 +44,9 @@ fn weather() -> Tree {
             ),
         ],
     );
-    let today = facts(
-        vec![
+    let today = facts(Facts {
+        layout: FactsLayout::Cells,
+        ..Facts::new(vec![
             fact("Feels like", "17°"),
             fact("Wind", "14 km/h NW"),
             fact("Humidity", "62 %"),
@@ -54,21 +55,15 @@ fn weather() -> Tree {
             fact("Visibility", "10 km"),
             fact("Sunrise", "07:42"),
             fact("Sunset", "17:31"),
-        ],
-        FactsLayout::Cells,
-        TextSize::Base,
-    );
-    let next_days = facts(
-        vec![
-            fact("Tomorrow", "Sunny, 21° / 13°"),
-            fact("Friday", "Light rain, 17° / 12°"),
-            fact("Saturday", "Cloudy, 16° / 11°"),
-            fact("Sunday", "Cloudy, 17° / 12°"),
-            fact("Monday", "Sunny, 20° / 13°"),
-        ],
-        FactsLayout::Rows,
-        TextSize::Base,
-    );
+        ])
+    });
+    let next_days = facts(Facts::new(vec![
+        fact("Tomorrow", "Sunny, 21° / 13°"),
+        fact("Friday", "Light rain, 17° / 12°"),
+        fact("Saturday", "Cloudy, 16° / 11°"),
+        fact("Sunday", "Cloudy, 17° / 12°"),
+        fact("Monday", "Sunny, 20° / 13°"),
+    ]));
     kit_column(Column {
         gap: 16.0,
         padding: padding(24.0, 20.0),

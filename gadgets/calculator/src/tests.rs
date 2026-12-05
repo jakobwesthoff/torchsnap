@@ -510,14 +510,13 @@ fn the_statistics_tree_lays_the_count_out_as_a_row_of_facts() {
     .expect("the host takes the stats tree");
     assert_eq!(
         tree,
-        ui::facts(
-            vec![ui::Fact {
+        ui::facts(ui::Facts {
+            size: ui::STATS_TEXT_SIZE,
+            ..ui::Facts::new(vec![ui::Fact {
                 label: "History entries".into(),
                 value: ui::FactValue::Text("0".into()),
-            }],
-            ui::FactsLayout::Rows,
-            ui::STATS_TEXT_SIZE,
-        )
+            }])
+        })
     );
 }
 
@@ -1392,26 +1391,22 @@ fn the_entry_view_lists_the_expression_its_kind_and_when_it_was_copied() {
         .expect("the row is there")
         .computed_at_unix_seconds;
 
-    let facts = ui::facts(
-        vec![
-            ui::Fact {
-                label: "Expression".into(),
-                value: ui::FactValue::Text("1+1".into()),
+    let facts = ui::facts(ui::Facts::new(vec![
+        ui::Fact {
+            label: "Expression".into(),
+            value: ui::FactValue::Text("1+1".into()),
+        },
+        ui::Fact {
+            label: "Type".into(),
+            value: ui::FactValue::Text("Number".into()),
+        },
+        ui::Fact {
+            label: "Calculated".into(),
+            value: ui::FactValue::Time {
+                unix_seconds: copied_at,
             },
-            ui::Fact {
-                label: "Type".into(),
-                value: ui::FactValue::Text("Number".into()),
-            },
-            ui::Fact {
-                label: "Calculated".into(),
-                value: ui::FactValue::Time {
-                    unix_seconds: copied_at,
-                },
-            },
-        ],
-        ui::FactsLayout::Rows,
-        ui::tokens::TextSize::Base,
-    );
+        },
+    ]));
     assert!(holds(entry.tree(), &facts), "{:?}", entry.tree());
 }
 
