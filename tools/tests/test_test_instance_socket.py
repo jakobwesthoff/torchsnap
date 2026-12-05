@@ -7,7 +7,6 @@
 
 import importlib.machinery
 import importlib.util
-import os
 import pathlib
 import subprocess
 import unittest
@@ -32,11 +31,15 @@ class TestInstanceSocketTest(unittest.TestCase):
         self.assertEqual(module.short_hash(b"a"), 0xE40C292C)
         self.assertEqual(module.short_hash(b"foobar"), 0xBF9CF968)
 
-    def test_socket_lies_in_the_short_directory_of_the_profile_hash(self):
+    def test_socket_lies_in_the_short_directory_below_the_user_temp_directory(self):
         module = load()
+        user_temp = subprocess.check_output(
+            ["getconf", "DARWIN_USER_TEMP_DIR"], text=True
+        ).strip()
+        self.assertTrue(user_temp.startswith("/") and user_temp.endswith("/"), user_temp)
         self.assertEqual(
-            module.control_socket("/tmp/ts-bench.abc", 501),
-            "/tmp/torchsnap-501-%08x/control.sock" % module.short_hash(b"/tmp/ts-bench.abc"),
+            module.control_socket("/tmp/ts-bench.abc"),
+            "%sts-%08x/control.sock" % (user_temp, module.short_hash(b"/tmp/ts-bench.abc")),
         )
 
     def test_command_line_prints_the_socket_of_the_profile(self):
@@ -44,7 +47,7 @@ class TestInstanceSocketTest(unittest.TestCase):
             [str(TOOL), "/tmp/ts-bench.abc"], capture_output=True, text=True, check=False
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        expected = load().control_socket("/tmp/ts-bench.abc", os.getuid())
+        expected = load().control_socket("/tmp/ts-bench.abc")
         self.assertEqual(result.stdout, expected + "\n")
 
     def test_wrong_argument_count_is_a_usage_error(self):

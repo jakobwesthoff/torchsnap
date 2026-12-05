@@ -7,10 +7,13 @@
 //! The first process binds the endpoint and serves it. Every later
 //! process finds an answering peer, sends it argv and the working
 //! directory as one JSON line and exits. The endpoint is a file in the
-//! app's data directory, or in a short `/tmp/torchsnap-<uid>-<hash>/`
-//! directory when `TORCHSNAP_PROFILE_DIR` names a throw-away profile or
-//! the data directory path is too long for a socket (`sun_path` holds
-//! 104 bytes including the terminating NUL).
+//! app's data directory, or in a short `ts-<hash>/` directory below the
+//! user's temporary directory (`/var/folders/.../T/`, mode 0700) when
+//! `TORCHSNAP_PROFILE_DIR` names a throw-away profile or the data
+//! directory path is too long for a socket (`sun_path` holds 104 bytes
+//! including the terminating NUL). Only when the system names no
+//! temporary directory, or its path leaves no room, does the short
+//! directory fall back to `/tmp/torchsnap-<uid>-<hash>/`.
 //!
 //! The endpoint name differs from the one the Tauri build's plugin used
 //! (`/tmp/app_torchsnap_si.sock`), so a 0.16 instance and this build do
@@ -38,6 +41,7 @@ use crate::{ForwardedLaunch, InstanceRole, PlatformError, PlatformResult, Single
 /// The bundle identifier, which names the app's data directory.
 const IDENTIFIER: &str = "app.torchsnap";
 const ENDPOINT_FILE: &str = "single-instance.sock";
+const CONTROL_FILE: &str = "control.sock";
 /// The longest socket path `bind` accepts: `sun_path` is 104 bytes and
 /// the last one is the NUL.
 const MAX_SOCKET_PATH: usize = 103;
@@ -62,7 +66,60 @@ fn short_hash(path: &Path) -> u32 {
         })
 }
 
-fn short_dir(uid: u32, anchor: &Path) -> PathBuf {
+/// The directory of the current user's temporary files, which only that
+/// user can enter. `None` when the system names none.
+fn user_temp_dir() -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+
+    let mut buffer = [0_u8; libc::PATH_MAX as usize];
+    // SAFETY: the buffer is writable for the length passed, and `confstr`
+    // writes at most that many bytes including the terminating NUL.
+    let needed = unsafe {
+        libc::confstr(
+            libc::_CS_DARWIN_USER_TEMP_DIR,
+            buffer.as_mut_ptr().cast(),
+            buffer.len(),
+        )
+    };
+    // 0 is a failure; a result longer than the buffer was cut short.
+    if needed == 0 || needed > buffer.len() {
+        return None;
+    }
+    let path = Path::new(std::ffi::OsStr::from_bytes(&buffer[..needed - 1]));
+    path.is_absolute().then(|| path.to_path_buf())
+}
+
+/// The name of a short socket directory: `ts-` and the anchor's hash.
+fn short_name(anchor: &Path) -> String {
+    format!("ts-{:08x}", short_hash(anchor))
+}
+
+/// The room the sockets of one profile need below their short directory:
+/// the longest of the endpoint and the control socket with its private
+/// directory, plus the separator before the file name.
+const SHORT_DIR_ROOM: usize = 1 + {
+    let endpoint = ENDPOINT_FILE.len();
+    let control = CONTROL_FILE.len() + CONTROL_PRIVATE_DIR_RESERVE;
+    if endpoint > control {
+        endpoint
+    } else {
+        control
+    }
+};
+
+/// The short directory of the sockets that belong to `anchor`: below
+/// `user_temp`, as long as the longest socket of the profile fits. The
+/// choice does not depend on which socket is asked for, so all sockets of
+/// one profile share a directory. Without a usable `user_temp` it is a
+/// directory of the shared `/tmp`, whose name carries the user id.
+fn short_dir(user_temp: Option<&Path>, uid: u32, anchor: &Path) -> PathBuf {
+    let name = short_name(anchor);
+    if let Some(user_temp) = user_temp {
+        let dir = user_temp.join(&name);
+        if dir.as_os_str().len() + SHORT_DIR_ROOM <= MAX_SOCKET_PATH {
+            return dir;
+        }
+    }
     PathBuf::from(format!("/tmp/torchsnap-{uid}-{:08x}", short_hash(anchor)))
 }
 
@@ -77,12 +134,14 @@ pub fn endpoint_path(profile_override: Option<&Path>, data_dir: &Path, uid: u32)
 /// `/.control-<pid>.tmp` with a pid of up to ten digits.
 pub const CONTROL_PRIVATE_DIR_RESERVE: usize = "/.control-4294967295.tmp".len();
 
-/// Where the socket `file_name` of a profile lives, so that every socket
-/// of one profile shares a directory. A profile override always selects the
-/// short `/tmp` directory, because a test profile sits in a temporary
-/// directory whose path is already long. Without one the socket lies in
-/// `data_dir`, unless that path, with `reserve` bytes the caller appends
-/// below it, would not fit a socket address.
+/// Where the socket `file_name` of a profile lives. A profile override
+/// always selects the short directory, because a test profile sits in a
+/// temporary directory whose path is already long, and so the sockets of a
+/// profile share a directory. Without one the socket lies in `data_dir`,
+/// unless that path, with `reserve` bytes the caller appends below it,
+/// would not fit a socket address. That second choice is made per socket,
+/// so for a data directory path that fits the endpoint but not the control
+/// socket the two sockets lie in different directories.
 pub fn socket_path(
     profile_override: Option<&Path>,
     data_dir: &Path,
@@ -90,14 +149,33 @@ pub fn socket_path(
     file_name: &str,
     reserve: usize,
 ) -> PathBuf {
+    socket_path_in(
+        user_temp_dir().as_deref(),
+        profile_override,
+        data_dir,
+        uid,
+        file_name,
+        reserve,
+    )
+}
+
+/// [`socket_path`] with the user's temporary directory given.
+fn socket_path_in(
+    user_temp: Option<&Path>,
+    profile_override: Option<&Path>,
+    data_dir: &Path,
+    uid: u32,
+    file_name: &str,
+    reserve: usize,
+) -> PathBuf {
     if let Some(profile) = profile_override {
-        return short_dir(uid, profile).join(file_name);
+        return short_dir(user_temp, uid, profile).join(file_name);
     }
     let in_data_dir = data_dir.join(file_name);
     if in_data_dir.as_os_str().len() + reserve <= MAX_SOCKET_PATH {
         in_data_dir
     } else {
-        short_dir(uid, data_dir).join(file_name)
+        short_dir(user_temp, uid, data_dir).join(file_name)
     }
 }
 
@@ -109,7 +187,8 @@ pub fn prepare_socket_dir(socket: &Path, uid: u32) -> PlatformResult<()> {
 }
 
 /// The control socket of this process: in `data_dir`, or in the short
-/// directory of `TORCHSNAP_PROFILE_DIR`, with that directory created.
+/// directory of `TORCHSNAP_PROFILE_DIR` or of a data directory that is too
+/// long, with that directory created.
 /// The socket file itself is the control server's to bind.
 pub fn process_control_socket(data_dir: &Path) -> PlatformResult<PathBuf> {
     let profile = std::env::var_os(PROFILE_DIR_ENV).map(PathBuf::from);
@@ -119,7 +198,7 @@ pub fn process_control_socket(data_dir: &Path) -> PlatformResult<PathBuf> {
         profile.as_deref(),
         data_dir,
         uid,
-        "control.sock",
+        CONTROL_FILE,
         CONTROL_PRIVATE_DIR_RESERVE,
     );
     prepare_socket_dir(&socket, uid)?;
@@ -668,21 +747,114 @@ mod tests {
         );
     }
 
+    /// A user temp directory of exactly `len` bytes, as `confstr` returns
+    /// it (with a trailing slash) or without one.
+    fn temp_dir_of(len: usize, trailing_slash: bool) -> PathBuf {
+        let slash = usize::from(trailing_slash);
+        let name = "a".repeat(len - slash - 1);
+        PathBuf::from(format!("/{name}{}", if trailing_slash { "/" } else { "" }))
+    }
+
     #[test]
-    fn a_profile_override_moves_the_endpoint_to_a_short_tmp_directory() {
+    fn a_profile_override_moves_the_endpoint_below_the_users_temp_directory() {
         let profile = Path::new(
             "/private/var/folders/zz/zyxwvutsrqponmlkjihgfedcba/T/a-rather-long-test-profile-name/profile",
         );
         let path = endpoint_path(Some(profile), Path::new("/ignored"), UID);
+        let user_temp = user_temp_dir().expect("macOS has a user temp directory");
+        let dir = path.parent().expect("the endpoint has a directory");
+        assert_eq!(dir.parent(), Some(user_temp.as_path()), "{path:?}");
+        let name = dir.file_name().and_then(|n| n.to_str()).expect("a name");
         assert!(
-            path.to_string_lossy().starts_with("/tmp/torchsnap-501-"),
-            "{path:?}"
+            name.strip_prefix("ts-")
+                .is_some_and(|hex| hex.len() == 8 && hex.bytes().all(|b| b.is_ascii_hexdigit())),
+            "{name}"
         );
         assert!(path.as_os_str().len() <= MAX_SOCKET_PATH);
         assert_eq!(
             path.file_name().and_then(|n| n.to_str()),
             Some("single-instance.sock")
         );
+    }
+
+    #[test]
+    fn the_control_socket_and_its_private_directory_fit_below_the_real_user_temp_directory() {
+        let control = socket_path(
+            Some(Path::new("/p/a")),
+            Path::new("/d"),
+            UID,
+            "control.sock",
+            CONTROL_PRIVATE_DIR_RESERVE,
+        );
+        assert!(
+            control.as_os_str().len() + CONTROL_PRIVATE_DIR_RESERVE <= MAX_SOCKET_PATH,
+            "{control:?}"
+        );
+    }
+
+    #[test]
+    fn without_a_user_temp_directory_the_short_directory_is_in_tmp() {
+        let path = socket_path_in(
+            None,
+            Some(Path::new("/p/a")),
+            Path::new("/d"),
+            UID,
+            "control.sock",
+            0,
+        );
+        assert!(
+            path.to_string_lossy().starts_with("/tmp/torchsnap-501-"),
+            "{path:?}"
+        );
+    }
+
+    #[test]
+    fn a_user_temp_directory_of_the_largest_size_is_used_for_both_sockets() {
+        for (len, slash) in [(55, true), (54, false)] {
+            let temp = temp_dir_of(len, slash);
+            for (file, reserve) in [
+                ("single-instance.sock", 0),
+                ("control.sock", CONTROL_PRIVATE_DIR_RESERVE),
+            ] {
+                let path = socket_path_in(
+                    Some(&temp),
+                    Some(Path::new("/p/a")),
+                    Path::new("/d"),
+                    UID,
+                    file,
+                    reserve,
+                );
+                assert!(path.starts_with(&temp), "{len} {slash} {path:?}");
+                assert!(
+                    path.as_os_str().len() + reserve <= MAX_SOCKET_PATH,
+                    "{path:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_user_temp_directory_one_byte_too_long_sends_both_sockets_to_tmp() {
+        for (len, slash) in [(56, true), (55, false)] {
+            let temp = temp_dir_of(len, slash);
+            for (file, reserve) in [
+                ("single-instance.sock", 0),
+                ("control.sock", CONTROL_PRIVATE_DIR_RESERVE),
+            ] {
+                let path = socket_path_in(
+                    Some(&temp),
+                    Some(Path::new("/p/a")),
+                    Path::new("/d"),
+                    UID,
+                    file,
+                    reserve,
+                );
+                assert!(
+                    path.to_string_lossy().starts_with("/tmp/torchsnap-501-"),
+                    "{len} {slash} {path:?}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -697,13 +869,11 @@ mod tests {
     }
 
     #[test]
-    fn a_data_directory_too_long_for_a_socket_falls_back_to_tmp() {
+    fn a_data_directory_too_long_for_a_socket_moves_to_the_users_temp_directory() {
         let long = PathBuf::from(format!("/Users/{}/app.torchsnap", "x".repeat(90)));
         let path = endpoint_path(None, &long, UID);
-        assert!(
-            path.to_string_lossy().starts_with("/tmp/torchsnap-501-"),
-            "{path:?}"
-        );
+        let user_temp = user_temp_dir().expect("macOS has a user temp directory");
+        assert!(path.starts_with(&user_temp), "{path:?}");
     }
 
     #[test]
@@ -755,10 +925,8 @@ mod tests {
         );
 
         assert_eq!(without, data_dir.join("control.sock"));
-        assert!(
-            with.to_string_lossy().starts_with("/tmp/torchsnap-501-"),
-            "{with:?}"
-        );
+        let user_temp = user_temp_dir().expect("macOS has a user temp directory");
+        assert!(with.starts_with(&user_temp), "{with:?}");
     }
 
     #[test]

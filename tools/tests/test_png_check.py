@@ -160,7 +160,7 @@ class PngCheckTest(unittest.TestCase):
 # looks for it and answers window.screenshot with the PNG the test picked
 # through STUB_SHOT (good, flat, empty or error).
 STUB_APP = r"""#!/usr/bin/env python3
-import json, os, socketserver, sys
+import json, os, socketserver, subprocess, sys
 sys.path.insert(0, os.environ["STUB_TESTS_DIR"])
 import test_png_check as t
 
@@ -168,7 +168,8 @@ profile = os.environ["TORCHSNAP_PROFILE_DIR"]
 h = 2166136261
 for b in profile.encode():
     h = ((h ^ b) * 16777619) & 0xFFFFFFFF
-sockdir = "/tmp/torchsnap-%d-%08x" % (os.getuid(), h)
+user_temp = subprocess.check_output(["getconf", "DARWIN_USER_TEMP_DIR"], text=True).strip()
+sockdir = "%sts-%08x" % (user_temp, h)
 os.makedirs(sockdir, exist_ok=True)
 sock = sockdir + "/control.sock"
 if os.path.exists(sock):

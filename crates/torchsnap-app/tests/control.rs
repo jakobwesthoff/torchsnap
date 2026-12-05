@@ -214,12 +214,16 @@ impl Drop for Instance {
     fn drop(&mut self) {
         torchsnap_core::best_effort::discard(self.child.kill(), "test cleanup");
         torchsnap_core::best_effort::discard(self.child.wait(), "test cleanup");
-        // The socket directory lives next to `/tmp`, outside the profile.
+        // The socket directory of a profile lies outside the profile, in
+        // `ts-<hash>` below the user's temporary directory (or in
+        // `torchsnap-<uid>-<hash>` below `/tmp` when that directory
+        // names no room). The name test keeps this from removing a data
+        // directory.
         if let Some(dir) = self.socket.parent()
-            && dir.starts_with("/tmp")
-            && dir
-                .file_name()
-                .is_some_and(|name| name.to_string_lossy().starts_with("torchsnap-"))
+            && dir.file_name().is_some_and(|name| {
+                let name = name.to_string_lossy();
+                name.starts_with("ts-") || name.starts_with("torchsnap-")
+            })
         {
             torchsnap_core::best_effort::discard(std::fs::remove_dir_all(dir), "test cleanup");
         }

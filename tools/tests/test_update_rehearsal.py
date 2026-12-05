@@ -13,6 +13,7 @@ import json
 import pathlib
 import socket
 import socketserver
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -35,19 +36,12 @@ FEED = {
 
 
 class SocketLocationTest(unittest.TestCase):
-    def test_fnv1a_matches_the_published_vectors(self):
-        # Vectors of the FNV-1a 32 bit reference: the app hashes the
-        # profile path with the same function.
-        self.assertEqual(rehearsal.short_hash(b""), 0x811C9DC5)
-        self.assertEqual(rehearsal.short_hash(b"a"), 0xE40C292C)
-        self.assertEqual(rehearsal.short_hash(b"foobar"), 0xBF9CF968)
-
-    def test_the_control_socket_is_in_the_short_directory_of_the_profile(self):
-        socket_path = rehearsal.control_socket("/tmp/ts-rehearsal.abc/profile", 501)
-        self.assertEqual(
-            socket_path,
-            f"/tmp/torchsnap-501-{rehearsal.short_hash(b'/tmp/ts-rehearsal.abc/profile'):08x}/control.sock",
-        )
+    def test_the_control_socket_is_the_one_the_helper_names_for_the_profile(self):
+        helper = _path.parent / "test-instance-socket"
+        profile = "/tmp/ts-rehearsal.abc/profile"
+        expected = subprocess.check_output([str(helper), profile], text=True).strip()
+        self.assertEqual(rehearsal.control_socket(profile), expected)
+        self.assertRegex(expected, r"/ts-[0-9a-f]{8}/control\.sock$")
 
 
 class ScratchPathTest(unittest.TestCase):
