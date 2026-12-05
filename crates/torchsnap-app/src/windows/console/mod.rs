@@ -737,6 +737,7 @@ impl Render for ConsoleWindow {
         let new_pill = (self.pending > 0).then(|| {
             let list = self.list.clone();
             div()
+                .debug_selector(|| "console-new-rows".into())
                 .absolute()
                 .bottom(px(12.))
                 .w_full()

@@ -1969,3 +1969,46 @@ fn the_window_keys_work_after_the_focused_operation_chip_clears_itself(cx: &mut 
         "the find key, bound under the window's context, still works"
     );
 }
+
+#[gpui::test]
+fn the_window_keys_work_after_the_focused_new_rows_button_is_pressed(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    feed(&fake, 1, 300, visual);
+    visual.update(|window, _| window.refresh());
+    focus_list(handle, visual);
+    visual.simulate_keystrokes("home");
+    feed(&fake, 301, 2, visual);
+    let pending = |handle: WindowHandle<ConsoleWindow>, visual: &mut VisualTestContext| {
+        handle
+            .read_with(visual, |window, _| window.pending)
+            .expect("alive")
+    };
+    assert_eq!(pending(handle, visual), 2, "the button is shown");
+    let (root, filter) = handle
+        .read_with(visual, |window, cx| {
+            (window.focus.clone(), window.filter.focus_handle(cx))
+        })
+        .expect("alive");
+
+    // Pressing the button focuses it and jumps to the newest rows, which
+    // removes the button that has focus.
+    let pill = visual
+        .debug_bounds("console-new-rows")
+        .expect("the button is drawn");
+    visual.simulate_click(pill.center(), gpui::Modifiers::none());
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+    assert_eq!(pending(handle, visual), 0, "the button jumped to the tail");
+
+    assert!(
+        visual.update(|window, _| root.is_focused(window)),
+        "the window took focus back"
+    );
+    visual.simulate_keystrokes("cmd-f");
+    assert!(
+        visual.update(|window, _| filter.is_focused(window)),
+        "the find key, bound under the window's context, still works"
+    );
+}
