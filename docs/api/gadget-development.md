@@ -411,7 +411,8 @@ A panic in the gadget, and a call the host answers with a failure that
 wasmtime treats as a trap, turn the gadget off (ADR 0012). So does a
 call that runs past one of its [limits](#limits). The switch goes off
 and stays off after a restart. Settings show "<gadget> crashed and was
-turned off: <cause>" on the Gadgets page and on the gadget's own page,
+turned off. Details in the log file." on the Gadgets page and on the
+gadget's own page,
 and the launcher shows "<gadget> crashed and was turned off" above the
 results. There is no Retry: turning the switch on starts the gadget
 with a fresh instance. The host does not call `stop` on a crashed
