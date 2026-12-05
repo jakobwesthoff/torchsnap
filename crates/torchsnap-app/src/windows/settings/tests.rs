@@ -305,6 +305,29 @@ fn no_card_shows_for_a_gadget_that_runs_or_on_other_pages(cx: &mut TestAppContex
     assert!(cx.debug_bounds("banner-action").is_some());
 }
 
+#[gpui::test]
+fn the_page_of_a_crashed_gadget_says_why_it_was_turned_off_and_offers_no_retry(
+    cx: &mut TestAppContext,
+) {
+    let fake = app(cx, &[("calculator", "Calculator")]);
+    fake.set_crashes([("calculator", "call the gadget's search(): wasm trap")]);
+    let (_, mut cx) = open_at(cx, Some("calculator"));
+    cx.run_until_parked();
+
+    assert!(
+        cx.debug_bounds("gadget-banner").is_some(),
+        "the banner shows"
+    );
+    assert!(cx.debug_bounds("banner-action").is_none(), "no Retry");
+
+    fake.set_crashes([]);
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("gadget-banner").is_none(),
+        "turning it on clears it"
+    );
+}
+
 // =========================================================
 // Window contract (architecture 9.1)
 // =========================================================

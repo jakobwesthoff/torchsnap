@@ -41,7 +41,7 @@ use torchsnap_ui::theme;
 
 use crate::app_state;
 use crate::install;
-use crate::models::gadgets::{GadgetsModel, load_failure_text};
+use crate::models::gadgets::{GadgetsModel, crash_banner_text, load_failure_text};
 use crate::models::install::InstallModel;
 use crate::models::settings::SettingsModel;
 use crate::ports::gadgets::{GadgetDescription, GadgetIconRef};
@@ -489,6 +489,8 @@ fn render_row(
         .child(head);
     if row.loaded && enabled {
         column = column.children(failure_card(row, gadgets, !switch_disabled, dim, cx));
+    } else if row.loaded {
+        column = column.children(crash_card(row, gadgets, dim, cx));
     }
 
     div()
@@ -670,6 +672,30 @@ fn failure_card(
         }
     };
     Some(div().opacity(opacity).child(banner).into_any_element())
+}
+
+/// The card under a row whose gadget crashed and was turned off. It has
+/// no button: the switch above starts the gadget again.
+fn crash_card(
+    row: &GadgetRow,
+    gadgets: &Entity<GadgetsModel>,
+    opacity: f32,
+    cx: &App,
+) -> Option<AnyElement> {
+    let cause = gadgets.read(cx).crash(&row.id)?;
+    let banner = Banner::new(
+        SharedString::from(format!("crash-{}", row.id)),
+        BannerKind::Error,
+        crash_banner_text(&row.name, cause),
+    );
+    let id = row.id.clone();
+    Some(
+        div()
+            .debug_selector(move || format!("crash-{id}"))
+            .opacity(opacity)
+            .child(banner)
+            .into_any_element(),
+    )
 }
 
 #[cfg(test)]
@@ -1257,6 +1283,34 @@ mod tests {
         click_on(&mut cx, "switch", "calculator");
 
         assert!(cx.debug_bounds("banner-action").is_none());
+    }
+
+    #[gpui::test]
+    fn a_crashed_gadget_shows_its_cause_under_the_off_switch_and_no_retry(cx: &mut TestAppContext) {
+        let rig = app(
+            cx,
+            vec![description(
+                "calculator",
+                "Calculator",
+                GadgetSourceKind::System,
+            )],
+            Vec::new(),
+            Vec::new(),
+        );
+        rig.gadgets.set_crashes([("calculator", "wasm trap")]);
+        let mut cx = open_gadgets(cx);
+        assert!(
+            cx.debug_bounds("crash-calculator").is_none(),
+            "a gadget that is on shows no crash card"
+        );
+
+        click_on(&mut cx, "switch", "calculator");
+
+        assert!(cx.debug_bounds("crash-calculator").is_some());
+        assert!(cx.debug_bounds("banner-action").is_none());
+        rig.gadgets.set_crashes([]);
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("crash-calculator").is_none());
     }
 
     #[gpui::test]

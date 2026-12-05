@@ -35,7 +35,9 @@ use torchsnap_ui::motion;
 use torchsnap_ui::prelude::*;
 
 use crate::app_state::AppState;
-use crate::models::gadgets::{GadgetsModel, load_failure_text};
+use crate::models::gadgets::{
+    GadgetsModel, crash_notice_plural_text, crash_notice_text, load_failure_text,
+};
 use crate::models::launcher_session::LauncherSession;
 use crate::models::opener_jobs::OpenerJobs;
 use crate::models::settings::SettingsModel;
@@ -127,8 +129,18 @@ struct GadgetProblem {
     /// What dismissing the notice remembers the problem by.
     key: String,
     line: String,
-    /// The loader skipped the gadget, as opposed to its start failing.
-    loading: bool,
+    kind: ProblemKind,
+}
+
+/// What went wrong with a gadget the notice reports.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ProblemKind {
+    /// Its start failed.
+    Start,
+    /// It crashed and was turned off.
+    Crash,
+    /// The loader skipped it.
+    Load,
 }
 
 pub struct Launcher {
@@ -593,8 +605,8 @@ impl Launcher {
 
     // ---- gadget notice ----
 
-    /// The gadgets that failed to start and those the loader skipped. A
-    /// skipped gadget has no id, so its key is its path.
+    /// The gadgets that failed to start, those that crashed and those the
+    /// loader skipped. A skipped gadget has no id, so its key is its path.
     fn gadget_problems(&self, cx: &Context<Self>) -> Vec<GadgetProblem> {
         let Some(model) = &self.gadgets else {
             return Vec::new();
@@ -606,7 +618,15 @@ impl Launcher {
             .map(|(id, name)| GadgetProblem {
                 key: id,
                 line: format!("{name} failed to start"),
-                loading: false,
+                kind: ProblemKind::Start,
+            });
+        let crashed = model
+            .crashed_gadgets()
+            .into_iter()
+            .map(|(id, name)| GadgetProblem {
+                key: format!("crash:{id}"),
+                line: crash_notice_text(&name),
+                kind: ProblemKind::Crash,
             });
         let not_loaded = model.load_failures().iter().map(|failure| GadgetProblem {
             key: match &failure.path {
@@ -614,9 +634,9 @@ impl Launcher {
                 None => format!("load:{}", failure.name),
             },
             line: load_failure_text(failure),
-            loading: true,
+            kind: ProblemKind::Load,
         });
-        failed_to_start.chain(not_loaded).collect()
+        failed_to_start.chain(crashed).chain(not_loaded).collect()
     }
 
     /// Reads the problem gadgets again and shows the notice while one of
@@ -651,13 +671,28 @@ impl Launcher {
         let notice = match undismissed.as_slice() {
             [] => None,
             [problem] => Some(problem.line.clone()),
-            many if many.iter().all(|problem| problem.loading) => {
+            many if many.iter().all(|problem| problem.kind == ProblemKind::Load) => {
                 Some(format!("{} gadgets could not be loaded", many.len()))
             }
-            many if many.iter().all(|problem| !problem.loading) => {
+            many if many
+                .iter()
+                .all(|problem| problem.kind == ProblemKind::Start) =>
+            {
                 Some(format!("{} gadgets failed to start", many.len()))
             }
-            many => Some(format!("{} gadgets failed to start or load", many.len())),
+            many if many
+                .iter()
+                .all(|problem| problem.kind == ProblemKind::Crash) =>
+            {
+                Some(crash_notice_plural_text(many.len()))
+            }
+            many if many
+                .iter()
+                .all(|problem| problem.kind != ProblemKind::Crash) =>
+            {
+                Some(format!("{} gadgets failed to start or load", many.len()))
+            }
+            many => Some(format!("{} gadgets have a problem", many.len())),
         };
         if notice != self.notice {
             self.notice = notice;
@@ -2284,6 +2319,94 @@ mod tests {
         assert_eq!(
             notice(&launcher, cx).as_deref(),
             Some("2 gadgets failed to start")
+        );
+    }
+
+    #[gpui::test]
+    fn a_crashed_gadget_is_named_in_a_notice_until_it_is_turned_on_again(cx: &mut TestAppContext) {
+        let (launcher, fake, cx) = launcher_with_failures(&[], cx);
+        fake.set_crashes([("app-launcher", "wasm trap")]);
+        cx.run_until_parked();
+        assert_eq!(
+            notice(&launcher, cx).as_deref(),
+            Some("App Launcher crashed and was turned off")
+        );
+        assert_height(drawn_card_height(cx), SEARCH + NOTICE);
+
+        fake.set_crashes([]);
+        cx.run_until_parked();
+        assert_eq!(notice(&launcher, cx), None);
+    }
+
+    #[gpui::test]
+    fn several_crashed_gadgets_are_counted_and_mixed_with_other_problems(cx: &mut TestAppContext) {
+        use crate::test_support::gadgets::load_failure;
+        let (launcher, fake, cx) = launcher_with_failures(&[], cx);
+        fake.set_crashes([("app-launcher", "a"), ("clipboard-manager", "b")]);
+        cx.run_until_parked();
+        assert_eq!(
+            notice(&launcher, cx).as_deref(),
+            Some("2 gadgets crashed and were turned off")
+        );
+
+        fake.set_crashes([("app-launcher", "a")]);
+        fake.set_failures([("clipboard-manager", "broken")]);
+        cx.run_until_parked();
+        assert_eq!(
+            notice(&launcher, cx).as_deref(),
+            Some("2 gadgets have a problem")
+        );
+
+        fake.set_failures([]);
+        fake.set_load_failures(vec![load_failure("Weather", "a")]);
+        fake.announce(crate::ports::gadgets::GadgetsChange::Resync);
+        cx.run_until_parked();
+        assert_eq!(
+            notice(&launcher, cx).as_deref(),
+            Some("2 gadgets have a problem")
+        );
+    }
+
+    #[gpui::test]
+    fn a_dismissed_crash_notice_shows_again_when_the_gadget_crashes_anew(cx: &mut TestAppContext) {
+        let (launcher, fake, cx) = launcher_with_failures(&[], cx);
+        fake.set_crashes([("app-launcher", "wasm trap")]);
+        cx.run_until_parked();
+        let dismiss = cx
+            .debug_bounds("gadget-notice-dismiss")
+            .expect("the button is drawn");
+        cx.simulate_click(dismiss.center(), gpui::Modifiers::none());
+        assert_eq!(notice(&launcher, cx), None);
+
+        // Turned on again, then crashed again.
+        fake.set_crashes([]);
+        cx.run_until_parked();
+        fake.set_crashes([("app-launcher", "wasm trap")]);
+        cx.run_until_parked();
+
+        assert_eq!(
+            notice(&launcher, cx).as_deref(),
+            Some("App Launcher crashed and was turned off")
+        );
+    }
+
+    #[gpui::test]
+    fn dismissing_a_start_failure_does_not_hide_a_crash_of_the_same_gadget(
+        cx: &mut TestAppContext,
+    ) {
+        let (launcher, fake, cx) = launcher_with_failures(&[("app-launcher", "broken")], cx);
+        let dismiss = cx
+            .debug_bounds("gadget-notice-dismiss")
+            .expect("the button is drawn");
+        cx.simulate_click(dismiss.center(), gpui::Modifiers::none());
+        assert_eq!(notice(&launcher, cx), None);
+
+        fake.set_crashes([("app-launcher", "wasm trap")]);
+        cx.run_until_parked();
+
+        assert_eq!(
+            notice(&launcher, cx).as_deref(),
+            Some("App Launcher crashed and was turned off")
         );
     }
 

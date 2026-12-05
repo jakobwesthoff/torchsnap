@@ -46,6 +46,7 @@ pub struct GadgetsModel {
     settings: Entity<SettingsModel>,
     gadgets: Vec<GadgetDescription>,
     failures: BTreeMap<String, String>,
+    crashes: BTreeMap<String, String>,
     load_failures: Vec<LoadFailure>,
     retrying: HashMap<String, Task<()>>,
     pool: BlockingPool,
@@ -81,6 +82,7 @@ impl GadgetsModel {
         Self {
             gadgets: port.list(),
             failures: port.enable_failures(),
+            crashes: port.crashes(),
             load_failures: port.load_failures(),
             port,
             settings,
@@ -184,6 +186,29 @@ impl GadgetsModel {
             .collect()
     }
 
+    /// Why the gadget was turned off after a crash, until it is turned on
+    /// again.
+    pub fn crash(&self, id: &str) -> Option<&str> {
+        self.crashes.get(id).map(String::as_str)
+    }
+
+    /// The gadgets that crashed and were turned off, as `(id, name)` in
+    /// id order. A crash of a gadget the list does not know shows under
+    /// its id.
+    pub fn crashed_gadgets(&self) -> Vec<(String, String)> {
+        self.crashes
+            .keys()
+            .map(|id| {
+                let name = self
+                    .gadgets
+                    .iter()
+                    .find(|gadget| &gadget.id == id)
+                    .map_or(id, |gadget| &gadget.name);
+                (id.clone(), name.clone())
+            })
+            .collect()
+    }
+
     /// The gadgets the loader skipped.
     pub fn load_failures(&self) -> &[LoadFailure] {
         &self.load_failures
@@ -244,6 +269,7 @@ impl GadgetsModel {
             self.load_failures = self.port.load_failures();
         }
         self.failures = self.port.enable_failures();
+        self.crashes = self.port.crashes();
         cx.notify();
     }
 }
@@ -252,6 +278,22 @@ impl GadgetsModel {
 /// loader skipped.
 pub fn load_failure_text(failure: &LoadFailure) -> String {
     format!("{} could not be loaded: {}", failure.name, failure.reason())
+}
+
+/// What the launcher notice says about one gadget that crashed.
+pub fn crash_notice_text(name: &str) -> String {
+    format!("{name} crashed and was turned off")
+}
+
+/// What the launcher notice says about several gadgets that crashed.
+pub fn crash_notice_plural_text(count: usize) -> String {
+    format!("{count} gadgets crashed and were turned off")
+}
+
+/// What Settings say under a gadget's switch, and on its page, after
+/// it crashed: the notice and the cause.
+pub fn crash_banner_text(name: &str, cause: &str) -> String {
+    format!("{}: {cause}", crash_notice_text(name))
 }
 
 fn enabled_key(id: &str) -> String {
@@ -371,6 +413,47 @@ mod tests {
                 .enable_failure("clipboard-manager")
                 .map(str::to_owned)),
             Some("the pasteboard is gone".to_owned())
+        );
+    }
+
+    #[gpui::test]
+    fn crashed_gadgets_are_named_by_the_list_and_follow_the_hosts_notes(cx: &mut TestAppContext) {
+        let rig = rig(&[], cx);
+        rig.gadgets
+            .set_crashes([("clipboard-manager", "wasm trap"), ("ghost", "gone")]);
+        cx.run_until_parked();
+
+        rig.model.read_with(cx, |model, _| {
+            assert_eq!(
+                model.crashed_gadgets(),
+                [
+                    ("clipboard-manager".to_owned(), "Clipboard".to_owned()),
+                    ("ghost".to_owned(), "ghost".to_owned()),
+                ]
+            );
+            assert_eq!(model.crash("clipboard-manager"), Some("wasm trap"));
+            assert_eq!(model.crash("app-launcher"), None);
+        });
+
+        rig.gadgets.set_crashes([]);
+        cx.run_until_parked();
+        rig.model
+            .read_with(cx, |model, _| assert!(model.crashed_gadgets().is_empty()));
+    }
+
+    #[test]
+    fn the_crash_texts_name_the_gadget_and_the_cause() {
+        assert_eq!(
+            crash_notice_text("Clipboard"),
+            "Clipboard crashed and was turned off"
+        );
+        assert_eq!(
+            crash_notice_plural_text(3),
+            "3 gadgets crashed and were turned off"
+        );
+        assert_eq!(
+            crash_banner_text("Clipboard", "wasm trap"),
+            "Clipboard crashed and was turned off: wasm trap"
         );
     }
 

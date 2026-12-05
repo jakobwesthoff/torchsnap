@@ -26,7 +26,7 @@ use torchsnap_ui::scroll::scroll_view::ScrollView;
 use torchsnap_ui::theme;
 
 use crate::app_state;
-use crate::models::gadgets::GadgetsModel;
+use crate::models::gadgets::{GadgetsModel, crash_banner_text};
 use crate::models::install::InstallRequestArrived;
 use crate::models::settings::SettingsModel;
 use crate::ports::PortError;
@@ -187,12 +187,21 @@ impl Settings {
             return None;
         };
         let model = self.gadgets.read(cx);
-        let reason = model.enable_failure(id)?.to_owned();
         let name = model
             .gadgets()
             .iter()
             .find(|gadget| gadget.id == *id)
             .map_or_else(|| id.clone(), |gadget| gadget.name.clone());
+        let Some(reason) = model.enable_failure(id).map(str::to_owned) else {
+            // A crashed gadget is off; its page says why until it is
+            // turned on again.
+            let cause = model.crash(id)?;
+            return Some(Banner::new(
+                "crash",
+                BannerKind::Error,
+                crash_banner_text(&name, cause),
+            ));
+        };
         if model.is_retrying(id) {
             return Some(Banner::new(
                 "start-failure",
@@ -318,7 +327,11 @@ impl Render for Settings {
                                             .pr(px(right))
                                             .pb(px(bottom))
                                             .pl(px(left))
-                                            .children(failure)
+                                            .children(failure.map(|banner| {
+                                                div()
+                                                    .debug_selector(|| "gadget-banner".into())
+                                                    .child(banner)
+                                            }))
                                             .child(page),
                                     ),
                             ),

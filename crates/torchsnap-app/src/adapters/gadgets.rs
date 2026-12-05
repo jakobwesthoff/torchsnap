@@ -181,6 +181,10 @@ impl GadgetsPort for CoreGadgets {
         self.host.enable_failures()
     }
 
+    fn crashes(&self) -> BTreeMap<String, String> {
+        self.host.crashes()
+    }
+
     fn load_failures(&self) -> Vec<LoadFailure> {
         self.host.load_failures().to_vec()
     }

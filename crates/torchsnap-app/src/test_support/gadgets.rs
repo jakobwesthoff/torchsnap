@@ -31,6 +31,7 @@ use crate::test_support::settings::{FakeSettings, settings_model};
 struct State {
     gadgets: Vec<GadgetDescription>,
     failures: BTreeMap<String, String>,
+    crashes: BTreeMap<String, String>,
     load_failures: Vec<LoadFailure>,
     /// What `retry_enable` answers per gadget; `Ok` when not scripted.
     retry_results: BTreeMap<String, Result<(), PortError>>,
@@ -108,6 +109,16 @@ impl FakeGadgets {
         self.lock().failures = failures
             .into_iter()
             .map(|(id, reason)| (id.to_owned(), reason.to_owned()))
+            .collect();
+        self.announce(GadgetsChange::EnableFailuresChanged);
+    }
+
+    /// Sets the crash notes and announces the change, as the host's
+    /// `GadgetEnableFailuresChanged` event does.
+    pub fn set_crashes(&self, crashes: impl IntoIterator<Item = (&'static str, &'static str)>) {
+        self.lock().crashes = crashes
+            .into_iter()
+            .map(|(id, cause)| (id.to_owned(), cause.to_owned()))
             .collect();
         self.announce(GadgetsChange::EnableFailuresChanged);
     }
@@ -226,6 +237,10 @@ impl GadgetsPort for FakeGadgets {
         let mut state = self.lock();
         state.calls.push("enable_failures".to_owned());
         state.failures.clone()
+    }
+
+    fn crashes(&self) -> BTreeMap<String, String> {
+        self.lock().crashes.clone()
     }
 
     fn load_failures(&self) -> Vec<LoadFailure> {
