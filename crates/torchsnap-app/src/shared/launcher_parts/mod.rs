@@ -21,14 +21,10 @@ mod launcher_mascot;
 mod launcher_notice;
 pub mod mascot;
 pub mod mascot_info_overlay;
-mod result_icon;
-mod result_row;
 mod search_row;
 pub mod slots;
 
 pub use launcher_footer::LauncherFooter;
 pub use launcher_mascot::LauncherMascot;
 pub use launcher_notice::LauncherNotice;
-pub use result_icon::ResultIcon;
-pub use result_row::ResultRow;
 pub use search_row::SearchRow;

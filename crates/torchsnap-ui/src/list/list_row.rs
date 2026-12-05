@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! One result (`ResultRow.tsx`): an icon, the title and an optional
+//! One row of a result list: an icon, the title and an optional
 //! subtitle with the query's matches highlighted, and a 2 px left border
 //! that turns accent when the row is selected.
 
@@ -11,16 +11,16 @@ use gpui::{
     SharedString, StyledText, Window, div, prelude::*, px,
 };
 
-use super::ResultIcon;
-use torchsnap_ui::a11y::{Accessible, Role};
-use torchsnap_ui::text::highlight::highlight_ranges;
-use torchsnap_ui::theme;
+use super::list_icon::ListIcon;
+use crate::a11y::{Accessible, Role};
+use crate::text::highlight::highlight_ranges;
+use crate::theme;
 
 type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 type MouseMoveHandler = Box<dyn Fn(&MouseMoveEvent, &mut Window, &mut App)>;
 
 #[derive(IntoElement)]
-pub struct ResultRow {
+pub struct ListRow {
     id: ElementId,
     title: SharedString,
     /// Char indices into `title` that the query matched.
@@ -34,9 +34,9 @@ pub struct ResultRow {
     on_mouse_move: Option<MouseMoveHandler>,
 }
 
-impl ResultRow {
+impl ListRow {
     /// `py-2.5` around the icon box.
-    pub const HEIGHT: f32 = 10.0 + ResultIcon::SIZE + 10.0;
+    pub const HEIGHT: f32 = 10.0 + ListIcon::SIZE + 10.0;
 
     /// `id` must differ between sibling rows, since it keys their hover
     /// and click state.
@@ -109,7 +109,7 @@ impl ResultRow {
     }
 }
 
-impl RenderOnce for ResultRow {
+impl RenderOnce for ListRow {
     /// `flex items-center gap-3 pl-3 pr-5 py-2.5`.
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
@@ -184,17 +184,17 @@ mod tests {
     use gpui::{Modifiers, TestAppContext, point};
 
     use super::*;
-    use torchsnap_ui::a11y::{Accessible, Role};
-    use torchsnap_ui::test_support::{laid_out_height, probe};
+    use crate::a11y::{Accessible, Role};
+    use crate::test_support::{laid_out_height, probe};
 
     #[test]
     fn a_row_is_a_list_option_named_by_its_title_and_subtitle() {
-        let row = ResultRow::new("row", "Safari").subtitle("/Applications/Safari.app");
+        let row = ListRow::new("row", "Safari").subtitle("/Applications/Safari.app");
         assert_eq!(
             row.accessible(),
             Accessible::labelled(Role::ListBoxOption, "Safari, /Applications/Safari.app")
         );
-        let plain = ResultRow::new("row", "Safari");
+        let plain = ListRow::new("row", "Safari");
         assert_eq!(
             plain.accessible(),
             Accessible::labelled(Role::ListBoxOption, "Safari")
@@ -204,21 +204,21 @@ mod tests {
     #[gpui::test]
     fn a_row_is_as_high_with_and_without_subtitle(cx: &mut TestAppContext) {
         let plain = laid_out_height(cx, || {
-            ResultRow::new("row", "Safari")
-                .icon(ResultIcon::fallback())
+            ListRow::new("row", "Safari")
+                .icon(ListIcon::fallback())
                 .into_any_element()
         });
-        assert_eq!(plain, ResultRow::HEIGHT);
+        assert_eq!(plain, ListRow::HEIGHT);
         let with_subtitle = laid_out_height(cx, || {
-            ResultRow::new("row", "Safari")
+            ListRow::new("row", "Safari")
                 .title_matches(vec![0, 1])
                 .subtitle("/Applications/Safari.app")
                 .subtitle_matches(vec![14])
-                .icon(ResultIcon::fallback())
+                .icon(ListIcon::fallback())
                 .selected(true)
                 .into_any_element()
         });
-        assert_eq!(with_subtitle, ResultRow::HEIGHT);
+        assert_eq!(with_subtitle, ListRow::HEIGHT);
     }
 
     #[gpui::test]
@@ -229,8 +229,8 @@ mod tests {
             let (clicks, moves) = (clicks.clone(), moves.clone());
             move || {
                 let (clicks, moves) = (clicks.clone(), moves.clone());
-                ResultRow::new("row", "Safari")
-                    .icon(ResultIcon::fallback())
+                ListRow::new("row", "Safari")
+                    .icon(ListIcon::fallback())
                     .on_click(move |_, _, _| clicks.set(clicks.get() + 1))
                     .on_mouse_move(move |_, _, _| moves.set(moves.get() + 1))
                     .into_any_element()

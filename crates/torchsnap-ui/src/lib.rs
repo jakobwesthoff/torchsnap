@@ -16,6 +16,7 @@ pub mod icon;
 pub mod image;
 pub mod keys;
 pub mod layout;
+pub mod list;
 pub mod markdown;
 pub mod motion;
 pub mod overlay;

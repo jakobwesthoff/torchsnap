@@ -28,6 +28,7 @@ use torchsnap_core::settings::keys;
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::layout::Card;
+use torchsnap_ui::list::{ListIcon, ListRow};
 use torchsnap_ui::motion;
 
 use crate::app_state::AppState;
@@ -41,9 +42,7 @@ use crate::shared::launcher_parts::icons::{self, IconCache, IconKey, IconState};
 use crate::shared::launcher_parts::mascot;
 use crate::shared::launcher_parts::mascot_info_overlay::MascotInfoOverlay;
 use crate::shared::launcher_parts::slots::{self, FooterState};
-use crate::shared::launcher_parts::{
-    LauncherFooter, LauncherMascot, LauncherNotice, ResultIcon, ResultRow, SearchRow,
-};
+use crate::shared::launcher_parts::{LauncherFooter, LauncherMascot, LauncherNotice, SearchRow};
 use crate::shell::registry::{self, LauncherControl};
 use crate::shell::spec::OpenRequest;
 use results::{HoverGate, ListState, PAGE_SIZE, ResultSet};
@@ -81,7 +80,7 @@ pub const CARD_TOP_OFFSET: f32 = 192.0 - 10.1;
 /// notice of `notice` points. Wrapped hints make the footer one line
 /// taller, and the card must not outgrow the window then.
 fn full_page_card(notice: f32, rows: usize) -> f32 {
-    SearchRow::HEIGHT + notice + 1.0 + rows as f32 * ResultRow::HEIGHT + LauncherFooter::MAX_HEIGHT
+    SearchRow::HEIGHT + notice + 1.0 + rows as f32 * ListRow::HEIGHT + LauncherFooter::MAX_HEIGHT
 }
 
 /// The window's height before it is placed on a screen: room for a card
@@ -483,7 +482,7 @@ impl Launcher {
     fn on_scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
         // A positive y scrolls the content down, which moves the window of
         // rows up the list.
-        let delta = event.delta.pixel_delta(px(ResultRow::HEIGHT)).y;
+        let delta = event.delta.pixel_delta(px(ListRow::HEIGHT)).y;
         if self.list.wheel(-f32::from(delta), self.results.len()) {
             cx.notify();
         }
@@ -592,7 +591,7 @@ impl Launcher {
         placement::rows_that_fit(
             room,
             f64::from(fixed),
-            f64::from(ResultRow::HEIGHT),
+            f64::from(ListRow::HEIGHT),
             PAGE_SIZE,
         )
     }
@@ -657,7 +656,7 @@ impl Launcher {
 
 /// The size icons are decoded at: the row's icon size in device pixels.
 fn icon_pixel_size(window: &Window) -> u32 {
-    (ResultIcon::SIZE * window.scale_factor()).round() as u32
+    (ListIcon::SIZE * window.scale_factor()).round() as u32
 }
 
 impl Render for Launcher {
@@ -758,13 +757,13 @@ impl Launcher {
         let visible: Range<usize> = self.list.visible(count);
         let selected = self.list.selected();
 
-        let rows: Vec<ResultRow> = visible
+        let rows: Vec<ListRow> = visible
             .map(|index| {
                 let entry = &self.results.entries()[index];
                 let clicked = entry.clone();
-                ResultRow::new(("row", index), entry.title.clone())
+                ListRow::new(("row", index), entry.title.clone())
                     .title_matches(entry.title_positions.clone())
-                    .when_some(entry.subtitle.clone(), ResultRow::subtitle)
+                    .when_some(entry.subtitle.clone(), ListRow::subtitle)
                     .subtitle_matches(entry.subtitle_positions.clone())
                     .icon(self.result_icon(entry.icon.as_ref(), icon_pixels, cx))
                     .selected(index == selected)
@@ -806,20 +805,20 @@ impl Launcher {
             .children(footer)
     }
 
-    fn result_icon(&self, icon: Option<&EntryIcon>, icon_pixels: u32, cx: &App) -> ResultIcon {
+    fn result_icon(&self, icon: Option<&EntryIcon>, icon_pixels: u32, cx: &App) -> ListIcon {
         match icon {
-            None => ResultIcon::fallback(),
-            Some(EntryIcon::HeroIcon(name)) => ResultIcon::hero(
+            None => ListIcon::fallback(),
+            Some(EntryIcon::HeroIcon(name)) => ListIcon::hero(
                 torchsnap_ui::assets::hero_icon_path(&session::session(cx).hero_icons, name),
             ),
-            Some(EntryIcon::Emoji(emoji)) => ResultIcon::emoji(emoji.clone()),
+            Some(EntryIcon::Emoji(emoji)) => ListIcon::emoji(emoji.clone()),
             // An icon nobody asked for yet is requested by the next
             // `request_visible_icons`; until then it shows as loading.
             Some(asset @ (EntryIcon::AssetIcon(_) | EntryIcon::DataUrl(_))) => {
                 match self.icons.peek(&IconKey::new(asset.clone(), icon_pixels)) {
-                    Some(IconState::Ready(image)) => ResultIcon::image(image.clone()),
-                    Some(IconState::Failed) => ResultIcon::fallback(),
-                    Some(IconState::Loading) | None => ResultIcon::pending(),
+                    Some(IconState::Ready(image)) => ListIcon::image(image.clone()),
+                    Some(IconState::Failed) => ListIcon::fallback(),
+                    Some(IconState::Loading) | None => ListIcon::pending(),
                 }
             }
         }
@@ -1455,8 +1454,8 @@ mod tests {
     /// The centre of result row `index`, a little right of the card's left
     /// edge.
     fn row_point(index: usize) -> gpui::Point<gpui::Pixels> {
-        let top = CARD_TOP_OFFSET + SearchRow::HEIGHT + 1.0 + index as f32 * ResultRow::HEIGHT;
-        gpui::point(px(SHADOW_PADDING + 100.), px(top + ResultRow::HEIGHT / 2.0))
+        let top = CARD_TOP_OFFSET + SearchRow::HEIGHT + 1.0 + index as f32 * ListRow::HEIGHT;
+        gpui::point(px(SHADOW_PADDING + 100.), px(top + ListRow::HEIGHT / 2.0))
     }
 
     #[gpui::test]

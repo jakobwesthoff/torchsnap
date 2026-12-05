@@ -2,8 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The 36 px icon box at the start of a result row (`ResultRow.tsx`,
-//! `EntryIconView`).
+//! The 36 px icon box at the start of a list row.
 
 use std::sync::Arc;
 
@@ -11,11 +10,11 @@ use gpui::{
     AnyElement, App, ImageSource, RenderImage, SharedString, Window, div, img, prelude::*, px, svg,
 };
 
-use torchsnap_ui::assets::FALLBACK_ICON_PATH;
-use torchsnap_ui::theme;
+use crate::assets::FALLBACK_ICON_PATH;
+use crate::theme;
 
 #[derive(IntoElement)]
-pub struct ResultIcon {
+pub struct ListIcon {
     kind: IconKind,
 }
 
@@ -27,7 +26,7 @@ enum IconKind {
     Pending,
 }
 
-impl ResultIcon {
+impl ListIcon {
     /// The box's side.
     pub const SIZE: f32 = 36.0;
 
@@ -66,7 +65,7 @@ impl ResultIcon {
     }
 }
 
-impl RenderOnce for ResultIcon {
+impl RenderOnce for ListIcon {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
         let hero = |path: SharedString, color| {
@@ -104,19 +103,19 @@ mod tests {
     use gpui::TestAppContext;
 
     use super::*;
-    use torchsnap_ui::test_support::laid_out_height;
+    use crate::test_support::laid_out_height;
 
     #[gpui::test]
     fn every_kind_fills_the_same_box(cx: &mut TestAppContext) {
-        let builders: [fn() -> ResultIcon; 4] = [
-            || ResultIcon::hero("heroicons/power.svg"),
-            ResultIcon::fallback,
-            || ResultIcon::emoji("🧮"),
-            ResultIcon::pending,
+        let builders: [fn() -> ListIcon; 4] = [
+            || ListIcon::hero("heroicons/power.svg"),
+            ListIcon::fallback,
+            || ListIcon::emoji("🧮"),
+            ListIcon::pending,
         ];
         for build in builders {
             let height = laid_out_height(cx, move || build().into_any_element());
-            assert_eq!(height, ResultIcon::SIZE);
+            assert_eq!(height, ListIcon::SIZE);
         }
     }
 }

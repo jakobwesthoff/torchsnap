@@ -31,6 +31,7 @@
 pub mod base_controls;
 pub mod containers;
 pub mod layout;
+pub mod list;
 pub mod markdown;
 pub mod modal;
 pub mod scroll;
@@ -105,6 +106,7 @@ pub const SOURCES: &[&[Story]] = &[
     markdown::STORIES,
     modal::STORIES,
     shortcut_recorder::STORIES,
+    list::STORIES,
     select::STORIES,
     text_field::STORIES,
 ];

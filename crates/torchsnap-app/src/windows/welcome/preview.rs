@@ -15,8 +15,9 @@ use std::sync::Arc;
 use gpui::{App, IntoElement, ParentElement, RenderImage, Styled, div, prelude::*, px};
 
 use crate::shared::launcher_parts::mascot::MascotPlacement;
-use crate::shared::launcher_parts::{LauncherMascot, ResultIcon, ResultRow, SearchRow};
+use crate::shared::launcher_parts::{LauncherMascot, SearchRow};
 use torchsnap_ui::layout::Card;
+use torchsnap_ui::list::{ListIcon, ListRow};
 
 /// The typed query, whose letters the results mark as matched.
 pub const QUERY: &str = "gho";
@@ -72,10 +73,10 @@ pub fn launcher_preview(mascot: Option<Arc<RenderImage>>, _cx: &App) -> impl Int
         .w(px(CARD_WIDTH))
         .child(SearchRow::new(div().child(QUERY)))
         .children(RESULTS.iter().enumerate().map(|(index, result)| {
-            ResultRow::new(("welcome-preview-row", index), result.title)
+            ListRow::new(("welcome-preview-row", index), result.title)
                 .title_matches(result.matches.to_vec())
                 .subtitle(result.subtitle)
-                .icon(ResultIcon::hero(result.icon))
+                .icon(ListIcon::hero(result.icon))
                 .selected(index == 0)
         }));
 
