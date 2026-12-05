@@ -155,9 +155,10 @@ fn flattened_fields(file: &syn::File) -> Vec<usize> {
 }
 
 #[test]
-fn the_model_crate_flattens_no_serde_field() {
-    let offenders: Vec<PathBuf> = rust_files(&workspace_root().join("gadgets/gadget-ui/src"))
+fn the_wire_crates_flatten_no_serde_field() {
+    let offenders: Vec<PathBuf> = ["gadgets/gadget-ui/src", "gadgets/ui-kit/src"]
         .into_iter()
+        .flat_map(|dir| rust_files(&workspace_root().join(dir)))
         .filter(|file| !flattened_fields(&parse_rust_file(file)).is_empty())
         .collect();
     assert!(offenders.is_empty(), "{offenders:#?}");

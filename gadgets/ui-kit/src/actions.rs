@@ -9,7 +9,7 @@
 /// compile:
 ///
 /// ```compile_fail
-/// use torchsnap_gadget_ui::Action;
+/// use torchsnap_ui_kit::Action;
 ///
 /// let _ = Action {
 ///     label: None,
@@ -62,6 +62,18 @@ impl<C> Action<C> {
         self.destructive = true;
         self
     }
+
+    /// The action with its command turned into another by `convert`.
+    pub fn try_map<D, E>(
+        &self,
+        convert: &mut dyn FnMut(&C) -> Result<D, E>,
+    ) -> Result<Action<D>, E> {
+        Ok(Action {
+            label: self.label.clone(),
+            command: convert(&self.command)?,
+            destructive: self.destructive,
+        })
+    }
 }
 
 // A bare message is an action with the slot's default label.
@@ -81,6 +93,20 @@ pub enum Slot {
     Reveal,
     Delete,
     OpenSettings,
+}
+
+impl Slot {
+    /// The slot's name on the wire: the key of its field in [`Actions`].
+    pub fn wire_name(self) -> &'static str {
+        match self {
+            Slot::Primary => "primary",
+            Slot::Secondary => "secondary",
+            Slot::Copy => "copy",
+            Slot::Reveal => "reveal",
+            Slot::Delete => "delete",
+            Slot::OpenSettings => "open-settings",
+        }
+    }
 }
 
 /// The actions of a row, one optional field per slot. A second call for
@@ -130,21 +156,15 @@ impl<C> Actions<C> {
     }
 
     /// The actions with every command turned into another by `convert`.
-    /// A command that does not convert fails the whole set, naming its
+    /// A command that does not convert fails the whole set and names its
     /// slot.
-    pub(crate) fn map_commands<D>(
+    pub fn try_map<D, E>(
         &self,
-        convert: &mut crate::encode::Convert<'_, C, D>,
-    ) -> Result<Actions<D>, crate::encode::EncodeError> {
+        convert: &mut dyn FnMut(&C) -> Result<D, E>,
+    ) -> Result<Actions<D>, (Slot, E)> {
         let mut mapped = Actions::new();
         for (slot, action) in self.iter() {
-            let command = convert(&action.command)
-                .map_err(|reason| crate::encode::EncodeError { slot, reason })?;
-            let action = Action {
-                label: action.label.clone(),
-                command,
-                destructive: action.destructive,
-            };
+            let action = action.try_map(convert).map_err(|error| (slot, error))?;
             match slot {
                 Slot::Primary => mapped.primary = Some(action),
                 Slot::Secondary => mapped.secondary = Some(action),

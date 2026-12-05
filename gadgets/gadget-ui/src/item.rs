@@ -9,36 +9,7 @@ use crate::node::{Content, Tone};
 use crate::ui::Key;
 use crate::{Action, Actions};
 
-/// An icon for a row.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-#[non_exhaustive]
-pub enum Icon {
-    HeroIcon(String),
-    DataUrl(String),
-    /// A path relative to the gadget root, or a `torchsnap-favicon://`
-    /// reference the host handed out.
-    AssetIcon(String),
-    Emoji(String),
-    /// A platform application identifier, such as a macOS bundle id.
-    AppIcon(String),
-}
-
-impl Icon {
-    /// The icon a wire kind name and value stand for. `None` for a kind
-    /// outside the closed set, which the validator has refused before.
-    pub fn from_wire(kind: &str, value: &str) -> Option<Icon> {
-        let value = value.to_owned();
-        Some(match kind {
-            "hero-icon" => Icon::HeroIcon(value),
-            "data-url" => Icon::DataUrl(value),
-            "asset-icon" => Icon::AssetIcon(value),
-            "emoji" => Icon::Emoji(value),
-            "app-icon" => Icon::AppIcon(value),
-            _ => return None,
-        })
-    }
-}
+pub use torchsnap_ui_kit::Icon;
 
 /// What a row of a view's list shows at its right edge. A row shows at
 /// most three; the host drops the rest with a diagnostic. A row of the
@@ -318,7 +289,7 @@ impl<M> Item<M> {
             subtitle_highlights: self.subtitle_highlights.clone(),
             accessories: self.accessories.clone(),
             cell: self.cell.clone(),
-            actions: self.actions.map_commands(convert)?,
+            actions: crate::encode::map_actions(&self.actions, convert)?,
         })
     }
 

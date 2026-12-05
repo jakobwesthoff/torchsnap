@@ -589,16 +589,12 @@ impl<M> Node<M> {
                 sections: collection.sections.clone(),
                 empty: collection.empty.clone(),
                 empty_action: match &collection.empty_action {
-                    Some(action) => Some(crate::Action {
-                        label: action.label.clone(),
-                        command: convert(&action.command).map_err(|reason| {
-                            crate::encode::EncodeError {
-                                slot: crate::Slot::Primary,
-                                reason,
-                            }
-                        })?,
-                        destructive: action.destructive,
-                    }),
+                    Some(action) => Some(action.try_map(convert).map_err(|reason| {
+                        crate::encode::EncodeError {
+                            slot: crate::Slot::Primary,
+                            reason,
+                        }
+                    })?),
                     None => None,
                 },
                 initial: collection.initial.clone(),

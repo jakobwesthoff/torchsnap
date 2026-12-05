@@ -64,3 +64,25 @@ fn a_set_is_empty_until_a_slot_is_filled() {
     assert!(empty.is_empty());
     assert!(!Actions::new().open_settings(1).is_empty());
 }
+
+#[test]
+fn a_slots_wire_name_is_the_key_of_its_field() {
+    let actions = Actions::new()
+        .primary("Open", 1)
+        .secondary("More", 2)
+        .copy(3)
+        .reveal(4)
+        .delete(5)
+        .open_settings(6);
+    let json = serde_json::to_value(&actions).expect("actions of numbers serialize");
+    let mut keys: Vec<&str> = json
+        .as_object()
+        .expect("actions serialize as an object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    let mut names: Vec<&str> = actions.iter().map(|(slot, _)| slot.wire_name()).collect();
+    names.sort_unstable();
+    assert_eq!(keys, names);
+}

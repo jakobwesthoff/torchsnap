@@ -52,18 +52,3 @@ impl TreeJson {
         hasher.finish()
     }
 }
-
-impl crate::Slot {
-    /// The name the slot has inside property names, as in
-    /// `action.open-settings.command`.
-    pub fn wire_name(self) -> &'static str {
-        match self {
-            crate::Slot::Primary => "primary",
-            crate::Slot::Secondary => "secondary",
-            crate::Slot::Copy => "copy",
-            crate::Slot::Reveal => "reveal",
-            crate::Slot::Delete => "delete",
-            crate::Slot::OpenSettings => "open-settings",
-        }
-    }
-}

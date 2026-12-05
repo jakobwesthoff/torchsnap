@@ -26,9 +26,10 @@ fn crate_version(manifest: &str) -> String {
 }
 
 #[test]
-fn the_sdk_the_model_crate_and_both_wit_packages_share_one_version() {
+fn the_sdk_the_model_crates_and_both_wit_packages_share_one_version() {
     let sdk = env!("CARGO_PKG_VERSION").to_owned();
     let model = crate_version(include_str!("../../gadget-ui/Cargo.toml"));
+    let kit = crate_version(include_str!("../../ui-kit/Cargo.toml"));
     let gadget_wit = wit_package_version(
         include_str!("../wit/torchsnap-gadget.wit"),
         "torchsnap:gadget",
@@ -36,8 +37,8 @@ fn the_sdk_the_model_crate_and_both_wit_packages_share_one_version() {
     let host_wit = wit_package_version(include_str!("../wit/deps/host/host.wit"), "torchsnap:host");
 
     assert_eq!(
-        [&sdk, &model, &host_wit],
-        [&gadget_wit, &gadget_wit, &gadget_wit],
-        "SDK, model crate and torchsnap:host against torchsnap:gadget"
+        [&sdk, &model, &kit, &host_wit],
+        [&gadget_wit, &gadget_wit, &gadget_wit, &gadget_wit],
+        "SDK, model crate, kit and torchsnap:host against torchsnap:gadget"
     );
 }

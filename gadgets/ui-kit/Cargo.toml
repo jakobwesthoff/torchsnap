@@ -1,0 +1,13 @@
+[package]
+name = "torchsnap-ui-kit"
+version = "0.11.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+description = "The layout primitives of gadget UI, the traits that build them and the components host and gadgets share, without GPUI"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1.0.154"

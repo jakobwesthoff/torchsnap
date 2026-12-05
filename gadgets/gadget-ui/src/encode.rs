@@ -44,6 +44,17 @@ impl std::error::Error for EncodeError {}
 /// What turns an action's message into the command the host stores.
 pub(crate) type Convert<'a, M, D> = dyn FnMut(&M) -> Result<D, String> + 'a;
 
+/// `actions` with every command turned into another by `convert`. A
+/// command that does not convert fails the set and names its slot.
+pub(crate) fn map_actions<M, D>(
+    actions: &crate::Actions<M>,
+    convert: &mut Convert<'_, M, D>,
+) -> Result<crate::Actions<D>, EncodeError> {
+    actions
+        .try_map(convert)
+        .map_err(|(slot, reason)| EncodeError { slot, reason })
+}
+
 fn write<T: Serialize>(value: &T) -> TreeJson {
     TreeJson::from_json(
         serde_json::to_string(value).expect("a tree holds structs and lists, which JSON can write"),

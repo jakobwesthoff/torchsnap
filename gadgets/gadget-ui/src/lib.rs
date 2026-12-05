@@ -14,7 +14,6 @@
 
 pub mod limits;
 
-mod actions;
 #[macro_use]
 mod build;
 mod cmd;
@@ -57,13 +56,13 @@ pub mod wire;
 #[cfg(test)]
 mod wire_nodes_tests;
 
-pub use actions::{Action, Actions, Slot};
 pub use cmd::{Cmd, Effect, MaybeSend, Never, Standing, TaskKind, TaskSpec, TaskWork, ViewRequest};
 pub use encode::{DroppedRow, EncodeError, EncodedResults, encode_catalog, encode_results};
 pub use inline::{Inline, InlineParts, ScoredInline};
 pub use item::{Icon, ItemParts, QueryResponse, Scored};
 pub use prop::{Prop, Value};
 pub use sub::{Sub, SubEntry, Timer};
+pub use torchsnap_ui_kit::{Action, Actions, Slot};
 pub use view::{Event, OpenRequest, View, ViewInfo};
 
 /// Builders and helpers for the tree model. The tree itself arrives in a
@@ -95,8 +94,7 @@ pub mod ui {
     };
     pub use crate::text::{clean_block_text, clean_text, is_blank};
 
-    /// The identity of an item or an inline view within one result list.
-    pub type Key = String;
+    pub use torchsnap_ui_kit::Key;
 }
 
 /// The tree as the host and the SDK's test harness read it: the nodes and
@@ -105,7 +103,6 @@ pub mod ui {
 /// these names. A gadget builds with [`ui`] and never names these. Nothing
 /// here is promised to stay as it is.
 pub mod model {
-    pub use crate::actions::{Action, Actions, Slot};
     pub use crate::cmd::Never;
     pub use crate::collection::merge_sections;
     pub use crate::encode::{
@@ -122,4 +119,5 @@ pub mod model {
     pub use crate::panes::{Alt, ImageFit, ImageRef, Share};
     pub use crate::text::{clean_block_text, clean_line, clean_text, cut_graphemes, is_blank};
     pub use crate::wire::TreeJson;
+    pub use torchsnap_ui_kit::{Action, Actions, Slot};
 }

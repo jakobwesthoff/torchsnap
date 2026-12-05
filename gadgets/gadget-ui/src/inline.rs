@@ -112,7 +112,7 @@ impl<M> Inline<M> {
             key: self.key.clone(),
             title: self.title.clone(),
             content: self.content.clone(),
-            actions: self.actions.map_commands(convert)?,
+            actions: crate::encode::map_actions(&self.actions, convert)?,
         })
     }
 
