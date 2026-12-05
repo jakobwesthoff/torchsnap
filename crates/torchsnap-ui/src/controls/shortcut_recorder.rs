@@ -165,6 +165,12 @@ impl ShortcutRecorder {
             .valued(combo)
     }
 
+    /// The hint line as a status. Its text is a string child, which no
+    /// reader sees, so the label carries it.
+    fn hint_accessible(&self) -> Accessible {
+        Accessible::labelled(Role::Status, self.hint())
+    }
+
     /// The sentence announced after a recording committed, until the next
     /// one starts.
     fn announcement(&self) -> Option<&SharedString> {
@@ -351,7 +357,7 @@ impl Render for ShortcutRecorder {
             } else {
                 palette.text_tertiary
             };
-            Accessible::new(Role::Status).apply(
+            self.hint_accessible().apply(
                 div()
                     .id(element_id(&self.id, "hint"))
                     .max_w(px(256.))
@@ -537,6 +543,19 @@ mod tests {
             assert_eq!(
                 recorder.combo_accessible(),
                 Accessible::labelled(Role::Group, "Launcher").valued("Command Space")
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn the_hint_line_is_a_status_that_carries_its_text(cx: &mut TestAppContext) {
+        let (harness, cx) = harness(cx, "Control+Space");
+        start(cx, &harness);
+        cx.update(|_, cx| {
+            let recorder = harness.recorder.read(cx);
+            assert_eq!(
+                recorder.hint_accessible(),
+                Accessible::labelled(Role::Status, recorder.hint())
             );
         });
     }
