@@ -50,6 +50,18 @@ pub(super) const BUSY_AFTER: Duration = Duration::from_millis(150);
 /// row.
 pub(super) const SELECTION_REST: Duration = Duration::from_millis(50);
 
+/// How long a place the room shows may wait for its item before it draws a
+/// stand-in. A window that arrives within it draws its items with no
+/// stand-in drawn first.
+pub(super) const STAND_IN_AFTER: Duration = Duration::from_millis(120);
+
+/// What [`OpenedView::windowed_places`] finds, as places of the whole list.
+struct WindowedPlaces {
+    visible: std::ops::Range<u32>,
+    held: std::ops::Range<u32>,
+    total: u32,
+}
+
 // =========================================================
 // What the view still owes
 // =========================================================
@@ -169,6 +181,10 @@ pub(super) struct OpenedView {
     /// The window of the long list last asked for and not yet answered, so
     /// the same places are not asked for twice.
     asked_window: Option<(u32, u32)>,
+    /// Since when the room shows a place the tree does not hold.
+    missing_since: Option<Instant>,
+    /// Draws the stand-ins once a place has waited [`STAND_IN_AFTER`].
+    stand_in_timer: Option<Task<()>>,
     /// How far the view is scrolled, in points.
     pub(super) scroll: f32,
     /// The view's layout as the last frame laid it out.
@@ -332,31 +348,20 @@ impl OpenedView {
     /// the window asked for last still covers the visible places with half
     /// a page to spare.
     fn window_to_ask(&mut self, room: f32) -> Option<ViewWindow> {
-        if self.tree_query.as_deref() != Some(self.query.as_str()) {
-            return None;
-        }
-        let layout = self.layout()?;
-        let collection = self.shown_tree()?.collection()?;
-        if collection.is_whole() || matches!(layout.order, gadget_view::ListOrder::Filtered(_)) {
-            return None;
-        }
-        let list_scroll = (self.scroll - self.measure.list_top).max(0.0);
-        let visible = layout.geometry.items_in(list_scroll..list_scroll + room);
-        if visible.is_empty() {
-            return None;
-        }
+        let WindowedPlaces {
+            visible,
+            held,
+            total,
+        } = self.windowed_places(room)?;
         let page = u32::try_from(visible.len()).unwrap_or(u32::MAX).max(1);
-        let held_start = collection.offset();
-        let held_end = held_start + u32::try_from(collection.items().len()).unwrap_or(u32::MAX);
-        let near_start = held_start > 0 && visible.start < held_start + page / 2;
-        let near_end = held_end < collection.total() && visible.end + page / 2 > held_end;
+        let near_start = held.start > 0 && visible.start < held.start + page / 2;
+        let near_end = held.end < total && visible.end + page / 2 > held.end;
         if !near_start && !near_end {
             return None;
         }
         // Scrolling on while the host works on the last ask must not ask
         // again for every point the view moves.
-        let needed = visible.start.saturating_sub(page / 2)
-            ..(visible.end + page / 2).min(collection.total());
+        let needed = visible.start.saturating_sub(page / 2)..(visible.end + page / 2).min(total);
         if let Some((asked_start, asked_count)) = self.asked_window
             && asked_start <= needed.start
             && needed.end <= asked_start + asked_count
@@ -376,6 +381,48 @@ impl OpenedView {
             selected,
             visible,
         })
+    }
+
+    /// The places of a list the gadget sends in windows: those the room
+    /// shows and those the shown tree holds. `None` for a list held whole,
+    /// one the launcher filters, a tree that answers an older query, or a
+    /// room that shows no place of the list.
+    fn windowed_places(&mut self, room: f32) -> Option<WindowedPlaces> {
+        if self.tree_query.as_deref() != Some(self.query.as_str()) {
+            return None;
+        }
+        let layout = self.layout()?;
+        let collection = self.shown_tree()?.collection()?;
+        if collection.is_whole() || matches!(layout.order, gadget_view::ListOrder::Filtered(_)) {
+            return None;
+        }
+        let list_scroll = (self.scroll - self.measure.list_top).max(0.0);
+        let visible = layout.geometry.items_in(list_scroll..list_scroll + room);
+        if visible.is_empty() {
+            return None;
+        }
+        let held_start = collection.offset();
+        let held_end = held_start + u32::try_from(collection.items().len()).unwrap_or(u32::MAX);
+        Some(WindowedPlaces {
+            visible,
+            held: held_start..held_end,
+            total: collection.total(),
+        })
+    }
+
+    /// Whether the room shows a place the tree does not hold.
+    fn misses_shown_places(&mut self, room: f32) -> bool {
+        self.windowed_places(room).is_some_and(|places| {
+            places.visible.start < places.held.start || places.visible.end > places.held.end
+        })
+    }
+
+    /// Whether the places the room shows and the tree does not hold draw
+    /// their stand-ins at `now`.
+    pub(super) fn stand_ins_due(&mut self, now: Instant, room: f32) -> bool {
+        self.missing_since
+            .is_some_and(|since| now.saturating_duration_since(since) >= STAND_IN_AFTER)
+            && self.misses_shown_places(room)
     }
 
     /// Puts the selection where it belongs after the tree or the query
@@ -470,9 +517,13 @@ impl OpenedView {
                     .iter()
                     .filter_map(|slot| slot.item())
                     .find(|item| item.key() == key)?;
+                let title = match item.title() {
+                    "" => gadget_view::UNTITLED,
+                    title => title,
+                };
                 match item.subtitle() {
-                    Some(subtitle) => format!("{}, {subtitle}", item.title()),
-                    None => item.title().to_owned(),
+                    Some(subtitle) => format!("{title}, {subtitle}"),
+                    None => title.to_owned(),
                 }
             }
             StopKey::Inert(_) => "Item not shown".to_owned(),
@@ -761,6 +812,8 @@ impl Launcher {
             selected_position: 0,
             selected_index: None,
             asked_window: None,
+            missing_since: None,
+            stand_in_timer: None,
             scroll: 0.0,
             measure: SurfaceMeasure {
                 list_top: 0.0,
@@ -972,9 +1025,11 @@ impl Launcher {
     }
 
     /// Asks the host for the window of the view's long list that the shown
-    /// places need, if they need one.
+    /// places need, if they need one, and times the stand-ins of the shown
+    /// places the tree does not hold.
     pub(super) fn ask_view_window(&mut self, cx: &mut Context<Self>) {
         let room = self.view_room();
+        let now = cx.background_executor().now();
         let Some(open) = self.view.as_mut().filter(|open| !open.closed) else {
             return;
         };
@@ -982,6 +1037,16 @@ impl Launcher {
             session::session(cx)
                 .port
                 .collection_window(&open.session, window);
+        }
+        if !open.misses_shown_places(room) {
+            open.missing_since = None;
+            open.stand_in_timer = None;
+        } else if open.missing_since.is_none() {
+            open.missing_since = Some(now);
+            open.stand_in_timer = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(STAND_IN_AFTER).await;
+                torchsnap_ui::released::ignore_released(this.update(cx, |_, cx| cx.notify()));
+            }));
         }
     }
 
@@ -1022,6 +1087,7 @@ impl Launcher {
             open.rest = None;
             open.busy_timer = None;
             open.speech_timer = None;
+            open.stand_in_timer = None;
             session::session(cx).port.close(&open.session);
         }
     }

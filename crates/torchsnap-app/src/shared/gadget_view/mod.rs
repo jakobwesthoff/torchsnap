@@ -32,7 +32,7 @@ use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::controls::badge::Badge;
 use torchsnap_ui::controls::time_label::{self, TimeSource};
 use torchsnap_ui::layout::empty_state::EmptyState;
-use torchsnap_ui::list::placeholder::{PlaceholderLook, PlaceholderRow};
+use torchsnap_ui::list::placeholder::PlaceholderRow;
 use torchsnap_ui::list::{ListIcon, ListRow, RowHeight, SectionHeader};
 use torchsnap_ui::theme::Theme;
 use torchsnap_ui::traits::Selectable as _;
@@ -557,11 +557,12 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
             let place = (shown.index, collection.total() as usize);
             return self.inert(id, stop, place, selected, size, cx);
         };
-        let title = match item.title() {
-            "" => UNTITLED,
-            title => title,
+        let (title, untitled) = match item.title() {
+            "" => (UNTITLED, true),
+            title => (title, false),
         };
         let mut row = ListRow::new(id, title.to_owned())
+            .muted_title(untitled)
             .title_matches(positions(&shown.title_highlights))
             .icon(list_icon(item.icon().map(|icon| self.icons.get(icon))))
             .height(row_height(size))
@@ -669,10 +670,9 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
                 .h(px(size.points()))
                 .into_any_element();
         }
-        PlaceholderRow::new(
-            ElementId::from(id),
-            PlaceholderLook::Skeleton,
-            size.points(),
+        torchsnap_ui::layout::selectable(
+            format!("view-stand-in-{index}"),
+            PlaceholderRow::new(ElementId::from(id), size.points()),
         )
         .into_any_element()
     }

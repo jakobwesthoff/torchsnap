@@ -3533,3 +3533,115 @@ fn a_tree_of_an_older_query_asks_for_no_window(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(windows_asked(&port).is_empty());
 }
+
+// =========================================================
+// Stand-ins of the places not held (A4)
+// =========================================================
+
+/// Whether the place a selector `view-stand-in-<index>` names draws its
+/// stand-in.
+fn stand_in_drawn(selector: &'static str, cx: &mut VisualTestContext) -> bool {
+    cx.debug_bounds(selector).is_some()
+}
+
+/// A launcher on the letters, scrolled to place 5 000, which the tree does
+/// not hold.
+fn far_in_the_letters<'a>(
+    port: &Arc<ViewPort>,
+    cx: &'a mut TestAppContext,
+) -> (Entity<Launcher>, &'a mut VisualTestContext) {
+    let (launcher, cx) = on_letters(port, None, cx);
+    launcher.update(cx, |launcher, cx| {
+        launcher.scroll_view(5_000.0 * ROW_HEIGHT, cx)
+    });
+    cx.run_until_parked();
+    (launcher, cx)
+}
+
+#[gpui::test]
+fn a_place_not_held_draws_its_stand_in_after_120_ms_until_its_window_arrives(
+    cx: &mut TestAppContext,
+) {
+    let port = calc();
+    let (_launcher, cx) = far_in_the_letters(&port, cx);
+    assert!(
+        !stand_in_drawn("view-stand-in-5002", cx),
+        "nothing drawn at once"
+    );
+
+    cx.executor()
+        .advance_clock(STAND_IN_AFTER - Duration::from_millis(1));
+    cx.run_until_parked();
+    assert!(
+        !stand_in_drawn("view-stand-in-5002", cx),
+        "nothing drawn at 119 ms"
+    );
+
+    cx.executor().advance_clock(Duration::from_millis(1));
+    cx.run_until_parked();
+    assert!(
+        stand_in_drawn("view-stand-in-5002", cx),
+        "the stand-in at 120 ms"
+    );
+
+    port.deliver(1, tree_update(1, 2, letters_tree(4_990, 50, None, None), 0));
+    cx.run_until_parked();
+    assert!(
+        !stand_in_drawn("view-stand-in-5002", cx),
+        "the item in its place"
+    );
+}
+
+#[gpui::test]
+fn a_window_that_arrives_within_120_ms_draws_no_stand_in_first(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = far_in_the_letters(&port, cx);
+    cx.executor()
+        .advance_clock(STAND_IN_AFTER - Duration::from_millis(1));
+    cx.run_until_parked();
+    port.deliver(1, tree_update(1, 2, letters_tree(4_990, 50, None, None), 0));
+    cx.run_until_parked();
+
+    cx.executor().advance_clock(STAND_IN_AFTER);
+    cx.run_until_parked();
+    assert!(!stand_in_drawn("view-stand-in-5002", cx));
+
+    // Places further down wait their own 120 ms, not what is left of
+    // those before.
+    launcher.update(cx, |launcher, cx| {
+        launcher.scroll_view(100.0 * ROW_HEIGHT, cx)
+    });
+    cx.run_until_parked();
+    assert!(!stand_in_drawn("view-stand-in-5102", cx));
+    cx.executor().advance_clock(STAND_IN_AFTER);
+    cx.run_until_parked();
+    assert!(stand_in_drawn("view-stand-in-5102", cx));
+}
+
+#[gpui::test]
+fn an_item_without_a_title_is_spoken_untitled(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    let names: Vec<String> = vec!["blank".to_owned(), "banana".to_owned()];
+    let node: ui::Node<String> = ui::list("Fruit")
+        .items(
+            &names,
+            |name| name.as_str(),
+            |name| {
+                let title = if name == "blank" { "" } else { name.as_str() };
+                ui::item(name.as_str(), title).primary("Paste", format!("paste {name}"))
+            },
+        )
+        .into();
+    let tree = node
+        .validate_view_with(|message| Ok(message.clone()))
+        .expect("a valid view")
+        .value
+        .map_icons(&mut |_| None);
+    port.deliver(1, tree_update(1, 1, (Arc::new(tree), true), 0));
+    cx.run_until_parked();
+
+    assert_eq!(selected(&launcher, cx), Some(item_stop("blank")));
+    assert_eq!(active(&launcher, cx).as_deref(), Some("Untitled (1/2)"));
+}

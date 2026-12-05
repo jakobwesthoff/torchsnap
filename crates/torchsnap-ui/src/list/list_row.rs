@@ -58,6 +58,8 @@ type MouseMoveHandler = Box<dyn Fn(&MouseMoveEvent, &mut Window, &mut App)>;
 pub struct ListRow {
     id: ElementId,
     title: SharedString,
+    /// The title is a word in place of the item's own, drawn muted.
+    muted_title: bool,
     /// Char indices into `title` that the query matched.
     title_matches: Vec<usize>,
     subtitle: Option<SharedString>,
@@ -86,6 +88,7 @@ impl ListRow {
         Self {
             id: id.into(),
             title: title.into(),
+            muted_title: false,
             title_matches: Vec::new(),
             subtitle: None,
             subtitle_matches: Vec::new(),
@@ -102,6 +105,14 @@ impl ListRow {
     #[must_use]
     pub fn title_matches(mut self, char_positions: Vec<usize>) -> Self {
         self.title_matches = char_positions;
+        self
+    }
+
+    /// Draws the title in the muted colour, for a word that stands in for
+    /// a title the item does not have. A reader says it as any title.
+    #[must_use]
+    pub fn muted_title(mut self, muted: bool) -> Self {
+        self.muted_title = muted;
         self
     }
 
@@ -260,7 +271,11 @@ impl RenderOnce for ListRow {
                         div()
                             .text_size(px(14.))
                             .line_height(px(20.))
-                            .text_color(palette.text_primary)
+                            .text_color(if self.muted_title {
+                                palette.text_muted
+                            } else {
+                                palette.text_primary
+                            })
                             .truncate()
                             .child(title),
                     )
@@ -305,6 +320,17 @@ mod tests {
         assert_eq!(
             plain.accessible(),
             Accessible::labelled(Role::ListBoxOption, "Safari").selected(false)
+        );
+    }
+
+    #[test]
+    fn a_muted_title_is_said_like_any_title() {
+        let row = ListRow::new("row", "Untitled")
+            .muted_title(true)
+            .subtitle("Added today");
+        assert_eq!(
+            row.accessible(),
+            Accessible::labelled(Role::ListBoxOption, "Untitled, Added today").selected(false)
         );
     }
 

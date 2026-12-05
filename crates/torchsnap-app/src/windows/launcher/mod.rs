@@ -1661,6 +1661,11 @@ impl Launcher {
         self.paint_view(cx);
         let room = self.view_room();
         let filtered = self.view.as_mut().and_then(view::OpenedView::filtered);
+        let now = cx.background_executor().now();
+        let stand_ins = self
+            .view
+            .as_mut()
+            .is_some_and(|open| open.stand_ins_due(now, room));
         let open = self
             .view
             .as_ref()
@@ -1681,6 +1686,7 @@ impl Launcher {
                 .selected(open.surface_selection())
                 .scroll(open.scroll)
                 .list_top(open.measure.list_top)
+                .stand_ins(stand_ins)
                 .on_measure(move |measure, _, cx| {
                     torchsnap_ui::released::ignore_released(
                         launcher.update(cx, |this, cx| this.view_measured(measure, cx)),

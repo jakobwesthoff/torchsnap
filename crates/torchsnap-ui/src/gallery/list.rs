@@ -12,8 +12,8 @@ use crate::controls::ShortcutKeys;
 use crate::keys::{Combo, Modifiers};
 use crate::layout::{HintBar, HintItem, SearchRow};
 use crate::list::{
-    GridCaption, GridCell, GridRow, ItemGrid, ListIcon, ListRow, PlaceholderCell, PlaceholderLook,
-    PlaceholderRow, RowHeight, SectionHeader,
+    GridCaption, GridCell, GridRow, ItemGrid, ListIcon, ListRow, PlaceholderCell, PlaceholderRow,
+    RowHeight, SectionHeader,
 };
 use crate::prelude::*;
 
@@ -22,6 +22,7 @@ pub const STORIES: &[Story] = &[
     Story::new("List row", "subtitle and matches", row_matches).sized(420.0, 80.0),
     Story::new("List row", "selected", row_selected).sized(420.0, 80.0),
     Story::new("List row", "double height", row_double).sized(420.0, 100.0),
+    Story::new("List row", "muted title", row_muted_title).sized(420.0, 80.0),
     Story::new("List icon", "kinds", icon_kinds).sized(320.0, 80.0),
     Story::new("Search row", "with a trailing hint", search_row).sized(480.0, 80.0),
     Story::new("Hint bar", "one line", hint_bar_short).sized(480.0, 100.0),
@@ -29,12 +30,8 @@ pub const STORIES: &[Story] = &[
     Story::new("Hint bar", "error", hint_bar_error).sized(480.0, 100.0),
     Story::new("Hint bar", "warning", hint_bar_warning).sized(480.0, 100.0),
     Story::new("Item grid", "emoji with caption", item_grid).sized(680.0, 220.0),
-    Story::new("Placeholder", "rows skeleton", placeholder_rows_skeleton).sized(420.0, 200.0),
-    Story::new("Placeholder", "rows ellipsis", placeholder_rows_ellipsis).sized(420.0, 200.0),
-    Story::new("Placeholder", "rows tint", placeholder_rows_tint).sized(420.0, 200.0),
-    Story::new("Placeholder", "cells skeleton", placeholder_cells_skeleton).sized(420.0, 120.0),
-    Story::new("Placeholder", "cells ellipsis", placeholder_cells_ellipsis).sized(420.0, 120.0),
-    Story::new("Placeholder", "cells tint", placeholder_cells_tint).sized(420.0, 120.0),
+    Story::new("Placeholder", "rows", placeholder_rows).sized(420.0, 200.0),
+    Story::new("Placeholder", "cells", placeholder_cells).sized(420.0, 120.0),
 ];
 
 fn row_title(_: &mut Window, _: &mut App) -> AnyElement {
@@ -65,6 +62,16 @@ fn row_double(_: &mut Window, _: &mut App) -> AnyElement {
         .subtitle("Agenda for Thursday: the launcher views, the grid of emoji and what the detail pane shows")
         .height(RowHeight::Double)
         .icon(ListIcon::emoji("📝"))
+        .into_any_element()
+}
+
+/// A row whose item has no title of its own, under a word that stands in
+/// for it.
+fn row_muted_title(_: &mut Window, _: &mut App) -> AnyElement {
+    ListRow::new("story-row-muted-title", "Untitled")
+        .muted_title(true)
+        .subtitle("Added today")
+        .icon(ListIcon::fallback())
         .into_any_element()
 }
 
@@ -160,32 +167,20 @@ fn item_grid(_: &mut Window, _: &mut App) -> AnyElement {
         .into_any_element()
 }
 
-/// Three stand-in rows, single, double and triple height, between real
-/// rows, as a list shows them while a fast scroll waits for its items.
-fn placeholder_rows(look: PlaceholderLook) -> AnyElement {
+/// A real row above stand-ins of single and double height, as a list shows
+/// them while a fast scroll waits for its items.
+fn placeholder_rows(_: &mut Window, _: &mut App) -> AnyElement {
     div()
         .flex()
         .flex_col()
         .child(ListRow::new("story-placeholder-real", "Calendar").icon(ListIcon::emoji("📅")))
-        .child(PlaceholderRow::new("story-placeholder-single", look, 56.0))
-        .child(PlaceholderRow::new("story-placeholder-double", look, 76.0))
+        .child(PlaceholderRow::new("story-placeholder-single", 56.0))
+        .child(PlaceholderRow::new("story-placeholder-double", 76.0))
         .into_any_element()
 }
 
-fn placeholder_rows_skeleton(_: &mut Window, _: &mut App) -> AnyElement {
-    placeholder_rows(PlaceholderLook::Skeleton)
-}
-
-fn placeholder_rows_ellipsis(_: &mut Window, _: &mut App) -> AnyElement {
-    placeholder_rows(PlaceholderLook::Ellipsis)
-}
-
-fn placeholder_rows_tint(_: &mut Window, _: &mut App) -> AnyElement {
-    placeholder_rows(PlaceholderLook::Tint)
-}
-
 /// Stand-in cells of a small square grid beside two real ones.
-fn placeholder_cells(look: PlaceholderLook) -> AnyElement {
+fn placeholder_cells(_: &mut Window, _: &mut App) -> AnyElement {
     let side = 65.6;
     div()
         .flex()
@@ -212,21 +207,8 @@ fn placeholder_cells(look: PlaceholderLook) -> AnyElement {
         .children((0..4).map(|index| {
             PlaceholderCell::new(
                 gpui::ElementId::named_usize("story-placeholder-cell", index),
-                look,
                 (side, side),
             )
         }))
         .into_any_element()
-}
-
-fn placeholder_cells_skeleton(_: &mut Window, _: &mut App) -> AnyElement {
-    placeholder_cells(PlaceholderLook::Skeleton)
-}
-
-fn placeholder_cells_ellipsis(_: &mut Window, _: &mut App) -> AnyElement {
-    placeholder_cells(PlaceholderLook::Ellipsis)
-}
-
-fn placeholder_cells_tint(_: &mut Window, _: &mut App) -> AnyElement {
-    placeholder_cells(PlaceholderLook::Tint)
 }
