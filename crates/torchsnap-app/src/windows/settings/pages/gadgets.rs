@@ -648,7 +648,9 @@ fn permission_line(row: &GadgetRow, open: bool) -> AnyElement {
             .into_any_element()
     };
     match permission_summary(row.source, &groups) {
-        PermissionSummary::NotListed => quiet("Permissions aren't listed for built-in gadgets"),
+        PermissionSummary::NotListed => {
+            quiet("Permissions aren't listed for gadgets built into Torchsnap")
+        }
         PermissionSummary::None => quiet("No permissions"),
         PermissionSummary::Groups { titles, broad } => {
             let mut label = titles.join(" · ");
