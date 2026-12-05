@@ -2,7 +2,7 @@
 title: "Let a gadget settings page show views of primitives"
 kind: feature
 component: gadget-host
-horizon: someday
+status: needs-discussion
 origin: discussion
 tags: [gpui-rewrite, api-design]
 ---
@@ -11,8 +11,8 @@ tags: [gpui-rewrite, api-design]
 A gadget's settings page is data (ADR 77): sections of items of nine
 types, drawn by the host. Decided with Jakob on 2026-11-27: the page stays
 data and gets an item type `view` that shows a tree of primitives at any
-place on it, with actionables for buttons. Not part of the first pass of
-the gadget UI conversion; it comes after it.
+place on it, with actionables for buttons. It was not part of the first pass of
+the gadget UI conversion, which is done now.
 
 ## Goal
 
@@ -29,12 +29,3 @@ for display (ADR 78).
   conversion, are needed inside such items, or only actionables.
 - How the actions of a `view` item reach the gadget: settings actions as
   today, or the commands of a view.
-
-## Revisit when
-
-The gadget UI conversion (`docs/spec/gadget-ui-plan.md`, phases 1 to 4)
-is done.
-
-## Relations
-
-- Relates to: [Build the gadget UI from layout primitives shared by host and SDK](01M8DAX86ZNK4KTT792XYBC2R7-build-the-gadget-ui-from-layout-primitives-shared-by-host-and-sdk.md), the conversion it follows

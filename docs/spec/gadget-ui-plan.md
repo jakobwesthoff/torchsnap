@@ -186,15 +186,26 @@ Done in `8640c595`.
 4. Count the code again with the script of step 1.1 and report the
    difference per place. Done on 2026-11-29 at `9aa61435`: 18 193 lines
    (14 215 without comments) against 19 417 (15 977); the table per place
-   is in the plan todo.
+   follows.
+
+| Place | Lines | Without comments | Before |
+|---|---|---|---|
+| `gadgets/gadget-ui/src` | 2 412 | 1 812 | 5 668 / 4 504 |
+| `gadgets/gadget-ui-host/src` | 2 034 | 1 668 | 4 791 / 4 029 |
+| `gadgets/ui-kit/src` (new) | 5 083 | 3 971 | none |
+| launcher: `view.rs`, `view_owner.rs`, `view_keyboard.rs`, `view_excerpts.rs`, `view_panel.rs`, `view_stack.rs`, `inline_view.rs`, `confirm.rs` | 3 628 | 2 940 | 7 593 / 6 358 (with `gadget_view/`, `view_stops.rs`) |
+| `torchsnap-ui/src/primitive` (new renderer) | 4 129 | 3 130 | none |
+| `torchsnap-ui` parts (badge, modal, loading, scroll view, code view) | 907 | 694 | 1 365 / 1 086 |
+| total | 18 193 | 14 215 | 19 417 / 15 977 |
+
+The gadget UI code is 6 % smaller (11 % without comments), with the
+renderer, the kit and the shared stop walk now one implementation for host
+and SDK instead of two. The baseline of 2026-11-26 was 5 741 lines in
+`gadgets/gadget-ui/src`, 4 793 in `gadgets/gadget-ui-host/src` and 4 138 in
+`launcher/gadget_view/`.
 
 ## After the conversion
 
 - A settings page item of the type `view` that shows a tree of
   primitives with actionables (specification, "Planned after the
   conversion"), with `input` and `slider` and the select component.
-
-## Todos
-
-Each step is a todo with a *Part of* line to the plan todo
-`01M8DAX86ZNK4KTT792XYBC2R7-build-the-gadget-ui-from-layout-primitives-shared-by-host-and-sdk.md`.

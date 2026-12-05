@@ -20,7 +20,3 @@ A keyboard user leaves a modal dialog by Tab, and Return then acts on whatever g
 ## Suggested fix
 
 While a view's tree shows an overlay, the launcher handles `FocusNext`/`FocusPrev` itself and moves only among the overlay's stops (the keyboard's `tab_stops`), as the host confirmation does, or the overlay element traps focus within its own frame. One rule for the host confirmation and a gadget's overlay. Test: a view with a kit dialog over a list; Tab from the dialog's buttons stays on them.
-
-## Relations
-
-- Part of: [Build the gadget UI from layout primitives shared by host and SDK](01M8DAX86ZNK4KTT792XYBC2R7-build-the-gadget-ui-from-layout-primitives-shared-by-host-and-sdk.md)
