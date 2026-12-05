@@ -1914,7 +1914,11 @@ A request never reaches a private address (loopback, `10.0.0.0/8`,
 `172.16.0.0/12`, `192.168.0.0/16`, link-local with `169.254.169.254`,
 the shared range `100.64.0.0/10`, their IPv6 counterparts), also under
 `"*"` and also when a listed name resolves to one. The check holds for
-the address Torchsnap connects to. Two ways open a private address:
+the address Torchsnap connects to. NAT64 addresses count by the IPv4
+address in them under the well-known prefix `64:ff9b::/96` and are
+refused under the local-use prefix `64:ff9b:1::/48`; under a prefix a
+network picks for itself, they count as public. Two ways open a private
+address:
 
 - An origin that names `localhost` or the IP literal, such as
   `http://localhost:9993`, reaches exactly that address and port.

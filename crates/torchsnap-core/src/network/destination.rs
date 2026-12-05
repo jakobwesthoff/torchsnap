@@ -68,6 +68,12 @@ fn is_private_v6(ip: Ipv6Addr) -> bool {
         let embedded = (u32::from(segments[6]) << 16) | u32::from(segments[7]);
         return is_private_v4(Ipv4Addr::from(embedded));
     }
+    // 64:ff9b:1::/48, NAT64 prefixes for local use (RFC 8215): the
+    // embedding depends on the network's prefix length, so the whole
+    // range is refused.
+    if segments[..3] == [0x64, 0xff9b, 1] {
+        return true;
+    }
     // ::/96: the unspecified address, loopback and the deprecated
     // IPv4-compatible addresses (RFC 4291 2.5.2, 2.5.3, 2.5.5.1).
     segments[..6] == [0; 6]
@@ -255,6 +261,9 @@ mod tests {
             // 64:ff9b::/96, NAT64 (RFC 6052): the IPv4 address decides
             ("64:ff9b::7f00:1", true),
             ("64:ff9b::808:808", false),
+            // 64:ff9b:1::/48, NAT64 for local use (RFC 8215): refused outright
+            ("64:ff9b:1::a00:1", true),
+            ("64:ff9b:1::808:808", true),
             // fc00::/7, unique local (RFC 4193)
             ("fbff::1", false),
             ("fc00::", true),
