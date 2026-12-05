@@ -1830,3 +1830,127 @@ fn the_footer_draws_one_hairline_above_the_facts_with_a_divider_or_without(
         );
     }
 }
+
+// ----- a picture whole in its box -------------------------------------------------
+
+/// A PNG of `width` by `height` pixels.
+fn png_of(width: u32, height: u32) -> Vec<u8> {
+    let picture = image::RgbaImage::from_fn(width, height, |x, y| {
+        image::Rgba([(x * 255 / width) as u8, (y * 255 / height) as u8, 90, 255])
+    });
+    let mut bytes = Vec::new();
+    image::DynamicImage::ImageRgba8(picture)
+        .write_to(
+            &mut std::io::Cursor::new(&mut bytes),
+            image::ImageFormat::Png,
+        )
+        .expect("encoding to memory cannot fail");
+    bytes
+}
+
+/// A one-image view drawn at the probe's width (the box is 648 points wide)
+/// with the picture the host's decode makes of a `width` by `height` source
+/// for the box the frame asked for. Returns the bounds of the image's box
+/// and of the picture element.
+fn picture_in_box(
+    cx: &mut TestAppContext,
+    (width, height): (u32, u32),
+    fit: ui::ImageFit,
+) -> (gpui::Bounds<gpui::Pixels>, gpui::Bounds<gpui::Pixels>) {
+    cx.update(torchsnap_ui::theme::init);
+    let node: ui::Node<String> = ui::vstack()
+        .child(
+            ui::image(
+                ui::ImageRef::bytes("photo", vec![1u8, 2, 3]),
+                ui::Alt::text("A photo"),
+            )
+            .fit(fit)
+            .key("photo"),
+        )
+        .into();
+    let view = Arc::new(view_of(node, 50));
+    let shown: std::rc::Rc<std::cell::RefCell<HashMap<ImageRequest, ShownImage>>> =
+        std::rc::Rc::default();
+    let asked: std::rc::Rc<std::cell::RefCell<Vec<Vec<ImageRequest>>>> = std::rc::Rc::default();
+    let (draw_shown, draw_asked) = (std::rc::Rc::clone(&shown), std::rc::Rc::clone(&asked));
+    let (_, cx) = torchsnap_ui::test_support::probe(cx, move || {
+        let asked = std::rc::Rc::clone(&draw_asked);
+        ViewSurface::new(
+            Arc::clone(&view),
+            HashMap::new(),
+            Arc::new(SystemClock),
+            600.0,
+        )
+        .session(1)
+        .images(Arc::new(draw_shown.borrow().clone()))
+        .on_images(move |requests, _, _| asked.borrow_mut().push(requests))
+        .into_any_element()
+    });
+    next_frame(cx);
+    let wanted = asked
+        .borrow()
+        .last()
+        .and_then(|requests| requests.first().cloned())
+        .expect("the frame asks for its picture");
+    let picture = torchsnap_ui::image::decode_box(
+        gpui::ImageFormat::Png,
+        &png_of(width, height),
+        wanted.box_px,
+        wanted.fit,
+    )
+    .expect("the picture decodes");
+    shown
+        .borrow_mut()
+        .insert(wanted, ShownImage::Ready(Arc::new(picture)));
+    cx.update(|window, _| window.refresh());
+    next_frame(cx);
+    (
+        cx.debug_bounds("view-image:/photo").expect("the box"),
+        cx.debug_bounds("view-image-picture:/photo")
+            .expect("the picture"),
+    )
+}
+
+/// The element of a picture is the image's box, whatever the picture's shape.
+/// The box is where `object_fit` finds the room to put the whole picture in
+/// the middle; that the picture is then whole and centred is the pixel test
+/// of the visual module.
+#[gpui::test]
+fn the_picture_element_is_the_image_box_for_every_shape_of_picture(cx: &mut TestAppContext) {
+    // (what, source size, fit, red today)
+    let cases = [
+        ("portrait 3:4", (300, 400), ui::ImageFit::Contain),
+        ("landscape 16:9", (1600, 900), ui::ImageFit::Contain),
+        ("landscape 2:1", (800, 400), ui::ImageFit::Contain),
+        ("square", (400, 400), ui::ImageFit::Contain),
+        (
+            "4:3 (a guard, fits already)",
+            (400, 300),
+            ui::ImageFit::Contain,
+        ),
+        (
+            "cover, a small portrait the decode does not crop",
+            (60, 90),
+            ui::ImageFit::Cover,
+        ),
+        (
+            "cover, a large portrait (a guard, the decode crops to the box)",
+            (600, 900),
+            ui::ImageFit::Cover,
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (what, size, fit) in cases {
+        let (frame, picture) = picture_in_box(cx, size, fit);
+        if frame != picture {
+            wrong.push(format!(
+                "{what}: the box is {} x {} and the picture element {} x {}",
+                f32::from(frame.size.width),
+                f32::from(frame.size.height),
+                f32::from(picture.size.width),
+                f32::from(picture.size.height),
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}

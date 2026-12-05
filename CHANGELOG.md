@@ -983,6 +983,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   console says why. A statement that makes a table such an internal table,
   as a rename of a full-text table can, fails the same way and ends the
   database's use until the gadget starts again.
+- A picture in a view that is not 4:3, such as a portrait photo, was cut
+  off at the bottom of its box and stood off centre. It now stands whole
+  and centred in its box, with the box's tint in the margins.
+
 - For gadget authors: an image a view shows that does not fit the 32 MiB
   of image bytes the host holds for a view writes a warning in the
   gadget's console when it starts to wait, instead of showing its

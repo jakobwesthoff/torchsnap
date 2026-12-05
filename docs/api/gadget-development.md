@@ -1218,8 +1218,10 @@ picture that adds nothing the text around it does not say. A tree with an
 image that has neither is refused. `.fit(ImageFit::Contain)` shows the
 whole picture inside the box (the default), `ImageFit::Cover` fills the
 box and crops around the middle. The box spans the view's width at
-4:3 and is at most as tall as the launcher's room. A tinted
-box stands in while the picture decodes and for one that does not decode.
+4:3 and is at most as tall as the launcher's room. A picture that is not
+4:3 stands whole and centred in the box, with the box's tint in the
+margins. A tinted box stands in while the picture decodes and for one
+that does not decode.
 
 | Limit | Value |
 |---|---|

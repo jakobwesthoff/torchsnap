@@ -36,6 +36,13 @@ Facts at the bottom:
   that is taller scrolls inside itself. Ctrl+D and Ctrl+U scroll the pane
   when it overflows, else the code in it.
 
+Image box:
+
+- A picture of a view stands whole and centred in its box, which is as wide
+  as its column at 4:3 and at most as tall as the room. The box's tint
+  shows in the margins of a picture that is not 4:3. A picture with the
+  fit `Cover` fills the box and crops around its middle.
+
 Loading state:
 
 - One component in `torchsnap-ui` draws every loading state of a view.

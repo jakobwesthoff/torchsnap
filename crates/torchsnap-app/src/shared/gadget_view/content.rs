@@ -832,10 +832,19 @@ impl<I: Eq + Hash> Drawer<'_, I> {
             self.requests.borrow_mut().push(request);
         }
         let path = node.path().to_owned();
+        let ready = matches!(shown, Some(ShownImage::Ready(_)));
         let picture = match shown {
             Some(ShownImage::Ready(picture)) => {
                 let path = path.clone();
+                // The picture's element is the box itself. Under the box's
+                // aspect-ratio height a percentage size is indefinite, and
+                // `img` then takes the shape of the picture, which for a
+                // picture that is not 4:3 is not the box; an absolute child
+                // has the box's definite size.
                 img(ImageSource::Render(Arc::clone(picture)))
+                    .absolute()
+                    .top(px(0.))
+                    .left(px(0.))
                     .size_full()
                     .object_fit(match fit {
                         Fit::Cover => ObjectFit::Cover,
@@ -895,6 +904,8 @@ impl<I: Eq + Hash> Drawer<'_, I> {
             .aspect_ratio(4.0 / 3.0)
             .max_h(px(self.room))
             .overflow_hidden()
+            // The margins of a picture that does not fill its box.
+            .when(ready, |image_box| image_box.bg(self.palette.surface_inset))
             .child(picture)
             .child(tracker)
             .into_any_element()

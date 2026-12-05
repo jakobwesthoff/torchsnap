@@ -1356,6 +1356,9 @@ fn positions(highlights: &[u32]) -> Vec<usize> {
     highlights.iter().map(|index| *index as usize).collect()
 }
 
+#[cfg(all(test, feature = "visual-tests"))]
+mod screenshots;
+
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
