@@ -80,12 +80,45 @@ fn suffixed(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
-/// A rename that does not mind the source being gone: the generations
-/// beyond the ones that exist so far are missing by design.
-fn rename_if_present(from: &Path, to: &Path) -> io::Result<()> {
-    match fs::rename(from, to) {
+/// What a failure of the file is about. Each kind is told once until it
+/// clears, so a lasting failure of one kind does not hide another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Failure {
+    Write,
+    Rotate,
+    Compress,
+}
+
+/// A compression that has started: the file it reads and the archive it
+/// writes.
+struct Running {
+    source: File,
+    encoder: GzEncoder<File>,
+}
+
+/// How much of the staging file one compression step takes. The writer
+/// looks at its queue between two steps, so a line that arrives waits for
+/// one chunk and not for the whole file.
+const CHUNK_BYTES: usize = 64 * 1024;
+
+/// Opens a file without following a symbolic link at its last component, so
+/// a link planted where the log files go cannot send a write elsewhere.
+fn without_links(options: &mut OpenOptions) -> &mut OpenOptions {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    options
+}
+
+/// Removes what is at `path`, a file, a link or a folder, if anything is.
+fn clear_path(path: &Path) -> io::Result<()> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() => fs::remove_dir_all(path),
+        Ok(_) => fs::remove_file(path),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        other => other,
+        Err(error) => Err(error),
     }
 }
 
@@ -95,13 +128,29 @@ pub struct LogFile {
     /// `None` until the first line, and again after a rotation or an error.
     open: Option<(File, u64)>,
     report: ErrorReport,
-    reported: bool,
-    /// A staging file waits for [`compress_pending`](Self::compress_pending).
+    reported: [bool; 3],
+    /// A staging file waits for its compression.
     pending: bool,
+    /// The compression of the staging file, once it has started.
+    running: Option<Running>,
+    /// The steps of a rotation that is under way. A step that failed leaves
+    /// the rest of them for the next attempt, and the steps that are done
+    /// are not done again: shifting the archives once per line would push
+    /// them all out within a few lines.
+    shifted: bool,
+    staged: bool,
     /// Told after each successful compression, so a test waits for the
     /// writer's idle turn instead of sleeping.
     #[cfg(test)]
     compressed: Option<mpsc::Sender<()>>,
+    /// Runs at the start of each compression step, so a test can hold the
+    /// writer inside a compression.
+    #[cfg(test)]
+    step_hook: Option<Box<dyn FnMut() + Send>>,
+    /// A rename to this path fails, so a test can break one step of a
+    /// rotation.
+    #[cfg(test)]
+    fail_rename_to: Option<PathBuf>,
 }
 
 impl LogFile {
@@ -111,45 +160,75 @@ impl LogFile {
             cap,
             open: None,
             report,
-            reported: false,
+            reported: [false; 3],
             pending: false,
+            running: None,
+            shifted: false,
+            staged: false,
             #[cfg(test)]
             compressed: None,
+            #[cfg(test)]
+            step_hook: None,
+            #[cfg(test)]
+            fail_rename_to: None,
         }
     }
 
-    /// Appends `line` and a newline. Never fails: the first error goes to
-    /// the report, later ones are dropped silently, and the next line
-    /// tries again, so a log directory that appears later still works.
+    /// A rename that does not mind the source being gone: the generations
+    /// beyond the ones that exist so far are missing by design.
+    fn rename_if_present(&self, from: &Path, to: &Path) -> io::Result<()> {
+        match self.rename(from, to) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            other => other,
+        }
+    }
+
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        #[cfg(test)]
+        if self.fail_rename_to.as_deref() == Some(to) {
+            return Err(io::Error::other("a rename that a test broke"));
+        }
+        fs::rename(from, to)
+    }
+
+    /// Appends `line` and a newline. Never fails: the first error of a kind
+    /// goes to the report, later ones are dropped silently until the kind
+    /// works again, and the next line tries again, so a log directory that
+    /// appears later still works.
     pub fn append(&mut self, line: &str) {
-        if let Err(error) = self.try_append(line) {
-            self.open = None;
-            self.report_once(&error);
+        match self.try_append(line) {
+            Ok(()) => self.reported[Failure::Write as usize] = false,
+            Err((kind, error)) => {
+                self.open = None;
+                self.report_once(kind, &error);
+            }
         }
     }
 
-    fn report_once(&mut self, error: &io::Error) {
-        if !self.reported {
-            self.reported = true;
+    fn report_once(&mut self, kind: Failure, error: &io::Error) {
+        if !self.reported[kind as usize] {
+            self.reported[kind as usize] = true;
             (self.report)(error);
         }
     }
 
-    fn try_append(&mut self, line: &str) -> io::Result<()> {
+    fn try_append(&mut self, line: &str) -> Result<(), (Failure, io::Error)> {
         let needed = line.len() as u64 + 1;
         if self.open.is_none() {
-            self.open = Some(self.open_file()?);
+            self.open = Some(self.open_file().map_err(|error| (Failure::Write, error))?);
         }
         let current = self.open.as_ref().map_or(0, |(_, size)| *size);
         // An empty file takes a line of any length: rotating it would
         // only move the same oversized line to the older generation.
         if current > 0 && current + needed > self.cap {
             self.open = None;
-            self.rotate()?;
-            self.open = Some(self.open_file()?);
+            self.rotate().map_err(|error| (Failure::Rotate, error))?;
+            self.reported[Failure::Rotate as usize] = false;
+            self.open = Some(self.open_file().map_err(|error| (Failure::Write, error))?);
         }
         if let Some((file, size)) = self.open.as_mut() {
-            file.write_all(format!("{line}\n").as_bytes())?;
+            file.write_all(format!("{line}\n").as_bytes())
+                .map_err(|error| (Failure::Write, error))?;
             *size += needed;
         }
         Ok(())
@@ -164,74 +243,127 @@ impl LogFile {
         // A staging file the writer never got to must be compressed before
         // it can be replaced.
         self.compress_pending();
-        // The renames overwrite: what moves into `.{KEPT_FILES - 1}.gz`
-        // replaces the oldest generation, which is how a tenth file goes.
-        for generation in (2..KEPT_FILES - 1).rev() {
-            rename_if_present(
-                &compressed_path(&self.path, generation),
-                &compressed_path(&self.path, generation + 1),
-            )?;
+        if !self.shifted {
+            // The renames overwrite: what moves into `.{KEPT_FILES - 1}.gz`
+            // replaces the oldest generation, which is how a tenth file goes.
+            for generation in (2..KEPT_FILES - 1).rev() {
+                self.rename_if_present(
+                    &compressed_path(&self.path, generation),
+                    &compressed_path(&self.path, generation + 1),
+                )?;
+            }
+            self.shifted = true;
         }
-        let staging = staging_path(&self.path);
-        match fs::rename(rotated_path(&self.path), &staging) {
-            Ok(()) => self.pending = true,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error),
+        if !self.staged {
+            match self.rename(&rotated_path(&self.path), &staging_path(&self.path)) {
+                Ok(()) => self.pending = true,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
+            }
+            self.staged = true;
         }
-        fs::rename(&self.path, rotated_path(&self.path))
+        self.rename(&self.path, &rotated_path(&self.path))?;
+        self.shifted = false;
+        self.staged = false;
+        Ok(())
     }
 
-    /// Whether [`compress_pending`](Self::compress_pending) has work.
-    pub fn has_pending(&self) -> bool {
-        self.pending
-    }
-
-    /// Compresses the staging file into `.2.gz` and removes it. A failure
-    /// is reported once and costs only that file: it is removed so the
-    /// next rotation finds the staging name free.
+    /// Compresses what is left of the staging file, all of it.
     pub fn compress_pending(&mut self) {
+        while self.pending {
+            self.compress_step();
+        }
+    }
+
+    /// Compresses one chunk of the staging file, and finishes the archive
+    /// with the last one. A failure is reported once and costs only that
+    /// file: it and the half-written archive are removed, so the next
+    /// rotation finds the names free.
+    pub fn compress_step(&mut self) {
+        #[cfg(test)]
+        if let Some(hook) = self.step_hook.as_mut() {
+            hook();
+        }
         if !self.pending {
             return;
         }
-        self.pending = false;
-        let compressed = self.compress_staging();
-        #[cfg(test)]
-        if compressed.is_ok()
-            && let Some(told) = &self.compressed
-        {
-            torchsnap_core::best_effort::discard(
-                told.send(()),
-                "the test may have stopped waiting",
-            );
-        }
-        if let Err(error) = compressed {
-            self.report_once(&error);
-            let cleanup = [temp_path(&self.path), staging_path(&self.path)];
-            for leftover in cleanup {
-                // The file may be gone already, and a failure to remove
-                // leaves nothing the next rotation cannot overwrite.
-                torchsnap_core::best_effort::discard(
-                    fs::remove_file(leftover),
-                    "a leftover that cannot be removed is overwritten by the next rotation",
-                );
+        match self.step() {
+            Ok(true) => {}
+            Ok(false) => {
+                self.pending = false;
+                self.reported[Failure::Compress as usize] = false;
+                #[cfg(test)]
+                if let Some(told) = &self.compressed {
+                    torchsnap_core::best_effort::discard(
+                        told.send(()),
+                        "the test may have stopped waiting",
+                    );
+                }
+            }
+            Err(error) => {
+                self.pending = false;
+                self.running = None;
+                self.report_once(Failure::Compress, &error);
+                for leftover in [temp_path(&self.path), staging_path(&self.path)] {
+                    // A leftover that cannot be removed is cleared by the
+                    // next compression, which starts by removing it.
+                    torchsnap_core::best_effort::discard(
+                        clear_path(&leftover),
+                        "the next compression clears a leftover again",
+                    );
+                }
             }
         }
     }
 
-    fn compress_staging(&self) -> io::Result<()> {
-        let staging = staging_path(&self.path);
-        let temp = temp_path(&self.path);
-        let mut source = File::open(&staging)?;
-        let mut encoder = GzEncoder::new(File::create(&temp)?, Compression::default());
-        io::copy(&mut source, &mut encoder)?;
-        encoder.finish()?;
-        fs::rename(&temp, compressed_path(&self.path, 2))?;
-        fs::remove_file(&staging)
+    /// One step of the compression. `true` says there is more to do.
+    fn step(&mut self) -> io::Result<bool> {
+        if self.running.is_none() {
+            let staging = staging_path(&self.path);
+            // Only a regular file is compressed: a link planted at the
+            // staging name would send the archive somewhere it should not.
+            if !fs::symlink_metadata(&staging)?.file_type().is_file() {
+                clear_path(&staging)?;
+                return Ok(false);
+            }
+            let source = without_links(OpenOptions::new().read(true)).open(&staging)?;
+            // The temp name is cleared first and then created new, which
+            // refuses to follow a link or reuse a file that is in the way.
+            let temp = temp_path(&self.path);
+            clear_path(&temp)?;
+            let archive =
+                without_links(OpenOptions::new().write(true).create_new(true)).open(&temp)?;
+            self.running = Some(Running {
+                source,
+                encoder: GzEncoder::new(archive, Compression::default()),
+            });
+        }
+        let Some(running) = self.running.as_mut() else {
+            return Ok(false);
+        };
+        let mut chunk = vec![0_u8; CHUNK_BYTES];
+        let read = io::Read::read(&mut running.source, &mut chunk)?;
+        if read > 0 {
+            running.encoder.write_all(&chunk[..read])?;
+            return Ok(true);
+        }
+        if let Some(done) = self.running.take() {
+            done.encoder.finish()?;
+        }
+        self.rename(&temp_path(&self.path), &compressed_path(&self.path, 2))?;
+        fs::remove_file(staging_path(&self.path))?;
+        Ok(false)
+    }
+
+    /// Whether the staging file waits for its compression.
+    pub fn has_pending(&self) -> bool {
+        self.pending
     }
 
     /// Opens the file for appending, creating its directory first. An
     /// existing file continues where the last run stopped, and a staging
-    /// file the last run left behind is compressed later.
+    /// file the last run left behind is compressed later. A link at the
+    /// file's name is refused.
     fn open_file(&mut self) -> io::Result<(File, u64)> {
         if let Some(dir) = self.path.parent() {
             fs::create_dir_all(dir)?;
@@ -239,10 +371,7 @@ impl LogFile {
         if staging_path(&self.path).exists() {
             self.pending = true;
         }
-        let file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&self.path)?;
+        let file = without_links(OpenOptions::new().create(true).append(true)).open(&self.path)?;
         let size = file.metadata()?.len();
         Ok((file, size))
     }
@@ -430,6 +559,47 @@ enum Message {
     Flush(mpsc::Sender<()>),
 }
 
+/// The writer thread's body: writes what the queue holds, and compresses a
+/// finished file only while nothing waits.
+fn writer_loop(messages: &mpsc::Receiver<Message>, file: &mut LogFile, resolve: &Resolver) {
+    let mut stacks = StackBudget::new(Instant::now());
+    loop {
+        let message = match messages.try_recv() {
+            Ok(message) => message,
+            // Nothing waits: the time to compress a finished file.
+            Err(TryRecvError::Empty) if file.has_pending() => {
+                file.compress_step();
+                continue;
+            }
+            Err(TryRecvError::Empty) =>
+            {
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "the writer thread exists to wait for lines"
+                )]
+                match messages.recv() {
+                    Ok(message) => message,
+                    Err(_closed) => break,
+                }
+            }
+            Err(TryRecvError::Disconnected) => break,
+        };
+        match message {
+            Message::Line(line) => file.append(&line),
+            Message::Stacked(line, stack, kind) => {
+                append_stacked(file, &line, &stack, resolve, kind, &mut stacks);
+            }
+            Message::Flush(done) => {
+                // The asker may have stopped waiting.
+                torchsnap_core::best_effort::discard(done.send(()), "the receiver may be gone");
+            }
+        }
+    }
+    // The queue is closed: finish the compression a quit would otherwise
+    // leave to the next start.
+    file.compress_pending();
+}
+
 /// A [`LogFile`] fed through a queue by a writer thread.
 pub struct FileSink {
     /// `None` only while dropping, to close the queue before the join.
@@ -452,47 +622,7 @@ impl FileSink {
         let (queue, messages) = mpsc::sync_channel::<Message>(QUEUE_LINES);
         let writer = std::thread::Builder::new()
             .name("torchsnap-log-file".into())
-            .spawn(move || {
-                let mut stacks = StackBudget::new(Instant::now());
-                loop {
-                    let message = match messages.try_recv() {
-                        Ok(message) => message,
-                        // Nothing waits: the time to compress a finished file.
-                        Err(TryRecvError::Empty) if file.has_pending() => {
-                            file.compress_pending();
-                            continue;
-                        }
-                        Err(TryRecvError::Empty) =>
-                        {
-                            #[expect(
-                                clippy::disallowed_methods,
-                                reason = "the writer thread exists to wait for lines"
-                            )]
-                            match messages.recv() {
-                                Ok(message) => message,
-                                Err(_closed) => break,
-                            }
-                        }
-                        Err(TryRecvError::Disconnected) => break,
-                    };
-                    match message {
-                        Message::Line(line) => file.append(&line),
-                        Message::Stacked(line, stack, kind) => {
-                            append_stacked(&mut file, &line, &stack, &resolve, kind, &mut stacks);
-                        }
-                        Message::Flush(done) => {
-                            // The asker may have stopped waiting.
-                            torchsnap_core::best_effort::discard(
-                                done.send(()),
-                                "the receiver may be gone",
-                            );
-                        }
-                    }
-                }
-                // The queue is closed: finish the compression a quit would
-                // otherwise leave to the next start.
-                file.compress_pending();
-            })?;
+            .spawn(move || writer_loop(&messages, &mut file, &resolve))?;
         Ok(Self {
             queue: Some(queue),
             writer: Some(writer),
@@ -791,9 +921,8 @@ mod tests {
             Box::new(move |_| *seen.lock().expect("never poisoned") += 1),
         );
         let path = dir.path().join(FILE_NAME);
-        // The temp name is a directory, so creating the archive fails. A
-        // directory named `.2.gz` would only be renamed to `.3.gz`.
-        fs::create_dir(temp_path(&path)).expect("a blocker");
+        // The archive cannot be put in place, so the compression fails.
+        file.fail_rename_to = Some(compressed_path(&path, 2));
         for line in ["aaaaaa", "bbbbbb", "cccccc"] {
             file.append(line);
         }
@@ -807,6 +936,7 @@ mod tests {
             "bbbbbb\n"
         );
         assert!(!staging_path(&path).exists(), "the failed file is dropped");
+        assert!(!temp_path(&path).exists());
         assert!(!compressed_path(&path, 2).exists());
     }
 
@@ -840,6 +970,267 @@ mod tests {
 
         assert_eq!(gunzipped(&path, 2), "aaaaaa\n");
         assert!(!temp_path(&path).exists());
+    }
+
+    // ---- the compression yields to waiting lines ------------------
+
+    /// Holds every compression step of `file` until the test sends a
+    /// permit. Returns the permits and a signal for each step that began.
+    fn gated(file: &mut LogFile) -> (mpsc::Sender<()>, mpsc::Receiver<()>) {
+        let (permit, permitted) = mpsc::channel::<()>();
+        let (began_tx, began) = mpsc::channel::<()>();
+        file.step_hook = Some(Box::new(move || {
+            torchsnap_core::best_effort::discard(began_tx.send(()), "the test may be gone");
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "the test holds the step until it permits it"
+            )]
+            torchsnap_core::best_effort::discard(
+                permitted.recv(),
+                "a dropped permit ends the wait",
+            );
+        }));
+        (permit, began)
+    }
+
+    /// Three lines of 100 KB with a cap of 150 KB: the third rotation leaves
+    /// the first line in the staging file, two chunks of 64 KiB.
+    fn big_lines() -> [String; 3] {
+        ["a", "b", "c"].map(|letter| letter.repeat(100_000))
+    }
+
+    #[test]
+    fn a_line_that_waits_is_written_between_the_chunks_of_a_compression() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join(FILE_NAME);
+        let mut file = file_in(dir.path(), 150_000);
+        let (permit, began) = gated(&mut file);
+        let sink = FileSink::start(file).expect("the writer starts");
+        // Declared after the sink, so a failing assertion drops the permits
+        // first and lets the writer end instead of hanging the join.
+        let permit = permit;
+        for line in big_lines() {
+            sink.write(line);
+        }
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the test waits for the writer's step, bounded"
+        )]
+        let first = began.recv_timeout(std::time::Duration::from_secs(10));
+        assert!(first.is_ok(), "the compression starts when nothing waits");
+
+        sink.write("waiting".to_owned());
+        permit.send(()).expect("the writer holds its step");
+
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the test waits for the writer's step, bounded"
+        )]
+        let second = began.recv_timeout(std::time::Duration::from_secs(10));
+        assert!(
+            second.is_ok(),
+            "the writer comes back between two chunks of one compression"
+        );
+        let text = std::fs::read_to_string(&path).expect("the file");
+        assert!(
+            text.ends_with("waiting\n"),
+            "the waiting line is written first"
+        );
+        assert!(
+            !compressed_path(&path, 2).exists(),
+            "the compression is not finished"
+        );
+        drop(permit);
+        drop(sink);
+        assert!(compressed_path(&path, 2).exists());
+    }
+
+    #[test]
+    fn a_flush_is_answered_before_a_compression_starts_when_lines_wait() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let mut file = file_in(dir.path(), 150_000);
+        let (permit, _began) = gated(&mut file);
+        let (queue, messages) = mpsc::sync_channel::<Message>(QUEUE_LINES);
+        let (done, answered) = mpsc::channel();
+        for line in big_lines() {
+            queue.send(Message::Line(line)).expect("room");
+        }
+        queue.send(Message::Flush(done)).expect("room");
+        let writer = std::thread::spawn(move || {
+            let resolve: Resolver = Box::new(|_| String::new());
+            writer_loop(&messages, &mut file, &resolve);
+        });
+
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the test waits for the answer, bounded"
+        )]
+        let flushed = answered.recv_timeout(std::time::Duration::from_secs(10));
+
+        assert!(
+            flushed.is_ok(),
+            "the flush waited behind a compression that a waiting message could have gone before"
+        );
+        drop(permit);
+        drop(queue);
+        writer.join().expect("the writer ends");
+    }
+
+    // ---- a rotation that fails ------------------------------------
+
+    fn plant(dir: &Path, generation: usize, text: &str) {
+        std::fs::write(compressed_path(&dir.join(FILE_NAME), generation), text)
+            .expect("an archive");
+    }
+
+    fn read(path: &Path) -> String {
+        std::fs::read_to_string(path).unwrap_or_default()
+    }
+
+    #[test]
+    fn a_rotation_that_fails_moves_the_archives_once_and_is_resumed() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join(FILE_NAME);
+        plant(dir.path(), 2, "two");
+        plant(dir.path(), 3, "three");
+        let mut file = file_in(dir.path(), 12);
+        file.append("aaaaa");
+        file.append("bbbbb");
+        file.fail_rename_to = Some(rotated_path(&path));
+
+        for _ in 0..3 {
+            file.append("ccccc");
+        }
+
+        assert_eq!(read(&compressed_path(&path, 3)), "two", "moved once");
+        assert_eq!(read(&compressed_path(&path, 4)), "three", "moved once");
+        assert!(!compressed_path(&path, 5).exists(), "not moved again");
+        file.fail_rename_to = None;
+        file.append("ccccc");
+        assert_eq!(read(&rotated_path(&path)), "aaaaa\nbbbbb\n");
+        assert_eq!(read(&path), "ccccc\n");
+        assert_eq!(read(&compressed_path(&path, 3)), "two");
+        assert_eq!(read(&compressed_path(&path, 4)), "three");
+    }
+
+    #[test]
+    fn each_kind_of_failure_is_reported_once_until_it_clears() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join(FILE_NAME);
+        let reports = Arc::new(Mutex::new(0_usize));
+        let seen = reports.clone();
+        let mut file = LogFile::new(
+            path.clone(),
+            12,
+            Box::new(move |_| *seen.lock().expect("never poisoned") += 1),
+        );
+        let count = || *reports.lock().expect("never poisoned");
+        file.append("aaaaa");
+        file.append("bbbbb");
+
+        file.fail_rename_to = Some(rotated_path(&path));
+        file.append("ccccc");
+        file.append("ccccc");
+        assert_eq!(count(), 1, "a rotation that keeps failing is told once");
+
+        // A write failure is another kind and is told as well.
+        let blocker = dir.path().join("logs");
+        std::fs::write(&blocker, "x").expect("a blocker");
+        let mut blocked = LogFile::new(
+            blocker.join(FILE_NAME),
+            12,
+            Box::new({
+                let seen = reports.clone();
+                move |_| *seen.lock().expect("never poisoned") += 1
+            }),
+        );
+        blocked.append("one");
+        assert_eq!(count(), 2);
+
+        // The rotation succeeds, and its next failure is told again.
+        file.fail_rename_to = None;
+        file.append("ccccc");
+        file.fail_rename_to = Some(rotated_path(&path));
+        file.append("ddddd");
+        file.append("ddddd");
+        file.append("ddddd");
+        assert_eq!(count(), 3, "a failure after a success is told again");
+    }
+
+    // ---- what a planted name can do -------------------------------
+
+    #[test]
+    fn a_temp_name_that_is_a_directory_is_cleared_and_the_compression_works() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join(FILE_NAME);
+        std::fs::create_dir_all(temp_path(&path)).expect("a blocker");
+        std::fs::write(temp_path(&path).join("inside"), "x").expect("a file inside");
+        let mut file = one_line_files(dir.path());
+        for line in ["aaaaaa", "bbbbbb", "cccccc"] {
+            file.append(line);
+        }
+
+        file.compress_pending();
+
+        assert_eq!(gunzipped(&path, 2), "aaaaaa\n");
+        assert!(!temp_path(&path).exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_at_the_temp_name_does_not_truncate_what_it_points_to() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join(FILE_NAME);
+        let victim = dir.path().join("victim");
+        std::fs::write(&victim, "keep me").expect("a victim");
+        std::os::unix::fs::symlink(&victim, temp_path(&path)).expect("a symlink");
+        let mut file = one_line_files(dir.path());
+        for line in ["aaaaaa", "bbbbbb", "cccccc"] {
+            file.append(line);
+        }
+
+        file.compress_pending();
+
+        assert_eq!(read(&victim), "keep me");
+        assert_eq!(gunzipped(&path, 2), "aaaaaa\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_as_the_newest_finished_file_is_not_compressed_into_an_archive() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join(FILE_NAME);
+        let victim = dir.path().join("victim");
+        std::fs::write(&victim, "secret text").expect("a victim");
+        std::os::unix::fs::symlink(&victim, rotated_path(&path)).expect("a symlink");
+        let mut file = one_line_files(dir.path());
+        for line in ["aaaaaa", "bbbbbb"] {
+            file.append(line);
+        }
+
+        file.compress_pending();
+
+        assert_eq!(read(&victim), "secret text");
+        let archive = compressed_path(&path, 2);
+        assert!(
+            !archive.exists() || !gunzipped(&path, 2).contains("secret"),
+            "the target of the link ended up in an archive"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_log_file_is_not_written_through() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join(FILE_NAME);
+        let victim = dir.path().join("victim");
+        std::fs::write(&victim, "keep me\n").expect("a victim");
+        std::os::unix::fs::symlink(&victim, &path).expect("a symlink");
+        let mut file = file_in(dir.path(), 1000);
+
+        file.append("planted");
+
+        assert_eq!(read(&victim), "keep me\n");
     }
 
     #[test]

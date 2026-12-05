@@ -41,9 +41,14 @@ logging to stderr.
   stay: `torchsnap.log`, the newest finished file `torchsnap.log.1` as
   plain text, and `torchsnap.log.2.gz` to `torchsnap.log.9.gz`,
   gzip-compressed. A rotation only renames files. The writer thread
-  compresses the file that was `.1` when its queue is empty, so the line
-  that caused the rotation does not wait for it, and a file left
-  uncompressed by a quit is compressed at the next start. A file left by
+  compresses the file that was `.1` in chunks of 64 KiB when its queue is
+  empty and looks at the queue between two chunks, so neither the line that
+  caused the rotation nor a flush before a crash waits for the whole file.
+  A file left uncompressed by a quit is compressed at the next start. A step
+  of a rotation that failed is not done again by the next attempt, a failure
+  of each kind (write, rotation, compression) is reported once until that
+  kind works again, and the files are opened without following a link at
+  their name. A file left by
   the last run continues and counts toward the cap.
 - A line is `<RFC 3339 time> <LEVEL> <target>: <message>`, followed by the
   fields, the duration and the stack of the record (ADR 101, 109).
