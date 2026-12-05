@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The GPUI developer console names each record row, its source and
   operation cells (which filter the list), the counter, the empty note
   and the "new" button for screen readers.
+- The GPUI update window names the download figure ("Downloaded 42%")
+  for screen readers.
 
 ### Changed
 

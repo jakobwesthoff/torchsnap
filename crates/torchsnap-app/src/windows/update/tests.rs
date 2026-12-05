@@ -604,6 +604,18 @@ fn the_header_is_a_status_that_says_the_phase_and_its_explanation() {
     );
 }
 
+#[test]
+fn the_download_figure_is_a_label_that_says_what_it_counts() {
+    assert_eq!(
+        body::progress_accessible(420, Some(1000)),
+        Accessible::labelled(Role::Label, "Downloaded 42%")
+    );
+    assert_eq!(
+        body::progress_accessible(12_300_000, None),
+        Accessible::labelled(Role::Label, "Downloaded 12.3 MB")
+    );
+}
+
 #[gpui::test]
 fn the_failure_view_tabs_through_its_copy_button_and_both_buttons(cx: &mut TestAppContext) {
     app(failed(FailedStep::Check, "no network"), cx);

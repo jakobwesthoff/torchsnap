@@ -77,6 +77,16 @@ pub fn button(
         )
 }
 
+/// The figure beside the bar as its own node, since the text is a string
+/// child no reader sees. It is no status: it changes every tick, and the
+/// bar already reports the fraction.
+pub(super) fn progress_accessible(downloaded: u64, total: Option<u64>) -> Accessible {
+    Accessible::labelled(
+        Role::Label,
+        format!("Downloaded {}", words::download_progress(downloaded, total)),
+    )
+}
+
 pub fn content(window: &UpdateWindow, phase: &Phase, cx: &mut Context<UpdateWindow>) -> AnyElement {
     let area = div().flex().flex_col().flex_1().min_h_0().gap(px(12.));
     match phase {
@@ -103,7 +113,8 @@ pub fn content(window: &UpdateWindow, phase: &Phase, cx: &mut Context<UpdateWind
                 None => bar.pulsing(),
             };
             area.child(bar).child(
-                div()
+                progress_accessible(*downloaded, *total)
+                    .apply(div().id("update-progress-text"))
                     .debug_selector(|| "update-progress".into())
                     .text_size(px(12.))
                     .child(SharedString::from(words::download_progress(
