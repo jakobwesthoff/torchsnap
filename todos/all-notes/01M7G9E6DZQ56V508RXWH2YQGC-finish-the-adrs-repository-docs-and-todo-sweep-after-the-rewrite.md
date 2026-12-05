@@ -30,6 +30,16 @@ Found in the adversarial review of the GPUI rewrite, 2026-11-17 (findings S3-9 a
 - `CHANGELOG.md` `[Unreleased]` (about lines 8-396) becomes the release notes users see: `tools/release-feed` puts the dated section into the feed's `notes`, shown in the update window, and README step 2 says so. Much of it is rewrite progress, not notes for a 0.16 user: line 292 compares close speed with an unreleased intermediate state ("seemed slower to close than the Tauri build (median 185 ms … now 32 ms)"); lines 303, 310, 317, 332, 337 say "again" or "as the Tauri build did" about problems that never shipped; about 30 Added bullets describe the developer console, which 0.16 already had; "GPUI" and `just start` appear throughout (for example line 258). The breaking changes (gadget views removed, macOS 11.0, no Intel) are mixed in without a summary. Before `release-build 0.17.0`, rewrite the section against 0.16.0: a short lead-in (new engine, macOS 11.0, gadget views removed), what a 0.16 user gains, loses or must do, and the console and accessibility details as a compact list. A weak guard is possible: a tools/tests check that the published section contains no "GPUI", "Tauri build" or `just ` outside a Removed block.
 - CLAUDE.md's release order bullet ("Releases and signing") ends at checking `latest.json` and omits README "Making a release" step 9, the Homebrew cask bump in `jakobwesthoff/homebrew-tap` (`gh workflow run autobump.yml -R jakobwesthoff/homebrew-tap`). An agent that follows CLAUDE.md never merges it and `brew install --cask` users stay on the old version. Add "then merge the homebrew-tap cask bump (not for a pre-release)".
 
+## Beta release notes lead-in (beta audit 2026-12-02, decided 2026-12-03)
+
+The beta-gaps audit of 2026-12-02 (blocker B5) found the same problem for a first beta: `CHANGELOG.md` `[Unreleased]` is a long log of rewrite work, and a tester needs a short lead-in above it. Jakob decided in asqr round 173 (2026-12-03) that this is done later, and asked for it to be remembered here instead of in a second todo. The lead-in is written together with the rewrite of the section above and covers:
+
+- The new engine (GPUI instead of the Tauri WebView), macOS 11.0 as the minimum and Apple silicon only.
+- No theme choice: the app follows the operating system's appearance.
+- The old gadget views and 0.16 third-party gadgets do not run (the gadget API is `torchsnap:gadget@0.12.0`, 0.16 shipped `0.2.0`).
+- Settings carry over, but a downgrade to 0.16 after the new version has saved loses the renamed settings keys (ADR 0112).
+- Where the log file (`~/Library/Logs/Torchsnap/torchsnap.log` in release builds) and `crash.log` (in the app data directory) live, and how to report a problem. The reporting channel is open in the todo "Decide how a beta tester reports a problem and what the beta notes say about it".
+
 ## Relations
 
 - Part of: [Rewrite every UI in GPUI and remove Tauri](01M7G95CQ6PBYQ202RZGBAPNKK-rewrite-every-ui-in-gpui-and-remove-tauri.md)
