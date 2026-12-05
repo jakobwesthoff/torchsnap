@@ -2,11 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Stories of the base controls: one plain function per state, each
-//! returning the element a gallery page and a visual test draw. The
-//! sample texts are demo content, not strings of the product.
+//! Stories of the base controls: one plain function per state. The sample
+//! texts are demo content, not strings of the product.
 
-use gpui::{AnyElement, IntoElement};
+use gpui::{AnyElement, App, IntoElement, Window};
+
+use super::Story;
 
 use crate::controls::badge::{Badge, Tone};
 use crate::controls::button::{Button, ButtonSize, ButtonVariant};
@@ -22,85 +23,85 @@ use crate::controls::switch::Switch;
 use crate::controls::tag::Tag;
 use crate::icon::Icon;
 
-pub fn button_primary() -> AnyElement {
+fn button_primary(_: &mut Window, _: &mut App) -> AnyElement {
     Button::new("story-button-primary", "Install")
         .variant(ButtonVariant::Primary)
         .into_any_element()
 }
 
-pub fn button_quiet() -> AnyElement {
+fn button_quiet(_: &mut Window, _: &mut App) -> AnyElement {
     Button::new("story-button-quiet", "Later").into_any_element()
 }
 
-pub fn button_destructive() -> AnyElement {
+fn button_destructive(_: &mut Window, _: &mut App) -> AnyElement {
     Button::new("story-button-destructive", "Delete")
         .variant(ButtonVariant::Destructive)
         .into_any_element()
 }
 
-pub fn button_outline() -> AnyElement {
+fn button_outline(_: &mut Window, _: &mut App) -> AnyElement {
     Button::new("story-button-outline", "Choose file")
         .variant(ButtonVariant::Outline)
         .into_any_element()
 }
 
-pub fn button_small() -> AnyElement {
+fn button_small(_: &mut Window, _: &mut App) -> AnyElement {
     Button::new("story-button-small", "Retry")
         .variant(ButtonVariant::Primary)
         .size(ButtonSize::Small)
         .into_any_element()
 }
 
-pub fn button_icon() -> AnyElement {
+fn button_icon(_: &mut Window, _: &mut App) -> AnyElement {
     Button::icon("story-button-icon", Icon::fallback().size(16.), "Settings")
         .variant(ButtonVariant::Outline)
         .into_any_element()
 }
 
-pub fn button_disabled() -> AnyElement {
+fn button_disabled(_: &mut Window, _: &mut App) -> AnyElement {
     Button::new("story-button-disabled", "Install")
         .variant(ButtonVariant::Primary)
         .disabled(true)
         .into_any_element()
 }
 
-pub fn confirm_button() -> AnyElement {
+fn confirm_button(_: &mut Window, _: &mut App) -> AnyElement {
     ConfirmButton::new("story-confirm", "Clear history", "Clear", "Cancel").into_any_element()
 }
 
-pub fn confirm_button_disabled() -> AnyElement {
+fn confirm_button_disabled(_: &mut Window, _: &mut App) -> AnyElement {
     ConfirmButton::new("story-confirm-disabled", "Clear history", "Clear", "Cancel")
         .disabled(true)
         .into_any_element()
 }
 
-pub fn copy_button() -> AnyElement {
+fn copy_button(_: &mut Window, _: &mut App) -> AnyElement {
     CopyButton::new("story-copy", "ssh-ed25519 AAAA", "Copy", "Copied").into_any_element()
 }
 
-pub fn switch_off() -> AnyElement {
+fn switch_off(_: &mut Window, _: &mut App) -> AnyElement {
     Switch::new("story-switch-off", false, "Launch at login").into_any_element()
 }
 
-pub fn switch_on() -> AnyElement {
+fn switch_on(_: &mut Window, _: &mut App) -> AnyElement {
     Switch::new("story-switch-on", true, "Launch at login").into_any_element()
 }
 
-pub fn switch_disabled() -> AnyElement {
+fn switch_disabled(_: &mut Window, _: &mut App) -> AnyElement {
     Switch::new("story-switch-disabled", true, "Launch at login")
         .disabled(true)
         .into_any_element()
 }
 
-pub fn checkbox_unchecked() -> AnyElement {
+fn checkbox_unchecked(_: &mut Window, _: &mut App) -> AnyElement {
     Checkbox::new("story-checkbox-off", false, "Warnings").into_any_element()
 }
 
-pub fn checkbox_checked() -> AnyElement {
+fn checkbox_checked(_: &mut Window, _: &mut App) -> AnyElement {
     Checkbox::new("story-checkbox-on", true, "Warnings").into_any_element()
 }
 
-pub fn checkbox_disabled() -> AnyElement {
+fn checkbox_disabled(_: &mut Window, _: &mut App) -> AnyElement {
     Checkbox::new("story-checkbox-disabled", true, "Warnings")
         .disabled(true)
         .into_any_element()
@@ -114,127 +115,106 @@ fn view_options() -> Vec<SegmentOption> {
     ]
 }
 
-pub fn segmented_control() -> AnyElement {
+fn segmented_control(_: &mut Window, _: &mut App) -> AnyElement {
     SegmentedControl::new("story-segmented", "View", view_options(), "tree").into_any_element()
 }
 
-pub fn segmented_control_disabled() -> AnyElement {
+fn segmented_control_disabled(_: &mut Window, _: &mut App) -> AnyElement {
     SegmentedControl::new("story-segmented-disabled", "View", view_options(), "tree")
         .disabled(true)
         .into_any_element()
 }
 
-pub fn progress_bar_partial() -> AnyElement {
+fn progress_bar_partial(_: &mut Window, _: &mut App) -> AnyElement {
     ProgressBar::new("story-progress", "Download")
         .fraction(0.4)
         .into_any_element()
 }
 
-pub fn progress_bar_pulsing() -> AnyElement {
+fn progress_bar_pulsing(_: &mut Window, _: &mut App) -> AnyElement {
     ProgressBar::new("story-progress-pulsing", "Download")
         .pulsing()
         .into_any_element()
 }
 
-pub fn key_cap() -> AnyElement {
+fn key_cap(_: &mut Window, _: &mut App) -> AnyElement {
     KeyCap::new("Esc").into_any_element()
 }
 
-pub fn shortcut_keys() -> AnyElement {
+fn shortcut_keys(_: &mut Window, _: &mut App) -> AnyElement {
     ShortcutKeys::new(["⌘", "⇧", "R"]).into_any_element()
 }
 
-pub fn badge_neutral() -> AnyElement {
+fn badge_neutral(_: &mut Window, _: &mut App) -> AnyElement {
     Badge::new("Bundled").into_any_element()
 }
 
-pub fn badge_accent() -> AnyElement {
+fn badge_accent(_: &mut Window, _: &mut App) -> AnyElement {
     Badge::new("Local").tone(Tone::Accent).into_any_element()
 }
 
-pub fn badge_error() -> AnyElement {
+fn badge_error(_: &mut Window, _: &mut App) -> AnyElement {
     Badge::new("Failed").tone(Tone::Error).into_any_element()
 }
 
-pub fn tag_neutral() -> AnyElement {
+fn tag_neutral(_: &mut Window, _: &mut App) -> AnyElement {
     Tag::new("Network").into_any_element()
 }
 
-pub fn tag_accent() -> AnyElement {
+fn tag_accent(_: &mut Window, _: &mut App) -> AnyElement {
     Tag::new("Broad access")
         .tone(Tone::Accent)
         .into_any_element()
 }
 
-pub fn filter_pill_off() -> AnyElement {
+fn filter_pill_off(_: &mut Window, _: &mut App) -> AnyElement {
     FilterPill::new("story-pill-off", "Errors", false)
         .count(12)
         .into_any_element()
 }
 
-pub fn filter_pill_on() -> AnyElement {
+fn filter_pill_on(_: &mut Window, _: &mut App) -> AnyElement {
     FilterPill::new("story-pill-on", "Errors", true)
         .count(12)
         .into_any_element()
 }
 
-pub fn filter_pill_disabled() -> AnyElement {
+fn filter_pill_disabled(_: &mut Window, _: &mut App) -> AnyElement {
     FilterPill::new("story-pill-disabled", "Errors", false)
         .disabled(true)
         .into_any_element()
 }
 
-/// A story: a plain function that returns its element.
-pub type Story = fn() -> AnyElement;
-
-/// Every story of this module, named, in page order.
-pub fn all() -> Vec<(&'static str, Story)> {
-    vec![
-        ("button primary", button_primary),
-        ("button quiet", button_quiet),
-        ("button destructive", button_destructive),
-        ("button outline", button_outline),
-        ("button small", button_small),
-        ("button icon", button_icon),
-        ("button disabled", button_disabled),
-        ("confirm button", confirm_button),
-        ("confirm button disabled", confirm_button_disabled),
-        ("copy button", copy_button),
-        ("switch off", switch_off),
-        ("switch on", switch_on),
-        ("switch disabled", switch_disabled),
-        ("checkbox unchecked", checkbox_unchecked),
-        ("checkbox checked", checkbox_checked),
-        ("checkbox disabled", checkbox_disabled),
-        ("segmented control", segmented_control),
-        ("segmented control disabled", segmented_control_disabled),
-        ("progress bar partial", progress_bar_partial),
-        ("progress bar pulsing", progress_bar_pulsing),
-        ("key cap", key_cap),
-        ("shortcut keys", shortcut_keys),
-        ("badge neutral", badge_neutral),
-        ("badge accent", badge_accent),
-        ("badge error", badge_error),
-        ("tag neutral", tag_neutral),
-        ("tag accent", tag_accent),
-        ("filter pill off", filter_pill_off),
-        ("filter pill on", filter_pill_on),
-        ("filter pill disabled", filter_pill_disabled),
-    ]
-}
-
-#[cfg(test)]
-mod tests {
-    use gpui::TestAppContext;
-
-    use super::*;
-    use crate::test_support::laid_out_height;
-
-    #[gpui::test]
-    fn every_story_draws_something(cx: &mut TestAppContext) {
-        for (name, story) in all() {
-            let height = laid_out_height(cx, story);
-            assert!(height > 0.0, "{name} has no height");
-        }
-    }
-}
+/// Every story of this module, in page order.
+pub const STORIES: &[Story] = &[
+    Story::new("Button", "primary", button_primary),
+    Story::new("Button", "quiet", button_quiet),
+    Story::new("Button", "destructive", button_destructive),
+    Story::new("Button", "outline", button_outline),
+    Story::new("Button", "small", button_small),
+    Story::new("Button", "icon", button_icon),
+    Story::new("Button", "disabled", button_disabled),
+    Story::new("Confirm button", "default", confirm_button),
+    Story::new("Confirm button", "disabled", confirm_button_disabled),
+    Story::new("Copy button", "default", copy_button),
+    Story::new("Switch", "off", switch_off),
+    Story::new("Switch", "on", switch_on),
+    Story::new("Switch", "disabled", switch_disabled),
+    Story::new("Checkbox", "unchecked", checkbox_unchecked),
+    Story::new("Checkbox", "checked", checkbox_checked),
+    Story::new("Checkbox", "disabled", checkbox_disabled),
+    Story::new("Segmented control", "default", segmented_control),
+    Story::new("Segmented control", "disabled", segmented_control_disabled),
+    Story::new("Progress bar", "partial", progress_bar_partial),
+    Story::new("Progress bar", "pulsing", progress_bar_pulsing),
+    Story::new("Key cap", "default", key_cap),
+    Story::new("Shortcut keys", "default", shortcut_keys),
+    Story::new("Badge", "neutral", badge_neutral),
+    Story::new("Badge", "accent", badge_accent),
+    Story::new("Badge", "error", badge_error),
+    Story::new("Tag", "neutral", tag_neutral),
+    Story::new("Tag", "accent", tag_accent),
+    Story::new("Filter pill", "off", filter_pill_off),
+    Story::new("Filter pill", "on", filter_pill_on),
+    Story::new("Filter pill", "disabled", filter_pill_disabled),
+];
