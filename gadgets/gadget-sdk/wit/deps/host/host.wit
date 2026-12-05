@@ -492,15 +492,16 @@ interface command-types {
     /// `[permissions.command.env]` and its value must meet the declared
     /// constraint, or the call fails with `permission-denied`.
     env: list<tuple<string, string>>,
-    /// Bytes written to the child's stdin. Bounded by the host
-    /// `max-stdin-bytes` ceiling and the per-rule `max-stdin-bytes`
-    /// override if declared.
+    /// Bytes written to the child's stdin. More than the matching
+    /// rule's `max-stdin-bytes` fails the call with
+    /// `permission-denied` before the child starts.
     stdin: option<list<u8>>,
-    /// Wall-clock timeout in milliseconds. Bounded by the host
-    /// default and the per-rule `timeout-ms-max` override if declared.
+    /// Wall-clock timeout in milliseconds, 10 000 when unset. Cut to
+    /// the matching rule's `timeout-ms-max` and to 30 minutes.
     timeout-ms: option<u32>,
-    /// Maximum captured output bytes (sum of stdout and stderr).
-    /// Bounded by the host default and per-rule `max-output-bytes`.
+    /// Maximum captured bytes of stdout and of stderr each, 4 MiB when
+    /// unset. Cut to the matching rule's `max-output-bytes` and to
+    /// 64 MiB.
     max-output-bytes: option<u64>,
   }
 

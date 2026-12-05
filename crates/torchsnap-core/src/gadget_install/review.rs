@@ -34,10 +34,8 @@ use crate::wasm::source::GadgetSource;
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Permission {
     /// Run `binary` with arguments matching `argv`, in `cwd` (the
-    /// rule's root, unresolved) or a directory below it. Per-rule
-    /// timeout, output and stdin limits are parsed from the manifest
-    /// but not enforced, so they are deliberately left out: see
-    /// `01KWG1AJRVFSMXYJMM7BVCS04B-per-rule-command-limits-for-timeout-output-and-stdin-are-parsed-but.md`.
+    /// rule's root, unresolved) or a directory below it. The rule's
+    /// timeout, output and stdin limits are left out of the review.
     Command {
         binary: String,
         argv: Vec<ArgvRule>,

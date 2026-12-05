@@ -82,8 +82,8 @@ pub struct CommandPermissionDef {
     pub max_output_bytes: Option<u64>,
 
     /// Hard ceiling on `command-options.stdin` byte length
-    /// for invocations matching this rule. `None` defers
-    /// to the host default.
+    /// for invocations matching this rule: a call with more
+    /// is refused. `None` sets no ceiling of the rule's own.
     #[serde(default, rename = "max-stdin-bytes")]
     pub max_stdin_bytes: Option<u64>,
 }
