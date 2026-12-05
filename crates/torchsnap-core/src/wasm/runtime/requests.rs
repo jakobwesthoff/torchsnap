@@ -245,6 +245,12 @@ impl RequestTable {
         state.cancel(id);
     }
 
+    /// How many network permits no request holds.
+    #[cfg(test)]
+    pub(crate) fn free_permits(&self) -> usize {
+        self.shared.permits.available_permits()
+    }
+
     /// How many requests the table still holds.
     #[cfg(test)]
     pub(crate) fn open_requests(&self) -> usize {
@@ -811,6 +817,10 @@ mod tests {
             probe.wait_started();
             probes.push(probe);
         }
+        // Counted, not waited for: a fifth permit would show only as a
+        // request that starts, and a request that has not started yet looks
+        // the same as one that never will.
+        assert_eq!(h.table.free_permits(), 0, "four requests hold all permits");
         // The two waiting tasks ask for a permit in whichever order the
         // threads run them, so which of them gets the freed permit is not
         // fixed. Both report to one channel.
@@ -828,8 +838,9 @@ mod tests {
         probes[0].finish_with(body_of(1));
 
         let next_in_line = order.recv_timeout(WAIT).expect("a waiting request starts");
-        assert!(
-            order.try_recv().is_err(),
+        assert_eq!(
+            h.table.free_permits(),
+            0,
             "one freed permit started two requests"
         );
         probes[next_in_line].wait_started();
