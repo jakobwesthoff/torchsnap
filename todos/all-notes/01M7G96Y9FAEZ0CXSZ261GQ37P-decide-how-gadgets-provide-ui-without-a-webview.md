@@ -54,6 +54,7 @@ Must be answered before the first real GPUI release; its outcome goes into an AD
 
 - 2026-11-17, Jakob (asqr 01M7MNTJ7JJGAFGSMY1KR35S8R): work out proposals now, with opus and fable agents in the adversarial style, and write them up as a research document. When the decision is taken is open; the other open work of the rewrite comes first.
 - 2026-11-17, Jakob (asqr 01M7MQ56X70H2BPZ45TT9ZN1ED): no release before gadgets can show their own UI again in some form. Until then the calculator stays as it is: math typed without `=` shows nothing, because heuristic mode answers with an inline view (`gadgets/calculator/src/lib.rs` around lines 218 to 236) and inline views fall back to their (empty) rows, and the "Detect math expressions without prefix" switch has no effect. The design must cover that case.
+- 2026-11-19, Jakob (chat): the goal is the best solution for the future. Since the gadget UI has to be written anew anyway, a complete restructuring and a clean architecture in the new system are welcome. Effort and closeness to the lost Tauri views are therefore no criteria; the 2026-11-17 recommendation, which weighed effort, is to be judged again under this premise.
 
 ## Research (2026-11-17)
 
