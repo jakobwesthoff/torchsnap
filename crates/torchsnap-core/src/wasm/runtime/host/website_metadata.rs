@@ -194,6 +194,7 @@ mod tests {
             WasiCtxBuilder::new().build(),
             crate::console::Collector::new(false).log(),
             caps,
+            &crate::wasm::runtime::limits::GuestLimits::default(),
         );
 
         ShimEnv {

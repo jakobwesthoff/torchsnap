@@ -1,0 +1,161 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// =========================================================
+// Bounds Test Gadget
+//
+// Every export but `search` is a no-op. `search` misuses the
+// guest on a query keyword, see README.md.
+// =========================================================
+
+use std::hint::black_box;
+
+wit_bindgen::generate!({
+    path: "../../../../../gadgets/gadget-sdk/wit",
+    world: "gadget",
+});
+
+use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
+use exports::torchsnap::gadget::messaging::Guest as MessagingGuest;
+use exports::torchsnap::gadget::search::{
+    CatalogEntry, Guest as SearchGuest, PostAction, ScoredEntry, SearchResponse,
+};
+use exports::torchsnap::gadget::tasks::Guest as TasksGuest;
+use torchsnap::gadget::clipboard;
+use torchsnap::gadget::types::EntryActions;
+
+const MIB: usize = 1024 * 1024;
+
+struct BoundsGadget;
+
+export!(BoundsGadget);
+
+impl LifecycleGuest for BoundsGadget {
+    fn enable() -> Result<(), String> {
+        Ok(())
+    }
+
+    fn disable() {}
+
+    fn on_setting_changed(_key: String, _value: String) {}
+
+    fn shortcut_pressed(id: String) -> Result<PostAction, String> {
+        Err(format!("declares no shortcuts: {id}"))
+    }
+}
+
+/// A result with a title of the given text.
+fn entry(title: String) -> ScoredEntry {
+    ScoredEntry {
+        id: String::new(),
+        title,
+        subtitle: None,
+        icon: None,
+        score: 1,
+        title_highlight_positions: Vec::new(),
+        subtitle_highlight_positions: Vec::new(),
+        actions: EntryActions {
+            primary: None,
+            secondary: None,
+            copy: None,
+            reveal: None,
+            delete: None,
+            open_settings: None,
+        },
+    }
+}
+
+/// Touches every page so the memory is really taken.
+fn grow(bytes: usize) {
+    let mut block = vec![0u8; bytes];
+    for page in block.chunks_mut(4096) {
+        page[0] = 1;
+    }
+    black_box(&block);
+}
+
+/// Returns `count` results whose titles are all one allocation.
+///
+/// # Safety
+/// The results must never be dropped or freed by the guest: every title
+/// claims ownership of the same buffer. The host fails the lift before the
+/// guest frees anything.
+fn aliased_results(count: usize, title_bytes: usize) -> Vec<ScoredEntry> {
+    let mut buffer = std::mem::ManuallyDrop::new(vec![b'a'; title_bytes]);
+    let pointer = buffer.as_mut_ptr();
+    (0..count)
+        .map(|_| {
+            // SAFETY: see the function's note; the aliases never reach a free.
+            let title = unsafe { String::from_raw_parts(pointer, title_bytes, title_bytes) };
+            entry(title)
+        })
+        .collect()
+}
+
+impl SearchGuest for BoundsGadget {
+    fn entries() -> Vec<CatalogEntry> {
+        Vec::new()
+    }
+
+    fn search(query: String, _matched_prefix: Option<String>) -> SearchResponse {
+        match query.as_str() {
+            "loop" => loop {
+                black_box(0u64);
+            },
+            "sleep" => {
+                std::thread::sleep(std::time::Duration::from_secs(60));
+                SearchResponse::Nothing
+            }
+            "loop-imports" => loop {
+                // A host import that does no work of its own.
+                let _ = black_box(clipboard::write_text(""));
+            },
+            "grow" => {
+                grow(512 * MIB);
+                SearchResponse::Nothing
+            }
+            "grow-ok" => {
+                grow(8 * MIB);
+                SearchResponse::Nothing
+            }
+            "reserve-then-loop" => {
+                let mut block: Vec<u8> = Vec::new();
+                black_box(block.try_reserve_exact(1024 * MIB).is_err());
+                loop {
+                    black_box(&mut block);
+                }
+            }
+            "bulk" => SearchResponse::Results(
+                (0..1_500)
+                    .map(|_| entry("b".repeat(64 * 1024)))
+                    .collect(),
+            ),
+            "alias" => SearchResponse::Results(aliased_results(1_000_000, 64 * 1024)),
+            "fill30" => SearchResponse::Results(vec![entry("f".repeat(30 * MIB))]),
+            "clip2" => {
+                let text = "c".repeat(30 * MIB);
+                let _ = black_box(clipboard::write_text(&text));
+                let _ = black_box(clipboard::write_text(&text));
+                SearchResponse::Nothing
+            }
+            _ => SearchResponse::Nothing,
+        }
+    }
+
+    fn execute(_command: String) -> Result<PostAction, String> {
+        Ok(PostAction::Nothing)
+    }
+}
+
+impl MessagingGuest for BoundsGadget {
+    fn handle_message(_method: String, _payload: String) -> Result<String, String> {
+        Ok(String::new())
+    }
+}
+
+impl TasksGuest for BoundsGadget {
+    fn run_task(_task_id: String) -> Result<(), String> {
+        Ok(())
+    }
+}

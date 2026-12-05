@@ -23,6 +23,8 @@ use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 use crate::caps::ProvisionedCaps;
 use crate::console::{Log, OpId};
 
+use super::limits::{GuestLimiter, GuestLimits};
+
 pub struct GadgetState {
     pub(crate) gadget_id: String,
     pub(crate) wasi: WasiCtx,
@@ -47,6 +49,8 @@ pub struct GadgetState {
     /// resource lifecycle, not a capability concern. Drained
     /// during `clear_caps()`.
     pub(crate) sql_handle_reps: Vec<u32>,
+    /// Charges the store's memory and table growth against its budget.
+    pub(crate) limiter: GuestLimiter,
 }
 
 impl GadgetState {
@@ -58,6 +62,7 @@ impl GadgetState {
         wasi: WasiCtx,
         console: Log,
         caps: Arc<ProvisionedCaps>,
+        limits: &GuestLimits,
     ) -> Self {
         Self {
             gadget_id,
@@ -68,6 +73,7 @@ impl GadgetState {
             caps,
             gadget_source: None,
             sql_handle_reps: Vec::new(),
+            limiter: GuestLimiter::new(limits),
         }
     }
 
@@ -152,6 +158,7 @@ impl GadgetState {
             wasi,
             crate::console::Collector::new(false).log(),
             caps,
+            &GuestLimits::default(),
         )
     }
 }

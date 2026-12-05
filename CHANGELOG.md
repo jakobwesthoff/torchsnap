@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A gadget's memory and tables are limited to 256 MiB together, and the
+  host copies at most 48 MiB out of a gadget at once (the arguments of one
+  call to the host, or the result of one call to the gadget). A gadget
+  that goes past either limit is turned off like one that crashed.
 - Settings > General has a "Show in Dock" switch, off by default. On,
   Torchsnap is a regular app with a Dock icon, a Cmd+Tab entry and a menu
   bar (Torchsnap, Launcher, Edit and Window menus, with About, Settings,

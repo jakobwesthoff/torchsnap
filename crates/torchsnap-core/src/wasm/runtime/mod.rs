@@ -54,7 +54,11 @@ pub mod engine;
 pub mod exports;
 pub mod host;
 pub mod instance;
+pub mod limits;
 pub mod state;
+
+#[cfg(test)]
+mod bounds_tests;
 
 pub use cached_component::CachedComponent;
 pub use engine::WasmRuntime;

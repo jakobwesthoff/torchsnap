@@ -1,0 +1,22 @@
+[package]
+name = "torchsnap-test-bounds-gadget"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Test-only fixture crate. Targets wasm32-wasip2 and is built via the
+# `just build-test-fixtures` recipe. A gadget whose `search` misuses the
+# guest: it loops, sleeps, grows memory and returns more data than the
+# host may lift, each on a query keyword. Used to test the bounds the
+# host puts on a guest.
+
+[dependencies]
+wit-bindgen = "0.63"
+
+[lib]
+crate-type = ["cdylib"]
+
+# An empty workspace of its own keeps the root workspace from claiming
+# this crate, as the root `exclude` does not reach below the fixtures
+# directory.
+[workspace]

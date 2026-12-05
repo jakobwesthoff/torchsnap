@@ -36,6 +36,7 @@ use super::CompileFailed;
 use super::exports::GadgetExports;
 use super::instance::WasmGadgetInstance;
 use super::into_anyhow;
+use super::limits::GuestLimits;
 use super::state::GadgetState;
 
 /// Shared WASM runtime providing compilation and
@@ -46,6 +47,7 @@ use super::state::GadgetState;
 /// tests directly) owns the `Component` lifetime.
 pub struct WasmRuntime {
     engine: Engine,
+    limits: GuestLimits,
 }
 
 impl WasmRuntime {
@@ -62,6 +64,11 @@ impl WasmRuntime {
     /// hold a cheap clone for on-demand compilation and
     /// instantiation.
     pub fn new() -> anyhow::Result<Arc<Self>> {
+        Self::with_limits(GuestLimits::default())
+    }
+
+    /// Create a runtime that holds every instance it builds to `limits`.
+    pub(crate) fn with_limits(limits: GuestLimits) -> anyhow::Result<Arc<Self>> {
         let mut config = Config::new();
         config.wasm_component_model(true);
         // Winch is a single-pass compiler that produces ~60% less
@@ -72,7 +79,7 @@ impl WasmRuntime {
         let engine = Engine::new(&config)
             .map_err(into_anyhow)
             .context("create wasmtime engine")?;
-        Ok(Arc::new(Self { engine }))
+        Ok(Arc::new(Self { engine, limits }))
     }
 
     /// Deserialize a compiled component from a cache file.
@@ -176,9 +183,12 @@ impl WasmRuntime {
             wasi,
             log_ctx.console.for_gadget(gadget_id),
             caps,
+            &self.limits,
         );
 
         let mut store = Store::new(&self.engine, state);
+        store.limiter(|state| &mut state.limiter);
+        store.set_hostcall_fuel(self.limits.hostcall_fuel);
 
         // `Gadget::instantiate` would demand every export of the world, so
         // the exports are loaded one interface at a time below.
