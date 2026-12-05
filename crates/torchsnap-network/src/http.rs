@@ -8,7 +8,7 @@
 // Driver-hiding wrapper around reqwest. The public API is
 // entirely synchronous — internally it uses an async
 // reqwest::Client and bridges to sync via
-// `crate::runtime::handle().block_on()`.
+// `torchsnap_base::runtime::handle().block_on()`.
 //
 // reqwest::blocking::Client is deliberately avoided because
 // it panics when used inside a tokio runtime, which is where
@@ -31,13 +31,13 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 
-use crate::error::Cause;
+use torchsnap_base::error::Cause;
 
 // =========================================================
 // Default Configuration
 // =========================================================
 
-pub(crate) const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
+pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// No size limit by default. Callers opt into limits per-gadget
 /// or per-request via `HttpBuilder::max_size` or
@@ -143,8 +143,7 @@ impl Http {
 /// Decides whether a redirect is followed: called with the URL it leads
 /// to and the URL that answered with it. An error ends the request and
 /// stays among the sources of its error.
-pub(crate) type HopCheck =
-    Arc<dyn Fn(&url::Url, Option<&url::Url>) -> Result<(), Cause> + Send + Sync>;
+pub type HopCheck = Arc<dyn Fn(&url::Url, Option<&url::Url>) -> Result<(), Cause> + Send + Sync>;
 
 /// Builder for configuring an `Http` client before use.
 pub struct HttpBuilder {
@@ -159,6 +158,7 @@ pub struct HttpBuilder {
 impl HttpBuilder {
     /// Set the default request timeout. Individual requests can
     /// override this via `RequestBuilder::timeout`.
+    #[must_use]
     pub fn default_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self
@@ -167,6 +167,7 @@ impl HttpBuilder {
     /// Set the default maximum response body size in bytes.
     /// Individual requests can override via
     /// `RequestBuilder::max_size`.
+    #[must_use]
     pub fn max_size(mut self, bytes: u64) -> Self {
         self.max_size = bytes;
         self
@@ -177,6 +178,7 @@ impl HttpBuilder {
     // above and below; exercised only by this module's tests, which build
     // a client with a custom user agent to assert on outgoing headers.
     #[allow(dead_code)]
+    #[must_use]
     pub fn user_agent(mut self, ua: &str) -> Self {
         self.user_agent = ua.to_string();
         self
@@ -187,6 +189,7 @@ impl HttpBuilder {
     /// client for gadgets that need to talk to local daemons
     /// shipped with self-signed certificates (e.g. Docker over
     /// TLS, k3s API server).
+    #[must_use]
     pub fn accept_invalid_certs(mut self, accept: bool) -> Self {
         self.accept_invalid_certs = accept;
         self
@@ -194,7 +197,8 @@ impl HttpBuilder {
 
     /// Check every redirect with `check` before it is followed. reqwest's
     /// own limit of 10 redirects still applies to the ones it lets pass.
-    pub(crate) fn redirect_check(mut self, check: HopCheck) -> Self {
+    #[must_use]
+    pub fn redirect_check(mut self, check: HopCheck) -> Self {
         self.redirect_check = Some(check);
         self
     }
@@ -203,7 +207,8 @@ impl HttpBuilder {
     /// addresses a request may connect to. Turns proxies off: through a
     /// proxy the proxy resolves the target, and the check could not hold
     /// for the address the request reaches.
-    pub(crate) fn guarded_resolver(mut self, resolver: super::GuardedResolver) -> Self {
+    #[must_use]
+    pub fn guarded_resolver(mut self, resolver: super::GuardedResolver) -> Self {
         self.resolver = Some(resolver);
         self
     }
@@ -264,6 +269,7 @@ pub struct RequestBuilder {
 impl RequestBuilder {
     /// Add a request header. Can be called multiple times for
     /// multiple headers (or duplicate header names).
+    #[must_use]
     pub fn header(mut self, key: &str, value: &str) -> Self {
         self.headers.push((key.to_string(), value.to_string()));
         self
@@ -287,18 +293,21 @@ impl RequestBuilder {
     }
 
     /// Set a raw byte body for the request.
+    #[must_use]
     pub fn body(mut self, bytes: Vec<u8>) -> Self {
         self.body = Some(bytes);
         self
     }
 
     /// Override the timeout for this specific request.
+    #[must_use]
     pub fn timeout(mut self, duration: Duration) -> Self {
         self.timeout = Some(duration);
         self
     }
 
     /// Override the maximum response body size for this request.
+    #[must_use]
     pub fn max_size(mut self, bytes: u64) -> Self {
         self.max_size = Some(bytes);
         self
@@ -312,7 +321,7 @@ impl RequestBuilder {
     /// non-runtime contexts, which is why the explicit runtime
     /// handle is used.
     pub fn send(self) -> Result<HttpResponse> {
-        crate::runtime::handle().block_on(self.send_async())
+        torchsnap_base::runtime::handle().block_on(self.send_async())
     }
 
     /// Execute the request and return a streaming response.
@@ -443,7 +452,7 @@ impl HttpResponse {
     /// Each chunk is also appended to the internal buffer,
     /// accessible via `accumulated()`.
     pub fn read_chunk(&mut self) -> Result<Option<Vec<u8>>> {
-        crate::runtime::handle().block_on(self.read_chunk_async())
+        torchsnap_base::runtime::handle().block_on(self.read_chunk_async())
     }
 
     /// The awaiting form of `read_chunk`. Dropping the future while
@@ -503,7 +512,7 @@ impl HttpResponse {
     /// If `read_chunk()` was called before this, the returned
     /// `Vec` includes those earlier chunks too.
     pub fn bytes(&mut self) -> Result<Vec<u8>> {
-        crate::runtime::handle().block_on(self.bytes_async())
+        torchsnap_base::runtime::handle().block_on(self.bytes_async())
     }
 
     /// The awaiting form of `bytes`.

@@ -20,6 +20,6 @@ mod http;
 pub mod website_metadata;
 
 pub use destination::is_private;
-pub(crate) use destination::{GuardedResolver, Lookup, PrivateAddressRefused, system_lookup};
+pub use destination::{GuardedResolver, Lookup, PrivateAddressRefused, system_lookup};
 pub use http::Http;
-pub(crate) use http::RequestBuilder;
+pub use http::RequestBuilder;

@@ -34,7 +34,7 @@ fn a_failed_request_keeps_its_chain_as_the_source_of_the_fetch_error() {
 
     assert_eq!(error.to_string(), "HTTP request failed");
     assert_eq!(
-        crate::error::Chain(&error).to_string(),
+        torchsnap_base::error::Chain(&error).to_string(),
         "HTTP request failed: send the request: connection refused"
     );
 }

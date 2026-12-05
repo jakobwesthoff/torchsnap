@@ -24,6 +24,7 @@ and `cargo torchsnap pack`).
 | `torchsnap-settings` | The settings store behind `settings.json`, the table of typed keys, the change notifier and the console start. |
 | `torchsnap-host-api` | The contract between the host and its gadgets: commands, views, host services, the `Gadget` trait, frecency and the status notes. |
 | `torchsnap-images` | The image decode pool, the icon cache on disk and the application icons. |
+| `torchsnap-network` | The guarded HTTP client and the website metadata service. |
 | `torchsnap-install` | Gadget installation: the queue, staging, the permission review, replace, undo and uninstall. |
 | `torchsnap-control` | The control server: JSON-RPC over a Unix socket that drives a running app. |
 | `torchsnap-updates` | The updater (feed, download, signature check, extraction, update state machine) and the welcome state. |
@@ -49,6 +50,7 @@ where to start. Gadget authors find one in each gadget directory too.
 - [`torchsnap-settings`](../crates/torchsnap-settings/README.md)
 - [`torchsnap-host-api`](../crates/torchsnap-host-api/README.md)
 - [`torchsnap-images`](../crates/torchsnap-images/README.md)
+- [`torchsnap-network`](../crates/torchsnap-network/README.md)
 - [`torchsnap-install`](../crates/torchsnap-install/README.md)
 - [`torchsnap-gadget-ui`](../gadgets/gadget-ui/README.md)
 - [`torchsnap-gadget-sdk`](../gadgets/gadget-sdk/README.md)

@@ -16,7 +16,7 @@ use httpmock::prelude::*;
 use tempfile::TempDir;
 
 use super::{LookupError, LookupMode, LookupResult, WebsiteMetadataService};
-use crate::settings::notifier::SettingsNotifier;
+use torchsnap_settings::notifier::SettingsNotifier;
 
 // =========================================================
 // Test harness
@@ -524,7 +524,8 @@ async fn a_cached_favicon_tells_the_store_its_website() {
     else {
         panic!("the cached row was not found");
     };
-    let crate::commands::types::EntryIcon::AssetIcon(favicon_url) = metadata.favicon else {
+    let torchsnap_host_api::commands::types::EntryIcon::AssetIcon(favicon_url) = metadata.favicon
+    else {
         panic!("the row has no stored favicon");
     };
     let (key, _extension) =
@@ -537,7 +538,7 @@ async fn a_cached_favicon_tells_the_store_its_website() {
         .to_owned();
     assert_eq!(
         restarted.favicon_store().website_of(key),
-        Some(crate::image_pool::DecodeSource::Website(host))
+        Some(torchsnap_images::image_pool::DecodeSource::Website(host))
     );
 }
 
@@ -628,20 +629,6 @@ async fn lookup_accepts_idn_punycode() {
     assert!(r.is_ok(), "punycode domain rejected: {r:?}");
 }
 
-// `LookupResult` has no `#[derive(Debug)]` so panic-message formatting
-// uses this manual impl. Kept here (test-only) to avoid leaking Debug
-// into the production type.
-impl std::fmt::Debug for LookupResult {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            LookupResult::Hit(_) => write!(f, "Hit(..)"),
-            LookupResult::ReachableNoData => write!(f, "ReachableNoData"),
-            LookupResult::Unreachable => write!(f, "Unreachable"),
-            LookupResult::Pending => write!(f, "Pending"),
-        }
-    }
-}
-
 #[test]
 fn an_invalid_domain_names_the_domain() {
     let error = LookupError::InvalidDomain("https://example.com".into());
@@ -702,17 +689,18 @@ fn a_failed_key_query_leaves_the_favicon_files_alone() {
 
 /// Both threads of a pool of the test's own, held until the gates drop.
 struct HeldPool {
-    pool: &'static crate::image_pool::ImagePool,
+    pool: &'static torchsnap_images::image_pool::ImagePool,
     /// Whether the pool is still held, for the waiter of the favicon store.
     still_held: Arc<std::sync::atomic::AtomicBool>,
     gates: Vec<std::sync::mpsc::Sender<()>>,
-    jobs: Vec<crate::image_pool::PoolJob<()>>,
+    jobs: Vec<torchsnap_images::image_pool::PoolJob<()>>,
 }
 
 impl HeldPool {
     fn new() -> Self {
-        let pool: &'static crate::image_pool::ImagePool = Box::leak(Box::new(
-            crate::image_pool::ImagePool::new(2).with_start_grace(std::time::Duration::ZERO),
+        let pool: &'static torchsnap_images::image_pool::ImagePool = Box::leak(Box::new(
+            torchsnap_images::image_pool::ImagePool::new(2)
+                .with_start_grace(std::time::Duration::ZERO),
         ));
         let (entered, entered_at) = std::sync::mpsc::channel::<()>();
         let mut gates = Vec::new();
@@ -723,8 +711,8 @@ impl HeldPool {
             gates.push(gate);
             jobs.push(
                 pool.spawn(move || {
-                    crate::best_effort::discard(entered.send(()), "the test may be over");
-                    crate::best_effort::discard(
+                    torchsnap_base::best_effort::discard(entered.send(()), "the test may be over");
+                    torchsnap_base::best_effort::discard(
                         held_at.recv_timeout(std::time::Duration::from_secs(30)),
                         "an opened or dropped gate",
                     );
@@ -865,7 +853,7 @@ async fn the_favicon_is_stored_once_the_pool_is_back_and_the_kept_result_expired
     assert!(
         matches!(
             meta.favicon,
-            crate::commands::types::EntryIcon::AssetIcon(_)
+            torchsnap_host_api::commands::types::EntryIcon::AssetIcon(_)
         ),
         "the favicon was not stored after the pool recovered"
     );
@@ -992,8 +980,8 @@ async fn a_fallback_search_stops_at_a_candidate_that_hangs_the_decoder() {
     let entered = std::sync::Mutex::new(entered);
     let entered_at = std::sync::Mutex::new(entered_at);
     let counted = Arc::clone(&calls);
-    let pool: &'static crate::image_pool::ImagePool = Box::leak(Box::new(
-        crate::image_pool::ImagePool::new(2).with_start_grace(std::time::Duration::ZERO),
+    let pool: &'static torchsnap_images::image_pool::ImagePool = Box::leak(Box::new(
+        torchsnap_images::image_pool::ImagePool::new(2).with_start_grace(std::time::Duration::ZERO),
     ));
     let env = new_test_env_with_store(move |dir| {
         super::favicon_store::FaviconStore::with_decode_pool(
@@ -1004,11 +992,11 @@ async fn a_fallback_search_stops_at_a_candidate_that_hangs_the_decoder() {
         )
         .with_decoder(Arc::new(move |_, _| {
             counted.fetch_add(1, Ordering::SeqCst);
-            crate::best_effort::discard(
+            torchsnap_base::best_effort::discard(
                 entered.lock().expect("no panic holds it").send(()),
                 "the test may be over",
             );
-            crate::best_effort::discard(
+            torchsnap_base::best_effort::discard(
                 at.lock()
                     .expect("no panic holds it")
                     .recv_timeout(std::time::Duration::from_secs(30)),

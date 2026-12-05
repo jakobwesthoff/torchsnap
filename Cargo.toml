@@ -18,6 +18,7 @@ members = [
     "crates/torchsnap-settings",
     "crates/torchsnap-host-api",
     "crates/torchsnap-images",
+    "crates/torchsnap-network",
     "crates/torchsnap-platform",
     "crates/torchsnap-markdown",
     "crates/torchsnap-ui",

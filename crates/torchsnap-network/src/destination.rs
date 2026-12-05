@@ -23,7 +23,7 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::pin::Pin;
 use std::sync::Arc;
 
-use crate::error::Cause;
+use torchsnap_base::error::Cause;
 
 // =========================================================
 // Private addresses
@@ -94,19 +94,19 @@ fn is_private_v6(ip: Ipv6Addr) -> bool {
 /// of the request's error.
 #[derive(Debug, thiserror::Error)]
 #[error("{host} resolves to the private address {address}")]
-pub(crate) struct PrivateAddressRefused {
-    pub(crate) host: String,
-    pub(crate) address: IpAddr,
+pub struct PrivateAddressRefused {
+    pub host: String,
+    pub address: IpAddr,
 }
 
 /// The answer of one lookup.
-pub(crate) type LookupFuture = Pin<Box<dyn Future<Output = io::Result<Vec<IpAddr>>> + Send>>;
+pub type LookupFuture = Pin<Box<dyn Future<Output = io::Result<Vec<IpAddr>>> + Send>>;
 
 /// Resolves a host name to its addresses.
-pub(crate) type Lookup = Arc<dyn Fn(String) -> LookupFuture + Send + Sync>;
+pub type Lookup = Arc<dyn Fn(String) -> LookupFuture + Send + Sync>;
 
 /// The system's resolver (getaddrinfo on Tokio's blocking pool).
-pub(crate) fn system_lookup() -> Lookup {
+pub fn system_lookup() -> Lookup {
     Arc::new(|host| {
         Box::pin(async move {
             let answers = tokio::net::lookup_host((host.as_str(), 0)).await?;
@@ -117,7 +117,7 @@ pub(crate) fn system_lookup() -> Lookup {
 
 /// A reqwest resolver that returns only the public addresses of a name,
 /// apart from the names a grant puts on the local network.
-pub(crate) struct GuardedResolver {
+pub struct GuardedResolver {
     /// The grant names `localhost`, so it resolves to the loopback
     /// addresses.
     localhost: bool,
@@ -127,7 +127,7 @@ pub(crate) struct GuardedResolver {
 }
 
 impl GuardedResolver {
-    pub(crate) fn new(localhost: bool, local_names: Vec<String>, lookup: Lookup) -> Self {
+    pub fn new(localhost: bool, local_names: Vec<String>, lookup: Lookup) -> Self {
         Self {
             localhost,
             local_names: local_names.into(),

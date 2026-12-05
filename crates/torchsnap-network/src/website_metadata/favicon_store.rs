@@ -19,9 +19,9 @@ use std::time::{Duration, Instant};
 use image::ImageReader;
 
 use super::favicon_url::HOST_FAVICON_EXTENSIONS;
-use crate::icons;
-use crate::image_pool::{DecodeSource, ImageDecodeError, ImagePool};
-use crate::storage::{FileStorage, StorageKey};
+use torchsnap_images::icons;
+use torchsnap_images::image_pool::{DecodeSource, ImageDecodeError, ImagePool};
+use torchsnap_storage::{FileStorage, StorageKey};
 
 /// File extension used for raster favicons converted to WebP.
 const WEBP_EXT: &str = "webp";
@@ -100,7 +100,7 @@ pub struct FaviconStore {
 type Waiter = std::sync::Arc<
     dyn Fn(
             &std::sync::mpsc::Receiver<Option<Vec<u8>>>,
-            &crate::image_pool::JobProbe,
+            &torchsnap_images::image_pool::JobProbe,
         ) -> Result<Option<Vec<u8>>, std::sync::mpsc::RecvTimeoutError>
         + Send
         + Sync,
@@ -197,15 +197,17 @@ impl FaviconStore {
     }
 
     /// The same store with `waiter` in place of the timeout.
-    #[cfg(test)]
-    pub(crate) fn with_waiter(mut self, waiter: Waiter) -> Self {
+    #[cfg(any(test, feature = "test-support"))]
+    #[must_use]
+    pub fn with_waiter(mut self, waiter: Waiter) -> Self {
         self.waiter = Some(waiter);
         self
     }
 
     /// The same store with `decoder` in place of the real one.
-    #[cfg(test)]
-    pub(crate) fn with_decoder(mut self, decoder: Decoder) -> Self {
+    #[cfg(any(test, feature = "test-support"))]
+    #[must_use]
+    pub fn with_decoder(mut self, decoder: Decoder) -> Self {
         self.decoder = decoder;
         self
     }

@@ -10,7 +10,7 @@
 // `torchsnap-app` resolves the key itself.
 // =========================================================
 
-use crate::storage::StorageKey;
+use torchsnap_storage::StorageKey;
 
 /// URI scheme prefix used by host-issued favicons. Single
 /// source of truth — the website-metadata service formats

@@ -43,10 +43,10 @@ use anyhow::Context;
 use serde_json::Value;
 use url::Url;
 
-use crate::commands::types::EntryIcon;
-use crate::network::Http;
-use crate::settings::notifier::SettingsNotifier;
-use crate::storage::SqlStorage;
+use crate::Http;
+use torchsnap_host_api::commands::types::EntryIcon;
+use torchsnap_settings::notifier::SettingsNotifier;
+use torchsnap_storage::SqlStorage;
 
 use self::favicon_store::{FaviconStore, StoreOutcome};
 use self::favicon_url::host_favicon_url;
@@ -121,6 +121,22 @@ pub enum LookupResult {
     Unreachable,
     /// Only ever returned in `CacheOnly` mode, which fetches nothing.
     Pending,
+}
+
+// `LookupResult` has no `#[derive(Debug)]` so panic-message formatting in
+// tests uses this manual impl, which only test builds (and the
+// `test-support` feature) carry. It keeps `Debug` out of the production
+// type.
+#[cfg(any(test, feature = "test-support"))]
+impl std::fmt::Debug for LookupResult {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            LookupResult::Hit(_) => write!(f, "Hit(..)"),
+            LookupResult::ReachableNoData => write!(f, "ReachableNoData"),
+            LookupResult::Unreachable => write!(f, "Unreachable"),
+            LookupResult::Pending => write!(f, "Pending"),
+        }
+    }
 }
 
 /// Errors returned by `lookup` for client-side mistakes that the
@@ -243,7 +259,7 @@ pub struct WebsiteMetadataService {
     /// Test-only hooks. Lets tests inject a delayed panic into
     /// `fetch_and_cache_inner` so the leader unwinds while subscribers
     /// are parked, exercising `LeaderGuard`'s panic-recovery path.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     test_panic_after: Mutex<HashMap<String, Duration>>,
 }
 
@@ -295,7 +311,7 @@ impl WebsiteMetadataService {
             retention_condvar: Arc::new(Condvar::new()),
             retention_shutdown: Arc::new(Mutex::new(false)),
             url_for_path: Box::new(|domain, path| format!("https://{domain}{path}")),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             test_panic_after: Mutex::new(HashMap::new()),
         })
     }
@@ -303,8 +319,8 @@ impl WebsiteMetadataService {
     /// Configure `fetch_and_cache_inner` to sleep for `after` and then
     /// panic when invoked for `domain`. Used to exercise leader-panic
     /// recovery in the coalescing layer.
-    #[cfg(test)]
-    pub(crate) fn set_test_panic_after(&self, domain: &str, after: Duration) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_test_panic_after(&self, domain: &str, after: Duration) {
         self.test_panic_after
             .lock()
             .expect("test_panic_after not poisoned")
@@ -313,8 +329,9 @@ impl WebsiteMetadataService {
 
     /// Override the URL builder. Test-only: lets fetches target an
     /// httpmock server bound to localhost:port instead of `https://`.
-    #[cfg(test)]
-    pub(crate) fn with_url_builder(
+    #[cfg(any(test, feature = "test-support"))]
+    #[must_use]
+    pub fn with_url_builder(
         mut self,
         builder: impl Fn(&str, &str) -> String + Send + Sync + 'static,
     ) -> Self {
@@ -324,8 +341,9 @@ impl WebsiteMetadataService {
 
     /// Use `favicons` and keep an unavailable result for `ttl`.
     /// Test-only: lets a test decode on a pool of its own.
-    #[cfg(test)]
-    pub(crate) fn with_favicon_store(mut self, favicons: FaviconStore, ttl: Duration) -> Self {
+    #[cfg(any(test, feature = "test-support"))]
+    #[must_use]
+    pub fn with_favicon_store(mut self, favicons: FaviconStore, ttl: Duration) -> Self {
         self.favicons = Arc::new(favicons);
         self.unavailable_ttl = ttl;
         self
@@ -667,7 +685,7 @@ impl WebsiteMetadataService {
         // subscribers to register before the leader unwinds. The panic is
         // armed for one fetch: a caller that arrives after the leader
         // unwound finds `in_flight` empty and fetches for itself.
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             let after = self
                 .test_panic_after
@@ -841,7 +859,7 @@ impl FaviconPick {
 /// touching the network. PSL/eTLD+1 validation is the caller's
 /// responsibility — the host is concerned only with rejecting
 /// inputs that are clearly not bare domains.
-pub(crate) fn validate_domain(domain: &str) -> Result<(), LookupError> {
+pub fn validate_domain(domain: &str) -> Result<(), LookupError> {
     if domain.is_empty() {
         return Err(LookupError::InvalidDomain("empty".into()));
     }

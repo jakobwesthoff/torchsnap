@@ -22,6 +22,7 @@ pub use torchsnap_host_api::{
     sinks, user_stamp, views,
 };
 pub use torchsnap_images::{icons, image_pool};
+pub use torchsnap_network as network;
 pub use torchsnap_settings as settings;
 pub use torchsnap_storage as storage;
 
@@ -31,7 +32,6 @@ pub mod gadget_loader;
 pub mod gadget_source;
 pub mod gadgets;
 pub mod mascot;
-pub mod network;
 pub mod platform;
 #[cfg(test)]
 mod test_support;

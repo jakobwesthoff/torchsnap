@@ -18,7 +18,7 @@ use thiserror::Error;
 use url::Url;
 
 use super::metadata::{self, FaviconImageData, PageMetadata};
-use crate::network::Http;
+use crate::Http;
 
 // =========================================================
 // Constants

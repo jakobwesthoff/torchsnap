@@ -400,7 +400,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 
-use crate::image_pool::MAX_PENDING;
+use torchsnap_images::image_pool::MAX_PENDING;
 
 /// The longest a held pool job waits when nobody opens its gate.
 const GATE_LIMIT: Duration = Duration::from_secs(30);
@@ -444,7 +444,10 @@ fn counting_decoder(calls: &Arc<AtomicUsize>) -> Decoder {
 /// A job that holds a pool thread until its gate is dropped.
 fn held(gate: Receiver<()>) -> impl FnOnce() + Send + 'static {
     move || {
-        crate::best_effort::discard(gate.recv_timeout(GATE_LIMIT), "an opened or dropped gate");
+        torchsnap_base::best_effort::discard(
+            gate.recv_timeout(GATE_LIMIT),
+            "an opened or dropped gate",
+        );
     }
 }
 
@@ -574,11 +577,11 @@ fn a_decode_that_hangs_is_not_attempted_again() {
         Duration::ZERO,
         Arc::new(move |_, _| {
             counted.fetch_add(1, Ordering::SeqCst);
-            crate::best_effort::discard(
+            torchsnap_base::best_effort::discard(
                 entered.lock().expect("no panic holds it").send(()),
                 "the test may be over",
             );
-            crate::best_effort::discard(
+            torchsnap_base::best_effort::discard(
                 at.lock()
                     .expect("no panic holds it")
                     .recv_timeout(GATE_LIMIT),

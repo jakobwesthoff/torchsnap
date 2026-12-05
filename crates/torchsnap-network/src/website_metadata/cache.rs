@@ -11,7 +11,7 @@
 
 use anyhow::Context as _;
 
-use crate::storage::{SqlStorage, SqlValue};
+use torchsnap_storage::{SqlStorage, SqlValue};
 
 // =========================================================
 // Schema

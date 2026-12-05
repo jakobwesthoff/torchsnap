@@ -1,0 +1,42 @@
+[package]
+name = "torchsnap-network"
+version = "0.0.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+description = "Torchsnap's network layer: the guarded HTTP client and the website metadata service"
+
+[features]
+# Builders that point the website metadata service at a test server and
+# make it panic on demand, and a `Debug` for its lookup result, for the
+# tests of crates that depend on this one. Only dev-dependencies may enable
+# it.
+test-support = []
+
+[dependencies]
+torchsnap-base = { path = "../torchsnap-base" }
+torchsnap-host-api = { path = "../torchsnap-host-api" }
+torchsnap-images = { path = "../torchsnap-images" }
+torchsnap-settings = { path = "../torchsnap-settings" }
+torchsnap-storage = { path = "../torchsnap-storage" }
+anyhow = "1"
+base64 = "0.23"
+image = { version = "0.25.10", default-features = false, features = ["webp", "ico", "png"] }
+infer = "0.22"
+log = { version = "0.4.35", features = ["kv"] }
+percent-encoding = "2"
+reqwest = { version = "0.13.2", default-features = false, features = ["rustls", "json", "http2", "gzip", "brotli", "deflate", "zstd"] }
+scraper = "0.29"
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.149"
+thiserror = "2"
+tokio = { version = "1.50.0", default-features = false, features = ["sync", "time", "net", "io-util", "process", "rt", "rt-multi-thread", "macros"] }
+url = "2"
+
+[dev-dependencies]
+torchsnap-test-support = { path = "../torchsnap-test-support" }
+httpmock = "0.9"
+tempfile = "3.27.0"
+
+[lints]
+workspace = true

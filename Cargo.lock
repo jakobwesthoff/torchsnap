@@ -7487,7 +7487,6 @@ name = "torchsnap-core"
 version = "0.16.0"
 dependencies = [
  "anyhow",
- "base64 0.23.1",
  "blake3",
  "chrono",
  "clipboard-rs",
@@ -7498,7 +7497,6 @@ dependencies = [
  "httpmock",
  "iana-time-zone",
  "image",
- "infer",
  "libc",
  "log",
  "nucleo-matcher",
@@ -7506,11 +7504,9 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-core-graphics",
  "objc2-foundation 0.3.2",
- "percent-encoding",
  "regex",
  "reqwest",
  "rusqlite",
- "scraper",
  "serde",
  "serde_json",
  "tempfile",
@@ -7526,6 +7522,7 @@ dependencies = [
  "torchsnap-host-api",
  "torchsnap-images",
  "torchsnap-markdown",
+ "torchsnap-network",
  "torchsnap-settings",
  "torchsnap-storage",
  "torchsnap-test-support",
@@ -7655,6 +7652,33 @@ name = "torchsnap-markdown"
 version = "0.0.0"
 dependencies = [
  "comrak",
+]
+
+[[package]]
+name = "torchsnap-network"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "base64 0.23.1",
+ "httpmock",
+ "image",
+ "infer",
+ "log",
+ "percent-encoding",
+ "reqwest",
+ "scraper",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "torchsnap-base",
+ "torchsnap-host-api",
+ "torchsnap-images",
+ "torchsnap-settings",
+ "torchsnap-storage",
+ "torchsnap-test-support",
+ "url",
 ]
 
 [[package]]
