@@ -591,6 +591,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The developer console draws its error, warning and information levels
+  in steps of the theme's red, amber and blue scales instead of fixed
+  colours, so they are slightly darker in light and a little different in
+  dark. Debug and trace in the dark theme are the theme's text colour at
+  the same transparency as before, and in the light theme debug and trace
+  are two greys of the theme's neutral scale.
+
 - A list a gadget marks `reading`, such as the lines of `code` and
   `long_text`, scrolls by pixels with the wheel, the trackpad and the
   scrollbar, and Ctrl+D and Ctrl+U move it by half its height. Lists and

@@ -6,17 +6,22 @@
 //! `torchsnap_ui::theme`: the console's log levels and the dots that tell
 //! gadgets apart. They follow the appearance of the installed theme.
 
-use gpui::{App, Hsla, rgb, rgba};
-use torchsnap_ui::theme::{Appearance, Theme};
+use gpui::{App, Hsla, rgb};
+use torchsnap_ui::primitive::style::tint;
+use torchsnap_ui::theme::radix::{DANGER, INFO, NEUTRAL, WARNING};
+use torchsnap_ui::theme::{Appearance, Colors, Theme};
 
 /// How many gadgets get a colour of their own before the colours repeat.
 pub const GADGET_DOT_COUNT: usize = 16;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AppColors {
-    // The console's log levels: the text colours of
-    // `src/devtools/console/LogItemRow.tsx` at `548d921b` (`text-red-400`, `text-amber-400`, `text-blue-400`). Debug and
-    // trace have no colour in React; they take grey steps.
+    // The console's log levels. Error, warn and info are a step of the
+    // danger, warning and info scales, the same step in both appearances:
+    // the one that is nearest the Tailwind 400 colours the console had
+    // before (`text-red-400`, `text-amber-400`, `text-blue-400`) in both.
+    // Debug and trace are the neutral scale in light and the text role at a
+    // low alpha in dark.
     pub log_error: Hsla,
     pub log_warn: Hsla,
     pub log_info: Hsla,
@@ -41,15 +46,31 @@ pub struct AppColors {
     pub console_day_divider: Hsla,
 }
 
+/// The alpha of the dark debug and trace colours, the text role at 0x66 and
+/// 0x40 of 0xff.
+const DARK_DEBUG_ALPHA: f32 = 0x66 as f32 / 255.0;
+const DARK_TRACE_ALPHA: f32 = 0x40 as f32 / 255.0;
+
+/// The error, warn and info colours of the appearance.
+fn solid_levels(dark: bool) -> (Hsla, Hsla, Hsla) {
+    (
+        DANGER.step(9, dark),
+        WARNING.step(10, dark),
+        INFO.step(10, dark),
+    )
+}
+
 impl AppColors {
     pub fn light() -> Self {
-        let gray_400 = rgb(0x99a1af).into();
+        let (log_error, log_warn, log_info) = solid_levels(false);
         Self {
-            log_error: rgb(0xff6467).into(),
-            log_warn: rgb(0xffb900).into(),
-            log_info: rgb(0x51a2ff).into(),
-            log_debug: gray_400,
-            log_trace: rgb(0x6a7282).into(),
+            log_error,
+            log_warn,
+            log_info,
+            // Trace is the darker of the two, as it was, so that the two
+            // stay apart: neutral 10 is next to 9 and would not be.
+            log_debug: NEUTRAL.step(9, false),
+            log_trace: NEUTRAL.step(11, false),
 
             // Tailwind's 600 steps, as the other tokens come from its palette,
             // with 700 for yellow, whose 600 is below 3:1 on white.
@@ -79,12 +100,14 @@ impl AppColors {
     }
 
     pub fn dark() -> Self {
+        let (log_error, log_warn, log_info) = solid_levels(true);
+        let text = Colors::dark().text;
         Self {
-            log_error: rgb(0xff6467).into(),
-            log_warn: rgb(0xffb900).into(),
-            log_info: rgb(0x51a2ff).into(),
-            log_debug: rgba(0xffffff66).into(),
-            log_trace: rgba(0xffffff40).into(),
+            log_error,
+            log_warn,
+            log_info,
+            log_debug: tint(text, DARK_DEBUG_ALPHA),
+            log_trace: tint(text, DARK_TRACE_ALPHA),
 
             // The 400 steps, which keep their contrast on the dark surface.
             gadget_dots: [

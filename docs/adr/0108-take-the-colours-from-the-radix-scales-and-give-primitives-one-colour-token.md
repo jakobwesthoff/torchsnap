@@ -131,6 +131,14 @@ hover fill of a button or a disclosure header) is `primitive::style::tint(color,
 strength)`, the colour at that share of its own opacity. Each control keeps
 the strength it had.
 
+The console's log levels (`AppColors` in the app's `tokens.rs`) are steps
+too: error is danger 9, warn is warning 10 and info is info 10 in both
+appearances, each the step nearest the Tailwind 400 colour the console had
+before, measured in sRGB over the solid and text steps 9 to 11 in both
+appearances. Debug and trace are neutral 9 and neutral 11 in light, and the
+`text` role at an alpha of 0x66 and 0x40 of 0xff in dark. The sixteen
+gadget dots stay Tailwind colours.
+
 ### Themes
 
 `Theme::install` replaces the theme's roles. The steps a primitive names
