@@ -153,3 +153,126 @@ fn prefixes_that_follow_the_rules_parse() {
         Manifest::parse(&minimal(r#"prefixes = ["=", ":", "!", "gh ", "tpl:"]"#)).expect("parses");
     assert_eq!(m.gadget.prefixes.len(), 5);
 }
+
+/// Manifest parts that a later gadget API may add or relax and that this
+/// host refuses: an argv matcher kind, a schedule form, a path variable in
+/// a permission, a SQL table without its permission.
+const NEWER_API_PARTS: [(&str, &str); 4] = [
+    (
+        "an unknown argv matcher kind",
+        r#"
+        [[permissions.command]]
+        binary = "mdfind"
+        argv = [{ kind = "no-such-kind" }]
+        "#,
+    ),
+    (
+        "an unknown schedule form",
+        r#"
+        [[tasks]]
+        id = "sync"
+        schedule = "@every 5m"
+        "#,
+    ),
+    (
+        "an unknown path variable in a permission",
+        r#"
+        [permissions.filesystem]
+        read = ["${no-such-variable}/notes"]
+        "#,
+    ),
+    (
+        "a SQL table without its permission",
+        r#"
+        [storage.sql]
+        migrations = []
+        "#,
+    ),
+];
+
+#[test]
+fn a_newer_api_reaches_the_version_refusal_whatever_else_the_manifest_holds() {
+    for header in ["api = \"0.9\"", "level = 2"] {
+        for (part, toml) in NEWER_API_PARTS {
+            let m = Manifest::parse(&minimal(&format!("{header}\n{toml}")))
+                .unwrap_or_else(|error| panic!("{header}, {part}: {error}"));
+            let refusal = m
+                .check_gadget_api()
+                .expect_err("the header is newer than this host")
+                .user_message(&m.gadget.name);
+            assert_eq!(
+                refusal, "Test Gadget needs a newer version of Torchsnap. Update Torchsnap.",
+                "{header}, {part}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_same_parts_fail_the_parse_under_the_hosts_api() {
+    for (part, toml) in NEWER_API_PARTS {
+        Manifest::parse(&minimal(toml)).expect_err(part);
+    }
+}
+
+#[test]
+fn a_refused_manifest_keeps_the_header_and_declares_nothing_else() {
+    let source = minimal(
+        r#"api = "0.9"
+        prefixes = ["g"]
+        [settings]
+        flag = true
+        [shortcuts.open]
+        label = "Open"
+        default = "CmdOrCtrl+Shift+O"
+        [[tasks]]
+        id = "sync"
+        schedule = "0 * * * *"
+        [permissions]
+        clipboard = true
+        "#,
+    );
+    let m = Manifest::parse(&source).expect("the version refusal waits for enable");
+
+    assert_eq!(m.gadget.id.as_str(), "test-gadget");
+    assert_eq!(m.gadget.name, "Test Gadget");
+    assert_eq!(m.gadget.wasm, "test.wasm");
+    assert_eq!(m.gadget.api.as_deref(), Some("0.9"));
+    assert!(m.gadget.prefixes.is_empty());
+    assert!(m.settings.is_empty());
+    assert!(m.shortcuts.is_empty());
+    assert!(m.tasks.is_empty());
+    assert!(m.permissions.is_none());
+    assert!(m.storage.is_none());
+    assert!(m.settings_page.is_none());
+}
+
+#[test]
+fn a_refused_manifest_still_refuses_a_path_outside_the_gadget() {
+    let source = r#"
+        [gadget]
+        id = "test-gadget"
+        name = "Test Gadget"
+        description = "A test gadget"
+        version = "0.1.0"
+        wasm = "../outside.wasm"
+        icon = "heroicons:beaker"
+        api = "0.9"
+    "#;
+    let error = Manifest::parse(source).expect_err("the wasm path leaves the gadget");
+    assert!(
+        matches!(error, ManifestError::InvalidPath { .. }),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn a_broken_gadget_table_fails_the_parse_even_with_a_newer_api() {
+    let source = r#"
+        [gadget]
+        id = "test-gadget"
+        api = "0.9"
+    "#;
+    let error = Manifest::parse(source).expect_err("the name is missing");
+    assert!(matches!(error, ManifestError::NotToml { .. }), "{error:?}");
+}

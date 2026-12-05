@@ -279,8 +279,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `torchsnap:gadget` (what it exports). A gadget needs only the
   `lifecycle` export; `setting-events`, `shortcuts`, `search`,
   `messaging` and `tasks` are optional. A gadget whose manifest declares
-  tasks, shortcuts or prefixes without the matching export fails to
-  enable, and Settings show the missing export. Gadgets built for API 0.3 must
+  tasks, shortcuts, prefixes or settings page `stats` or `action` items
+  without the matching export fails to enable, and Settings show the
+  missing export. Gadgets built for API 0.3 must
   be rebuilt, and Torchsnap tells the user so. `execute` and shortcut
   presses answer with effects instead of a post action. The manifest's
   `[gadget]` table takes an optional `level`.
@@ -558,6 +559,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The SDK's test fakes hold a gadget's tests to the host's size limits. A
+  file read over 16 MiB fails with the host's `io` error, an HTTP body
+  over the request's `max_body_size` or 16 MiB reaches the gadget as the
+  host's `http-error`, and the SQL fake refuses a value over 16 MiB, more
+  than 256 columns and a result over 16 MiB. Before, such a test passed
+  while the host refused the same call. The limits are in
+  `torchsnap_gadget_ui::limits`.
+- A gadget built for a newer gadget API or level gets "<Gadget> needs a
+  newer version of Torchsnap. Update Torchsnap." in Settings and in the
+  install review even when its manifest uses something this version does
+  not know, such as a new kind of argument rule or schedule. Before, it
+  failed to load with a manifest error. Of such a manifest Torchsnap reads
+  only the `[gadget]` table.
+- A result action that answers with more than one `show-message`, or
+  with a message beside a dismiss or a view request, writes one warning
+  with the count to the gadget's console. Before, each such message
+  wrote a line to the log file that did not name the gadget.
 - A gadget icon whose path has a `..` segment is dropped with a warning
   instead of being passed on to the archive check.
 - A file read refuses a path with a symlink in any directory, such as one

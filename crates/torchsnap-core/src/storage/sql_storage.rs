@@ -607,7 +607,7 @@ fn query_map_on<T>(
 
 /// The most columns one statement of a gadget may have. A row's size is
 /// checked column by column, so this keeps that check short.
-const MAX_GUEST_COLUMNS: i32 = 256;
+const MAX_GUEST_COLUMNS: i32 = torchsnap_gadget_ui::limits::SQL_COLUMNS as i32;
 
 /// Instructions between two looks at the clock while a bounded statement
 /// runs. SQLite counts virtual machine instructions, so the check costs

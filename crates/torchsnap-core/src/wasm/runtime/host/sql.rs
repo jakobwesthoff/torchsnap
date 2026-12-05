@@ -65,7 +65,7 @@ impl bindings::torchsnap::host::sql_storage::Host for GadgetState {
 
 /// The most one query may collect, and the longest value a statement may
 /// build, on behalf of a gadget.
-pub(crate) const MAX_RESULT_BYTES: usize = 16 * 1024 * 1024;
+pub(crate) const MAX_RESULT_BYTES: usize = torchsnap_gadget_ui::limits::SQL_RESULT_BYTES;
 
 /// How long a statement may run when no call is running, which a guest
 /// cannot reach.

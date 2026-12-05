@@ -63,7 +63,7 @@ pub enum FilesystemError {
 }
 
 /// The longest file a gadget may read.
-const READ_CAP: u64 = 16 * 1024 * 1024;
+const READ_CAP: u64 = torchsnap_gadget_ui::limits::FILE_READ_BYTES;
 
 // =========================================================
 // FileMetadata

@@ -306,6 +306,12 @@ pub struct ShortcutDef {
 // Parsing
 // =========================================================
 
+/// The `[gadget]` table of a manifest, read before the rest of it.
+#[derive(Deserialize)]
+struct Header {
+    gadget: GadgetMeta,
+}
+
 impl Manifest {
     /// Whether the gadget API the manifest declares is the host's.
     ///
@@ -321,7 +327,46 @@ impl Manifest {
     }
 
     /// Parse a manifest from TOML source text.
+    ///
+    /// The `[gadget]` table is judged first. A gadget built for another API
+    /// or level is refused with the version message at `enable` and in the
+    /// install review, which tells the user what to do. Its manifest may
+    /// use tables, rule kinds or item types this host does not know, so
+    /// nothing past the header is read for it: the manifest holds the
+    /// `[gadget]` table with its paths checked and without prefixes, and
+    /// declares nothing else.
     pub fn parse(toml_source: &str) -> Result<Self, ManifestError> {
+        let Header { gadget } =
+            toml::from_str(toml_source).map_err(|source| ManifestError::NotToml { source })?;
+
+        // The comparison with the host's API waits for `enable` and the
+        // install review, which can show it. A value that is no
+        // `major.minor` fails the load here.
+        if let Some(api) = &gadget.api {
+            api::parse(api).map_err(|source| ManifestError::InvalidApi { source })?;
+        }
+        if let Some(level) = gadget.level
+            && !(1..=i64::from(u32::MAX)).contains(&level)
+        {
+            return Err(ManifestError::InvalidLevel { found: level });
+        }
+        let header_only = Manifest {
+            gadget: GadgetMeta {
+                prefixes: Vec::new(),
+                ..gadget
+            },
+            settings: HashMap::new(),
+            shortcuts: HashMap::new(),
+            storage: None,
+            tasks: Vec::new(),
+            permissions: None,
+            settings_page: None,
+        };
+        if header_only.check_gadget_api().is_err() {
+            paths::validate_manifest_paths(&header_only)?;
+            return Ok(header_only);
+        }
+
         let manifest: Manifest =
             toml::from_str(toml_source).map_err(|source| ManifestError::NotToml { source })?;
 
@@ -331,25 +376,7 @@ impl Manifest {
         // crash at runtime.
         tasks::validate_task_definitions(&manifest.tasks)?;
 
-        // The comparison with the host's API waits for `enable` and the
-        // install review, which can show it. A value that is no
-        // `major.minor` fails the load here.
-        if let Some(api) = &manifest.gadget.api {
-            api::parse(api).map_err(|source| ManifestError::InvalidApi { source })?;
-        }
-        if let Some(level) = manifest.gadget.level
-            && !(1..=i64::from(u32::MAX)).contains(&level)
-        {
-            return Err(ManifestError::InvalidLevel { found: level });
-        }
-        // As with a page problem below, the version message tells the user
-        // what to do, so it wins over a prefix rule this host may judge
-        // differently from the gadget's API.
-        if let Err(problem) = prefix_rules::check_shape(&manifest.gadget.prefixes)
-            && manifest.check_gadget_api().is_ok()
-        {
-            return Err(problem.into());
-        }
+        prefix_rules::check_shape(&manifest.gadget.prefixes)?;
 
         // Validate and normalize `[permissions]` entries.
         // `validate_permissions` consumes the raw value and returns a
@@ -383,20 +410,11 @@ impl Manifest {
             return Err(ManifestError::SqlTableWithoutPermission);
         }
 
-        // A gadget built for another API or level is refused with the
-        // version message, which tells the user what to do. Its page may
-        // use items this host does not know, so a page problem must not
-        // hide that message: the page is left out and the refusal comes
-        // from `check_gadget_api`.
-        let settings_page = match settings_page::parse_settings_page(
+        let settings_page = settings_page::parse_settings_page(
             toml_source,
             &manifest.settings,
             &manifest.shortcuts,
-        ) {
-            Ok(page) => page,
-            Err(_) if manifest.check_gadget_api().is_err() => None,
-            Err(error) => return Err(error),
-        };
+        )?;
 
         Ok(Manifest {
             settings_page,
