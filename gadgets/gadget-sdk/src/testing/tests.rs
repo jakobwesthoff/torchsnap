@@ -568,7 +568,7 @@ fn a_process_wide_pragma_is_refused() {
 #[test]
 fn a_function_the_host_refuses_is_refused() {
     fakes();
-    assert_not_authorized("SELECT json_patch('{}', '{}')");
+    assert_not_authorized("SELECT rtreenode(1, NULL)");
     assert_not_authorized("SELECT sqlite_compileoption_get(0)");
 }
 
@@ -621,15 +621,34 @@ fn the_dbstat_table_is_refused() {
 fn a_default_that_calls_a_refused_function_fails_with_the_hosts_text() {
     fakes();
     let db = sql_storage::connection();
-    db.execute("CREATE TABLE defaults (a, b DEFAULT (unhex('00')))", &[])
-        .expect("SQLite accepts any function in a default");
+    db.execute(
+        "CREATE TABLE defaults (a, b DEFAULT (sqlite_compileoption_get(0)))",
+        &[],
+    )
+    .expect("SQLite accepts any function in a default");
     let error = db
         .execute("INSERT INTO defaults (a) VALUES (1)", &[])
-        .expect_err("the default calls unhex");
+        .expect_err("the default calls sqlite_compileoption_get");
     assert!(
-        error.contains("unhex() is not allowed in a gadget's SQL"),
+        error.contains("sqlite_compileoption_get() is not allowed in a gadget's SQL"),
         "{error}"
     );
+}
+
+#[test]
+fn json_patch_json_pretty_and_unhex_run() {
+    fakes();
+    let row = sql_storage::query_one(
+        &sql_storage::connection(),
+        "SELECT json_patch('{\"a\": 1}', '{\"b\": 2}'), json_pretty('[1]', '-'), \
+         unhex('6869')",
+        &[],
+    )
+    .expect("the functions run")
+    .expect("one row");
+    assert_eq!(row.text(0), Some("{\"a\":1,\"b\":2}"));
+    assert_eq!(row.text(1), Some("[\n-1\n]"));
+    assert_eq!(row.blob(2), Some(&b"hi"[..]));
 }
 
 #[test]

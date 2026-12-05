@@ -153,11 +153,12 @@ set `user_version`, `application_id`, `foreign_keys`, `defer_foreign_keys`
 and `query_only`, set `journal_mode` to `wal`, run `quick_check` and
 `integrity_check` with any value, read the schema pragmas and read the
 settings the host chose, `recursive_triggers` among them. It may
-call the functions whose time grows no faster than their arguments,
-FTS3's `optimize` and R*Tree's `rtreecheck`; `json_patch`, `jsonb_patch`,
-`json_pretty`, `unhex`, `rtreedepth`, `rtreenode`, and every function a
-later SQLite adds are refused
-until listed, and so is the `dbstat` table.
+call SQLite's core, aggregate, window, date and time, JSON and full-text
+search functions, FTS3's `optimize` and R*Tree's `rtreecheck`, among them
+`json_patch`, `jsonb_patch`, `json_pretty` and `unhex`, whose time grows
+with the product of their arguments' sizes; `rtreedepth`, `rtreenode`,
+and every function a later SQLite adds are refused until listed, and so
+is the `dbstat` table.
 
 SQLite asks the authorizer about a function only while it resolves the
 expression that calls it. It never resolves a column's default, and it

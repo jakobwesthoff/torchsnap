@@ -16,9 +16,12 @@
 // `like` that every connection of the process shares, the host's stores
 // and other gadgets included. A function
 // call is one instruction of SQLite's virtual machine, which nothing
-// interrupts, so the functions listed take time that grows no faster than
-// their arguments, or run as replacements that stop at the statement's
-// deadline, with the exception of `like` and `glob` (below). SQLite adds
+// interrupts. Most functions listed take time that grows no faster than
+// their arguments, and some run as replacements that stop at the
+// statement's deadline. The ones whose time grows with the product of
+// their arguments' sizes are listed too: a statement given up in one of
+// their calls keeps its worker thread until the call returns, which costs
+// that gadget a core and nothing else. SQLite adds
 // pragmas and functions from version to version; a test fails for a
 // function that is in neither list.
 // =========================================================
@@ -233,6 +236,15 @@ const ALLOWED_FUNCTIONS: &[&str] = &[
     "jsonb_set",
     "json_type",
     "json_valid",
+    // JSON and hex in time that grows with the product of their arguments'
+    // sizes: `json_patch` searches the target object once per key of the
+    // patch, `json_pretty` repeats its indent once per level of every line,
+    // `unhex` searches its second argument once per character of the
+    // first.
+    "json_patch",
+    "jsonb_patch",
+    "json_pretty",
+    "unhex",
     // Full-text search: the MATCH operator, the functions that score or
     // mark one row's text, and FTS3's `optimize`, which merges the index in
     // time proportional to the gadget's own database, as the FTS
@@ -273,22 +285,6 @@ const ALLOWED_FUNCTIONS: &[&str] = &[
 /// function that is not allowed; this list lets [`undecided_functions`]
 /// tell a function refused on purpose from one nobody has looked at.
 const DENIED_FUNCTIONS: &[(&str, &str)] = &[
-    (
-        "json_patch",
-        "searches the target object once per key of the patch",
-    ),
-    (
-        "jsonb_patch",
-        "searches the target object once per key of the patch",
-    ),
-    (
-        "json_pretty",
-        "repeats its indent once per level of every line",
-    ),
-    (
-        "unhex",
-        "searches its second argument once per character of the first",
-    ),
     (
         "rtreedepth",
         "reads R*Tree internals, which a gadget has no use for",

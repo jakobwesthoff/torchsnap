@@ -110,20 +110,23 @@ fn a_default_cannot_run_a_denied_function() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let database = open_in(&dir);
 
-    let inserted = insert_with_default(&database, "unhex('a', 'b')");
+    let inserted = insert_with_default(&database, "sqlite_compileoption_get(0)");
 
-    assert_not_allowed(inserted, "unhex");
+    assert_not_allowed(inserted, "sqlite_compileoption_get");
 }
 
 #[test]
 fn a_default_written_before_cannot_run_a_denied_function() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    written_before(&dir, "CREATE TABLE old (a, b DEFAULT (unhex('a', 'b')));");
+    written_before(
+        &dir,
+        "CREATE TABLE old (a, b DEFAULT (sqlite_compileoption_get(0)));",
+    );
     let database = open_in(&dir);
 
     let inserted = execute(&database, "INSERT INTO old (a) VALUES (1)");
 
-    assert_not_allowed(inserted, "unhex");
+    assert_not_allowed(inserted, "sqlite_compileoption_get");
 }
 
 #[test]
@@ -131,13 +134,13 @@ fn a_check_written_before_cannot_run_a_denied_function() {
     let dir = tempfile::tempdir().expect("create temp dir");
     written_before(
         &dir,
-        "CREATE TABLE checked (a CHECK (unhex(a, 'x') IS NOT NULL OR a IS NOT NULL));",
+        "CREATE TABLE checked (a CHECK (sqlite_compileoption_get(a) IS NOT NULL OR a IS NOT NULL));",
     );
     let database = open_in(&dir);
 
     let inserted = execute(&database, "INSERT INTO checked (a) VALUES ('00')");
 
-    assert_not_allowed(inserted, "unhex");
+    assert_not_allowed(inserted, "sqlite_compileoption_get");
 }
 
 /// SQLite asks the authorizer about a trigger's body each time a statement
@@ -148,7 +151,7 @@ fn a_trigger_written_before_cannot_run_a_denied_function() {
     written_before(
         &dir,
         "CREATE TABLE fired (a);
-         CREATE TRIGGER fires AFTER INSERT ON fired BEGIN SELECT unhex('a', 'b'); END;",
+         CREATE TRIGGER fires AFTER INSERT ON fired BEGIN SELECT sqlite_compileoption_get(0); END;",
     );
     let database = open_in(&dir);
 
@@ -156,11 +159,38 @@ fn a_trigger_written_before_cannot_run_a_denied_function() {
 
     match inserted {
         Err(GuestSqlError::Failed(error)) => assert!(
-            format!("{error:#}").contains("not authorized to use function: unhex"),
+            format!("{error:#}")
+                .contains("not authorized to use function: sqlite_compileoption_get"),
             "{error:#}"
         ),
-        other => panic!("unhex ran: {other:?}"),
+        other => panic!("sqlite_compileoption_get ran: {other:?}"),
     }
+}
+
+/// `json_patch`, `json_pretty` and `unhex` are allowed, so a default may
+/// call them as any statement may.
+#[test]
+fn a_default_runs_unhex_and_json_patch() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+    execute(
+        &database,
+        "CREATE TABLE defaults (a, b DEFAULT (unhex('0a')), \
+         c DEFAULT (json_patch('{\"x\": 1}', '{\"y\": 2}')))",
+    )
+    .expect("create");
+
+    execute(&database, "INSERT INTO defaults (a) VALUES (1)").expect("the defaults run");
+
+    assert_eq!(
+        database
+            .query("SELECT b, c FROM defaults".to_owned(), vec![], bounds())
+            .expect("read"),
+        [[
+            crate::storage::SqlValue::Blob(vec![0x0a]),
+            crate::storage::SqlValue::Text("{\"x\":1,\"y\":2}".into())
+        ]]
+    );
 }
 
 /// The functions the allowlists do not name, as a plain connection lists
@@ -181,7 +211,7 @@ fn every_listed_function_the_allowlist_omits_is_replaced() {
         .iter()
         .filter(|(name, _)| !torchsnap_gadget_sql::policy::function_allowed(name))
         .collect();
-    assert!(denied.len() >= 10, "{denied:?}");
+    assert!(denied.len() >= 9, "{denied:?}");
 
     for (index, (name, arguments)) in denied.into_iter().enumerate() {
         let database = open_in(&dir);

@@ -2420,12 +2420,13 @@ keeps working.
   `not authorized`, reading as well as setting: some change how much
   memory or time the connection takes (`temp_store`, `cache_size`,
   `mmap_size`, `threads`).
-- Of SQLite's functions a gadget may call those whose time grows no
-  faster than their arguments: the core, aggregate, window, date and
-  time, JSON and full-text search functions, FTS3's `optimize` among
-  them, and R*Tree's `rtreecheck`, which takes time in proportion to the
-  index and stops at the call's time limit. `json_patch`, `jsonb_patch`,
-  `json_pretty`, `unhex`, `rtreedepth`, `rtreenode`, `fts3_tokenizer`,
+- Of SQLite's functions a gadget may call the core, aggregate, window,
+  date and time, JSON and full-text search functions, FTS3's `optimize`
+  among them, and R*Tree's `rtreecheck`, which takes time in proportion
+  to the index and stops at the call's time limit. `json_patch`,
+  `jsonb_patch`, `json_pretty` and `unhex` take time that grows with the
+  product of their arguments' sizes, and no time limit stops one call of
+  them. `rtreedepth`, `rtreenode`, `fts3_tokenizer`,
   `load_extension`, `sqlite_log` and the `sqlite_compileoption_*`
   functions fail with `not authorized to use function`, and so does
   reading `dbstat` or creating a table of that module. A function a

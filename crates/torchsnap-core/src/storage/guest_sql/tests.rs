@@ -1171,16 +1171,32 @@ fn a_chain_of_loop_free_triggers_stops_when_it_enters_the_next_trigger() {
 // Functions and tables
 // =========================================================
 
+/// One call of these takes time that grows with the product of its
+/// arguments' sizes, which no deadline cuts; they are allowed all the
+/// same.
 #[test]
-fn a_gadget_statement_refuses_json_patch() {
+fn a_gadget_statement_runs_json_patch_json_pretty_and_unhex() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    assert_refused(&open_in(&dir), "SELECT json_patch('{}', '{}')");
-}
+    let database = open_in(&dir);
 
-#[test]
-fn a_gadget_statement_refuses_unhex() {
-    let dir = tempfile::tempdir().expect("create temp dir");
-    assert_refused(&open_in(&dir), "SELECT unhex('00')");
+    let answered = run(
+        &database,
+        "SELECT json_patch('{\"a\": 1, \"b\": 2}', '{\"b\": null, \"c\": 3}'), \
+         json(jsonb_patch('{\"a\": 1}', '{\"a\": 2}')), \
+         json_pretty('[1]', '-'), \
+         unhex('6869'), unhex('68-69', '-')",
+    );
+
+    assert_eq!(
+        answered.expect("the functions run"),
+        [[
+            SqlValue::Text("{\"a\":1,\"c\":3}".into()),
+            SqlValue::Text("{\"a\":2}".into()),
+            SqlValue::Text("[\n-1\n]".into()),
+            SqlValue::Blob(b"hi".to_vec()),
+            SqlValue::Blob(b"hi".to_vec()),
+        ]]
+    );
 }
 
 #[test]
