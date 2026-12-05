@@ -22,7 +22,7 @@ Amended by [62. Show failed launcher actions in the footer](0062-show-failed-lau
 
 Amended by [75. Bind every key from one table and draw shown keys from it](0075-bind-every-key-from-one-table-and-draw-shown-keys-from-it.md)
 
-Amended by [104. Take search prefixes from gadget code and remove the 0.7 gadget interfaces](0104-take-search-prefixes-from-gadget-code-and-remove-the-0-7-gadget-interfaces.md)
+Amended by [100. Take search prefixes from gadget code and remove the 0.7 gadget interfaces](0100-take-search-prefixes-from-gadget-code-and-remove-the-0-7-gadget-interfaces.md)
 
 ## Context
 

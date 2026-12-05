@@ -1,4 +1,4 @@
-# 93. Keep the app Accessory by default and offer Show in Dock
+# 90. Keep the app Accessory by default and offer Show in Dock
 
 Date: 2026-11-16
 

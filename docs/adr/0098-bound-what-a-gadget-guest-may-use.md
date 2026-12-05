@@ -1,4 +1,4 @@
-# 102. Bound what a gadget guest may use
+# 98. Bound what a gadget guest may use
 
 Date: 2026-11-20
 
@@ -12,16 +12,14 @@ Amends [65. Confine SQL storage connections to their own
 database](0065-confine-sql-storage-connections-to-their-own-database.md)
 (a gadget's database can be vacuumed through the host)
 
-Amended by [101. Run a gadget's calls on a lane and its async work in tasks](0101-run-a-gadget-s-calls-on-a-lane-and-its-async-work-in-tasks.md)
-
 ## Context
 
 A gadget guest ran with no limit on time, memory or the data the host copies
 out of it. A `filesystem` read took any path the allowlist passed, so a FIFO
 blocked the calling thread, and an HTTP response had no size cap.
 
-Under Winch at wasmtime 49.0.5 an epoch deadline stops a guest that loops,
-and it cost nothing measurable. Wasm fuel costs a factor of 1.8 to 2.5 on
+Under Winch at wasmtime 49.0.5 an epoch deadline stopped a guest that loops,
+and it cost nothing measurable (the runtime now takes wasmtime 51). Wasm fuel costs a factor of 1.8 to 2.5 on
 allocation-heavy guest code and does not count a bulk memory instruction by
 the bytes it moves.
 
@@ -30,7 +28,7 @@ clock subscription followed by a blocking `poll`, a host call that the epoch
 deadline does not reach.
 
 A failed call into a component poisons its store, so a call that a bound
-stops ends the instance, which [98. Turn a gadget off when its component crashes](0098-turn-a-gadget-off-when-its-component-crashes.md) turns off.
+stops ends the instance, which [94. Turn a gadget off when its component crashes](0094-turn-a-gadget-off-when-its-component-crashes.md) turns off.
 
 ## Decision
 
@@ -83,7 +81,7 @@ cap per stream is the gadget's own, 4 MiB without one, cut to the rule's
 `max-output-bytes` and to 64 MiB. A call whose stdin is longer than the rule's
 `max-stdin-bytes` is refused as `permission-denied`: stdin cannot be cut
 without the command reading other input than the gadget sent. ADR 51 says the
-host does not enforce these per-rule limits; it does, and ADR 108 shows them
+host does not enforce these per-rule limits; it does, and ADR 95 shows them
 in the install review. Writing a command's stdin, waiting for it and
 draining its stdout and stderr share the command's timeout. When the timeout passes, the
 process group gets a terminate signal and, after up to 250 ms, a kill signal,
@@ -438,7 +436,7 @@ no bound.
 The values are not measured against real gadgets. The lateness of the epoch
 ticker on a resident app is not measured.
 
-A disable or quit that meets a stuck call cuts it, as [101. Run a gadget's calls on a lane and its async work in tasks](0101-run-a-gadget-s-calls-on-a-lane-and-its-async-work-in-tasks.md)
+A disable or quit that meets a stuck call cuts it, as [97. Run a gadget's calls on a lane and its async work in tasks](0097-run-a-gadget-s-calls-on-a-lane-and-its-async-work-in-tasks.md)
 says. A call blocked where no abort reaches it waits at most until its
 ceiling: 90 seconds for a call with the 60 second limit and 150 seconds for
 one with the 120 second limit. A write to a full stdout or stderr pipe is not

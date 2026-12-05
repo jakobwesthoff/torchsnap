@@ -42,22 +42,26 @@ machine and the update window know the trait's types (`Offer`,
 `CheckOutcome`, `Progress`, the errors), never the engine.
 
 Replacing the running `.app` and starting it again sit behind the
-`BundleSwap` trait in core:
+`BundleSwap` trait of `torchsnap-updates`:
 
 - `locate()` returns the path of the bundle that holds the running
   executable, nothing else. Which locations can replace themselves (not
   inside an `.app`, a mounted disk image, App Translocation) is decided
-  in core.
+  in `torchsnap-updates`.
 - `staging_root(bundle)` names a directory on the bundle's volume.
 - `volume_is_read_only(bundle)` says whether the volume that holds the
-  bundle is mounted read-only. A bundle under `/Volumes` counts as
-  running from a disk image only when it is; an app on a second drive,
-  which is mounted under `/Volumes` too, updates itself. A writable
-  disk image is not recognised. A volume that cannot be read counts as
+  bundle is mounted read-only. It is asked only for a bundle under
+  `/Volumes`, so an app on a second drive, which is mounted under
+  `/Volumes` too, updates itself. A volume that cannot be read counts as
   writable and logs a warning. The window then offers the install, which
   downloads and verifies the archive and, if the volume is read-only
   after all, ends with "Torchsnap could not prepare the update" naming
   the folder it tried to stage in and the OS error.
+- `volume_is_disk_image(bundle)` says whether that volume is a mounted
+  disk image. It is asked only for a bundle on a read-only volume under
+  `/Volumes` and words the refusal of the update: a disk image or a
+  read-only volume. A writable disk image is not recognised. A volume
+  that cannot be told from a disk image counts as none.
 - `verify_staged(staged, policy)` checks the staged bundle's code
   signature. With `SignaturePolicy::MatchRunningApp` the signature must
   satisfy the running app's designated requirement, so an update comes
@@ -163,10 +167,10 @@ After a failed install the engine keeps its staging directory when the
 swap names a kept backup in it, when the app is missing from its place,
 or when `<staged>.previous` exists.
 
-The HTTP client is core's `reqwest` (rustls, platform certificate
-verifier), driven to completion on core's runtime, with transparent
-decompression off so the body is the signed bytes. The new core
-dependencies are `minisign-verify`, `flate2` and `tar`.
+The HTTP client is `reqwest` with rustls, driven to completion on core's
+runtime, with transparent decompression off so the body is the signed
+bytes. `torchsnap-updates` depends on `minisign-verify`, `flate2` and
+`tar` for the verification and the extraction.
 
 This amends ADR 0053 where it names `tauri-plugin-updater` as the
 client. The feed, the key, the archive and the release steps of ADR

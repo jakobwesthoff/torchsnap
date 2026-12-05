@@ -1,4 +1,4 @@
-# 92. Errors: thiserror at crate boundaries, anyhow with context inside
+# 89. Errors: thiserror at crate boundaries, anyhow with context inside
 
 Date: 2026-11-16
 

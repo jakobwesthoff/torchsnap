@@ -6,7 +6,7 @@ Date: 2026-11-15
 
 Accepted
 
-Amended by [89. Write records at the chosen level to a log file in release builds](0089-write-records-at-the-chosen-level-to-a-log-file-in-release-builds.md)
+Amended by [87. Write records at the chosen level to a log file in release builds](0087-write-records-at-the-chosen-level-to-a-log-file-in-release-builds.md)
 
 ## Context
 
@@ -38,15 +38,13 @@ in a registry.
 
 The dev console shipped in every build and collected always.
 
-The GPUI rewrite fixes these points (architecture decisions D19 and
-D22): the console is opt-in through a setting and nothing is collected
-while it is off; the app, ui and platform crates log through the `log`
-crate; gadgets' log calls reach one function in core; the console reads
-through a port with a stream and a clear call; the buffer has a stated
-bound; text is copied with buttons and cannot be selected. The owner
-asked for records that say what happened, for the gadget on host
-records, for no tree, for durations as attributes and for a better
-logging API, modelled on proven designs.
+The GPUI rewrite makes the console opt-in through a setting, with
+nothing collected while it is off. The app, ui and platform crates log
+through the `log` crate, and gadgets' log calls reach one function in
+core. The console reads through a port with a stream and a clear call,
+the buffer has a stated bound, and text is copied with buttons and cannot
+be selected. Records say what happened, name the gadget on host records,
+have no tree and carry durations as attributes.
 
 Four designs were compared. `tracing` has typed fields and a target on
 every event, and spans as objects of their own. The OpenTelemetry log
@@ -78,11 +76,11 @@ written while an operation runs carry its id.
 
 While records are collected, an operation that has been open for 5 s
 gets one Warn record saying that it is still running. With the console
-off this also holds when a log file mirror is set (ADR 89).
+off this also holds when a log file mirror is set (ADR 87).
 
 A message of a console record is cut to 4 KiB, a text value to 512 bytes and a key to 64
 bytes, and a record takes at most 16 fields. Cut content keeps its head
-and its tail. The caps of the log file lines are in ADR 89.
+and its tail. The caps of the log file lines are in ADR 87.
 
 ### Ways in
 
@@ -91,8 +89,9 @@ One collector in core takes every record. It has three entries.
 - Gadgets: the WIT import `logging.log`. The host adds the gadget id,
   the origin `Guest` and the id of the host operation that is calling
   the gadget.
-- The gadget runtime in core (`wasm/`, the loader, the gadget host, the
-  capabilities): a handle. `for_gadget(id)` returns a handle that puts
+- The gadget runtime, the gadget host and the capabilities
+  (`torchsnap-gadget-runtime`, `torchsnap-gadget-host`, `torchsnap-caps`):
+  a handle. `for_gadget(id)` returns a handle that puts
   the gadget on every record. `log` macros are not used in these paths.
 - The app, ui and platform crates and the rest of core: the `log`
   macros. The app's logger passes records to the collector. The
@@ -110,10 +109,10 @@ The WIT interface `logging` becomes:
 ```wit
 interface logging {
   enum level { trace, debug, info, warn, error }
-  variant value { text(string), int(s64), float(f64), flag(bool), duration(u64) }
+  variant value { text(string), int(s64), float(f64), flag(bool), duration-us(u64) }
   record field { key: string, value: value }
   enabled: func(level: level) -> bool;
-  log: func(level: level, message: string, fields: list<field>, duration: option<u64>);
+  log: func(level: level, message: string, fields: list<field>, duration-us: option<u64>);
 }
 ```
 
@@ -127,7 +126,7 @@ format string with arguments) and `logging::op(message)` with `finish`,
 ask `enabled(level)` with their own level first and format nothing when
 it is false. The host answers per level: yes for every level while the
 console collects, and otherwise for the levels a mirror of guest records
-takes, which includes the levels the log file takes (ADR 89). `log_info!`
+takes, which includes the levels the log file takes (ADR 87). `log_info!`
 and its siblings and the span functions are removed.
 
 ### Opt-in and bound
@@ -137,7 +136,7 @@ the Developer page of the settings window.
 
 While it is off, the collector holds no buffer and keeps no record in
 memory. An entry returns after reading one flag unless the log file takes
-the record (ADR 89). The tray item "Developer Tools..." and the
+the record (ADR 87). The tray item "Developer Tools..." and the
 launcher entry "Developer Tools" are not offered, and a host effect
 that asks for the console is ignored.
 
@@ -195,7 +194,7 @@ producer of records.
   problem that happens at start, the setting has to be on and the app
   started again.
 - Nothing is written to disk except `crash.log` and, in release builds,
-  the log file (ADR 89).
+  the log file (ADR 87).
 - An operation's row comes after the rows of what happened inside it,
   since it is written at the end. Its duration says when it began.
 - The order of an operation's steps is visible only as the order of
@@ -206,13 +205,5 @@ producer of records.
   handle and module paths for records from the `log` macros.
 - The span functions go away, and with them the host-side span registry
   and the rest of the old logging module (channel, ring buffer).
-- The four todos about the React console's log stream (an item lost
-  between history and subscription, a leaked subscription, an inverted
-  source filter, a banner over the last rows) become tests of the
-  collector, the console state and the window.
-- The package LG2 builds the record, the collector, the handle, the
-  operations, the console state in core, the WIT and SDK change and the
-  gadget runtime's records. F11 builds the app's logger and the panic
-  hook. WC builds the port, the model and the window. Every other
-  package writes the records of its own area.
-- Left open as a todo: gadget stdout and stderr as records.
+- Gadget stdout and stderr are not records
+  (`01KQMDF6RGAVHAR6M4MM8VHXEB-route-gadget-stdout-and-stderr-to-the-host-logging-pipeline.md`).

@@ -6,7 +6,7 @@ Date: 2026-07-06
 
 Accepted
 
-Amended by [109. Give the gadget API 0.11 its shape and the manifest ids and permissions](0109-give-the-gadget-api-0-11-its-shape-and-the-manifest-ids-and-permissions.md)
+Amended by [104. Give the gadget API its shape and the manifest ids and permissions](0104-give-the-gadget-api-its-shape-and-the-manifest-ids-and-permissions.md)
 
 ## Context
 

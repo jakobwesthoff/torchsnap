@@ -6,13 +6,13 @@ The host (the `torchsnap-core` crate) loads them at runtime, mediates
 every capability they reach for, and streams their search results to
 the launcher.
 
-The WIT is two packages, both at 0.12.0 (ADR 0100). `torchsnap:host`
+The WIT is two packages, both at 0.12.0 (ADR 0096). `torchsnap:host`
 (`wit/deps/host/host.wit`) holds the services a gadget imports and uses
 no gadget type. `torchsnap:gadget` holds the gadget's exports and the
 types they share. Until the packages reach 1.0.0, each change to a
 package's WIT takes its next minor, and the bundled gadgets, the other
 gadgets of the `gadgets/` workspace and the test fixtures are rebuilt
-with it (ADR 0100). `HOST_GADGET_API` (`gadgets/gadget-manifest/src/api.rs`)
+with it (ADR 0096). `HOST_GADGET_API` (`gadgets/gadget-manifest/src/api.rs`)
 holds the version of each package the host registers, and
 `GADGET_PACKAGE_API` is the `major.minor` that a manifest's `api` names,
 `"0.12"`. The Rust SDK crate `torchsnap-gadget-sdk` and the model crate
@@ -92,7 +92,7 @@ world gadget {
 
 Only `lifecycle` is required. The host loads every other export when
 the component has it, checks each present interface on its own, and
-names the interface in the error when its types differ (ADR 0100).
+names the interface in the error when its types differ (ADR 0096).
 `instance.exports.check_manifest` (`crates/torchsnap-gadget-runtime/src/runtime/exports.rs`) refuses a
 gadget whose manifest declares `[schedules]`, `[shortcuts]` or a
 settings page with `stats` or `action` items without `gadget-events`.
@@ -104,7 +104,7 @@ for what the user types, and `ui` for the sessions of the gadget's views.
 The Rust SDK's `define_gadget!` implements every export from one
 `Gadget` value (`gadgets/gadget-sdk/src/adapter.rs`).
 
-Requests run outside the guest call that starts them (ADR 0101). A guest
+Requests run outside the guest call that starts them (ADR 0097). A guest
 starts one through `http.start`, `command.start`,
 `website-metadata.start-fetch` or `requests.start-sleep`, which return an
 id at once; the host runs the work in the instance's request table
@@ -118,7 +118,7 @@ that starts work on a capability has the records of its requests.
 ## API compatibility
 
 A gadget built against one release has to keep loading until the API
-declares a new major version (ADR 0100). At 0.x the runtime matches an
+declares a new major version (ADR 0096). At 0.x the runtime matches an
 import of a package only to the same minor, so every minor refuses the
 gadgets of the previous minor. The gadget's `api` and its imports decide:
 a gadget of an older minor reads "<Gadget> was made for an older version
@@ -130,14 +130,14 @@ the log.
 The contract is the WIT of both packages,
 `gadgets/gadget-manifest/manifest-schema.json` and a corpus: the manifest
 of every gadget and every test fixture. The gadget UI tree is not part of
-it (ADR 0113). The released copy of the contract
+it (ADR 0106). The released copy of the contract
 is `gadgets/released-api/`, and every `just test` compares the live
 contract with it (`crates/torchsnap-core/tests/api_compatibility`). The
 rules the check applies are R1 to R6 and M1 to M4, listed in
 `gadgets/released-api/README.md` with the way to accept a break on purpose:
 an entry with a reason in `gadgets/released-api/accepted-breaks.toml`.
-Before 1.0 a new minor is a hard cut that needs no entries (ADR 0119). A
-lint on the live WIT (`lint.rs` of the check, R7 in ADR 0100) has no
+Before 1.0 a new minor is a hard cut that needs no entries (ADR 0096). A
+lint on the live WIT (`lint.rs` of the check, R7 in ADR 0096) has no
 exception: every variant of the host
 package whose name ends in `-error` has a case `other(string)`.
 `just api-snapshot` replaces the copy, and `release-build` refuses a copy
@@ -258,7 +258,7 @@ The `${gadget-data}` substitution variable resolves to the gadget's
 code root. See ADR 0018 (SQL storage) and ADR 0035 for the layout
 contract.
 
-## Lifecycle (ADR 0033, ADR 0044, ADR 0101)
+## Lifecycle (ADR 0033, ADR 0044, ADR 0097)
 
 The host splits load and run into two phases so disabled gadgets cost
 only a disk-cached compiled artifact, not a live store.
@@ -349,7 +349,7 @@ only a disk-cached compiled artifact, not a live store.
    timers a gadget subscribes to run in a `TimerSet`
    (`crates/torchsnap-gadget-runtime/src/timer_set.rs`).
 
-The time and memory bounds of every call are in ADR 0102
+The time and memory bounds of every call are in ADR 0098
 (`crates/torchsnap-gadget-runtime/src/runtime/limits.rs`, `epoch.rs`, `wasi_bounds.rs`).
 
 ## Enable / disable gating
@@ -376,9 +376,9 @@ guest's own message, or the trap's root cause when the guest trapped;
 the log keeps the whole chain.
 
 A gadget whose component crashes (a trap, or a call that runs past a
-bound of ADR 0102) is turned off: the crash switches it off in the
+bound of ADR 0098) is turned off: the crash switches it off in the
 stored settings, and `gadget_status.rs` keeps the cause for Settings
-until the gadget is turned on again or the app restarts (ADR 0098).
+until the gadget is turned on again or the app restarts (ADR 0094).
 
 ## Search dispatch
 
@@ -386,7 +386,7 @@ Three modes coexist (ADR 0023, ADR 0024):
 
 - **Catalog.** A native gadget returns a finite list from `entries()`;
   a WASM gadget publishes its list through the `catalog.publish` import
-  whenever it changes, and the host keeps it per instance (ADR 0103).
+  whenever it changes, and the host keeps it per instance (ADR 0099).
   The host runs nucleo fuzzy matching against `title + keywords`
   without a guest call. Suitable for app launchers, system preferences,
   clipboard history.
@@ -400,7 +400,7 @@ Three modes coexist (ADR 0023, ADR 0024):
   matched prefix is forwarded so the gadget sees the original
   trigger character (ADR 0012). A WASM gadget's prefixes are the ones
   it described when it started; two running gadgets that claim the same
-  prefix are ranked by `prefix_owners` in `crates/torchsnap-gadget-host/src/lib.rs` (ADR 0101).
+  prefix are ranked by `prefix_owners` in `crates/torchsnap-gadget-host/src/lib.rs` (ADR 0097).
 
 Results stream to a `ResultSink` as `SearchMessage`s
 (`crates/torchsnap-host-api/src/commands/types.rs`). The launcher merges
@@ -419,7 +419,7 @@ stands above the results: a display-only tree in a `card`, behind the
 take the result list's place: each is a session in the Elm shape that
 the gadget lists in `define_gadget!(.., views: [..])` and exports
 through the `ui` interface, opened by its prefix, by an action, by a
-shortcut or by another view (ADR 0105). Views, inline views and the
+shortcut or by another view (ADR 0101). Views, inline views and the
 rows of a `stats` item are trees of the layout primitives of
 [`docs/spec/gadget-ui.md`](../spec/gadget-ui.md), which the launcher
 draws with the renderer in `crates/torchsnap-ui/src/primitive/`. A
@@ -437,7 +437,7 @@ answers them in its own `Gadget::stats` and `Gadget::settings_action`. See
 
 The interface gate (`crates/torchsnap-gadget-runtime/src/interface_gate.rs`) judges every import of a
 component by package and interface before the instance is built (ADR
-0100). It skips `wasi:` imports, lets the host's `logging`, `platform`,
+0096). It skips `wasi:` imports, lets the host's `logging`, `platform`,
 `assets`, `requests`, `settings`, `frecency` and `props` and the gadget
 package's `tree`, `ui-types`, `catalog` and `ui-host` through, requires the
 capability of the same name for `clipboard`, `command`, `filesystem`,
@@ -464,7 +464,7 @@ uses when it starts.
 | `http` | `[permissions.http] origins` | An allowlist or `"*"`; `start` and `take`. |
 | `command` | a matching `[[permissions.command]]` rule | `start` and `take`. |
 | `requests` | always | `start-sleep` needs no grant; `cancel` stops any of the gadget's requests. |
-| `catalog` | always | `publish` replaces the gadget's catalog with a tree `{"items": [...]}`; the host validates it and keeps it per instance (ADR 0103). |
+| `catalog` | always | `publish` replaces the gadget's catalog with a tree `{"items": [...]}`; the host validates it and keeps it per instance (ADR 0099). |
 | `ui-host` | always | `notify` queues a message for one session of the gadget's views, or for all of them. |
 
 The `${gadget-data}`, `${gadget-archive}`, `${home}`,
@@ -503,7 +503,7 @@ core's gadget connection and the SDK's `testing` SQL fake both call. The
 rules of a gadget's manifest (its schema, `Manifest::parse` and every
 check it runs) live in `gadgets/gadget-manifest/`, which core
 re-exports and the SDK's `testing` harness calls, so a gadget's tests
-refuse the manifest the host refuses, with the host's text (ADR 0107).
+refuse the manifest the host refuses, with the host's text (ADR 0103).
 
 - Each host service has a module of the SDK with the types it shows
   (`assets`, `clipboard`, `command`, `filesystem`, `frecency`, `http`,

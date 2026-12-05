@@ -1,12 +1,10 @@
-# 107. Share the gadget manifest rules between the host and the SDK's test harness
+# 103. Share the gadget manifest rules between the host and the SDK's test harness
 
 Date: 2026-11-21
 
 ## Status
 
 Accepted
-
-Amended by [109. Give the gadget API 0.11 its shape and the manifest ids and permissions](0109-give-the-gadget-api-0-11-its-shape-and-the-manifest-ids-and-permissions.md)
 
 Amends [17. Formalize plugin ID as canonical identifier for all
 subsystems](0017-formalize-plugin-id-as-canonical-identifier-for-all-subsystems.md)
@@ -81,7 +79,7 @@ view names follow one rule, lowercase letters, digits and inner hyphens, and
 the parse refuses an id outside it and two items of one page with one id. The
 SDK's test harness refuses a view name outside the rule when the gadget
 starts. A manifest with `[[tasks]]` is refused like `[gadget] prefixes`,
-with a message that names `[schedules.<id>]` (ADR 109).
+with a message that names `[schedules.<id>]` (ADR 104).
 
 ## Consequences
 

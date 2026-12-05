@@ -1,4 +1,4 @@
-# 105. Run launcher views as gadget sessions
+# 101. Run launcher views as gadget sessions
 
 Date: 2026-11-21
 
@@ -6,26 +6,24 @@ Date: 2026-11-21
 
 Accepted
 
-Amended by [106. Draw large collections, grids, details and images in launcher views](0106-draw-large-collections-grids-details-and-images-in-launcher-views.md)
+Amended by [102. Draw large collections, grids, details and images in launcher views](0102-draw-large-collections-grids-details-and-images-in-launcher-views.md)
 
-Amended by [117. Match the launcher's slot keys in a key listener that drops repeats](0117-match-the-launcher-s-slot-keys-in-a-key-listener-that-drops-repeats.md)
+Amended by [75. Bind every key from one table and draw shown keys from it](0075-bind-every-key-from-one-table-and-draw-shown-keys-from-it.md)
 
 Amends [78. Build gadget UI from layout primitives shared by host and SDK and show one inline view above the results](0078-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk-and-show-one-inline-view-above-the-results.md)
 
-Amends [101. Run a gadget's calls on a lane and its async work in tasks](0101-run-a-gadget-s-calls-on-a-lane-and-its-async-work-in-tasks.md)
+Amends [97. Run a gadget's calls on a lane and its async work in tasks](0097-run-a-gadget-s-calls-on-a-lane-and-its-async-work-in-tasks.md)
 (view sessions run on the lane)
 
-Amends [104. Take search prefixes from gadget code and remove the 0.7 gadget interfaces](0104-take-search-prefixes-from-gadget-code-and-remove-the-0-7-gadget-interfaces.md)
+Amends [100. Take search prefixes from gadget code and remove the 0.7 gadget interfaces](0100-take-search-prefixes-from-gadget-code-and-remove-the-0-7-gadget-interfaces.md)
 (the bundled prefix table lists view prefixes too)
 
-Related to [78. Build gadget UI from layout primitives shared by host and SDK and show one inline view above the results](0078-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk-and-show-one-inline-view-above-the-results.md),
-[78. Build gadget UI from layout primitives shared by host and SDK and show one inline view above the results](0078-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk-and-show-one-inline-view-above-the-results.md) and
-[85. Accessibility is best effort and every gap becomes a tagged todo](0085-accessibility-is-best-effort-and-every-gap-becomes-a-tagged-todo.md)
+Related to [85. Accessibility is best effort and every gap becomes a tagged todo](0085-accessibility-is-best-effort-and-every-gap-becomes-a-tagged-todo.md)
 
 ## Context
 
-ADR 78 describes gadget UI as a tree of host components, and ADR 78
-shows one such tree, an inline view, above the results. A gadget such
+ADR 78 describes gadget UI as a tree of primitives and shows one such
+tree, an inline view, above the results. A gadget such
 as the calculator needs more: a view of its own in the result list's
 place, with a list the user moves through and runs actions on, that
 follows what is typed.
@@ -33,7 +31,7 @@ follows what is typed.
 A view runs the gadget's code on every keystroke and every action, while
 the launcher has to stay responsive and must never run an action the user
 did not see. The gadget's calls already run one at a time on its lane
-(ADR 101).
+(ADR 97).
 
 ## Decision
 
@@ -51,7 +49,7 @@ did not see. The gadget's calls already run one at a time on its lane
   view: the gadget's Settings page names the view by it, and by its name
   without one. A view's prefix routes the query to the view; prefix
   conflicts between gadgets are settled as for search prefixes, and the
-  bundled prefix table (ADR 104) lists the search and the view prefixes
+  bundled prefix table (ADR 100) lists the search and the view prefixes
   of each bundled gadget.
 - **Sessions on the gadget's lane.** Every open view is a session. Its
   events wait in the lane in order; a newer query, selection, timer tick
@@ -99,7 +97,7 @@ did not see. The gadget's calls already run one at a time on its lane
   global shortcut opened closes the launcher on Escape on an empty field.
 - **One Escape function.** One function decides what Escape does, in
   order: close a host overlay, take focus from another control of the
-  card back to the field (nothing else happens on that press, ADR 106), then the table of the Escape mode the user picks
+  card back to the field (nothing else happens on that press, ADR 102), then the table of the Escape mode the user picks
   in Settings, General, "Escape key" (`launcher.escape`):
   - Clear, the default: a field with text, a prefix included, is emptied;
     on an empty field a view an action or another view opened goes back a
@@ -114,9 +112,9 @@ did not see. The gadget's calls already run one at a time on its lane
 - **Who filters a matcher list.** A view's list marked for the matcher
   is sent whole and filtered against the query by the host's matcher in
   the app, without a call per key, as long as it is short enough to go
-  whole. A longer one is filtered by the gadget's SDK (ADR 106).
+  whole. A longer one is filtered by the gadget's SDK (ADR 102).
 - **Paging.** The result list pages by rows. A view's stops page through
-  the list's geometry (ADR 106).
+  the list's geometry (ADR 102).
 - **A dataless file is refused in a view's call.** A view's own call that
   reads a file in iCloud that is not downloaded gets an error at once
   instead of holding the launcher; the gadget reads it in a task.
@@ -168,5 +166,5 @@ did not see. The gadget's calls already run one at a time on its lane
   holds at most 512 items (`limits::LIST_ITEMS`), so the calculator lists
   its newest 512 calculations.
 - A native gadget can have views; the clipboard's history is one.
-- Large collections, the grid and the detail pane are decided in ADR 0106.
-  A view runs tasks that belong to its session, as ADR 0101 describes.
+- Large collections, the grid and the detail pane are decided in ADR 0102.
+  A view runs tasks that belong to its session, as ADR 0097 describes.

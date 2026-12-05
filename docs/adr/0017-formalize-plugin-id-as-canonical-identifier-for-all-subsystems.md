@@ -8,7 +8,7 @@ Accepted
 
 Amended by [42. Rename plugins to gadgets](0042-rename-plugins-to-gadgets.md)
 
-Amended by [107. Share the gadget manifest rules between the host and the SDK's test harness](0107-share-the-gadget-manifest-rules-between-the-host-and-the-sdk-s-test-harness.md)
+Amended by [103. Share the gadget manifest rules between the host and the SDK's test harness](0103-share-the-gadget-manifest-rules-between-the-host-and-the-sdk-s-test-harness.md)
 (a refused id names the id to use; reverse-domain ids are written with
 hyphens)
 

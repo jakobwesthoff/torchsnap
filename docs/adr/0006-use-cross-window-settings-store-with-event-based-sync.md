@@ -8,7 +8,7 @@ Accepted
 
 Amended by [73. Build the UI in GPUI and split the host into crates with a fixed layering](0073-build-the-ui-in-gpui-and-split-the-host-into-crates-with-a-fixed-layering.md)
 
-Amended by [88. Cross threads through a main-thread queue and reach core through one port per model](0088-cross-threads-through-a-main-thread-queue-and-reach-core-through-one-port-per-model.md)
+Amended by [86. Cross threads through a main-thread queue and reach core through one port per model](0086-cross-threads-through-a-main-thread-queue-and-reach-core-through-one-port-per-model.md)
 
 ## Context
 

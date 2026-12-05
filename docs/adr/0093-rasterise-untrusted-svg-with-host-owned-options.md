@@ -1,4 +1,4 @@
-# 97. Rasterise untrusted SVG with host-owned options
+# 93. Rasterise untrusted SVG with host-owned options
 
 Date: 2026-11-17
 
@@ -6,7 +6,7 @@ Date: 2026-11-17
 
 Accepted
 
-Amended by [106. Draw large collections, grids, details and images in launcher views](0106-draw-large-collections-grids-details-and-images-in-launcher-views.md)
+Amended by [102. Draw large collections, grids, details and images in launcher views](0102-draw-large-collections-grids-details-and-images-in-launcher-views.md)
 
 ## Context
 
@@ -171,7 +171,7 @@ that a small document can trigger:
     a reach of 2e6 pixels took 0.7 s, 4.3e6 took 5.6 s, 8.6e6 took more than
     15 s and 2e7 more than 300 s. The bound of 500000 pixels keeps the reach
     well below the first of these.
-  - Decoding runs on the image pool (ADR 95), two threads wide, so these
+  - Decoding runs on the image pool (ADR 92), two threads wide, so these
     figures multiply by two, and a decode that does not end holds one of
     its two threads.
 - `torchsnap-ui` depends on `resvg` directly, without features of its own

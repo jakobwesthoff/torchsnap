@@ -1,4 +1,4 @@
-# 111. Let the layout engine size everything drawn inside the window
+# 105. Let the layout engine size everything drawn inside the window
 
 Date: 2026-11-24
 

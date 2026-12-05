@@ -14,7 +14,7 @@ Amended by [60. Ship the app icon as an Icon Composer asset catalog](0060-ship-t
 
 Since 2026-09-30 `src/mascotVariants.ts` is `src/mascot/variants.ts`.
 
-Amended by [81. Keep the mascot set in assets/mascot and ship it as one stored zip archive](0081-keep-the-mascot-set-in-assets-mascot-and-ship-it-as-one-stored-zip-archive.md)
+Amended by [81. Keep the mascot set in assets/mascot, ship it as a stored zip and draw the mascot when the launcher opens](0081-keep-the-mascot-set-in-assets-mascot-ship-it-as-a-stored-zip-and-draw-the-mascot-when-the-launcher-opens.md)
 
 ## Context
 

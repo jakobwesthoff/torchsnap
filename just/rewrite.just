@@ -18,7 +18,7 @@
 # the tests' skip of a gadget without a build into a failure, so a build
 # step that left nothing behind cannot pass as a run that loaded no gadget.
 
-# The workspace's tests run under cargo-nextest (ADR 0115), which runs
+# The workspace's tests run under cargo-nextest (ADR 0107), which runs
 # the tests of all test executables side by side instead of one
 # executable after another. `tools/nextest` leaves kache's test runner out
 # for it. nextest runs no doctests, so cargo runs those after it. Every

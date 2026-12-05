@@ -8,7 +8,7 @@ Accepted
 
 Amends [47. Sign macOS bundles on request with --sign](0047-sign-macos-bundles-on-request-with-sign.md)
 
-Amended by [80. Assemble, sign, notarize and package without the Tauri bundler](0080-assemble-sign-notarize-and-package-without-the-tauri-bundler.md)
+Amended by [80. Assemble, sign, notarize and package releases without the Tauri toolchain](0080-assemble-sign-notarize-and-package-releases-without-the-tauri-toolchain.md)
 
 ## Context
 

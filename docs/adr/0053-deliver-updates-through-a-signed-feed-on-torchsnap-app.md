@@ -8,6 +8,9 @@ Accepted
 
 Amends [50. Build and publish releases locally](0050-build-and-publish-releases-locally.md)
 
+Amended by [80. Assemble, sign, notarize and package releases without the Tauri toolchain](0080-assemble-sign-notarize-and-package-releases-without-the-tauri-toolchain.md)
+(the archive is signed by `tools/sign-update`, and the feed carries `min_macos`)
+
 Amended by [79. Update through the existing feed with an own client and a trust override absent from releases](0079-update-through-the-existing-feed-with-an-own-client-and-a-trust-override-absent-from-releases.md)
 
 ## Context

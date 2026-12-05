@@ -1,4 +1,4 @@
-# 95. Run gadget, untrusted-input and opener calls of windows on core's blocking pools
+# 92. Run gadget, untrusted-input and opener calls of windows on core's blocking pools
 
 Date: 2026-11-17
 
@@ -6,13 +6,13 @@ Date: 2026-11-17
 
 Accepted
 
-Amended by [106. Draw large collections, grids, details and images in launcher views](0106-draw-large-collections-grids-details-and-images-in-launcher-views.md)
+Amended by [102. Draw large collections, grids, details and images in launcher views](0102-draw-large-collections-grids-details-and-images-in-launcher-views.md)
 
-Amends [88. Cross threads through a main-thread queue and reach core through one port per model](0088-cross-threads-through-a-main-thread-queue-and-reach-core-through-one-port-per-model.md)
+Amends [86. Cross threads through a main-thread queue and reach core through one port per model](0086-cross-threads-through-a-main-thread-queue-and-reach-core-through-one-port-per-model.md)
 
 ## Context
 
-ADR 88 says models reach core through `call` and `call_blocking`, and
+ADR 86 says models reach core through `call` and `call_blocking`, and
 that a gadget's global shortcut runs on core's blocking pool. Windows may
 not use `crate::bridge`, so window paths called blocking ports on GPUI's
 background executor instead: the launcher's `execute` (gadget code), the

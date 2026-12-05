@@ -10,9 +10,9 @@ Amended by [42. Rename plugins to gadgets](0042-rename-plugins-to-gadgets.md)
 
 Amended by [66. Bind command grants to what the install review shows](0066-bind-command-grants-to-what-the-install-review-shows.md)
 
-Amended by [99. Resolve a command rule's program once and refuse an opener as its program](0099-resolve-a-command-rule-s-program-once-and-refuse-an-opener-as-its-program.md)
+Amended by [95. Resolve a command rule's program at each call, refuse openers and show a rule's limits in the install review](0095-resolve-a-command-rule-s-program-at-each-call-refuse-openers-and-show-a-rule-s-limits-in-the-install-review.md)
 
-Amended by [109. Give the gadget API 0.11 its shape and the manifest ids and permissions](0109-give-the-gadget-api-0-11-its-shape-and-the-manifest-ids-and-permissions.md)
+Amended by [104. Give the gadget API its shape and the manifest ids and permissions](0104-give-the-gadget-api-its-shape-and-the-manifest-ids-and-permissions.md)
 
 ## Context
 

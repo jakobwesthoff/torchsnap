@@ -250,7 +250,7 @@ api-snapshot:
 
     # A change the list of accepted breaks does not cover stops here, with
     # both sides as they were; a new minor before 1.0 is a hard cut that
-    # needs no entries (ADR 119). The test is named exactly and must be the one
+    # needs no entries (ADR 96). The test is named exactly and must be the one
     # that ran, and a released copy named in the environment (the release
     # guard's) does not stand in for the one in the tree.
     stage=$(mktemp -d "$release.stage.XXXXXX")

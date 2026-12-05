@@ -1,4 +1,4 @@
-# 80. Assemble, sign, notarize and package without the Tauri bundler
+# 80. Assemble, sign, notarize and package releases without the Tauri toolchain
 
 Date: 2026-11-15
 
@@ -19,6 +19,9 @@ Amends [49. Notarize release builds with an App Store Connect API key](0049-nota
 Amends [50. Build and publish releases locally](0050-build-and-publish-releases-locally.md)
 
 Amends [52. Register torchsnap archives as an exported file type](0052-register-torchsnap-archives-as-an-exported-file-type.md)
+
+Amends [53. Deliver updates through a signed feed on torchsnap.app](0053-deliver-updates-through-a-signed-feed-on-torchsnap-app.md)
+(the archive is signed by `tools/sign-update`, and the feed carries `min_macos`)
 
 Amends [60. Ship the app icon as an Icon Composer asset catalog](0060-ship-the-app-icon-as-an-icon-composer-asset-catalog.md)
 
@@ -64,7 +67,7 @@ bundle.
 
 `tools/verify-bundle` also checks the plist, that the executable is arm64 only
 and its minimum macOS version agrees with the plist and
-`packaging/macos/min-macos` (ADR 87), that no `._*` file is in the bundle, and
+`packaging/macos/min-macos` (see "The macOS minimum" below), that no `._*` file is in the bundle, and
 with `--signed` and `--stapled` the signature, the hardened runtime, the two
 entitlements of ADR 46 and the notarization ticket.
 
@@ -131,12 +134,95 @@ in `target/bundle-smoke/` and runs `tools/verify-bundle` on it without
 the checkout. `target/bundle/` stays the release bundle of the last
 `just bundle`.
 
+### The update archive's signature
+
+An installed app updates by downloading `Torchsnap.app.tar.gz`, decoding
+the feed's `signature` and the pinned public key, verifying the archive
+bytes and then reading the `version:` field of the signature's trusted
+comment (`tauri-plugin-updater` 2.14.1, `updater.rs` `verify_signature`
+and `verify_signed_version`). The signature uses the prehashed algorithm
+`ED` and the trusted comment `timestamp:<unix>`, `file:<name>` and
+`version:<semver>`, separated by tabs. `tauri build` or `tauri signer
+sign` used to make it, which kept `@tauri-apps/cli` and a `bun install`
+on the release host for one command and needed the key text in
+`TAURI_SIGNING_PRIVATE_KEY`.
+
+`tools/sign-update` (crate `torchsnap-sign-update`, a member of the root
+workspace) signs the archive with the `minisign` crate, which is also
+what the Tauri CLI uses. It is called with `--key-file`, `--version`,
+`--file` and `--pubkey-file` and writes `<file>.sig`:
+
+- The key file is the Tauri key format (base64 of the encrypted minisign
+  secret key). Plain minisign key text is accepted as well.
+- The password comes from the environment only, from
+  `TORCHSNAP_UPDATER_KEY_PASSWORD` first and then from
+  `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, so `release.env` stays as it is.
+  There is no password flag. The tool starts no child process, so the
+  key and the password never enter another process's environment.
+- The signature is prehashed (`ED`), with the untrusted comment
+  `signature from tauri secret key` and the trusted comment
+  `timestamp:<unix>` TAB `file:<basename>` TAB `version:<version>`. The
+  `.sig` holds the base64 of the whole signature file, the form the feed
+  expects.
+- Before it writes the `.sig`, the tool verifies the signature the way
+  the updater does: with `minisign-verify` against the public key file,
+  then the `version:` field against `--version`. On failure it writes no
+  file and leaves an existing `.sig` as it is.
+- Errors name the file path and the class of failure. They contain
+  neither the password nor any key text.
+
+`tools/release-feed` reads the public key from a file (`--pubkey-file`)
+and writes the top-level `min_macos` from `--min-macos`. Release entries
+carry no `min_macos` of their own. It already refuses a signature made
+with another key or for another version, so a wrong signature fails the
+release before anything ships.
+
+The tests sign with throwaway keys only. A key made once by the real
+`tauri signer generate` is checked in as a fixture. It shows that a
+Tauri-generated encrypted key loads, and a signature made by `tauri
+signer sign` with it passes the tool's verifier and has the same shape as
+the tool's own output. The tool and the updater verify with different
+crates (`minisign` signs, `minisign-verify` checks), so a format drift
+shows up in the tool's own tests and in its self-check.
+
+### The macOS minimum
+
+An installed Torchsnap 0.16 cannot decline an update by the Mac's macOS
+version: the check request carries no OS version and the updater never
+inspects the archive for one (ADR 53). Torchsnap ships for arm64 only
+(ADR 48), and no Apple silicon Mac runs a macOS older than 11.0. The
+floor of the GPUI release was measured on the experiment's release
+binary: `vtool -show-build` reports `minos 11.0` and the binary links
+only system frameworks, with no dylib of its own. The Metal shaders
+embedded in it target `macosx10.15.7`. The Tauri build declared 10.13.
+
+`packaging/macos/min-macos` holds the minimum, one line (`11.0`). It
+feeds:
+
+- `MACOSX_DEPLOYMENT_TARGET` of the build: `.cargo/config.toml` carries
+  the same value, and a test fails when the two differ,
+- `LSMinimumSystemVersion` in the Info.plist, rendered by
+  `tools/bundle-app`,
+- `min_macos` in `release.json`,
+- `tools/verify-bundle`, which fails when the binary's minos, the plist
+  and the file disagree.
+
+The asset catalog stays compiled for 10.13 (ADR 60). A release whose
+`min_macos` is above the running macOS is `Unsupported` and never offered
+(ADR 79).
+
 ## Consequences
 
 - The Info.plist is a template in the repository, not generated. A key the
   Tauri bundler used to add must be added to the template.
 - A runtime file that is not in the manifest is not in the bundle. A path the
   code asks for and that is not in `required-resources.txt` is not checked.
+- The release host needs no Tauri CLI and no `bun install` to sign. The
+  key file path replaces the key text in the environment.
+- Raising the macOS minimum is one edit of `packaging/macos/min-macos`
+  plus the same value in `.cargo/config.toml`. The checks name whichever
+  of the three numbers lags. Symbol-level availability of the system
+  frameworks is not measured, only the binary's declared minimum.
 - Building the DMG opens no Finder windows, and the icon size, label size and
   background are written whether or not Finder scripting is allowed.
 - Release builds need `uv`, and network access to a Python package index on

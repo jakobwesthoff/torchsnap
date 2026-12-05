@@ -8,7 +8,7 @@ Accepted
 
 Amends [27. Use string-based icon identifiers instead of React component references](0027-use-string-based-icon-identifiers-instead-of-react-component-references.md)
 
-Amended by [81. Keep the mascot set in assets/mascot and ship it as one stored zip archive](0081-keep-the-mascot-set-in-assets-mascot-and-ship-it-as-one-stored-zip-archive.md)
+Amended by [81. Keep the mascot set in assets/mascot, ship it as a stored zip and draw the mascot when the launcher opens](0081-keep-the-mascot-set-in-assets-mascot-ship-it-as-a-stored-zip-and-draw-the-mascot-when-the-launcher-opens.md)
 
 ## Context
 

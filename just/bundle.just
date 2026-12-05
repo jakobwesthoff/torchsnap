@@ -17,7 +17,7 @@ stage-mascot-pack:
     tools/build-mascot-pack assets/mascot "{{ MASCOT_PACK }}"
 
 # The Rust crates' licence texts as one file, shipped as
-# `licenses/Rust-crates.txt` (ADR 0094). `packaging/macos/resources.manifest`
+# `licenses/Rust-crates.txt` (ADR 0091). `packaging/macos/resources.manifest`
 # names the same path.
 RUST_LICENCES := "target/licences/rust-crates.txt"
 
@@ -30,7 +30,7 @@ stage-rust-licences:
     tools/generate-licences --out "{{ RUST_LICENCES }}"
 
 # The notices and licence texts of the bundle as one file, shipped as
-# `ACKNOWLEDGEMENTS.txt` and opened by the Settings link (ADR 0094).
+# `ACKNOWLEDGEMENTS.txt` and opened by the Settings link (ADR 0091).
 # `packaging/macos/resources.manifest` names the same path. The separate
 # licence files ship as well.
 ACKNOWLEDGEMENTS := "target/acknowledgements/ACKNOWLEDGEMENTS.txt"

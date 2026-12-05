@@ -1,4 +1,4 @@
-# 100. Evolve the gadget interfaces additively in two packages and check every change against the released copy
+# 96. Evolve the gadget interfaces additively in two packages and check every change against the released copy
 
 Date: 2026-11-24
 
@@ -6,19 +6,16 @@ Date: 2026-11-24
 
 Accepted
 
+Amends [88. Declare the gadget API in the manifest and check it before a gadget starts](0088-declare-the-gadget-api-in-the-manifest-and-check-it-before-a-gadget-starts.md)
+(the interface gate judges every import by package and interface)
+
 Amends [56. Version the WIT contract and both gadget SDKs in lockstep](0056-version-the-wit-contract-and-both-gadget-sdks-in-lockstep.md) (two WIT packages, each with its own next minor)
 
 Amends [38. WASM plugin HTTP API](0038-wasm-plugin-http-api.md) (its "no catch-all" rule for error variants)
 
-Amended by [104. Take search prefixes from gadget code and remove the 0.7 gadget interfaces](0104-take-search-prefixes-from-gadget-code-and-remove-the-0-7-gadget-interfaces.md)
+Amended by [100. Take search prefixes from gadget code and remove the 0.7 gadget interfaces](0100-take-search-prefixes-from-gadget-code-and-remove-the-0-7-gadget-interfaces.md)
 
-Amended by [109. Give the gadget API 0.11 its shape and the manifest ids and permissions](0109-give-the-gadget-api-0-11-its-shape-and-the-manifest-ids-and-permissions.md)
-
-Amended by [112. Split gadget-ui into an author crate and a host crate](0112-split-gadget-ui-into-an-author-crate-and-a-host-crate.md)
-
-Amended by [113. Send the gadget UI tree as strict JSON](0113-send-the-gadget-ui-tree-as-strict-json.md)
-
-Amended by [119. Make a new minor of the gadget API before 1.0 a hard cut](0119-make-a-new-minor-of-the-gadget-api-before-1-0-a-hard-cut.md)
+Amended by [106. Send the gadget UI tree as strict JSON between an author crate and a host crate](0106-send-the-gadget-ui-tree-as-strict-json-between-an-author-crate-and-a-host-crate.md)
 
 ## Context
 
@@ -52,7 +49,7 @@ records.
 
 ## Decision
 
-**Two packages.** The API is two packages, both at `0.11.0`.
+**Two packages.** The API is two packages, both at `0.12.0`.
 `torchsnap:host` holds the 14 services a gadget imports (`logging`,
 `clipboard`, `sql-storage`, `frecency`, `settings`, `opener`, `requests`,
 `http`, `filesystem`, `assets`, `command`, `platform`, `path-resolver`,
@@ -102,14 +99,14 @@ wasmtime compares case counts exactly. So:
 
 - The tree crosses WIT as JSON text. Each node kind is one serde type, and
   kinds and fields are the variants and fields of those types. Within a
-  major they only grow (ADR 113).
+  major they only grow (ADR 106).
 - Typed lists of events, effects and subscriptions carry an `extension`
   case from the first release. A kind added later travels as an
   extension with a kind name and properties, and a gadget receives it
   only when it asked for it.
 - Records that may grow end in `props: list<prop>`. The records of the
   host package that gadgets receive, such as `http-response` and
-  `frecency-item`, end in `props` too (ADR 109).
+  `frecency-item`, end in `props` too (ADR 104).
 - The closed types that remain are those that never grow: the property
   value kinds, `logging.level` and `sql-value`.
 
@@ -128,7 +125,7 @@ another API is refused.
 **The contract** is the WIT of both packages,
 `gadgets/gadget-manifest/manifest-schema.json` and a corpus: the
 manifest of every gadget and every test fixture, and `all-keys.toml`. The
-gadget UI tree is not part of it (ADR 113). A copy of the last release lives in
+gadget UI tree is not part of it (ADR 106). A copy of the last release lives in
 `gadgets/released-api/`. Every `just test` compares the live contract with
 it (`crates/torchsnap-core/tests/api_compatibility`).
 
@@ -157,6 +154,22 @@ variant of the host package whose name ends in `-error` has a case
 put it in, where without one the new way would need a new case that
 breaks every gadget that matches the variant exhaustively.
 
+**A new minor before 1.0 is a hard cut.** At 0.x the runtime matches an
+import of a package only to the same minor, so every new minor refuses all
+gadgets of the previous one, whatever changed, and a list of structural
+breaks against the release changes nothing about whether a gadget built
+for it loads. When the released copy is at 0.x and the live contract at
+another `major.minor`, the check reports no structural finding (`R1` to
+`R5`, `M1` to `M4`) and asks for no entries. The version rules (`R6`) hold
+across the cut. `R6 major`, the declaration of 1.0, still takes its entry
+against the last 0.x release. An entry against the release the cut leaves
+fails, `R6 major` aside. Structural breaks are listed within one minor,
+for a patch release, and from 1.0 on, by the rules here.
+`release-build` checks the live contract against the copy of the previous
+tag with the same rule, so a release of a new minor before 1.0 needs no
+entries. The released copy is not reset to the live contract by hand: the
+release commit's `just api-snapshot` refreshes it.
+
 **Accepted breaks.** `gadgets/released-api/accepted-breaks.toml` holds one
 `[[break]]` per finding, with the release it is made against, the finding
 and a reason. An entry names the item its rule reports on, at least: a
@@ -164,8 +177,8 @@ package or an interface cannot be accepted wholesale. An entry that
 accepts no finding is stale and fails. A version rule is met by a bump and
 cannot be accepted, except `R6 major` against a release before 1.0, which
 is the declaration of 1.0. An entry against a release from 1.0 on fails:
-from there a break is a new major, which first changes this guard. Entries
-against older versions stay as history.
+from there a break is a new major, which first changes this guard. The
+file holds no entries now.
 
 **The release.** The release commit runs `just api-snapshot` and commits
 the result with the version bump. `release-build` refuses a copy that
@@ -189,8 +202,10 @@ message that it needs a newer Torchsnap, as one that declares a newer
 - A gadget that calls a host service newer than its host fails to link,
   and the manifest's `api` refusal reports it as needing a newer
   Torchsnap. Gadgets that do not call that service run on both.
-- A change of the gadget API that breaks a released gadget fails
-  `just test` until it is fixed or listed with its reason.
+- A structural break of the gadget API within one minor, in a patch
+  release or from 1.0 on, fails `just test` until it is fixed or listed
+  with its reason. A new minor before 1.0 needs no entries, and `just
+  test` passes against the 0.10.0 copy without them.
 - Every error variant of the host package ends in `other(string)`, and the
   lint R7 fails a variant that does not. `http-error` has `other(string)`
   as well, where ADR 38 gave it no catch-all variant.

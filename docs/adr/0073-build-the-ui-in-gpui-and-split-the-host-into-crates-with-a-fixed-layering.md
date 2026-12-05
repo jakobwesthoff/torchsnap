@@ -26,8 +26,7 @@ multi-page Vite build (ADR 4). An experiment crate rendered the launcher
 with GPUI over the host logic in one binary crate.
 
 The rewrite replaces the Tauri app and its React windows with GPUI
-windows written in Rust. Its packages are built by several agents at
-once, each in its own part of the tree.
+windows written in Rust.
 
 `torchsnap-core` was one crate. Every change rebuilt all of it,
 including every mutant of a mutation run, and its tests could not run
@@ -35,12 +34,25 @@ apart. Its macOS code called `objc2` itself, and `torchsnap-platform`
 held a second macOS clipboard, because core must not depend on
 `torchsnap-platform`.
 
-Jakob asked whether Torchsnap should have a crate for its reusable
-components. `torchsnap-ui` already is one. He decided on 2026-11-16 to
-harden it in place for Torchsnap's own sake, and to add seams that only
-another project needs (icon and font injection, per-platform keymaps, a
-rename, the gallery behind a feature) when a second consumer exists,
-since moving the crate later is a path move.
+`torchsnap-ui` is the crate for Torchsnap's reusable components.
+GPUI Kit (Longbridge, formerly `gpui-component`, Apache-2.0) is a
+maintained component library for GPUI. Its 0.11.0 depends on the
+crates.io snapshots of Zed's GPUI (`gpui-pre`) with an exact version
+requirement (`=0.3.14`), which its weekly releases move forward.
+Torchsnap pins GPUI to a Zed git revision. Measured against Kit 0.11.0:
+
+- No Kit component replaces one of ours as it is. Kit's components are
+  more general and larger: its button module has 2 094 lines of
+  production code, ours 197. Using Kit for our look means overriding its
+  styling in every component.
+- About 3 400 lines of `torchsnap-ui` (text field, select, slider,
+  scrollbar, popover, tooltip, modal) could build on Kit's primitives,
+  for an estimated saving of 2 000 to 2 500 lines, about 2 % of the
+  application's code.
+- Kit's dialogs and tooltips need Kit's root view as every window's
+  root.
+- A trial port to Kit 0.8.1 added 4.9 to 5.4 MB of resident memory to
+  the app.
 
 ## Decision
 
@@ -55,19 +67,25 @@ The GPUI build of Torchsnap is a Cargo workspace at the repository root.
   (windows, hotkeys, the status item, key capture) form a separate
   bundle from the `Send + Sync` ones.
 - `torchsnap-ui`: GPUI components and the theme.
+- `torchsnap-ui-kit` (in `gadgets/ui-kit`): the layout primitives, the
+  `Ui` trait and the components built from them, without GPUI. The ui
+  crate, the model crate and every gadget build on it. It depends on no
+  other `torchsnap-*` crate.
 - `torchsnap-app`: windows, models, ports, the adapters over core, the
   bridge between core's threads and the GPUI foreground, and the binary
   `torchsnap`.
 - `torchsnap-gadget-ui` (in `gadgets/gadget-ui`): the model of gadget UI
   that core, the app and the gadget SDK share, which every gadget builds
-  for `wasm32-wasip2`.
+  for `wasm32-wasip2`. It may depend on `torchsnap-ui-kit` and on no
+  other `torchsnap-*` crate.
 - `torchsnap-gadget-ui-host` (in `gadgets/gadget-ui-host`): the host's
   side of gadget UI. It reads what `torchsnap-gadget-ui` writes and
-  depends on no other `torchsnap-*` crate.
+  depends on no other `torchsnap-*` crate except `torchsnap-gadget-ui`
+  and `torchsnap-ui-kit`.
 - `torchsnap-gadget-sql` (in `gadgets/gadget-sql`): the SQL rules of a
   gadget's connection, which the SDK's fake takes as well. It may depend
-  on `torchsnap-gadget-ui` for its limits and on no other `torchsnap-*`
-  crate.
+  on `torchsnap-gadget-ui` for its limits and on `torchsnap-ui-kit`, and
+  on no other `torchsnap-*` crate.
 - `torchsnap-gadget-manifest` (in `gadgets/gadget-manifest`): the rules of
   a gadget's manifest, which the SDK's test harness takes as well. It
   depends on no other `torchsnap-*` crate.
@@ -121,26 +139,28 @@ Allowed dependencies of the other crates:
 
 | Crate | Must not depend on, transitively | Must not depend on, directly |
 |---|---|---|
-| every crate of the core family, `torchsnap-core` included | `gpui*`, `tauri*`, `torchsnap-platform`, `torchsnap-ui`, `torchsnap-app` | `objc2*` |
+| every crate of the core family, `torchsnap-core` included | `gpui*`, `tauri*`, `torchsnap-platform`, `torchsnap-ui`, `torchsnap-app` | `objc2*`, except `torchsnap-gadget-runtime`, `torchsnap-builtin-gadgets` and `torchsnap-gadget-host` |
 | `torchsnap-platform` | `gpui*`, `tauri*`, `torchsnap-core`, `torchsnap-ui`, `torchsnap-app` | |
-| `torchsnap-ui` | `tauri*`, every `torchsnap-*` crate except `torchsnap-markdown` | `objc2*` |
+| `torchsnap-ui` | `tauri*`, every `torchsnap-*` crate except `torchsnap-markdown` and `torchsnap-ui-kit` | `objc2*` |
 | `torchsnap-app` | `tauri*` | `objc2*` |
-| `torchsnap-gadget-ui` | `gpui*`, `tauri*`, `torchsnap-*` | |
-| `torchsnap-gadget-ui-host` | `gpui*`, `tauri*`, every `torchsnap-*` crate except `torchsnap-gadget-ui` | |
-| `torchsnap-gadget-sql` | `gpui*`, `tauri*`, every `torchsnap-*` crate except `torchsnap-gadget-ui` | |
+| `torchsnap-gadget-ui` | `gpui*`, `tauri*`, every `torchsnap-*` crate except `torchsnap-ui-kit` | |
+| `torchsnap-ui-kit` | `gpui*`, `tauri*`, `torchsnap-*` | |
+| `torchsnap-gadget-ui-host` | `gpui*`, `tauri*`, every `torchsnap-*` crate except `torchsnap-gadget-ui` and `torchsnap-ui-kit` | |
+| `torchsnap-gadget-sql` | `gpui*`, `tauri*`, every `torchsnap-*` crate except `torchsnap-gadget-ui` and `torchsnap-ui-kit` | |
 | `torchsnap-gadget-manifest` | `gpui*`, `tauri*`, `torchsnap-*` | |
 | `torchsnap-gadget-tool` | `gpui*`, `tauri*`, every `torchsnap-*` crate except `torchsnap-gadget-manifest` | |
 | `torchsnap-markdown` | `gpui*`, `tauri*`, `torchsnap-*` | |
 | `torchsnap-test-support`, `torchsnap-architecture` | `gpui*`, `tauri*`, `torchsnap-*` | |
 
 `gpui` itself depends on `objc2`, so `objc2` is banned only as a direct
-dependency. `torchsnap-ui` depends on `torchsnap-markdown` and on no
-other `torchsnap-*` crate. The test names every other `torchsnap-*`
-crate of the workspace as one of its bans for `torchsnap-ui`,
-`torchsnap-gadget-ui-host`, `torchsnap-gadget-sql` and
-`torchsnap-gadget-tool`, and a crate in neither the bans nor the allowed
-list (`UI_MAY_USE`, `UI_HOST_MAY_USE`, `SQL_RULES_MAY_USE`,
-`GADGET_TOOL_MAY_USE`) fails the test.
+dependency. `torchsnap-ui` depends on `torchsnap-markdown` and
+`torchsnap-ui-kit` and on no other `torchsnap-*` crate. The test names
+every other `torchsnap-*` crate of the workspace as one of its bans for
+`torchsnap-ui`, `torchsnap-gadget-ui`, `torchsnap-gadget-ui-host`,
+`torchsnap-gadget-sql` and `torchsnap-gadget-tool`, and a crate in
+neither the bans nor the allowed list (`UI_MAY_USE`, `MODEL_MAY_USE`,
+`UI_HOST_MAY_USE`, `SQL_RULES_MAY_USE`, `GADGET_TOOL_MAY_USE`) fails the
+test.
 
 Platform services reach core through traits. `torchsnap-platform` stays
 free of the crates of the family. The traits that gadgets and the icon
@@ -186,7 +206,15 @@ The GPUI revision is pinned once, in the root `Cargo.toml`. Only
 
 ### The ui crate
 
-`torchsnap-ui` is hardened in place.
+`torchsnap-ui` is hardened in place for Torchsnap's own sake. Seams that
+only another project needs (icon and font injection, per-platform
+keymaps, a rename, the gallery behind a feature) are added when a second
+consumer exists, since moving the crate later is a path move.
+
+Torchsnap does not depend on GPUI Kit. Its components stay in
+`torchsnap-ui`. Where a Kit component solves a problem Torchsnap also
+has, its pattern may be copied in under the terms of Kit's Apache-2.0
+licence and adapted to Torchsnap's components.
 
 - Keys have one vocabulary in `torchsnap_ui::keys`. A key is named by the
   accelerator (W3C code) name the platform's key capture produces. Caps,
@@ -241,6 +269,9 @@ windows and shared components hold at most `RAW_ROUNDED_CEILING` raw
   `LauncherPort`'s result sink instead of a Tauri channel.
 - ADR 69: the control channel's launcher state comes from the GPUI
   launcher window instead of the React frontend; the protocol stays.
+- GPUI's version follows Torchsnap's own pin, not the release cadence of
+  a component library. Kit features Torchsnap lacks, such as selectable
+  rendered text, are built when needed or not at all.
 - The repository-root `target/` is the root workspace's build directory
   and also holds the bundled-gadget staging directory.
 - The dependency check resolves the graph for `aarch64-apple-darwin`,

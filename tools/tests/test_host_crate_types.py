@@ -38,7 +38,7 @@ class RootWorkspaceCrateTypesTest(unittest.TestCase):
         self.packages = workspace_packages(ROOT_MANIFEST)
 
     def test_the_root_workspace_holds_the_app_crates_and_the_tools(self):
-        # The release tool `torchsnap-sign-update` (ADR 0086) and the
+        # The release tool `torchsnap-sign-update` (ADR 0080) and the
         # gadget author tool `torchsnap-gadget-tool` build with the root
         # lockfile like the app crates.
         # Every directory below `crates/` is a member, and the two tools

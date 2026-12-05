@@ -6,7 +6,7 @@ Date: 2026-03-24
 
 Accepted
 
-Amended by [93. Keep the app Accessory by default and offer Show in Dock](0093-keep-the-app-accessory-by-default-and-offer-show-in-dock.md)
+Amended by [90. Keep the app Accessory by default and offer Show in Dock](0090-keep-the-app-accessory-by-default-and-offer-show-in-dock.md)
 
 ## Context
 

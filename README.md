@@ -179,7 +179,7 @@ runs only the crates a change reaches:
 | Everything, as `just fullcycle` does | `just test` | `cargo nextest run --workspace`, `cargo test --workspace --doc` and the gadget and tool tests |
 
 The workspace's tests run under
-[cargo-nextest](https://nexte.st) (ADR 0115; `just install` installs
+[cargo-nextest](https://nexte.st) (ADR 0107; `just install` installs
 it), which runs the tests of all test executables side by side, where
 `cargo test` runs one executable after the other. On a four-core Linux
 machine (2026-11-26) the whole suite took 67 s instead of 80 s, and the

@@ -48,8 +48,8 @@ tree of primitives. A tree the host refuses is the error of the item.
 `settings_action` answers a `SettingsActionReply { message, notice }`.
 `message` is `None` when the action worked, the failure text otherwise;
 the page shows it as a red error under the item until the action runs
-again (ADR 0101). `notice` is what an action that worked found or did,
-which the page shows under the item for a few seconds (ADR 0118); a `message` beside
+again (ADR 0097). `notice` is what an action that worked found or did,
+which the page shows under the item for a few seconds (ADR 0077); a `message` beside
 it wins (`outcome_of_settings_action` in
 `crates/torchsnap-app/src/windows/settings/sources/gadget.rs`). Only
 native gadgets set `notice`, such as the App Launcher's "Found 214
@@ -153,7 +153,7 @@ no statistics "<item>"` and `the gadget has no action "<item>"`.
 
 No gadget has a message channel: settings page items take the path
 above, and a gadget's
-own UI is a view (ADR 0105). The clipboard history, for one, reloads
+own UI is a view (ADR 0101). The clipboard history, for one, reloads
 its open sessions with `ViewHost::notify_all` when the history changes.
 
 ## Control Channel (out of scope)

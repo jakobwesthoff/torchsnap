@@ -8,7 +8,7 @@ Accepted
 
 Amended by [53. Deliver updates through a signed feed on torchsnap.app](0053-deliver-updates-through-a-signed-feed-on-torchsnap-app.md)
 
-Amended by [80. Assemble, sign, notarize and package without the Tauri bundler](0080-assemble-sign-notarize-and-package-without-the-tauri-bundler.md)
+Amended by [80. Assemble, sign, notarize and package releases without the Tauri toolchain](0080-assemble-sign-notarize-and-package-releases-without-the-tauri-toolchain.md)
 
 ## Context
 

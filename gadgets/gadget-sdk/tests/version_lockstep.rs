@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The SDK crate, the model crate and both WIT packages carry one
-//! version (ADR 56, amended by ADR 100), so a WIT bump that forgets a
+//! version (ADR 56, amended by ADR 96), so a WIT bump that forgets a
 //! crate fails here.
 
 /// The version on the `package` line of a WIT file.

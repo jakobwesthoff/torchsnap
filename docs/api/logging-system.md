@@ -4,9 +4,9 @@ Torchsnap collects flat log records from three kinds of writers: WASM
 gadgets, host code in `torchsnap-core` and the other crates. One
 collector in `torchsnap-core` takes every record and keeps them in a
 bounded in-memory buffer that the developer console reads (ADR 0084).
-A release build also writes records to a log file (ADR 0089), warn and
+A release build also writes records to a log file (ADR 0087), warn and
 error by default and down to the level the Developer page sets
-(ADR 0089).
+(ADR 0087).
 
 The collector holds no buffer and takes no record while the developer
 console is off. The setting `devConsole.enabled` is off by default.

@@ -179,7 +179,7 @@ Record decisions in `docs/adr/`:
   is `packaging/macos/dmg-settings.py`.
 - `packaging/macos/min-macos` is the one source of the minimum macOS: the
   build's deployment target, `LSMinimumSystemVersion` and the feed's
-  `min_macos` (ADR 0087).
+  `min_macos` (ADR 0080).
 - The release commit runs `just api-snapshot` and commits the gadget API
   copy in `gadgets/released-api/` (its README, "Changing the gadget API");
   `release-build` refuses a copy that differs from the live contract and
@@ -197,7 +197,7 @@ Record decisions in `docs/adr/`:
   `Torchsnap.app.tar.gz`, its `.sig` and `release.json`, the update
   feed written by `tools/release-feed`. torchsnap.app serves the latest
   `release.json` as `/updates/latest.json` (ADR 0053). The archive is
-  signed with `torchsnap-sign-update` (ADR 0086) and checked with the
+  signed with `torchsnap-sign-update` (ADR 0080) and checked with the
   app's hidden `--verify-update` mode; README, "The update archive and
   the feed", has the commands.
 - Release order (README "Making a release"): version bump and CHANGELOG

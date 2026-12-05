@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The share of the log file a gadget can take (ADR 0089). The app keeps
+//! The share of the log file a gadget can take (ADR 0087). The app keeps
 //! ten files of 5 MiB, and a gadget that logs in a loop, or that triggers
 //! a warning of the host at will, must not push the host's own records
 //! out of them.

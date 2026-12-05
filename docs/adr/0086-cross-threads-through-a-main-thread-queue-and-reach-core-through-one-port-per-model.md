@@ -1,4 +1,4 @@
-# 88. Cross threads through a main-thread queue and reach core through one port per model
+# 86. Cross threads through a main-thread queue and reach core through one port per model
 
 Date: 2026-11-17
 
@@ -12,9 +12,9 @@ Amends [26. Use CoalescingDispatcher for serialized settings dispatch](0026-use-
 (the settings store gets an ordered writer; the per-slot
 `CoalescingDispatcher` that hands a gadget its setting changes stays)
 
-Amended by [95. Run gadget, untrusted-input and opener calls of windows on core's blocking pools](0095-run-gadget-untrusted-input-and-opener-calls-of-windows-on-core-s-blocking-pools.md)
+Amended by [92. Run gadget, untrusted-input and opener calls of windows on core's blocking pools](0092-run-gadget-untrusted-input-and-opener-calls-of-windows-on-core-s-blocking-pools.md)
 
-Amended by [98. Turn a gadget off when its component crashes](0098-turn-a-gadget-off-when-its-component-crashes.md)
+Amended by [94. Turn a gadget off when its component crashes](0094-turn-a-gadget-off-when-its-component-crashes.md)
 
 ## Context
 

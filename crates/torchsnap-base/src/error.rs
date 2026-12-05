@@ -5,7 +5,7 @@
 // =========================================================
 // Error plumbing
 //
-// The pieces every crate of the host shares for errors (ADR 0092):
+// The pieces every crate of the host shares for errors (ADR 0089):
 // a boxed cause for `#[source]` fields, a one-line rendering of a
 // source chain, a way to find a concrete cause in a chain, and the
 // shared error that views keep in their state.

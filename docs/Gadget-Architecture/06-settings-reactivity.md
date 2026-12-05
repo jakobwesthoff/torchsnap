@@ -15,7 +15,7 @@ re-registration.
 
 Change propagation (ADR 0006), per-gadget coalescing (ADR 0026), and the
 WASM `settings` interface (ADR 0029) with the `setting-changed` event of
-`gadget-events` (ADR 0101) are the three load-bearing mechanisms.
+`gadget-events` (ADR 0097) are the three load-bearing mechanisms.
 
 ## Key Layout
 
@@ -132,7 +132,7 @@ flag again and keeps the error for Settings; turning the gadget off
 removes the error (ADR 0063). The `Gadget::enable()`
 method takes no arguments, since capabilities are available as fields on
 `self` (set during construction). See
-[01-overview.md](01-overview.md#lifecycle-adr-0033-adr-0044-adr-0101) for the
+[01-overview.md](01-overview.md#lifecycle-adr-0033-adr-0044-adr-0097) for the
 full lifecycle sequence. After applying the switch, the handler signals
 shortcut re-registration.
 
@@ -181,7 +181,7 @@ Threading model:
   queues a setting event on the gadget's lane and returns without
   waiting for the guest (`WasmGadgetBridge::setting_changed`). Turning
   a WASM gadget off on this thread waits for a running call: up to 3
-  seconds, one 50 ms tick and 1 second more (ADR 0101).
+  seconds, one 50 ms tick and 1 second more (ADR 0097).
 
 The queue lock is released before each callback runs, so a callback
 may enqueue. A panicking callback leaves `draining` set, and the
@@ -219,7 +219,7 @@ relative keys.
   the instance's capability bundle holds a `GadgetSettings` handle
   (`caps.settings`) and the guest can call `settings::get` from its own
   `enable()`. The `settings` interface needs no permission (the interface
-  gate, ADR 0100).
+  gate, ADR 0096).
 - `setting_changed` re-encodes the `serde_json::Value` to a JSON
   string and queues it on the gadget's lane as a setting event, which
   reaches the guest as `setting-changed(setting-change)` in a
@@ -410,7 +410,7 @@ gadget's section in Settings, `open-view` calls
 `report-problem` and `clear-problem` go to the host as from any call. Every other effect is
 dropped with a `gadget.effect` warn record. A failed call is an error
 record `gadget.shortcut`. The app shows the launcher on the view the
-request names, with its argument and query (ADR 0105).
+request names, with its argument and query (ADR 0101).
 
 ### Shortcut reactor
 

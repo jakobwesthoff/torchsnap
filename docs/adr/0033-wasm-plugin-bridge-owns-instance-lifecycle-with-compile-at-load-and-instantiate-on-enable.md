@@ -10,7 +10,7 @@ Amended by [42. Rename plugins to gadgets](0042-rename-plugins-to-gadgets.md)
 Amends [31. WASM plugin SQL storage API](0031-wasm-plugin-sql-storage-api.md)
 Amends [32. WASM plugin scheduled tasks via host-managed cron scheduler](0032-wasm-plugin-scheduled-tasks.md)
 
-Amended by [109. Give the gadget API 0.11 its shape and the manifest ids and permissions](0109-give-the-gadget-api-0-11-its-shape-and-the-manifest-ids-and-permissions.md)
+Amended by [104. Give the gadget API its shape and the manifest ids and permissions](0104-give-the-gadget-api-its-shape-and-the-manifest-ids-and-permissions.md)
 
 ## Context
 

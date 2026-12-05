@@ -1,4 +1,4 @@
-# 104. Take search prefixes from gadget code and remove the 0.7 gadget interfaces
+# 100. Take search prefixes from gadget code and remove the 0.7 gadget interfaces
 
 Date: 2026-11-21
 
@@ -6,11 +6,9 @@ Date: 2026-11-21
 
 Accepted
 
-Amended by [109. Give the gadget API 0.11 its shape and the manifest ids and permissions](0109-give-the-gadget-api-0-11-its-shape-and-the-manifest-ids-and-permissions.md)
+Amended by [101. Run launcher views as gadget sessions](0101-run-launcher-views-as-gadget-sessions.md) (the bundled prefix table lists view prefixes too)
 
-Amended by [105. Run launcher views as gadget sessions](0105-run-launcher-views-as-gadget-sessions.md) (the bundled prefix table lists view prefixes too)
-
-Amends [100. Evolve the gadget interfaces additively in two packages and check every change against the released copy](0100-evolve-the-gadget-interfaces-additively-in-two-packages-and-check-every-change-against-the-released-copy.md)
+Amends [96. Evolve the gadget interfaces additively in two packages and check every change against the released copy](0096-evolve-the-gadget-interfaces-additively-in-two-packages-and-check-every-change-against-the-released-copy.md)
 
 Amends [30. WASM plugin messaging API](0030-wasm-plugin-messaging-api.md)
 

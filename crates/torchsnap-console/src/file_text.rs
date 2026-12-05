@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The text rule of the log file (ADR 0089): every piece of a file line
+//! The text rule of the log file (ADR 0087): every piece of a file line
 //! that a gadget can influence goes through [`file_text`], so one record
 //! stays one line, a secret in a URL stays out of a file users attach to
 //! bug reports, and one record cannot take more than its share of the file.

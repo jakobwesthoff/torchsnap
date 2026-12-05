@@ -10,9 +10,7 @@ Amends [57. Deliver the mascot set from the torchsnap-mascot repository](0057-de
 
 Amends [58. Describe mascot groups and occasions in the mascot data](0058-describe-mascot-groups-and-occasions-in-the-mascot-data.md)
 
-Amended by [81. Keep the mascot set in assets/mascot and ship it as one stored zip archive](0081-keep-the-mascot-set-in-assets-mascot-and-ship-it-as-one-stored-zip-archive.md)
-
-Amended by [91. Draw and decode the launcher mascot when it opens](0091-draw-and-decode-the-launcher-mascot-when-it-opens.md)
+Amended by [81. Keep the mascot set in assets/mascot, ship it as a stored zip and draw the mascot when the launcher opens](0081-keep-the-mascot-set-in-assets-mascot-ship-it-as-a-stored-zip-and-draw-the-mascot-when-the-launcher-opens.md)
 
 ## Context
 
@@ -78,7 +76,7 @@ the launcher shows it while random mascots are off. The all-year pool is
 therefore never empty.
 
 **When the draw happens.** The launcher window draws its mascot when it
-is built, and the time of opening decides the occasions (ADR 91).
+is built, and the time of opening decides the occasions (ADR 81).
 
 **NSFW turned off** while an NSFW variant is drawn: the launcher draws
 again at once, without NSFW variants. Turning NSFW back on does not

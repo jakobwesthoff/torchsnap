@@ -12,7 +12,7 @@ Amends [40. WASM plugin command API](0040-wasm-plugin-command-api.md) (binary na
 
 Amends [51. Install gadgets through a review queue with staged copies](0051-install-gadgets-through-a-review-queue-with-staged-copies.md) (the review shows a rule's `cwd` and environment variables)
 
-Amended by [99. Resolve a command rule's program once and refuse an opener as its program](0099-resolve-a-command-rule-s-program-once-and-refuse-an-opener-as-its-program.md)
+Amended by [95. Resolve a command rule's program at each call, refuse openers and show a rule's limits in the install review](0095-resolve-a-command-rule-s-program-at-each-call-refuse-openers-and-show-a-rule-s-limits-in-the-install-review.md)
 
 ## Context
 

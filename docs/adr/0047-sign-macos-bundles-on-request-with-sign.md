@@ -8,7 +8,7 @@ Accepted
 
 Amended by [49. Notarize release builds with an App Store Connect API key](0049-notarize-release-builds-with-an-app-store-connect-api-key.md)
 
-Amended by [80. Assemble, sign, notarize and package without the Tauri bundler](0080-assemble-sign-notarize-and-package-without-the-tauri-bundler.md)
+Amended by [80. Assemble, sign, notarize and package releases without the Tauri toolchain](0080-assemble-sign-notarize-and-package-releases-without-the-tauri-toolchain.md)
 
 ## Context
 

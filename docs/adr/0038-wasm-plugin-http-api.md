@@ -8,9 +8,9 @@ Accepted
 
 Amended by [42. Rename plugins to gadgets](0042-rename-plugins-to-gadgets.md)
 
-Amended by [100. Evolve the gadget interfaces additively in two packages and check every change against the released copy](0100-evolve-the-gadget-interfaces-additively-in-two-packages-and-check-every-change-against-the-released-copy.md)
+Amended by [96. Evolve the gadget interfaces additively in two packages and check every change against the released copy](0096-evolve-the-gadget-interfaces-additively-in-two-packages-and-check-every-change-against-the-released-copy.md)
 
-Amended by [109. Give the gadget API 0.11 its shape and the manifest ids and permissions](0109-give-the-gadget-api-0-11-its-shape-and-the-manifest-ids-and-permissions.md)
+Amended by [104. Give the gadget API its shape and the manifest ids and permissions](0104-give-the-gadget-api-its-shape-and-the-manifest-ids-and-permissions.md)
 
 ## Context
 

@@ -1,4 +1,4 @@
-# 89. Write records at the chosen level to a log file in release builds
+# 87. Write records at the chosen level to a log file in release builds
 
 Date: 2026-11-18
 
@@ -7,8 +7,6 @@ Date: 2026-11-18
 Accepted
 
 Amends [84. Collect flat log records only while the dev console is enabled](0084-collect-flat-log-records-only-while-the-dev-console-is-enabled.md)
-
-Amended by [96. Report only unrecovered panics as crashes](0096-report-only-unrecovered-panics-as-crashes.md)
 
 ## Context
 
@@ -228,8 +226,34 @@ file and keep logging to stderr.
   `c` copy the line followed by each detail, its text indented by four
   spaces. "Copy all" copies one line per record.
 
+### Panics and crash reports
+
+The panic hook writes `crash.log` unless the panic is recovered. A panic
+is recovered when the thread is inside
+`torchsnap_base::panics::recovering` (used at the two places that catch
+panics and go on: the delivery of a settings change to a gadget and the
+settings dispatcher) or when it is on a thread of core's tokio runtime,
+known by its name. Every other thread is a crash, the main thread and
+GPUI's executor threads included. A recovered panic reported as "Torchsnap
+crashed" would replace the report of a crash that ended an earlier run.
+
+- A second panic on a thread while a recovered one unwinds in a scope is a
+  crash. The tasks and blocking jobs that core's runtime helpers spawn run
+  in such a scope as well, so this holds for them. On a runtime thread
+  outside a scope the rule is by name only, so a panic that ends the
+  process there (a nounwind boundary) is reported as recovered.
+- The hook keeps the last three panics of the process, recovered or not. A
+  crash report ends with them under `panics before this one:`.
+- Every panic is logged as an error record. Its line in the log file of a
+  release build ends with `stack=`, the frames of the panicking code
+  joined by ` | `, under the stack rules above (40 frames, 8 KiB, the
+  per-window budget).
+
 ## Consequences
 
+- A gadget that panics in its settings handler produces an error record
+  and no crash report, and a recovered panic leaves its stack in
+  `torchsnap.log`.
 - A packaged app leaves its records in a file a user can attach to a bug
   report. A user can raise the level to get debug output into it.
 - A trap, a compile failure or a failed capability call leaves a line in
@@ -252,7 +276,7 @@ file and keep logging to stderr.
   sees a raw message.
 - A normal quit flushes the writer, so no logged record is lost. A
   panic, a kill or a crash can lose the lines still queued. `crash.log`
-  covers panics that end the process (ADR 96).
+  covers panics that end the process, the log file the others.
 - Messages carry whatever the code logged, paths included. The text rule
   removes URL credentials and queries, not other secrets, so code that
   logs must not put secrets into messages the file takes.

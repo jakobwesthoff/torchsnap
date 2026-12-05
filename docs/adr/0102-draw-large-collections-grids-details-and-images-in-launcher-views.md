@@ -1,4 +1,4 @@
-# 106. Draw large collections, grids, details and images in launcher views
+# 102. Draw large collections, grids, details and images in launcher views
 
 Date: 2026-11-23
 
@@ -6,28 +6,25 @@ Date: 2026-11-23
 
 Accepted
 
-Amends [105. Run launcher views as gadget sessions](0105-run-launcher-views-as-gadget-sessions.md)
+Amends [101. Run launcher views as gadget sessions](0101-run-launcher-views-as-gadget-sessions.md)
 (focus moves among the card's controls; Escape first takes focus back to
 the field; a long matcher list is filtered by the gadget's SDK; a view's
 stops page through the list's geometry)
 
-Amends [95. Run gadget, untrusted-input and opener calls of windows on core's blocking pools](0095-run-gadget-untrusted-input-and-opener-calls-of-windows-on-core-s-blocking-pools.md)
+Amends [92. Run gadget, untrusted-input and opener calls of windows on core's blocking pools](0092-run-gadget-untrusted-input-and-opener-calls-of-windows-on-core-s-blocking-pools.md)
 (the image pool runs three jobs at once; a gadget has two places)
 
-Amends [97. Rasterise untrusted SVG with host-owned options](0097-rasterise-untrusted-svg-with-host-owned-options.md)
+Amends [93. Rasterise untrusted SVG with host-owned options](0093-rasterise-untrusted-svg-with-host-owned-options.md)
 (the image pool is three threads wide)
 
 Amended by [78. Build gadget UI from layout primitives shared by host and SDK and show one inline view above the results](0078-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk-and-show-one-inline-view-above-the-results.md)
 
 ## Context
 
-ADR 105 runs launcher views as gadget sessions and draws their trees.
-Step U5 of the GPUI rewrite draws the rest of the tree a view may send:
-lists longer than the host takes at once, grids of cells, a list beside
-the detail of its selected item, images, markdown and code, also inside
-an inline view. The step's plan (`rw-u5-plan.md` sections 9 and 10)
-records where the implementation leaves the architecture, and the lead
-and the maintainer decided the open points while it was built.
+ADR 101 runs launcher views as gadget sessions and draws their trees. A
+view may also send lists longer than the host takes at once, grids of
+cells, a list beside the detail of its selected item, images, markdown
+and code, also inside an inline view.
 
 ## Decision
 
@@ -48,7 +45,7 @@ Excerpted lists:
 - The excerpt's node budget counts the collection only. A tree that
   still exceeds `limits::TREE_NODES` (2 000) goes as it is: the host
   refuses it, and the SDK and the native view host log its node count
-  instead of running the view again with a smaller excerpt (75393cb25).
+  instead of running the view again with a smaller excerpt.
 
 Caps the host keeps (`Caps::HOST`):
 
@@ -57,12 +54,12 @@ Caps the host keeps (`Caps::HOST`):
   `merge_sections`, which the SDK runs before it sends a list; the host
   refuses a collection that still has more. A section table's two lists count
   only toward the tree's list elements, so the merge, not the per-list
-  cap, applies (D20).
+  cap, applies.
 - At most 200 markdown links per tree, `Caps::HOST.markdown_links()`;
-  later links keep their text without a target (D20).
-- At most 256 image sources per tree (D19), 8 MiB per image and 32 MiB
-  of image bytes live per session; the SDK sends new bytes only while
-  they fit, and does not defer the rest to a later call (D17).
+  later links keep their text without a target.
+- At most 256 image sources per tree, 8 MiB per image and 32 MiB of image
+  bytes live per session; the SDK sends new bytes only while they fit, and
+  does not defer the rest to a later call.
 
 Images:
 
@@ -77,14 +74,13 @@ Images:
   threads in all; it keeps its place until it ends. With both places
   hung, the gadget gets no pictures until one ends or the gadget starts
   again. A hung decode sets the gadget's `Pictures` host note and writes
-  a console record; its end, or the gadget's start, clears it. This
-  replaces the cooldown the step first built (maintainer, 2026-11-21).
+  a console record; its end, or the gadget's start, clears it.
 
 Node state:
 
 - State the launcher keeps for a node, such as a scroll offset or a
   focused link, is keyed by the node's key path: the keys of its keyed
-  ancestors and its own key (FA9).
+  ancestors and its own key.
 
 Keys and focus:
 

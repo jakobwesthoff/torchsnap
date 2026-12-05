@@ -6,9 +6,7 @@ Date: 2026-11-27
 
 Accepted
 
-Amended by [105. Run launcher views as gadget sessions](0105-run-launcher-views-as-gadget-sessions.md)
-
-Amended by [109. Give the gadget API 0.11 its shape and the manifest ids and permissions](0109-give-the-gadget-api-0-11-its-shape-and-the-manifest-ids-and-permissions.md)
+Amended by [101. Run launcher views as gadget sessions](0101-run-launcher-views-as-gadget-sessions.md)
 
 Supersedes [13. Allow plugins to provide custom UI components for the result area](0013-allow-plugins-to-provide-custom-ui-components-for-the-result-area.md)
 
@@ -24,9 +22,9 @@ Amends [36. Plugin trust model and deferred signing](0036-plugin-trust-model-and
 
 Amends [56. Version the WIT contract and both gadget SDKs in lockstep](0056-version-the-wit-contract-and-both-gadget-sdks-in-lockstep.md) (the TypeScript SDK is gone; the WIT and the Rust SDK keep one version)
 
-Amends [106. Draw large collections, grids, details and images in launcher views](0106-draw-large-collections-grids-details-and-images-in-launcher-views.md) (a list's missing rows show the gadget's placeholder; a grid names its cell width and aspect as numbers)
+Amends [102. Draw large collections, grids, details and images in launcher views](0102-draw-large-collections-grids-details-and-images-in-launcher-views.md) (a list's missing rows show the gadget's placeholder; a grid names its cell width and aspect as numbers)
 
-Amends [113. Send the gadget UI tree as strict JSON](0113-send-the-gadget-ui-tree-as-strict-json.md) (a node is `{"<primitive>": {…}}`; unknown fields are refused)
+Amends [106. Send the gadget UI tree as strict JSON between an author crate and a host crate](0106-send-the-gadget-ui-tree-as-strict-json-between-an-author-crate-and-a-host-crate.md) (a node is `{"<primitive>": {…}}`; unknown fields are refused)
 
 Amends [77. Settings pages are data; gadget settings are declared in the manifest](0077-settings-pages-are-data-gadget-settings-are-declared-in-the-manifest.md) (the stats item shows a tree of primitives)
 
@@ -82,7 +80,7 @@ as its content, at most the area.
 **The look is tokens.** Text size is one of nine steps with `base` at
 14 px, plus weight, family and colour. A `div` takes fill, border per side
 and radius. One colour token serves text, icons, fills and borders (ADR
-116). A deviation per state (hover, selected, focused, pressed,
+108). A deviation per state (hover, selected, focused, pressed,
 disabled) is set by the gadget for every state, focus included. A gadget
 has no raw colours or fonts, and content has no key caps.
 
@@ -105,11 +103,8 @@ page shows a tree of primitives, for display only. A view has no inline
 block.
 
 **Launcher and settings.** Gadget UI appears in the launcher window and
-in the stats item of a gadget's settings page. Panels and forms are a
-later option. Settings pages stay data that the host draws from the
-manifest (ADR 77). After this change, a settings page gets an item type
-`view` that shows a tree of primitives at any place on it, with
-actionables for buttons.
+in the stats item of a gadget's settings page. Settings pages stay data
+that the host draws from the manifest (ADR 77).
 
 **No frontend folder.** Gadgets have no `frontend/` folder, and the
 repository has no TypeScript SDK. The manifest parser accepts `[frontend]`
@@ -168,7 +163,7 @@ gadget (`Caps::HOST`):
 | Key after cleaning / before cleaning | 1 to 128 bytes / 512 bytes |
 | Elements of one list property | 4 096 |
 | Elements of all list properties of a tree | 16 384 |
-| Text of a tree | 2 MiB |
+| Text of a tree | 512 KiB |
 | One-line text | 256 graphemes |
 | Block text | 128 000 characters |
 | Rows of a results tree | 512 |
@@ -211,13 +206,13 @@ model crate holds the rule; the release notes' links use the same rule.
 
 **Sessions and the view stack.** A launcher view is a session in the Elm
 shape: `open`, `update`, `view`, `subscriptions`, `close`, with the
-view's own message type (ADR 105). One guest call per batch of events
+view's own message type (ADR 101). One guest call per batch of events
 returns the new tree, effects and subscriptions. `search` stays one
 stateless call per keystroke. A view's name and prefix, and a gadget's
 search prefixes, are constants in its code that the host reads once after
 `enable`; the manifest has no title, placeholder or prefix for a view. A
 view may open another view of its gadget. Escape follows the Escape mode
-the user picks in Settings (ADR 105), so on an empty query it goes back to
+the user picks in Settings (ADR 101), so on an empty query it goes back to
 the previous view, closes the launcher or does nothing more, as the mode
 says. The stack is at most 4 levels deep, and dismissing the launcher
 clears it.
@@ -239,9 +234,9 @@ author's tests. Beyond that:
 - An action activates only against the tree version the user saw. An
   activation within 400 ms of a gadget-initiated change to the node's
   action or text is dropped (the dwell rule). An update that answers the
-  user's input holds nothing back (ADR 105).
+  user's input holds nothing back (ADR 101).
 - An action the gadget flags destructive gets a host-drawn confirmation
-  first, when the user turned `launcher.confirmDestructive` on (ADR 105).
+  first, when the user turned `launcher.confirmDestructive` on (ADR 101).
 - Five effects that change what the user works with (`set-query`,
   `select`, `open-view`, `dismiss`, `open-settings`) are honoured only
   while the user's latest interaction is current (the user-stamp rule).
@@ -255,10 +250,11 @@ error state with the gadget's name and the reason.
 
 **Guest bounds come before any gadget draws UI.** The host bounds
 hostcall fuel, memory and guest time before the first gadget-drawn view.
-Guest time is bounded by an epoch deadline, which works under the Winch
-compiler at wasmtime 49.0.5 at no measurable cost. A call that runs out
-takes the crash path of ADR 98. The guest bounds are in ADR 102, and the
-launcher views in [ADR 105](0105-run-launcher-views-as-gadget-sessions.md).
+Guest time is bounded by an epoch deadline, which worked under the Winch
+compiler at wasmtime 49.0.5 at no measurable cost (the runtime now takes
+wasmtime 51). A call that runs out
+takes the crash path of ADR 94. The guest bounds are in ADR 98, and the
+launcher views in [ADR 101](0101-run-launcher-views-as-gadget-sessions.md).
 
 ## Consequences
 

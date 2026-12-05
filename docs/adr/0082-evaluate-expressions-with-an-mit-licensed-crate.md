@@ -18,9 +18,8 @@ dependency it did not use.
 
 - `gadgets/calculator/Cargo.toml` pins `evalexpr = { version =
   "=11.3.1", default-features = false }`. 11.3.1 is MIT. The pin
-  carries a comment that it must not be bumped (commit bd55c324).
-- The unused `evalexpr` dependency is removed from `torchsnap-core`
-  (commit 5300fee5).
+  carries a comment that it must not be bumped.
+- The unused `evalexpr` dependency is removed from `torchsnap-core`.
 - `tools/tests/test_evalexpr_pin.py` asserts that `gadgets/Cargo.lock`
   holds exactly evalexpr 11.3.1 and that `cargo metadata` of the gadgets
   workspace reports its licence as MIT.

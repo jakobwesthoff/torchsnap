@@ -180,7 +180,7 @@ Done in `8640c595`.
 2. The released copy in `gadgets/released-api/` reset to the live 0.12
    contract. Dropped: the release commit's `just api-snapshot` refreshes
    the copy, and before 1.0 a new minor is a hard cut that needs no
-   entries in `accepted-breaks.toml` (ADR 119), which holds none.
+   entries in `accepted-breaks.toml` (ADR 96), which holds none.
 3. The docs: `docs/Gadget-Architecture/`, `docs/api/gadget-development.md`
    and the gadget pages of `../torchsnap-docs`. Done on 2026-11-29.
 4. Count the code again with the script of step 1.1 and report the

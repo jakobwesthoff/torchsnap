@@ -6,10 +6,6 @@ Date: 2026-11-15
 
 Accepted
 
-Amended by [118. Let a native gadget's settings action report what it did](0118-let-a-native-gadget-s-settings-action-report-what-it-did.md)
-
-Amended by [109. Give the gadget API 0.11 its shape and the manifest ids and permissions](0109-give-the-gadget-api-0-11-its-shape-and-the-manifest-ids-and-permissions.md)
-
 Amended by [78. Build gadget UI from layout primitives shared by host and SDK and show one inline view above the results](0078-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk-and-show-one-inline-view-above-the-results.md)
 
 ## Context
@@ -30,7 +26,8 @@ description.
 
 ### The model
 
-`torchsnap_core::settings::page` defines the description:
+`torchsnap_gadget_manifest::page` (`torchsnap_settings::page` re-exports
+it) defines the description:
 `SettingsPage` holds `Section`s, a `Section` an optional title and
 `Item`s. An `Item` is one of nine types: `toggle`, `slider`, `number`,
 `text`, `choice`, `shortcut`, `stats`, `action` and `note`. Host pages
@@ -183,14 +180,24 @@ older host refuses a gadget that uses a newer item type.
   event to `gadget-events.update`. The Rust SDK turns the first into
   `Gadget::stats` and the second into `GadgetEvent::SettingsAction`.
   Stats load when the page appears, after every action and on refresh.
-- A settings action that worked has no `show-message` effect. The first
-  `show-message` effect of an action is its failure: the page shows the
+- A settings action of a WASM gadget that worked has no `show-message`
+  effect. The first `show-message` effect of an action is its failure: the page shows the
   text in red under the row, and it stays until the next run. A blank
   text becomes "The settings action failed". A gadget error shows the
   same way. A call without an answer after 10 seconds counts as failed
   ("The gadget did not answer in time"), and a stats call has the same 10
-  seconds. The call goes on in the gadget, and ADR 101 says what happens to
+  seconds. The call goes on in the gadget, and ADR 97 says what happens to
   its effects.
+- A native gadget's settings action answers with a `SettingsActionReply`
+  (`torchsnap-host-api`, `gadget_contract.rs`), which has `notice:
+  Option<String>` beside `message`. The page shows a notice as the plain
+  note under the action, which fades after a few seconds; a `message`
+  beside it wins and is the failure. Only native gadgets set a notice: the
+  gadget API has no notice, and the bridge answers a WASM gadget's action
+  with `message` alone. The application and the system settings gadgets
+  use it for their rescan ("Found 3 settings panes"). A notice for a WASM
+  gadget is a change of the gadget API (an effect or a field of the
+  reply).
 - The button of an action item says its `button` text, or "Run" when
   the item sets none. The same text is the button's accessible name.
 

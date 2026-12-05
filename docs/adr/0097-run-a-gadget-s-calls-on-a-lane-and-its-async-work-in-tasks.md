@@ -1,4 +1,4 @@
-# 101. Run a gadget's calls on a lane and its async work in tasks
+# 97. Run a gadget's calls on a lane and its async work in tasks
 
 Date: 2026-11-20
 
@@ -6,20 +6,19 @@ Date: 2026-11-20
 
 Accepted
 
-Amended by [109. Give the gadget API 0.11 its shape and the manifest ids and permissions](0109-give-the-gadget-api-0-11-its-shape-and-the-manifest-ids-and-permissions.md)
+Amended by [101. Run launcher views as gadget sessions](0101-run-launcher-views-as-gadget-sessions.md) (view sessions run on the lane)
 
-Amended by [105. Run launcher views as gadget sessions](0105-run-launcher-views-as-gadget-sessions.md) (view sessions run on the lane)
-
-Builds on [102. Bound what a gadget guest may use](0102-bound-what-a-gadget-guest-may-use.md).
+Builds on [98. Bound what a gadget guest may use](0098-bound-what-a-gadget-guest-may-use.md).
 
 ## Context
 
 Gadget code that waits on the network or a command must not block the
 gadget's lane, and a gadget view must keep answering events meanwhile.
-The component model's own async is not usable at the pinned wasmtime:
-49.0.5 has it behind the `component-model-async` feature, calls its
-support "very incomplete", and needs concurrency support compiled in,
-while core builds wasmtime with `component-model` and `winch` only.
+The component model's own async is not used. Wasmtime 49.0.5 had it
+behind the `component-model-async` feature, called its support "very
+incomplete" and needed concurrency support compiled in. The runtime builds
+wasmtime 51 with `async`, `component-model` and `winch` and without that
+feature.
 
 A gadget's instance and store live as long as the gadget is enabled, so
 a future that waits can sit in guest memory between two guest calls.
@@ -34,7 +33,7 @@ Task messages, timer ticks, setting changes and scheduled tasks reach the
 gadget without a user event beside them, from several threads, and a user
 action can wait on any of them. A gadget that is turned off while one of
 its calls runs would otherwise wait for the call's whole limit, which ADR
-118 puts at 90 or 150 seconds when the call is blocked in a WASI wait.
+98 puts at 90 or 150 seconds when the call is blocked in a WASI wait.
 
 ## Decision
 
@@ -85,7 +84,7 @@ gated.
   one-shot, and something that repeats is a subscription.
 - Errors are values: `RequestError` is `Rejected(StartError)`, `Failed(E)`
   or `Lost`, where the host kept no outcome, and it can grow.
-  A panic in a task is a guest trap and takes the crash path of ADR 98.
+  A panic in a task is a guest trap and takes the crash path of ADR 94.
 
 **The blocking imports are gone.** The WIT has no blocking `http.fetch` or
 `command.run`, and `website-metadata.lookup` has no `lookup-mode`. `http`
@@ -154,7 +153,7 @@ than 50 ms after its last call returned. After 200 such calls in a row the
 host writes one warn record.
 
 **Class of the calls.** `update`, `stats`, `enable` and `query.describe` get
-the 120 second limit and the 10 second slow time of ADR 102. `query.answer`
+the 120 second limit and the 10 second slow time of ADR 98. `query.answer`
 and the calls of the `ui` export, `ui.describe` included, get 60 seconds and
 2 seconds. A looping action handler is therefore reported slow at 10 seconds
 and cut at 120 seconds; its caller gave up after 12.
@@ -201,7 +200,7 @@ gets the gadget's answer. A skipped search is owed: when the gadget's last
 running call ends, or its start, the host searches the gadget again for the
 query on screen as a `rerun-query` does. The host counts a gadget that
 answered nothing as asked, so that refresh runs. The catalog search does not
-call the gadget: it reads the list the gadget published (ADR 103).
+call the gadget: it reads the list the gadget published (ADR 99).
 
 **Turning a gadget off.** A turn-off closes the lane: queued calls are
 dropped, timers stop and the open requests are cancelled. The host then waits
@@ -218,7 +217,7 @@ time.
 
 A turn-off or quit while the gadget starts cuts the start. A start cut
 before its database opens opens none; one cut while its migrations run ends
-them as it ends a SQL statement (ADR 102), within the abort window, and the
+them as it ends a SQL statement (ADR 98), within the abort window, and the
 start fails with "the gadget was turned off while it started" without an
 error record.
 
@@ -255,7 +254,7 @@ bundled gadget owns it, else the one that started first, and the other keeps
 its other prefixes. At launch gadgets rank by the order the loader listed
 them, and a gadget turned on later ranks after every running one. A gadget
 that does not ship with the app may not claim a prefix that starts with one of
-the bundled gadgets' prefixes (ADR 104). Settings list each prefix of a running
+the bundled gadgets' prefixes (ADR 100). Settings list each prefix of a running
 gadget, with the gadget that owns it when it lost it.
 
 **Refresh and problems.** A gadget that asks for `rerun-query` gets its
@@ -283,7 +282,7 @@ export.
 
 The request outcome is read through `torchsnap:host` imports and not
 carried in the `completed` event, because the event is a `torchsnap:gadget`
-type and a package may not use a type of the other (ADR 100).
+type and a package may not use a type of the other (ADR 96).
 
 A cancelled command request kills the child and its process group, with a
 grace between the terminate and the kill signal, and dropping the future

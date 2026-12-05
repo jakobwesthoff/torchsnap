@@ -6,7 +6,7 @@
 # build the project: the Rust crates of the root workspace and of
 # gadgets/, the generated assets, the pinned cargo-about that
 # `just bundle-smoke`, and so `just fullcycle`, needs, and cargo-nextest,
-# which runs the workspace's tests (ADR 0115).
+# which runs the workspace's tests (ADR 0107).
 
 # Install all project dependencies
 install: assets install-crates install-cargo-about install-nextest

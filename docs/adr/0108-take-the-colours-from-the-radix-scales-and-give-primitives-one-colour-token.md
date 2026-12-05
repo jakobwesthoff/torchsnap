@@ -1,4 +1,4 @@
-# 116. Take the colours from the Radix scales and give primitives one colour token
+# 108. Take the colours from the Radix scales and give primitives one colour token
 
 Date: 2026-11-27
 
@@ -106,8 +106,9 @@ the wire under their own names.
 The `placeholder` role on the wire is the faint fill of content on its
 way: the theme's `placeholder` at 15 %.
 
-A badge sits on step 3 of its scale, the fill of an element at rest. The
-label of a danger badge is on danger 11, as the host's error text is.
+A badge sits on step 3 of its scale, the fill of an element at rest, and
+on step 4 in a selected row, as the light selection fill is nearly step 3
+of the accent. The label of a danger badge is on danger 11, as the host's error text is.
 
 ### Themes
 

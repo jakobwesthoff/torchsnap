@@ -233,7 +233,7 @@ const CRATE_RULES: &[CrateRule] = &[
     // The host's side of gadget UI reads what the model crate writes and
     // nothing else of the product, so it names every other `torchsnap-*`
     // crate as banned; `rule_gaps` fails on a crate the list does not
-    // name. No gadget may depend on it (ADR 112): the root graph holds no
+    // name. No gadget may depend on it (ADR 106): the root graph holds no
     // gadget, so `manifests.rs` checks the gadgets' manifests for that.
     CrateRule {
         name: "torchsnap-gadget-ui-host",

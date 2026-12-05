@@ -1,4 +1,4 @@
-# 113. Send the gadget UI tree as strict JSON
+# 106. Send the gadget UI tree as strict JSON between an author crate and a host crate
 
 Date: 2026-11-25
 
@@ -6,13 +6,13 @@ Date: 2026-11-25
 
 Accepted
 
-Amends [100. Evolve the gadget interfaces additively in two packages and check every change against the released copy](0100-evolve-the-gadget-interfaces-additively-in-two-packages-and-check-every-change-against-the-released-copy.md) (the tree is no table of node kinds and property lists)
+Amends [96. Evolve the gadget interfaces additively in two packages and check every change against the released copy](0096-evolve-the-gadget-interfaces-additively-in-two-packages-and-check-every-change-against-the-released-copy.md) (the tree is no table of node kinds and property lists; the check of a tree lives in `gadgets/gadget-ui-host`)
 
 Amended by [78. Build gadget UI from layout primitives shared by host and SDK and show one inline view above the results](0078-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk-and-show-one-inline-view-above-the-results.md)
 
 ## Context
 
-ADR 100 sends the gadget UI tree across WIT as a table of node kind names with
+ADR 96 sends the gadget UI tree across WIT as a table of node kind names with
 property lists. It does so because wasmtime compares WIT types by case and
 field, so a typed tree cannot gain a kind without breaking the gadgets built
 before it. What WIT no longer checks, code checks at run time.
@@ -28,12 +28,13 @@ rules (lengths, counts, text cleaning, links) are needed in any transport.
 
 **The tree crosses WIT as JSON text.** In the WIT interface `tree`, `tree` is
 `type tree = string`, and the record `node` is gone. `value` and `prop` stay,
-since records that grow still end in `props: list<prop>` (ADR 100). The text
+since records that grow still end in `props: list<prop>` (ADR 96). The text
 holds a view, an inline view, the rows of a search response, a published
-catalog or a stats tree. 
+catalog or a stats tree.
 
 **One serde type per primitive.** The types live in `torchsnap-gadget-ui`
-(ADR 112), which the SDK writes them with and the host reads them with. A node
+(see "Two crates" below), which the SDK writes them with and the host
+reads them with. A node
 is an object with the primitive's name as its only key and its props as the
 value, such as `{"text": {"text": "Hello", "size": "base"}}`. Children nest. The
 host crate keeps the decoder, the validator and the checked tree.
@@ -107,12 +108,11 @@ message that does not encode fails the tree.
 **The version-skew layer is gone.** `requires-ui`, `fallback`, `required`,
 class and `since` no longer exist, nor `HOST_LEVEL` and the refusals that went
 with them. A gadget built for a newer host fails at load through the manifest's
-`api` check (ADR 90, ADR 100). A gadget built for a major keeps running on a
+`api` check (ADR 88, ADR 96). A gadget built for a major keeps running on a
 later host of that major: a field added to a type has a serde default, and
-a primitive or closed-set value is sent only by gadgets that use it. ADR
-115's sentence that node kinds and properties are names and property lists
-no longer holds. Primitives and fields are the types and fields of the
-serde types, and within a major they only grow.
+a primitive or closed-set value is sent only by gadgets that use it.
+Primitives and fields are the types and fields of the serde types, and
+within a major they only grow.
 
 **The types are the vocabulary.** No table and no generated schema lists the
 kinds and properties. Whether a kind needs a key is its type's: the key
@@ -132,7 +132,7 @@ required fields and `results-maximal.json` with every field. `corpus_tests.rs`
 asserts that these two files are the corpus, decodes each with the host's
 decoder and checks the decoder's pre-scan bounds against them. Trees of
 primitives are covered by the host check's tests
-(`primitive_check_tests.rs`), the fullest `div` among them. The released-copy check of ADR 100 does not cover the
+(`primitive_check_tests.rs`), the fullest `div` among them. The released-copy check of ADR 96 does not cover the
 tree.
 
 **The icons of rows are resolved where the rows are checked.** A tree of
@@ -170,7 +170,85 @@ dropped. A tree of primitives repairs nothing: a `max_lines` of 0, highlight
 offsets past the text, a section's `first` past the total, a blank `alt` text
 and an inline `score` above 1 000 are refused as `BadValue`.
 
+## Two crates
+
+`torchsnap-gadget-ui` once held both sides of gadget UI: the node types and
+the builders an author uses, and the validator that checks the tree of an
+untrusted gadget, the validated tree and the placement rules. Every gadget
+linked the whole crate through the SDK. The crate is split in two.
+
+**`torchsnap-gadget-ui`** keeps what an author uses and what both sides
+share: commands and effects (`cmd`), the rows of a search (`item`), views
+and their subscriptions (`view`, `sub`), `excerpt`, `filter`, `highlight`,
+`limits`, `link`, `prop`, the JSON text of a tree (`wire`) and the encoders
+(`encode`). The primitives, the components and the text helpers are in the
+kit, `torchsnap-ui-kit`, which both crates use.
+
+**`torchsnap-gadget-ui-host`** (`gadgets/gadget-ui-host`) holds the check of
+a tree (`decode`, `primitive_check`), which refuses the placements the kit's
+stop walk (`torchsnap_ui_kit::stops`) refuses, the index of a checked tree
+(`index`), the check of rows and the rows it passes (`rows`, `valid_rows`),
+and the report types `Caps`, `Checked`, `Diagnostic` and `Refusal`. It
+depends on `torchsnap-gadget-ui` and `torchsnap-ui-kit` and on no other
+crate of the workspace (`UI_HOST_MAY_USE`). The gadget runtime, the host
+API and the app depend on it, the gadget host and the built-in gadgets in
+their tests, and the SDK's `testing` feature.
+
+Reading a tree is the trait `FromWire` of the host crate, because an
+inherent impl cannot live in another crate: `from_wire` decodes and checks
+a tree as its `Root`, a `Primitive` for a view or a stats tree and an
+`InlineTree` for an inline view. `index` indexes a checked tree for the
+host's tables, and `validate_results` checks the rows of a search response.
+`torchsnap_gadget_sdk::testing` re-exports the host names that gadget tests
+read: `Caps`, `validate_results`, `FromWire`, `Root` and `index`.
+`torchsnap_gadget_sdk::model` is the model crate's module with or without
+the `testing` feature, so a gadget's production code cannot name a host
+type.
+
+`Caps::HOST` reads two numbers of the author side: `SECTIONS` from the
+model crate's `limits` and `LINE_GRAPHEMES` from the kit's `text`, where
+`clean_line` and `cut_graphemes` are too.
+
+**No gadget depends on `torchsnap-gadget-ui-host`.** The SDK names it only
+as an optional dependency that its `testing` feature turns on. Two tests of
+the architecture test enforce this:
+
+- `CRATE_RULES` in `dependencies.rs` bans every other `torchsnap-*` crate
+  for the host crate except `torchsnap-gadget-ui` and `torchsnap-ui-kit`,
+  and `torchsnap-gadget-ui` keeps its ban on every `torchsnap-*` crate
+  except the kit, so the model crate cannot reach the host crate. The host
+  crate is on the ban lists of `torchsnap-ui`, `torchsnap-gadget-sql` and
+  `torchsnap-gadget-tool`, and on the rows of `torchsnap-host-api` and
+  `torchsnap-gadget-runtime` in `CORE_FAMILY_LAYERS`.
+- `manifests.rs` reads `Cargo.toml` of every crate in `gadgets/`, because
+  the resolve graph of the root workspace holds no gadget. A crate other
+  than `gadget-sdk` that names the host crate in any table fails. The SDK
+  fails when it names the crate outside `[dependencies]`, without
+  `optional = true`, or when a feature besides `testing` turns it on.
+
+Items that the host crate reads from the model crate and the kit are `pub`:
+`wire::TreeJson`, the `limits`, `model::Item` and `model::Results` of the
+model crate, and the kit's `stops`, `path`, `text::clean_text`,
+`text::cut_graphemes`, `text::is_blank` and `Slot::wire_name`. `Icon` and
+`Slot` are `#[non_exhaustive]`, so the matches over them in the host crate
+have a wildcard arm each.
+
+Measured on release builds in `gadgets/` with plain `cargo build
+--release`, the split changed the size of `calculator_gadget.wasm` from 2
+266 690 to 2 267 383 bytes and of `awake_gadget.wasm` from 397 171 to 397
+168 bytes. Before the split, the symbols of `awake_gadget.wasm` held no
+function of the validator and `calculator_gadget.wasm` held four, one of
+them `clean_line`, which the matcher of `filter` calls: fat LTO had removed
+the host side from the gadgets already. `cargo tree -p calculator-gadget
+--target wasm32-wasip2` lists no `torchsnap-gadget-ui-host`. The doc tests
+of the validated types name `torchsnap_gadget_ui_host`, and each fails for
+the reason its comment gives (E0451, E0639 or E0616).
+
 ## Consequences
+
+A gadget's dependency tree for `wasm32-wasip2` holds no validator. The
+boundary between what an author sees and what only the host does is a crate
+boundary, and a gadget cannot name a validator type.
 
 Each node kind has one description, the serde type. The encoder and the decoder
 come from it.

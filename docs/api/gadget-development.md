@@ -8,7 +8,7 @@ shipped as `.torchsnap` zip archives, and loaded at runtime by the host.
 The gadget contract is the WIT in `gadgets/gadget-sdk/wit/`. It is two
 packages: `torchsnap:host` (`deps/host/host.wit`) holds the services a
 gadget calls, and `torchsnap:gadget` (`torchsnap-gadget.wit`) holds what a
-gadget exports and the types the exports share (ADR 0100). The Rust SDK
+gadget exports and the types the exports share (ADR 0096). The Rust SDK
 (`gadgets/gadget-sdk/`) generates bindings from both and puts its own
 types in front of them. When this guide and the WIT disagree, the WIT
 wins.
@@ -18,7 +18,7 @@ The gadget API is at version 0.12: both packages, the SDK crate
 `0.12.0` (ADR 0056), and a manifest declares `api = "0.12"`. Until the
 packages reach 1.0.0, every change to a package's WIT takes its next
 minor, and a gadget built against the previous minor no longer loads:
-rebuild it against the current SDK with `cargo torchsnap build` (ADR 0100).
+rebuild it against the current SDK with `cargo torchsnap build` (ADR 0096).
 The contract check that guards every change of the
 API is described in
 [the architecture overview](../Gadget-Architecture/01-overview.md#api-compatibility).
@@ -54,7 +54,7 @@ A Torchsnap gadget is a WASM **component** built for the
 (logging, SQL storage, settings, requests and the rest) and exports the
 interfaces of `torchsnap:gadget`: `lifecycle`, `gadget-events`, `query`
 and `ui`. Only `lifecycle` (`enable`, `disable`) is required. The host loads every other export when the component has
-it (ADR 0100). A gadget written with the Rust SDK implements one trait,
+it (ADR 0096). A gadget written with the Rust SDK implements one trait,
 [`Gadget`](#the-gadget-trait), and `define_gadget!` answers every export
 of the world from it.
 
@@ -189,7 +189,7 @@ define_gadget!(MyGadget);
 ```
 
 The prefix lives only in `PREFIXES`; the manifest names none (see
-[Prefix routing](#prefix-routing-adr-0012-adr-0101)). The manifest of
+[Prefix routing](#prefix-routing-adr-0012-adr-0097)). The manifest of
 this gadget grants the opener the `https` scheme
 (`[permissions.opener] schemes = ["https"]`, see
 [`[permissions]`](#permissions)).
@@ -366,7 +366,7 @@ After `start` the host asks `query.describe` for the gadget's prefixes
 (`PREFIXES`) and `ui.describe` for its views, and calls `update` once
 with no events. That first call
 carries what `start` and the tasks that finished meanwhile asked for.
-Events that arrive before it wait (ADR 0101).
+Events that arrive before it wait (ADR 0097).
 
 A switch that goes off while the gadget starts, and quitting the app
 while a start runs, cut the start at once. The start then ends with the
@@ -386,7 +386,7 @@ seconds to end, then the host cuts it: a guest loop stops at the next
 50 ms tick, and a WASI wait or a SQL statement ends. A call that has
 already run for more than 2 seconds, a query included, is cut at once. A gadget whose call
 had to be cut gets no `stop`. A call that ends after the turn-off has no
-effect (ADR 0101).
+effect (ADR 0097).
 
 ### Setting changes
 
@@ -409,7 +409,7 @@ GadgetEvent::SettingChanged { key, value } => {
 ### Crashes
 
 A panic in the gadget, and a call the host answers with a failure that
-wasmtime treats as a trap, turn the gadget off (ADR 0098). So does a
+wasmtime treats as a trap, turn the gadget off (ADR 0094). So does a
 call that runs past one of its [limits](#limits). The switch goes off
 and stays off after a restart. Settings show "<gadget> crashed and was
 turned off: <cause>" on the Gadgets page and on the gadget's own page,
@@ -554,7 +554,7 @@ A view the host refuses costs the gadget none of its rows. The
 launcher's footer names the gadget and the rule for four seconds or
 until the next key, at most once every two seconds per gadget.
 
-### Prefix routing (ADR 0012, ADR 0101)
+### Prefix routing (ADR 0012, ADR 0097)
 
 `PREFIXES` lists the prefixes the gadget answers behind. When a query
 starts with one, the host strips the prefix and routes the query
@@ -595,7 +595,7 @@ lost, "<gadget> owns this prefix, so this gadget is not asked for it".
 ### Catalog entries
 
 `catalog()` returns the gadget's whole list of always-on entries, each
-a `ui::Item` like a row (ADR 0103). The host keeps the list and matches
+a `ui::Item` like a row (ADR 0099). The host keeps the list and matches
 it against every query without a prefix itself, with nucleo fuzzy
 matching across `title` and `keywords`, without calling the gadget.
 The matches join the rest of the result list.
@@ -853,7 +853,7 @@ launcher does next:
   drivers fail an action that returns a message beside any other
   effect, so return the message alone.
 - `Cmd::open_view(..)` opens a view of the gadget in the result list's
-  place (ADR 0105). Escape on an empty field brings the result list back
+  place (ADR 0101). Escape on an empty field brings the result list back
   with its query and the row the action ran on. A view the gadget holds
   a prefix for, such as the calculator's `=`, opens as if the prefix and
   the query were typed: the field shows both, and Escape treats them as
@@ -872,7 +872,7 @@ entry's source gadget, its id, the slot and the number of the key press.
 The host records the selection for frecency, looks up the entry from the
 current search by `(source, id)`, and sends the message in that slot to
 the gadget as an `action` event that runs alone in its own `update` call
-(ADR 0101). If the entry is not in the current search or the slot is
+(ADR 0097). If the entry is not in the current search or the slot is
 empty, the host logs it and keeps the launcher open without calling the
 gadget. The launcher waits at most 3 seconds for the call to start and
 then 12 seconds, the call's [slow time](#limits) plus 2 seconds; a call
@@ -888,7 +888,7 @@ the launcher while it is shown and nothing was done in it since, and
 ## Views
 
 A view is a screen of the gadget's own that the launcher shows in the
-place of the result list (ADR 0105). Each open view is a session: the
+place of the result list (ADR 0101). Each open view is a session: the
 gadget keeps one model per session, and the host calls it with that
 session's events. A gadget has at most 8 sessions at once.
 
@@ -901,7 +901,7 @@ holds one session's model:
 |---|---|---|
 | `const NAME` | yes | The view's name. `ViewRequest` and the host's routing use it. |
 | `const TITLE: Option<&str>` | no | What people call the view, such as "Calculator". The gadget's Settings card says "Opens the Calculator view" by it. Default: none, and the card shows `NAME`. |
-| `const PREFIX: Option<&str>` | no | Typing this prefix opens the view. The host reads it once after the gadget is enabled, before any query, and checks it against the rules of [Prefix routing](#prefix-routing-adr-0012-adr-0101). Default: none. |
+| `const PREFIX: Option<&str>` | no | Typing this prefix opens the view. The host reads it once after the gadget is enabled, before any query, and checks it against the rules of [Prefix routing](#prefix-routing-adr-0012-adr-0097). Default: none. |
 | `const RECORD_FRECENCY` | no | Whether the host records frecency for the view's items when one of their actions runs. Default: `false`. |
 | `type Context` | yes | What the view shares with its gadget, which is the gadget type. `open`, `update` and `close` get it; `view` does not, as a tree is a function of the model alone. |
 | `type Msg` | yes | The view's messages. They ride in the tree as action payloads and in `notify`, so they are `Serialize + DeserializeOwned`. |
@@ -1683,7 +1683,7 @@ the host does not know, unless the extension's arguments mark it
 the call stay. The host knows no extension. One warn record per call
 names the kinds dropped and how many commands and effects each cost.
 
-What the host honours depends on where the call came from (ADR 0101):
+What the host honours depends on where the call came from (ADR 0097):
 
 | Entry point | Effects the host honours |
 |---|---|
@@ -1726,7 +1726,7 @@ closes the launcher.
 
 No gadget export waits. Each call answers at once and may start a
 **task**: a future that runs inside the gadget and awaits requests the
-host runs for it (ADR 0101). The pattern for work that takes time is a
+host runs for it (ADR 0097). The pattern for work that takes time is a
 task, a message and a rerun: the task does the work and returns a
 message, `update` stores what the message carries, and
 `Cmd::rerun_query()` asks the launcher to search again, so `query`
@@ -1826,7 +1826,7 @@ launcher shows in its footer headed by the gadget's name. The launcher
 acts on them only while it is shown and the user has done nothing in it
 since (a typed character, a moved selection, another action). A sleep, a
 timer or a setting change breaks that chain: a task after one of them
-can no longer dismiss or show a line (ADR 0101).
+can no longer dismiss or show a line (ADR 0097).
 
 ### Running the query again
 
@@ -2089,7 +2089,7 @@ them. A manifest with a `[[tasks]]` table is refused: "scheduled work is
 declared as `[schedules.<id>]` with a `cron` key; `[[tasks]]` is gone".
 The host runs a per-gadget tokio scheduler that walks every schedule,
 sleeps until the earliest next fire, and queues the due schedule on the
-gadget's lane (ADR 0032, ADR 0101). For work that repeats at a short
+gadget's lane (ADR 0032, ADR 0097). For work that repeats at a short
 interval, use a [timer](#timers).
 
 Semantics:
@@ -2295,7 +2295,7 @@ begin a fresh one.
 
 ## Limits
 
-The host bounds what a gadget may use (ADR 0102, ADR 0101). A call that
+The host bounds what a gadget may use (ADR 0098, ADR 0097). A call that
 runs past a bound stops, and the gadget is turned off like one that
 [crashed](#crashes). The cause says which bound it hit: "ran longer than
 its time limit of 60 s", "ran longer than 90 s in all, time in calls to
@@ -2391,7 +2391,7 @@ api         = "0.12"                 # optional; written by `cargo torchsnap bui
 
 There is no `prefixes` key: a manifest that has one does not load, and
 the search prefixes live in `Gadget::PREFIXES` (see
-[Prefix routing](#prefix-routing-adr-0012-adr-0101)).
+[Prefix routing](#prefix-routing-adr-0012-adr-0097)).
 
 `api` is the gadget API the component was built for: `major.minor` of
 the WIT packages. The host compares it with its own
@@ -2679,7 +2679,7 @@ for [catalog entries](#catalog-entries), and `ui-host`, whose `notify` is
 the SDK's `notify`. `props` is type-only. The interfaces that start work
 on a capability (`http`, `command` and `website-metadata`) have their own
 records, a `start` and a `take`; `requests` holds `start-sleep`, `cancel`
-and the types they share (ADR 0101).
+and the types they share (ADR 0097).
 
 The prelude brings the SDK's modules into scope, one for each host
 service with the types it shows: `assets`, `clipboard`, `command`,

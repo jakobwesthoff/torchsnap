@@ -1,4 +1,4 @@
-# 103. Publish a gadget's catalog instead of asking for it
+# 99. Publish a gadget's catalog instead of asking for it
 
 Date: 2026-11-21
 
@@ -6,10 +6,7 @@ Date: 2026-11-21
 
 Accepted
 
-Amended by [109. Give the gadget API 0.11 its shape and the manifest ids and permissions](0109-give-the-gadget-api-0-11-its-shape-and-the-manifest-ids-and-permissions.md)
-
-Builds on [78. Build gadget UI from layout primitives shared by host and SDK and show one inline view above the results](0078-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk-and-show-one-inline-view-above-the-results.md)
-and [78. Build gadget UI from layout primitives shared by host and SDK and show one inline view above the results](0078-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk-and-show-one-inline-view-above-the-results.md).
+Builds on [78. Build gadget UI from layout primitives shared by host and SDK and show one inline view above the results](0078-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk-and-show-one-inline-view-above-the-results.md).
 
 ## Context
 
@@ -23,7 +20,7 @@ returned last.
 
 **A gadget publishes its catalog.** The gadget package gains the imported,
 ungated interface `catalog` with one function, `publish(entries: tree)`,
-which replaces the gadget's whole catalog. The tree is JSON text (ADR 113)
+which replaces the gadget's whole catalog. The tree is JSON text (ADR 106)
 whose root is an object with the required field `items`. An empty list
 clears it. The WIT has no `search.entries` and no `catalog-entry` record.
 Native gadgets keep `entries()`.
@@ -43,7 +40,7 @@ refused. A refused tree leaves the previous list
 in place and writes one `gadget.catalog` warn record, at most one per
 second per instance; repairs are written the same way. A tree the host
 refuses never traps the call; a tree whose lift passes the hostcall fuel
-(ADR 102) fails the call like any other lift. `publish` may be called from
+(ADR 98) fails the call like any other lift. `publish` may be called from
 every export. An item's score and highlights
 are ignored, since the host scores and highlights each entry against the
 query itself. Icons pass the host's icon gate when the host first reads a

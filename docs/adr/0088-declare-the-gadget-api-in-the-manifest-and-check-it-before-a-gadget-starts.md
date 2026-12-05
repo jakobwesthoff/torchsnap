@@ -1,4 +1,4 @@
-# 90. Declare the gadget API in the manifest and check it before a gadget starts
+# 88. Declare the gadget API in the manifest and check it before a gadget starts
 
 Date: 2026-11-25
 
@@ -8,7 +8,7 @@ Accepted
 
 Amends [56. Version the WIT contract and both gadget SDKs in lockstep](0056-version-the-wit-contract-and-both-gadget-sdks-in-lockstep.md) (a gadget names the WIT version it was built for)
 
-Amended by [100. Evolve the gadget interfaces additively in two packages and check every change against the released copy](0100-evolve-the-gadget-interfaces-additively-in-two-packages-and-check-every-change-against-the-released-copy.md)
+Amended by [96. Evolve the gadget interfaces additively in two packages and check every change against the released copy](0096-evolve-the-gadget-interfaces-additively-in-two-packages-and-check-every-change-against-the-released-copy.md)
 
 ## Context
 
@@ -24,11 +24,11 @@ no field for the WIT version.
 
 The `[gadget]` table of a manifest takes an optional `api`, the
 `major.minor` of the WIT packages the component was built against, such
-as `api = "0.11"`. Both packages (`torchsnap:host` and `torchsnap:gadget`)
+as `api = "0.12"`. Both packages (`torchsnap:host` and `torchsnap:gadget`)
 carry the same one. A value that is not `major.minor` fails the manifest
 load.
 
-The host holds its own gadget API (`0.11`) and compares:
+The host holds its own gadget API (`0.12`) and compares:
 
 - The manifest parser reads the `[gadget]` header and `api` first and the
   settings page last. A gadget this host cannot run gets
@@ -44,11 +44,11 @@ it reads "<Gadget> was made for an older version of Torchsnap. Install
 an updated version of the gadget." For a newer one it reads "<Gadget>
 needs a newer version of Torchsnap. Update Torchsnap." The versions go
 to the log for the gadget's developer, as a warn record: "built for
-gadget API X, this Torchsnap needs 0.11, rebuild the gadget against the
+gadget API X, this Torchsnap needs 0.12, rebuild the gadget against the
 current SDK", or "built for gadget API X, this Torchsnap supports up to
-0.11, update Torchsnap". An import of the host package of a newer version,
+0.12, update Torchsnap". An import of the host package of a newer version,
 such as `torchsnap:host/requests@0.999.0`, reads "imports torchsnap:host
-0.999, this Torchsnap supports up to 0.11, update Torchsnap".
+0.999, this Torchsnap supports up to 0.12, update Torchsnap".
 
 A manifest without `api` loads as before. When its component fails to
 link with an error that names a versioned `torchsnap:gadget/...@X` or

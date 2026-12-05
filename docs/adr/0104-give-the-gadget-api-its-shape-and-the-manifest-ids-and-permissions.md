@@ -1,4 +1,4 @@
-# 109. Give the gadget API 0.11 its shape and the manifest ids and permissions
+# 104. Give the gadget API its shape and the manifest ids and permissions
 
 Date: 2026-11-24
 
@@ -6,9 +6,9 @@ Date: 2026-11-24
 
 Accepted
 
-Amends [32. WASM plugin scheduled tasks](0032-wasm-plugin-scheduled-tasks.md) (`[schedules.<id>]` replaces `[[tasks]]`)
+Amends [32. WASM plugin scheduled tasks via host-managed cron scheduler](0032-wasm-plugin-scheduled-tasks.md) (`[schedules.<id>]` replaces `[[tasks]]`)
 
-Amends [33. WASM plugin bridge owns instance lifecycle with compile at load and instantiate on enable](0033-wasm-plugin-bridge-owns-instance-lifecycle-with-compile-at-load-and-instantiate-on-enable.md) (`[schedules.<id>]`)
+Amends [33. WASM plugin bridge owns instance lifecycle with compile-at-load and instantiate-on-enable](0033-wasm-plugin-bridge-owns-instance-lifecycle-with-compile-at-load-and-instantiate-on-enable.md) (`[schedules.<id>]`)
 
 Amends [38. WASM plugin HTTP API](0038-wasm-plugin-http-api.md) (`max-body-bytes`, the records of `http`, `props`)
 
@@ -16,9 +16,7 @@ Amends [39. WASM plugin assets API](0039-wasm-plugin-assets-api.md) (`io`, `othe
 
 Amends [40. WASM plugin command API](0040-wasm-plugin-command-api.md) (`timed-out` gone, `output-incomplete`, `command-error` without `permission-denied`, `opener-error` without `backend-failure`)
 
-Amends [45. App icon entry icon variant](0045-app-icon-entry-icon-variant.md) (the permission is `app-icons`)
-
-Rewrites in place, as the gadget API of 0.11 has them: 77, 116, 117, 119, 120, 121, 122, 124 and 127.
+Amends [45. App-Icon Entry Icon Variant](0045-app-icon-entry-icon-variant.md) (the permission is `app-icons`)
 
 ## Context
 
@@ -27,7 +25,7 @@ declared 1.0: a `search` export that became the only entry of a query, request
 parameters that could not grow, calls that waited on a request type shared by
 three services, error types without a case for what no case names, and a
 manifest whose permission names and ids followed no one rule. Both WIT packages
-are at 0.11.0 and each minor refuses the previous minor's gadgets (ADR 100).
+are at 0.12.0 and each minor refuses the previous minor's gadgets (ADR 96).
 
 ## Decision
 
@@ -57,7 +55,7 @@ says why with `start-error`: `permission-denied`, `invalid-argument`, `busy`,
 `Failed` or `Lost` and can grow, and no name ends in `_async`.
 
 **Case names.** Every error variant of the host package ends in
-`other(string)` (ADR 100). `clipboard-error` has `permission-denied` and
+`other(string)` (ADR 96). `clipboard-error` has `permission-denied` and
 `other`, and `opener-error` has `invalid-path` for a relative path and no
 `backend-failure`. `fs-error` has `not-downloaded`, `too-large` and
 `not-a-file` besides its earlier cases, `assets-error.io-error` is `io`, and
@@ -100,5 +98,4 @@ database by itself. `settings` and `frecency` need no permission. The
 
 - Gadgets built for 0.10 must be rebuilt, and the bundled gadgets and the test
   fixtures were rebuilt with this change.
-- The accepted breaks of each step are listed in
-  `gadgets/released-api/accepted-breaks.toml`, with a reason each.
+- A new minor before 1.0 needs no accepted breaks (ADR 96).

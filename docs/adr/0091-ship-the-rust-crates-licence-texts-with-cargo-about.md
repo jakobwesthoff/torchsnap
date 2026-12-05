@@ -1,4 +1,4 @@
-# 94. Ship the Rust crates' licence texts with cargo-about
+# 91. Ship the Rust crates' licence texts with cargo-about
 
 Date: 2026-11-17
 

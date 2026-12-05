@@ -75,7 +75,7 @@ impl Log {
     }
 
     /// Whether a record of `level` is taken: by the console while it
-    /// collects, by the log file for warn and above (ADR 0089).
+    /// collects, by the log file for warn and above (ADR 0087).
     pub fn wants(&self, level: Level) -> bool {
         self.collector.wants(level)
     }
@@ -250,7 +250,7 @@ struct Cold {
 /// While the console is off the operation is inert: no clock is read and
 /// no id is taken. If the log file takes the record (a warn or an error)
 /// the end still writes it, to the file only, whatever the console says at
-/// that moment (ADR 0089).
+/// that moment (ADR 0087).
 pub struct Operation {
     log: Log,
     target: &'static str,

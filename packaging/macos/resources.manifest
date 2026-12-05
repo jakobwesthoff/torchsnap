@@ -33,7 +33,7 @@ crates/torchsnap-ui/assets/fonts/GeistMono-OFL.txt licenses/GeistMono-OFL.txt
 crates/torchsnap-ui/assets/heroicons/LICENSE licenses/Heroicons-MIT.txt
 
 # The licence texts of the Rust crates linked into the binary or compiled
-# into the gadgets, collected by `just stage-rust-licences` (ADR 0094).
+# into the gadgets, collected by `just stage-rust-licences` (ADR 0091).
 target/licences/rust-crates.txt licenses/Rust-crates.txt
 
 # The notices for code and data compiled into the binary that is not
@@ -43,5 +43,5 @@ THIRD-PARTY-NOTICES THIRD-PARTY-NOTICES
 
 # Everything above that is a notice or a licence, joined into one text
 # file for the Acknowledgements row in Settings, About by
-# `just stage-acknowledgements` (ADR 0094). The files above ship as well.
+# `just stage-acknowledgements` (ADR 0091). The files above ship as well.
 target/acknowledgements/ACKNOWLEDGEMENTS.txt ACKNOWLEDGEMENTS.txt

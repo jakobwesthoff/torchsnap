@@ -1,4 +1,4 @@
-# 98. Turn a gadget off when its component crashes
+# 94. Turn a gadget off when its component crashes
 
 Date: 2026-11-18
 
@@ -8,7 +8,7 @@ Accepted
 
 Amends [63. Show a failed gadget enable in Settings](0063-show-a-failed-gadget-enable-in-settings.md)
 
-Amends [88. Cross threads through a main-thread queue and reach core through one port per model](0088-cross-threads-through-a-main-thread-queue-and-reach-core-through-one-port-per-model.md)
+Amends [86. Cross threads through a main-thread queue and reach core through one port per model](0086-cross-threads-through-a-main-thread-queue-and-reach-core-through-one-port-per-model.md)
 
 ## Context
 
@@ -35,7 +35,7 @@ A failed guest call is a `GuestCallFailed`. Its `Display` is the step and the
 root cause on one line, which the launcher footer shows. The wasmtime error
 with its backtrace is kept in a private field read through `cause()` and is
 not the error's `source()`: anyhow's `{:#}` prints the `source()` chain, and
-the backtrace spans several lines. This departs from ADR 92's rule that a
+the backtrace spans several lines. This departs from ADR 89's rule that a
 cause is the `#[source]` of the error that wraps it.
 
 The bridge tears a crashed gadget down at once. The instance is taken out of
@@ -75,14 +75,14 @@ run. A gadget without a `disable()` is not waited for. All gadgets share one
 deadline of 3 seconds for the calls still running, after which the host cuts
 the running call of every gadget that is still busy. A `disable()` waits for
 a running call of its gadget until that deadline or, for a user switch-off,
-3 seconds (ADR 101).
+3 seconds (ADR 97).
 
 Amendment to ADR 63: a failed `enable()` leaves the stored `enabled.<id>`
 setting on. A gadget that crashes after it started has the setting written
 off.
 
-Amendment to ADR 88: core writes the user's switch key `enabled.<id>` for a
-crash, besides its own keys, and the known limit of ADR 88 for the quit write
+Amendment to ADR 86: core writes the user's switch key `enabled.<id>` for a
+crash, besides its own keys, and the known limit of ADR 86 for the quit write
 applies to that write too. Quit blocks the main thread until every running gadget
 that has a `disable()` is disabled, after an `enable()` in flight has
 finished.

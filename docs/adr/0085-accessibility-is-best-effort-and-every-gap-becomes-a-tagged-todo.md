@@ -24,9 +24,8 @@ is part of the gates.
   complete by keyboard.
 - A component test asserts the role and the label, and one asserts the
   tab stop and the ring. The tab order of each form window has a test.
-- There is no VoiceOver gate. A gap an agent finds and cannot close
-  cheaply goes into its report. The lead files a todo tagged
-  `accessibility` for it.
+- There is no VoiceOver gate. A gap that cannot be closed cheaply becomes
+  a todo tagged `accessibility`.
 
 ## Consequences
 

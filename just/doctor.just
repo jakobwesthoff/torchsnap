@@ -88,7 +88,7 @@ doctor:
     fi
 
     # `just test-workspace` runs the workspace's tests under cargo-nextest
-    # (ADR 0115).
+    # (ADR 0107).
     check cargo-nextest "run the workspace tests in \`just test\`, so in \`just fullcycle\`" "just install-nextest"
 
     # GPUI compiles its Metal shaders with Xcode's `metal`, which on

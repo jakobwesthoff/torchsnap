@@ -10,7 +10,7 @@ Amended by [42. Rename plugins to gadgets](0042-rename-plugins-to-gadgets.md)
 
 Amended by [51. Install gadgets through a review queue with staged copies](0051-install-gadgets-through-a-review-queue-with-staged-copies.md)
 
-Amended by [80. Assemble, sign, notarize and package without the Tauri bundler](0080-assemble-sign-notarize-and-package-without-the-tauri-bundler.md)
+Amended by [80. Assemble, sign, notarize and package releases without the Tauri toolchain](0080-assemble-sign-notarize-and-package-releases-without-the-tauri-toolchain.md)
 
 ## Context
 
