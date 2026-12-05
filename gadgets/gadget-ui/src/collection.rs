@@ -182,16 +182,12 @@ impl<'a, M, L> Collection<'a, M, L> {
         self.items(elements, key, build)
     }
 
-    /// What shows while the list has no item.
-    pub fn empty(mut self, empty: Empty) -> Self {
-        self.node.empty = Some(empty.node);
-        self
-    }
-
-    /// The Enter action of the empty state. It shows only with an empty
-    /// state set through [`Collection::empty`].
-    pub fn empty_action(mut self, label: impl Into<String>, message: M) -> Self {
-        self.node.empty_action = Some(Action::labeled(label, message));
+    /// What shows while the list has no item: an [`Empty`], or an
+    /// [`EmptyState`] with the action Enter runs.
+    pub fn empty(mut self, empty: impl Into<EmptyState<M>>) -> Self {
+        let empty = empty.into();
+        self.node.empty = Some(empty.empty.node);
+        self.node.empty_action = empty.action;
         self
     }
 
@@ -514,6 +510,53 @@ impl Empty {
 impl<M> From<Empty> for Node<M> {
     fn from(empty: Empty) -> Self {
         Node::new(empty.key, Kind::Empty(empty.node))
+    }
+}
+
+impl Empty {
+    /// The action Enter runs on the empty state of a list. An empty state
+    /// with an action stands only in a list's [`Collection::empty`]: a
+    /// display node has no stop for the key to reach it.
+    ///
+    /// ```compile_fail
+    /// // An `EmptyState` is no node, so it cannot stand among display
+    /// // nodes where Enter never reaches it.
+    /// use torchsnap_gadget_ui::ui;
+    /// let _: ui::Node<&str> = ui::empty("No notes").action("New Note", "new").into();
+    /// ```
+    pub fn action<M>(self, label: impl Into<String>, message: M) -> EmptyState<M> {
+        EmptyState {
+            empty: self,
+            action: Some(Action::labeled(label, message)),
+        }
+    }
+}
+
+/// A list's empty state with the action Enter runs, see [`Empty::action`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct EmptyState<M> {
+    empty: Empty,
+    action: Option<Action<M>>,
+}
+
+impl<M> EmptyState<M> {
+    pub fn description(mut self, description: impl Into<String>) -> Self {
+        self.empty = self.empty.description(description);
+        self
+    }
+
+    pub fn icon(mut self, icon: Icon) -> Self {
+        self.empty = self.empty.icon(icon);
+        self
+    }
+}
+
+impl<M> From<Empty> for EmptyState<M> {
+    fn from(empty: Empty) -> Self {
+        Self {
+            empty,
+            action: None,
+        }
     }
 }
 

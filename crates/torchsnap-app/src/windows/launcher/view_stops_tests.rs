@@ -317,8 +317,7 @@ fn an_empty_state_runs_its_action_by_enter_only() {
     let nothing: Vec<String> = Vec::new();
     let node: ui::Node<String> = ui::list("Notes")
         .items(&nothing, |name| name.as_str(), item)
-        .empty(ui::empty("No notes"))
-        .empty_action("New note", "new".to_owned())
+        .empty(ui::empty("No notes").action("New note", "new".to_owned()))
         .into();
     let view = view_of(node);
     let path = stop_path(&StopKey::Empty, &view, ActionSlot::Primary).expect("its action");

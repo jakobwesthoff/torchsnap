@@ -1739,8 +1739,7 @@ fn picked_list(fruit: &[&str], initial: Option<&str>) -> Arc<ViewTree> {
             |name| name.as_str(),
             |name| ui::item(name.as_str(), name.as_str()).primary("Paste", format!("paste {name}")),
         )
-        .empty(ui::empty("No fruit"))
-        .empty_action("Plant", "plant".to_owned());
+        .empty(ui::empty("No fruit").action("Plant", "plant".to_owned()));
     if let Some(initial) = initial {
         list = list.initial(initial);
     }

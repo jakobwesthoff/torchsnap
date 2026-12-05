@@ -1482,8 +1482,7 @@ mod tests {
                                 "{tag}:settings"
                             ))),
                     )
-                    .empty(ui::empty("Nothing"))
-                    .empty_action("Help", format!("{tag}:help")),
+                    .empty(ui::empty("Nothing").action("Help", format!("{tag}:help"))),
             )
             .into();
         Arc::new(

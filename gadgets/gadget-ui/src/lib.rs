@@ -97,7 +97,7 @@ pub mod ui {
         divider, facts, group, hstack, icon, progress, spacer, text, time, vstack,
     };
     pub use crate::collection::{
-        Collection, Empty, Grid, MAX_SECTIONS, Rows, Status, empty, grid, list, status,
+        Collection, Empty, EmptyState, Grid, MAX_SECTIONS, Rows, Status, empty, grid, list, status,
     };
     pub use crate::dump;
     pub use crate::encode::{

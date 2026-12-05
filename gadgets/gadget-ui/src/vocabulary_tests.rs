@@ -194,9 +194,9 @@ fn every_kind_of_the_table_has_a_builder_and_every_encoded_property_is_listed() 
                 .empty(
                     ui::empty("e")
                         .description("d")
-                        .icon(Icon::Emoji("x".into())),
-                )
-                .empty_action("Go", "m"),
+                        .icon(Icon::Emoji("x".into()))
+                        .action("Go", "m"),
+                ),
         )
         .into();
     // A split with a detail, a grid with a cell, and the content kinds of

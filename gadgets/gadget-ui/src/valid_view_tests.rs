@@ -282,9 +282,7 @@ fn a_collection_needs_a_label_and_an_empty_action_needs_one_too() {
         refusal(&wire(ui::list::<Msg>("  "))),
         RefusalKind::MissingLabel
     );
-    let blank_action = ui::list("History")
-        .empty(ui::empty("Nothing"))
-        .empty_action(" ", "help");
+    let blank_action = ui::list("History").empty(ui::empty("Nothing").action(" ", "help"));
     assert_eq!(refusal(&wire(blank_action)), RefusalKind::MissingLabel);
 }
 
@@ -825,9 +823,11 @@ fn destructive_flags_reach_the_view_items_inline_and_empty_state() {
 #[test]
 fn the_empty_state_of_a_list_carries_its_action() {
     let view = ok(&wire(
-        ui::list("History")
-            .empty(ui::empty("Nothing yet").description("Copy a result"))
-            .empty_action("Open help", "help"),
+        ui::list("History").empty(
+            ui::empty("Nothing yet")
+                .action("Open help", "help")
+                .description("Copy a result"),
+        ),
     ))
     .value;
     let empty = view.collection().expect("kept").empty().expect("set");
@@ -1039,20 +1039,12 @@ fn an_empty_state_fingerprint_changes_with_its_text_and_action() {
             .expect("set")
             .fingerprint()
     };
-    let base = || {
-        ui::list("L")
-            .empty(ui::empty("Nothing"))
-            .empty_action("Help", "help")
-    };
+    let base = || ui::list("L").empty(ui::empty("Nothing").action("Help", "help"));
     let print = print_of(base());
     assert_eq!(print_of(base()), print);
     assert_ne!(print_of(ui::list("L").empty(ui::empty("Nothing"))), print);
     assert_ne!(
-        print_of(
-            ui::list("L")
-                .empty(ui::empty("Other"))
-                .empty_action("Help", "help")
-        ),
+        print_of(ui::list("L").empty(ui::empty("Other").action("Help", "help"))),
         print
     );
 }

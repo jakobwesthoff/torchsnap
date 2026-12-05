@@ -77,8 +77,11 @@ fn a_list_encodes_its_items_as_children_and_its_sections_as_a_table() {
             .item(ui::item("top", "Top"))
             .section("Today", &HISTORY, |entry| entry.id, history_item)
             .section("Yesterday", &HISTORY[..1], |entry| entry.id, history_item)
-            .empty(ui::empty("No calculations yet").description("Copied results show up here"))
-            .empty_action("Open help", "help"),
+            .empty(
+                ui::empty("No calculations yet")
+                    .description("Copied results show up here")
+                    .action("Open help", "help"),
+            ),
     );
 
     assert_eq!(
