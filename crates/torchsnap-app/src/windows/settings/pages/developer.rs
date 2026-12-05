@@ -249,7 +249,7 @@ impl Render for Developer {
             .id("developer-path")
             .debug_selector(|| "developer-log-path".to_owned())
             .px(px(16.))
-            .pb(px(8.))
+            .py(px(8.))
             .text_size(px(12.))
             .text_color(palette.text_muted)
             .child(self.path_text());

@@ -24,6 +24,7 @@ use torchsnap_platform::fake::Fake;
 use torchsnap_ui::test_support::screenshot::{Scene, Tolerance, assert_matches_reference, capture};
 use torchsnap_ui::theme::Theme;
 
+use super::pages::developer;
 use super::pages::general::{self, GeneralHost};
 use super::{Settings, WINDOW_SIZE, bindings};
 use crate::app_state::{AppState, Models};
@@ -162,6 +163,16 @@ fn fixture_gadgets() -> Vec<GadgetDescription> {
     ]
 }
 
+/// The log file every picture of the Developer page names: the real path
+/// holds the user's name and would change the references with it.
+struct FixedLogFile;
+
+impl developer::DeveloperHost for FixedLogFile {
+    fn log_file(&self) -> Option<std::path::PathBuf> {
+        Some("/Users/example/Library/Logs/Torchsnap/torchsnap.log".into())
+    }
+}
+
 /// The app state over fakes holding the fixture, with the models the
 /// window reads. The fake platform's resource directory holds the
 /// acknowledgements file, so the General page shows its link.
@@ -179,6 +190,7 @@ fn install_fixture(resources: &Path, store: Arc<FakeSettings>, cx: &mut App) {
     });
     cx.set_global(state);
     general::install_host(Rc::new(FixedBuild), cx);
+    developer::install_host(Rc::new(FixedLogFile), cx);
     crate::shortcuts::init(FakeShortcuts::new([]), cx);
     crate::test_support::maintenance::install_fake(cx);
     cx.set_global(crate::models::login_item::PoolOverride::test_executor());
@@ -260,7 +272,7 @@ fn settings_general() {
 }
 
 /// The window is tall enough to show the whole page, with the footer
-/// below the Advanced section.
+/// below the About section.
 #[test]
 fn settings_general_footer() {
     check_named("general-footer", "general", WINDOW_SIZE.1 + 360.0);
@@ -280,6 +292,13 @@ fn settings_save_failed() {
             Tolerance::EXACT,
         );
     }
+}
+
+/// The Developer page: the level select, the log file's path with its
+/// button, and the two tool switches.
+#[test]
+fn settings_developer() {
+    check("developer");
 }
 
 #[test]
