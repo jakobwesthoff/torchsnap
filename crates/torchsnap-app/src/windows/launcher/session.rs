@@ -22,7 +22,6 @@
 //! TODO: make the launcher a `WindowSpec` with a window-scoped
 //! `LauncherModel` (F7).
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui::{
@@ -36,11 +35,11 @@ use torchsnap_platform::MainThreadPlatform;
 use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::theme;
 
+use super::mascot_lifecycle;
 use super::placement;
 use super::{CARD_TOP_OFFSET, Launcher, WINDOW_WIDTH};
 use crate::models::launcher_session::{LauncherSession, PreparedMascot};
 use crate::ports::launcher::LauncherPort;
-use crate::shared::launcher_parts::mascot::{self, MascotCatalog, MascotMode};
 use crate::shell::registry;
 
 /// The launcher window's handles: its port, its window while one exists,
@@ -51,8 +50,6 @@ pub struct LauncherWindow {
     pub session: Entity<LauncherSession>,
     window: Option<WindowHandle<Launcher>>,
     visible: bool,
-    repo_root: PathBuf,
-    mascots: Option<Arc<MascotCatalog>>,
 }
 
 impl Global for LauncherWindow {}
@@ -61,24 +58,14 @@ impl LauncherWindow {
     pub fn new(
         port: Arc<dyn LauncherPort>,
         hero_icons: Arc<HeroIconAssets>,
-        repo_root: PathBuf,
         session: Entity<LauncherSession>,
     ) -> Self {
-        let mascots = match MascotCatalog::load(&repo_root) {
-            Ok(catalog) => Some(Arc::new(catalog)),
-            Err(error) => {
-                log::warn!("no mascots: {error}");
-                None
-            }
-        };
         Self {
             port,
             hero_icons,
             session,
             window: None,
             visible: false,
-            repo_root,
-            mascots,
         }
     }
 }
@@ -174,6 +161,12 @@ pub fn show(cx: &mut App) {
     let Some(handle) = launcher_window(cx).or_else(|| open_window(cx)) else {
         return;
     };
+    if let Some(platform) = MainThreadPlatform::current()
+        && let Some(screen) =
+            placement::screen_under_cursor(&platform.window.screens(), platform.window.cursor())
+    {
+        mascot_lifecycle::fit_to_screen(screen.scale, cx);
+    }
     let session_model = session(cx).session.clone();
     let pending_query = session_model.update(cx, |session, _| session.take_query());
     let shown = handle.update(cx, |launcher, window, cx| {
@@ -249,7 +242,7 @@ pub fn dismiss(cx: &mut App) {
     let session_model = session(cx).session.clone();
     session_model.update(cx, |session, cx| session.clear_query(cx));
     if hide_window(true, cx) {
-        prepare_next_mascot(cx);
+        mascot_lifecycle::prepare_next_mascot(cx);
     }
 }
 
@@ -323,75 +316,4 @@ pub fn snapshot(cx: &mut App) -> LauncherSnapshot {
         content_visible: false,
         input_focused: false,
     })
-}
-
-// =========================================================
-// Mascot
-// =========================================================
-
-/// Draws the mascot for the next show and decodes it in the background.
-/// The previous image leaves the atlas once the new one is ready, so only
-/// one mascot's pixels are held at a time.
-pub fn prepare_next_mascot(cx: &mut App) {
-    let session = session(cx);
-    let setting = |key: &str| session.port.setting(key);
-    let mode = MascotMode::from_setting(setting("mascotMode").as_ref().and_then(|v| v.as_str()));
-    let random_mascots = setting("randomMascots")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(true);
-    let allow_nsfw = setting("showNsfwMascots")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(true);
-
-    let Some(catalog) = session.mascots.clone() else {
-        return;
-    };
-    if mode == MascotMode::Off {
-        replace_mascot(None, cx);
-        return;
-    }
-    let variant = if random_mascots {
-        let recent = session.session.read(cx).recent_characters();
-        mascot::draw(&catalog, allow_nsfw, recent, rand::random)
-    } else {
-        mascot::ORIGINAL.to_owned()
-    };
-    let info = catalog.mascots.get(&variant).cloned();
-    // A process without main-thread services (a test) draws for Retina.
-    let scale =
-        MainThreadPlatform::current().map_or(2.0, |platform| platform.window.main_screen_scale());
-    let path = mascot::image_path(
-        &session.repo_root,
-        &variant,
-        mascot::file_size_for(mode.size(), scale as f32),
-    );
-
-    if let Some(info) = &info {
-        let session_model = session.session.clone();
-        session_model.update(cx, |session, _| {
-            session.push_recent_character(&info.character)
-        });
-    }
-
-    cx.spawn(async move |cx| {
-        let decoded = cx
-            .background_spawn(async move { mascot::decode(&path, mode == MascotMode::Sidekick) })
-            .await;
-        match decoded {
-            Ok(image) => {
-                cx.update(|cx| replace_mascot(Some(PreparedMascot { mode, info, image }), cx))
-            }
-            Err(error) => log::warn!("mascot {variant}: {error}"),
-        }
-    })
-    .detach();
-}
-
-fn replace_mascot(next: Option<PreparedMascot>, cx: &mut App) {
-    let session_model = session(cx).session.clone();
-    let previous = session_model.update(cx, |session, cx| session.replace_mascot(next, cx));
-    if let Some(previous) = previous {
-        cx.drop_image(previous.image, None);
-    }
-    cx.refresh_windows();
 }

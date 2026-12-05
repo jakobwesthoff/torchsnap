@@ -12,14 +12,18 @@
 
 use torchsnap_platform::{Rect, Screen};
 
-/// The work area of the screen under the cursor, or of the first screen
-/// (AppKit lists the primary screen first) when the cursor is on none.
-pub fn work_area_under_cursor(screens: &[Screen], cursor: (f64, f64)) -> Option<Rect> {
+/// The screen under the cursor, or the first screen (AppKit lists the
+/// primary screen first) when the cursor is on none.
+pub fn screen_under_cursor(screens: &[Screen], cursor: (f64, f64)) -> Option<&Screen> {
     screens
         .iter()
         .find(|screen| screen.frame.contains(cursor.0, cursor.1))
         .or_else(|| screens.first())
-        .map(|screen| screen.work_area)
+}
+
+/// The work area of [`screen_under_cursor`].
+pub fn work_area_under_cursor(screens: &[Screen], cursor: (f64, f64)) -> Option<Rect> {
+    screen_under_cursor(screens, cursor).map(|screen| screen.work_area)
 }
 
 /// The window frame for a window of `width` x `height` whose card starts

@@ -42,6 +42,8 @@ use search_input::{SearchInput, SearchInputEvent};
 use torchsnap_ui::theme::{self, Palette};
 
 mod actions;
+mod mascot_data;
+mod mascot_lifecycle;
 pub mod placement;
 pub mod results;
 #[cfg(test)]
@@ -597,10 +599,12 @@ pub fn init(port: Arc<dyn LauncherPort>, launcher_session: Entity<LauncherSessio
     cx.set_global(session::LauncherWindow::new(
         port,
         Arc::new(HeroIconAssets::new(assets_dir())),
-        crate::start::repo_root(),
         launcher_session,
     ));
-    session::prepare_next_mascot(cx);
+    mascot_lifecycle::init(
+        mascot_data::MascotDirs::from_repo_root(&crate::start::repo_root()),
+        cx,
+    );
     registry::register_opener(
         WindowId::Launcher,
         |_, cx| {
@@ -741,14 +745,12 @@ mod tests {
         backend: Arc<TestBackend>,
         cx: &mut TestAppContext,
     ) -> (Entity<Launcher>, &mut VisualTestContext) {
-        let crate_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         cx.update(|cx| {
             bind_keys(cx);
             let launcher_session = cx.new(|_| LauncherSession::default());
             cx.set_global(LauncherWindow::new(
                 backend,
                 Arc::new(HeroIconAssets::new(assets_dir())),
-                crate_dir.join("../.."),
                 launcher_session,
             ));
         });

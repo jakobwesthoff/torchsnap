@@ -83,7 +83,6 @@ fn references() -> PathBuf {
 }
 
 fn launcher_image(appearance: WindowAppearance) -> RgbaImage {
-    let crate_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     capture(Scene {
         size: size(px(WINDOW_WIDTH), px(900.)),
         appearance,
@@ -93,7 +92,6 @@ fn launcher_image(appearance: WindowAppearance) -> RgbaImage {
             cx.set_global(LauncherWindow::new(
                 Arc::new(FixtureBackend(fixture_entries())),
                 Arc::new(HeroIconAssets::new(assets_dir())),
-                crate_dir.join("../.."),
                 launcher_session,
             ));
         },
