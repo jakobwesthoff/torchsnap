@@ -8,19 +8,39 @@ tags: [ux, gpui-rewrite]
 ---
 # Keep the launcher open with a busy indicator while an action's background work runs
 
-From the gadget UI design round 2 (2026-11-20). Today, when an action
-such as `awake 1h` or joining a ZeroTier network needs time, the
-launcher waits, frozen, until the work is done and then closes. From the
-step that moves gadget work into background tasks (R3 of the gadget API
-plan) the maintainer decided to start with the simpler behaviour: the
-launcher closes at Enter, and an error goes only to the gadget's
-console. He asked for this todo to do it "better" later.
+From the gadget UI design round 2 (2026-11-20). Before step R3 of the
+gadget API plan, an action such as `awake 1h` or joining a ZeroTier
+network froze the launcher until its work was done and then closed it.
+R3 (branch `rw-r3async`) moved that work into tasks with the simpler
+behaviour the maintainer decided to start with: the action answers
+`dismiss` at once and runs its work with `Cmd::run`, so the launcher
+closes at Enter and an error goes only to the gadget's console. He asked
+for this todo to do it "better" later.
+
+## Today, after R3
+
+Read in R3's worktree on 2026-11-20 (`f10564b5`):
+
+- awake: `Cmd::batch([Cmd::dismiss(), Cmd::cancel(PROBE_TASK), work])`
+  where `work` is a `Cmd::run` (`gadgets/awake/src/lib.rs`, test
+  `starting_a_session_dismisses_at_once_and_runs_the_script_in_a_task`).
+  zerotier does the same for a membership change
+  (`gadgets/zerotier/src/lib.rs`, `change_membership`).
+- A background call's `dismiss` and `show-message` reach the launcher
+  through `crates/torchsnap-app/src/windows/launcher/gadget_effects.rs`
+  (`apply`), only while the launcher is visible and only with the stamp
+  of the latest interaction (`InteractionCounter`,
+  `crates/torchsnap-app/src/interaction.rs`). A `show-message` there
+  already shows in the footer with the gadget's name. Once the action
+  has dismissed, the effects of the finished task are dropped.
+- A stamp lends itself to the requests it caused for
+  `UserStamp::LIFETIME`, 10 s (`crates/torchsnap-core/src/gadgets/mod.rs`).
 
 ## Goal
 
 The launcher stays open while the action's work runs and closes when it
 is done; an error shows in the footer line with the gadget's name. This
-is today's behaviour without the freeze.
+is the behaviour before R3 without the freeze.
 
 ## Proposal
 
@@ -31,15 +51,14 @@ gadget named in the footer. It ends with the task's effects, the
 stamp's expiry (10 s) or the user's next input. If the user types
 meanwhile, the launcher stays open, the work still finishes, and a
 failure shows in the footer line. It needs host state for "a stamped
-gadget-scope request is running", which R3 does not build. Design:
-`plans/gadget-ui2/architecture.md` in the GPUI rewrite logbook, open
-point O4 and section 6.6, until it becomes an ADR.
+gadget-scope request is running", which R3 does not keep, and a rule
+for typing meanwhile: a key moves the stamp counter, so `gadget_effects`
+drops the task's later `dismiss` and `show-message`. The gadgets would
+then stop returning `dismiss` from the action and return it from the
+task instead. Design: `plans/gadget-ui2/architecture.md` in the GPUI
+rewrite logbook, open point O4 and section 6.6, until it becomes an ADR.
 
 ## Revisit when
 
-The gadget-scope async step (R3) has landed and the closing at Enter
-feels wrong in use.
-
-## Relations
-
-- Relates to: [Add async work and subscriptions at gadget scope and remove the blocking imports](01M7V7SY82HR2026EYVXNQ19X6-add-async-work-and-subscriptions-at-gadget-scope-and-remove-the.md), where the simpler behaviour lands
+Closing at Enter feels wrong in use, now that R3 has made it the
+behaviour.

@@ -17,14 +17,16 @@ the same day.
 
 ## Problem
 
-`decode_raster` (`crates/torchsnap-ui/src/image.rs:88-112`) calls
+`decode_raster` (`crates/torchsnap-ui/src/image.rs`, around line 88,
+reached through `decode_square`) calls
 `image::load_from_memory_with_format` without its own `Limits`. image
 0.25.10's `Limits::default()` sets `max_image_width` and
 `max_image_height` to `None` and `max_alloc` to 512 MiB
 (`image-0.25.10/src/io/limits.rs:49-56`). A few KB of highly compressed
 PNG with large dimensions can therefore allocate hundreds of MiB, and the
 later `into_rgba8` and `resize` allocate again. The decodes run on the
-image pool, which has two threads (todo 01M7TY9YCSEV).
+image pool, which has two threads (see the todo on the image pool's
+shares under Relations). Unchanged by step R3 (2026-11-20).
 
 ## Impact
 
@@ -38,6 +40,14 @@ derived from the largest size the app draws (icons are small; the gadget
 UI design names 8 MiB per image), and a matching `max_alloc`. Refuse
 larger images with the fallback icon. Pin it with a test that a tiny PNG
 declaring huge dimensions is refused without a large allocation.
+
+Step U5 of the gadget rebuild adds a box decode for gadget images with
+its own `Limits` (4096 x 4096 pixels and 64 MiB allocation, checked from
+the header; architecture 9.2 and 9.7 in the rewrite logbook). This todo
+does not wait for it: it bounds today's path, which draws every result
+icon of the launcher (`crates/torchsnap-app/src/shared/launcher_parts/icons.rs`,
+favicons and gadget icons included), and U5's decode can take the same
+limits helper.
 
 ## Relations
 
