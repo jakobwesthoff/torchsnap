@@ -31,26 +31,43 @@ use crate::unsupported::Unsupported;
 use crate::{MainThreadPlatform, Platform, PlatformError, PlatformResult, PlatformSinks};
 
 /// The `Send + Sync` services of macOS.
-pub fn platform(_sinks: &PlatformSinks) -> Platform {
+pub fn platform(sinks: &PlatformSinks) -> Platform {
     let unsupported = Arc::new(Unsupported);
+    let system = Arc::new(system::MacSystemInfo);
     Platform {
         opener: Arc::new(opener::MacOpener),
         clipboard: Arc::new(clipboard::MacClipboard),
-        // TODO: launch at login (F8d).
-        login_item: unsupported.clone(),
-        // TODO: Reduce Motion (F8a).
-        appearance: unsupported.clone(),
+        login_item: Arc::new(login_item::MacLoginItem::for_current_process()),
+        appearance: Arc::new(appearance::MacAppearance),
         // TODO: bundle resources (F2b); the app resolves them itself until then.
         resources: unsupported.clone(),
-        // TODO: the single-instance endpoint (F8a), which forwards later
-        // launches to `sinks.on_launch`.
-        single_instance: unsupported.clone(),
+        single_instance: attached_single_instance(sinks, &unsupported),
         bundle: Arc::new(bundle::MacBundleInstaller::new()),
-        // TODO: app and settings discovery and system info (F8e).
-        app_discovery: unsupported.clone(),
-        settings_discovery: unsupported.clone(),
+        app_discovery: Arc::new(app_discovery::MacAppDiscovery),
+        settings_discovery: Arc::new(settings_discovery::MacSettingsDiscovery::new(
+            system.clone(),
+        )),
         icons: Arc::new(icons::MacIcons),
-        system: unsupported,
+        system,
+    }
+}
+
+/// The process's single-instance service with `sinks.on_launch` attached,
+/// which also delivers the launches the guard buffered before this point.
+/// Without an endpoint the service refuses its calls.
+fn attached_single_instance(
+    sinks: &PlatformSinks,
+    unsupported: &Arc<Unsupported>,
+) -> Arc<dyn crate::SingleInstance> {
+    match single_instance::process_instance() {
+        Ok(instance) => {
+            instance.attach(sinks.on_launch.clone());
+            instance
+        }
+        Err(error) => {
+            log::error!("{error}");
+            unsupported.clone()
+        }
     }
 }
 

@@ -22,6 +22,16 @@ impl NativeWindow for Unsupported {
             operation: "NativeWindow::show_without_activation",
         })
     }
+    fn set_collection_behavior(&self, _window: RawWindowHandle) -> PlatformResult<()> {
+        Err(PlatformError::Unsupported {
+            operation: "NativeWindow::set_collection_behavior",
+        })
+    }
+    fn set_close_enabled(&self, _window: RawWindowHandle, _enabled: bool) -> PlatformResult<()> {
+        Err(PlatformError::Unsupported {
+            operation: "NativeWindow::set_close_enabled",
+        })
+    }
     fn screens(&self) -> Vec<Screen> {
         Vec::new()
     }
