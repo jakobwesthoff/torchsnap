@@ -102,9 +102,15 @@ impl Default for FullImagePool {
 
 impl FullImagePool {
     pub fn new() -> Self {
+        Self::holding(torchsnap_core::runtime::MAX_PENDING)
+    }
+
+    /// A pool of two threads that holds `count` jobs: with two, the next
+    /// job waits in the queue, and with every place taken it is refused.
+    pub fn holding(count: usize) -> Self {
         let pool = crate::bridge::call::PrivatePool::new(2);
         let (gate, _arrivals) = Gate::new();
-        let held = (0..torchsnap_core::runtime::MAX_PENDING)
+        let held = (0..count)
             .map(|_| {
                 let gate = gate.clone();
                 pool.pool()

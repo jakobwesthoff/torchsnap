@@ -231,7 +231,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   pairs below 4.5:1.
 - Decoding a website's favicon waits at most ten seconds. A favicon that
   takes longer is left out of a gadget's website lookup, which no longer
-  waits for it, and a later lookup fetches it again.
+  waits for it. One that hung the decoder is never decoded again until
+  Torchsnap restarts, and its site has no favicon. One that only waited
+  for a busy decoder is fetched again by a later lookup.
+- A favicon wider or taller than 1024 pixels is stored as downloaded and
+  not converted, and the launcher shows the fallback icon for it. An SVG
+  favicon is stored while the decoder is busy.
+- A result icon that the launcher could not load because the decoder was
+  busy shows the fallback icon and is requested again, instead of staying
+  failed.
 - A gadget's `open_path` and `reveal_path` refuse a path that is not
   absolute with the error `backend-failure("relative path")` and open
   nothing. A relative path used to resolve against the working directory of

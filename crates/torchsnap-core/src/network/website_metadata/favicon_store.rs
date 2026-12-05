@@ -43,7 +43,7 @@ impl StoreOutcome {
     pub fn stored(self) -> Option<StoredFavicon> {
         match self {
             Self::Stored(stored) => Some(stored),
-            Self::Unstorable | Self::Unavailable => None,
+            Self::Unstorable | Self::Hung | Self::Unavailable => None,
         }
     }
 }
@@ -81,6 +81,9 @@ pub struct FaviconStore {
     /// Decodes sniffed raster bytes to WebP. Replaced in tests to make
     /// a decode hang or panic.
     decoder: Decoder,
+    /// How the store waits for a decode, when a test replaces the clock
+    /// with signals.
+    waiter: Option<Waiter>,
     /// The keys of favicons whose decode started and did not end in time.
     /// Their bytes hang the decoder, so they are never decoded again in
     /// this process.
@@ -89,6 +92,15 @@ pub struct FaviconStore {
 
 /// Decodes `bytes` of the given `format` and encodes them as WebP; `None`
 /// when they do not decode.
+type Waiter = std::sync::Arc<
+    dyn Fn(
+            &std::sync::mpsc::Receiver<Option<Vec<u8>>>,
+            &crate::runtime::JobProbe,
+        ) -> Result<Option<Vec<u8>>, std::sync::mpsc::RecvTimeoutError>
+        + Send
+        + Sync,
+>;
+
 type Decoder = std::sync::Arc<dyn Fn(&[u8], image::ImageFormat) -> Option<Vec<u8>> + Send + Sync>;
 
 /// The widest and tallest favicon that is decoded, and the most memory a
@@ -97,7 +109,10 @@ type Decoder = std::sync::Arc<dyn Fn(&[u8], image::ImageFormat) -> Option<Vec<u8
 const MAX_FAVICON_EDGE: u32 = 1024;
 const MAX_FAVICON_ALLOC: u64 = 64 * 1024 * 1024;
 
-/// How many favicons that hung a decoder are remembered.
+/// How many favicons that hung a decoder are remembered. At the cap a
+/// further hang is not remembered, which is intended: each hang holds an
+/// image pool thread for good, so two of them already stop all decoding,
+/// and a thousand remembered hangs bound the memory of a flood of them.
 const MAX_HUNG_FAVICONS: usize = 1024;
 
 fn decode_to_webp(bytes: &[u8], format: image::ImageFormat) -> Option<Vec<u8>> {
@@ -115,9 +130,13 @@ fn decode_to_webp(bytes: &[u8], format: image::ImageFormat) -> Option<Vec<u8>> {
 pub enum StoreOutcome {
     /// The favicon is on disk.
     Stored(StoredFavicon),
-    /// The bytes could not be stored, or hang the decoder. Asking again
-    /// gives the same answer.
+    /// The bytes could not be stored. Asking again gives the same answer.
     Unstorable,
+    /// The bytes hang the decoder, now or at an earlier ask. Asking again
+    /// gives the same answer, and a search for another favicon of the same
+    /// site should not go on, since it would hand the same kind of input to
+    /// the next thread.
+    Hung,
     /// The image pool did not decode in time, refused the job or is in
     /// its stall window. Asking again later may succeed, so the answer
     /// must not be kept as "no favicon".
@@ -161,8 +180,16 @@ impl FaviconStore {
             stall_window,
             stalled_until: Mutex::new(None),
             decoder: std::sync::Arc::new(decode_to_webp),
+            waiter: None,
             hung: Mutex::new(std::collections::HashSet::new()),
         }
+    }
+
+    /// The same store with `waiter` in place of the timeout.
+    #[cfg(test)]
+    pub(crate) fn with_waiter(mut self, waiter: Waiter) -> Self {
+        self.waiter = Some(waiter);
+        self
     }
 
     /// The same store with `decoder` in place of the real one.
@@ -185,7 +212,7 @@ impl FaviconStore {
         match self.try_store_as_webp(&key, image_bytes) {
             Decoded::Stored(stored) => return StoreOutcome::Stored(stored),
             Decoded::Unavailable => return StoreOutcome::Unavailable,
-            Decoded::Hung => return StoreOutcome::Unstorable,
+            Decoded::Hung => return StoreOutcome::Hung,
             Decoded::NotRaster => {}
         }
 
@@ -289,19 +316,25 @@ impl FaviconStore {
 
         let bytes = image_bytes.to_vec();
         let decoder = std::sync::Arc::clone(&self.decoder);
-        let webp = self
-            .pool
-            .run_blocking(move || decoder(&bytes, format), self.decode_timeout);
+        let timeout = self.decode_timeout;
+        let waiter = self.waiter.clone();
+        let webp = self.pool.run_blocking_with(
+            move || decoder(&bytes, format),
+            move |receiver, probe| match &waiter {
+                Some(waiter) => waiter(receiver, probe),
+                None => receiver.recv_timeout(timeout),
+            },
+        );
         let webp_bytes = match webp {
             Ok(Some(webp_bytes)) => webp_bytes,
             Ok(None) => return Decoded::NotRaster,
-            Err(ImageDecodeError::TimedOut { started: true }) => {
+            Err(ImageDecodeError::TimedOut { hung: true }) => {
                 // These bytes hang the decoder: leave them undecoded.
                 self.remember_hung(key);
                 log::warn!("website metadata: a favicon hangs the decoder");
                 return Decoded::Hung;
             }
-            Err(ImageDecodeError::TimedOut { started: false }) => {
+            Err(ImageDecodeError::TimedOut { hung: false }) => {
                 self.stall();
                 log::warn!("website metadata: a favicon waited too long for the image pool");
                 return Decoded::Unavailable;
@@ -736,12 +769,14 @@ mod tests {
     /// The longest a held pool job waits when nobody opens its gate.
     const GATE_LIMIT: Duration = Duration::from_secs(30);
 
+    /// A pool of the test's own that counts a job as hanging as soon as it
+    /// runs.
     fn private_pool() -> &'static ImagePool {
-        Box::leak(Box::new(ImagePool::new(2)))
+        Box::leak(Box::new(ImagePool::new(2).with_start_grace(Duration::ZERO)))
     }
 
-    /// A store that decodes on `pool` with `decoder`, waits 100 ms for a
-    /// decode and keeps a stall for `stall_window`.
+    /// A store that decodes on `pool` with `decoder`, waits up to thirty
+    /// seconds for a decode and keeps a stall for `stall_window`.
     fn store_on(
         tmp: &TempDir,
         pool: &'static ImagePool,
@@ -751,7 +786,7 @@ mod tests {
         FaviconStore::with_decode_pool(
             tmp.path().to_path_buf(),
             pool,
-            Duration::from_millis(100),
+            Duration::from_secs(30),
             stall_window,
         )
         .with_decoder(decoder)
@@ -893,6 +928,9 @@ mod tests {
         let calls = Arc::new(AtomicUsize::new(0));
         let (gate, at) = channel::<()>();
         let at = std::sync::Mutex::new(at);
+        let (entered, entered_at) = channel::<()>();
+        let entered = std::sync::Mutex::new(entered);
+        let entered_at = std::sync::Mutex::new(entered_at);
         let counted = Arc::clone(&calls);
         let s = store_on(
             &tmp,
@@ -901,6 +939,10 @@ mod tests {
             Arc::new(move |_, _| {
                 counted.fetch_add(1, Ordering::SeqCst);
                 crate::best_effort::discard(
+                    entered.lock().expect("no panic holds it").send(()),
+                    "the test may be over",
+                );
+                crate::best_effort::discard(
                     at.lock()
                         .expect("no panic holds it")
                         .recv_timeout(GATE_LIMIT),
@@ -908,14 +950,23 @@ mod tests {
                 );
                 None
             }),
-        );
+        )
+        // The wait ends when the decoder has started, not by a clock.
+        .with_waiter(Arc::new(move |_, _| {
+            entered_at
+                .lock()
+                .expect("no panic holds it")
+                .recv_timeout(GATE_LIMIT)
+                .expect("the decoder starts");
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+        }));
         let url = "https://example.test/hang.png";
 
         let first = s.store(url, &make_png_bytes(), "image/png");
         let second = s.store(url, &make_png_bytes(), "image/png");
 
-        assert!(matches!(first, StoreOutcome::Unstorable), "the bytes hang");
-        assert!(matches!(second, StoreOutcome::Unstorable));
+        assert!(matches!(first, StoreOutcome::Hung), "the bytes hang");
+        assert!(matches!(second, StoreOutcome::Hung));
         assert_eq!(calls.load(Ordering::SeqCst), 1, "submitted once");
         drop(gate);
     }
@@ -931,7 +982,19 @@ mod tests {
             pool.spawn(held(second_at)).expect("room"),
         ];
         let calls = Arc::new(AtomicUsize::new(0));
-        let s = store_on(&tmp, pool, Duration::ZERO, counting_decoder(&calls));
+        let waits = Arc::new(AtomicUsize::new(0));
+        let counted_waits = Arc::clone(&waits);
+        let s = store_on(&tmp, pool, Duration::ZERO, counting_decoder(&calls)).with_waiter(
+            Arc::new(move |receiver, _| {
+                // The first wait gives up at once, while the job is queued
+                // behind the two held ones; later waits are real.
+                if counted_waits.fetch_add(1, Ordering::SeqCst) == 0 {
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+                } else {
+                    receiver.recv_timeout(GATE_LIMIT)
+                }
+            }),
+        );
 
         let queued = s.store("https://example.test/q.png", &make_png_bytes(), "image/png");
         drop((first, second));

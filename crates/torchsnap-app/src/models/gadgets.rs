@@ -10,7 +10,7 @@
 //! `SettingsModel::set_raw`; this model only re-renders its observers when
 //! such a key changes.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -56,6 +56,14 @@ pub struct GadgetsModel {
     decode_pool: BlockingPool,
     icon_deadline: Duration,
     icon_retry_after: Duration,
+    /// The gadgets whose icon file is being decoded, at one size. The file
+    /// is the same at every size, so the others wait until it ends: bytes
+    /// that hang the decoder then take one image pool thread and not one
+    /// per size.
+    icons_loading: HashSet<String>,
+    /// The gadgets whose icon file hung the decoder: not decoded again, at
+    /// any size.
+    icons_hung: HashSet<String>,
     /// Decoded icon files by gadget and pixel size. A gadget list is
     /// short and fixed, so nothing is evicted.
     icons: HashMap<(String, u32), IconState>,
@@ -116,6 +124,8 @@ impl GadgetsModel {
             decode_pool,
             icon_deadline: DECODE_DEADLINE,
             icon_retry_after: DECODE_RETRY_AFTER,
+            icons_loading: HashSet::new(),
+            icons_hung: HashSet::new(),
             icons: HashMap::new(),
             _pump,
             _subscriptions,
@@ -166,6 +176,16 @@ impl GadgetsModel {
             Some(IconState::Loading | IconState::Failed) => return None,
             None => {}
         }
+        if self.icons_hung.contains(id) {
+            self.icons.insert(key, IconState::Failed);
+            return None;
+        }
+        if self.icons_loading.contains(id) {
+            // Another size of the same file is on its way. Its end
+            // notifies, and the view asks again.
+            return None;
+        }
+        self.icons_loading.insert(id.to_owned());
         self.icons.insert(key.clone(), IconState::Loading);
         let port = self.port.clone();
         let gadget = id.to_owned();
@@ -178,6 +198,8 @@ impl GadgetsModel {
         cx.spawn(async move |this, cx| {
             let outcome = within(job, deadline).await;
             let unavailable = matches!(outcome, Decoded::Unavailable);
+            let hung = matches!(outcome, Decoded::Overran);
+            let gadget_id = key.0.clone();
             let image = match outcome {
                 Decoded::Done(image) => image,
                 Decoded::Failed(_) | Decoded::Unavailable | Decoded::Overran => None,
@@ -186,6 +208,10 @@ impl GadgetsModel {
             torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
                 let state = image.map_or(IconState::Failed, IconState::Ready);
                 this.icons.insert(key, state);
+                this.icons_loading.remove(&gadget_id);
+                if hung {
+                    this.icons_hung.insert(gadget_id);
+                }
                 cx.notify();
             }));
             if unavailable {
@@ -789,6 +815,9 @@ mod tests {
         icon_image(&rig, "clipboard-manager", 16, cx);
         icon_image(&rig, "clipboard-manager", 40, cx);
         cx.run_until_parked();
+        // The second size waited for the first and is asked for again.
+        icon_image(&rig, "clipboard-manager", 40, cx);
+        cx.run_until_parked();
 
         assert_eq!(
             icon_image(&rig, "clipboard-manager", 16, cx),
@@ -843,7 +872,11 @@ mod tests {
     /// A rig whose retries run on `pool` and whose icon reads run on
     /// `decode_pool`.
     fn rig_on(pool: BlockingPool, decode_pool: BlockingPool, cx: &mut TestAppContext) -> Rig {
-        let gadgets = FakeGadgets::new(vec![native("clipboard-manager", "Clipboard")]);
+        let gadgets = FakeGadgets::new(vec![
+            native("clipboard-manager", "Clipboard"),
+            native("app-launcher", "App Launcher"),
+            native("bangs", "Bangs"),
+        ]);
         let store: Arc<dyn SettingsPort> = FakeSettings::new([]);
         let port: Arc<dyn GadgetsPort> = gadgets.clone();
         let notified = Rc::new(Cell::new(0));
@@ -922,18 +955,21 @@ mod tests {
             BlockingPool::ImageDecodeOn(private),
             cx,
         );
-        rig.gadgets.script_icon("clipboard-manager", png(64));
+        for id in ["clipboard-manager", "app-launcher", "bangs"] {
+            rig.gadgets.script_icon(id, png(64));
+        }
         let (gate, arrivals) = Gate::new();
         rig.gadgets.hold_icon_reads(gate.clone());
         // Deadlines real time cannot reach: the test moves the clock.
         rig.model.update(cx, |model, _| {
             model.set_icon_timing(Duration::from_secs(3600), Duration::from_secs(600));
         });
-        for pixel_size in [16, 20] {
-            icon_image(&rig, "clipboard-manager", pixel_size, cx);
+        // Two gadgets hang both threads, the third waits in the queue.
+        for id in ["clipboard-manager", "app-launcher"] {
+            icon_image(&rig, id, 24, cx);
         }
         arrivals.wait(2);
-        icon_image(&rig, "clipboard-manager", 24, cx);
+        icon_image(&rig, "bangs", 24, cx);
 
         cx.executor().advance_clock(Duration::from_secs(3601));
         cx.run_until_parked();
@@ -945,15 +981,10 @@ mod tests {
                 .filter(|call| call.starts_with("icon_image"))
                 .count()
         };
-        assert_eq!(icon_image(&rig, "clipboard-manager", 24, cx), None);
+        assert_eq!(icon_image(&rig, "bangs", 24, cx), None);
         gate.open();
-        private
-            .pool()
-            .spawn(|| ())
-            .expect("the pool has room")
-            .await
-            .expect("the barrier job runs");
-        // The barrier ran behind everything queued, so a queued read that
+        private.wait_idle();
+        // The pool is idle, so a queued read that
         // was not cancelled has run by now.
         assert_eq!(reads(&rig), 2, "the queued read never started");
         let before = rig.notified.get();
@@ -963,10 +994,10 @@ mod tests {
 
         assert!(rig.notified.get() > before, "the page is told to ask again");
         let arrived = next_notification(&rig, cx);
-        assert_eq!(icon_image(&rig, "clipboard-manager", 24, cx), None);
+        assert_eq!(icon_image(&rig, "bangs", 24, cx), None);
         within_ten_seconds(arrived, cx).await;
         assert_eq!(
-            icon_image(&rig, "clipboard-manager", 24, cx),
+            icon_image(&rig, "bangs", 24, cx),
             Some((24, 24)),
             "the new request found the pool free"
         );
@@ -1070,13 +1101,8 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(icon_image(&rig, "clipboard-manager", 36, cx), None);
         gate.open();
-        // Everything queued before this job has had its turn.
-        private
-            .pool()
-            .spawn(|| ())
-            .expect("the pool has room")
-            .await
-            .expect("the barrier job runs");
+        // No job is left in the pool: a queued one that was not cancelled has run.
+        private.wait_idle();
 
         let reads = rig
             .gadgets
@@ -1115,5 +1141,51 @@ mod tests {
             .filter(|call| call.starts_with("icon_image"))
             .count();
         assert_eq!(reads, 1, "a read that panics is not repeated");
+    }
+
+    #[gpui::test]
+    async fn two_sizes_of_one_icon_are_not_submitted_together_and_a_hang_marks_all_sizes(
+        cx: &mut TestAppContext,
+    ) {
+        cx.executor().allow_parking();
+        let private = PrivatePool::new(2);
+        let rig = rig_on(
+            BlockingPool::TestExecutor,
+            BlockingPool::ImageDecodeOn(private),
+            cx,
+        );
+        rig.gadgets.script_icon("clipboard-manager", png(64));
+        let (gate, arrivals) = Gate::new();
+        rig.gadgets.hold_icon_reads(gate.clone());
+        rig.model.update(cx, |model, _| {
+            model.set_icon_timing(Duration::from_secs(3600), Duration::from_secs(600));
+        });
+
+        icon_image(&rig, "clipboard-manager", 16, cx);
+        icon_image(&rig, "clipboard-manager", 20, cx);
+
+        assert_eq!(
+            private.pool().pending(),
+            1,
+            "the same bytes were submitted at two sizes"
+        );
+        arrivals.wait(1);
+        cx.executor().advance_clock(Duration::from_secs(3601));
+        cx.run_until_parked();
+        assert_eq!(icon_image(&rig, "clipboard-manager", 20, cx), None);
+        assert_eq!(
+            private.pool().pending(),
+            1,
+            "a hanging icon was submitted again at another size"
+        );
+        gate.open();
+        private.wait_idle();
+        let reads = rig
+            .gadgets
+            .calls()
+            .into_iter()
+            .filter(|call| call.starts_with("icon_image"))
+            .count();
+        assert_eq!(reads, 1);
     }
 }

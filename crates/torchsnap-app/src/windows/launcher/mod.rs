@@ -1116,6 +1116,12 @@ impl Launcher {
             self.icon_tasks.remove(&key);
             self.icons_to_ask_again.insert(key);
         }
+        // A key the cache evicted is asked for from scratch when its row
+        // returns, so it needs no entry here. A key that left the view
+        // keeps its entry: the cache holds it as loading, and only the
+        // entry gets it loaded again.
+        self.icons_to_ask_again
+            .retain(|key| self.icons.peek(key).is_some());
     }
 
     /// Loads the icon of `key` on the image pool. The job starts when

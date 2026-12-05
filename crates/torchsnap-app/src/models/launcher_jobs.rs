@@ -395,13 +395,8 @@ mod tests {
         );
         assert!(matches!(second.await, IconLoad::Failed));
         gate.open();
-        // Everything queued before this job has had its turn.
-        private
-            .pool()
-            .spawn(|| ())
-            .expect("the pool has room")
-            .await
-            .expect("the barrier job runs");
+        // No job is left in the pool: a queued one that was not cancelled has run.
+        private.wait_idle();
         assert_eq!(port.icon_reads.load(Ordering::SeqCst), 2);
     }
 
@@ -428,12 +423,7 @@ mod tests {
         gate.open();
         first.await;
         second.await;
-        private
-            .pool()
-            .spawn(|| ())
-            .expect("the pool has room")
-            .await
-            .expect("the barrier job runs");
+        private.wait_idle();
 
         assert_eq!(port.icon_reads.load(Ordering::SeqCst), 2);
     }
@@ -460,5 +450,33 @@ mod tests {
         }
         assert!(matches!(image, IconLoad::Unavailable));
         assert_eq!(port.icon_reads.load(Ordering::SeqCst), 0);
+    }
+
+    #[gpui::test]
+    async fn an_icon_that_started_a_moment_before_the_deadline_is_asked_for_again(
+        cx: &mut TestAppContext,
+    ) {
+        cx.executor().allow_parking();
+        let (gate, arrivals) = Gate::new();
+        let port = HungIcons::new(gate.clone());
+        // A pool that needs an hour of running to call a job hanging.
+        let private = PrivatePool::with_start_grace(2, Duration::from_secs(3600));
+        let jobs = LauncherJobs::with_pools(
+            port,
+            BlockingPool::Core,
+            BlockingPool::ImageDecodeOn(private),
+        )
+        .with_icon_deadline(Duration::from_secs(3600));
+        let slow = cx.update(|cx| jobs.icon(request(1), 36, cx));
+        arrivals.wait(1);
+
+        cx.executor().advance_clock(Duration::from_secs(3601));
+
+        assert!(
+            matches!(slow.await, IconLoad::Unavailable),
+            "a job that only just started may be a good picture"
+        );
+        gate.open();
+        private.wait_idle();
     }
 }

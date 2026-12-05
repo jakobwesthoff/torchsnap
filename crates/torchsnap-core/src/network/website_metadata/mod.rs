@@ -594,6 +594,10 @@ impl WebsiteMetadataService {
                         ..FaviconPick::none()
                     };
                 }
+                // A site that serves bytes that hang the decoder gets no
+                // second try: the next candidate would take the other
+                // thread. The domain settles without a favicon.
+                FaviconFetch::Hung => return FaviconPick::none(),
                 FaviconFetch::Absent => {}
             }
         }
@@ -728,7 +732,7 @@ impl WebsiteMetadataService {
                         let icon = EntryIcon::AssetIcon(host_favicon_url(&stored.key, &stored.ext));
                         (Some(stored.key), Some(stored.ext), icon, false)
                     }
-                    FaviconFetch::Absent => (None, None, globe(), false),
+                    FaviconFetch::Absent | FaviconFetch::Hung => (None, None, globe(), false),
                     FaviconFetch::Unavailable => (None, None, globe(), true),
                 }
             } else {
@@ -797,6 +801,7 @@ impl WebsiteMetadataService {
         ) {
             StoreOutcome::Stored(stored) => FaviconFetch::Stored(stored),
             StoreOutcome::Unstorable => FaviconFetch::Absent,
+            StoreOutcome::Hung => FaviconFetch::Hung,
             StoreOutcome::Unavailable => FaviconFetch::Unavailable,
         }
     }
@@ -807,6 +812,8 @@ enum FaviconFetch {
     Stored(favicon_store::StoredFavicon),
     /// There is no favicon to be had at that URL.
     Absent,
+    /// The favicon hangs the decoder.
+    Hung,
     /// The image pool could not decode it now.
     Unavailable,
 }

@@ -10,15 +10,18 @@
 //! deadline counts from the moment the job is submitted, queue time
 //! included.
 //!
-//! What a missed deadline means depends on whether a thread had taken the
-//! job. One that never left the queue only waited, and asking again later
-//! may work. One that started and did not end hangs on its picture, and
-//! asking again would hand the same picture to another thread.
+//! What a missed deadline means depends on how far the job had come. One
+//! that never left the queue, or that a thread took only a moment before
+//! the deadline, may be fine, and asking again later may work. One that
+//! had been running for the pool's grace hangs on its picture, and asking
+//! again would hand the same picture to another thread. One that ended as
+//! the deadline fired gives its answer.
 
 use std::time::Duration;
 
 use futures::future;
 use gpui::Task;
+use torchsnap_core::runtime::JobProbe;
 
 use crate::bridge::call::DecodeJob;
 use crate::bridge::main_thread::BridgeError;
@@ -38,8 +41,9 @@ pub enum Decoded<T> {
     /// The pool refused the job, or it waited in the queue until the
     /// deadline. The bytes may decode later.
     Unavailable,
-    /// A thread took the job and it did not end before the deadline. The
-    /// bytes hang the decoder: never submit them again.
+    /// A thread had been running the job for the pool's grace and it did
+    /// not end before the deadline. The bytes hang the decoder: never
+    /// submit them again.
     Overran,
 }
 
@@ -51,13 +55,55 @@ pub async fn within<T: Unpin + 'static>(job: DecodeJob<T>, deadline: Task<()>) -
         future::Either::Left((Ok(output), _)) => Decoded::Done(output),
         future::Either::Left((Err(BridgeError::PoolFull), _)) => Decoded::Unavailable,
         future::Either::Left((Err(failure), _)) => Decoded::Failed(failure),
-        future::Either::Right(((), _task)) => {
-            // Asked before the task drops: dropping it cancels the job.
-            if probe.is_some_and(|probe| probe.started()) {
+        future::Either::Right(((), task)) => {
+            // The probe is asked before the task drops: dropping it
+            // cancels the job.
+            if probe.as_ref().is_some_and(JobProbe::finished) {
+                // The job ended just as the deadline fired, and its answer
+                // is on the way.
+                return match task.await {
+                    Ok(output) => Decoded::Done(output),
+                    Err(BridgeError::PoolFull) => Decoded::Unavailable,
+                    Err(failure) => Decoded::Failed(failure),
+                };
+            }
+            if probe.is_some_and(|probe| probe.hung()) {
                 Decoded::Overran
             } else {
                 Decoded::Unavailable
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::TestAppContext;
+
+    use super::*;
+    use crate::bridge::call::{BlockingPool, PrivatePool};
+
+    #[gpui::test]
+    async fn a_job_that_ended_as_the_deadline_fired_gives_its_answer(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let private = PrivatePool::new(2);
+        let job = cx.update(|cx| BlockingPool::ImageDecodeOn(private).run_decode(cx, || 5));
+        let probe = job.probe().expect("the job is on the image pool");
+        for _ in 0..10_000_000 {
+            if probe.finished() {
+                break;
+            }
+            std::thread::yield_now();
+        }
+        assert!(probe.finished(), "the job never ended");
+        let deadline = cx.update(|cx| cx.background_executor().timer(Duration::from_secs(1)));
+        cx.executor().advance_clock(Duration::from_secs(2));
+
+        let outcome = within(job, deadline).await;
+
+        assert!(
+            matches!(outcome, Decoded::Done(5)),
+            "a job that ended is not an overrun"
+        );
     }
 }

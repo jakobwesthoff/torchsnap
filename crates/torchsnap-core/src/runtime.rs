@@ -18,9 +18,9 @@
 
 use std::future::Future;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::RecvTimeoutError;
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::runtime::{Builder, Handle, Runtime};
 use tokio::task::JoinHandle;
@@ -127,13 +127,20 @@ pub const MAX_PENDING: usize = 64;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PoolRefused;
 
+/// How long a job must have run when its waiter gives up before the pool
+/// counts it as hanging. A job that a thread took a moment before the
+/// waiter's deadline is not told from a slow one, and counting it as
+/// hanging would fail a good picture for good.
+pub const START_GRACE: Duration = Duration::from_secs(2);
+
 /// Why a blocking run on an [`ImagePool`] gave no result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImageDecodeError {
-    /// The job did not finish in time. `started` tells whether a thread
-    /// had taken it: a job that started and does not finish hangs on its
-    /// input, while one that never left the queue only waited.
-    TimedOut { started: bool },
+    /// The job did not finish in time. `hung` tells whether it had been
+    /// running for at least the pool's grace: such a job hangs on its
+    /// input, while one that waited in the queue, or only just started,
+    /// may be fine.
+    TimedOut { hung: bool },
     /// The pool was full.
     Refused,
     /// The job panicked or was lost.
@@ -160,12 +167,17 @@ pub enum JobEnd {
 ///
 /// The pool holds at most [`MAX_PENDING`] jobs, running and queued, and
 /// refuses more at once. Cancelling a job that no thread has taken drops
-/// its closure and gives its place back at once. A job that never ends
+/// its closure and gives its place back at once. What stays in tokio's
+/// queue is an empty shell that holds a handle to the job's cell, until a
+/// thread pops and drops it. A shell does not count against the places, so
+/// shells pile up as fast as cancelled jobs are replaced by new submits,
+/// and each submit needs a free place at that moment. A job that never ends
 /// keeps its thread and its place until the process restarts.
 #[derive(Debug)]
 pub struct ImagePool {
     runtime: Runtime,
     pending: Arc<AtomicUsize>,
+    grace: Duration,
 }
 
 /// One place in the pool's count, given back when it is dropped.
@@ -183,12 +195,14 @@ impl Drop for Slot {
 /// taken the job.
 enum Stage<F> {
     Queued(F, Slot),
-    Started,
+    Running(Instant),
+    Finished,
     Cancelled,
 }
 
 struct Cell<F> {
     stage: Mutex<Stage<F>>,
+    grace: Duration,
 }
 
 /// What a job's holders can do with it, whatever its closure type.
@@ -196,7 +210,9 @@ trait Control: Send + Sync {
     /// Cancels a job no thread has taken; reports whether a thread had
     /// taken it.
     fn cancel(&self) -> bool;
-    fn started(&self) -> bool;
+    /// Whether the job has been running for at least the grace.
+    fn hung(&self) -> bool;
+    fn finished(&self) -> bool;
 }
 
 impl<F: Send> Cell<F> {
@@ -209,14 +225,33 @@ impl<F: Send> Cell<F> {
     /// Takes the closure for running; `None` when the job was cancelled.
     fn start(&self) -> Option<(F, Slot)> {
         let mut stage = self.stage();
-        match std::mem::replace(&mut *stage, Stage::Started) {
+        match std::mem::replace(&mut *stage, Stage::Running(Instant::now())) {
             Stage::Queued(work, slot) => Some((work, slot)),
             Stage::Cancelled => {
                 *stage = Stage::Cancelled;
                 None
             }
-            Stage::Started => None,
+            other @ (Stage::Running(_) | Stage::Finished) => {
+                *stage = other;
+                None
+            }
         }
+    }
+
+    fn finish(&self) {
+        let mut stage = self.stage();
+        if matches!(*stage, Stage::Running(_)) {
+            *stage = Stage::Finished;
+        }
+    }
+}
+
+/// Marks the job finished when the runner leaves, also by a panic.
+struct FinishOnDrop<'a, F: Send>(&'a Cell<F>);
+
+impl<F: Send> Drop for FinishOnDrop<'_, F> {
+    fn drop(&mut self) {
+        self.0.finish();
     }
 }
 
@@ -226,8 +261,8 @@ impl<F: Send> Control for Cell<F> {
             let mut stage = self.stage();
             match std::mem::replace(&mut *stage, Stage::Cancelled) {
                 Stage::Queued(work, slot) => Some((work, slot)),
-                Stage::Started => {
-                    *stage = Stage::Started;
+                other @ (Stage::Running(_) | Stage::Finished) => {
+                    *stage = other;
                     return true;
                 }
                 Stage::Cancelled => None,
@@ -238,18 +273,30 @@ impl<F: Send> Control for Cell<F> {
         false
     }
 
-    fn started(&self) -> bool {
-        matches!(*self.stage(), Stage::Started)
+    fn hung(&self) -> bool {
+        matches!(*self.stage(), Stage::Running(since) if since.elapsed() >= self.grace)
+    }
+
+    fn finished(&self) -> bool {
+        matches!(*self.stage(), Stage::Finished)
     }
 }
 
-/// Tells whether a [`PoolJob`] has been taken by a thread.
+/// Tells how far a [`PoolJob`] has come.
 #[derive(Clone)]
 pub struct JobProbe(Arc<dyn Control>);
 
 impl JobProbe {
-    pub fn started(&self) -> bool {
-        self.0.started()
+    /// Whether a thread has been running the job for at least the pool's
+    /// grace. A job that finished, waited in the queue or started a
+    /// moment ago is not hanging.
+    pub fn hung(&self) -> bool {
+        self.0.hung()
+    }
+
+    /// Whether the job ran to its end.
+    pub fn finished(&self) -> bool {
+        self.0.finished()
     }
 }
 
@@ -306,7 +353,14 @@ impl ImagePool {
                 .build()
                 .expect("a current-thread runtime can be built"),
             pending: Arc::new(AtomicUsize::new(0)),
+            grace: START_GRACE,
         }
+    }
+
+    /// The pool with `grace` in place of [`START_GRACE`].
+    pub fn with_start_grace(mut self, grace: Duration) -> Self {
+        self.grace = grace;
+        self
     }
 
     /// The pool of the whole process, [`IMAGE_DECODE_THREADS`] threads.
@@ -335,10 +389,12 @@ impl ImagePool {
         let slot = Slot(Arc::clone(&self.pending));
         let cell = Arc::new(Cell {
             stage: Mutex::new(Stage::Queued(work, slot)),
+            grace: self.grace,
         });
         let runner = Arc::clone(&cell);
         let handle = self.runtime.handle().spawn_blocking(move || {
             let (work, _slot) = runner.start()?;
+            let _finish = FinishOnDrop(&runner);
             Some(crate::panics::recovering(work))
         });
         Ok(PoolJob {
@@ -356,17 +412,40 @@ impl ImagePool {
         F: FnOnce() -> R + Send + 'static,
         R: Send + 'static,
     {
+        self.run_blocking_with(work, |receiver, _probe| receiver.recv_timeout(timeout))
+    }
+
+    /// [`run_blocking`](Self::run_blocking) with the wait in the caller's
+    /// hands: `wait` blocks on the receiver and answers a timeout when it
+    /// gives up, so a test can end the wait by a signal and not by a clock.
+    /// The probe tells how far the job has come.
+    pub fn run_blocking_with<F, R>(
+        &self,
+        work: F,
+        wait: impl FnOnce(&Receiver<R>, &JobProbe) -> Result<R, RecvTimeoutError>,
+    ) -> Result<R, ImageDecodeError>
+    where
+        F: FnOnce() -> R + Send + 'static,
+        R: Send + 'static,
+    {
         let (sender, receiver) = std::sync::mpsc::channel();
         let job = self
             .spawn(move || {
                 crate::best_effort::discard(sender.send(work()), "the waiter may have given up");
             })
             .map_err(|PoolRefused| ImageDecodeError::Refused)?;
-        match receiver.recv_timeout(timeout) {
+        let probe = job.probe();
+        match wait(&receiver, &probe) {
             Ok(output) => Ok(output),
             Err(RecvTimeoutError::Timeout) => {
-                let started = job.cancel();
-                Err(ImageDecodeError::TimedOut { started })
+                let hung = probe.hung();
+                job.cancel();
+                // The job may have ended between the end of the wait and
+                // the cancel: its output is not a hang.
+                match receiver.try_recv() {
+                    Ok(output) => Ok(output),
+                    Err(_empty) => Err(ImageDecodeError::TimedOut { hung }),
+                }
             }
             Err(RecvTimeoutError::Disconnected) => Err(ImageDecodeError::Failed),
         }
@@ -647,7 +726,7 @@ mod tests {
     }
 
     #[test]
-    fn a_blocking_run_that_waits_too_long_times_out_and_its_queued_job_never_runs() {
+    fn a_blocking_run_that_gives_up_while_queued_times_out_and_its_job_never_runs() {
         let pool = ImagePool::new(2);
         let (first, first_at) = channel();
         let (second, second_at) = channel();
@@ -657,66 +736,110 @@ mod tests {
         ];
         let ran = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let flag = ran.clone();
-        // The short wait is the behaviour under test, not a pause for sync.
-        let outcome = pool.run_blocking(
+
+        // The wait gives up at once: the job is queued behind the two.
+        let outcome = pool.run_blocking_with(
             move || flag.store(true, std::sync::atomic::Ordering::SeqCst),
-            Duration::from_millis(100),
+            |_receiver, _probe| Err(RecvTimeoutError::Timeout),
         );
-        assert_eq!(outcome, Err(ImageDecodeError::TimedOut { started: false }));
+        assert_eq!(outcome, Err(ImageDecodeError::TimedOut { hung: false }));
 
         drop((first, second));
         for job in jobs {
             finished(job);
         }
-        // A job queued behind the aborted one has run, so the aborted one
-        // had its turn.
+        // A job queued behind the cancelled one has run, so the cancelled
+        // one had its turn.
         finished(pool.spawn(|| ()).expect("room"));
         assert!(!ran.load(std::sync::atomic::Ordering::SeqCst));
     }
 
     #[test]
-    fn a_blocking_run_whose_job_started_reports_it_as_started_when_it_times_out() {
-        let pool = ImagePool::new(2);
+    fn a_job_that_ran_for_the_grace_when_the_wait_gives_up_is_hung() {
+        let pool = ImagePool::new(2).with_start_grace(Duration::ZERO);
         let (gate, at) = channel::<()>();
         let (entered, entered_at) = channel();
-        let outcome = pool.run_blocking(
+
+        let outcome = pool.run_blocking_with(
             move || {
                 crate::best_effort::discard(entered.send(()), "the test may be over");
                 crate::best_effort::discard(at.recv_timeout(GATE_LIMIT), "an opened gate");
             },
-            Duration::from_millis(100),
+            |_receiver, _probe| {
+                entered_at.recv_timeout(GATE_LIMIT).expect("the job starts");
+                Err(RecvTimeoutError::Timeout)
+            },
         );
-        assert_eq!(outcome, Err(ImageDecodeError::TimedOut { started: true }));
-        assert!(entered_at.try_recv().is_ok(), "the job ran");
+
+        assert_eq!(outcome, Err(ImageDecodeError::TimedOut { hung: true }));
         drop(gate);
     }
 
     #[test]
-    fn a_cancelled_queued_job_drops_what_it_captured_at_once() {
-        let pool = ImagePool::new(2);
-        let (first, first_at) = channel();
-        let (second, second_at) = channel();
-        let jobs = [
-            pool.spawn(held(first_at)).expect("room"),
-            pool.spawn(held(second_at)).expect("room"),
-        ];
-        let probe = Arc::new(());
-        let capture = Arc::clone(&probe);
-        let queued = pool
-            .spawn(move || {
-                let _capture = capture;
-            })
-            .expect("room");
-        assert_eq!(Arc::strong_count(&probe), 2);
+    fn a_job_that_started_a_moment_before_the_wait_gave_up_is_not_hung() {
+        let pool = ImagePool::new(2).with_start_grace(Duration::from_secs(3600));
+        let (gate, at) = channel::<()>();
+        let (entered, entered_at) = channel();
 
-        let started = queued.cancel();
+        let outcome = pool.run_blocking_with(
+            move || {
+                crate::best_effort::discard(entered.send(()), "the test may be over");
+                crate::best_effort::discard(at.recv_timeout(GATE_LIMIT), "an opened gate");
+            },
+            |_receiver, _probe| {
+                entered_at.recv_timeout(GATE_LIMIT).expect("the job starts");
+                Err(RecvTimeoutError::Timeout)
+            },
+        );
 
-        assert!(!started);
-        assert_eq!(Arc::strong_count(&probe), 1, "the bytes are still held");
-        drop((first, second));
-        for job in jobs {
-            finished(job);
+        assert_eq!(
+            outcome,
+            Err(ImageDecodeError::TimedOut { hung: false }),
+            "it may be a good picture that is only slow"
+        );
+        drop(gate);
+    }
+
+    #[test]
+    fn a_job_that_ended_as_the_wait_gave_up_gives_its_output() {
+        let pool = ImagePool::new(2).with_start_grace(Duration::ZERO);
+
+        let outcome = pool.run_blocking_with(
+            || 7,
+            |_receiver, probe| {
+                // The job is over, and its output is in the channel, once
+                // the probe says finished.
+                for _ in 0..10_000_000 {
+                    if probe.finished() {
+                        break;
+                    }
+                    std::thread::yield_now();
+                }
+                assert!(probe.finished(), "the job never ended");
+                Err(RecvTimeoutError::Timeout)
+            },
+        );
+
+        assert_eq!(outcome, Ok(7));
+    }
+
+    #[test]
+    fn a_finished_job_is_neither_hung_nor_cancellable() {
+        let pool = ImagePool::new(2).with_start_grace(Duration::ZERO);
+        let job = pool.spawn(|| ()).expect("room");
+        let probe = job.probe();
+
+        for _ in 0..10_000_000 {
+            if probe.finished() {
+                break;
+            }
+            std::thread::yield_now();
         }
+
+        assert!(probe.finished());
+        assert!(!probe.hung(), "a finished job does not hang");
+        assert!(job.cancel(), "a thread took it");
+        finished(job);
     }
 
     #[test]

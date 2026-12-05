@@ -74,10 +74,10 @@ impl<T> DecodeJob<T> {
         Self { task, probe: None }
     }
 
-    /// Whether a thread has taken the job. A job that is not on the image
-    /// pool counts as not started.
-    pub fn started(&self) -> bool {
-        self.probe.as_ref().is_some_and(JobProbe::started)
+    /// What the pool knows of the job; none for a job that is not on the
+    /// image pool.
+    pub fn probe(&self) -> Option<JobProbe> {
+        self.probe.clone()
     }
 
     /// The task alone, for a waiter that does not care.
@@ -170,14 +170,37 @@ pub struct PrivatePool(&'static ImagePool);
 
 #[cfg(any(test, feature = "test-support"))]
 impl PrivatePool {
+    /// Blocks the test thread until the pool holds no job, so every job
+    /// that was queued has run or been cancelled. Panics after thirty
+    /// seconds.
+    pub fn wait_idle(&self) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while self.0.pending() > 0 {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the pool still holds {} jobs",
+                self.0.pending()
+            );
+            std::thread::yield_now();
+        }
+    }
+
     /// The pool itself, to put jobs on it directly.
     pub fn pool(&self) -> &'static ImagePool {
         self.0
     }
 
-    /// A new pool of `threads` threads that lives to the end of the process.
+    /// A new pool of `threads` threads that lives to the end of the process
+    /// and counts a job as hanging as soon as it runs.
     pub fn new(threads: usize) -> Self {
-        Self(Box::leak(Box::new(ImagePool::new(threads))))
+        Self::with_start_grace(threads, std::time::Duration::ZERO)
+    }
+
+    /// A new pool whose jobs count as hanging after `grace`.
+    pub fn with_start_grace(threads: usize, grace: std::time::Duration) -> Self {
+        Self(Box::leak(Box::new(
+            ImagePool::new(threads).with_start_grace(grace),
+        )))
     }
 }
 
@@ -398,13 +421,8 @@ mod tests {
         for job in held {
             job.await.expect("the held job ends");
         }
-        // Everything queued before this job has had its turn.
-        private
-            .pool()
-            .spawn(|| ())
-            .expect("the pool has room")
-            .await
-            .expect("the barrier job runs");
+        // No job is left in the pool: a queued one that was not cancelled has run.
+        private.wait_idle();
 
         assert!(!ran.load(std::sync::atomic::Ordering::SeqCst));
     }

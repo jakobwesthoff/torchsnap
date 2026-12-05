@@ -203,7 +203,9 @@ async fn within_ten_seconds<T>(
     let timer = cx.executor().timer(std::time::Duration::from_secs(10));
     match futures::future::select(receiver, timer).await {
         futures::future::Either::Left((answer, _)) => answer,
-        futures::future::Either::Right(((), _)) => panic!("the wait ended without an answer"),
+        futures::future::Either::Right(((), _)) => {
+            panic!("no answer within ten seconds of the test clock")
+        }
     }
 }
 
@@ -354,6 +356,71 @@ async fn an_icon_the_pool_refused_is_requested_again_once_it_has_room(cx: &mut T
         .expect("the icon is decoded now");
 
     assert_eq!(port.icon_calls.load(Ordering::SeqCst), 1);
+}
+
+#[gpui::test]
+async fn a_row_that_leaves_the_view_drops_its_icon_task_and_loads_again_when_it_returns(
+    cx: &mut TestAppContext,
+) {
+    cx.executor().allow_parking();
+    let (port, _seen) = Probe::new(Outcome::Return(PostAction::KeepOpen));
+    // Both threads are busy, so the icon job waits in the queue.
+    let busy = FullImagePool::holding(2);
+    let jobs = busy.jobs(port.clone());
+    setup_with(
+        port.clone(),
+        move |mut window| {
+            window.jobs = jobs;
+            window
+        },
+        cx,
+    );
+    let handle = open(cx);
+    let icon = EntryIcon::AssetIcon(PathBuf::from("app.png"));
+    let key = cx.update(|cx| {
+        handle
+            .update(cx, |_, window, _| {
+                IconKey::new(icon.clone(), icon_pixel_size(window))
+            })
+            .expect("the window exists")
+    });
+    let mut with_icon = action_entry();
+    with_icon.icon = Some(icon);
+    let show = |cx: &mut TestAppContext, entries: Vec<SourcedEntry>| {
+        cx.update(|cx| {
+            handle
+                .update(cx, |launcher, _, cx| {
+                    launcher.results.clear();
+                    launcher.results.apply_batch("test".into(), entries);
+                    cx.notify();
+                })
+                .expect("the window exists");
+        });
+        cx.run_until_parked();
+    };
+    let tasks = |cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            let launcher = handle.read(cx).expect("open");
+            (
+                launcher.icon_tasks.len(),
+                launcher.icons_to_ask_again.contains(&key),
+            )
+        })
+    };
+
+    show(cx, vec![with_icon.clone()]);
+    assert_eq!(tasks(cx), (1, false), "the row in view loads its icon");
+
+    show(cx, vec![action_entry()]);
+    assert_eq!(
+        tasks(cx),
+        (0, true),
+        "a row that left the view keeps no task and is asked for again"
+    );
+
+    show(cx, vec![with_icon]);
+    assert_eq!(tasks(cx), (1, true), "the row that returned loads again");
+    busy.release().await;
 }
 
 // =========================================================
