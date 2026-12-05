@@ -213,6 +213,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gadgets that did not load, and the other gadgets start. This happens
   when the host cannot name a directory the gadget needs, as the
   clipboard gadget does for its data.
+- Tiling window managers such as yabai manage the windows of the GPUI
+  build again. The app starts as an Accessory app, which yabai never
+  attaches to, so its windows had no accessibility reference and stayed
+  unmanaged. The app now shows itself as a regular app for a moment at
+  launch, as the Tauri build did.
 - The sidebar of Settings scrolls when the window is too short for all its
   entries, and a selected or keyboard-focused entry that is out of view is
   scrolled into view.

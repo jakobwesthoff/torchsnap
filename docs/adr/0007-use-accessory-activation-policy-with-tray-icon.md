@@ -6,6 +6,8 @@ Date: 2026-03-24
 
 Accepted
 
+Amended by [96. Show the app as Regular for a moment at launch so window managers attach](0096-show-the-app-as-regular-for-a-moment-at-launch-so-window-managers-attach.md)
+
 ## Context
 
 A launcher app should be invisible in the dock and app switcher. It

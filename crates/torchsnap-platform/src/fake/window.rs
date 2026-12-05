@@ -27,6 +27,9 @@ impl NativeWindow for Fake {
     fn deactivate_app(&self) {
         let _ = self.record("NativeWindow::deactivate_app", "");
     }
+    fn set_regular_activation(&self, regular: bool) {
+        let _ = self.record("NativeWindow::set_regular_activation", regular);
+    }
     fn screens(&self) -> Vec<Screen> {
         self.state().screens.clone()
     }

@@ -11,7 +11,8 @@ use objc2::rc::Retained;
 use objc2::runtime::NSObjectProtocol;
 use objc2::{MainThreadMarker, sel};
 use objc2_app_kit::{
-    NSApplication, NSEvent, NSScreen, NSView, NSWindow, NSWindowButton, NSWindowCollectionBehavior,
+    NSApplication, NSApplicationActivationPolicy, NSEvent, NSScreen, NSView, NSWindow,
+    NSWindowButton, NSWindowCollectionBehavior,
 };
 use objc2_foundation::{NSNumber, NSPoint, NSRect, NSSize, ns_string};
 
@@ -124,6 +125,15 @@ impl NativeWindow for MacWindow {
         if app.respondsToSelector(sel!(deactivate)) {
             app.deactivate();
         }
+    }
+
+    fn set_regular_activation(&self, regular: bool) {
+        let policy = if regular {
+            NSApplicationActivationPolicy::Regular
+        } else {
+            NSApplicationActivationPolicy::Accessory
+        };
+        NSApplication::sharedApplication(self.mtm).setActivationPolicy(policy);
     }
 
     fn screens(&self) -> Vec<Screen> {

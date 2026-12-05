@@ -322,6 +322,13 @@ pub trait NativeWindow {
     /// Gives up the app's active state, so keyboard input goes back to the
     /// app that was active before. A no-op where the platform needs none.
     fn deactivate_app(&self) {}
+    /// Switches the app between the Regular activation policy (Dock icon,
+    /// Cmd+Tab entry) and Accessory (neither). Window managers such as
+    /// yabai attach to an app through the Accessibility API only when they
+    /// see it as Regular, so an app that starts as Accessory gets a short
+    /// Regular phase and goes back. A no-op where the platform has no such
+    /// managers.
+    fn set_regular_activation(&self, _regular: bool) {}
     /// The primary screen's backing scale factor.
     fn main_screen_scale(&self) -> f64;
 }
