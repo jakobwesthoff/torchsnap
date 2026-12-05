@@ -83,6 +83,38 @@ after refactor round 8; nothing is built before that talk.
   5. Migration: the bundled gadgets and the SDK; the gadget API level and
      the released-API check (`gadgets/released-api/`).
 
+## Jakob's points on the assessment (2026-11-24 22:53)
+
+- Cost: bearable; the wire spike measured JSON with much static data in
+  microseconds.
+- Row height: as he imagined it; a row may hold any content and is cut
+  to the list's row height.
+- Tokens: agreed, but more are needed: more text styles, possibly more
+  text kinds such as monospace. Example he gave: in the clipboard view
+  the titles in the list on the left are too large, so too little shows
+  before they are cut and one can hardly tell what is selected; a list
+  entry built from primitives with a smaller style would show more.
+- Interaction: something like it is needed. Open whether a "selectable,
+  with actions" primitive is the right cut, or whether selection hangs
+  on the few components a user can select (the virtual list); then a
+  gadget could never show a button. He also wants a button and an
+  overlay that renders a dialog over the view. Perhaps the primitive is
+  a selectable or actionable area, and a button is an SDK component: the
+  area with a rounded, bordered rectangle and centred text.
+- Interface: once a sensible set of primitives exists, the wire could be
+  a fixed, typed interface again without losing extensibility, since new
+  components only extend the SDK and new primitives are rarely needed.
+  Look at this in the design; the typed serialisation being built now is
+  a step towards it.
+- Size: this must not bloat the code ("ich will nicht noch weitere
+  40.000 Zeilen Code hinzufügen ... nur das jetzt hier zu erreichen").
+  He expects the extra lines to stay small, since the refactor makes
+  things more structured and cleaner.
+- Order (2026-11-24 22:53): the round goes on as planned, including the
+  strict JSON wire, the gadget-ui split and the platform duplications.
+  They are groundwork: defined cuts, splits and types in one place make
+  this change faster later, even if the UI tree's types change again.
+
 ## Open questions
 
 - The primitive set and its props, and which rules refuse what (for
@@ -100,3 +132,4 @@ after refactor round 8; nothing is built before that talk.
 - Relates to: [Send the gadget UI tree across WIT as strict JSON with one declaration per node kind](01M87AY71AY3WJG708SCF1XA0S-send-the-gadget-ui-tree-across-wit-as-strict-json-with-one-declaration.md), the kinds it would declare
 - Relates to: [Split gadget-ui into an author crate and a host crate](01M87AY6ZPKXWB1A324AHFFH31-split-gadget-ui-into-an-author-crate-and-a-host-crate.md), where the boundary lies
 - Relates to: [Remove the duplications in the gadget platform crates](01M87AJKB830XKPQZZ6YBB93N1-remove-the-duplications-in-the-gadget-platform-crates.md), its builder and vocabulary parts
+- Relates to: [Let a list row show more of its entry, up to a row the gadget lays out itself](01M854WZA8CM6QVBKXR93ABYKC-let-a-list-row-show-more-of-its-entry-up-to-a-row-the-gadget-lays-out.md), the clipboard list rows as the first example

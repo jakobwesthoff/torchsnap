@@ -12,6 +12,8 @@ Jakob is not fully happy with the clipboard history view: its list shows too lit
 
 Jakob, 2026-11-23, verbatim: "ich mit der view des clipboards noch nicht 100%tig zufrieden bin und dort gerne noch ne möglichkeit hätte mehr inhalt in der liste anzeigen zu können (so wie früher) also ne andere darstellungsform. Vielleicht sollten wir hier die möglichkeit erweitern ein item komplett selbst zu zeichnen also aus eigenen platzierten images, und text mit eigenen größen und so weiter"
 
+Jakob, 2026-11-24 22:53, on the same view: the titles in the list on the left are too large, not too long; too little shows before they are cut, so one can hardly tell what is selected. A smaller text style for the row would show more. He sees this as an example for the design of gadget views from layout primitives with more text styles (possibly monospace), where a list entry is an SDK component built from primitives.
+
 ## What exists (read in the code, 2026-11-23)
 
 - The clipboard view (`crates/torchsnap-core/src/gadgets/clipboard/view.rs`, around lines 473-497) builds `ui::list("Clipboard history")` of `ui::item` rows with a format icon and a title, beside a detail pane (`ui::with_detail`).
