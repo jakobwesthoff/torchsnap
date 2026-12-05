@@ -660,8 +660,8 @@ impl Launcher {
 
     /// The control channel's view of the launcher, in the terms of the
     /// 0.16 frontend (`src/launcher/snapshot.ts` at `548d921b`). The inline
-    /// view is reported by its gadget, key and title; full gadget views do
-    /// not exist here, so `gadget_view` stays empty.
+    /// view is reported by its gadget, key and title, a gadget's view in the
+    /// result list's place by its gadget and name.
     pub fn snapshot(&self, visible: bool, window: &Window, cx: &App) -> LauncherSnapshot {
         let input_focused =
             visible && window.is_window_active() && self.input.focus_handle(cx).is_focused(window);
@@ -708,7 +708,11 @@ impl Launcher {
             results,
             inline_view,
             inline_view_selected: self.selected_inline().is_some(),
-            gadget_view: None,
+            gadget_view: self.view.as_ref().map(|open| SnapshotView {
+                gadget_id: open.session.gadget.clone(),
+                view: open.view.clone(),
+                title: None,
+            }),
             content_visible: visible && self.rendered_since_show,
             input_focused,
         }
@@ -1389,14 +1393,21 @@ impl Render for Launcher {
             // Last, so it paints over the rest of the card.
             .child(self.mascot_info.clone());
 
-        let live_inline = self.live_inline();
         let announcement = self.announcement_text();
-        let active_option = announce::active_option(
-            self.results.entries(),
-            live_inline,
-            self.stop == Stop::Inline,
-            self.list.selected(),
-        );
+        let active_option = match self.view.as_mut() {
+            Some(open) => open.active_option(),
+            None => announce::active_option(
+                self.results.entries(),
+                self.live_inline(),
+                self.stop == Stop::Inline,
+                self.list.selected(),
+            ),
+        };
+        let view_speech = self
+            .view
+            .as_ref()
+            .and_then(|open| open.spoken.as_ref())
+            .map(|(sentence, _)| sentence.clone());
         self.input
             .update(cx, |input, cx| input.set_active_option(active_option, cx));
 
@@ -1426,6 +1437,7 @@ impl Render for Launcher {
                     .w(px(CARD_WIDTH))
                     .child(card)
                     .children(announcement.as_deref().map(announce::status_node))
+                    .children(view_speech.as_deref().map(announce::view_speech_node))
                     .children(mascot_element),
             );
         motion::window_fade(root, window, cx)

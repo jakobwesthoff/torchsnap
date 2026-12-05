@@ -405,3 +405,35 @@ fn a_view_draws_its_whole_list_with_spacers_and_reports_where_it_starts(cx: &mut
     );
     assert!(height <= measure.height);
 }
+
+#[test]
+fn a_view_announces_its_text_above_the_list_and_its_status() {
+    let notes = ["milk".to_owned()];
+    let node: ui::Node<String> = ui::vstack()
+        .child(ui::text("Shopping").style(TextStyle::Title))
+        .child(
+            ui::hstack()
+                .child(ui::text("2 open"))
+                .child(ui::badge("Today").tone(Tone::Accent)),
+        )
+        .child(ui::status("Syncing"))
+        .child(ui::list("Notes").items(
+            &notes,
+            |note| note.as_str(),
+            |note| ui::item(note.as_str(), note.as_str()),
+        ))
+        .into();
+    assert_eq!(
+        announced_text(&view_of(node, 50)).as_deref(),
+        Some("Shopping. 2 open. Today. Syncing")
+    );
+
+    let quiet: ui::Node<String> = ui::list("Notes")
+        .items(
+            &notes,
+            |note| note.as_str(),
+            |note| ui::item(note.as_str(), note.as_str()),
+        )
+        .into();
+    assert_eq!(announced_text(&view_of(quiet, 50)), None);
+}

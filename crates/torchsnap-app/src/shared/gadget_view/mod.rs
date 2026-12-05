@@ -38,6 +38,7 @@ use torchsnap_ui::traits::Selectable as _;
 
 pub use content::{InlineIcon, caption, icon_points, node_icons};
 pub use inline::{CONTENT_ID, FRAME_ID, InlineFrame};
+pub use status::announced_text;
 
 use collection::{Built, ShownSection, built, geometry, row_size, shown};
 use content::{Drawer, badge_tone, time_label_entity};

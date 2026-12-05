@@ -19,13 +19,17 @@ use std::time::{Duration, Instant};
 use gpui::{Context, Task, Window};
 use torchsnap_core::gadgets::UserStamp;
 use torchsnap_gadget_ui::filter::Filtered;
+use torchsnap_ui::text::text_field::ActiveOption;
 
 use super::actions::Step;
+use super::announce::VIEW_SPEECH_WINDOW;
 use super::confirm::Confirmation;
 use super::escape::{self, Activation, EscapeOutcome, EscapeState};
 use super::view_stack::{OpenOrigin, RequestedView};
 use super::view_stops::{self, StopGeometry, StopKey};
-use super::{CHANGE_DWELL, CHANGED_NOTICE, FooterLine, Launcher, gadget_effects, session};
+use super::{
+    CHANGE_DWELL, CHANGED_NOTICE, FooterLine, Launcher, announce, gadget_effects, session,
+};
 use crate::ports::launcher::{Action, ActionSlot};
 use crate::ports::launcher::{
     OpenViewRequest, Route, ViewEnd, ViewInput, ViewMessage, ViewRefused, ViewSession, ViewTree,
@@ -181,6 +185,11 @@ pub(super) struct OpenedView {
     host_moved: bool,
     /// The destructive action that waits for the user's confirmation.
     pub(super) confirm: Option<Confirmation>,
+    /// What the view's announcer says now, and since when.
+    pub(super) spoken: Option<(String, Instant)>,
+    /// Speaks a change that came within [`VIEW_SPEECH_WINDOW`] of the last
+    /// announcement, once the window is over.
+    speech_timer: Option<Task<()>>,
     /// Draws the busy indicator once [`BUSY_AFTER`] has passed.
     busy_timer: Option<Task<()>>,
     /// Hands the session's messages to the launcher.
@@ -326,6 +335,55 @@ impl OpenedView {
         }
         let (actions, title) = self.selected_actions();
         FooterState::for_entry(&actions, &title)
+    }
+
+    /// The selected stop as the field's active option: its label, its place
+    /// among the stops and their number. The inline, when there is one, is
+    /// the first option, the list's items follow, and an empty list's
+    /// empty state is an option of its own.
+    pub(super) fn active_option(&mut self) -> Option<ActiveOption> {
+        let (stops, _) = self.stops();
+        let filtered = self.filtered();
+        let tree = Arc::clone(self.shown_tree()?);
+        let selected = self.selected.as_ref()?;
+        let position = stops.iter().position(|stop| stop == selected)?;
+        let label = match selected {
+            StopKey::Inline(_) => {
+                let inline = tree.inline()?;
+                gadget_view::inline_label(inline.title(), inline.content())
+            }
+            StopKey::Item(key) => {
+                let item = tree
+                    .collection()?
+                    .items()
+                    .iter()
+                    .filter_map(|slot| slot.item())
+                    .find(|item| item.key() == key)?;
+                match item.subtitle() {
+                    Some(subtitle) => format!("{}, {subtitle}", item.title()),
+                    None => item.title().to_owned(),
+                }
+            }
+            StopKey::Inert(_) => "Item not shown".to_owned(),
+            StopKey::Empty => {
+                let collection = tree.collection()?;
+                let no_matches = collection.no_matches()
+                    || filtered.as_deref().is_some_and(Filtered::no_matches);
+                match collection.empty().filter(|_| !no_matches) {
+                    Some(empty) => match empty.description() {
+                        Some(description) => format!("{}, {description}", empty.title()),
+                        None => empty.title().to_owned(),
+                    },
+                    None => "No matches".to_owned(),
+                }
+            }
+        };
+        Some(ActiveOption {
+            key: format!("\u{0}view/{}/{selected:?}", self.session.id).into(),
+            label: label.into(),
+            position: position + 1,
+            size: stops.len(),
+        })
     }
 
     /// The user typed, moved, pointed at or ran something in the view.
@@ -582,6 +640,8 @@ impl Launcher {
             input_at: None,
             host_moved: false,
             confirm: None,
+            spoken: None,
+            speech_timer: None,
             busy_timer: Some(self.busy_timer(cx)),
             _pump: pump,
         });
@@ -851,6 +911,7 @@ impl Launcher {
                 }
                 open.subscribes_selection = subscribes_selection;
                 self.tell_view_selection(None, cx);
+                self.speak_view(cx);
                 self.apply_view_effects(id, effects, stamp, answers_input, window, cx);
             }
             ViewMessage::Failed { reason, .. } => {
@@ -1169,6 +1230,54 @@ impl Launcher {
         let activation = UserActivation::from_user_input(session::interaction(cx).bump());
         self.hover_view_stop(stop, cx);
         self.run_view_slot(ActionSlot::Primary, activation, cx);
+    }
+
+    /// Lets the view's announcer say what the shown tree says by itself,
+    /// when that changed: at once, or once [`VIEW_SPEECH_WINDOW`] has
+    /// passed since its last announcement. A change within the window
+    /// waits, and the newest text is said when it is over.
+    pub(super) fn speak_view(&mut self, cx: &mut Context<Self>) {
+        let now = cx.background_executor().now();
+        let Some(open) = &mut self.view else {
+            return;
+        };
+        let Some(sentence) = open
+            .shown_tree()
+            .and_then(|tree| gadget_view::announced_text(tree))
+            .map(|text| announce::view_sentence(&text))
+        else {
+            return;
+        };
+        if open
+            .spoken
+            .as_ref()
+            .is_some_and(|(said, _)| *said == sentence)
+        {
+            return;
+        }
+        let wait = open.spoken.as_ref().map_or(Duration::ZERO, |(_, at)| {
+            VIEW_SPEECH_WINDOW.saturating_sub(now.saturating_duration_since(*at))
+        });
+        if wait.is_zero() {
+            open.spoken = Some((sentence, now));
+            open.speech_timer = None;
+            cx.notify();
+            return;
+        }
+        if open.speech_timer.is_some() {
+            return;
+        }
+        let id = open.session.id;
+        open.speech_timer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
+                let Some(open) = this.view.as_mut().filter(|open| open.session.id == id) else {
+                    return;
+                };
+                open.speech_timer = None;
+                this.speak_view(cx);
+            }));
+        }));
     }
 
     /// The launcher paints the open view: a tree it did not paint before

@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A gadget's settings page lists the prefixes that open one of its views
+  under "View prefixes", each with the view it opens, apart from its
+  search prefixes.
 - For gadget authors: the SDK runs views. A view implements the `View`
   trait (a model, `update` per event, `view` for the tree) and the gadget
   lists it in `define_gadget!(MyGadget, views: [MyView])`. `to_gadget`,

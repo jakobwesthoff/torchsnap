@@ -6,7 +6,7 @@
 //! the gadget is doing, such as "Syncing".
 
 use gpui::{AnyElement, App, IntoElement, ParentElement, SharedString, Styled, Window, div, px};
-use torchsnap_gadget_ui::ui::TextStyle;
+use torchsnap_gadget_ui::ui::{TextStyle, ValidKind, ValidNode, ValidView};
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::theme::Theme;
 
@@ -44,4 +44,31 @@ pub(super) fn line(text: &str) -> AnyElement {
         text: SharedString::from(text.to_owned()),
     }
     .into_any_element()
+}
+
+/// What a view says by itself to assistive technology, which the
+/// launcher's announcer speaks when it changes: the static text above its
+/// collection, then its status line. Times and progress change on their
+/// own and are left out, so a clock does not keep the reader talking.
+/// `None` for a view that says nothing.
+pub fn announced_text<I>(view: &ValidView<I>) -> Option<String> {
+    fn texts<'a, I>(node: &'a ValidNode<I>, out: &mut Vec<&'a str>) {
+        match node.kind() {
+            ValidKind::Stack { children, .. } => {
+                for child in children {
+                    texts(child, out);
+                }
+            }
+            ValidKind::Text { content, .. } => out.push(content),
+            ValidKind::Badge { label, .. } => out.push(label),
+            _ => {}
+        }
+    }
+    let mut parts = Vec::new();
+    for node in view.header() {
+        texts(node, &mut parts);
+    }
+    parts.extend(view.status());
+    let parts: Vec<&str> = parts.into_iter().filter(|part| !part.is_empty()).collect();
+    (!parts.is_empty()).then(|| parts.join(". "))
 }

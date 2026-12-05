@@ -80,9 +80,73 @@ pub(super) fn status_node(sentence: &str) -> impl gpui::IntoElement {
     )
 }
 
+// =========================================================
+// A view's announcer
+// =========================================================
+
+/// How long a view's announcement holds the next one back, so a view that
+/// changes its status on every tick does not keep the reader talking.
+pub(super) const VIEW_SPEECH_WINDOW: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// The most characters a view's announcement keeps.
+const VIEW_SPEECH_CHARS: usize = 160;
+
+/// `text` cut to what a view may say in one announcement.
+pub(super) fn view_sentence(text: &str) -> String {
+    if text.chars().count() <= VIEW_SPEECH_CHARS {
+        return text.to_owned();
+    }
+    let mut cut: String = text.chars().take(VIEW_SPEECH_CHARS - 1).collect();
+    cut.push('…');
+    cut
+}
+
+/// The node a view's announcement is: a polite live region that holds the
+/// sentence as its value, since macOS announces only a live node with a
+/// value, and stays in the tree, as a hidden node never reaches the reader.
+pub(super) fn view_speech(sentence: &str) -> Accessible {
+    Accessible::announcement(sentence.to_owned())
+}
+
+/// The view's announcement as a node without size, its id carrying a hash
+/// of the sentence so a change makes a new node.
+pub(super) fn view_speech_node(sentence: &str) -> impl gpui::IntoElement {
+    use std::hash::{Hash as _, Hasher as _};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    sentence.hash(&mut hasher);
+    view_speech(sentence).apply(
+        div()
+            .id(ElementId::NamedInteger(
+                "view-speech".into(),
+                hasher.finish(),
+            ))
+            .absolute()
+            .size(px(0.))
+            .overflow_hidden(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_views_announcement_is_cut_to_160_characters() {
+        let long = "ä".repeat(200);
+        let cut = view_sentence(&long);
+        assert_eq!(cut.chars().count(), 160);
+        assert!(cut.ends_with('…'));
+        assert_eq!(view_sentence("Syncing"), "Syncing");
+    }
+
+    #[test]
+    fn a_views_announcement_is_a_polite_live_value_that_stays_in_the_tree() {
+        let speech = view_speech("Syncing");
+        assert_eq!(speech.role, Role::Status);
+        assert_eq!(speech.value.as_deref(), Some("Syncing"));
+        assert!(speech.live);
+        assert!(!speech.hidden);
+    }
 
     fn entry(title: &str, subtitle: Option<&str>) -> SourcedEntry {
         SourcedEntry {

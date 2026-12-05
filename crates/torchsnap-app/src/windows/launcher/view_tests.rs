@@ -2527,3 +2527,190 @@ fn a_view_without_a_tree_is_no_empty_result_list_to_announce(cx: &mut TestAppCon
         "the view is no empty result list"
     );
 }
+
+// =========================================================
+// What assistive technology hears (A35 to A37, A39)
+// =========================================================
+
+use super::super::announce::VIEW_SPEECH_WINDOW;
+
+fn active(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> Option<String> {
+    launcher.read_with(cx, |launcher, cx| {
+        launcher
+            .input
+            .read(cx)
+            .exposed_active_option()
+            .map(|option| format!("{} ({}/{})", option.label, option.position, option.size))
+    })
+}
+
+fn spoken(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> Option<String> {
+    launcher.read_with(cx, |launcher, _| {
+        launcher
+            .view
+            .as_ref()
+            .and_then(|open| open.spoken.as_ref())
+            .map(|(sentence, _)| sentence.clone())
+    })
+}
+
+/// A list of `notes` under `status`.
+fn status_view(status: &str, notes: &[&str]) -> Arc<ViewTree> {
+    let notes: Vec<String> = notes.iter().map(|note| (*note).to_owned()).collect();
+    let node: ui::Node<String> = ui::vstack()
+        .child(ui::status(status))
+        .child(
+            ui::list("Notes")
+                .items(
+                    &notes,
+                    |note| note.as_str(),
+                    |note| ui::item(note.as_str(), note.as_str()).subtitle("today"),
+                )
+                .filter_matcher(),
+        )
+        .into();
+    Arc::new(
+        node.validate_view_with(|message| Ok(message.clone()))
+            .expect("a valid view")
+            .value
+            .map_icons(&mut |icon| match icon {
+                Icon::HeroIcon(name) => Some(EntryIcon::HeroIcon(name)),
+                _ => None,
+            }),
+    )
+}
+
+#[gpui::test]
+fn the_field_names_the_selected_stop_with_its_place_the_inline_first(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_fruit(&port, false, cx);
+    assert_eq!(active(&launcher, cx).as_deref(), Some("4 (1/4)"));
+    press(cx, "down");
+    assert_eq!(active(&launcher, cx).as_deref(), Some("apple (2/4)"));
+}
+
+#[gpui::test]
+fn an_item_option_says_its_subtitle_and_no_matches_speaks_at_once(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(
+        1,
+        view_update(
+            1,
+            1,
+            Some(status_view("2 notes", &["milk", "eggs"])),
+            Vec::new(),
+            None,
+            true,
+        ),
+    );
+    cx.run_until_parked();
+    assert_eq!(active(&launcher, cx).as_deref(), Some("milk, today (1/2)"));
+
+    type_query(&launcher, "=zzz", cx);
+    assert_eq!(
+        active(&launcher, cx).as_deref(),
+        Some("No matches (1/1)"),
+        "the host's own words, never held back"
+    );
+}
+
+#[gpui::test]
+fn the_announcer_speaks_a_change_of_status_at_most_once_in_two_seconds(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(
+        1,
+        view_update(
+            1,
+            1,
+            Some(status_view("Syncing", &["milk"])),
+            Vec::new(),
+            None,
+            true,
+        ),
+    );
+    cx.run_until_parked();
+    assert_eq!(spoken(&launcher, cx).as_deref(), Some("Syncing"));
+
+    // The same text says nothing new.
+    port.deliver(
+        1,
+        view_update(
+            1,
+            2,
+            Some(status_view("Syncing", &["milk", "eggs"])),
+            Vec::new(),
+            None,
+            false,
+        ),
+    );
+    cx.run_until_parked();
+    let first = launcher.read_with(cx, |launcher, _| {
+        launcher.view.as_ref().and_then(|open| open.spoken.clone())
+    });
+
+    cx.executor().advance_clock(Duration::from_millis(500));
+    port.deliver(
+        1,
+        view_update(
+            1,
+            3,
+            Some(status_view("Synced", &["milk"])),
+            Vec::new(),
+            None,
+            false,
+        ),
+    );
+    cx.run_until_parked();
+    port.deliver(
+        1,
+        view_update(
+            1,
+            4,
+            Some(status_view("Synced 2", &["milk"])),
+            Vec::new(),
+            None,
+            false,
+        ),
+    );
+    cx.run_until_parked();
+    assert_eq!(
+        launcher.read_with(cx, |launcher, _| launcher
+            .view
+            .as_ref()
+            .and_then(|open| open.spoken.clone())),
+        first,
+        "held back within the window"
+    );
+
+    cx.executor().advance_clock(VIEW_SPEECH_WINDOW);
+    cx.run_until_parked();
+    assert_eq!(
+        spoken(&launcher, cx).as_deref(),
+        Some("Synced 2"),
+        "the newest, once"
+    );
+}
+
+#[gpui::test]
+fn the_snapshot_names_the_view_that_shows(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    let snapshot = |launcher: &Entity<Launcher>, cx: &mut VisualTestContext| {
+        launcher.read_with(cx, |launcher, cx| launcher.snapshot_with(true, true, cx))
+    };
+    assert_eq!(snapshot(&launcher, cx).gadget_view, None);
+
+    type_query(&launcher, "=2", cx);
+    let shown = snapshot(&launcher, cx).gadget_view.expect("the view shows");
+    assert_eq!(
+        (shown.gadget_id.as_str(), shown.view.as_str(), shown.title),
+        ("calculator", "calc", None)
+    );
+
+    type_query(&launcher, "2", cx);
+    assert_eq!(snapshot(&launcher, cx).gadget_view, None);
+}

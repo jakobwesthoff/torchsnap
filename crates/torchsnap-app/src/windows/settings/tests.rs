@@ -394,6 +394,39 @@ fn the_page_of_a_gadget_lists_its_prefixes_and_marks_the_one_it_lost(cx: &mut Te
     assert!(cx.debug_bounds("gadget-prefix-=").is_none());
 }
 
+#[gpui::test]
+fn the_page_of_a_gadget_lists_its_view_prefixes_apart_with_their_views(cx: &mut TestAppContext) {
+    let fake = app(cx, &[("calculator", "Calculator"), ("notes", "Notes")]);
+    fake.set_prefixes("calculator", &[("calc ", None)]);
+    fake.set_view_prefixes(
+        "calculator",
+        &[("=", "calc", None), ("n:", "history", Some("notes"))],
+    );
+    let (_, mut cx) = open_at(cx, Some("calculator"));
+    cx.run_until_parked();
+
+    assert!(cx.debug_bounds("gadget-prefixes-calculator").is_some());
+    assert!(cx.debug_bounds("gadget-view-prefixes-calculator").is_some());
+    assert!(cx.debug_bounds("gadget-view-prefix-=").is_some());
+    assert!(cx.debug_bounds("gadget-view-prefix-n:").is_some());
+    assert!(cx.debug_bounds("gadget-view-prefix-conflict-=").is_none());
+    assert!(cx.debug_bounds("gadget-view-prefix-conflict-n:").is_some());
+    assert!(
+        cx.debug_bounds("gadget-prefix-=").is_none(),
+        "a view prefix is not listed as a search prefix"
+    );
+}
+
+#[test]
+fn a_view_prefix_row_names_its_view_and_the_owner_it_lost_to() {
+    use super::pages::gadget::view_prefix_text;
+    assert_eq!(view_prefix_text("calc", None), "Opens the calc view");
+    assert_eq!(
+        view_prefix_text("history", Some("Notes")),
+        "Opens the history view. Notes owns this prefix, so this gadget is not asked for it"
+    );
+}
+
 // =========================================================
 // Window contract (architecture 9.1)
 // =========================================================

@@ -159,6 +159,22 @@ impl FakeGadgets {
         self.announce(GadgetsChange::StatusChanged);
     }
 
+    /// Adds the view prefixes the gadget `id` claims to its search
+    /// prefixes: each with the view it opens and the gadget that owns it
+    /// instead when it lost it. Announces the change.
+    pub fn set_view_prefixes(&self, id: &str, claims: &[(&str, &str, Option<&str>)]) {
+        let mut state = self.lock();
+        let listed = state.prefixes.entry(id.to_owned()).or_default();
+        listed.retain(|claim| claim.view.is_none());
+        listed.extend(claims.iter().map(|(prefix, view, lost_to)| PrefixClaim {
+            prefix: (*prefix).to_owned(),
+            lost_to: lost_to.map(str::to_owned),
+            view: Some((*view).to_owned()),
+        }));
+        drop(state);
+        self.announce(GadgetsChange::StatusChanged);
+    }
+
     /// Sets the problem notes and announces the change, as the host's
     /// `GadgetStatusChanged` event does.
     pub fn set_problems(&self, problems: impl IntoIterator<Item = (&'static str, &'static str)>) {

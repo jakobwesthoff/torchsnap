@@ -110,7 +110,7 @@ pub fn render(id: &str, window: &mut Window, cx: &mut Context<Settings>) -> AnyE
         .gap(px(16.))
         .child(heading)
         .child(enable_section);
-    if let Some(prefixes) = prefix_section(id, &models.gadgets, cx) {
+    for prefixes in prefix_sections(id, &models.gadgets, cx) {
         column = column.child(prefixes);
     }
     if let Some(page) = declared {
@@ -134,42 +134,119 @@ pub fn render(id: &str, window: &mut Window, cx: &mut Context<Settings>) -> AnyE
 // Prefixes
 // =========================================================
 
-/// The prefixes the running gadget answers to, one row each. A prefix
-/// another gadget owns is listed too, with the owner's name, so the user
-/// sees why typing it does not reach this gadget.
-fn prefix_section(id: &str, gadgets: &Entity<GadgetsModel>, cx: &App) -> Option<AnyElement> {
+/// The prefixes the running gadget answers to, one row each: the search
+/// prefixes in one section, the prefixes that open a view in another. A
+/// prefix another gadget owns is listed too, with the owner's name, so
+/// the user sees why typing it does not reach this gadget.
+fn prefix_sections(id: &str, gadgets: &Entity<GadgetsModel>, cx: &App) -> Vec<AnyElement> {
     let model = gadgets.read(cx);
-    let claims = model.prefixes(id);
-    if claims.is_empty() {
-        return None;
-    }
-    let mut section =
-        Section::new(SharedString::from(format!("gadget-prefixes-{id}"))).title("Search prefixes");
-    for claim in claims {
-        let owner_name = claim.lost_to.as_deref().map(|owner| {
-            model
-                .gadgets()
-                .iter()
-                .find(|gadget| gadget.id == owner)
-                .map_or_else(|| owner.to_owned(), |gadget| gadget.name.clone())
+    let owner_name = |owner: &str| {
+        model
+            .gadgets()
+            .iter()
+            .find(|gadget| gadget.id == owner)
+            .map_or_else(|| owner.to_owned(), |gadget| gadget.name.clone())
+    };
+    let (views, searches): (Vec<_>, Vec<_>) = model
+        .prefixes(id)
+        .into_iter()
+        .partition(|claim| claim.view.is_some());
+    let mut sections = Vec::new();
+    if !searches.is_empty() {
+        let rows = searches.iter().map(|claim| {
+            let owner = claim.lost_to.as_deref().map(owner_name);
+            let description = owner.as_deref().map(prefix_conflict_text);
+            prefix_row(
+                id,
+                "gadget-prefix",
+                &claim.prefix,
+                description,
+                owner.is_some(),
+            )
         });
-        let mut row = Row::new(
-            SharedString::from(format!("gadget-prefix-row-{id}-{}", claim.prefix)),
-            claim.prefix.clone(),
-        );
-        if let Some(name) = &owner_name {
-            row = row.description(prefix_conflict_text(name));
-        }
-        let listed = format!("gadget-prefix-{}", claim.prefix);
-        let conflict = format!("gadget-prefix-conflict-{}", claim.prefix);
-        let entry = div().debug_selector(move || listed.clone());
-        section = section.child(if owner_name.is_some() {
-            entry.child(div().debug_selector(move || conflict.clone()).child(row))
-        } else {
-            entry.child(row)
-        });
+        sections.push(prefix_section(
+            id,
+            "gadget-prefixes",
+            "Search prefixes",
+            rows,
+        ));
     }
-    Some(section.into_any_element())
+    if !views.is_empty() {
+        let rows = views.iter().map(|claim| {
+            let owner = claim.lost_to.as_deref().map(owner_name);
+            let view = claim.view.as_deref().unwrap_or_default();
+            let description = view_prefix_text(view, owner.as_deref());
+            prefix_row(
+                id,
+                "gadget-view-prefix",
+                &claim.prefix,
+                Some(description),
+                owner.is_some(),
+            )
+        });
+        sections.push(prefix_section(
+            id,
+            "gadget-view-prefixes",
+            "View prefixes",
+            rows,
+        ));
+    }
+    sections
+}
+
+/// What a view prefix's row says under the prefix: the view it opens, and
+/// the gadget that owns it instead when this one lost it.
+pub(crate) fn view_prefix_text(view: &str, owner: Option<&str>) -> String {
+    let opens = format!("Opens the {view} view");
+    match owner {
+        Some(owner) => format!("{opens}. {}", prefix_conflict_text(owner)),
+        None => opens,
+    }
+}
+
+fn prefix_section(
+    id: &str,
+    kind: &str,
+    title: &'static str,
+    rows: impl Iterator<Item = AnyElement>,
+) -> AnyElement {
+    let selector = format!("{kind}-{id}");
+    let mut section = Section::new(SharedString::from(selector.clone())).title(title);
+    for row in rows {
+        section = section.child(row);
+    }
+    div()
+        .debug_selector(move || selector.clone())
+        .child(section)
+        .into_any_element()
+}
+
+/// One prefix's row. `kind` names it for the tests: `<kind>-<prefix>`, and
+/// `<kind>-conflict-<prefix>` when another gadget owns it.
+fn prefix_row(
+    id: &str,
+    kind: &str,
+    prefix: &str,
+    description: Option<String>,
+    lost: bool,
+) -> AnyElement {
+    let mut row = Row::new(
+        SharedString::from(format!("{kind}-row-{id}-{prefix}")),
+        prefix.to_owned(),
+    );
+    if let Some(description) = description {
+        row = row.description(description);
+    }
+    let listed = format!("{kind}-{prefix}");
+    let conflict = format!("{kind}-conflict-{prefix}");
+    let entry = div().debug_selector(move || listed.clone());
+    if lost {
+        entry
+            .child(div().debug_selector(move || conflict.clone()).child(row))
+            .into_any_element()
+    } else {
+        entry.child(row).into_any_element()
+    }
 }
 
 // =========================================================
