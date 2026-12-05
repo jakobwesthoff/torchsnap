@@ -925,6 +925,49 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn a_started_request_sends_its_headers() {
+        use httpmock::prelude::*;
+        let server = MockServer::start();
+        let mock = server.mock(|when, then| {
+            when.method(GET)
+                .path("/hello")
+                .header("x-torchsnap-test", "yes");
+            then.status(200);
+        });
+        let mut request = get(server.url("/hello"), None);
+        request.headers = vec![("x-torchsnap-test".into(), "yes".into())];
+
+        awaiting_cap(&["*"])
+            .start(request)
+            .expect("the request starts")
+            .await
+            .expect("the request completes");
+
+        mock.assert();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_started_post_sends_its_body() {
+        use httpmock::prelude::*;
+        let server = MockServer::start();
+        let mock = server.mock(|when, then| {
+            when.method(POST).path("/submit").body("payload");
+            then.status(200);
+        });
+        let mut request = get(server.url("/submit"), None);
+        request.method = HttpMethod::Post;
+        request.body = Some(b"payload".to_vec());
+
+        awaiting_cap(&["*"])
+            .start(request)
+            .expect("the request starts")
+            .await
+            .expect("the request completes");
+
+        mock.assert();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn an_origin_off_the_list_is_refused_before_any_connection() {
         use httpmock::prelude::*;
         let server = MockServer::start();

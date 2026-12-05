@@ -94,13 +94,20 @@ impl Host for GadgetState {
         };
         let argv = options.args.clone();
         let native: NativeCommandOptions = options.into();
-        let started = command.start(&binary, native);
-        let (future, kill) = match self.logged(COMMAND_TARGET, "start", started) {
-            Ok(started) => started,
-            Err(error) => return Err(error.guest_message()),
-        };
         let console = self.console.with_op(self.current_op);
         let began = std::time::Instant::now();
+        // A refusal gets the audit record of a command that ran, so the log
+        // file shows it with the arguments hidden.
+        let (future, kill) = match command.start(&binary, native) {
+            Ok(started) => started,
+            Err(error) => {
+                let chain = error.log_text();
+                let message = error.guest_message();
+                let wit: Result<CommandResult, CommandError> = Err(error.into());
+                emit_command_audit(&console, &binary, &argv, &wit, Some(chain), began);
+                return Err(message);
+            }
+        };
         let work = Work {
             kind: Kind::Command,
             future: Box::pin(async move {
@@ -187,5 +194,190 @@ impl Host for GadgetState {
             Outcome::Metadata(result) => Some(result),
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::AtomicU64;
+    use std::sync::{Arc, Mutex};
+
+    use super::*;
+    use crate::caps::{CommandCap, HttpCap};
+    use crate::console::{Collector, FileRecord, Level};
+    use crate::wasm::argv_matcher::{CompiledArgvConstraint, CompiledCommandRule};
+    use crate::wasm::bindings::torchsnap::host::http_types::HttpMethod as WitMethod;
+    use crate::wasm::runtime::clock::FakeClock;
+    use crate::wasm::runtime::requests::RequestAccess;
+
+    /// A state allowed to start requests whose console is off and whose
+    /// log file collects what the host writes. The collector must outlive
+    /// the state.
+    fn state_with_file_mirror(
+        collector: &Collector,
+    ) -> (GadgetState, Arc<Mutex<Vec<FileRecord>>>) {
+        let seen: Arc<Mutex<Vec<FileRecord>>> = Arc::default();
+        let sink = Arc::clone(&seen);
+        assert!(collector.set_file_mirror(move |record| {
+            sink.lock().expect("never poisoned").push(record.clone());
+        }));
+        let mut state = GadgetState {
+            console: collector.log().for_gadget("test-gadget"),
+            request_access: RequestAccess {
+                start: true,
+                take: true,
+                cancel: true,
+            },
+            requests: Some(Arc::new(RequestTable::new(
+                Arc::new(AtomicU64::new(0)),
+                FakeClock::new(),
+                |_| {},
+            ))),
+            ..GadgetState::default_for_test()
+        };
+        super::super::test_support::edit_caps(&mut state, |caps| {
+            caps.http = Some(Arc::new(HttpCap::new(vec!["https://granted.test".into()])));
+            caps.command = Some(Arc::new(CommandCap::from_compiled_rules(
+                vec![CompiledCommandRule {
+                    binary: "/bin/echo".into(),
+                    argv: vec![CompiledArgvConstraint::AnyString],
+                    cwd: None,
+                    env: vec![],
+                }],
+                std::env::temp_dir(),
+            )));
+        });
+        (state, seen)
+    }
+
+    fn field<'a>(record: &'a FileRecord, key: &str) -> &'a str {
+        record
+            .fields
+            .iter()
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| value.as_str())
+            .unwrap_or_else(|| panic!("no field {key} in {:?}", record.fields))
+    }
+
+    #[test]
+    fn a_denied_command_start_reaches_the_log_file_while_the_console_is_off() {
+        let collector = Collector::new(false);
+        let (mut state, seen) = state_with_file_mirror(&collector);
+
+        let error = state
+            .start_command(
+                "/bin/ls".into(),
+                CommandOptions {
+                    args: vec!["--secret-argument".into()],
+                    cwd: None,
+                    env: vec![],
+                    stdin: None,
+                    timeout_ms: None,
+                    max_output_bytes: None,
+                },
+            )
+            .expect_err("no rule accepts /bin/ls");
+
+        assert!(error.contains("/bin/ls"), "{error}");
+        let records = seen.lock().expect("never poisoned").clone();
+        assert_eq!(records.len(), 1, "{records:?}");
+        assert_eq!(records[0].level, Level::Warn);
+        assert_eq!(records[0].target, COMMAND_TARGET);
+        assert_eq!(field(&records[0], "status"), "permission-denied");
+        assert_eq!(field(&records[0], "argv"), "<hidden>");
+        assert!(
+            !format!("{records:?}").contains("--secret-argument"),
+            "{records:?}"
+        );
+    }
+
+    #[test]
+    fn a_denied_http_start_reaches_the_log_file_while_the_console_is_off() {
+        let collector = Collector::new(false);
+        let (mut state, seen) = state_with_file_mirror(&collector);
+
+        let error = state
+            .start_http(HttpRequest {
+                url: "https://other.test/page".into(),
+                method: WitMethod::Get,
+                headers: vec![],
+                body: None,
+                timeout_ms: None,
+                max_body_size: None,
+                insecure_tls: false,
+            })
+            .expect_err("the origin is not granted");
+
+        assert!(error.contains("other.test"), "{error}");
+        let records = seen.lock().expect("never poisoned").clone();
+        assert_eq!(records.len(), 1, "{records:?}");
+        assert_eq!(records[0].level, Level::Warn);
+        assert_eq!(records[0].target, HTTP_TARGET);
+        assert!(
+            records[0].message.contains("start failed"),
+            "{:?}",
+            records[0]
+        );
+    }
+
+    #[test]
+    fn a_started_http_request_sends_the_headers_and_body_of_the_wit_request() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let server = httpmock::MockServer::start();
+        let mock = server.mock(|when, then| {
+            when.method(httpmock::Method::POST)
+                .path("/submit")
+                .header("x-torchsnap-test", "yes")
+                .body("payload");
+            then.status(202);
+        });
+        let (ready, completions) = mpsc::channel();
+        let ready = Mutex::new(ready);
+        let mut state = GadgetState {
+            request_access: RequestAccess {
+                start: true,
+                take: true,
+                cancel: true,
+            },
+            requests: Some(Arc::new(RequestTable::new(
+                Arc::new(AtomicU64::new(0)),
+                FakeClock::new(),
+                move |completion| {
+                    ready
+                        .lock()
+                        .expect("the sender lock is never poisoned")
+                        .send(completion)
+                        .expect("the test listens");
+                },
+            ))),
+            ..GadgetState::default_for_test()
+        };
+        super::super::test_support::edit_caps(&mut state, |caps| {
+            caps.http = Some(Arc::new(HttpCap::new(vec!["*".into()])));
+        });
+
+        let id = state
+            .start_http(HttpRequest {
+                url: server.url("/submit"),
+                method: WitMethod::Post,
+                headers: vec![("x-torchsnap-test".into(), "yes".into())],
+                body: Some(b"payload".to_vec()),
+                timeout_ms: None,
+                max_body_size: None,
+                insecure_tls: false,
+            })
+            .expect("the origin is granted");
+        completions
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the request completes");
+
+        mock.assert();
+        let response = state
+            .take_http(id)
+            .expect("the outcome is ready")
+            .expect("the server answers");
+        assert_eq!(response.status, 202);
     }
 }

@@ -44,9 +44,6 @@ impl GadgetState {
     /// message, so the cause chain exists nowhere else. The record
     /// belongs to the gadget and to the operation that is calling it.
     pub(crate) fn log_cap_error(&self, target: &'static str, call: &str, error: &dyn Display) {
-        if !self.console.enabled() {
-            return;
-        }
         let log = self.console.with_op(self.current_op);
         crate::record!(log, Warn, target; "{call} failed: {error}");
     }
