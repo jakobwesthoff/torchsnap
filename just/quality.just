@@ -41,6 +41,26 @@ test-tools-all:
 test-gadgets:
     cd gadgets && cargo test --target "$(rustc -vV | sed -n 's|host: ||p')"
 
+# `name` is a crate directory under `gadgets/`: a gadget's, as for
+# `build-gadget`, or one of the SDK crates. Further arguments go to
+# `cargo test` as they are: a test name to filter by, or
+# `-- --nocapture`. With positional arguments, the script reads the
+# arguments as `$1`, `$2`, ..., so a test name with a space stays whole.
+
+# Run the tests of one gadget on the host target
+[positional-arguments]
+test-gadget name *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    name="$1"
+    shift
+    if [ ! -f "gadgets/$name/Cargo.toml" ]; then
+        echo "no crate at gadgets/$name/" >&2
+        exit 1
+    fi
+    cd gadgets
+    cargo test --manifest-path "$name/Cargo.toml" --target "$(rustc -vV | sed -n 's|host: ||p')" "$@"
+
 # The coverage recipe runs the same suite as `test-workspace` with
 # instrumentation and writes its report to the gitignored
 # `target/coverage/`: an HTML report to browse and an `lcov.info` for

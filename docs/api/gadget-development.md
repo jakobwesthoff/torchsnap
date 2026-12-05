@@ -1214,12 +1214,13 @@ The template's `tests` module shows each of them.
 
 `gadgets/.cargo/config.toml` makes `wasm32-wasip2` the default target of
 the gadget workspace, so a plain `cargo test` there builds the tests for
-WebAssembly and does not run them on the host. Name the host triple
-instead, from `gadgets/`:
+WebAssembly and runs none of them. `just test-gadget <your-id>` runs the
+tests of one gadget on the host target; further arguments go to
+`cargo test`, such as a test name to filter by. It runs, from
+`gadgets/`:
 
-<!-- docs-rewrite: one command per gadget arrives with 01M7YQKPHBKWKCGY8GAHMRFRTQ-let-a-gadget-run-its-own-tests-with-one-command-and-fail-on-host-repairs.md -->
 ```sh
-cargo test -p mygadget-gadget --target "$(rustc -vV | sed -n 's|host: ||p')"
+cargo test --manifest-path mygadget/Cargo.toml --target "$(rustc -vV | sed -n 's|host: ||p')"
 ```
 
 `just test-gadgets` runs the tests of every crate of the workspace the

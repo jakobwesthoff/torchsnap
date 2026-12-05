@@ -115,6 +115,8 @@ Common recipes (run `just --list` for the full set):
   ends with it.
 - `just build-gadget <name>` rebuilds a single gadget under
   `gadgets/<name>/` and repackages it as `<name>.torchsnap`.
+- `just test-gadget <name>` runs the tests of the gadget under
+  `gadgets/<name>/` on the host target.
 - `just check-gadgets` and `just check-wit` are fast workspace and WIT
   validation.
 - `just test-visual` runs the screenshot tests against the tracked
