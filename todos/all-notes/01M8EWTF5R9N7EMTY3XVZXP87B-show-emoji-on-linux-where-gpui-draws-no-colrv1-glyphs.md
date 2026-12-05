@@ -46,6 +46,11 @@ in `/usr/local/share/torchsnap-test-fonts/`
 - Teach GPUI's Linux rasteriser COLRv1 (an upstream change to Zed's
   `gpui_wgpu`, or a patch carried on the GPUI dependency), so the system font works
   and nothing ships.
+- Widen GPUI's emoji font check. It is one string comparison with a
+  TODO of its own ("Include other common emoji fonts"), so any other
+  colour emoji font, even one GPUI could rasterise, is drawn without
+  colour today. This alone does not help with Fedora's font, which stays
+  COLRv1; it matters if the app ships or picks another font.
 - Check first how Zed itself shows emoji on Fedora, which may show a fix
   upstream already.
 
