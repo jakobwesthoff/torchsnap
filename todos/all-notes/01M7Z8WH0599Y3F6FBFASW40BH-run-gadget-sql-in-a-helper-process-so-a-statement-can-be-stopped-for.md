@@ -2,13 +2,13 @@
 title: "Run gadget SQL in a helper process so a statement can be stopped for good"
 kind: improvement
 component: gadget-host
-status: needs-discussion
+status: blocked
 origin: discussion
 tags: [concurrency, capabilities, gpui-rewrite]
 ---
 # Run gadget SQL in a helper process so a statement can be stopped for good
 
-Each gadget's SQL connection lives on a thread of its own, `torchsnap-sql`. When a statement outlasts the call deadline, the host gives it up: the call traps and the gadget is turned off, but the thread keeps running until SQLite returns, because a thread cannot be killed safely. A process can. Running each gadget's SQL in a helper process lets the host stop a runaway statement for good with SIGKILL. Jakob chose this route on 2026-11-23 (asqr 01M83THQCK1FW9HY2X2JQMXS3Z) over bounded ports of `trim`, `unhex` and `json_patch`, which are ruled out; the SQL rules of `rw-sqlrules` stay as decided. Five design questions below wait for him.
+Each gadget's SQL connection lives on a thread of its own, `torchsnap-sql`. When a statement outlasts the call deadline, the host gives it up: the call traps and the gadget is turned off, but the thread keeps running until SQLite returns, because a thread cannot be killed safely. A process can. Running each gadget's SQL in a helper process lets the host stop a runaway statement for good with SIGKILL. Jakob chose this route on 2026-11-23 (asqr 01M83THQCK1FW9HY2X2JQMXS3Z) over bounded ports of `trim`, `unhex` and `json_patch`, which are ruled out; the SQL rules of `rw-sqlrules` stay as decided. He decided the design on 2026-11-23 (Decisions below).
 
 ## Problem
 
@@ -81,13 +81,14 @@ The update swap under a running app (handshake, needs a test); packaging and not
 
 Not part of this work: `sqlite3_hard_heap_limit64` per helper instead of the per-owner allocator (its refusal count, which tells the budget's NOMEM from SQLite's "too large", needs a replacement first); `PRAGMA case_sensitive_like` allowed again, since only the gadget's own connection would see the flag; a memory backstop for the whole helper via `proc_pid_rusage`; a sandbox profile that confines the helper to the gadget's `sql/` directory and the temp directory.
 
-## Open decisions for Jakob
+## Decisions (Jakob, 2026-11-23, asqr 01M83W43CEN6D2BC8RKEEAJHWA)
 
-1. Design A (recommended), B or C.
-2. Turn-off: kill at once (recommended) or an `Interrupt` frame first, so the guest gets the turn-off text instead of a trap.
-3. A helper crash: trap and turn the gadget off (recommended) or today's error text with an unusable database.
-4. Crate: new crate `torchsnap-sql-helper` (recommended) or a bin target in core.
-5. Encoding: serde with postcard after the licence check (recommended) or a hand-written codec.
+1. Design A: one helper per gadget instance, own executable `torchsnap-sql-helper`.
+2. Turn-off: the host kills the helper at once.
+3. A helper crash traps and turns the gadget off, with the log record and the error text shown in Settings (Jakob: "mit log und fehler text in settings"), so the Gadgets page tells the user why the gadget went off.
+4. Crate: a new workspace crate `torchsnap-sql-helper`.
+5. Encoding: serde with postcard, after the licence check of the exact versions.
+6. When: the next round, after everything on the current list (round 7 of the GPUI rewrite) is done. Jakob, verbatim: "horizon ist nicht someday, sondern wenn wir alles was wir aktuell noch in der liste der abzuarbeitenden dingen haben abgearbeitet haben. also quasi für die nächste runde, die wir dann planen".
 
 The full analysis with file and line references is in the logbook of the GPUI rewrite run, `plans/sqlproc-analysis.md` (2026-11-23).
 

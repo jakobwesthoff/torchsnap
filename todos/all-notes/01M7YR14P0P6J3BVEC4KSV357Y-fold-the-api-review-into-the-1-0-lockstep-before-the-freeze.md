@@ -35,7 +35,7 @@ The API review of 2026-11-21 (reviewers OA and FA, logbook `plans/api-review-led
 - Not 1.0 yet. U7 makes every change this list and the questions below need for a stable 1.0, but the packages stay 0.x; Jakob declares 1.0 later in a release of its own. Until then breaks are allowed.
 - Release guard (follow-up asqr session, 2026-11-21): the guard's checks go live now. Before 1.0 a breaking change stays possible by switching the check off explicitly for that change, documented in the README and wherever else needed, so every break is noticed.
 - J1: the WIT `search` becomes `query` in U7, together with OA5's input record. The SDK follows: `Gadget::search` becomes `Gadget::query`.
-- J1 widened (2026-11-23, Jakob, asqr 01M83THQCK1FW9HY2X2JQMXS3Z): everything becomes `query`, not only the function: the interface, the function, the records (`query-request`, `query-response`) and `refresh-search` (to `refresh-query`). Jakob also asked for a look at the whole API, since the API is refactored anyway: "Schau dir die ganze API nochmal an und schlag mir was in asqr vor". A whole-API proposal is being prepared (logbook `plans/api-proposal-2026-11-23.md`) and goes to Jakob before U7 codes; this list may change with it.
+- J1 widened (2026-11-23, Jakob, asqr 01M83THQCK1FW9HY2X2JQMXS3Z): everything becomes `query`, not only the function: the interface, the function, the records (`query-request`, `query-response`) and `refresh-search` (to `refresh-query`). Jakob also asked for a look at the whole API, since the API is refactored anyway: "Schau dir die ganze API nochmal an und schlag mir was in asqr vor". A whole-API proposal is being prepared (logbook `plans/api-proposal-2026-11-23.md`) and goes to Jakob before U7 codes; decided below under "Whole-API decisions".
 - J5: a manifest addition raises the package line (OA15), with the 0.x caveat above.
 - J7: a gadget built for a newer API than the host is refused at install and load with a "needs a newer Torchsnap" message.
 - J8: changes stay possible until the first release ships the version.
@@ -45,6 +45,30 @@ The API review of 2026-11-21 (reviewers OA and FA, logbook `plans/api-review-led
 - J10 window (2026-11-23, Jakob): the user-activation window is 30 seconds from the key press, also for requests that the action started.
 - J11 (a): views get actions of their own, shown in the footer (view-scoped actions).
 - J2: a Unix-socket transport does not go into the HTTP request; if a gadget needs it, it gets its own capability and its own API.
+
+## Whole-API decisions (2026-11-23)
+
+The whole-API review (logbook `plans/api-proposal-2026-11-23.md`, proposals P1 to P19 with current and proposed shapes, costs and the step of U7 each rides) is decided. All of it fits U7's lockstep on 0.11.0, so no extra rebuild. Lead calls (Jakob delegated the rename's shape) and Jakob's answers (asqr 01M83W43D8T2DGJRKXZPQ3MKFG):
+
+- (P1, Jakob confirmed) The export is `interface query { describe: func() -> query-info; answer: func(request: query-request) -> query-response; }`, not `query.query`; the effect `refresh-search` becomes `rerun-query` (not `refresh-query`, which beside `set-query` reads as "change the text"). SDK: `Gadget::query`, `QueryRequest`, `QueryResponse`, `Cmd::rerun_query()`, `QueryGuest`, `testing::query`; the SDK module `search` goes. "Search" stays the word of the app and the user docs. This replaces the separate rename todo, deleted with this change.
+- (P2, lead) `requests` splits by capability: `requests` keeps `request-id`, `start-error`, `start-sleep`, `cancel`; new gated interfaces `http` (`start`, `take`) and `command` (`start`, `take`) hold what the type-only `http-types` and `command-types` held, which go; `website-metadata` gains `start-fetch` and `take-fetch`. A missing grant is a load refusal for every capability; `start-error.permission-denied` stays for per-call refusals.
+- (P3, lead; overturns the lead's own Q1/D2 decision that host records stay final) A type-only host interface `props` (`value`, `prop`); `http-request`, `http-response`, `command-options`, `command-result`, `file-metadata`, `cache-entry` and `frecency-item` end in `props: list<prop>`; unknown props are ignored on both sides; C4 registers them.
+- (P4, lead) `command-result.timed-out` (always false) goes; `output-incomplete: bool` comes (the flaky-command line above).
+- (P5, Jakob) `insecure-tls` stays as it is for now and is decided again before 1.0 (todo on gating insecure TLS).
+- (P6, lead) `frecency.top-items(view: option<string>, limit)`, `frecency-item { key, score }`; the host's `view:<view>:<key>` format leaves the contract; the SDK frecency-key helper todo shrinks or goes.
+- (P7, lead) Prefixes come from `query.describe` (`query-info { prefixes, props }`); `gadget-events.describe` and `gadget-info` go.
+- (P8, Jakob) `[[tasks]]` becomes `[schedules.<id>] cron = "..."`; every manifest id (schedules, shortcuts, settings items) and every `View::NAME` follows the gadget-id charset (lowercase ASCII letters, digits, inner hyphens), checked by the manifest parse and the host's describe check; setting keys are exempt. Closes the task-id todo 01KWFZ4KKAQ7SPWNM2NCKET1G6.
+- (P9, Jakob) A settings-page item's `message` becomes `id`.
+- (P10, Jakob) `sql-storage = true` goes (`[storage.sql]` is the grant); `settings` and `frecency` are ungated and their keys go; `icon-cache` becomes `app-icons`; `path-resolver` stays gated and its WIT doc is fixed.
+- (P11, lead) One set of host error case names: `permission-denied(string)`, `invalid-<what>(string)`, `not-found`, `io(string)`, `timeout`, `other(string)`; `backend-failure` goes, `opener-error` gains `invalid-path`, `assets-error.io-error` becomes `io`.
+- (P12, lead) `tree.root` goes; the root is node 0.
+- (P13, Jakob) SDK: `Gadget::query(&self, request: &QueryRequest)` and `Gadget::stats(&self, request: &StatsRequest)`, both request structs `#[non_exhaustive]`.
+- (P14, lead) The author `ui` module holds builders only; validator, encoder, `Valid*`, report types and `dump` move with the `*Node` structs (FA3, C6).
+- (P15, lead) One SDK module per capability named like its WIT interface, no `*_host` names in the prelude, an HTTP request builder.
+- (P16, Jakob) SDK async helpers lose `_async`: `http::fetch`, `command::run(..).output()`, `website_metadata::lookup`.
+- (P17, Jakob) The effect `close` becomes `close-view` (`Cmd::close_view()`).
+- (P18, lead) Units in names: `timer.interval-ms`, `start-sleep(duration-ms)`, `max-body-bytes`, `logging.log(.., duration-us)`.
+- (P19, lead) `filesystem.read`, `exists`, `metadata`.
 
 ## Landed elsewhere
 
