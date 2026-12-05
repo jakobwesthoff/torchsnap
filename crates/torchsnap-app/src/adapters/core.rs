@@ -20,6 +20,7 @@ use anyhow::Context as _;
 use gpui::{App, Global};
 use tokio::sync::broadcast;
 use torchsnap_core::app_dirs::AppDirs;
+use torchsnap_core::console::Collector;
 use torchsnap_core::frecency::FrecencyStore;
 use torchsnap_core::gadget_host::{GadgetHost, ProvisioningContext};
 use torchsnap_core::host::{HostEvent, HostServices};
@@ -33,6 +34,7 @@ use torchsnap_core::wasm::logging::channel::LoggingSystem;
 use torchsnap_core::{control, gadget_loader, runtime, wasm};
 use torchsnap_platform::{Platform, ResourceName, Resources};
 
+use super::console::{ConsoleHandle, CoreConsole, EarlyConsole};
 use super::control_host::GpuiControl;
 use super::gadgets::CoreGadgets;
 use super::host_services::{GpuiHostServices, HotkeyHandlers};
@@ -40,6 +42,7 @@ use super::launcher::CoreLauncher;
 use super::settings::CoreSettings;
 use crate::app_state::Shutdown;
 use crate::bridge::main_thread::MainThread;
+use crate::ports::console::ConsolePort;
 use crate::ports::gadgets::GadgetsPort;
 use crate::ports::launcher::LauncherPort;
 use crate::ports::settings::SettingsPort;
@@ -75,13 +78,11 @@ fn gadget_resource_dir(resources: &dyn Resources) -> Option<PathBuf> {
 
 /// The started core: the ports the models use and core's shutdown for
 /// `AppState::on_quit`.
-///
-/// TODO: the console's log sink joins here once the logging redesign
-/// (LG1, LG2) defines it.
 pub struct StartedCore {
     pub launcher: Arc<dyn LauncherPort>,
     pub settings: Arc<dyn SettingsPort>,
     pub gadgets: Arc<dyn GadgetsPort>,
+    pub console: Arc<dyn ConsolePort>,
     pub shutdown: Shutdown,
 }
 
@@ -107,6 +108,35 @@ pub fn open_store(cx: &mut App) {
     cx.set_global(OpenedStore(Some(opened)));
 }
 
+/// The data directory and the settings store of the open store step,
+/// for the console step that runs before core starts.
+pub(super) fn opened_parts(cx: &App) -> Option<(PathBuf, Arc<dyn SettingsStore>)> {
+    let (dirs, store) = cx.try_global::<OpenedStore>()?.0.as_ref()?.as_ref().ok()?;
+    Some((dirs.app_data_dir.clone(), Arc::clone(store)))
+}
+
+/// The runtime built by [`start_runtime`], until `start` takes it.
+struct EarlyRuntime(Option<tokio::runtime::Runtime>);
+
+impl Global for EarlyRuntime {}
+
+/// Builds core's tokio runtime and installs it as the process-wide one.
+/// The console step needs it before core starts, since its follower of
+/// the setting runs on it. A second call keeps the first runtime.
+pub(super) fn start_runtime(cx: &mut App) -> anyhow::Result<()> {
+    if cx.has_global::<EarlyRuntime>() {
+        return Ok(());
+    }
+    let tokio_runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .thread_name("torchsnap-core")
+        .build()
+        .context("start the tokio runtime")?;
+    runtime::init(tokio_runtime.handle().clone());
+    cx.set_global(EarlyRuntime(Some(tokio_runtime)));
+    Ok(())
+}
+
 pub fn start(
     main_thread: MainThread,
     platform: Platform,
@@ -120,12 +150,19 @@ pub fn start(
     let (dirs, settings) =
         opened.context("the settings store was not opened before core start")??;
 
-    let tokio_runtime = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .thread_name("torchsnap-core")
-        .build()
-        .context("start the tokio runtime")?;
-    runtime::init(tokio_runtime.handle().clone());
+    start_runtime(cx)?;
+    let tokio_runtime = cx
+        .global_mut::<EarlyRuntime>()
+        .0
+        .take()
+        .context("the tokio runtime was already taken")?;
+
+    // The console step built these right after the store opened. Without
+    // it (a start that skipped the step) the console stays off.
+    let (collector, notifier) = match cx.try_global::<EarlyConsole>() {
+        Some(early) => (early.collector.clone(), Arc::clone(&early.notifier)),
+        None => (Collector::new(false), Arc::new(SettingsNotifier::new())),
+    };
 
     let app_data_dir = dirs.app_data_dir.clone();
     let resource_dir = gadget_resource_dir(platform.resources.as_ref());
@@ -139,7 +176,6 @@ pub fn start(
         hotkeys,
         host_events.clone(),
     ));
-    let notifier = Arc::new(SettingsNotifier::new());
 
     let frecency = Arc::new(
         FrecencyStore::open(&app_data_dir, &notifier, settings.as_ref())
@@ -158,6 +194,7 @@ pub fn start(
     let logging = Arc::new(LoggingSystem::start());
 
     let mut host = GadgetHost::new(Arc::clone(&settings), Arc::clone(&frecency));
+    host.set_console(collector.log());
     let context = ProvisioningContext {
         services: Arc::clone(&services),
         store: Arc::clone(&settings),
@@ -169,7 +206,7 @@ pub fn start(
     let source_registry = wasm::source_registry::new_registry();
     if let Err(error) = gadget_loader::load_wasm_gadgets(
         &mut host,
-        &logging.context(),
+        &logging.context().with_console(collector.log()),
         &source_registry,
         &app_data_dir,
         resource_dir.as_deref(),
@@ -181,7 +218,8 @@ pub fn start(
     let host = Arc::new(host);
     host.start_shortcut_reactor(Arc::clone(&services));
     spawn_settings_dispatch(&settings, Arc::clone(&notifier), Arc::clone(&host));
-    let control_host = GpuiControl::new(main_thread, app_data_dir, crate::tray::tray_id(cx));
+    let control_host =
+        GpuiControl::new(main_thread, app_data_dir.clone(), crate::tray::tray_id(cx));
     let control_socket = torchsnap_core::control::host::ControlHost::socket_path(&control_host);
     control::start_control_server_reactor(Arc::new(control_host), &notifier, &settings);
 
@@ -189,6 +227,10 @@ pub fn start(
         _runtime: tokio_runtime,
         _logging: logging,
     });
+    let console: Arc<dyn ConsolePort> = match cx.try_global::<ConsoleHandle>() {
+        Some(handle) => handle.0.clone(),
+        None => Arc::new(CoreConsole::new(collector, app_data_dir.clone())),
+    };
     let launcher: Arc<dyn LauncherPort> = Arc::new(CoreLauncher::new(
         Arc::clone(&host),
         services,
@@ -209,6 +251,7 @@ pub fn start(
         launcher,
         settings: Arc::new(CoreSettings::new(settings)),
         gadgets,
+        console,
         shutdown: Box::new(move || shutdown.run()),
     })
 }

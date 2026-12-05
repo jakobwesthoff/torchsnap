@@ -15,6 +15,7 @@ use gpui::App;
 use crate::adapters;
 use crate::app_state::{self, AppState};
 use crate::bridge::main_thread::{self, MainThread};
+use crate::ports::console::ConsolePort;
 use crate::ports::gadgets::GadgetsPort;
 use crate::ports::launcher::LauncherPort;
 use crate::ports::settings::SettingsPort;
@@ -28,6 +29,9 @@ pub trait StartSteps {
     fn main_thread(&mut self, cx: &mut App);
     fn platform(&mut self, cx: &mut App);
     fn open_store(&mut self, cx: &mut App);
+    /// Builds the console collector from the stored setting, before any
+    /// step that can log.
+    fn console(&mut self, cx: &mut App);
     fn install_startup(&mut self, cx: &mut App);
     /// Returns `false` when core did not start; the app cannot run then.
     fn core(&mut self, cx: &mut App) -> bool;
@@ -51,6 +55,7 @@ pub fn run(steps: &mut impl StartSteps, cx: &mut App) -> bool {
     steps.main_thread(cx);
     steps.platform(cx);
     steps.open_store(cx);
+    steps.console(cx);
     steps.install_startup(cx);
     if !steps.core(cx) {
         return false;
@@ -75,6 +80,7 @@ pub struct AppStart {
     launcher: Option<Arc<dyn LauncherPort>>,
     settings: Option<Arc<dyn SettingsPort>>,
     gadgets: Option<Arc<dyn GadgetsPort>>,
+    console: Option<Arc<dyn ConsolePort>>,
 }
 
 impl StartSteps for AppStart {
@@ -104,6 +110,10 @@ impl StartSteps for AppStart {
         adapters::core::open_store(cx);
     }
 
+    fn console(&mut self, cx: &mut App) {
+        adapters::console::start(cx);
+    }
+
     fn install_startup(&mut self, cx: &mut App) {
         install::startup(cx);
     }
@@ -117,6 +127,7 @@ impl StartSteps for AppStart {
                 self.launcher = Some(core.launcher);
                 self.settings = Some(core.settings);
                 self.gadgets = Some(core.gadgets);
+                self.console = Some(core.console);
                 cx.global_mut::<AppState>().on_quit = Some(core.shutdown);
                 app_state::install_quit_hook(cx);
                 true
@@ -139,6 +150,9 @@ impl StartSteps for AppStart {
         if let Some(launcher) = self.launcher.clone() {
             let models = app_state::models(cx);
             windows::launcher::init(launcher, models.launcher_session, models.settings, cx);
+        }
+        if let Some(console) = self.console.take() {
+            windows::console::init(console, cx);
         }
     }
 
@@ -208,6 +222,9 @@ mod tests {
         fn open_store(&mut self, _: &mut App) {
             self.steps.push("open_store");
         }
+        fn console(&mut self, _: &mut App) {
+            self.steps.push("console");
+        }
         fn install_startup(&mut self, _: &mut App) {
             self.steps.push("install_startup");
         }
@@ -263,6 +280,7 @@ mod tests {
                 "main_thread",
                 "platform",
                 "open_store",
+                "console",
                 "install_startup",
                 "core",
                 "models",

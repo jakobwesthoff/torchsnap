@@ -11,6 +11,7 @@
 )]
 
 pub mod bundle_swap;
+pub mod console;
 pub mod control_host;
 pub mod core;
 pub mod discovery;
