@@ -154,6 +154,16 @@ fn a_gap_marker_in_the_list_leaves_the_last_row_inside_the_list(cx: &mut TestApp
     );
 }
 
+#[test]
+fn the_closed_source_select_names_what_it_shows() {
+    let gadget = |id: &str| Source::Gadget(id.to_owned());
+    let all = [Source::Torchsnap, gadget("calculator"), gadget("clipboard")];
+    assert_eq!(sources_summary(&all, 3), "All sources");
+    assert_eq!(sources_summary(&[gadget("clipboard")], 3), "clipboard");
+    assert_eq!(sources_summary(&all[..2], 3), "2 sources");
+    assert_eq!(sources_summary(&[Source::Torchsnap], 1), "All sources");
+}
+
 #[gpui::test]
 fn the_clear_key_empties_the_port_and_the_list(cx: &mut TestAppContext) {
     let fake = FakeConsole::new();

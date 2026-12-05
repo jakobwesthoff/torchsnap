@@ -75,6 +75,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   changes its width for every record, up to 40 % of the window, and a
   double click on that edge fits it to the longest source name again. The
   width lasts while the window is open.
+- The closed source filter of the GPUI developer console reads "All
+  sources" while every source is shown, the source's name while one is,
+  and "N sources" otherwise.
 - Debug builds of the GPUI app write gadget log records of level info
   and above to stderr as `torchsnap WARN gadget:<id>: <message>`, also
   while the developer console is off. Nothing is collected for the

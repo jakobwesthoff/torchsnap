@@ -103,14 +103,16 @@ pub(crate) fn trigger_text(
     options: &[SelectOption],
     selected: &[SharedString],
     placeholder: &SharedString,
+    summary: Option<&SharedString>,
 ) -> SharedString {
     let mut chosen = options
         .iter()
         .filter(|option| selected.contains(&option.value));
-    match (chosen.next(), chosen.next()) {
-        (None, _) => placeholder.clone(),
-        (Some(only), None) => only.label.clone(),
-        (Some(_), Some(_)) => {
+    match (chosen.next(), chosen.next(), summary) {
+        (None, _, _) => placeholder.clone(),
+        (Some(_), _, Some(summary)) => summary.clone(),
+        (Some(only), None, None) => only.label.clone(),
+        (Some(_), Some(_), None) => {
             let count = options
                 .iter()
                 .filter(|option| selected.contains(&option.value))
@@ -125,11 +127,12 @@ pub(crate) fn trigger_text(
 pub(crate) fn chosen_text(
     options: &[SelectOption],
     selected: &[SharedString],
+    summary: Option<&SharedString>,
 ) -> Option<SharedString> {
     let any = options
         .iter()
         .any(|option| selected.contains(&option.value));
-    any.then(|| trigger_text(options, selected, &SharedString::default()))
+    any.then(|| trigger_text(options, selected, &SharedString::default(), summary))
 }
 
 /// The open list carries the select's own name, so a reader announces
@@ -169,6 +172,7 @@ pub struct Select {
     selected: Vec<SharedString>,
     multi: bool,
     placeholder: SharedString,
+    summary: Option<SharedString>,
     accessible: Accessible,
     width: f32,
     disabled: bool,
@@ -232,6 +236,7 @@ impl Select {
             selected,
             multi,
             placeholder: SharedString::default(),
+            summary: None,
             accessible: Accessible::labelled(Role::ComboBox, aria_label),
             width: Self::DEFAULT_WIDTH,
             disabled: false,
@@ -243,6 +248,15 @@ impl Select {
     /// The text of the closed control while nothing is selected.
     pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
         self.placeholder = placeholder.into();
+        self
+    }
+
+    /// The text of the closed control while any value is selected, in
+    /// place of the one label or the count. A caller that knows what the
+    /// selection means (every source, say) names it better than "5
+    /// selected".
+    pub fn summary(mut self, summary: impl Into<SharedString>) -> Self {
+        self.summary = Some(summary.into());
         self
     }
 
@@ -429,6 +443,7 @@ impl RenderOnce for Select {
             selected,
             multi,
             placeholder,
+            summary,
             accessible,
             width,
             disabled,
@@ -455,8 +470,8 @@ impl RenderOnce for Select {
         let rows = options.len();
         let highlighted = highlighted.min(rows.saturating_sub(1));
 
-        let text = trigger_text(&options, &selected, &placeholder);
-        let chosen = chosen_text(&options, &selected);
+        let text = trigger_text(&options, &selected, &placeholder, summary.as_ref());
+        let chosen = chosen_text(&options, &selected, summary.as_ref());
         let showing_placeholder = !options
             .iter()
             .any(|option| selected.contains(&option.value));
@@ -683,25 +698,46 @@ mod logic_tests {
 
     #[test]
     fn the_trigger_shows_the_placeholder_while_nothing_is_selected() {
-        let text = trigger_text(&options(), &[], &"Any level".into());
+        let text = trigger_text(&options(), &[], &"Any level".into(), None);
         assert_eq!(text, "Any level");
     }
 
     #[test]
     fn the_trigger_shows_the_label_of_one_selected_value() {
-        let text = trigger_text(&options(), &values(&["warn"]), &"Any level".into());
+        let text = trigger_text(&options(), &values(&["warn"]), &"Any level".into(), None);
         assert_eq!(text, "WARN");
     }
 
     #[test]
     fn the_trigger_counts_several_selected_values() {
-        let text = trigger_text(&options(), &values(&["warn", "info"]), &"Any".into());
+        let text = trigger_text(&options(), &values(&["warn", "info"]), &"Any".into(), None);
         assert_eq!(text, "2 selected");
     }
 
     #[test]
+    fn a_summary_replaces_the_label_and_the_count_while_a_value_is_selected() {
+        let summary = SharedString::from("All levels");
+        for selected in [&["warn"][..], &["warn", "info"][..]] {
+            let text = trigger_text(&options(), &values(selected), &"Any".into(), Some(&summary));
+            assert_eq!(text, "All levels");
+        }
+        assert_eq!(
+            chosen_text(&options(), &values(&["warn"]), Some(&summary)),
+            Some("All levels".into())
+        );
+    }
+
+    #[test]
+    fn a_summary_never_hides_the_placeholder_of_an_empty_selection() {
+        let summary = SharedString::from("All levels");
+        let text = trigger_text(&options(), &[], &"Any".into(), Some(&summary));
+        assert_eq!(text, "Any");
+        assert_eq!(chosen_text(&options(), &[], Some(&summary)), None);
+    }
+
+    #[test]
     fn a_selected_value_without_an_option_counts_as_nothing_selected() {
-        let text = trigger_text(&options(), &values(&["gone"]), &"Any level".into());
+        let text = trigger_text(&options(), &values(&["gone"]), &"Any level".into(), None);
         assert_eq!(text, "Any level");
     }
 
@@ -1119,9 +1155,9 @@ mod tests {
     #[test]
     fn a_chosen_option_is_the_value_of_the_select_and_no_choice_has_none() {
         let options = options(3);
-        let chosen = chosen_text(&options, &["v1".into()]);
+        let chosen = chosen_text(&options, &["v1".into()], None);
         assert_eq!(chosen.as_deref(), Some("Option 1"));
-        assert_eq!(chosen_text(&options, &[]), None);
+        assert_eq!(chosen_text(&options, &[], None), None);
     }
 
     /// A window whose select can change its id, to see keyed state go.

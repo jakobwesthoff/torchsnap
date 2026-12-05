@@ -542,6 +542,17 @@ fn source_value(source: &Source) -> String {
     }
 }
 
+/// What the closed source select says about the sources it shows, so
+/// that a list with every source in it does not read like an active
+/// filter. The rows of the open list stay one per source.
+fn sources_summary(shown: &[Source], total: usize) -> SharedString {
+    match shown {
+        [only] if total > 1 => only.label().to_owned().into(),
+        _ if shown.len() == total => "All sources".into(),
+        _ => format!("{} sources", shown.len()).into(),
+    }
+}
+
 impl Render for ConsoleWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.measure_columns(window, cx);
@@ -841,9 +852,17 @@ impl ConsoleWindow {
                 .map(|source| SharedString::from(source_value(source))),
         );
 
+        let shown: Vec<Source> = sources
+            .iter()
+            .filter(|source| view.source_shown(source))
+            .cloned()
+            .collect();
+        let summary = sources_summary(&shown, sources.len());
+
         let model = self.model.clone();
         Select::multi("console-sources", "Sources", options, selected)
             .placeholder("No sources")
+            .summary(summary)
             .width(180.)
             .on_change_multi(move |values, _, cx| {
                 let all_now = values.iter().any(|value| value == ALL_SOURCES);
