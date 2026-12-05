@@ -27,7 +27,6 @@ pub(super) struct LauncherRoot {
     pub(super) card: Card,
     pub(super) confirmation: Option<AnyElement>,
     pub(super) announcement: Option<AnyElement>,
-    pub(super) view_speech: Option<AnyElement>,
     pub(super) mascot: Option<LauncherMascot>,
 }
 
@@ -46,7 +45,6 @@ impl RenderOnce for LauncherRoot {
                 .child(BehindModal::new("launcher-behind", confirming).child(self.card))
                 .children(self.confirmation)
                 .children(self.announcement)
-                .children(self.view_speech)
                 .children(self.mascot),
         );
         motion::window_fade(root, window, cx)

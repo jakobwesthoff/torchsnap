@@ -4,10 +4,12 @@
 
 //! What the renderer tells the owner of a tree about the last frame: where
 //! each actionable was laid out, which rows of a list or grid were in view
-//! and in how many columns, and the scroll handle of each scrolling `div`.
-//! The owner reads it between frames, when a key comes in: the neighbour
-//! search of [`super::stops`] takes the bounds, the index walk the
-//! columns, a page key the rows in view, and Ctrl+D and Ctrl+U a handle.
+//! and in how many columns, the scroll handle of each scrolling `div`, list
+//! and grid, the box of each image, the focus handle of each tab stop and
+//! the link that has focus. The owner reads it between frames, when a key comes in: the
+//! neighbour search of [`super::stops`] takes the bounds, the index walk
+//! the columns, a page key the rows in view, Ctrl+D and Ctrl+U a handle,
+//! the image decoder the boxes and Tab the focus handles.
 //!
 //! Every entry is keyed by the node's path, the one [`super::stops`] names
 //! the stop by. A frame starts the report over, so a node that is no
@@ -19,7 +21,9 @@ use std::fmt;
 use std::ops::Range;
 use std::rc::Rc;
 
-use gpui::{Bounds, Pixels, ScrollHandle, SharedString};
+use gpui::{Bounds, FocusHandle, Pixels, ScrollHandle, SharedString, Window};
+use torchsnap_ui_kit::primitives::ImageSource;
+use torchsnap_ui_kit::tokens::ImageFit;
 
 /// How a virtual list or grid was laid out in the last frame.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,11 +36,34 @@ pub struct CollectionFrame {
     pub visible: Range<u32>,
 }
 
+/// Where an image was drawn in the last frame.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ImageFrame {
+    pub path: SharedString,
+    pub source: ImageSource,
+    pub fit: ImageFit,
+    /// The image's box in window coordinates.
+    pub bounds: Bounds<Pixels>,
+}
+
+/// The tab stop that has the keyboard focus.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FocusedStop {
+    /// A tabgroup, a lone actionable, a list or grid, or a scrolling
+    /// `div`, by its path.
+    Stop(SharedString),
+    /// Link `index`, in reading order, of the markdown at `path`.
+    Link { path: SharedString, index: usize },
+}
+
 #[derive(Default)]
 struct Frame {
     bounds: HashMap<SharedString, Bounds<Pixels>>,
     collections: HashMap<SharedString, CollectionFrame>,
     scrollers: HashMap<SharedString, ScrollHandle>,
+    images: Vec<ImageFrame>,
+    focus: HashMap<SharedString, FocusHandle>,
+    focused_link: Option<(SharedString, usize)>,
 }
 
 /// The report of the last frame of one tree, shared between the renderer,
@@ -52,6 +79,8 @@ impl fmt::Debug for FrameReport {
             .field("bounds", &frame.bounds.len())
             .field("collections", &frame.collections.len())
             .field("scrollers", &frame.scrollers.len())
+            .field("images", &frame.images.len())
+            .field("focus", &frame.focus.len())
             .finish()
     }
 }
@@ -65,7 +94,7 @@ impl FrameReport {
 
     /// The bounds of the actionables at `paths`, in their order, or `None`
     /// when one of them was not laid out, such as a member scrolled out of
-    /// a list's window.
+    /// a list's excerpt.
     pub fn bounds_of(&self, paths: &[SharedString]) -> Option<Vec<Bounds<Pixels>>> {
         let frame = self.0.borrow();
         paths
@@ -79,10 +108,54 @@ impl FrameReport {
         self.0.borrow().collections.get(path).cloned()
     }
 
-    /// The scroll handle of the scrolling `div` at `path`. Scrolling it
-    /// moves the `div` in the next frame.
+    /// The scroll handle of the scrolling `div`, or of the list or grid,
+    /// at `path`. Scrolling it moves the node in the next frame; a list or
+    /// grid then rests at the row nearest to where it was moved.
     pub fn scroll_handle(&self, path: &str) -> Option<ScrollHandle> {
         self.0.borrow().scrollers.get(path).cloned()
+    }
+
+    /// The images drawn, in tree order, each with its box.
+    pub fn images(&self) -> Vec<ImageFrame> {
+        self.0.borrow().images.clone()
+    }
+
+    /// The focus handle of the tab stop at `path`: a tabgroup, a lone
+    /// actionable, a list or grid, or a scrolling `div`. Focusing it moves
+    /// the keyboard focus there.
+    pub fn focus(&self, path: &str) -> Option<FocusHandle> {
+        self.0.borrow().focus.get(path).cloned()
+    }
+
+    /// The tab stop that has the keyboard focus in `window`, if one of the
+    /// tree's has.
+    pub fn focused_stop(&self, window: &Window) -> Option<FocusedStop> {
+        let frame = self.0.borrow();
+        if let Some((path, index)) = &frame.focused_link {
+            return Some(FocusedStop::Link {
+                path: path.clone(),
+                index: *index,
+            });
+        }
+        frame
+            .focus
+            .iter()
+            .find(|(_, handle)| handle.is_focused(window))
+            .map(|(path, _)| FocusedStop::Stop(path.clone()))
+    }
+
+    /// Records how the list or grid at `path` was laid out, as a frame
+    /// would, for a test of an owner.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn record_collection(&self, path: impl Into<SharedString>, collection: CollectionFrame) {
+        self.collection_drawn(path.into(), collection);
+    }
+
+    /// Records where the actionable at `path` was laid out, as a frame
+    /// would, for a test of an owner.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn record_bounds(&self, path: impl Into<SharedString>, bounds: Bounds<Pixels>) {
+        self.laid_out(path.into(), bounds);
     }
 
     // The renderer's side.
@@ -92,6 +165,21 @@ impl FrameReport {
         frame.bounds.clear();
         frame.collections.clear();
         frame.scrollers.clear();
+        frame.images.clear();
+        frame.focus.clear();
+        frame.focused_link = None;
+    }
+
+    pub(super) fn image_drawn(&self, image: ImageFrame) {
+        self.0.borrow_mut().images.push(image);
+    }
+
+    pub(super) fn stop_drawn(&self, path: SharedString, handle: FocusHandle) {
+        self.0.borrow_mut().focus.insert(path, handle);
+    }
+
+    pub(super) fn link_focused(&self, path: SharedString, index: usize) {
+        self.0.borrow_mut().focused_link = Some((path, index));
     }
 
     pub(super) fn laid_out(&self, path: SharedString, bounds: Bounds<Pixels>) {

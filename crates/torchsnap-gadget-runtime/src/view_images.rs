@@ -16,9 +16,8 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use torchsnap_gadget_ui::limits::{IMAGE_BYTES, LIVE_IMAGE_BYTES};
-use torchsnap_gadget_ui_host::model::{ImageSource, ValidKind, ValidNode, ValidPane, ValidView};
+use torchsnap_ui_kit::primitives::ImageSource;
 
-use torchsnap_host_api::commands::types::EntryIcon;
 use torchsnap_host_api::views::SessionId;
 
 /// Reads a file of the gadget's package, refusing one longer than the cap.
@@ -26,9 +25,6 @@ pub(crate) type AssetFiles = Arc<dyn Fn(&str, u64) -> anyhow::Result<Vec<u8>> + 
 
 /// The images one call brought, each under its store key.
 pub(crate) type TakenImages = Vec<(ImageSource, Arc<[u8]>)>;
-
-/// The images a valid tree names.
-pub(crate) type NamedImages = HashSet<ImageSource>;
 
 /// One session's bytes by content hash.
 type ContentIndex = HashMap<[u8; 32], Vec<Weak<[u8]>>>;
@@ -103,15 +99,15 @@ impl ImageIntake {
     }
 
     /// The images of one call of `session`: the bytes it `sent` under their
-    /// keys, and the package files `tree` names when the call sent a valid
-    /// tree. Also returns what that tree names, for the lane to keep.
+    /// keys, and the package files among `named`, the images of the tree
+    /// when the call sent a checked one.
     pub(crate) fn take(
         &self,
         session: SessionId,
         sent: Vec<(String, Arc<[u8]>)>,
-        tree: Option<&ValidView<EntryIcon>>,
+        named: Option<&HashSet<ImageSource>>,
         warnings: &mut Vec<String>,
-    ) -> (TakenImages, Option<NamedImages>) {
+    ) -> TakenImages {
         let mut state = self.state();
         let mut images = Vec::new();
         for (key, bytes) in sent {
@@ -148,8 +144,7 @@ impl ImageIntake {
             images.push((ImageSource::Key(key), shared));
         }
 
-        let named = tree.map(named_keys);
-        if let Some(named) = &named {
+        if let Some(named) = named {
             self.read_assets(&mut state, session, named, warnings);
         }
         if let Some(held) = state.held.get(&session) {
@@ -158,7 +153,7 @@ impl ImageIntake {
                     .map(|(path, bytes)| (ImageSource::Asset(path.clone()), Arc::clone(bytes))),
             );
         }
-        (images, named)
+        images
     }
 
     /// The session ended: what it held goes.
@@ -204,7 +199,7 @@ impl ImageIntake {
             .filter_map(|key| match key {
                 ImageSource::Asset(path) => Some(path.as_str()),
                 // Bytes sent under a key name no file of the package.
-                _ => None,
+                ImageSource::Key(_) => None,
             })
             .collect();
         let mut held = state.held.remove(&session).unwrap_or_default();
@@ -238,25 +233,25 @@ impl ImageIntake {
         state.held.insert(session, held);
     }
 
-    /// The package files the images of a search's inline view name, by
-    /// path. A search has no session, so the files come from the cache the
-    /// views share or a read, within the live budget for one call.
+    /// The package files `images`, the images of a search's inline view,
+    /// name, by path. A search has no session, so the files come from the
+    /// cache the views share or a read, within the live budget for one
+    /// call.
     pub(crate) fn inline_files(
         &self,
-        content: &ValidNode<EntryIcon>,
+        images: &[&ImageSource],
         warnings: &mut Vec<String>,
     ) -> HashMap<String, Arc<[u8]>> {
-        let mut named = HashSet::new();
-        collect(content, &mut named);
-        let mut paths: Vec<String> = named
-            .into_iter()
-            .filter_map(|key| match key {
-                ImageSource::Asset(path) => Some(path),
+        let mut paths: Vec<String> = images
+            .iter()
+            .filter_map(|source| match source {
+                ImageSource::Asset(path) => Some(path.clone()),
                 // Bytes sent under a key name no file of the package.
-                _ => None,
+                ImageSource::Key(_) => None,
             })
             .collect();
         paths.sort_unstable();
+        paths.dedup();
 
         let mut state = self.state();
         let mut files = HashMap::new();
@@ -339,67 +334,6 @@ fn cache(cache: &mut VecDeque<(String, Arc<[u8]>)>, path: &str, bytes: &Arc<[u8]
     };
     while cache.len() > CACHE_FILES || (cache.len() > 1 && total(cache) > CACHE_BYTES) {
         cache.pop_front();
-    }
-}
-
-/// The image sources a valid view names, as the session's store keys.
-pub(crate) fn named_keys(view: &ValidView<EntryIcon>) -> HashSet<ImageSource> {
-    let mut named = HashSet::new();
-    let nodes = view
-        .header()
-        .iter()
-        .chain(view.between())
-        .chain(view.footer())
-        .chain(view.inline().map(|inline| inline.content()));
-    for node in nodes {
-        collect(node, &mut named);
-    }
-    if let Some(collection) = view.collection() {
-        for item in collection.items().iter().filter_map(|slot| slot.item()) {
-            if let Some(cell) = item.cell() {
-                collect(cell, &mut named);
-            }
-        }
-    }
-    if let Some(split) = view.split() {
-        match split.second() {
-            ValidPane::Detail(detail) => {
-                if let Some(content) = detail.content() {
-                    collect(content, &mut named);
-                }
-            }
-            ValidPane::Content(node) => collect(node, &mut named),
-            // A pane of a newer model crate holds no image this host draws.
-            _ => {}
-        }
-    }
-    named
-}
-
-fn collect(node: &ValidNode<EntryIcon>, named: &mut HashSet<ImageSource>) {
-    match node.kind() {
-        ValidKind::Image {
-            source: Some(source),
-            ..
-        } => {
-            // A source of a kind this host does not know names no bytes.
-            match source {
-                ImageSource::Asset(path) => {
-                    named.insert(ImageSource::Asset(path.clone()));
-                }
-                ImageSource::Key(key) => {
-                    named.insert(ImageSource::Key(key.clone()));
-                }
-                _ => {}
-            }
-        }
-        ValidKind::Stack { children, .. } | ValidKind::Group { children, .. } => {
-            for child in children {
-                collect(child, named);
-            }
-        }
-        ValidKind::Scroll { child, .. } => collect(child, named),
-        _ => {}
     }
 }
 

@@ -107,15 +107,10 @@ fn a_link_of_a_scheme_not_granted_or_without_an_opener_is_refused() {
 
 // ----- the warnings and records of a view's tree ---------------------------
 
-use crate::runtime::clock::FakeClock;
+use crate::test_trees::tree_json;
+use serde_json::json;
 use torchsnap_console::Collector;
-use torchsnap_gadget_ui::ui;
 use torchsnap_gadget_ui::wire::TreeJson;
-use torchsnap_ui_kit::Icon;
-
-fn encoded(node: ui::Node<()>) -> TreeJson {
-    node.encode_with(|()| Ok(String::new())).expect("encodes")
-}
 
 /// The level and text of the records written to `target`.
 fn written(collector: &Collector, target: &str) -> Vec<(Level, String)> {
@@ -127,27 +122,12 @@ fn written(collector: &Collector, target: &str) -> Vec<(Level, String)> {
         .collect()
 }
 
-/// A list whose rows all carry the key `same`: the validator keeps the
-/// first and repairs the tree.
-fn tree_to_repair() -> TreeJson {
-    encoded(
-        ui::list("Notes")
-            .items(&["a", "b"], |_| "same", |text| ui::item("same", *text))
-            .into(),
-    )
-}
-
 #[test]
 fn an_icon_the_gate_refuses_is_a_warning_of_the_lane_and_the_tree_stays_valid() {
     let collector = Collector::new(true);
-    let tree = encoded(ui::icon(Icon::AppIcon("com.example.app".into())).into());
+    let tree = tree_json(&json!({ "icon": { "icon": { "app-icon": "com.example.app" } } }));
 
-    let reply = view_tree(
-        &ViewTrees::default(),
-        &*FakeClock::new(),
-        &collector.log(),
-        &tree,
-    );
+    let reply = take_view(&ViewTrees::default(), &collector.log(), SessionId(1), &tree);
 
     assert!(matches!(reply, TreeReply::Valid(_)));
     let warned = written(&collector, "gadget.lane");
@@ -161,41 +141,13 @@ fn an_icon_the_gate_refuses_is_a_warning_of_the_lane_and_the_tree_stays_valid() 
 }
 
 #[test]
-fn a_repair_record_is_written_once_per_window_of_the_gadgets_limiter() {
+fn a_tree_the_check_refuses_is_written_every_time() {
     let collector = Collector::new(true);
-    let clock = FakeClock::new();
-    let views = ViewTrees::default();
-    let repair = |expected: usize, why: &str| {
-        let reply = view_tree(&views, &*clock, &collector.log(), &tree_to_repair());
-        assert!(matches!(reply, TreeReply::Valid(_)), "{why}");
-        let records = written(&collector, "gadget.ui");
-        assert_eq!(records.len(), expected, "{why}: {records:?}");
-    };
-
-    repair(1, "the first repair is written");
-    repair(1, "a second inside the window is held back");
-    clock.advance(Duration::from_millis(999));
-    repair(1, "a moment short of the window is held back");
-    clock.advance(Duration::from_millis(1));
-    repair(2, "the next window writes again");
-
-    let records = written(&collector, "gadget.ui");
-    assert!(
-        records.iter().all(|(level, text)| *level == Level::Warn
-            && text.starts_with(crate::ui_tree::REPAIR_RECORD_PREFIX)),
-        "{records:?}"
-    );
-}
-
-#[test]
-fn a_tree_the_validator_refuses_is_written_every_time() {
-    let collector = Collector::new(true);
-    let clock = FakeClock::new();
     let views = ViewTrees::default();
     let refused = TreeJson::from_json("{}");
 
     for _ in 0..2 {
-        let reply = view_tree(&views, &*clock, &collector.log(), &refused);
+        let reply = take_view(&views, &collector.log(), SessionId(1), &refused);
         assert!(matches!(reply, TreeReply::Refused(_)));
     }
 
@@ -212,12 +164,18 @@ fn links_past_the_trees_cap_are_a_warning_and_keep_their_text() {
     let source: String = (0..=cap)
         .map(|n| format!("[link {n}](https://example.com/{n}) "))
         .collect();
-    let tree = encoded(ui::markdown(source).into());
-    let reply = view_tree(&views, &*FakeClock::new(), &collector.log(), &tree);
+    let tree = tree_json(&json!({ "markdown": { "source": source } }));
 
-    let parsed = take_markdown(&views, &collector.log(), SessionId(1), &reply);
+    let reply = take_view(&views, &collector.log(), SessionId(1), &tree);
 
-    assert_eq!(parsed.links.len(), cap, "the cap keeps its links");
+    let TreeReply::Valid(view) = reply else {
+        panic!("the tree is taken");
+    };
+    assert_eq!(
+        view.actions.links.values().map(Vec::len).sum::<usize>(),
+        cap,
+        "the cap keeps its links"
+    );
     let warned = written(&collector, "gadget.ui");
     assert_eq!(warned.len(), 1, "{warned:?}");
     assert_eq!(warned[0].0, Level::Warn);

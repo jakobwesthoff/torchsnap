@@ -56,13 +56,7 @@ pub(super) fn render<A: Clone + 'static>(
             } else {
                 div()
                     .child(child)
-                    .with_animation(
-                        id,
-                        gpui::Animation::new(PULSE_PERIOD)
-                            .repeat()
-                            .with_easing(gpui::pulsating_between(0.4, 1.0)),
-                        |element, opacity| element.opacity(opacity),
-                    )
+                    .with_animation(id, pulse(), |element, opacity| element.opacity(opacity))
                     .into_any_element()
             };
             let wait = window.use_keyed_state(context.part("wait"), cx, |_, _| {
@@ -97,6 +91,14 @@ pub(super) fn render<A: Clone + 'static>(
                 .into_any_element()
         }
     }
+}
+
+/// The opacity cycle of a pulse, which a picture's placeholder on its way
+/// pulses by too.
+pub(super) fn pulse() -> gpui::Animation {
+    gpui::Animation::new(PULSE_PERIOD)
+        .repeat()
+        .with_easing(gpui::pulsating_between(0.4, 1.0))
 }
 
 /// Where a sliding child's left edge stands at `progress` of a cycle, as a

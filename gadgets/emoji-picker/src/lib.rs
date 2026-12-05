@@ -6,8 +6,9 @@
 // Emoji Picker Gadget (WASM)
 //
 // Typing ":" opens the picker view: a grid of emoji the user
-// moves through with the arrows, the selected emoji's
-// shortcode and name below it. What is typed after ":"
+// moves through with all four arrows, and under it a caption
+// line with the selected emoji's shortcode and name, the
+// query's matches marked. What is typed after ":"
 // filters the grid by shortcode, name and keyword, with two
 // passes: shortcode hits rank above name and keyword hits.
 // Enter copies the emoji to the clipboard through the
@@ -28,17 +29,24 @@
 
 use std::cmp::Reverse;
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::ops::Range;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_sdk::prelude::*;
+use torchsnap_gadget_sdk::ui::primitives::{
+    ActionableProps, DivProps, IconProps, Layout, Sizing, TextProps,
+};
+use torchsnap_gadget_sdk::ui::tokens::{
+    Align, Axis, Color, IconSize, Justify, Look, Radius, Step, Style, TextSize,
+};
 
 /// The gadget holds the parsed catalogue, which every session of the
 /// picker shares. It is parsed again at every start: the host releases
 /// the component when the gadget is switched off, so nothing carries over
 /// to keep.
 struct EmojiPickerPlugin {
-    catalogue: Rc<Catalogue>,
+    catalogue: Arc<Catalogue>,
 }
 
 define_gadget!(EmojiPickerPlugin, views: [PickerView]);
@@ -474,13 +482,18 @@ enum PickerMsg {
     Copy(String),
 }
 
-/// One session of the picker: the cells for what is typed after ":". It
-/// filters the catalogue itself and subscribes to nothing, so moving
-/// through the grid never calls the gadget; the host shows the selected
-/// cell's title and subtitle below the grid.
+/// One session of the picker: the cells for what is typed after ":" and
+/// the cell the selection rests on, which the caption names. It filters
+/// the catalogue itself; the host tells it where the selection rests.
 struct PickerView {
-    catalogue: Rc<Catalogue>,
-    matches: Vec<Found>,
+    catalogue: Arc<Catalogue>,
+    /// Shared with the grid's cell source, which builds the cells of the
+    /// excerpt from it.
+    matches: Arc<[Found]>,
+    /// The emoji the host last said the selection rests on. `None` until
+    /// it says, and again after a query, when the selection starts over
+    /// on the first match.
+    selected: Option<String>,
 }
 
 impl View for PickerView {
@@ -495,15 +508,25 @@ impl View for PickerView {
         picker: &EmojiPickerPlugin,
         request: OpenRequest,
     ) -> Result<(Self, Cmd<PickerMsg>), String> {
-        let catalogue = Rc::clone(&picker.catalogue);
-        let matches = find(&catalogue, &request.query);
-        Ok((PickerView { catalogue, matches }, Cmd::none()))
+        let catalogue = Arc::clone(&picker.catalogue);
+        let matches = find(&catalogue, &request.query).into();
+        let view = PickerView {
+            catalogue,
+            matches,
+            selected: None,
+        };
+        Ok((view, Cmd::none()))
     }
 
     fn update(&mut self, _: &EmojiPickerPlugin, event: Event<PickerMsg>) -> Cmd<PickerMsg> {
         match event {
             Event::Query(query) => {
-                self.matches = find(&self.catalogue, &query);
+                self.matches = find(&self.catalogue, &query).into();
+                self.selected = None;
+                Cmd::none()
+            }
+            Event::Selected { stop } => {
+                self.selected = stop;
                 Cmd::none()
             }
             Event::Msg(PickerMsg::Copy(emoji)) => match clipboard::write_text(&emoji) {
@@ -514,33 +537,198 @@ impl View for PickerView {
         }
     }
 
-    fn view(&self) -> ui::Node<PickerMsg> {
+    fn view(&self) -> ui::Primitive<PickerMsg> {
         let entries = &self.catalogue.entries;
-        // Every match goes in; the slicer builds only the cells of the
-        // window the host asks for.
-        ui::grid("Emoji", ui::CellSize::Small, ui::Aspect::Square)
-            .items(
-                &self.matches,
-                |found| entries[found.index].emoji.as_str(),
-                |found| cell(entries, found),
-            )
-            .empty(ui::empty("No emoji match"))
-            .into()
+        let Some(named) = self.captioned() else {
+            return filling_column(vec![ui::empty_state(ui::EmptyState {
+                key: "empty".into(),
+                icon: None,
+                title: "No emoji match".into(),
+                description: None,
+                actions: Actions::new(),
+            })]);
+        };
+        // Every match goes in as a source; the SDK asks it for the cells of
+        // the excerpt the host asks for. The grid is the view's only stop,
+        // so it takes the search field's arrows, all four while it has more
+        // than one column.
+        let (catalogue, matches) = (Arc::clone(&self.catalogue), Arc::clone(&self.matches));
+        let cells = ui::RowSource::new(matches.len(), move |range: Range<usize>| {
+            matches[range]
+                .iter()
+                .map(|found| cell(&catalogue.entries, found))
+                .collect()
+        });
+        let grid = ui::grid("emoji", "Emoji", CELL_WIDTH, 1.0, cells, Vec::new());
+        filling_column(vec![grid_pane(grid), caption(entries, named)])
+    }
+
+    /// The selection, which the caption names.
+    fn subscriptions(&self) -> Sub<PickerMsg> {
+        Sub::selection()
     }
 }
 
-/// A cell shows its emoji as the icon, scaled by the grid's size class.
-/// Enter (the primary slot), a click and Cmd+C (the copy slot) copy it.
-fn cell(entries: &[EmojiData], found: &Found) -> ui::Item<PickerMsg> {
+/// The least width of a cell: ten square cells across the launcher.
+const CELL_WIDTH: f32 = 64.0;
+
+/// The caption's height: a line of `base` text, 20 points high, with 4
+/// points above and below.
+const CAPTION_HEIGHT: f32 = 28.0;
+
+impl PickerView {
+    /// The match the caption names: the one the selection rests on, else
+    /// the first, where the selection starts. `None` without matches.
+    fn captioned(&self) -> Option<&Found> {
+        let entries = &self.catalogue.entries;
+        self.selected
+            .as_deref()
+            .and_then(|key| {
+                self.matches
+                    .iter()
+                    .find(|found| entries[found.index].emoji == key)
+            })
+            .or_else(|| self.matches.first())
+    }
+}
+
+/// `parts` one above the other in a column as tall as the view. The
+/// kit's `column` is only as tall as its content, and a grid takes its
+/// height from its parent.
+fn filling_column(parts: Vec<ui::Primitive<PickerMsg>>) -> ui::Primitive<PickerMsg> {
+    let mut column = ui::column(0.0, ui::Edges::default(), parts);
+    if let ui::Primitive::Div(div) = &mut column {
+        div.sizing.grow = 1.0;
+        div.sizing.min.height = ui::Size::Points(0.0);
+    }
+    column
+}
+
+/// The grid in the room the caption leaves: the pane grows into the
+/// column's free height, and its least height of 0 lets it get shorter
+/// than the grid's content, so the grid scrolls instead of pushing the
+/// caption out.
+fn grid_pane(grid: ui::Primitive<PickerMsg>) -> ui::Primitive<PickerMsg> {
+    ui::Primitive::from(DivProps {
+        layout: Layout {
+            axis: Axis::Vertical,
+            align: Align::Stretch,
+            ..Layout::default()
+        },
+        sizing: Sizing {
+            grow: 1.0,
+            min: ui::Dimensions {
+                width: ui::Size::Auto,
+                height: ui::Size::Points(0.0),
+            },
+            ..Sizing::default()
+        },
+        children: vec![grid],
+        ..DivProps::default()
+    })
+}
+
+/// The line under the grid that names the selected cell: its shortcode,
+/// then its name muted, the query's matches marked in both. The grid has
+/// no room for a name in its cells, and the line stays in sight however
+/// far the grid scrolls.
+fn caption(entries: &[EmojiData], found: &Found) -> ui::Primitive<PickerMsg> {
+    let entry = &entries[found.index];
+    let line = |text: &str, color: Color, highlights: &[u32]| {
+        ui::Primitive::from(TextProps {
+            text: ui::Block::sanitized(text),
+            size: TextSize::Base,
+            color,
+            max_lines: Some(1),
+            highlights: highlights.to_vec(),
+            ..TextProps::default()
+        })
+    };
+    ui::Primitive::from(DivProps {
+        layout: Layout {
+            axis: Axis::Horizontal,
+            align: Align::Center,
+            gap: ui::Space::Points(8.0),
+            padding: ui::Edges {
+                left: ui::Space::Points(16.0),
+                right: ui::Space::Points(16.0),
+                ..ui::Edges::default()
+            },
+            ..Layout::default()
+        },
+        sizing: Sizing {
+            size: ui::Dimensions {
+                width: ui::Size::Auto,
+                height: ui::Size::Points(CAPTION_HEIGHT),
+            },
+            shrink: 0.0,
+            ..Sizing::default()
+        },
+        children: vec![
+            line(
+                &entry.title(found.shortcode),
+                Color::Text,
+                &found.title_highlights,
+            ),
+            line(&entry.label, Color::TextMuted, &found.subtitle_highlights),
+        ],
+        ..DivProps::default()
+    })
+}
+
+/// A cell: the emoji in the middle of a frame whose edge turns to the
+/// accent while the cell is selected. Its label, the shortcode, is what
+/// a screen reader says. Enter (the primary slot), a click and Cmd+C (the
+/// copy slot) copy the emoji.
+fn cell(entries: &[EmojiData], found: &Found) -> ui::Primitive<PickerMsg> {
     let entry = &entries[found.index];
     let copy = PickerMsg::Copy(entry.emoji.clone());
-    ui::item(entry.emoji.as_str(), entry.title(found.shortcode))
-        .subtitle(entry.label.as_str())
-        .icon(Icon::Emoji(entry.emoji.clone()))
-        .title_highlights(found.title_highlights.clone())
-        .subtitle_highlights(found.subtitle_highlights.clone())
-        .primary("Copy to Clipboard", copy.clone())
-        .copy(Action::new(copy))
+    let emoji = ui::Primitive::from(IconProps {
+        icon: Icon::Emoji(entry.emoji.clone()),
+        size: IconSize::Xl,
+        color: Color::Text,
+        color_in: Default::default(),
+        label: None,
+    });
+    let edge = |color| ui::Edges::all(Some(color));
+    let frame = ui::Primitive::from(DivProps {
+        layout: Layout {
+            align: Align::Center,
+            justify: Justify::Center,
+            ..Layout::default()
+        },
+        sizing: Sizing {
+            size: ui::Dimensions {
+                width: ui::Size::Fraction(1.0),
+                height: ui::Size::Fraction(1.0),
+            },
+            ..Sizing::default()
+        },
+        look: Look {
+            base: Style {
+                border: edge(Color::Clear),
+                border_width: Some(2.0),
+                radius: Some(Radius::Lg),
+                ..Style::default()
+            },
+            selected: Some(Style {
+                border: edge(Color::Accent(Step::of(9))),
+                ..Style::default()
+            }),
+            ..Look::default()
+        },
+        children: vec![emoji],
+        ..DivProps::default()
+    });
+    ui::Primitive::from(ActionableProps {
+        key: entry.emoji.as_str().into(),
+        label: entry.title(found.shortcode).into(),
+        actions: Actions::new()
+            .primary("Copy to Clipboard", copy.clone())
+            .copy(copy),
+        disabled: false,
+        child: frame,
+    })
 }
 
 // =========================================================
@@ -552,7 +740,7 @@ impl Gadget for EmojiPickerPlugin {
     type Msg = Never;
 
     fn start(_ctx: StartContext) -> Result<(Self, Cmd<Never>), String> {
-        let catalogue = Rc::new(Catalogue::new(parse_emoji_data()));
+        let catalogue = Arc::new(Catalogue::new(parse_emoji_data()));
         info!("Emoji picker enabled");
         Ok((EmojiPickerPlugin { catalogue }, Cmd::none()))
     }

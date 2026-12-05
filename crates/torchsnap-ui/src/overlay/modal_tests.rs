@@ -23,8 +23,6 @@ struct Host {
     cancelled: Count,
     primary_disabled: bool,
     with_primary: bool,
-    /// The handle the primary button tracks, when the host keeps one.
-    primary_focus: Option<FocusHandle>,
     /// The modal sits in a positioned box in the window's corner
     /// instead of at the root.
     boxed: bool,
@@ -41,7 +39,6 @@ impl Host {
             cancelled: Count::default(),
             primary_disabled: false,
             with_primary: true,
-            primary_focus: None,
             boxed: false,
         }
     }
@@ -77,9 +74,6 @@ impl Render for Host {
                         .disabled(self.primary_disabled)
                         .on_click(move |_, _| confirmed.bump()),
                 );
-            }
-            if let Some(handle) = &self.primary_focus {
-                modal = modal.primary_focus(handle.clone());
             }
             root = if self.boxed {
                 root.child(
@@ -191,15 +185,6 @@ fn the_primary_button_has_focus_on_open_and_enter_confirms(cx: &mut TestAppConte
         view.read_with(cx, |host, _| (host.confirmed.get(), host.dismissed.get()));
     assert_eq!(confirmed, 1, "enter runs the primary button");
     assert_eq!(dismissed, 0);
-}
-
-#[gpui::test]
-fn a_primary_focus_handle_of_the_caller_takes_focus_on_open(cx: &mut TestAppContext) {
-    let handle = cx.update(|cx| cx.focus_handle());
-    let mut host = Host::new();
-    host.primary_focus = Some(handle.clone());
-    let (_, cx) = open(cx, host);
-    assert!(focused_is(&handle, cx), "the caller's handle has focus");
 }
 
 #[gpui::test]

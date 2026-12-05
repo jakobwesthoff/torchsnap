@@ -8,23 +8,25 @@
 //! wait, so a capture would hold nothing fixed.
 
 use gpui::{AnyElement, App, Window};
+use torchsnap_ui_kit::components::column as kit_column;
 use torchsnap_ui_kit::components::*;
 use torchsnap_ui_kit::primitives::{DivProps, Layout, TextProps};
 use torchsnap_ui_kit::tokens::{Align, Axis, Scale};
-use torchsnap_ui_kit::{Actions, Icon, Primitive, Space};
+use torchsnap_ui_kit::{Actions, Edges, Icon, Primitive, Space};
 
 use super::Story;
 use super::primitives::{block, drawn, line};
 
 pub const STORIES: &[Story] = &[
     Story::new("Components", "list entries", entries).sized(400.0, 240.0),
+    Story::new("Components", "compact list entries", compact_entries).sized(400.0, 132.0),
     Story::new("Components", "badges", badges).sized(360.0, 40.0),
     Story::new("Components", "card", card_story).sized(400.0, 80.0),
     Story::new("Components", "group", group_story).sized(360.0, 160.0),
     Story::new("Components", "facts", facts_story).sized(360.0, 190.0),
     Story::new("Components", "buttons", buttons).sized(400.0, 80.0),
     Story::new("Components", "empty state", empty).sized(360.0, 160.0),
-    Story::new("Components", "split with detail", split_story).sized(560.0, 240.0),
+    Story::new("Components", "list with detail", list_with_detail_story).sized(560.0, 240.0),
     Story::new("Components", "code", code_story).sized(360.0, 100.0),
     Story::new("Components", "progress", progress_story).sized(360.0, 60.0),
 ];
@@ -53,9 +55,9 @@ fn text(text: &str) -> Primitive<String> {
 fn entry(key: &str, title: &str, size: EntrySize) -> Primitive<String> {
     list_entry(ListEntry {
         icon: Some(Icon::HeroIcon("clipboard".into())),
-        subtitle: Some(line(
+        subtitle: Some(Subtitle::Text(line(
             "Copied from the terminal, with a subtitle long enough to wrap onto a second line",
-        )),
+        ))),
         size,
         accessories: vec![
             Accessory::Text(line("2 KB")),
@@ -64,7 +66,8 @@ fn entry(key: &str, title: &str, size: EntrySize) -> Primitive<String> {
                 scale: Scale::Accent,
             },
         ],
-        highlights: vec![0, 1, 2],
+        title_highlights: vec![0, 1, 2],
+        subtitle_highlights: vec![12, 13, 14],
         ..ListEntry::new(key, line(title))
     })
 }
@@ -77,6 +80,32 @@ fn entries(_: &mut Window, _: &mut App) -> AnyElement {
             entry("row-2", "cargo build", EntrySize::Single),
             entry("row-3", "cargo clippy", EntrySize::Double),
         ],
+    ))
+}
+
+/// A history as the clipboard lists it: small titles over the time each
+/// entry was copied, relative to the story host's clock.
+fn compact_entries(_: &mut Window, _: &mut App) -> AnyElement {
+    let rows = [
+        ("clip-1", "document-text", "cargo test --workspace", 120),
+        ("clip-2", "photo", "Image (1280×800)", 3 * 3600),
+        ("clip-3", "folder", "notes.md", 2 * 86_400),
+    ];
+    drawn(column(
+        0.0,
+        rows.into_iter()
+            .map(|(key, icon, title, seconds_ago)| {
+                list_entry(ListEntry {
+                    icon: Some(Icon::HeroIcon(icon.into())),
+                    subtitle: Some(Subtitle::Time {
+                        unix_seconds: 1_764_201_600 - seconds_ago,
+                    }),
+                    size: EntrySize::Compact,
+                    text: EntryText::Small,
+                    ..ListEntry::new(key, line(title))
+                })
+            })
+            .collect(),
     ))
 }
 
@@ -187,22 +216,48 @@ fn empty(_: &mut Window, _: &mut App) -> AnyElement {
     }))
 }
 
-fn split_story(_: &mut Window, _: &mut App) -> AnyElement {
-    let list = column(
-        0.0,
-        vec![
-            entry("row-1", "cargo test", EntrySize::Single),
-            entry("row-2", "cargo build", EntrySize::Single),
-        ],
-    );
-    let detail = Detail {
-        key: "detail-row-2".into(),
-        content: vec![text(
+/// The detail as the clipboard history lays it out: its content in a
+/// scroll area, and its facts under it.
+fn list_with_detail_story(_: &mut Window, _: &mut App) -> AnyElement {
+    let padding = |left, right, top, bottom| Edges {
+        top: Space::Points(top),
+        right: Space::Points(right),
+        bottom: Space::Points(bottom),
+        left: Space::Points(left),
+    };
+    let content = kit_column(
+        12.0,
+        padding(DETAIL_PADDING, DETAIL_PADDING, DETAIL_PADDING, 0.0),
+        vec![text(
             "cargo build --release --target x86_64-unknown-linux-gnu, copied from the terminal",
         )],
-        facts: sample_facts(),
-    };
-    drawn(split(list, detail, Share::default()))
+    );
+    let footer = kit_column(
+        12.0,
+        padding(DETAIL_PADDING, DETAIL_PADDING, 12.0, DETAIL_PADDING),
+        vec![
+            divider(Axis::Vertical),
+            facts(sample_facts(), FactsLayout::Cells),
+        ],
+    );
+    let detail = kit_column(
+        0.0,
+        Edges::default(),
+        vec![scroll_area("detail-row-2", vec![content]), footer],
+    );
+    drawn(list_with_detail(ListWithDetail {
+        key: "history".into(),
+        label: line("History"),
+        size: EntrySize::Single,
+        rows: vec![
+            entry("row-1", "cargo test", EntrySize::Single),
+            entry("row-2", "cargo build", EntrySize::Single),
+        ]
+        .into(),
+        sections: Vec::new(),
+        share: Share::default(),
+        detail: Some(detail),
+    }))
 }
 
 fn code_story(_: &mut Window, _: &mut App) -> AnyElement {

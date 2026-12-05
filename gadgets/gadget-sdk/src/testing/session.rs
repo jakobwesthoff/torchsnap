@@ -6,28 +6,26 @@
 //!
 //! [`open`] opens a session of a view on a started gadget and returns
 //! the handle that sends it events. Every call checks what the host would
-//! check: the tree passes the validator with the host's caps without a
-//! repair (unless the test allows repairs), and every effect is one the
-//! host honours for the event that caused it. A test fails when either
-//! does not hold, with the reason.
+//! check: the tree passes the host's check of a view with the host's caps,
+//! and every effect is one the host honours for the event that caused it.
+//! A test fails when either does not hold, with the reason.
 
+use std::collections::BTreeMap;
 use std::marker::PhantomData;
 use std::time::Duration;
-use torchsnap_gadget_ui_host::ValidateView as _;
-use torchsnap_gadget_ui_host::model;
 
 use serde_json::Value as Json;
-use torchsnap_gadget_ui::ui;
-use torchsnap_gadget_ui::window::DEFAULT_COUNT;
+use torchsnap_gadget_ui::excerpt::DEFAULT_COUNT;
+use torchsnap_gadget_ui::ui::{Primitive, primitives::DivProps};
 use torchsnap_gadget_ui::{Cmd, Effect, OpenRequest, Standing, Sub, View};
-use torchsnap_gadget_ui_host::model::{
-    Caps, ValidCollection, ValidItem, ValidPane, ValidSlot, ValidView,
-};
-use torchsnap_ui_kit::{Icon, Slot};
+use torchsnap_gadget_ui_host::index::{IndexedCollection, index};
+use torchsnap_gadget_ui_host::model::Caps;
+use torchsnap_gadget_ui_host::{FromWire, Root};
+use torchsnap_ui_kit::Slot;
 
 use super::driver::{
-    Driven, MOST_WAKES, PendingRequest, RequestPick, TestGadget, check_repairs, deliver_as,
-    drive_until_idle, fail_on_drops, fail_on_unknown_views, pending_of,
+    Driven, MOST_WAKES, PendingRequest, RequestPick, TestGadget, deliver_as, drive_until_idle,
+    fail_on_drops, fail_on_unknown_views, pending_of,
 };
 use super::state;
 use crate::Gadget;
@@ -83,15 +81,17 @@ impl Cause {
 }
 
 /// An open session of the view `V`. It holds what the host holds: the
-/// last tree, the window of the collection it asks for and the key it has
+/// last tree, the excerpt it asks of each list or grid and the key it has
 /// selected.
 pub struct TestSession<V: View> {
     id: u64,
-    tree: ValidView<Icon>,
+    tree: Primitive<String>,
     /// What the host acts on from the open.
     opened: Vec<Effect>,
-    /// The first item and the number of items the host asks for.
-    window: (u32, u32),
+    /// The first item and the number of items the host asks of a list or
+    /// grid, by its key path; one without an entry gets the first
+    /// [`DEFAULT_COUNT`].
+    excerpts: BTreeMap<String, (u32, u32)>,
     selected: Option<String>,
     /// The image keys and byte counts the last call sent.
     images: Vec<(String, usize)>,
@@ -119,12 +119,12 @@ where
         s.next_session += 1;
         s.next_session
     });
-    let answer = stamped_call(true, || views::open::<V::Context, V>(id, request, None))?;
+    let answer = stamped_call(true, || views::open::<V::Context, V>(id, request, &[]))?;
     let mut session = TestSession {
         id,
-        tree: placeholder(),
+        tree: Primitive::from(DivProps::default()),
         opened: Vec::new(),
-        window: (0, DEFAULT_COUNT),
+        excerpts: BTreeMap::new(),
         selected: None,
         images: Vec::new(),
         view: PhantomData,
@@ -142,14 +142,6 @@ where
         V::NAME
     );
     Ok(session)
-}
-
-/// The tree of a session before its first one arrived.
-fn placeholder() -> ValidView<Icon> {
-    let node: ui::Node<torchsnap_gadget_ui::Never> = ui::vstack().into();
-    node.validate_view_with(|never| match *never {})
-        .expect("an empty stack is a view")
-        .value
 }
 
 impl<V> TestSession<V>
@@ -172,21 +164,29 @@ where
         self.call(Cause::Query, wit::Event::QueryChanged(text.to_owned()))
     }
 
-    /// Run the action in `slot` of the stop `key` (the inline or an item)
-    /// as the user would.
+    /// Run the action in `slot` of the actionable keyed `key` as the user
+    /// would. Two actionables under one key fail the test: the user could
+    /// not tell which one runs.
     pub fn run_slot(&mut self, key: &str, slot: Slot) -> Cmd<V::Msg> {
-        let actions = if let Some(inline) = self.tree.inline().filter(|inline| inline.key() == key)
-        {
-            inline.actions().clone()
-        } else if let Some(item) = self.items().iter().find(|item| item.key() == key) {
-            item.actions().clone()
-        } else {
-            panic!("the view shows no stop with the key {key:?}");
+        let command = {
+            let indexed = index(&self.tree);
+            let mut keyed = indexed.actionables.iter().filter(|a| a.key == key);
+            let Some(actionable) = keyed.next() else {
+                panic!("the view shows no actionable with the key {key:?}");
+            };
+            assert!(
+                keyed.next().is_none(),
+                "the view shows more than one actionable with the key {key:?}"
+            );
+            let Some((_, action)) = actionable
+                .actions
+                .iter()
+                .find(|(filled, _)| *filled == slot)
+            else {
+                panic!("the actionable {key:?} has no {slot:?} action");
+            };
+            action.command.clone()
         };
-        let Some((_, action)) = actions.iter().find(|(filled, _)| *filled == slot) else {
-            panic!("the stop {key:?} has no {slot:?} action");
-        };
-        let command = action.command.clone();
         self.call(Cause::Action, wit::Event::Action(command))
     }
 
@@ -194,18 +194,6 @@ where
     /// a message the view's own tree does not carry.
     pub fn send(&mut self, message: V::Msg) -> Cmd<V::Msg> {
         let command = crate::data::encode(&message).expect("the message encodes");
-        self.call(Cause::Action, wit::Event::Action(command))
-    }
-
-    /// Run the primary action of the list's empty state.
-    pub fn run_empty(&mut self) -> Cmd<V::Msg> {
-        let command = self
-            .tree
-            .collection()
-            .and_then(|collection| collection.empty())
-            .and_then(|empty| empty.action())
-            .map(|action| action.command.clone())
-            .unwrap_or_else(|| panic!("the view's empty state has no action"));
         self.call(Cause::Action, wit::Event::Action(command))
     }
 
@@ -219,11 +207,11 @@ where
         )
     }
 
-    /// Scroll the collection: the host asks for `count` items from
-    /// `start` in a call without events, as it does when the user scrolls
-    /// near the edge of what it holds.
-    pub fn scroll_to(&mut self, start: u32, count: u32) -> Cmd<V::Msg> {
-        self.window = (start, count);
+    /// Scroll the list or grid at `key_path`: the host asks for `count`
+    /// items from `start` in a call without events, as it does when the
+    /// user scrolls near the edge of what it holds.
+    pub fn scroll_to(&mut self, key_path: &str, start: u32, count: u32) -> Cmd<V::Msg> {
+        self.excerpts.insert(key_path.to_owned(), (start, count));
         self.call_with(Cause::Background, Vec::new())
     }
 
@@ -309,15 +297,18 @@ where
         views::close::<V::Context, V>(self.id);
     }
 
-    /// The last tree the view sent, as the host validated it.
-    pub fn tree(&self) -> &ValidView<Icon> {
+    /// The last tree the view sent, as the host took it.
+    pub fn tree(&self) -> &Primitive<String> {
         &self.tree
     }
 
-    /// The view's collection in the last tree: its total, the window it
-    /// carries and the indices it answers.
-    pub fn collection(&self) -> Option<&ValidCollection<Icon>> {
-        self.tree.collection()
+    /// The list or grid at `key_path` in the last tree: its total and the
+    /// excerpt it carries.
+    pub fn collection(&self, key_path: &str) -> Option<IndexedCollection> {
+        index(&self.tree)
+            .collections
+            .into_iter()
+            .find(|collection| collection.key_path == key_path)
     }
 
     /// The keys and byte counts of the images the last call sent, in the
@@ -326,64 +317,51 @@ where
         &self.images
     }
 
-    /// The key of the item the detail pane shows, `None` without a split
-    /// or while the pane shows the host's placeholder.
-    pub fn detail(&self) -> Option<&str> {
-        match self.tree.split()?.second() {
-            ValidPane::Detail(detail) => detail.for_key(),
-            _ => None,
-        }
+    /// The keys of the actionables in the rows and cells of the view's
+    /// lists and grids, in tree order: the items the user picks from.
+    pub fn item_keys(&self) -> Vec<String> {
+        index(&self.tree)
+            .actionables
+            .iter()
+            .filter(|actionable| actionable.item)
+            .map(|actionable| actionable.key.to_owned())
+            .collect()
     }
 
-    /// Every place of the view's list in the gadget's order, an inert slot
-    /// where the host could not use the gadget's item.
-    pub fn slots(&self) -> &[ValidSlot<Icon>] {
-        self.tree
-            .collection()
-            .map(|collection| collection.items())
-            .unwrap_or_default()
+    /// The labels of those items, in the same order.
+    pub fn item_titles(&self) -> Vec<String> {
+        index(&self.tree)
+            .actionables
+            .iter()
+            .filter(|actionable| actionable.item)
+            .map(|actionable| actionable.label.as_str().to_owned())
+            .collect()
     }
 
-    /// The items of the view's list the host can show, in the gadget's
-    /// order, without the inert slots.
-    pub fn items(&self) -> Vec<&ValidItem<Icon>> {
-        self.slots().iter().filter_map(ValidSlot::item).collect()
+    /// The keys of every actionable of the view, in tree order: what the
+    /// selection steps through.
+    pub fn stop_keys(&self) -> Vec<String> {
+        index(&self.tree)
+            .actionables
+            .iter()
+            .map(|actionable| actionable.key.to_owned())
+            .collect()
     }
 
-    pub fn item_keys(&self) -> Vec<&str> {
-        self.items().into_iter().map(ValidItem::key).collect()
+    /// Every text and markdown source of the view, in tree order.
+    pub fn texts(&self) -> Vec<String> {
+        super::answer::texts(&self.tree)
     }
 
-    pub fn item_titles(&self) -> Vec<&str> {
-        self.items().into_iter().map(ValidItem::title).collect()
-    }
-
-    /// The selection stops as a screen reader meets them, one line each:
-    /// the inline first, then the list's items, or its empty state.
+    /// The actionables as a screen reader meets them, one line each.
     pub fn outline(&self) -> Vec<String> {
-        let mut stops = Vec::new();
-        if let Some(inline) = self.tree.inline() {
-            stops.push(inline.title().to_owned());
-        }
-        for slot in self.slots() {
-            stops.push(match slot.item() {
-                Some(item) => match item.subtitle() {
-                    Some(subtitle) => format!("{}, {subtitle}", item.title()),
-                    None => item.title().to_owned(),
-                },
-                None => "Item not shown".to_owned(),
-            });
-        }
-        if self.slots().is_empty()
-            && let Some(empty) = self.tree.collection().and_then(|c| c.empty())
-        {
-            stops.push(match empty.description() {
-                Some(description) => format!("{}, {description}", empty.title()),
-                None => empty.title().to_owned(),
-            });
-        }
-        let total = stops.len();
-        stops
+        let labels: Vec<String> = index(&self.tree)
+            .actionables
+            .iter()
+            .map(|actionable| actionable.label.as_str().to_owned())
+            .collect();
+        let total = labels.len();
+        labels
             .into_iter()
             .enumerate()
             .map(|(position, name)| format!("option \"{name}\" {} of {total}", position + 1))
@@ -421,14 +399,29 @@ where
     }
 
     fn call_once(&mut self, cause: Cause, events: Vec<wit::Event>) -> (Cmd<V::Msg>, bool) {
+        // The host asks an excerpt of every list and grid the last tree
+        // holds, as the launcher draws each.
+        let collections = index(&self.tree)
+            .collections
+            .iter()
+            .map(|collection| {
+                let (start, count) = self
+                    .excerpts
+                    .get(&collection.key_path)
+                    .copied()
+                    .unwrap_or((0, DEFAULT_COUNT));
+                wit::CollectionState {
+                    key_path: collection.key_path.clone(),
+                    start,
+                    count,
+                    selected: self.selected.clone(),
+                    props: Vec::new(),
+                }
+            })
+            .collect();
         let state = wit::HostState {
             resend: false,
-            collection: Some(wit::CollectionState {
-                start: self.window.0,
-                count: self.window.1,
-                selected: self.selected.clone(),
-                props: Vec::new(),
-            }),
+            collections,
             props: Vec::new(),
         };
         let stamped = !matches!(cause, Cause::Background);
@@ -450,35 +443,9 @@ where
             .iter()
             .map(|(key, bytes)| (key.clone(), bytes.len()))
             .collect();
-        assert!(
-            !answer.unscoped,
-            "the view {} built a long list outside its view, so it never gets the launcher's \
-             window: turn the list into a node inside view()",
-            V::NAME
-        );
         if let Some(wire) = &answer.tree {
-            match model::validate_view(wire, &Caps::HOST) {
-                Ok(checked) => {
-                    check_repairs(
-                        &format!("the tree of the view {}", V::NAME),
-                        &checked.diagnostics,
-                        checked.omitted,
-                    );
-                    let inert = checked.value.collection().map_or(0, |collection| {
-                        collection
-                            .items()
-                            .iter()
-                            .filter(|slot| slot.item().is_none())
-                            .count()
-                    });
-                    assert!(
-                        inert == 0 || state::with(|s| s.allow_inert),
-                        "the tree of the view {} holds an inert slot ({inert} in all); a test \
-                         about one allows it with Fakes::current().allow_inert_slots(true)",
-                        V::NAME
-                    );
-                    self.tree = checked.value;
-                }
+            match Primitive::from_wire(wire, Root::View, &Caps::HOST) {
+                Ok(tree) => self.tree = tree,
                 Err(refusal) => panic!(
                     "the host refuses the tree of the view {} ({:?}): {refusal}",
                     V::NAME,

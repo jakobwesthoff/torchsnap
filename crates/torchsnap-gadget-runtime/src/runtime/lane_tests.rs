@@ -1118,51 +1118,44 @@ fn open_then_update_then_close_reach_the_target_in_order() {
 }
 
 #[test]
-fn a_window_ask_starts_a_call_without_events_that_carries_it() {
+fn an_excerpt_ask_starts_a_call_without_events_that_carries_it() {
     let rig = rig();
     let (id, received) = open_session(&rig);
-    let window = CollectionWindow {
+    let excerpt = CollectionExcerpt {
+        key_path: "letters".into(),
         start: 5_000,
         count: 60,
         selected: Some("l5010".into()),
         visible: 5_000..5_008,
     };
-    ViewSessions::want_window(&*rig.lane, id, window.clone());
+    ViewSessions::want_excerpt(&*rig.lane, id, excerpt.clone());
     received.wait(2);
     let updates = rig.fake.session_updates.lock().unwrap().clone();
     let [(_, events, host)] = &updates[..] else {
         panic!("one update: {updates:?}");
     };
     assert!(events.is_empty());
-    assert_eq!(host.window.as_ref(), Some(&window));
+    assert_eq!(host.excerpts, [excerpt]);
 }
 
 /// A reply whose valid tree shows one image per key, with `bytes`
 /// for each key in `sent`.
 fn picture_reply(keys: &[&str], sent: &[&str], bytes: &Arc<[u8]>) -> SessionOutcome {
-    use torchsnap_gadget_ui::ui;
-    use torchsnap_gadget_ui_host::model::ImageSource;
-    let mut stack = ui::vstack::<String>();
-    for key in keys {
-        stack = stack.child(ui::image(ui::ImageRef::key(*key), ui::Alt::decorative()));
-    }
-    let node: ui::Node<String> = stack.into();
-    let tree = node
-        .validate_view_resolving(|message| Ok(message.clone()), &mut Icons::new(|_| None))
-        .expect("a valid view")
-        .value;
+    use torchsnap_ui_kit::primitives::ImageSource;
+    let images: Vec<serde_json::Value> = keys
+        .iter()
+        .map(
+            |key| serde_json::json!({ "image": { "source": { "key": key }, "alt": "decorative" } }),
+        )
+        .collect();
+    let tree = crate::test_trees::view_tree(&serde_json::json!({ "div": { "children": images } }));
     SessionOutcome {
         reply: Ok(SessionReply {
-            tree: TreeReply::Valid(Arc::new(tree)),
+            tree: TreeReply::Valid(tree),
             images: sent
                 .iter()
                 .map(|key| (ImageSource::Key((*key).into()), Arc::clone(bytes)))
                 .collect(),
-            named_images: Some(
-                keys.iter()
-                    .map(|key| ImageSource::Key((*key).into()))
-                    .collect(),
-            ),
             ..SessionReply::default()
         }),
         wake_gadget: false,
@@ -1193,22 +1186,15 @@ fn a_paint_that_makes_room_starts_a_call_that_lists_the_missing_image() {
     assert_eq!(host.images_missing, ["k7"]);
 }
 
-/// A reply whose valid tree is one markdown node at `/md` with a link
-/// to `url` at `/md#link0`.
+/// A reply whose valid tree is one markdown node, the root at `/#0`,
+/// whose first link goes to `url`.
 fn link_reply(url: &str) -> SessionOutcome {
-    use torchsnap_gadget_ui::ui;
-    let node: ui::Node<String> = ui::markdown(format!("[go]({url})")).key("md").into();
-    let tree = node
-        .validate_view_resolving(|message| Ok(message.clone()), &mut Icons::new(|_| None))
-        .expect("a valid view")
-        .value;
+    let tree = crate::test_trees::view_tree(
+        &serde_json::json!({ "markdown": { "source": format!("[go]({url})") } }),
+    );
     SessionOutcome {
         reply: Ok(SessionReply {
-            tree: TreeReply::Valid(Arc::new(tree)),
-            links: vec![(
-                "/md#link0".into(),
-                torchsnap_gadget_ui::link::parse(url).expect("a valid link"),
-            )],
+            tree: TreeReply::Valid(tree),
             ..SessionReply::default()
         }),
         wake_gadget: false,
@@ -1228,7 +1214,7 @@ fn a_link_of_a_held_tree_opens_through_the_target() {
     rig.fake
         .answer_sessions_with(link_reply("https://example.com/a"));
     let (id, _received) = open_session(&rig);
-    let opened = ViewSessions::open_link(&*rig.lane, id, 1, "/md#link0", user()).expect("opens");
+    let opened = ViewSessions::open_link(&*rig.lane, id, 1, "/#0", 0, user()).expect("opens");
     assert_eq!(opened.host(), "example.com");
     assert_eq!(
         *rig.fake.opened_links.lock().unwrap(),
@@ -1247,7 +1233,7 @@ fn a_link_and_an_action_never_answer_each_others_lookup() {
             &*rig.lane,
             id,
             1,
-            "/md#link0",
+            "/#0",
             torchsnap_ui_kit::Slot::Primary,
             user()
         ),
@@ -1255,11 +1241,12 @@ fn a_link_and_an_action_never_answer_each_others_lookup() {
         "a link is no action"
     );
     assert_eq!(
-        ViewSessions::open_link(&*rig.lane, id, 1, "/md", user()),
-        Err(LinkRefused::NoSuchLink)
+        ViewSessions::open_link(&*rig.lane, id, 1, "/#0", 1, user()),
+        Err(LinkRefused::NoSuchLink),
+        "the document has one link"
     );
     assert_eq!(
-        ViewSessions::open_link(&*rig.lane, id, 2, "/md#link0", user()),
+        ViewSessions::open_link(&*rig.lane, id, 2, "/#0", 0, user()),
         Err(LinkRefused::NoSuchLink),
         "a version the session never had"
     );
@@ -1274,7 +1261,7 @@ fn a_link_of_a_closed_session_or_lane_does_not_open() {
     // Escape closed the view while a click on its link still waited.
     ViewSessions::close(&*rig.lane, id);
     assert_eq!(
-        ViewSessions::open_link(&*rig.lane, id, 1, "/md#link0", user()),
+        ViewSessions::open_link(&*rig.lane, id, 1, "/#0", 0, user()),
         Err(LinkRefused::NotOpen)
     );
 
@@ -1285,7 +1272,7 @@ fn a_link_of_a_closed_session_or_lane_does_not_open() {
     let (id, _received) = open_session(&other);
     other.lane.close();
     assert_eq!(
-        ViewSessions::open_link(&*other.lane, id, 1, "/md#link0", user()),
+        ViewSessions::open_link(&*other.lane, id, 1, "/#0", 0, user()),
         Err(LinkRefused::NotOpen)
     );
     assert!(rig.fake.opened_links.lock().unwrap().is_empty());
@@ -1301,21 +1288,22 @@ fn a_link_opens_at_once_while_a_view_call_runs() {
     let (entered, release) = rig.fake.hold_next_call();
     ViewSessions::send(&*rig.lane, id, query("x"), None);
     entered.recv_timeout(WAIT).expect("the call runs");
-    ViewSessions::open_link(&*rig.lane, id, 1, "/md#link0", user())
+    ViewSessions::open_link(&*rig.lane, id, 1, "/#0", 0, user())
         .expect("opens while the call is held");
     release.send(()).expect("lets go");
     assert!(rig.lane.wait_idle(WAIT));
 }
 
 #[test]
-fn a_window_ask_on_a_closed_lane_does_nothing() {
+fn an_excerpt_ask_on_a_closed_lane_does_nothing() {
     let rig = rig();
     let (id, received) = open_session(&rig);
     rig.lane.close();
-    ViewSessions::want_window(
+    ViewSessions::want_excerpt(
         &*rig.lane,
         id,
-        CollectionWindow {
+        CollectionExcerpt {
+            key_path: "letters".into(),
             start: 0,
             count: 50,
             selected: None,
@@ -2262,15 +2250,10 @@ fn a_native_task_warning_goes_to_the_target() {
 fn a_valid_tree_raises_the_version() {
     let rig = rig();
     let (id, received) = open_session(&rig);
-    let view = torchsnap_gadget_ui::ui::Node::<torchsnap_gadget_ui::Never>::from(
-        torchsnap_gadget_ui::ui::text("x"),
-    )
-    .validate_view_resolving(|never| match *never {}, &mut Icons::new(|_| None))
-    .expect("a view")
-    .value;
+    let view = crate::test_trees::view_tree(&crate::test_trees::text("x"));
     rig.fake.answer_sessions_with(SessionOutcome {
         reply: Ok(SessionReply {
-            tree: TreeReply::Valid(Arc::new(view)),
+            tree: TreeReply::Valid(view),
             effects: Vec::new(),
             subscriptions: Vec::new(),
             ..SessionReply::default()
@@ -2598,8 +2581,6 @@ fn wake_gadget_runs_one_gadget_scope_update_without_events() {
 
 // ----- subscriptions and notify ---------------------------------------
 
-use torchsnap_gadget_ui_host::ValidateView as _;
-use torchsnap_gadget_ui_host::model::Icons;
 use torchsnap_host_api::views::ViewSubscription;
 
 fn subscribing(subscriptions: Vec<ViewSubscription>) -> SessionOutcome {
@@ -3278,20 +3259,17 @@ fn a_release_of_held_notifies_does_nothing_once_the_lane_closed() {
 
 #[test]
 fn an_activation_of_a_painted_action_is_taken_and_reaches_the_view_as_an_action() {
-    use torchsnap_gadget_ui::ui;
     let rig = rig();
     let (id, received) = open_session(&rig);
-    let node: ui::Node<String> = ui::vstack()
-        .child(ui::inline("result", "4", ui::text("4")).primary("Copy", "go".to_owned()))
-        .into();
-    let view = node
-        .validate_view_resolving(|message| Ok(message.clone()), &mut Icons::new(|_| None))
-        .expect("a valid view")
-        .value;
-    let path = view.inline().expect("an inline").path().to_owned();
+    let view = crate::test_trees::view_tree(&serde_json::json!({ "div": { "children": [
+        { "actionable": { "key": "result", "label": "4",
+            "actions": { "primary": { "label": "Copy", "command": "go" } },
+            "child": { "text": { "text": "4" } } } }
+    ] } }));
+    let path = "/#0/result".to_owned();
     rig.fake.answer_sessions_with(SessionOutcome {
         reply: Ok(SessionReply {
-            tree: TreeReply::Valid(Arc::new(view)),
+            tree: TreeReply::Valid(view),
             ..SessionReply::default()
         }),
         wake_gadget: false,

@@ -18,14 +18,11 @@ use std::time::{Duration, Instant};
 
 use torchsnap_gadget_ui::{Effect, ViewInfo};
 
-use super::guest_lane::{
-    RuntimeTimers, ViewTrees, open_view_link, take_images, take_markdown, view_tree,
-};
+use super::guest_lane::{RuntimeTimers, ViewTrees, open_view_link, take_images, take_view};
 use super::runtime::clock::{Clock, SystemClock};
 use super::runtime::lane::{GadgetLane, LaneConfig, LaneTarget, Queued};
 use super::runtime::requests::RequestId;
 use torchsnap_console::{Level, Log};
-use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_host_api::gadget_contract::GadgetEffectSink;
 use torchsnap_host_api::views::{
     EndReason, ErasedUi, HostView, NativeEvent, NativeReply, OpenView, QueuedEvent, SessionId,
@@ -38,7 +35,6 @@ pub struct NativeUiTarget {
     ui: Arc<dyn ErasedUi>,
     gadget_id: String,
     views: ViewTrees,
-    clock: Arc<dyn Clock>,
     console: Log,
     /// Where the gadget-wide effects of a view call go: the host's sink
     /// for the gadget's background effects.
@@ -53,30 +49,21 @@ impl NativeUiTarget {
             }
             let tree = match &native.tree {
                 None => TreeReply::Same,
-                Some(tree) => self.view_tree(tree),
+                Some(tree) => take_view(&self.views, &self.console, id, tree),
             };
-            let (images, named_images) =
-                take_images(&self.views, &self.console, id, native.images, &tree);
-            let markdown = take_markdown(&self.views, &self.console, id, &tree);
+            let images = take_images(&self.views, &self.console, id, native.images, &tree);
             SessionReply {
                 tree,
                 effects: native.effects,
                 subscriptions: native.subscriptions,
                 images,
-                named_images,
                 wake: Vec::new(),
-                markdown: markdown.documents,
-                links: markdown.links,
             }
         });
         SessionOutcome {
             reply,
             wake_gadget: false,
         }
-    }
-
-    fn view_tree(&self, tree: &TreeJson) -> TreeReply {
-        view_tree(&self.views, &*self.clock, &self.console, tree)
     }
 }
 
@@ -194,7 +181,6 @@ pub fn native_lane(
             opener,
             ..ViewTrees::default()
         },
-        clock: Arc::clone(&clock),
         console,
         sink,
     };

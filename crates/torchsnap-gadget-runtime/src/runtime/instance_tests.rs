@@ -407,7 +407,7 @@ fn a_view_with_all_its_images_has_no_images_missing_prop() {
 
     assert!(state.props.is_empty());
     assert!(!state.resend);
-    assert!(state.collection.is_none());
+    assert!(state.collections.is_empty());
 }
 
 // ---- view calls through built fixtures ---------------------

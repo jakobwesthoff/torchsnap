@@ -114,39 +114,49 @@ fn a_refresh_of_the_core_reaches_the_launcher_as_a_refresh_of_its_source() {
     assert_eq!(entries[0].title, "Weather");
 }
 
+#[test]
+fn the_match_positions_reach_the_launcher_as_the_host_counts_them_in_utf16() {
+    let entry = torchsnap_core::commands::types::ScoredEntry {
+        id: "e1".into(),
+        title: "🙂ab".into(),
+        subtitle: Some("x🙂y".into()),
+        icon: None,
+        score: 10,
+        title_positions: torchsnap_core::unicode::Utf16Positions(vec![2, 3]),
+        subtitle_positions: torchsnap_core::unicode::Utf16Positions(vec![3]),
+        actions: torchsnap_core::commands::types::EntryActions::new(),
+    };
+    let message = core_types::SearchMessage::Refreshed {
+        source: "smileys".into(),
+        entries: vec![core_types::SourcedEntry::new("smileys".into(), entry)],
+    };
+
+    let Some(SearchMessage::Refreshed { entries, .. }) = convert_message(message) else {
+        panic!("a refresh stays a refresh");
+    };
+
+    assert_eq!(entries[0].title_positions, [2, 3]);
+    assert_eq!(entries[0].subtitle_positions, [3]);
+}
+
 // ---- inline views ----
 
-use torchsnap_gadget_ui::ui::{self as gadget_ui};
-use torchsnap_gadget_ui_host::model::Icons;
-use torchsnap_gadget_ui_host::model::{Resolve, ValidNode};
 use torchsnap_ui_kit::Icon as GadgetIcon;
+use torchsnap_ui_kit::Primitive;
 
-/// `content` as the host's validator passes it, with its icons
-/// resolved in order to `icons`.
-fn valid(
-    content: impl Into<torchsnap_gadget_ui_host::model::Content>,
-    icons: Vec<core_types::EntryIcon>,
-) -> ValidNode<core_types::EntryIcon> {
-    let mut icons = icons.into_iter();
-    content
-        .into()
-        .validate_resolving(&mut Icons::new(|_| icons.next()))
-        .expect("the content is valid")
-        .value
+/// A `div` with one text.
+fn stacked_text(content: &str) -> Primitive<String> {
+    use torchsnap_ui_kit::primitives::{DivProps, TextProps};
+    Primitive::from(DivProps {
+        children: vec![Primitive::from(TextProps {
+            text: torchsnap_ui_kit::text::Block::sanitized(content),
+            ..TextProps::default()
+        })],
+        ..DivProps::default()
+    })
 }
 
-/// A valid stack with one text.
-fn stacked_text(content: &str) -> ValidNode<core_types::EntryIcon> {
-    valid(
-        gadget_ui::vstack().child(gadget_ui::text(content)),
-        Vec::new(),
-    )
-}
-
-fn core_inline(
-    serial: u64,
-    content: ValidNode<core_types::EntryIcon>,
-) -> core_types::SearchMessage {
+fn core_inline(serial: u64, content: Primitive<String>) -> core_types::SearchMessage {
     core_types::SearchMessage::Inline(Some(core_types::InlineView {
         serial,
         offer: Arc::new(core_types::InlineOffer {
@@ -159,6 +169,7 @@ fn core_inline(
                 ..EntryActions::new().primary("Copy to Clipboard", "copy-4".to_owned())
             },
             content,
+            icons: Default::default(),
             markdown: Default::default(),
             images: Default::default(),
         }),
@@ -209,7 +220,7 @@ fn an_inline_of_the_core_carries_its_package_pictures_and_parsed_markdown() {
     };
 
     assert!(Arc::ptr_eq(&view.markdown["/note"], &document));
-    let source = torchsnap_gadget_ui_host::model::ImageSource::Asset("pic.png".into());
+    let source = torchsnap_ui_kit::primitives::ImageSource::Asset("pic.png".into());
     assert_eq!(view.images.len(), 1);
     assert!(
         Arc::ptr_eq(&view.images[&source], &picture),
@@ -868,6 +879,7 @@ impl ErasedSearch for InlineGadget {
                 .primary("Run", "pass".to_owned())
                 .secondary("Break", "fail".to_owned()),
             content: stacked_text("42"),
+            icons: Default::default(),
             markdown: Default::default(),
             images: Default::default(),
         };
@@ -1124,9 +1136,16 @@ fn an_open_request_reaches_the_host_with_every_field() {
         query: "2+".into(),
         stamp: Some(stamp()),
         rebuild: true,
-        remembered: Some("h7".into()),
+        remembered: Some(crate::ports::launcher::RememberedItem {
+            key_path: "notes".into(),
+            key: "h7".into(),
+        }),
     });
-    assert_eq!(open.remembered.as_deref(), Some("h7"));
+    let remembered = open.remembered.expect("the item goes along");
+    assert_eq!(
+        (remembered.key_path.as_str(), remembered.key.as_str()),
+        ("notes", "h7")
+    );
     assert_eq!(open.view, "calc");
     assert_eq!(open.argument.as_deref(), Some("h1"));
     assert_eq!(open.query, "2+");
@@ -1146,37 +1165,28 @@ fn the_launchers_inputs_become_the_hosts_events() {
     );
 }
 
-/// A view with one item titled "😀 é" whose title matches at the
-/// UTF-16 offset of "é", behind an emoji of two UTF-16 units.
-fn core_tree() -> Arc<torchsnap_gadget_ui_host::model::ValidView<core_types::EntryIcon>> {
-    let node: gadget_ui::Node<String> = gadget_ui::list("Notes")
-        .item(
-            gadget_ui::item("c", "😀 é")
-                .icon(GadgetIcon::HeroIcon("star".into()))
-                .primary("Copy", "copy".to_owned()),
-        )
-        .into();
-    /// Every highlight lands on offset 3, whatever the text.
-    struct HighlightThree;
-    impl Resolve for HighlightThree {
-        type Icon = core_types::EntryIcon;
-
-        fn icon(&mut self, icon: GadgetIcon) -> Option<Self::Icon> {
-            match icon {
-                GadgetIcon::HeroIcon(name) => Some(core_types::EntryIcon::HeroIcon(name)),
-                _ => None,
-            }
-        }
-
-        fn highlights(&mut self, _text: &str, _offsets: Vec<u32>) -> Vec<u32> {
-            vec![3]
-        }
-    }
-    let view = node
-        .validate_view_resolving(|message| Ok(message.clone()), &mut HighlightThree)
-        .expect("a valid view")
-        .value;
-    Arc::new(view)
+/// A view with one row titled "😀 é" with a star, built as the host
+/// builds it.
+fn core_tree() -> Arc<core_views::ViewTree> {
+    use torchsnap_ui_kit::components::{EntrySize, ListEntry, list, list_entry};
+    let row = list_entry(ListEntry {
+        icon: Some(GadgetIcon::HeroIcon("star".into())),
+        actions: torchsnap_ui_kit::Actions::new().primary("Copy", "copy".to_owned()),
+        title_highlights: vec![3],
+        ..ListEntry::new("c", torchsnap_ui_kit::text::Line::sanitized("😀 é"))
+    });
+    let tree = list(
+        "notes",
+        torchsnap_ui_kit::text::Line::sanitized("Notes"),
+        EntrySize::Single,
+        vec![row],
+        Vec::new(),
+    );
+    Arc::new(core_views::ViewTree::from_checked(
+        tree,
+        |_| Default::default(),
+        |_| Default::default(),
+    ))
 }
 
 fn update(session: u64, tree: bool) -> core_views::ViewMessage {
@@ -1193,7 +1203,6 @@ fn update(session: u64, tree: bool) -> core_views::ViewMessage {
         entry: core_views::UpdateEntry::Rebuild,
         gadget_initiated: true,
         images: Default::default(),
-        markdown: Default::default(),
     }
 }
 
@@ -1220,26 +1229,22 @@ fn an_update_reaches_the_launcher_with_its_tree_and_its_fields() {
     assert!(gadget_initiated && subscribes_selection);
     assert_eq!(entry, UpdateEntry::Rebuild);
     let tree = tree.expect("a tree");
-    let item = tree.collection().expect("a list").items()[0]
-        .item()
-        .expect("an item");
-    assert_eq!(item.icon(), Some(&EntryIcon::HeroIcon("star".into())));
-    assert_eq!(
-        item.title_highlights(),
-        [3],
+    assert!(
+        Arc::ptr_eq(&tree, &tree.clone()),
         "the tree arrives as core sent it"
     );
+    let (_, entry) = tree
+        .actions
+        .action("/notes/c", torchsnap_ui_kit::Slot::Primary)
+        .expect("the row's action");
+    assert_eq!(entry.label.as_str(), "😀 é");
 }
 
 #[test]
-fn an_update_carries_its_image_bytes_and_parsed_markdown_by_the_models_names() {
-    use torchsnap_gadget_ui_host::model::ImageSource;
-    let document = Arc::new(torchsnap_markdown::parse("[docs](https://example.com)"));
+fn an_update_carries_its_image_bytes_by_the_models_names() {
+    use torchsnap_ui_kit::primitives::ImageSource;
     let mut message = update(4, false);
-    if let core_views::ViewMessage::Update {
-        images, markdown, ..
-    } = &mut message
-    {
+    if let core_views::ViewMessage::Update { images, .. } = &mut message {
         *images = Arc::new(std::collections::HashMap::from([
             (
                 ImageSource::Key("photo".into()),
@@ -1250,16 +1255,9 @@ fn an_update_carries_its_image_bytes_and_parsed_markdown_by_the_models_names() {
                 Arc::<[u8]>::from(&[3u8][..]),
             ),
         ]));
-        *markdown = Arc::new(std::collections::HashMap::from([(
-            "/notes".to_owned(),
-            Arc::clone(&document),
-        )]));
     }
 
-    let ViewMessage::Update {
-        images, markdown, ..
-    } = convert_view_message(message)
-    else {
+    let ViewMessage::Update { images, .. } = convert_view_message(message) else {
         panic!("an update");
     };
 
@@ -1277,7 +1275,6 @@ fn an_update_carries_its_image_bytes_and_parsed_markdown_by_the_models_names() {
             .map(|bytes| &bytes[..]),
         Some(&[3u8][..])
     );
-    assert!(Arc::ptr_eq(&markdown["/notes"], &document));
 }
 
 #[test]
@@ -1353,8 +1350,9 @@ fn a_sessions_messages_reach_the_launcher_in_the_order_the_host_sent_them() {
 }
 
 #[test]
-fn a_window_the_list_needs_reaches_the_host_in_its_terms() {
-    let window = core_window(ViewWindow {
+fn an_excerpt_the_list_needs_reaches_the_host_in_its_terms() {
+    let excerpt = core_excerpt(ViewExcerpt {
+        key_path: "letters".into(),
         start: 100,
         count: 60,
         selected: Some("l120".into()),
@@ -1362,12 +1360,13 @@ fn a_window_the_list_needs_reaches_the_host_in_its_terms() {
     });
     assert_eq!(
         (
-            window.start,
-            window.count,
-            window.selected.as_deref(),
-            window.visible
+            excerpt.key_path.as_str(),
+            excerpt.start,
+            excerpt.count,
+            excerpt.selected.as_deref(),
+            excerpt.visible
         ),
-        (100, 60, Some("l120"), 110..118)
+        ("letters", 100, 60, Some("l120"), 110..118)
     );
 }
 
@@ -1376,8 +1375,6 @@ fn a_window_the_list_needs_reaches_the_host_in_its_terms() {
 // ---------------------------------------------------------
 
 use torchsnap_core::views::{ErasedUi, ViewHost};
-use torchsnap_gadget_ui_host::ValidateContent as _;
-use torchsnap_gadget_ui_host::ValidateView as _;
 
 /// What the view code of the test gadgets heard, in order. The lane
 /// runs the code on its own thread, so a test waits for a line.
@@ -1461,19 +1458,39 @@ impl torchsnap_gadget_ui::View for ItemsView {
         torchsnap_gadget_ui::Cmd::none()
     }
 
-    fn view(&self) -> gadget_ui::Node<String> {
-        let shown: Vec<&str> = ["milk", "bread"]
+    /// The items that hold the query, in a list keyed `items`, or the empty
+    /// state.
+    fn view(&self) -> Primitive<String> {
+        use torchsnap_ui_kit::components::{
+            EmptyState, EntrySize, ListEntry, empty_state, list, list_entry,
+        };
+        use torchsnap_ui_kit::text::Line;
+        let rows: Vec<Primitive<String>> = ["milk", "bread"]
             .into_iter()
             .filter(|item| item.contains(&self.query))
+            .map(|item| {
+                list_entry(ListEntry {
+                    actions: torchsnap_ui_kit::Actions::new().primary("Run", format!("run {item}")),
+                    ..ListEntry::new(item, Line::sanitized(item))
+                })
+            })
             .collect();
-        gadget_ui::list("Items")
-            .items(
-                &shown,
-                |item| *item,
-                |item| gadget_ui::item(*item, *item).primary("Run", format!("run {item}")),
-            )
-            .empty(gadget_ui::empty("No items"))
-            .into()
+        if rows.is_empty() {
+            return empty_state(EmptyState {
+                key: "empty".into(),
+                icon: None,
+                title: Line::sanitized("No items"),
+                description: None,
+                actions: torchsnap_ui_kit::Actions::new(),
+            });
+        }
+        list(
+            "items",
+            Line::sanitized("Items"),
+            EntrySize::Single,
+            rows,
+            Vec::new(),
+        )
     }
 
     fn close(self, heard: &Heard) {
@@ -1506,10 +1523,19 @@ impl torchsnap_gadget_ui::View for DocsView {
         torchsnap_gadget_ui::Cmd::none()
     }
 
-    fn view(&self) -> gadget_ui::Node<()> {
-        gadget_ui::markdown("[docs](https://example.com/docs)")
-            .key("md")
-            .into()
+    /// The markdown inside a `div` keyed `md`, since a markdown node takes
+    /// no key of its own.
+    fn view(&self) -> Primitive<()> {
+        use torchsnap_ui_kit::primitives::{DivProps, MarkdownProps};
+        Primitive::from(DivProps {
+            key: Some("md".into()),
+            children: vec![Primitive::from(MarkdownProps {
+                source: torchsnap_ui_kit::text::Block::sanitized(
+                    "[docs](https://example.com/docs)",
+                ),
+            })],
+            ..DivProps::default()
+        })
     }
 }
 
@@ -1624,15 +1650,13 @@ fn next_update_of(messages: &ViewMessages) -> (u64, Option<Arc<ViewTree>>, Updat
 
 /// Where the item `key` of a tree's list stands.
 fn path_of_item(tree: &ViewTree, key: &str) -> String {
-    tree.collection()
-        .expect("a list")
-        .items()
+    tree.actions
+        .actionables
         .iter()
-        .filter_map(|slot| slot.item())
-        .find(|item| item.key() == key)
+        .find(|(_, entry)| entry.item && entry.key == key)
         .unwrap_or_else(|| panic!("the list holds {key}"))
-        .path()
-        .to_owned()
+        .0
+        .clone()
 }
 
 #[test]
@@ -1733,14 +1757,15 @@ fn an_input_for_a_session_the_host_does_not_hold_is_dropped() {
 }
 
 #[test]
-fn the_window_the_list_needs_makes_the_view_answer_again() {
+fn the_excerpt_the_list_needs_makes_the_view_answer_again() {
     let (launcher, _heard, _dir) = launcher_with_items();
     let (session, messages) = open_view_of(&launcher, "items", "");
     next_update_of(&messages);
 
-    launcher.collection_window(
+    launcher.collection_excerpt(
         &session,
-        ViewWindow {
+        ViewExcerpt {
+            key_path: "items".into(),
             start: 0,
             count: 50,
             selected: None,

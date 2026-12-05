@@ -13,17 +13,19 @@
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Mutex;
-use torchsnap_gadget_ui_host::model;
-use torchsnap_gadget_ui_host::model::Icons;
 
 use gpui::{Modifiers, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point};
-use torchsnap_gadget_ui::ui;
-use torchsnap_gadget_ui_host::model::{Caps, Content};
+use torchsnap_ui_kit::Primitive;
+use torchsnap_ui_kit::primitives::{
+    Alt, DivProps, ImageProps, ImageSource, Layout, MarkdownProps, TextProps,
+};
+use torchsnap_ui_kit::text::Block;
+use torchsnap_ui_kit::tokens::{Align, Axis, Color, TextSize};
 
-use super::gadget_view::{CONTENT_ID, FRAME_ID};
+use super::inline_view::FRAME_ID;
 use super::session::LauncherWindow;
 use super::*;
-use crate::ports::launcher::{Action, IconBytes, InlineContent, SearchSink};
+use crate::ports::launcher::{Action, IconBytes, SearchSink};
 use crate::shared::launcher_parts::slots::ALL_SLOTS;
 
 // =========================================================
@@ -162,12 +164,64 @@ fn rows(count: usize) -> Vec<SourcedEntry> {
         .collect()
 }
 
-/// `content` as the host's validator passes it, without icons.
-fn valid(content: impl Into<Content>) -> InlineContent {
-    let content: Content = content.into();
-    model::validate_content_with(&content.encode(), &Caps::HOST, &mut Icons::new(|_| None))
-        .expect("the content is valid")
-        .value
+type Tree = Primitive<String>;
+
+/// A text of `size`, in `color`.
+fn text_in(content: &str, size: TextSize, color: Color) -> Tree {
+    Tree::from(TextProps {
+        text: Block::sanitized(content),
+        size,
+        color,
+        ..TextProps::default()
+    })
+}
+
+fn text(content: &str) -> Tree {
+    text_in(content, TextSize::Base, Color::Text)
+}
+
+/// `content` limited to `lines` lines.
+fn max_lines(content: &str, lines: u16) -> Tree {
+    Tree::from(TextProps {
+        text: Block::sanitized(content),
+        max_lines: Some(lines),
+        ..TextProps::default()
+    })
+}
+
+/// `children` in a column, `gap` points apart, aligned as `align` says.
+fn column(children: Vec<Tree>, gap: f32, align: Align) -> Tree {
+    Tree::from(DivProps {
+        layout: Layout {
+            axis: Axis::Vertical,
+            align,
+            gap: torchsnap_ui_kit::Space::Points(gap),
+            ..Layout::default()
+        },
+        children,
+        ..DivProps::default()
+    })
+}
+
+/// A `div` keyed `key` around `child`.
+fn keyed(key: &str, child: Tree) -> Tree {
+    Tree::from(DivProps {
+        key: Some(key.into()),
+        children: vec![child],
+        ..DivProps::default()
+    })
+}
+
+/// An answer as a calculator draws it: the value large, over its caption.
+fn value(title: &str, caption: &str) -> Tree {
+    column(
+        vec![
+            text_in(title, TextSize::ThreeXl, Color::Text),
+            text_in(caption, TextSize::Sm, Color::TextSecondary),
+        ],
+        4.0,
+        Align::Start,
+    )
 }
 
 /// The calculator's answer `4` to `2+2`, shown as `serial`, with the
@@ -180,7 +234,8 @@ fn answer(key: &str, serial: u64, slots: &[ActionSlot]) -> InlineView {
         title: "4".into(),
         score: 1000,
         actions: slots.iter().map(|slot| Action::unlabeled(*slot)).collect(),
-        content: valid(ui::content::value("4", "2+2")),
+        content: value("4", "2+2"),
+        icons: Default::default(),
         refreshed: false,
         markdown: Default::default(),
         images: Default::default(),
@@ -191,25 +246,27 @@ fn answer(key: &str, serial: u64, slots: &[ActionSlot]) -> InlineView {
 /// keyed `note`, with the bytes and the host's parse that come with it.
 fn picture_inline(png: Vec<u8>) -> InlineView {
     let mut view = answer("picture", 1, &[ActionSlot::Primary]);
-    view.content = valid(
-        ui::vstack::<torchsnap_gadget_ui::Never>()
-            .child(
-                ui::image(
-                    ui::ImageRef::asset("pic.png"),
-                    ui::Alt::text("A red picture"),
-                )
-                .key("pic"),
-            )
-            .child(ui::markdown("See [docs](https://example.com)").key("note")),
+    let picture = Tree::from(ImageProps {
+        source: ImageSource::Asset("pic.png".into()),
+        alt: Alt::Text(torchsnap_ui_kit::text::Line::sanitized("A red picture")),
+        fit: Default::default(),
+    });
+    let note = Tree::from(MarkdownProps {
+        source: Block::sanitized("See [docs](https://example.com)"),
+    });
+    view.content = column(
+        vec![keyed("pic", picture), keyed("note", note)],
+        4.0,
+        Align::Stretch,
     );
     view.images = Arc::new(std::collections::HashMap::from([(
-        model::ImageSource::Asset("pic.png".into()),
+        ImageSource::Asset("pic.png".into()),
         Arc::from(png),
     )]));
-    view.markdown = Arc::new(std::collections::HashMap::from([(
-        "/note".to_owned(),
+    view.markdown = std::collections::HashMap::from([(
+        "/#0/note/#0".to_owned(),
         Arc::new(torchsnap_markdown::parse("See docs")),
-    )]));
+    )]);
     view
 }
 
@@ -601,7 +658,7 @@ fn page_keys_after_the_wheel_keep_the_selection_in_the_window(cx: &mut TestAppCo
     cx.simulate_keystrokes("down");
     // The wheel moves window and selection together.
     launcher.update(cx, |launcher, cx| {
-        assert!(launcher.list.wheel(1.0, count));
+        assert!(launcher.list.wheel(1, count));
         cx.notify();
     });
     assert_eq!(
@@ -654,6 +711,89 @@ fn the_wheel_scrolls_the_rows_and_leaves_the_selection_on_the_view(cx: &mut Test
         launcher.read_with(cx, |launcher, _| launcher.list.visible(12).start),
         1
     );
+}
+
+/// Swipes the trackpad by `down` points towards the end of the list, with
+/// the pointer on the view as in [`wheel_over_the_view`].
+fn swipe_over_the_view(down: f32, cx: &mut VisualTestContext) {
+    let frame = cx.debug_bounds(FRAME_ID).expect("the view is drawn");
+    cx.simulate_mouse_move(frame.center(), None, Modifiers::none());
+    cx.simulate_event(ScrollEvent {
+        position: frame.center(),
+        delta: ScrollDelta::Pixels(point(gpui::px(0.), gpui::px(-down))),
+        ..Default::default()
+    });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn trackpad_deltas_short_of_a_row_scroll_the_rows_once_they_make_one(cx: &mut TestAppContext) {
+    let port = Arc::new(InlinePort::default());
+    let (launcher, cx) = answered(&port, rows(12), Some(calculator(1)), cx);
+    let part = results::ROW_HEIGHT * 0.4;
+    swipe_over_the_view(part, cx);
+    swipe_over_the_view(part, cx);
+    assert_eq!(window_start(&launcher, 12, cx), 0, "0.8 rows move nothing");
+    swipe_over_the_view(part, cx);
+    assert_eq!(window_start(&launcher, 12, cx), 1, "1.2 rows move one");
+}
+
+#[gpui::test]
+fn a_fast_swipe_scrolls_the_rows_it_covers(cx: &mut TestAppContext) {
+    let port = Arc::new(InlinePort::default());
+    let (launcher, cx) = answered(&port, rows(12), Some(calculator(1)), cx);
+    swipe_over_the_view(results::ROW_HEIGHT * 3.5, cx);
+    assert_eq!(window_start(&launcher, 12, cx), 3);
+}
+
+#[gpui::test]
+fn the_wheel_scrolls_a_row_per_line(cx: &mut TestAppContext) {
+    let port = Arc::new(InlinePort::default());
+    let (launcher, cx) = answered(&port, rows(12), Some(calculator(1)), cx);
+    wheel_over_the_view(3.0, cx);
+    assert_eq!(window_start(&launcher, 12, cx), 3);
+}
+
+#[gpui::test]
+fn rows_past_the_page_show_a_scrollbar(cx: &mut TestAppContext) {
+    let port = Arc::new(InlinePort::default());
+    let (_, cx) = answered(&port, rows(12), None, cx);
+    let thumb = cx
+        .debug_bounds(torchsnap_ui::scroll::scrollbar::THUMB_SELECTOR)
+        .expect("12 rows in a page of 8 need a thumb");
+    let card = cx.debug_bounds("launcher-card").expect("the card is drawn");
+    // The bar stands over the rows' right edge and takes no room of them.
+    assert!(thumb.right() <= card.right(), "{thumb:?} in {card:?}");
+}
+
+#[gpui::test]
+fn rows_that_fit_show_no_scrollbar(cx: &mut TestAppContext) {
+    let port = Arc::new(InlinePort::default());
+    let (_, cx) = answered(&port, rows(3), None, cx);
+    assert!(
+        cx.debug_bounds(torchsnap_ui::scroll::scrollbar::THUMB_SELECTOR)
+            .is_none()
+    );
+}
+
+#[gpui::test]
+fn dragging_the_scrollbar_scrolls_the_rows_and_the_selection_with_them(cx: &mut TestAppContext) {
+    let port = Arc::new(InlinePort::default());
+    let (launcher, cx) = answered(&port, rows(24), None, cx);
+    let page = page_of(&launcher, cx);
+    let thumb = cx
+        .debug_bounds(torchsnap_ui::scroll::scrollbar::THUMB_SELECTOR)
+        .expect("24 rows need a thumb");
+    let grab = thumb.center();
+    // Down to the end of the track: the last page.
+    let to = point(grab.x, grab.y + gpui::px(10_000.));
+    cx.simulate_mouse_down(grab, gpui::MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(to, gpui::MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(to, gpui::MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(window_start(&launcher, 24, cx), 24 - page);
+    // As with the wheel, the selection keeps its place in the window.
+    assert_eq!(selection(&launcher, cx), Some(24 - page));
 }
 
 #[gpui::test]
@@ -1001,7 +1141,7 @@ fn the_measurement_of_one_view_does_not_size_another(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_view_that_keeps_its_key_keeps_its_measurement_until_it_is_laid_out(cx: &mut TestAppContext) {
     let mut next = calculator(2);
-    next.content = valid(ui::content::value("5", "2+3"));
+    next.content = value("5", "2+3");
     let (measured, next) = height_after(next, cx);
     assert_eq!(next, measured);
 }
@@ -1080,10 +1220,10 @@ fn the_card_never_outgrows_the_window_with_a_view(cx: &mut TestAppContext) {
 // =========================================================
 
 /// The height of a frame drawn for `content`, alone in the list.
-fn drawn_frame(content: impl Into<Content>, cx: &mut TestAppContext) -> f32 {
+fn drawn_frame(content: Tree, cx: &mut TestAppContext) -> f32 {
     let port = Arc::new(InlinePort::default());
     let mut view = answer("result", 1, &[ActionSlot::Primary]);
-    view.content = valid(content);
+    view.content = content;
     let (_launcher, cx) = answered(&port, Vec::new(), Some(view), cx);
     frame_height(cx)
 }
@@ -1095,29 +1235,35 @@ const LONG: &str = "The quick brown fox jumps over the lazy dog, again and again
 
 #[gpui::test]
 fn a_short_view_is_as_tall_as_the_smallest_frame(cx: &mut TestAppContext) {
-    assert_eq!(drawn_frame(ui::text("4"), cx), 56.0);
+    assert_eq!(drawn_frame(text("4"), cx), 56.0);
 }
 
 #[gpui::test]
 fn a_tall_view_is_clipped_at_the_tallest_frame(cx: &mut TestAppContext) {
-    let tall = ui::vstack()
-        .child(ui::text("one").display())
-        .child(ui::text("two").display())
-        .child(ui::text("three").display())
-        .child(ui::text("four").display());
+    let display = |content: &str| text_in(content, TextSize::ThreeXl, Color::Text);
+    let tall = column(
+        vec![
+            display("one"),
+            display("two"),
+            display("three"),
+            display("four"),
+        ],
+        4.0,
+        Align::Start,
+    );
     assert_eq!(drawn_frame(tall, cx), 140.0);
 }
 
 #[gpui::test]
 fn a_long_text_wraps_into_a_taller_frame(cx: &mut TestAppContext) {
-    let short = drawn_frame(ui::text("A short line"), cx);
-    let long = drawn_frame(ui::text(LONG), cx);
+    let short = drawn_frame(text("A short line"), cx);
+    let long = drawn_frame(text(LONG), cx);
     assert!(long > short, "{long} is not taller than {short}");
 }
 
 #[gpui::test]
 fn max_lines_keeps_a_long_text_to_its_lines(cx: &mut TestAppContext) {
-    let one_line = drawn_frame(ui::text(LONG).max_lines(1), cx);
+    let one_line = drawn_frame(max_lines(LONG, 1), cx);
     assert_eq!(one_line, 56.0);
 }
 
@@ -1125,7 +1271,7 @@ fn max_lines_keeps_a_long_text_to_its_lines(cx: &mut TestAppContext) {
 fn the_launcher_measures_the_frame_it_drew(cx: &mut TestAppContext) {
     let port = Arc::new(InlinePort::default());
     let mut view = answer("result", 1, &[ActionSlot::Primary]);
-    view.content = valid(ui::text(LONG));
+    view.content = text(LONG);
     let (launcher, cx) = answered(&port, rows(3), Some(view), cx);
     let drawn = frame_height(cx);
 
@@ -1139,58 +1285,87 @@ fn the_launcher_measures_the_frame_it_drew(cx: &mut TestAppContext) {
     assert_eq!(measured, Some(drawn));
 }
 
-/// The frame's and its content's bounds for a view of `content`.
+/// The frame's and its content's bounds for a view of `content`, which
+/// the view holds in a column keyed `content` to find it by.
 fn frame_and_content(
-    content: impl Into<Content>,
+    content: Tree,
     cx: &mut TestAppContext,
 ) -> (gpui::Bounds<gpui::Pixels>, gpui::Bounds<gpui::Pixels>) {
     let port = Arc::new(InlinePort::default());
     let mut view = answer("result", 1, &[ActionSlot::Primary]);
-    view.content = valid(content);
+    let mut holder = column(vec![content], 0.0, Align::Stretch);
+    if let Primitive::Div(holder) = &mut holder {
+        holder.key = Some("content".into());
+    }
+    view.content = holder;
     let (_launcher, cx) = answered(&port, Vec::new(), Some(view), cx);
     cx.run_until_parked();
     (
         cx.debug_bounds(FRAME_ID).expect("the frame is drawn"),
-        cx.debug_bounds(CONTENT_ID).expect("the content is drawn"),
+        cx.debug_bounds("content").expect("the content is drawn"),
     )
+}
+
+/// The selected view fills its whole frame with the selection; once a row
+/// takes the selection, the frame draws none.
+#[gpui::test]
+fn the_selected_view_fills_its_frame_with_the_selection(cx: &mut TestAppContext) {
+    let port = Arc::new(InlinePort::default());
+    let (_launcher, cx) = answered(&port, rows(2), Some(calculator(1)), cx);
+    cx.run_until_parked();
+    let frame = cx.debug_bounds(FRAME_ID).expect("the view is drawn");
+    let fills_frame = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            let selection = torchsnap_ui::theme::palette(cx).selection;
+            let scale = window.scale_factor();
+            window.painted_quads().iter().any(|quad| {
+                quad.background.as_solid() == Some(selection)
+                    && (quad.bounds.origin.y.0 / scale - f32::from(frame.origin.y)).abs() < 0.5
+                    && (quad.bounds.size.height.0 / scale - f32::from(frame.size.height)).abs()
+                        < 0.5
+            })
+        })
+    };
+    assert!(fills_frame(cx), "the selected view draws its selection");
+
+    cx.simulate_keystrokes("down");
+    cx.run_until_parked();
+    assert!(!fills_frame(cx), "a row has the selection");
 }
 
 #[gpui::test]
 fn a_stretched_stack_draws_with_the_height_of_its_children(cx: &mut TestAppContext) {
-    let stretched = ui::vstack()
-        .align(ui::Align::Stretch)
-        .child(ui::text("4"))
-        .child(ui::text("2+2"));
+    let stretched = column(vec![text("4"), text("2+2")], 4.0, Align::Stretch);
     let (_, content) = frame_and_content(stretched, cx);
-    let layout = torchsnap_gadget_ui::ui::layout::HOST;
-    assert_eq!(
-        f32::from(content.size.height),
-        2.0 * layout.text_body + ui::Gap::Small.points()
+    let line = f32::from(
+        torchsnap_ui::theme::Metrics::standard()
+            .text_base
+            .line_height,
     );
+    assert_eq!(f32::from(content.size.height), 2.0 * line + 4.0);
 }
 
 #[gpui::test]
 fn a_clipped_view_keeps_its_beginning_and_loses_its_end(cx: &mut TestAppContext) {
-    let (frame, content) = frame_and_content(ui::text(format!("{LONG} {LONG}")).title(), cx);
+    let title = text_in(&format!("{LONG} {LONG}"), TextSize::Lg, Color::Text);
+    let (frame, content) = frame_and_content(title, cx);
     assert!(
         content.size.height > frame.size.height,
         "the content of {:?} overflows the frame of {:?}",
         content.size.height,
         frame.size.height
     );
-    assert_eq!(
-        f32::from(content.origin.y - frame.origin.y),
-        torchsnap_gadget_ui::ui::layout::HOST.frame_padding_y
-    );
+    // The frame's padding above its content.
+    assert_eq!(f32::from(content.origin.y - frame.origin.y), 12.0);
 }
 
 #[gpui::test]
 fn a_view_below_the_smallest_frame_sits_in_its_middle(cx: &mut TestAppContext) {
-    let (frame, content) = frame_and_content(ui::text("4").caption(), cx);
+    let (frame, content) = frame_and_content(text_in("4", TextSize::Sm, Color::TextSecondary), cx);
     let above = f32::from(content.origin.y - frame.origin.y);
     let below = f32::from(frame.bottom() - content.bottom());
     assert!((above - below).abs() < 1.0, "{above} above, {below} below");
-    assert!(above > torchsnap_gadget_ui::ui::layout::HOST.frame_padding_y);
+    assert!(above > 12.0, "more than the frame's padding");
 }
 
 // =========================================================
@@ -1201,7 +1376,7 @@ fn a_view_below_the_smallest_frame_sits_in_its_middle(cx: &mut TestAppContext) {
 fn refreshed(serial: u64, title: &str) -> InlineView {
     let mut view = calculator(serial);
     view.title = title.into();
-    view.content = valid(ui::content::value(title, "2+2"));
+    view.content = value(title, "2+2");
     view.refreshed = true;
     view
 }
@@ -1545,7 +1720,8 @@ fn a_search_inline_draws_its_package_picture_and_the_hosts_markdown(cx: &mut Tes
         .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
         .expect("encoding to memory cannot fail");
     let port = Arc::new(InlinePort::default());
-    let (_launcher, cx) = answered(&port, rows(3), Some(picture_inline(png)), cx);
+    let view = picture_inline(png);
+    let (launcher, cx) = answered(&port, rows(3), Some(view.clone()), cx);
 
     // The first frame measures the picture's box, the next asks for its
     // decode, and the decode's end draws it.
@@ -1554,6 +1730,21 @@ fn a_search_inline_draws_its_package_picture_and_the_hosts_markdown(cx: &mut Tes
         cx.update(|window, cx| window.simulate_next_frame(cx));
     }
     cx.run_until_parked();
-    assert!(cx.debug_bounds("view-image-picture:/pic").is_some());
+    let scale = cx.update(|window, _| window.scale_factor());
+    let decoded = launcher.read_with(cx, |launcher, cx| {
+        let requests = super::view_owner::image_requests(&launcher.inline_report, scale);
+        let shown = launcher
+            .content_images
+            .read(cx)
+            .shown(&view.owner, &view.images);
+        super::view_owner::shown_by_path(&requests, &shown)
+    });
+    assert!(
+        decoded
+            .iter()
+            .any(|(path, picture)| path.ends_with("/pic/#0")
+                && matches!(picture, torchsnap_ui::primitive::Picture::Ready(_))),
+        "the picture is decoded for the box it is drawn in: {decoded:?}"
+    );
     assert!(cx.debug_bounds("markdown-paragraph").is_some());
 }

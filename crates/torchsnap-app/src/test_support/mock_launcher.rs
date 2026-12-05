@@ -23,7 +23,7 @@ use torchsnap_platform::{OpenLimit, Platform};
 use crate::ports::launcher::{
     Action, ActionSlot, EntryIcon, IconBytes, IconFormat, LauncherPort, OpenRefused,
     OpenViewRequest, PostAction, Route, SearchHandle, SearchMessage, SearchSink, SourcedEntry,
-    ViewInput, ViewMessage, ViewSession, ViewSink, ViewWindow,
+    ViewExcerpt, ViewInput, ViewMessage, ViewSession, ViewSink,
 };
 
 /// Folders the app catalog lists, one level deep.
@@ -66,10 +66,18 @@ pub enum ViewCall {
         slot: ActionSlot,
     },
     Painted(ViewSession, u64),
-    /// The launcher asked for a window of the view's long list.
-    Window(ViewSession, ViewWindow),
-    /// The launcher asked the host to open a markdown link of a view.
+    /// The launcher asked for an excerpt of the view's long list or grid.
+    Excerpt(ViewSession, ViewExcerpt),
+    /// The launcher asked the host to open link `index` of the markdown at
+    /// `path` of a view.
     OpenLink {
+        session: ViewSession,
+        version: u64,
+        path: String,
+        index: usize,
+    },
+    /// The launcher asked the host to close the overlay at `path`.
+    Dismiss {
         session: ViewSession,
         version: u64,
         path: String,
@@ -234,13 +242,19 @@ fn commands() -> Vec<CatalogItem> {
 
 /// A small fuzzy matcher: the query's chars in order, case-insensitive.
 /// Prefix and adjacent matches score higher. Returns the score and the
-/// matched char indices.
-fn fuzzy_match(query: &str, text: &str) -> Option<(u32, Vec<usize>)> {
+/// UTF-16 offsets of the matched chars, as the host sends them.
+fn fuzzy_match(query: &str, text: &str) -> Option<(u32, Vec<u32>)> {
     let query: Vec<char> = query.to_lowercase().chars().collect();
     if query.is_empty() {
         return None;
     }
-    let text: Vec<char> = text.to_lowercase().chars().collect();
+    let chars: Vec<char> = text.chars().collect();
+    // Each char is lowered on its own, so a matched index stays one of
+    // `chars` even where lowering a char gives more than one.
+    let text: Vec<char> = chars
+        .iter()
+        .map(|ch| ch.to_lowercase().next().unwrap_or(*ch))
+        .collect();
     let mut positions = Vec::with_capacity(query.len());
     let mut next = 0;
     for wanted in &query {
@@ -258,9 +272,13 @@ fn fuzzy_match(query: &str, text: &str) -> Option<(u32, Vec<usize>)> {
         .iter()
         .filter(|&&index| index > 0 && text[index - 1] == ' ')
         .count() as u32;
+    let utf16_offsets = positions
+        .iter()
+        .map(|&index| chars[..index].iter().map(|ch| ch.len_utf16() as u32).sum())
+        .collect();
     Some((
         (1000 + prefix + 20 * adjacent + 30 * word_start).saturating_sub(gaps),
-        positions,
+        utf16_offsets,
     ))
 }
 
@@ -515,10 +533,44 @@ impl LauncherPort for MockLauncher {
             .push(ViewCall::Painted(session.clone(), version));
     }
 
-    fn collection_window(&self, session: &ViewSession, window: ViewWindow) {
+    fn collection_excerpt(&self, session: &ViewSession, excerpt: ViewExcerpt) {
         self.views()
             .calls
-            .push(ViewCall::Window(session.clone(), window));
+            .push(ViewCall::Excerpt(session.clone(), excerpt));
+    }
+
+    fn open_view_link(
+        &self,
+        session: &ViewSession,
+        version: u64,
+        path: &str,
+        index: usize,
+        _activation: crate::views::activation::UserActivation,
+    ) -> bool {
+        let mut views = self.views();
+        views.calls.push(ViewCall::OpenLink {
+            session: session.clone(),
+            version,
+            path: path.to_owned(),
+            index,
+        });
+        views.sinks.contains_key(&session.id)
+    }
+
+    fn dismiss_view(
+        &self,
+        session: &ViewSession,
+        version: u64,
+        path: &str,
+        _activation: crate::views::activation::UserActivation,
+    ) -> bool {
+        let mut views = self.views();
+        views.calls.push(ViewCall::Dismiss {
+            session: session.clone(),
+            version,
+            path: path.to_owned(),
+        });
+        views.sinks.contains_key(&session.id)
     }
 
     fn close(&self, session: &ViewSession) {

@@ -2,20 +2,22 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Scrolling: scroll sources, the scrollbar, `ScrollView` and
-//! `VirtualList`.
+//! Scrolling: scroll sources, the scrollbar, `ScrollView`, `VirtualList`
+//! and the row steps of lists that scroll by rows.
 
 use std::sync::Arc;
 
 use gpui::ElementId;
 
 pub mod columns;
+pub mod row_steps;
 pub mod scroll_view;
 pub mod scrollbar;
 pub mod source;
 pub mod virtual_list;
 
 pub use columns::{ColumnHeader, ColumnInsets, ColumnLayout, ColumnSpec, Resize};
+pub use row_steps::RowSteps;
 pub use scroll_view::ScrollView;
 pub use scrollbar::Scrollbar;
 pub use source::ScrollSource;

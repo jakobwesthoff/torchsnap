@@ -26,11 +26,25 @@ own list in the related todo.
   (`crates/torchsnap-ui/tests/visual/stories/primitives.rs`), which only
   have Linux references: `just test-visual-update`, look at the twelve
   new PNGs, commit them. Until then `just test-visual` fails on the Mac.
+- The macOS references of the launcher scenes that changed on Linux:
+  `launcher-view-grid-{light,dark}` (the emoji caption in `base` on a
+  28 pt row, `e413b4c2`) and `launcher-view-placeholders-{light,dark}`
+  (a list scrolled down rests with its bottom row whole, `f72b47d4`)
+  still show the old look. Re-record them and every other scene whose
+  Linux reference changed since the move, and look at each.
 - The corners of a filled `div` with a light border and a radius: on
   Linux the fill shows past the border at the rounded corners, clearest
   in `primitives-tones-and-fills-light` (the accent box). Check whether
   the macOS rendering does the same, which says whether the cause is
   GPUI's quad drawing or the Linux renderer.
+
+- The emoji grid at 36 pt (`IconSize::Xl` in 64 pt cells, set in the
+  emoji picker on 2026-11-28 after asqr rounds 73 and 75): Jakob judged
+  it on Linux pictures with Noto Color Emoji and wants to see it on the
+  Mac, where Apple Color Emoji look smaller. 44 and 48 pt were shown as
+  alternatives (they need a new kit icon size on the wire). Jakob,
+  2026-11-28 23:55: if they do look smaller on the Mac, go one size
+  larger (44 pt, a new kit icon size), or they are too small again.
 
 ## Done when
 

@@ -46,14 +46,20 @@ pub(crate) fn nothing() -> wit::QueryResponse {
     }
 }
 
-/// How many pictures `inline` names by bytes or by key. A query answer
-/// carries no image bytes, so the host shows each of them as its
-/// placeholder; only the gadget's package files show.
-pub(crate) fn unsent_pictures<C>(inline: &torchsnap_gadget_ui::ui::Inline<C>) -> usize {
-    torchsnap_gadget_ui::ui::image_uses(inline.content())
-        .iter()
-        .filter(|image| !matches!(image.source, torchsnap_gadget_ui::ui::ImageRef::Asset(_)))
-        .count()
+/// How many pictures `inline` names by key. A query answer carries no
+/// image bytes, so the host shows each of them as its placeholder; only
+/// the gadget's package files show.
+pub(crate) fn unsent_pictures<C>(inline: &torchsnap_gadget_ui::ui::InlineTree<C>) -> usize {
+    use torchsnap_gadget_ui::ui::{Primitive, primitives::ImageSource};
+    let mut unsent = 0;
+    inline.content.walk(&mut |node| {
+        if let Primitive::Image(image) = node
+            && matches!(image.source, ImageSource::Key(_))
+        {
+            unsent += 1;
+        }
+    });
+    unsent
 }
 
 /// The two trees of an answer. A row or an inline view whose commands do
@@ -72,14 +78,14 @@ pub(crate) fn encode_response<C: Serialize>(
     });
 
     let inline = response.inline.and_then(|inline| {
-        let unsent = unsent_pictures(&inline.inline);
+        let unsent = unsent_pictures(&inline);
         if unsent > 0 {
             crate::warn!(
                 pictures = unsent;
                 "a search's inline view shows only pictures of the gadget's package; the others show as placeholders"
             );
         }
-        match inline.encode_with(|command| data::encode(command)) {
+        match torchsnap_gadget_ui::encode_inline(&inline, |command| data::encode(command)) {
             Ok(tree) => Some(crate::tree::to_wit(tree)),
             Err(error) => {
                 errors.push(error.to_string());

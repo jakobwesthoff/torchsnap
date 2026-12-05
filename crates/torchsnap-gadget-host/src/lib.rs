@@ -2332,32 +2332,50 @@ impl GadgetHost {
         }
     }
 
-    /// The launcher shows `window` of `gadget`'s session's collection, as
-    /// [`torchsnap_host_api::views::ViewSessions::want_window`] takes it.
-    pub fn want_view_window(
+    /// The launcher shows `excerpt` of `gadget`'s session's collection, as
+    /// [`torchsnap_host_api::views::ViewSessions::want_excerpt`] takes it.
+    pub fn want_view_excerpt(
         &self,
         gadget: &str,
         session: torchsnap_host_api::views::SessionId,
-        window: torchsnap_host_api::views::CollectionWindow,
+        excerpt: torchsnap_host_api::views::CollectionExcerpt,
     ) {
         if let Some(sessions) = self.sessions_of(gadget) {
-            sessions.want_window(session, window);
+            sessions.want_excerpt(session, excerpt);
         }
     }
 
-    /// Open the markdown link at `path` of `gadget`'s session tree
-    /// `version`, as the user asked at `stamp`. What it opens, or why not.
+    /// Open link `index`, in reading order, of the markdown at `path` of
+    /// `gadget`'s session tree `version`, as the user asked at `stamp`.
+    /// What it opens, or why not.
     pub fn open_view_link(
         &self,
         gadget: &str,
         session: torchsnap_host_api::views::SessionId,
         version: u64,
         path: &str,
+        index: usize,
         stamp: UserStamp,
     ) -> Result<torchsnap_gadget_ui::link::ValidLink, torchsnap_host_api::views::LinkRefused> {
         self.sessions_of(gadget)
             .ok_or(torchsnap_host_api::views::LinkRefused::NotOpen)?
-            .open_link(session, version, path, stamp)
+            .open_link(session, version, path, index, stamp)
+    }
+
+    /// The user closed the overlay at `path` of `gadget`'s session tree
+    /// `version` without one of its actions, at `stamp`. `true` when its
+    /// dismiss command was queued.
+    pub fn dismiss_view_overlay(
+        &self,
+        gadget: &str,
+        session: torchsnap_host_api::views::SessionId,
+        version: u64,
+        path: &str,
+        stamp: UserStamp,
+    ) -> bool {
+        self.sessions_of(gadget)
+            .and_then(|sessions| sessions.dismiss(session, version, path, stamp))
+            .is_some()
     }
 
     /// End `gadget`'s session.
@@ -2586,15 +2604,21 @@ impl GadgetHost {
         self.run_command(source, &command, stamp, services)
     }
 
-    /// The rows of a stats item of `source`'s settings page.
+    /// The tree of a stats item of `source`'s settings page. Every gadget's
+    /// tree, WASM or native, is checked here as a display-only tree; one the
+    /// host refuses is the item's error.
     pub fn stats(
         &self,
         source: &str,
         item: &str,
-    ) -> anyhow::Result<Vec<torchsnap_host_api::gadget_contract::StatLine>> {
-        find_dispatch_target(&self.slots, source)?
+    ) -> anyhow::Result<torchsnap_ui_kit::Primitive<String>> {
+        use torchsnap_gadget_ui_host::{Caps, FromWire, Root};
+        let tree = find_dispatch_target(&self.slots, source)?
             .gadget
-            .stats(item)
+            .stats(item)?;
+        torchsnap_ui_kit::Primitive::from_wire(&tree, Root::Stats, &Caps::HOST).map_err(|refusal| {
+            anyhow::anyhow!("the gadget answered stats with a tree the host refused: {refusal}")
+        })
     }
 
     /// Runs an action item of `source`'s settings page.

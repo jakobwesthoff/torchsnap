@@ -27,15 +27,8 @@ fn tree_keys(message: &ViewMessage) -> Option<Vec<String>> {
     let ViewMessage::Update { tree, .. } = message else {
         panic!("an update, got {message:?}");
     };
-    tree.as_ref().map(|tree| {
-        tree.collection()
-            .expect("a list")
-            .items()
-            .iter()
-            .filter_map(|slot| slot.item())
-            .map(|item| item.key().to_owned())
-            .collect()
-    })
+    tree.as_ref()
+        .map(|tree| crate::test_trees::item_keys(&tree.tree))
 }
 
 struct Rig {
@@ -495,7 +488,6 @@ fn target_with(
             opener,
             ..ViewTrees::default()
         },
-        clock: Arc::new(SystemClock),
         console: collector.log().for_gadget("notes"),
         sink,
     };

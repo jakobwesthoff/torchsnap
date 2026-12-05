@@ -7,9 +7,9 @@
 //
 // The history opens from the catalog entry and from the
 // shortcut. It lists the whole history, newest first, beside a
-// detail of the selected entry; the host windows the list, so
-// the view hands it every entry and the host builds only the
-// rows it shows. Every open session reloads when the watcher
+// detail of the selected entry; the view hands the list every
+// entry and the host cuts it to the excerpt it shows before the
+// tree goes out. Every open session reloads when the watcher
 // stores a copy, an entry is pasted to the front or removed, or
 // the settings page clears the history.
 //
@@ -28,9 +28,9 @@ use std::thread;
 use anyhow::{Context as _, Result};
 use clipboard_rs::{Clipboard, ClipboardContent, ClipboardContext};
 use serde::{Deserialize, Serialize};
-use torchsnap_gadget_ui::ui::{self, Accessory, Alt, FactValue, ImageRef};
+use torchsnap_gadget_ui::ui::{self, Fact, FactValue, primitives};
 use torchsnap_gadget_ui::{Cmd, Event, OpenRequest, Sub, View};
-use torchsnap_ui_kit::{Action, Icon};
+use torchsnap_ui_kit::{Action, Actions, Icon};
 
 use crate::platform::clipboard::ClipboardPlatform;
 use torchsnap_host_api::views::ViewHost;
@@ -49,8 +49,8 @@ pub(super) type StateCell = Arc<Mutex<Option<Arc<SharedState>>>>;
 /// Puts contents on the system clipboard. Tests record them instead.
 pub(super) type Writer = Arc<dyn Fn(Vec<ClipboardContent>) + Send + Sync>;
 
-/// The most file facts a files detail lists; the host keeps no more facts
-/// in one node.
+/// The most file facts a files detail lists; it counts the rest below
+/// them.
 const MAX_FILE_FACTS: usize = 64;
 
 /// How many ready previews the views keep for an entry selected again.
@@ -297,7 +297,9 @@ pub enum HistoryMsg {
 
 pub struct HistoryView {
     filter: Option<String>,
-    entries: Vec<ClipboardListEntry>,
+    /// Shared with the list's row source, which builds the rows of the
+    /// excerpt from it.
+    entries: Arc<[ClipboardListEntry]>,
     /// Why the history could not be read, shown in place of the list.
     failed: Option<String>,
     detail: Option<Detail>,
@@ -312,7 +314,7 @@ struct Detail {
 impl Detail {
     /// Whether the detail is an image entry whose picture is still being
     /// made. It has nothing to show yet, so the view sends no detail and
-    /// the host draws its loading state. A files entry has its icon to
+    /// the pane shows the detail placeholder. A files entry has its icon to
     /// show meanwhile, and so does not wait.
     fn awaits_image(&self) -> bool {
         self.entry.primary_format == "image" && matches!(self.preview, PreviewState::Pending(_))
@@ -350,11 +352,11 @@ impl HistoryView {
             .and_then(|state| state.search_history(self.filter.as_deref()));
         match history {
             Ok(entries) => {
-                self.entries = entries;
+                self.entries = entries.into();
                 self.failed = None;
             }
             Err(error) => {
-                self.entries.clear();
+                self.entries = Arc::default();
                 self.failed = Some(format!("{error:#}"));
             }
         }
@@ -377,17 +379,28 @@ impl HistoryView {
         }
     }
 
-    fn empty_state(&self) -> ui::Empty {
+    fn empty_state(&self) -> ui::Primitive<HistoryMsg> {
         let history_icon = Icon::HeroIcon("clipboard-document-list".into());
-        match (&self.failed, &self.filter) {
-            (Some(error), _) => ui::empty("Search failed")
-                .description(error.as_str())
-                .icon(Icon::HeroIcon("exclamation-triangle".into())),
-            (None, Some(_)) => ui::empty("No matches found").icon(history_icon),
-            (None, None) => ui::empty("Clipboard history is empty")
-                .description("Copied text, images and files show up here")
-                .icon(history_icon),
-        }
+        let (icon, title, description) = match (&self.failed, &self.filter) {
+            (Some(error), _) => (
+                Icon::HeroIcon("exclamation-triangle".into()),
+                "Search failed",
+                Some(error.as_str()),
+            ),
+            (None, Some(_)) => (history_icon, "No matches found", None),
+            (None, None) => (
+                history_icon,
+                "Clipboard history is empty",
+                Some("Copied text, images and files show up here"),
+            ),
+        };
+        ui::empty_state(ui::EmptyState {
+            key: "empty".into(),
+            icon: Some(icon),
+            title: ui::Line::sanitized(title),
+            description: description.map(ui::Line::sanitized),
+            actions: Actions::new(),
+        })
     }
 }
 
@@ -410,7 +423,7 @@ impl View for HistoryView {
         views.state().map_err(|error| format!("{error:#}"))?;
         let mut view = HistoryView {
             filter: filter_of(request.query),
-            entries: Vec::new(),
+            entries: Arc::default(),
             failed: None,
             detail: None,
         };
@@ -468,18 +481,39 @@ impl View for HistoryView {
         }
     }
 
-    fn view(&self) -> ui::Node<HistoryMsg> {
-        // The whole history, however long: the host builds and sends only
-        // the rows it shows.
-        let list = ui::list("Clipboard history")
-            .items(&self.entries, |entry| entry.id.as_str(), history_row)
-            .empty(self.empty_state());
-        let detail = self
-            .detail
-            .as_ref()
-            .filter(|detail| !detail.awaits_image())
-            .map(detail_tree);
-        ui::with_detail(list, detail).into()
+    fn view(&self) -> ui::Primitive<HistoryMsg> {
+        if self.entries.is_empty() {
+            return self.empty_state();
+        }
+        // The whole history, however long, as a source: the cut asks it for
+        // the rows of the excerpt the host shows.
+        let entries = Arc::clone(&self.entries);
+        ui::list_with_detail(ui::ListWithDetail {
+            key: "history".into(),
+            label: ui::Line::sanitized("Clipboard history"),
+            size: ui::EntrySize::Compact,
+            rows: ui::RowSource::new(entries.len(), move |range| {
+                entries[range].iter().map(history_row).collect()
+            }),
+            sections: Vec::new(),
+            share: ui::Share::default(),
+            detail: self
+                .detail
+                .as_ref()
+                .filter(|detail| !detail.awaits_image())
+                .map(detail_tree),
+        })
+    }
+
+    /// The preview of the detail's entry, under the key its image names.
+    fn image(&self, key: &str) -> Option<Arc<[u8]>> {
+        let detail = self.detail.as_ref()?;
+        match &detail.preview {
+            PreviewState::Ready(preview) if key == image_key(&detail.entry) => {
+                Some(Arc::clone(&preview.png))
+            }
+            _ => None,
+        }
     }
 
     fn subscriptions(&self) -> Sub<HistoryMsg> {
@@ -487,7 +521,7 @@ impl View for HistoryView {
     }
 }
 
-fn history_row(entry: &ClipboardListEntry) -> ui::Item<HistoryMsg> {
+fn history_row(entry: &ClipboardListEntry) -> ui::Primitive<HistoryMsg> {
     // A text that shows nothing is listed by what it holds, and HTML or
     // RTF without text of its own by its format.
     let title = match (&entry.blank, entry.display_text.is_empty()) {
@@ -495,50 +529,115 @@ fn history_row(entry: &ClipboardListEntry) -> ui::Item<HistoryMsg> {
         (None, true) => format_label(&entry.primary_format),
         (None, false) => entry.display_text.clone(),
     };
-    let mut row = ui::item(entry.id.as_str(), title).icon(format_icon(&entry.primary_format));
-    if let Some(seconds) = unix_seconds(&entry.captured_at) {
-        row = row.accessory(Accessory::time(seconds));
-    }
-    row.primary("Copy to Clipboard", HistoryMsg::Paste(entry.id.clone()))
+    let actions = Actions::new()
+        .primary("Copy to Clipboard", HistoryMsg::Paste(entry.id.clone()))
         // Removing one entry asks nothing.
         .delete(Action::labeled(
             "Remove",
             HistoryMsg::Delete(entry.id.clone()),
-        ))
+        ));
+    ui::list_entry(ui::ListEntry {
+        icon: Some(format_icon(&entry.primary_format)),
+        subtitle: unix_seconds(&entry.captured_at)
+            .map(|unix_seconds| ui::Subtitle::Time { unix_seconds }),
+        size: ui::EntrySize::Compact,
+        text: ui::EntryText::Small,
+        actions,
+        ..ui::ListEntry::new(entry.id.as_str(), ui::Line::sanitized(&title))
+    })
 }
 
-fn detail_tree(detail: &Detail) -> ui::Detail<HistoryMsg> {
+/// The detail of the selected entry: what it holds in a scroll area that
+/// Ctrl+D and Ctrl+U scroll from the search field, and under it, out of
+/// the scrolling, its facts. The scroll area is keyed by the entry, so its
+/// offset holds from tree to tree and another entry's detail starts at its
+/// top.
+fn detail_tree(detail: &Detail) -> ui::Primitive<HistoryMsg> {
     let entry = &detail.entry;
-    let body: ui::Node<HistoryMsg> = match entry.primary_format.as_str() {
-        "image" => image_body(entry, &detail.preview),
+    let content = match entry.primary_format.as_str() {
+        "image" => vec![image_body(entry, &detail.preview)],
         "files" => files_body(entry, &detail.preview),
-        _ if !entry.display_text.is_empty() => {
-            ui::code(entry.display_text.as_str()).wrap(true).into()
-        }
+        _ if !entry.display_text.is_empty() => vec![text_body(&entry.display_text)],
         // HTML or RTF without text of its own shows its markup.
-        format => match entry.formats.get(format) {
-            Some(FormatData::String { data }) => ui::code(markup_text(data)).wrap(true).into(),
-            _ => ui::text("No preview").muted().into(),
-        },
+        format => vec![match entry.formats.get(format) {
+            Some(FormatData::String { data }) => text_body(&markup_text(data)),
+            _ => muted("No preview"),
+        }],
     };
-    let mut facts = vec![("Type", FactValue::from(format_label(&entry.primary_format)))];
-    if let Some(seconds) = unix_seconds(&entry.captured_at) {
-        facts.push(("Copied", ui::time(seconds).relative().into()));
+    let fact = |label: &str, value: FactValue| Fact {
+        label: ui::Line::sanitized(label),
+        value,
+    };
+    let mut facts = vec![fact(
+        "Type",
+        FactValue::Text(ui::Line::sanitized(&format_label(&entry.primary_format))),
+    )];
+    if let Some(unix_seconds) = unix_seconds(&entry.captured_at) {
+        facts.push(fact("Copied", FactValue::Time { unix_seconds }));
     }
     if entry.primary_format == "image"
         && let PreviewState::Ready(preview) = &detail.preview
     {
         let size = format!("{} × {}", preview.width, preview.height);
-        facts.push(("Size", size.into()));
+        facts.push(fact("Size", FactValue::Text(ui::Line::sanitized(&size))));
     }
-    ui::detail(
-        entry.id.as_str(),
-        ui::vstack()
-            .gap(ui::Gap::Medium)
-            .child(body)
-            .child(ui::divider())
-            .child(ui::facts(facts)),
+    let padded = ui::column(
+        12.0,
+        points(
+            ui::DETAIL_PADDING,
+            ui::DETAIL_PADDING,
+            ui::DETAIL_PADDING,
+            0.0,
+        ),
+        content,
+    );
+    let footer = ui::column(
+        12.0,
+        points(
+            ui::DETAIL_PADDING,
+            ui::DETAIL_PADDING,
+            12.0,
+            ui::DETAIL_PADDING,
+        ),
+        vec![
+            ui::divider(ui::tokens::Axis::Vertical),
+            ui::facts(facts, ui::FactsLayout::Cells),
+        ],
+    );
+    ui::column(
+        0.0,
+        ui::Edges::default(),
+        vec![ui::scroll_area(entry.id.as_str(), vec![padded]), footer],
     )
+}
+
+/// Padding of `left`, `right`, `top` and `bottom` points.
+fn points(left: f32, right: f32, top: f32, bottom: f32) -> ui::Edges<ui::Space> {
+    ui::Edges {
+        top: ui::Space::Points(top),
+        right: ui::Space::Points(right),
+        bottom: ui::Space::Points(bottom),
+        left: ui::Space::Points(left),
+    }
+}
+
+/// The entry's text as wrapped code.
+fn text_body(text: &str) -> ui::Primitive<HistoryMsg> {
+    ui::code(
+        "text",
+        ui::Line::sanitized("Copied text"),
+        &ui::Block::sanitized(text),
+        true,
+    )
+}
+
+/// A secondary line of text, such as what stands in for a missing preview.
+fn muted(text: &str) -> ui::Primitive<HistoryMsg> {
+    ui::Primitive::from(primitives::TextProps {
+        text: ui::Block::sanitized(text),
+        color: ui::tokens::Color::TextSecondary,
+        ..primitives::TextProps::default()
+    })
 }
 
 /// Markup cut to the length display text is kept at, which is also the
@@ -547,61 +646,116 @@ fn markup_text(markup: &str) -> String {
     markup.chars().take(DISPLAY_TEXT_MAX_CHARS).collect()
 }
 
-/// The image under the entry's own key, which the host keeps while a tree
-/// names it.
-fn preview_image(entry: &ClipboardHistoryEntry, preview: &Preview, alt: &str) -> ui::Image {
-    ui::image(
-        ImageRef::bytes(format!("clip-{}", entry.id), Arc::clone(&preview.png)),
-        Alt::text(alt),
-    )
+/// The key the entry's preview is sent under, which the host keeps while
+/// a tree names it.
+fn image_key(entry: &ClipboardHistoryEntry) -> String {
+    format!("clip-{}", entry.id)
 }
 
-fn image_body(entry: &ClipboardHistoryEntry, preview: &PreviewState) -> ui::Node<HistoryMsg> {
+/// The entry's preview by its key; `View::image` gives the bytes.
+fn preview_image(entry: &ClipboardHistoryEntry, alt: &str) -> ui::Primitive<HistoryMsg> {
+    ui::Primitive::from(primitives::ImageProps {
+        source: primitives::ImageSource::Key(image_key(entry)),
+        alt: primitives::Alt::Text(ui::Line::sanitized(alt)),
+        fit: ui::tokens::ImageFit::Contain,
+    })
+}
+
+fn image_body(entry: &ClipboardHistoryEntry, preview: &PreviewState) -> ui::Primitive<HistoryMsg> {
     match preview {
-        PreviewState::Ready(preview) => {
-            ui::scroll("preview", preview_image(entry, preview, "Copied image")).into()
-        }
+        PreviewState::Ready(preview) => full_width(
+            preview_image(entry, "Copied image"),
+            preview.width,
+            preview.height,
+        ),
         // A pending preview sends no detail at all, see `Detail::awaits_image`.
         PreviewState::None | PreviewState::Pending(_) | PreviewState::Unavailable => {
-            ui::text("No preview").muted().into()
+            muted("No preview")
         }
     }
 }
 
+/// `image` of `width` by `height` pixels across the content's full width,
+/// as high as its aspect asks, which the content's scroll area scrolls
+/// when it is taller than the pane. An aspect past the range a box takes
+/// is held to it, and the image, contained, shows whole inside.
+fn full_width(
+    image: ui::Primitive<HistoryMsg>,
+    width: u32,
+    height: u32,
+) -> ui::Primitive<HistoryMsg> {
+    let aspect = (width as f32 / height.max(1) as f32).clamp(
+        *torchsnap_ui_kit::check::ASPECT.start(),
+        *torchsnap_ui_kit::check::ASPECT.end(),
+    );
+    ui::Primitive::from(primitives::DivProps {
+        sizing: primitives::Sizing {
+            size: ui::Dimensions {
+                width: ui::Size::Fraction(1.0),
+                height: ui::Size::Auto,
+            },
+            shrink: 0.0,
+            aspect: Some(aspect),
+            ..primitives::Sizing::default()
+        },
+        children: vec![image],
+        ..primitives::DivProps::default()
+    })
+}
+
 /// The copied files, each by its name and folder, under their count, and
 /// the Finder icon when the copy carries one.
-fn files_body(entry: &ClipboardHistoryEntry, preview: &PreviewState) -> ui::Node<HistoryMsg> {
+fn files_body(
+    entry: &ClipboardHistoryEntry,
+    preview: &PreviewState,
+) -> Vec<ui::Primitive<HistoryMsg>> {
     let paths: Vec<String> = match entry.formats.get("files") {
         Some(FormatData::Json { document }) => {
             serde_json::from_value(document.clone()).unwrap_or_default()
         }
         _ => Vec::new(),
     };
-    let facts = paths.iter().take(MAX_FILE_FACTS).map(|path| {
-        let path = Path::new(path);
-        let name = path
-            .file_name()
-            .map_or_else(|| path.to_string_lossy(), |name| name.to_string_lossy());
-        let folder = path
-            .parent()
-            .map(|folder| folder.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        (name.into_owned(), FactValue::from(folder))
-    });
-    let mut body = ui::vstack()
-        .gap(ui::Gap::Small)
-        .child(match preview {
-            PreviewState::Ready(icon) => ui::Node::from(preview_image(entry, icon, "File icon")),
-            _ => ui::icon(Icon::HeroIcon("document-duplicate".into())).into(),
+    let facts = paths
+        .iter()
+        .take(MAX_FILE_FACTS)
+        .map(|path| {
+            let path = Path::new(path);
+            let name = path
+                .file_name()
+                .map_or_else(|| path.to_string_lossy(), |name| name.to_string_lossy());
+            let folder = path
+                .parent()
+                .map(|folder| folder.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            Fact {
+                label: ui::Line::sanitized(&name),
+                value: FactValue::Text(ui::Line::sanitized(&folder)),
+            }
         })
-        .child(ui::text(count(paths.len(), "file", "files")).muted())
-        .child(ui::facts(facts));
+        .collect();
+    let icon = match preview {
+        PreviewState::Ready(_) => preview_image(entry, "File icon"),
+        _ => ui::Primitive::from(primitives::IconProps {
+            icon: Icon::HeroIcon("document-duplicate".into()),
+            size: ui::tokens::IconSize::Lg,
+            color: ui::tokens::Color::Text,
+            color_in: Default::default(),
+            label: None,
+        }),
+    };
+    let mut body = vec![
+        icon,
+        muted(&count(paths.len(), "file", "files")),
+        ui::facts(facts, ui::FactsLayout::Rows),
+    ];
     let rest = paths.len().saturating_sub(MAX_FILE_FACTS);
     if rest > 0 {
-        body =
-            body.child(ui::text(format!("and {}", count(rest, "more file", "more files"))).muted());
+        body.push(muted(&format!(
+            "and {}",
+            count(rest, "more file", "more files")
+        )));
     }
-    ui::scroll("preview", body).into()
+    body
 }
 
 /// `n` and the noun in its number: "1 file", "2 files".

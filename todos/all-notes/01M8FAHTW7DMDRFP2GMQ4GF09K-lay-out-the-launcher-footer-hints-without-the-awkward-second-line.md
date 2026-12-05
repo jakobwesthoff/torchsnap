@@ -1,0 +1,52 @@
+---
+title: "Lay out the launcher footer hints without the awkward second line"
+kind: improvement
+component: ui
+status: needs-discussion
+origin: request
+tags: [ux, gpui-rewrite]
+---
+# Lay out the launcher footer hints without the awkward second line
+
+When the selected entry has more hints than fit on one line, the launcher
+footer puts the primary hint alone on the first line and the other hints
+right-aligned on a second line. That reads as broken. Seen on 2026-11-27 in
+the references `launcher-light.png` and `launcher-dark.png` (macOS and
+Linux alike); the stale macOS references show the same layout.
+
+## How it works today
+
+- `hints_bar` in `crates/torchsnap-ui/src/layout/hint_bar.rs` lays out
+  the primary hint on the left and a right-aligned group of the other
+  hints, both in a wrapping flex row. When the two do not fit side by
+  side, the group moves onto a second line, and a group wider than the bar
+  wraps hint by hint. `HintBar::MAX_HEIGHT` reserves two lines, and
+  `LauncherFooter::MAX_HEIGHT`
+  (`crates/torchsnap-app/src/shared/launcher_parts/launcher_footer.rs`)
+  passes that room on to the launcher card.
+- The screenshot fixture (`fixture_entries` in
+  `crates/torchsnap-app/src/windows/launcher/screenshots.rs`) gives every
+  entry all six slots without labels. `action_label` in
+  `crates/torchsnap-app/src/shared/launcher_parts/slots.rs` falls back to
+  the entry title for an unlabelled primary and secondary action, so the
+  footer shows "Safari" twice: once for Return, once for Command-Return.
+
+## To decide
+
+A layout that keeps the hints readable when they do not fit on one line,
+chosen from comparison pictures, light and dark, with a few and with all
+six hints. Candidates to draw:
+
+1. One line only: the primary hint and as many others as fit, the rest
+   behind one more hint that lists them.
+2. One line with shorter labels or keys only for the slots with a fixed
+   meaning (copy, reveal, delete, settings).
+3. Two lines that both start on the left, so the second line reads as a
+   continuation.
+
+Separately: whether an unlabelled secondary action should fall back to the
+entry title at all, since it then repeats the primary hint's label.
+
+## Relations
+
+- Relates to: [Give gadget views actions of their own in the footer](01M85WCRF6QN5KDEGX6H0GDN4V-give-gadget-views-actions-of-their-own-in-the-footer.md)

@@ -28,9 +28,24 @@ use std::time::{Duration, Instant};
 use gpui::{Context, Task, Window};
 use torchsnap_ui::image::{ImageCache, ImageKey, ImageState};
 
-use super::gadget_view::{ImageRequest, ShownImage};
 use crate::models::launcher_jobs::{ContentLoad, LauncherJobs};
 use crate::ports::launcher::ViewImages;
+
+/// A picture of a view as the launcher decodes it: from the bytes of
+/// `source`, fitted into a box of `box_px` device pixels as `fit` says.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(super) struct ImageRequest {
+    pub(super) source: torchsnap_ui_kit::primitives::ImageSource,
+    pub(super) box_px: (u32, u32),
+    pub(super) fit: torchsnap_ui::image::Fit,
+}
+
+/// A decoded picture, or the end of trying: the image's box stays empty.
+#[derive(Clone)]
+pub(super) enum ShownImage {
+    Ready(Arc<gpui::RenderImage>),
+    Failed,
+}
 
 /// The most decoded picture bytes the launcher keeps for one gadget.
 pub(super) const GADGET_CACHE_BYTES: u64 = 64 * 1024 * 1024;
@@ -137,23 +152,28 @@ impl ContentImages {
         }
     }
 
-    /// The decoded pictures of the last frame of `owner`'s view, by what
-    /// the frame asked for.
+    /// The decoded and the failed pictures of the last frame of `owner`'s
+    /// view, by what the frame asked for. A picture whose bytes `images`,
+    /// what the session holds, does not have has failed: nothing decodes
+    /// it, so it never arrives.
     pub(super) fn shown(
         &self,
         owner: &str,
         images: &ViewImages,
     ) -> Arc<HashMap<ImageRequest, ShownImage>> {
         let (drawn_owner, requests) = &self.drawn;
-        let Some(cache) = self.caches.get(owner).filter(|_| drawn_owner == owner) else {
+        if drawn_owner != owner {
             return Arc::default();
-        };
+        }
+        let cache = self.caches.get(owner);
         Arc::new(
             requests
                 .iter()
                 .filter_map(|request| {
-                    let key = ContentKey::of(request, images)?;
-                    let shown = match cache.peek(&key.cached())? {
+                    let Some(key) = ContentKey::of(request, images) else {
+                        return Some((request.clone(), ShownImage::Failed));
+                    };
+                    let shown = match cache?.peek(&key.cached())? {
                         ImageState::Ready(picture) => ShownImage::Ready(Arc::clone(picture)),
                         ImageState::Failed => ShownImage::Failed,
                         ImageState::Loading => return None,

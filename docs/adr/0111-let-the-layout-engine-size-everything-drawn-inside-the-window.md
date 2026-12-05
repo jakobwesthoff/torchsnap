@@ -34,27 +34,29 @@ under a flex item the layout has sized, one level down, so a picture, a
 code block or a scroll area is a direct child of such a box or of a
 wrapper that is itself a flex item. A virtual list gets no height from a
 percentage of a grown box, so it is laid over the box as an absolute child
-of the box's full size. The children of a detail's stack stand in the
-detail pane's scrolled area itself, so the area is their parent.
+of the box's full size. The detail pane of the kit's list with detail is
+a column that stretches the detail across its width and gives it the
+pane's height with a minimum height of 0, so a scroll area inside the
+detail takes the overflow and the pane does not cut it.
 
 A gadget view has the height of the view's area, in every case. Its
 display nodes and its inline take their own height and give way to the
-height the list needs, which keeps at least one row. Only the list, when there is one, and `ts.scroll` nodes
-scroll, and a code block scrolls its own lines. What does not fit is
-clipped: a gadget that wants content larger than the area to scroll puts
-it in a `ts.scroll` node.
+height the list needs, which keeps at least one row. Only the list, when
+there is one, and scrolling `div`s scroll, and unwrapped code scrolls its
+own lines. What does not fit is clipped: a gadget that wants content larger
+than the area to scroll puts it in a scrolling `div`, such as the kit's
+`scroll_area`.
 
 Two numbers stay computed in code:
 
-- The list window: which entries the host asks a gadget for must be known
+- The list excerpt: which entries the host asks a gadget for must be known
   before render, so a virtual list takes its row count and its viewport
   height for paging. The viewport height is the height of the pane the
   list scrolls in, as the last frame laid it out. It decides which rows
   are asked for and built. The result list's page size (the whole rows of
   the window's card height minus the card's fixed parts) and a grid's
-  columns and cell height (from the card's width and the split's share of
-  it) are part of the window too, and so are the minimum heights that
-  keep a list's pane at one row and wrapped code at three lines.
+  columns and cell height (from the width of the grid's viewport in the
+  last frame) are part of the excerpt too.
 - The size of the launcher's window. GPUI cannot size a window from
   its laid-out content before layout. While a view is open the card has
   the height of the window's card and the view's area takes what the rest
@@ -64,10 +66,6 @@ Other exceptions are on the allowlist in
 `crates/torchsnap-architecture/tests/architecture/geometry.rs`, each with its
 reason:
 
-- The virtual code list's extent: its lines times the line height.
-- The inline frame, which is as tall as its content up to
-  `INLINE_MAX_HEIGHT`, so no ancestor of its pictures and scroll areas has
-  a definite height: they are capped by that height in points.
 - Overlay placement from the measured window and trigger bounds, and the
   height a select asks the popover for before its list is laid out.
 - Animation progress, which layout cannot animate: the switch thumb's
@@ -76,11 +74,8 @@ reason:
   space under its last item, the install review's scroll cap with the
   room of the focus ring on both sides, and the column resize handle that
   straddles the gap between two columns.
-- The author's rough estimates of a view's and an inline frame's height
-  in the model crate `torchsnap-gadget-ui` (`gadgets/gadget-ui`, `layout.rs`), which has no layout engine.
 - A name that only looks like geometry: the room a log stack has for
   another file.
-- Screenshot harnesses, which draw scenes at fixed sizes.
 
 Reading measured bounds after layout, for hit tests, scrolling, painting
 and image decode, is not geometry the rules flag; G5 bans writing a
@@ -106,6 +101,4 @@ sources of `torchsnap-app`, `torchsnap-ui`, the model crate
 
 A new size computed in code fails the architecture test until it has a
 reason on the allowlist. The rules read names and forms, so a value
-passed through a variable escapes them: the minimum heights of the list's
-pane and of wrapped code are such values, and the
-ADR names them for that reason.
+passed through a variable escapes them.

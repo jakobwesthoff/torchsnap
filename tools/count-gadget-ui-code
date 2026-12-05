@@ -39,7 +39,6 @@ DEFAULT_PLACES = [
     "crates/torchsnap-app/src/windows/launcher/view_stack.rs",
     "crates/torchsnap-app/src/windows/launcher/inline_view.rs",
     "crates/torchsnap-app/src/windows/launcher/confirm.rs",
-    "crates/torchsnap-ui/src/list/list_row.rs",
     "crates/torchsnap-ui/src/controls/badge.rs",
     "crates/torchsnap-ui/src/overlay/modal.rs",
     "crates/torchsnap-ui/src/loading",

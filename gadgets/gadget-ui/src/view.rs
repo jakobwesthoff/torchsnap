@@ -8,7 +8,10 @@
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::{Cmd, Sub, ViewRequest, ui};
+use std::sync::Arc;
+
+use crate::{Cmd, Sub, ViewRequest};
+use torchsnap_ui_kit::Primitive;
 
 /// One kind of view a gadget can open: a model kept per open session, a
 /// function from events to effects, and a function from the model to a
@@ -60,11 +63,20 @@ pub trait View: Sized + 'static {
     /// React to one event.
     fn update(&mut self, context: &Self::Context, event: Event<Self::Msg>) -> Cmd<Self::Msg>;
 
-    /// The whole view. Build its list here: a long list turns into a node
-    /// with the window the launcher asks for only inside this call, and
-    /// one built earlier, in `update` for one, shows its first items
-    /// wherever the user scrolls.
-    fn view(&self) -> ui::Node<Self::Msg>;
+    /// The whole view, every row of its lists and grids included. The
+    /// caller cuts a long collection to the excerpt the launcher asks for
+    /// before it sends the tree; rows handed over as a `RowSource` are
+    /// built only for that excerpt.
+    fn view(&self) -> Primitive<Self::Msg>;
+
+    /// The bytes of the image the tree shows under `key`
+    /// (`ImageSource::Key`); `None` shows the image's placeholder. The SDK
+    /// asks a WASM view only for the keys the host does not hold yet. The
+    /// host asks a native view, whose bytes stay in memory, for every key
+    /// its tree shows, on every call.
+    fn image(&self, _key: &str) -> Option<Arc<[u8]>> {
+        None
+    }
 
     /// What the session listens to while the model is as it is.
     fn subscriptions(&self) -> Sub<Self::Msg> {
@@ -149,10 +161,9 @@ pub enum Event<M> {
     /// The launcher's text after the prefix. The host sends only the
     /// newest of several that wait.
     Query(String),
-    /// The stop the selection rests on, when subscribed: the key of an
-    /// item or of the inline. Also the first after open, and one the host
-    /// moved because a new tree removed the selected key. `None` when
-    /// nothing is selected.
+    /// The actionable the selection rests on, when subscribed, by its key.
+    /// Also the first after open, and one the host moved because a new tree
+    /// removed the selected key. `None` when nothing is selected.
     Selected { stop: Option<torchsnap_ui_kit::Key> },
     /// A subscribed setting changed.
     SettingChanged {

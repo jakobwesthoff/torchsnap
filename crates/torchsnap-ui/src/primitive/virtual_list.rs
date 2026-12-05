@@ -28,7 +28,7 @@ pub(super) fn render<A: Clone + 'static>(
         header_height: props.section_height.unwrap_or(props.row_height),
         total: props.total.unwrap_or(props.rows.len() as u32),
         offset: props.offset,
-        items: &props.rows,
+        items: props.rows.built(),
         sections: &props.sections,
         placeholder: &props.placeholder,
         scroll_x: props.scroll_x,

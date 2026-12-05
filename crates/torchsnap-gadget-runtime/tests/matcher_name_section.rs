@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The model crate's matcher costs a gadget its code only when the gadget
-//! asks for it, with a list's `filter_matcher()` or with `ui::rank` over
-//! its search rows. Fixtures built with the shipped release profile tell:
+//! asks for it, with `ui::filter_list` over a view's list or with
+//! `ui::rank` over its search rows. Fixtures built with the shipped release profile tell:
 //! one for each way in, one that asks for neither. The shipped profile
 //! keeps the `name` section, so a function of the matcher shows up there
 //! by its name.

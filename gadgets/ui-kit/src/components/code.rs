@@ -6,10 +6,9 @@
 //! costs only the lines in view.
 
 use super::{flex, padding};
-use crate::check::LIST_ROWS;
 use crate::primitives::{TextProps, VirtualListProps};
 use crate::text::{Block, Line};
-use crate::tokens::{Align, Axis, Family, Overflow, OverflowMode, TextSize};
+use crate::tokens::{Align, Axis, Family, TextSize};
 use crate::{Key, Primitive, Size};
 
 /// How tall one line of code is.
@@ -22,13 +21,22 @@ const CODE_INSET: f32 = 12.0;
 /// tree; `label` names it for a screen reader.
 ///
 /// Unwrapped, each line is a row of a `virtual_list` whose rows scroll
-/// sideways together, so only the lines in view are drawn. The list sends its first
-/// `LIST_ROWS` lines and the count of all, and the host asks for the
-/// others as the user scrolls. Wrapped, the lines take the room they need,
-/// which a list of equal rows cannot, so the whole text is one `text` in a
-/// scrolling `div`.
-pub fn code<A>(key: impl Into<Key>, label: Line, text: &Block, wrap: bool) -> Primitive<A> {
+/// sideways together, so only the lines in view are drawn. The list holds
+/// every line; the SDK cuts a long one to the excerpt the host asks for, as
+/// for any list. Its lines are read, not chosen (`reading`), so the search
+/// field's arrows and Return pass it by, and its Ctrl+D and Ctrl+U scroll
+/// it unless the view marks a `div` for them. Wrapped, the lines take the room they need, which a list
+/// of equal rows cannot, so the whole text is one `text` in a `div` as tall
+/// as its lines. It scrolls with what holds it, such as a `scroll_area`,
+/// whose scrolling the field's Ctrl+D and Ctrl+U reach.
+pub fn code<A>(
+    key: impl Into<Key>,
+    label: impl Into<Line>,
+    text: &Block,
+    wrap: bool,
+) -> Primitive<A> {
     let key = key.into();
+    let label = label.into();
     if wrap {
         let mut area = flex(
             Axis::Vertical,
@@ -38,28 +46,23 @@ pub fn code<A>(key: impl Into<Key>, label: Line, text: &Block, wrap: bool) -> Pr
         area.key = Some(key);
         area.layout.align = Align::Stretch;
         area.layout.padding = padding(CODE_INSET, CODE_INSET, 0.0, 0.0);
-        area.overflow = Overflow {
-            x: OverflowMode::Hidden,
-            y: OverflowMode::Auto,
-        };
-        area.sizing.min.height = Size::Points(0.0);
+        area.sizing.shrink = 0.0;
         return Primitive::from(area);
     }
 
-    let lines: Vec<&str> = text.split('\n').collect();
-    let total = lines.len();
-    let rows = lines.into_iter().take(LIST_ROWS).map(code_line).collect();
+    let rows = text.split('\n').map(code_line).collect();
     Primitive::from(VirtualListProps {
         key,
         label,
         row_height: CODE_LINE_HEIGHT,
         section_height: None,
-        total: (total > LIST_ROWS).then(|| u32::try_from(total).unwrap_or(u32::MAX)),
+        total: None,
         offset: 0,
         rows,
         sections: Vec::new(),
         placeholder: code_line(""),
         scroll_x: true,
+        reading: true,
     })
 }
 

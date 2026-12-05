@@ -8,7 +8,7 @@ use std::rc::Rc;
 use gpui::TestAppContext;
 use serde_json::json;
 use torchsnap_core::error::SharedError;
-use torchsnap_core::gadgets::{SettingsActionReply, StatLine};
+use torchsnap_core::gadgets::SettingsActionReply;
 
 use super::*;
 use crate::ports::settings::SettingsPort;
@@ -397,10 +397,12 @@ fn a_retry_whose_job_is_lost_shows_that_a_background_task_failed(cx: &mut TestAp
 #[gpui::test]
 async fn a_stats_call_reaches_the_gadget_and_returns_its_rows(cx: &mut TestAppContext) {
     let rig = rig(&[], cx);
-    let rows = vec![StatLine {
-        label: "Lists".to_owned(),
-        value: "3".to_owned(),
-    }];
+    let rows = crate::windows::settings::page_view::stats_tree(&[
+        crate::windows::settings::page_view::StatLine {
+            label: "Lists".to_owned(),
+            value: "3".to_owned(),
+        },
+    ]);
     rig.gadgets
         .script_stats("app-launcher", "settings_stats", Ok(rows.clone()));
     let task = rig.model.read_with(cx, |model, cx| {

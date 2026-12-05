@@ -174,20 +174,26 @@ impl View for ListView {
         }
     }
 
-    fn view(&self) -> ui::Node<ListMsg> {
+    fn view(&self) -> ui::Primitive<ListMsg> {
         note("view");
-        let shown: Vec<&String> = self
+        let rows: Vec<_> = self
             .notes
             .iter()
             .filter(|note| note.contains(&self.query))
+            .map(|text| {
+                ui::list_entry(ui::ListEntry {
+                    actions: ui::Actions::new().primary("Close", ListMsg::Close),
+                    ..ui::ListEntry::new(text.as_str(), ui::Line::sanitized(text))
+                })
+            })
             .collect();
-        ui::list("Notes")
-            .items(
-                &shown,
-                |text| text.as_str(),
-                |text| ui::item(text.as_str(), text.as_str()).primary("Close", ListMsg::Close),
-            )
-            .into()
+        ui::list(
+            "notes",
+            ui::Line::sanitized("Notes"),
+            ui::EntrySize::Single,
+            rows,
+            Vec::new(),
+        )
     }
 
     fn subscriptions(&self) -> Sub<ListMsg> {
@@ -219,8 +225,8 @@ impl View for OtherView {
         Cmd::none()
     }
 
-    fn view(&self) -> ui::Node<ListMsg> {
-        ui::text("other").into()
+    fn view(&self) -> ui::Primitive<ListMsg> {
+        ui::status_line(&ui::Line::sanitized("other"))
     }
 
     fn close(self, _: &Notes) {
@@ -241,7 +247,7 @@ fn request(view: &str, query: &str) -> WitOpenRequest {
         view: view.into(),
         argument: None,
         query: query.into(),
-        collection: None,
+        collections: Vec::new(),
         props: Vec::new(),
     }
 }
@@ -249,7 +255,7 @@ fn request(view: &str, query: &str) -> WitOpenRequest {
 fn state() -> HostState {
     HostState {
         resend: false,
-        collection: None,
+        collections: Vec::new(),
         props: Vec::new(),
     }
 }
@@ -297,14 +303,18 @@ fn open_routes_by_the_view_name_and_refuses_an_unknown_one() {
     started();
     let opened = <NotesWiring as UiGuest>::open(1, request("list", "mi")).expect("opens");
     let tree = opened.render.expect("the first tree");
-    let written: serde_json::Value = serde_json::from_str(&tree).expect("the SDK writes JSON");
-    let titles: Vec<_> = written["kind"]["ts.collection"]["items"]
-        .as_array()
-        .expect("the list's items")
+    let tree = <ui::Primitive<String> as testing::FromWire>::from_wire(
+        &torchsnap_gadget_ui::wire::TreeJson::from_json(tree),
+        testing::Root::View,
+        &testing::Caps::HOST,
+    )
+    .expect("the host takes the tree");
+    let keys: Vec<&str> = testing::index::index(&tree)
+        .actionables
         .iter()
-        .map(|item| item["key"].as_str().map(str::to_owned))
+        .map(|actionable| actionable.key)
         .collect();
-    assert_eq!(titles, [Some("milk".to_owned())]);
+    assert_eq!(keys, ["milk"]);
     assert_eq!(log(), ["open:mi", "view"]);
 
     let unknown = <NotesWiring as UiGuest>::open(2, request("nope", ""));

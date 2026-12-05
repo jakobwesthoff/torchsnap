@@ -2,35 +2,34 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use torchsnap_gadget_ui::ui::{self, Gap, Tone};
-use torchsnap_gadget_ui_host::model;
-use torchsnap_gadget_ui_host::model::Icons;
-use torchsnap_ui_kit::Icon;
+use std::cell::Cell;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use gpui::TestAppContext;
+use torchsnap_ui_kit::components::CARD_MIN_HEIGHT;
+use torchsnap_ui_kit::primitives::{DivProps, IconProps, Sizing, TextProps};
+use torchsnap_ui_kit::tokens::IconSize;
+use torchsnap_ui_kit::{Dimensions, Icon, Primitive, Size};
 
 use super::*;
-use torchsnap_gadget_ui_host::ValidateContent as _;
 
-fn text(content: &str, tone: Tone) -> model::Content {
-    ui::text(content).tone(tone).into()
+fn text(content: &str, color: Color) -> Primitive<String> {
+    Primitive::from(TextProps {
+        text: torchsnap_ui_kit::text::Block::sanitized(content),
+        color,
+        ..TextProps::default()
+    })
 }
 
-fn stack(children: Vec<model::Content>) -> model::Content {
-    ui::vstack().gap(Gap::Medium).children(children).into()
+fn stack(children: Vec<Primitive<String>>) -> Primitive<String> {
+    Primitive::from(DivProps {
+        children,
+        ..DivProps::default()
+    })
 }
 
-/// `content` as the host's validator passes it, with each icon
-/// resolved by `resolve`.
-fn valid(
-    content: model::Content,
-    resolve: &mut impl FnMut(Icon) -> Option<EntryIcon>,
-) -> InlineContent {
-    content
-        .validate_resolving(&mut Icons::new(resolve))
-        .expect("the content is valid")
-        .value
-}
-
-fn view(content: model::Content) -> InlineView {
+fn view(content: Primitive<String>) -> InlineView {
     InlineView {
         owner: "calculator".into(),
         key: "result".into(),
@@ -38,7 +37,8 @@ fn view(content: model::Content) -> InlineView {
         title: "4".into(),
         score: 1000,
         actions: Vec::new(),
-        content: valid(content, &mut |_| None),
+        content,
+        icons: Default::default(),
         refreshed: false,
         markdown: Default::default(),
         images: Default::default(),
@@ -46,20 +46,20 @@ fn view(content: model::Content) -> InlineView {
 }
 
 #[test]
-fn the_label_is_the_title_and_the_first_muted_text() {
+fn the_label_is_the_title_and_the_first_secondary_text() {
     let answer = view(stack(vec![
-        text("4", Tone::Accent),
-        text("2+2", Tone::Muted),
-        text("later", Tone::Muted),
+        text("4", Color::Text),
+        text("2+2", Color::TextSecondary),
+        text("later", Color::TextSecondary),
     ]));
     assert_eq!(label(&answer), "4, 2+2");
-    let bare = view(stack(vec![text("4", Tone::Normal)]));
+    let bare = view(stack(vec![text("4", Color::Text)]));
     assert_eq!(label(&bare), "4");
 }
 
 #[test]
 fn the_frame_is_a_selectable_option_and_a_stale_one_leaves_the_tree() {
-    let answer = view(stack(vec![text("2+2", Tone::Muted)]));
+    let answer = view(stack(vec![text("2+2", Color::TextSecondary)]));
     assert_eq!(
         accessible(&answer, true, false),
         Accessible::labelled(Role::ListBoxOption, "4, 2+2").selected(true)
@@ -82,27 +82,100 @@ fn the_option_key_cannot_be_a_rows_key() {
 }
 
 #[test]
-fn icons_are_found_depth_first_with_their_size() {
-    let icon = |name: &str| ui::icon(Icon::HeroIcon(name.into()));
+fn picture_icons_are_found_in_tree_order_with_their_side() {
+    let icon = |icon: Icon, size: IconSize| {
+        Primitive::<String>::from(IconProps {
+            icon,
+            size,
+            color: Color::Text,
+            color_in: Default::default(),
+            label: None,
+        })
+    };
     let content = stack(vec![
-        icon("a").small().into(),
-        stack(vec![icon("b").into(), icon("gone").small().into()]),
+        icon(Icon::DataUrl("data:a".into()), IconSize::Sm),
+        // A Heroicon is drawn from the bundle, not loaded.
+        icon(Icon::HeroIcon("star".into()), IconSize::Lg),
+        stack(vec![icon(Icon::AssetIcon("b.png".into()), IconSize::Lg)]),
     ]);
-    // The resolver drops `gone` as the host drops an icon that fails
-    // its gate: the node stays and has no icon.
-    let content = valid(content, &mut |icon| match icon {
-        Icon::HeroIcon(name) if name != "gone" => Some(EntryIcon::HeroIcon(name)),
-        _ => None,
-    });
-    let found: Vec<(String, f32)> = icons(&content)
-        .into_iter()
-        .map(|(icon, size)| (format!("{icon:?}"), icon_points(size)))
-        .collect();
+    let found = super::super::view_owner::tree_icons(&content);
     assert_eq!(
         found,
         [
-            (format!("{:?}", EntryIcon::HeroIcon("a".into())), 16.0),
-            (format!("{:?}", EntryIcon::HeroIcon("b".into())), 20.0),
+            (
+                Icon::DataUrl("data:a".into()),
+                torchsnap_ui::primitive::style::icon_side(IconSize::Sm)
+            ),
+            (
+                Icon::AssetIcon("b.png".into()),
+                torchsnap_ui::primitive::style::icon_side(IconSize::Lg)
+            ),
         ]
     );
+}
+
+/// The renderer's owner of `view`'s tree, selected or not.
+fn owner(view: &InlineView, selected: bool) -> Rc<dyn torchsnap_ui::primitive::TreeOwner<String>> {
+    Rc::new(super::super::view_owner::InlineOwner {
+        markdown: view.markdown.clone(),
+        images: Default::default(),
+        icons: Default::default(),
+        content_prefix: content_prefix(view).into(),
+        selected,
+        time_source: Arc::new(torchsnap_ui::controls::time_label::SystemClock),
+    })
+}
+
+#[gpui::test]
+fn the_frame_draws_its_content_and_reports_its_height(cx: &mut TestAppContext) {
+    cx.update(torchsnap_ui::theme::init);
+    let measured = Rc::new(Cell::new(0.0_f32));
+    let answer = view(Primitive::from(DivProps {
+        key: Some("answer".into()),
+        sizing: Sizing {
+            size: Dimensions {
+                width: Size::Auto,
+                height: Size::Points(30.0),
+            },
+            ..Sizing::default()
+        },
+        ..DivProps::default()
+    }));
+    let (_, cx) = torchsnap_ui::test_support::probe(cx, {
+        let measured = measured.clone();
+        move || {
+            let measured = measured.clone();
+            let content = torchsnap_ui::primitive::TreeElement::new(
+                render_root(&answer),
+                Rc::new(tree(&answer)),
+                owner(&answer, false),
+            )
+            .no_stops()
+            .into_any_element();
+            InlineFrame::new(Accessible::labelled(Role::ListBoxOption, "4"), content)
+                .on_measure(move |height, _, _| measured.set(height))
+                .into_any_element()
+        }
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("answer").is_some());
+    let frame = cx.debug_bounds(FRAME_ID).expect("the frame is drawn");
+    // Content shorter than the card's least height takes the least height.
+    assert_eq!(f32::from(frame.size.height), CARD_MIN_HEIGHT);
+    assert_eq!(measured.get(), CARD_MIN_HEIGHT);
+}
+
+/// The tree is an actionable without actions around the card, so a click
+/// on it runs nothing of its own, and the renderer names the content's
+/// root below the card's box for the content.
+#[test]
+fn the_tree_wraps_the_card_in_an_actionable_without_actions() {
+    let answer = view(stack(vec![text("4", Color::Text)]));
+    let tree = tree(&answer);
+    let Primitive::Actionable(actionable) = &tree else {
+        panic!("the tree is an actionable: {tree:?}");
+    };
+    assert!(actionable.actions.is_empty());
+    assert_eq!(actionable.label.as_str(), "4");
+    assert_eq!(content_prefix(&answer), "inline:calculator/inline/#0/#1");
 }

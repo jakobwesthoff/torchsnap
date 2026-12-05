@@ -6,8 +6,8 @@
 //!
 //! A `stats` item asks for rows of label and value (ADR 77). The gadget
 //! answers in [`Gadget::stats`](crate::Gadget::stats), by the item's
-//! `id` from the manifest, and the SDK sends the rows as one `ts.facts`
-//! tree:
+//! `id` from the manifest, and the SDK sends the rows as the display-only
+//! tree of the kit's `facts` that the host shows:
 //!
 //! ```ignore
 //! fn stats(&self, request: &StatsRequest) -> Result<StatsReply, String> {
@@ -58,16 +58,21 @@ impl StatsReply {
         self.rows
     }
 
-    /// The reply as the tree the host reads: one `ts.facts` node whose
-    /// facts are the rows.
+    /// The reply as the tree the host reads: the rows as facts, one a row,
+    /// each label and value cleaned and cut to a line.
     pub fn into_tree(self) -> torchsnap_gadget_ui::wire::TreeJson {
-        let facts = torchsnap_gadget_ui::ui::facts(self.rows.into_iter().map(|row| {
-            (
-                row.label,
-                torchsnap_gadget_ui::ui::FactValue::Text(row.value),
-            )
-        }));
-        torchsnap_gadget_ui::ui::Node::<torchsnap_gadget_ui::Never>::from(facts).encode()
+        use torchsnap_gadget_ui::ui::{Fact, FactValue, FactsLayout, Line, facts};
+        let rows = self
+            .rows
+            .into_iter()
+            .map(|row| Fact {
+                label: Line::sanitized(&row.label),
+                value: FactValue::Text(Line::sanitized(&row.value)),
+            })
+            .collect();
+        let tree = facts::<torchsnap_gadget_ui::Never>(rows, FactsLayout::Rows);
+        torchsnap_gadget_ui::encode_tree(&tree, |never| match *never {})
+            .expect("facts hold no message to encode")
     }
 
     /// Append a row.

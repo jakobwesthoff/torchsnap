@@ -21,7 +21,7 @@ use crate::app_state;
 use crate::models::gadgets::GadgetsModel;
 use crate::models::settings::SettingsModel;
 use crate::ports::PortError;
-use crate::windows::settings::page_view::{ActionOutcome, PageSource, PageView, StatLine};
+use crate::windows::settings::page_view::{ActionOutcome, PageSource, PageView, StatsTree};
 
 pub struct GadgetSource {
     id: String,
@@ -61,18 +61,8 @@ impl PageSource for GadgetSource {
             .update(cx, |settings, cx| settings.set_raw(&key, value, cx));
     }
 
-    fn stats(&self, source: &str, cx: &mut App) -> Task<Result<Vec<StatLine>, PortError>> {
-        let answer = self.gadgets.read(cx).stats(&self.id, source, cx);
-        cx.spawn(async move |_| {
-            Ok(answer
-                .await?
-                .into_iter()
-                .map(|row| StatLine {
-                    label: row.label,
-                    value: row.value,
-                })
-                .collect())
-        })
+    fn stats(&self, source: &str, cx: &mut App) -> Task<Result<StatsTree, PortError>> {
+        self.gadgets.read(cx).stats(&self.id, source, cx)
     }
 
     fn run(&self, action: &str, cx: &mut App) -> Task<Result<ActionOutcome, PortError>> {

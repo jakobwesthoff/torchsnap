@@ -2,14 +2,14 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The corpus of hand-written trees: for each kind a tree with only what is
-//! required and one with every field, a tree per closed set that names every
-//! value, and the roots of an inline view and of rows. The host decodes
-//! each tree of the corpus, and the decoder's bounds hold the largest.
+//! The corpus of hand-written rows: a search response with only what is
+//! required and one with every field. The host decodes each, and the
+//! decoder's bounds hold the largest. Trees of primitives are covered by
+//! `primitive_check_tests`, the fullest `div` among them.
 
 use std::path::{Path, PathBuf};
 
-use torchsnap_gadget_ui::model::{Node, Results, ScoredInline, TreeJson};
+use torchsnap_gadget_ui::model::{Results, TreeJson};
 
 use crate::decode::{
     ELEMENTS_PER_LIST_ELEMENT, ELEMENTS_PER_NODE, OBJECTS_PER_NODE, decode, measure,
@@ -38,30 +38,17 @@ fn trees(dir: &Path) -> Vec<(String, String)> {
     files
 }
 
-/// The number of nodes of a tree in the unit of `wire_nodes`.
+/// The nodes of a response of the corpus, which must decode.
 fn nodes_of(name: &str, text: &str) -> usize {
-    let tree = TreeJson::from_json(text);
-    let caps = &Caps::HOST;
-    if name.starts_with("inline-") {
-        decode::<ScoredInline<String>>(&tree, "inline", caps)
-            .expect("an inline tree of the corpus decodes")
-            .inline
-            .wire_nodes()
-    } else if name.starts_with("results-") {
-        decode::<Results<String>>(&tree, "results", caps)
-            .expect("a results tree of the corpus decodes")
-            .wire_nodes()
-    } else {
-        decode::<Node<String>>(&tree, "view", caps)
-            .expect("a view tree of the corpus decodes")
-            .wire_nodes()
-    }
+    decode::<Results<String>>(&TreeJson::from_json(text), "results", &Caps::HOST)
+        .unwrap_or_else(|refusal| panic!("{name} decodes: {refusal}"))
+        .wire_nodes()
 }
 
 #[test]
 fn the_host_decodes_every_tree_of_the_live_corpus() {
     let files = trees(&corpus_dir());
-    assert!(files.len() > 40, "{} files", files.len());
+    assert_eq!(files.len(), 2, "the minimal and the maximal response");
     for (name, text) in files {
         nodes_of(&name, &text);
     }

@@ -75,9 +75,12 @@ fn field_focused(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> boo
     })
 }
 
+/// Whether the confirmation's buttons have the focus with the action's
+/// selected.
 fn action_focused(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> bool {
     launcher.update_in(cx, |launcher, window, _| {
-        launcher.confirm_focus.1.is_focused(window)
+        launcher.confirm_keys.focused(window)
+            && launcher.confirm_keys.selected() == Some(confirm::Answer::Confirm)
     })
 }
 
@@ -306,7 +309,9 @@ fn a_one_row_list_leaves_room_for_the_question(cx: &mut TestAppContext) {
     press(cx, "enter");
 
     let card = cx.debug_bounds("launcher-card").expect("the card is drawn");
-    let dialog = cx.debug_bounds("modal-card").expect("the dialog is drawn");
+    let dialog = cx
+        .debug_bounds(torchsnap_ui::primitive::OVERLAY_DIALOG_SELECTOR)
+        .expect("the dialog is drawn");
     assert!(
         dialog.top() >= card.top() && dialog.bottom() <= card.bottom(),
         "the dialog {dialog:?} spills out of the card {card:?}"

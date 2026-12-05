@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! What holds and separates other content: the card of an inline view, a
-//! titled group, a divider and a spacer.
+//! titled group, a column, a scroll area, a divider and a spacer.
 
 use super::{flex, line_text, padding};
 use crate::primitives::{DivProps, Sizing};
@@ -11,7 +11,7 @@ use crate::text::Line;
 use crate::tokens::{
     Align, Axis, Color, Look, Overflow, OverflowMode, Radius, Step, Style, TextSize, Weight,
 };
-use crate::{Dimensions, Edges, Primitive, Size};
+use crate::{Dimensions, Edges, Key, Primitive, Size, Space};
 
 /// The card's least and greatest height: an inline view above the search
 /// results is never shorter or taller.
@@ -22,12 +22,22 @@ pub const CARD_MAX_HEIGHT: f32 = 140.0;
 pub const GROUP_TITLE_HEIGHT: f32 = 22.0;
 
 /// The card around an inline view: as wide as the list, `CARD_MIN_HEIGHT`
-/// to `CARD_MAX_HEIGHT` high, with `child` centred in it. Inside an
+/// to `CARD_MAX_HEIGHT` high, with `child` centred in it. A child taller
+/// than the card keeps its start and the card cuts its end. Inside an
 /// actionable it marks the selection as a list entry does.
 pub fn card<A>(child: Primitive<A>) -> Primitive<A> {
-    let mut frame = flex(Axis::Vertical, 0.0, vec![child]);
+    // Free room on both sides centres a short child. A tall one leaves no
+    // room, and its box does not shrink, so it runs past the bottom edge,
+    // where the clip takes it. A centred column would cut both ends.
+    let mut holder = flex(Axis::Vertical, 0.0, vec![child]);
+    holder.layout.align = Align::Stretch;
+    holder.sizing.shrink = 0.0;
+    let mut frame = flex(
+        Axis::Vertical,
+        0.0,
+        vec![spacer(), Primitive::from(holder), spacer()],
+    );
     frame.layout.align = Align::Stretch;
-    frame.layout.justify = crate::tokens::Justify::Center;
     // The 2 px edge is part of the 16 px left inset.
     frame.layout.padding = padding(14.0, 16.0, 12.0, 12.0);
     frame.sizing = Sizing {
@@ -51,6 +61,16 @@ pub fn card<A>(child: Primitive<A>) -> Primitive<A> {
     };
     frame.look = selection_edge();
     Primitive::from(frame)
+}
+
+/// The path of the node a card's child is the first child of, for a card
+/// whose own path is `card`. A host that indexed the child as a tree of
+/// its own names its nodes from `/#0` or its root's key, so an owner that
+/// draws a card around such a tree strips this prefix to find the host's
+/// path of a node.
+pub fn card_child_parent(card: &str) -> String {
+    // The child's box stands between the two spacers.
+    crate::path::child(card, None, 1)
 }
 
 /// The look of a selectable frame: a clear 2 px left edge that turns into
@@ -164,4 +184,34 @@ pub fn spacer<A>() -> Primitive<A> {
         },
         ..DivProps::default()
     })
+}
+
+/// `children` one above the other, `gap` points apart, each as wide as the
+/// column, inside `padding`.
+pub fn column<A>(gap: f32, padding: Edges<Space>, children: Vec<Primitive<A>>) -> Primitive<A> {
+    let mut column = flex(Axis::Vertical, gap, children);
+    column.layout.align = Align::Stretch;
+    column.layout.padding = padding;
+    Primitive::from(column)
+}
+
+/// `children` in a column under `key` that takes the free height of its
+/// parent and scrolls vertically, its children as wide as it is. It is
+/// the area Ctrl+D and Ctrl+U scroll while the search field has focus
+/// (`scroll_from_field`), so a view holds at most one. `key` keeps its
+/// scroll offset from tree to tree; a new key starts at the top.
+pub fn scroll_area<A>(key: impl Into<Key>, children: Vec<Primitive<A>>) -> Primitive<A> {
+    let mut area = flex(Axis::Vertical, 0.0, children);
+    area.key = Some(key.into());
+    area.layout.align = Align::Stretch;
+    area.sizing.grow = 1.0;
+    // Without it the area would grow to its content's height, and its
+    // parent would cut the overflow instead of the area scrolling it.
+    area.sizing.min.height = Size::Points(0.0);
+    area.overflow = Overflow {
+        x: OverflowMode::Hidden,
+        y: OverflowMode::Auto,
+    };
+    area.scroll_from_field = true;
+    Primitive::from(area)
 }

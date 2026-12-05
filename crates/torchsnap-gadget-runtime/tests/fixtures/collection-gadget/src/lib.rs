@@ -6,13 +6,12 @@
 // Collection gadget
 //
 // One view of 10 000 letters that the matcher filters by the query. The
-// host's tests read its windows; the name-section test reads its build,
-// which carries the matcher because the list asks for it.
+// host's tests read its excerpts; the name-section test reads its build,
+// which carries the matcher because the view calls `ui::filter_list`.
 // `collection-plain-gadget` is the same list without the matcher.
 // =========================================================
 
 use serde::{Deserialize, Serialize};
-use torchsnap_gadget_sdk::model;
 use torchsnap_gadget_sdk::prelude::*;
 
 struct CollectionGadget;
@@ -33,7 +32,33 @@ impl Gadget for CollectionGadget {
 }
 
 struct Letters {
-    letters: Vec<String>,
+    letters: Vec<Letter>,
+    /// The letters the query keeps, by their index in `letters`, best
+    /// match first.
+    shown: Vec<usize>,
+}
+
+struct Letter(String);
+
+impl ui::MatchFields for Letter {
+    fn match_fields(&self) -> Option<ui::Fields<'_>> {
+        Some(ui::Fields {
+            title: &self.0,
+            subtitle: None,
+            keywords: &[],
+        })
+    }
+}
+
+impl Letters {
+    fn filter(&mut self, query: &str) {
+        self.shown = ui::filter_list(&self.letters, query)
+            .sections
+            .iter()
+            .flat_map(|section| &section.items)
+            .map(|found| found.index)
+            .collect();
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -49,35 +74,46 @@ impl View for Letters {
 
     fn open(
         _gadget: &CollectionGadget,
-        _request: OpenRequest,
+        request: OpenRequest,
     ) -> Result<(Self, Cmd<LettersMsg>), String> {
-        Ok((
-            Letters {
-                letters: (0..10_000).map(|n| format!("letter {n}")).collect(),
-            },
-            Cmd::none(),
-        ))
+        let mut letters = Letters {
+            letters: (0..10_000).map(|n| Letter(format!("letter {n}"))).collect(),
+            shown: Vec::new(),
+        };
+        letters.filter(&request.query);
+        Ok((letters, Cmd::none()))
     }
 
     fn update(&mut self, _gadget: &CollectionGadget, event: Event<LettersMsg>) -> Cmd<LettersMsg> {
         match event {
+            Event::Query(query) => {
+                self.filter(&query);
+                Cmd::none()
+            }
             Event::Msg(LettersMsg::Copy(_)) => Cmd::dismiss(),
             _ => Cmd::none(),
         }
     }
 
-    fn view(&self) -> ui::Node<LettersMsg> {
-        ui::list("Letters")
-            .filter_matcher()
-            .items(
-                &self.letters,
-                |letter| letter.as_str(),
-                |letter| {
-                    ui::item(letter.as_str(), letter.as_str())
-                        .copy(LettersMsg::Copy(letter.clone()))
-                },
-            )
-            .into()
+    fn view(&self) -> ui::Primitive<LettersMsg> {
+        let rows: Vec<_> = self
+            .shown
+            .iter()
+            .map(|&index| {
+                let letter = &self.letters[index].0;
+                ui::list_entry(ui::ListEntry {
+                    actions: Actions::new().copy(Action::new(LettersMsg::Copy(letter.clone()))),
+                    ..ui::ListEntry::new(letter.as_str(), letter.as_str())
+                })
+            })
+            .collect();
+        ui::list(
+            "letters",
+            "Letters",
+            ui::EntrySize::Single,
+            rows,
+            Vec::new(),
+        )
     }
 }
 

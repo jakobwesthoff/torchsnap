@@ -23,9 +23,10 @@ pub const SQL_COLUMNS: usize = 2_000;
 /// The most nodes one tree may hold.
 pub const TREE_NODES: usize = 2_000;
 
-/// The most items one list of a view holds; the host cuts the rest. A
-/// gadget that reads its items from a store asks for no more than this.
-/// It is the row cap of a virtual list of primitives, which the kit holds.
+/// The most items one list of a view holds. The host refuses a tree with
+/// a longer list. A gadget's longer list reaches it as the excerpt the host
+/// asks for, and a `RowSource` builds only the rows of that excerpt. It is
+/// the row cap of a virtual list of primitives, which the kit holds.
 pub const LIST_ITEMS: usize = torchsnap_ui_kit::check::LIST_ROWS;
 
 /// The longest image one view may send. A longer one is never sent and

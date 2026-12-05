@@ -45,6 +45,8 @@ use crate::website_metadata::{Metadata, WebsiteMetadataError};
 mod answer;
 mod driver;
 #[cfg(test)]
+mod excerpt_session_tests;
+#[cfg(test)]
 mod harness_tests;
 pub(crate) mod host;
 #[cfg(test)]
@@ -64,16 +66,14 @@ mod state;
 mod tests;
 #[cfg(test)]
 mod view_name_tests;
-#[cfg(test)]
-mod window_session_tests;
 
-pub use answer::{Validated, content_text, dump, validate};
+pub use answer::{Validated, dump, facts_of, texts, validate};
 pub use driver::*;
 pub use session::{TestSession, open};
 use state::Held;
 pub use state::{LogRecord, Opened, Repair, StartedRequest};
-pub use torchsnap_gadget_ui_host::model::{Caps, Filter, ValidInline, ValidKind, validate_results};
-pub use torchsnap_gadget_ui_host::{ValidateContent, ValidateInline, ValidateView};
+pub use torchsnap_gadget_ui_host::model::{Caps, validate_results};
+pub use torchsnap_gadget_ui_host::{FromWire, Root, index};
 
 /// The text of the error a fake returns for a call nobody faked.
 pub(crate) fn not_faked(call: &str) -> String {
@@ -124,15 +124,6 @@ impl Fakes {
     /// Make clipboard writes fail (or work again).
     pub fn fail_clipboard(&self, fails: bool) {
         state::with(|s| s.clipboard_fails = fails);
-    }
-
-    /// Let a view's tree hold an inert slot (or fail the test again). An
-    /// inert slot is an item the host cannot use, by a key that cleans to
-    /// nothing or repeats, or an action over the payload cap; the user sees
-    /// a placeholder row that does nothing, so a test fails on one unless
-    /// it is about such an item.
-    pub fn allow_inert_slots(&self, allowed: bool) {
-        state::with(|s| s.allow_inert = allowed);
     }
 
     // ---- opener -------------------------------------------

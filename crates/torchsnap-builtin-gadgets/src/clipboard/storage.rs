@@ -117,7 +117,7 @@ impl SharedState {
     /// Query clipboard history as lightweight list entries, optionally
     /// filtering with FTS5. Results are ordered most recently captured
     /// first, with or without a search term. Returns all matching
-    /// entries; the launcher windows the list.
+    /// entries; the launcher shows an excerpt of the list.
     ///
     /// A search term that contains no alphanumeric characters filters
     /// nothing and yields the full history; see [`build_fts_query`].

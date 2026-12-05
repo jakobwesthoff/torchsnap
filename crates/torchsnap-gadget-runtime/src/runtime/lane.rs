@@ -38,7 +38,7 @@ use super::requests::{RequestId, Stamp};
 use crate::gadget_notes::GadgetNotes;
 use torchsnap_gadget_ui::link::ValidLink;
 use torchsnap_host_api::views::{
-    Activated, CollectionWindow, EndReason, HostView, LinkRefused, MOST_WOKEN, OpenRefused,
+    Activated, CollectionExcerpt, EndReason, HostView, LinkRefused, MOST_WOKEN, OpenRefused,
     OpenView, QueuedEvent, SessionId, SessionOutcome, TaskSignal, UiEvent, UiQueued, ViewSessions,
     ViewSink,
 };
@@ -702,12 +702,25 @@ impl<T: LaneTarget> ViewSessions for GadgetLane<T> {
         None
     }
 
-    fn want_window(&self, session: SessionId, window: CollectionWindow) {
+    fn dismiss(&self, session: SessionId, version: u64, path: &str, stamp: Stamp) -> Option<u64> {
+        let mut state = self.shared.lock();
+        if state.closed {
+            return None;
+        }
+        let seq = state.sessions.dismiss(session, version, path, stamp);
+        if seq.is_some() {
+            self.shared.changed.notify_all();
+            self.shared.start_drain(&mut state);
+        }
+        seq
+    }
+
+    fn want_excerpt(&self, session: SessionId, excerpt: CollectionExcerpt) {
         let mut state = self.shared.lock();
         if state.closed {
             return;
         }
-        if state.sessions.want_window(session, window) {
+        if state.sessions.want_excerpt(session, excerpt) {
             self.shared.changed.notify_all();
             self.shared.start_drain(&mut state);
         }
@@ -718,6 +731,7 @@ impl<T: LaneTarget> ViewSessions for GadgetLane<T> {
         session: SessionId,
         version: u64,
         path: &str,
+        index: usize,
         _stamp: Stamp,
     ) -> Result<ValidLink, LinkRefused> {
         let link = {
@@ -725,7 +739,7 @@ impl<T: LaneTarget> ViewSessions for GadgetLane<T> {
             if state.closed {
                 return Err(LinkRefused::NotOpen);
             }
-            state.sessions.link(session, version, path)?
+            state.sessions.link(session, version, path, index)?
         };
         // The open asks the system and may take a while; the launcher's
         // thread and the lane's lock wait for none of it.
@@ -1169,7 +1183,7 @@ impl<T: LaneTarget> Shared<T> {
     fn run_session(self: &Arc<Self>, id: SessionId, mut work: SessionWork) {
         // A completion whose request was cancelled meanwhile is not told. A
         // batch of nothing else asks for no call: the view has nothing to
-        // hear, and no window or image wants one either.
+        // hear, and no excerpt or image wants one either.
         if let SessionWork::Update {
             events,
             host,

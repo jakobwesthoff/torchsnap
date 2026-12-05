@@ -7,7 +7,9 @@
 //! the theme's palette, scales and metrics; a primitive names none of its
 //! own.
 
-use gpui::{AbsoluteLength, DefiniteLength, Div, FontWeight, Hsla, Length, Styled, px, relative};
+use gpui::{
+    AbsoluteLength, DefiniteLength, Div, FontWeight, Hsla, Length, Pixels, Styled, px, relative,
+};
 use torchsnap_ui_kit::primitives::{Layout, Sizing};
 use torchsnap_ui_kit::tokens::{
     Align, Axis, Color, Display, Family, IconSize, Justify, Radius, Scale, Style, TextSize,
@@ -116,6 +118,19 @@ pub fn icon_side(size: IconSize) -> f32 {
         IconSize::Sm => 16.0,
         IconSize::Md => crate::icon::Icon::DEFAULT_SIZE,
         IconSize::Lg => 28.0,
+        IconSize::Xl => 36.0,
+    }
+}
+
+/// The font size of an emoji in an icon's box. An `xl` emoji takes the
+/// whole side, so in a list entry it fills the icon box as a glyph and a
+/// picture do. A large one takes 24 points beside a large glyph's 28, and
+/// a smaller one 80 % of its side.
+pub fn emoji_size(size: IconSize) -> f32 {
+    match size {
+        IconSize::Xl => icon_side(IconSize::Xl),
+        IconSize::Lg => 24.0,
+        smaller => icon_side(smaller) * 0.8,
     }
 }
 
@@ -222,14 +237,13 @@ pub fn apply_sizing<E: Styled>(element: E, sizing: &Sizing) -> E {
 /// different border tokens take the colour of the first side that has
 /// one, since GPUI draws one border colour per element.
 pub fn apply_style<E: Styled>(element: E, style: &Style, theme: &Theme) -> E {
-    let metrics = &theme.metrics;
     let mut element = element;
     if let Some(fill) = style.fill {
         element = element.bg(colour(fill, theme));
     }
     let border = style.border;
     // `check` holds a width within 0 to 4 points.
-    let width = px(style.border_width.unwrap_or(1.0));
+    let width = px(style.border_width.unwrap_or(BORDER_WIDTH));
     if border.top.is_some() {
         element = element.border_t(width);
     }
@@ -249,12 +263,25 @@ pub fn apply_style<E: Styled>(element: E, style: &Style, theme: &Theme) -> E {
     {
         element = element.border_color(colour(token, theme));
     }
-    match style.radius {
+    match style.radius.map(|radius| corner_radius(radius, theme)) {
         None => element,
-        Some(Radius::Sm) => element.rounded(metrics.radius_sm),
-        Some(Radius::Md) => element.rounded(metrics.radius_md),
-        Some(Radius::Lg) => element.rounded(metrics.radius_lg),
-        Some(Radius::Xl) => element.rounded(metrics.radius_xl),
-        Some(Radius::Full) => element.rounded_full(),
+        Some(Some(radius)) => element.rounded(radius),
+        Some(None) => element.rounded_full(),
+    }
+}
+
+/// The width of a border whose look sets none.
+pub const BORDER_WIDTH: f32 = 1.0;
+
+/// The corner radius of `radius` in the theme, `None` for `full`, which is
+/// half the shorter side.
+pub fn corner_radius(radius: Radius, theme: &Theme) -> Option<Pixels> {
+    let metrics = &theme.metrics;
+    match radius {
+        Radius::Sm => Some(metrics.radius_sm),
+        Radius::Md => Some(metrics.radius_md),
+        Radius::Lg => Some(metrics.radius_lg),
+        Radius::Xl => Some(metrics.radius_xl),
+        Radius::Full => None,
     }
 }

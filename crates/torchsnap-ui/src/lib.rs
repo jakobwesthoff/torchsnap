@@ -18,7 +18,6 @@ pub mod icon;
 pub mod image;
 pub mod keys;
 pub mod layout;
-pub mod list;
 pub mod loading;
 pub mod markdown;
 pub mod motion;

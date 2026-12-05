@@ -8,6 +8,7 @@
 pub mod contrast;
 pub mod ring;
 pub mod screenshot;
+pub mod scrollbars;
 
 use gpui::{
     AnyElement, Bounds, Context, Pixels, TestAppContext, VisualTestContext, Window, div,

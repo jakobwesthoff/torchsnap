@@ -248,8 +248,8 @@ pub mod prelude {
 ///     fn update(&mut self, _: &Other, _: Event<String>) -> Cmd<String> {
 ///         Cmd::none()
 ///     }
-///     fn view(&self) -> ui::Node<String> {
-///         ui::text("calc").into()
+///     fn view(&self) -> ui::Primitive<String> {
+///         ui::status_line(&ui::Line::sanitized("calc"))
 ///     }
 /// }
 ///

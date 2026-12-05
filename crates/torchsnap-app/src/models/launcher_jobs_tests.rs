@@ -82,12 +82,13 @@ impl LauncherPort for Unreachable {
 }
 
 #[test]
-fn a_port_without_windowed_lists_ignores_the_window_a_view_asks_for() {
+fn a_port_without_excerpted_lists_ignores_the_excerpt_a_view_asks_for() {
     let session = crate::ports::launcher::ViewSession {
         gadget: "notes".to_owned(),
         id: 1,
     };
-    let window = crate::ports::launcher::ViewWindow {
+    let excerpt = crate::ports::launcher::ViewExcerpt {
+        key_path: "rows".to_owned(),
         start: 0,
         count: 20,
         selected: None,
@@ -95,7 +96,7 @@ fn a_port_without_windowed_lists_ignores_the_window_a_view_asks_for() {
     };
 
     // The default has no result, so the call returning is the check.
-    Unreachable.collection_window(&session, window);
+    Unreachable.collection_excerpt(&session, excerpt);
 }
 
 fn lost_jobs() -> LauncherJobs {

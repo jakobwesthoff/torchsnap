@@ -285,16 +285,10 @@ struct Allowed {
 
 const ALLOWED: &[Allowed] = &[
     Allowed {
-        rule: "G4",
-        file: "torchsnap-app/src/windows/launcher/gadget_view/content.rs",
-        what: "code",
-        reason: "the virtual code list's extent: its lines times the line height",
-    },
-    Allowed {
-        rule: "G4",
-        file: "torchsnap-app/src/windows/launcher/gadget_view/content.rs",
-        what: "image_box",
-        reason: "the inline frame is as tall as its content up to its token, so no ancestor has a definite height: it caps an image by the token in points",
+        rule: "G5",
+        file: "torchsnap-ui/src/primitive/overlay.rs",
+        what: "render",
+        reason: "an overlay's scrim covers the modal area its owner names, such as the launcher's card: anchored to the window, it has no parent to fill, so it takes the area's bounds, which change only with the window",
     },
     Allowed {
         rule: "G3",
@@ -321,18 +315,6 @@ const ALLOWED: &[Allowed] = &[
         reason: "placement reads the room below and above a trigger from the measured window and trigger bounds",
     },
     Allowed {
-        rule: "G3",
-        file: "gadgets/gadget-ui/src/layout.rs",
-        what: "estimate_height",
-        reason: "the author's rough estimate of a view's height, which the model crate makes without a layout engine; the host measures the real one",
-    },
-    Allowed {
-        rule: "G3",
-        file: "gadgets/gadget-ui/src/layout.rs",
-        what: "fit",
-        reason: "the author's rough estimate of an inline frame's height, see estimate_height",
-    },
-    Allowed {
         rule: "G2",
         file: "torchsnap-app/src/file_log.rs",
         what: "has_room",
@@ -343,12 +325,6 @@ const ALLOWED: &[Allowed] = &[
         file: "torchsnap-ui/src/layout/sidebar.rs",
         what: "BOTTOM_ROOM",
         reason: "a design token: the space under the last item of the scroll",
-    },
-    Allowed {
-        rule: "G2",
-        file: "torchsnap-app/src/windows/launcher/gadget_view/screenshots.rs",
-        what: "*",
-        reason: "the screenshot harness draws scenes at fixed sizes on purpose",
     },
     Allowed {
         rule: "G3",

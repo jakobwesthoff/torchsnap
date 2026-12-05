@@ -21,7 +21,7 @@ use super::launcher::tests::{Heard, launcher_with_docs, launcher_with_items};
 use crate::models::launcher_session::LauncherSession;
 use crate::ports::launcher::{
     ActionSlot, EntryIcon, IconBytes, LauncherPort, PostAction, Route, SearchHandle, SearchMessage,
-    SearchSink, ViewMessage, ViewSession, ViewSink, ViewTree, ViewWindow,
+    SearchSink, ViewExcerpt, ViewMessage, ViewSession, ViewSink, ViewTree,
 };
 use crate::windows::launcher::Launcher;
 use crate::windows::launcher::session::LauncherWindow;
@@ -35,6 +35,8 @@ use crate::windows::launcher::session::LauncherWindow;
 struct Call {
     version: u64,
     path: String,
+    /// The link's number in its markdown, for a link.
+    index: Option<usize>,
     /// Whether the host took it.
     taken: bool,
 }
@@ -228,6 +230,7 @@ impl LauncherPort for CorePort {
             .push(Call {
                 version,
                 path: path.to_owned(),
+                index: None,
                 taken,
             });
         taken
@@ -237,8 +240,8 @@ impl LauncherPort for CorePort {
         self.core.report_painted(session, version);
     }
 
-    fn collection_window(&self, session: &ViewSession, window: ViewWindow) {
-        self.core.collection_window(session, window);
+    fn collection_excerpt(&self, session: &ViewSession, excerpt: ViewExcerpt) {
+        self.core.collection_excerpt(session, excerpt);
     }
 
     fn open_view_link(
@@ -246,9 +249,12 @@ impl LauncherPort for CorePort {
         session: &ViewSession,
         version: u64,
         path: &str,
+        index: usize,
         activation: crate::views::activation::UserActivation,
     ) -> bool {
-        let taken = self.core.open_view_link(session, version, path, activation);
+        let taken = self
+            .core
+            .open_view_link(session, version, path, index, activation);
         *self
             .activation
             .lock()
@@ -259,6 +265,7 @@ impl LauncherPort for CorePort {
             .push(Call {
                 version,
                 path: path.to_owned(),
+                index: Some(index),
                 taken,
             });
         taken
@@ -334,17 +341,15 @@ fn on_items_view(cx: &mut TestAppContext) -> (OnItems, &mut VisualTestContext) {
     (on_items, cx)
 }
 
-/// Where the item `key` of a tree's list stands.
+/// Where the item `key` of a tree's list or grid stands.
 fn path_of_item(tree: &ViewTree, key: &str) -> String {
-    tree.collection()
-        .expect("a list")
-        .items()
+    tree.actions
+        .actionables
         .iter()
-        .filter_map(|slot| slot.item())
-        .find(|item| item.key() == key)
+        .find(|(_, entry)| entry.item && entry.key == key)
         .unwrap_or_else(|| panic!("the list holds {key}"))
-        .path()
-        .to_owned()
+        .0
+        .clone()
 }
 
 // =========================================================
@@ -451,21 +456,25 @@ fn a_click_on_a_link_opens_it_through_the_host_and_a_link_the_tree_lacks_is_refu
 
     let links = CorePort::calls(&port.links);
     assert_eq!(links.len(), 1, "{links:?}");
-    assert_eq!(links[0].path, "/md#link0");
+    assert_eq!(
+        (links[0].path.as_str(), links[0].index),
+        ("/md/#0", Some(0))
+    );
     assert!(links[0].taken);
     let mut opened_missing = true;
     let records = crate::test_support::log_capture::logged_during(|| {
         opened_missing = port.core.open_view_link(
             &port.session(),
             links[0].version,
-            "/md#link1",
+            "/md/#0",
+            1,
             port.activation(),
         );
     });
     assert!(!opened_missing);
     let refusal = records
         .iter()
-        .find(|record| record.message.contains("/md#link1"))
+        .find(|record| record.message.contains("link 1 of /md/#0"))
         .unwrap_or_else(|| panic!("a record of the refusal: {records:?}"));
     assert_eq!(refusal.level, log::Level::Debug);
     assert!(

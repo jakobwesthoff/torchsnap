@@ -6,30 +6,23 @@
 // The markdown of a view's tree
 //
 // The launcher draws markdown from a parsed document and never parses
-// itself. The target parses each markdown node of a valid tree once,
-// right after validation and outside the lane's lock, and keeps the
+// itself. The target parses each markdown node of a checked tree once,
+// right after the check and outside the lane's lock, and keeps the
 // documents of the session's newest tree so an unchanged node is not
-// parsed again. Each link that passes the host's link rule becomes an
-// entry the launcher can open by `<node path>#link<n>`; a link that does
-// not keeps its text and loses its target.
+// parsed again. Each link that passes the host's link rule is numbered in
+// reading order under its node's path, and the launcher opens it by that
+// path and number; a link that does not keeps its text and loses its
+// target.
 // =========================================================
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use torchsnap_gadget_ui::link::{self, ValidLink};
-use torchsnap_gadget_ui_host::model::{Caps, ValidKind, ValidNode, ValidPane, ValidView};
+use torchsnap_gadget_ui_host::model::Caps;
 use torchsnap_markdown::{Block, Document, Inline};
 
-use torchsnap_host_api::commands::types::EntryIcon;
-use torchsnap_host_api::views::SessionId;
-
-/// The documents of a tree by node path, and its links by their path.
-#[derive(Debug, Default)]
-pub(crate) struct ParsedMarkdown {
-    pub(crate) documents: HashMap<String, Arc<Document>>,
-    pub(crate) links: Vec<(String, ValidLink)>,
-}
+use torchsnap_host_api::views::{ParsedMarkdown, SessionId};
 
 /// A parsed node: its source's hash, the document with the targets the
 /// link rule refused removed, and its links in document order.
@@ -47,46 +40,46 @@ pub(crate) struct MarkdownIntake {
 }
 
 impl MarkdownIntake {
-    /// The documents and links of `view`, the newest valid tree of
-    /// `session`, every link kept.
+    /// The documents and links of `nodes`, the markdown of the newest
+    /// checked tree of `session` as path and source in tree order, every
+    /// link kept.
     #[cfg(test)]
     pub(crate) fn take(
         &self,
         session: SessionId,
-        view: &ValidView<EntryIcon>,
+        nodes: &[(String, &str)],
         warnings: &mut Vec<String>,
     ) -> ParsedMarkdown {
-        self.take_permitted(session, view, &|_| true, warnings)
+        self.take_permitted(session, nodes, &|_| true, warnings)
     }
 
-    /// The documents and links of `view`, the newest valid tree of
-    /// `session`. A link `permits` refuses, as the gadget may not open its
-    /// scheme, keeps its text without a target and is not in the table.
+    /// The documents and links of `nodes`, the markdown of the newest
+    /// checked tree of `session` as path and source in tree order. A link
+    /// `permits` refuses, as the gadget may not open its scheme, keeps its
+    /// text without a target and is not in the table.
     pub(crate) fn take_permitted(
         &self,
         session: SessionId,
-        view: &ValidView<EntryIcon>,
+        nodes: &[(String, &str)],
         permits: &dyn Fn(&str) -> bool,
         warnings: &mut Vec<String>,
     ) -> ParsedMarkdown {
-        let mut nodes = Vec::new();
-        markdown_nodes(view, &mut nodes);
-
         let mut all = self.parsed.lock().unwrap_or_else(PoisonError::into_inner);
         let mut earlier = all.remove(&session).unwrap_or_default();
         let mut newest = HashMap::new();
         let mut parsed = ParsedMarkdown::default();
         let cap = Caps::HOST.markdown_links();
         let mut cut = false;
+        let mut kept_links = 0;
         for (path, source) in nodes {
             let hash = *blake3::hash(source.as_bytes()).as_bytes();
-            let node = match earlier.remove(path) {
+            let node = match earlier.remove(path.as_str()) {
                 Some(kept) if kept.hash == hash => kept,
                 _ => self.parse(source, hash),
             };
             // A link stays when the gadget may open it and the tree's cap
             // has room; the launcher numbers the links a document keeps.
-            let mut room = cap.saturating_sub(parsed.links.len());
+            let mut room = cap.saturating_sub(kept_links);
             let keep: Vec<bool> = node
                 .links
                 .iter()
@@ -107,16 +100,19 @@ impl MarkdownIntake {
             } else {
                 Arc::new(keep_links(&node.document, &keep))
             };
-            parsed.links.extend(
-                node.links
-                    .iter()
-                    .zip(&keep)
-                    .filter(|(_, kept)| **kept)
-                    .enumerate()
-                    .map(|(n, (link, _))| (format!("{path}#link{n}"), link.clone())),
-            );
-            parsed.documents.insert(path.to_owned(), document);
-            newest.insert(path.to_owned(), node);
+            let links: Vec<ValidLink> = node
+                .links
+                .iter()
+                .zip(&keep)
+                .filter(|(_, kept)| **kept)
+                .map(|(link, _)| link.clone())
+                .collect();
+            kept_links += links.len();
+            if !links.is_empty() {
+                parsed.links.insert(path.clone(), links);
+            }
+            parsed.documents.insert(path.clone(), document);
+            newest.insert(path.clone(), node);
         }
         if cut {
             warnings.push(format!(
@@ -157,18 +153,16 @@ impl MarkdownIntake {
     }
 }
 
-/// The parsed markdown of a search's inline view, by node path. A search
-/// has no session to open a link through, so every link keeps its text
-/// and loses its target.
-pub(crate) fn inline_documents(content: &ValidNode<EntryIcon>) -> HashMap<String, Arc<Document>> {
-    let mut nodes = Vec::new();
-    collect(content, &mut nodes);
+/// The parsed markdown of a search's inline view, by node path, from its
+/// markdown as path and source. A search has no session to open a link
+/// through, so every link keeps its text and loses its target.
+pub(crate) fn inline_documents(nodes: &[(String, &str)]) -> HashMap<String, Arc<Document>> {
     nodes
-        .into_iter()
+        .iter()
         .map(|(path, source)| {
             let mut document = torchsnap_markdown::parse(source);
             for_each_inline(&mut document.blocks, &mut |inline| inline.link = None);
-            (path.to_owned(), Arc::new(document))
+            (path.clone(), Arc::new(document))
         })
         .collect()
 }
@@ -202,44 +196,6 @@ fn for_each_inline(blocks: &mut [Block], visit: &mut impl FnMut(&mut Inline)) {
             }
             Block::CodeBlock(_) => {}
         }
-    }
-}
-
-/// The markdown nodes of a view in tree order, by path.
-fn markdown_nodes<'v>(view: &'v ValidView<EntryIcon>, nodes: &mut Vec<(&'v str, &'v str)>) {
-    let roots = view
-        .header()
-        .iter()
-        .chain(view.inline().map(|inline| inline.content()))
-        .chain(view.between())
-        .chain(view.footer());
-    for node in roots {
-        collect(node, nodes);
-    }
-    if let Some(split) = view.split() {
-        match split.second() {
-            ValidPane::Detail(detail) => {
-                if let Some(content) = detail.content() {
-                    collect(content, nodes);
-                }
-            }
-            ValidPane::Content(node) => collect(node, nodes),
-            // A pane of a newer model crate holds nothing this host parses.
-            _ => {}
-        }
-    }
-}
-
-fn collect<'v>(node: &'v ValidNode<EntryIcon>, nodes: &mut Vec<(&'v str, &'v str)>) {
-    match node.kind() {
-        ValidKind::Markdown { source, .. } => nodes.push((node.path(), source)),
-        ValidKind::Stack { children, .. } | ValidKind::Group { children, .. } => {
-            for child in children {
-                collect(child, nodes);
-            }
-        }
-        ValidKind::Scroll { child, .. } => collect(child, nodes),
-        _ => {}
     }
 }
 

@@ -29,12 +29,12 @@ released-API check covers only the WIT (R1 to R6) and the manifest schema
   files that handle gadget trees (`view.rs`, `view_stops.rs`,
   `view_panel.rs`, `view_stack.rs`, `inline_view.rs`, `confirm.rs`), and
   the `torchsnap-ui` parts the primitives and shared components replace
-  (`list/list_row.rs`, `controls/badge.rs`, `overlay/modal.rs`,
-  `loading/`, `scroll/scroll_view.rs`, `text/code_view.rs`). The counting
+  (`controls/badge.rs`, `overlay/modal.rs`, `loading/`,
+  `scroll/scroll_view.rs`, `text/code_view.rs`). The counting
   script goes into `tools/` so phase 4 runs the same one.
 - Measure a long text, 128 000 characters in several thousand lines, in
-  one GPUI text element inside a scrolling `div`, against the windowed
-  code view. One text element took 6.4 ms a frame, the windowed view
+  one GPUI text element inside a scrolling `div`, against the virtualized
+  code view. One text element took 6.4 ms a frame, the virtualized view
   0.3 ms, so the code component is a `virtual_list` with one text line per
   row, and `text` draws its whole text.
 
@@ -103,9 +103,9 @@ primitives.
 ### 1.7 The shared components
 
 - List entry, `card`, facts, badge, group, empty state, status line,
-  split with detail, button, divider, spacer, code, progress, spinner,
-  placeholders and dialog frame, each a function that returns a tree,
-  with the heights the SDK exposes as constants.
+  list with detail, button, divider, spacer, column, scroll area, code,
+  progress, spinner, placeholders and dialog frame, each a function that
+  returns a tree, with the heights the SDK exposes as constants.
 - Tests: each component's tree, and each drawn by the renderer.
 
 ## Phase 2: the switch

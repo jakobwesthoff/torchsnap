@@ -2,17 +2,17 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! A `tabgroup`: its actionables as one tab stop. The tab stops are
-//! collected from the tree while it is drawn (step 1.6 of the plan); the
-//! group draws as its child.
+//! A `tabgroup`: its actionables as one tab stop. The group draws as its
+//! child, whose element tracks the group's focus handle, and the handle
+//! goes to the frame report so the owner can move the focus to the group.
 
 use std::rc::Rc;
 
 use gpui::{AnyElement, App, Window};
-use torchsnap_ui_kit::Primitive;
 use torchsnap_ui_kit::primitives::TabgroupProps;
+use torchsnap_ui_kit::{Primitive, path};
 
-use super::{Context, TreeOwner, only_child};
+use super::{Context, TreeOwner, draw};
 
 pub(super) fn render<A: Clone + 'static>(
     props: &TabgroupProps<Primitive<A>>,
@@ -21,5 +21,8 @@ pub(super) fn render<A: Clone + 'static>(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    only_child(&props.child, context, owner, window, cx)
+    let mut inner = context.child(path::key_of(&props.child), 0);
+    inner.in_tabgroup = true;
+    inner.stop_focus = context.stop_handle(window, cx);
+    draw(&props.child, &inner, owner, window, cx)
 }

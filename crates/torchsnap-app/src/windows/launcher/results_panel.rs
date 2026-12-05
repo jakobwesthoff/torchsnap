@@ -9,35 +9,62 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 use torchsnap_ui::flex::v_flex;
-use torchsnap_ui::icon::Icon;
 
 use gpui::{
-    App, Context, InteractiveElement, IntoElement, MouseMoveEvent, ParentElement, RenderOnce,
-    ScrollEvent, Styled, Window, div, prelude::*, px,
+    App, Context, InteractiveElement, IntoElement, MouseMoveEvent, ParentElement, RenderImage,
+    RenderOnce, ScrollEvent, Styled, WeakEntity, Window, div, prelude::*, px,
 };
 use torchsnap_ui::a11y::{Accessible, Role};
-use torchsnap_ui::list::ListRow;
-use torchsnap_ui::prelude::*;
+use torchsnap_ui::assets::FALLBACK_ICON_NAME;
+use torchsnap_ui::scroll::scrollbar::Metrics;
+use torchsnap_ui::scroll::{ScrollSource, Scrollbar};
 use torchsnap_ui::theme;
+use torchsnap_ui_kit::Icon as RowIcon;
 
-use super::inline_view::{self, InlineFrame, InlineIcon};
-use super::results::Hovered;
-use super::{
-    FooterLevel, FooterLine, Launcher, Runnable, ShownInline, Stop, inline_icon_pixels, session,
-};
+use super::inline_view::{self, InlineFrame};
+use super::results::{Hovered, ROW_HEIGHT};
+use super::view_owner::{self, InlineOwner};
+use super::{FooterLevel, FooterLine, Launcher, Runnable, ShownInline, Stop, session};
 use crate::ports::launcher::{ActionSlot, EntryIcon};
-use crate::shared::launcher_parts::LauncherFooter;
 use crate::shared::launcher_parts::icons::{IconKey, IconState};
+use crate::shared::launcher_parts::{LauncherFooter, ResultRow};
 
 /// What the card shows while a query has results: under a hairline the
-/// inline view and the rows of the page, then the footer. A wheel over the
-/// results scrolls them.
+/// inline view and the rows of the page with their scrollbar over the
+/// right edge, then the footer. A wheel over the results scrolls them.
 #[derive(IntoElement)]
 pub(super) struct ResultsPanel {
-    inline: Option<InlineFrame<EntryIcon>>,
-    rows: Vec<ListRow>,
+    inline: Option<InlineFrame>,
+    rows: Vec<ResultRow>,
+    scrollbar: Scrollbar,
     footer: Option<LauncherFooter>,
     on_scroll: ScrollHandler,
+}
+
+/// The result list as the scrollbar sees it: the rows of the whole list,
+/// the page of them in view and the first row of the page, in points.
+struct ResultRows {
+    launcher: WeakEntity<Launcher>,
+    /// Taken at the render that drew the bar, since the launcher cannot be
+    /// read while it renders.
+    metrics: Metrics,
+}
+
+impl ScrollSource for ResultRows {
+    fn metrics(&self) -> Metrics {
+        self.metrics
+    }
+
+    /// Moves the window to the row nearest to `offset`, as the wheel does.
+    fn set_offset(&self, offset: f32, cx: &mut App) {
+        let start = (offset / ROW_HEIGHT).round() as isize;
+        torchsnap_ui::released::ignore_released(self.launcher.update(cx, |this, cx| {
+            let rows = start - this.list.visible(this.results.len()).start as isize;
+            if this.scroll_rows(rows) {
+                cx.notify();
+            }
+        }));
+    }
 }
 
 /// What a wheel over a panel runs.
@@ -61,7 +88,12 @@ impl RenderOnce for ResultsPanel {
                     .flex_col()
                     .on_scroll(move |event, window, cx| on_scroll(event, window, cx))
                     .children(self.inline)
-                    .children(self.rows),
+                    .child(
+                        v_flex()
+                            .relative()
+                            .children(self.rows)
+                            .child(self.scrollbar),
+                    ),
             )
             .children(self.footer)
     }
@@ -86,15 +118,16 @@ impl Launcher {
             .as_ref()
             .map(|shown| self.render_inline(shown, window, cx));
 
-        let rows: Vec<ListRow> = visible
+        let rows: Vec<ResultRow> = visible
             .map(|index| {
                 let entry = &self.results.entries()[index];
                 let clicked = entry.clone();
-                ListRow::new(("row", index), entry.title.clone())
-                    .title_matches(entry.title_positions.clone())
-                    .when_some(entry.subtitle.clone(), ListRow::subtitle)
-                    .subtitle_matches(entry.subtitle_positions.clone())
-                    .icon(self.result_icon(entry.icon.as_ref(), icon_pixels, cx))
+                let (icon, picture) = self.row_icon(entry.icon.as_ref(), icon_pixels);
+                ResultRow::new(format!("row:{index}"), entry.title.clone())
+                    .title_highlights(entry.title_positions.clone())
+                    .when_some(entry.subtitle.clone(), ResultRow::subtitle)
+                    .subtitle_highlights(entry.subtitle_positions.clone())
+                    .icon(icon, picture)
                     .selected(Some(index) == selected)
                     // The pointer selects a row only on arriving at it by a
                     // move (see `HoverGate`).
@@ -135,9 +168,22 @@ impl Launcher {
             }
         };
 
+        let scrollbar = Scrollbar::new(
+            "results-scrollbar",
+            ResultRows {
+                launcher: cx.weak_entity(),
+                metrics: Metrics {
+                    content: count as f32 * ROW_HEIGHT,
+                    viewport: self.list.page_size() as f32 * ROW_HEIGHT,
+                    offset: self.list.visible(count).start as f32 * ROW_HEIGHT,
+                },
+            },
+        );
+
         ResultsPanel {
             inline,
             rows,
+            scrollbar,
             footer,
             on_scroll: Rc::new(cx.listener(Self::on_scroll)),
         }
@@ -151,35 +197,55 @@ impl Launcher {
         shown: &ShownInline,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> InlineFrame<EntryIcon> {
-        let icons = inline_view::icons(&shown.view.content)
-            .into_iter()
-            .map(|(icon, size)| (icon.clone(), self.inline_icon(icon, size, window, cx)))
-            .collect();
+    ) -> InlineFrame {
         let selected = !shown.stale && self.stop == Stop::Inline;
         let view = &shown.view;
+        let root: gpui::SharedString = inline_view::render_root(view).into();
+        let requests = view_owner::image_requests(&self.inline_report, window.scale_factor());
+        let shown_images = self
+            .content_images
+            .read(cx)
+            .shown(&view.owner, &view.images);
+        let owner = InlineOwner {
+            markdown: view.markdown.clone(),
+            images: view_owner::shown_by_path(&requests, &shown_images),
+            icons: self.icon_pictures(&view.content, &view.icons, window),
+            content_prefix: inline_view::content_prefix(view).into(),
+            selected,
+            time_source: self.time_source.clone(),
+        };
+        let content = {
+            let report = self.inline_report.clone();
+            let content_images = self.content_images.clone();
+            let (gadget, held) = (view.owner.clone(), Arc::clone(&view.images));
+            torchsnap_ui::primitive::TreeElement::new(
+                root,
+                Rc::new(inline_view::tree(view)),
+                Rc::new(owner) as Rc<dyn torchsnap_ui::primitive::TreeOwner<String>>,
+            )
+            // The focus stays in the query field; the view is a stop of the
+            // launcher's own selection.
+            .no_stops()
+            .report_to(self.inline_report.clone())
+            // The pictures the frame drew are decoded for their boxes.
+            .on_frame(move |window, cx| {
+                let requests = view_owner::image_requests(&report, window.scale_factor());
+                content_images.update(cx, |images, cx| {
+                    images.want(
+                        &gadget,
+                        &held,
+                        requests.into_iter().map(|(_, request)| request).collect(),
+                        window,
+                        cx,
+                    );
+                });
+            })
+            .into_any_element()
+        };
         let frame = InlineFrame::new(
             inline_view::accessible(view, selected, shown.stale),
-            Arc::new(view.content.clone()),
-            icons,
-            self.time_source.clone(),
-        )
-        .markdown(Arc::clone(&view.markdown))
-        .images(
-            self.content_images
-                .read(cx)
-                .shown(&view.owner, &view.images),
-        )
-        .on_images({
-            let content = self.content_images.clone();
-            let (owner, held) = (view.owner.clone(), Arc::clone(&view.images));
-            move |requests, window, cx| {
-                content.update(cx, |images, cx| {
-                    images.want(&owner, &held, requests, window, cx);
-                });
-            }
-        })
-        .selected(selected);
+            content,
+        );
         let launcher = cx.weak_entity();
         let frame = frame.on_measure(move |height, _, cx| {
             torchsnap_ui::released::ignore_released(
@@ -209,58 +275,32 @@ impl Launcher {
             }))
     }
 
-    /// An icon of the inline view as the icon cache has it, at the size
-    /// the frame draws it.
-    fn inline_icon(
+    /// The icon of a result row, and its picture once the icon cache holds
+    /// it decoded at `icon_pixels`. A picture not asked for yet is asked
+    /// for by the next `request_visible_icons`; until then its box shows
+    /// the placeholder of a picture on its way.
+    pub(super) fn row_icon(
         &self,
-        icon: &EntryIcon,
-        size: torchsnap_gadget_ui::ui::IconSize,
-        window: &Window,
-        cx: &App,
-    ) -> InlineIcon {
-        match icon {
-            EntryIcon::HeroIcon(name) => InlineIcon::Hero(torchsnap_ui::assets::hero_icon_path(
-                &session::session(cx).hero_icons,
-                name,
-            )),
-            EntryIcon::Emoji(emoji) => InlineIcon::Emoji(emoji.clone().into()),
-            EntryIcon::AssetIcon(_) | EntryIcon::DataUrl(_) => {
-                let key = IconKey::new(icon.clone(), inline_icon_pixels(size, window));
-                match self.icons.peek(&key) {
-                    Some(IconState::Ready(image)) => InlineIcon::Image(image.clone()),
-                    _ => InlineIcon::Empty,
-                }
-            }
+        icon: Option<&EntryIcon>,
+        icon_pixels: u32,
+    ) -> (RowIcon, Option<Arc<RenderImage>>) {
+        let fallback = || (RowIcon::HeroIcon(FALLBACK_ICON_NAME.to_owned()), None);
+        let (asset, drawn) = match icon {
+            None => return fallback(),
+            Some(EntryIcon::HeroIcon(name)) => return (RowIcon::HeroIcon(name.clone()), None),
+            Some(EntryIcon::Emoji(emoji)) => return (RowIcon::Emoji(emoji.clone()), None),
             // The host rewrites an app icon into an asset icon before the
             // launcher gets it.
-            EntryIcon::AppIcon(_) => InlineIcon::Empty,
-        }
-    }
-
-    fn result_icon(&self, icon: Option<&EntryIcon>, icon_pixels: u32, cx: &App) -> Icon {
-        match icon {
-            None => Icon::fallback().list_box(),
-            Some(EntryIcon::HeroIcon(name)) => Icon::hero_path(
-                torchsnap_ui::assets::hero_icon_path(&session::session(cx).hero_icons, name),
-            )
-            .list_box(),
-            Some(EntryIcon::Emoji(emoji)) => Icon::emoji(emoji.clone()).list_box(),
-            // The host rewrites an app icon into an asset icon before the
-            // launcher gets it.
-            Some(EntryIcon::AppIcon(_)) => Icon::fallback().list_box(),
-            // An icon nobody asked for yet is requested by the next
-            // `request_visible_icons`; until then it shows as loading.
-            Some(asset @ (EntryIcon::AssetIcon(_) | EntryIcon::DataUrl(_))) => {
-                let key = IconKey::new(asset.clone(), icon_pixels);
-                match self.icons.peek(&key) {
-                    Some(IconState::Ready(image)) => Icon::image(image.clone()).list_box(),
-                    Some(IconState::Failed) => Icon::fallback().list_box(),
-                    Some(IconState::Loading) if self.icons_to_ask_again.contains(&key) => {
-                        Icon::fallback().list_box()
-                    }
-                    Some(IconState::Loading) | None => Icon::pending().list_box(),
-                }
-            }
+            Some(EntryIcon::AppIcon(_)) => return fallback(),
+            Some(asset @ EntryIcon::AssetIcon(path)) => (asset, RowIcon::AssetIcon(path.clone())),
+            Some(asset @ EntryIcon::DataUrl(url)) => (asset, RowIcon::DataUrl(url.clone())),
+        };
+        let key = IconKey::new(asset.clone(), icon_pixels);
+        match self.icons.peek(&key) {
+            Some(IconState::Ready(image)) => (drawn, Some(image.clone())),
+            Some(IconState::Failed) => fallback(),
+            Some(IconState::Loading) if self.icons_to_ask_again.contains(&key) => fallback(),
+            Some(IconState::Loading) | None => (drawn, None),
         }
     }
 }

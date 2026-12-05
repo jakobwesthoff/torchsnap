@@ -137,19 +137,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   again". The setting "Detect math expressions without prefix" turns it
   off.
 - Typing `=` opens the calculator in the launcher: the result of what
-  follows `=` stands above the history, the newest 512 calculations, which
-  narrows as you type, by expression and by result. Enter or Cmd+C copies
-  a result, Cmd+Return on a history row opens it with its details and
-  "Remove from History", and Escape goes back. "Open in Calculator"
-  (Cmd+Return) on the answer above the results continues there. With the
-  history switched off, the empty list says "History is off" and where to
-  turn it on.
+  follows `=` is the first row of the history, every calculation newest
+  first, which narrows as you type, by expression and by result,
+  with the matches marked and the best match first. An expression without
+  a value says why above the history, and the selection starts on the
+  first matching row. Enter or Cmd+C copies a result, Cmd+Return on a
+  history row opens it with its details and "Remove from History", and
+  Escape goes back. "Open in Calculator" (Cmd+Return) on the answer above
+  the results continues there. With the history switched off, the empty
+  list says "History is off" and where to turn it on, and a query that
+  matches no calculation says "No matches found".
+- For gadget authors: a list's rows or a grid's cells can come from a
+  source, `ui::RowSource::new(total, |range| rows)`, which builds the rows
+  of the range it is asked for. The SDK asks it only for the rows of the
+  excerpt it sends and, to find the key a `select` effect or an opening
+  view centres on, for the rows before that key. `ui::list`, `ui::grid`
+  and `ListWithDetail` take a source or a
+  `Vec` of rows; a `collect()` straight into `ui::list` or `ui::grid` now
+  names its type, `collect::<Vec<_>>()`. The clipboard history, the
+  calculator's history and the emoji picker build their rows this way.
 - Settings, General, "Confirm destructive actions" makes the launcher ask
   before it runs an action that cannot be undone: Restart, Shut Down, Log
   Out and Empty Trash, and what a gadget marks so in its view or its
   result rows. It is off by default, and then such an action runs at once.
   The question, such as "Empty Trash?" or "Delete: Trip ideas?", opens
-  over the whole launcher with focus on the action's button: Return or
+  over the whole launcher beside a warning icon, with focus on the
+  action's button, which the focus ring surrounds: Return or
   Space presses the focused button, Tab and the arrows move between it
   and Cancel, and Escape cancels. Holding down the key that asked does
   not answer.
@@ -526,6 +539,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The emoji picker draws its emoji larger, at 36 points in their cells
+  instead of 24, and the line under the grid that names the selected
+  emoji in larger, 14 point text.
+- A gadget view shows pulsing placeholder rows until its first tree
+  arrives, and a row its list has not been sent yet shows the selection
+  while the selection rests on it. A picture on its way, also a picture
+  icon, pulses as a placeholder; one that does not come keeps the
+  placeholder, still, with a picture glyph in its middle when the box is
+  at least 48 points wide and high. A view's code that does not wrap
+  never takes the search field's arrows and Return.
+- Gadget lists and grids and the launcher's result list scroll by whole
+  rows: a wheel moves a row per line and a trackpad's motion adds up to
+  whole rows. Scrolled down, a gadget list or grid rests with its bottom
+  row whole and flush with the bottom edge, scrolled up with its top row
+  whole at the top, so its last row ends flush with the bottom and no
+  room is left below it. A section title counts as a row. A dragged
+  scrollbar or a list of another height takes it to the nearest row top.
+  Their scrollbar shows only while the pointer is at the list's
+  right edge, unless the system is set to show scrollbars always. The
+  result list has a scrollbar now.
+- Every other scroll area shows its scrollbar the same way, only while
+  the pointer is at its edge and not while it scrolls: a gadget view's
+  scroll areas and detail pane, the settings pages and their sidebar,
+  select menus and the update notes. A system set to show scrollbars
+  always still shows them always.
+- A focused button of a gadget view has the focus ring round it, outside
+  its edge, as the buttons of the settings window have, instead of an
+  accent border on the button.
 - For gadget authors: scheduled work is declared as `[schedules.<id>]`
   with a `cron` key instead of `[[tasks]]`, which is refused. Settings
   page `stats` and `action` items name their `id` instead of `message`.
@@ -709,8 +750,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   around what shows, and the selected item stays selected when that part
   moves away from it.
 - A gadget view's grid, such as the emoji picker's, shows its cells in
-  rows of as many columns as fit, with the selected cell's title and
-  subtitle on a line under the grid. Up and Down keep the column, and Left
+  rows of as many columns as fit. Up and Down keep the column, and Left
   and Right move from cell to cell while the grid has more than one
   column; with one column they move the cursor in the search field. A
   screen reader says a cell's title with its row and column.
@@ -728,7 +768,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - While a gadget view's detail pane, or the pane of its own content
   beside a list, holds more than it shows, Ctrl+D and Ctrl+U scroll it
   half a pane down and up from the search field, and the footer shows
-  "⌃D ⌃U Scroll". Otherwise Ctrl+U deletes to the start of the field as
+  "⌃D ⌃U Scroll". A view without such a pane scrolls its code that does
+  not wrap this way. Otherwise Ctrl+U deletes to the start of the field as
   before. That pane, a view's code and its scroll areas are stops of Tab;
   focused, Up and Down scroll them by a line and Page Up and Page Down by
   a page.
@@ -1058,8 +1099,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, their lowercase forms, and
   `NO_PROXY`).
 - The emoji picker shows emoji as a grid behind `:` instead of result
-  rows. The selected emoji's shortcode and name show below the grid, and
-  Enter, a click or Cmd+C copy it. With nothing typed, the grid starts
+  rows. The selected emoji's shortcode and name show on a line below the
+  grid, with the letters the query matched marked, and Enter, a click or
+  Cmd+C copy it. With nothing typed, the grid starts
   with the emoji used most once two are recorded; an emoji used often
   also ranks higher for a typed query.
 
@@ -1162,9 +1204,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A URL parser reads these as other hosts than the footer's "Opens
   <host>" would show.
 - The calculator's error, such as for `=s`, reads as a sentence in normal
-  text behind a red error icon instead of a large red headline. Every
-  gadget that shows an error with the SDK's `ui::content::error` gets the
-  same look.
+  text behind a red error icon instead of a large red headline.
 - Text a gadget's view shows above or below its list, such as the
   calculator's hint behind `=`, starts 16 points from the window's edge,
   where an inline answer's text starts, and keeps room from the search

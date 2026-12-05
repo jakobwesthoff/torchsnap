@@ -380,6 +380,13 @@ pub struct Look {
     pub pressed: Option<Style>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub disabled: Option<Style>,
+    /// While the actionable above is focused and not disabled, the host
+    /// draws its focus ring round the `div`: 4 points beyond its border,
+    /// with its corners grown by as much. The ring takes no room, so
+    /// nothing moves when it shows, and a clipping ancestor closer than
+    /// that cuts it. A `div` that clips or scrolls cannot carry it.
+    #[serde(default, skip_serializing_if = "crate::is_default")]
+    pub focus_ring: bool,
 }
 
 /// A value per state, for the parts of a primitive that change with the
@@ -423,8 +430,10 @@ pub enum IconSize {
     /// 20 px.
     #[default]
     Md,
-    /// 28 px: the icon of a list entry or an empty state.
+    /// 28 px: the icon of an empty state.
     Lg,
+    /// 36 px: the icon of a list entry, as large as the entry's icon box.
+    Xl,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

@@ -12,6 +12,7 @@ torchsnap-gadget-sdk = { path = "../gadget-sdk" }
 serde = { version = "1.0.229", features = ["derive"] }
 
 [dev-dependencies]
+serde_json = "1.0.149"
 torchsnap-gadget-sdk = { path = "../gadget-sdk", features = ["testing"] }
 
 [lib]

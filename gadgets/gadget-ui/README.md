@@ -9,16 +9,19 @@ The host (`torchsnap-core`) and the gadget SDK both need to agree on these
 values without a WIT boundary in between. The SDK encodes them into the
 generated bindings, and core decodes the bindings back into them.
 
-The crate holds what a gadget links: the node types, the builders and the
-JSON text of a tree. The validator, the checked tree and the vocabulary are in
-`torchsnap-gadget-ui-host`, which no gadget depends on.
+The crate holds what a gadget links: `View` and its events, the window
+cut of a view's lists and grids (`window`), the matcher that ranks rows
+and filters lists (`filter`), and the encoders that write a tree, an
+inline view or rows as the JSON text the host receives. A view's tree is
+a `torchsnap_ui_kit::Primitive`; `ui` re-exports the kit's primitives and
+components beside the rows. The host's check of a tree is in
+`torchsnap-gadget-ui-host`, which a gadget links only through the SDK's
+`testing` feature.
 
-Each node kind is declared once, as a serde type in `src/node.rs`. A node is
-`{"key": ..., "kind": {"ts.badge": {...}}}`, and the encoder
-(`Node::encode_with`) maps the gadget's messages to command strings with
-`map_commands` and writes the text with `serde_json`. The same types decode
-the tree on the host (ADR 0113). The types use no `#[serde(flatten)]`, which
-an architecture test checks.
+`encode_tree` maps the gadget's messages to command strings with the
+kit's `try_map_commands` and writes the text with `serde_json`. The types
+of `gadget-ui` and `ui-kit` use no `#[serde(flatten)]`, which an
+architecture test checks.
 
 The main types are:
 
@@ -26,7 +29,7 @@ The main types are:
   as dismiss the launcher, show a message, run a task or query again.
 - `Item`, `Scored` and `QueryResponse`: the rows of a search and their
   scores.
-- `View`, `Event` and the node tree: the gadget's own views.
+- `View`, `Event` and `ui::Primitive`: the gadget's own views.
 
 A gadget author rarely names this crate. The SDK re-exports what a gadget
 needs through `torchsnap_gadget_sdk::prelude`.
@@ -62,6 +65,8 @@ needs through `torchsnap_gadget_sdk::prelude`.
 ## Where to look next
 
 - `src/cmd.rs`: `Cmd` and `Effect`.
-- `src/item.rs` and `src/filter.rs`: rows and the matcher behind `rank`.
+- `src/item.rs` and `src/filter.rs`: rows and the matcher behind `rank`
+  and `filter_list`.
+- `src/window.rs`: how a view's long lists and grids are cut.
 - `src/limits.rs`: the sizes the host allows a gadget's calls.
 - `docs/api/gadget-development.md`: the gadget author's guide.

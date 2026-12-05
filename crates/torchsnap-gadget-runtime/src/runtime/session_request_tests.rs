@@ -213,17 +213,19 @@ fn until(messages: &mut Messages, wanted: impl Fn(&ViewMessage) -> bool) -> View
     panic!("no message of the kind the test waits for came");
 }
 
-fn status_of(message: &ViewMessage) -> Option<String> {
+/// The texts a view's new tree shows; nothing for an update without one.
+fn texts_of(message: &ViewMessage) -> Vec<String> {
     match message {
         ViewMessage::Update {
             tree: Some(tree), ..
-        } => tree.status().map(str::to_owned),
-        _ => None,
+        } => crate::test_trees::texts(&tree.tree),
+        _ => Vec::new(),
     }
 }
 
+/// A new tree that shows `text`, the line the fixture reports its state in.
 fn with_status(text: &'static str) -> impl Fn(&ViewMessage) -> bool {
-    move |message| status_of(message).as_deref() == Some(text)
+    move |message| texts_of(message).iter().any(|shown| shown == text)
 }
 
 fn stamp(clock: &FakeClock, value: u64) -> Stamp {
@@ -261,7 +263,7 @@ impl Rig {
         let (sink, mut messages): (ViewSink, Messages) = tokio::sync::mpsc::unbounded_channel();
         let id =
             ViewSessions::open(&*self.lane, open_request(argument, stamp), sink).expect("opens");
-        let first = until(&mut messages, |message| status_of(message).is_some());
+        let first = until(&mut messages, |message| !texts_of(message).is_empty());
         assert!(
             matches!(first, ViewMessage::Update { .. }),
             "the open's tree"

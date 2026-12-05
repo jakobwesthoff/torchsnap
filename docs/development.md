@@ -150,7 +150,7 @@ Other rules the test checks:
   sum of `*HEIGHT` constants, arithmetic in a size call and a measured
   value written back into one. What stays is on the list
   in that file, each entry with its reason; the list may only shrink. The
-  accepted numbers are the list window and the launcher window's size.
+  accepted numbers are the list excerpt and the launcher window's size.
 - Only `src/shell/registry.rs` calls `.remove_window()`. Clippy's
   `disallowed-methods` in `crates/torchsnap-app/clippy.toml` enforces it,
   and the registry's call carries the `#[expect]`. The same list keeps
@@ -545,10 +545,8 @@ The crates below the app follow the same rule, with these seams:
   after a statement of the guest. `FilesystemCap::below_root` swaps the
   `DiskLocation` of a cap for one below a test root. The migration time limit
   of a gadget's database is `ProvisioningContext::migration_limit`.
-- gadget-ui counts nothing: `find_key_with` takes the key cleaner and
-  `Collection::filter_matcher_with` takes the matcher, and a test passes
-  functions that count their calls. A test sees that a markdown node was
-  not parsed again by the identical `Arc` that `MarkdownIntake::take` returns.
+- A test sees that a markdown node was not parsed again by the identical
+  `Arc` that `MarkdownIntake::take` returns.
 
 `src/shell/registry.rs` opens, focuses and closes the windows. A window
 implements `WindowSpec` (`src/shell/spec.rs`) and registers with the

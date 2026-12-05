@@ -603,12 +603,7 @@ fn log_after_idle(bridge: &WasmGadgetBridge) -> Vec<String> {
     let tree = lane
         .run_stats("log", std::time::Duration::from_secs(10))
         .expect("the log answers");
-    crate::ui_tree::convert_stats(tree.into())
-        .expect("the log is a facts tree")
-        .0
-        .into_iter()
-        .map(|row| row.value)
-        .collect()
+    crate::test_trees::stat_values(&tree.into())
 }
 
 #[test]
@@ -619,14 +614,11 @@ fn a_stats_item_answers_the_rows_of_the_gadget() {
     let lane = bridge.lane().expect("an enabled gadget has a lane");
     assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
 
-    let rows = Gadget::stats(&bridge, "log").expect("the log answers");
+    let tree = Gadget::stats(&bridge, "log").expect("the log answers");
 
     assert_eq!(
-        rows,
-        vec![torchsnap_host_api::gadget_contract::StatLine {
-            label: "0".to_owned(),
-            value: "setting theme=\"dark\"".to_owned()
-        }]
+        crate::test_trees::stat_facts(&tree),
+        [("0".to_owned(), "setting theme=\"dark\"".to_owned())]
     );
 }
 
@@ -940,8 +932,7 @@ fn stats_wait_behind_the_setting_change_queued_before_them() {
         .join()
         .expect("the stats thread ends")
         .expect("the fixture answers stats");
-    let logged: Vec<&str> = rows.iter().map(|row| row.value.as_str()).collect();
-    assert_eq!(logged, ["setting volume=7"]);
+    assert_eq!(crate::test_trees::stat_values(&rows), ["setting volume=7"]);
 }
 
 #[test]
@@ -1106,10 +1097,9 @@ fn a_stats_call_may_not_start_a_request() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let bridge = enabled_bridge("requests-gadget", tmp.path());
 
-    let rows = Gadget::stats(&bridge, "start").expect("the fixture answers stats");
+    let tree = Gadget::stats(&bridge, "start").expect("the fixture answers stats");
 
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].value, REFUSED_START);
+    assert_eq!(crate::test_trees::stat_values(&tree), [REFUSED_START]);
     let lane = bridge.lane().expect("an enabled gadget has a lane");
     assert_eq!(lane.target().open_requests(), 0, "nothing was started");
 }
@@ -1119,10 +1109,12 @@ fn a_describe_call_may_not_start_a_request() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let bridge = enabled_bridge("requests-gadget", tmp.path());
 
-    let rows = Gadget::stats(&bridge, "log").expect("the fixture answers stats");
+    let tree = Gadget::stats(&bridge, "log").expect("the fixture answers stats");
 
-    let described: Vec<&str> = rows.iter().map(|row| row.value.as_str()).collect();
-    assert_eq!(described, [format!("describe: {REFUSED_START}")]);
+    assert_eq!(
+        crate::test_trees::stat_values(&tree),
+        [format!("describe: {REFUSED_START}")]
+    );
     let lane = bridge.lane().expect("an enabled gadget has a lane");
     assert_eq!(lane.target().open_requests(), 0, "nothing was started");
 }
@@ -1268,14 +1260,11 @@ pub(super) fn item_keys(message: &torchsnap_host_api::views::ViewMessage) -> Vec
     else {
         panic!("an update with a tree, got {message:?}");
     };
-    tree.collection()
-        .expect("a list")
-        .items()
-        .iter()
-        .filter_map(|slot| slot.item())
-        .map(|item| item.key().to_owned())
-        .collect()
+    crate::test_trees::item_keys(&tree.tree)
 }
+
+/// The key path of the collection fixture's list.
+const LETTERS: &str = "letters";
 
 fn open_list(bridge: &WasmGadgetBridge) -> (torchsnap_host_api::views::SessionId, Views) {
     let (sink, mut received) = tokio::sync::mpsc::unbounded_channel();
@@ -1304,7 +1293,7 @@ fn enabled_views_bridge(tmp: &std::path::Path) -> WasmGadgetBridge {
     bridge
 }
 
-// ----- the collection window through a real guest ---------------
+// ----- the collection excerpt through a real guest ---------------
 
 fn open_letters(
     bridge: &WasmGadgetBridge,
@@ -1324,7 +1313,10 @@ fn open_letters(
                 query: String::new(),
                 stamp: None,
                 rebuild: false,
-                remembered: remembered.map(str::to_owned),
+                remembered: remembered.map(|key| torchsnap_host_api::views::RememberedItem {
+                    key_path: LETTERS.to_owned(),
+                    key: key.to_owned(),
+                }),
             },
             sink,
         )
@@ -1340,11 +1332,12 @@ fn offset_of(message: &torchsnap_host_api::views::ViewMessage) -> u32 {
     else {
         panic!("an update with a tree, got {message:?}");
     };
-    tree.collection().expect("a list").offset()
+    tree.collection(LETTERS).expect("the list").offset
 }
 
-fn window(start: u32, count: u32) -> torchsnap_host_api::views::CollectionWindow {
-    torchsnap_host_api::views::CollectionWindow {
+fn excerpt(start: u32, count: u32) -> torchsnap_host_api::views::CollectionExcerpt {
+    torchsnap_host_api::views::CollectionExcerpt {
+        key_path: LETTERS.to_owned(),
         start,
         count,
         selected: None,
@@ -1353,7 +1346,7 @@ fn window(start: u32, count: u32) -> torchsnap_host_api::views::CollectionWindow
 }
 
 #[test]
-fn a_window_ask_reaches_the_guest_and_its_tree_answers_it() {
+fn an_excerpt_ask_reaches_the_guest_and_its_tree_answers_it() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let bridge = test_bridge("collection-gadget", tmp.path()).expect("bridge");
     Gadget::enable(&bridge).expect("enables");
@@ -1361,12 +1354,12 @@ fn a_window_ask_reaches_the_guest_and_its_tree_answers_it() {
     assert_eq!(offset_of(&first), 0);
     let sessions = Gadget::view_sessions(&bridge).expect("sessions");
 
-    sessions.want_window(id, window(5_000, 60));
+    sessions.want_excerpt(id, excerpt(5_000, 60));
     let scrolled = next_view_message(&mut received);
     assert_eq!(offset_of(&scrolled), 5_000);
     assert_eq!(item_keys(&scrolled).len(), 60);
 
-    // A call for another reason keeps the window where it is.
+    // A call for another reason keeps the excerpt where it is.
     sessions.send(
         id,
         torchsnap_host_api::views::UiEvent::Selected(Some("letter 5001".into())),
@@ -1378,7 +1371,7 @@ fn a_window_ask_reaches_the_guest_and_its_tree_answers_it() {
             &kept,
             torchsnap_host_api::views::ViewMessage::Update { tree: None, .. }
         ),
-        "the same window, so the same tree: {kept:?}"
+        "the same excerpt, so the same tree: {kept:?}"
     );
 }
 
@@ -1443,7 +1436,10 @@ fn a_search_inline_from_the_guest_carries_its_package_picture_and_its_links_as_t
         Some(&picture[..]),
         "the package picture comes with the offer"
     );
-    let note = offer.markdown.get("/note").expect("the note is parsed");
+    let note = offer
+        .markdown
+        .get("/#0/note/#0")
+        .expect("the note is parsed");
     let torchsnap_markdown::Block::Paragraph(runs) = &note.blocks[0] else {
         panic!("a paragraph: {note:?}");
     };
@@ -1453,8 +1449,7 @@ fn a_search_inline_from_the_guest_carries_its_package_picture_and_its_links_as_t
         runs.iter().all(|run| run.link.is_none()),
         "a search's inline opens no link: {runs:?}"
     );
-    // The picture's 4:3 box makes the content taller than the frame,
-    // which the validator records as a repair; no file failed.
+    // The package picture loaded: no warning names a failed image file.
     let warned = warnings(&collector);
     assert!(
         !warned.iter().any(|warning| warning.contains("image file")),
@@ -1521,7 +1516,9 @@ fn markdown_links_from_the_guest_open_only_as_the_link_rule_and_the_opener_allow
         )
         .expect("opens");
     let torchsnap_host_api::views::ViewMessage::Update {
-        version, markdown, ..
+        version,
+        tree: Some(tree),
+        ..
     } = next_view_message(&mut received)
     else {
         panic!("the first tree");
@@ -1530,7 +1527,10 @@ fn markdown_links_from_the_guest_open_only_as_the_link_rule_and_the_opener_allow
     // The parsed document keeps all three texts; the target the link
     // rule refuses is gone, and so is the one the opener does not
     // grant.
-    let document = markdown.get("/md").expect("the markdown node is parsed");
+    let document = tree
+        .markdown
+        .get("/#0/md/#0")
+        .expect("the markdown node is parsed");
     let torchsnap_markdown::Block::Paragraph(inlines) = &document.blocks[0] else {
         panic!("one paragraph");
     };
@@ -1554,12 +1554,12 @@ fn markdown_links_from_the_guest_open_only_as_the_link_rule_and_the_opener_allow
         user_event_at: std::time::Instant::now(),
     };
     let opened = sessions
-        .open_link(id, version, "/md#link0", user())
+        .open_link(id, version, "/#0/md/#0", 0, user())
         .expect("the https link opens");
     assert_eq!(opened.host(), "example.com");
     assert!(host.wait_for_call("open_url https://example.com/docs", WAIT));
     assert_eq!(
-        sessions.open_link(id, version, "/md#link1", user()),
+        sessions.open_link(id, version, "/#0/md/#0", 1, user()),
         Err(LinkRefused::NoSuchLink),
         "neither refused target is a link"
     );
@@ -1570,7 +1570,7 @@ fn markdown_links_from_the_guest_open_only_as_the_link_rule_and_the_opener_allow
             next_record_matching(&collector, |record| record.message.contains("did not open"))
         });
         sessions
-            .open_link(id, version, "/md#link0", user())
+            .open_link(id, version, "/#0/md/#0", 0, user())
             .expect("the check passes; the open fails later");
         waiter.join().expect("the waiter ends")
     })
@@ -2397,64 +2397,14 @@ fn a_stats_item_answers_the_facts_of_the_tree() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let bridge = enabled_bridge("query-only-gadget", tmp.path());
 
-    let rows = Gadget::stats(&bridge, "facts").expect("a valid tree");
+    let tree = Gadget::stats(&bridge, "facts").expect("a valid tree");
 
     assert_eq!(
-        rows,
-        vec![torchsnap_host_api::gadget_contract::StatLine {
-            label: "Count".to_owned(),
-            value: "3".to_owned()
-        }]
+        crate::test_trees::stat_facts(&tree),
+        [("Count".to_owned(), "3".to_owned())]
     );
 }
 
-#[test]
-fn a_stats_tree_with_another_root_is_the_items_error() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = enabled_bridge("query-only-gadget", tmp.path());
-
-    let error = Gadget::stats(&bridge, "stack").expect_err("the host refuses the tree");
-
-    let text = format!("{error:#}");
-    assert!(
-        text.contains("a tree the host refused") && text.contains("ts.facts"),
-        "{text}"
-    );
-}
-
-#[test]
-fn a_stats_tree_the_host_repairs_gives_its_rows_and_a_warn_record() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector) = test_bridge_collecting("query-only-gadget", tmp.path());
-    Gadget::enable(&bridge).expect("the fixture enables");
-
-    let rows = Gadget::stats(&bridge, "many").expect("a repaired tree");
-
-    assert_eq!(rows.len(), 64);
-    let warned: Vec<String> = collector
-        .records()
-        .into_iter()
-        .filter(|record| record.target == "gadget.stats")
-        .map(|record| record.message.clone())
-        .filter(|message| message.starts_with("repaired the stats tree"))
-        .collect();
-    assert_eq!(warned.len(), 1, "{warned:?}");
-    assert!(warned[0].contains("64 are kept"), "{warned:?}");
-}
-
-#[test]
-fn a_time_fact_is_a_row_of_text_by_its_style() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = enabled_bridge("query-only-gadget", tmp.path());
-
-    let rows = Gadget::stats(&bridge, "times").expect("a valid tree");
-
-    let values: Vec<&str> = rows.iter().map(|row| row.value.as_str()).collect();
-    assert_eq!(values, ["2024-01-02 03:04:05 UTC", "2024-01-02"]);
-}
-
-/// The query and the prefix of the host's request reach the guest's
-/// `query.answer` as one request record.
 #[test]
 fn a_query_receives_its_request_record() {
     let tmp = tempfile::tempdir().expect("tempdir");

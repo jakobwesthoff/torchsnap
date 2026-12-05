@@ -13,9 +13,9 @@ gadget exports and the types the exports share (ADR 0100). The Rust SDK
 types in front of them. When this guide and the WIT disagree, the WIT
 wins.
 
-The gadget API is at version 0.11: both packages, the SDK crate
+The gadget API is at version 0.12: both packages, the SDK crate
 `torchsnap-gadget-sdk` and the model crate `torchsnap-gadget-ui` are
-`0.11.0` (ADR 0056), and a manifest declares `api = "0.11"`. Until the
+`0.12.0` (ADR 0056), and a manifest declares `api = "0.12"`. Until the
 packages reach 1.0.0, every change to a package's WIT takes its next
 minor, and a gadget built against the previous minor no longer loads:
 rebuild it against the current SDK with `cargo torchsnap build` (ADR 0100,
@@ -495,53 +495,57 @@ install review lists the permission as "an answer above the results,
 without you asking for the gadget".
 
 ```rust
-let content = ui::vstack()
-    .gap(ui::Gap::Medium)
-    .child(ui::text("4").display())
-    .child(ui::text("2+2").caption().muted());
-let view = ui::inline("result", "4", content)
-    .primary("Copy to Clipboard", Command::Copy("4".into()))
-    .copy(Command::Copy("4".into()))
+let value = ui::Primitive::from(ui::primitives::TextProps {
+    text: ui::Block::sanitized("4"),
+    size: ui::tokens::TextSize::ThreeXl,
+    weight: ui::tokens::Weight::Semibold,
+    ..Default::default()
+});
+let caption = ui::Primitive::from(ui::primitives::TextProps {
+    text: ui::Block::sanitized("2+2"),
+    size: ui::tokens::TextSize::Sm,
+    color: ui::tokens::Color::TextSecondary,
+    ..Default::default()
+});
+let content = ui::column(2.0, ui::Edges::default(), vec![value, caption]);
+let view = ui::InlineTree::new("result", "4", content)
+    .with_actions(
+        Actions::new()
+            .primary("Copy to Clipboard", Command::Copy("4".into()))
+            .copy(Action::new(Command::Copy("4".into()))),
+    )
     .scored(1_000);
 (QueryResponse::inline(view), Cmd::none())
 ```
 
-`ui::inline(key, title, content)` takes a key, the title a screen
-reader and the footer name the view by, and the content. Its action
-slots are those of a row, and their messages reach `update` as
-`GadgetEvent::Msg`. The content is built from display nodes only:
-`ui::vstack`, `hstack`, `divider`, `spacer`, `text` (with a
-style such as `display` or `caption`, a tone such as `muted` or
-`accent`, and `max_lines`), `icon`, `badge`, `facts`, `progress`, `time`,
-and `code`, `markdown` and `image` (see
-[Scroll areas, groups, code, markdown and status](#scroll-areas-groups-code-markdown-and-status)
-and [Images](#images)). Scroll areas, groups and the nodes that only a
-view has (lists, split, detail) are refused in an inline view. A
-Content cannot hold an action, so a button inside the
-view does not compile. `ui::content::value(value, caption)` and
-`ui::content::error(message, caption)` build the common shapes.
+`ui::InlineTree::new(key, title, content)` takes a key, the title a
+screen reader and the footer name the view by, and the content, a tree
+of primitives (see [Building a view's tree](#building-a-views-tree)).
+`with_actions` gives it the action slots of a row, and their messages
+reach `update` as `GadgetEvent::Msg`. The content is display only: an
+actionable, a tabgroup, an overlay, a list, a grid or a scrolling `div`
+in it refuses the view, and so do a blank title and a score above 1 000.
 
-`scored(score)` ranks the view from 0 to 1 000; a higher score counts
-as 1 000. One inline view shows: the highest score wins, a tie goes to a
-bundled gadget, then to the lower gadget id. An answer without an inline
-view takes the gadget's view back for the query, on a rerun too, so a
-gadget that wants to keep its view sends it again.
+`scored(score)` ranks the view from 0 to 1 000. One inline view shows:
+the highest score wins, a tie goes to a bundled gadget, then to the
+lower gadget id. An answer without an inline view takes the gadget's
+view back for the query, on a rerun too, so a gadget that wants to keep
+its view sends it again.
 
-The launcher draws the view in a frame 56 to 140 points high, as its
-content needs. Text wraps, and what does not fit is clipped at the
-bottom; `ui::fit(&content, room)` gives an author's rough estimate, not
-the height the launcher measures. On a new query the view holds the
-selection: Down moves to the first row, Up from the first row back to
-the view, and the slot keys run the view's actions while it is selected.
+The launcher draws the view above the results in the kit's `card`, 56 to
+140 points high (`ui::CARD_MIN_HEIGHT`, `ui::CARD_MAX_HEIGHT`), as the
+first entry of the results' selection; the focus stays in the search
+field. The card centres a short content at its least height and grows
+with a taller one; content that does not fit 140 points keeps its start,
+and the card cuts its end. On a new query the view holds the selection:
+Down moves to the first row, Up from the first row back to the view, and
+the slot keys run the view's actions while it is selected.
 
-An inline view's pictures need care. A query's inline view has no
-session, so only `ImageRef::asset(..)` pictures (files of the gadget's
-package) reach it. A picture given as bytes or by key shows the tinted
-box, and the SDK writes a warn record when a query builds one. The
-markdown links of a query's inline view show as text and open nothing.
-In the inline view of a view, bytes and keys work and links open like
-the view's other links. Content taller than the frame is clipped, and
-the validator reports it as a repair.
+A query's inline view has no session, so only `ImageSource::Asset(..)`
+pictures (files of the gadget's package) reach it. A picture given by
+key shows the placeholder, and the SDK writes a warn record when a query
+answer names one. The markdown links of an inline view show as text and
+open nothing.
 
 A view the host refuses costs the gadget none of its rows. The
 launcher's footer names the gadget and the rule for four seconds or
@@ -631,8 +635,8 @@ call that may have changed it.
 
 ### Icons
 
-Rows, catalog entries, a view's items, cells and accessories, and the
-`icon` node of an inline view take an `Icon`, with five cases:
+Rows, catalog entries, the `icon` primitive in a view or an inline view,
+and a list entry's icon and icon accessory take an `Icon`, with five cases:
 
 ```rust
 pub enum Icon {
@@ -781,10 +785,11 @@ always give them one.
 Each action is an `Action<Msg> { label: Option<String>, command: Msg,
 destructive: bool }`. `Action::new(msg)` leaves the label to the slot
 default, `Action::labeled(label, msg)` sets it, and a bare message
-converts into an action with the default label. The slot builders on `ui::item` and
-`ui::inline` (and on `Actions`, which a row's `with_actions` takes)
-take a label for `primary` and `secondary` and an action for the other
-slots:
+converts into an action with the default label. The slot builders on
+`ui::item` and on `Actions` (which `with_actions` of a row and of an
+inline view takes, and which a list entry, a button or an actionable of
+a view holds) take a label for `primary` and `secondary` and an action
+for the other slots:
 
 ```rust
 /// A network row: Enter joins or leaves (`label` says which), Cmd+C
@@ -815,7 +820,7 @@ in Settings (off by default): a dialog over the launcher asks
 `<label>: <title>?`, or `<title>?` when the title starts with the label
 as a whole word, with Cancel and a button that runs the action. With
 the setting off, the action runs at once. A query's inline view drops
-the flag, and the validator says so in a diagnostic.
+the flag.
 
 ### What an action answers
 
@@ -894,7 +899,8 @@ holds one session's model:
 | `type Msg` | yes | The view's messages. They ride in the tree as action payloads and in `notify`, so they are `Serialize + DeserializeOwned`. |
 | `open(context, OpenRequest) -> Result<(Self, Cmd<Msg>), String>` | yes | Builds the model. It runs again when the view stack goes back to the view, so keep it cheap: that rebuild carries no user event, and the host drops every effect of it but `show_message`. An `Err` opens nothing, and the host shows the text with the gadget's name. |
 | `update(&mut self, context, Event<Msg>) -> Cmd<Msg>` | yes | Reacts to one event. |
-| `view(&self) -> ui::Node<Msg>` | yes | The whole view. |
+| `view(&self) -> ui::Primitive<Msg>` | yes | The whole view as a tree of primitives, every row of its lists and grids included (see [Building a view's tree](#building-a-views-tree)). |
+| `image(&self, key) -> Option<Arc<[u8]>>` | no | The bytes of the image the tree shows under `key` (see [Images](#images)). Default: none, and the image shows its placeholder. |
 | `subscriptions(&self) -> Sub<Msg>` | no | What the session listens to while the model is as it is. |
 | `close(self, context)` | no | The session ended while the gadget still runs. After a crash it is not called. |
 
@@ -906,7 +912,7 @@ in a `_` arm:
 | Variant | When |
 |---|---|
 | `Query(text)` | The launcher's text after the prefix changed. The host sends only the newest of several that wait. |
-| `Selected { stop }` | The selection rested on a stop, the key of an item or of the inline, or on none. Only while the view subscribes with `Sub::selection()`. It is also the first event after the open, and one the host sends when a new tree removed the selected key. |
+| `Selected { stop }` | The selection rested on an actionable, by its key, or on none. Only while the view subscribes with `Sub::selection()`. It is also the first event after the open, and one the host sends when a new tree removed the selected key. |
 | `SettingChanged { key, value }` | A setting the view subscribed to with `Sub::setting(key)` changed. |
 | `Msg(msg)` | An action the user ran, a timer of `Sub::every(key, interval, msg)` or a `notify`. |
 
@@ -1005,140 +1011,283 @@ turn-off, quit or crash makes no such call.
   view `V` as `Event::Msg`, in each session's next call. It returns at
   once and does nothing without a session.
 
+### Building a view's tree
+
+`view` returns a tree of primitives, `ui::Primitive<Msg>`, the same tree
+the host draws for its own screens ([the gadget UI
+specification](../spec/gadget-ui.md) describes each primitive). A view
+builds most of it with the shared components in `ui`, functions that
+return a `ui::Primitive`: `list_entry`, `list`, `grid`,
+`list_with_detail`, `column`, `scroll_area`, `group`, `divider`,
+`spacer`, `facts`, `status_line`, `badge`, `code`, `button`,
+`empty_state`, `dialog`, `progress`, `spinner` and the placeholders. A
+primitive the components do not wrap, such as a `text`, a `markdown` or
+an `image`, is its props type from `ui::primitives` turned into a node
+with `ui::Primitive::from(..)`. The tokens (sizes, colours, axes) are in
+`ui::tokens`. The heights the components draw at are constants beside
+them, such as `ui::SECTION_HEIGHT`, and `ui::EntrySize::height()` gives a
+list entry's.
+
+Text in the tree is a `ui::Line` (a label, a title) or a `ui::Block`
+(the text of a `text`, the source of a `markdown`). A `&str` or a
+`String` converts into a line with `.into()`, which cleans it and cuts
+it to 256 graphemes; `ui::Block::sanitized(text)` does the same for a
+block of up to 128 000 characters.
+
+The host checks every tree before it shows it and refuses a tree that
+breaks a rule, with the node's path and the reason in the gadget's
+console; it repairs nothing. Among the rules: a key is 1 to 128 bytes
+and unique among its siblings, two lists or grids do not share a key
+path, a tree holds at most 2 000 nodes, one `overlay` and 256 images,
+and at most one scrolling `div` that Ctrl+D and Ctrl+U scroll.
+
 ### Lists
 
-A view's list is a `ui::list(label)`. The label names the list for a
-screen reader, and a list without one refuses the tree. Items come from
-a slice:
+`ui::list(key, label, size, rows, sections)` is a virtual list: it draws
+only the rows in view. `key` names the list's excerpt and keeps its
+scroll offset from tree to tree, `label` names it for a screen reader,
+and every row is `size` high. `rows` is a `Vec` of rows or a
+`ui::RowSource` that builds them (see [Long lists](#long-lists)). A row
+is any tree, usually a `ui::list_entry`:
 
 ```rust
-fn view(&self) -> ui::Node<Msg> {
-    ui::list("Notes")
-        .rows(ui::RowSize::Double)
-        .section("Pinned", &self.pinned, |n| n.id.as_str(), |n| row(n))
-        .items(&self.notes, |n| n.id.as_str(), |n| row(n))
-        .empty(ui::empty("No notes").action("New Note", Msg::New))
-        .into()
+fn view(&self) -> ui::Primitive<Msg> {
+    if self.notes.is_empty() {
+        return ui::empty_state(ui::EmptyState {
+            key: "empty".into(),
+            icon: Some(Icon::HeroIcon("document-text".into())),
+            title: "No notes".into(),
+            description: Some("Notes you write show up here".into()),
+            actions: Actions::new().primary("New Note", Msg::New),
+        });
+    }
+    // Pinned notes first, under a section of their own.
+    let (pinned, rest): (Vec<&Note>, Vec<&Note>) =
+        self.notes.iter().partition(|note| note.pinned);
+    let mut sections = Vec::new();
+    if !pinned.is_empty() && !rest.is_empty() {
+        sections.push(ui::primitives::Section {
+            title: "Pinned".into(),
+            first: 0,
+        });
+        sections.push(ui::primitives::Section {
+            title: "Notes".into(),
+            first: pinned.len() as u32,
+        });
+    }
+    let rows: Vec<_> = pinned.into_iter().chain(rest).map(row).collect();
+    ui::list("notes", "Notes", ui::EntrySize::Double, rows, sections)
 }
 
-fn row(note: &Note) -> ui::Item<Msg> {
-    ui::item(note.id.as_str(), note.title.as_str())
-        .subtitle(note.excerpt.as_str())
-        .accessory(ui::Accessory::time(note.changed))
-        .primary("Open", Msg::Open(note.id.clone()))
-        .delete(Action::new(Msg::Delete(note.id.clone())).destructive())
+fn row(note: &Note) -> ui::Primitive<Msg> {
+    ui::list_entry(ui::ListEntry {
+        icon: Some(Icon::HeroIcon("document-text".into())),
+        subtitle: Some(ui::Subtitle::Text(note.excerpt.as_str().into())),
+        size: ui::EntrySize::Double,
+        accessories: vec![ui::Accessory::Time {
+            unix_seconds: note.changed,
+        }],
+        actions: Actions::new()
+            .primary("Open", Msg::Open(note.id.clone()))
+            .delete(Action::labeled("Delete", Msg::Delete(note.id.clone())).destructive()),
+        ..ui::ListEntry::new(note.id.as_str(), note.title.as_str())
+    })
 }
 ```
 
-- `.items(slice, key, build)` adds an item for each element, in order.
-  `key` gives an element's item key without building the item, and
-  `build` makes the item. Both run when the list turns into a node, and
-  `build` only for the elements one tree carries (see
-  [Long lists](#long-lists)). A key borrowed from the element costs no
-  copy; one the element does not hold as text is written out
-  (`|row| row.id.to_string()`).
-- `.item(item)` adds one item. `.section(title, slice, key, build)`
-  starts a section titled `title` with an item for each element.
-  Section titles are one-line text and count toward the text cap of the
-  tree, so keep them short.
-- `.rows(ui::RowSize::Double)` sets the row height for the whole list:
-  `Single` (56 points, the default) is a title with one subtitle line,
-  `Double` (76 points) two, `Triple` (96 points) three. A list has one
-  row height.
-- `.initial(key)` selects that item when the view opens and when the
-  query changes, unless an inline stands above the list. When the item is
-  not held yet, the launcher asks for a window around it.
-- `.empty(..)` is what shows while the list has no item: `ui::empty(title)`
-  with `.description(..)` and `.icon(..)`, or, for an empty state with an
-  action Enter runs, `ui::empty(title).action(label, message)`. A
-  display node outside a list takes no such action.
-- `.loading(true)` tells the host to show progress and keep the items it
-  shows.
-- `.filter_matcher()` filters the list by the query with the launcher's
-  matcher: title, subtitle and keywords, ordered by score inside each
-  section, with the highlights computed. Highlights the gadget set are
-  dropped, the host shows its own "No matches", and sections with no
-  match leave the list. Without it the gadget filters in `update` from
-  `Event::Query`.
+- `ui::ListEntry::new(key, title)` is an entry with a title only; the
+  other fields fill in the rest. `key` names the entry among its
+  siblings and keeps its selection from tree to tree.
+- `ui::EntrySize` sets the entry's height and the lines of its subtitle:
+  `Single` (56 points, one line, the default), `Double` (76 points, two),
+  `Triple` (96 points, three) and `Compact` (44 points, one line). The
+  list takes the same size, so its rows are as high as its entries.
+- `ui::EntryText::Small` sets the title in `sm` and the subtitle in `xs`
+  instead of `base` and `sm`.
+- The subtitle is a text (`ui::Subtitle::Text`) or a relative time kept
+  current (`ui::Subtitle::Time { unix_seconds }`).
+- `accessories` stand at the entry's end: `ui::Accessory::Text`, `Time`,
+  `Badge { label, scale }` and `Icon`.
+- `title_highlights` and `subtitle_highlights` are UTF-16 offsets the
+  entry draws highlighted.
+- A `ui::primitives::Section` gives a section's title and the index of
+  its first row in the whole list. Sections start in order, each on a
+  row of its own, and each takes a header `ui::SECTION_HEIGHT` (28)
+  points high above its first row.
+- While there is nothing to list, a view shows `ui::empty_state` in the
+  list's place, as the clipboard history does. With actions, the empty
+  state is an actionable, and a click runs its primary action.
+- `Cmd::select(key)` selects the actionable keyed `key` in the first stop
+  in tree order that holds it.
 
-An item is built with `ui::item(key, title)`. It takes the builders of a
-result row (see [Query](#queryrequest)) and, in a view,
-`.accessory(..)`: at most three things at the row's right edge, which can
-be `Accessory::text(..)`, `time(unix_seconds)`, `badge(label, tone)`,
-`icon(icon)` and `labelled_icon(icon, label)`. A screen reader skips an
-icon without a label, so give one that tells something the row does not
-say in words a label. The host drops accessories past the third with a
-diagnostic. A slot's `Action` can be built with `Action::new(msg)`.
+The list is a stop of Tab. While the search field has focus and the list
+is the stop that takes the field's keys, Up, Down, PageUp, PageDown and
+Return go to it (see [Keys and tab stops](#keys-and-tab-stops)). Moving
+the pointer over a row selects it, and a click runs its primary action.
 
-An item whose key is empty, over 128 bytes after cleaning or already used
-in the tree, and one whose action payload is over 4 KiB, stays in its
-place as an inert slot: selectable, with no actions, drawn as a muted
-"Item not shown". An item with a usable key and a blank title stays a
-real stop with all its slots, and the host draws a muted "Untitled" for
-it and reads "Untitled" aloud. The validator writes a diagnostic for the
-blank title.
+A view filters its list itself, in `update` from `Event::Query`.
+`ui::filter_list(items, query)` matches each item's title, subtitle and
+keywords with the launcher's matcher and returns the matches best first,
+each with its index and its highlights; `ui::filter_items(sections,
+items, query)` does it per section. An item gives the matcher its texts
+through `ui::MatchFields`:
+
+```rust
+struct Shown<'n>(&'n Note);
+
+impl ui::MatchFields for Shown<'_> {
+    fn match_fields(&self) -> Option<ui::Fields<'_>> {
+        Some(ui::Fields {
+            title: &self.0.title,
+            subtitle: Some(&self.0.excerpt),
+            keywords: &[],
+        })
+    }
+}
+
+fn filtered_rows(notes: &[Note], query: &str) -> Vec<ui::Primitive<Msg>> {
+    let shown: Vec<Shown> = notes.iter().map(Shown).collect();
+    let filtered = ui::filter_list(&shown, query);
+    filtered
+        .sections
+        .iter()
+        .flat_map(|section| &section.items)
+        .map(|found| {
+            let note = &notes[found.index];
+            ui::list_entry(ui::ListEntry {
+                title_highlights: found.title_highlights.clone(),
+                subtitle: Some(ui::Subtitle::Text(note.excerpt.as_str().into())),
+                subtitle_highlights: found.subtitle_highlights.clone(),
+                ..ui::ListEntry::new(note.id.as_str(), note.title.as_str())
+            })
+        })
+        .collect()
+}
+```
+
+A query of only spaces keeps every item in the gadget's order without
+highlights. `Filtered::no_matches()` tells a list that a query emptied
+from one that was empty before, so the view can say "No matches".
 
 ### Long lists
 
-A list of at most 300 items whose nodes stay under 1 000 goes to the
-launcher whole. A longer list goes in windows: the launcher says which
-items it shows and asks for the part around them, and the SDK calls
-`build` for those only (at most 512 items within 1 000 nodes). The author
-writes the plain list over the model and does not see the threshold.
+`view` returns every row of its lists and grids. The SDK cuts the
+finished tree before it sends it (`torchsnap_gadget_ui::excerpt`), and
+the author does not see the threshold:
 
-- Turn the list into a node inside `View::view`. A list converted
-  anywhere else, such as one built in `update` and cloned in `view`,
-  shows its first items wherever the user scrolls. The SDK writes a warn
-  record, and the testing session fails the test.
-- Keys must be unique in the tree and 1 to 128 bytes. The SDK finds the
-  selected item by `key` without building it.
-- When the list is long and `.filter_matcher()` is set, the SDK filters
-  before it cuts the window. It keeps the result for the query while the
-  list's keys stay the same, and matches again when the texts it matched
-  change, so a window move under one query builds only the items of its
-  window.
-- A window that came back short is asked for again from the first place
-  the launcher shows, so every shown place is held after two calls.
-- `Cmd::select(key)` selects an item, and the window centres on it even
-  when it lies outside the held part. On open the host passes the key it
-  remembered for the view, and the window centres on that key.
-- A place not held yet draws as a skeleton row after 120 ms. A window
-  that arrives sooner is drawn with no skeleton.
-- Sections count by items, and the table of sections always goes whole.
-  A list sends at most 4 096 sections. Sections past the 4 096th join the
-  last one, and the validator writes a `SectionsMerged` diagnostic.
+- A list or grid of at most 300 items whose items hold fewer than 1 000
+  nodes goes whole.
+- A longer one is cut to the excerpt the launcher asked for at its key
+  path, at most 512 items and 1 000 nodes, and carries the count of all
+  its items as `total` and the index of its first sent item as `offset`.
+  The launcher asks for other excerpts as the user scrolls.
+- An excerpt centres on the key of a `select` effect, in the first
+  collection in tree order that holds it; else it starts at the top after
+  a query change; else, as the view opens, it centres on the item the
+  host remembered; else it starts where the launcher asked. A collection
+  the launcher has not asked about sends its first 50 items.
+- When the tree holds more than 2 000 nodes, `view` runs a second time
+  and the excerpts share what the rest of the tree leaves, up to 1 000
+  nodes each.
+- A row the gadget has not sent yet draws as the list's placeholder, a
+  pulsing outline of an entry that shows after 150 ms. While the
+  selection rests on such a row, its placeholder draws selected.
+- A collection keeps at most 4 096 sections; later ones join the last.
+
+A long list builds its rows from a source instead of a `Vec`, so a call
+of `view` builds only the rows the SDK sends:
+
+```rust
+struct History {
+    entries: Arc<[Entry]>,
+}
+
+fn view(&self) -> ui::Primitive<Msg> {
+    let entries = Arc::clone(&self.entries);
+    let rows = ui::RowSource::new(entries.len(), move |range| {
+        entries[range].iter().map(history_row).collect()
+    });
+    ui::list("history", "History", ui::EntrySize::Single, rows, Vec::new())
+}
+```
+
+`RowSource::new(total, build)` holds `total` rows and calls `build` with
+a range inside `0..total`, which answers one row per index, in order.
+The closure owns what it reads, usually through an `Arc`, and is `Send`
+and `Sync`. The SDK calls it as follows:
+
+- A source of at most 300 rows is built whole, so the SDK can count its
+  nodes and send it whole.
+- A longer one is asked once per `view` call for the most the excerpt
+  can send: `count` rows from where the excerpt starts, or the last
+  `count` rows when the excerpt would run past the end. The SDK counts
+  the nodes of those rows, keeps what the 1 000-node budget takes and
+  drops the rest. A second build of the tree asks again.
+- To centre on the key of a `select` effect, or on the remembered item
+  as the view opens, the SDK builds rows 256 at a time from the top
+  until it finds the key, and keeps none of them.
+- Nothing else builds rows. `rows.built()` reads the rows that are
+  built: all of built rows, none of a source. `rows.build_all()` builds
+  every row, for a test that looks at a view's rows. Two collections
+  compare without building: a source equals only a copy of itself.
+
+A view that filters filters to indices and builds rows for the range:
+the calculator matches its whole history in `view` and its source builds
+the rows of the matches asked for, the emoji picker keeps its matches in
+an `Arc<[_]>` and builds the cells of the range. `ui::grid` and
+`ListWithDetail` take a source too.
 
 ### Grids
 
-`ui::grid(label, CellSize, Aspect)` is a list whose items are cells.
-`CellSize` is `Small`, `Medium` or `Large` (cells at least 64, 120 or 200
-points wide); `Aspect` is `Square`, `Landscape` (4:3) or `Portrait`
-(3:4). The host fits as many columns as the pane holds and sets one cell
-box for the whole grid. Every section starts a new cell row.
-
-A cell shows the item's `.cell(..)` content: `Cell::icon(icon)`,
-`Cell::image(source, alt)` or `Cell::leaves(content)` with texts, icons,
-badges and times in stacks. An item without a cell shows its icon. The
-title is the cell's name and, with the subtitle and its highlights, the
-caption the launcher draws under the grid for the selected cell. A list
-row ignores `.cell(..)`.
-
-Up and Down move by cell row and keep the column. Left and Right move by
-cell while the grid has more than one column; with one column they move
-the cursor in the search field. A screen reader says a cell's title with
-its row and column.
+`ui::grid(key, label, min_cell_width, aspect, cells, sections)` is a
+virtual grid. The host takes as many columns as cells of
+`min_cell_width` points fit, shares the width evenly between them and
+makes each cell `aspect` times as wide as high. A section starts a new
+line of cells. A cell is any tree; an actionable makes it an entry to
+pick:
 
 ```rust
-ui::grid("Emoji", ui::CellSize::Small, ui::Aspect::Square)
-    .items(&self.matches, |m| m.emoji.as_str(), |m| cell(m))
-    .empty(ui::empty("No emoji match"))
-    .into()
+fn emoji_grid(matches: &[Emoji]) -> ui::Primitive<Msg> {
+    let cells: Vec<_> = matches.iter().map(cell).collect();
+    ui::grid("emoji", "Emoji", 64.0, 1.0, cells, Vec::new())
+}
+
+fn cell(emoji: &Emoji) -> ui::Primitive<Msg> {
+    let glyph = ui::Primitive::from(ui::primitives::IconProps {
+        icon: Icon::Emoji(emoji.glyph.clone()),
+        size: ui::tokens::IconSize::Lg,
+        color: ui::tokens::Color::Text,
+        color_in: Default::default(),
+        label: None,
+    });
+    ui::Primitive::from(ui::primitives::ActionableProps {
+        key: emoji.glyph.clone(),
+        label: emoji.name.as_str().into(),
+        actions: Actions::new().primary("Copy to Clipboard", Msg::Copy(emoji.glyph.clone())),
+        disabled: false,
+        child: glyph,
+    })
+}
 ```
+
+Up and Down move by a line of cells, Left and Right by a cell. While
+the grid has one column, Left and Right stay with the search field and
+move its cursor. The actionable's `label` is what a screen reader says
+for the cell.
+
+The host draws nothing under a grid. A view that names the selected cell
+draws the line itself: it subscribes with `Sub::selection()`, keeps the
+key `Event::Selected` brings, and puts the line under the grid in its
+tree. The emoji picker (`gadgets/emoji-picker/`) shows the selected
+emoji's shortcode and name there, with the query's matches as the texts'
+`highlights`, and stands the grid in a `div` that grows into the room
+the line leaves, with a least height of 0, so the grid scrolls inside
+it.
 
 ### Ranking and frecency in a view
 
 `ui::rank(query, rows)` ranks rows with the matcher the host's catalog
-and `.filter_matcher()` use, on the catalog's score scale: the best match
+and `ui::filter_list` use, on the catalog's score scale: the best match
 first, non-matches dropped, title and subtitle highlights set. A blank
 query keeps every row in the order given, with a score of 0.
 `ui::highlight::chars(text, char_indices)` and
@@ -1154,20 +1303,22 @@ starts with `view:<name>:` belongs to the view `name`, so the prefix
 `view:` is reserved: the host does not record a result row whose key
 starts with it. The host adds frecency to the score of the rows of the
 result list only. A view that ranks its own list adds the score of
-`frecency::top_items` itself (see [`frecency`](#frecency)). The emoji
-picker does so: it ranks in two passes (shortcodes, then name with
-keywords), and adds each emoji's frecency score to its match score.
+`frecency::top_items` itself (see [`frecency`](#frecency)).
 
 ### A detail beside the list
 
-`ui::with_detail(list, detail)` puts the list on the left, in two fifths
-of the width, and the detail of its selected item on the right.
-`ui::detail(for_key, content)` is the detail of one item. The host shows
-it only while that item is selected. While the selection has moved on and
-the view has not answered, and always for `with_detail(list, None)`, the
-host draws its loading state, an outline of a detail, once the wait has
-lasted 150 ms; an answer that comes sooner shows no loading state. A view
-loads its detail by subscribing to the selection:
+`ui::list_with_detail(ui::ListWithDetail { .. })` puts a list at its
+share of the width (`ui::Share::Third`, `TwoFifths`, the default, or
+`Half`) and gives the rest of the width and the whole height to the
+detail of the selected row. The list takes `key`, `label`, `size`,
+`rows` and `sections` as `ui::list` does; `rows` is a `ui::RowSource`,
+which a `collect()` of rows or `vec.into()` makes. The detail pane has the divider
+to the list as its left border and no padding of its own. It clips, and
+it stretches the one tree the view sends as `detail` over its whole
+area, so the view lays the detail out itself. While `detail` is `None`
+the pane shows the detail placeholder, an outline of lines and facts.
+
+A view loads its detail by subscribing to the selection:
 
 ```rust
 fn subscriptions(&self) -> Sub<Msg> {
@@ -1175,146 +1326,249 @@ fn subscriptions(&self) -> Sub<Msg> {
 }
 
 fn update(&mut self, _: &Notes, event: Event<Msg>) -> Cmd<Msg> {
-    if let Event::Selected { stop: Some(key) } = event {
-        self.shown = self.notes.iter().find(|note| note.id == key).cloned();
+    if let Event::Selected { stop } = event {
+        self.shown = stop.and_then(|key| self.notes.iter().find(|note| note.id == key).cloned());
     }
     Cmd::none()
 }
 
-fn view(&self) -> ui::Node<Msg> {
-    let list = ui::list("Notes").items(&self.notes, |n| n.id.as_str(), |n| row(n));
-    let detail = self
-        .shown
-        .as_ref()
-        .map(|n| ui::detail(n.id.as_str(), ui::markdown(n.body.as_str())));
-    ui::with_detail(list, detail).into()
+fn view(&self) -> ui::Primitive<Msg> {
+    ui::list_with_detail(ui::ListWithDetail {
+        key: "notes".into(),
+        label: "Notes".into(),
+        size: ui::EntrySize::Double,
+        rows: self.notes.iter().map(row).collect(),
+        sections: Vec::new(),
+        share: ui::Share::TwoFifths,
+        detail: self.shown.as_ref().map(detail),
+    })
+}
+
+/// The note's text in a scroll area that Ctrl+D and Ctrl+U scroll from
+/// the search field, and under it, out of the scrolling, its facts.
+fn detail(note: &Note) -> ui::Primitive<Msg> {
+    let pad = ui::Space::Points(ui::DETAIL_PADDING);
+    let body = ui::Primitive::from(ui::primitives::MarkdownProps {
+        source: ui::Block::sanitized(&note.body),
+    });
+    let content = ui::column(
+        12.0,
+        ui::Edges {
+            top: pad,
+            right: pad,
+            bottom: pad,
+            left: pad,
+        },
+        vec![body],
+    );
+    let facts = ui::facts(
+        vec![ui::Fact {
+            label: "Changed".into(),
+            value: ui::FactValue::Time {
+                unix_seconds: note.changed,
+            },
+        }],
+        ui::FactsLayout::Cells,
+    );
+    ui::column(
+        0.0,
+        ui::Edges::default(),
+        vec![
+            ui::scroll_area(note.id.as_str(), vec![content]),
+            ui::divider(ui::tokens::Axis::Vertical),
+            facts,
+        ],
+    )
 }
 ```
 
-`Event::Selected` arrives once the selection has rested for 50 ms. When
-the list is empty, its empty state stands in the detail pane.
+`Event::Selected` arrives once the selection has rested for 50 ms, so
+holding an arrow key loads one item, not one per row passed. It is also
+the first event after the open, and one the host sends when a new tree
+removed the selected key. `ui::DETAIL_PADDING` (16 points) is the room
+the clipboard history leaves between its detail and the pane's edges.
+The scroll area keyed by the note keeps its offset while the same note
+is shown, and another note's detail starts at its top.
 
-`ui::split(Share, first, second)` is the general form: `Share::Third`,
-`TwoFifths` or `Half` of the width goes to the first pane. The first pane
-holds the collection when the view has one, and the second holds display
-content or the collection's detail.
+### Scroll areas, code, markdown and other components
 
-- A split is the last thing of the view, at the root or inside vertical
-  stacks. Nodes after it refuse the tree, and so does a collection above
-  it.
-- The display nodes and the inline before the split keep their natural
-  height across the whole width, and the split takes the rest of the
-  room. The list's pane keeps at least one row of its class, and the
-  content above is clipped to what is left. The validator reports a
-  `TallAboveSplit` diagnostic, an author's check, when that content is
-  estimated taller than half the room.
-- Both panes scroll on their own. The list has its own scrollbar.
-- A detail whose root is a vertical stack ending in `ui::facts`, with a
-  `ui::divider` before them or without, and at least one node before that,
-  keeps the facts at the bottom of the pane at their own height. The
-  nodes before them take the rest of the height, and a text, code or
-  picture among them takes the room it is given without scrolling the
-  pane. The pane draws a hairline above the facts, so a divider put there
-  is not drawn. The stack's gap lies between the two parts and between
-  the hairline and the facts. The facts of the
-  bottom part are cells of a small label over its value, side by side,
-  and wrap into more rows when they do not fit the width. A detail of
-  another shape is drawn as one piece that scrolls.
-- Ctrl+D and Ctrl+U scroll a detail that holds more than it shows by
-  half a pane, from the search field, and the footer shows "⌃D ⌃U
-  Scroll". Tab reaches the detail, and with focus in it Up and Down
-  scroll by a line.
+- `ui::column(gap, padding, children)` stacks its children, each as wide
+  as the column, `gap` points apart, inside `padding`.
+- `ui::scroll_area(key, children)` is a column that takes the free height
+  of its parent and scrolls vertically. It is the area Ctrl+D and Ctrl+U
+  scroll by half its height while the search field has focus, so a view
+  holds at most one, and the footer names the keys while it holds more
+  than it shows. Tab reaches it, and with focus on it the arrows scroll it
+  by a line and PageUp and PageDown by its height. `key` keeps its offset
+  from tree to tree; a new key starts at the top.
+- What does not fit the view's area and is not in a scroll area, a list or
+  a grid is clipped.
+- `ui::code(key, label, &text, wrap)` draws text in a monospaced face.
+  Unwrapped, each line is a row of a list that scrolls sideways, so only
+  the lines in view are drawn and a long text is cut into excerpts like
+  any list. Its lines are read, not chosen: the search field's arrows and
+  Return pass it by, and Ctrl+D and Ctrl+U scroll it from the field when
+  the view has no scroll area. Wrapped (`wrap: true`), the text is one
+  `text` as tall as its lines, which scrolls with what holds it, such as
+  a scroll area.
+- A `markdown` (`ui::primitives::MarkdownProps { source }`) is drawn from
+  Torchsnap's own parse of the source, never from the source as written.
+  A link opens when the gadget's `[permissions.opener]` schemes include
+  its scheme and the host's link rule accepts it; otherwise it keeps its
+  text without a target. The rule accepts a host of digits only as a
+  dotted quad such as `192.168.1.1`: `127.1`, `0x7f.1` and `2130706433`
+  are refused, because a URL parser reads them as other addresses than
+  the text shows. Every link is a stop of Tab, in reading order, Return
+  opens the focused one, and the footer shows "Opens <host>" for it. A
+  tree opens at most 200 links; later links keep their text.
+- `ui::group(title, children)` draws its children in a rounded,
+  bordered body with a hairline between each two, under the title when
+  it has one.
+- `ui::divider(axis)` is a 1 point line between the children of a `div`
+  laid out along `axis`; `ui::spacer()` pushes what follows it to the end
+  of its parent.
+- `ui::facts(facts, layout)` lists `ui::Fact`s, each a label and a text or
+  a relative time: `ui::FactsLayout::Rows`, a label beside its value per
+  line, or `Cells`, cells of a label over its value, as many to a line as
+  fit.
+- `ui::status_line(&line)` is a line of quiet status text, such as "3
+  items, updated just now".
+- `ui::badge(&label, scale)` is a short label on a faint fill of a colour
+  scale (`ui::tokens::Scale`).
+- `ui::progress(label, fraction)` is a track filled to `fraction`, or
+  without one a bar that slides along it; `ui::spinner()` is the turning
+  arrows of a task under way.
+- `ui::placeholder_rows`, `placeholder_entry`, `placeholder_cell`,
+  `placeholder_block` and `placeholder_detail` stand in for content on
+  its way. They show after 150 ms and pulse; under the system's Reduce
+  Motion setting they stand still.
 
-### Scroll areas, groups, code, markdown and status
+### Keys and tab stops
 
-- `ui::scroll(key, child)` is an area that scrolls on its own. It needs a
-  key and holds exactly one child. It is as tall as its child, or as tall
-  as the space around it leaves it, and scrolls the rest.
-- A view has the height of the view's area, whatever its shape. Its
-  display nodes and its inline take their own height and give way to the
-  height the list needs, which keeps at least one row. Only the list, when there is one, and scroll
-  areas scroll. What does not fit is clipped, so a view without a list
-  that can hold more than fits (a long text, a table of lines, a stack
-  of pictures) puts that content in a `ui::scroll`.
-- `ui::group(title)` draws its display-node children as a bordered
-  section with the title, which must not be blank. A group with no child
-  the validator keeps is dropped.
-- `ui::code(text)` draws text line by line in a monospaced face and lays
-  out only the lines in view. Lines are clipped at the pane's edge unless
-  `.wrap(true)` breaks them. Block text, code and markdown, is cut at
-  128 000 characters.
-- `ui::markdown(source)` is drawn from Torchsnap's own parse of `source`,
-  never from the source as written. A link opens when the gadget's
-  `[permissions.opener]` schemes include its scheme and the host's link
-  rule accepts it; otherwise it keeps its text without a target. The rule
-  accepts a host of digits only as a dotted quad such as `192.168.1.1`:
-  `127.1`, `0x7f.1` and `2130706433` are refused, because a URL parser
-  reads them as other addresses than the text shows. A click
-  right after the view changed on its own is held back like Enter, and
-  the footer says "Changed, press again". Tab reaches the links in
-  reading order, and a focused link shows "Opens <host>" in the footer.
-  A tree opens at most 200 links. Later links keep their text, and the
-  gadget's console gets one `gadget.ui` warning per tree.
-- A scroll area, code or markdown with links keeps its position while its
-  key path stays: the keys of its keyed ancestors plus its own key.
-  Give a code node and a markdown node with links a key, and keep the
-  keys of these nodes unique in the tree. A node whose key path an earlier
-  one has keeps no state, and the validator says so.
-- `ui::status(text)` is one caption line, which the host announces to a
-  screen reader when its text changes. A view has at most one.
+An actionable (`ui::primitives::ActionableProps`) makes its subtree one
+entry with a key, a screen reader label and actions in the slots of
+[Slots](#slots); list entries, buttons and an empty state with actions
+are actionables. The host handles the click, Return and focus. An
+actionable inside an actionable is refused, as a click would run both.
+
+`ui::button(ui::Button { .. })` is an actionable around a label:
+`ui::Button::new(key, label, actions)` is an outline button of the
+regular size, and `kind` (`Primary`, `Destructive`, `Quiet`, `Outline`,
+`Filled(scale)`), `size`, `icon` and `disabled` change it.
+
+Tab moves between the view's stops in tree order: a lone actionable, a
+tabgroup, a list or grid, a scrolling `div` and each markdown link. A
+tabgroup (`ui::primitives::TabgroupProps`) makes the actionables inside
+it one stop, inside which the arrows move the selection: members in one
+column take Up and Down, members in one row Left and Right, others all
+four. `initial` names the member it selects first and after a query
+change; `active` marks the group that takes the search field's arrows.
+Without `active`, the first tabgroup, list or grid in tree order takes
+them; a lone actionable and code never do.
+
+```rust
+fn toolbar() -> ui::Primitive<Msg> {
+    let new = ui::button(ui::Button {
+        kind: ui::ButtonKind::Primary,
+        ..ui::Button::new("new", "New Note", Actions::new().primary("New Note", Msg::New))
+    });
+    let retry = ui::button(ui::Button::new(
+        "retry",
+        "Retry",
+        Actions::new().primary("Retry", Msg::Retry),
+    ));
+    ui::Primitive::from(ui::primitives::TabgroupProps {
+        key: "toolbar".into(),
+        active: false,
+        initial: None,
+        child: ui::column(8.0, ui::Edges::default(), vec![new, retry]),
+    })
+}
+```
+
+A tabgroup without actionables, a tabgroup inside a tabgroup and an
+`initial` that names no member are refused.
+
+`ui::dialog(ui::Dialog { .. })` is a modal dialog over the view, an
+`overlay` whose frame the host draws: a `tone` (a colour scale), an
+optional icon, a title, an optional message, a `confirm` action and an
+optional `cancel` action, each a label and a message. Return runs
+confirm; Escape sends the cancel message, or the confirm message for a
+dialog without cancel, which only informs. A view shows the dialog by
+putting it in its tree, and a tree holds one at a time:
+
+```rust
+fn ask(view: &NotesView, list: ui::Primitive<Msg>) -> ui::Primitive<Msg> {
+    if !view.asking {
+        return list;
+    }
+    let dialog = ui::dialog(ui::Dialog {
+        key: "unsaved".into(),
+        tone: ui::tokens::Scale::Warning,
+        icon: Some(Icon::HeroIcon("exclamation-triangle".into())),
+        title: "Keep the draft?".into(),
+        message: Some(ui::Block::sanitized("The note has changes that are not saved.")),
+        confirm: ui::DialogAction {
+            label: "Keep".into(),
+            message: Msg::Keep,
+        },
+        cancel: Some(ui::DialogAction {
+            label: "Discard".into(),
+            message: Msg::Discard,
+        }),
+    });
+    ui::column(0.0, ui::Edges::default(), vec![list, dialog])
+}
+```
+
+The dialog darkens the launcher's whole card, search row and footer
+included, and stands centred on it.
 
 ### Images
 
-`ui::image(source, alt)` draws a picture. The source is an `ImageRef`:
+An `image` (`ui::primitives::ImageProps`) draws a picture from a
+`source`:
 
-- `ImageRef::asset(path)`: a file of the gadget's package, by its path
+- `ImageSource::Asset(path)`: a file of the gadget's package, by its path
   inside the package.
-- `ImageRef::bytes(key, bytes)`: bytes the view holds, under a key of its
-  choice. The SDK sends them once per session, and the tree names the
-  key.
-- `ImageRef::key(key)`: bytes sent before in the same session by a
-  `bytes` source.
+- `ImageSource::Key(key)`: bytes the view gives under a key of its choice.
+  The SDK asks `View::image(key)` for the bytes of each key the tree names
+  that the host does not hold yet and sends them once per session.
 
-`alt` is required: `Alt::text("A sunset")`, or `Alt::decorative()` for a
-picture that adds nothing the text around it does not say. A tree with an
-image that has neither is refused. `.fit(ImageFit::Contain)` shows the
-whole picture inside the box (the default), `ImageFit::Cover` fills the
-box and crops around the middle. The box spans the view's width at
-4:3 and is at most as tall as the view's area. When the area caps the
-box it is narrower than the view and takes its place from the stack's
-`align`: at the start by default, centred with `Align::Center`, at the end
-with `Align::End`. A picture that is not 4:3 stands whole and centred in
-the box, with the box's tint in the margins. A tinted box stands in while
-the picture decodes and for one that does not decode.
+`alt` is `Alt::Text(line)`, or `Alt::Decorative` for a picture that adds
+nothing the text around it does not say. `fit` is `ImageFit::Contain`
+(the whole picture inside the box, the default) or `Cover` (the box
+filled, cropped around the middle).
 
-An image has no size of its own. In a horizontal stack it takes at most a
-third of the row and at most 240 points, and so does every child of that
-stack that holds an image, however deep in vertical stacks and groups
-(a card of an image over its caption is one). Such a child stays at the top
-whatever the stack's `align`, shrinks when several share the row, and the
-other children share the rest of the row: a text beside an image wraps in
-it. An image with no horizontal stack above it spans its column.
+```rust
+fn picture(key: &str) -> ui::Primitive<Msg> {
+    ui::Primitive::from(ui::primitives::ImageProps {
+        source: ui::primitives::ImageSource::Key(key.into()),
+        alt: ui::primitives::Alt::Text("A sunset over the bay".into()),
+        fit: ui::tokens::ImageFit::Cover,
+    })
+}
+```
+
+An image fills the box its parent gives it, so a view sizes it with the
+`div` around it, such as a `div` of the full width with an `aspect`
+(width over height) that sets its height. While the picture is on its
+way the box shows the placeholder fill, which pulses after 150 ms; a
+picture that does not come, such as one whose bytes the view never gave
+or that does not decode, keeps it, still.
 
 | Limit | Value |
 |---|---|
-| One image's bytes | 8 MiB (`IMAGE_BYTES`). A longer one is never sent, shows the tinted box, and the SDK writes a warn record. |
+| One image's bytes | 8 MiB (`IMAGE_BYTES`). A longer one is never sent, shows the placeholder, and the SDK writes a warn record. |
 | Bytes the host keeps per session | 32 MiB (`LIVE_IMAGE_BYTES`), the bytes of every key the trees from the shown one to the newest name. A key that does not fit stays unsent, and a later call sends it when it fits. |
-| Image sources per tree | 256. The rest keep their place and show the tinted box. |
+| Images per tree | 256. A tree with more is refused. |
 | A raster picture's size | 4 096 pixels a side and 64 MiB to decode, host limits checked from the file's header. |
 | Decoded pictures per gadget | 64 MiB held for drawing, and 32 million decoded pixels a second. |
 
-The SDK sends the bytes of visible items first, then those below them,
-then those above, and forgets a key when no tree names it any more. Icons
-(`Icon`) have their own limits (see [Icons](#icons)). They are drawn at
-36 points, which is 72 or 108 pixels, and an icon near that size is the
-recommended one.
-
-### Inline content in a view
-
-A view's inline (`ui::inline(..)` in the view's tree) stands above the
-list as the first stop of the selection. It holds the content kinds of
-[Inline view](#inline-view). A link in its markdown opens like the view's
-other links, and a click beside it runs the inline's action.
+The SDK sends the bytes of the items in view first, then those below
+them, then those above, and forgets a key when no tree names it any more.
+A view that names a key `View::image` gives no bytes for shows the
+placeholder, and the SDK writes a warn record once.
 
 ### When pictures do not show
 
@@ -1675,7 +1929,8 @@ section and the item, for example `section 2 "History", item 1 (slider
 A `stats` item's `id` names the rows the gadget answers in
 `Gadget::stats(&self, request)`; `request.item` is that id. The answer is
 a `StatsReply`, built row by row; the value is text the gadget formats,
-and the host reads the rows as the facts of one `ts.facts` tree.
+and the SDK sends the rows as the kit's `facts` laid out in rows, one
+fact a row, each label and value cleaned and cut to a line.
 `Err(text)` shows as the item's error. The default answers every item
 with the error `gadget has no statistics: <item>`, and
 `StatsReply::unknown_item(item)` gives a gadget's own fall-through arm the
@@ -1887,10 +2142,12 @@ The drivers fail the test, as the host would fail the call, when:
   the driver fails with "the gadget keeps waking itself".
 
 `testing::validate(&response)` returns the rows and the inline view of a
-query answer as the host takes them, with the repairs it made.
-`testing::dump(&inline)` writes an inline view as the indented JSON the
-host receives, for snapshot tests, and `testing::content_text(&content)` lists the texts of
-a validated view in reading order.
+query answer as the host takes them, with the repairs it made to the
+rows, or the host's refusal with the rule it broke. An inline view is
+never repaired: a broken one is refused. `testing::dump(&inline)` writes
+an inline view as the indented JSON the host receives, for snapshot
+tests, and `testing::texts(&tree)` lists every text and markdown source
+of a tree in tree order.
 
 ### Views
 
@@ -1898,21 +2155,17 @@ a validated view in reading order.
 the view `V` on a started gadget and returns a `TestSession<V>`, or the
 text the view's `open` refused with. It fails the test when `V` is not
 in the gadget's `define_gadget!` list. Each call of the session checks
-what the host checks: the tree passes the validator with the host's caps
-without a repair (unless the test allows repairs), every effect is one the
-host honours for the call that caused it, and a long list is turned into
-a node inside `view`. A tree that holds an inert
-slot fails the test unless it calls
-`Fakes::current().allow_inert_slots(true)`.
+what the host checks: the tree passes the host's check of a view with
+the host's caps, and every effect is one the host honours for the call
+that caused it.
 
 | Method | What it does |
 |---|---|
 | `query(text)` | Types `text` after the view's prefix. |
-| `run_slot(key, slot)` | Runs the action in `slot` of the stop `key`, the inline or an item. |
+| `run_slot(key, slot)` | Runs the action in `slot` of the actionable keyed `key`. Two actionables under one key fail the test. |
 | `send(message)` | Delivers `message` as an action the user ran, for one the tree does not carry. |
-| `run_empty()` | Runs the action of the list's empty state. |
 | `select(key)` | The selection came to rest on `key` (or on nothing). Later calls carry it as the host's selection. |
-| `scroll_to(start, count)` | Asks for `count` items from `start`, as the launcher does near the edge of what it holds. |
+| `scroll_to(key_path, start, count)` | Asks the list or grid at `key_path` for `count` items from `start`, as the launcher does when the user scrolls near the edge of what it holds. |
 | `tick(key)`, `notify(&message)`, `setting(key, value)` | Fire a timer, deliver a `notify`, change a setting. |
 | `pending()` | The requests the view's tasks started that nothing answered or cancelled, oldest first. `testing::pending()` lists only the gadget scope's. |
 | `answer_http(pick, outcome)`, `answer_command`, `answer_metadata` | Answer a pending request of the session and run what that wakes. The answer is judged as the answer to a request a user event started when one did, and as a call without a stamp when a timer or a notify did. |
@@ -1920,36 +2173,33 @@ slot fails the test unless it calls
 | `run_woken()` | The call the host makes for a session whose tasks another owner woke, with no events. Does nothing when none is ready. |
 | `close()` | Ends the session. |
 
-Each call returns the `Cmd` the view answered. The readers are `tree()`,
-`collection()` (total, window and indices), `slots()`, `items()`,
-`item_keys()`, `item_titles()`, `detail()` (the key of the item the
-detail shows), `images()` (the keys and byte counts the last call
-sent), `outline()` (the selection stops as a screen reader meets them),
+Each call returns the `Cmd` the view answered. The readers are `tree()`
+(the last tree as the host took it), `collection(key_path)` (the list or
+grid there: its total and the excerpt it carries), `item_keys()` and
+`item_titles()` (the actionables in the rows and cells of the lists and
+grids, with their labels), `stop_keys()` (every actionable's key, in
+tree order), `texts()`, `images()` (the keys and byte counts the last
+call sent), `outline()` (the actionables as a screen reader meets them),
 `subscriptions()` and `open_effects()`. `Fakes::current().notified()`
 lists the `notify` calls the gadget made, with the session each named.
 
 ### Repairs
 
-A repair is anything the host's validator reports about a tree it
-accepts and shows:
+A repair is anything the host's check reports about the rows of a query
+answer or of the catalog that it accepts and shows: a row it drops for
+an unusable or repeated key, a blank title or an action too large, rows
+past the cap, a text it cuts and highlights it drops. A view's tree,
+a stats tree and an inline view are never repaired: the host refuses a
+broken one.
 
-- data it cuts or drops: a text or a list past its limit, a highlight
-  outside its text, images past the cap, an item whose key is unusable or
-  repeated, an action too large;
-- a node it finds in the wrong place, or a field of a node it ignores;
-- a value it clamps;
-- content taller than its frame, which the frame clips.
-
-The user sees the repaired tree, not the one the gadget sent, so
-`query`, `query_with_prefix`, `catalog` and every call of a view
-session (`testing::open`) fail the test on a repair. The failure names
-the tree (the rows or the inline view of the answer to the query, the
-catalog, or the tree of the view) and each repair. A test about a repair
-sets `Fakes::current().allow_repairs(true)` after `testing::start`, which
+The user sees the repaired rows, not the ones the gadget sent, so
+`query`, `query_with_prefix` and `catalog` fail the test on a repair.
+The failure names the tree (the rows of the answer to the query or the
+catalog) and each repair. A test about a repair sets
+`Fakes::current().allow_repairs(true)` after `testing::start`, which
 begins a fresh state without it; `testing::restart` and `testing::open`
-keep it.
-`testing::repairs()` lists the repairs the drivers saw, oldest first,
-also in a test that allows them. The validator keeps the first 16
+keep it. `testing::repairs()` lists the repairs the drivers saw, oldest
+first, also in a test that allows them. The check keeps the first 16
 repairs of each tree, and `Validated::omitted` counts the rest of a
 query answer.
 
@@ -1965,8 +2215,8 @@ answers: the clipboard (`clipboard_text`, `clipboard_writes`,
 (`started_requests`, `cancelled_requests`, `refuse_next_start` to make
 the next start of a kind fail with a `StartError`, and `finish_http`,
 `finish_command`, `finish_metadata` and `finish_sleep` to end one by its
-id), logging (`set_log_level`, `take_logs`), views (`notified`,
-`allow_inert_slots`) and repairs (`allow_repairs`, `repairs`). SQL runs
+id), logging (`set_log_level`, `take_logs`), views (`notified`)
+and repairs (`allow_repairs`, `repairs`). SQL runs
 on the in-memory database, so a test reads and writes it through
 `sql_storage::connection()`; `fail_connection` and `fail_next_sql` make
 the connection or the next statement fail with a `SqlError`. The state of the fakes
@@ -2018,14 +2268,14 @@ the host included" or "grew past its memory limit of 256 MiB".
 - **Views.** A gadget has at most 8 sessions open at once. One tree holds
   at most 2 000 nodes and 2 MiB of text, 24 levels, 256 children per
   container and 4 KiB per action command; a key is 1 to 128 bytes and a
-  line of text 256 graphemes. A list holds at most 512 items
-  (`LIST_ITEMS`). It goes whole up to 300 items under 1 000 nodes
-  (`WHOLE_ITEMS`, `WHOLE_NODES`), and in a window of at most 512 items
-  within 1 000 nodes (`WINDOW_ITEMS`, `WINDOW_NODES`) beyond that. A collection keeps at most 4 096
-  sections, and the later ones join the last. A row shows at most 3
-  accessories. Code and markdown text is cut at 128 000 characters, and
-  one tree opens at most 200 markdown links. An inline view is at most 140
-  points tall and cuts off what does not fit.
+  line of text 256 graphemes. A list or grid goes whole up to 300 items
+  under 1 000 nodes (`WHOLE_ITEMS`, `WHOLE_NODES`), and beyond that in an
+  excerpt of at most 512 items (`EXCERPT_ITEMS`, `LIST_ITEMS`) within
+  1 000 nodes (`EXCERPT_NODES`). A collection keeps at most 4 096
+  sections, and the later ones join the last. A block of text (a `text`,
+  a `markdown` source) holds at most 128 000 characters, and one tree
+  opens at most 200 markdown links. An inline view is at most 140 points
+  tall, and its card cuts the end of what does not fit.
 - **Images.** One image is at most 8 MiB, and the host keeps at most
   32 MiB of image bytes for a session. A tree names at most 256 image
   sources. A raster picture is decoded only up to 4 096 pixels a side
@@ -2068,7 +2318,7 @@ description = "Short one-liner"
 version     = "0.1.0"               # a semantic version
 wasm        = "mygadget_gadget.wasm" # gadget-relative path to the component
 icon        = "heroicons:bolt"       # or "emoji:🧮", a data URL, or a gadget-relative path to a WebP image
-api         = "0.11"                 # optional; written by `cargo torchsnap build`
+api         = "0.12"                 # optional; written by `cargo torchsnap build`
 ```
 
 There is no `prefixes` key: a manifest that has one does not load, and
@@ -2084,7 +2334,7 @@ Install an updated version of the gadget.", and the install review
 refuses it with the same sentence. A gadget built for a newer API than
 the host's reads "<Gadget> needs a newer version of Torchsnap. Update
 Torchsnap." The log gets a warn record for the gadget's developer with
-the versions: "built for gadget API 0.10, this Torchsnap needs 0.11,
+the versions: "built for gadget API 0.11, this Torchsnap needs 0.12,
 rebuild the gadget against the current SDK". Without `api` the host
 reads the version from a versioned import of another API, such as
 `torchsnap:gadget/...@0.3.0`, and shows the same message.
@@ -3233,7 +3483,7 @@ description = "Evaluate math expressions with history tracking"
 version = "0.1.0"
 wasm = "calculator_gadget.wasm"
 icon = "heroicons:calculator"
-api = "0.11"
+api = "0.12"
 
 [permissions]
 clipboard = true
@@ -3429,7 +3679,8 @@ evaluates, or with nothing:
 
 The inline view is the value over the expression, scored 1 000. A
 comparison answers `"boolean"` as its `result_type` and shows its `true`
-or `false` in the accent tone:
+or `false` in the accent colour (`result_content` builds the value's
+`3xl` text over the expression's `sm` one):
 
 ```rust
 fn heuristic_mode_search(enabled: bool, query: &str) -> QueryResponse<Command> {
@@ -3437,31 +3688,47 @@ fn heuristic_mode_search(enabled: bool, query: &str) -> QueryResponse<Command> {
         return QueryResponse::nothing();
     }
     match try_extract_math(query).map(|expr| (expr, evaluate(expr))) {
-        Some((expr, Ok(result))) => QueryResponse::inline(
-            result_inline(expr, &result, |copy| Command::Copy {
-                expression: copy.expression,
-                result: copy.result,
-                result_type: copy.result_type,
-            })
-            .secondary(
+        Some((expr, Ok(result))) => {
+            let copy = Command::Copy {
+                expression: expr.to_owned(),
+                result: result.value.clone(),
+                result_type: result.result_type.to_owned(),
+            };
+            let actions = copy_actions(copy).secondary(
                 "Open in Calculator",
                 Command::OpenCalculator(expr.to_owned()),
+            );
+            QueryResponse::inline(
+                ui::InlineTree::new(
+                    RESULT_KEY,
+                    result.value.as_str(),
+                    result_content(expr, &result),
+                )
+                .with_actions(actions)
+                .scored(INLINE_SCORE),
             )
-            .scored(INLINE_SCORE),
-        ),
+        }
         _ => QueryResponse::nothing(),
     }
 }
 ```
 
-Each history row and the inline view carry
-`Command::Copy { expression, result, result_type }` in their `primary`
-slot, labeled "Copy to Clipboard", and in their `copy` slot; the inline
-view's `secondary` slot, labeled "Open in Calculator", carries
-`Command::OpenCalculator`. `update` answers the copy message by copying
-the result to the clipboard and, with history enabled, recording it in
-the history, and answers the other message by opening the calculator
-view on the expression.
+The inline view carries `Command::Copy { expression, result, result_type }`
+in its `primary` slot, labeled "Copy to Clipboard", and in its `copy`
+slot (`copy_actions`); its `secondary` slot, labeled "Open in
+Calculator", carries `Command::OpenCalculator`. `update` answers the
+copy message by copying the result to the clipboard and, with history
+enabled, recording it in the history, and answers the other message by
+opening the calculator view on the expression.
+
+The calculator view behind `=` is a `ui::list` of `ui::list_entry` rows:
+the current result first, so the search field's Return copies it, then
+the history the view matched against the query with `ui::filter_list`,
+each row marked with the highlights the filter returned. The hint behind
+a bare `=` and an expression's error stand above the list, and
+`ui::empty_state` stands in the list's place while it has no row. Its
+rows carry `CalcMsg::Copy` with the same fields, which the view answers
+as the gadget answers `Command::Copy`.
 
 The full source is at `gadgets/calculator/src/lib.rs`; reading
 it end-to-end is the fastest way to see every piece in

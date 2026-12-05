@@ -11,56 +11,135 @@
 //! The walk refuses a tree that nests deeper or holds more nodes,
 //! children, items, sections or images than the caps allow; a key that is
 //! blank, too long, holds control characters or is used by an earlier
-//! sibling; a value outside its bounds (each primitive's `check`);
-//! and what breaks a rule about the nodes around it: a tab group or an
-//! actionable inside one of its own kind, a tab group without an
-//! actionable, a spin around anything but an icon, a second overlay, a
-//! second `div` scrolled from the search field.
+//! sibling; a value outside its bounds (each primitive's `check`); an
+//! action whose command is over the payload cap or whose label is blank
+//! or no fit line; an image key that could not name an image; two lists
+//! or grids under the same key path, which the host could not tell apart
+//! when it asks for their excerpts; and what breaks a rule about the nodes
+//! around it: a tab group or an actionable inside one of its own kind, a
+//! tab group without an actionable or whose `initial` names none of its
+//! members, a spin around anything but an icon, a second overlay, a second
+//! `div` scrolled from the search field.
+//!
+//! Some content is display only: a stats tree, an inline view's content and
+//! the placeholder of a list or grid. Nothing there runs a command or asks
+//! for an excerpt, so it holds no actionable, tab group, overlay, list, grid
+//! or scrolling `div`.
+//!
+//! Paths are the kit's (`torchsnap_ui_kit::path`) under the empty start, so
+//! a refusal names the node as the host's tables and the renderer do.
 
 use std::collections::HashSet;
 
 use torchsnap_gadget_ui::wire::TreeJson;
+use torchsnap_ui_kit::primitives::ImageSource;
+use torchsnap_ui_kit::text::Line;
 use torchsnap_ui_kit::tokens::Animation;
-use torchsnap_ui_kit::{Primitive, Report};
+use torchsnap_ui_kit::{Actions, InlineTree, MAX_INLINE_SCORE, Primitive, Report, path};
 
 use crate::decode::decode;
 use crate::report::{Caps, Refusal, RefusalKind};
-use crate::validate::{node_path, too_deep, usable_key};
+use crate::rows::{too_deep, usable_key};
 
 /// The most images one tree shows, the cap of API 0.11's image nodes.
 const MAX_IMAGES: usize = 256;
 
-/// Reads a tree from the text a gadget sent over the wire, as
-/// `Primitive::from_wire(&tree, "view", &caps)`. `Primitive` lives in the
-/// kit, which every gadget builds, and the checks belong to the host
-/// (ADR 112), so reading is a trait of this crate.
-pub trait FromWire: Sized {
-    /// Decodes and checks `tree`, whose root is named `root` in a refusal,
-    /// such as "view".
-    fn from_wire(tree: &TreeJson, root: &str, caps: &Caps) -> Result<Self, Refusal>;
+/// The roots a gadget sends a tree for. Each has its own rules, and a
+/// refusal names the root it read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Root {
+    /// A view's tree.
+    View,
+    /// An inline view above the results: an [`InlineTree`].
+    Inline,
+    /// What a stats item of the gadget's settings page shows.
+    Stats,
 }
 
-impl FromWire for Primitive<String> {
-    fn from_wire(tree: &TreeJson, root: &str, caps: &Caps) -> Result<Self, Refusal> {
-        check_primitives(tree, root, caps)
+impl Root {
+    pub fn name(self) -> &'static str {
+        match self {
+            Root::View => "view",
+            Root::Inline => "inline",
+            Root::Stats => "stats",
+        }
     }
 }
 
-fn check_primitives(
-    tree: &TreeJson,
-    root: &str,
-    caps: &Caps,
-) -> Result<Primitive<String>, Refusal> {
-    let node: Primitive<String> = decode(tree, root, caps)?;
-    let mut walk = Walk {
-        caps,
-        nodes: 0,
-        images: 0,
-        overlay: false,
-        scroll_from_field: false,
-    };
-    walk.node(&node, None, 0, 0, Within::default(), &mut HashSet::new())?;
-    Ok(node)
+/// Reads a tree from the text a gadget sent over the wire, as
+/// `Primitive::from_wire(&tree, Root::View, &caps)`. The types live in the
+/// kit, which every gadget builds, and the checks belong to the host
+/// (ADR 112), so reading is a trait of this crate.
+pub trait FromWire: Sized {
+    /// Decodes and checks `tree` as the root `root`.
+    fn from_wire(tree: &TreeJson, root: Root, caps: &Caps) -> Result<Self, Refusal>;
+}
+
+impl FromWire for Primitive<String> {
+    fn from_wire(tree: &TreeJson, root: Root, caps: &Caps) -> Result<Self, Refusal> {
+        let display_only = match root {
+            Root::View => false,
+            Root::Stats => true,
+            Root::Inline => {
+                return Err(refuse(
+                    RefusalKind::WrongRoot,
+                    root.name(),
+                    "an inline view reads as an inline tree, with its key and title",
+                ));
+            }
+        };
+        let node: Primitive<String> = decode(tree, root.name(), caps)?;
+        Walk::new(caps).root(&node, display_only)?;
+        Ok(node)
+    }
+}
+
+impl FromWire for InlineTree<String> {
+    fn from_wire(tree: &TreeJson, root: Root, caps: &Caps) -> Result<Self, Refusal> {
+        if root != Root::Inline {
+            return Err(refuse(
+                RefusalKind::WrongRoot,
+                root.name(),
+                "an inline tree is the root of an inline view only",
+            ));
+        }
+        let inline: InlineTree<String> = decode(tree, root.name(), caps)?;
+        let at = root.name();
+        let usable = (inline.key.len() <= caps.raw_key_bytes)
+            .then(|| usable_key(&inline.key, caps))
+            .flatten()
+            .filter(|cleaned| *cleaned == inline.key);
+        if usable.is_none() {
+            return Err(refuse(
+                RefusalKind::MissingKey,
+                at,
+                format!(
+                    "an inline view's key is 1 to {} bytes, not blank, without control characters",
+                    caps.key_bytes
+                ),
+            ));
+        }
+        if inline.title.trim().is_empty() {
+            return Err(refuse(
+                RefusalKind::BlankTitle,
+                at,
+                "an inline view needs a title",
+            ));
+        }
+        if inline.score > MAX_INLINE_SCORE {
+            return Err(refuse(
+                RefusalKind::BadValue,
+                at,
+                format!(
+                    "score: {} is above the highest score, {MAX_INLINE_SCORE}",
+                    inline.score
+                ),
+            ));
+        }
+        actions(&inline.actions, at, caps)?;
+        Walk::new(caps).root(&inline.content, true)?;
+        Ok(inline)
+    }
 }
 
 fn refuse(kind: RefusalKind, path: &str, reason: impl std::fmt::Display) -> Refusal {
@@ -70,12 +149,61 @@ fn refuse(kind: RefusalKind, path: &str, reason: impl std::fmt::Display) -> Refu
     }
 }
 
-/// Whether the walk is inside a tab group or an actionable, which may not
-/// hold one of their own kind.
+/// Each action of `actions` runs a command the payload cap allows and, with
+/// a label of its own, shows a fit, not blank line.
+fn actions(actions: &Actions<String>, path: &str, caps: &Caps) -> Result<(), Refusal> {
+    let slots = [
+        &actions.primary,
+        &actions.secondary,
+        &actions.copy,
+        &actions.reveal,
+        &actions.delete,
+        &actions.open_settings,
+    ];
+    for action in slots.into_iter().flatten() {
+        command(&action.command, path, caps)?;
+        if let Some(label) = &action.label
+            && (label.trim().is_empty() || Line::new(label.as_str()).is_err())
+        {
+            return Err(refuse(
+                RefusalKind::BadValue,
+                path,
+                "an action's label is one line of text, not blank, without control characters",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// A command stays within the payload cap.
+fn command(command: &str, path: &str, caps: &Caps) -> Result<(), Refusal> {
+    if command.len() > caps.action_payload {
+        return Err(refuse(
+            RefusalKind::ActionTooLarge,
+            path,
+            format!("an action command is over {} bytes", caps.action_payload),
+        ));
+    }
+    Ok(())
+}
+
+/// Where the walk stands: inside a tab group or an actionable, which may
+/// not hold one of their own kind, and whether the content is display only.
 #[derive(Debug, Clone, Copy, Default)]
 struct Within {
     tabgroup: bool,
     actionable: bool,
+    display_only: bool,
+}
+
+/// A node's place in the tree: its path, the key path of its keyed
+/// ancestors (the keys alone, `/`-joined, as a collection's excerpt names
+/// it), and its depth.
+struct Place<'p> {
+    parent: &'p str,
+    keys: &'p str,
+    position: usize,
+    depth: usize,
 }
 
 struct Walk<'a> {
@@ -86,35 +214,61 @@ struct Walk<'a> {
     overlay: bool,
     /// Whether the walk met a `div` scrolled from the search field.
     scroll_from_field: bool,
+    /// The key paths of the lists and grids met so far.
+    collections: HashSet<String>,
 }
 
-impl Walk<'_> {
-    /// Checks `node` at `position` below `parent`; `siblings` holds the
-    /// keys of the siblings before it.
+impl<'a> Walk<'a> {
+    fn new(caps: &'a Caps) -> Self {
+        Walk {
+            caps,
+            nodes: 0,
+            images: 0,
+            overlay: false,
+            scroll_from_field: false,
+            collections: HashSet::new(),
+        }
+    }
+
+    fn root(&mut self, node: &Primitive<String>, display_only: bool) -> Result<(), Refusal> {
+        let within = Within {
+            display_only,
+            ..Within::default()
+        };
+        let place = Place {
+            parent: "",
+            keys: "",
+            position: 0,
+            depth: 0,
+        };
+        self.node(node, &place, within, &mut HashSet::new())
+    }
+
+    /// Checks `node` at `place`; `siblings` holds the keys of the siblings
+    /// before it.
     fn node(
         &mut self,
         node: &Primitive<String>,
-        parent: Option<&str>,
-        position: usize,
-        depth: usize,
+        place: &Place<'_>,
         within: Within,
         siblings: &mut HashSet<String>,
     ) -> Result<(), Refusal> {
         self.nodes += 1;
-        let at = node_path(parent, None, position);
+        let key = path::key_of(node);
+        let path = path::child(place.parent, key, place.position);
         if self.nodes > self.caps.nodes {
             return Err(refuse(
                 RefusalKind::TooManyNodes,
-                &at,
+                &path,
                 format!("the tree holds more than {} nodes", self.caps.nodes),
             ));
         }
-        let path = match node.key() {
-            None => at,
-            Some(key) => self.key(key, parent, position, siblings, &at)?,
-        };
-        if depth > self.caps.depth {
-            return Err(too_deep(&path, depth, self.caps));
+        if let Some(key) = key {
+            self.key(key, siblings, &path)?;
+        }
+        let keys = path::key_path_child(place.keys, key);
+        if place.depth > self.caps.depth {
+            return Err(too_deep(&path, place.depth, self.caps));
         }
         let mut report = Report::new();
         node.check(&mut report);
@@ -125,8 +279,16 @@ impl Walk<'_> {
                 format!("{}: {}", problem.field, problem.message),
             ));
         }
+        if within.display_only {
+            display_only(node, &path)?;
+        }
 
-        let below = depth + 1;
+        let below = Place {
+            parent: &path,
+            keys: &keys,
+            position: 0,
+            depth: place.depth + 1,
+        };
         match node {
             Primitive::Div(div) => {
                 if div.scroll_from_field {
@@ -145,9 +307,10 @@ impl Walk<'_> {
                     &path,
                     "children",
                 )?;
-                self.children(&div.children, &path, below, within)
+                self.children(&div.children, &below, 0, within)
             }
             Primitive::VirtualList(virtual_list) => {
+                self.collection(&keys, &path)?;
                 list(virtual_list.rows.len(), self.caps.items, &path, "rows")?;
                 list(
                     virtual_list.sections.len(),
@@ -155,14 +318,22 @@ impl Walk<'_> {
                     &path,
                     "sections",
                 )?;
-                self.children(&virtual_list.rows, &path, below, within)?;
-                self.only_child(&virtual_list.placeholder, &path, below, within)
+                // A row's position is its index in the whole list, as the
+                // renderer names it.
+                self.children(
+                    virtual_list.rows.built(),
+                    &below,
+                    virtual_list.offset as usize,
+                    within,
+                )?;
+                self.placeholder(&virtual_list.placeholder, &below, within)
             }
             Primitive::VirtualGrid(grid) => {
+                self.collection(&keys, &path)?;
                 list(grid.cells.len(), self.caps.items, &path, "cells")?;
                 list(grid.sections.len(), self.caps.sections, &path, "sections")?;
-                self.children(&grid.cells, &path, below, within)?;
-                self.only_child(&grid.placeholder, &path, below, within)
+                self.children(grid.cells.built(), &below, grid.offset as usize, within)?;
+                self.placeholder(&grid.placeholder, &below, within)
             }
             Primitive::Actionable(actionable) => {
                 if within.actionable {
@@ -172,11 +343,12 @@ impl Walk<'_> {
                         "an actionable inside an actionable: a click would run both",
                     ));
                 }
+                actions(&actionable.actions, &path, self.caps)?;
                 let within = Within {
                     actionable: true,
                     ..within
                 };
-                self.only_child(&actionable.child, &path, below, within)
+                self.only_child(&actionable.child, &below, within)
             }
             Primitive::Tabgroup(group) => {
                 if within.tabgroup {
@@ -193,11 +365,20 @@ impl Walk<'_> {
                         "a tabgroup holds no actionable",
                     ));
                 }
+                if let Some(initial) = &group.initial
+                    && !holds_member(&group.child, initial)
+                {
+                    return Err(refuse(
+                        RefusalKind::BadValue,
+                        &path,
+                        format!("initial: {initial:?} names no member of the tabgroup"),
+                    ));
+                }
                 let within = Within {
                     tabgroup: true,
                     ..within
                 };
-                self.only_child(&group.child, &path, below, within)
+                self.only_child(&group.child, &below, within)
             }
             Primitive::Overlay(overlay) => {
                 if self.overlay {
@@ -208,7 +389,10 @@ impl Walk<'_> {
                     ));
                 }
                 self.overlay = true;
-                self.only_child(&overlay.child, &path, below, within)
+                if let Some(dismiss) = &overlay.dismiss {
+                    command(dismiss, &path, self.caps)?;
+                }
+                self.only_child(&overlay.child, &below, within)
             }
             Primitive::Animate(animate) => {
                 if animate.animation == Animation::Spin
@@ -220,9 +404,9 @@ impl Walk<'_> {
                         "a spin turns only an icon",
                     ));
                 }
-                self.only_child(&animate.child, &path, below, within)
+                self.only_child(&animate.child, &below, within)
             }
-            Primitive::Image(_) => {
+            Primitive::Image(image) => {
                 self.images += 1;
                 if self.images > MAX_IMAGES {
                     return Err(refuse(
@@ -231,7 +415,7 @@ impl Walk<'_> {
                         format!("a tree shows at most {MAX_IMAGES} images"),
                     ));
                 }
-                Ok(())
+                self.image_source(&image.source, &path)
             }
             Primitive::Text(_)
             | Primitive::Time(_)
@@ -242,15 +426,8 @@ impl Walk<'_> {
 
     /// The node's key is fit to identify it: 1 to `key_bytes` bytes, not
     /// blank, without control characters, and not taken by an earlier
-    /// sibling. Gives the node's path.
-    fn key(
-        &self,
-        key: &str,
-        parent: Option<&str>,
-        position: usize,
-        siblings: &mut HashSet<String>,
-        at: &str,
-    ) -> Result<String, Refusal> {
+    /// sibling.
+    fn key(&self, key: &str, siblings: &mut HashSet<String>, path: &str) -> Result<(), Refusal> {
         let usable = (key.len() <= self.caps.raw_key_bytes)
             .then(|| usable_key(key, self.caps))
             .flatten()
@@ -258,34 +435,69 @@ impl Walk<'_> {
         if usable.is_none() {
             return Err(refuse(
                 RefusalKind::MissingKey,
-                at,
+                path,
                 format!(
                     "a key is 1 to {} bytes, not blank, without control characters",
                     self.caps.key_bytes
                 ),
             ));
         }
-        let path = node_path(parent, Some(key), position);
         if !siblings.insert(key.to_owned()) {
             return Err(refuse(
                 RefusalKind::DuplicateKey,
-                &path,
+                path,
                 format!("the key {key:?} is used by an earlier sibling"),
             ));
         }
-        Ok(path)
+        Ok(())
     }
 
+    /// A list or grid's key path is not taken by an earlier one: the host
+    /// asks for each collection's excerpt by it.
+    fn collection(&mut self, keys: &str, path: &str) -> Result<(), Refusal> {
+        if !self.collections.insert(keys.to_owned()) {
+            return Err(refuse(
+                RefusalKind::DuplicateKey,
+                path,
+                format!("the key path {keys:?} names an earlier list or grid"),
+            ));
+        }
+        Ok(())
+    }
+
+    /// An image names a usable key or a file of the package.
+    fn image_source(&self, source: &ImageSource, path: &str) -> Result<(), Refusal> {
+        let fit = match source {
+            ImageSource::Key(key) => usable_key(key, self.caps).is_some_and(|clean| clean == *key),
+            ImageSource::Asset(asset) => !asset.trim().is_empty(),
+        };
+        if fit {
+            Ok(())
+        } else {
+            Err(refuse(
+                RefusalKind::BadValue,
+                path,
+                "an image names a usable key or a file of the package",
+            ))
+        }
+    }
+
+    /// The children of a container, the first at `first`: 0, or the
+    /// offset of an excerpt of rows.
     fn children(
         &mut self,
         children: &[Primitive<String>],
-        parent: &str,
-        depth: usize,
+        below: &Place<'_>,
+        first: usize,
         within: Within,
     ) -> Result<(), Refusal> {
         let mut keys = HashSet::new();
-        for (position, child) in children.iter().enumerate() {
-            self.node(child, Some(parent), position, depth, within, &mut keys)?;
+        for (index, child) in children.iter().enumerate() {
+            let place = Place {
+                position: first + index,
+                ..*below
+            };
+            self.node(child, &place, within, &mut keys)?;
         }
         Ok(())
     }
@@ -293,12 +505,45 @@ impl Walk<'_> {
     fn only_child(
         &mut self,
         child: &Primitive<String>,
-        parent: &str,
-        depth: usize,
+        below: &Place<'_>,
         within: Within,
     ) -> Result<(), Refusal> {
-        self.node(child, Some(parent), 0, depth, within, &mut HashSet::new())
+        self.node(child, below, within, &mut HashSet::new())
     }
+
+    /// The placeholder of a list or grid is drawn for every row not sent,
+    /// at paths no table of the host holds, so it is display only.
+    fn placeholder(
+        &mut self,
+        child: &Primitive<String>,
+        below: &Place<'_>,
+        within: Within,
+    ) -> Result<(), Refusal> {
+        let within = Within {
+            display_only: true,
+            ..within
+        };
+        self.only_child(child, below, within)
+    }
+}
+
+/// Refuses in display-only content what runs a command, takes the
+/// keyboard or asks for an excerpt.
+fn display_only(node: &Primitive<String>, path: &str) -> Result<(), Refusal> {
+    let kind = match node {
+        Primitive::Actionable(_) => "an actionable",
+        Primitive::Tabgroup(_) => "a tabgroup",
+        Primitive::Overlay(_) => "an overlay",
+        Primitive::VirtualList(_) => "a virtual list",
+        Primitive::VirtualGrid(_) => "a virtual grid",
+        Primitive::Div(div) if div.overflow.scrolls() => "a scrolling div",
+        _ => return Ok(()),
+    };
+    Err(refuse(
+        RefusalKind::MisplacedKind,
+        path,
+        format!("{kind} in display-only content (stats, an inline view's content, a placeholder)"),
+    ))
 }
 
 /// A list of `length` elements stays within `cap`.
@@ -318,12 +563,34 @@ fn holds_actionable(node: &Primitive<String>) -> bool {
     match node {
         Primitive::Actionable(_) => true,
         Primitive::Div(div) => div.children.iter().any(holds_actionable),
-        Primitive::VirtualList(virtual_list) => virtual_list.rows.iter().any(holds_actionable),
-        Primitive::VirtualGrid(grid) => grid.cells.iter().any(holds_actionable),
+        Primitive::VirtualList(virtual_list) => {
+            virtual_list.rows.built().iter().any(holds_actionable)
+        }
+        Primitive::VirtualGrid(grid) => grid.cells.built().iter().any(holds_actionable),
         Primitive::Tabgroup(group) => holds_actionable(&group.child),
         Primitive::Overlay(overlay) => holds_actionable(&overlay.child),
         Primitive::Animate(animate) => holds_actionable(&animate.child),
         Primitive::Text(_)
+        | Primitive::Time(_)
+        | Primitive::Icon(_)
+        | Primitive::Image(_)
+        | Primitive::Markdown(_) => false,
+    }
+}
+
+/// Whether a member of a tabgroup below `node` is keyed `key`: an
+/// actionable the renderer's walk joins to the group. The rows of a list or
+/// grid are a tab stop of their own, and an actionable holds no other.
+fn holds_member(node: &Primitive<String>, key: &str) -> bool {
+    match node {
+        Primitive::Actionable(actionable) => actionable.key == key,
+        Primitive::Div(div) => div.children.iter().any(|child| holds_member(child, key)),
+        Primitive::Animate(animate) => holds_member(&animate.child, key),
+        Primitive::VirtualList(_)
+        | Primitive::VirtualGrid(_)
+        | Primitive::Tabgroup(_)
+        | Primitive::Overlay(_)
+        | Primitive::Text(_)
         | Primitive::Time(_)
         | Primitive::Icon(_)
         | Primitive::Image(_)

@@ -5,13 +5,14 @@
 //! What the host does with the trees and calls of the `hostile-ui-gadget`
 //! fixture: the rules for a tree (structure, caps, text) and for a call
 //! (time, requests) hold across the wasm boundary, and none of them
-//! crashes the host. The fixture is written past the SDK, whose builders
-//! and validator would keep these trees and calls within the rules.
+//! crashes the host. The fixture is written past the SDK, whose kit
+//! cleans text and cuts long lists into excerpts, so these trees and
+//! calls never leave a gadget built on it.
 //!
 //! The caps come from `torchsnap_gadget_ui::limits`, the constants the
-//! validator reads, so a change of a cap moves the rows with it. The
-//! validator's own caps that are not public (depth, children, key length)
-//! have unit tests in the model crate.
+//! host's check reads, so a change of a cap moves the rows with it. The
+//! check's own caps that are not public (depth, children, key length)
+//! have unit tests in `torchsnap-gadget-ui-host`.
 
 use super::tests::{
     FIXTURE_ROOT, Views, finishes_within_ten_seconds, item_keys, next_view_message,
@@ -204,19 +205,36 @@ fn a_tree_of_the_most_nodes_is_accepted_and_one_more_is_refused() {
 }
 
 #[test]
-fn a_collection_of_the_most_items_is_kept_whole_and_the_next_one_is_cut() {
-    let item_count = |message: &torchsnap_host_api::views::ViewMessage| item_keys(message).len();
-
+fn a_list_of_the_most_rows_is_accepted_and_one_more_is_refused() {
     let (at, collector) = first_of(&format!("items:{LIST_ITEMS}"));
-    assert_eq!(item_count(&at), LIST_ITEMS);
+    assert_eq!(item_keys(&at).len(), LIST_ITEMS);
     assert!(
         gadget_records(&collector).is_empty(),
         "{:?}",
         gadget_records(&collector)
     );
 
-    let (over, _) = first_of(&format!("items:{}", LIST_ITEMS + 1));
-    assert_eq!(item_count(&over), LIST_ITEMS, "the 513th is cut");
+    let (over, collector) = first_of(&format!("items:{}", LIST_ITEMS + 1));
+    let (accepted, refused) = outcome_of(&over);
+    assert!(
+        !accepted,
+        "a list sends at most {LIST_ITEMS} rows at a time"
+    );
+    let refused = refused.expect("the refusal says why");
+    assert!(
+        refused.contains(&format!(
+            "{} rows, the limit is {LIST_ITEMS}",
+            LIST_ITEMS + 1
+        )),
+        "{refused}"
+    );
+    assert!(
+        gadget_records(&collector)
+            .iter()
+            .any(|record| record.contains(&refused)),
+        "and the console has it: {:?}",
+        gadget_records(&collector)
+    );
 }
 
 #[test]
@@ -245,64 +263,62 @@ fn an_image_of_the_most_bytes_is_kept_and_one_byte_more_is_not() {
 
 // ---- the text of a tree ----------------------------------
 
-#[test]
-fn bidirectional_controls_and_invisible_characters_do_not_reach_the_tree() {
-    let (first, _) = first_of("bidi");
+/// What the host says of the fixture's text with bidirectional controls,
+/// a zero-width space and a tag character: it cleans no text a gadget
+/// sends, so a tree that holds one is refused.
+const UNCLEAN_TEXT: &str = "the text holds control, bidi or invisible characters";
 
-    let torchsnap_host_api::views::ViewMessage::Update {
-        tree: Some(tree), ..
-    } = &first
-    else {
-        panic!("the tree is accepted, got {first:?}");
-    };
-    let drawn = format!("{tree:?}");
-    for (name, code) in [
-        ("right-to-left override", "202e"),
-        ("isolate", "2066"),
-        ("right-to-left mark", "200f"),
-        ("arabic letter mark", "061c"),
-        ("zero-width space", "200b"),
-        ("tag character", "e0041"),
-    ] {
-        assert!(
-            !drawn.to_lowercase().contains(code),
-            "{name} (U+{code}) is in the tree: {drawn}"
-        );
-    }
+#[test]
+fn a_tree_with_bidirectional_controls_and_invisible_characters_is_refused() {
+    let (first, collector) = first_of("bidi");
+
+    let (accepted, refused) = outcome_of(&first);
+    assert!(!accepted, "no tree reaches the launcher: {first:?}");
+    let refused = refused.expect("the refusal says why");
+    assert!(refused.contains(UNCLEAN_TEXT), "{refused}");
+    assert!(
+        gadget_records(&collector)
+            .iter()
+            .any(|record| record.contains(UNCLEAN_TEXT)),
+        "and the console has it: {:?}",
+        gadget_records(&collector)
+    );
 }
 
 #[test]
-fn a_search_answer_with_bidirectional_controls_is_cleaned_as_well() {
+fn a_search_answer_with_bidirectional_controls_is_refused_as_well() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, _) = default_hostile_bridge(tmp.path());
 
     let answer = bridge.search("hx:bidi", None);
 
     let Some(GadgetResponse::WithInline {
-        inline: torchsnap_host_api::commands::types::InlineAnswer::Offer(offer),
+        inline: torchsnap_host_api::commands::types::InlineAnswer::Refused(reason),
         ..
     }) = answer
     else {
-        panic!("an inline view, got {answer:?}");
+        panic!("a refused inline view, got {answer:?}");
     };
-    let drawn = format!("{offer:?}").to_lowercase();
-    assert!(
-        !drawn.contains("202e") && !drawn.contains("2066"),
-        "{drawn}"
-    );
+    assert!(reason.contains(UNCLEAN_TEXT), "{reason}");
 }
 
 // ---- the keys of a tree ----------------------------------
 
 #[test]
-fn two_items_with_one_key_leave_the_first_and_the_host_says_so() {
+fn two_rows_with_one_key_are_refused_and_the_host_says_why() {
     let (first, collector) = first_of("dup-keys");
 
-    assert_eq!(item_keys(&first), ["same"], "the second item is dropped");
+    let (accepted, refused) = outcome_of(&first);
+    assert!(!accepted, "the host keeps no row of the two: {first:?}");
+    let refused = refused.expect("the refusal says why");
+    assert!(
+        refused.contains("the key \"same\" is used by an earlier sibling"),
+        "{refused}"
+    );
     assert!(
         gadget_records(&collector)
             .iter()
-            .any(|record| record.contains("earlier row")),
+            .any(|record| record.contains("earlier sibling")),
         "{:?}",
         gadget_records(&collector)
     );

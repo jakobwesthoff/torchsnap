@@ -3,11 +3,11 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! What a gadget author sees of this crate. The `ui` module is the one
-//! they import: builders and the small types the builders take. The host
-//! and the SDK's test harness read trees through `model`, which promises
-//! nothing, so a gadget that names a node struct cannot come to depend on
-//! it. The validator is not in this crate at all: it lives in
-//! `torchsnap-gadget-ui-host`.
+//! they import: the kit's primitives and components, result rows and the
+//! matcher. The host and the SDK's test harness read rows through `model`,
+//! which promises nothing, so a gadget that names an encoder or the rows'
+//! wire types cannot come to depend on them. The checks are not in this
+//! crate at all: they live in `torchsnap-gadget-ui-host`.
 
 /// The text of `pub mod <name> { ... }` in `lib.rs`.
 fn module_text(name: &str) -> String {
@@ -46,40 +46,23 @@ fn exported_names(module: &str) -> Vec<String> {
     names
 }
 
-/// What only the host and the SDK's harness read: the encoders and the
-/// node structs. `Node`
-/// stays with the builders: a view names it as its return type.
+/// What only the host and the SDK's harness read: the encoders of rows
+/// and the rows' wire types.
 const MODEL_ONLY: &[&str] = &[
     "encode_catalog",
     "encode_results",
     "EncodedResults",
     "DroppedRow",
     "EncodeError",
-    "BadgeNode",
-    "CodeNode",
-    "CollectionNode",
-    "DetailNode",
-    "EmptyNode",
-    "FactsNode",
-    "GroupNode",
-    "IconNode",
-    "ImageNode",
-    "MarkdownNode",
-    "ProgressNode",
-    "ScrollNode",
-    "SplitNode",
-    "StackNode",
-    "StatusNode",
-    "TextNode",
-    "TimeNode",
-    "Kind",
-    "Content",
+    "ResultItem",
+    "Results",
+    "TreeJson",
 ];
 
 #[test]
-fn the_author_facing_ui_module_exports_builders_only() {
+fn the_author_facing_ui_module_exports_what_a_gadget_builds_with_only() {
     let ui = exported_names(&module_text("ui"));
-    assert!(ui.contains(&"vstack".to_owned()), "{ui:?}");
+    assert!(ui.contains(&"Primitive".to_owned()), "{ui:?}");
     let leaked: Vec<&&str> = MODEL_ONLY
         .iter()
         .filter(|name| ui.iter().any(|exported| exported == **name))

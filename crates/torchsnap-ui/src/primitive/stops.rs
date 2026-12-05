@@ -12,11 +12,18 @@
 //! names its element by. The owner of the tree moves the selection and
 //! the focus with what it finds here.
 
-use gpui::{Bounds, Pixels, SharedString};
-use torchsnap_markdown::{Block, Inline};
-use torchsnap_ui_kit::Primitive;
+use std::sync::Arc;
 
-use super::{child_key, child_path};
+use gpui::{Bounds, Pixels, SharedString};
+use torchsnap_markdown::{Block, Document, Inline};
+use torchsnap_ui_kit::Primitive;
+use torchsnap_ui_kit::path::{self, key_of};
+use torchsnap_ui_kit::text;
+
+/// The parsed document of the markdown at a path, as the tree's owner
+/// gives it ([`super::TreeOwner::document`]), so the links counted here
+/// are the links the renderer draws.
+pub type Documents<'d> = &'d dyn Fn(&str, &text::Block) -> Option<Arc<Document>>;
 
 // =========================================================
 // Tab stops
@@ -35,9 +42,16 @@ pub enum TabStop {
         tabgroup: bool,
         /// The tabgroup is marked to take the search field's keys.
         active: bool,
+        /// The key of the member the tabgroup starts on.
+        initial: Option<String>,
     },
     /// A virtual list or grid, whose members are its rows or cells.
-    Collection { path: SharedString, grid: bool },
+    /// `reading` marks a list of lines to read, such as code.
+    Collection {
+        path: SharedString,
+        grid: bool,
+        reading: bool,
+    },
     /// A scrolling `div`, without members: the arrows scroll it.
     Scroller { path: SharedString },
     /// Link `index`, in reading order, of the markdown at `path`.
@@ -45,18 +59,83 @@ pub enum TabStop {
 }
 
 /// The tab stops of `tree`, in tree order, as the renderer draws it under
-/// the root segment `root`. While the tree shows an overlay, the overlay
-/// keeps the focus inside, so only its stops count.
-pub fn tab_stops<A>(tree: &Primitive<A>, root: &str) -> Vec<TabStop> {
-    let mut walk = Walk::default();
-    walk.node(tree, &child_path(root, child_key(tree), 0), None);
+/// the root segment `root`, with the markdown links of the documents
+/// `documents` gives. While the tree shows an overlay, the overlay keeps
+/// the focus inside, so only its stops count.
+pub fn tab_stops<A>(tree: &Primitive<A>, root: &str, documents: Documents<'_>) -> Vec<TabStop> {
+    let mut walk = Walk {
+        stops: Vec::new(),
+        overlay: None,
+        documents,
+    };
+    walk.node(tree, &path::child(root, key_of(tree), 0).into(), None);
     walk.overlay.unwrap_or(walk.stops)
+}
+
+/// The path of what Ctrl+D and Ctrl+U scroll from the search field, as
+/// the renderer draws `tree` under `root`: the scrolling `div` marked
+/// `scroll_from_field`, such as a detail pane, which the host lets a tree
+/// have one of, or without one the first list of lines to read
+/// (`reading`), such as unwrapped code.
+pub fn scroll_from_field<A>(tree: &Primitive<A>, root: &str) -> Option<SharedString> {
+    fn find<A>(
+        node: &Primitive<A>,
+        at: &str,
+        wanted: &dyn Fn(&Primitive<A>) -> bool,
+    ) -> Option<SharedString> {
+        if wanted(node) {
+            return Some(at.into());
+        }
+        let below = |child: &Primitive<A>, position: usize| {
+            find(child, &path::child(at, key_of(child), position), wanted)
+        };
+        match node {
+            Primitive::Div(props) => props
+                .children
+                .iter()
+                .enumerate()
+                .find_map(|(position, child)| below(child, position)),
+            Primitive::Actionable(props) => below(&props.child, 0),
+            Primitive::Tabgroup(props) => below(&props.child, 0),
+            Primitive::Overlay(props) => below(&props.child, 0),
+            Primitive::Animate(props) => below(&props.child, 0),
+            // The rows of a list or grid stand in an excerpt that moves, so a
+            // detail pane is never one of them.
+            _ => None,
+        }
+    }
+    let at = path::child(root, key_of(tree), 0);
+    find(
+        tree,
+        &at,
+        &|node| matches!(node, Primitive::Div(props) if props.scroll_from_field),
+    )
+    .or_else(|| {
+        find(
+            tree,
+            &at,
+            &|node| matches!(node, Primitive::VirtualList(props) if props.reading),
+        )
+    })
+}
+
+/// The key path the host names the node at `path` by: the keys of its
+/// keyed ancestors and its own, without `root` and the positions of
+/// unkeyed nodes. A list's or grid's key path names its excerpt.
+pub fn key_path_of(path: &str, root: &str) -> String {
+    path.strip_prefix(root)
+        .unwrap_or(path)
+        .split('/')
+        .filter(|segment| !segment.is_empty() && !segment.starts_with('#'))
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 /// The stop that takes the search field's keys: the first tabgroup marked
 /// `active`, or else the first tabgroup, list or grid in tree order. A
 /// lone actionable never does, so a button above a list leaves the
-/// field's arrows to the list.
+/// field's arrows to the list, and neither does a list of lines to read,
+/// such as code, in which nobody chooses a line.
 pub fn active_stop(stops: &[TabStop]) -> Option<usize> {
     let marked = stops
         .iter()
@@ -65,20 +144,20 @@ pub fn active_stop(stops: &[TabStop]) -> Option<usize> {
         stops.iter().position(|stop| {
             matches!(
                 stop,
-                TabStop::Group { tabgroup: true, .. } | TabStop::Collection { .. }
+                TabStop::Group { tabgroup: true, .. } | TabStop::Collection { reading: false, .. }
             )
         })
     })
 }
 
-#[derive(Default)]
-struct Walk {
+struct Walk<'d> {
     stops: Vec<TabStop>,
     /// The stops inside the overlay, once the walk met one.
     overlay: Option<Vec<TabStop>>,
+    documents: Documents<'d>,
 }
 
-impl Walk {
+impl Walk<'_> {
     /// Walks `node` at `path`; `group` holds the members of the tabgroup
     /// the walk is in.
     fn node<A>(
@@ -95,6 +174,7 @@ impl Walk {
                     members: vec![path.clone()],
                     tabgroup: false,
                     active: false,
+                    initial: None,
                 }),
             },
             Primitive::Tabgroup(props) => {
@@ -110,6 +190,7 @@ impl Walk {
                         members,
                         tabgroup: true,
                         active: props.active,
+                        initial: props.initial.clone(),
                     },
                 );
             }
@@ -118,20 +199,23 @@ impl Walk {
                     self.stops.push(TabStop::Scroller { path: path.clone() });
                 }
                 for (position, child) in props.children.iter().enumerate() {
-                    let child_at = child_path(path, child_key(child), position);
+                    let child_at = path::child(path, key_of(child), position).into();
                     self.node(child, &child_at, group.as_deref_mut());
                 }
             }
-            Primitive::VirtualList(_) => self.stops.push(TabStop::Collection {
+            Primitive::VirtualList(props) => self.stops.push(TabStop::Collection {
                 path: path.clone(),
                 grid: false,
+                reading: props.reading,
             }),
             Primitive::VirtualGrid(_) => self.stops.push(TabStop::Collection {
                 path: path.clone(),
                 grid: true,
+                reading: false,
             }),
             Primitive::Markdown(props) => {
-                let links = count_links(&torchsnap_markdown::parse(&props.source).blocks);
+                let links = (self.documents)(path, &props.source)
+                    .map_or(0, |document| count_links(&document.blocks));
                 self.stops.extend((0..links).map(|index| TabStop::Link {
                     path: path.clone(),
                     index,
@@ -155,7 +239,7 @@ impl Walk {
         path: &str,
         group: Option<&mut Vec<SharedString>>,
     ) {
-        self.node(child, &child_path(path, child_key(child), 0), group);
+        self.node(child, &path::child(path, key_of(child), 0).into(), group);
     }
 }
 

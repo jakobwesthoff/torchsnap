@@ -8,7 +8,10 @@ use torchsnap_gadget_sdk::GadgetViews;
 use torchsnap_gadget_sdk::frecency::FrecencyItem;
 use torchsnap_gadget_sdk::limits::LIST_ITEMS;
 use torchsnap_gadget_sdk::testing::{self, Fakes, TestSession};
-use torchsnap_gadget_sdk::ui::{Aspect, CellSize, CollectionLayout};
+use torchsnap_gadget_sdk::ui::primitives::VirtualGridProps;
+
+/// A tree as the host takes it: every command the JSON the SDK sends.
+type Tree = ui::Primitive<String>;
 
 fn started() -> testing::TestGadget<EmojiPickerPlugin> {
     testing::start::<EmojiPickerPlugin>().expect("the emoji picker starts")
@@ -21,14 +24,93 @@ fn picker(gadget: &testing::TestGadget<EmojiPickerPlugin>, query: &str) -> TestS
 }
 
 fn keys(session: &TestSession<PickerView>) -> Vec<String> {
-    session.item_keys().into_iter().map(str::to_owned).collect()
+    session.item_keys()
 }
 
 fn total(session: &TestSession<PickerView>) -> usize {
     session
-        .collection()
+        .collection("emoji")
         .expect("the picker shows a grid")
-        .total() as usize
+        .total as usize
+}
+
+/// The children of the view's root: the grid's pane over the caption,
+/// or the empty state.
+fn parts(tree: &Tree) -> &[Tree] {
+    let ui::Primitive::Div(root) = tree else {
+        panic!("the view's root is a column, got {tree:?}");
+    };
+    &root.children
+}
+
+/// The grid of the view.
+fn grid_of(tree: &Tree) -> &VirtualGridProps<Tree> {
+    fn find(node: &Tree) -> Option<&VirtualGridProps<Tree>> {
+        match node {
+            ui::Primitive::VirtualGrid(grid) => Some(grid),
+            ui::Primitive::Div(div) => div.children.iter().find_map(find),
+            _ => None,
+        }
+    }
+    find(tree).expect("the picker shows a grid")
+}
+
+/// A line of the caption: its text, its size and colour and its
+/// highlights.
+#[derive(Debug, PartialEq)]
+struct CaptionText {
+    text: String,
+    size: TextSize,
+    color: Color,
+    highlights: Vec<u32>,
+}
+
+/// The caption under the grid: the shortcode, then the name.
+fn caption_of(session: &TestSession<PickerView>) -> (CaptionText, CaptionText) {
+    let parts = parts(session.tree());
+    let [_, ui::Primitive::Div(caption)] = parts else {
+        panic!("the grid's pane over the caption, got {parts:?}");
+    };
+    let line = |node: &Tree| {
+        let ui::Primitive::Text(text) = node else {
+            panic!("a line of the caption is a text, got {node:?}");
+        };
+        assert_eq!(text.max_lines, Some(1), "a caption line stays one line");
+        CaptionText {
+            text: text.text.as_str().to_owned(),
+            size: text.size,
+            color: text.color,
+            highlights: text.highlights.clone(),
+        }
+    };
+    let [title, name] = &caption.children[..] else {
+        panic!("the caption is the shortcode and the name, got {caption:?}");
+    };
+    (line(title), line(name))
+}
+
+/// The caption: `base` lines, its shortcode in the text colour, its name
+/// in the muted one.
+fn caption(
+    title: &str,
+    title_highlights: Vec<u32>,
+    name: &str,
+    name_highlights: Vec<u32>,
+) -> (CaptionText, CaptionText) {
+    (
+        CaptionText {
+            text: title.to_owned(),
+            size: TextSize::Base,
+            color: Color::Text,
+            highlights: title_highlights,
+        },
+        CaptionText {
+            text: name.to_owned(),
+            size: TextSize::Base,
+            color: Color::TextMuted,
+            highlights: name_highlights,
+        },
+    )
 }
 
 fn used(id: &str, score: u32) -> FrecencyItem {
@@ -130,37 +212,209 @@ fn the_picker_opens_on_a_grid_of_every_emoji_with_a_shortcode() {
 
     let session = picker(&gadget, "");
 
-    let grid = session.collection().expect("the picker shows a grid");
-    assert_eq!(grid.label(), "Emoji");
-    assert_eq!(
-        grid.layout(),
-        CollectionLayout::Grid(CellSize::Small, Aspect::Square)
-    );
-    assert_eq!(grid.total() as usize, expected.len());
-    assert_eq!(grid.offset(), 0);
+    let grid = session
+        .collection("emoji")
+        .expect("the picker shows a grid");
+    assert_eq!(grid.total as usize, expected.len());
+    assert_eq!(grid.offset, 0);
     let shown = keys(&session);
     assert!(!shown.is_empty());
     assert_eq!(shown, expected[..shown.len()]);
 }
 
 #[test]
-fn typing_crab_puts_the_crab_first_with_its_shortcode_lit() {
+fn typing_crab_puts_the_crab_first_and_names_it_in_the_caption_with_its_shortcode_lit() {
     let gadget = started();
     let mut session = picker(&gadget, "");
     let _ = session.query("crab");
 
-    let first = session.items()[0];
-    assert_eq!(first.key(), "🦀");
-    assert_eq!(first.title(), ":crab:");
-    assert_eq!(first.title_highlights(), [1, 2, 3, 4]);
-    assert_eq!(first.subtitle(), Some("crab"));
+    assert_eq!(session.item_keys()[0], "🦀");
+    assert_eq!(session.item_titles()[0], ":crab:");
+    assert_eq!(
+        caption_of(&session),
+        caption(":crab:", vec![1, 2, 3, 4], "crab", vec![])
+    );
 }
 
 #[test]
 fn opening_with_a_query_shows_its_matches_at_once() {
     let gadget = started();
     let session = picker(&gadget, "crab");
-    assert_eq!(session.item_keys().first(), Some(&"🦀"));
+    assert_eq!(session.item_keys().first().map(String::as_str), Some("🦀"));
+}
+
+// ----- the grid and its caption ----------------------------
+
+#[test]
+fn the_grid_is_the_views_only_stop_so_it_takes_all_four_arrows() {
+    let gadget = started();
+    let session = picker(&gadget, "");
+
+    let grid = grid_of(session.tree());
+    assert_eq!(grid.key, "emoji");
+    assert_eq!(grid.label.as_str(), "Emoji");
+    // Ten square cells across the launcher's 656 points, so the grid has
+    // more than one column and takes Left and Right as well.
+    assert_eq!((grid.min_cell_width, grid.aspect), (64.0, 1.0));
+    // Every actionable is a cell: no stop outside the grid takes the
+    // search field's arrows first.
+    assert_eq!(session.stop_keys(), session.item_keys());
+}
+
+#[test]
+fn a_cell_is_its_emoji_in_a_frame_that_marks_the_selection() {
+    let gadget = started();
+    let session = picker(&gadget, "crab");
+
+    let copy = serde_json::to_string(&PickerMsg::Copy("🦀".into())).expect("encodes");
+    let emoji = ui::Primitive::from(IconProps {
+        icon: Icon::Emoji("🦀".into()),
+        size: IconSize::Xl,
+        color: Color::Text,
+        color_in: Default::default(),
+        label: None,
+    });
+    let edge = |color| ui::Edges::all(Some(color));
+    let frame = ui::Primitive::from(DivProps {
+        layout: Layout {
+            align: Align::Center,
+            justify: Justify::Center,
+            ..Layout::default()
+        },
+        sizing: Sizing {
+            size: ui::Dimensions {
+                width: ui::Size::Fraction(1.0),
+                height: ui::Size::Fraction(1.0),
+            },
+            ..Sizing::default()
+        },
+        look: Look {
+            base: Style {
+                border: edge(Color::Clear),
+                border_width: Some(2.0),
+                radius: Some(Radius::Lg),
+                ..Style::default()
+            },
+            selected: Some(Style {
+                border: edge(Color::Accent(Step::of(9))),
+                ..Style::default()
+            }),
+            ..Look::default()
+        },
+        children: vec![emoji],
+        ..DivProps::default()
+    });
+    let cell = ui::Primitive::from(ActionableProps {
+        key: "🦀".into(),
+        label: ":crab:".into(),
+        actions: Actions::new()
+            .primary("Copy to Clipboard", copy.clone())
+            .copy(copy),
+        disabled: false,
+        child: frame,
+    });
+    assert_eq!(grid_of(session.tree()).cells.built()[0], cell);
+}
+
+#[test]
+fn the_picker_listens_to_the_selection() {
+    let gadget = started();
+    let session = picker(&gadget, "");
+    assert_eq!(session.subscriptions(), Sub::selection());
+}
+
+#[test]
+fn the_caption_names_the_cell_the_selection_rests_on() {
+    let gadget = started();
+    Fakes::current().set_frecency(
+        true,
+        vec![used("view:picker:🚀", 9), used("view:picker:🦀", 5)],
+    );
+    let mut session = picker(&gadget, "");
+    assert_eq!(caption_of(&session).0.text, ":rocket:", "the first cell");
+
+    let _ = session.select(Some("🦀"));
+
+    assert_eq!(
+        caption_of(&session),
+        caption(":crab:", vec![], "crab", vec![])
+    );
+}
+
+#[test]
+fn after_a_query_the_caption_names_the_first_match() {
+    let gadget = started();
+    let mut session = picker(&gadget, "");
+    let _ = session.select(Some("🚀"));
+
+    let _ = session.query("crab");
+
+    assert_eq!(caption_of(&session).0.text, ":crab:");
+}
+
+#[test]
+fn a_selection_the_grid_does_not_hold_leaves_the_caption_on_the_first_match() {
+    let gadget = started();
+    let mut session = picker(&gadget, "crab");
+
+    let _ = session.select(Some("not an emoji"));
+
+    assert_eq!(caption_of(&session).0.text, ":crab:");
+}
+
+#[test]
+fn a_name_match_is_lit_in_the_caption_name() {
+    let mut gadget = started();
+    // An emoji `spiral` finds through its name, not a shortcode.
+    let (emoji, label, lit) = testing::with_gadget(&mut gadget, |picker| {
+        let entries = &picker.catalogue.entries;
+        let matched = match_entries("spiral", entries).expect("\"spiral\" asks for something");
+        let mut by_name: Vec<(usize, Vec<u32>)> = matched
+            .into_iter()
+            .filter(|(_, found)| !found.subtitle_highlights.is_empty())
+            .map(|(index, found)| (index, found.subtitle_highlights))
+            .collect();
+        by_name.sort();
+        let (index, lit) = by_name.into_iter().next().expect("a name match");
+        (
+            entries[index].emoji.clone(),
+            entries[index].label.clone(),
+            lit,
+        )
+    });
+    let mut session = picker(&gadget, "spiral");
+
+    let _ = session.select(Some(&emoji));
+
+    let (title, name) = caption_of(&session);
+    assert_eq!(title.highlights, Vec::<u32>::new());
+    assert_eq!((name.text, name.highlights), (label, lit));
+}
+
+#[test]
+fn the_grid_takes_the_room_above_the_caption() {
+    let gadget = started();
+    let session = picker(&gadget, "");
+
+    let ui::Primitive::Div(root) = session.tree() else {
+        panic!("the view's root is a column");
+    };
+    assert_eq!(root.sizing.grow, 1.0, "the view fills the launcher");
+    let ui::Primitive::Div(pane) = &root.children[0] else {
+        panic!("the grid stands in a pane");
+    };
+    assert_eq!(
+        (pane.sizing.grow, pane.sizing.min.height),
+        (1.0, ui::Size::Points(0.0))
+    );
+    assert!(matches!(pane.children[..], [ui::Primitive::VirtualGrid(_)]));
+    let ui::Primitive::Div(caption) = &root.children[1] else {
+        panic!("the caption is a row");
+    };
+    // The host sets `base` text on a 20 point line, so the row leaves 4
+    // points above and below it.
+    assert_eq!(caption.sizing.size.height, ui::Size::Points(28.0));
+    assert_eq!(caption.sizing.shrink, 0.0, "the grid gives way, not it");
 }
 
 // ----- frecency --------------------------------------------
@@ -253,8 +507,8 @@ fn a_used_emoji_rises_for_a_typed_query() {
     let gadget = started();
     let session = picker(&gadget, "grinning");
     assert_eq!(
-        session.item_keys().first(),
-        Some(&"😀"),
+        session.item_keys().first().map(String::as_str),
+        Some("😀"),
         "the shortcode `grinning` matches best"
     );
     session.close();
@@ -262,8 +516,8 @@ fn a_used_emoji_rises_for_a_typed_query() {
     Fakes::current().set_frecency(true, vec![used("view:picker:😄", 500)]);
     let session = picker(&gadget, "grinning");
     assert_eq!(
-        session.item_keys().first(),
-        Some(&"😄"),
+        session.item_keys().first().map(String::as_str),
+        Some("😄"),
         "the used emoji comes first"
     );
 }
@@ -313,7 +567,14 @@ fn a_query_without_matches_shows_the_empty_state() {
     let gadget = started();
     let mut session = picker(&gadget, "");
     let _ = session.query("zzqqxxj");
-    assert_eq!(session.outline(), ["option \"No emoji match\" 1 of 1"]);
+    let empty = ui::empty_state(ui::EmptyState {
+        key: "empty".into(),
+        icon: None,
+        title: "No emoji match".into(),
+        description: None,
+        actions: Actions::new(),
+    });
+    assert_eq!(parts(session.tree()), [empty], "no grid and no caption");
 }
 
 // ----- what reaches the host -------------------------------
@@ -337,15 +598,16 @@ fn a_one_letter_query_sends_the_best_scoring_matches_first() {
 
     let mut session = picker(&gadget, "");
     let _ = session.query("a");
-    let _ = session.scroll_to(0, LIST_ITEMS as u32);
+    let _ = session.scroll_to("emoji", 0, LIST_ITEMS as u32);
 
     assert_eq!(total(&session), best.len());
-    let sent: Vec<u32> = session.item_keys().iter().map(|key| scores[*key]).collect();
-    assert_eq!(sent.len(), LIST_ITEMS, "one window of the host's size");
+    let sent: Vec<u32> = session.item_keys().iter().map(|key| scores[key]).collect();
+    // The excerpt holds as many cells as its node budget takes.
+    assert!(sent.len() > 100, "{} cells sent", sent.len());
     assert_eq!(
         sent,
-        best[..LIST_ITEMS],
-        "the first window holds the best-scoring matches, best first"
+        best[..sent.len()],
+        "the first excerpt holds the best-scoring matches, best first"
     );
 }
 
@@ -356,17 +618,19 @@ fn every_emoji_of_the_browse_grid_reaches_the_host_under_its_own_key() {
     let expected = browse_order(&mut gadget);
     let mut session = picker(&gadget, "");
 
+    // Each ask is the most the host asks for at once; an excerpt holds
+    // fewer cells, as many as its node budget takes.
     let mut collected: Vec<String> = Vec::new();
     while collected.len() < expected.len() {
-        let _ = session.scroll_to(collected.len() as u32, LIST_ITEMS as u32);
-        // The slicer moves a window that would run past the end back
-        // to end there, so it can start before what is collected.
-        let offset = session.collection().expect("the grid").offset() as usize;
+        let _ = session.scroll_to("emoji", collected.len() as u32, LIST_ITEMS as u32);
+        // The SDK moves an excerpt that would run past the end back to end
+        // there, so it can start before what is collected.
+        let offset = session.collection("emoji").expect("the grid").offset as usize;
         let before = collected.len();
         collected.extend(keys(&session).into_iter().skip(before - offset));
         assert!(
             collected.len() > before,
-            "the window at {before} adds nothing"
+            "the excerpt at {before} adds nothing"
         );
     }
     assert_eq!(collected, expected);
@@ -374,21 +638,19 @@ fn every_emoji_of_the_browse_grid_reaches_the_host_under_its_own_key() {
 
 // ----- titles and highlights -------------------------------
 
-/// The title and the highlights of the cell for `emoji` under
-/// `query`.
+/// The caption's shortcode and the highlights of shortcode and name, with
+/// the selection on `emoji` under `query`.
 fn cell_for(query: &str, emoji: &str) -> (String, Vec<u32>, Vec<u32>) {
-    let gadget = started();
-    let session = picker(&gadget, query);
-    let found = session
-        .items()
-        .into_iter()
-        .find(|item| item.key() == emoji)
-        .unwrap_or_else(|| panic!("{query:?} finds {emoji}"));
-    (
-        found.title().to_owned(),
-        found.title_highlights().to_vec(),
-        found.subtitle_highlights().to_vec(),
-    )
+    let mut gadget = started();
+    let label = testing::with_gadget(&mut gadget, |picker| {
+        let index = picker.catalogue.by_emoji[emoji];
+        picker.catalogue.entries[index].label.clone()
+    });
+    let mut session = picker(&gadget, query);
+    let _ = session.select(Some(emoji));
+    let (title, name) = caption_of(&session);
+    assert_eq!(name.text, label, "{query:?} finds {emoji}");
+    (title.text, title.highlights, name.highlights)
 }
 
 #[test]
@@ -426,4 +688,77 @@ fn a_shortcode_match_ranks_above_a_tag_match() {
             .unwrap_or_else(|| panic!("\"cancer\" finds {emoji}"))
     };
     assert!(position("♋") < position("🦀"), "{shown:?}");
+}
+
+// ----- the cells of an excerpt -----------------------------
+
+/// The cells of the picker's grid as the view hands them over.
+fn grid_cells(tree: &mut ui::Primitive<PickerMsg>) -> &mut ui::RowSource<ui::Primitive<PickerMsg>> {
+    match tree {
+        ui::Primitive::VirtualGrid(grid) => &mut grid.cells,
+        ui::Primitive::Div(div) => div
+            .children
+            .iter_mut()
+            .find(|child| matches!(child, ui::Primitive::VirtualGrid(_) | ui::Primitive::Div(_)))
+            .map(grid_cells)
+            .expect("the view holds the grid"),
+        other => panic!("a column around the grid, got {other:?}"),
+    }
+}
+
+#[test]
+fn the_picker_builds_cells_only_for_the_excerpt_the_sdk_sends() {
+    use std::ops::Range;
+    use std::sync::{Arc, Mutex};
+    use torchsnap_gadget_ui::excerpt::{self, Asks, ExcerptAsk};
+
+    let catalogue = Catalogue::new(parse_emoji_data());
+    let matches = find(&catalogue, "");
+    assert!(matches.len() > 1_000, "{} cells", matches.len());
+    let picker = PickerView {
+        catalogue: catalogue.into(),
+        matches: matches.into(),
+        selected: None,
+    };
+    let mut tree = picker.view();
+
+    let cells = grid_cells(&mut tree);
+    assert!(cells.is_source(), "the view builds no cell itself");
+    assert_eq!(cells.len(), picker.matches.len());
+    // The grid's source again, counting the ranges the cut asks it for.
+    let asked: Arc<Mutex<Vec<Range<usize>>>> = Arc::default();
+    let log = Arc::clone(&asked);
+    let inner = std::mem::take(cells);
+    *cells = ui::RowSource::new(inner.len(), move |range: Range<usize>| {
+        log.lock()
+            .expect("no test panics holding it")
+            .push(range.clone());
+        inner.clone().into_range(range)
+    });
+
+    let asks = Asks {
+        excerpts: vec![ExcerptAsk {
+            start: 900,
+            count: 5,
+            ..ExcerptAsk::default_for("emoji")
+        }],
+        ..Asks::default()
+    };
+    let cut = excerpt::cut(&mut tree, &asks, excerpt::EXCERPT_NODES);
+    assert_eq!(
+        *asked.lock().expect("no test panics holding it"),
+        vec![900..905]
+    );
+    let grid = &cut.collections[0];
+    assert_eq!((grid.offset, grid.sent), (900, 5));
+    let sent: Vec<String> = grid_cells(&mut tree)
+        .built()
+        .iter()
+        .filter_map(|cell| ui::path::key_of(cell).map(str::to_owned))
+        .collect();
+    let expected: Vec<String> = picker.matches[900..905]
+        .iter()
+        .map(|found| picker.catalogue.entries[found.index].emoji.clone())
+        .collect();
+    assert_eq!(sent, expected);
 }

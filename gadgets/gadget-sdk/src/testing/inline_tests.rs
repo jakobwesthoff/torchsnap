@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! What a gadget's test learns about its search answer: the rows and the
-//! inline view as the host's validator passes them, the repairs it made,
-//! and a refusal as a failed test.
+//! inline view as the host's check passes them, the repairs it made to
+//! the rows, and a refusal as a failed test.
 
 use crate::test_support::without_views;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -23,9 +23,9 @@ enum Msg {
 }
 
 /// Answers "2+2" with an inline view, "blank" with one whose title shows
-/// nothing, "far" with one that highlights past the end of its text,
-/// "badrow" with a row that does, "many" with 20 such rows, and anything
-/// else with one row.
+/// nothing, "far" with one that highlights past the end of its text, which
+/// the host refuses, "badrow" with a row that does, which the host
+/// repairs, "many" with 20 such rows, and anything else with one row.
 struct Answers;
 
 /// A row whose title highlight lies past the end of its title, which the
@@ -37,11 +37,39 @@ fn far_row(key: String) -> torchsnap_gadget_ui::Scored<Msg> {
         .scored(10)
 }
 
-fn answer(title: &str, caption: &str) -> ui::ScoredInline<Msg> {
-    ui::inline("result", title, ui::content::value(title, caption))
-        .primary("Copy to Clipboard", Msg::Copy(title.to_owned()))
-        .copy(Msg::Copy(title.to_owned()))
-        .scored(1_000)
+/// A text of `size`, highlighted at `highlights`.
+fn text(content: &str, size: ui::tokens::TextSize, highlights: Vec<u32>) -> ui::Primitive<Msg> {
+    ui::Primitive::from(ui::primitives::TextProps {
+        text: ui::Block::sanitized(content),
+        size,
+        highlights,
+        ..ui::primitives::TextProps::default()
+    })
+}
+
+/// A value over its caption.
+fn value(title: &str, caption: &str, highlights: Vec<u32>) -> ui::Primitive<Msg> {
+    ui::Primitive::from(ui::primitives::DivProps {
+        children: vec![
+            text(title, ui::tokens::TextSize::TwoXl, highlights),
+            text(caption, ui::tokens::TextSize::Sm, Vec::new()),
+        ],
+        ..ui::primitives::DivProps::default()
+    })
+}
+
+fn answer(title: &str, caption: &str) -> ui::InlineTree<Msg> {
+    ui::InlineTree::new(
+        "result",
+        ui::Line::sanitized(title),
+        value(title, caption, Vec::new()),
+    )
+    .with_actions(
+        ui::Actions::new()
+            .primary("Copy to Clipboard", Msg::Copy(title.to_owned()))
+            .copy(Msg::Copy(title.to_owned())),
+    )
+    .scored(1_000)
 }
 
 impl Gadget for Answers {
@@ -61,12 +89,10 @@ impl Gadget for Answers {
             "2+2" => QueryResponse::inline(answer("4", "2+2")),
             "blank" => QueryResponse::inline(answer("   ", "2+2")),
             "far" => QueryResponse::inline(
-                ui::inline(
+                ui::InlineTree::new(
                     "result",
-                    "4",
-                    ui::vstack()
-                        .child(ui::text("4").display().highlights(vec![9]))
-                        .child(ui::text("2+2").caption().muted()),
+                    ui::Line::sanitized("4"),
+                    value("4", "2+2", vec![9]),
                 )
                 .scored(1_000),
             ),
@@ -105,10 +131,13 @@ fn validate_gives_the_inline_view_the_host_would_show() {
 
     assert!(checked.rows.is_none(), "no rows tree, no part in the list");
     let inline = checked.inline.expect("an inline view");
-    assert_eq!((inline.key(), inline.title()), ("result", "4"));
-    assert_eq!(inline.score(), 1_000);
-    assert_eq!(content_text(inline.content()), ["4", "2+2"]);
-    assert!(inline.actions().primary.is_some() && inline.actions().copy.is_some());
+    assert_eq!(
+        (inline.key.as_str(), inline.title.as_str()),
+        ("result", "4")
+    );
+    assert_eq!(inline.score, 1_000);
+    assert_eq!(texts(&inline.content), ["4", "2+2"]);
+    assert!(inline.actions.primary.is_some() && inline.actions.copy.is_some());
     assert!(checked.diagnostics.is_empty(), "{:?}", checked.diagnostics);
 }
 
@@ -126,15 +155,14 @@ fn validate_gives_the_rows_the_host_would_list() {
 }
 
 #[test]
-fn validate_reports_the_repairs_the_host_makes() {
+fn validate_reports_the_repairs_the_host_makes_to_rows() {
     let gadget = started();
     Fakes::current().allow_repairs(true);
-    let (response, _) = query(&gadget, "far");
+    let (response, _) = query(&gadget, "badrow");
 
     let checked = validate(&response).expect("a repair is no refusal");
 
-    let inline = checked.inline.expect("an inline view");
-    assert_eq!(content_text(inline.content()), ["4", "2+2"]);
+    assert_eq!(checked.rows.expect("the rows").items().len(), 1);
     assert_eq!(
         checked
             .diagnostics
@@ -150,6 +178,18 @@ fn validate_names_the_rule_the_host_refuses_a_view_by() {
     let blank: QueryResponse<Msg> = QueryResponse::inline(answer("   ", "2+2"));
     let refusal = validate(&blank).expect_err("a blank title is refused");
     assert_eq!(refusal.kind, RefusalKind::BlankTitle);
+}
+
+#[test]
+fn an_inline_view_that_highlights_past_its_text_is_refused_not_repaired() {
+    let far: QueryResponse<Msg> = QueryResponse::inline(ui::InlineTree::new(
+        "result",
+        ui::Line::sanitized("4"),
+        value("4", "2+2", vec![9]),
+    ));
+    let refusal = validate(&far).expect_err("the host repairs no inline view");
+    assert_eq!(refusal.kind, RefusalKind::BadValue);
+    assert!(refusal.detail.contains("highlights"), "{}", refusal.detail);
 }
 
 #[test]
@@ -183,12 +223,8 @@ fn failure_of<R>(call: impl FnOnce() -> R) -> String {
 fn a_search_the_host_repairs_fails_the_test_and_names_the_repair() {
     let gadget = started();
 
-    let message = failure_of(|| query(&gadget, "far"));
+    let message = failure_of(|| query(&gadget, "badrow"));
 
-    assert!(
-        message.contains("the host repairs the inline view of the answer to \"far\""),
-        "{message}"
-    );
     assert!(message.contains("HighlightsDropped"), "{message}");
     assert!(
         message.contains("Fakes::current().allow_repairs(true)"),
@@ -200,7 +236,7 @@ fn a_search_the_host_repairs_fails_the_test_and_names_the_repair() {
 fn search_with_prefix_fails_on_a_repair_too() {
     let gadget = started();
 
-    let message = failure_of(|| query_with_prefix(&gadget, "=", "far"));
+    let message = failure_of(|| query_with_prefix(&gadget, "=", "badrow"));
 
     assert!(message.contains("HighlightsDropped"), "{message}");
 }
@@ -237,16 +273,16 @@ fn a_test_that_allows_repairs_passes_and_reads_them() {
     let gadget = started();
     Fakes::current().allow_repairs(true);
 
-    let _ = query(&gadget, "far");
+    let _ = query(&gadget, "badrow");
 
     let repairs = repairs();
     assert_eq!(repairs.len(), 1, "{repairs:?}");
-    assert_eq!(repairs[0].tree, "the inline view of the answer to \"far\"");
+    assert_eq!(repairs[0].tree, "the rows of the answer to \"badrow\"");
     assert_eq!(
         repairs[0].diagnostic.kind,
         DiagnosticKind::HighlightsDropped
     );
-    assert_eq!(repairs[0].diagnostic.path, "/#0");
+    assert_eq!(repairs[0].diagnostic.path, "/row");
 }
 
 #[test]
@@ -256,7 +292,7 @@ fn a_fresh_start_forbids_repairs_again() {
 
     let gadget = started();
 
-    let message = failure_of(|| query(&gadget, "far"));
+    let message = failure_of(|| query(&gadget, "badrow"));
     assert!(message.contains("HighlightsDropped"), "{message}");
 }
 
@@ -264,10 +300,10 @@ fn a_fresh_start_forbids_repairs_again() {
 fn a_restart_keeps_the_allowance_and_the_repairs() {
     let mut gadget = started();
     Fakes::current().allow_repairs(true);
-    let _ = query(&gadget, "far");
+    let _ = query(&gadget, "badrow");
 
     restart(&mut gadget).expect("the gadget restarts");
-    let _ = query(&gadget, "far");
+    let _ = query(&gadget, "badrow");
 
     assert_eq!(repairs().len(), 2);
 }
@@ -278,7 +314,7 @@ fn allow_repairs_false_forbids_them_again() {
     Fakes::current().allow_repairs(true);
     Fakes::current().allow_repairs(false);
 
-    let message = failure_of(|| query(&gadget, "far"));
+    let message = failure_of(|| query(&gadget, "badrow"));
     assert!(message.contains("HighlightsDropped"), "{message}");
 }
 
@@ -292,49 +328,36 @@ fn a_search_without_repairs_records_none() {
 #[test]
 fn dump_writes_the_inline_view_as_the_host_receives_it() {
     let expected = r#"{
-  "inline": {
-    "actions": {
-      "copy": {
-        "command": "{\"Copy\":\"4\"}"
-      },
-      "primary": {
-        "command": "{\"Copy\":\"4\"}",
-        "label": "Copy to Clipboard"
-      }
+  "actions": {
+    "copy": {
+      "command": "{\"Copy\":\"4\"}"
     },
-    "content": {
-      "kind": {
-        "ts.stack": {
-          "align": "start",
-          "axis": "vertical",
-          "children": [
-            {
-              "kind": {
-                "ts.text": {
-                  "style": "display",
-                  "text": "4",
-                  "tone": "normal"
-                }
-              }
-            },
-            {
-              "kind": {
-                "ts.text": {
-                  "style": "caption",
-                  "text": "2+2",
-                  "tone": "muted"
-                }
-              }
-            }
-          ],
-          "gap": "medium"
-        }
-      }
-    },
-    "key": "result",
-    "title": "4"
+    "primary": {
+      "command": "{\"Copy\":\"4\"}",
+      "label": "Copy to Clipboard"
+    }
   },
-  "score": 1000
+  "content": {
+    "div": {
+      "children": [
+        {
+          "text": {
+            "size": "2xl",
+            "text": "4"
+          }
+        },
+        {
+          "text": {
+            "size": "sm",
+            "text": "2+2"
+          }
+        }
+      ]
+    }
+  },
+  "key": "result",
+  "score": 1000,
+  "title": "4"
 }
 "#;
     assert_eq!(dump(&answer("4", "2+2")), expected);
@@ -383,16 +406,15 @@ fn the_permission_check_comes_before_validation() {
 without_views!(Answers);
 
 #[test]
-fn content_text_reads_a_group_s_title_before_its_children() {
-    let group: ui::Node<String> = ui::group("Totals")
-        .child(ui::text("one"))
-        .child(ui::badge("two"))
-        .into();
-    let checked = group
-        .validate_view_with(|message| Ok(message.clone()))
-        .expect("a valid view");
-    let [group] = checked.value.header() else {
-        panic!("one node");
-    };
-    assert_eq!(content_text(group), ["Totals", "one", "two"]);
+fn texts_read_texts_and_markdown_in_tree_order() {
+    let tree: ui::Primitive<String> = ui::Primitive::from(ui::primitives::DivProps {
+        children: vec![
+            ui::status_line(&ui::Line::sanitized("one")),
+            ui::Primitive::from(ui::primitives::MarkdownProps {
+                source: ui::Block::sanitized("**two**"),
+            }),
+        ],
+        ..ui::primitives::DivProps::default()
+    });
+    assert_eq!(texts(&tree), ["one", "**two**"]);
 }

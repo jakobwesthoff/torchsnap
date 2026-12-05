@@ -31,23 +31,23 @@ and the maintainer decided the open points while it was built.
 
 ## Decision
 
-Windowed lists:
+Excerpted lists:
 
-- A view's list longer than `window::WHOLE_ITEMS` (300) is sent in
-  windows. The launcher lays the list out over all of its places, asks
-  for the window around what shows when the shown places come within
+- A view's list longer than `excerpt::WHOLE_ITEMS` (300) is sent in
+  excerpts. The launcher lays the list out over all of its places, asks
+  for the excerpt around what shows when the shown places come within
   half a page of an edge of what the tree holds, and shows the list's
   `placeholder` tree in a place the tree does not hold yet.
-- After a window that came back with fewer places than asked, though the
+- After an excerpt that came back with fewer places than asked, though the
   list has them, the next ask starts at the first visible place with the
   same count, not at the first place the gadget did not send: a tree
-  holds one window, so an ask past the places sent would drop the
+  holds one excerpt, so an ask past the places sent would drop the
   visible ones among them.
-- A selected item that the window no longer holds stays selected by its
+- A selected item that the excerpt no longer holds stays selected by its
   key and its place in the whole list.
-- The window's node budget counts the collection only. When the whole
+- The excerpt's node budget counts the collection only. When the whole
   tree exceeds `limits::TREE_NODES` (2 000), the SDK and the native view
-  host run the view once more with a smaller window (D18).
+  host run the view once more with a smaller excerpt (D18).
 
 Caps the host keeps (`Caps::HOST`):
 
@@ -88,16 +88,22 @@ Node state:
 Keys and focus:
 
 - Tab and Shift+Tab move among the card's controls: the search field, a
-  notice's buttons, a view's links in tree order and its
-  detail pane, kept inside the card. While a confirmation waits, Tab and the arrows walk only its
-  two buttons.
-- While a control other than the field has focus, the arrows, Left,
-  Right and Return leave the selection to it. Escape then takes focus
+  notice's buttons and a view's tab stops in tree order (its tabgroups
+  and lone actionables, lists and grids, scrolling `div`s and markdown
+  links), kept inside the card. While a confirmation waits, Tab and the
+  arrows walk only its two buttons.
+- While Tab has put the focus on a tabgroup, list or grid, the arrows,
+  Return and the footer go by that stop's selection, and a scrolling `div`
+  with focus takes the arrows as scrolling. Escape then takes focus
   back to the field and does nothing else, and the Escape hints say
   "Back to search". On a confirmation's button Escape cancels the
   confirmation, and focus goes back to the field.
-- While the shown detail is taller than its pane, Ctrl+D and Ctrl+U
-  scroll it from the field, and the footer shows "⌃D ⌃U Scroll".
+- The scrolling `div` a view marks `scroll_from_field`, such as the
+  scroll area of a detail beside a list, or without one the view's first
+  list of lines to read, scrolls from the field: while it holds more
+  than it shows, Ctrl+D and Ctrl+U scroll it by half its height, and the
+  footer shows "⌃D ⌃U Scroll". With the focus on a scrolling `div`, the
+  arrows scroll it by a line and PageUp and PageDown by its height.
 - A focused link's host shows in the footer: "Opens <host>".
 
 ## Consequences
@@ -106,7 +112,7 @@ Keys and focus:
   markdown and code; the author guide (`docs/api/gadget-development.md`)
   describes them.
 - A list's places the gadget has not sent yet show the list's
-  `placeholder` tree until their window arrives.
+  `placeholder` tree until their excerpt arrives.
 - One gadget can hold two of the image pool's three threads; two gadgets
   with slow decodes can make other pictures wait until a decode passes
   15 seconds.

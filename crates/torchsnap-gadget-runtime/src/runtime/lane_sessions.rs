@@ -22,20 +22,18 @@ use std::time::Instant;
 use torchsnap_gadget_ui::Effect;
 use torchsnap_gadget_ui::limits::LIVE_IMAGE_BYTES;
 use torchsnap_gadget_ui::link::ValidLink;
-use torchsnap_gadget_ui_host::model::ValidView;
 use torchsnap_ui_kit::Slot as ActionSlot;
 
 use crate::gadget_notes::{GadgetNotes, NOTE_WINDOW};
-use torchsnap_host_api::commands::types::EntryIcon;
 
 use super::Timers;
 use crate::timer_set::{Fire, TimerSet};
 use torchsnap_host_api::user_stamp::UserStamp;
 use torchsnap_host_api::views::{
-    Activated, CallKind, CollectionWindow, EndReason, HostView, ImageSource, LinkRefused,
+    Activated, CallKind, CollectionExcerpt, EndReason, HostView, ImageSource, LinkRefused,
     MAX_SESSIONS, MOST_WOKEN, OpenRefused, OpenView, QueuedEvent, SessionId, SessionOutcome,
-    TreeReply, UiEvent, UiQueued, UpdateEntry, ViewImages, ViewMarkdown, ViewMessage, ViewSink,
-    judge_view_effects,
+    TreeReply, UiEvent, UiQueued, UpdateEntry, ViewActions, ViewImages, ViewMessage, ViewSink,
+    ViewTree, judge_view_effects,
 };
 
 /// The most `notify` messages a session holds before its view took them.
@@ -64,77 +62,22 @@ enum Phase {
     Orphaned,
 }
 
-/// What an action of a tree runs.
-#[derive(Debug, Clone)]
-struct TableAction {
-    command: String,
-    /// The item it belongs to; `None` for the inline and the empty state.
-    item_key: Option<String>,
-}
-
-/// The actions of one tree version, by the path of their stop, each with
-/// its slot, and the links of its markdown by their path. A link is no
-/// command of the gadget, so the two never answer each other's lookup.
-#[derive(Debug, Default)]
-struct ActionTable {
-    actions: HashMap<String, Vec<(ActionSlot, TableAction)>>,
-    links: HashMap<String, ValidLink>,
-}
-
-impl ActionTable {
-    fn of(view: &ValidView<EntryIcon>) -> Self {
-        let mut actions: HashMap<String, Vec<(ActionSlot, TableAction)>> = HashMap::new();
-        let mut add =
-            |path: &str, item_key: Option<&str>, stop: &torchsnap_ui_kit::Actions<String>| {
-                for (slot, action) in stop.iter() {
-                    actions.entry(path.to_owned()).or_default().push((
-                        slot,
-                        TableAction {
-                            command: action.command.clone(),
-                            item_key: item_key.map(str::to_owned),
-                        },
-                    ));
-                }
-            };
-        if let Some(inline) = view.inline() {
-            add(inline.path(), None, inline.actions());
-        }
-        if let Some(collection) = view.collection() {
-            for item in collection.items().iter().filter_map(|slot| slot.item()) {
-                add(item.path(), Some(item.key()), item.actions());
-            }
-            if let Some(action) = collection.empty().and_then(|empty| empty.action()) {
-                actions.entry(collection.empty_path()).or_default().push((
-                    ActionSlot::Primary,
-                    TableAction {
-                        command: action.command.clone(),
-                        item_key: None,
-                    },
-                ));
-            }
-        }
-        Self {
-            actions,
-            links: HashMap::new(),
-        }
-    }
-}
-
 /// The most tree versions a session keeps the actions of.
 const MAX_TABLES: usize = 8;
 
 /// The action tables of the trees the launcher may still activate: the one
-/// it painted last and the ones that arrived after it.
+/// it painted last and the ones that arrived after it. A table is shared
+/// with its tree, so keeping one costs no copy.
 #[derive(Debug, Default)]
 struct ActionTables {
-    versions: VecDeque<(u64, ActionTable)>,
+    versions: VecDeque<(u64, Arc<ViewActions>)>,
     painted: u64,
 }
 
 impl ActionTables {
     /// Keep the table of a new version. Over the cap, the painted table
     /// and the newest stay; the oldest unpainted one between them goes.
-    fn push(&mut self, version: u64, table: ActionTable) {
+    fn push(&mut self, version: u64, table: Arc<ViewActions>) {
         self.versions.push_back((version, table));
         if self.versions.len() > MAX_TABLES {
             let painted = self.painted;
@@ -153,19 +96,12 @@ impl ActionTables {
         self.versions.retain(|(held, _)| *held >= version);
     }
 
-    fn find_link(&self, version: u64, path: &str) -> Option<&ValidLink> {
-        let (_, table) = self.versions.iter().find(|(held, _)| *held == version)?;
-        table.links.get(path)
-    }
-
-    fn find(&self, version: u64, path: &str, slot: ActionSlot) -> Option<&TableAction> {
-        let (_, table) = self.versions.iter().find(|(held, _)| *held == version)?;
-        table
-            .actions
-            .get(path)?
+    /// The table of tree `version`, while it is kept.
+    fn of(&self, version: u64) -> Option<&ViewActions> {
+        self.versions
             .iter()
-            .find(|(held, _)| *held == slot)
-            .map(|(_, action)| action)
+            .find(|(held, _)| *held == version)
+            .map(|(_, table)| &**table)
     }
 }
 
@@ -193,10 +129,8 @@ struct Slot {
     version: u64,
     /// The host refused the last tree, so the next call asks for it again.
     resend: bool,
-    window: WindowState,
+    excerpt: ExcerptState,
     images: ImageStore,
-    /// The parsed markdown of the newest valid tree.
-    markdown: ViewMarkdown,
     /// The lane told its target that the session ended.
     marked_closed: bool,
     /// Another owner woke the session's tasks: its next call has no event.
@@ -314,30 +248,38 @@ impl ImageStore {
     }
 }
 
-/// What a session knows of the window its collection shows.
+/// What a session knows of the excerpts its lists and grids show.
 #[derive(Debug, Default)]
-struct WindowState {
-    /// The window the launcher shows. It rides on every update, so a call
-    /// for a tick or a message keeps the list where the user scrolled it.
-    current: Option<CollectionWindow>,
-    /// The launcher asked for `current` and no reply answered it yet: the
+struct ExcerptState {
+    /// The launcher asked for an excerpt and no reply answered it yet: the
     /// session has work even without events.
     asked: bool,
     /// Counts the asks, so a reply clears only the ask its call carried.
     asks: u64,
-    /// The start and count of the window the last good reply answered.
+    /// Each collection the launcher asked an excerpt of, by its key path. The
+    /// map is ordered, so the excerpts ride on a call in a stable order.
+    excerpts: BTreeMap<String, PathExcerpt>,
+}
+
+/// What a session knows of the excerpt of one list or grid.
+#[derive(Debug)]
+struct PathExcerpt {
+    /// The excerpt the launcher shows. It rides on every update, so a call
+    /// for a tick or a message keeps the list where the user scrolled it.
+    current: CollectionExcerpt,
+    /// The start and count of the excerpt the last good reply answered.
     sent: Option<(u32, u32)>,
     /// The start and count of an ask whose tree held fewer items than the
     /// list has there. Asking it again would bring the same tree.
     short: Option<(u32, u32)>,
-    /// A window came back empty under the current query and its record
+    /// An excerpt came back empty under the current query and its record
     /// was written.
     cut_logged: bool,
 }
 
-impl WindowState {
-    /// A new query starts at the top: what was asked and learnt under the
-    /// old one no longer holds.
+impl ExcerptState {
+    /// A new query starts every list at the top: what was asked and learnt
+    /// under the old one no longer holds.
     fn reset(&mut self) {
         *self = Self {
             asks: self.asks,
@@ -422,7 +364,7 @@ pub(super) enum SessionWork {
         /// whatever its events come to.
         woke: bool,
         host: HostView,
-        /// The window ask this call answers, by its count.
+        /// The excerpt ask this call answers, by its count.
         ask: Option<u64>,
     },
     Close,
@@ -528,9 +470,8 @@ impl Sessions {
                 next_seq: 0,
                 version: 0,
                 resend: false,
-                window: WindowState::default(),
+                excerpt: ExcerptState::default(),
                 images: ImageStore::default(),
-                markdown: ViewMarkdown::default(),
                 marked_closed: false,
                 woken: false,
                 wake_timed: false,
@@ -559,7 +500,7 @@ impl Sessions {
             return None;
         }
         if matches!(event, UiEvent::Query(_)) {
-            slot.window.reset();
+            slot.excerpt.reset();
         }
         slot.next_seq += 1;
         let queued = UiQueued {
@@ -685,8 +626,8 @@ impl Sessions {
         }
     }
 
-    /// Queue the action in `slot` of the stop at `path` of tree `version`
-    /// of session `id` as a stamped `action` event.
+    /// Queue the action in `slot` of the actionable at `path` of tree
+    /// `version` of session `id` as a stamped `action` event.
     pub(super) fn activate(
         &mut self,
         id: SessionId,
@@ -699,50 +640,93 @@ impl Sessions {
         if !matches!(session.phase, Phase::Open) {
             return None;
         }
-        let action = session.tables.find(version, path, slot)?.clone();
+        let (action, actionable) = session.tables.of(version)?.action(path, slot)?;
+        let command = action.command.clone();
+        // The key of an actionable in a row or cell names an item for
+        // frecency; any other actionable names none.
+        let item_key = actionable.item.then(|| actionable.key.clone());
         let view = session.view.clone();
-        let seq = self.send(id, UiEvent::Action(action.command), Some(stamp))?;
+        let seq = self.send(id, UiEvent::Action(command), Some(stamp))?;
         Some(Activated {
             view,
-            item_key: action.item_key,
+            item_key,
             seq,
         })
     }
 
-    /// The launcher shows `window` of session `id`'s collection. `true` when
-    /// that makes work: an ask for the window the last reply answered, or
-    /// for one that came back short, only updates what later calls carry.
-    pub(super) fn want_window(&mut self, id: SessionId, window: CollectionWindow) -> bool {
+    /// Queue the dismiss command of the overlay at `path` of tree `version`
+    /// of session `id` as a stamped `action` event, and return its `seq`.
+    pub(super) fn dismiss(
+        &mut self,
+        id: SessionId,
+        version: u64,
+        path: &str,
+        stamp: UserStamp,
+    ) -> Option<u64> {
+        let session = self.slots.get(&id)?;
+        if !matches!(session.phase, Phase::Open) {
+            return None;
+        }
+        let command = session.tables.of(version)?.dismiss(path)?.to_owned();
+        self.send(id, UiEvent::Action(command), Some(stamp))
+    }
+
+    /// The launcher shows `excerpt` of one list or grid of session `id`.
+    /// `true` when that makes work: an ask for the excerpt the last reply
+    /// answered, or for one that came back short, only updates what later
+    /// calls carry.
+    pub(super) fn want_excerpt(&mut self, id: SessionId, excerpt: CollectionExcerpt) -> bool {
         let Some(slot) = self.slots.get_mut(&id) else {
             return false;
         };
         if !matches!(slot.phase, Phase::Open) {
             return false;
         }
-        let range = Some((window.start, window.count));
-        let known = slot.window.short == range || (!slot.resend && slot.window.sent == range);
-        slot.window.current = Some(window);
+        let range = Some((excerpt.start, excerpt.count));
+        let resend = slot.resend;
+        let known = match slot.excerpt.excerpts.get_mut(&excerpt.key_path) {
+            Some(state) => {
+                let known = state.short == range || (!resend && state.sent == range);
+                state.current = excerpt;
+                known
+            }
+            None => {
+                slot.excerpt.excerpts.insert(
+                    excerpt.key_path.clone(),
+                    PathExcerpt {
+                        current: excerpt,
+                        sent: None,
+                        short: None,
+                        cut_logged: false,
+                    },
+                );
+                false
+            }
+        };
         if known {
             return false;
         }
-        slot.window.asks += 1;
-        slot.window.asked = true;
+        slot.excerpt.asks += 1;
+        slot.excerpt.asked = true;
         true
     }
 
-    /// The markdown link at `path` of tree `version` of session `id`.
+    /// Link `index`, in reading order, of the markdown at `path` of tree
+    /// `version` of session `id`.
     pub(super) fn link(
         &self,
         id: SessionId,
         version: u64,
         path: &str,
+        index: usize,
     ) -> Result<ValidLink, LinkRefused> {
         let slot = self.slots.get(&id).ok_or(LinkRefused::NotOpen)?;
         if !matches!(slot.phase, Phase::Open) {
             return Err(LinkRefused::NotOpen);
         }
         slot.tables
-            .find_link(version, path)
+            .of(version)
+            .and_then(|table| table.link(path, index))
             .cloned()
             .ok_or(LinkRefused::NoSuchLink)
     }
@@ -866,7 +850,7 @@ impl Sessions {
             Phase::Open => {
                 !slot.pending.is_empty()
                     || slot.woken
-                    || slot.window.asked
+                    || slot.excerpt.asked
                     || !slot.images.ready(slot.version).is_empty()
             }
             Phase::Running { .. }
@@ -919,7 +903,7 @@ impl Sessions {
                     .iter()
                     .any(|queued| matches!(queued.event, QueuedEvent::Ui(UiEvent::Query(_))))
                 {
-                    slot.window.reset();
+                    slot.excerpt.reset();
                 }
                 let woke = std::mem::take(&mut slot.woken);
                 Some(SessionWork::Update {
@@ -927,10 +911,15 @@ impl Sessions {
                     woke,
                     host: HostView {
                         resend: slot.resend,
-                        window: slot.window.current.clone(),
+                        excerpts: slot
+                            .excerpt
+                            .excerpts
+                            .values()
+                            .map(|state| state.current.clone())
+                            .collect(),
                         images_missing: slot.images.ready(slot.version),
                     },
-                    ask: slot.window.asked.then_some(slot.window.asks),
+                    ask: slot.excerpt.asked.then_some(slot.excerpt.asks),
                 })
             }
             Phase::Closing => {
@@ -1110,8 +1099,8 @@ impl Sessions {
                 // An answered ask is done; a failed call drops it too, so a
                 // failing view is not called again and again, and the same
                 // ask runs again when the launcher repeats it.
-                if *ask == Some(slot.window.asks) {
-                    slot.window.asked = false;
+                if *ask == Some(slot.excerpt.asks) {
+                    slot.excerpt.asked = false;
                 }
                 // The view heard which keys to send again; it answers in
                 // this call or later, so the list goes either way.
@@ -1121,14 +1110,12 @@ impl Sessions {
                 let (message, judged) = match outcome.reply {
                     Ok(reply) => {
                         warnings = subscribe(&self.timers, id, slot, &reply);
-                        if let Some(asked) = &host.window {
-                            slot.window.sent = Some((asked.start, asked.count));
+                        for asked in &host.excerpts {
+                            if let Some(state) = slot.excerpt.excerpts.get_mut(&asked.key_path) {
+                                state.sent = Some((asked.start, asked.count));
+                                warnings.extend(judge_excerpt(state, asked, &reply.tree));
+                            }
                         }
-                        warnings.extend(judge_window(
-                            &mut slot.window,
-                            host.window.as_ref(),
-                            &reply.tree,
-                        ));
                         publish(
                             id,
                             slot,
@@ -1159,7 +1146,6 @@ impl Sessions {
                             entry: UpdateEntry::Update,
                             gadget_initiated,
                             images: slot.images.snapshot(),
-                            markdown: Arc::clone(&slot.markdown),
                         },
                         Judged {
                             gadget: Vec::new(),
@@ -1295,9 +1281,8 @@ impl Sessions {
                 next_seq: 0,
                 version: 0,
                 resend: false,
-                window: WindowState::default(),
+                excerpt: ExcerptState::default(),
                 images: ImageStore::default(),
-                markdown: ViewMarkdown::default(),
                 marked_closed: false,
                 woken: false,
                 wake_timed: false,
@@ -1484,27 +1469,28 @@ impl HeldLines {
     }
 }
 
-/// Whether the tree answered the window its call carried with every item
-/// the list has there. A short window is remembered, so the same ask does
-/// not run again; one that came back empty writes a record once per
-/// query, since the view's items then take more nodes than a tree holds.
-/// A tree at another offset answered something else and is not judged.
-fn judge_window(
-    state: &mut WindowState,
-    asked: Option<&CollectionWindow>,
+/// Whether the tree answered the excerpt `asked` of one list or grid with
+/// every item the collection has there. A short excerpt is remembered, so
+/// the same ask does not run again; one that came back empty writes a
+/// record once per query, since the view's items then take more nodes than
+/// a tree holds. A tree without that collection, or with it at another
+/// offset, answered something else and is not judged.
+fn judge_excerpt(
+    state: &mut PathExcerpt,
+    asked: &CollectionExcerpt,
     tree: &TreeReply,
 ) -> Option<String> {
-    let (Some(asked), TreeReply::Valid(view)) = (asked, tree) else {
+    let TreeReply::Valid(view) = tree else {
         return None;
     };
-    let collection = view.collection()?;
-    if collection.offset() != asked.start {
+    let collection = view.collection(&asked.key_path)?;
+    if collection.offset != asked.start {
         return None;
     }
     let expected = asked
         .count
-        .min(collection.total().saturating_sub(asked.start));
-    let delivered = u32::try_from(collection.items().len()).unwrap_or(u32::MAX);
+        .min(collection.total.saturating_sub(asked.start));
+    let delivered = collection.sent;
     if delivered >= expected {
         state.short = None;
         return None;
@@ -1515,7 +1501,7 @@ fn judge_window(
     }
     state.cut_logged = true;
     Some(format!(
-        "A window of {} items from item {} came back empty: one item takes more nodes than a tree holds",
+        "An excerpt of {} items from item {} came back empty: one item takes more nodes than a tree holds",
         asked.count, asked.start
     ))
 }
@@ -1566,9 +1552,6 @@ fn publish(
     };
     let judged = judge_view_effects(kind, reply.effects);
     let images = reply.images;
-    let named = reply.named_images;
-    let markdown = reply.markdown;
-    let links = reply.links;
     let (tree, refused) = match reply.tree {
         TreeReply::Same => {
             slot.resend = false;
@@ -1577,10 +1560,10 @@ fn publish(
         TreeReply::Valid(tree) => {
             slot.version += 1;
             slot.resend = false;
-            let mut table = ActionTable::of(&tree);
-            table.links = links.into_iter().collect();
-            slot.tables.push(slot.version, table);
-            slot.markdown = Arc::new(markdown);
+            slot.tables.push(slot.version, Arc::clone(&tree.actions));
+            // A valid tree decides which bytes the session keeps.
+            slot.images.name(tree.images.clone(), slot.version);
+            keep_excerpts_of(&mut slot.excerpt, &tree);
             (Some(tree), None)
         }
         TreeReply::Refused(reason) => {
@@ -1588,13 +1571,8 @@ fn publish(
             (None, Some(reason))
         }
     };
-    // A valid tree decides which bytes the session keeps; the bytes of the
-    // call are then taken against it, also when the call sent no tree.
-    if let Some(named) = named
-        && tree.is_some()
-    {
-        slot.images.name(named, slot.version);
-    }
+    // The bytes of the call are taken against the newest valid tree, also
+    // when the call sent no tree.
     slot.images.admit(images, slot.version);
     let message = ViewMessage::Update {
         session: id,
@@ -1609,7 +1587,6 @@ fn publish(
         entry,
         gadget_initiated,
         images: slot.images.snapshot(),
-        markdown: Arc::clone(&slot.markdown),
     };
     let dropped = judged
         .dropped
@@ -1628,6 +1605,14 @@ fn publish(
             dropped,
         },
     )
+}
+
+/// Forget the excerpt of a list or grid the newest tree no longer holds, so
+/// a later collection under the same key path starts afresh.
+fn keep_excerpts_of(state: &mut ExcerptState, tree: &ViewTree) {
+    state
+        .excerpts
+        .retain(|key_path, _| tree.collection(key_path).is_some());
 }
 
 /// What a published call leaves for the target beside its message.

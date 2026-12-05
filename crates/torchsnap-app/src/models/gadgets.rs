@@ -17,7 +17,7 @@ use std::time::Duration;
 use futures::future;
 use gpui::{App, AppContext as _, Context, Entity, RenderImage, Subscription, Task};
 use torchsnap_core::gadget_host::LoadFailure;
-use torchsnap_core::gadgets::{PrefixClaim, SettingsActionReply, StatLine};
+use torchsnap_core::gadgets::{PrefixClaim, SettingsActionReply};
 use torchsnap_core::image_pool::DecodeSource;
 
 use crate::bridge::call::BlockingPool;
@@ -25,7 +25,7 @@ use crate::bridge::pump;
 use crate::models::decode_job::{DECODE_DEADLINE, DECODE_RETRY_AFTER, Decoded, within};
 use crate::models::settings::{SettingChanged, SettingsModel};
 use crate::ports::PortError;
-use crate::ports::gadgets::{GadgetDescription, GadgetsChange, GadgetsPort};
+use crate::ports::gadgets::{GadgetDescription, GadgetsChange, GadgetsPort, StatsTree};
 use crate::shared::gadget_icon;
 
 /// How long "Retrying..." shows at least, so a retry that returns at once
@@ -159,10 +159,10 @@ impl GadgetsModel {
         self.icon_retry_after = retry_after;
     }
 
-    /// The rows of the stats item `item` of the gadget's settings page.
+    /// The tree of the stats item `item` of the gadget's settings page.
     /// The gadget gets [`MESSAGE_TIMEOUT`] to answer. Dropping the task
     /// abandons the call.
-    pub fn stats(&self, id: &str, item: &str, cx: &App) -> Task<Result<Vec<StatLine>, PortError>> {
+    pub fn stats(&self, id: &str, item: &str, cx: &App) -> Task<Result<StatsTree, PortError>> {
         within_the_timeout(self.port.stats(id, item), cx)
     }
 

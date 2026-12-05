@@ -27,7 +27,7 @@ use torchsnap_core::settings::page::{
 use crate::app_state;
 use crate::models::maintenance::{self, Line, MaintenanceModel};
 use crate::ports::PortError;
-use crate::windows::settings::page_view::{ActionOutcome, PageSource, PageView, StatLine};
+use crate::windows::settings::page_view::{ActionOutcome, PageSource, PageView, StatsTree};
 use crate::windows::settings::sources::host::{HostCalls, HostSource};
 
 /// The names the host pages give their statistics and actions. They go
@@ -117,18 +117,23 @@ fn unknown(name: &str) -> PortError {
     )
 }
 
-fn stat_lines(lines: Vec<Line>) -> Vec<StatLine> {
-    lines
+/// The maintenance model's lines as the facts a stats item shows, one a
+/// row.
+fn stats_tree(lines: Vec<Line>) -> StatsTree {
+    use torchsnap_ui_kit::components::{Fact, FactValue, FactsLayout, facts};
+    use torchsnap_ui_kit::text::Line as Text;
+    let facts_of = lines
         .into_iter()
-        .map(|line| StatLine {
-            label: line.label,
-            value: line.value,
+        .map(|line| Fact {
+            label: Text::sanitized(&line.label),
+            value: FactValue::Text(Text::sanitized(&line.value)),
         })
-        .collect()
+        .collect();
+    facts(facts_of, FactsLayout::Rows)
 }
 
 impl HostCalls for MaintenanceCalls {
-    fn stats(&self, source: &str, cx: &mut App) -> Task<Result<Vec<StatLine>, PortError>> {
+    fn stats(&self, source: &str, cx: &mut App) -> Task<Result<StatsTree, PortError>> {
         let model = self.model.read(cx);
         let lines = match source {
             FRECENCY_STATS => model.frecency_stats(cx),
@@ -136,7 +141,7 @@ impl HostCalls for MaintenanceCalls {
             other => return Task::ready(Err(unknown(other))),
         };
         cx.background_executor()
-            .spawn(async move { lines.await.map(stat_lines) })
+            .spawn(async move { lines.await.map(stats_tree) })
     }
 
     fn run(&self, action: &str, cx: &mut App) -> Task<Result<ActionOutcome, PortError>> {

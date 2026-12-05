@@ -30,8 +30,8 @@ impl View for CalcView {
         Cmd::none()
     }
 
-    fn view(&self) -> ui::Node<String> {
-        ui::text("calc").into()
+    fn view(&self) -> ui::Primitive<String> {
+        ui::status_line(&ui::Line::sanitized("calc"))
     }
 }
 
@@ -51,8 +51,8 @@ impl View for EntryView {
         Cmd::none()
     }
 
-    fn view(&self) -> ui::Node<String> {
-        ui::text("entry").into()
+    fn view(&self) -> ui::Primitive<String> {
+        ui::status_line(&ui::Line::sanitized("entry"))
     }
 }
 

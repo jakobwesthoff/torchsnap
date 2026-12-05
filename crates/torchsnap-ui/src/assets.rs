@@ -171,8 +171,11 @@ impl AssetSource for HeroIconAssets {
     }
 }
 
-/// The icon of an entry without one, of an unknown hero icon name and of
-/// an image that failed to load.
+/// The name of the icon of an entry without one, of an unknown hero icon
+/// name and of an image that failed to load.
+pub const FALLBACK_ICON_NAME: &str = "command-line";
+
+/// The asset path of [`FALLBACK_ICON_NAME`]'s file.
 pub const FALLBACK_ICON_PATH: &str = "heroicons/command-line.svg";
 
 /// The asset path of a hero icon, with the fallback for names the set

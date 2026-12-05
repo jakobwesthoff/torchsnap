@@ -18,10 +18,6 @@ use std::sync::Arc;
 
 use crate::commands::types::InlineOffer;
 
-/// Offers above this count as this. The validator holds an offer to it
-/// already, so the clamp here only guards the ordering.
-const MAX_SCORE: u32 = 1_000;
-
 /// The inline offers of the current search, one per gadget. An offer is
 /// shared: the winner goes on to the launcher and stays the one shown
 /// without its content being copied.
@@ -50,12 +46,7 @@ impl InlinePool {
         // the lower id.
         self.offers
             .iter()
-            .min_by_key(|(gadget, offer)| {
-                (
-                    Reverse(offer.score.min(MAX_SCORE)),
-                    !is_bundled(gadget.as_str()),
-                )
-            })
+            .min_by_key(|(gadget, offer)| (Reverse(offer.score), !is_bundled(gadget.as_str())))
             .map(|(_, offer)| offer)
     }
 }

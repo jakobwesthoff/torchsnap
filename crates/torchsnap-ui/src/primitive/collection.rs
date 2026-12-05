@@ -13,18 +13,17 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, IntoElement, ParentElement, ScrollHandle, SharedString, Styled, Window, div,
-    point, px, relative,
+    AnyElement, App, Div, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    ScrollDelta, ScrollEvent, ScrollHandle, SharedString, Styled, Window, div, point, px, relative,
 };
 use torchsnap_ui_kit::Primitive;
 use torchsnap_ui_kit::primitives::Section;
-use torchsnap_ui_kit::tokens::{Color, OverflowMode};
+use torchsnap_ui_kit::tokens::OverflowMode;
 
 use super::report::CollectionFrame;
-use super::{Context, TreeOwner, child_key, draw, style};
-use crate::scroll::ScrollView;
-use crate::text::label::TextStep;
-use crate::theme::Theme;
+use super::{Context, TreeOwner, draw};
+use crate::scroll::{RowSteps, ScrollView};
+use crate::text::label::{StepStyled, TextStep};
 
 // =========================================================
 // Lines and their places
@@ -34,6 +33,10 @@ use crate::theme::Theme;
 /// not show an empty gap before the next frame.
 const OVERSCAN: f32 = 200.0;
 
+/// Offsets closer than this, in points, are the same place: line tops are
+/// sums of `f32` heights.
+const SAME_PLACE: f32 = 0.5;
+
 /// One line of a collection.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Line {
@@ -42,6 +45,16 @@ pub(crate) enum Line {
     /// A row of items, from the first item's index in the whole
     /// collection to the end of the row.
     Row(Range<u32>),
+}
+
+/// Where a collection last came to rest, in a viewport how high: the
+/// offset a wheel step, a revealed row or the snap to a line top left.
+/// The draw keeps an offset that is this rest, so a rest between two line
+/// tops outlives the frames after it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Rest {
+    pub(crate) offset: f32,
+    pub(crate) viewport: f32,
 }
 
 /// The lines of a collection and the top of each in points.
@@ -124,31 +137,205 @@ impl Lines {
         }
     }
 
+    // ---- The lines as places ----
+    //
+    // The rests below read the lines only through these methods, so how
+    // the lines are kept can change behind them.
+
+    /// How many lines there are.
+    fn count(&self) -> usize {
+        self.lines.len()
+    }
+
+    /// Where line `line` starts, in points from the top of the content.
+    fn top(&self, line: usize) -> f32 {
+        self.lines[line].1
+    }
+
+    /// Where line `line` ends: where the next one starts, or the end of
+    /// the content after the last.
+    fn bottom(&self, line: usize) -> f32 {
+        self.lines
+            .get(line + 1)
+            .map_or(self.height, |(_, top)| *top)
+    }
+
+    /// The line at `y` points: the last one that starts there or above,
+    /// and above the first line the first. There must be a line.
+    fn line_at(&self, y: f32) -> usize {
+        self.lines
+            .partition_point(|(_, top)| *top <= y + SAME_PLACE)
+            .saturating_sub(1)
+    }
+
+    /// The line that holds item `index`.
+    fn line_of_item(&self, index: u32) -> Option<usize> {
+        self.lines
+            .iter()
+            .position(|(line, _)| matches!(line, Line::Row(items) if items.contains(&index)))
+    }
+
+    fn is_header(&self, line: usize) -> bool {
+        matches!(self.lines[line].0, Line::Header(_))
+    }
+
+    // ---- Where a list rests ----
+    //
+    // A list scrolls by lines: a line is a row, a grid row or a section
+    // title. Where it rests depends on the way it moved. Moved down, it
+    // rests with the bottom line whole and flush with the viewport's
+    // bottom, and the top line may be cut. Moved up, it rests with the top
+    // line whole and flush with the top, and the bottom line may be cut.
+    // Moved without a way, by a dragged scrollbar, a viewport of another
+    // height or lines that changed, it goes to the nearest line top.
+    //
+    // Every rest lies between 0 and the end, where the last line is flush
+    // with the viewport's bottom: the content is as high as its lines and
+    // no higher.
+
+    /// The last offset in a viewport `viewport` high, or 0 when the lines
+    /// fit.
+    fn end(&self, viewport: f32) -> f32 {
+        (self.height - viewport).max(0.0)
+    }
+
     /// The scroll offset that brings the row of item `index` into the
     /// viewport scrolled to `top` and `height` points high, or `None` when
     /// it is in view already or no row holds the item. A row above comes
     /// in at the top, with its section's header when it is the section's
-    /// first; a row below comes in at the bottom.
-    pub(crate) fn scroll_to_show(
-        &self,
-        index: u32,
-        top: f32,
-        height: f32,
-        row_height: f32,
-    ) -> Option<f32> {
-        let at = self
-            .lines
-            .iter()
-            .position(|(line, _)| matches!(line, Line::Row(items) if items.contains(&index)))?;
-        let row_top = self.lines[at].1;
-        if row_top < top {
-            let header_above = at
-                .checked_sub(1)
-                .filter(|above| matches!(self.lines[*above].0, Line::Header(_)));
-            return Some(header_above.map_or(row_top, |above| self.lines[above].1));
+    /// first; a row below comes in with its bottom flush with the
+    /// viewport's bottom, or at its own top when it is taller than the
+    /// viewport.
+    pub(crate) fn scroll_to_show(&self, index: u32, top: f32, height: f32) -> Option<f32> {
+        let at = self.line_of_item(index)?;
+        let row_top = self.top(at);
+        if row_top < top - SAME_PLACE {
+            let header_above = at.checked_sub(1).filter(|above| self.is_header(*above));
+            return Some(self.top(header_above.unwrap_or(at)));
         }
-        let row_bottom = row_top + row_height;
-        (row_bottom > top + height).then_some(row_bottom - height)
+        let row_bottom = self.bottom(at);
+        if row_bottom <= top + height + SAME_PLACE {
+            return None;
+        }
+        Some((row_bottom - height).min(row_top).min(self.end(height)))
+    }
+
+    /// The offset `lines` lines from `from` towards the end, or towards
+    /// the start when negative, in a viewport `viewport` high.
+    ///
+    /// A step down brings in whole the line at the viewport's bottom edge,
+    /// the one the edge cuts or the one that starts at it, and rests with
+    /// that line's bottom at the edge. A line taller than the viewport
+    /// whose top lies below the viewport's top rests with that top at the
+    /// top first, and with its bottom at the bottom on the next step.
+    ///
+    /// A step up brings in whole the line at the viewport's top edge, the
+    /// one the edge cuts, or else the line above the one that starts at
+    /// it, and rests with that line's top at the top.
+    ///
+    /// So from a rest with the top line whole, the first step down only
+    /// completes the cut bottom line, and from a rest with the bottom line
+    /// whole, the first step up only completes the cut top line. In a
+    /// viewport a whole number of lines high, both kinds of rest are the
+    /// same. `lines` lines are that many steps, which stop at 0 and at the
+    /// end.
+    pub(crate) fn step(&self, from: f32, lines: i32, viewport: f32) -> f32 {
+        let end = self.end(viewport);
+        if self.count() == 0 || end <= 0.0 {
+            return 0.0;
+        }
+        let mut at = from.clamp(0.0, end);
+        for _ in 0..lines.unsigned_abs() {
+            let next = if lines > 0 {
+                self.step_down(at, viewport)
+            } else {
+                self.step_up(at)
+            }
+            .clamp(0.0, end);
+            if (next - at).abs() <= SAME_PLACE {
+                break;
+            }
+            at = next;
+        }
+        at
+    }
+
+    /// One step down from `from`, as [`step`](Self::step) defines it.
+    fn step_down(&self, from: f32, viewport: f32) -> f32 {
+        let edge = from + viewport;
+        if edge >= self.height - SAME_PLACE {
+            return from;
+        }
+        let next = self.line_at(edge);
+        let (top, bottom) = (self.top(next), self.bottom(next));
+        if bottom - top > viewport + SAME_PLACE && top > from + SAME_PLACE {
+            top
+        } else {
+            bottom - viewport
+        }
+    }
+
+    /// One step up from `from`, as [`step`](Self::step) defines it.
+    fn step_up(&self, from: f32) -> f32 {
+        let at = self.line_at(from);
+        let starts_at_the_edge = self.top(at) >= from - SAME_PLACE;
+        if starts_at_the_edge {
+            self.top(at.saturating_sub(1))
+        } else {
+            self.top(at)
+        }
+    }
+
+    /// Where the list rests in the frame scrolled to `offset` in a
+    /// viewport `viewport` high, after it last rested at `rest`. The
+    /// offset stays when it is that rest, in a viewport as high, and the
+    /// lines still have a rest there: a rest with the bottom line whole
+    /// lies between line tops. Any other offset goes to the nearest line
+    /// top.
+    pub(crate) fn rest_at(&self, offset: f32, viewport: f32, rest: Option<Rest>) -> f32 {
+        let same_rest = rest.is_some_and(|rest| {
+            (rest.offset - offset).abs() <= SAME_PLACE
+                && (rest.viewport - viewport).abs() <= SAME_PLACE
+        });
+        if same_rest && self.is_rest(offset, viewport) {
+            offset
+        } else {
+            self.nearest_stop(offset, viewport)
+        }
+    }
+
+    /// Whether the list can rest at `offset` in a viewport `viewport`
+    /// high: at the start or the end, with a line's top at the top, or
+    /// with a line's bottom at the bottom.
+    fn is_rest(&self, offset: f32, viewport: f32) -> bool {
+        let end = self.end(viewport);
+        if offset < -SAME_PLACE || offset > end + SAME_PLACE {
+            return false;
+        }
+        let on_a_line_edge = |y: f32| {
+            let at = self.line_at(y);
+            (self.top(at) - y).abs() <= SAME_PLACE || (self.bottom(at) - y).abs() <= SAME_PLACE
+        };
+        offset.abs() <= SAME_PLACE
+            || (offset - end).abs() <= SAME_PLACE
+            || (self.count() > 0 && (on_a_line_edge(offset) || on_a_line_edge(offset + viewport)))
+    }
+
+    /// The line top nearest to `offset` in a viewport `viewport` high, or
+    /// the end when that top lies past it.
+    pub(crate) fn nearest_stop(&self, offset: f32, viewport: f32) -> f32 {
+        let end = self.end(viewport);
+        if self.count() == 0 || end <= 0.0 {
+            return 0.0;
+        }
+        let at = self.line_at(offset);
+        let (above, below) = (self.top(at), self.bottom(at));
+        let nearest = if offset - above <= below - offset {
+            above
+        } else {
+            below
+        };
+        nearest.clamp(0.0, end)
     }
 
     /// The indexes of the lines that reach into the band from `from` to
@@ -196,13 +383,11 @@ pub(super) struct Collection<'a, A> {
 }
 
 impl<A: Clone + 'static> Collection<'_, A> {
-    /// The item at `index` of the whole collection: the one sent, or the
-    /// placeholder.
-    fn item(&self, index: u32) -> &Primitive<A> {
+    /// The item at `index` of the whole collection, when the owner sent it.
+    fn sent(&self, index: u32) -> Option<&Primitive<A>> {
         index
             .checked_sub(self.offset)
             .and_then(|at| self.items.get(at as usize))
-            .unwrap_or(self.placeholder)
     }
 
     pub(super) fn render(
@@ -216,6 +401,8 @@ impl<A: Clone + 'static> Collection<'_, A> {
             .use_keyed_state(context.part("scroll"), cx, |_, _| ScrollHandle::new())
             .read(cx)
             .clone();
+        // The collection is a tab stop, whose rows the arrows walk.
+        let focus = context.stop_handle(window, cx);
         // The viewport of the last frame. The first frame has none yet, so
         // it draws one more frame once the layout gave it one.
         let viewport = handle.bounds();
@@ -234,13 +421,13 @@ impl<A: Clone + 'static> Collection<'_, A> {
                 (columns as u32, width / columns / aspect)
             }
         };
-        let lines = lines(
+        let lines = Rc::new(lines(
             self.total,
             per_row,
             self.sections,
             row_height,
             self.header_height,
-        );
+        ));
         let header_height = self.header_height;
         let line_height = |line: &Line| match line {
             Line::Header(_) => header_height,
@@ -253,14 +440,26 @@ impl<A: Clone + 'static> Collection<'_, A> {
         // It waits for a viewport, without which no row is out of view.
         let selected = owner.selected_index(&context.path);
         let followed = window.use_keyed_state(context.part("followed"), cx, |_, _| None::<u32>);
+        let rest = window.use_keyed_state(context.part("rest"), cx, |_, _| None::<Rest>);
         if width > 0.0 && *followed.read(cx) != selected {
             if let Some(to) =
-                selected.and_then(|index| lines.scroll_to_show(index, scrolled, height, row_height))
+                selected.and_then(|index| lines.scroll_to_show(index, scrolled, height))
             {
                 scrolled = to;
                 handle.set_offset(point(px(0.0), px(-to)));
+                remember_rest(&rest, to, height, cx);
             }
             followed.update(cx, |followed, _| *followed = selected);
+        }
+        // The list stays where the wheel or a revealed row left it; any
+        // other offset goes to the nearest line top (`Lines::rest_at`).
+        if width > 0.0 {
+            let to = lines.rest_at(scrolled, height, *rest.read(cx));
+            if (to - scrolled).abs() > SAME_PLACE {
+                scrolled = to;
+                handle.set_offset(point(handle.offset().x, px(-to)));
+            }
+            remember_rest(&rest, to, height, cx);
         }
 
         if let Some(report) = &context.report {
@@ -271,6 +470,9 @@ impl<A: Clone + 'static> Collection<'_, A> {
                     visible: lines.visible_items(scrolled, height, line_height),
                 },
             );
+            // The owner scrolls a list of lines to read from the search
+            // field, as it scrolls a detail pane.
+            report.scroller_drawn(context.path.clone(), handle.clone());
         }
         let visible = lines.in_view(scrolled, height, line_height);
 
@@ -282,33 +484,34 @@ impl<A: Clone + 'static> Collection<'_, A> {
             .then(|| window.use_keyed_state(context.part("widest"), cx, |_, _| 0.0_f32));
         let content_width = widest.as_ref().map(|widest| width.max(*widest.read(cx)));
 
-        let theme = Theme::of(cx);
-        let header_step = TextStep::Xs.of(&theme.metrics);
-        let header_colour = style::colour(Color::TextSecondary, &theme);
         let mut drawn = Vec::with_capacity(visible.len());
         for (line, top) in &lines.lines[visible] {
             let place = div().absolute().left_0().w_full().top(px(*top));
             let element = match line {
-                Line::Header(index) => place
-                    .h(px(header_height))
-                    .flex()
-                    .items_end()
-                    .text_size(header_step.size)
-                    .line_height(header_step.line_height)
-                    .text_color(header_colour)
-                    .child(SharedString::from(
-                        self.sections[*index].title.clone().into_string(),
-                    )),
+                Line::Header(index) => style_title(place.h(px(header_height)), cx).child(
+                    SharedString::from(self.sections[*index].title.clone().into_string()),
+                ),
                 Line::Row(items) => {
                     let share = relative(1.0 / per_row as f32);
                     let mut cells = Vec::with_capacity(items.len());
                     for index in items.clone() {
-                        let item = self.item(index);
+                        let sent = self.sent(index);
+                        let item = sent.unwrap_or(self.placeholder);
                         // An item's path is its key, or its index in the
                         // whole collection, so it keeps its state as the
-                        // window moves.
-                        let mut item_context = context.child(child_key(item), index as usize);
+                        // excerpt moves.
+                        let mut item_context =
+                            context.child(torchsnap_ui_kit::path::key_of(item), index as usize);
                         item_context.selected_item = selected == Some(index);
+                        // The placeholder holds no actionable to take the
+                        // selection, so it is drawn in the selected state
+                        // itself: the selection shows on a row on its way.
+                        if sent.is_none() {
+                            item_context.state.selected = selected == Some(index);
+                        }
+                        // The collection is the tab stop of its items.
+                        item_context.in_tabgroup = true;
+                        item_context.fills_cell = true;
                         let cell = draw(item, &item_context, owner, window, cx);
                         let frame = div().w(share).h_full();
                         let frame = match &widest {
@@ -334,8 +537,39 @@ impl<A: Clone + 'static> Collection<'_, A> {
             };
             drawn.push(element);
         }
-        let extent = px(lines.height);
-        let content = div().relative().h(extent).children(drawn);
+        let steps = window.use_keyed_state(context.part("wheel"), cx, |_, _| RowSteps::default());
+        let wheel = {
+            let (lines, handle, scroll_x) = (lines.clone(), handle.clone(), self.scroll_x);
+            move |event: &ScrollEvent, window: &mut Window, cx: &mut App| {
+                let Some(delta) = rows_delta(event.delta, scroll_x) else {
+                    return;
+                };
+                let viewport = f32::from(handle.bounds().size.height);
+                if lines.height <= viewport {
+                    return;
+                }
+                // The list scrolls itself, so the scroll area around it
+                // must not move by the event's pixels too.
+                cx.stop_propagation();
+                let rows = steps.update(cx, |steps, _| {
+                    steps.take(delta, row_height, event.touch_phase)
+                });
+                let from = -f32::from(handle.offset().y);
+                let to = lines.step(from, rows, viewport);
+                if (to - from).abs() > SAME_PLACE {
+                    handle.set_offset(point(handle.offset().x, px(-to)));
+                    remember_rest(&rest, to, viewport, cx);
+                    window.refresh();
+                }
+            }
+        };
+        // The wheel's listener sits on the content, a child of the scroll
+        // area, so it hears the event before the area's own listener.
+        let content = div()
+            .relative()
+            .h(px(lines.height))
+            .on_scroll(wheel)
+            .children(drawn);
         let content = match content_width {
             Some(content_width) => content.w(px(content_width)),
             None => content.w_full(),
@@ -347,13 +581,70 @@ impl<A: Clone + 'static> Collection<'_, A> {
         } else {
             OverflowMode::Hidden
         };
-        ScrollView::new(context.id())
+        let view = ScrollView::new(context.id())
             .overflow(x, OverflowMode::Auto)
-            .track(&handle)
-            .size_full()
-            .child(content)
-            .into_any_element()
+            .track(&handle);
+        let view = match &focus {
+            Some(focus) => view.track_focus(focus),
+            None => view,
+        };
+        view.size_full().child(content).into_any_element()
     }
+}
+
+/// Keeps `offset` in a viewport `viewport` high as the rest the next
+/// frames leave alone.
+fn remember_rest(rest: &Entity<Option<Rest>>, offset: f32, viewport: f32, cx: &mut App) {
+    let new = Some(Rest { offset, viewport });
+    if *rest.read(cx) != new {
+        rest.update(cx, |rest, _| *rest = new);
+    }
+}
+
+/// Sets a section title's look on the element that holds it: the title
+/// sits on the element's bottom edge, next to the rows it heads, and
+/// starts where a kit entry's icon starts, as the rows of a list are
+/// mostly kit entries. The height is the one the tree declares.
+fn style_title(header: Div, cx: &App) -> Div {
+    let palette = crate::theme::palette(cx);
+    header
+        .flex()
+        .items_end()
+        .pl(px(torchsnap_ui_kit::components::ENTRY_INSET))
+        .pr(px(20.))
+        .pb(px(4.))
+        .text_step(TextStep::Sm, &crate::theme::metrics(cx))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(palette.text_secondary)
+        .truncate()
+}
+
+/// The part of `delta` that scrolls the rows, as a vertical delta, or
+/// `None` for an event the scroll area handles itself: one that is mostly
+/// sideways in a list that scrolls sideways. A list that does not scroll
+/// sideways takes a sideways delta for its rows, as GPUI's scroll area does.
+fn rows_delta(delta: ScrollDelta, scroll_x: bool) -> Option<ScrollDelta> {
+    let (x, y) = match delta {
+        ScrollDelta::Pixels(pixels) => (f32::from(pixels.x), f32::from(pixels.y)),
+        ScrollDelta::Lines(lines) => (lines.x, lines.y),
+    };
+    let along = if scroll_x {
+        if y.abs() < x.abs() {
+            return None;
+        }
+        y
+    } else if y == 0.0 {
+        x
+    } else {
+        y
+    };
+    if along == 0.0 {
+        return None;
+    }
+    Some(match delta {
+        ScrollDelta::Pixels(_) => ScrollDelta::Pixels(point(px(0.0), px(along))),
+        ScrollDelta::Lines(_) => ScrollDelta::Lines(point(0.0, along)),
+    })
 }
 
 #[cfg(test)]

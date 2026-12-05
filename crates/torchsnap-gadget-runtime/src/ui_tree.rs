@@ -6,32 +6,33 @@
 // A search answer's trees on the host
 //
 // A gadget answers a search with up to two trees: the rows and an inline
-// view. Each arrives as a table that the host has lifted out of the
-// guest's memory, and each passes the model crate's validator with the
-// host's caps before anything else sees it. This module turns the two
-// tables into what the host works with, and lists what it noticed on the
-// way: icons that failed the gate, repairs, refusals.
+// view, and a view call with a tree of primitives. Each arrives as a table
+// that the host has lifted out of the guest's memory, and each passes the
+// host's check with its caps before anything else sees it. This module
+// turns the tables into what the host works with, and lists what it
+// noticed on the way: icons that failed the gate, repairs, refusals.
 //
 // A tree that is refused costs the gadget that tree only: a refused
 // inline view never costs the rows, and a refused rows tree answers like
 // "no part in the list".
 // =========================================================
 
+use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use torchsnap_gadget_ui::ui::{FactValue, TimeStyle};
 use torchsnap_gadget_ui::wire::TreeJson;
-use torchsnap_gadget_ui_host::model::{
-    Caps, Checked, Diagnostic, validate_inline_with, validate_results_with, validate_stats,
-    validate_view_with,
-};
-use torchsnap_ui_kit::{Actions, Icon};
+use torchsnap_gadget_ui_host::index::{TreeIndex, index};
+use torchsnap_gadget_ui_host::model::{Caps, Checked, Diagnostic, validate_results_with};
+use torchsnap_gadget_ui_host::{FromWire, Root};
+use torchsnap_ui_kit::{Actions, Icon, InlineTree, Primitive};
 
 use super::bindings::resolve_entry_icon;
 use torchsnap_base::unicode::Utf16Positions;
 use torchsnap_host_api::commands::types::{
     Action, EntryActions, EntryIcon, GadgetResponse, InlineAnswer, InlineOffer, ScoredEntry,
 };
+use torchsnap_host_api::views::{ParsedMarkdown, ViewTree};
 use torchsnap_images::icons::ResolveAppIcon;
 
 /// The tables of one search answer, as lifted from the guest.
@@ -111,9 +112,8 @@ fn gate_icon(
     slot
 }
 
-/// What the launcher makes of an icon and the highlights of a checked tree:
-/// the gate every icon of `gadget_id` passes and the char indices it marks
-/// by. The validator runs it once, over what the tree keeps.
+/// The gate every icon of a row of `gadget_id` passes. The validator runs
+/// it once, over the rows it keeps.
 struct Gate<'a> {
     gadget_id: &'a str,
     app_icons: Option<&'a dyn ResolveAppIcon>,
@@ -126,19 +126,27 @@ impl torchsnap_gadget_ui_host::model::Resolve for Gate<'_> {
     fn icon(&mut self, icon: Icon) -> Option<EntryIcon> {
         gate_icon(icon, self.gadget_id, self.app_icons, self.warnings)
     }
-
-    fn highlights(&mut self, text: &str, offsets: Vec<u32>) -> Vec<u32> {
-        char_index_highlights(text, offsets)
-    }
 }
 
-/// The highlights of a text in the unit the launcher marks by, a char
-/// index. The validator counts UTF-16 units, as a row's positions do.
-fn char_index_highlights(text: &str, utf16_offsets: Vec<u32>) -> Vec<u32> {
-    torchsnap_base::unicode::utf16_to_char_indices(text, &utf16_offsets)
-        .into_iter()
-        .map(|index| u32::try_from(index).unwrap_or(u32::MAX))
-        .collect()
+/// The picture icons of a checked tree that pass the gate every icon of
+/// `gadget_id` passes, with what the launcher draws for each. An icon the
+/// gate drops is missing from the table and draws nothing.
+fn gate_icons(
+    icons: &[&Icon],
+    gadget_id: &str,
+    app_icons: Option<&dyn ResolveAppIcon>,
+    warnings: &mut Vec<String>,
+) -> HashMap<Icon, EntryIcon> {
+    let mut gated = HashMap::new();
+    for icon in icons {
+        if gated.contains_key(*icon) {
+            continue;
+        }
+        if let Some(drawn) = gate_icon((*icon).clone(), gadget_id, app_icons, warnings) {
+            gated.insert((*icon).clone(), drawn);
+        }
+    }
+    gated
 }
 
 pub(crate) fn entry_actions(actions: Actions<String>) -> EntryActions {
@@ -176,58 +184,6 @@ pub(crate) fn repair_record<T>(what: &str, checked: &Checked<T>) -> Option<Strin
         line.push_str(&format!("; and {} more", checked.omitted));
     }
     Some(line)
-}
-
-/// How a time fact reads as a row of text. A row is text with no clock to
-/// age it, so a relative time reads as the date and time it names, in UTC,
-/// like a date-time; a date reads as the day.
-fn time_text(unix_seconds: i64, style: TimeStyle) -> String {
-    let Some(time) = chrono::DateTime::from_timestamp(unix_seconds, 0) else {
-        return unix_seconds.to_string();
-    };
-    match style {
-        TimeStyle::Date => time.format("%Y-%m-%d").to_string(),
-        _ => time.format("%Y-%m-%d %H:%M:%S UTC").to_string(),
-    }
-}
-
-/// The rows of a `stats` answer: the facts of its one `ts.facts` root, a
-/// time fact written as text by its style. The second part is the record for what the
-/// validator repaired, when it repaired something. A tree it refuses is
-/// the error the settings page shows.
-pub(crate) fn convert_stats(
-    tree: TreeJson,
-) -> Result<
-    (
-        Vec<torchsnap_host_api::gadget_contract::StatLine>,
-        Option<String>,
-    ),
-    String,
-> {
-    let checked = validate_stats(&tree, &Caps::HOST).map_err(|refusal| {
-        format!("the gadget answered stats with a tree the host refused: {refusal}")
-    })?;
-    let repaired = repair_record("stats", &checked);
-    let rows = checked
-        .value
-        .into_iter()
-        .map(
-            |(label, value)| torchsnap_host_api::gadget_contract::StatLine {
-                label,
-                value: match value {
-                    FactValue::Text(text) => text,
-                    FactValue::Time {
-                        unix_seconds,
-                        style,
-                    } => time_text(unix_seconds, style),
-                    // A fact value a newer model crate adds: its debug text
-                    // keeps the row, so the page shows that something is there.
-                    other => format!("{other:?}"),
-                },
-            },
-        )
-        .collect();
-    Ok((rows, repaired))
 }
 
 /// Convert the tables of `gadget_id`'s answer.
@@ -290,26 +246,22 @@ pub(crate) fn convert_answer(
             );
             InlineAnswer::None
         }
-        Some(tree) => match validate_inline_with(
-            &tree,
-            &Caps::HOST,
-            &mut Gate {
-                gadget_id,
-                app_icons,
-                warnings: &mut warnings,
-            },
-        ) {
-            Ok(checked) => {
-                ui_records.extend(repair_record("inline view", &checked));
-                let inline = checked.value.into_parts();
-                let content = inline.content;
+        Some(tree) => match InlineTree::<String>::from_wire(&tree, Root::Inline, &Caps::HOST) {
+            Ok(inline) => {
+                let icons = gate_icons(
+                    &index(&inline.content).icons,
+                    gadget_id,
+                    app_icons,
+                    &mut warnings,
+                );
                 InlineAnswer::Offer(Box::new(InlineOffer {
                     owner: gadget_id.to_owned(),
                     key: inline.key,
-                    title: inline.title,
+                    title: inline.title.into_string(),
                     score: inline.score,
                     actions: entry_actions(inline.actions),
-                    content,
+                    content: inline.content,
+                    icons,
                     markdown: Default::default(),
                     images: Default::default(),
                 }))
@@ -353,51 +305,66 @@ pub(crate) fn complete_inline(
     else {
         return;
     };
-    offer.markdown = super::view_markdown::inline_documents(&offer.content);
+    let indexed = index(&offer.content);
+    let markdown = owned_paths(&indexed);
+    offer.markdown = super::view_markdown::inline_documents(&markdown);
     if let Some(images) = images {
-        offer.images = images.inline_files(&offer.content, warnings);
+        offer.images = images.inline_files(&indexed.images, warnings);
     }
 }
+
+/// The markdown nodes of an index as path and source, in tree order.
+fn owned_paths<'t, A>(indexed: &TreeIndex<'t, A>) -> Vec<(String, &'t str)> {
+    indexed
+        .markdown
+        .iter()
+        .map(|(path, source)| (path.clone(), *source))
+        .collect()
+}
+
+/// Parses a tree's markdown nodes, given as path and source in tree
+/// order, and numbers the links it keeps.
+pub(crate) type ParseMarkdown<'a> = dyn FnMut(&[(String, &str)]) -> ParsedMarkdown + 'a;
 
 /// What the host makes of a view's tree.
 pub(crate) struct ConvertedView {
     pub(crate) tree: torchsnap_host_api::views::TreeReply,
     /// Icons that failed the gate.
     pub(crate) warnings: Vec<String>,
-    /// What the validator refused or repaired, one line each.
+    /// What the check refused, one line each.
     pub(crate) ui_records: Vec<String>,
 }
 
-/// Validate a view's tree with the host's caps and pass its icons through
-/// the gate every icon of `gadget_id` passes.
+/// Check a view's tree with the host's caps and derive its tables once:
+/// the actions by actionable path, the overlay's dismiss command, the
+/// lists and grids, the images, and the picture icons through the gate
+/// every icon of `gadget_id` passes, and its markdown through `markdown`.
 pub(crate) fn convert_view(
     tree: &TreeJson,
     gadget_id: &str,
     app_icons: Option<&dyn ResolveAppIcon>,
+    markdown: &mut ParseMarkdown<'_>,
 ) -> ConvertedView {
     use torchsnap_host_api::views::TreeReply;
     let mut warnings = Vec::new();
     let mut ui_records = Vec::new();
-    let tree = match validate_view_with(
-        tree,
-        &Caps::HOST,
-        &mut Gate {
-            gadget_id,
-            app_icons,
-            warnings: &mut warnings,
-        },
-    ) {
-        Ok(checked) => {
-            ui_records.extend(repair_record("view", &checked));
-            TreeReply::Valid(std::sync::Arc::new(checked.value))
-        }
+    let primitive = match Primitive::<String>::from_wire(tree, Root::View, &Caps::HOST) {
+        Ok(primitive) => primitive,
         Err(refusal) => {
             ui_records.push(format!("refused the view's tree: {refusal}"));
-            TreeReply::Refused(refusal.detail)
+            return ConvertedView {
+                tree: TreeReply::Refused(refusal.detail),
+                warnings,
+                ui_records,
+            };
         }
     };
+
+    let view = ViewTree::from_checked(primitive, markdown, |icons| {
+        gate_icons(icons, gadget_id, app_icons, &mut warnings)
+    });
     ConvertedView {
-        tree,
+        tree: TreeReply::Valid(Arc::new(view)),
         warnings,
         ui_records,
     }

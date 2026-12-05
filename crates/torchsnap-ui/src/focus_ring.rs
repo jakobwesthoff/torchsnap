@@ -35,13 +35,17 @@
 //!   has a fill (the segments of a segmented control, the items of the
 //!   sidebar). The group's container draws the ring of its focused member
 //!   as its last child, over every member.
+//!
+//! The renderer draws the ring of a primitive `div` whose look asks for it
+//! with [`box_ring`], round the `div`'s border box. Whether it shows there
+//! is the tree owner's focused state, not the condition above.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui::{
-    App, BorderStyle, Bounds, Canvas, FocusHandle, Hsla, Pixels, Styled, Window, canvas, px, quad,
-    transparent_black,
+    App, BorderStyle, Bounds, Canvas, Edges, FocusHandle, Hsla, Pixels, Styled, Window, canvas, px,
+    quad, transparent_black,
 };
 
 use crate::theme;
@@ -121,6 +125,33 @@ pub fn focus_ring(handle: &FocusHandle, radius: f32, placement: Placement, cx: &
         |_, _, _| (),
         move |bounds, (), window, _| {
             paint_ring(&handle, colour, bounds, radius, placement, window);
+        },
+    )
+    .absolute()
+    .inset_0()
+}
+
+/// The ring round the box that carries it as a child, in `colour`: its
+/// outer edge [`REACH`] beyond the box's border box, with the box's corners
+/// grown by as much. `border` is how wide the border of each side is, which
+/// lies outside the padding box the child fills, and `radius` the corner
+/// radius of the border box, `None` for half its shorter side. The caller
+/// adds it only while the ring shows.
+pub fn box_ring(border: Edges<Pixels>, radius: Option<Pixels>, colour: Hsla) -> Canvas<()> {
+    canvas(
+        |_, _, _| (),
+        move |bounds, (), window, _| {
+            let control = bounds.extend(border);
+            let half = f32::from(control.size.width).min(f32::from(control.size.height)) / 2.;
+            let radius = radius.map_or(half, |radius| f32::from(radius).min(half));
+            window.paint_quad(quad(
+                control.dilate(px(REACH)),
+                px(radius + REACH),
+                transparent_black(),
+                px(WIDTH),
+                colour,
+                BorderStyle::Solid,
+            ));
         },
     )
     .absolute()

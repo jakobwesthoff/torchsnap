@@ -65,7 +65,7 @@ the host's own, from the root down, with one `render` function per
 primitive. The props of the primitives are the wire types.
 
 **Components are shared.** Everything above the primitives, such as the
-list entry, `card`, facts, badge, group, empty state, status line, split
+list entry, `card`, facts, badge, group, empty state, status line, list
 with detail, button, code, progress and placeholders, is a component
 written once in the GPUI-free crate `torchsnap-ui-kit` (`gadgets/ui-kit`):
 a function that returns a tree of primitives. The host's own UI and the

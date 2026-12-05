@@ -11,10 +11,12 @@
 //! then `View::view` and `View::subscriptions` once, and sends the tree
 //! only when it changed.
 //!
-//! `view` returns the whole list; the call installs the host's window
-//! around it (the model crate's `window::scope`), so a long collection
-//! carries only the items the host asked for. The image bytes a tree
-//! names go out once per session, within the host's budget.
+//! `view` returns every row of its lists and grids, built or as a
+//! `RowSource`; the call cuts each long one to the excerpt the host asked
+//! for at its key path (the model crate's `excerpt::render`), so it
+//! carries only those items, and asks a source only for them. The image
+//! bytes a tree shows by key go out once per session, within the host's
+//! budget, from `View::image`.
 //!
 //! The tasks a view's `Cmd` starts belong to its session. They are polled
 //! only in calls made for that session, after each event and once for a
@@ -31,13 +33,11 @@
 use std::any::Any;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::ops::Range;
 use std::sync::Arc;
 
 use serde::Serialize;
+use torchsnap_gadget_ui::excerpt::{self, Asks, Cut, ExcerptAsk};
 use torchsnap_gadget_ui::limits::{IMAGE_BYTES, LIVE_IMAGE_BYTES, TREE_NODES};
-use torchsnap_gadget_ui::ui::{self, ImageRef};
-use torchsnap_gadget_ui::window::{self, WindowRequest};
 use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_gadget_ui::{Cmd, Effect, Event, OpenRequest, Prop, Value, View, ViewInfo};
 
@@ -167,12 +167,8 @@ struct Session {
     /// The hash of the tree the host holds, so an unchanged tree is not
     /// sent again.
     last_hash: Option<u64>,
-    /// The launcher's text after the prefix, as the last event said.
-    query: String,
     /// The image bytes the host holds for the session.
     sent: SentImages,
-    /// What the view's long matcher list found under the query.
-    filter_memo: window::FilterMemo,
 }
 
 /// The image keys whose bytes the host holds for a session, with their
@@ -184,6 +180,9 @@ struct SentImages {
     /// wait is recorded when it starts, not again at every tree while it
     /// lasts.
     visible_waiting: bool,
+    /// Keys the tree shows whose bytes the view did not give, each
+    /// recorded once.
+    without_bytes: HashSet<String>,
 }
 
 thread_local! {
@@ -232,8 +231,6 @@ pub(crate) struct Answer {
     pub(crate) wake: Vec<u64>,
     /// Image bytes the host does not hold yet, by key.
     pub(crate) images: Vec<(String, Arc<[u8]>)>,
-    /// The tree holds a long list built outside the view's window.
-    pub(crate) unscoped: bool,
 }
 
 impl Answer {
@@ -379,24 +376,20 @@ fn absorb_view<G, V>(
 /// Run the tasks of session `id` that are ready, and feed the message of
 /// each finished one to the view's `update` as `Event::Msg`, with what that
 /// asks for in turn, until none is ready or the round bound is reached.
-/// Returns whether any message reached the view.
-fn drive_session<G, V>(gadget: &mut G, model: &mut V, id: u64, answer: &mut Answer) -> bool
+fn drive_session<G, V>(gadget: &mut G, model: &mut V, id: u64, answer: &mut Answer)
 where
     G: Gadget,
     V: View<Context = G>,
 {
-    let mut reached = false;
     executor::run(Owner::Session(id), |output| {
         // A `Cmd::run` task ends without a message.
         let Some(output) = output else { return };
         let message = *output
             .downcast::<V::Msg>()
             .expect("the tasks of a view produce its message type");
-        reached = true;
         let cmd = model.update(&*gadget, Event::Msg(message));
         absorb_view(gadget, model, id, cmd, answer);
     });
-    reached
 }
 
 /// Fill what the call tells the host about other tasks: the sessions it
@@ -413,94 +406,61 @@ fn report_wakes(id: u64, answer: &mut Answer) {
 
 /// What the host asked of one call besides its events.
 struct Ask {
-    window: WindowRequest,
+    /// The excerpt of each list or grid, and what moves them.
+    asks: Asks,
     /// The host refused the last tree, so the tree goes out again and
     /// every image it names with it.
     resend: bool,
-    /// The items the launcher shows, whose images go out first.
-    visible: Option<Range<u32>>,
     /// Image keys whose bytes reached the host and were dropped there.
     missing: Vec<String>,
 }
 
-/// Build the tree and the subscriptions of the model, decide whether the
-/// tree goes out, and pick the image bytes that go with it.
+/// Build the tree and the subscriptions of the model, cut its long lists
+/// to the excerpts asked for, decide whether the tree goes out, and pick
+/// the image bytes that go with it.
 fn render<V: View>(
     model: &V,
     last_hash: &mut Option<u64>,
     sent: &mut SentImages,
-    filter_memo: &mut window::FilterMemo,
     ask: Ask,
     answer: &mut Answer,
 ) {
     answer.subscriptions = effects::encode_subscriptions(model.subscriptions());
-    let mut build = |window: WindowRequest| {
-        let node = window::scope_with_memo(window, filter_memo, || model.view());
-        let tree = node.encode_with(data::encode);
-        (node, tree)
-    };
     // A message that does not encode is a bug of the view's message type.
     // The host then keeps the tree it shows.
-    let fail = |error: torchsnap_gadget_ui::EncodeError| {
-        crate::warn!(view = V::NAME; "The tree of the view {} is not sent: {error}", V::NAME);
+    let rendered = match excerpt::render(|| model.view(), &ask.asks, data::encode) {
+        Ok(rendered) => rendered,
+        Err(error) => {
+            crate::warn!(view = V::NAME; "The tree of the view {} is not sent: {error}", V::NAME);
+            return;
+        }
     };
-    let (mut node, tree) = build(ask.window.clone());
-    let mut tree = match tree {
-        Ok(tree) => tree,
-        Err(error) => return fail(error),
-    };
-
-    // The window keeps its own items under 1 000 nodes, but the rest of
-    // the tree can take the whole tree past the host's cap. The view then
-    // runs once more with a window that fits beside the rest.
-    if node.wire_nodes() > TREE_NODES {
-        let other = node.wire_nodes() - node.item_wire_nodes();
-        let budget = TREE_NODES
-            .saturating_sub(other)
-            .min(window::WINDOW_NODES as usize) as u32;
+    if let Some(retry) = rendered.retried {
         crate::warn!(
             view = V::NAME;
-            "The tree of the view {} has {} nodes, over the {TREE_NODES} the host takes; the SDK ran the view again with a window of at most {budget} nodes",
+            "The tree of the view {} has {} nodes, over the {TREE_NODES} the host takes; the SDK ran the view again with excerpts of at most {} nodes",
             V::NAME,
-            node.wire_nodes()
+            retry.nodes,
+            retry.budget
         );
-        let (again, retried) = build(WindowRequest {
-            node_budget: budget,
-            ..ask.window.clone()
-        });
-        tree = match retried {
-            Ok(tree) => tree,
-            Err(error) => return fail(error),
-        };
-        node = again;
     }
-
-    // A list built before `view` ran, in `update` for one, never saw the
-    // host's window and shows its first items wherever the user scrolls.
-    if window::built_outside_scope(&node) {
-        crate::warn!(
-            view = V::NAME;
-            "The view {} built a long list outside its view: it shows the list's first items whatever the launcher asks for; turn the list into a node inside view()",
-            V::NAME
-        );
-        answer.unscoped = true;
-    }
-
-    send_images::<V>(&node, sent, &ask, answer);
-    let hash = tree.fingerprint();
+    send_images(model, &rendered.cut, sent, &ask, answer);
+    let hash = rendered.tree.fingerprint();
     if ask.resend || *last_hash != Some(hash) {
         *last_hash = Some(hash);
-        answer.tree = Some(tree);
+        answer.tree = Some(rendered.tree);
     }
 }
 
-/// Put the bytes of the images `node` names that the host does not hold
-/// into `answer`, while every key the tree names stays within the host's
-/// live budget. Visible items go first, then the margin below them, then
-/// the margin above. A key that does not fit stays unsent and shows the
-/// placeholder until a later call has room.
+/// Put the bytes of the images the cut tree shows by key that the host
+/// does not hold into `answer`, while every key the tree names stays
+/// within the host's live budget. The view gives each key's bytes through
+/// `View::image`. Images of visible items go first, then the margin below
+/// them, then the margin above. A key that does not fit stays unsent and
+/// shows the placeholder until a later call has room.
 fn send_images<V: View>(
-    node: &ui::Node<V::Msg>,
+    model: &V,
+    cut: &Cut,
     images: &mut SentImages,
     ask: &Ask,
     answer: &mut Answer,
@@ -512,25 +472,36 @@ fn send_images<V: View>(
     for key in &ask.missing {
         sent.remove(key);
     }
-    let mut uses = ui::image_uses(node);
-    let named: HashSet<&str> = uses
-        .iter()
-        .filter_map(|used| used.source.key_ref())
-        .collect();
+    let named: HashSet<&str> = cut.images.iter().map(|used| used.key.as_str()).collect();
     sent.retain(|key, _| named.contains(key.as_str()));
 
-    // Images outside the collection show beside the visible items, so they
-    // share the first place with them.
-    let order = |item: Option<u32>| -> (u8, u32) {
-        match (item, &ask.visible) {
-            (None, _) => (0, 0),
-            (Some(index), None) => (0, index),
-            (Some(index), Some(visible)) if visible.contains(&index) => (0, index - visible.start),
-            (Some(index), Some(visible)) if index >= visible.end => (1, index - visible.end),
-            (Some(index), Some(visible)) => (2, visible.start - index),
+    // The items on screen of each collection, by its place in the cut.
+    let visible: Vec<Option<std::ops::Range<u32>>> = cut
+        .collections
+        .iter()
+        .map(|collection| {
+            ask.asks
+                .excerpts
+                .iter()
+                .find(|excerpt| excerpt.key_path == collection.key_path)
+                .and_then(|excerpt| excerpt.visible.clone())
+        })
+        .collect();
+    // Images outside every collection show beside the visible items, so
+    // they share the first place with them.
+    let order = |row: Option<(usize, u32)>| -> (u8, u32) {
+        match row {
+            None => (0, 0),
+            Some((collection, index)) => match visible.get(collection).cloned().flatten() {
+                None => (0, index),
+                Some(range) if range.contains(&index) => (0, index - range.start),
+                Some(range) if index >= range.end => (1, index - range.end),
+                Some(range) => (2, range.start - index),
+            },
         }
     };
-    uses.sort_by_key(|used| order(used.item));
+    let mut uses: Vec<&excerpt::ImageUse> = cut.images.iter().collect();
+    uses.sort_by_key(|used| order(used.row));
 
     let mut live: usize = sent.values().sum();
     let mut too_large = HashSet::new();
@@ -539,32 +510,39 @@ fn send_images<V: View>(
     // that waits shows a placeholder, and that is worth a record.
     let mut visible_waiting: Vec<String> = Vec::new();
     for used in uses {
-        let ImageRef::Bytes { key, bytes } = used.source else {
-            continue;
-        };
-        if sent.contains_key(key.as_str()) {
+        let key = &used.key;
+        if sent.contains_key(key.as_str()) || too_large.contains(key.as_str()) {
             continue;
         }
-        if bytes.len() as u64 > IMAGE_BYTES {
-            if too_large.insert(key.as_str()) {
+        let Some(bytes) = model.image(key) else {
+            if images.without_bytes.insert(key.clone()) {
                 crate::warn!(
                     view = V::NAME;
-                    "The image {key:?} of the view {} has {} bytes, over the 8 MiB the host takes; it is not sent",
-                    V::NAME,
-                    bytes.len()
+                    "The view {} shows the image {key:?} but gives no bytes for it; it shows the placeholder",
+                    V::NAME
                 );
             }
             continue;
+        };
+        if bytes.len() as u64 > IMAGE_BYTES {
+            too_large.insert(key.as_str());
+            crate::warn!(
+                view = V::NAME;
+                "The image {key:?} of the view {} has {} bytes, over the 8 MiB the host takes; it is not sent",
+                V::NAME,
+                bytes.len()
+            );
+            continue;
         }
         if (live + bytes.len()) as u64 > LIVE_IMAGE_BYTES {
-            if order(used.item).0 == 0 && !visible_waiting.contains(key) {
+            if order(used.row).0 == 0 && !visible_waiting.contains(key) {
                 visible_waiting.push(key.clone());
             }
             continue;
         }
         live += bytes.len();
         sent.insert(key.clone(), bytes.len());
-        answer.images.push((key.clone(), bytes.clone()));
+        answer.images.push((key.clone(), bytes));
     }
     if let Some(first) = visible_waiting.first()
         && !images.visible_waiting
@@ -585,54 +563,52 @@ fn send_images<V: View>(
     images.visible_waiting = !visible_waiting.is_empty();
 }
 
-/// The window an open asks for: the first items, or the ones around the
-/// key the host remembered for this view.
-/// The window an open asks for: the one the host wants first, centred
+/// The excerpt of each collection the host names in `collections`, with
+/// the items on screen its props carry.
+fn excerpts_of(collections: &[wit::CollectionState]) -> Vec<ExcerptAsk> {
+    collections
+        .iter()
+        .map(|collection| {
+            let visible = int_prop(&collection.props, "visible-start").and_then(|start| {
+                let count = int_prop(&collection.props, "visible-count")?;
+                Some(start..start.saturating_add(count))
+            });
+            ExcerptAsk {
+                key_path: collection.key_path.clone(),
+                start: collection.start,
+                count: collection.count,
+                selected: collection.selected.clone(),
+                visible,
+            }
+        })
+        .collect()
+}
+
+/// What an open asks for: the excerpts the host wants first, each centred
 /// on the key it remembered for the view, or the first items.
-fn open_ask(query: &str, collection: Option<&wit::CollectionState>, select: Option<String>) -> Ask {
-    let defaults = WindowRequest::default();
+fn open_ask(collections: &[wit::CollectionState], select: Option<String>) -> Ask {
     Ask {
-        window: WindowRequest {
-            start: collection.map_or(defaults.start, |collection| collection.start),
-            count: collection.map_or(defaults.count, |collection| collection.count),
-            selected: collection.and_then(|collection| collection.selected.clone()),
+        asks: Asks {
+            excerpts: excerpts_of(collections),
             select,
+            query_changed: false,
             opening: true,
-            query: query.to_owned(),
-            ..defaults
         },
         resend: false,
-        visible: None,
         missing: Vec::new(),
     }
 }
 
-/// The window an update asks for, from the host state.
-fn update_ask(
-    state: &wit::HostState,
-    query: &str,
-    query_changed: bool,
-    select: Option<String>,
-) -> Ask {
-    let defaults = WindowRequest::default();
-    let collection = state.collection.as_ref();
-    let visible = collection.and_then(|collection| {
-        let start = int_prop(&collection.props, "visible-start")?;
-        let count = int_prop(&collection.props, "visible-count")?;
-        Some(start..start.saturating_add(count))
-    });
+/// What an update asks for, from the host state.
+fn update_ask(state: &wit::HostState, query_changed: bool, select: Option<String>) -> Ask {
     Ask {
-        window: WindowRequest {
-            start: collection.map_or(defaults.start, |collection| collection.start),
-            count: collection.map_or(defaults.count, |collection| collection.count),
-            selected: collection.and_then(|collection| collection.selected.clone()),
+        asks: Asks {
+            excerpts: excerpts_of(&state.collections),
             select,
             query_changed,
-            query: query.to_owned(),
-            ..defaults
+            opening: false,
         },
         resend: state.resend,
-        visible,
         missing: texts_prop(&state.props, "images-missing"),
     }
 }
@@ -672,12 +648,13 @@ fn texts_prop(props: &[wit_tree::Prop], name: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Open session `id` of the view `V`. `remembered` is the key the host
-/// kept selected for this view when the view stack left it.
+/// Open session `id` of the view `V`. `collections` are the excerpts the
+/// host asks first, with the key it kept selected in a collection when the
+/// view stack left this view.
 pub(crate) fn open<G, V>(
     id: u64,
     request: OpenRequest,
-    collection: Option<&wit::CollectionState>,
+    collections: &[wit::CollectionState],
 ) -> Result<Answer, String>
 where
     G: Gadget,
@@ -687,7 +664,6 @@ where
         return Err(format!("the session {id} is open already"));
     }
     let answer = runtime::with_gadget::<G, _>(|gadget| {
-        let query = request.query.clone();
         let (mut model, cmd) = V::open(&*gadget, request)?;
         let mut answer = Answer::default();
         absorb_view(gadget, &mut model, id, cmd, &mut answer);
@@ -696,16 +672,13 @@ where
             view: V::NAME,
             model: Box::new(()),
             last_hash: None,
-            query,
             sent: SentImages::default(),
-            filter_memo: window::FilterMemo::default(),
         };
-        let ask = open_ask(&session.query, collection, selected_by(&answer.effects));
+        let ask = open_ask(collections, selected_by(&answer.effects));
         render(
             &model,
             &mut session.last_hash,
             &mut session.sent,
-            &mut session.filter_memo,
             ask,
             &mut answer,
         );
@@ -798,7 +771,7 @@ fn event<V: View>(model: &V, event: wit::Event) -> Option<Event<V::Msg>> {
 }
 
 /// Run every event of session `id` through `View::update`, then render
-/// the window `state` asks for.
+/// the excerpt `state` asks for.
 pub(crate) fn update<G, V>(
     id: u64,
     events: Vec<wit::Event>,
@@ -820,35 +793,30 @@ where
             .expect("a session holds the model of its own view");
         let mut answer = Answer::default();
         let mut query_changed = false;
-        let mut reached_view = false;
         let had_events = !events.is_empty();
         for wit_event in events {
-            if let wit::Event::QueryChanged(query) = &wit_event {
-                session.query.clone_from(query);
+            if let wit::Event::QueryChanged(_) = &wit_event {
                 query_changed = true;
             }
             if let Some(event) = event(&*model, wit_event) {
-                reached_view = true;
                 let cmd = model.update(&*gadget, event);
                 absorb_view(gadget, model, id, cmd, &mut answer);
             }
             // A `completed` resumes its task here, and the task's message
             // reaches the view before the next event does.
-            reached_view |= drive_session::<G, V>(gadget, model, id, &mut answer);
+            drive_session::<G, V>(gadget, model, id, &mut answer);
         }
         // A call without events is how tasks that were woken from outside
         // get their turn.
         if !had_events {
-            reached_view |= drive_session::<G, V>(gadget, model, id, &mut answer);
+            drive_session::<G, V>(gadget, model, id, &mut answer);
         }
-        session.filter_memo.set_view_unchanged(!reached_view);
         let select = selected_by(&answer.effects);
-        let ask = update_ask(state, &session.query, query_changed, select);
+        let ask = update_ask(state, query_changed, select);
         render(
             &*model,
             &mut session.last_hash,
             &mut session.sent,
-            &mut session.filter_memo,
             ask,
             &mut answer,
         );
@@ -907,12 +875,11 @@ where
     G: Gadget,
     V: View<Context = G>,
 {
-    let collection = request.collection;
     let mut open_request = OpenRequest::new(request.query);
     if let Some(argument) = request.argument {
         open_request = open_request.with_argument(argument);
     }
-    open::<G, V>(id, open_request, collection.as_ref()).map(Answer::into_wit)
+    open::<G, V>(id, open_request, &request.collections).map(Answer::into_wit)
 }
 
 /// `ui.update` for a session of the view `V`.
@@ -942,5 +909,5 @@ where
 mod tests;
 
 #[cfg(test)]
-#[path = "views_window_tests.rs"]
-mod window_tests;
+#[path = "views_excerpt_tests.rs"]
+mod excerpt_tests;

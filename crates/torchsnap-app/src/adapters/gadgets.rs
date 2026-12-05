@@ -15,14 +15,16 @@ use torchsnap_core::error::SharedError;
 use torchsnap_core::gadget_host::{GadgetHost, LoadFailure};
 use torchsnap_core::gadget_source::source::{GadgetSource, GadgetSourceKind};
 use torchsnap_core::gadget_source::source_registry::GadgetSourceRegistry;
-use torchsnap_core::gadgets::{self, GadgetMetadata, PrefixClaim, SettingsActionReply, StatLine};
+use torchsnap_core::gadgets::{self, GadgetMetadata, PrefixClaim, SettingsActionReply};
 use torchsnap_core::host::HostEvent;
 use torchsnap_core::settings::page::SettingsPage;
 use torchsnap_core::wasm::manifest::{GadgetIcon, Manifest};
 
 use crate::bridge::pump::{self, Broadcast};
 use crate::ports::PortError;
-use crate::ports::gadgets::{GadgetDescription, GadgetIconRef, GadgetsChange, GadgetsPort};
+use crate::ports::gadgets::{
+    GadgetDescription, GadgetIconRef, GadgetsChange, GadgetsPort, StatsTree,
+};
 use crate::shared::gadget_icon;
 
 /// The native gadgets Settings list. The commands and system-commands
@@ -202,7 +204,7 @@ impl GadgetsPort for CoreGadgets {
         registry_icon(&self.registry, id)
     }
 
-    fn stats(&self, id: &str, item: &str) -> BoxFuture<'static, Result<Vec<StatLine>, PortError>> {
+    fn stats(&self, id: &str, item: &str) -> BoxFuture<'static, Result<StatsTree, PortError>> {
         let host = self.host.clone();
         let (id, item) = (id.to_owned(), item.to_owned());
         let job = torchsnap_core::runtime::spawn_blocking(move || host.stats(&id, &item));

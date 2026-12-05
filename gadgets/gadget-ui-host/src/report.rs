@@ -91,31 +91,17 @@ pub enum RefusalKind {
     ListTooLong,
     TooManyListElements,
     TooDeep,
-    RootUnusable,
     WrongRoot,
     BlankTitle,
     MissingKey,
-    InlineContent,
-    LaterStep,
     MisplacedKind,
     ActionTooLarge,
     ActionNotEncodable,
-    /// A collection or the action of its empty state has no label a
-    /// screen reader can name it by.
-    MissingLabel,
-    /// A collection's section table does not fit its items: titles and
-    /// first indices differ in number, or a first index goes back or lies
-    /// past the items.
-    SectionTable,
-    /// A collection's window does not fit its list: an offset without a
-    /// total, or more items from the offset on than the total holds.
-    Window,
-    /// An image has neither an alt text nor the decorative flag.
-    MissingAlt,
     /// A value of a primitive lies outside its bounds, such as a fraction
     /// above 1 or a row height of 2 points.
     BadValue,
-    /// A key is used by an earlier sibling.
+    /// A key is used by an earlier sibling, or two lists or grids share a
+    /// key path.
     DuplicateKey,
     /// A tree shows more images than the host draws.
     TooManyImages,
@@ -137,55 +123,17 @@ impl fmt::Display for Refusal {
 
 impl std::error::Error for Refusal {}
 
-/// What the validator repaired or noticed in a tree it accepted.
+/// What the validator of rows repaired or noticed in rows it accepted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum DiagnosticKind {
-    BadPropertyValue,
     MissingProperty,
     KeyRejected,
     DuplicateKey,
     ChildrenCut,
     TextCut,
     HighlightsDropped,
-    FractionClamped,
-    TimeOutOfRange,
-    FactsCut,
-    MisplacedKind,
     ActionTooLarge,
-    /// The estimate puts the content above the tallest frame; what
-    /// does not fit is clipped.
-    TallerThanFrame,
-    /// A property only a view's list draws, such as an accessory or a
-    /// destructive flag, given outside a view; it is ignored.
-    ViewOnly,
-    /// A section of a view's list holds no item; it is dropped.
-    EmptySection,
-    /// A view's list has more sections than the host keeps; the later ones
-    /// join the last section kept, with their items.
-    SectionsMerged,
-    /// A group holds no child the validator kept; it is dropped.
-    EmptyGroup,
-    /// An author's check only: an accessory icon has no label, so a
-    /// screen reader says nothing for it.
-    UnlabelledIcon,
-    /// An author's check only: the content above a view's split is
-    /// estimated taller than half the view's area, so the list pane
-    /// shows few rows, or the content is clipped on a small screen.
-    TallAboveSplit,
-    /// A scroll, code or markdown node has the key path of an earlier one,
-    /// so the host keeps no state for it.
-    StateKeyTaken,
-    /// An author's check only: a code node, or markdown with links, has no
-    /// key and follows a sibling without one, so its state resets when
-    /// such a sibling comes or goes.
-    UnkeyedState,
-    /// The tree names more images than the host takes; the rest show its
-    /// placeholder.
-    ImagesCut,
-    /// The tree holds over 1 000 nodes besides a collection's items, so a
-    /// long collection gets a shorter window than it asks for.
-    CrowdedWindow,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

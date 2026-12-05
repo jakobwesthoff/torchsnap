@@ -8,6 +8,5 @@
 
 pub mod code_view;
 pub mod editor_state;
-pub mod highlight;
 pub mod label;
 pub mod text_field;

@@ -8,6 +8,7 @@ use gpui::{
 };
 
 use super::*;
+use crate::test_support::scrollbars::SystemScrollbars;
 
 #[test]
 fn a_labelled_area_is_a_scroll_view_node() {
@@ -310,4 +311,36 @@ fn the_thumb_is_centred_in_the_strip_of_the_track(cx: &mut TestAppContext) {
         off < 0.5,
         "the thumb is {off} points off the strip's middle"
     );
+}
+
+#[gpui::test]
+fn on_a_hiding_system_scrolling_leaves_the_bar_hidden(cx: &mut TestAppContext) {
+    let _system = SystemScrollbars::hiding(true);
+    let (handle, cx) = host(cx, 20);
+    assert!(thumb(cx).is_none(), "nothing scrolled yet");
+    wheel(cx, -40.0);
+    assert_eq!(f32::from(handle.offset().y), -40.0, "the view scrolled");
+    assert!(thumb(cx).is_none(), "the scroll shows no bar");
+}
+
+#[gpui::test]
+fn the_pointer_in_the_edge_strip_shows_the_bar(cx: &mut TestAppContext) {
+    let _system = SystemScrollbars::hiding(true);
+    let (_, cx) = host(cx, 20);
+    cx.simulate_mouse_move(point(px(50.), px(50.)), None, Modifiers::none());
+    assert!(thumb(cx).is_none(), "the pointer over the content");
+    cx.simulate_mouse_move(on_track(50.), None, Modifiers::none());
+    assert!(thumb(cx).is_some(), "the pointer in the strip");
+    // Leaving starts the fade, which keeps the bar for a moment.
+    cx.simulate_mouse_move(point(px(50.), px(50.)), None, Modifiers::none());
+    assert!(thumb(cx).is_some(), "the bar fades after the pointer left");
+}
+
+#[gpui::test]
+fn a_system_that_shows_scrollbars_shows_the_bar(cx: &mut TestAppContext) {
+    let _system = SystemScrollbars::hiding(false);
+    let (_, cx) = host(cx, 20);
+    assert!(thumb(cx).is_some());
+    wheel(cx, -40.0);
+    assert!(thumb(cx).is_some(), "and keeps it after a scroll");
 }

@@ -11,32 +11,36 @@
 //! works on something the user sent. Every port call of a session
 //! changes the host's table and returns, so the launcher makes them on
 //! the main thread in the order of the input.
+//!
+//! The renderer draws the tree (`view_panel`); the keyboard state, the
+//! selection and the report of the last frame are the view's
+//! [`ViewKeyboard`]. A tree's nodes are named by their host path, the
+//! renderer's path without the root segment of the view.
 
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gpui::{Context, Task, Window};
+use gpui::{Context, Pixels, Point, Task, Window};
 use torchsnap_core::gadgets::UserStamp;
-use torchsnap_gadget_ui::filter::Filtered;
-use torchsnap_ui::scroll::scrollbar::Metrics;
-use torchsnap_ui::scroll::source::ScrollSource;
+use torchsnap_ui::primitive::stops::TabStop;
 use torchsnap_ui::text::text_field::ActiveOption;
+use torchsnap_ui_kit::{Primitive, path};
 
 use super::actions::Step;
-use super::announce::VIEW_SPEECH_WINDOW;
 use super::confirm::{ConfirmTarget, Confirmation};
 use super::escape::{self, Activation, EscapeOutcome, EscapeState};
-use super::gadget_view::{self, ListLayout, SurfaceMeasure, SurfaceStop};
+use super::view_excerpts::CollectionAsks;
+use super::view_keyboard::ViewKeyboard;
+use super::view_owner;
 use super::view_stack::{OpenOrigin, RequestedView};
-use super::view_stops::{self, StopGeometry, StopKey, ViewStops};
 use super::{
-    CHANGE_DWELL, CHANGED_NOTICE, FooterLine, Launcher, Runnable, announce, gadget_effects, session,
+    CHANGE_DWELL, CHANGED_NOTICE, FooterLine, Launcher, Runnable, gadget_effects, session,
 };
 use crate::ports::launcher::{Action, ActionSlot};
 use crate::ports::launcher::{
-    EndReason, OpenRefused, OpenViewRequest, Route, ViewImages, ViewInput, ViewMarkdown,
-    ViewMessage, ViewSession, ViewTree, ViewWindow,
+    EndReason, OpenRefused, OpenViewRequest, RememberedItem, Route, ViewImages, ViewInput,
+    ViewMessage, ViewSession, ViewTree,
 };
 use crate::shared::launcher_parts::slots::{self, FooterState};
 use crate::shell::registry;
@@ -47,68 +51,10 @@ use crate::views::activation::UserActivation;
 /// shows that it is busy.
 pub(super) const BUSY_AFTER: Duration = Duration::from_millis(150);
 
-/// How long the selection rests on a stop before the view hears of it,
-/// so arrowing through a list sends one `selection-changed`, not one per
-/// row.
+/// How long the selection rests on an actionable before the view hears of
+/// it, so arrowing through a list sends one `selection-changed`, not one
+/// per row.
 pub(super) const SELECTION_REST: Duration = Duration::from_millis(50);
-
-/// How long a place the viewport shows may wait for its item before it draws a
-/// stand-in. A window that arrives within it draws its items with no
-/// stand-in drawn first.
-pub(super) const STAND_IN_AFTER: Duration = Duration::from_millis(120);
-
-/// The view's scroll as the scrollbar's source. The scrollbar has no access
-/// to the launcher, so it reads the metrics the launcher's last render left
-/// here and leaves the offset a drag or a track click asks for, which the
-/// launcher's next render applies; the scrollbar's own notify brings that
-/// render about.
-#[derive(Clone, Default)]
-pub(super) struct ViewScrollbar(std::rc::Rc<std::cell::RefCell<ViewScrollbarState>>);
-
-#[derive(Default)]
-struct ViewScrollbarState {
-    metrics: Option<Metrics>,
-    asked: Option<f32>,
-}
-
-impl ViewScrollbar {
-    /// The offset the scrollbar asked for since the last call.
-    pub(super) fn take_asked(&self) -> Option<f32> {
-        self.0.borrow_mut().asked.take()
-    }
-
-    pub(super) fn set_metrics(&self, metrics: Metrics) {
-        self.0.borrow_mut().metrics = Some(metrics);
-    }
-}
-
-impl ScrollSource for ViewScrollbar {
-    fn metrics(&self) -> Metrics {
-        let state = self.0.borrow();
-        let metrics = state.metrics.unwrap_or(Metrics {
-            content: 0.0,
-            viewport: 0.0,
-            offset: 0.0,
-        });
-        Metrics {
-            offset: state.asked.unwrap_or(metrics.offset),
-            ..metrics
-        }
-    }
-
-    fn set_offset(&self, offset: f32) {
-        let mut state = self.0.borrow_mut();
-        let most = state.metrics.map_or(0.0, |metrics| metrics.max_offset());
-        state.asked = Some(offset.clamp(0.0, most));
-    }
-}
-
-/// What [`OpenedView::windowed_places`] finds, as places of the whole list.
-struct WindowedPlaces {
-    visible: std::ops::Range<u32>,
-    held: std::ops::Range<u32>,
-    total: u32,
-}
 
 // =========================================================
 // What the view still owes
@@ -168,6 +114,7 @@ impl Outstanding {
 }
 
 // =========================================================
+// =========================================================
 // The open view
 // =========================================================
 
@@ -193,8 +140,8 @@ pub(super) struct ViewOpening {
     /// The view stack went back to the view.
     pub(super) rebuild: bool,
     pub(super) activation: Activation,
-    /// The stop to select in the first tree, when it holds it.
-    pub(super) remembered: Option<StopKey>,
+    /// The item to select in the first tree, when it holds it.
+    pub(super) remembered: Option<RememberedItem>,
 }
 
 /// The view the launcher shows.
@@ -205,55 +152,35 @@ pub(super) struct OpenedView {
     pub(super) activation: Activation,
     /// The view stack went back to this view.
     pub(super) rebuild: bool,
-    /// The stop the view had selected when the stack left it, selected
+    /// The item the view had selected when the stack left it, selected
     /// again in the first tree if it holds it.
-    pub(super) remembered: Option<StopKey>,
+    pub(super) remembered: Option<RememberedItem>,
     /// The text after the prefix.
     pub(super) query: String,
     /// The last good tree and its version.
     pub(super) tree: Option<(u64, Arc<ViewTree>)>,
     /// The image bytes the session holds, as of its last update.
     pub(super) images: ViewImages,
-    /// The parsed markdown of the newest tree, as of the last update.
-    pub(super) markdown: ViewMarkdown,
     /// The query the last good tree answered.
     tree_query: Option<String>,
     pub(super) trouble: Option<ViewTrouble>,
     pub(super) outstanding: Outstanding,
-    pub(super) selected: Option<StopKey>,
+    /// The tab stops, the selection and the last frame's layout.
+    pub(super) keyboard: ViewKeyboard,
+    /// The excerpts of the long lists and grids asked of the host.
+    excerpts: CollectionAsks,
+    /// Whether the last frame's detail was taller than its pane, which the
+    /// key context and the footer go by.
+    detail_overflowed: bool,
+    /// Whether a link or a scrolling `div` of the view had the focus in the
+    /// last frame. A frame's key context goes by the report of the frame
+    /// before it, so a change redraws once, and the Return that follows a
+    /// Tab onto a link finds the link's context.
+    content_focused: bool,
     /// The input of the newest query, by its sequence number: the tree that
-    /// answers it selects its own initial stop, unless the user moved first.
+    /// answers it selects the first member of every stop, unless the user
+    /// moved first.
     initial_for: Option<u64>,
-    /// The selected stop's place among the stops, where a key that leaves
-    /// the tree clamps to.
-    selected_position: usize,
-    /// The selected item's place in the whole list, so a window that no
-    /// longer holds it keeps it selected.
-    selected_index: Option<usize>,
-    /// The window of the long list last asked for and not yet answered, so
-    /// the same places are not asked for twice.
-    asked_window: Option<(u32, u32)>,
-    /// The last window the gadget sent held fewer places than the one
-    /// asked for, though the list has them: the next ask leaves out the
-    /// page above the visible places.
-    short_window: bool,
-    /// Since when the viewport shows a place the tree does not hold.
-    pub(super) missing_since: Option<Instant>,
-    /// The scrollbar beside the view's viewport.
-    pub(super) scrollbar: ViewScrollbar,
-    /// The scroll of the detail the surface shows, for Ctrl+D and Ctrl+U.
-    pub(super) detail_scroll: gadget_view::DetailScroll,
-    /// The host of the view's markdown link that has focus.
-    pub(super) link_focus: gadget_view::LinkFocus,
-    /// Draws the stand-ins once a place has waited [`STAND_IN_AFTER`].
-    stand_in_timer: Option<Task<()>>,
-    /// How far the view is scrolled, in points.
-    pub(super) scroll: f32,
-    /// The view's layout as the last frame laid it out.
-    pub(super) measure: SurfaceMeasure,
-    /// What the matcher kept of the list, for the query and tree version
-    /// it was filtered for.
-    filtered: Option<(String, u64, Option<Arc<Filtered>>)>,
     /// The view's subscriptions ask for the selection.
     subscribes_selection: bool,
     /// The selection the view was last told of, or waits to be told of.
@@ -264,10 +191,11 @@ pub(super) struct OpenedView {
     rest: Option<Task<()>>,
     /// The tree the launcher painted last, by its version.
     painted: Option<(u64, Arc<ViewTree>)>,
-    /// The selected stop as it read or ran otherwise in a painted tree the
-    /// gadget made on its own, and when that tree arrived. A later
-    /// tree that leaves the stop as it is does not end the dwell.
-    selected_changed: Option<(StopKey, Instant)>,
+    /// The selected actionable, by its host path, when it showed or ran
+    /// otherwise in a painted tree the gadget made on its own, and when
+    /// that tree arrived. A later tree that leaves it as it is does not end
+    /// the dwell.
+    selected_changed: Option<(String, Instant)>,
     /// When an update last changed what the view shows, by a new tree or
     /// a `select`, and whether the gadget made that change on its own.
     last_change: Option<(Instant, bool)>,
@@ -277,11 +205,6 @@ pub(super) struct OpenedView {
     /// input: a `select`, or a tree the gadget made on its own that took
     /// the selected key away.
     host_moved: bool,
-    /// What the view's announcer says now, and since when.
-    pub(super) spoken: Option<(String, Instant)>,
-    /// Speaks a change that came within [`VIEW_SPEECH_WINDOW`] of the last
-    /// announcement, once the window is over.
-    speech_timer: Option<Task<()>>,
     /// Draws the busy indicator once [`BUSY_AFTER`] has passed.
     busy_timer: Option<Task<()>>,
     /// The launcher hid and closed the session in the host. The view stays
@@ -336,382 +259,111 @@ impl OpenedView {
         }
     }
 
-    /// What the matcher keeps of the list for the current query; `None`
-    /// for a list the gadget filters.
-    pub(super) fn filtered(&mut self) -> Option<Arc<Filtered>> {
-        let (version, tree) = self.tree.as_ref()?;
-        let fresh = self
-            .filtered
-            .as_ref()
-            .is_some_and(|(query, filtered_version, _)| {
-                *query == self.query && filtered_version == version
-            });
-        if !fresh {
-            let filtered = tree
-                .collection()
-                .and_then(|collection| collection.filter_by(&self.query))
-                .map(Arc::new);
-            self.filtered = Some((self.query.clone(), *version, filtered));
+    /// Puts the selection where it belongs after the tree or the query
+    /// changed: the first member of every stop for a new query or the first
+    /// tree, else the same key, or where it was when the key went.
+    pub(super) fn settle_selection(&mut self, reset: bool) {
+        if let Some(tree) = self.shown_tree().cloned() {
+            self.keyboard.settle(&tree, reset);
         }
-        self.filtered
-            .as_ref()
-            .and_then(|(_, _, filtered)| filtered.clone())
     }
 
-    /// The shown list's order and geometry.
-    pub(super) fn layout(&mut self) -> Option<ListLayout> {
-        let filtered = self.filtered();
-        let width = self.list_width();
-        let tree = self.shown_tree()?;
-        let collection = tree.collection()?;
-        Some(gadget_view::list_layout(
-            collection,
-            filtered.as_deref(),
-            width,
-        ))
+    /// The host path of the selected actionable: the focused stop's
+    /// selection, else the active stop's.
+    pub(super) fn selected_host(&self, window: Option<&Window>) -> Option<String> {
+        let current = self.keyboard.current(window)?;
+        Some(self.keyboard.host_path(&current.path).to_owned())
     }
 
-    /// The width the shown list fills: the card's, or with a split its
-    /// pane's share of it.
-    pub(super) fn list_width(&self) -> f32 {
-        self.shown_tree()
-            .and_then(|tree| tree.split())
-            .map_or(gadget_view::LIST_WIDTH, |split| {
-                gadget_view::LIST_WIDTH * split.share().fraction()
-            })
+    /// The selected actionable's host path and its entry of the shown
+    /// tree's table. A row the tree does not hold has none.
+    pub(super) fn selected_entry(
+        &self,
+        window: Option<&Window>,
+    ) -> Option<(String, &crate::ports::launcher::ActionableEntry)> {
+        let host = self.selected_host(window)?;
+        let entry = self.shown_tree()?.actions.actionables.get(&host)?;
+        Some((host, entry))
     }
 
-    /// The stops of the shown tree, in order.
-    pub(super) fn stops(&mut self) -> (ViewStops, Option<ListLayout>) {
-        let filtered = self.filtered();
-        let layout = self.layout();
-        let stops = match self.shown_tree() {
-            Some(tree) => view_stops::stops(tree, layout.as_ref(), filtered.as_deref()),
-            None => ViewStops::default(),
-        };
-        let stops = match (&self.selected, self.selected_index) {
-            (Some(StopKey::Item(key)), Some(index)) => stops.knowing(key, index),
-            _ => stops,
-        };
-        (stops, layout)
-    }
-
-    /// Whether the shown detail is taller than its pane.
-    pub(super) fn detail_overflows(&self) -> bool {
-        self.detail_scroll.borrow().overflows()
-    }
-
-    /// Scrolls the shown detail half its height, down for `down`.
-    pub(super) fn scroll_detail(&self, down: bool, cx: &mut gpui::App) {
-        self.detail_scroll.borrow().scroll_half_page(down, cx);
-    }
-
-    /// Whether the shown list is a grid, which has a caption under the viewport.
-    pub(super) fn shows_grid(&self) -> bool {
-        self.shown_tree()
-            .and_then(|tree| tree.collection())
-            .is_some_and(|collection| {
-                matches!(
-                    collection.layout(),
-                    torchsnap_gadget_ui::ui::CollectionLayout::Grid(..)
+    /// The filled slots of the selected actionable and the title the footer
+    /// names them by; none without a selected actionable that has actions.
+    pub(super) fn selected_actions(&self, window: Option<&Window>) -> (Vec<Action>, String) {
+        self.selected_entry(window)
+            .map(|(_, entry)| {
+                (
+                    port_actions(&entry.actions),
+                    entry.label.as_str().to_owned(),
                 )
             })
-    }
-
-    /// How many columns the shown list has: a grid's, 1 for rows. It does
-    /// not depend on the matcher, so it needs no layout.
-    pub(super) fn columns(&self) -> u32 {
-        self.shown_tree()
-            .and_then(|tree| tree.collection())
-            .map_or(1, |collection| {
-                gadget_view::columns_of(collection, self.list_width())
-            })
-    }
-
-    /// The view's whole height and the furthest it scrolls in `viewport`, as
-    /// the stops' geometry knows them.
-    fn scroll_extent(&mut self, viewport: f32) -> (f32, f32) {
-        let (stops, layout) = self.stops();
-        let geometry = StopGeometry {
-            stops: &stops,
-            layout: layout.as_ref(),
-            measure: self.measure,
-        };
-        let most = geometry.max_scroll(viewport);
-        (most + viewport, most)
-    }
-
-    /// The height of one wheel line: the shown list's row or cell height,
-    /// a single row's without a list.
-    pub(super) fn line_height(&mut self) -> f32 {
-        self.layout()
-            .map_or(torchsnap_ui::list::ListRow::HEIGHT, |layout| {
-                layout.geometry.row_height()
-            })
-    }
-
-    /// Scrolls just enough to show the selected stop in `viewport`.
-    fn scroll_selected_into_view(&mut self, viewport: f32) {
-        let (stops, layout) = self.stops();
-        let Some(selected) = self.selected.clone() else {
-            return;
-        };
-        let geometry = StopGeometry {
-            stops: &stops,
-            layout: layout.as_ref(),
-            measure: self.measure,
-        };
-        self.scroll = geometry.scroll_to_show(&selected, self.scroll, viewport);
-    }
-
-    /// Selects `stop` at `position` among `stops`.
-    fn select(&mut self, stop: Option<StopKey>, position: usize, stops: &ViewStops) {
-        self.selected_index = stop.as_ref().and_then(|stop| stops.place(stop));
-        self.selected_position = position;
-        self.selected = stop;
-    }
-
-    /// The window of the long list the shown places need, when they come
-    /// within half a page of an edge of what the tree holds that is not the
-    /// list's own edge: a page above and below the visible places. `None`
-    /// for a list held whole, a tree that answers an older query, or while
-    /// the window asked for last still covers the visible places with half
-    /// a page to spare.
-    fn window_to_ask(&mut self, viewport: f32) -> Option<ViewWindow> {
-        let WindowedPlaces {
-            visible,
-            held,
-            total,
-        } = self.windowed_places(viewport)?;
-        let page = u32::try_from(visible.len()).unwrap_or(u32::MAX).max(1);
-        let near_start = held.start > 0 && visible.start < held.start + page / 2;
-        let near_end = held.end < total && visible.end + page / 2 > held.end;
-        if !near_start && !near_end {
-            return None;
-        }
-        // Scrolling on while the host works on the last ask must not ask
-        // again for every point the view moves.
-        let needed = visible.start.saturating_sub(page / 2)..(visible.end + page / 2).min(total);
-        if let Some((asked_start, asked_count)) = self.asked_window
-            && asked_start <= needed.start
-            && needed.end <= asked_start + asked_count
-        {
-            return None;
-        }
-        let count = page.saturating_mul(3);
-        // After a short window the gadget sends fewer places than asked,
-        // so a page above the visible ones would push the last of them out
-        // again; the ask starts at the first visible place, with the same
-        // count. A tree holds one window, so starting past the places it
-        // sent would drop the visible ones among them.
-        let start = if self.short_window {
-            visible.start
-        } else {
-            visible.start.saturating_sub(page)
-        };
-        self.asked_window = Some((start, count));
-        let selected = match &self.selected {
-            Some(StopKey::Item(key)) => Some(key.clone()),
-            _ => None,
-        };
-        Some(ViewWindow {
-            start,
-            count,
-            selected,
-            visible,
-        })
-    }
-
-    /// Whether the shown tree holds fewer places than the window from
-    /// `start` of `count` the launcher asked for, though the list has them.
-    fn came_short(&self, start: u32, count: u32) -> bool {
-        let Some(collection) = self.shown_tree().and_then(|tree| tree.collection()) else {
-            return false;
-        };
-        let expected = count.min(collection.total().saturating_sub(start));
-        let delivered = u32::try_from(collection.items().len()).unwrap_or(u32::MAX);
-        delivered < expected
-    }
-
-    /// The places of a list the gadget sends in windows: those the viewport
-    /// shows and those the shown tree holds. `None` for a list held whole,
-    /// one the launcher filters, a tree that answers an older query, or a
-    /// viewport that shows no place of the list.
-    fn windowed_places(&mut self, viewport: f32) -> Option<WindowedPlaces> {
-        if self.tree_query.as_deref() != Some(self.query.as_str()) {
-            return None;
-        }
-        let layout = self.layout()?;
-        let collection = self.shown_tree()?.collection()?;
-        if collection.is_whole() || matches!(layout.order, gadget_view::ListOrder::Filtered(_)) {
-            return None;
-        }
-        let list_scroll = (self.scroll - self.measure.list_top).max(0.0);
-        let visible = layout
-            .geometry
-            .items_in(list_scroll..list_scroll + viewport);
-        if visible.is_empty() {
-            return None;
-        }
-        let held_start = collection.offset();
-        let held_end = held_start + u32::try_from(collection.items().len()).unwrap_or(u32::MAX);
-        Some(WindowedPlaces {
-            visible,
-            held: held_start..held_end,
-            total: collection.total(),
-        })
-    }
-
-    /// Whether the viewport shows a place the tree does not hold.
-    fn misses_shown_places(&mut self, viewport: f32) -> bool {
-        self.windowed_places(viewport).is_some_and(|places| {
-            places.visible.start < places.held.start || places.visible.end > places.held.end
-        })
-    }
-
-    /// Whether the places the viewport shows and the tree does not hold draw
-    /// their stand-ins at `now`.
-    pub(super) fn stand_ins_due(&mut self, now: Instant, viewport: f32) -> bool {
-        self.missing_since
-            .is_some_and(|since| now.saturating_duration_since(since) >= STAND_IN_AFTER)
-            && self.misses_shown_places(viewport)
-    }
-
-    /// Puts the selection where it belongs after the tree or the query
-    /// changed: on the initial stop for a new query or the first tree,
-    /// else on the same key, or where it was when the key went.
-    pub(super) fn settle_selection(&mut self, reset: bool) {
-        // The host answers where the selected item stands in the whole
-        // list, also when the window does not hold it.
-        if let Some(index) = self
-            .shown_tree()
-            .and_then(|tree| tree.collection())
-            .and_then(|collection| collection.selected_index())
-            && matches!(self.selected, Some(StopKey::Item(_)))
-        {
-            self.selected_index = Some(index as usize);
-        }
-        let (stops, _) = self.stops();
-        let tree = self.shown_tree().cloned();
-        let selected = match (&self.selected, tree) {
-            (Some(selected), _) if !reset => {
-                view_stops::follow(selected, self.selected_position, &stops)
-            }
-            (_, Some(tree)) => view_stops::initial_stop(&tree, &stops),
-            (_, None) => None,
-        };
-        let position = selected
-            .as_ref()
-            .and_then(|selected| stops.position(selected))
-            .unwrap_or(0);
-        self.select(selected, position, &stops);
-    }
-
-    /// Selects `stop` when the shown tree holds it.
-    fn select_if_present(&mut self, stop: StopKey) {
-        let (stops, _) = self.stops();
-        if let Some(position) = stops.position(&stop) {
-            self.select(Some(stop), position, &stops);
-        }
-    }
-
-    /// The stop the surface draws as selected.
-    pub(super) fn surface_selection(&self) -> Option<SurfaceStop> {
-        let tree = self.shown_tree()?;
-        view_stops::surface_stop(self.selected.as_ref()?, tree)
-    }
-
-    /// The filled slots of the selected stop and the title the footer
-    /// names them by; none without a selected stop that has actions.
-    pub(super) fn selected_actions(&self) -> (Vec<Action>, String) {
-        self.selected
-            .as_ref()
-            .zip(self.shown_tree())
-            .and_then(|(stop, tree)| view_stops::stop_actions(stop, tree))
             .unwrap_or_default()
     }
 
-    /// The footer for the selected stop: its filled slots.
-    pub(super) fn footer_state(&self) -> FooterState {
-        let (actions, title) = self.selected_actions();
+    /// The footer for the selected actionable: its filled slots.
+    pub(super) fn footer_state(&self, window: Option<&Window>) -> FooterState {
+        let (actions, title) = self.selected_actions(window);
         FooterState::for_entry(&actions, &title)
     }
 
-    /// The selected stop as the field's active option: its label, its place
-    /// among the stops and their number. The inline, when there is one, is
-    /// the first option, the list's items follow, and an empty list's
-    /// empty state is an option of its own.
-    pub(super) fn active_option(&mut self) -> Option<ActiveOption> {
-        let (stops, layout) = self.stops();
-        let filtered = self.filtered();
-        let tree = Arc::clone(self.shown_tree()?);
-        let selected = self.selected.as_ref()?;
-        let position = stops.position(selected)?;
-        let label = match selected {
-            StopKey::Inline(_) => {
-                let inline = tree.inline()?;
-                gadget_view::inline_label(inline.title(), inline.content())
-            }
-            StopKey::Item(key) => {
-                let held = tree
-                    .collection()?
-                    .items()
+    /// Whether the last frame's detail is taller than its pane.
+    pub(super) fn detail_overflows(&self) -> bool {
+        self.detail_overflowed
+    }
+
+    /// Scrolls the shown detail half its height, down for `down`.
+    pub(super) fn scroll_detail(&self, down: bool) {
+        self.keyboard.scroll_detail(down);
+    }
+
+    /// The selected actionable as the field's active option: its label,
+    /// its place among its stop's members or its collection's items, and
+    /// their number. A row the tree does not hold yet reads "Loading".
+    pub(super) fn active_option(&self, window: Option<&Window>) -> Option<ActiveOption> {
+        let tree = self.shown_tree()?;
+        let stop = self.keyboard.current_stop(window)?;
+        let current = self.keyboard.keyboard.current(stop)?;
+        let host = self.keyboard.host_path(&current.path);
+        let label = tree
+            .actions
+            .actionables
+            .get(host)
+            .map(|entry| entry.label.as_str().to_owned());
+        let (position, size, label) = match &self.keyboard.keyboard.stops()[stop] {
+            TabStop::Group { members, .. } => (
+                members.iter().position(|member| *member == current.path)?,
+                members.len(),
+                label?,
+            ),
+            TabStop::Collection { path, grid, .. } => {
+                let collection = tree
+                    .collections
                     .iter()
-                    .filter_map(|slot| slot.item())
-                    .find(|item| item.key() == key);
-                // An item the window no longer holds keeps its option at
-                // its known place, read like a place still loading.
-                let Some(item) = held else {
-                    return Some(ActiveOption {
-                        key: format!("\u{0}view/{}/{selected:?}", self.session.id).into(),
-                        label: "Loading".into(),
-                        position: position + 1,
-                        size: stops.len(),
-                    });
+                    .find(|collection| self.keyboard.render_path(&collection.path) == *path)?;
+                let index = *self.keyboard.keyboard.selected_rows().get(path)?;
+                let columns = self
+                    .keyboard
+                    .report
+                    .collection(path)
+                    .map_or(1, |frame| frame.columns.max(1));
+                // A cell says where it stands in the grid.
+                let label = match label {
+                    None => "Loading".to_owned(),
+                    Some(label) if *grid && columns > 1 => format!(
+                        "{label}, row {}, column {}",
+                        index / columns + 1,
+                        index % columns + 1
+                    ),
+                    Some(label) => label,
                 };
-                let title = match item.title() {
-                    "" => gadget_view::UNTITLED,
-                    title => title,
-                };
-                // A cell says where it stands in the grid; its subtitle
-                // shows in the caption under the grid.
-                let cell_place = layout
-                    .as_ref()
-                    .filter(|layout| layout.columns() > 1)
-                    .zip(stops.list_position(selected))
-                    .map(|(layout, position)| {
-                        layout
-                            .geometry
-                            .row_of(u32::try_from(position).unwrap_or(u32::MAX))
-                    });
-                match (cell_place, item.subtitle()) {
-                    (Some((row, column)), _) => {
-                        format!("{title}, row {}, column {}", row + 1, column + 1)
-                    }
-                    (None, Some(subtitle)) => format!("{title}, {subtitle}"),
-                    (None, None) => title.to_owned(),
-                }
+                (index as usize, collection.total as usize, label)
             }
-            StopKey::Inert(_) => "Item not shown".to_owned(),
-            StopKey::Pending(_) => "Loading".to_owned(),
-            StopKey::Empty => {
-                let collection = tree.collection()?;
-                let no_matches = collection.no_matches()
-                    || filtered.as_deref().is_some_and(Filtered::no_matches);
-                match collection.empty().filter(|_| !no_matches) {
-                    Some(empty) => match empty.description() {
-                        Some(description) => format!("{}, {description}", empty.title()),
-                        None => empty.title().to_owned(),
-                    },
-                    None => "No matches".to_owned(),
-                }
-            }
+            TabStop::Scroller { .. } | TabStop::Link { .. } => return None,
         };
         Some(ActiveOption {
-            key: format!("\u{0}view/{}/{selected:?}", self.session.id).into(),
+            key: format!("\u{0}view/{}/{}", self.session.id, current.path).into(),
             label: label.into(),
             position: position + 1,
-            size: stops.len(),
+            size,
         })
     }
 
@@ -734,19 +386,18 @@ impl OpenedView {
         {
             return None;
         }
-        let shown = (*version, Arc::clone(tree));
-        let before = self.painted.replace(shown).map(|(_, tree)| tree);
-        // The selected stop is compared with the tree painted just before:
-        // a change counts from the update that brought it, when the gadget
-        // made it on its own.
-        if let (Some(selected), Some(before), Some((_, painted)), Some((at, true))) =
-            (&self.selected, &before, &self.painted, self.last_change)
-            && view_stops::stop_fingerprint(selected, before)
-                != view_stops::stop_fingerprint(selected, painted)
+        let (version, tree) = (*version, Arc::clone(tree));
+        let before = self.painted.replace((version, Arc::clone(&tree)));
+        // The selected actionable is compared with the tree painted just
+        // before: a change counts from the update that brought it, when the
+        // gadget made it on its own.
+        if let (Some(host), Some((_, before)), Some((at, true))) =
+            (self.selected_host(None), before, self.last_change)
+            && node_at(&before.tree, &host) != node_at(&tree.tree, &host)
         {
-            self.selected_changed = Some((selected.clone(), at));
+            self.selected_changed = Some((host, at));
         }
-        Some(*version)
+        Some(version)
     }
 
     /// Whether running the selected stop at `now` is held back, as what it
@@ -766,10 +417,9 @@ impl OpenedView {
             && self
                 .last_change
                 .is_some_and(|(at, gadget)| gadget && recent(at));
-        let changed = self
-            .selected_changed
-            .as_ref()
-            .is_some_and(|(key, at)| self.selected.as_ref() == Some(key) && recent(*at));
+        let changed = self.selected_changed.as_ref().is_some_and(|(host, at)| {
+            self.selected_host(None).as_ref() == Some(host) && recent(*at)
+        });
         moved || changed
     }
 
@@ -779,6 +429,72 @@ impl OpenedView {
             None => None,
         }
     }
+}
+
+/// The filled slots of an actionable in the launcher's terms; the commands
+/// stay with the host.
+fn port_actions(actions: &torchsnap_ui_kit::Actions<String>) -> Vec<Action> {
+    actions
+        .iter()
+        .filter_map(|(slot, action)| {
+            Some(Action {
+                slot: ActionSlot::try_from(slot).ok()?,
+                label: action.label.clone(),
+                destructive: action.destructive,
+            })
+        })
+        .collect()
+}
+
+/// The node of `tree` at the host path `at`, which names the root by its
+/// key or `#0` below an empty start.
+pub(super) fn node_at<'t>(tree: &'t Primitive<String>, at: &str) -> Option<&'t Primitive<String>> {
+    fn find<'t>(
+        node: &'t Primitive<String>,
+        here: &str,
+        at: &str,
+    ) -> Option<&'t Primitive<String>> {
+        if here == at {
+            return Some(node);
+        }
+        // Only a node whose path starts the one sought can hold it.
+        if !at.starts_with(here) || at.as_bytes().get(here.len()) != Some(&b'/') {
+            return None;
+        }
+        let below = |child: &'t Primitive<String>, position: usize| {
+            find(child, &path::child(here, path::key_of(child), position), at)
+        };
+        match node {
+            Primitive::Div(props) => props
+                .children
+                .iter()
+                .enumerate()
+                .find_map(|(position, child)| below(child, position)),
+            Primitive::Actionable(props) => below(&props.child, 0),
+            Primitive::Tabgroup(props) => below(&props.child, 0),
+            Primitive::Overlay(props) => below(&props.child, 0),
+            Primitive::Animate(props) => below(&props.child, 0),
+            // A row takes its index in the whole collection as its place.
+            Primitive::VirtualList(props) => props
+                .rows
+                .built()
+                .iter()
+                .enumerate()
+                .find_map(|(place, row)| below(row, props.offset as usize + place)),
+            Primitive::VirtualGrid(props) => props
+                .cells
+                .built()
+                .iter()
+                .enumerate()
+                .find_map(|(place, cell)| below(cell, props.offset as usize + place)),
+            Primitive::Text(_)
+            | Primitive::Time(_)
+            | Primitive::Icon(_)
+            | Primitive::Image(_)
+            | Primitive::Markdown(_) => None,
+        }
+    }
+    find(tree, &path::child("", path::key_of(tree), 0), at)
 }
 
 /// The footer line for a session that ended without the launcher
@@ -909,10 +625,7 @@ impl Launcher {
             query: query.clone(),
             stamp,
             rebuild,
-            remembered: match &remembered {
-                Some(StopKey::Item(key)) => Some(key.clone()),
-                _ => None,
-            },
+            remembered: remembered.clone(),
         };
         let opened = session::session(cx).port.open_view(
             request,
@@ -968,6 +681,7 @@ impl Launcher {
         // A question about what showed before ends unanswered.
         self.confirm = None;
         self.view = Some(OpenedView {
+            keyboard: ViewKeyboard::new(session.id),
             session,
             view,
             argument,
@@ -977,30 +691,13 @@ impl Launcher {
             query,
             tree: None,
             images: ViewImages::default(),
-            markdown: ViewMarkdown::default(),
             tree_query: None,
             trouble: None,
             outstanding: Outstanding::opened(now),
-            selected: None,
+            excerpts: CollectionAsks::default(),
+            detail_overflowed: false,
+            content_focused: false,
             initial_for: None,
-            selected_position: 0,
-            selected_index: None,
-            asked_window: None,
-            short_window: false,
-            missing_since: None,
-            scrollbar: ViewScrollbar::default(),
-            detail_scroll: gadget_view::DetailScroll::default(),
-            link_focus: gadget_view::LinkFocus::default(),
-            stand_in_timer: None,
-            scroll: 0.0,
-            measure: SurfaceMeasure {
-                list_top: 0.0,
-                inline: None,
-                height: 0.0,
-                above: 0.0,
-                list_viewport: None,
-            },
-            filtered: None,
             subscribes_selection: false,
             told_selection: None,
             held_selection: None,
@@ -1011,8 +708,6 @@ impl Launcher {
             input_at: None,
             closed: false,
             host_moved: false,
-            spoken: None,
-            speech_timer: None,
             busy_timer: Some(self.busy_timer(cx)),
             _pump: pump,
         });
@@ -1037,14 +732,14 @@ impl Launcher {
         open.user_input(now);
         // Typing answers no confirmation: it goes unanswered.
         self.confirm = None;
-        // The new query's answer selects its own initial stop, not the one
+        // The new query's answer selects its own first members, not the item
         // a rebuild remembered.
         open.remembered = None;
         open.query.clone_from(&query);
-        // A new query selects its initial stop again.
+        // A new query selects the first member of every stop again, and the
+        // host starts every collection at the top.
         open.settle_selection(true);
-        open.scroll = 0.0;
-        open.asked_window = None;
+        open.excerpts.clear();
         let sent = session::session(cx).port.send(
             &open.session,
             ViewInput::Query(query.clone()),
@@ -1076,11 +771,12 @@ impl Launcher {
         if !open.subscribes_selection {
             return;
         }
-        // A place the window does not hold is told once it holds an item.
-        if matches!(open.selected, Some(StopKey::Pending(_))) {
-            return;
-        }
-        let selection = open.selected.as_ref().and_then(StopKey::selection);
+        let selection = match open.keyboard.current(None) {
+            // A row the window does not hold is told once it holds an item.
+            Some(current) if current.key.is_none() => return,
+            Some(current) => current.key,
+            None => None,
+        };
         if open.told_selection.as_ref() == Some(&selection) {
             return;
         }
@@ -1119,14 +815,15 @@ impl Launcher {
         }
     }
 
-    /// Moves the view's selection by one key press.
+    /// Moves the view's selection by one key press: in the stop that has
+    /// the focus, else in the active stop.
     pub(super) fn move_view_selection(
         &mut self,
         step: Step,
         stamp: UserStamp,
+        window: Option<&Window>,
         cx: &mut Context<Self>,
     ) {
-        let viewport = self.list_viewport_height();
         let now = cx.background_executor().now();
         if self.confirm.is_some() {
             return;
@@ -1135,171 +832,174 @@ impl Launcher {
             return;
         };
         open.user_input(now);
-        // A move before the first tree overrides the stop remembered for it,
-        // and one before the answer to a query the answer's initial stop,
-        // even when no stop shows yet to move to.
+        // A move before the first tree overrides the item remembered for
+        // it, and one before the answer to a query the answer's first
+        // members, even when nothing shows yet to move to.
         open.remembered = None;
         open.initial_for = None;
-        let (stops, layout) = open.stops();
-        let geometry = StopGeometry {
-            stops: &stops,
-            layout: layout.as_ref(),
-            measure: open.measure,
-        };
-        let grid = layout.as_ref().is_some_and(|layout| layout.columns() > 1);
-        let target = match (step, &open.selected) {
-            (Step::Next, Some(selected)) if grid => geometry.down(selected),
-            (Step::Previous, Some(selected)) if grid => geometry.up(selected),
-            (Step::Left, Some(selected)) => geometry.beside(selected, false),
-            (Step::Right, Some(selected)) => geometry.beside(selected, true),
-            (Step::Left | Step::Right, None) => None,
-            (Step::Next, selected) => view_stops::step(&stops, selected.as_ref(), 1),
-            (Step::Previous, selected) => view_stops::step(&stops, selected.as_ref(), -1),
-            (Step::PageDown, Some(selected)) => geometry.page_down(selected, viewport),
-            (Step::PageUp, Some(selected)) => geometry.page_up(selected, viewport),
-            (Step::PageDown | Step::PageUp, None) => stops.first(),
-        };
-        let Some(target) = target else {
-            return;
-        };
-        open.scroll = geometry.scroll_to_show(&target, open.scroll, viewport);
-        let position = stops.position(&target).unwrap_or(0);
-        open.select(Some(target), position, &stops);
-        self.tell_view_selection(Some(stamp), cx);
-        self.ask_view_window(cx);
-        cx.notify();
+        if open.keyboard.step(step, window) {
+            self.tell_view_selection(Some(stamp), cx);
+            cx.notify();
+        }
     }
 
-    /// The pointer arrived on a stop of the view: it takes the selection.
-    pub(super) fn hover_view_stop(&mut self, stop: SurfaceStop, cx: &mut Context<Self>) {
+    /// The pointer moved over the actionable at `path` of session
+    /// `session`'s tree: it takes the selection.
+    pub(super) fn point_view(
+        &mut self,
+        session: u64,
+        path: &str,
+        _position: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
         let now = cx.background_executor().now();
         if self.confirm.is_some() {
             return;
         }
-        let Some(open) = self.view.as_mut() else {
-            return;
-        };
-        // The pointer on the view overrides the stop a rebuild remembered.
-        open.remembered = None;
-        let Some(key) = open
-            .shown_tree()
-            .and_then(|tree| view_stops::stop_of(stop, tree))
+        let Some(open) = self
+            .view
+            .as_mut()
+            .filter(|open| open.session.id == session && !open.closed)
         else {
             return;
         };
-        if open.selected.as_ref() == Some(&key) {
+        // The pointer on the view overrides the item a rebuild remembered.
+        open.remembered = None;
+        if !open.keyboard.keyboard.select_path(path) {
             return;
         }
         open.user_input(now);
         open.initial_for = None;
-        let (stops, _) = open.stops();
-        let position = stops.position(&key).unwrap_or(0);
-        open.select(Some(key), position, &stops);
         let stamp = session::interaction(cx).bump();
         self.tell_view_selection(Some(stamp), cx);
         cx.notify();
     }
 
-    /// The wheel scrolls the view as one, within its height.
-    pub(super) fn scroll_view(&mut self, delta: f32, cx: &mut Context<Self>) {
-        let Some(open) = &self.view else {
+    /// A click on the actionable at `path` of session `session`'s tree
+    /// `version`: it takes the selection and runs `slot` on the tree the
+    /// click drew.
+    pub(super) fn click_view_actionable(
+        &mut self,
+        session: u64,
+        version: u64,
+        path: &str,
+        slot: ActionSlot,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // While a confirmation waits only its buttons answer the pointer.
+        if self.confirm.is_some() {
             return;
-        };
-        let to = open.scroll + delta;
-        self.scroll_view_to(to, cx);
-    }
-
-    /// Scrolls the view to `offset`, within its height.
-    pub(super) fn scroll_view_to(&mut self, offset: f32, cx: &mut Context<Self>) {
-        let viewport = self.list_viewport_height();
-        let Some(open) = &mut self.view else {
-            return;
-        };
-        let (_, most) = open.scroll_extent(viewport);
-        let scroll = offset.clamp(0.0, most);
-        if scroll != open.scroll {
-            open.scroll = scroll;
-            self.ask_view_window(cx);
-            cx.notify();
         }
-    }
-
-    /// Applies the offset the scrollbar asked for and leaves it the
-    /// metrics of this render.
-    pub(super) fn follow_view_scrollbar(&mut self, cx: &mut Context<Self>) {
-        let viewport = self.list_viewport_height();
-        let Some(asked) = self.view.as_ref().map(|open| open.scrollbar.take_asked()) else {
+        // Taking the selection is an interaction of its own: the click's
+        // number comes after it, so the action runs as the latest one.
+        self.point_view(session, path, Point::default(), cx);
+        let Some(open) = self
+            .view
+            .as_ref()
+            .filter(|open| open.session.id == session && !open.closed)
+        else {
             return;
         };
-        if let Some(offset) = asked {
-            self.scroll_view_to(offset, cx);
-        }
-        let Some(open) = &mut self.view else {
-            return;
+        let host = open.keyboard.host_path(path).to_owned();
+        // The click ran on the tree its frame drew; the host keeps the
+        // tables of the versions it may still activate.
+        let tree = match (&open.painted, &open.tree) {
+            (Some((painted, tree)), _) if *painted == version => Arc::clone(tree),
+            (_, Some((shown, tree))) if *shown == version => Arc::clone(tree),
+            _ => return,
         };
-        let (content, _) = open.scroll_extent(viewport);
-        open.scrollbar.set_metrics(Metrics {
-            content,
-            viewport,
-            offset: open.scroll,
-        });
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the click is the user's input that runs the view's action"
+        )]
+        let activation = UserActivation::from_user_input(session::interaction(cx).bump());
+        self.run_view_action(version, &tree, &host, slot, activation, cx);
     }
 
-    /// Asks the host for the window of the view's long list that the shown
-    /// places need, if they need one, and times the stand-ins of the shown
-    /// places the tree does not hold.
-    pub(super) fn ask_view_window(&mut self, cx: &mut Context<Self>) {
-        let viewport = self.list_viewport_height();
+    /// The user closed the overlay at `path` of session `session`'s tree
+    /// `version` with Escape: the host runs its dismiss command.
+    pub(super) fn dismiss_view_overlay(
+        &mut self,
+        session: u64,
+        version: u64,
+        path: &str,
+        cx: &mut Context<Self>,
+    ) {
         let now = cx.background_executor().now();
+        let Some(open) = self
+            .view
+            .as_mut()
+            .filter(|open| open.session.id == session && !open.closed)
+        else {
+            return;
+        };
+        open.user_input(now);
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "Escape is the user's input that closes the view's overlay"
+        )]
+        let activation = UserActivation::from_user_input(session::interaction(cx).bump());
+        let Some(open) = self.view.as_ref() else {
+            return;
+        };
+        if !session::session(cx)
+            .port
+            .dismiss_view(&open.session, version, path, activation)
+        {
+            log::debug!("the host dropped the dismiss of {path} in view session {session}");
+        }
+    }
+
+    /// A frame of the view was laid out: asks the excerpts of its long lists
+    /// and grids that the items in view need, decodes the pictures it drew
+    /// for their boxes, and redraws once when the detail's overflow or the
+    /// focus on a link or scrolling `div`, which the keys go by, changed.
+    pub(super) fn view_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(open) = self.view.as_mut().filter(|open| !open.closed) else {
             return;
         };
-        if let Some(window) = open.window_to_ask(viewport) {
-            session::session(cx)
-                .port
-                .collection_window(&open.session, window);
-        }
-        if !open.misses_shown_places(viewport) {
-            open.missing_since = None;
-            open.stand_in_timer = None;
-        } else if open.missing_since.is_none() {
-            open.missing_since = Some(now);
-            open.stand_in_timer = Some(cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(STAND_IN_AFTER).await;
-                torchsnap_ui::released::ignore_released(this.update(cx, |_, cx| cx.notify()));
-            }));
-        }
-    }
-
-    /// The view's layout as GPUI laid it out. A layout that differs from
-    /// the known one draws once more, so the rows the viewport shows follow it.
-    pub(super) fn view_measured(&mut self, measure: SurfaceMeasure, cx: &mut Context<Self>) {
-        let Some(open) = &mut self.view else {
-            return;
-        };
-        if open.measure != measure {
-            open.measure = measure;
-            // The frame of a tree with fewer places is the first to
-            // measure its height; the scroll stays within it.
-            let viewport = self.list_viewport_height();
-            if let Some(open) = &mut self.view {
-                let (_, most) = open.scroll_extent(viewport);
-                open.scroll = open.scroll.min(most);
+        // A tree that answers an older query has excerpts of no use.
+        if open.tree_query.as_deref() == Some(open.query.as_str())
+            && let Some(tree) = open.shown_tree().cloned()
+        {
+            let keyboard = &open.keyboard;
+            let asks = open.excerpts.asks(
+                &tree.collections,
+                &keyboard.report,
+                keyboard.root(),
+                |key_path| keyboard.selected_key_in(key_path),
+            );
+            for excerpt in asks {
+                session::session(cx)
+                    .port
+                    .collection_excerpt(&open.session, excerpt);
             }
-            self.ask_view_window(cx);
-            cx.notify();
         }
-    }
-
-    /// The height the view's list pages in: the pane it scrolls in, as the
-    /// last frame laid it out, and before the first frame the whole card's,
-    /// which is more than the pane can have. The surface keeps what stands
-    /// above the list short enough to leave the list one row.
-    pub(super) fn list_viewport_height(&self) -> f32 {
-        self.view
-            .as_ref()
-            .and_then(|open| open.measure.list_viewport)
-            .unwrap_or_else(|| self.frame_card_height())
+        let requests = view_owner::image_requests(&open.keyboard.report, window.scale_factor());
+        let (owner, held) = (open.session.gadget.clone(), Arc::clone(&open.images));
+        let overflows = open.keyboard.detail_overflows();
+        let overflow_changed =
+            std::mem::replace(&mut open.detail_overflowed, overflows) != overflows;
+        let in_content = open.keyboard.content_stop_focused(window);
+        let focus_changed = std::mem::replace(&mut open.content_focused, in_content) != in_content;
+        self.content_images.update(cx, |images, cx| {
+            images.want(
+                &owner,
+                &held,
+                requests.into_iter().map(|(_, request)| request).collect(),
+                window,
+                cx,
+            );
+        });
+        // The frame is still being drawn, and GPUI drops a notify made
+        // during a draw; the deferred one redraws once it is over.
+        if overflow_changed || focus_changed {
+            let this = cx.weak_entity();
+            cx.defer(move |cx| {
+                torchsnap_ui::released::ignore_released(this.update(cx, |_, cx| cx.notify()));
+            });
+        }
     }
 
     /// Ends the view's session, if one shows.
@@ -1322,8 +1022,6 @@ impl Launcher {
             open.closed = true;
             open.rest = None;
             open.busy_timer = None;
-            open.speech_timer = None;
-            open.stand_in_timer = None;
             session::session(cx).port.close(&open.session);
         }
     }
@@ -1369,12 +1067,10 @@ impl Launcher {
                 stamp,
                 gadget_initiated,
                 images,
-                markdown,
                 ..
             } => {
                 let name = gadget_effects::gadget_name(&gadget, cx);
                 let now = cx.background_executor().now();
-                let viewport = self.list_viewport_height();
                 let Some(open) = self.view.as_mut() else {
                     return;
                 };
@@ -1392,47 +1088,53 @@ impl Launcher {
                 // images of a tree arrive even with an update that brings
                 // no new tree.
                 open.images = images;
-                open.markdown = markdown;
-                let before = open.selected.clone();
+                let before = open.selected_host(None);
                 let line = open.apply_update(version, tree, refused, failed, covered, &name);
                 if let Some(line) = line {
                     self.footer_line = Some(FooterLine::error(line));
                 }
-                open.settle_selection(first_tree || answers_newest_query);
+                let Some(open) = self.view.as_mut() else {
+                    return;
+                };
+                if tree_arrived {
+                    open.settle_selection(first_tree || answers_newest_query);
+                    if let Some(tree) = open.shown_tree().cloned() {
+                        open.excerpts.answered(&tree.collections);
+                    }
+                }
                 // A tree the gadget made on its own that took the selected
                 // key away moved the selection under the user.
-                if !first_tree && gadget_initiated && open.selected != before {
+                if !first_tree && gadget_initiated && open.selected_host(None) != before {
                     open.host_moved = true;
                 }
-                // A tree that took the stop away or changed what it reads
-                // or runs ends the confirmation unanswered; one that left it
-                // as it was, such as a timer's tick, keeps it.
-                let stop_changed = match &self.confirm {
+                // A tree that took the actionable away or changed what it
+                // shows or runs ends the confirmation unanswered; one that
+                // left it as it was, such as a timer's tick, keeps it.
+                let actionable_changed = match &self.confirm {
                     Some(Confirmation {
-                        target:
-                            ConfirmTarget::ViewStop {
-                                stop, fingerprint, ..
-                            },
+                        target: ConfirmTarget::ViewActionable { path, shown, .. },
                         ..
-                    }) => open.shown_tree().is_some_and(|tree| {
-                        view_stops::stop_fingerprint(stop, tree)
-                            .is_none_or(|print| Some(print) != *fingerprint)
-                    }),
+                    }) => open
+                        .shown_tree()
+                        .is_some_and(|tree| node_at(&tree.tree, path) != Some(shown)),
                     Some(Confirmation {
                         target: ConfirmTarget::Row(_),
                         ..
                     })
                     | None => false,
                 };
-                if stop_changed {
+                if actionable_changed {
                     self.confirm = None;
                 }
                 if first_tree && let Some(remembered) = open.remembered.take() {
-                    open.select_if_present(remembered.clone());
+                    let found = open
+                        .keyboard
+                        .keyboard
+                        .restore(&remembered.key_path, &remembered.key);
                     // So did a first tree of its own that lacks the
-                    // remembered stop; a rebuild's open answers the user's
+                    // remembered item; a rebuild's open answers the user's
                     // Escape and is no such tree.
-                    if gadget_initiated && open.selected.as_ref() != Some(&remembered) {
+                    if gadget_initiated && !found {
                         open.host_moved = true;
                     }
                 }
@@ -1441,23 +1143,7 @@ impl Launcher {
                     open.told_selection = None;
                 }
                 open.subscribes_selection = subscribes_selection;
-                if tree_arrived {
-                    // A tree answers the window asked for; an initial place
-                    // it does not hold comes into sight and loads. A tree
-                    // with fewer places keeps the scroll within its height.
-                    open.short_window = open
-                        .asked_window
-                        .is_some_and(|(start, count)| open.came_short(start, count));
-                    open.asked_window = None;
-                    let (_, most) = open.scroll_extent(viewport);
-                    open.scroll = open.scroll.min(most);
-                    if matches!(open.selected, Some(StopKey::Pending(_))) {
-                        open.scroll_selected_into_view(viewport);
-                    }
-                }
                 self.tell_view_selection(None, cx);
-                self.ask_view_window(cx);
-                self.speak_view(cx);
                 if tree_arrived {
                     // A new tree asks the pictures the pool refused again.
                     self.content_images
@@ -1613,7 +1299,7 @@ impl Launcher {
         };
         open.query.clone_from(&text);
         open.settle_selection(true);
-        open.scroll = 0.0;
+        open.excerpts.clear();
         let sent =
             session::session(cx)
                 .port
@@ -1628,77 +1314,71 @@ impl Launcher {
         cx.notify();
     }
 
-    /// A view's `select`: the selection moves to the stop with `key` when
-    /// the view shows it. The move holds the dwell when the gadget's call
-    /// was its own change, not the answer to the user's input.
+    /// A view's `select`: the selection moves to the actionable keyed `key`
+    /// in the first stop that holds it. The move holds the dwell when the
+    /// gadget's call was its own change, not the answer to the user's input.
     fn select_asked(&mut self, key: &str, gadget_initiated: bool, cx: &mut Context<Self>) {
-        let viewport = self.list_viewport_height();
         let now = cx.background_executor().now();
         let Some(open) = &mut self.view else {
             return;
         };
-        let (stops, layout) = open.stops();
-        // A long list answers the place of the key it selects, which the
-        // window may not hold.
-        let select_index = open
-            .shown_tree()
-            .and_then(|tree| tree.collection())
-            .and_then(|collection| collection.select_index())
-            .map(|index| index as usize);
-        let found = stops.find_key(key).or_else(|| {
-            let index = select_index?;
-            let stops = stops.clone().knowing(key, index);
-            let target = stops.at_place(index)?;
-            Some((stops.position(&target)?, target))
-        });
-        let Some((position, target)) = found else {
+        if !open.keyboard.keyboard.select_key(key) {
             log::debug!("a view's select named {key}, which it does not show");
             return;
-        };
-        let geometry = StopGeometry {
-            stops: &stops,
-            layout: layout.as_ref(),
-            measure: open.measure,
-        };
-        open.scroll = geometry.scroll_to_show(&target, open.scroll, viewport);
+        }
         open.remembered = None;
-        open.selected_index = select_index.or_else(|| stops.place(&target));
-        open.selected_position = position;
-        open.selected = Some(target);
         open.host_moved = true;
         open.last_change = Some((now, gadget_initiated));
         self.tell_view_selection(None, cx);
         cx.notify();
     }
 
-    /// Runs `slot` of the selected stop, as the user's `activation` asked.
-    /// Nothing runs for a slot the stop does not fill, and a stop that may
-    /// have changed under the key asks to be pressed again. A selection
-    /// still resting reaches the view before the action.
+    /// Runs `slot` of the selected actionable, as the user's `activation`
+    /// asked. Nothing runs for a slot it does not fill, and an actionable
+    /// that may have changed under the key asks to be pressed again. A
+    /// selection still resting reaches the view before the action.
     pub(super) fn run_view_slot(
         &mut self,
         slot: ActionSlot,
         activation: UserActivation,
+        window: Option<&Window>,
         cx: &mut Context<Self>,
     ) {
-        let now = cx.background_executor().now();
         // While a confirmation waits its buttons answer; no slot key runs.
         if self.confirm.is_some() {
             return;
         }
-        let Some(open) = &mut self.view else {
+        let Some(open) = &self.view else {
             return;
         };
         let Some((version, tree)) = open.painted.clone() else {
             return;
         };
-        let Some((stop, action)) = open.selected.clone().and_then(|stop| {
-            let action = view_stops::stop_action(&stop, &tree, slot)?;
-            Some((stop, action))
-        }) else {
+        let Some(host) = open.selected_host(window) else {
             return;
         };
-        let path = action.path;
+        self.run_view_action(version, &tree, &host, slot, activation, cx);
+    }
+
+    /// Runs `slot` of the actionable at `host` of the tree `version`, or
+    /// asks first for a destructive action, or holds it back while the
+    /// tree may have changed under the user.
+    fn run_view_action(
+        &mut self,
+        version: u64,
+        tree: &ViewTree,
+        host: &str,
+        slot: ActionSlot,
+        activation: UserActivation,
+        cx: &mut Context<Self>,
+    ) {
+        let now = cx.background_executor().now();
+        let Some((action, entry)) = tree.actions.action(host, slot.into()) else {
+            return;
+        };
+        let Some(open) = &mut self.view else {
+            return;
+        };
         if open.in_dwell(now) {
             // The footer clears itself on a key press, after the action of
             // the key ran, so the line is set once that is over.
@@ -1718,30 +1398,37 @@ impl Launcher {
             .settings
             .read(cx)
             .get::<torchsnap_core::settings::keys::ConfirmDestructive>();
-        let Some(open) = &mut self.view else {
-            return;
-        };
         if action.destructive && asks {
-            let (actions, title) = view_stops::stop_actions(&stop, &tree).unwrap_or_default();
-            let label = actions
-                .iter()
-                .find(|filled| filled.slot == slot)
-                .map(|filled| slots::action_label(filled, &title))
-                .unwrap_or_else(|| title.clone());
-            self.confirm = Some(Confirmation {
-                slot,
-                label,
-                title,
-                target: ConfirmTarget::ViewStop {
-                    version,
-                    fingerprint: view_stops::stop_fingerprint(&stop, &tree),
-                    path,
-                    stop,
+            let title = entry.label.as_str().to_owned();
+            let label = slots::action_label(
+                &Action {
+                    slot,
+                    label: action.label.clone(),
+                    destructive: true,
                 },
-            });
-            cx.notify();
+                &title,
+            );
+            self.ask(
+                Confirmation {
+                    slot,
+                    label,
+                    title,
+                    target: ConfirmTarget::ViewActionable {
+                        version,
+                        path: host.to_owned(),
+                        key: entry.key.clone(),
+                        shown: node_at(&tree.tree, host).cloned().unwrap_or_else(|| {
+                            Primitive::from(torchsnap_ui_kit::primitives::DivProps::default())
+                        }),
+                    },
+                },
+                cx,
+            );
             return;
         }
+        let Some(open) = &self.view else {
+            return;
+        };
         let id = open.session.id;
         self.send_held_selection(id, cx);
         let Some(open) = self.view.as_ref().filter(|open| !open.closed) else {
@@ -1750,22 +1437,22 @@ impl Launcher {
         let ran =
             session::session(cx)
                 .port
-                .activate(&open.session, version, &path, slot, activation);
+                .activate(&open.session, version, host, slot, activation);
         if !ran {
-            log::debug!("the host dropped the activation of {path} in view session {id}");
+            log::debug!("the host dropped the activation of {host} in view session {id}");
         }
     }
 
-    /// Runs the destructive action that waited on a stop of the view, as
-    /// the user's fresh `activation` confirmed it. It runs on the tree
-    /// painted now: a tree that changed the stop ended the question, so the
-    /// stop still reads and runs as when it opened, while the host may have
-    /// dropped the table of that older version once a newer one was
-    /// painted.
+    /// Runs the destructive action that waited on an actionable of the
+    /// view, as the user's fresh `activation` confirmed it. It runs on the
+    /// tree painted now: a tree that changed the actionable ended the
+    /// question, so it still shows and runs as when the question opened,
+    /// while the host may have dropped the table of that older version once
+    /// a newer one was painted.
     fn confirm_view_action(
         &mut self,
         slot: ActionSlot,
-        (version, path, stop): (u64, String, StopKey),
+        (version, path): (u64, String),
         activation: UserActivation,
         cx: &mut Context<Self>,
     ) {
@@ -1779,30 +1466,32 @@ impl Launcher {
         let Some(open) = self.view.as_ref().filter(|open| !open.closed) else {
             return;
         };
-        let (version, painted_path) = open
+        let version = open
             .painted
             .as_ref()
-            .and_then(|(version, tree)| {
-                let action = view_stops::stop_action(&stop, tree, slot)?;
-                Some((*version, action.path))
-            })
-            .unwrap_or((version, path.clone()));
-        let ran = session::session(cx).port.activate(
-            &open.session,
-            version,
-            &painted_path,
-            slot,
-            activation,
-        );
+            .filter(|(_, tree)| tree.actions.action(&path, slot.into()).is_some())
+            .map_or(version, |(painted, _)| *painted);
+        let ran =
+            session::session(cx)
+                .port
+                .activate(&open.session, version, &path, slot, activation);
         if !ran {
             log::debug!("the host dropped the confirmed activation of {path} in view session {id}");
         }
     }
 
-    /// A click or key press on the markdown link at `path` of the painted
-    /// tree: the host opens it if the gadget may open its scheme. A tree
-    /// that changed under the user holds it back as it holds the slots.
-    pub(super) fn open_view_link(&mut self, path: String, session: u64, cx: &mut Context<Self>) {
+    /// A click or key press on link `index` of the markdown at `path` of
+    /// session `session`'s tree `version`: the host opens it if the gadget
+    /// may open its scheme. A tree that changed under the user holds it
+    /// back as it holds the slots.
+    pub(super) fn open_view_link(
+        &mut self,
+        session: u64,
+        version: u64,
+        path: &str,
+        index: usize,
+        cx: &mut Context<Self>,
+    ) {
         let now = cx.background_executor().now();
         // A click drawn by a view that is no longer shown, or one a
         // pending confirmation covers, opens nothing.
@@ -1814,9 +1503,6 @@ impl Launcher {
             .as_mut()
             .filter(|open| !open.closed && open.session.id == session)
         else {
-            return;
-        };
-        let Some((version, _)) = open.painted.clone() else {
             return;
         };
         if open.in_dwell(now) {
@@ -1840,22 +1526,33 @@ impl Launcher {
         let Some(open) = self.view.as_ref() else {
             return;
         };
-        if !session::session(cx)
-            .port
-            .open_view_link(&open.session, version, &path, activation)
-        {
+        if !session::session(cx).port.open_view_link(
+            &open.session,
+            version,
+            path,
+            index,
+            activation,
+        ) {
             log::debug!(
-                "the host did not open the link {path} of view session {}",
+                "the host did not open link {index} of {path} in view session {}",
                 open.session.id
             );
         }
     }
 
+    /// Asks `confirmation` before its destructive action runs. Its dialog
+    /// opens with the action's button selected.
+    pub(super) fn ask(&mut self, confirmation: Confirmation, cx: &mut Context<Self>) {
+        self.confirm_keys.open(&confirmation);
+        self.confirm = Some(confirmation);
+        cx.notify();
+    }
+
     /// The confirmation's action button: pressing it is the user's input
     /// that confirms.
     pub(super) fn click_confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // The stop must read and run as when the question opened, in the
-        // tree painted now; otherwise the question ends unanswered.
+        // The actionable must show and run as when the question opened, in
+        // the tree painted now; otherwise the question ends unanswered.
         if !self.confirmation_holds_on_painted() {
             self.confirm = None;
             cx.notify();
@@ -1865,18 +1562,13 @@ impl Launcher {
             return;
         };
         match confirmation.target {
-            ConfirmTarget::ViewStop {
-                version,
-                path,
-                stop,
-                ..
-            } => {
+            ConfirmTarget::ViewActionable { version, path, .. } => {
                 #[expect(
                     clippy::disallowed_methods,
                     reason = "the key press is the user's input that confirms the view's action"
                 )]
                 let activation = UserActivation::from_user_input(session::interaction(cx).bump());
-                self.confirm_view_action(confirmation.slot, (version, path, stop), activation, cx);
+                self.confirm_view_action(confirmation.slot, (version, path), activation, cx);
             }
             ConfirmTarget::Row(entry) => {
                 self.execute(Runnable::row(&entry), confirmation.slot, window, cx);
@@ -1890,72 +1582,6 @@ impl Launcher {
         if self.confirm.take().is_some() {
             cx.notify();
         }
-    }
-
-    /// A click on a stop of the view: it takes the selection and runs its
-    /// Enter action.
-    pub(super) fn click_view_stop(&mut self, stop: SurfaceStop, cx: &mut Context<Self>) {
-        // While a confirmation waits only its buttons answer the pointer.
-        if self.confirm.is_some() {
-            return;
-        }
-        // Taking the selection is an interaction of its own: the click's
-        // number comes after it, so the action runs as the latest one.
-        self.hover_view_stop(stop, cx);
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "the click is the user's input that runs the view's action"
-        )]
-        let activation = UserActivation::from_user_input(session::interaction(cx).bump());
-        self.run_view_slot(ActionSlot::Primary, activation, cx);
-    }
-
-    /// Lets the view's announcer say what the shown tree says by itself,
-    /// when that changed: at once, or once [`VIEW_SPEECH_WINDOW`] has
-    /// passed since its last announcement. A change within the window
-    /// waits, and the newest text is said when it is over.
-    pub(super) fn speak_view(&mut self, cx: &mut Context<Self>) {
-        let now = cx.background_executor().now();
-        let Some(open) = &mut self.view else {
-            return;
-        };
-        let Some(sentence) = open
-            .shown_tree()
-            .and_then(|tree| gadget_view::announced_text(tree))
-            .map(|text| announce::view_sentence(&text))
-        else {
-            return;
-        };
-        if open
-            .spoken
-            .as_ref()
-            .is_some_and(|(said, _)| *said == sentence)
-        {
-            return;
-        }
-        let wait = open.spoken.as_ref().map_or(Duration::ZERO, |(_, at)| {
-            VIEW_SPEECH_WINDOW.saturating_sub(now.saturating_duration_since(*at))
-        });
-        if wait.is_zero() {
-            open.spoken = Some((sentence, now));
-            open.speech_timer = None;
-            cx.notify();
-            return;
-        }
-        if open.speech_timer.is_some() {
-            return;
-        }
-        let id = open.session.id;
-        open.speech_timer = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(wait).await;
-            torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
-                let Some(open) = this.view.as_mut().filter(|open| open.session.id == id) else {
-                    return;
-                };
-                open.speech_timer = None;
-                this.speak_view(cx);
-            }));
-        }));
     }
 
     /// The launcher paints the open view: a tree it did not paint before
@@ -1979,14 +1605,12 @@ impl Launcher {
         }
     }
 
-    /// Whether a waiting question about a view's stop is still about the
-    /// stop as the painted tree has it. A question about a row, or none,
-    /// holds.
+    /// Whether a waiting question about a view's actionable is still about
+    /// the actionable as the painted tree has it. A question about a row,
+    /// or none, holds.
     fn confirmation_holds_on_painted(&self) -> bool {
         let Some(Confirmation {
-            target: ConfirmTarget::ViewStop {
-                stop, fingerprint, ..
-            },
+            target: ConfirmTarget::ViewActionable { path, shown, .. },
             ..
         }) = &self.confirm
         else {
@@ -1995,7 +1619,7 @@ impl Launcher {
         self.view
             .as_ref()
             .and_then(|open| open.painted.as_ref())
-            .is_some_and(|(_, tree)| view_stops::stop_fingerprint(stop, tree) == *fingerprint)
+            .is_some_and(|(_, tree)| node_at(&tree.tree, path) == Some(shown))
     }
 
     /// Whether the launcher's notice already names `gadget`'s crash.
@@ -2020,5 +1644,5 @@ impl Launcher {
 }
 
 #[cfg(test)]
-#[path = "view_tests.rs"]
+#[path = "view_session_tests.rs"]
 mod tests;

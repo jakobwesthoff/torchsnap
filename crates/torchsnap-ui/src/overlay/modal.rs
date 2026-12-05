@@ -36,8 +36,8 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, ElementId, FocusHandle, FontWeight, InteractiveElement, IntoElement,
-    KeyBinding, ParentElement, Pixels, Refineable, RenderOnce, SharedString, StyleRefinement,
-    Styled, Window, deferred, div, px,
+    KeyBinding, ParentElement, Refineable, RenderOnce, SharedString, StyleRefinement, Styled,
+    Window, deferred, div, px,
 };
 
 use super::focus_return;
@@ -76,8 +76,6 @@ pub struct Modal {
     primary: Option<Button>,
     on_cancel: Option<Handler>,
     focus_return: Option<ElementId>,
-    primary_focus: Option<FocusHandle>,
-    scrim_radius: Pixels,
 }
 
 impl Modal {
@@ -93,25 +91,7 @@ impl Modal {
             primary: None,
             on_cancel: None,
             focus_return: None,
-            primary_focus: None,
-            scrim_radius: Pixels::ZERO,
         }
-    }
-
-    /// Rounds the scrim's corners, for a modal over a rounded element.
-    #[must_use]
-    pub fn scrim_radius(mut self, radius: Pixels) -> Self {
-        self.scrim_radius = radius;
-        self
-    }
-
-    /// The handle the primary button tracks, for a caller that moves focus
-    /// to it later, such as back from a control that left the frame.
-    /// Without one the modal keeps its own.
-    #[must_use]
-    pub fn primary_focus(mut self, handle: FocusHandle) -> Self {
-        self.primary_focus = Some(handle);
-        self
     }
 
     /// Names the place focus returns to when the modal closes. Modals
@@ -169,13 +149,12 @@ pub(crate) fn frame<E: Styled>(element: E, cx: &App) -> E {
         .shadow_xl()
 }
 
-/// The dimmed layer a modal dialog sits on: it covers the element it is
-/// drawn in, takes the pointer so nothing behind it is clicked, and
-/// centres the dialog with a margin.
+/// The dimmed layer a modal dialog sits on: it takes the pointer so
+/// nothing behind it is clicked, and centres the dialog with a margin.
+/// The caller places and sizes it over what it covers: the modal over the
+/// element it is drawn in, a tree's overlay over the area its owner names.
 pub(crate) fn scrim<E: Styled + InteractiveElement>(element: E, cx: &App) -> E {
     element
-        .absolute()
-        .inset_0()
         .occlude()
         .flex()
         .items_center()
@@ -258,11 +237,7 @@ impl RenderOnce for Modal {
         });
         let (trap, primary_handle) = {
             let state = state.read(cx);
-            let primary = self.primary_focus.clone();
-            (
-                state.trap.clone(),
-                primary.unwrap_or_else(|| state.primary.clone()),
-            )
+            (state.trap.clone(), state.primary.clone())
         };
         // The slot is read on the first frame, before the deferred call
         // below moves focus into the modal, so it holds the opener.
@@ -323,7 +298,8 @@ impl RenderOnce for Modal {
 
         let scrim = scrim(div().id((self.id, "scrim")), cx)
             .debug_selector(|| "modal-scrim".into())
-            .rounded(self.scrim_radius)
+            .absolute()
+            .inset_0()
             .child(trap.attach(card));
         deferred(scrim)
     }

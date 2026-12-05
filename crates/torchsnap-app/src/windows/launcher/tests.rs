@@ -388,13 +388,6 @@ fn cmd_backspace_clears_the_query_without_a_delete_slot_with_the_keys_bound_as_t
     launcher.read_with(cx, |launcher, _| assert_eq!(launcher.query, ""));
 }
 
-/// A view's grid fits its columns to the list's width before a frame
-/// measured it, which the card's width is.
-#[test]
-fn a_views_list_is_as_wide_as_the_card() {
-    assert_eq!(super::gadget_view::LIST_WIDTH, CARD_WIDTH);
-}
-
 /// The text field's keys are one entry of the key table, shared by
 /// every window with a field.
 #[test]
@@ -633,8 +626,8 @@ fn an_entry_that_asks_for_a_view_opens_it_and_says_so_when_it_cannot(cx: &mut Te
 /// The centre of result row `index`, a little right of the card's left
 /// edge.
 fn row_point(index: usize) -> gpui::Point<gpui::Pixels> {
-    let top = CARD_TOP_OFFSET + SearchRow::HEIGHT + 1.0 + index as f32 * ListRow::HEIGHT;
-    gpui::point(px(SHADOW_PADDING + 100.), px(top + ListRow::HEIGHT / 2.0))
+    let top = CARD_TOP_OFFSET + SearchRow::HEIGHT + 1.0 + index as f32 * ResultRow::HEIGHT;
+    gpui::point(px(SHADOW_PADDING + 100.), px(top + ResultRow::HEIGHT / 2.0))
 }
 
 #[gpui::test]
@@ -658,6 +651,28 @@ fn the_pointer_selects_the_row_it_arrives_on_and_no_key_is_undone(cx: &mut TestA
     // Reaching another row selects it again.
     cx.simulate_mouse_move(row_point(0), None, none);
     assert_eq!(selected(&launcher, cx), 0);
+}
+
+#[gpui::test]
+fn a_click_on_a_row_leaves_the_focus_in_the_query_field(cx: &mut TestAppContext) {
+    let primary: &[ActionSlot] = &[ActionSlot::Primary];
+    let backend = backend(entries(&[("row a", primary), ("row b", primary)]));
+    let (launcher, cx) = launcher(backend.clone(), cx);
+    type_query(&launcher, "row", cx);
+
+    cx.simulate_click(row_point(1), gpui::Modifiers::none());
+    cx.run_until_parked();
+
+    let executed = backend
+        .executed
+        .lock()
+        .expect("no test thread panics while holding the lock")
+        .clone();
+    assert_eq!(executed, [("row b".to_owned(), ActionSlot::Primary)]);
+    let on_the_query = launcher.update_in(cx, |launcher, window, cx| {
+        launcher.input.focus_handle(cx).is_focused(window)
+    });
+    assert!(on_the_query, "the click took the focus from the field");
 }
 
 // ---- card and window height ----
@@ -1933,6 +1948,76 @@ fn a_click_on_the_search_row_under_the_mascot_info_closes_it(cx: &mut TestAppCon
 }
 
 // ---- icons ----
+
+#[gpui::test]
+fn icons_are_decoded_at_the_side_a_row_draws_them(cx: &mut TestAppContext) {
+    let (_, cx) = launcher(backend(Vec::new()), cx);
+    let row = torchsnap_ui_kit::components::list_entry::<String>(
+        torchsnap_ui_kit::components::ListEntry {
+            icon: Some(torchsnap_ui_kit::Icon::AssetIcon("app.png".into())),
+            ..torchsnap_ui_kit::components::ListEntry::new(
+                "app",
+                torchsnap_ui_kit::text::Line::sanitized("app"),
+            )
+        },
+    );
+    let drawn = view_owner::tree_icons(&row);
+    assert_eq!(drawn.len(), 1, "{drawn:?}");
+    cx.update(|window, _| {
+        let side_in_pixels = (drawn[0].1 * window.scale_factor()).round() as u32;
+        assert_eq!(icon_pixel_size(window), side_in_pixels);
+    });
+}
+
+#[gpui::test]
+fn a_row_shows_its_asset_icon_s_picture_once_it_is_decoded(cx: &mut TestAppContext) {
+    let (launcher, cx) = launcher(backend(Vec::new()), cx);
+    let icon = EntryIcon::AssetIcon("app.png".into());
+    let picture = Arc::new(gpui::RenderImage::new(vec![image::Frame::new(
+        image::RgbaImage::new(1, 1),
+    )]));
+    let drawn = torchsnap_ui_kit::Icon::AssetIcon("app.png".into());
+    launcher.update_in(cx, |launcher, window, cx| {
+        let pixels = icon_pixel_size(window);
+        let key = IconKey::new(icon.clone(), pixels);
+
+        // While it loads, the row keeps the icon's box, empty.
+        launcher.icons.mark_loading(key.clone());
+        let (loading, none) = launcher.row_icon(Some(&icon), pixels);
+        assert_eq!(loading, drawn);
+        assert!(none.is_none());
+
+        launcher
+            .icons
+            .finish(key, Some(Arc::clone(&picture)), window, cx);
+        let (ready, shown) = launcher.row_icon(Some(&icon), pixels);
+        assert_eq!(ready, drawn);
+        assert!(shown.is_some_and(|shown| Arc::ptr_eq(&shown, &picture)));
+    });
+}
+
+#[gpui::test]
+fn a_row_without_a_picture_to_show_shows_the_fallback_heroicon(cx: &mut TestAppContext) {
+    let (launcher, cx) = launcher(backend(Vec::new()), cx);
+    let fallback =
+        torchsnap_ui_kit::Icon::HeroIcon(torchsnap_ui::assets::FALLBACK_ICON_NAME.into());
+    let failed = EntryIcon::AssetIcon("broken.png".into());
+    launcher.update_in(cx, |launcher, window, cx| {
+        let pixels = icon_pixel_size(window);
+        let key = IconKey::new(failed.clone(), pixels);
+        launcher.icons.mark_loading(key.clone());
+        launcher.icons.finish(key, None, window, cx);
+        for icon in [
+            None,
+            Some(EntryIcon::AppIcon("com.example.app".into())),
+            Some(failed.clone()),
+        ] {
+            let (drawn, picture) = launcher.row_icon(icon.as_ref(), pixels);
+            assert_eq!(drawn, fallback, "{icon:?}");
+            assert!(picture.is_none(), "{icon:?}");
+        }
+    });
+}
 
 #[gpui::test]
 fn icons_are_requested_on_a_change_and_not_by_render(cx: &mut TestAppContext) {

@@ -171,20 +171,19 @@ fn the_gadget_returns_its_settings_page() {
 }
 
 #[test]
-fn settings_stats_answers_the_rows_of_the_statistics_block() {
+fn settings_stats_answer_the_facts_of_the_statistics_block() {
+    use torchsnap_gadget_ui_host::{Caps, FromWire, Root};
     let dir = tempfile::tempdir().expect("tempdir");
     let (gadget, _) = enabled(dir.path());
 
-    let rows = gadget.stats("stats").expect("an enabled gadget answers");
+    let tree = gadget.stats("stats").expect("an enabled gadget answers");
 
-    assert_eq!(
-        rows[0],
-        StatLine {
-            label: "Total entries".into(),
-            value: "0".into()
-        }
-    );
-    assert_eq!(rows.last().expect("a storage row").label, "Storage used");
+    torchsnap_ui_kit::Primitive::<String>::from_wire(&tree, Root::Stats, &Caps::HOST)
+        .expect("the host takes the statistics");
+    let wire = tree.as_str();
+    let total = wire.find("Total entries").expect("the total comes first");
+    let storage = wire.find("Storage used").expect("the storage comes last");
+    assert!(total < storage, "{wire}");
 }
 
 #[test]
@@ -310,12 +309,12 @@ fn the_shortcut_opens_a_history_that_follows_new_copies() {
         let ViewMessage::Update { tree, .. } = message else {
             panic!("an update, got {message:?}");
         };
-        tree.expect("a tree")
-            .collection()
-            .expect("a list")
-            .items()
+        let tree = tree.expect("a tree");
+        torchsnap_gadget_ui_host::index::index(&tree.tree)
+            .actionables
             .iter()
-            .filter_map(|slot| slot.item().map(|item| item.key().to_owned()))
+            .filter(|actionable| actionable.item)
+            .map(|actionable| actionable.key.to_owned())
             .collect::<Vec<_>>()
     };
     assert!(next_keys().is_empty(), "the history starts empty");

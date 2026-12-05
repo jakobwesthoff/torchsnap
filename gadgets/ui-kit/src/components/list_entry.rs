@@ -17,7 +17,16 @@ use crate::{Actions, Dimensions, Icon, Key, Primitive, Size};
 /// this side.
 pub const ENTRY_ICON_BOX: f32 = 36.0;
 
-/// How many lines an entry's subtitle takes, and so how tall the entry is.
+/// The size of a list entry's icon. A Heroicon, an emoji and a picture all
+/// fill the icon box, and the launcher decodes a result row's picture at
+/// this size's side.
+pub const ENTRY_ICON_SIZE: IconSize = IconSize::Xl;
+
+/// How far an entry's icon box stands from the entry's left edge. A
+/// section header of a list starts its title here, above the icons.
+pub const ENTRY_INSET: f32 = 12.0;
+
+/// How tall an entry is and how many lines its subtitle takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum EntrySize {
     /// One line of subtitle.
@@ -25,26 +34,64 @@ pub enum EntrySize {
     Single,
     Double,
     Triple,
+    /// One line of subtitle in a lower row, for a dense list such as a
+    /// history. The icon box keeps its side, so 4 points stay above and
+    /// below it.
+    Compact,
 }
 
 impl EntrySize {
     /// The entry's height in points: 56 for one line of subtitle, 20 more
-    /// for each further line.
+    /// for each further line, and 44 for a compact entry.
     pub const fn height(self) -> f32 {
         match self {
             EntrySize::Single => 56.0,
             EntrySize::Double => 76.0,
             EntrySize::Triple => 96.0,
+            EntrySize::Compact => 44.0,
         }
     }
 
     const fn subtitle_lines(self) -> u16 {
         match self {
-            EntrySize::Single => 1,
+            EntrySize::Single | EntrySize::Compact => 1,
             EntrySize::Double => 2,
             EntrySize::Triple => 3,
         }
     }
+}
+
+/// The text sizes of an entry's title and subtitle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum EntryText {
+    /// The title in `base`, the subtitle in `sm`.
+    #[default]
+    Regular,
+    /// The title in `sm`, the subtitle in `xs`, so more of a long title
+    /// fits the row.
+    Small,
+}
+
+impl EntryText {
+    const fn sizes(self) -> (TextSize, TextSize) {
+        match self {
+            EntryText::Regular => (TextSize::Base, TextSize::Sm),
+            EntryText::Small => (TextSize::Sm, TextSize::Xs),
+        }
+    }
+}
+
+/// The line under an entry's title, set in the subtitle's text size and the
+/// secondary text colour.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Subtitle {
+    /// A text, on as many lines as the entry's size gives it.
+    Text(Line),
+    /// A point in time, written relative to now and kept current, as
+    /// `Accessory::Time` writes it at the entry's end. A list whose rows
+    /// are told apart by when they happened, such as a history, puts the
+    /// time here, and the title keeps the room an accessory would take.
+    Time { unix_seconds: i64 },
 }
 
 /// What an entry shows at its end, after the title.
@@ -68,28 +115,36 @@ pub enum Accessory {
 pub struct ListEntry<A> {
     pub key: Key,
     pub title: Line,
+    /// Drawn at `ENTRY_ICON_SIZE` in the secondary text colour, which
+    /// tints a Heroicon.
     pub icon: Option<Icon>,
-    pub subtitle: Option<Line>,
+    pub subtitle: Option<Subtitle>,
     pub size: EntrySize,
+    pub text: EntryText,
     pub accessories: Vec<Accessory>,
     pub actions: Actions<A>,
     /// UTF-16 offsets of the title to highlight, such as the query's
     /// matches.
-    pub highlights: Vec<u32>,
+    pub title_highlights: Vec<u32>,
+    /// UTF-16 offsets of a text subtitle to highlight. A time subtitle
+    /// has nothing to match and ignores them.
+    pub subtitle_highlights: Vec<u32>,
 }
 
 impl<A> ListEntry<A> {
     /// An entry with a title and nothing else.
-    pub fn new(key: impl Into<Key>, title: Line) -> Self {
+    pub fn new(key: impl Into<Key>, title: impl Into<Line>) -> Self {
         Self {
             key: key.into(),
-            title,
+            title: title.into(),
             icon: None,
             subtitle: None,
             size: EntrySize::default(),
+            text: EntryText::default(),
             accessories: Vec::new(),
             actions: Actions::new(),
-            highlights: Vec::new(),
+            title_highlights: Vec::new(),
+            subtitle_highlights: Vec::new(),
         }
     }
 }
@@ -104,9 +159,11 @@ pub fn list_entry<A>(entry: ListEntry<A>) -> Primitive<A> {
     }
     children.push(texts(
         &entry.title,
-        entry.highlights,
+        entry.title_highlights,
         entry.subtitle.as_ref(),
+        entry.subtitle_highlights,
         entry.size,
+        entry.text,
     ));
     if !entry.accessories.is_empty() {
         let accessories = entry.accessories.into_iter().map(accessory).collect();
@@ -116,9 +173,9 @@ pub fn list_entry<A>(entry: ListEntry<A>) -> Primitive<A> {
     }
 
     let mut row = flex(Axis::Horizontal, 12.0, children);
-    // The 2 px edge is part of the 12 px left inset, so the icon stands
-    // where it does with or without the bar.
-    row.layout.padding = padding(10.0, 20.0, 0.0, 0.0);
+    // The 2 px edge is part of the left inset, so the icon stands where it
+    // does with or without the bar.
+    row.layout.padding = padding(ENTRY_INSET - 2.0, 20.0, 0.0, 0.0);
     row.sizing = Sizing {
         size: Dimensions {
             width: Size::Auto,
@@ -140,8 +197,8 @@ pub fn list_entry<A>(entry: ListEntry<A>) -> Primitive<A> {
 fn icon_box<A>(icon: Icon) -> Primitive<A> {
     let glyph = Primitive::from(IconProps {
         icon,
-        size: IconSize::Lg,
-        color: Color::Text,
+        size: ENTRY_ICON_SIZE,
+        color: Color::TextSecondary,
         color_in: Default::default(),
         label: None,
     });
@@ -156,25 +213,33 @@ fn icon_box<A>(icon: Icon) -> Primitive<A> {
 /// ends in an ellipsis.
 fn texts<A>(
     title: &Line,
-    highlights: Vec<u32>,
-    subtitle: Option<&Line>,
+    title_highlights: Vec<u32>,
+    subtitle: Option<&Subtitle>,
+    subtitle_highlights: Vec<u32>,
     size: EntrySize,
+    text: EntryText,
 ) -> Primitive<A> {
+    let (title_size, subtitle_size) = text.sizes();
     let mut lines = vec![Primitive::from(TextProps {
         text: Block::from(title.clone()),
-        size: TextSize::Base,
+        size: title_size,
         max_lines: Some(1),
-        highlights,
+        highlights: title_highlights,
         ..TextProps::default()
     })];
-    if let Some(subtitle) = subtitle {
-        lines.push(Primitive::from(TextProps {
+    match subtitle {
+        Some(Subtitle::Text(subtitle)) => lines.push(Primitive::from(TextProps {
             text: Block::from(subtitle.clone()),
-            size: TextSize::Sm,
+            size: subtitle_size,
             color: Color::TextSecondary,
             max_lines: Some(size.subtitle_lines()),
+            highlights: subtitle_highlights,
             ..TextProps::default()
-        }));
+        })),
+        Some(Subtitle::Time { unix_seconds }) => {
+            lines.push(relative_time(*unix_seconds, subtitle_size));
+        }
+        None => {}
     }
     let mut column = flex(Axis::Vertical, 0.0, lines);
     column.layout.align = crate::tokens::Align::Stretch;
@@ -188,15 +253,7 @@ fn accessory<A>(accessory: Accessory) -> Primitive<A> {
         Accessory::Text(text) => {
             line_text(&text, TextSize::Sm, Weight::Regular, Color::TextSecondary)
         }
-        Accessory::Time { unix_seconds } => Primitive::from(TimeProps {
-            unix_seconds,
-            style: TimeStyle::Relative,
-            size: TextSize::Sm,
-            weight: Weight::Regular,
-            family: Default::default(),
-            color: Color::TextSecondary,
-            color_in: Default::default(),
-        }),
+        Accessory::Time { unix_seconds } => relative_time(unix_seconds, TextSize::Sm),
         Accessory::Badge { label, scale } => badge(&label, scale),
         Accessory::Icon(icon) => Primitive::from(IconProps {
             icon,
@@ -206,4 +263,16 @@ fn accessory<A>(accessory: Accessory) -> Primitive<A> {
             label: None,
         }),
     }
+}
+
+fn relative_time<A>(unix_seconds: i64, size: TextSize) -> Primitive<A> {
+    Primitive::from(TimeProps {
+        unix_seconds,
+        style: TimeStyle::Relative,
+        size,
+        weight: Weight::Regular,
+        family: Default::default(),
+        color: Color::TextSecondary,
+        color_in: Default::default(),
+    })
 }

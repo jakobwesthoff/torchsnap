@@ -12,8 +12,8 @@
 use gpui::{Context, InteractiveElement, KeyBinding, Window, actions};
 use torchsnap_ui::actions::{FocusNext, FocusPrev};
 
+use super::results::{self, PageTarget};
 use super::session;
-use super::view_stops::{ResultStops, StopKey};
 use super::{Launcher, Stop};
 use crate::ports::launcher::ActionSlot;
 use crate::shared::launcher_parts::slots::{self, ALL_SLOTS};
@@ -28,7 +28,7 @@ pub enum Step {
     Previous,
     PageDown,
     PageUp,
-    /// One cell left or right in a view's grid.
+    /// One member left or right in a view's tabgroup or grid.
     Left,
     Right,
 }
@@ -54,6 +54,19 @@ pub struct ScrollDetail(pub bool);
 /// delete.
 pub(crate) const DETAIL_OVERFLOW: &str = "detail_overflow";
 
+/// Scrolls the scrolling `div` of a view that has the focus by a line or,
+/// for `page`, by its height; down for `down`.
+#[derive(Clone, Copy, Debug, PartialEq, gpui::Action)]
+#[action(namespace = launcher, no_json)]
+pub struct ScrollStop {
+    pub down: bool,
+    pub page: bool,
+}
+
+/// The launcher's context key while a scrolling `div` of the view has the
+/// focus; the arrows and the page keys scroll it then.
+pub(crate) const SCROLLER_FOCUS: &str = "scroller_focus";
+
 /// Moves the selection by one step.
 #[derive(Clone, Copy, Debug, PartialEq, gpui::Action)]
 #[action(namespace = launcher, no_json)]
@@ -73,10 +86,11 @@ pub(crate) const CONTENT_FOCUS: &str = "content_focus";
 /// The key context of a waiting confirmation, around its dialog.
 pub(super) const CONFIRM_CONTEXT: &str = "LauncherConfirm";
 
-/// The launcher's context key while the shown view's grid has more than one
-/// column. Left and Right then move through its cells; the search field
-/// leaves them alone, its bindings require the key's absence.
-pub(crate) const GRID_COLUMNS: &str = torchsnap_ui::text::text_field::GRID_COLUMNS;
+/// The launcher's context key while the shown view's stop that takes the
+/// field's keys moves left and right: a grid of more than one column or a
+/// row of buttons. Left and Right then move its selection; the search
+/// field leaves them alone, its bindings require the key's absence.
+pub(crate) const LEFT_RIGHT_TAKEN: &str = torchsnap_ui::text::text_field::LEFT_RIGHT_TAKEN;
 
 /// The key context a slot's binding requires. Enter always belongs to the
 /// launcher, so it never reaches the search input; every other slot key
@@ -97,7 +111,21 @@ pub fn bindings() -> Vec<KeyBinding> {
     let mut bindings: Vec<KeyBinding> = Step::BINDINGS
         .map(|(keystroke, step)| KeyBinding::new(keystroke, MoveSelection(step), Some(&selection)))
         .into();
-    let grid = format!("{LAUNCHER_CONTEXT} && {GRID_COLUMNS} && !{CONTENT_FOCUS}");
+    let grid = format!("{LAUNCHER_CONTEXT} && {LEFT_RIGHT_TAKEN} && !{CONTENT_FOCUS}");
+    // The pane's context sits below the launcher's, and a plain key in a
+    // predicate is looked up in the innermost context only.
+    let scroller = format!("{LAUNCHER_CONTEXT} > {SCROLLER_FOCUS}");
+    bindings.extend(
+        [
+            ("down", true, false),
+            ("up", false, false),
+            ("pagedown", true, true),
+            ("pageup", false, true),
+        ]
+        .map(|(keystroke, down, page)| {
+            KeyBinding::new(keystroke, ScrollStop { down, page }, Some(&scroller))
+        }),
+    );
     let detail = format!("{LAUNCHER_CONTEXT} && {DETAIL_OVERFLOW}");
     bindings.extend([
         KeyBinding::new("left", MoveSelection(Step::Left), Some(&grid)),
@@ -137,20 +165,21 @@ impl Launcher {
             .on_action(cx.listener(Self::move_selection_action))
             .on_action(cx.listener(Self::cancel))
             .on_action(cx.listener(Self::scroll_detail_action))
+            .on_action(cx.listener(Self::scroll_stop_action))
             .on_action(cx.listener(Self::run_slot_action))
     }
 
     fn move_selection_action(
         &mut self,
         action: &MoveSelection,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let stamp = session::interaction(cx).bump();
         // A key that moves the selection overrides a row a Back remembered.
         self.remembered_row = None;
         if self.view.is_some() {
-            self.move_view_selection(action.0, stamp, cx);
+            self.move_view_selection(action.0, stamp, Some(window), cx);
             return;
         }
         self.move_selection(action.0);
@@ -184,37 +213,27 @@ impl Launcher {
         }
     }
 
-    /// Pages the selection through the rows with the geometry a view pages
-    /// with: a page is the rows that fit beside the inline view, a page
-    /// down from the view selects the last row of the first page, and a
-    /// page up from the first row reaches the view.
+    /// Pages the selection through the rows: a page is the rows that fit
+    /// beside the inline view, a page down from the view selects the last
+    /// row of the first page, and a page up from the first row reaches the
+    /// view.
     fn page_selection(&mut self, down: bool, count: usize) {
-        let live_inline = self.live_inline().map(|inline| inline.key.clone());
-        let rows = ResultStops::new(live_inline.as_deref(), count);
+        let inline_live = self.live_inline().is_some();
         // The selection can rest on a row of a list that emptied under it;
         // the way out is up to the inline view.
         if count == 0 {
-            if !down && self.stop == Stop::Row && live_inline.is_some() {
+            if !down && self.stop == Stop::Row && inline_live {
                 self.stop = Stop::Inline;
             }
             return;
         }
         let from = match self.stop {
-            Stop::Inline => rows.inline(),
-            Stop::Row => Some(rows.row(self.list.selected())),
+            Stop::Inline if !inline_live => return,
+            Stop::Inline => None,
+            Stop::Row => Some(self.list.selected()),
         };
-        let Some(from) = from else {
-            return;
-        };
-        let page_height = self.list.page_size() as f32 * ResultStops::row_height();
-        let geometry = rows.geometry();
-        let target = if down {
-            geometry.page_down(&from, page_height)
-        } else {
-            geometry.page_up(&from, page_height)
-        };
-        match target.map(|target| (rows.row_of(&target), target)) {
-            Some((Some(row), _)) => {
+        match results::page_target(from, count, self.list.page_size(), inline_live, down) {
+            PageTarget::Row(row) => {
                 // From the view the rows show from their top.
                 if self.stop == Stop::Inline {
                     self.list.select_first();
@@ -222,8 +241,8 @@ impl Launcher {
                 self.stop = Stop::Row;
                 self.list.select(row, count);
             }
-            Some((None, StopKey::Inline(_))) => self.stop = Stop::Inline,
-            Some((None, _)) | None => {}
+            PageTarget::Inline => self.stop = Stop::Inline,
+            PageTarget::Stay => {}
         }
     }
 
@@ -238,7 +257,22 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) {
         if let Some(open) = &self.view {
-            open.scroll_detail(action.0, cx);
+            open.scroll_detail(action.0);
+            cx.notify();
+        }
+    }
+
+    fn scroll_stop_action(
+        &mut self,
+        action: &ScrollStop,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(open) = &self.view
+            && open
+                .keyboard
+                .scroll_focused(action.down, action.page, window)
+        {
             cx.notify();
         }
     }
@@ -252,7 +286,7 @@ impl Launcher {
                 reason = "the key press is the user's input that runs the view's action"
             )]
             let activation = UserActivation::from_user_input(stamp);
-            self.run_view_slot(action.0, activation, cx);
+            self.run_view_slot(action.0, activation, Some(window), cx);
             return;
         }
         self.run_slot(action.0, window, cx);

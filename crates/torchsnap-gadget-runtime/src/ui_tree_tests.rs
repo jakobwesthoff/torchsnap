@@ -2,23 +2,34 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use serde_json::{Value, json};
+
 use super::*;
+use crate::test_trees::{entries as list_of, entry, text, tree_json};
 use torchsnap_gadget_ui::Scored;
 use torchsnap_gadget_ui::ui;
 use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_gadget_ui_host::model;
+use torchsnap_host_api::views::TreeReply;
 
 fn rows_tree(rows: Vec<Scored<&'static str>>) -> TreeJson {
     model::encode_results(&rows, |command| Ok((*command).to_owned())).tree
 }
 
+/// An inline keyed `answer` around `content`.
+fn inline_of(title: &str, content: Value) -> TreeJson {
+    tree_json(&json!({
+        "key": "answer", "title": title, "score": 900,
+        "actions": {
+            "primary": { "label": "Copy to Clipboard", "command": "copy" },
+            "copy": { "command": "copy" }
+        },
+        "content": content
+    }))
+}
+
 fn inline_tree(title: &str) -> TreeJson {
-    ui::inline("answer", title, ui::content::value("4", "2+2"))
-        .primary("Copy to Clipboard", "copy")
-        .copy("copy")
-        .scored(900)
-        .encode_with(|command| Ok((*command).to_owned()))
-        .expect("encodes")
+    inline_of(title, text("4"))
 }
 
 #[test]
@@ -207,73 +218,17 @@ fn an_inline_with_the_permission_is_offered_with_its_owner_and_commands() {
     assert_eq!(offer.actions.copy.expect("copy").command, "copy");
 }
 
-#[test]
-fn the_highlights_of_an_inline_text_leave_the_gate_as_char_indices() {
-    // The wire counts UTF-16 units; the emoji takes two of them but one char.
-    let content =
-        ui::vstack::<torchsnap_gadget_ui::Never>().child(ui::text("🙂ab").highlights(vec![2, 3]));
-    let tree = ui::inline("answer", "4", content)
-        .primary("Copy to Clipboard", "copy")
-        .encode_with(|command| Ok((*command).to_owned()))
-        .expect("encodes");
-
-    let converted = convert(answer(None, Some(tree)), true);
-
-    let Some(GadgetResponse::WithInline {
-        inline: InlineAnswer::Offer(offer),
-        ..
-    }) = converted.response
-    else {
-        panic!("expected an offer, got {:?}", converted.response);
-    };
-    let model::ValidKind::Stack { children, .. } = offer.content.kind() else {
-        panic!("the root stays a stack");
-    };
-    let model::ValidKind::Text { highlights, .. } = children[0].kind() else {
-        panic!("the child stays a text");
-    };
-    assert_eq!(highlights, &[1, 2]);
-}
-
-fn first_highlights(node: &model::ValidNode<EntryIcon>) -> Option<&[u32]> {
-    match node.kind() {
-        model::ValidKind::Text { highlights, .. } => Some(highlights),
-        model::ValidKind::Stack { children, .. } => children.iter().find_map(first_highlights),
-        _ => None,
-    }
-}
-
-#[test]
-fn the_highlights_of_a_view_text_leave_the_gate_as_char_indices() {
-    let node: ui::Node<torchsnap_gadget_ui::Never> = ui::vstack::<torchsnap_gadget_ui::Never>()
-        .child(ui::text("🙂ab").highlights(vec![2, 3]))
-        .into();
-
-    let converted = convert_view(&node.encode(), "calc", None);
-
-    let torchsnap_host_api::views::TreeReply::Valid(view) = converted.tree else {
-        panic!("the view is valid: {:?}", converted.ui_records);
-    };
-    let highlights = view
-        .header()
-        .iter()
-        .find_map(first_highlights)
-        .expect("the view holds a text");
-    assert_eq!(highlights, &[1, 2]);
-}
-
 /// An inline of a package picture above a note with a link.
 fn picture_inline_tree() -> TreeJson {
-    let content = ui::vstack::<torchsnap_gadget_ui::Never>()
-        .child(ui::image(
-            ui::ImageRef::asset("pic.png"),
-            ui::Alt::decorative(),
-        ))
-        .child(ui::markdown("See [docs](https://example.com/docs)").key("note"));
-    ui::inline("picture", "Picture", content)
-        .scored(500)
-        .encode_with(|command: &String| Ok(command.clone()))
-        .expect("encodes")
+    inline_of(
+        "Picture",
+        json!({ "div": { "children": [
+            { "image": { "source": { "asset": "pic.png" }, "alt": "decorative" } },
+            { "div": { "key": "note", "children": [
+                { "markdown": { "source": "See [docs](https://example.com/docs)" } }
+            ] } }
+        ] } }),
+    )
 }
 
 fn the_offer(response: &Option<GadgetResponse>) -> &InlineOffer {
@@ -301,7 +256,10 @@ fn a_completed_inline_carries_its_markdown_without_link_targets_and_its_package_
         offer.images.get("pic.png").map(|bytes| &**bytes),
         Some(&b"pic.png"[..])
     );
-    let note = offer.markdown.get("/note").expect("the note is parsed");
+    let note = offer
+        .markdown
+        .get("/#0/note/#0")
+        .expect("the note is parsed");
     let torchsnap_markdown::Block::Paragraph(runs) = &note.blocks[0] else {
         panic!("a paragraph: {note:?}");
     };
@@ -319,7 +277,7 @@ fn an_inline_completed_without_an_intake_has_its_markdown_and_no_files() {
 
     let offer = the_offer(&response);
     assert!(offer.images.is_empty());
-    assert!(offer.markdown.contains_key("/note"));
+    assert!(offer.markdown.contains_key("/#0/note/#0"));
 }
 
 #[test]
@@ -403,14 +361,13 @@ fn icons_of_rows_and_inline_content_pass_the_same_gate() {
             .icon(Icon::AssetIcon("/etc/passwd".into()))
             .scored(1),
     ]);
-    let content: model::Content = ui::vstack()
-        .child(ui::icon(Icon::AssetIcon("assets/b.png".into())))
-        .child(ui::icon(Icon::AssetIcon("C:\\x.png".into())))
-        .into();
-    let inline = ui::inline::<&str>("k", "t", content)
-        .scored(1)
-        .encode_with(|command| Ok((*command).to_owned()))
-        .expect("encodes");
+    let inline = inline_of(
+        "t",
+        json!({ "div": { "children": [
+            { "icon": { "icon": { "asset-icon": "assets/b.png" } } },
+            { "icon": { "icon": { "asset-icon": "C:\\x.png" } } }
+        ] } }),
+    );
 
     let converted = convert(answer(Some(rows), Some(inline)), true);
 
@@ -430,24 +387,17 @@ fn icons_of_rows_and_inline_content_pass_the_same_gate() {
     );
     assert_eq!(entries[1].icon, None);
     assert_eq!(entries[2].icon, None);
-    let torchsnap_gadget_ui_host::model::ValidKind::Stack { children, .. } = offer.content.kind()
-    else {
-        panic!("expected a stack");
-    };
-    let icons: Vec<&Option<EntryIcon>> = children
-        .iter()
-        .map(|child| match child.kind() {
-            torchsnap_gadget_ui_host::model::ValidKind::Icon { icon, .. } => icon,
-            other => panic!("expected an icon, got {other:?}"),
-        })
-        .collect();
     assert_eq!(
-        icons[0],
-        &Some(EntryIcon::AssetIcon(
+        offer.icons.get(&Icon::AssetIcon("assets/b.png".into())),
+        Some(&EntryIcon::AssetIcon(
             "torchsnap-gadget://localhost/calc/assets/b.png".into()
         ))
     );
-    assert_eq!(icons[1], &None, "the node stays and draws no icon");
+    assert_eq!(
+        offer.icons.get(&Icon::AssetIcon("C:\\x.png".into())),
+        None,
+        "the node stays and draws no icon"
+    );
 }
 
 #[test]
@@ -463,10 +413,7 @@ fn an_app_icon_goes_through_the_resolver_in_rows_and_inline_content() {
             .icon(Icon::AppIcon("com.x".into()))
             .scored(1),
     ]);
-    let inline = ui::inline::<&str>("k", "t", ui::icon(Icon::AppIcon("com.y".into())))
-        .scored(1)
-        .encode_with(|command| Ok((*command).to_owned()))
-        .expect("encodes");
+    let inline = inline_of("t", json!({ "icon": { "icon": { "app-icon": "com.y" } } }));
     let converted = convert_answer(
         answer(Some(rows), Some(inline)),
         "calc",
@@ -485,13 +432,10 @@ fn an_app_icon_goes_through_the_resolver_in_rows_and_inline_content() {
         entries[0].icon,
         Some(EntryIcon::AssetIcon("/cache/com.x.png".into()))
     );
-    assert!(matches!(
-        offer.content.kind(),
-        torchsnap_gadget_ui_host::model::ValidKind::Icon {
-            icon: Some(EntryIcon::AssetIcon(path)),
-            ..
-        } if path == "/cache/com.y.png"
-    ));
+    assert_eq!(
+        offer.icons.get(&Icon::AppIcon("com.y".into())),
+        Some(&EntryIcon::AssetIcon("/cache/com.y.png".into()))
+    );
 }
 
 // ---- the record limiter ---------------------------------
@@ -506,25 +450,91 @@ fn a_repair_record_is_allowed_once_per_second() {
     assert!(!limiter.allow(start + Duration::from_millis(1_500)));
 }
 
-// ---- time facts -----------------------------------------
+// ---- views -----------------------------------------------
+
+fn take_view(tree: &Value) -> ConvertedView {
+    let intake = crate::view_markdown::MarkdownIntake::default();
+    let mut markdown = |nodes: &[(String, &str)]| {
+        intake.take(
+            torchsnap_host_api::views::SessionId(1),
+            nodes,
+            &mut Vec::new(),
+        )
+    };
+    convert_view(&tree_json(tree), "calc", None, &mut markdown)
+}
 
 #[test]
-fn a_time_fact_reads_by_its_style_and_a_time_out_of_range_as_its_seconds() {
-    // 2021-01-01 00:00:00 UTC.
-    let seconds = 1_609_459_200;
-    assert_eq!(time_text(seconds, TimeStyle::Date), "2021-01-01");
-    assert_eq!(
-        time_text(seconds, TimeStyle::DateTime),
-        "2021-01-01 00:00:00 UTC"
-    );
-    assert_eq!(
-        time_text(seconds, TimeStyle::Relative),
-        "2021-01-01 00:00:00 UTC"
-    );
+fn a_view_s_tables_are_taken_by_path_from_its_tree() {
+    let converted = take_view(&json!({ "div": { "children": [
+        { "div": { "key": "pane", "children": [list_of("rows", 100, 40, 2)] } },
+        { "markdown": { "source": "[a](https://example.com/a)" } },
+        { "image": { "source": { "key": "chart" }, "alt": "decorative" } },
+        { "icon": { "icon": { "asset-icon": "assets/i.png" } } },
+        { "overlay": { "label": "Sure?", "dismiss": "cancel", "child": entry("ok") } }
+    ] } }));
 
-    // chrono cannot name a day this far out, so the row keeps the number.
-    for style in [TimeStyle::Date, TimeStyle::DateTime, TimeStyle::Relative] {
-        assert_eq!(time_text(i64::MAX, style), i64::MAX.to_string());
-        assert_eq!(time_text(i64::MIN, style), i64::MIN.to_string());
-    }
+    assert!(
+        converted.ui_records.is_empty(),
+        "{:?}",
+        converted.ui_records
+    );
+    let TreeReply::Valid(view) = converted.tree else {
+        panic!("the view is taken");
+    };
+    let (action, row) = view
+        .actions
+        .action("/#0/pane/rows/rows41", torchsnap_ui_kit::Slot::Primary)
+        .expect("a row's action");
+    assert_eq!(action.command, "open:rows41");
+    assert!(row.item, "a row's key names an item");
+    let (_, ok) = view
+        .actions
+        .action("/#0/#4/ok", torchsnap_ui_kit::Slot::Primary)
+        .expect("the overlay's action");
+    assert!(!ok.item);
+    assert_eq!(view.actions.dismiss("/#0/#4"), Some("cancel"));
+    assert_eq!(
+        view.actions
+            .link("/#0/#1", 0)
+            .map(torchsnap_gadget_ui::link::ValidLink::url),
+        Some("https://example.com/a")
+    );
+    assert!(view.markdown.contains_key("/#0/#1"));
+    assert!(
+        view.images
+            .contains(&torchsnap_ui_kit::primitives::ImageSource::Key(
+                "chart".into()
+            ))
+    );
+    assert_eq!(
+        view.icons.get(&Icon::AssetIcon("assets/i.png".into())),
+        Some(&EntryIcon::AssetIcon(
+            "torchsnap-gadget://localhost/calc/assets/i.png".into()
+        ))
+    );
+    let rows = view
+        .collection("pane/rows")
+        .expect("the list by its key path");
+    assert_eq!(
+        (rows.path.as_str(), rows.total, rows.offset, rows.sent),
+        ("/#0/pane/rows", 100, 40, 2)
+    );
+}
+
+#[test]
+fn a_refused_view_tree_is_named_in_one_record() {
+    let converted = take_view(&json!({ "div": { "children": [
+        list_of("rows", 1, 0, 1),
+        list_of("rows", 1, 0, 1)
+    ] } }));
+    let TreeReply::Refused(reason) = converted.tree else {
+        panic!("two lists under one key path are refused");
+    };
+    assert_eq!(converted.ui_records.len(), 1);
+    assert!(
+        converted.ui_records[0].contains(&reason),
+        "{:?}",
+        converted.ui_records
+    );
 }

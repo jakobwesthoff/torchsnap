@@ -265,3 +265,18 @@ reason = "the failure is a `sql-error` instead of a string (OA19)"
 released = "0.10.0"
 finding = "R2 torchsnap:host/sql-storage/[method]sql-handle.vacuum"
 reason = "the failure is a `sql-error` instead of a string (OA19)"
+
+[[break]]
+released = "0.10.0"
+finding = "R3 torchsnap:gadget/ui-types/collection-state"
+reason = "a view's tree has a collection per virtual list or grid, so the state names its collection by its key path (gadget API 0.12)"
+
+[[break]]
+released = "0.10.0"
+finding = "R3 torchsnap:gadget/ui-types/open-request"
+reason = "a view opens with the windows of all its collections, one state per collection (gadget API 0.12)"
+
+[[break]]
+released = "0.10.0"
+finding = "R3 torchsnap:gadget/ui-types/host-state"
+reason = "the host state carries the windows of all the view's collections, one state per collection (gadget API 0.12)"

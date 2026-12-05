@@ -24,7 +24,7 @@ The crate is split in two.
 
 **`torchsnap-gadget-ui`** keeps what an author uses and what both sides
 share: commands and effects, items and inlines, the node types and
-builders, `geometry`, `layout`, `window`, `filter`, `limits`, `link`,
+builders, `geometry`, `layout`, `excerpt`, `filter`, `limits`, `link`,
 `highlight`, `text`, the JSON text of a tree `wire`, the encoders and the
 serde types of the nodes. The
 module `geometry` stays here because the nodes, the collection builders
@@ -109,9 +109,9 @@ Items that the host crate reads from the model crate are `pub`:
 and `Slot` in the host crate have a wildcard arm each.
 
 The tests that call the validator moved with it. The tests that read the
-counters of the window and the matcher, which exist in the test build of
+counters of the excerpt and the matcher, which exist in the test build of
 the model crate only, stay in `torchsnap-gadget-ui`
-(`window_counters_tests.rs`).
+(`excerpt_counters_tests.rs`).
 
 The doc tests of the validated types now name `torchsnap_gadget_ui_host`;
 before they had no import of `model` and failed to compile for that reason.

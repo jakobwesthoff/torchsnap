@@ -6,10 +6,11 @@
 //!
 //! The slots, icons, routes, refusals and view enums are core's own types,
 //! re-exported here (`ActionSlot` is core's `Slot`). The other types are in
-//! the shape the UI consumes: match positions are char indices, the actions
-//! are the filled slots only, and post actions the launcher cannot show
-//! (settings windows) are folded into the ones it can.
+//! the shape the UI consumes: the actions are the filled slots only, and
+//! post actions the launcher cannot show (settings windows) are folded into
+//! the ones it can.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use torchsnap_core::error::SharedError;
@@ -72,19 +73,15 @@ pub struct SourcedEntry {
     pub subtitle: Option<String>,
     pub icon: Option<EntryIcon>,
     pub score: u32,
-    /// Char indices into `title` that the query matched.
-    pub title_positions: Vec<usize>,
-    /// Char indices into `subtitle` that the query matched.
-    pub subtitle_positions: Vec<usize>,
+    /// UTF-16 offsets into `title` of the characters the query matched,
+    /// as the host and the kit's list entry count them.
+    pub title_positions: Vec<u32>,
+    /// UTF-16 offsets into `subtitle` of the characters the query matched.
+    pub subtitle_positions: Vec<u32>,
     /// Filled slots in the order the host sent them; the footer shows the
     /// hints in this order.
     pub actions: Vec<Action>,
 }
-
-/// The content of an inline view: the display tree a gadget drew, as the
-/// host's validator passed it, with the icons the launcher can draw.
-/// Highlights of a text are char indices into it, like a row's matches.
-pub type InlineContent = torchsnap_gadget_ui_host::model::ValidNode<EntryIcon>;
 
 /// The one gadget-drawn view above the rows (ADR 0078). It is a stop of
 /// the selection like a row, with its own actions.
@@ -101,12 +98,17 @@ pub struct InlineView {
     pub score: u32,
     /// Filled slots, in slot order.
     pub actions: Vec<Action>,
-    pub content: InlineContent,
+    /// The display tree the gadget drew, as the host's check took it: no
+    /// actionable, collection or scrolling `div`.
+    pub content: torchsnap_ui_kit::Primitive<String>,
+    /// The picture icons the content shows that passed the host's gate,
+    /// with what the launcher draws for each.
+    pub icons: HashMap<torchsnap_ui_kit::Icon, EntryIcon>,
     /// A gadget's refresh replaced the view the user was looking at.
     pub refreshed: bool,
     /// The host's parse of the content's markdown, by node path. Its
     /// links keep their text and have no target.
-    pub markdown: ViewMarkdown,
+    pub markdown: HashMap<String, Arc<torchsnap_markdown::Document>>,
     /// The package files the content's pictures name, under
     /// `ImageSource::Asset`.
     pub images: ViewImages,
@@ -229,11 +231,9 @@ pub struct IconBytes {
 // Gadget views
 // =========================================================
 
-/// A gadget's view as the host's validator passed it, with the icons the
-/// launcher can draw.
-pub type ViewTree = torchsnap_gadget_ui_host::model::ValidView<EntryIcon>;
-
-pub use torchsnap_core::views::{ViewImages, ViewMarkdown};
+pub use torchsnap_core::views::{
+    ActionableEntry, CollectionEntry, RememberedItem, ViewImages, ViewTree,
+};
 
 pub use torchsnap_core::gadget_host::Route;
 
@@ -258,16 +258,19 @@ pub struct OpenViewRequest {
     /// The view stack went back to the view, which opens again from its
     /// gadget's state.
     pub rebuild: bool,
-    /// The item the view had selected when the stack left it: a long list
-    /// opens around it, so its first window holds the item.
-    pub remembered: Option<String>,
+    /// The item the view had selected when the stack left it, with the key
+    /// path of the list, grid or tabgroup that held it: a long list opens
+    /// around it, so its first excerpt holds the item.
+    pub remembered: Option<RememberedItem>,
 }
 
-/// The part of a view's long list the launcher needs: items
-/// `start..start + count`, counted over the whole list, a page or so
-/// around the `visible` ones, with the key it has `selected`.
+/// The part of a view's long list or grid the launcher needs: items
+/// `start..start + count`, counted over the whole collection, a page or so
+/// around the `visible` ones, with the key it has `selected`. `key_path`
+/// names the collection, as `CollectionEntry::key_path` does.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ViewWindow {
+pub struct ViewExcerpt {
+    pub key_path: String,
     pub start: u32,
     pub count: u32,
     pub selected: Option<String>,
@@ -317,10 +320,6 @@ pub enum ViewMessage {
         /// Every image the session holds now; bytes can arrive with an
         /// update that brings no new tree.
         images: ViewImages,
-        /// The parsed markdown of the newest tree. The `n`th link of a
-        /// document, counting in reading order, opens by
-        /// [`LauncherPort::open_view_link`] at `<node path>#link<n>`.
-        markdown: ViewMarkdown,
     },
     /// The view did not open.
     Failed {
@@ -433,8 +432,8 @@ pub trait LauncherPort: Send + Sync + 'static {
         stamp: Option<UserStamp>,
     ) -> Option<u64>;
 
-    /// Runs the action in `slot` of the stop at `path` of the view's tree
-    /// `version`, as the user's key press or click `activation` asked.
+    /// Runs the action in `slot` of the actionable at `path` of the view's
+    /// tree `version`, as the user's key press or click `activation` asked.
     /// `false` when the host dropped it: the version, the action or the
     /// session is gone.
     fn activate(
@@ -449,17 +448,32 @@ pub trait LauncherPort: Send + Sync + 'static {
     /// The launcher painted the view's tree `version`.
     fn report_painted(&self, session: &ViewSession, version: u64);
 
-    /// The launcher needs `window` of the view's long list; the host asks
-    /// the view for it on its next call. A port without windowed lists
-    /// ignores it.
-    fn collection_window(&self, _session: &ViewSession, _window: ViewWindow) {}
+    /// The launcher needs `excerpt` of the view's long list or grid; the
+    /// host asks the view for it on its next call. A port without excerpted
+    /// collections ignores it.
+    fn collection_excerpt(&self, _session: &ViewSession, _excerpt: ViewExcerpt) {}
 
-    /// Opens the markdown link at `path` (`<node path>#link<n>`) of the
-    /// view's tree `version`, as the user's click or key press
-    /// `activation` asked, if the gadget may open its scheme. `false` when
-    /// the host dropped it: the version, the link or the session is gone,
-    /// or the scheme is not the gadget's to open.
+    /// Opens link `index`, counted in reading order, of the markdown at
+    /// `path` of the view's tree `version`, as the user's click or key
+    /// press `activation` asked, if the gadget may open its scheme. `false`
+    /// when the host dropped it: the version, the link or the session is
+    /// gone, or the scheme is not the gadget's to open.
     fn open_view_link(
+        &self,
+        _session: &ViewSession,
+        _version: u64,
+        _path: &str,
+        _index: usize,
+        _activation: UserActivation,
+    ) -> bool {
+        false
+    }
+
+    /// Closes the overlay at `path` of the view's tree `version` with its
+    /// dismiss command, as the user's Escape `activation` asked. `false`
+    /// when the host dropped it: the version, the overlay or the session
+    /// is gone.
+    fn dismiss_view(
         &self,
         _session: &ViewSession,
         _version: u64,

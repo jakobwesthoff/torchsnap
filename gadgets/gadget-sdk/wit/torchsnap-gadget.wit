@@ -6,7 +6,7 @@
 /// types both sides share. The services a gadget calls live in the
 /// package `torchsnap:host` (`deps/host/host.wit`). Only `lifecycle` is
 /// required; the host treats every other export as optional.
-package torchsnap:gadget@0.11.0;
+package torchsnap:gadget@0.12.0;
 
 /// The property list the records that grow end in, and the tree.
 interface tree {
@@ -128,8 +128,13 @@ interface ui-types {
     props: list<prop>,
   }
 
-  /// What the host shows of the view's collection.
+  /// What the host shows of one collection of the view: a virtual list
+  /// or grid of its tree.
   record collection-state {
+    /// The collection's key path: the keys of its keyed ancestors and
+    /// its own, joined by `/`, each with `%`, `/` and `#` written as
+    /// `%25`, `%2F` and `%23`.
+    key-path: string,
     /// The first item the host wants and how many from there, counted
     /// in items; section headers are not counted.
     start: u32,
@@ -153,10 +158,11 @@ interface ui-types {
     argument: option<string>,
     /// The launcher's text after the prefix.
     query: string,
-    /// The window of the view's collection the host wants first and the
-    /// key it remembered for the view, as `host-state` carries them in an
-    /// update. `none` asks for the first items with nothing selected.
-    collection: option<collection-state>,
+    /// The excerpt of each collection the host wants first and the key it
+    /// remembered there, as `host-state` carries them in an update. A
+    /// collection left out starts at its first items with nothing
+    /// selected.
+    collections: list<collection-state>,
     props: list<prop>,
   }
 
@@ -165,7 +171,7 @@ interface ui-types {
     /// The host refused the previous result's tree, so the next tree is
     /// sent even when it did not change.
     resend: bool,
-    collection: option<collection-state>,
+    collections: list<collection-state>,
     props: list<prop>,
   }
 
@@ -406,21 +412,21 @@ interface ui-host {
 
 /// ─── The gadget world ───────────────────────────────────
 world gadget {
-  import torchsnap:host/props@0.11.0;
-  import torchsnap:host/logging@0.11.0;
-  import torchsnap:host/clipboard@0.11.0;
-  import torchsnap:host/sql-storage@0.11.0;
-  import torchsnap:host/frecency@0.11.0;
-  import torchsnap:host/settings@0.11.0;
-  import torchsnap:host/opener@0.11.0;
-  import torchsnap:host/requests@0.11.0;
-  import torchsnap:host/http@0.11.0;
-  import torchsnap:host/filesystem@0.11.0;
-  import torchsnap:host/assets@0.11.0;
-  import torchsnap:host/command@0.11.0;
-  import torchsnap:host/platform@0.11.0;
-  import torchsnap:host/path-resolver@0.11.0;
-  import torchsnap:host/website-metadata@0.11.0;
+  import torchsnap:host/props@0.12.0;
+  import torchsnap:host/logging@0.12.0;
+  import torchsnap:host/clipboard@0.12.0;
+  import torchsnap:host/sql-storage@0.12.0;
+  import torchsnap:host/frecency@0.12.0;
+  import torchsnap:host/settings@0.12.0;
+  import torchsnap:host/opener@0.12.0;
+  import torchsnap:host/requests@0.12.0;
+  import torchsnap:host/http@0.12.0;
+  import torchsnap:host/filesystem@0.12.0;
+  import torchsnap:host/assets@0.12.0;
+  import torchsnap:host/command@0.12.0;
+  import torchsnap:host/platform@0.12.0;
+  import torchsnap:host/path-resolver@0.12.0;
+  import torchsnap:host/website-metadata@0.12.0;
   import tree;
   import ui-types;
   import catalog;

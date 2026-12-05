@@ -11,15 +11,13 @@
 //! the window's minimum height with its heading and text.
 
 use std::sync::Arc;
-use torchsnap_ui::icon::Icon;
 
 use gpui::{App, IntoElement, ParentElement, RenderImage, Styled, div, prelude::*, px};
+use torchsnap_ui::layout::Card;
+use torchsnap_ui_kit::Icon;
 
 use crate::shared::launcher_parts::mascot::MascotPlacement;
-use crate::shared::launcher_parts::{LauncherMascot, search_row};
-use torchsnap_ui::layout::Card;
-use torchsnap_ui::list::ListRow;
-use torchsnap_ui::prelude::*;
+use crate::shared::launcher_parts::{LauncherMascot, ResultRow, search_row};
 
 /// The typed query, whose letters the results mark as matched.
 pub const QUERY: &str = "gho";
@@ -33,11 +31,11 @@ pub const MASCOT_SIZE: f32 = 96.0;
 /// How far Snappy's feet reach below the card's top edge.
 const FEET_DEPTH: f32 = 10.0;
 
-/// One canned result: its title with the char positions the query
-/// matched, a subtitle and the hero icon.
+/// One canned result: its title with the UTF-16 offsets of the characters
+/// the query matched, a subtitle and the name of its Heroicon.
 pub struct Result {
     pub title: &'static str,
-    pub matches: &'static [usize],
+    pub matches: &'static [u32],
     pub subtitle: &'static str,
     pub icon: &'static str,
 }
@@ -47,13 +45,13 @@ pub const RESULTS: [Result; 2] = [
         title: "Ghostty",
         matches: &[0, 1, 2],
         subtitle: "/Applications/Ghostty.app",
-        icon: "heroicons/command-line.svg",
+        icon: "command-line",
     },
     Result {
         title: "Google Chrome",
         matches: &[0, 8, 10],
         subtitle: "/Applications/Google Chrome.app",
-        icon: "heroicons/globe-alt.svg",
+        icon: "globe-alt",
     },
 ];
 
@@ -75,10 +73,10 @@ pub fn launcher_preview(mascot: Option<Arc<RenderImage>>, _cx: &App) -> impl Int
         .w(px(CARD_WIDTH))
         .child(search_row(div().child(QUERY), None, "Close"))
         .children(RESULTS.iter().enumerate().map(|(index, result)| {
-            ListRow::new(("welcome-preview-row", index), result.title)
-                .title_matches(result.matches.to_vec())
+            ResultRow::new(format!("welcome-preview-row:{index}"), result.title)
+                .title_highlights(result.matches.to_vec())
                 .subtitle(result.subtitle)
-                .icon(Icon::hero_path(result.icon).list_box())
+                .icon(Icon::HeroIcon(result.icon.to_owned()), None)
                 .selected(index == 0)
         }));
 

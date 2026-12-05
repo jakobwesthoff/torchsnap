@@ -142,10 +142,12 @@ fn stats_are_asked_of_the_gadget_and_show_its_rows(cx: &mut TestAppContext) {
             gadgets.script_stats(
                 "bangs",
                 "settings_stats",
-                Ok(vec![torchsnap_core::gadgets::StatLine {
-                    label: "Lists".to_owned(),
-                    value: "3".to_owned(),
-                }]),
+                Ok(crate::windows::settings::page_view::stats_tree(&[
+                    crate::windows::settings::page_view::StatLine {
+                        label: "Lists".to_owned(),
+                        value: "3".to_owned(),
+                    },
+                ])),
             );
         },
         cx,

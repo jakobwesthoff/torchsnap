@@ -15,8 +15,8 @@
 //   continues in the calculator view. A query that does not evaluate
 //   answers nothing.
 // - `=` routes to the calculator view (`CalcView`): the current result
-//   as an inline above the history list, which the host's matcher
-//   filters as the user types.
+//   as the first row of the history list, which the view matches
+//   against the query as the user types.
 // - A history row's secondary action opens the entry view
 //   (`EntryView`) on top of the calculator view; Escape on an empty
 //   field goes back.
@@ -33,14 +33,18 @@
 // `GadgetEvent::SettingChanged`.
 // =========================================================
 
-use std::sync::LazyLock;
+use std::ops::Range;
+use std::sync::{Arc, LazyLock};
 
 use evalexpr::{Node, Operator, Value, build_operator_tree};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use torchsnap_gadget_sdk::limits::LIST_ITEMS;
 use torchsnap_gadget_sdk::prelude::*;
 use torchsnap_gadget_sdk::sql_storage::{SqlHandle, SqlValue};
+use torchsnap_gadget_sdk::ui::primitives::{
+    ActionableProps, DivProps, IconProps, Layout, TabgroupProps, TextProps,
+};
+use torchsnap_gadget_sdk::ui::tokens::{Align, Axis, Color, IconSize, Step, TextSize, Weight};
 
 // =========================================================
 // Constants
@@ -229,49 +233,90 @@ fn heuristic_mode_search(enabled: bool, query: &str) -> QueryResponse<Command> {
         return QueryResponse::nothing();
     }
     match try_extract_math(query).map(|expr| (expr, evaluate(expr))) {
-        Some((expr, Ok(result))) => QueryResponse::inline(
-            result_inline(expr, &result, |copy| Command::Copy {
-                expression: copy.expression,
-                result: copy.result,
-                result_type: copy.result_type,
-            })
-            .secondary(
+        Some((expr, Ok(result))) => {
+            let copy = Command::Copy {
+                expression: expr.to_owned(),
+                result: result.value.clone(),
+                result_type: result.result_type.to_owned(),
+            };
+            let actions = copy_actions(copy).secondary(
                 "Open in Calculator",
                 Command::OpenCalculator(expr.to_owned()),
+            );
+            QueryResponse::inline(
+                ui::InlineTree::new(
+                    RESULT_KEY,
+                    result.value.as_str(),
+                    result_content(expr, &result),
+                )
+                .with_actions(actions)
+                .scored(INLINE_SCORE),
             )
-            .scored(INLINE_SCORE),
-        ),
+        }
         _ => QueryResponse::nothing(),
     }
 }
 
-/// The value of `expression` in display size over the expression,
-/// shared by `query` and both views; `copy` builds the copy message of
-/// the scope it is used in. A comparison's `true` or `false` stands in
-/// the accent tone, so it does not read as a number.
-fn result_inline<M>(
-    expression: &str,
-    result: &EvalResult,
-    copy: impl Fn(CopyPayload) -> M,
-) -> ui::Inline<M> {
-    let value = ui::text(result.value.as_str()).display();
-    let value = if result.result_type == "boolean" {
-        value.accent()
+/// The key of the current result, in the inline view and in the views.
+/// History rows are keyed by their ULID, so it never names one of them.
+const RESULT_KEY: &str = "result";
+
+/// Enter and Cmd+C copy a result, wherever it stands.
+fn copy_actions<M: Clone>(copy: M) -> Actions<M> {
+    Actions::new()
+        .primary("Copy to Clipboard", copy.clone())
+        .copy(copy)
+}
+
+/// The value of `expression` large over the expression, the answer of
+/// the inline view and of the entry view. A comparison's `true` or
+/// `false` stands in the accent colour, so it does not read as a number.
+fn result_content<M>(expression: &str, result: &EvalResult) -> ui::Primitive<M> {
+    let value_colour = if result.result_type == "boolean" {
+        Color::Accent(Step::of(9))
     } else {
-        value
+        Color::Text
     };
-    let content = ui::vstack()
-        .gap(ui::Gap::Medium)
-        .child(value)
-        .child(ui::text(expression).caption().muted());
-    let payload = || CopyPayload {
-        expression: expression.to_owned(),
-        result: result.value.clone(),
-        result_type: result.result_type.to_owned(),
-    };
-    ui::inline("result", result.value.as_str(), content)
-        .primary("Copy to Clipboard", copy(payload()))
-        .copy(copy(payload()))
+    ui::column(
+        4.0,
+        ui::Edges::default(),
+        vec![
+            text(
+                &result.value,
+                TextSize::ThreeXl,
+                Weight::Semibold,
+                value_colour,
+            ),
+            text(
+                expression,
+                TextSize::Sm,
+                Weight::Regular,
+                Color::TextSecondary,
+            ),
+        ],
+    )
+}
+
+/// A text the kit has no component for: the answer's lines, the hint and
+/// the error.
+fn text<M>(content: &str, size: TextSize, weight: Weight, color: Color) -> ui::Primitive<M> {
+    ui::Primitive::from(TextProps {
+        text: ui::Block::sanitized(content),
+        size,
+        weight,
+        color,
+        ..TextProps::default()
+    })
+}
+
+/// Padding of `x` points at the sides and `y` above and below.
+fn inset(x: f32, y: f32) -> ui::Edges<ui::Space> {
+    ui::Edges {
+        top: ui::Space::Points(y),
+        right: ui::Space::Points(x),
+        bottom: ui::Space::Points(y),
+        left: ui::Space::Points(x),
+    }
 }
 
 // =========================================================
@@ -328,7 +373,9 @@ struct CalcView {
     query: String,
     /// `None` while the query is empty.
     outcome: Option<Result<EvalResult, String>>,
-    history: Vec<HistoryRow>,
+    /// Shared with the list's row source, which builds the rows of the
+    /// excerpt from it.
+    history: Arc<[ShownRow]>,
     /// The history was on at the last reload; the empty list says why it
     /// is empty.
     history_enabled: bool,
@@ -340,12 +387,12 @@ impl CalcView {
     fn reload_history(&mut self, calculator: &CalculatorPlugin) -> Cmd<CalcMsg> {
         self.history_enabled = calculator.history_enabled;
         if !calculator.history_enabled {
-            self.history.clear();
+            self.history = Arc::default();
             return Cmd::none();
         }
         match query_history(&sql_storage::connection()) {
             Ok(rows) => {
-                self.history = rows;
+                self.history = rows.into_iter().map(ShownRow::of).collect();
                 Cmd::none()
             }
             Err(failure) => Cmd::show_message(failure),
@@ -378,7 +425,7 @@ impl View for CalcView {
         let mut view = CalcView {
             query: String::new(),
             outcome: None,
-            history: Vec::new(),
+            history: Arc::default(),
             history_enabled: true,
         };
         view.take_query(request.query);
@@ -388,8 +435,8 @@ impl View for CalcView {
 
     fn update(&mut self, calculator: &CalculatorPlugin, event: Event<CalcMsg>) -> Cmd<CalcMsg> {
         match event {
-            // Only the result is computed again: the host's matcher
-            // filters the history.
+            // The history is matched against the query as `view` builds
+            // the list, so only the result is computed here.
             Event::Query(query) => {
                 self.take_query(query);
                 Cmd::none()
@@ -409,37 +456,61 @@ impl View for CalcView {
         }
     }
 
-    fn view(&self) -> ui::Node<CalcMsg> {
-        // The current result is an inline above the list: the first stop,
-        // so Enter copies it. An error is an inline without actions,
-        // still a stop, so a screen reader reads it.
-        let current: Option<ui::Inline<CalcMsg>> = match &self.outcome {
-            Some(Ok(result)) => Some(result_inline(&self.query, result, calc_copy)),
-            Some(Err(message)) => Some(ui::inline(
-                "error",
-                message.as_str(),
-                ui::content::error(message.as_str(), self.query.as_str()),
-            )),
-            None => None,
-        };
-        // The newest history goes out whole, and the matcher ranks the
-        // rows against the query without a call per key.
-        let history = ui::list("History")
-            .items(&self.history, |row| row.id.as_str(), history_item)
-            .filter_matcher()
-            .empty(history_empty(self.history_enabled));
-        ui::vstack()
-            .gap(ui::Gap::Small)
-            .when_some(current, |stack, inline| stack.child(inline))
-            .when(self.outcome.is_none(), |stack| {
-                stack.child(
-                    ui::text("Type a math expression, such as 2 + 3 * 4 or sqrt(144)")
-                        .caption()
-                        .muted(),
-                )
-            })
-            .child(history)
-            .into()
+    fn view(&self) -> ui::Primitive<CalcMsg> {
+        let mut parts = Vec::with_capacity(2);
+        // The current result is the first row of the list, so it is
+        // selected first and the search field's Return copies it. The
+        // hint and an error stand above the list as text, not as stops.
+        let mut result_row = None;
+        match &self.outcome {
+            None => parts.push(hint()),
+            Some(Ok(result)) => result_row = Some(result_entry(&self.query, result)),
+            Some(Err(message)) => parts.push(error_notice(message, &self.query)),
+        }
+
+        // The best match first; a blank query keeps the newest first. The
+        // matcher reads the whole history; the list's source builds the
+        // rows of the matches the excerpt sends.
+        let matched = ui::filter_list(&self.history, &self.query);
+        let no_matches = matched.no_matches();
+        let found: Arc<[_]> = matched
+            .sections
+            .into_iter()
+            .flat_map(|section| section.items)
+            .collect();
+        let lead = usize::from(result_row.is_some());
+        let total = lead + found.len();
+
+        parts.push(if total > 0 {
+            let history = Arc::clone(&self.history);
+            let rows = ui::RowSource::new(total, move |range: Range<usize>| {
+                range
+                    .map(|index| match (&result_row, index) {
+                        (Some(result), 0) => result.clone(),
+                        _ => {
+                            let hit = &found[index - lead];
+                            history_entry(
+                                &history[hit.index],
+                                hit.title_highlights.clone(),
+                                hit.subtitle_highlights.clone(),
+                            )
+                        }
+                    })
+                    .collect()
+            });
+            ui::list(
+                "history",
+                "History",
+                ui::EntrySize::Single,
+                rows,
+                Vec::new(),
+            )
+        } else if no_matches {
+            ui::empty_state(empty_state("No matches found", None))
+        } else {
+            ui::empty_state(history_empty(self.history_enabled))
+        });
+        filling_column(parts)
     }
 
     fn subscriptions(&self) -> Sub<CalcMsg> {
@@ -447,26 +518,157 @@ impl View for CalcView {
     }
 }
 
-/// What the empty history list says: where copied results go, or, with
-/// the history switched off, why none show and where to turn it on.
-fn history_empty(history_enabled: bool) -> ui::Empty {
-    if history_enabled {
-        ui::empty("No calculations yet").description("Copied results show up here")
-    } else {
-        ui::empty("History is off")
-            .description("Turn it on in the calculator's settings to keep copied results.")
+/// `parts` one above the other in a column as tall as the view, so the
+/// list at its end takes the room the parts above it leave. The kit's
+/// `column` is only as tall as its content, and a list takes its height
+/// from its parent.
+fn filling_column(parts: Vec<ui::Primitive<CalcMsg>>) -> ui::Primitive<CalcMsg> {
+    let mut column = ui::column(0.0, ui::Edges::default(), parts);
+    if let ui::Primitive::Div(div) = &mut column {
+        div.sizing.grow = 1.0;
+        div.sizing.min.height = ui::Size::Points(0.0);
+    }
+    column
+}
+
+/// What the view shows behind a bare `=`.
+fn hint() -> ui::Primitive<CalcMsg> {
+    ui::column(
+        0.0,
+        inset(16.0, 12.0),
+        vec![text(
+            "Type a math expression, such as 2 + 3 * 4 or sqrt(144)",
+            TextSize::Sm,
+            Weight::Regular,
+            Color::TextSecondary,
+        )],
+    )
+}
+
+/// Why `expression` has no value: the evaluator's message over the
+/// expression, beside the danger icon.
+fn error_notice(message: &str, expression: &str) -> ui::Primitive<CalcMsg> {
+    let icon = ui::Primitive::from(IconProps {
+        icon: Icon::HeroIcon("exclamation-circle".into()),
+        size: IconSize::Md,
+        color: Color::Danger(Step::of(9)),
+        color_in: Default::default(),
+        label: None,
+    });
+    let texts = ui::column(
+        2.0,
+        ui::Edges::default(),
+        vec![
+            text(message, TextSize::Base, Weight::Regular, Color::Text),
+            text(
+                expression,
+                TextSize::Sm,
+                Weight::Regular,
+                Color::TextSecondary,
+            ),
+        ],
+    );
+    ui::Primitive::from(DivProps {
+        layout: Layout {
+            axis: Axis::Horizontal,
+            align: Align::Start,
+            gap: ui::Space::Points(10.0),
+            padding: inset(16.0, 12.0),
+            ..Layout::default()
+        },
+        children: vec![icon, texts],
+        ..DivProps::default()
+    })
+}
+
+/// The current result above the history: the value over the expression.
+fn result_entry(expression: &str, result: &EvalResult) -> ui::Primitive<CalcMsg> {
+    let copy = CalcMsg::Copy {
+        expression: expression.to_owned(),
+        result: result.value.clone(),
+        result_type: result.result_type.to_owned(),
+    };
+    ui::list_entry(ui::ListEntry {
+        icon: Some(Icon::HeroIcon("calculator".into())),
+        subtitle: Some(ui::Subtitle::Text(expression.into())),
+        actions: copy_actions(copy),
+        ..ui::ListEntry::new(RESULT_KEY, result.value.as_str())
+    })
+}
+
+/// A history row as the list shows it, with the lines the matcher reads,
+/// so the highlights point into the text the entry draws.
+struct ShownRow {
+    row: HistoryRow,
+    expression: ui::Line,
+    result: ui::Line,
+}
+
+impl ShownRow {
+    fn of(row: HistoryRow) -> Self {
+        ShownRow {
+            expression: ui::Line::sanitized(&row.expression),
+            result: ui::Line::sanitized(&row.result),
+            row,
+        }
+    }
+}
+
+impl ui::MatchFields for ShownRow {
+    fn match_fields(&self) -> Option<ui::Fields<'_>> {
+        Some(ui::Fields {
+            title: self.expression.as_str(),
+            subtitle: Some(self.result.as_str()),
+            keywords: &[],
+        })
     }
 }
 
 /// Enter and Cmd+C copy a history row; Cmd+Enter opens its entry view.
-fn history_item(row: &HistoryRow) -> ui::Item<CalcMsg> {
-    ui::item(row.id.as_str(), row.expression.as_str())
-        .subtitle(row.result.as_str())
-        .icon(Icon::HeroIcon("clock".into()))
-        .accessory(ui::Accessory::time(row.computed_at_unix))
-        .primary("Copy to Clipboard", calc_copy(row.copy_payload()))
-        .copy(calc_copy(row.copy_payload()))
-        .secondary("Show Details", CalcMsg::ShowEntry(row.id.clone()))
+/// The query's matches are marked in the expression and the result.
+fn history_entry(
+    shown: &ShownRow,
+    title_highlights: Vec<u32>,
+    subtitle_highlights: Vec<u32>,
+) -> ui::Primitive<CalcMsg> {
+    let row = &shown.row;
+    ui::list_entry(ui::ListEntry {
+        icon: Some(Icon::HeroIcon("clock".into())),
+        subtitle: Some(ui::Subtitle::Text(shown.result.clone())),
+        accessories: vec![ui::Accessory::Time {
+            unix_seconds: row.computed_at_unix,
+        }],
+        actions: copy_actions(calc_copy(row.copy_payload()))
+            .secondary("Show Details", CalcMsg::ShowEntry(row.id.clone())),
+        title_highlights,
+        subtitle_highlights,
+        ..ui::ListEntry::new(row.id.as_str(), shown.expression.clone())
+    })
+}
+
+/// An empty state without an icon or an action: text in the list's
+/// place.
+fn empty_state(title: &str, description: Option<&str>) -> ui::EmptyState<CalcMsg> {
+    ui::EmptyState {
+        key: "empty".into(),
+        icon: None,
+        title: title.into(),
+        description: description.map(Into::into),
+        actions: Actions::new(),
+    }
+}
+
+/// What the empty history list says: where copied results go, or, with
+/// the history switched off, why none show and where to turn it on.
+fn history_empty(history_enabled: bool) -> ui::EmptyState<CalcMsg> {
+    if history_enabled {
+        empty_state("No calculations yet", Some("Copied results show up here"))
+    } else {
+        empty_state(
+            "History is off",
+            Some("Turn it on in the calculator's settings to keep copied results."),
+        )
+    }
 }
 
 // =========================================================
@@ -510,36 +712,61 @@ impl View for EntryView {
         }
     }
 
-    fn view(&self) -> ui::Node<CalcMsg> {
+    fn view(&self) -> ui::Primitive<CalcMsg> {
         let Some(row) = &self.entry else {
-            // An empty list's empty state is a stop, so a screen reader
-            // reaches the sentence.
-            let nothing: [HistoryRow; 0] = [];
-            return ui::list("History entry")
-                .items(&nothing, |row| row.id.as_str(), history_item)
-                .empty(ui::empty("This calculation is no longer in the history"))
-                .into();
+            return ui::empty_state(empty_state(
+                "This calculation is no longer in the history",
+                None,
+            ));
         };
         let kind = match row.result_type {
             "boolean" => "Boolean",
             _ => "Number",
         };
-        ui::vstack()
-            .gap(ui::Gap::Medium)
-            .child(
-                result_inline(&row.expression, &row.as_result(), calc_copy).delete(
-                    Action::labeled("Remove from History", CalcMsg::Remove(row.id.clone())),
+        // The result in the card the inline view above the results is
+        // drawn in. A lone actionable never takes the search field's
+        // Return, the tabgroup around it does, so Enter copies.
+        let result = ui::Primitive::from(ActionableProps {
+            key: RESULT_KEY.into(),
+            label: row.result.as_str().into(),
+            actions: copy_actions(calc_copy(row.copy_payload())).delete(Action::labeled(
+                "Remove from History",
+                CalcMsg::Remove(row.id.clone()),
+            )),
+            disabled: false,
+            child: ui::card(result_content(&row.expression, &row.as_result())),
+        });
+        let stop = ui::Primitive::from(TabgroupProps {
+            key: "entry".into(),
+            active: true,
+            initial: None,
+            child: result,
+        });
+        let fact = |label: &str, value: ui::FactValue| ui::Fact {
+            label: label.into(),
+            value,
+        };
+        let facts = ui::facts(
+            vec![
+                fact(
+                    "Expression",
+                    ui::FactValue::Text(row.expression.as_str().into()),
                 ),
-            )
-            .child(ui::facts([
-                ("Expression", ui::FactValue::from(row.expression.as_str())),
-                ("Type", ui::FactValue::from(kind)),
-                (
+                fact("Type", ui::FactValue::Text(kind.into())),
+                fact(
                     "Calculated",
-                    ui::time(row.computed_at_unix).relative().into(),
+                    ui::FactValue::Time {
+                        unix_seconds: row.computed_at_unix,
+                    },
                 ),
-            ]))
-            .into()
+            ],
+            ui::FactsLayout::Rows,
+        );
+        ui::column(
+            12.0,
+            ui::Edges::default(),
+            vec![stop, ui::column(0.0, inset(16.0, 0.0), vec![facts])],
+        )
     }
 }
 
@@ -908,18 +1135,13 @@ impl HistoryRow {
 const HISTORY_COLUMNS: &str =
     "id, expression, result, result_type, CAST(strftime('%s', computed_at) AS INTEGER)";
 
-/// The newest history, at most as many rows as a view's list holds:
-/// older rows would be cut by the host anyway, and the matcher filters
-/// what is sent.
+/// The whole history, newest first: what the calculator view lists and
+/// matches against its query.
 fn query_history(db: &SqlHandle) -> Result<Vec<HistoryRow>, String> {
     let rows = db
         .query(
-            &format!(
-                "SELECT {HISTORY_COLUMNS} FROM calc_history ORDER BY computed_at DESC LIMIT ?"
-            ),
-            &[SqlValue::Integer(
-                i64::try_from(LIST_ITEMS).expect("the list cap fits an integer"),
-            )],
+            &format!("SELECT {HISTORY_COLUMNS} FROM calc_history ORDER BY computed_at DESC"),
+            &[],
         )
         .map_err(|e| format!("read the history: {e}"))?;
     Ok(rows
@@ -957,15 +1179,8 @@ fn expect_text(value: Option<&SqlValue>) -> Option<String> {
     }
 }
 
-// =========================================================
-// Tests — pure compute paths only
-//
-// Storage and settings tests live in the integration test
-// fixture (still pending) — those need a real wasmtime host
-// to wire up the WIT imports. The tests below cover the
-// expression evaluator and the heuristic detector, which
-// are pure functions with no host dependencies.
-// =========================================================
+// The tests run the gadget on the SDK's fakes (`testing`), its SQL on
+// an in-memory database.
 
 #[cfg(test)]
 mod tests;

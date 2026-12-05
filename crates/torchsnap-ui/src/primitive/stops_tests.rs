@@ -44,6 +44,7 @@ fn tabgroup(key: &str, active: bool, children: Vec<Tree>) -> Tree {
     Tree::from(TabgroupProps {
         key: key.into(),
         active,
+        initial: None,
         child: div(None, children),
     })
 }
@@ -56,10 +57,11 @@ fn list(key: &str) -> Tree {
         section_height: None,
         total: None,
         offset: 0,
-        rows: vec![entry("row")],
+        rows: vec![entry("row")].into(),
         sections: Vec::new(),
         placeholder: text(""),
         scroll_x: false,
+        reading: false,
     })
 }
 
@@ -81,9 +83,12 @@ fn markdown(source: &str) -> Tree {
     })
 }
 
-/// The stops of `tree` drawn under the root segment "view".
+/// The stops of `tree` drawn under the root segment "view", with each
+/// markdown parsed from its source.
 fn stops(tree: &Tree) -> Vec<TabStop> {
-    tab_stops(tree, "view")
+    tab_stops(tree, "view", &|_, source| {
+        Some(std::sync::Arc::new(torchsnap_markdown::parse(source)))
+    })
 }
 
 fn group(path: &str, members: &[&str], tabgroup: bool, active: bool) -> TabStop {
@@ -95,6 +100,7 @@ fn group(path: &str, members: &[&str], tabgroup: bool, active: bool) -> TabStop 
             .collect(),
         tabgroup,
         active,
+        initial: None,
     }
 }
 
@@ -155,6 +161,7 @@ fn lists_scrolling_divs_and_markdown_links_are_stops_in_tree_order() {
             TabStop::Collection {
                 path: "view/root/history".into(),
                 grid: false,
+                reading: false,
             },
             TabStop::Scroller {
                 path: "view/root/detail".into(),
@@ -227,6 +234,39 @@ fn the_marked_tabgroup_is_active_and_else_the_first_group_or_list() {
         "a lone button does not take the field's keys"
     );
     assert_eq!(active_stop(&stops(&entry("settings"))), None);
+}
+
+/// A list keyed `key` of lines to read, such as unwrapped code.
+fn reading(key: &str) -> Tree {
+    let Primitive::VirtualList(mut props) = list(key) else {
+        unreachable!("`list` builds a list");
+    };
+    props.rows = vec![text("fn main() {}")].into();
+    props.reading = true;
+    Primitive::VirtualList(props)
+}
+
+#[test]
+fn a_list_of_lines_to_read_is_a_stop_that_never_takes_the_fields_keys() {
+    let alone = stops(&reading("code"));
+    assert!(
+        matches!(
+            alone.as_slice(),
+            [TabStop::Collection { reading: true, .. }]
+        ),
+        "Tab still reaches it"
+    );
+    assert_eq!(active_stop(&alone), None, "nobody chooses a line of it");
+    let above_a_list = stops(&div(None, vec![reading("code"), list("history")]));
+    assert_eq!(active_stop(&above_a_list), Some(1));
+    let above_a_group = stops(&div(
+        None,
+        vec![
+            reading("code"),
+            tabgroup("buttons", false, vec![entry("a")]),
+        ],
+    ));
+    assert_eq!(active_stop(&above_a_group), Some(1));
 }
 
 // =========================================================
@@ -380,4 +420,81 @@ fn the_field_gives_up_the_groups_arrows_paging_and_return_and_keeps_the_rest() {
     );
     assert!(group_takes(row, FieldKey::PageDown));
     assert!(group_takes(row, FieldKey::Return));
+}
+
+// ---- the owner's documents, the field's scroller, key paths ---------------
+
+#[test]
+fn the_links_counted_are_those_of_the_owner_s_document() {
+    let tree = div(
+        Some("root"),
+        vec![markdown("[a](https://a.example) [b](https://b.example)")],
+    );
+    let none = tab_stops(&tree, "view", &|_, _| None);
+    assert_eq!(none, [], "a markdown without a document has no link");
+
+    // A document whose rule left one link counts one, whatever the source.
+    let kept = tab_stops(&tree, "view", &|_, _| {
+        Some(std::sync::Arc::new(torchsnap_markdown::parse(
+            "[a](https://a.example)",
+        )))
+    });
+    assert_eq!(
+        kept,
+        [TabStop::Link {
+            path: "view/root/#0".into(),
+            index: 0
+        }]
+    );
+}
+
+#[test]
+fn the_field_scrolls_the_div_marked_for_it() {
+    let mut detail = scrolling("detail", vec![text("a long text")]);
+    if let Primitive::Div(props) = &mut detail {
+        props.scroll_from_field = true;
+    }
+    let tree = div(
+        Some("root"),
+        vec![
+            scrolling("other", vec![text("x")]),
+            div(Some("pane"), vec![detail]),
+        ],
+    );
+    assert_eq!(
+        scroll_from_field(&tree, "view").as_deref(),
+        Some("view/root/pane/detail")
+    );
+    assert_eq!(scroll_from_field(&div(None, vec![text("x")]), "view"), None);
+}
+
+#[test]
+fn without_a_marked_div_the_field_scrolls_the_first_list_of_lines_to_read() {
+    let tree = div(
+        Some("root"),
+        vec![list("history"), reading("code"), reading("more")],
+    );
+    assert_eq!(
+        scroll_from_field(&tree, "view").as_deref(),
+        Some("view/root/code")
+    );
+
+    let mut detail = scrolling("detail", vec![reading("inner")]);
+    if let Primitive::Div(props) = &mut detail {
+        props.scroll_from_field = true;
+    }
+    let marked = div(Some("root"), vec![reading("code"), detail]);
+    assert_eq!(
+        scroll_from_field(&marked, "view").as_deref(),
+        Some("view/root/detail"),
+        "the marked div wins over a list of lines before it"
+    );
+}
+
+#[test]
+fn a_key_path_leaves_out_the_root_and_unkeyed_positions() {
+    assert_eq!(key_path_of("view:3/#0/notes", "view:3"), "notes");
+    assert_eq!(key_path_of("view:3/left/#1/rows", "view:3"), "left/rows");
+    assert_eq!(key_path_of("view:3/a%2Fb/list", "view:3"), "a%2Fb/list");
+    assert_eq!(key_path_of("view:3/#0", "view:3"), "");
 }

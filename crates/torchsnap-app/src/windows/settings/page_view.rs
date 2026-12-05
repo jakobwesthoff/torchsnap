@@ -35,7 +35,6 @@ use torchsnap_ui::layout::SwitchRow;
 use torchsnap_ui::layout::row::Row;
 use torchsnap_ui::layout::row_note::RowNote;
 use torchsnap_ui::layout::section::Section;
-use torchsnap_ui::layout::stat_row::StatRow;
 use torchsnap_ui::prelude::*;
 use torchsnap_ui::text::text_field::{TextField, TextFieldEvent};
 use torchsnap_ui::theme::{self, Theme};
@@ -43,17 +42,94 @@ use torchsnap_ui::theme::{self, Theme};
 use crate::app_state::AppState;
 use crate::models::opener_jobs::OpenerJobs;
 use crate::ports::PortError;
+pub use crate::ports::gadgets::StatsTree;
 
 mod values;
 
 #[cfg(test)]
 mod tests;
 
-/// One row a stats call returns, formatted by the one who answers.
+/// A label and its value, as the facts of a stats tree show them: what a
+/// test scripts and reads back.
+#[cfg(any(test, feature = "test-support"))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatLine {
     pub label: String,
     pub value: String,
+}
+
+/// The stats tree that shows `lines` as facts, one a row, as a host page
+/// builds it.
+#[cfg(any(test, feature = "test-support"))]
+pub fn stats_tree(lines: &[StatLine]) -> StatsTree {
+    use torchsnap_ui_kit::components::{Fact, FactValue, FactsLayout, facts};
+    use torchsnap_ui_kit::text::Line;
+    let facts_of = lines
+        .iter()
+        .map(|line| Fact {
+            label: Line::sanitized(&line.label),
+            value: FactValue::Text(Line::sanitized(&line.value)),
+        })
+        .collect();
+    facts(facts_of, FactsLayout::Rows)
+}
+
+/// The owner of a stats tree: it only shows. Its markdown is parsed from
+/// the source, and its links open nothing, since a settings page has no
+/// session that could open one.
+struct StatsOwner;
+
+impl torchsnap_ui::primitive::TreeOwner<String> for StatsOwner {
+    fn run(
+        &self,
+        _: &str,
+        _: torchsnap_ui_kit::Slot,
+        _: &torchsnap_ui_kit::Action<String>,
+        _: &mut Window,
+        _: &mut App,
+    ) {
+    }
+
+    fn dismiss(&self, _: &str, _: &String, _: &mut Window, _: &mut App) {}
+
+    fn actionable_state(&self, _: &str) -> torchsnap_ui::primitive::ActionableState {
+        torchsnap_ui::primitive::ActionableState::default()
+    }
+
+    fn selected_index(&self, _: &str) -> Option<u32> {
+        None
+    }
+
+    // A settings page loads no pictures for a stats tree, so each one it
+    // holds stays away.
+    fn image(
+        &self,
+        _: &str,
+        _: &torchsnap_ui_kit::primitives::ImageSource,
+    ) -> torchsnap_ui::primitive::Picture {
+        torchsnap_ui::primitive::Picture::Failed
+    }
+
+    fn icon_image(&self, _: &torchsnap_ui_kit::Icon, _: f32) -> torchsnap_ui::primitive::Picture {
+        torchsnap_ui::primitive::Picture::Failed
+    }
+
+    fn document(
+        &self,
+        _: &str,
+        source: &torchsnap_ui_kit::text::Block,
+    ) -> Option<std::sync::Arc<torchsnap_markdown::Document>> {
+        Some(std::sync::Arc::new(torchsnap_markdown::parse(source)))
+    }
+
+    fn open_link(&self, _: &str, _: usize, _: &str, _: &mut Window, _: &mut App) {}
+
+    fn pointed(&self, _: &str, _: gpui::Point<gpui::Pixels>, _: &mut Window, _: &mut App) {}
+
+    fn now(&self) -> torchsnap_ui::controls::time_label::Now {
+        use torchsnap_ui::controls::time_label::TimeSource as _;
+        torchsnap_ui::controls::time_label::SystemClock.now()
+    }
 }
 
 /// What a finished action reports.
@@ -76,7 +152,8 @@ pub trait PageSource {
 
     fn set_value(&self, key: &str, value: Value, cx: &mut App);
 
-    fn stats(&self, source: &str, cx: &mut App) -> Task<Result<Vec<StatLine>, PortError>>;
+    /// The tree the stats item `source` shows: display only.
+    fn stats(&self, source: &str, cx: &mut App) -> Task<Result<StatsTree, PortError>>;
 
     fn run(&self, action: &str, cx: &mut App) -> Task<Result<ActionOutcome, PortError>>;
 
@@ -152,7 +229,8 @@ struct Field {
 
 #[derive(Default)]
 struct StatsBlock {
-    rows: Vec<StatLine>,
+    /// The tree of the last good load.
+    tree: Option<Rc<StatsTree>>,
     error: Option<String>,
     loading: bool,
     /// A load was started at some point, so a page shown while its
@@ -404,18 +482,18 @@ impl PageView {
     fn stats_loaded(
         &mut self,
         pos: Pos,
-        result: Result<Vec<StatLine>, PortError>,
+        result: Result<StatsTree, PortError>,
         cx: &mut Context<Self>,
     ) {
         let block = self.stats.entry(pos).or_default();
         block.loading = false;
         block.task = None;
         match result {
-            Ok(rows) => {
-                block.rows = rows;
+            Ok(tree) => {
+                block.tree = Some(Rc::new(tree));
                 block.error = None;
             }
-            // The rows of the last good load stay under the failure.
+            // The tree of the last good load stays above the failure.
             Err(error) => block.error = Some(error.to_string()),
         }
         cx.notify();
@@ -948,14 +1026,15 @@ impl PageView {
             }
             elements.push(header.into_any_element());
         }
-        for (n, line) in block.rows.iter().enumerate() {
+        if let Some(tree) = &block.tree {
+            let root = format!("stats:{}:{}", pos.0, pos.1);
             elements.push(
                 selected_as(
-                    format!("stat-{}-{}-{n}", pos.0, pos.1),
-                    StatRow::new(
-                        self.element_id(pos, &format!("stat-{n}")),
-                        line.label.clone(),
-                        line.value.clone(),
+                    format!("stats-{}-{}", pos.0, pos.1),
+                    torchsnap_ui::primitive::TreeElement::new(
+                        root,
+                        Rc::clone(tree),
+                        Rc::new(StatsOwner) as Rc<dyn torchsnap_ui::primitive::TreeOwner<String>>,
                     ),
                 )
                 .into_any_element(),
@@ -1110,11 +1189,31 @@ impl PageView {
         self.fields.get(&pos)?.problem.clone()
     }
 
+    #[cfg(test)]
+    pub(crate) fn stat_tree(&self, pos: Pos) -> Option<Rc<StatsTree>> {
+        self.stats.get(&pos)?.tree.clone()
+    }
+
+    /// The facts the stats block at `pos` shows: its texts in tree order,
+    /// a label and then its value.
+    #[cfg(test)]
     pub(crate) fn stat_rows(&self, pos: Pos) -> Vec<StatLine> {
-        self.stats
-            .get(&pos)
-            .map(|block| block.rows.clone())
-            .unwrap_or_default()
+        let Some(tree) = self.stat_tree(pos) else {
+            return Vec::new();
+        };
+        let mut texts = Vec::new();
+        tree.walk(&mut |node| {
+            if let torchsnap_ui_kit::Primitive::Text(text) = node {
+                texts.push(text.text.as_str().to_owned());
+            }
+        });
+        texts
+            .chunks(2)
+            .map(|pair| StatLine {
+                label: pair[0].clone(),
+                value: pair.get(1).cloned().unwrap_or_default(),
+            })
+            .collect()
     }
 
     pub(crate) fn stats_error(&self, pos: Pos) -> Option<String> {

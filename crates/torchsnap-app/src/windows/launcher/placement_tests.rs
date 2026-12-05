@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use super::super::view_stops::ResultStops;
+use super::super::results;
 use super::*;
 
 const HEADROOM: f64 = 181.9;
@@ -78,7 +78,7 @@ fn the_rows_of_a_page_follow_the_work_area() {
     for (work_height, rows) in table {
         let room = max_card_height(work_height, HEADROOM);
         assert_eq!(
-            ResultStops::rows_in((room - fixed) as f32).clamp(1, 8),
+            results::rows_in((room - fixed) as f32).clamp(1, 8),
             rows,
             "work area {work_height} high"
         );

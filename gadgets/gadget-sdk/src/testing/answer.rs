@@ -3,17 +3,16 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! A query answer as the host takes it: encoded as the SDK sends it and
-//! checked by the validator the host runs, with the host's caps.
+//! checked as the host checks it, with the host's caps.
 
 use serde::Serialize;
 use torchsnap_gadget_ui::QueryResponse;
-use torchsnap_gadget_ui::ui::{self, FactValue};
-use torchsnap_gadget_ui_host::ValidateInline as _;
+use torchsnap_gadget_ui::ui::{InlineTree, Primitive};
 use torchsnap_gadget_ui_host::model;
 use torchsnap_gadget_ui_host::model::{
-    Caps, Checked, Diagnostic, Refusal, RefusalKind, ValidInline, ValidKind, ValidNode,
-    ValidResults,
+    Caps, Checked, Diagnostic, Refusal, RefusalKind, ValidResults,
 };
+use torchsnap_gadget_ui_host::{FromWire, Root};
 use torchsnap_ui_kit::Icon;
 
 use crate::data;
@@ -23,14 +22,15 @@ use crate::data;
 pub struct Validated {
     /// The rows; `None` when the answer takes no part in the list.
     pub rows: Option<ValidResults<Icon>>,
-    /// The inline view, if the answer offers one.
-    pub inline: Option<ValidInline<Icon>>,
-    /// The repairs the validator made to both trees, such as a cut text or
-    /// a dropped highlight. The host shows the repaired trees and writes
-    /// these to the gadget's console. The validator keeps the first 16 of
-    /// each tree.
+    /// The inline view, if the answer offers one, with its commands as the
+    /// strings the host keeps.
+    pub inline: Option<InlineTree<String>>,
+    /// The repairs the check made to the rows, such as a cut text or a
+    /// dropped highlight. The host shows the repaired rows and writes these
+    /// to the gadget's console. The check keeps the first 16. An inline
+    /// view is never repaired: a broken one is refused.
     pub diagnostics: Vec<Diagnostic>,
-    /// How many further repairs the validator counted but did not keep.
+    /// How many further repairs the check counted but did not keep.
     pub omitted: usize,
 }
 
@@ -40,31 +40,23 @@ pub struct Validated {
 /// none of that tree.
 pub fn validate<M: Serialize>(response: &QueryResponse<M>) -> Result<Validated, Refusal> {
     let trees = checked_trees(response)?;
-    let mut diagnostics = Vec::new();
-    let mut omitted = 0;
-    let rows = trees.rows.map(|checked| {
-        diagnostics.extend(checked.diagnostics);
-        omitted += checked.omitted;
-        checked.value
-    });
-    let inline = trees.inline.map(|checked| {
-        diagnostics.extend(checked.diagnostics);
-        omitted += checked.omitted;
-        checked.value
-    });
+    let (rows, diagnostics, omitted) = match trees.rows {
+        Some(checked) => (Some(checked.value), checked.diagnostics, checked.omitted),
+        None => (None, Vec::new(), 0),
+    };
     Ok(Validated {
         rows,
-        inline,
+        inline: trees.inline,
         diagnostics,
         omitted,
     })
 }
 
-/// Both trees of a query answer as the validator checked them, each with
-/// its own repairs: the host names the tree a repair belongs to.
+/// Both trees of a query answer as the host checked them: the rows with
+/// their repairs, and the inline view.
 pub(super) struct CheckedTrees {
     pub rows: Option<Checked<ValidResults<Icon>>>,
-    pub inline: Option<Checked<ValidInline<Icon>>>,
+    pub inline: Option<InlineTree<String>>,
 }
 
 /// Encode and check both trees of `response` with [`Caps::HOST`].
@@ -86,16 +78,23 @@ pub(super) fn checked_trees<M: Serialize>(
     };
     let inline = match &response.inline {
         None => None,
-        Some(inline) => Some(inline.validate_with(|message| data::encode(message))?),
+        Some(inline) => {
+            let tree = torchsnap_gadget_ui::encode_inline(inline, |message| data::encode(message))
+                .map_err(|error| Refusal {
+                    kind: RefusalKind::ActionNotEncodable,
+                    detail: format!("the inline view: {error}"),
+                })?;
+            Some(InlineTree::from_wire(&tree, Root::Inline, &Caps::HOST)?)
+        }
     };
     Ok(CheckedTrees { rows, inline })
 }
 
 /// The inline view as the JSON the host receives, indented: every node
-/// with its properties, the actions' messages as the JSON the SDK sends.
-/// For snapshot tests of a gadget's view.
-pub fn dump<M: Serialize>(inline: &ui::ScoredInline<M>) -> String {
-    match inline.encode_with(|message| data::encode(message)) {
+/// with its props, the actions' messages as the JSON the SDK sends. For
+/// snapshot tests of a gadget's inline view.
+pub fn dump<M: Serialize>(inline: &InlineTree<M>) -> String {
+    match torchsnap_gadget_ui::encode_inline(inline, |message| data::encode(message)) {
         Ok(tree) => pretty(&tree),
         Err(error) => format!("<not encodable: {error}>"),
     }
@@ -108,41 +107,27 @@ fn pretty(tree: &torchsnap_gadget_ui::wire::TreeJson) -> String {
     serde_json::to_string_pretty(&value).expect("a JSON value writes") + "\n"
 }
 
-/// Every text of `content`, depth first, as the validator passed it: what
-/// a reader of the view sees, line by line.
-pub fn content_text<I>(content: &ValidNode<I>) -> Vec<String> {
+/// Every text and markdown source of `tree`, in tree order: what a reader
+/// of the view sees, line by line.
+pub fn texts<A>(tree: &Primitive<A>) -> Vec<String> {
     let mut texts = Vec::new();
-    collect_text(content, &mut texts);
+    tree.walk(&mut |node| match node {
+        Primitive::Text(text) => texts.push(text.text.as_str().to_owned()),
+        Primitive::Markdown(markdown) => texts.push(markdown.source.as_str().to_owned()),
+        _ => {}
+    });
     texts
 }
 
-fn collect_text<I>(node: &ValidNode<I>, texts: &mut Vec<String>) {
-    match node.kind() {
-        ValidKind::Stack { children, .. } => {
-            for child in children {
-                collect_text(child, texts);
-            }
-        }
-        ValidKind::Group {
-            title, children, ..
-        } => {
-            texts.push(title.clone());
-            for child in children {
-                collect_text(child, texts);
-            }
-        }
-        ValidKind::Text { content, .. } => texts.push(content.clone()),
-        ValidKind::Badge { label, .. } => texts.push(label.clone()),
-        ValidKind::Progress { label, .. } => texts.push(label.clone()),
-        ValidKind::Facts { facts, .. } => {
-            for (label, value) in facts {
-                texts.push(label.clone());
-                if let FactValue::Text(value) = value {
-                    texts.push(value.clone());
-                }
-            }
-        }
-        // Icons, times and layout nodes hold no text of the gadget's.
-        _ => {}
-    }
+/// The label and value of each fact of a stats tree as `StatsReply`
+/// writes it, read as the host checks a stats tree: one fact a row, label
+/// then value.
+pub fn facts_of(
+    tree: &torchsnap_gadget_ui::wire::TreeJson,
+) -> Result<Vec<(String, String)>, Refusal> {
+    let tree = Primitive::<String>::from_wire(tree, Root::Stats, &Caps::HOST)?;
+    Ok(texts(&tree)
+        .chunks(2)
+        .map(|pair| (pair[0].clone(), pair.get(1).cloned().unwrap_or_default()))
+        .collect())
 }

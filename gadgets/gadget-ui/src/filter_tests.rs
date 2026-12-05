@@ -2,16 +2,14 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Tests of the matcher that filters a list the gadget sent whole.
-
-use std::ops::Range;
+//! Tests of the matcher a gadget filters its lists with.
 
 use crate::Never;
 use crate::filter::MatchText;
-use crate::filter::{Filtered, filter_items};
+use crate::filter::{Filtered, filter_items, filter_list};
 use crate::ui;
 
-/// The text the matcher reads of rows, as the window reads it.
+/// The text the matcher reads of rows, as `rank` reads it.
 fn items(rows: Vec<ui::Item<Never>>) -> Vec<MatchText> {
     rows.iter().map(MatchText::of).collect()
 }
@@ -23,10 +21,6 @@ fn titled(titles: &[&str]) -> Vec<MatchText> {
             .map(|title| ui::item(*title, *title))
             .collect(),
     )
-}
-
-fn one_section(items: &[MatchText]) -> Vec<Range<usize>> {
-    std::iter::once(0..items.len()).collect()
 }
 
 /// The item indices of each kept section, in the order shown.
@@ -44,7 +38,7 @@ fn shown(filtered: &Filtered) -> Vec<(usize, Vec<usize>)> {
 #[test]
 fn a_title_match_keeps_the_item_and_highlights_the_matched_chars() {
     let items = titled(&["Apple", "Banana", "Cherry"]);
-    let filtered = filter_items(&one_section(&items), &items, "ban");
+    let filtered = filter_list(&items, "ban");
 
     assert_eq!(shown(&filtered), [(0, vec![1])]);
     let banana = &filtered.sections[0].items[0];
@@ -59,7 +53,7 @@ fn a_subtitle_match_keeps_the_item_and_highlights_the_subtitle() {
         ui::item("note", "Note").subtitle("groceries"),
         ui::item("other", "Other"),
     ]);
-    let filtered = filter_items(&one_section(&items), &items, "groc");
+    let filtered = filter_list(&items, "groc");
 
     assert_eq!(shown(&filtered), [(0, vec![0])]);
     let note = &filtered.sections[0].items[0];
@@ -73,7 +67,7 @@ fn a_keyword_match_keeps_the_item_without_highlights() {
         ui::item("mail", "Mail").keywords(["inbox"]),
         ui::item("notes", "Notes"),
     ]);
-    let filtered = filter_items(&one_section(&items), &items, "inbox");
+    let filtered = filter_list(&items, "inbox");
 
     assert_eq!(shown(&filtered), [(0, vec![0])]);
     let mail = &filtered.sections[0].items[0];
@@ -87,7 +81,7 @@ fn words_of_the_query_may_match_different_fields() {
         ui::item("note", "Note").subtitle("groceries"),
         ui::item("other", "Other").subtitle("groceries"),
     ]);
-    let filtered = filter_items(&one_section(&items), &items, "note groc");
+    let filtered = filter_list(&items, "note groc");
 
     assert_eq!(shown(&filtered), [(0, vec![0])]);
 }
@@ -108,7 +102,7 @@ fn items_are_ordered_by_score_inside_each_section() {
 #[test]
 fn equal_scores_keep_the_gadget_order() {
     let items = titled(&["copy one", "copy two", "copy three"]);
-    let filtered = filter_items(&one_section(&items), &items, "copy");
+    let filtered = filter_list(&items, "copy");
 
     assert_eq!(shown(&filtered), [(0, vec![0, 1, 2])]);
 }
@@ -123,14 +117,13 @@ fn a_section_without_a_match_is_left_out() {
 }
 
 #[test]
-fn highlights_count_chars_when_a_grapheme_holds_several() {
-    // The thumbs-up with a skin tone is two chars and one grapheme, so
-    // the matched letters sit one char further than their grapheme
-    // position.
+fn highlights_count_utf16_units_past_a_grapheme_of_several_chars() {
+    // The thumbs-up with a skin tone is one grapheme of two chars, each
+    // two UTF-16 units, so the matched letters start after five units.
     let items = titled(&["\u{1F44D}\u{1F3FD} Like"]);
-    let filtered = filter_items(&one_section(&items), &items, "like");
+    let filtered = filter_list(&items, "like");
 
-    assert_eq!(filtered.sections[0].items[0].title_highlights, [3, 4, 5, 6]);
+    assert_eq!(filtered.sections[0].items[0].title_highlights, [5, 6, 7, 8]);
 }
 
 #[test]
@@ -138,7 +131,7 @@ fn a_decomposed_accent_counts_its_combining_mark_as_a_char() {
     // `e` and a combining acute: every grapheme starts with an ASCII
     // char, the case in which the matcher reports byte offsets.
     let items = titled(&["e\u{301}tude"]);
-    let filtered = filter_items(&one_section(&items), &items, "tude");
+    let filtered = filter_list(&items, "tude");
 
     assert_eq!(filtered.sections[0].items[0].title_highlights, [2, 3, 4, 5]);
 }
@@ -146,7 +139,7 @@ fn a_decomposed_accent_counts_its_combining_mark_as_a_char() {
 #[test]
 fn a_matched_grapheme_highlights_every_char_of_it() {
     let items = titled(&["Caf\u{e9}", "Cafe\u{301} noir"]);
-    let filtered = filter_items(&one_section(&items), &items, "cafe");
+    let filtered = filter_list(&items, "cafe");
 
     let highlights: Vec<&[u32]> = filtered.sections[0]
         .items
@@ -189,7 +182,7 @@ fn an_empty_query_shows_the_collection_as_sent() {
 #[test]
 fn nothing_matching_reports_no_matches() {
     let items = titled(&["Apple", "Banana"]);
-    let filtered = filter_items(&one_section(&items), &items, "xyz");
+    let filtered = filter_list(&items, "xyz");
 
     assert!(filtered.sections.is_empty());
     assert!(filtered.no_matches());

@@ -137,6 +137,20 @@ impl Line {
     }
 }
 
+/// A string as a line, cleaned and cut as [`Line::sanitized`] does, so a
+/// label can be written as a plain `"Copy"`.
+impl From<&str> for Line {
+    fn from(text: &str) -> Line {
+        Line::sanitized(text)
+    }
+}
+
+impl From<String> for Line {
+    fn from(text: String) -> Line {
+        Line::sanitized(&text)
+    }
+}
+
 /// A text of one or more lines: a paragraph, a markdown source. Clean
 /// except for line breaks and tabs, and at most [`BLOCK_CHARS`]
 /// characters long.

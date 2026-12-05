@@ -10,11 +10,11 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 
 use torchsnap_gadget_ui::Effect;
-use torchsnap_gadget_ui::ui::FactValue;
-use torchsnap_gadget_ui_host::model::{
-    Caps, ImageSource, ValidKind, ValidNode, ValidPane, ValidView, validate_view,
-};
-use torchsnap_ui_kit::Icon;
+use torchsnap_gadget_ui_host::model::Caps;
+use torchsnap_gadget_ui_host::{FromWire as _, Root};
+use torchsnap_ui_kit::primitives::{Alt, ImageSource};
+use torchsnap_ui_kit::tokens::{Color, Family};
+use torchsnap_ui_kit::{Icon, Primitive};
 
 use super::*;
 use crate::clipboard::formats::CapturedFormat;
@@ -226,12 +226,14 @@ fn changed() -> String {
     r#"{"view":"history","message":"HistoryChanged"}"#.to_owned()
 }
 
-/// The tree of `reply` as the host takes it, which must need no repair.
-fn valid(reply: &NativeReply) -> ValidView<Icon> {
+/// A tree as the host decodes it.
+type Tree = Primitive<String>;
+
+/// The tree of `reply` as the host takes it.
+fn valid(reply: &NativeReply) -> Tree {
     let tree = reply.tree.as_ref().expect("a tree");
-    let checked = validate_view(tree, &Caps::HOST).expect("the host takes the tree");
-    assert!(checked.diagnostics.is_empty(), "{:?}", checked.diagnostics);
-    checked.value
+    Tree::from_wire(tree, Root::View, &Caps::HOST)
+        .unwrap_or_else(|refusal| panic!("the host refuses the tree: {refusal}"))
 }
 
 /// Whether the host is left with no detail by `reply`: it sent a tree
@@ -243,65 +245,218 @@ fn sends_no_detail(reply: &NativeReply) -> bool {
         .is_none_or(|_| detail(&valid(reply)).is_none())
 }
 
-fn keys(view: &ValidView<Icon>) -> Vec<String> {
-    view.collection()
-        .expect("a list")
-        .items()
+/// The history list of a tree.
+fn list(view: &Tree) -> &torchsnap_ui_kit::primitives::VirtualListProps<Tree> {
+    fn find(node: &Tree) -> Option<&torchsnap_ui_kit::primitives::VirtualListProps<Tree>> {
+        match node {
+            Primitive::VirtualList(list) => Some(list),
+            Primitive::Div(div) => div.children.iter().find_map(find),
+            _ => None,
+        }
+    }
+    find(view).expect("a list")
+}
+
+/// A row of the history list as the user sees it.
+struct Row {
+    key: String,
+    title: String,
+    icon: Option<Icon>,
+    time: Option<i64>,
+    actions: torchsnap_ui_kit::Actions<String>,
+}
+
+/// The first node of `node` in tree order that `pick` takes.
+fn first<'t, T>(node: &'t Tree, pick: &impl Fn(&'t Tree) -> Option<T>) -> Option<T> {
+    if let Some(found) = pick(node) {
+        return Some(found);
+    }
+    match node {
+        Primitive::Div(div) => div.children.iter().find_map(|child| first(child, pick)),
+        Primitive::Actionable(actionable) => first(&actionable.child, pick),
+        _ => None,
+    }
+}
+
+fn rows(view: &Tree) -> Vec<Row> {
+    list(view)
+        .rows
+        .built()
         .iter()
-        .map(|slot| slot.item().expect("no inert slot").key().to_owned())
+        .map(|row| {
+            let Primitive::Actionable(row) = row else {
+                panic!("a row is an actionable, got {row:?}");
+            };
+            Row {
+                key: row.key.clone(),
+                title: row.label.as_str().to_owned(),
+                icon: first(&row.child, &|node| match node {
+                    Primitive::Icon(icon) => Some(icon.icon.clone()),
+                    _ => None,
+                }),
+                time: first(&row.child, &|node| match node {
+                    Primitive::Time(time) => Some(time.unix_seconds),
+                    _ => None,
+                }),
+                actions: row.actions.clone(),
+            }
+        })
         .collect()
 }
 
-/// The content of the detail pane, `None` for the host's placeholder.
-fn detail(view: &ValidView<Icon>) -> Option<(String, Vec<String>)> {
-    let split = view.split().expect("a split");
-    let ValidPane::Detail(detail) = split.second() else {
+fn keys(view: &Tree) -> Vec<String> {
+    rows(view).into_iter().map(|row| row.key).collect()
+}
+
+/// The parts of the detail the view sends: its scroll area, the padded
+/// content inside it, and the footer under it. `None` while the pane shows
+/// the placeholder.
+struct DetailParts<'t> {
+    area: &'t primitives::DivProps<Tree>,
+    content: &'t primitives::DivProps<Tree>,
+    footer: &'t primitives::DivProps<Tree>,
+}
+
+fn detail_parts(view: &Tree) -> Option<DetailParts<'_>> {
+    let Primitive::Div(row) = view else {
+        panic!("a list with detail, got {view:?}");
+    };
+    let Primitive::Div(pane) = &row.children[1] else {
         panic!("the second pane is the detail");
     };
-    let content = detail.content()?;
+    // The placeholder, an animation, stands where the detail would.
+    let Primitive::Div(shown) = &pane.children[0] else {
+        return None;
+    };
+    let [Primitive::Div(area), Primitive::Div(footer)] = &shown.children[..] else {
+        panic!(
+            "the detail is its scroll area above its footer, got {:?}",
+            shown.children
+        );
+    };
+    let [Primitive::Div(content)] = &area.children[..] else {
+        panic!(
+            "the scroll area holds the padded content, got {:?}",
+            area.children
+        );
+    };
+    Some(DetailParts {
+        area,
+        content,
+        footer,
+    })
+}
+
+/// The key of the detail and one line per thing it shows, in tree order:
+/// its content, then `divider` and its facts. `None` for the placeholder.
+fn detail(view: &Tree) -> Option<(String, Vec<String>)> {
+    let DetailParts {
+        area,
+        content,
+        footer,
+    } = detail_parts(view)?;
+    assert!(area.scroll_from_field, "the content scrolls from the field");
     let mut lines = Vec::new();
-    describe(content, &mut lines);
-    Some((detail.for_key().expect("a key").to_owned(), lines))
+    for child in &content.children {
+        describe(child, &mut lines);
+    }
+    let [Primitive::Div(_divider), facts] = &footer.children[..] else {
+        panic!(
+            "the footer is a divider above the facts, got {:?}",
+            footer.children
+        );
+    };
+    lines.push("divider".into());
+    describe(facts, &mut lines);
+    Some((area.key.clone().expect("a key"), lines))
+}
+
+/// The box around the detail's image.
+fn image_box(view: &Tree) -> &primitives::DivProps<Tree> {
+    let content = detail_parts(view).expect("a detail").content;
+    let Some(Primitive::Div(frame)) = content.children.first() else {
+        panic!("the image box is the first of the content");
+    };
+    frame
+}
+
+/// `node` without the divs that wrap it alone.
+fn unwrapped(node: &Tree) -> &Tree {
+    match node {
+        Primitive::Div(div) if div.children.len() == 1 => unwrapped(&div.children[0]),
+        other => other,
+    }
+}
+
+/// A fact as `facts` lays it out: its label in secondary text beside or
+/// over its value.
+fn fact_of(node: &Tree) -> Option<(String, String)> {
+    let Primitive::Div(div) = node else {
+        return None;
+    };
+    let [label, value] = &div.children[..] else {
+        return None;
+    };
+    let Primitive::Text(label) = unwrapped(label) else {
+        return None;
+    };
+    if label.color != Color::TextSecondary {
+        return None;
+    }
+    let value = match unwrapped(value) {
+        Primitive::Text(text) => text.text.as_str().to_owned(),
+        Primitive::Time(_) => "<time>".to_owned(),
+        _ => return None,
+    };
+    Some((label.text.as_str().to_owned(), value))
 }
 
 /// One line per leaf of a detail, in tree order.
-fn describe(node: &ValidNode<Icon>, lines: &mut Vec<String>) {
-    match node.kind() {
-        ValidKind::Stack { children, .. } => {
-            for child in children {
+fn describe(node: &Tree, lines: &mut Vec<String>) {
+    if let Some((label, value)) = fact_of(node) {
+        lines.push(format!("fact {label}: {value}"));
+        return;
+    }
+    match node {
+        Primitive::Div(div) => {
+            for child in &div.children {
                 describe(child, lines);
             }
         }
-        ValidKind::Scroll { child, .. } => describe(child, lines),
-        ValidKind::Divider { .. } => lines.push("divider".into()),
-        ValidKind::Text { content, .. } => lines.push(format!("text {content}")),
-        ValidKind::Code { text, wrap, .. } => lines.push(format!("code wrap={wrap} {text}")),
-        ValidKind::Icon { icon, .. } => lines.push(format!("icon {icon:?}")),
-        ValidKind::Image { source, alt, .. } => lines.push(format!("image {source:?} {alt:?}")),
-        ValidKind::Facts { facts, .. } => {
-            for (label, value) in facts {
-                match value {
-                    FactValue::Text(text) => lines.push(format!("fact {label}: {text}")),
-                    FactValue::Time { .. } => lines.push(format!("fact {label}: <time>")),
-                    _ => lines.push(format!("fact {label}: <unknown>")),
-                }
-            }
+        Primitive::Text(text) if text.family == Family::Mono => {
+            lines.push(format!("code wrap={} {}", text.wrap, text.text.as_str()));
+        }
+        Primitive::Text(text) => lines.push(format!("text {}", text.text.as_str())),
+        Primitive::Icon(icon) => lines.push(format!("icon {:?}", icon.icon)),
+        Primitive::Image(image) => {
+            let ImageSource::Key(key) = &image.source else {
+                panic!("a preview by key, got {:?}", image.source);
+            };
+            let alt = match &image.alt {
+                Alt::Text(alt) => alt.as_str().to_owned(),
+                Alt::Decorative => String::new(),
+            };
+            lines.push(format!("image {key} {alt:?}"));
         }
         other => lines.push(format!("{other:?}")),
     }
 }
 
-fn empty_state(view: &ValidView<Icon>) -> (String, Option<String>, Option<Icon>) {
-    let empty = view
-        .collection()
-        .expect("a list")
-        .empty()
-        .expect("an empty state");
-    (
-        empty.title().to_owned(),
-        empty.description().map(str::to_owned),
-        empty.icon().cloned(),
-    )
+/// The title, the description and the icon of the empty state at the
+/// root of a tree.
+fn empty_state(view: &Tree) -> (String, Option<String>, Option<Icon>) {
+    let icon = first(view, &|node| match node {
+        Primitive::Icon(icon) => Some(icon.icon.clone()),
+        _ => None,
+    });
+    let mut texts = Vec::new();
+    view.walk(&mut |node| {
+        if let Primitive::Text(text) = node {
+            texts.push(text.text.as_str().to_owned());
+        }
+    });
+    let mut texts = texts.into_iter();
+    (texts.next().expect("a title"), texts.next(), icon)
 }
 
 fn hero(name: &str) -> Icon {
@@ -311,9 +466,9 @@ fn hero(name: &str) -> Icon {
 // ----- the list -------------------------------------------------------------
 
 #[test]
-fn open_lists_the_whole_history_newest_first_as_a_window() {
+fn open_lists_the_whole_history_newest_first_as_an_excerpt() {
     let rig = rig();
-    // More than the host takes whole, so the list crosses as a window.
+    // More than the host takes whole, so the list crosses as an excerpt.
     for n in 0..400 {
         rig.store_text(
             &format!("e{n:03}"),
@@ -329,22 +484,15 @@ fn open_lists_the_whole_history_newest_first_as_a_window() {
 
     let view = valid(&rig.open(""));
 
-    let list = view.collection().expect("a list");
-    assert_eq!(list.total(), 400);
-    assert_eq!(list.offset(), 0);
-    assert_eq!(keys(&view).len(), 50, "the host's first window");
+    assert_eq!((list(&view).total, list(&view).offset), (Some(400), 0));
+    assert_eq!(keys(&view).len(), 50, "the host's first excerpt");
     assert_eq!(keys(&view)[0], "e399");
     assert_eq!(keys(&view)[1], "e398");
-    let first = list.items()[0].item().expect("an item");
-    assert_eq!(first.title(), "entry 399");
-    assert_eq!(first.icon(), Some(&hero("document-text")));
-    assert!(matches!(
-        first.accessories(),
-        [torchsnap_gadget_ui_host::model::ValidAccessory::Time {
-            unix_seconds: 1_793_527_599
-        }]
-    ));
-    let actions = first.actions();
+    let first = rows(&view).swap_remove(0);
+    assert_eq!(first.title, "entry 399");
+    assert_eq!(first.icon, Some(hero("document-text")));
+    assert_eq!(first.time, Some(1_793_527_599));
+    let actions = &first.actions;
     let primary = actions.primary.as_ref().expect("a primary action");
     assert_eq!(primary.label.as_deref(), Some("Copy to Clipboard"));
     assert_eq!(
@@ -357,6 +505,47 @@ fn open_lists_the_whole_history_newest_first_as_a_window() {
     assert_eq!(
         delete.command,
         serde_json::to_string(&HistoryMsg::Delete("e399".into())).unwrap()
+    );
+}
+
+#[test]
+fn a_history_row_is_compact_with_its_copy_time_under_its_title() {
+    use torchsnap_ui_kit::Size;
+    use torchsnap_ui_kit::tokens::{TextSize, TimeStyle};
+    let rig = rig();
+    rig.store_text("e1", "cargo test", "2026-11-01T10:00:00.000Z");
+
+    let view = valid(&rig.open(""));
+
+    assert_eq!(list(&view).row_height, 44.0);
+    let Primitive::Actionable(actionable) = &list(&view).rows.built()[0] else {
+        panic!("a row is an actionable");
+    };
+    let Primitive::Div(row) = &actionable.child else {
+        panic!("the actionable holds the row");
+    };
+    assert_eq!(row.sizing.size.height, Size::Points(44.0));
+    let [_icon, Primitive::Div(texts)] = &row.children[..] else {
+        panic!(
+            "the row holds its icon and its texts, nothing at its end: {:?}",
+            row.children
+        );
+    };
+    let [Primitive::Text(title), Primitive::Time(time)] = &texts.children[..] else {
+        panic!("the time stands under the title: {:?}", texts.children);
+    };
+    assert_eq!(
+        (title.text.as_str(), title.size),
+        ("cargo test", TextSize::Sm)
+    );
+    assert_eq!(
+        (time.unix_seconds, time.size, time.style, time.color),
+        (
+            1_793_527_200,
+            TextSize::Xs,
+            TimeStyle::Relative,
+            Color::TextSecondary
+        )
     );
 }
 
@@ -391,13 +580,7 @@ fn each_format_has_its_icon() {
 
     let view = valid(&rig.open(""));
 
-    let icons: Vec<Option<Icon>> = view
-        .collection()
-        .expect("a list")
-        .items()
-        .iter()
-        .map(|slot| slot.item().and_then(|item| item.icon().cloned()))
-        .collect();
+    let icons: Vec<Option<Icon>> = rows(&view).into_iter().map(|row| row.icon).collect();
     assert_eq!(
         icons,
         [
@@ -499,6 +682,42 @@ fn a_text_entry_shows_its_whole_text_wrapped_and_its_facts() {
 }
 
 #[test]
+fn the_facts_stand_under_the_scroll_area_out_of_its_scrolling() {
+    let rig = rig();
+    rig.store_text("e1", "apple", "2026-11-01T10:00:00.000Z");
+    rig.open("");
+    let view = valid(&rig.select("e1"));
+
+    let parts = detail_parts(&view).expect("a detail");
+
+    assert_eq!(
+        parts.area.key.as_deref(),
+        Some("e1"),
+        "a new entry starts at the top"
+    );
+    assert!(parts.area.scroll_from_field);
+    assert_eq!(
+        parts.area.sizing.grow, 1.0,
+        "the content takes the free height"
+    );
+    assert!(
+        !parts.footer.overflow.scrolls(),
+        "the footer does not scroll"
+    );
+    assert_eq!(parts.footer.sizing.grow, 0.0, "the footer keeps its height");
+    let points = |left, right, top, bottom| ui::Edges {
+        top: ui::Space::Points(top),
+        right: ui::Space::Points(right),
+        bottom: ui::Space::Points(bottom),
+        left: ui::Space::Points(left),
+    };
+    assert_eq!(parts.content.layout.padding, points(16.0, 16.0, 16.0, 0.0));
+    assert_eq!(parts.content.layout.gap, ui::Space::Points(12.0));
+    assert_eq!(parts.footer.layout.padding, points(16.0, 16.0, 12.0, 16.0));
+    assert_eq!(parts.footer.layout.gap, ui::Space::Points(12.0));
+}
+
+#[test]
 fn no_selection_and_a_gone_entry_show_no_detail() {
     let rig = rig();
     rig.store_text("e1", "apple", "2026-11-01T10:00:00.000Z");
@@ -532,7 +751,7 @@ fn a_files_entry_lists_its_files_by_name_and_folder() {
     assert_eq!(
         one,
         [
-            format!("icon Some({:?})", hero("document-duplicate")),
+            format!("icon {:?}", hero("document-duplicate")),
             "text 1 file".into(),
             "fact a.txt: /tmp/x".into(),
             "divider".into(),
@@ -564,7 +783,6 @@ fn a_files_entry_lists_at_most_64_files_and_counts_the_rest() {
     );
     rig.open("");
 
-    // `valid` fails on the host's `FactsCut` diagnostic.
     let (_, lines) = detail(&valid(&rig.select("many"))).expect("a detail");
 
     assert_eq!(lines[1], "text 70 files");
@@ -610,14 +828,11 @@ fn a_markup_only_entry_shows_its_markup_as_code() {
         &[("rtf", b"{\\rtf1 plain}")],
         "2026-11-01T10:00:01.000Z",
     );
-    let titles: Vec<String> = valid(&rig.open(""))
-        .collection()
-        .expect("a list")
-        .items()
-        .iter()
-        .map(|slot| slot.item().expect("an item").title().to_owned())
-        .collect();
-    assert_eq!(titles, ["Rich Text", "HTML"], "listed by their format");
+    assert_eq!(
+        titles(&valid(&rig.open(""))),
+        ["Rich Text", "HTML"],
+        "listed by their format"
+    );
 
     let (_, html) = detail(&valid(&rig.select("html"))).expect("a detail");
     assert_eq!(html[0], "code wrap=true <b>bold</b>");
@@ -639,7 +854,6 @@ fn long_markup_is_cut_to_the_block_text_the_host_takes() {
     );
     rig.open("");
 
-    // `valid` fails on the host's cut diagnostic.
     let (_, lines) = detail(&valid(&rig.select("html"))).expect("a detail");
 
     assert_eq!(lines[0].len(), "code wrap=true ".len() + 128_000);
@@ -709,8 +923,8 @@ fn an_image_entry_shows_its_preview_once_the_pool_made_it() {
     );
     rig.open("");
 
-    // While the picture is made the view sends no detail, which the host
-    // draws as its loading state.
+    // While the picture is made the view sends no detail, and the pane
+    // shows the detail placeholder.
     assert!(
         sends_no_detail(&rig.select("img")),
         "a detail while the preview is pending"
@@ -723,10 +937,7 @@ fn an_image_entry_shows_its_preview_once_the_pool_made_it() {
     assert_eq!(
         lines,
         [
-            format!(
-                "image Some({:?}) Some(\"Copied image\")",
-                ImageSource::Key("clip-img".into())
-            ),
+            "image clip-img \"Copied image\"".to_owned(),
             "divider".into(),
             "fact Type: Image".into(),
             "fact Copied: <time>".into(),
@@ -738,6 +949,63 @@ fn an_image_entry_shows_its_preview_once_the_pool_made_it() {
     let preview = image::load_from_memory(bytes).expect("a PNG");
     assert_eq!((preview.width(), preview.height()), (800, 450));
     assert_eq!(runs.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn an_image_takes_the_full_width_at_its_own_aspect_and_shows_whole() {
+    let rig = rig();
+    rig.store(
+        "img",
+        "Image (800×450)",
+        &[("image", &png(800, 450))],
+        "2026-11-01T10:00:00.000Z",
+    );
+    rig.open("");
+    rig.select("img");
+    let view = valid(&rig.update(&[rig.next_notified()]));
+
+    let frame = image_box(&view);
+
+    assert_eq!(frame.sizing.size.width, ui::Size::Fraction(1.0));
+    assert_eq!(
+        frame.sizing.max.width,
+        ui::Size::Auto,
+        "no cap on the width"
+    );
+    assert_eq!(frame.sizing.aspect, Some(800.0 / 450.0));
+    let [Primitive::Image(image)] = &frame.children[..] else {
+        panic!("the box holds the image, got {:?}", frame.children);
+    };
+    assert_eq!(image.fit, ui::tokens::ImageFit::Contain);
+    assert!(
+        !frame.overflow.scrolls(),
+        "the content's scroll area scrolls a tall image"
+    );
+}
+
+#[test]
+fn a_tall_image_past_the_narrowest_aspect_a_box_takes_fits_whole_into_it() {
+    let rig = rig();
+    rig.store(
+        "img",
+        "Image (40×400)",
+        &[("image", &png(40, 400))],
+        "2026-11-01T10:00:00.000Z",
+    );
+    rig.open("");
+    rig.select("img");
+    let view = valid(&rig.update(&[rig.next_notified()]));
+
+    let frame = image_box(&view);
+
+    assert_eq!(
+        frame.sizing.aspect,
+        Some(*torchsnap_ui_kit::check::ASPECT.start())
+    );
+    let [Primitive::Image(image)] = &frame.children[..] else {
+        panic!("the box holds the image, got {:?}", frame.children);
+    };
+    assert_eq!(image.fit, ui::tokens::ImageFit::Contain);
 }
 
 #[test]
@@ -758,7 +1026,7 @@ fn an_image_selected_again_shows_its_preview_without_a_second_decode() {
     let again = rig.select("img");
 
     let (_, lines) = detail(&valid(&again)).expect("a detail");
-    assert!(lines[0].starts_with("image Some"), "{lines:?}");
+    assert!(lines[0].starts_with("image clip-img"), "{lines:?}");
     assert!(rig.take_notified().is_empty(), "no second decode");
 }
 
@@ -796,7 +1064,7 @@ fn a_preview_reaches_only_the_session_that_waits_for_it() {
         .expect("updates");
     assert!(other.tree.is_none(), "the other session keeps its detail");
     let (_, lines) = detail(&valid(&rig.update(&[ready]))).expect("a detail");
-    assert!(lines[0].starts_with("image Some"), "{lines:?}");
+    assert!(lines[0].starts_with("image clip-img"), "{lines:?}");
 }
 
 #[test]
@@ -962,20 +1230,14 @@ fn a_files_entry_shows_its_finder_icon_as_its_preview() {
     );
     rig.open("");
     let (_, loading) = detail(&valid(&rig.select("file"))).expect("a detail");
-    assert_eq!(
-        loading[0],
-        format!("icon Some({:?})", hero("document-duplicate"))
-    );
+    assert_eq!(loading[0], format!("icon {:?}", hero("document-duplicate")));
 
     let (_, lines) = detail(&valid(&rig.update(&[rig.next_notified()]))).expect("a detail");
 
     assert_eq!(
         lines[..3],
         [
-            format!(
-                "image Some({:?}) Some(\"File icon\")",
-                ImageSource::Key("clip-file".into())
-            ),
+            "image clip-file \"File icon\"".to_owned(),
             "text 1 file".to_owned(),
             "fact a.txt: /tmp/x".into(),
         ]
@@ -1079,13 +1341,8 @@ fn a_format_without_a_name_of_its_own_is_labelled_by_its_capitalised_id() {
 // ----- the titles ---------------------------------------------------------------
 
 /// The titles the list shows, in order.
-fn titles(view: &ValidView<Icon>) -> Vec<String> {
-    view.collection()
-        .expect("a list")
-        .items()
-        .iter()
-        .map(|slot| slot.item().expect("no inert slot").title().to_owned())
-        .collect()
+fn titles(view: &Tree) -> Vec<String> {
+    rows(view).into_iter().map(|row| row.title).collect()
 }
 
 #[test]
@@ -1108,7 +1365,6 @@ fn a_text_of_whitespace_or_invisible_characters_gets_a_title_of_its_own() {
         );
     }
 
-    // `valid` fails on a blank title's `MissingProperty` diagnostic.
     let view = valid(&rig.open(""));
 
     assert_eq!(
@@ -1414,14 +1670,86 @@ fn an_entry_with_a_bad_capture_time_has_no_time() {
     rig.store_text("e1", "apple", "not a time");
 
     let view = valid(&rig.open(""));
-    let item = view.collection().expect("a list").items()[0]
-        .item()
-        .expect("an item")
-        .clone();
-    assert!(item.accessories().is_empty());
+    assert_eq!(rows(&view)[0].time, None);
     let (_, lines) = detail(&valid(&rig.select("e1"))).expect("a detail");
     assert!(
         !lines.iter().any(|line| line.starts_with("fact Copied")),
         "{lines:?}"
     );
+}
+
+// =========================================================
+// The rows of an excerpt
+// =========================================================
+
+/// The rows of the history list as the view hands them over.
+fn history_rows(
+    tree: &mut Primitive<HistoryMsg>,
+) -> Option<&mut ui::RowSource<Primitive<HistoryMsg>>> {
+    match tree {
+        Primitive::VirtualList(list) => Some(&mut list.rows),
+        Primitive::Div(div) => div.children.iter_mut().find_map(history_rows),
+        _ => None,
+    }
+}
+
+#[test]
+fn the_history_builds_rows_only_for_the_excerpt_the_host_is_sent() {
+    use std::ops::Range;
+    use torchsnap_gadget_ui::excerpt::{self, Asks, ExcerptAsk};
+
+    let entries: Vec<ClipboardListEntry> = (0..100_000)
+        .map(|index| ClipboardListEntry {
+            id: format!("entry-{index}"),
+            captured_at: "2026-11-28T10:00:00+01:00".into(),
+            display_text: format!("copied text {index}"),
+            primary_format: "text/plain".into(),
+            blank: None,
+        })
+        .collect();
+    let view = HistoryView {
+        filter: None,
+        entries: entries.into(),
+        failed: None,
+        detail: None,
+    };
+    let mut tree = view.view();
+
+    let rows = history_rows(&mut tree).expect("the view holds the history list");
+    assert!(rows.is_source(), "the view builds no row itself");
+    assert_eq!(rows.len(), 100_000);
+    // The list's source again, counting the ranges the cut asks it for.
+    let asked: Arc<StdMutex<Vec<Range<usize>>>> = Arc::default();
+    let log = Arc::clone(&asked);
+    let inner = std::mem::take(rows);
+    *rows = ui::RowSource::new(inner.len(), move |range: Range<usize>| {
+        log.lock()
+            .expect("no test panics holding it")
+            .push(range.clone());
+        inner.clone().into_range(range)
+    });
+
+    let asks = Asks {
+        excerpts: vec![ExcerptAsk {
+            start: 900,
+            count: 5,
+            ..ExcerptAsk::default_for("history")
+        }],
+        ..Asks::default()
+    };
+    let cut = excerpt::cut(&mut tree, &asks, excerpt::EXCERPT_NODES);
+    assert_eq!(
+        *asked.lock().expect("no test panics holding it"),
+        vec![900..905]
+    );
+    let list = &cut.collections[0];
+    assert_eq!((list.total, list.offset, list.sent), (100_000, 900, 5));
+    let sent: Vec<String> = history_rows(&mut tree)
+        .expect("the cut keeps the list")
+        .built()
+        .iter()
+        .filter_map(|row| ui::path::key_of(row).map(str::to_owned))
+        .collect();
+    let expected: Vec<String> = (900..905).map(|index| format!("entry-{index}")).collect();
+    assert_eq!(sent, expected);
 }

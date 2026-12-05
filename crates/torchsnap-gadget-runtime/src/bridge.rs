@@ -102,8 +102,7 @@ pub struct WasmGadgetBridge {
     app_icon_resolver: Option<torchsnap_images::icons::AppIconResolver>,
     /// Keeps the repair records of a gadget's search answers to one per
     /// window.
-    /// One limit on repair records for the gadget's searches and views.
-    ui_repairs: Arc<Mutex<super::ui_tree::UiRecordLimiter>>,
+    ui_repairs: Mutex<super::ui_tree::UiRecordLimiter>,
     /// The live guest instance and what tears it down. Shared with the
     /// scheduler task, which must be able to report a crash.
     slot: Arc<InstanceSlot>,
@@ -326,8 +325,6 @@ struct InstanceSlot {
     session_ids: Arc<AtomicU64>,
     /// Resolves the app icons of the gadget's views.
     view_icons: Option<torchsnap_images::icons::AppIconResolver>,
-    /// The bridge's limit on repair records, shared with the views.
-    ui_repairs: Arc<Mutex<super::ui_tree::UiRecordLimiter>>,
     /// The gadget's package, which the views' trees name image files of.
     view_files: Arc<dyn GadgetSource + Send + Sync>,
     gadget_name: String,
@@ -478,7 +475,6 @@ impl InstanceSlot {
         .with_views(ViewTrees {
             gadget_id: self.gadget_id.clone(),
             app_icons: self.view_icons.clone(),
-            repairs: Arc::clone(&self.ui_repairs),
             // A new instance brings a new intake, so a reload or an update
             // reads the package's files afresh.
             images: super::view_images::ImageIntake::new(Some({
@@ -939,7 +935,6 @@ impl WasmGadgetBridge {
             .as_ref()
             .map(|cache| torchsnap_images::icons::AppIconResolver::new(Arc::clone(cache)));
 
-        let ui_repairs = Arc::new(Mutex::default());
         let slot = Arc::new(InstanceSlot {
             gadget_id: gadget_id.clone(),
             session_ids: Arc::new(AtomicU64::new(0)),
@@ -947,7 +942,6 @@ impl WasmGadgetBridge {
                 .icon_cache
                 .as_ref()
                 .map(|cache| torchsnap_images::icons::AppIconResolver::new(Arc::clone(cache))),
-            ui_repairs: Arc::clone(&ui_repairs),
             view_files: Arc::clone(&source),
             gadget_name: manifest.gadget.name.clone(),
             cached: Mutex::new(cached),
@@ -981,7 +975,7 @@ impl WasmGadgetBridge {
             sql_config,
             gadget_source: source,
             app_icon_resolver,
-            ui_repairs,
+            ui_repairs: Mutex::default(),
             console,
             parsed_tasks,
             teardown_times: TeardownTimes::default(),
@@ -1758,10 +1752,9 @@ impl Gadget for WasmGadgetBridge {
         self.slot.release_component();
     }
 
-    fn stats(
-        &self,
-        item: &str,
-    ) -> anyhow::Result<Vec<torchsnap_host_api::gadget_contract::StatLine>> {
+    /// The stats tree as the gadget wrote it; the gadget host checks it, as
+    /// it checks a native gadget's.
+    fn stats(&self, item: &str) -> anyhow::Result<torchsnap_gadget_ui::wire::TreeJson> {
         let (Some(instance), Some(lane)) = (self.current_instance(), self.slot.lane()) else {
             self.log_dispatched_while_disabled("stats()");
             anyhow::bail!("stats() called on disabled gadget");
@@ -1769,19 +1762,7 @@ impl Gadget for WasmGadgetBridge {
         let tree = lane
             .run_stats(item, instance.answer_wait())
             .map_err(|error| self.lane_failure("stats", error))?;
-        let (rows, repaired) =
-            crate::ui_tree::convert_stats(torchsnap_gadget_ui::wire::TreeJson::from_json(tree))
-                .map_err(|message| anyhow::anyhow!("{message}"))?;
-        if let Some(repaired) = repaired {
-            torchsnap_console::record!(
-                self.console,
-                Warn,
-                "gadget.stats",
-                item = item;
-                "{repaired}"
-            );
-        }
-        Ok(rows)
+        Ok(torchsnap_gadget_ui::wire::TreeJson::from_json(tree))
     }
 
     /// The text of the first `show-message` is the failure the action

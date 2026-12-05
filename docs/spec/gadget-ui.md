@@ -62,14 +62,25 @@ match primitive {
 }
 ```
 
-What only the owner of a tree knows comes from a `TreeOwner`: running a
-command, the state of an actionable (selected, focused, disabled), the
-selected row or cell of a list or grid by index, the pixels of an image,
-opening a link, the time. The renderer reports back what the owner needs
-of each frame's layout: the bounds of each actionable, the columns and
-the items in view of each list or grid, and the scroll handle of each
-scrolling `div`. For a gadget's tree the
-owner is the launcher, which sends a command to the gadget's session.
+What only the owner of a tree knows comes from a `TreeOwner`: running an
+actionable's action, closing an overlay with its `dismiss` command, the
+state of an actionable (selected, focused, disabled), the selected row or
+cell of a list or grid by index, the picture of an image or a picture
+icon (ready, on its way, or failed), the parsed document of a markdown,
+opening a link, the pointer moving over an actionable, the time, and the
+area an overlay darkens. The renderer reports back in a `FrameReport`
+what the owner needs of each frame: the bounds of each actionable, the
+columns and the items in view of each list or grid, the scroll handle of
+each scrolling `div`, list and grid, the box of each image, the focus
+handle of each tab stop and the markdown link that has focus. A hook
+tells the owner when the frame is laid out and the report is whole.
+
+The owner of a view's tree is built anew for each frame from what the
+launcher holds and hands what the user does to the launcher, which sends
+a command to the gadget's session. The host runs the action its own table
+holds for the actionable's path, not the command in the tree drawn. An
+inline view's owner only shows: the launcher runs the inline's actions
+from its own keys and clicks.
 
 ### State
 
@@ -125,8 +136,9 @@ rules of the host's own.
   its start line. Free track sizes are not offered.
 - `overflow` is set per axis with CSS's values: `visible` (the content
   shows outside the `div`, the default), `hidden` (cut at the edge),
-  `scroll` (scrolls, the scrollbar always shows) and `auto` (scrolls, the
-  scrollbar shows when the content is larger). A `div` that scrolls is a
+  `scroll` (scrolls, the scrollbar and its track always show) and `auto`
+  (scrolls, with a scrollbar when the content is larger, which shows as
+  a list's does, see "Virtual collections"). A `div` that scrolls is a
   scroll container and a tab stop, and the host draws its scrollbar.
 - A view is as high as its content, at most as high as the area it is
   shown in, and the launcher's height follows. A view can ask for the full
@@ -198,6 +210,13 @@ when the row is selected. The host decides which state applies; the
 gadget decides how each state looks, the focus look included. A `text`,
 `time` or `icon` names its colour per state in `color_in`.
 
+With `focus_ring` the host draws its focus ring round the `div` while the
+actionable above is focused and not disabled: 2 points wide, 2 points
+outside the `div`'s border, its corners grown by as much, in the theme's
+focus ring colour. The ring takes no room, so nothing moves when it
+shows; a clipping ancestor closer than 4 points cuts it. `check` refuses
+it on a `div` that clips or scrolls.
+
 ```rust
 pub struct Look {
     pub base: Style,
@@ -206,6 +225,7 @@ pub struct Look {
     pub focused: Option<Style>,
     pub pressed: Option<Style>,
     pub disabled: Option<Style>,
+    pub focus_ring: bool,
 }
 
 pub struct Style {
@@ -223,13 +243,13 @@ pub struct Style {
 | `div` | Flex or grid container with layout, look, state variants and overflow per axis |
 | `text` | Text with size, weight, family, colour, a line limit, highlights, an alignment (`start`, `center`, `end`) and whether it wraps; a text that does not wrap keeps each line whole for a parent that clips or scrolls it |
 | `time` | A point in time with a style (relative, date, date and time), which the host formats and keeps current with its clock; it takes the text props size, weight, family and colour |
-| `icon` | An icon, `sm` 16 px, `md` 20 px or `lg` 28 px (an emoji at 80 % of that) |
-| `image` | An image |
+| `icon` | An icon, `sm` 16 px, `md` 20 px, `lg` 28 px or `xl` 36 px; an emoji takes 80 % of a `sm` or `md` side, 24 px at `lg` and the whole side at `xl` |
+| `image` | An image. While its picture is on its way, its box shows the placeholder fill, rounded, which pulses after the loading wait; a picture that does not come, such as one whose bytes the gadget never sent or that does not decode, keeps it, still, with the Heroicon `photo` in the muted text colour in its middle: two fifths of the box's height, 48 points at most, and only in a box at least 48 points wide and high. A picture `icon` does the same in its icon box, which is too small for the glyph |
 | `markdown` | Markdown with links; each link is a tab stop |
 | `virtual_list` | A virtual list, `VirtualList` (see below) |
 | `virtual_grid` | A virtual grid, `VirtualGrid` (see below) |
 | `actionable` | Makes its subtree one entry that can be selected and clicked, with a key, actions and an accessibility label |
-| `tabgroup` | Groups the actionables inside it into one tab stop |
+| `tabgroup` | Groups the actionables inside it into one tab stop, which starts on its `initial` member |
 | `overlay` | A modal dialog over the view |
 | `animate` | Animates its one child: `pulse` (opacity, shown only after the host's loading wait of 150 ms), `slide` (moves the child within its parent), `spin` (rotation, only around an `icon`, since GPUI rotates only SVG) |
 
@@ -242,15 +262,64 @@ pub struct Style {
   place of every row from the two heights and the order of rows and
   section headers, without measuring. With `scroll_x` its rows scroll
   sideways together instead of being cut at its edge; it is then as wide
-  as the widest row it has drawn so far.
+  as the widest row it has drawn so far. With `reading` its rows are
+  lines to read, such as code, not items to choose: the list is a stop of
+  Tab but never the active stop, and Ctrl+D and Ctrl+U scroll it (see
+  "The search field").
 - A `virtual_grid` declares a minimum cell width and an aspect ratio. The host
   takes as many columns as cells of the minimum width fit, shares the
   width evenly between them and derives the cell height from the aspect
   ratio.
-- Both draw only the rows in view and ask the gadget for windows of rows,
-  as in API 0.11.
+- Both scroll by whole rows (a grid by its rows), and a section header
+  counts as a row. A wheel moves one row per line; a trackpad's motion
+  adds up until it makes a row, so a slow swipe still scrolls and a fast
+  one moves several rows. Where the list rests depends on the way it
+  moved. Scrolled down, by the wheel, the trackpad, PageDown or a
+  selection moving down, it rests with the bottom row or header whole
+  and flush with the bottom edge; the top one may be cut. Scrolled up, it
+  rests with the top row or header whole and flush with the top edge;
+  the bottom one may be cut. So the last row ends flush with the bottom
+  at the end of the list, and no room is left below it. A step from a
+  cut edge first makes that row whole. A selected row that comes in from
+  above brings its section's header with it when it is the section's
+  first row. A row taller than the list rests with its top at the top,
+  and on the next step down with its bottom at the bottom. A dragged
+  scrollbar, a list of another height and a new tree let the list go to
+  the nearest row top, never past the end.
+- The scrollbar of a list or grid lies over its right edge and shows
+  only while the pointer is in the 12 point strip along that edge, not
+  while the list scrolls; it fades once the pointer has left. A system
+  set to show scrollbars always shows it always. Every other scrollbar
+  of the host shows the same way: a scrolling `div`'s, the launcher's
+  result list's and those of the host's own windows, such as the
+  settings pages, their sidebar, select menus and the update notes.
+- Both draw only the rows in view. A view's `view` returns every row of
+  its lists and grids, built or as a `RowSource` that builds the rows of
+  a range, and the caller of `view` (the SDK for a WASM gadget, the host
+  for a native one) cuts the finished tree with
+  `torchsnap_gadget_ui::excerpt` before it is sent. A list or grid of at
+  most 300 items whose items hold fewer than 1 000 nodes goes whole. A
+  longer one is cut to the excerpt the host asked for at its key path, at
+  most 512 items and 1 000 nodes, and carries the count of all its items
+  as `total` and the index of its first sent item as `offset`. The host
+  asks for other excerpts as the user scrolls. On the wire a source is
+  the list of the rows sent, as built rows are.
+- The cut asks a source once for the most the excerpt can send (`count`
+  items from its start, or the last `count` when it would run past the
+  end) and keeps what the node budget takes of them; a source of at most
+  300 items it builds whole. To find the key an excerpt centres on, it
+  builds the rows before that key, 256 at a time.
+- An excerpt centres on the key of a `select` effect, in the first
+  collection in tree order that holds it; else it starts at the top after
+  a query change; else, as the view opens, it centres on the item the
+  host remembered; else it starts where the host asked. A collection the host has not
+  asked about sends its first 50 items.
+- When the tree holds more than the 2 000 nodes the host takes, `view`
+  runs a second time and the excerpts share what the rest of the tree
+  leaves, up to 1 000 nodes each.
 - Both take a `placeholder` tree, drawn for every row or cell the gadget
-  has not sent yet.
+  has not sent yet. While the selection rests on an item not sent yet,
+  its placeholder is drawn in the selected state.
 
 ## Interaction and keyboard
 
@@ -265,21 +334,41 @@ Moving the pointer over an actionable in a group selects it.
 
 ### Tab stops
 
-The tree is not changed for the keyboard. While drawing, one walk
-collects the tab stops in tree order with one rule:
+The tree is not changed for the keyboard. For each new tree the owner
+takes up, one walk (`stops::tab_stops`) collects the tab stops in tree
+order, naming each by the path the renderer names its element by, with
+one rule:
 
 > When the walk meets an actionable, the actionable joins the stop of the
 > tabgroup the walk is in. Outside any tabgroup it gets a stop of its own.
 
-A stop with one member and a stop with several are the same type,
-`TabStop`. Tab moves between stops. Inside a stop the arrows move the
-selection between its members; a stop with one member has no neighbour.
-Other stops in the same list:
+A lone actionable and a tabgroup are the same kind of stop,
+`TabStop::Group`. Inside a stop the arrows move the selection between its
+members; a stop with one member has no neighbour. Other stops in the same
+list:
 
-- a `virtual_list` or `virtual_grid` is one stop, whose members come from its
-  geometry;
-- a scrolling `div` is a stop without members, and the arrows scroll it;
+- a `virtual_list` or `virtual_grid` is one stop, whose members are its
+  rows or cells, with neighbours from its geometry; the actionables of its
+  rows are no stops of their own;
+- a scrolling `div` is a stop without members, and while it has focus the
+  arrows scroll it by a line and PageUp and PageDown by its height;
 - every markdown link is a stop.
+
+While the tree shows an overlay, the walk returns only the overlay's
+stops.
+
+The renderer gives every stop a focus handle that Tab stops at, so Tab
+and Shift+Tab move between the stops in the order GPUI keeps for them,
+inside the launcher card's focus trap. A tree drawn without stops, as an
+inline view is, takes no focus handle, and the focus stays in the search
+field.
+
+A selection lives under its stop's key path, the keys of the stop's keyed
+ancestors and its own, so it survives a new tree that moves unkeyed nodes
+around the stop. Inside the stop it follows its member's key; when that
+key is gone it keeps its place, clamped to the members left. While Tab
+has put the focus on a tabgroup, list or grid, the arrows, Return and the
+footer go by that stop's selection, and else by the active stop's.
 
 Rules for `tabgroup`:
 
@@ -290,7 +379,13 @@ Rules for `tabgroup`:
 - A tabgroup inside a tabgroup is refused, and so is an actionable inside
   an actionable, whose click would run both.
 - `active` marks the group that gets the search field's arrows. Without
-  it, the first group in tree order is active.
+  it, the first group in tree order is active, a tabgroup, a list or a
+  grid; a list marked `reading` is never active.
+- `initial` names the key of the member a group selects when it first
+  appears and when the host starts its selection over, as after a query
+  change. Without it, the first member is selected. A key that names no
+  member of the group is refused; the rows of a list or grid inside it
+  are no members.
 
 ### Neighbours
 
@@ -305,61 +400,130 @@ Rules for `tabgroup`:
 ### The search field
 
 While the search field has focus, the keys the active group takes go to
-that group: its arrows, PageUp, PageDown and Return. The field keeps
-everything else, the arrows the group does not take included. A
-character typed while a group has focus goes back to the search field.
+that group: its arrows, PageUp, PageDown and Return. A tabgroup takes the
+arrows its members' places give it (see "Tab stops"), a list Up and Down,
+and a grid all four while it has more than one column. The field keeps
+everything else, the arrows the group does not take included. PageDown
+and PageUp move a list's or grid's selection by the rows in view, and a
+tabgroup's to its last or first member. A character typed while a group
+has focus goes back to the search field.
 
 A scrolling `div` can mark itself `scroll_from_field`, at most one per
 view. While the search field has focus, Ctrl+D and Ctrl+U scroll that
-`div`. The split with detail marks its detail.
+`div` by half its height. The kit's scroll area is such a `div`, and the
+clipboard history's detail scrolls in one. A view without such a `div`
+scrolls its first list marked `reading` from the field instead, such as
+code that does not wrap. The footer names Ctrl+D and Ctrl+U while what
+they scroll holds more than it shows.
 
 ### Overlay
 
 An `overlay` sits on view level. One is open at a time. The host draws the
-scrim and the frame and keeps focus inside. Escape closes it and tells the
-gadget. Its content is built from primitives, its buttons are
-actionables. The host draws its own confirmation of destructive actions
-with the same overlay component.
+scrim and the frame and keeps focus inside. The scrim darkens the
+launcher's whole card, search row and footer included, wherever the
+overlay sits in the tree, and the dialog stands centred on it. Escape
+closes it and sends its `dismiss` command. Its content is built from
+primitives, its buttons are actionables. Under an overlay the footer's
+Escape hint names the label of the overlay's first button whose primary
+command is the `dismiss` command, and else says "Cancel". The host draws
+its own confirmation of destructive actions as the kit's dialog through
+the same renderer, with messages of its own: in the danger tone, with the
+warning icon `exclamation-triangle`, `<label>: <title>?` as its title and
+no message, the action's label on the confirm button and Cancel beside
+it. Its two buttons are one tabgroup; Tab and the arrows move between
+them.
 
 ## Roots
 
 | Root | What it holds |
 |---|---|
 | view | A tree of primitives |
-| inline | A tree of primitives and a score. The host shows it above the search results in its inline frame, 56 to 140 pt high, as the first tab stop. |
-| results, catalog | Data records of result rows: title, subtitle, icon, keywords, accessories, actions, and for results a score. The host merges and sorts the rows of all gadgets, marks the matches and draws every row with the shared `list_entry`. |
+| inline | A tree of primitives and a score. The host shows it above the search results in the kit's `card`, 56 to 140 pt high, as the first entry of the results' selection; the focus stays in the search field. |
+| results, catalog | Data records of result rows: title, subtitle, icon, keywords, actions, and for results a score. The host merges and sorts the rows of all gadgets, marks the matches and draws every row with the shared `list_entry`. |
 | stats | A tree of primitives that the stats item of the gadget's settings page shows; display only, without actionables |
 
 The inline carries actions in the six slots as a whole and holds no
-actionables of its own. A view has no inline kind. The SDK's `card` looks
-like the inline frame, and the host draws its inline frame with the same
-component.
+actionables of its own. A view has no inline kind. The host draws the
+inline as the SDK's `card` around the tree, inside an actionable without
+actions that shows the selection on the card. The card centres a short
+child at its least height and grows with a taller one; a child that does
+not fit 140 pt keeps its start, and the card cuts its end.
 
 ## Shared components
 
 Built from primitives in `torchsnap_ui_kit::components`, used by the SDK
 and by the host: list entry, `card`, facts, badge, group, empty state,
-status line, split with detail, button, divider, spacer, code, progress,
-spinner, placeholders, dialog frame. Each is a function that returns a
-`Primitive<A>`, sized as the host drew the kinds of API 0.11.
+status line, list with detail, button, divider, spacer, column, scroll
+area, code, progress, spinner, placeholders, dialog. Each is a
+function that returns a `Primitive<A>`, sized as the host drew the kinds
+of API 0.11.
 
 - **Code** is a `virtual_list` with one `mono` text line per row, so only
   the lines in view are drawn; a line keeps whole and the rows scroll
-  sideways (`scroll_x`). It sends its first 512 lines (the row cap
-  of a list) and the count of all; the host asks for the rest as the user
-  scrolls. Wrapped code takes the room each line needs, which equal rows
-  cannot, so it is one `text` in a scrolling `div`. For 5 000 lines in a 600 by 400 point pane,
-  one `text` element took 6.4 ms a frame, the windowed code view 0.3 ms.
+  sideways (`scroll_x`). The list is marked `reading`, so the field's
+  arrows and Return pass it by, and Ctrl+D and Ctrl+U scroll it unless
+  the view marks a `div` for them. It holds every line, and the excerpt cut sends a
+  long one like any other list. Wrapped code takes the room each line needs, which equal rows
+  cannot, so it is one `text` in a `div` as tall as its lines, which scrolls with what holds
+  it, such as the scroll area of a detail. For 5 000 lines in a 600 by 400 point pane,
+  one `text` element took 6.4 ms a frame, the virtualized code view 0.3 ms.
 - **Progress** is a track `div` with an inner `div` whose width is a
   fraction. The indeterminate state uses `animate`.
-- **Split with detail** keeps its facts as a footer at the bottom of the
-  detail pane. An image in a row of the detail takes at most a third of
-  the row and at most 240 points.
+- **List entry** sets its title in `base` and its subtitle in `sm`; with
+  `EntryText::Small` they are one step smaller, `sm` and `xs`. Its icon,
+  of any kind, is `xl` in `text_secondary` and fills the 36 point icon
+  box. The subtitle is a text or a relative time (`Subtitle::Time`). An
+  entry is 56 points high with one line of subtitle, 20 more for each
+  further line, and 44 as `EntrySize::Compact`.
+- **List with detail** puts a `list`, with its excerpt, sections and
+  entry size, at its share of the width (a third, two fifths or a half)
+  and gives the rest of the width and the whole height to the detail of
+  the selected row. The detail pane has the divider to the list as its
+  left border and no padding of its own. It clips, and it stretches the
+  one primitive the gadget sends as the detail over its whole area. The
+  gadget lays the detail out itself. The clipboard history puts its
+  content in a scroll area, `DETAIL_PADDING` from the pane's edges, and
+  under it, out of the scrolling, a divider and its facts in cells. Its
+  image takes the content's full width and the height of its aspect.
+  Without a detail, while it is on its way or nothing is selected, the
+  pane shows the detail placeholder.
+- **Scroll area** is a keyed column that takes the free height of its
+  parent and scrolls vertically. It is marked `scroll_from_field`, so
+  Ctrl+D and Ctrl+U scroll it from the search field, and a view holds at
+  most one.
+- **Column** stacks its children, each as wide as the column, with a gap
+  between them inside its padding.
 - **Placeholders** are `div`s with the `placeholder` fill in an `animate`
-  `pulse`. Before a view's first tree arrives, the host draws the
-  placeholder component with the renderer. Every placeholder shows after
+  `pulse`. The entry placeholder, which a list draws for the rows it has
+  not been sent, holds its shapes in a row that takes a selected entry's
+  look, the selection fill and the accent edge, while the selection rests
+  on it; that look stands outside the pulse, so it shows at once and
+  stays still. Before a view's first tree arrives, the host draws
+  `placeholder_rows`, entry placeholders one under the other across the
+  view, with the renderer; a first tree the host refuses leaves the view
+  empty under the footer's reason. Every placeholder shows after
   the same wait of 150 ms, the wait of a `pulse`. Under the system's Reduce
   Motion setting `animate` stands still, and the wait holds.
+- **Button** is an actionable around its label, and an optional `sm`
+  icon, 32 points high or 24 as `ButtonSize::Small`. Its kind decides
+  its look: primary on the accent, destructive on the danger colour,
+  quiet without a fill until the pointer is on it, outline with a
+  border, or filled with step 9 of a scale. While it is focused the
+  host's focus ring surrounds it (`focus_ring`, see "Look"); its own
+  look stays as it is.
+- **Dialog** is an `overlay` whose frame the host draws. It takes a
+  `tone` (a scale: neutral, accent, danger, warning, success or info), an
+  optional icon, a title, an optional message and two actions, `confirm`
+  and an optional `cancel`, each a label and a message. The icon is `lg`
+  in step 9 of the tone, on the left; the title (`md`, semibold) and the
+  message (`sm`, secondary text) stand to its right and wrap. Beside a
+  title and a message the icon stands at the top, beside a title alone
+  the title stands at the icon's middle. Below them, right-aligned,
+  Cancel is a quiet button and the confirm button is filled with step 9
+  of the tone, its label in the tone's contrast colour. The buttons are
+  one active tabgroup whose `initial` is the confirm button, so Return
+  runs it. Escape sends the cancel message, or without a cancel, when the
+  dialog only informs, the confirm message.
 - The SDK exposes the heights of its components as constants, such as
   the row height of the list entry.
 
@@ -386,12 +550,30 @@ pub trait PrimitiveProps: Serialize + DeserializeOwned + Clone {
 }
 ```
 
-The host reads a tree with `Primitive::from_wire(&tree, "view", &caps)`,
-from the trait `FromWire` of `torchsnap-gadget-ui-host`; the second
-argument names the root in a refusal. It repairs nothing: any problem
-`check` reports, and any other broken rule, refuses the tree with the
-node's path and the reason, so the author fixes the tree where it is
-made.
+The host reads a tree with `from_wire(&tree, root, &caps)`, from the
+trait `FromWire` of `torchsnap-gadget-ui-host`. `Root::View` and
+`Root::Stats` read a `Primitive`; `Root::Inline` reads an `InlineTree`,
+the inline view's key, title, score, actions and content. A refusal
+names the root. The host repairs nothing: any problem `check` reports,
+and any other broken rule, refuses the tree with the node's path and the
+reason, so the author fixes the tree where it is made.
+
+Stats, an inline view's content and the placeholder of a list or grid
+are display only: they hold no actionable, tab group, overlay, virtual
+list, virtual grid or scrolling `div`. An inline view's key is usable,
+its title is not blank and its score is at most 1 000. Every action
+command, and an overlay's dismiss command, stays within the cap on an
+action's payload, and an action's label is one line of text, not blank.
+
+The host and the renderer name a node by the same path
+(`torchsnap_ui_kit::path`): its parent's path, a `/`, and the node's key,
+or `#` and its position among its siblings for a node without one. A
+key's `%`, `/` and `#` are written `%25`, `%2F` and `%23`, so no key
+spells the path of another node. A row or cell of a list or grid takes
+its index in the whole collection as its position. A list's or grid's
+key path is the escaped keys of its keyed ancestors and its own, joined
+by `/`; the host asks for each collection's excerpt by it, so two lists
+or grids with the same key path refuse the tree.
 
 Every text field of the props is a `Line` (a label, a title, an alt
 text) or a `Block` (the text of `text`, the source of `markdown`), from

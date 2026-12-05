@@ -14,7 +14,11 @@ use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 use torchsnap_core::gadget_host::LoadFailure;
 use torchsnap_core::gadget_source::source::GadgetSourceKind;
-use torchsnap_core::gadgets::{PrefixClaim, SettingsActionReply, StatLine};
+use torchsnap_core::gadgets::{PrefixClaim, SettingsActionReply};
+
+/// What a settings page's stats item shows: a display-only tree of
+/// primitives.
+pub type StatsTree = torchsnap_ui_kit::Primitive<String>;
 use torchsnap_core::settings::page::SettingsPage;
 use torchsnap_core::wasm::manifest::{GadgetIcon, PermissionsDef};
 
@@ -100,8 +104,9 @@ pub trait GadgetsPort: Send + Sync + 'static {
     /// file. Blocks while the file is read.
     fn icon_image(&self, id: &str) -> Option<Vec<u8>>;
 
-    /// The rows of the stats item `item` of a gadget's settings page.
-    fn stats(&self, id: &str, item: &str) -> BoxFuture<'static, Result<Vec<StatLine>, PortError>>;
+    /// The tree of the stats item `item` of a gadget's settings page, as
+    /// the host's check took it: display only.
+    fn stats(&self, id: &str, item: &str) -> BoxFuture<'static, Result<StatsTree, PortError>>;
 
     /// Runs the action item `item` of a gadget's settings page.
     fn settings_action(

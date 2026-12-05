@@ -18,8 +18,8 @@ component reads `Theme::of` inside `render`. Fonts are registered once by
 
 The modules group the components by kind: `controls` (button, switch,
 select, slider and the like), `layout` (card, sidebar, split pane),
-`list` (rows and grids of results), `text` (the text field and code
-view), `overlay` (tooltip, popover, modal), `scroll` and `loading`.
+`text` (the text field and code view), `overlay` (tooltip, popover,
+modal), `scroll` and `loading`.
 The visual tests in `tests/visual/` render one story per component state.
 
 ## The pieces windows are built from

@@ -135,6 +135,25 @@ impl From<Slot> for torchsnap_ui_kit::Slot {
     }
 }
 
+/// The host's slot for one the model crate names; a slot a later model
+/// crate adds has none.
+impl TryFrom<torchsnap_ui_kit::Slot> for Slot {
+    type Error = torchsnap_ui_kit::Slot;
+
+    fn try_from(slot: torchsnap_ui_kit::Slot) -> Result<Self, Self::Error> {
+        use torchsnap_ui_kit::Slot as Model;
+        Ok(match slot {
+            Model::Primary => Self::Primary,
+            Model::Secondary => Self::Secondary,
+            Model::Copy => Self::Copy,
+            Model::Reveal => Self::Reveal,
+            Model::Delete => Self::Delete,
+            Model::OpenSettings => Self::OpenSettings,
+            other => return Err(other),
+        })
+    }
+}
+
 /// One action: what the launcher shows and what running it does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Action<C = String> {
@@ -495,7 +514,7 @@ pub enum GadgetResponse<C = String> {
 }
 
 /// An inline view a gadget offered with a search answer, after the host
-/// validated it and resolved its icons. It is drawn above the results
+/// checked it and resolved its icons. It is drawn above the results
 /// when it wins against the other gadgets' offers.
 #[derive(Debug, Clone, PartialEq)]
 pub struct InlineOffer {
@@ -509,7 +528,13 @@ pub struct InlineOffer {
     pub score: u32,
     /// The commands are the strings the gadget encoded its messages to.
     pub actions: EntryActions,
-    pub content: torchsnap_gadget_ui_host::model::ValidNode<EntryIcon>,
+    /// Display only: the host refused an actionable, a collection or a
+    /// scrolling `div` in it.
+    pub content: torchsnap_ui_kit::Primitive<String>,
+    /// The picture icons the content shows that passed the host's gate,
+    /// with what the launcher draws for each. An icon missing here draws
+    /// nothing.
+    pub icons: std::collections::HashMap<torchsnap_ui_kit::Icon, EntryIcon>,
     /// The parsed markdown of the content, by node path. A search has no
     /// session that could open a link, so every link keeps its text and
     /// has no target.

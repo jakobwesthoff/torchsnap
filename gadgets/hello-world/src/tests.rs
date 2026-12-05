@@ -6,8 +6,35 @@ use super::*;
 
 use torchsnap_gadget_sdk::testing::{self, Fakes};
 
+/// A tree as the host takes it: every command the JSON the SDK sends.
+type Tree = ui::Primitive<String>;
+
 fn started() -> testing::TestGadget<HelloWorld> {
     testing::start::<HelloWorld>().expect("hello-world starts")
+}
+
+fn encoded(message: &EchoMsg) -> String {
+    serde_json::to_string(message).expect("a message encodes")
+}
+
+fn text(content: &str, size: TextSize) -> Tree {
+    ui::Primitive::from(TextProps {
+        text: ui::Block::sanitized(content),
+        size,
+        ..TextProps::default()
+    })
+}
+
+/// Whether `tree` holds `wanted` anywhere, itself included.
+fn holds(tree: &Tree, wanted: &Tree) -> bool {
+    let mut found = false;
+    tree.walk(&mut |node| found |= node == wanted);
+    found
+}
+
+/// The status line of the fetch, as the kit draws it.
+fn status(line: &str) -> Tree {
+    ui::status_line(&ui::Line::sanitized(line))
 }
 
 #[test]
@@ -58,25 +85,59 @@ fn the_echo_view_shows_the_typed_text_and_copies_it() {
 }
 
 #[test]
-fn the_echo_view_greets_above_the_echo() {
+fn the_echo_is_a_card_in_the_stop_that_takes_the_search_fields_return() {
     let gadget = started();
-    let echo = testing::open::<EchoView>(&gadget, OpenRequest::new("x")).expect("opens");
-    let header: Vec<String> = echo
-        .tree()
-        .header()
-        .iter()
-        .flat_map(testing::content_text)
-        .collect();
-    assert_eq!(header, ["Hello from WASM gadget!"]);
+    let echo = testing::open::<EchoView>(&gadget, OpenRequest::new("hi")).expect("opens");
+
+    let card = ui::Primitive::from(ActionableProps {
+        key: "echo".into(),
+        label: "hi".into(),
+        actions: Actions::new()
+            .primary("Copy", encoded(&EchoMsg::Copy("hi".into())))
+            .secondary("Fetch", encoded(&EchoMsg::Fetch)),
+        disabled: false,
+        child: ui::card(text("hi", TextSize::Base)),
+    });
+    // A lone actionable never takes the field's Return; the tabgroup
+    // around it does.
+    let stop = ui::Primitive::from(TabgroupProps {
+        key: "echo-stop".into(),
+        active: true,
+        initial: None,
+        child: card,
+    });
+    assert!(holds(echo.tree(), &stop), "{:?}", echo.tree());
 }
 
 #[test]
-fn an_empty_query_shows_the_hint_without_actions() {
+fn the_echo_view_greets_above_the_echo() {
+    let gadget = started();
+    let echo = testing::open::<EchoView>(&gadget, OpenRequest::new("x")).expect("opens");
+    let ui::Primitive::Div(root) = echo.tree() else {
+        panic!("the view's root is a column");
+    };
+    let greeting = ui::column(
+        0.0,
+        ui::Edges {
+            top: ui::Space::Points(12.0),
+            right: ui::Space::Points(16.0),
+            bottom: ui::Space::Points(12.0),
+            left: ui::Space::Points(16.0),
+        },
+        vec![text("Hello from WASM gadget!", TextSize::Lg)],
+    );
+    assert_eq!(root.children[0], greeting);
+}
+
+#[test]
+fn an_empty_query_shows_the_hint_in_the_card_and_is_no_stop() {
     let gadget = started();
     let echo = testing::open::<EchoView>(&gadget, OpenRequest::new("")).expect("opens");
-    let inline = echo.tree().inline().expect("the echo");
-    assert_eq!(inline.title(), "Type something after !");
-    assert!(inline.actions().primary.is_none());
+    assert!(holds(
+        echo.tree(),
+        &ui::card(text("Type something after !", TextSize::Base))
+    ));
+    assert!(echo.stop_keys().is_empty(), "nothing to copy or fetch");
 }
 
 #[test]
@@ -92,7 +153,7 @@ fn the_fetch_slot_loads_example_com_and_shows_what_came_back() {
     let started_cmd = echo.run_slot("echo", Slot::Secondary);
 
     assert_eq!(started_cmd.effects(), []);
-    assert_eq!(echo.tree().status(), Some("Loading"));
+    assert!(holds(echo.tree(), &status("Loading")));
     let pending = echo.pending();
     assert_eq!(pending.len(), 1, "{pending:?}");
     assert_eq!(pending[0].target, "https://example.com/");
@@ -100,7 +161,7 @@ fn the_fetch_slot_loads_example_com_and_shows_what_came_back() {
     let answered = echo.answer_http(0, testing::http_ok(vec![b'x'; 1_256]));
 
     assert_eq!(answered.effects(), []);
-    assert_eq!(echo.tree().status(), Some("200, 1256 bytes"));
+    assert!(holds(echo.tree(), &status("200, 1256 bytes")));
     assert!(echo.pending().is_empty());
 }
 
@@ -112,8 +173,13 @@ fn a_failed_fetch_shows_why() {
 
     let _ = echo.answer_http(0, Err(torchsnap_gadget_sdk::http::HttpError::Timeout));
 
-    let status = echo.tree().status().expect("a status");
-    assert!(status.starts_with("Could not fetch: "), "{status}");
+    let texts = echo.texts();
+    assert!(
+        texts
+            .iter()
+            .any(|text| text.starts_with("Could not fetch: ")),
+        "{texts:?}"
+    );
 }
 
 #[test]
@@ -130,17 +196,13 @@ fn a_second_fetch_replaces_the_first() {
 }
 
 #[test]
-fn an_empty_echo_offers_no_fetch() {
+fn no_status_line_shows_before_a_fetch() {
     let gadget = started();
-    let echo = testing::open::<EchoView>(&gadget, OpenRequest::new("")).expect("opens");
-    assert!(
-        echo.tree()
-            .inline()
-            .expect("the hint")
-            .actions()
-            .secondary
-            .is_none()
-    );
+    let echo = testing::open::<EchoView>(&gadget, OpenRequest::new("hi")).expect("opens");
+    let ui::Primitive::Div(root) = echo.tree() else {
+        panic!("the view's root is a column");
+    };
+    assert_eq!(root.children.len(), 2, "the greeting over the echo");
 }
 
 #[test]

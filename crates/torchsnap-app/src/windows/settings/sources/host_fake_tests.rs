@@ -8,6 +8,7 @@ use std::collections::VecDeque;
 use futures::channel::oneshot;
 
 use super::*;
+use crate::windows::settings::page_view::{StatLine, stats_tree};
 
 /// What a scripted call answers: at once, or when the test sends it.
 enum Reply<T> {
@@ -83,12 +84,17 @@ fn answer<T: Send + 'static>(reply: Reply<T>, cx: &App) -> Task<Result<T, PortEr
 }
 
 impl HostCalls for FakeHostCalls {
-    fn stats(&self, source: &str, cx: &mut App) -> Task<Result<Vec<StatLine>, PortError>> {
+    /// The scripted lines, as the facts a host page shows them.
+    fn stats(&self, source: &str, cx: &mut App) -> Task<Result<StatsTree, PortError>> {
         let mut state = self.state.borrow_mut();
         state.calls.push(format!("stats {source}"));
         match state.stats.pop_front() {
-            Some(reply) => answer(reply, cx),
-            None => Task::ready(Ok(Vec::new())),
+            Some(reply) => {
+                let lines = answer(reply, cx);
+                cx.background_executor()
+                    .spawn(async move { lines.await.map(|lines| stats_tree(&lines)) })
+            }
+            None => Task::ready(Ok(stats_tree(&[]))),
         }
     }
 

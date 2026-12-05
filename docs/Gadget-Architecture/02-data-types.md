@@ -6,8 +6,11 @@ The canonical names live in the WIT of `gadgets/gadget-sdk/wit/`:
 keeps a parallel definition (richer or differently shaped), it lives
 in `crates/torchsnap-host-api/src/commands/types.rs`. The model types the
 host and the SDK share without a WIT boundary in between (`Effect`,
-`ViewRequest`, `Cmd`, `Sub`, `Icon`, `Actions`, the wire tree and its
-validator) live in the crate `gadgets/gadget-ui/`. The
+`ViewRequest`, `Cmd`, `Sub`, the rows and their wire tree) live in the
+crate `gadgets/gadget-ui/`. The tree of primitives, its props, `Icon`,
+`Actions` and the shared components live in `gadgets/ui-kit/`
+(`torchsnap-ui-kit`), and the host's decode and checks of every tree in
+`gadgets/gadget-ui-host/`. The
 launcher window has its own copies in
 `crates/torchsnap-app/src/ports/launcher.rs`; the adapter in
 `crates/torchsnap-app/src/adapters/launcher.rs` converts between them.
@@ -24,7 +27,7 @@ effects, the events of `gadget-events`, and ancillary settings shapes.
 | Property list of a record that grows | `tree.prop`, `tree.value` | `Prop`, `Value` (`torchsnap-gadget-ui`) |
 | Answer to a query | `query.query-response` | `Option<GadgetResponse>` |
 | Rows of a query answer | a tree `{"items": [...]}` in `query-response.results` | `ScoredEntry` |
-| Inline view | a tree `{"inline": {...}}` in `query-response.inline` | `InlineOffer`, `InlineAnswer` |
+| Inline view | an inline tree in `query-response.inline` | `InlineTree`, then `InlineOffer`, `InlineAnswer` |
 | Catalog | a tree `{"items": [...]}` passed to `catalog.publish`, which answers with a `publish-outcome` | `CatalogEntry` in `PublishedCatalog` (`wasm/published_catalog.rs`) |
 | Action, action slots | the `actions` object of an item and of an inline view, one `{command, label, destructive}` object per slot | `Action<C>`, `EntryActions<C>`, `Slot` |
 | Icon | the `icon` object, such as `{"hero-icon": "bolt"}` | `EntryIcon` |
@@ -32,38 +35,53 @@ effects, the events of `gadget-events`, and ancillary settings shapes.
 | Subscription | `ui-types.subscription` | read by `TimerSet` (`wasm/timer_set.rs`) |
 | Event to a gadget | `gadget-events.gadget-event`, in an `update-request` | `Event` of the lane (`wasm/runtime/lane.rs`) |
 | A gadget's answer to events | `gadget-events.gadget-update` | `GadgetUpdate` (generated bindings) |
-| Rows of a stats item | a `ts.facts` tree, the answer of `gadget-events.stats` | `StatLine` (`convert_stats` in `wasm/ui_tree.rs`) |
+| A stats item | a display-only tree of primitives, the answer of `gadget-events.stats` | `Primitive<String>`, read as `Root::Stats` (`crates/torchsnap-gadget-host/src/lib.rs`) |
+| A view's tree | a tree of primitives in `view-update.render` | `Primitive<String>`, read as `Root::View`, then `ViewTree` (`crates/torchsnap-host-api/src/views/tree.rs`) |
 
 ## Trees (`tree` interface)
 
-Rows, a catalog, an inline view and the rows of a stats item cross the
+Rows, a catalog, an inline view, a view and a stats item cross the
 boundary as trees (ADR 0078). In WIT a tree is `type tree = string`:
-the JSON text of the tree (ADR 0113). A node is an object with an optional
-`key` (its identity among its siblings) and a `kind` object that holds one
-entry, the kind's name and its fields:
+the JSON text of the tree (ADR 0113). The rows of a search answer and of
+a catalog are a tree of their own shape (see [Rows](#rows)). A view, a
+stats item and the content of an inline view are a tree of primitives
+(`Primitive` of `torchsnap-ui-kit`): a node is an object with the
+primitive's name as its only key and its props as the value. Children
+nest in the props, `children` of a `div` and `child` of an actionable,
+a tabgroup, an overlay or an animate:
 
 ```json
-{"key": "row-1", "kind": {"ts.badge": {"label": "new", "tone": "accent"}}}
+{ "div": {
+    "key": "clip-42",
+    "layout": { "axis": "horizontal", "align": "center" },
+    "children": [
+      { "icon": { "icon": { "hero-icon": "clipboard" } } },
+      { "text": { "text": "Hello world", "size": "base", "max_lines": 1 } }
+    ]
+} }
 ```
 
-Every kind is an object, `ts.divider` and `ts.spacer` as `{}`, and so is
-every root, so a field can be added later without breaking a gadget built
-before it. Children nest in the fields of their container (`children`,
-`first`, `second`, `child`, `content`, `items`). A field the host does not
-know is ignored. The SDK writes the text; a gadget in another language writes
-it by the serde types of `torchsnap-gadget-ui` (ADR 0113).
+Props left out take their defaults; a prop without one, such as the
+`child` of an actionable, is required. [The gadget UI
+specification](../spec/gadget-ui.md) lists the primitives and their
+props. The SDK writes the text; a gadget in another language writes it
+by the serde types of `torchsnap-ui-kit` and `torchsnap-gadget-ui` (ADR
+0113).
 
-The host decodes strictly (ADR 0113). Text that is not JSON, a wrong type, a
-number outside the width of its field, a missing required field, a value
-outside a closed set and an unknown kind refuse the tree, and the gadget's
-console shows the root, the path and the reason, such as
-`view.kind.ts.badge.tone: unknown variant`. Before it parses, the host refuses
-text over 16 MiB (`Caps::json_bytes`) and text with more objects or list
-elements than the node and list limits allow, and the parser refuses nesting
-past 127 levels. The model crate's validator then checks every tree with one
-set of limits (`Caps::HOST`, the table of ADR 0078): a broken structural rule
-refuses the tree, a broken data rule is repaired and reported as a
-diagnostic.
+The host decodes strictly (ADR 0113, `gadgets/gadget-ui-host/src/decode.rs`).
+Text that is not JSON, a wrong type, a number outside the width of its
+field, a missing required field, a value outside a closed set and an
+unknown primitive refuse the tree, and the gadget's console shows the
+root, the path and the reason. A primitive also refuses a prop it does not
+know; the row types ignore a field they do not know. Before it parses,
+the host refuses text over 16 MiB (`Caps::json_bytes`) and text with
+more objects or list elements than the node and list limits allow, and
+the parser refuses nesting past 127 levels. The host then checks every
+tree with one set of limits (`Caps::HOST`). A tree of primitives that
+breaks a rule is refused, with the node's path and the reason; the host
+repairs nothing in it. The rows of a search answer or a catalog are
+repaired where a rule is about data, such as a text cut to its length,
+and the repair is reported as a diagnostic.
 
 ### Rows
 
@@ -89,18 +107,18 @@ a catalog into a `CatalogEntry`
 
 ### Inline views
 
-The root of an inline view is `{"inline": {...}, "score": 0}`, where `score`
-is a `u32` that defaults to 0 and is clamped to 1 000. The `inline` object has
-a `key` of 1 to 128 bytes, a `title`, `actions` as an item has and a
-`content`, built from the display kinds `ts.stack`, `ts.divider`,
-`ts.spacer`, `ts.text`, `ts.icon`, `ts.badge`, `ts.facts`, `ts.progress`,
-`ts.time`, `ts.code`, `ts.markdown` and `ts.image`. The content types hold no
-command, so an action inside the content refuses the view. `ts.collection`,
-`ts.empty`, `ts.status`, `ts.detail`, `ts.split`, `ts.scroll`, `ts.group` and
-a nested `ts.inline` refuse it too. Content
-estimated taller than 140 points is clipped, and the validator reports
-it. The host converts a valid view into an `InlineOffer` with the gadget id, key,
-title, score, actions and the validated content.
+The root of an inline view is an inline tree (`InlineTree` of
+`torchsnap-ui-kit`): `{"key": ..., "title": ..., "score": ..., "actions":
+{...}, "content": {...}}`. The `key` is 1 to 128 bytes, the `title` is not
+blank, `score` is a `u32` that defaults to 0 and at most 1 000, `actions`
+are those of an item, and `content` is a tree of primitives. The content
+is display only: an actionable, a tabgroup, an overlay, a virtual list, a
+virtual grid or a scrolling `div` in it refuses the view, and so does a
+broken rule of the key, the title, the score or the actions. The host
+converts a valid view into an `InlineOffer` with the gadget id, key,
+title, score, actions and the content (`crates/torchsnap-gadget-runtime/src/ui_tree.rs`).
+The launcher draws the content in the kit's `card`, 56 to 140 points
+high, which cuts the end of content that does not fit.
 
 ### Icons
 
@@ -339,8 +357,9 @@ Tasks of the gadget itself are announced by `wake-gadget`, which also
 says that gadget-scope tasks are still ready after the SDK's round bound.
 
 `stats` answers a settings page `stats` item. The request holds the
-item's `id` and `props`, and the answer is a tree of one `ts.facts`
-node, each fact a row.
+item's `id` and `props`, and the answer is a display-only tree of
+primitives. The SDK's `StatsReply` writes its rows as the kit's `facts`
+laid out in rows, one fact a row.
 
 ### Subscriptions
 
@@ -406,20 +425,23 @@ queues a message for one session of the gadget, or for all of them with
 `none`, and returns at once.
 
 `open-request` holds the `view` name, the `argument` of the
-`view-request` that opened it, the launcher's `query`, an optional
-`collection-state` and `props`. `close-info` holds `props`. `host-state` carries what the host owns for the next
-tree:
+`view-request` that opened it, the launcher's `query`, a
+`collection-state` for each collection the host wants an excerpt of
+first, and `props`; a collection left out starts at its first items with
+nothing selected. `close-info` holds `props`. `host-state` carries what
+the host owns for the next tree:
 
 | Field | Meaning |
 |---|---|
 | `resend` | The host refused the previous tree, so the next tree is sent even when it did not change, with every image it names. |
-| `collection.start`, `collection.count` | The first item the host wants and how many from there, counted in items. Section headers are not counted. |
-| `collection.selected` | The key of the selected item, if one is selected. |
-| `collection.props` `visible-start`, `visible-count` | The items the launcher shows now, which the SDK sends the images of first. |
+| `collections` | One `collection-state` per list or grid the host asks about, named by its `key-path`: the keys of its keyed ancestors and its own, joined by `/`, each with `%`, `/` and `#` written as `%25`, `%2F` and `%23`. |
+| `collection-state.start`, `count` | The first item the host wants and how many from there, counted in items. Section headers are not counted. |
+| `collection-state.selected` | The key of the selected item, if one is selected. |
+| `collection-state.props` `visible-start`, `visible-count` | The items the launcher shows now, which the SDK sends the images of first. |
 | `props` `images-missing` | Image keys whose bytes reached the host and were dropped there, which the SDK sends again. |
 
 An `event` is `query-changed`, `selection-changed` (the key of the
-selected stop, an item or the inline, or `none`), `action` (the command
+selected actionable, or `none`), `action` (the command
 of the action the user ran), `tick` (a timer's key), `setting-changed`,
 `message` (queued by `notify`), `completed` (a request of a task of the
 session) or `extension`. A `view-update` holds `render` (the whole tree,
@@ -433,57 +455,61 @@ sets after a `to_gadget` so the host calls `gadget-events.update` next. In a vie
 
 ### View trees
 
-The validator checks a view's tree with `validate_view` against
-`Caps::HOST`. A valid view holds display nodes above, an optional
-`ts.inline`, display nodes between, at most one `ts.collection`, display
-nodes after, at most one `ts.status` and, last, an optional `ts.split`.
+A view's `render` is a tree of primitives. The host reads it with
+`Primitive::from_wire(&tree, Root::View, &Caps::HOST)` (`FromWire` of
+`torchsnap-gadget-ui-host`): the strict decode, then one walk that
+refuses the whole tree with the node's path and the reason, and repairs
+nothing. The walk refuses a tree that nests deeper or holds more nodes,
+children, items, sections or images than the caps allow (2 000 nodes,
+256 images); a key that is blank, over 128 bytes, holds control
+characters or is used by an earlier sibling; a value outside its bounds;
+an action whose command is over 4 KiB or whose label is blank or not one
+line; an image key that could not name an image; two lists or grids
+under the same key path; a tabgroup or an actionable inside one of its
+own kind, a tabgroup without an actionable or whose `initial` names
+none of its members, a spin around anything but an icon, a second
+overlay and a second `div` marked `scroll_from_field`. The placeholder of
+a list or grid is display only, as an inline view's content is.
 
-| Kind | Fields |
-|---|---|
-| `ts.collection` | `label`, `layout` (`{"rows": {"size": "single"}}`, sizes `single`, `double`, `triple`, or `{"grid": {"size": "small", "aspect": "square"}}`, sizes `small`, `medium`, `large`, aspects `square`, `landscape`, `portrait`; both fields of a grid are required), `items`, `initial`, `matcher` (`true` when the host filters with the matcher), `loading`, `empty` (a `ts.empty` object), `empty-action`, `sections` (a list of `{"title": ..., "first": ...}`), `total`, `offset`, `selected-index`, `select-index`, `initial-index`, `matcher-applied`, `no-matches`. |
-| item in `items` | The fields of a result row, and `accessories` (at most three; `{"text": ...}`, `{"time": ...}`, `{"badge": ...}` or `{"icon": ...}`) and `cell` (a grid's cell content, a node, which a list's row ignores). |
-| `ts.empty` | `title`, `description`, `icon`. |
-| `ts.status` | `text` (required), one caption line. |
-| `ts.split` | `first` and `second` (required nodes) and `share` (`third`, `two-fifths`, `half`). The first pane holds the collection when the view has one, and the second is a `ts.detail` or display content. |
-| `ts.detail` | `for`, the key of the item it shows, and `content`. |
-| `ts.scroll` | `child` (required); the node needs a key. |
-| `ts.group` | `title` (required) and `children`. |
-| `ts.code` | `text` (required) and `wrap`. |
-| `ts.markdown` | `source` (required). |
-| `ts.image` | `source` (`{"asset": path}` or `{"key": key}`, required), `alt` (`{"text": ...}` or `"decorative"`, required) and `fit` (`contain` or `cover`). |
+From a checked tree the host builds a `ViewTree`
+(`ViewTree::from_checked` in `crates/torchsnap-host-api/src/views/tree.rs`):
+the tree, the actions of each actionable and the overlay's dismiss
+command by the node's path, each markdown document parsed by its path,
+the images and picture icons it shows, and its lists and grids in tree
+order. The launcher runs an action from this table by the path the
+renderer reports, not from the command in the tree it drew.
 
-`ts.icon` has an optional `label`, which a screen reader speaks. An icon
-without one is skipped.
+A node's path is its parent's path, a `/`, and the node's key, or `#` and
+its position among its siblings for a node without one
+(`torchsnap_ui_kit::path`). A row or cell of a list or grid takes its
+index in the whole collection as its position. A list's or grid's key
+path, which `collection-state` names it by, is the escaped keys of its
+keyed ancestors and its own.
 
 How a collection travels:
 
-- `total` is the number of items of the whole list, and `offset` is the
-  index of the first item the tree carries. An offset without a total,
-  or items from the offset on that do not fit the total, refuses the
-  tree. A list sent whole has neither.
-- `sections` names the sections, each with the index (`first`) of its first
-  item in the whole list. The list always goes whole. A list that does not
-  fit the items refuses the tree. A
-  section that holds no item is dropped, and sections past the 4 096th
-  join the last one.
-- `selected-index` answers the host's selected key, `select-index` the key
-  of a `select` effect of the call, and `initial-index` the collection's
-  `initial` key. An index outside the list is ignored.
-- `matcher-applied` says the SDK filtered the list with the matcher, so
-  the host does not filter it again. `no-matches` says the filter left
-  nothing.
-- An item that cannot be used (a key that is empty, over 128 bytes or
-  repeated, or an action over 4 KiB) keeps its index as an inert slot.
-  An item with a usable key and a blank title stays an item, and the
-  host draws a placeholder title. In a result list's tree both are
-  dropped.
+- A view's `view` returns every row of its lists and grids; the caller
+  of `view` (the SDK for a WASM gadget, the host for a native one) cuts
+  the finished tree with `torchsnap_gadget_ui::excerpt` before it is
+  sent. A list or grid of at most 300 items whose items hold fewer than
+  1 000 nodes goes whole. A longer one is cut to the excerpt the host
+  asked for at its key path, at most 512 items and 1 000 nodes.
+- `total` is the number of items of the whole collection, and `offset` the
+  index of the first item the tree carries. A collection sent whole has
+  no `total` and an `offset` of 0. An excerpt that ends past `total`
+  refuses the tree, and so does one of more than 512 rows or cells.
+- `sections` names the sections, each with its `title` and the index
+  (`first`) of its first item in the whole collection; the list always
+  goes whole. Sections start in order, at most one per row, inside the
+  whole, and a collection with sections needs a `section_height`.
+- `placeholder` is the tree drawn for each item the tree does not carry.
 
-An image names its pixels by `source`: `asset` is a path inside the
-gadget's package, `key` names bytes the session sent in a `view-update`'s
-`images`. A tree names at most 256 image sources, and the rest show the
-host's placeholder. An image needs an `alt` that is a text or `"decorative"`, or the tree is
-refused. The host keeps the bytes of every key the trees from the shown
-one to the newest name, 8 MiB per image and 32 MiB per session.
+An image names its pixels by `source`: `{"asset": path}` is a path
+inside the gadget's package, `{"key": key}` names bytes the session sent
+in a `view-update`'s `images`. A tree shows at most 256 images; a tree
+with more is refused. An image's `alt` is `{"text": ...}` or
+`"decorative"`. The host keeps the bytes of every key the trees from the
+shown one to the newest name, 8 MiB per image and 32 MiB per session.
 
 The effects of a view's calls are judged by the call: see
 [What a view's calls may ask for](../api/gadget-development.md#what-a-views-calls-may-ask-for).
@@ -623,10 +649,11 @@ never overwritten).
 
 A `stats` item reaches `gadget-events.stats(stats-request)`, and an
 `action` item the `settings-action(id)` event of `gadget-events.update`,
-each with the item's `id`. A stats answer is one `ts.facts` tree; the
-host reads each fact as a row of a label and a text, and a tree the
-validator refuses is the item's error (`convert_stats` in
-`wasm/ui_tree.rs`). The bridge reads the first `show-message` of an
+each with the item's `id`. A stats answer is a display-only tree of
+primitives, which the settings page shows; the host checks every
+gadget's, WASM or native, as `Root::Stats`, and a tree it refuses is the
+item's error (`GadgetHost::stats` in
+`crates/torchsnap-gadget-host/src/lib.rs`). The bridge reads the first `show-message` of an
 action's answer as its failure, honours `rerun-query`, `report-problem`
 and `clear-problem`, and drops the rest (`judge_settings_action` in
 `wasm/judge.rs`). A native gadget answers both in its own
@@ -637,8 +664,8 @@ and `clear-problem`, and drops the rest (`judge_settings_action` in
 
 - Highlight positions: the vocabulary says UTF-16 code unit offsets
   (`title-highlights`, `subtitle-highlights`). The Rust host wraps them in a
-  `Utf16Positions` newtype, and the launcher adapter converts them to
-  char indices (`utf16_to_char_indices`).
+  `Utf16Positions` newtype. The launcher keeps the offsets to the end:
+  its result rows are the kit's list entry, which takes UTF-16 offsets.
 - Type sync: the host Rust structs of rows, entries and inline views
   are built from the validated trees by hand (`wasm/ui_tree.rs`,
   `wasm/published_catalog.rs`).

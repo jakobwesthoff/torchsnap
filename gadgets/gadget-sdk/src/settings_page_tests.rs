@@ -15,18 +15,17 @@ fn an_unknown_item_is_an_error_naming_it() {
 }
 
 #[test]
-fn stats_encode_as_one_facts_node() {
+fn stats_encode_as_facts_the_host_takes() {
     let tree = StatsReply::new()
         .row("Total bangs", "1,234")
         .row("Source", "Built-in fallback")
         .into_tree();
-    let written: Value = serde_json::from_str(tree.as_str()).expect("the SDK writes JSON");
     assert_eq!(
-        written,
-        json!({"kind": {"ts.facts": {"facts": [
-            {"label": "Total bangs", "value": {"text": "1,234"}},
-            {"label": "Source", "value": {"text": "Built-in fallback"}}
-        ]}}})
+        crate::testing::facts_of(&tree).expect("the host takes the stats"),
+        [
+            ("Total bangs".to_owned(), "1,234".to_owned()),
+            ("Source".to_owned(), "Built-in fallback".to_owned())
+        ]
     );
 }
 

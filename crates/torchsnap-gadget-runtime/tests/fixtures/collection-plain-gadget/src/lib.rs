@@ -5,13 +5,12 @@
 // =========================================================
 // Collection plain gadget
 //
-// The list of `collection-gadget` without `filter_matcher()`: the gadget
+// The list of `collection-gadget` without `ui::filter_list`: the gadget
 // filters nothing, so its build must link none of the matcher. The
 // name-section test reads it.
 // =========================================================
 
 use serde::{Deserialize, Serialize};
-use torchsnap_gadget_sdk::model;
 use torchsnap_gadget_sdk::prelude::*;
 
 struct CollectionGadget;
@@ -65,17 +64,24 @@ impl View for Letters {
         }
     }
 
-    fn view(&self) -> ui::Node<LettersMsg> {
-        ui::list("Letters")
-            .items(
-                &self.letters,
-                |letter| letter.as_str(),
-                |letter| {
-                    ui::item(letter.as_str(), letter.as_str())
-                        .copy(LettersMsg::Copy(letter.clone()))
-                },
-            )
-            .into()
+    fn view(&self) -> ui::Primitive<LettersMsg> {
+        let rows: Vec<_> = self
+            .letters
+            .iter()
+            .map(|letter| {
+                ui::list_entry(ui::ListEntry {
+                    actions: Actions::new().copy(Action::new(LettersMsg::Copy(letter.clone()))),
+                    ..ui::ListEntry::new(letter.as_str(), letter.as_str())
+                })
+            })
+            .collect();
+        ui::list(
+            "letters",
+            "Letters",
+            ui::EntrySize::Single,
+            rows,
+            Vec::new(),
+        )
     }
 }
 

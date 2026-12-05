@@ -15,6 +15,13 @@ fn fuzzy_match_finds_chars_in_order() {
 }
 
 #[test]
+fn fuzzy_match_gives_utf16_offsets() {
+    // The emoji takes two UTF-16 units.
+    let (_, positions) = fuzzy_match("ab", "🙂aXb").expect("matches");
+    assert_eq!(positions, [2, 4]);
+}
+
+#[test]
 fn prefix_and_adjacent_matches_rank_higher() {
     let (prefix, _) = fuzzy_match("term", "Terminal").expect("matches");
     let (inner, _) = fuzzy_match("term", "Determine").expect("matches");

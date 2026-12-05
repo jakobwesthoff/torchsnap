@@ -8,7 +8,11 @@ use torchsnap_ui_kit::Primitive;
 use super::*;
 
 fn check(tree: Value) -> Result<Primitive<String>, Refusal> {
-    Primitive::from_wire(&TreeJson::from_json(tree.to_string()), "view", &Caps::HOST)
+    Primitive::from_wire(
+        &TreeJson::from_json(tree.to_string()),
+        Root::View,
+        &Caps::HOST,
+    )
 }
 
 /// The kind and the detail of the refusal of `tree`.
@@ -71,6 +75,31 @@ fn a_tabgroup_without_an_actionable_is_refused() {
         refused(json!({ "tabgroup": { "key": "empty", "child": { "text": { "text": "none" } } } }));
     assert_eq!(kind, RefusalKind::MisplacedKind);
     assert!(detail.contains("holds no actionable"), "{detail}");
+}
+
+#[test]
+fn a_tabgroups_initial_names_one_of_its_members() {
+    let group = |initial: &str, extra: Value| {
+        json!({ "tabgroup": { "key": "buttons", "initial": initial, "child": { "div": {
+            "children": [entry("cancel"), entry("confirm"), extra]
+        } } } })
+    };
+    let spacer = json!({ "text": { "text": "" } });
+    check(group("confirm", spacer.clone())).expect("confirm is a member");
+
+    let (kind, detail) = refused(group("delete", spacer));
+    assert_eq!(kind, RefusalKind::BadValue);
+    assert!(
+        detail.contains("initial: \"delete\" names no member"),
+        "{detail}"
+    );
+
+    // A list's rows are a tab stop of their own, not members of the group.
+    let rows = json!({ "virtual_list": {
+        "key": "rows", "label": "Rows", "row_height": 24.0,
+        "rows": [entry("row")], "placeholder": { "text": { "text": "" } }
+    } });
+    assert_eq!(refused(group("row", rows)).0, RefusalKind::BadValue);
 }
 
 #[test]
@@ -155,10 +184,10 @@ fn an_image_past_the_cap_is_refused() {
 
 mod components {
     use torchsnap_ui_kit::components::*;
-    use torchsnap_ui_kit::primitives::{Alt, ImageProps, ImageSource};
+    use torchsnap_ui_kit::primitives::{Alt, DivProps, ImageProps, ImageSource, Sizing};
     use torchsnap_ui_kit::text::{Block, Line};
     use torchsnap_ui_kit::tokens::{Axis, Scale};
-    use torchsnap_ui_kit::{Actions, Icon, Primitive};
+    use torchsnap_ui_kit::{Actions, Dimensions, Edges, Icon, Primitive, Size, Space};
 
     use super::*;
 
@@ -169,7 +198,7 @@ mod components {
     fn passes(name: &str, tree: Primitive<String>) {
         let wire = serde_json::to_string(&tree).expect("a component's tree writes");
         if let Err(refusal) =
-            Primitive::<String>::from_wire(&TreeJson::from_json(wire), "view", &Caps::HOST)
+            Primitive::<String>::from_wire(&TreeJson::from_json(wire), Root::View, &Caps::HOST)
         {
             panic!("{name} is refused: {refusal:?}");
         }
@@ -178,7 +207,7 @@ mod components {
     fn entry(key: &str) -> Primitive<String> {
         list_entry(ListEntry {
             icon: Some(Icon::HeroIcon("clipboard".into())),
-            subtitle: Some(line("Copied from the terminal")),
+            subtitle: Some(Subtitle::Text(line("Copied from the terminal"))),
             accessories: vec![
                 Accessory::Text(line("2 KB")),
                 Accessory::Badge {
@@ -239,20 +268,19 @@ mod components {
         passes(
             "dialog",
             dialog(Dialog {
+                key: "delete-clip".into(),
+                tone: Scale::Danger,
+                icon: Some(Icon::HeroIcon("trash".into())),
                 title: line("Delete this clip?"),
-                body: Some(text("It cannot be undone.")),
-                buttons: vec![
-                    Button::new("cancel", line("Cancel"), Actions::new()),
-                    Button {
-                        kind: ButtonKind::Destructive,
-                        ..Button::new(
-                            "delete",
-                            line("Delete"),
-                            Actions::new().primary("Delete", "delete".to_owned()),
-                        )
-                    },
-                ],
-                dismiss: Some("cancel".to_owned()),
+                message: Some(Block::sanitized("It cannot be undone.")),
+                confirm: DialogAction {
+                    label: line("Delete"),
+                    message: "delete".to_owned(),
+                },
+                cancel: Some(DialogAction {
+                    label: line("Cancel"),
+                    message: "keep".to_owned(),
+                }),
             }),
         );
         let image = ImageProps {
@@ -260,17 +288,57 @@ mod components {
             alt: Alt::Decorative,
             fit: Default::default(),
         };
-        passes(
-            "split with detail",
-            split(
-                entry("one"),
-                Detail {
-                    key: "detail-one".into(),
-                    content: vec![text("The whole clip"), detail_image(image)],
-                    facts: sample_facts(),
+        // A detail as a gadget lays it out: its content in a scroll area
+        // above its facts, with an image the content's width at 4:3.
+        let image_box = Primitive::from(DivProps {
+            sizing: Sizing {
+                size: Dimensions {
+                    width: Size::Fraction(1.0),
+                    height: Size::Auto,
                 },
-                Share::default(),
-            ),
+                aspect: Some(4.0 / 3.0),
+                ..Sizing::default()
+            },
+            children: vec![Primitive::from(image)],
+            ..DivProps::default()
+        });
+        let content = column(
+            12.0,
+            Edges::all(Space::Points(16.0)),
+            vec![text("The whole clip"), image_box],
+        );
+        let detail = column(
+            0.0,
+            Edges::default(),
+            vec![
+                scroll_area("detail-one", vec![content]),
+                divider(Axis::Vertical),
+                facts(sample_facts(), FactsLayout::Cells),
+            ],
+        );
+        passes(
+            "list with detail",
+            list_with_detail(ListWithDetail {
+                key: "history".into(),
+                label: line("History"),
+                size: EntrySize::Single,
+                rows: vec![entry("one"), entry("two")].into(),
+                sections: Vec::new(),
+                share: Share::default(),
+                detail: Some(detail),
+            }),
+        );
+        passes(
+            "list with detail placeholder",
+            list_with_detail(ListWithDetail {
+                key: "history".into(),
+                label: line("History"),
+                size: EntrySize::Single,
+                rows: vec![entry("one")].into(),
+                sections: Vec::new(),
+                share: Share::Half,
+                detail: None,
+            }),
         );
         let source = Block::new("fn main() {}\n").expect("a test's block fits");
         passes("code", code("source", line("Source"), &source, false));
@@ -286,4 +354,311 @@ mod components {
         passes("placeholder block", placeholder_block());
         passes("placeholder detail", placeholder_detail());
     }
+}
+
+// =========================================================
+// Paths, actions, images and collections
+// =========================================================
+
+fn check_as(tree: Value, root: Root) -> Result<Primitive<String>, Refusal> {
+    Primitive::from_wire(&TreeJson::from_json(tree.to_string()), root, &Caps::HOST)
+}
+
+fn list(key: &str, offset: u32, rows: Vec<Value>) -> Value {
+    json!({ "virtual_list": {
+        "key": key, "row_height": 20.0, "total": 1000, "offset": offset,
+        "rows": rows, "placeholder": { "text": { "text": "" } }
+    } })
+}
+
+#[test]
+fn an_unkeyed_root_is_named_by_its_position() {
+    let (_, detail) = refused(json!({ "div": { "children": [
+        { "div": { "sizing": { "size": { "width": { "fraction": 3.0 } } } } }
+    ] } }));
+    assert!(detail.starts_with("/#0/#0: "), "{detail}");
+}
+
+#[test]
+fn a_row_of_an_excerpt_is_named_by_its_index_in_the_whole_list() {
+    let bad_row = json!({ "div": { "sizing": { "size": { "width": { "fraction": 3.0 } } } } });
+    let (_, detail) = refused(list(
+        "lines",
+        40,
+        vec![json!({ "text": { "text": "a" } }), bad_row],
+    ));
+    assert!(detail.starts_with("/lines/#41: "), "{detail}");
+}
+
+#[test]
+fn an_action_over_the_payload_cap_is_refused() {
+    let tree = json!({ "actionable": {
+        "key": "a", "label": "A",
+        "actions": { "primary": { "command": "x".repeat(4 * 1024 + 1) } },
+        "child": { "text": { "text": "a" } }
+    } });
+    assert_eq!(refused(tree).0, RefusalKind::ActionTooLarge);
+}
+
+#[test]
+fn an_action_label_with_a_control_character_is_refused() {
+    let tree = json!({ "actionable": {
+        "key": "a", "label": "A",
+        "actions": { "primary": { "label": "Open\u{7}", "command": "open" } },
+        "child": { "text": { "text": "a" } }
+    } });
+    assert_eq!(refused(tree).0, RefusalKind::BadValue);
+}
+
+#[test]
+fn an_image_key_that_names_nothing_is_refused() {
+    let tree = json!({ "image": { "source": { "key": "  " }, "alt": "decorative" } });
+    assert_eq!(refused(tree).0, RefusalKind::BadValue);
+}
+
+#[test]
+fn two_lists_under_one_key_path_are_refused() {
+    let tree = json!({ "div": { "children": [
+        { "div": { "children": [list("rows", 0, Vec::new())] } },
+        { "div": { "children": [list("rows", 0, Vec::new())] } }
+    ] } });
+    let (kind, detail) = refused(tree);
+    assert_eq!(kind, RefusalKind::DuplicateKey);
+    assert!(detail.contains("key path \"rows\""), "{detail}");
+}
+
+#[test]
+fn a_placeholder_holds_no_actionable() {
+    let tree = json!({ "virtual_list": {
+        "key": "rows", "row_height": 20.0, "total": 10, "rows": [],
+        "placeholder": entry("a")
+    } });
+    assert_eq!(refused(tree).0, RefusalKind::MisplacedKind);
+}
+
+// =========================================================
+// Display-only roots
+// =========================================================
+
+#[test]
+fn stats_hold_no_actionable_list_or_scrolling_div() {
+    let scrolling = json!({ "div": { "key": "pane", "overflow": { "y": "auto" } } });
+    for tree in [entry("a"), list("rows", 0, Vec::new()), scrolling] {
+        let refusal = check_as(tree, Root::Stats).expect_err("display only");
+        assert_eq!(
+            refusal.kind,
+            RefusalKind::MisplacedKind,
+            "{}",
+            refusal.detail
+        );
+    }
+}
+
+#[test]
+fn facts_pass_as_stats() {
+    use torchsnap_ui_kit::components::{Fact, FactValue, FactsLayout, facts};
+    let tree: Primitive<String> = facts(
+        vec![Fact {
+            label: torchsnap_ui_kit::text::Line::new("Entries").expect("fits"),
+            value: FactValue::Text(torchsnap_ui_kit::text::Line::new("42").expect("fits")),
+        }],
+        FactsLayout::Rows,
+    );
+    let wire = serde_json::to_value(&tree).expect("writes");
+    check_as(wire, Root::Stats).expect("facts are display only");
+}
+
+#[test]
+fn a_view_does_not_read_as_an_inline_root() {
+    let refusal = check_as(json!({ "text": { "text": "a" } }), Root::Inline)
+        .expect_err("an inline view reads as an inline tree");
+    assert_eq!(refusal.kind, RefusalKind::WrongRoot);
+}
+
+// =========================================================
+// The inline root
+// =========================================================
+
+fn inline(tree: Value) -> Result<InlineTree<String>, Refusal> {
+    InlineTree::from_wire(
+        &TreeJson::from_json(tree.to_string()),
+        Root::Inline,
+        &Caps::HOST,
+    )
+}
+
+#[test]
+fn an_inline_tree_with_a_key_a_title_and_display_content_passes() {
+    let tree = json!({ "key": "sum", "title": "2 + 2 = 4", "score": 900,
+        "actions": { "copy": { "command": "copy:4" } },
+        "content": { "text": { "text": "4" } } });
+    let read = inline(tree).expect("a clean inline tree passes");
+    assert_eq!(read.score, 900);
+}
+
+#[test]
+fn an_inline_tree_is_refused_for_its_envelope() {
+    let content = json!({ "text": { "text": "4" } });
+    let cases = [
+        (
+            json!({ "key": " ", "title": "Sum", "content": content }),
+            RefusalKind::MissingKey,
+        ),
+        (
+            json!({ "key": "sum", "title": " ", "content": content }),
+            RefusalKind::BlankTitle,
+        ),
+        (
+            json!({ "key": "sum", "title": "Sum", "score": 1001, "content": content }),
+            RefusalKind::BadValue,
+        ),
+        (
+            json!({ "key": "sum", "title": "Sum", "content": content,
+                "actions": { "copy": { "command": "x".repeat(4 * 1024 + 1) } } }),
+            RefusalKind::ActionTooLarge,
+        ),
+    ];
+    for (tree, kind) in cases {
+        let refusal = inline(tree).expect_err("refused");
+        assert_eq!(refusal.kind, kind, "{}", refusal.detail);
+    }
+}
+
+#[test]
+fn an_inline_view_s_content_is_display_only() {
+    let tree = json!({ "key": "sum", "title": "Sum", "content": entry("a") });
+    assert_eq!(
+        inline(tree).expect_err("refused").kind,
+        RefusalKind::MisplacedKind
+    );
+}
+
+// =========================================================
+// The pre-scan's bounds
+// =========================================================
+
+/// The objects and array elements of a JSON value, as the pre-scan of
+/// `decode` counts them.
+fn count(value: &Value) -> (usize, usize) {
+    match value {
+        Value::Object(map) => map.values().fold((1, 0), |(objects, elements), child| {
+            let (o, e) = count(child);
+            (objects + o, elements + e)
+        }),
+        Value::Array(items) => items
+            .iter()
+            .fold((0, items.len()), |(objects, elements), child| {
+                let (o, e) = count(child);
+                (objects + o, elements + e)
+            }),
+        _ => (0, 0),
+    }
+}
+
+/// A `div` with every field set to a value that writes the most JSON: a
+/// grid, padding on every side, every size, and a look with a border of
+/// a step colour on every side in the base and every state.
+fn fullest_div() -> Value {
+    let points = |value: f64| json!({ "points": value });
+    let style = json!({
+        "fill": { "accent": 9 },
+        "border": { "top": { "accent": 9 }, "right": { "accent": 9 },
+            "bottom": { "accent": 9 }, "left": { "accent": 9 } },
+        "border_width": 2.0,
+        "radius": "md"
+    });
+    let div = json!({ "div": {
+        "key": "k",
+        "layout": {
+            "display": { "grid": { "tracks": "columns", "count": 2, "min": "zero" } },
+            "axis": "vertical", "align": "center", "justify": "end",
+            "gap": points(4.0), "row_gap": points(2.0), "wrap": true,
+            "padding": { "top": points(1.0), "right": points(1.0),
+                "bottom": points(1.0), "left": points(1.0) }
+        },
+        "sizing": {
+            "grow": 1.0, "shrink": 0.0, "basis": points(10.0),
+            "size": { "width": points(1.0), "height": points(1.0) },
+            "min": { "width": points(1.0), "height": points(1.0) },
+            "max": { "width": points(2.0), "height": points(2.0) },
+            "span": 2, "start": 1, "aspect": 1.5
+        },
+        "overflow": { "x": "hidden", "y": "hidden" },
+        "look": { "base": style, "hover": style, "selected": style,
+            "focused": style, "pressed": style, "disabled": style, "focus_ring": true }
+    } });
+    // Read back so a field the kit does not know fails here, not silently.
+    let read: Primitive<String> = serde_json::from_value(div).expect("the fullest div reads");
+    serde_json::to_value(read).expect("and writes")
+}
+
+#[test]
+fn the_fullest_div_fits_the_pre_scan_s_bound_per_node() {
+    let (objects, _) = count(&fullest_div());
+    assert!(
+        objects <= crate::decode::OBJECTS_PER_NODE,
+        "the fullest div writes {objects} objects"
+    );
+}
+
+#[test]
+fn a_tree_of_the_most_nodes_of_the_fullest_div_passes_the_pre_scan() {
+    // The node cap in groups of children a container may hold.
+    let per_group = Caps::HOST.container_children;
+    let groups = Caps::HOST.nodes / (per_group + 1);
+    let children: Vec<Value> = (0..groups)
+        .map(|group| {
+            let mut div = fullest_div();
+            div["div"]["key"] = json!(format!("g{group}"));
+            div["div"]["children"] = Value::Array(
+                (0..per_group)
+                    .map(|n| {
+                        let mut child = fullest_div();
+                        child["div"]["key"] = json!(format!("c{n}"));
+                        child
+                    })
+                    .collect(),
+            );
+            div
+        })
+        .collect();
+    let mut root = fullest_div();
+    root["div"]["children"] = Value::Array(children);
+    let tree = TreeJson::from_json(root.to_string());
+    let refusal = decode::<Primitive<String>>(&tree, "view", &Caps::HOST).err();
+    assert!(
+        !matches!(
+            refusal.as_ref().map(|refusal| refusal.kind),
+            Some(RefusalKind::TooManyNodes | RefusalKind::TooManyListElements)
+        ),
+        "{refusal:?}"
+    );
+}
+
+/// A tree of exactly `count` nodes: a root `div` with groups of texts in
+/// `div`s, each as full as a container may be.
+fn tree_of(count: usize) -> Value {
+    let per_group = Caps::HOST.container_children;
+    let text = || json!({ "text": { "text": "x" } });
+    let mut left = count - 1;
+    let mut groups = Vec::new();
+    while left > 0 {
+        let texts = (left - 1).min(per_group);
+        groups
+            .push(json!({ "div": { "children": (0..texts).map(|_| text()).collect::<Vec<_>>() } }));
+        left -= texts + 1;
+    }
+    json!({ "div": { "children": groups } })
+}
+
+#[test]
+fn the_kit_counts_a_tree_s_nodes_as_the_check_does() {
+    let at_cap = tree_of(Caps::HOST.nodes);
+    let counted = check(at_cap.clone()).expect("a tree at the cap passes");
+    assert_eq!(counted.node_count(), Caps::HOST.nodes);
+
+    let over = tree_of(Caps::HOST.nodes + 1);
+    let decoded: Primitive<String> = serde_json::from_value(over.clone()).expect("decodes");
+    assert_eq!(decoded.node_count(), Caps::HOST.nodes + 1);
+    assert_eq!(refused(over).0, RefusalKind::TooManyNodes);
 }

@@ -232,31 +232,35 @@ fn a_closed_session_takes_no_event() {
 
 use std::sync::Arc;
 
-/// A view with an inline, an item with two slots and an empty state
-/// with an action. `tag` goes into every command, so trees of two
-/// gadgets tell their commands apart.
-fn tree(tag: &str) -> Arc<ValidView<EntryIcon>> {
-    use torchsnap_gadget_ui::ui;
-    let node: ui::Node<String> = ui::vstack()
-        .child(
-            ui::inline("result", "4", ui::text("4")).primary("Copy", format!("{tag}:copy-result")),
-        )
-        .child(
-            ui::list("History")
-                .item(
-                    ui::item("h1", "2+2")
-                        .primary("Copy", format!("{tag}:copy-h1"))
-                        .open_settings(torchsnap_ui_kit::Action::new(format!("{tag}:settings"))),
-                )
-                .empty(ui::empty("Nothing").action("Help", format!("{tag}:help"))),
-        )
-        .into();
-    Arc::new(
-        node.validate_view_resolving(|message| Ok(message.clone()), &mut Icons::new(|_| None))
-            .expect("a valid view")
-            .value,
-    )
+/// A view with an actionable beside a list, a row with two slots, an
+/// overlay with a dismiss command and a markdown link. `tag` goes into
+/// every command, so trees of two gadgets tell their commands apart.
+fn tree(tag: &str) -> Arc<torchsnap_host_api::views::ViewTree> {
+    use serde_json::json;
+    let actionable = |key: &str, actions: serde_json::Value| {
+        json!({ "actionable": { "key": key, "label": key, "actions": actions,
+            "child": { "text": { "text": key } } } })
+    };
+    crate::test_trees::view_tree(&json!({ "div": { "children": [
+        actionable("result", json!({ "primary": { "command": format!("{tag}:copy-result") } })),
+        crate::test_trees::list("history", 1, 0, vec![actionable("h1", json!({
+            "primary": { "command": format!("{tag}:copy-h1") },
+            "open_settings": { "command": format!("{tag}:settings") }
+        }))]),
+        actionable("help", json!({ "primary": { "command": format!("{tag}:help") } })),
+        { "overlay": { "label": "Sure?", "dismiss": format!("{tag}:dismiss"),
+            "child": actionable("ok", json!({ "primary": { "command": format!("{tag}:ok") } })) } },
+        { "markdown": { "source": "[docs](https://example.com/docs)" } }
+    ] } }))
 }
+
+/// The paths of [`tree`]: the actionable beside the list, the row, the
+/// actionable after the list, the overlay and the markdown.
+const RESULT: &str = "/#0/result";
+const ROW: &str = "/#0/history/h1";
+const HELP: &str = "/#0/help";
+const OVERLAY: &str = "/#0/#3";
+const MARKDOWN: &str = "/#0/#4";
 
 fn valid(tag: &str) -> SessionOutcome {
     SessionOutcome {
@@ -296,17 +300,7 @@ fn next_tree(sessions: &mut Sessions, tag: &str) {
 }
 
 fn paths() -> (String, String, String) {
-    let tree = tree("a");
-    let collection = tree.collection().expect("a list");
-    (
-        tree.inline().expect("an inline").path().to_owned(),
-        collection.items()[0]
-            .item()
-            .expect("an item")
-            .path()
-            .to_owned(),
-        collection.empty_path(),
-    )
+    (RESULT.to_owned(), ROW.to_owned(), HELP.to_owned())
 }
 
 #[test]
@@ -327,8 +321,8 @@ fn an_activation_queues_the_action_as_a_stamped_barrier() {
     );
     let inline_run = sessions
         .activate(SessionId(1), 1, &inline, ActionSlot::Primary, stamp(6))
-        .expect("the inline's action");
-    assert_eq!(inline_run.item_key, None);
+        .expect("the action beside the list");
+    assert_eq!(inline_run.item_key, None, "outside a row it names no item");
 
     let Some(SessionWork::Update { events, .. }) = sessions.take_work(SessionId(1)) else {
         panic!("an update");
@@ -352,14 +346,72 @@ fn an_activation_queues_the_action_as_a_stamped_barrier() {
 }
 
 #[test]
-fn the_empty_state_action_runs_at_its_path() {
+fn an_action_after_the_list_runs_at_its_path_and_names_no_item() {
     let mut sessions = with_tree("a");
-    let (_, _, empty) = paths();
+    let (_, _, help) = paths();
 
     let activated = sessions
-        .activate(SessionId(1), 1, &empty, ActionSlot::Primary, stamp(1))
-        .expect("the empty state's action");
+        .activate(SessionId(1), 1, &help, ActionSlot::Primary, stamp(1))
+        .expect("the action after the list");
     assert_eq!(activated.item_key, None);
+}
+
+#[test]
+fn a_dismiss_queues_the_overlay_s_command_as_a_stamped_action() {
+    let mut sessions = with_tree("a");
+
+    assert_eq!(
+        sessions.dismiss(SessionId(1), 1, ROW, stamp(1)),
+        None,
+        "no overlay there"
+    );
+    let seq = sessions
+        .dismiss(SessionId(1), 1, OVERLAY, stamp(4))
+        .expect("the overlay's dismiss");
+
+    let Some(SessionWork::Update { events, .. }) = sessions.take_work(SessionId(1)) else {
+        panic!("an update");
+    };
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].seq, seq);
+    assert_eq!(events[0].stamp.map(|stamp| stamp.value), Some(4));
+    assert_eq!(
+        events[0].event.clone().into_ui(),
+        Some(UiEvent::Action("a:dismiss".into()))
+    );
+}
+
+#[test]
+fn a_dismiss_of_a_version_no_longer_held_is_dropped() {
+    let mut sessions = with_tree("a");
+    next_tree(&mut sessions, "b");
+    sessions.report_painted(SessionId(1), 2);
+    assert_eq!(sessions.dismiss(SessionId(1), 1, OVERLAY, stamp(1)), None);
+    assert!(
+        sessions
+            .dismiss(SessionId(1), 2, OVERLAY, stamp(2))
+            .is_some()
+    );
+}
+
+#[test]
+fn a_link_is_found_by_its_markdown_s_path_and_number() {
+    let sessions = with_tree("a");
+    assert_eq!(
+        sessions
+            .link(SessionId(1), 1, MARKDOWN, 0)
+            .map(|link| link.url().to_owned()),
+        Ok("https://example.com/docs".to_owned())
+    );
+    assert_eq!(
+        sessions.link(SessionId(1), 1, MARKDOWN, 1),
+        Err(LinkRefused::NoSuchLink)
+    );
+    assert_eq!(
+        sessions.link(SessionId(1), 2, MARKDOWN, 0),
+        Err(LinkRefused::NoSuchLink),
+        "a version not sent yet"
+    );
 }
 
 #[test]
@@ -837,7 +889,6 @@ fn update_saying(session: u64, failed: Option<&str>, messages: &[&str]) -> ViewM
         entry: UpdateEntry::Update,
         gadget_initiated: false,
         images: ViewImages::default(),
-        markdown: ViewMarkdown::default(),
     }
 }
 
@@ -965,14 +1016,20 @@ fn a_held_back_failure_line_writes_no_record() {
     assert_eq!(recorded, None, "the failed call wrote its own record");
 }
 
-// ----- the collection window ------------------------------------------
+// ----- the collection excerpt ------------------------------------------
 
-use torchsnap_gadget_ui_host::ValidateView as _;
-use torchsnap_gadget_ui_host::model::Icons;
-use torchsnap_host_api::views::{CollectionWindow, HostView};
+use serde_json::Value;
+use torchsnap_host_api::views::{CollectionExcerpt, HostView, RememberedItem, ViewTree};
 
-fn window(start: u32, count: u32) -> CollectionWindow {
-    CollectionWindow {
+/// An excerpt of the list keyed `letters`.
+fn excerpt(start: u32, count: u32) -> CollectionExcerpt {
+    excerpt_of("letters", start, count)
+}
+
+/// An excerpt of the list whose key path is `key_path`.
+fn excerpt_of(key_path: &str, start: u32, count: u32) -> CollectionExcerpt {
+    CollectionExcerpt {
+        key_path: key_path.to_owned(),
         start,
         count,
         selected: None,
@@ -980,29 +1037,22 @@ fn window(start: u32, count: u32) -> CollectionWindow {
     }
 }
 
-/// A valid view holding `delivered` items from `offset` of a list of
-/// `total`, written by hand as a window would arrive.
-fn window_tree(total: u32, offset: u32, delivered: u32) -> Arc<ValidView<EntryIcon>> {
-    use torchsnap_gadget_ui::wire::TreeJson;
-    let items: Vec<String> = (offset..offset + delivered)
-        .map(|index| format!(r#"{{"key":"l{index}","title":"l{index}"}}"#))
+/// A list keyed `key` holding `delivered` rows from `offset` of `total`,
+/// each keyed `l<index>`.
+fn letters(key: &str, total: u32, offset: u32, delivered: u32) -> Value {
+    let rows = (offset..offset + delivered)
+        .map(|index| crate::test_trees::entry(&format!("l{index}")))
         .collect();
-    let wire = TreeJson::from_json(format!(
-        r#"{{"kind":{{"ts.collection":{{"label":"Letters","total":{total},"offset":{offset},"layout":{{"rows":{{}}}},"items":[{}]}}}}}}"#,
-        items.join(",")
-    ));
-    Arc::new(
-        torchsnap_gadget_ui_host::model::validate_view_with(
-            &wire,
-            &torchsnap_gadget_ui_host::model::Caps::HOST,
-            &mut Icons::new(|_| None),
-        )
-        .expect("a valid window")
-        .value,
-    )
+    crate::test_trees::list(key, total, offset, rows)
 }
 
-fn reply_with(tree: Arc<ValidView<EntryIcon>>) -> SessionOutcome {
+/// A view of the list keyed `letters` holding `delivered` rows from
+/// `offset` of `total`, as an excerpt arrives.
+fn excerpt_tree(total: u32, offset: u32, delivered: u32) -> Arc<ViewTree> {
+    crate::test_trees::view_tree(&letters("letters", total, offset, delivered))
+}
+
+fn reply_with(tree: Arc<ViewTree>) -> SessionOutcome {
     SessionOutcome {
         reply: Ok(SessionReply {
             tree: TreeReply::Valid(tree),
@@ -1033,68 +1083,75 @@ fn take_host(sessions: &mut Sessions) -> (Vec<UiEvent>, HostView, SessionWork) {
 }
 
 #[test]
-fn a_window_ask_is_work_of_its_own_and_rides_on_the_update() {
+fn an_excerpt_ask_is_work_of_its_own_and_rides_on_the_update() {
     let mut sessions = one_open();
-    assert!(sessions.want_window(SessionId(1), window(5_000, 60)));
+    assert!(sessions.want_excerpt(SessionId(1), excerpt(5_000, 60)));
     let (events, host, _) = take_host(&mut sessions);
     assert!(events.is_empty(), "a call without events");
-    assert_eq!(host.window, Some(window(5_000, 60)));
+    assert_eq!(host.excerpts.first().cloned(), Some(excerpt(5_000, 60)));
 }
 
 #[test]
-fn every_later_update_carries_the_current_window() {
+fn every_later_update_carries_the_current_excerpt() {
     let mut sessions = one_open();
-    sessions.want_window(SessionId(1), window(5_000, 60));
+    sessions.want_excerpt(SessionId(1), excerpt(5_000, 60));
     let (_, _, work) = take_host(&mut sessions);
     sessions.finish(
         SessionId(1),
         &work,
-        Ok(Some(reply_with(window_tree(10_000, 5_000, 60)))),
+        Ok(Some(reply_with(excerpt_tree(10_000, 5_000, 60)))),
         false,
     );
     sessions.send(SessionId(1), tick("t"), None);
     let (events, host, _) = take_host(&mut sessions);
     assert_eq!(events, [tick("t")]);
-    assert_eq!(host.window.map(|window| window.start), Some(5_000));
+    assert_eq!(
+        host.excerpts.first().map(|excerpt| excerpt.start),
+        Some(5_000)
+    );
 }
 
 #[test]
-fn an_ask_for_the_window_last_sent_is_no_work_but_its_selection_rides_on() {
+fn an_ask_for_the_excerpt_last_sent_is_no_work_but_its_selection_rides_on() {
     let mut sessions = one_open();
-    sessions.want_window(SessionId(1), window(5_000, 60));
+    sessions.want_excerpt(SessionId(1), excerpt(5_000, 60));
     let (_, _, work) = take_host(&mut sessions);
     sessions.finish(
         SessionId(1),
         &work,
-        Ok(Some(reply_with(window_tree(10_000, 5_000, 60)))),
+        Ok(Some(reply_with(excerpt_tree(10_000, 5_000, 60)))),
         false,
     );
-    let mut selected = window(5_000, 60);
+    let mut selected = excerpt(5_000, 60);
     selected.selected = Some("l5010".into());
-    assert!(!sessions.want_window(SessionId(1), selected.clone()));
+    assert!(!sessions.want_excerpt(SessionId(1), selected.clone()));
     assert!(sessions.take_work(SessionId(1)).is_none());
 
     sessions.send(SessionId(1), tick("t"), None);
     let (_, host, _) = take_host(&mut sessions);
-    assert_eq!(host.window, Some(selected));
+    assert_eq!(host.excerpts.first().cloned(), Some(selected));
 }
 
 #[test]
-fn a_query_in_the_batch_drops_the_window_and_judges_nothing() {
+fn a_query_in_the_batch_drops_the_excerpt_and_judges_nothing() {
     let mut sessions = one_open();
     sessions.send(SessionId(1), query("l"), None);
-    assert!(sessions.want_window(SessionId(1), window(3_000, 60)));
+    assert!(sessions.want_excerpt(SessionId(1), excerpt(3_000, 60)));
     let (_, host, work) = take_host(&mut sessions);
-    assert_eq!(host.window, None, "a new query starts at the top");
+    assert_eq!(
+        host.excerpts.first().cloned(),
+        None,
+        "a new query starts at the top"
+    );
     let finished = sessions.finish(
         SessionId(1),
         &work,
-        Ok(Some(reply_with(window_tree(10, 0, 10)))),
+        Ok(Some(reply_with(excerpt_tree(10, 0, 10)))),
         false,
     );
     assert!(finished.warnings.is_empty(), "{:?}", finished.warnings);
     assert!(
-        sessions.want_window(SessionId(1), window(3_000, 60)),
+        sessions.want_excerpt(SessionId(1), excerpt(3_000, 60)),
         "the ask came before the query's tree, so it counts later"
     );
 }
@@ -1125,33 +1182,33 @@ fn a_lines_text_is_cleaned_and_other_messages_pass_untouched() {
 }
 
 #[test]
-fn a_window_that_came_back_short_is_not_asked_again() {
+fn an_excerpt_that_came_back_short_is_not_asked_again() {
     let mut sessions = one_open();
-    sessions.want_window(SessionId(1), window(0, 210));
+    sessions.want_excerpt(SessionId(1), excerpt(0, 210));
     let (_, _, work) = take_host(&mut sessions);
     sessions.finish(
         SessionId(1),
         &work,
-        Ok(Some(reply_with(window_tree(1_000, 0, 100)))),
+        Ok(Some(reply_with(excerpt_tree(1_000, 0, 100)))),
         false,
     );
-    assert!(!sessions.want_window(SessionId(1), window(0, 210)));
+    assert!(!sessions.want_excerpt(SessionId(1), excerpt(0, 210)));
     assert!(
-        sessions.want_window(SessionId(1), window(100, 210)),
+        sessions.want_excerpt(SessionId(1), excerpt(100, 210)),
         "the next ask starts after what came"
     );
 }
 
 #[test]
-fn an_empty_window_writes_one_cut_record_per_query() {
+fn an_empty_excerpt_writes_one_cut_record_per_query() {
     let empty = |sessions: &mut Sessions, start: u32| {
-        sessions.want_window(SessionId(1), window(start, 50));
+        sessions.want_excerpt(SessionId(1), excerpt(start, 50));
         let (_, _, work) = take_host(sessions);
         sessions
             .finish(
                 SessionId(1),
                 &work,
-                Ok(Some(reply_with(window_tree(1_000, start, 0)))),
+                Ok(Some(reply_with(excerpt_tree(1_000, start, 0)))),
                 false,
             )
             .warnings
@@ -1171,22 +1228,25 @@ fn an_empty_window_writes_one_cut_record_per_query() {
 #[test]
 fn the_end_of_the_list_and_an_empty_list_are_not_short() {
     let mut sessions = one_open();
-    sessions.want_window(SessionId(1), window(9_990, 50));
+    sessions.want_excerpt(SessionId(1), excerpt(9_990, 50));
     let (_, _, work) = take_host(&mut sessions);
     let finished = sessions.finish(
         SessionId(1),
         &work,
-        Ok(Some(reply_with(window_tree(10_000, 9_990, 10)))),
+        Ok(Some(reply_with(excerpt_tree(10_000, 9_990, 10)))),
         false,
     );
     assert!(finished.warnings.is_empty());
     sessions.send(SessionId(1), tick("t"), None);
     let (_, host, work) = take_host(&mut sessions);
-    assert_eq!(host.window.map(|window| window.start), Some(9_990));
+    assert_eq!(
+        host.excerpts.first().map(|excerpt| excerpt.start),
+        Some(9_990)
+    );
     let empty = sessions.finish(
         SessionId(1),
         &work,
-        Ok(Some(reply_with(window_tree(0, 0, 0)))),
+        Ok(Some(reply_with(excerpt_tree(0, 0, 0)))),
         false,
     );
     assert!(empty.warnings.is_empty(), "nothing was expected");
@@ -1195,17 +1255,17 @@ fn the_end_of_the_list_and_an_empty_list_are_not_short() {
 #[test]
 fn a_tree_at_another_offset_is_not_judged_against_the_ask() {
     let mut sessions = one_open();
-    sessions.want_window(SessionId(1), window(5_000, 60));
+    sessions.want_excerpt(SessionId(1), excerpt(5_000, 60));
     let (_, _, work) = take_host(&mut sessions);
     let finished = sessions.finish(
         SessionId(1),
         &work,
-        Ok(Some(reply_with(window_tree(10_000, 0, 0)))),
+        Ok(Some(reply_with(excerpt_tree(10_000, 0, 0)))),
         false,
     );
     assert!(finished.warnings.is_empty());
     assert!(
-        !sessions.want_window(SessionId(1), window(5_000, 60)),
+        !sessions.want_excerpt(SessionId(1), excerpt(5_000, 60)),
         "sent"
     );
 }
@@ -1213,7 +1273,7 @@ fn a_tree_at_another_offset_is_not_judged_against_the_ask() {
 #[test]
 fn a_failed_call_asks_nothing_more_and_the_same_ask_runs_again() {
     let mut sessions = one_open();
-    sessions.want_window(SessionId(1), window(5_000, 60));
+    sessions.want_excerpt(SessionId(1), excerpt(5_000, 60));
     let (_, _, work) = take_host(&mut sessions);
     let failed = SessionOutcome {
         reply: Err("the view failed".into()),
@@ -1224,32 +1284,32 @@ fn a_failed_call_asks_nothing_more_and_the_same_ask_runs_again() {
         sessions.take_work(SessionId(1)).is_none(),
         "a failing view is not called again and again"
     );
-    assert!(sessions.want_window(SessionId(1), window(5_000, 60)));
+    assert!(sessions.want_excerpt(SessionId(1), excerpt(5_000, 60)));
 }
 
 #[test]
-fn a_window_ask_needs_an_open_session() {
+fn an_excerpt_ask_needs_an_open_session() {
     let mut sessions = Sessions::default();
     sessions
         .open(SessionId(1), request(), quiet())
         .expect("opens");
     assert!(
-        !sessions.want_window(SessionId(1), window(0, 50)),
+        !sessions.want_excerpt(SessionId(1), excerpt(0, 50)),
         "opening"
     );
     let work = sessions.take_work(SessionId(1)).expect("the open");
     assert!(
-        !sessions.want_window(SessionId(1), window(0, 50)),
+        !sessions.want_excerpt(SessionId(1), excerpt(0, 50)),
         "running"
     );
     sessions.finish(SessionId(1), &work, Ok(Some(ok())), false);
     sessions.close(SessionId(1));
     assert!(
-        !sessions.want_window(SessionId(1), window(0, 50)),
+        !sessions.want_excerpt(SessionId(1), excerpt(0, 50)),
         "closing"
     );
     assert!(
-        !sessions.want_window(SessionId(7), window(0, 50)),
+        !sessions.want_excerpt(SessionId(7), excerpt(0, 50)),
         "unknown"
     );
 }
@@ -1258,35 +1318,92 @@ fn a_window_ask_needs_an_open_session() {
 fn the_remembered_key_rides_on_the_open() {
     let mut sessions = Sessions::default();
     let mut open = request();
-    open.remembered = Some("l7000".into());
+    let remembered = RememberedItem {
+        key_path: "letters".into(),
+        key: "l7000".into(),
+    };
+    open.remembered = Some(remembered.clone());
     sessions.open(SessionId(1), open, quiet()).expect("opens");
     let Some(SessionWork::Open(request)) = sessions.take_work(SessionId(1)) else {
         panic!("the open");
     };
-    assert_eq!(request.remembered.as_deref(), Some("l7000"));
+    assert_eq!(request.remembered, Some(remembered));
+}
+
+/// A view of two lists side by side, `left` and `right`, each holding
+/// `delivered` rows from `offset` of 1 000.
+fn two_lists(left: (u32, u32), right: (u32, u32)) -> Arc<ViewTree> {
+    crate::test_trees::view_tree(&serde_json::json!({ "div": { "children": [
+        letters("left", 1_000, left.0, left.1),
+        letters("right", 1_000, right.0, right.1)
+    ] } }))
+}
+
+#[test]
+fn the_excerpts_of_two_lists_ride_together_in_key_path_order() {
+    let mut sessions = one_open();
+    assert!(sessions.want_excerpt(SessionId(1), excerpt_of("right", 100, 50)));
+    assert!(sessions.want_excerpt(SessionId(1), excerpt_of("left", 0, 50)));
+    let (_, host, _) = take_host(&mut sessions);
+    assert_eq!(
+        host.excerpts,
+        [excerpt_of("left", 0, 50), excerpt_of("right", 100, 50)]
+    );
+}
+
+#[test]
+fn each_excerpt_is_judged_against_its_own_list() {
+    let mut sessions = one_open();
+    sessions.want_excerpt(SessionId(1), excerpt_of("left", 0, 50));
+    sessions.want_excerpt(SessionId(1), excerpt_of("right", 0, 50));
+    let (_, _, work) = take_host(&mut sessions);
+    sessions.finish(
+        SessionId(1),
+        &work,
+        Ok(Some(reply_with(two_lists((0, 50), (0, 20))))),
+        false,
+    );
+    assert!(
+        !sessions.want_excerpt(SessionId(1), excerpt_of("left", 0, 50)),
+        "the left excerpt came back whole and was sent"
+    );
+    assert!(
+        !sessions.want_excerpt(SessionId(1), excerpt_of("right", 0, 50)),
+        "the right excerpt came back short, so asking again brings the same"
+    );
+    assert!(sessions.want_excerpt(SessionId(1), excerpt_of("right", 20, 50)));
+}
+
+#[test]
+fn the_excerpt_of_a_list_the_newest_tree_lacks_is_forgotten() {
+    let mut sessions = one_open();
+    sessions.want_excerpt(SessionId(1), excerpt_of("left", 0, 50));
+    sessions.want_excerpt(SessionId(1), excerpt_of("right", 0, 50));
+    let (_, _, work) = take_host(&mut sessions);
+    sessions.finish(
+        SessionId(1),
+        &work,
+        Ok(Some(reply_with(crate::test_trees::view_tree(&letters(
+            "left", 1_000, 0, 50,
+        ))))),
+        false,
+    );
+    sessions.send(SessionId(1), tick("t"), None);
+    let (_, host, _) = take_host(&mut sessions);
+    assert_eq!(host.excerpts, [excerpt_of("left", 0, 50)]);
 }
 
 // ----- the image store -------------------------------------------------
 
-/// A valid view showing one image per key.
-fn picture_tree(keys: &[&str]) -> Arc<ValidView<EntryIcon>> {
-    use torchsnap_gadget_ui::ui;
-    let mut stack = ui::vstack::<String>();
-    for key in keys {
-        stack = stack.child(ui::image(ui::ImageRef::key(*key), ui::Alt::decorative()));
-    }
-    let node: ui::Node<String> = stack.into();
-    Arc::new(
-        node.validate_view_resolving(|message| Ok(message.clone()), &mut Icons::new(|_| None))
-            .expect("a valid view")
-            .value,
-    )
-}
-
-fn named(keys: &[&str]) -> HashSet<ImageSource> {
-    keys.iter()
-        .map(|key| ImageSource::Key((*key).into()))
-        .collect()
+/// A view showing one image per key.
+fn picture_tree(keys: &[&str]) -> Arc<ViewTree> {
+    let images: Vec<Value> = keys
+        .iter()
+        .map(
+            |key| serde_json::json!({ "image": { "source": { "key": key }, "alt": "decorative" } }),
+        )
+        .collect();
+    crate::test_trees::view_tree(&serde_json::json!({ "div": { "children": images } }))
 }
 
 /// A reply with a tree naming `keys` (or no tree), bringing `images`.
@@ -1301,7 +1418,6 @@ fn pictures(tree_keys: Option<&[&str]>, images: Vec<(&str, Arc<[u8]>)>) -> Sessi
                 .into_iter()
                 .map(|(key, bytes)| (ImageSource::Key(key.into()), bytes))
                 .collect(),
-            named_images: tree_keys.map(named),
             ..SessionReply::default()
         }),
         wake_gadget: false,
@@ -1333,7 +1449,6 @@ fn keys_of(images: &torchsnap_host_api::views::ViewImages) -> Vec<String> {
         .keys()
         .map(|key| match key {
             ImageSource::Key(key) | ImageSource::Asset(key) => key.clone(),
-            other => panic!("a source the test does not know: {other:?}"),
         })
         .collect();
     keys.sort();
@@ -1468,12 +1583,13 @@ fn a_missing_key_that_cannot_fit_now_makes_no_work() {
 #[test]
 fn a_bytes_key_and_an_asset_of_the_same_name_are_two_images() {
     let mut sessions = one_open();
-    let mut both = HashSet::new();
-    both.insert(ImageSource::Key("asset:a.png".into()));
-    both.insert(ImageSource::Asset("a.png".into()));
+    let both = crate::test_trees::view_tree(&serde_json::json!({ "div": { "children": [
+        { "image": { "source": { "key": "asset:a.png" }, "alt": "decorative" } },
+        { "image": { "source": { "asset": "a.png" }, "alt": "decorative" } }
+    ] } }));
     let outcome = SessionOutcome {
         reply: Ok(SessionReply {
-            tree: TreeReply::Valid(picture_tree(&["asset:a.png"])),
+            tree: TreeReply::Valid(both),
             images: vec![
                 (
                     ImageSource::Key("asset:a.png".into()),
@@ -1481,7 +1597,6 @@ fn a_bytes_key_and_an_asset_of_the_same_name_are_two_images() {
                 ),
                 (ImageSource::Asset("a.png".into()), Arc::from(&b"file"[..])),
             ],
-            named_images: Some(both),
             ..SessionReply::default()
         }),
         wake_gadget: false,

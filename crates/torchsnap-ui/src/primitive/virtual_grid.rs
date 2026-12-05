@@ -29,7 +29,7 @@ pub(super) fn render<A: Clone + 'static>(
         header_height: props.section_height.unwrap_or(props.min_cell_width),
         total: props.total.unwrap_or(props.cells.len() as u32),
         offset: props.offset,
-        items: &props.cells,
+        items: props.cells.built(),
         sections: &props.sections,
         placeholder: &props.placeholder,
         scroll_x: false,

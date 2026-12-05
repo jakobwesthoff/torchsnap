@@ -279,14 +279,25 @@ impl Gadget for ProbeGadget {
         *self.notes.lock().expect("no test thread panics holding it") = Some(notes);
     }
 
-    fn stats(&self, item: &str) -> anyhow::Result<Vec<StatLine>> {
+    /// One fact: the item's name and 3.
+    fn stats(&self, item: &str) -> anyhow::Result<torchsnap_gadget_ui::wire::TreeJson> {
+        use torchsnap_ui_kit::components::{Fact, FactValue, FactsLayout, facts};
+        use torchsnap_ui_kit::text::Line;
         match item {
             "fail" => Err(anyhow::anyhow!("the disk is gone")),
             "panic" => panic!("the gadget broke"),
-            _ => Ok(vec![StatLine {
-                label: item.to_owned(),
-                value: "3".to_owned(),
-            }]),
+            _ => {
+                let tree = facts::<String>(
+                    vec![Fact {
+                        label: Line::sanitized(item),
+                        value: FactValue::Text(Line::sanitized("3")),
+                    }],
+                    FactsLayout::Rows,
+                );
+                Ok(torchsnap_gadget_ui::wire::TreeJson::from_json(
+                    serde_json::to_string(&tree).expect("a facts tree writes"),
+                ))
+            }
         }
     }
 
@@ -445,16 +456,16 @@ fn the_prefixes_of_a_gadget_come_from_the_host_and_an_unknown_gadget_has_none() 
 fn a_statistics_item_gives_its_rows() {
     let fixture = host_fixture();
 
-    let rows = futures::executor::block_on(fixture.port.stats("probe", "totals"))
+    let tree = futures::executor::block_on(fixture.port.stats("probe", "totals"))
         .expect("the gadget answers");
 
-    assert_eq!(
-        rows,
-        [StatLine {
-            label: "totals".to_owned(),
-            value: "3".to_owned()
-        }]
-    );
+    let mut texts = Vec::new();
+    tree.walk(&mut |node| {
+        if let torchsnap_ui_kit::Primitive::Text(text) = node {
+            texts.push(text.text.as_str().to_owned());
+        }
+    });
+    assert_eq!(texts, ["totals", "3"]);
 }
 
 #[test]

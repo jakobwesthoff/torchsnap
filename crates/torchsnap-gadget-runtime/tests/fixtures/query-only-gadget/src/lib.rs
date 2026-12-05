@@ -94,50 +94,14 @@ impl GadgetEventsGuest for QueryOnly {
         })
     }
 
-    // Each item answers a tree the host has to judge: `facts` is a valid
-    // one, `many` holds more facts than the host keeps, `times` has a
-    // date-time and a date fact, and `stack` has a root that is no facts
-    // node.
+    // `facts` answers the rows of a stats item as the kit's facts in rows
+    // draw them: a column of rows, each the label's text and the value's.
     fn stats(request: StatsRequest) -> Result<Tree, String> {
-        // A facts node: each fact a label and a value, a text or a time
-        // by its kind.
-        let facts = |labels: Vec<String>, values: Vec<String>, kinds: Vec<String>| -> Tree {
-            let lines: Vec<String> = labels
-                .iter()
-                .zip(&values)
-                .enumerate()
-                .map(|(position, (label, value))| {
-                    let value = match kinds.get(position).map(String::as_str) {
-                        Some(style @ ("date-time" | "date" | "relative")) => format!(
-                            r#"{{"time":{{"unix-seconds":{value},"style":"{style}"}}}}"#
-                        ),
-                        _ => format!(r#"{{"text":"{value}"}}"#),
-                    };
-                    format!(r#"{{"label":"{label}","value":{value}}}"#)
-                })
-                .collect();
-            format!(
-                r#"{{"kind":{{"ts.facts":{{"facts":[{}]}}}}}}"#,
-                lines.join(",")
-            )
-        };
         match request.item.as_str() {
-            "facts" => Ok(facts(
-                vec!["Count".to_owned()],
-                vec!["3".to_owned()],
-                Vec::new(),
-            )),
-            "many" => Ok(facts(
-                (0..70).map(|n| format!("row {n}")).collect(),
-                (0..70).map(|n| n.to_string()).collect(),
-                Vec::new(),
-            )),
-            "times" => Ok(facts(
-                vec!["Stamp".to_owned(), "Day".to_owned()],
-                vec!["1704164645".to_owned(), "1704164645".to_owned()],
-                vec!["date-time".to_owned(), "date".to_owned()],
-            )),
-            "stack" => Ok(r#"{"kind":{"ts.stack":{}}}"#.to_owned()),
+            "facts" => Ok(
+                r#"{"div":{"layout":{"axis":"vertical"},"children":[{"div":{"children":[{"text":{"text":"Count"}},{"text":{"text":"3"}}]}}]}}"#
+                    .to_owned(),
+            ),
             other => Err(format!("no stats for {other}")),
         }
     }

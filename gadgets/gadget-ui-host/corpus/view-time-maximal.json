@@ -1,8 +1,0 @@
-{
-  "kind": {
-    "ts.time": {
-      "unix-seconds": 5,
-      "style": "date"
-    }
-  }
-}

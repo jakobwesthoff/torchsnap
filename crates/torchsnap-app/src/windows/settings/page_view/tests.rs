@@ -783,8 +783,8 @@ fn stats_load_when_the_page_appears(cx: &mut TestAppContext) {
     let rows = view.read_with(&visual, |view, _| view.stat_rows((0, 0)));
     assert_eq!(rows, [stat("Entries", "12"), stat("Oldest", "3 days")]);
     assert!(
-        visual.debug_bounds("stat-0-0-1").is_some(),
-        "both rows are drawn"
+        visual.debug_bounds("stats-0-0").is_some(),
+        "the stats tree is drawn"
     );
 }
 

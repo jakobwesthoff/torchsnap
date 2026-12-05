@@ -12,7 +12,6 @@
 // =========================================================
 
 use serde::{Deserialize, Serialize};
-use torchsnap_gadget_sdk::model;
 use torchsnap_gadget_sdk::prelude::*;
 
 struct ViewsGadget {
@@ -115,18 +114,28 @@ impl View for ListView {
         }
     }
 
-    fn view(&self) -> ui::Node<ListMsg> {
-        let shown: Vec<&String> = self
+    fn view(&self) -> ui::Primitive<ListMsg> {
+        let rows: Vec<ui::Primitive<ListMsg>> = self
             .notes
             .iter()
             .filter(|note| note.contains(&self.query))
-            .collect();
-        ui::list("Notes")
-            .items(&shown, |note| note.as_str(), |note| {
-                ui::item(note.as_str(), note.as_str()).copy(ListMsg::Copy((*note).clone()))
+            .map(|note| {
+                ui::list_entry(ui::ListEntry {
+                    actions: Actions::new().copy(Action::new(ListMsg::Copy(note.clone()))),
+                    ..ui::ListEntry::new(note.as_str(), note.as_str())
+                })
             })
-            .empty(ui::empty("No notes"))
-            .into()
+            .collect();
+        if rows.is_empty() {
+            return ui::empty_state(ui::EmptyState {
+                key: "empty".into(),
+                icon: None,
+                title: "No notes".into(),
+                description: None,
+                actions: Actions::new(),
+            });
+        }
+        ui::list("notes", "Notes", ui::EntrySize::Single, rows, Vec::new())
     }
 }
 
@@ -148,8 +157,11 @@ impl View for PlainView {
         Cmd::none()
     }
 
-    fn view(&self) -> ui::Node<ListMsg> {
-        ui::text("plain").into()
+    fn view(&self) -> ui::Primitive<ListMsg> {
+        ui::Primitive::from(ui::primitives::TextProps {
+            text: ui::Block::sanitized("plain"),
+            ..Default::default()
+        })
     }
 }
 

@@ -1525,13 +1525,14 @@ fn a_view_opens_only_on_a_running_gadget_that_has_it() {
     assert!(!host.activate_view("notes", session, 1, "/x", Slot::Primary, stamp_now()));
     host.report_view_painted("notes", session, 1);
     assert_eq!(
-        host.open_view_link("notes", session, 1, "/x#link0", stamp_now()),
+        host.open_view_link("notes", session, 1, "/x", 0, stamp_now()),
         Err(torchsnap_host_api::views::LinkRefused::NotOpen)
     );
-    host.want_view_window(
+    host.want_view_excerpt(
         "notes",
         session,
-        torchsnap_host_api::views::CollectionWindow {
+        torchsnap_host_api::views::CollectionExcerpt {
+            key_path: String::new(),
             start: 0,
             count: 50,
             selected: None,
@@ -1580,10 +1581,17 @@ impl torchsnap_gadget_ui::View for DocsView {
         torchsnap_gadget_ui::Cmd::none()
     }
 
-    fn view(&self) -> torchsnap_gadget_ui::ui::Node<()> {
-        torchsnap_gadget_ui::ui::markdown("[docs](https://example.com/docs)")
-            .key("md")
-            .into()
+    /// The markdown inside a div keyed `md`, since a markdown node takes
+    /// no key of its own.
+    fn view(&self) -> torchsnap_gadget_ui::ui::Primitive<()> {
+        use torchsnap_gadget_ui::ui::{self, primitives};
+        ui::Primitive::from(primitives::DivProps {
+            key: Some("md".into()),
+            children: vec![ui::Primitive::from(primitives::MarkdownProps {
+                source: ui::Block::sanitized("[docs](https://example.com/docs)"),
+            })],
+            ..primitives::DivProps::default()
+        })
     }
 }
 
@@ -1611,14 +1619,19 @@ impl torchsnap_gadget_ui::View for PlainListView {
         torchsnap_gadget_ui::Cmd::none()
     }
 
-    fn view(&self) -> torchsnap_gadget_ui::ui::Node<()> {
-        torchsnap_gadget_ui::ui::list("Items")
-            .items(
-                &["one"],
-                |item| *item,
-                |item| torchsnap_gadget_ui::ui::item(*item, *item).primary("Run", ()),
-            )
-            .into()
+    fn view(&self) -> torchsnap_gadget_ui::ui::Primitive<()> {
+        use torchsnap_gadget_ui::ui;
+        let row = ui::list_entry(ui::ListEntry {
+            actions: ui::Actions::new().primary("Run", ()),
+            ..ui::ListEntry::new("one", ui::Line::sanitized("one"))
+        });
+        ui::list(
+            "items",
+            ui::Line::sanitized("Items"),
+            ui::EntrySize::Single,
+            vec![row],
+            Vec::new(),
+        )
     }
 }
 
@@ -1645,15 +1658,19 @@ impl Gadget for NativeGadget {
         self.ui.clone()
     }
 
-    fn stats(
-        &self,
-        item: &str,
-    ) -> anyhow::Result<Vec<torchsnap_host_api::gadget_contract::StatLine>> {
-        anyhow::ensure!(item == "totals", "no statistics \"{item}\"");
-        Ok(vec![torchsnap_host_api::gadget_contract::StatLine {
-            label: "Entries".into(),
-            value: "3".into(),
-        }])
+    /// `totals` is a facts tree; `button` holds an actionable, which a
+    /// stats tree may not.
+    fn stats(&self, item: &str) -> anyhow::Result<torchsnap_gadget_ui::wire::TreeJson> {
+        let tree = match item {
+            "totals" => serde_json::to_value(totals()).expect("a facts tree writes"),
+            "button" => serde_json::json!({ "actionable": { "key": "go", "label": "Go",
+                "actions": { "primary": { "command": "go" } },
+                "child": { "text": { "text": "Go" } } } }),
+            _ => anyhow::bail!("no statistics \"{item}\""),
+        };
+        Ok(torchsnap_gadget_ui::wire::TreeJson::from_json(
+            tree.to_string(),
+        ))
     }
 
     fn settings_action(
@@ -1705,42 +1722,39 @@ fn next_view_message(messages: &mut ViewMessages) -> torchsnap_host_api::views::
     })
 }
 
+/// The facts the native fixture answers for its `totals` item.
+fn totals() -> torchsnap_ui_kit::Primitive<String> {
+    use torchsnap_ui_kit::components::{Fact, FactValue, FactsLayout, facts};
+    use torchsnap_ui_kit::text::Line;
+    facts(
+        vec![Fact {
+            label: Line::sanitized("Entries"),
+            value: FactValue::Text(Line::sanitized("3")),
+        }],
+        FactsLayout::Rows,
+    )
+}
+
 /// The next message, which must be an update: its tree version and the
 /// tree when it changed.
 fn next_update(
     messages: &mut ViewMessages,
-) -> (
-    u64,
-    Option<
-        Arc<
-            torchsnap_gadget_ui_host::model::ValidView<
-                torchsnap_host_api::commands::types::EntryIcon,
-            >,
-        >,
-    >,
-) {
+) -> (u64, Option<Arc<torchsnap_host_api::views::ViewTree>>) {
     match next_view_message(messages) {
         torchsnap_host_api::views::ViewMessage::Update { version, tree, .. } => (version, tree),
         other => panic!("an update, got {other:?}"),
     }
 }
 
-/// Where the item `key` of the first tree of a list stands.
-fn item_path(
-    tree: &torchsnap_gadget_ui_host::model::ValidView<
-        torchsnap_host_api::commands::types::EntryIcon,
-    >,
-    key: &str,
-) -> String {
-    tree.collection()
-        .expect("a list")
-        .items()
+/// Where the item `key` of a tree stands.
+fn item_path(tree: &torchsnap_host_api::views::ViewTree, key: &str) -> String {
+    torchsnap_gadget_ui_host::index::index(&tree.tree)
+        .actionables
         .iter()
-        .filter_map(|slot| slot.item())
-        .find(|item| item.key() == key)
-        .unwrap_or_else(|| panic!("the list holds {key}"))
-        .path()
-        .to_owned()
+        .find(|actionable| actionable.item && actionable.key == key)
+        .unwrap_or_else(|| panic!("the tree holds the item {key}"))
+        .path
+        .clone()
 }
 
 fn open_notes(
@@ -1749,7 +1763,7 @@ fn open_notes(
     torchsnap_host_api::views::SessionId,
     ViewMessages,
     u64,
-    Arc<torchsnap_gadget_ui_host::model::ValidView<torchsnap_host_api::commands::types::EntryIcon>>,
+    Arc<torchsnap_host_api::views::ViewTree>,
 ) {
     let (sink, mut messages) = tokio::sync::mpsc::unbounded_channel();
     let session = host
@@ -1771,13 +1785,11 @@ fn a_native_view_opens_through_the_host_and_shows_its_first_tree() {
     let (_session, _messages, version, tree) = open_notes(&fixture.host);
 
     assert_eq!(version, 1);
-    let keys: Vec<&str> = tree
-        .collection()
-        .expect("a list")
-        .items()
+    let keys: Vec<&str> = torchsnap_gadget_ui_host::index::index(&tree.tree)
+        .actionables
         .iter()
-        .filter_map(|slot| slot.item())
-        .map(|item| item.key())
+        .filter(|actionable| actionable.item)
+        .map(|actionable| actionable.key)
         .collect();
     assert_eq!(keys, ["milk", "bread"]);
     assert!(notes.take_log().iter().any(|line| line == "open:"));
@@ -1908,16 +1920,17 @@ fn a_tree_the_launcher_painted_drops_the_actions_of_the_older_ones() {
 }
 
 #[test]
-fn the_window_the_launcher_shows_makes_the_view_call_again() {
+fn the_excerpt_the_launcher_shows_makes_the_view_call_again() {
     let notes = torchsnap_host_api::views::native::testing::Notes::with(&["milk"]);
     let fixture = notes_fixture(&notes);
     let host = &fixture.host;
     let (session, mut messages, _version, _tree) = open_notes(host);
 
-    host.want_view_window(
+    host.want_view_excerpt(
         "notes",
         session,
-        torchsnap_host_api::views::CollectionWindow {
+        torchsnap_host_api::views::CollectionExcerpt {
+            key_path: String::new(),
             start: 0,
             count: 50,
             selected: None,
@@ -1977,7 +1990,7 @@ fn a_native_view_reports_through_the_sink_and_opens_its_links_through_the_servic
         "the effects of the view reach the host's sink"
     );
     let opened = host
-        .open_view_link("docs", session, version, "/md#link0", stamp_now())
+        .open_view_link("docs", session, version, "/md/#0", 0, stamp_now())
         .expect("the https link opens");
     assert_eq!(opened.host(), "example.com");
     assert!(
@@ -1989,7 +2002,7 @@ fn a_native_view_reports_through_the_sink_and_opens_its_links_through_the_servic
         fixture.services.calls()
     );
     assert_eq!(
-        host.open_view_link("docs", session, version, "/md#link1", stamp_now()),
+        host.open_view_link("docs", session, version, "/md", 1, stamp_now()),
         Err(torchsnap_host_api::views::LinkRefused::NoSuchLink)
     );
 }
@@ -1999,16 +2012,17 @@ fn the_stats_and_actions_of_a_settings_page_go_to_the_gadget_that_owns_them() {
     let fixture = native_fixture(vec![("pager", None)]);
     let host = &fixture.host;
 
-    let lines = host.stats("pager", "totals").expect("the gadget answers");
-    assert_eq!(
-        lines,
-        [torchsnap_host_api::gadget_contract::StatLine {
-            label: "Entries".into(),
-            value: "3".into()
-        }]
-    );
+    let tree = host.stats("pager", "totals").expect("the gadget answers");
+    assert_eq!(tree, totals());
     let error = host.stats("pager", "other").expect_err("no such item");
     assert_eq!(format!("{error:#}"), "no statistics \"other\"");
+    let refused = host
+        .stats("pager", "button")
+        .expect_err("a stats tree may hold nothing to run");
+    assert!(
+        format!("{refused:#}").contains("a tree the host refused"),
+        "{refused:#}"
+    );
 
     let reply = host.settings_action("pager", "clear").expect("answers");
     assert_eq!(reply.message.as_deref(), Some("the cache is locked"));
@@ -2363,10 +2377,8 @@ fn inline_offer(owner: &str, key: &str, score: u32) -> InlineOffer {
         title: format!("{owner} says"),
         score,
         actions: EntryActions::new().primary("Run", format!("{owner}-run")),
-        content: torchsnap_gadget_ui_host::model::Content::from(torchsnap_gadget_ui::ui::divider())
-            .validate_resolving(&mut Icons::new(|_| None))
-            .expect("a divider is valid")
-            .value,
+        content: torchsnap_ui_kit::components::divider(torchsnap_ui_kit::tokens::Axis::Vertical),
+        icons: Default::default(),
         markdown: Default::default(),
         images: Default::default(),
     }
@@ -4037,8 +4049,6 @@ fn a_missing_or_invalid_launcher_combo_is_a_problem_and_nothing_is_registered() 
 // Registration the host could not carry out, and the reactor
 // -------------------------------------------------------
 
-use torchsnap_gadget_ui_host::ValidateContent as _;
-use torchsnap_gadget_ui_host::model::Icons;
 use torchsnap_host_api::host::testing::{RegisterBehaviour, RegisterScript};
 
 /// A fixture with a launcher combo and one `ShortcutGadget` per id,

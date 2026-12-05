@@ -5,11 +5,14 @@ Evaluates math expressions in the launcher and keeps a history.
 ## What it does
 
 Math typed without a prefix, such as `2+2`, shows the value above the
-results. Enter and Cmd+C copy it. Typing `=` opens the calculator view,
-which shows the current result above the history list. A history row's
-secondary action opens an entry view on top of it. History is stored in
-the gadget's SQL database, and a scheduled task deletes rows older than
-the `retentionDays` setting.
+results. Enter and Cmd+C copy it. Typing `=` opens the calculator view:
+the current result is the first row of the history list, which the view
+narrows to the calculations that match what follows `=`, the matches
+marked. An expression without a value shows why above the list. A
+history row's secondary action opens an entry view on top of it, with
+the result in the card of the inline view and its facts below. History
+is stored in the gadget's SQL database, and a scheduled task deletes
+rows older than the `retentionDays` setting.
 
 ## What it uses
 

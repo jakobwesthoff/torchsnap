@@ -2,65 +2,72 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The open view of the card: its tree under a hairline in the height the
-//! card leaves, a grid's caption and the footer.
+//! The open view of the card: its tree, drawn by the renderer under a
+//! hairline in the height the card leaves, placeholder rows while its first
+//! tree is on its way, and the footer.
 
 use std::rc::Rc;
 use std::sync::Arc;
-use torchsnap_ui::flex::v_flex;
 
 use gpui::{
-    AnyElement, App, Context, InteractiveElement, IntoElement, ParentElement, RenderOnce,
-    ScrollEvent, Styled, Window, div, px,
+    AnyElement, App, Context, InteractiveElement, IntoElement, ParentElement, Pixels, Point,
+    RenderOnce, SharedString, Styled, Window, div, px,
 };
+use torchsnap_markdown::Document;
 use torchsnap_ui::controls::progress_bar::ProgressBar;
-use torchsnap_ui::list::ListRow;
+use torchsnap_ui::controls::time_label::{Now, SystemClock, TimeSource as _};
+use torchsnap_ui::flex::v_flex;
+use torchsnap_ui::layout::Card;
+use torchsnap_ui::primitive::report::FocusedStop;
+use torchsnap_ui::primitive::stops::TabStop;
+use torchsnap_ui::primitive::{ActionableState, ModalArea, Picture, TreeElement, TreeOwner};
 use torchsnap_ui::theme;
+use torchsnap_ui_kit::components::{EntrySize, placeholder_rows};
+use torchsnap_ui_kit::primitives::ImageSource;
+use torchsnap_ui_kit::text::Block;
+use torchsnap_ui_kit::{Action, Icon, Slot};
 
-use super::actions::CONTENT_FOCUS;
-use super::gadget_view::{self, InlineIcon, ViewSurface};
-use super::results_panel::ScrollHandler;
-use super::{
-    FooterLevel, FooterLine, Launcher, confirmation_footer, elided_host, session, slots, view,
-};
-use crate::ports::launcher::{ActionSlot, EntryIcon};
+use super::actions::{CONTENT_FOCUS, SCROLLER_FOCUS};
+use super::results::PAGE_SIZE;
+use super::view_owner::{self, IconPictures, Selection, ViewOwner};
+use super::{FooterLevel, FooterLine, Launcher, confirmation_footer, elided_host, slots};
+use crate::ports::launcher::{ActionSlot, ViewTree};
 use crate::shared::launcher_parts::LauncherFooter;
 use crate::shared::launcher_parts::icons::{IconKey, IconState};
 
 /// What the card shows while a view is open: the view in the height the
-/// card leaves, which is what the card's fixed height holds besides the
-/// search row, the caption and the footer.
+/// card leaves besides the search row and the footer.
 #[derive(IntoElement)]
 pub(super) struct ViewPanel {
-    pub(super) surface: Option<ViewSurface<EntryIcon>>,
+    pub(super) tree: Option<AnyElement>,
     pub(super) busy: Option<ProgressBar>,
-    pub(super) caption: Option<AnyElement>,
     pub(super) footer: Option<LauncherFooter>,
-    pub(super) on_wheel: ScrollHandler,
+    /// A link or a scrolling `div` of the view has the focus: Return and the
+    /// arrows belong to it, not to the launcher's selection.
+    pub(super) content_focus: bool,
+    /// A scrolling `div` has the focus: the arrows and page keys scroll it.
+    pub(super) scroller_focus: bool,
 }
 
 impl RenderOnce for ViewPanel {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
-        let on_wheel = self.on_wheel;
+        let area = div().id("view-area").debug_selector(|| "view-area".into());
+        let area = match (self.content_focus, self.scroller_focus) {
+            (_, true) => area.key_context(format!("{CONTENT_FOCUS} {SCROLLER_FOCUS}").as_str()),
+            (true, false) => area.key_context(CONTENT_FOCUS),
+            (false, false) => area,
+        };
         v_flex()
             .flex_1()
             .min_h_0()
             .child(div().h(px(1.)).bg(palette.border))
             .child(
-                div()
-                    .id("view-area")
-                    .debug_selector(|| "view-area".into())
-                    // Focus on a control of the view takes the arrows and
-                    // Return from the launcher's bindings, in the very key
-                    // that follows a Tab.
-                    .key_context(CONTENT_FOCUS)
-                    .relative()
+                area.relative()
                     .flex_1()
                     .min_h_0()
                     .overflow_hidden()
-                    .on_scroll(move |event, window, cx| on_wheel(event, window, cx))
-                    .children(self.surface)
+                    .children(self.tree)
                     .children(self.busy.map(|bar| {
                         div()
                             .absolute()
@@ -70,8 +77,62 @@ impl RenderOnce for ViewPanel {
                             .child(bar)
                     })),
             )
-            .children(self.caption)
             .children(self.footer)
+    }
+}
+
+/// The placeholder rows of a view waiting for its first tree, drawn under
+/// a root of their own beside the view's `root`, without stops, so neither
+/// the keyboard nor the pointer reaches into them.
+fn waiting_rows(root: &SharedString) -> AnyElement {
+    // The card gives a view the height of a page of result rows and the
+    // room a footer shorter than its tallest leaves, so a row more than a
+    // page fills it; the area clips the rest.
+    let rows = placeholder_rows(EntrySize::Single, PAGE_SIZE + 1);
+    TreeElement::new(
+        format!("{root}:waiting"),
+        Rc::new(rows),
+        Rc::new(WaitingOwner) as Rc<dyn TreeOwner<String>>,
+    )
+    .no_stops()
+    .into_any_element()
+}
+
+/// The owner of the placeholder rows: they hold nothing to run, select,
+/// load or open.
+struct WaitingOwner;
+
+impl TreeOwner<String> for WaitingOwner {
+    fn run(&self, _: &str, _: Slot, _: &Action<String>, _: &mut Window, _: &mut App) {}
+
+    fn dismiss(&self, _: &str, _: &String, _: &mut Window, _: &mut App) {}
+
+    fn actionable_state(&self, _: &str) -> ActionableState {
+        ActionableState::default()
+    }
+
+    fn selected_index(&self, _: &str) -> Option<u32> {
+        None
+    }
+
+    fn image(&self, _: &str, _: &ImageSource) -> Picture {
+        Picture::Failed
+    }
+
+    fn icon_image(&self, _: &Icon, _: f32) -> Picture {
+        Picture::Failed
+    }
+
+    fn document(&self, _: &str, _: &Block) -> Option<Arc<Document>> {
+        None
+    }
+
+    fn open_link(&self, _: &str, _: usize, _: &str, _: &mut Window, _: &mut App) {}
+
+    fn pointed(&self, _: &str, _: Point<Pixels>, _: &mut Window, _: &mut App) {}
+
+    fn now(&self) -> Now {
+        SystemClock.now()
     }
 }
 
@@ -80,15 +141,7 @@ impl Launcher {
     /// the card leaves, the busy indicator while it works on what the user
     /// sent, and the footer with what is wrong.
     pub(super) fn view_panel(&mut self, window: &Window, cx: &mut Context<Self>) -> ViewPanel {
-        self.follow_view_scrollbar(cx);
         let in_content = self.content_focused(window, cx);
-        let list_viewport = self.list_viewport_height();
-        let filtered = self.view.as_mut().and_then(view::OpenedView::filtered);
-        let now = cx.background_executor().now();
-        let stand_ins = self
-            .view
-            .as_mut()
-            .is_some_and(|open| open.stand_ins_due(now, list_viewport));
         let open = self
             .view
             .as_ref()
@@ -96,88 +149,42 @@ impl Launcher {
         let busy = self
             .view_busy(cx)
             .then(|| ProgressBar::new("view-busy", "Working").pulsing());
-        // The list scrolls in its pane, which holds the scrollbar.
-        let scrollbar =
-            torchsnap_ui::scroll::Scrollbar::new("gadget-view-scrollbar", open.scrollbar.clone());
-        let surface = open.shown_tree().map(|tree| {
-            let icons = gadget_view::view_icons(tree)
-                .into_iter()
-                .map(|(icon, points)| (icon.clone(), self.view_icon(icon, points, window, cx)))
-                .collect();
-            let launcher = cx.weak_entity();
-            let hover = cx.weak_entity();
-            let click = cx.weak_entity();
-            ViewSurface::new(
-                Arc::clone(tree),
-                icons,
-                self.time_source.clone(),
-                list_viewport,
-            )
-            .session(open.session.id)
-            .detail_scroll(open.detail_scroll.clone())
-            .link_focus(open.link_focus.clone())
-            .markdown(Arc::clone(&open.markdown))
-            .on_link({
+        let content_focus = open.keyboard.content_stop_focused(window);
+        let scroller_focus = open.keyboard.scroller_focused(window);
+        let shown = open
+            .tree
+            .as_ref()
+            .filter(|_| open.shown_tree().is_some())
+            .map(|(version, tree)| {
                 let launcher = cx.weak_entity();
-                let session = open.session.id;
-                move |path, _, cx| {
+                let owner =
+                    self.view_owner(launcher.clone(), *version, Arc::clone(tree), window, cx);
+                // TODO: `TreeElement` takes its tree behind an `Rc`, so each
+                // frame copies the view's tree once; sharing the host's
+                // `Arc` needs the element to take one.
+                TreeElement::new(
+                    open.keyboard.root().clone(),
+                    Rc::new(tree.tree.clone()),
+                    Rc::new(owner) as Rc<dyn TreeOwner<String>>,
+                )
+                .report_to(open.keyboard.report.clone())
+                .on_frame(move |window, cx| {
                     torchsnap_ui::released::ignore_released(
-                        launcher.update(cx, |this, cx| this.open_view_link(path, session, cx)),
+                        launcher.update(cx, |this, cx| this.view_frame(window, cx)),
                     );
-                }
-            })
-            .images(
-                self.content_images
-                    .read(cx)
-                    .shown(&open.session.gadget, &open.images),
-            )
-            .on_images({
-                let content = self.content_images.clone();
-                let (owner, held) = (open.session.gadget.clone(), Arc::clone(&open.images));
-                move |requests, window, cx| {
-                    content.update(cx, |images, cx| {
-                        images.want(&owner, &held, requests, window, cx);
-                    });
-                }
-            })
-            .filtered(filtered.clone())
-            .selected(open.surface_selection())
-            .scroll(open.scroll)
-            .list_top(open.measure.list_top)
-            .list_width(open.list_width())
-            .stand_ins(stand_ins)
-            .on_measure(move |measure, _, cx| {
-                torchsnap_ui::released::ignore_released(
-                    launcher.update(cx, |this, cx| this.view_measured(measure, cx)),
-                );
-            })
-            .on_hover(move |stop, _, cx| {
-                torchsnap_ui::released::ignore_released(
-                    hover.update(cx, |this, cx| this.hover_view_stop(stop, cx)),
-                );
-            })
-            .on_click(move |stop, _, cx| {
-                torchsnap_ui::released::ignore_released(
-                    click.update(cx, |this, cx| this.click_view_stop(stop, cx)),
-                );
-            })
-        });
-        // The scrollbar lies over the pane the list scrolls in.
-        let surface = surface.map(|surface| surface.pane_overlay(scrollbar));
-        // A grid names its selected cell on a line under the list, which
-        // stays in sight however far the grid scrolls.
-        let caption = open.shows_grid().then(|| {
-            let line = open
-                .shown_tree()
-                .and_then(|tree| gadget_view::grid_caption(tree, open.surface_selection()));
-            torchsnap_ui::layout::selectable(
-                "view-grid-caption",
-                div()
-                    .h(px(torchsnap_ui::list::GridCaption::HEIGHT))
-                    .px(px(torchsnap_gadget_ui::ui::layout::GRID_INSET))
-                    .children(line),
-            )
-        });
+                })
+                .into_any_element()
+            });
+        // Before the first tree, the rows a list shows for the rows it has
+        // not been sent stand in for it. A first tree the host refused
+        // leaves the area to the footer's reason, as nothing is on its way.
+        let tree = match shown {
+            Some(tree) => Some(tree),
+            None if open.tree.is_none() && open.trouble.is_none() => {
+                Some(waiting_rows(open.keyboard.root()))
+            }
+            None => None,
+        };
         let footer = match (&self.footer_line, open.trouble_line()) {
             (
                 Some(FooterLine {
@@ -188,49 +195,136 @@ impl Launcher {
             ) => Some(LauncherFooter::warning(text.clone())),
             (Some(FooterLine { text, .. }), _) => Some(LauncherFooter::error(text.clone())),
             (None, Some(line)) => Some(LauncherFooter::error(line.to_owned())),
-            (None, None) => Some(LauncherFooter::hints(self.view_footer(in_content, cx))),
+            (None, None) => Some(LauncherFooter::hints(self.view_footer(
+                in_content,
+                Some(window),
+                cx,
+            ))),
         };
         ViewPanel {
-            surface,
+            tree,
             busy,
-            caption: caption.map(IntoElement::into_any_element),
             footer,
-            on_wheel: Rc::new(cx.listener(|this, event: &ScrollEvent, _, cx| {
-                // A wheel line is one row of the shown list, or one cell
-                // row of its grid.
-                let line = this
-                    .view
-                    .as_mut()
-                    .map_or(ListRow::HEIGHT, view::OpenedView::line_height);
-                let delta = -f32::from(event.delta.pixel_delta(px(line)).y);
-                this.scroll_view(delta, cx);
-            })),
+            content_focus,
+            scroller_focus,
         }
     }
 
-    /// The hints of the open view's footer: the selected stop's slots,
+    /// The owner of this frame of the view's tree `version`.
+    fn view_owner(
+        &self,
+        launcher: gpui::WeakEntity<Launcher>,
+        version: u64,
+        tree: Arc<ViewTree>,
+        window: &Window,
+        cx: &App,
+    ) -> ViewOwner {
+        let open = self.view.as_ref().expect("a view shows");
+        let keyboard = &open.keyboard;
+        // The member that draws focused: the selection of the tabgroup,
+        // list or grid that has the keyboard focus.
+        let focused = match keyboard.report.focused_stop(window) {
+            Some(FocusedStop::Stop(path)) => keyboard
+                .keyboard
+                .stop_at(&path)
+                .filter(|&stop| {
+                    matches!(
+                        keyboard.keyboard.stops()[stop],
+                        TabStop::Group { .. } | TabStop::Collection { .. }
+                    )
+                })
+                .and_then(|stop| keyboard.keyboard.current(stop))
+                .map(|current| current.path),
+            _ => None,
+        };
+        let requests = view_owner::image_requests(&keyboard.report, window.scale_factor());
+        let shown = self
+            .content_images
+            .read(cx)
+            .shown(&open.session.gadget, &open.images);
+        ViewOwner {
+            launcher,
+            session: open.session.id,
+            version,
+            root: keyboard.root().clone(),
+            selection: Selection {
+                members: keyboard.keyboard.selected_members(),
+                focused,
+                rows: keyboard.keyboard.selected_rows(),
+            },
+            images: view_owner::shown_by_path(&requests, &shown),
+            icons: self.icon_pictures(&tree.tree, &tree.icons, window),
+            time_source: self.time_source.clone(),
+            tree,
+            card: self.card_bounds.get().map(|bounds| ModalArea {
+                bounds,
+                corner_radius: px(Card::CORNER_RADIUS),
+            }),
+        }
+    }
+
+    /// The picture icons of `content` the icon cache holds, at the sizes
+    /// the content draws them.
+    pub(super) fn icon_pictures(
+        &self,
+        content: &torchsnap_ui_kit::Primitive<String>,
+        entries: &std::collections::HashMap<
+            torchsnap_ui_kit::Icon,
+            crate::ports::launcher::EntryIcon,
+        >,
+        window: &Window,
+    ) -> IconPictures {
+        let scale = window.scale_factor();
+        let pictures = view_owner::tree_icons(content)
+            .into_iter()
+            .filter_map(|(icon, side)| {
+                let entry = entries.get(&icon)?;
+                let pixels = (side * scale).round() as u32;
+                let picture = match self.icons.peek(&IconKey::new(entry.clone(), pixels)) {
+                    Some(IconState::Ready(image)) => Picture::Ready(image.clone()),
+                    Some(IconState::Failed) => Picture::Failed,
+                    Some(IconState::Loading) | None => return None,
+                };
+                Some(((entry.clone(), pixels), picture))
+            })
+            .collect();
+        IconPictures {
+            entries: entries.clone(),
+            pictures,
+            scale,
+        }
+    }
+
+    /// The hints of the open view's footer: the selected actionable's slots,
     /// Ctrl+D and Ctrl+U while the detail overflows, and Escape's.
-    pub(super) fn view_footer(&self, in_content: bool, cx: &App) -> slots::FooterState {
+    pub(super) fn view_footer(
+        &self,
+        in_content: bool,
+        window: Option<&Window>,
+        cx: &App,
+    ) -> slots::FooterState {
         let Some(open) = &self.view else {
             return slots::FooterState::default();
         };
         if self.confirm.is_some() {
             return confirmation_footer();
         }
-        let mut state = open.footer_state();
+        let mut state = open.footer_state(window);
         // Return belongs to a focused control of the card then; on a link,
         // it opens the link, and the footer says where it goes.
         if in_content {
-            state.primary = open
-                .link_focus
-                .borrow()
-                .now
-                .as_deref()
-                .map(|host| slots::Hint {
-                    combo: slots::slot_key(ActionSlot::Primary),
-                    also: None,
-                    label: format!("Opens {}", elided_host(host)),
+            let link = window
+                .and_then(|window| open.keyboard.focused_link(window))
+                .and_then(|(path, index)| {
+                    let tree = open.shown_tree()?;
+                    let link = tree.actions.link(open.keyboard.host_path(&path), index)?;
+                    Some(link.host().to_owned())
                 });
+            state.primary = link.map(|host| slots::Hint {
+                combo: slots::slot_key(ActionSlot::Primary),
+                also: None,
+                label: format!("Opens {}", elided_host(&host)),
+            });
         }
         if open.detail_overflows() {
             let ctrl = torchsnap_ui::keys::Modifiers {
@@ -247,30 +341,8 @@ impl Launcher {
         state.hints.push(slots::Hint {
             combo: torchsnap_ui::keys::Combo::key("Escape"),
             also: None,
-            label: self.escape_hint(in_content, cx).to_owned(),
+            label: self.escape_hint(in_content, cx),
         });
         state
-    }
-
-    /// An icon of the open view as the icon cache has it, at `points`.
-    fn view_icon(&self, icon: &EntryIcon, points: f32, window: &Window, cx: &App) -> InlineIcon {
-        match icon {
-            EntryIcon::HeroIcon(name) => InlineIcon::Hero(torchsnap_ui::assets::hero_icon_path(
-                &session::session(cx).hero_icons,
-                name,
-            )),
-            EntryIcon::Emoji(emoji) => InlineIcon::Emoji(emoji.clone().into()),
-            EntryIcon::AssetIcon(_) | EntryIcon::DataUrl(_) => {
-                let pixels = (points * window.scale_factor()).round() as u32;
-                let key = IconKey::new(icon.clone(), pixels);
-                match self.icons.peek(&key) {
-                    Some(IconState::Ready(image)) => InlineIcon::Image(image.clone()),
-                    _ => InlineIcon::Empty,
-                }
-            }
-            // The host rewrites an app icon into an asset icon before the
-            // launcher gets it.
-            EntryIcon::AppIcon(_) => InlineIcon::Empty,
-        }
     }
 }

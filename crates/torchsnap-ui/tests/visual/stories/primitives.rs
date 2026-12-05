@@ -9,12 +9,12 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::{AnyElement, App, IntoElement, RenderImage, Window};
+use gpui::{AnyElement, App, IntoElement, Window};
 use torchsnap_ui::controls::time_label::Now;
-use torchsnap_ui::primitive::{ActionableState, TreeElement, TreeOwner};
+use torchsnap_ui::primitive::{ActionableState, Picture, TreeElement, TreeOwner};
 use torchsnap_ui_kit::primitives::{
-    ActionableProps, DivProps, IconProps, ImageSource, Layout, Section, Sizing, TextProps,
-    TimeProps, VirtualGridProps, VirtualListProps,
+    ActionableProps, Alt, DivProps, IconProps, ImageProps, ImageSource, Layout, Section, Sizing,
+    TextProps, TimeProps, VirtualGridProps, VirtualListProps,
 };
 use torchsnap_ui_kit::text::{Block, Line};
 use torchsnap_ui_kit::tokens::{
@@ -34,6 +34,7 @@ pub const STORIES: &[Story] = &[
     Story::new("Primitives", "virtual grid", grid).sized(360.0, 180.0),
     Story::new("Primitives", "text alignment and wrapping", text_layout).sized(360.0, 200.0),
     Story::new("Primitives", "text in a row", text_in_a_row).sized(360.0, 160.0),
+    Story::new("Primitives", "pictures that do not come", failed_pictures).sized(360.0, 100.0),
 ];
 
 /// Fixed answers for the stories of primitives and of the components
@@ -65,13 +66,24 @@ impl TreeOwner<String> for StoryHost {
         None
     }
 
-    fn image(&self, _: &ImageSource) -> Option<Arc<RenderImage>> {
-        None
+    // A story loads no pictures, so each one it asks for stays away.
+    fn image(&self, _: &str, _: &ImageSource) -> Picture {
+        Picture::Failed
     }
 
-    fn icon_image(&self, _: &Icon) -> Option<Arc<RenderImage>> {
-        None
+    fn icon_image(&self, _: &Icon, _: f32) -> Picture {
+        Picture::Failed
     }
+
+    fn document(
+        &self,
+        _: &str,
+        source: &torchsnap_ui_kit::text::Block,
+    ) -> Option<Arc<torchsnap_markdown::Document>> {
+        Some(Arc::new(torchsnap_markdown::parse(source)))
+    }
+
+    fn pointed(&self, _: &str, _: gpui::Point<gpui::Pixels>, _: &mut Window, _: &mut App) {}
 
     fn open_link(&self, _: &str, _: usize, _: &str, _: &mut Window, _: &mut App) {}
 
@@ -83,7 +95,7 @@ impl TreeOwner<String> for StoryHost {
     }
 }
 
-pub(super) fn line(text: &str) -> Line {
+pub(crate) fn line(text: &str) -> Line {
     Line::new(text).expect("a story's line fits")
 }
 
@@ -91,7 +103,7 @@ pub(super) fn block(text: &str) -> Block {
     Block::new(text).expect("a story's block fits")
 }
 
-pub(super) fn drawn(tree: Primitive<String>) -> AnyElement {
+pub(crate) fn drawn(tree: Primitive<String>) -> AnyElement {
     let owner = Rc::new(StoryHost) as Rc<dyn TreeOwner<String>>;
     TreeElement::new("story", Rc::new(tree), owner).into_any_element()
 }
@@ -456,7 +468,7 @@ fn list(_: &mut Window, _: &mut App) -> AnyElement {
         section_height: Some(24.0),
         total: Some(40),
         offset: 0,
-        rows,
+        rows: rows.into(),
         sections: vec![
             Section {
                 title: line("Today"),
@@ -469,6 +481,7 @@ fn list(_: &mut Window, _: &mut App) -> AnyElement {
         ],
         placeholder: placeholder_row(),
         scroll_x: false,
+        reading: false,
     });
     drawn(pane(200.0, list))
 }
@@ -631,6 +644,52 @@ fn text_in_a_row(_: &mut Window, _: &mut App) -> AnyElement {
             ..Layout::default()
         },
         children: vec![row(icon), row(label)],
+        ..DivProps::default()
+    }))
+}
+
+/// An image in a 4:3 box and picture icons of three sizes whose pictures
+/// do not come, as the story's owner has none: each box keeps the still
+/// placeholder. A picture on its way shows the same placeholder at the
+/// bright end of its pulse, once the loading wait has passed.
+fn failed_pictures(_: &mut Window, _: &mut App) -> AnyElement {
+    use torchsnap_ui_kit::tokens::IconSize;
+    let image = Primitive::from(DivProps {
+        sizing: Sizing {
+            size: Dimensions {
+                width: Size::Points(96.0),
+                height: Size::Points(72.0),
+            },
+            ..Sizing::default()
+        },
+        children: vec![Primitive::from(ImageProps {
+            source: ImageSource::Key("photo".into()),
+            alt: Alt::Text(line("A photo")),
+            fit: Default::default(),
+        })],
+        ..DivProps::default()
+    });
+    let icon = |size| {
+        Primitive::from(IconProps {
+            icon: Icon::AssetIcon("icon.png".into()),
+            size,
+            color: Color::Text,
+            color_in: States::default(),
+            label: None,
+        })
+    };
+    drawn(Primitive::from(DivProps {
+        layout: Layout {
+            align: Align::Center,
+            gap: Space::Points(16.0),
+            ..Layout::default()
+        },
+        children: vec![
+            image,
+            icon(IconSize::Sm),
+            icon(IconSize::Md),
+            icon(IconSize::Lg),
+        ],
         ..DivProps::default()
     }))
 }

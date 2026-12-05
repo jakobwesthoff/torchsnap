@@ -64,14 +64,19 @@ fn settings_action_effects(item: &str) -> Vec<Effect> {
     }
 }
 
-/// The rows of a stats answer: one `ts.facts` node.
+/// The rows of a stats answer as the kit's facts in rows draw them: a
+/// column of rows, each the label's text and the value's.
 fn facts(rows: Vec<(String, String)>) -> Tree {
     let lines: Vec<String> = rows
         .into_iter()
-        .map(|(label, value)| format!(r#"{{"label":"{label}","value":{{"text":"{value}"}}}}"#))
+        .map(|(label, value)| {
+            format!(
+                r#"{{"div":{{"children":[{{"text":{{"text":"{label}"}}}},{{"text":{{"text":"{value}"}}}}]}}}}"#
+            )
+        })
         .collect();
     format!(
-        r#"{{"kind":{{"ts.facts":{{"facts":[{}]}}}}}}"#,
+        r#"{{"div":{{"layout":{{"axis":"vertical"}},"children":[{}]}}}}"#,
         lines.join(",")
     )
 }

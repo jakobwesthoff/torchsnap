@@ -55,7 +55,7 @@ use self::storage::SharedState;
 use self::view::{ClipboardViews, HistoryMsg, HistoryView, PreviewBook, StateCell};
 use self::watcher::WatcherHandler;
 
-use torchsnap_host_api::gadget_contract::{Gadget, Search, SettingsActionReply, StatLine};
+use torchsnap_host_api::gadget_contract::{Gadget, Search, SettingsActionReply};
 
 /// How often the retention cleanup thread wakes to delete expired
 /// entries. Chosen to be infrequent enough to be negligible, but
@@ -453,10 +453,18 @@ impl Gadget for ClipboardGadget {
         }
     }
 
-    /// The statistics block of the settings page.
-    fn stats(&self, item: &str) -> Result<Vec<StatLine>> {
+    /// The statistics block of the settings page: its facts as rows.
+    fn stats(&self, item: &str) -> Result<torchsnap_gadget_ui::wire::TreeJson> {
         match item {
-            "stats" => Ok(settings_page::stats_rows(&self.state()?.stats()?)),
+            "stats" => {
+                let facts = settings_page::stats_facts(&self.state()?.stats()?);
+                let tree = torchsnap_ui_kit::components::facts::<String>(
+                    facts,
+                    torchsnap_ui_kit::components::FactsLayout::Rows,
+                );
+                let wire = serde_json::to_string(&tree).context("write the statistics tree")?;
+                Ok(torchsnap_gadget_ui::wire::TreeJson::from_json(wire))
+            }
             other => anyhow::bail!("the clipboard settings page has no statistics \"{other}\""),
         }
     }

@@ -9,8 +9,9 @@
 //!
 //! What the types cannot hold refuses the tree here: a wrong type, a number
 //! past its declared width, a missing field, a value outside a closed set,
-//! an unknown kind, malformed JSON. A field the types do not know is
-//! ignored, so a host can drop a field that gadgets built before still send.
+//! an unknown kind, malformed JSON. A primitive refuses a field it does not
+//! know as well; the row types ignore one, so a host can drop a row field
+//! that gadgets built before still send.
 
 use std::fmt;
 
@@ -22,9 +23,11 @@ use crate::report::{Caps, Refusal, RefusalKind};
 use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_ui_kit::text::clean_text;
 
-/// The most objects one counted node writes: a result row with its item,
-/// icon, actions object and six slots is the largest.
-pub(crate) const OBJECTS_PER_NODE: usize = 10;
+/// The most objects one counted node writes: a `div` with a grid, padding
+/// and every size set and a look whose base and five states each set a
+/// step colour on every border side is the largest, at 67 (pinned by
+/// `the_fullest_div_fits_the_pre_scan_s_bound_per_node`).
+pub(crate) const OBJECTS_PER_NODE: usize = 67;
 
 /// The most objects one list element writes: a fact with a time is the
 /// line, its value and the time.
@@ -256,18 +259,10 @@ fn decode_error(root: &str, path: &str, error: &serde_json::Error) -> Refusal {
     // A position the path tracker could not name is left off.
     let path = path.strip_suffix(".?").unwrap_or(path);
     let path = if path == "." { "" } else { path };
-    let reason = error.to_string();
-    // serde_json reports a second variant key of an externally tagged
-    // enum, or anything after the variant's value, as a bare syntax error.
-    let reason = if error.classify() == serde_json::error::Category::Syntax
-        && path.ends_with("kind")
-        && (reason.starts_with("expected `,` or `}`") || reason.starts_with("expected value"))
-    {
-        "the kind object must end after its one kind".to_owned()
-    } else {
-        reason
-    };
-    refusal(RefusalKind::Decode, detail_of(root, path, &reason))
+    refusal(
+        RefusalKind::Decode,
+        detail_of(root, path, &error.to_string()),
+    )
 }
 
 /// The objects and array elements of `text`, counted without the bounds.

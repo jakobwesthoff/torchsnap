@@ -165,19 +165,11 @@ impl ListState {
         }
     }
 
-    /// Shifts the window by one row per wheel event, in the direction of
-    /// `delta`, and the selection with it so the highlight keeps its place
+    /// Shifts the window by `rows` rows, towards the end of the list when
+    /// positive, and the selection with it so the highlight keeps its place
     /// on screen. Returns whether anything moved.
-    pub fn wheel(&mut self, delta: f32, count: usize) -> bool {
-        let step = if delta > 0.0 {
-            1
-        } else if delta < 0.0 {
-            -1
-        } else {
-            return false;
-        };
-        let max_start = count.saturating_sub(self.page) as isize;
-        let new_start = (self.window_start as isize + step).clamp(0, max_start) as usize;
+    pub fn wheel(&mut self, rows: isize, count: usize) -> bool {
+        let new_start = self.shifted_start(rows, count);
         if new_start == self.window_start {
             return false;
         }
@@ -188,22 +180,22 @@ impl ListState {
         true
     }
 
-    /// Shifts the window by one row per wheel event and leaves the
-    /// selection where it is, for while the selection is not on a row.
-    /// Returns whether the window moved.
-    pub fn scroll(&mut self, delta: f32, count: usize) -> bool {
-        let step = if delta > 0.0 {
-            1
-        } else if delta < 0.0 {
-            -1
-        } else {
-            return false;
-        };
-        let max_start = count.saturating_sub(self.page) as isize;
-        let new_start = (self.window_start as isize + step).clamp(0, max_start) as usize;
+    /// Shifts the window by `rows` rows and leaves the selection where it
+    /// is, for while the selection is not on a row. Returns whether the
+    /// window moved.
+    pub fn scroll(&mut self, rows: isize, count: usize) -> bool {
+        let new_start = self.shifted_start(rows, count);
         let moved = new_start != self.window_start;
         self.window_start = new_start;
         moved
+    }
+
+    /// The window's first row `rows` rows on, kept within the list.
+    fn shifted_start(&self, rows: isize, count: usize) -> usize {
+        let max_start = count.saturating_sub(self.page) as isize;
+        (self.window_start as isize)
+            .saturating_add(rows)
+            .clamp(0, max_start) as usize
     }
 
     /// Keeps the selection on the same entry after a late batch re-sorted
@@ -276,6 +268,57 @@ impl HoverGate {
     /// select it.
     pub fn rows_changed(&mut self) {
         self.under = None;
+    }
+}
+
+// =========================================================
+// Paging
+// =========================================================
+
+/// The height of a result row, the kit's list entry with one line of
+/// subtitle.
+pub(super) const ROW_HEIGHT: f32 = torchsnap_ui_kit::components::EntrySize::Single.height();
+
+/// How many result rows fit `viewport` points, and at least one.
+pub(super) fn rows_in(viewport: f32) -> usize {
+    ((viewport.max(0.0) / ROW_HEIGHT).floor() as usize).max(1)
+}
+
+/// Where a page key takes the selection in the result list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PageTarget {
+    Row(usize),
+    /// The inline view above the first row.
+    Inline,
+    /// The selection stays.
+    Stay,
+}
+
+/// Where a page key moves the selection from row `from`, or from the
+/// inline view for `None`, through `count` rows of which a page shows
+/// `page`. A page down from the inline view selects the last row of the
+/// first page; one from a row moves a page of rows, at least one, and
+/// stops at the last row. A page up moves a page back, and from the first
+/// row reaches the inline view while one is live.
+pub(super) fn page_target(
+    from: Option<usize>,
+    count: usize,
+    page: usize,
+    inline_live: bool,
+    down: bool,
+) -> PageTarget {
+    let page = page.max(1);
+    let Some(last) = count.checked_sub(1) else {
+        return PageTarget::Stay;
+    };
+    match (from, down) {
+        (None, true) => PageTarget::Row((page - 1).min(last)),
+        (None, false) => PageTarget::Stay,
+        (Some(row), true) if row >= last => PageTarget::Stay,
+        (Some(row), true) => PageTarget::Row((row + page).min(last)),
+        (Some(0), false) if inline_live => PageTarget::Inline,
+        (Some(0), false) => PageTarget::Stay,
+        (Some(row), false) => PageTarget::Row(row.saturating_sub(page)),
     }
 }
 

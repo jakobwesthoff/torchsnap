@@ -134,3 +134,67 @@ fn opacity_table() {
         );
     }
 }
+
+// =========================================================
+// What shows the bar
+// =========================================================
+
+/// The thumb's opacity at the time `at`, on a system that hides idle
+/// scrollbars when `system_hides`.
+fn opacity(state: &ScrollbarState, at: Instant, system_hides: bool) -> f32 {
+    thumb_opacity(
+        system_hides,
+        false,
+        state.since_activity(at).unwrap_or(Duration::MAX),
+        state.engaged(),
+    )
+}
+
+#[test]
+fn a_bar_the_pointer_never_reached_is_hidden() {
+    let state = ScrollbarState::default();
+    assert_eq!(opacity(&state, Instant::now(), true), 0.0);
+}
+
+#[test]
+fn the_pointer_in_the_edge_strip_shows_the_bar() {
+    let start = Instant::now();
+    let mut state = ScrollbarState::default();
+    state.hover(true, start);
+    assert_eq!(opacity(&state, start + Duration::from_secs(60), true), 1.0);
+}
+
+#[test]
+fn the_bar_fades_once_the_pointer_has_left() {
+    let start = Instant::now();
+    let mut state = ScrollbarState::default();
+    state.hover(true, start);
+    let left = start + Duration::from_secs(60);
+    state.hover(false, left);
+    assert_eq!(opacity(&state, left, true), 1.0, "it stays a moment");
+    let halfway = left + IDLE_BEFORE_FADE + FADE_DURATION / 2;
+    assert!((opacity(&state, halfway, true) - 0.5).abs() < 1e-3);
+    let gone = left + IDLE_BEFORE_FADE + FADE_DURATION;
+    assert_eq!(opacity(&state, gone, true), 0.0);
+}
+
+#[test]
+fn the_bar_fades_after_a_drag_that_ended_outside_the_strip() {
+    let start = Instant::now();
+    let mut state = ScrollbarState::default();
+    state.hover(true, start);
+    state.grab = Some(4.0);
+    // The pointer leaves the narrow strip as soon as the drag moves.
+    state.hover(false, start);
+    let released = start + Duration::from_secs(10);
+    state.release(released);
+    assert_eq!(opacity(&state, released, true), 1.0);
+    let gone = released + IDLE_BEFORE_FADE + FADE_DURATION;
+    assert_eq!(opacity(&state, gone, true), 0.0);
+}
+
+#[test]
+fn a_system_that_shows_scrollbars_keeps_the_bar_shown() {
+    let state = ScrollbarState::default();
+    assert_eq!(opacity(&state, Instant::now(), false), 1.0);
+}

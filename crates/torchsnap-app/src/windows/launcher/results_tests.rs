@@ -116,7 +116,7 @@ fn a_smaller_page_shows_fewer_rows_and_scrolls_the_rest() {
     // A page key moves by the page, not by eight.
     list.move_by(list.page_size() as isize, 10);
     assert_eq!((list.selected(), list.visible(10)), (6, 4..7));
-    assert!(list.wheel(1.0, 10));
+    assert!(list.wheel(1, 10));
     assert_eq!(list.visible(10), 5..8);
     assert_eq!(list.selected(), 7);
 }
@@ -203,15 +203,15 @@ fn the_inline_view_is_a_target_of_its_own() {
 #[test]
 fn scrolling_moves_the_window_and_leaves_the_selection() {
     let mut list = ListState::default();
-    assert!(list.scroll(1.0, 12));
-    assert!(list.scroll(1.0, 12));
+    assert!(list.scroll(1, 12));
+    assert!(list.scroll(1, 12));
     assert_eq!((list.selected(), list.visible(12)), (0, 2..10));
-    assert!(list.scroll(-1.0, 12));
+    assert!(list.scroll(-1, 12));
     assert_eq!((list.selected(), list.visible(12)), (0, 1..9));
-    assert!(!list.scroll(0.0, 12));
+    assert!(!list.scroll(0, 12));
     let mut fitting = ListState::default();
     assert!(
-        !fitting.scroll(1.0, PAGE_SIZE),
+        !fitting.scroll(1, PAGE_SIZE),
         "a list that fits does not scroll"
     );
 }
@@ -219,8 +219,8 @@ fn scrolling_moves_the_window_and_leaves_the_selection() {
 #[test]
 fn a_page_that_keeps_its_size_leaves_a_scrolled_window_alone() {
     let mut list = ListState::default();
-    list.scroll(1.0, 12);
-    list.scroll(1.0, 12);
+    list.scroll(1, 12);
+    list.scroll(1, 12);
     list.set_page_size(PAGE_SIZE, 12);
     assert_eq!(list.visible(12), 2..10);
     // Fewer rows than the window reaches pull it back.
@@ -242,28 +242,50 @@ fn selecting_the_first_row_shows_the_list_from_the_top() {
 fn the_wheel_shifts_window_and_selection_together() {
     let mut list = ListState::default();
     list.move_by(2, 12);
-    assert!(list.wheel(3.5, 12));
+    assert!(list.wheel(1, 12));
     assert_eq!((list.selected(), list.window_start), (3, 1));
-    assert!(list.wheel(-0.1, 12));
+    assert!(list.wheel(-1, 12));
     assert_eq!((list.selected(), list.window_start), (2, 0));
+}
+
+#[test]
+fn the_wheel_moves_several_rows_at_once_up_to_the_ends() {
+    let mut list = ListState::default();
+    list.move_by(2, 12);
+    assert!(list.wheel(3, 12));
+    assert_eq!((list.selected(), list.window_start), (5, 3));
+    // The window stops at row 4, the last that fills a page of 8.
+    assert!(list.wheel(10, 12));
+    assert_eq!((list.selected(), list.window_start), (6, 4));
+    assert!(list.wheel(-10, 12));
+    assert_eq!((list.selected(), list.window_start), (2, 0));
+}
+
+#[test]
+fn scrolling_moves_several_rows_at_once_and_leaves_the_selection() {
+    let mut list = ListState::default();
+    assert!(list.scroll(3, 12));
+    assert_eq!((list.selected(), list.visible(12)), (0, 3..11));
+    assert!(list.scroll(isize::MAX, 12));
+    assert_eq!(list.visible(12), 4..12);
 }
 
 #[test]
 fn the_wheel_stops_at_both_ends() {
     let mut list = ListState::default();
-    assert!(!list.wheel(-1.0, 12));
+    assert!(!list.wheel(-1, 12));
     for _ in 0..4 {
-        assert!(list.wheel(1.0, 12));
+        assert!(list.wheel(1, 12));
     }
-    assert!(!list.wheel(1.0, 12));
+    assert!(!list.wheel(1, 12));
     assert_eq!(list.window_start, 4);
-    assert!(!list.wheel(0.0, 12));
+    assert!(!list.wheel(0, 12));
 }
 
 #[test]
 fn the_wheel_does_nothing_on_a_list_that_fits() {
     let mut list = ListState::default();
-    assert!(!list.wheel(1.0, PAGE_SIZE));
+    assert!(!list.wheel(1, PAGE_SIZE));
 }
 
 #[test]

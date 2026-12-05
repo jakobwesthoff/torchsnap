@@ -4,10 +4,7 @@
 
 use super::*;
 use crate::commands::types::EntryActions;
-use torchsnap_gadget_ui::ui;
-use torchsnap_gadget_ui_host::ValidateContent as _;
-use torchsnap_gadget_ui_host::model;
-use torchsnap_gadget_ui_host::model::Icons;
+use torchsnap_ui_kit::components::divider;
 
 fn offer(owner: &str, key: &str, score: u32) -> InlineOffer {
     InlineOffer {
@@ -16,10 +13,8 @@ fn offer(owner: &str, key: &str, score: u32) -> InlineOffer {
         title: key.to_owned(),
         score,
         actions: EntryActions::new(),
-        content: model::Content::from(ui::divider())
-            .validate_resolving(&mut Icons::new(|_| None))
-            .expect("a divider is valid")
-            .value,
+        content: divider(torchsnap_ui_kit::tokens::Axis::Vertical),
+        icons: Default::default(),
         markdown: Default::default(),
         images: Default::default(),
     }
@@ -41,17 +36,6 @@ fn the_highest_score_wins() {
     pool.offer("a", Some(offer("a", "k", 400)));
     pool.offer("b", Some(offer("b", "k", 900)));
     pool.offer("c", Some(offer("c", "k", 500)));
-    assert_eq!(winner_of(&pool, &[]), Some("b".to_owned()));
-}
-
-#[test]
-fn a_score_over_1000_counts_as_1000_and_ties_1000() {
-    let mut pool = InlinePool::default();
-    pool.offer("b", Some(offer("b", "k", 1_000)));
-    pool.offer("a", Some(offer("a", "k", 1_500)));
-    // Equal after the clamp: the lower id wins, not the larger number.
-    assert_eq!(winner_of(&pool, &[]), Some("a".to_owned()));
-    pool.offer("a", Some(offer("a", "k", 999)));
     assert_eq!(winner_of(&pool, &[]), Some("b".to_owned()));
 }
 

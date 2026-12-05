@@ -8,7 +8,6 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_ui::{Cmd, Effect, Event, OpenRequest, Sub, View, ui};
-use torchsnap_gadget_ui_host::model::DiagnosticKind;
 use torchsnap_ui_kit::Slot;
 
 use crate::testing;
@@ -52,24 +51,19 @@ impl Gadget for Tasks {
     }
 }
 
-/// A checklist: the current task as an inline, the done ones below.
+/// A checklist: the current task as an actionable, the done ones below.
 struct Checklist {
     query: String,
     done: Vec<String>,
     mistake: Option<Mistake>,
-    /// A list built in `update` and shown by `view`, which never gets the
-    /// host's window.
-    prebuilt: Option<ui::Node<ChecklistMsg>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 enum Mistake {
-    /// Two status lines, which the host refuses.
-    TwoStatus,
+    /// Two overlays, which the host refuses: one is open at a time.
+    TwoOverlays,
     /// Settings from a timer, which the host drops.
     SettingsOnTick,
-    /// A long list built in `update`, outside the view's window.
-    ListInUpdate,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -98,7 +92,6 @@ impl View for Checklist {
                 query: request.query,
                 done: tasks.done.clone(),
                 mistake: None,
-                prebuilt: None,
             },
             Cmd::none(),
         ))
@@ -126,19 +119,6 @@ impl View for Checklist {
             Event::Msg(ChecklistMsg::Show(view)) => {
                 Cmd::open_view(torchsnap_gadget_ui::ViewRequest::named(view))
             }
-            Event::Msg(ChecklistMsg::Make(Mistake::ListInUpdate)) => {
-                let names: Vec<String> = (0..400).map(|n| format!("task {n}")).collect();
-                self.prebuilt = Some(
-                    ui::list("Many")
-                        .items(
-                            &names,
-                            |name| name.as_str(),
-                            |name| ui::item(name.as_str(), name.as_str()),
-                        )
-                        .into(),
-                );
-                Cmd::none()
-            }
             Event::Msg(ChecklistMsg::Make(mistake)) => {
                 self.mistake = Some(mistake);
                 Cmd::none()
@@ -154,40 +134,60 @@ impl View for Checklist {
         }
     }
 
-    fn view(&self) -> ui::Node<ChecklistMsg> {
-        if let Some(prebuilt) = &self.prebuilt {
-            return prebuilt.clone();
-        }
-        let mut stack = ui::vstack();
+    fn view(&self) -> ui::Primitive<ChecklistMsg> {
+        let line = |text: &str| ui::Line::sanitized(text);
+        let mut children = Vec::new();
         if !self.query.is_empty() {
-            stack = stack.child(
-                ui::inline(
-                    "current",
-                    self.query.as_str(),
-                    ui::text(self.query.as_str()),
-                )
-                .primary("Finish", ChecklistMsg::Finish),
-            );
+            children.push(ui::Primitive::from(ui::primitives::ActionableProps {
+                key: "current".to_owned(),
+                label: line(&self.query),
+                actions: ui::Actions::new().primary("Finish", ChecklistMsg::Finish),
+                disabled: false,
+                child: ui::status_line(&line(&self.query)),
+            }));
         }
-        stack = stack.child(ui::status(format!("{} done", self.done.len())));
-        if self.mistake == Some(Mistake::TwoStatus) {
-            stack = stack.child(ui::status("again"));
+        children.push(ui::status_line(&line(&format!("{} done", self.done.len()))));
+        if self.mistake == Some(Mistake::TwoOverlays) {
+            for _ in 0..2 {
+                children.push(ui::Primitive::from(ui::primitives::OverlayProps {
+                    label: line("Sure?"),
+                    dismiss: None,
+                    child: ui::status_line(&line("Sure?")),
+                }));
+            }
         }
-        stack
-            .child(
-                ui::list("Done")
-                    .items(
-                        &self.done,
-                        |task| task.as_str(),
-                        |task| {
-                            ui::item(task.as_str(), task.as_str())
-                                .subtitle("finished")
-                                .copy(ChecklistMsg::Copy(task.clone()))
-                        },
-                    )
-                    .empty(ui::empty("Nothing done yet")),
-            )
-            .into()
+        if self.done.is_empty() {
+            children.push(ui::empty_state(ui::EmptyState {
+                key: "empty".to_owned(),
+                icon: None,
+                title: line("Nothing done yet"),
+                description: None,
+                actions: ui::Actions::new(),
+            }));
+        } else {
+            let rows: Vec<_> = self
+                .done
+                .iter()
+                .map(|task| {
+                    ui::list_entry(ui::ListEntry {
+                        subtitle: Some(ui::Subtitle::Text(line("finished"))),
+                        actions: ui::Actions::new().copy(ChecklistMsg::Copy(task.clone())),
+                        ..ui::ListEntry::new(task.as_str(), line(task))
+                    })
+                })
+                .collect();
+            children.push(ui::list(
+                "done",
+                line("Done"),
+                ui::EntrySize::Single,
+                rows,
+                Vec::new(),
+            ));
+        }
+        ui::Primitive::from(ui::primitives::DivProps {
+            children,
+            ..ui::primitives::DivProps::default()
+        })
     }
 
     fn subscriptions(&self) -> Sub<ChecklistMsg> {
@@ -209,13 +209,11 @@ fn session(query: &str) -> testing::TestSession<Checklist> {
 #[test]
 fn query_sends_query_changed() {
     let mut checklist = session("");
-    assert!(checklist.tree().inline().is_none());
+    assert_eq!(checklist.stop_keys(), Vec::<String>::new());
     let cmd = checklist.query("water plants");
     assert_eq!(cmd.effects(), []);
-    assert_eq!(
-        checklist.tree().inline().expect("the current task").title(),
-        "water plants"
-    );
+    assert_eq!(checklist.stop_keys(), ["current"]);
+    assert_eq!(checklist.texts()[0], "water plants");
 }
 
 #[test]
@@ -223,7 +221,7 @@ fn run_slot_runs_the_stop_action_as_the_user() {
     let mut checklist = session("water plants");
     let _ = checklist.run_slot("current", Slot::Primary);
     assert_eq!(checklist.item_keys(), ["water plants"]);
-    assert_eq!(checklist.tree().status(), Some("1 done"));
+    assert!(checklist.texts().iter().any(|text| text == "1 done"));
 
     let cmd = checklist.run_slot("water plants", Slot::Copy);
     assert_eq!(cmd.effects(), [Effect::Dismiss]);
@@ -247,69 +245,35 @@ fn to_gadget_reaches_the_gadget_and_its_tasks_run_after_the_call() {
 }
 
 #[test]
-fn the_empty_state_and_the_outline_follow_the_tree() {
+fn the_outline_names_each_actionable_by_its_label() {
     let mut checklist = session("");
-    assert_eq!(checklist.outline(), ["option \"Nothing done yet\" 1 of 1"]);
+    assert_eq!(checklist.outline(), Vec::<String>::new());
     let _ = checklist.query("water plants");
     let _ = checklist.run_slot("current", Slot::Primary);
     assert_eq!(
         checklist.outline(),
         [
             "option \"water plants\" 1 of 2",
-            "option \"water plants, finished\" 2 of 2"
+            "option \"water plants\" 2 of 2"
         ]
     );
-}
-
-#[test]
-#[should_panic(expected = "the host repairs the tree of the view checklist: DuplicateKey")]
-fn a_view_tree_the_host_repairs_fails_the_test() {
-    let mut checklist = session("water plants");
-    let _ = checklist.run_slot("current", Slot::Primary);
-    let _ = checklist.run_slot("current", Slot::Primary);
-}
-
-#[test]
-#[should_panic(expected = "the tree of the view checklist holds an inert slot")]
-fn testing_fails_a_tree_with_an_inert_slot() {
-    let mut checklist = session("water plants");
-    testing::Fakes::current().allow_repairs(true);
-    let _ = checklist.run_slot("current", Slot::Primary);
-    let _ = checklist.run_slot("current", Slot::Primary);
-}
-
-#[test]
-fn an_item_the_host_cannot_use_is_an_inert_slot_of_the_list() {
-    let mut checklist = session("water plants");
-    testing::Fakes::current().allow_repairs(true);
-    testing::Fakes::current().allow_inert_slots(true);
-    let _ = checklist.run_slot("current", Slot::Primary);
-    let _ = checklist.run_slot("current", Slot::Primary);
-
-    let repairs = testing::repairs();
-    assert_eq!(repairs.len(), 1, "{repairs:?}");
-    assert_eq!(repairs[0].tree, "the tree of the view checklist");
-    assert_eq!(repairs[0].diagnostic.kind, DiagnosticKind::DuplicateKey);
-
-    assert_eq!(checklist.slots().len(), 2, "the second task repeats a key");
-    assert!(checklist.slots()[1].item().is_none());
-    assert_eq!(checklist.item_keys(), ["water plants"]);
     assert_eq!(checklist.item_titles(), ["water plants"]);
-    assert_eq!(
-        checklist.outline(),
-        [
-            "option \"water plants\" 1 of 3",
-            "option \"water plants, finished\" 2 of 3",
-            "option \"Item not shown\" 3 of 3"
-        ]
-    );
+}
+
+#[test]
+#[should_panic(expected = "the host refuses the tree of the view checklist (DuplicateKey)")]
+fn two_rows_under_one_key_are_refused_not_repaired() {
+    let mut checklist = session("water plants");
+    testing::Fakes::current().allow_repairs(true);
+    let _ = checklist.run_slot("current", Slot::Primary);
+    let _ = checklist.run_slot("current", Slot::Primary);
 }
 
 #[test]
 #[should_panic(expected = "the host refuses the tree of the view checklist (MisplacedKind)")]
 fn testing_open_validates_every_tree_and_fails_on_a_refusal() {
     let mut checklist = session("");
-    let _ = checklist.send(ChecklistMsg::Make(Mistake::TwoStatus));
+    let _ = checklist.send(ChecklistMsg::Make(Mistake::TwoOverlays));
 }
 
 #[test]
@@ -385,8 +349,8 @@ impl View for Stray {
         Cmd::none()
     }
 
-    fn view(&self) -> ui::Node<ChecklistMsg> {
-        ui::vstack().into()
+    fn view(&self) -> ui::Primitive<ChecklistMsg> {
+        ui::Primitive::from(ui::primitives::DivProps::default())
     }
 }
 
@@ -507,16 +471,24 @@ impl View for Books {
         }
     }
 
-    fn view(&self) -> ui::Node<BooksMsg> {
-        ui::list("Books")
-            .items(
-                &self.books,
-                |book| book.as_str(),
-                |book| {
-                    ui::item(book.as_str(), book.as_str()).delete(BooksMsg::Delete(book.clone()))
-                },
-            )
-            .into()
+    fn view(&self) -> ui::Primitive<BooksMsg> {
+        let rows: Vec<_> = self
+            .books
+            .iter()
+            .map(|book| {
+                ui::list_entry(ui::ListEntry {
+                    actions: ui::Actions::new().delete(BooksMsg::Delete(book.clone())),
+                    ..ui::ListEntry::new(book.as_str(), ui::Line::sanitized(book))
+                })
+            })
+            .collect();
+        ui::list(
+            "books",
+            ui::Line::sanitized("Books"),
+            ui::EntrySize::Single,
+            rows,
+            Vec::new(),
+        )
     }
 }
 
@@ -553,26 +525,4 @@ fn replies_that_keep_asking_for_replies_end_with_a_warning() {
             .contains("Dropped the replies of the view books after 16")
     });
     assert!(warned);
-}
-
-#[test]
-fn a_long_list_built_outside_view_warns_and_fails_the_test() {
-    let mut checklist = session("");
-    let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        checklist.send(ChecklistMsg::Make(Mistake::ListInUpdate))
-    }))
-    .expect_err("the test fails");
-    let message = failure
-        .downcast_ref::<String>()
-        .cloned()
-        .unwrap_or_default();
-    assert!(
-        message.contains("the view checklist built a long list outside its view"),
-        "{message}"
-    );
-    let warned = testing::Fakes::current()
-        .take_logs()
-        .into_iter()
-        .any(|record| record.message.contains("outside its view"));
-    assert!(warned, "the SDK writes a warning the gadget's log shows");
 }

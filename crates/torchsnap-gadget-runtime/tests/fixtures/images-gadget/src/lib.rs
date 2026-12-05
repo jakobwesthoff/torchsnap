@@ -52,15 +52,15 @@ impl GadgetEventsGuest for Images {
     }
 }
 
-/// An image node showing the bytes under `key`.
+/// An image showing the bytes under `key`.
 fn image(key: &str) -> String {
-    format!(r#"{{"kind":{{"ts.image":{{"source":{{"key":"{key}"}},"alt":"decorative"}}}}}}"#)
+    format!(r#"{{"image":{{"source":{{"key":"{key}"}},"alt":"decorative"}}}}"#)
 }
 
-/// A stack of the two images.
+/// A `div` of the two images.
 fn pictures() -> Tree {
     format!(
-        r#"{{"kind":{{"ts.stack":{{"children":[{},{}]}}}}}}"#,
+        r#"{{"div":{{"children":[{},{}]}}}}"#,
         image("small"),
         image("large")
     )
@@ -72,10 +72,11 @@ fn pictures() -> Tree {
 const NOTES: &str = "[docs](https://example.com/docs) \
 [apple](https://apple.com@evil.example/) [plain](http://example.com/plain)";
 
-/// A stack holding the markdown under the key `md`.
+/// A `div` holding the markdown in a `div` keyed `md`, so the markdown's
+/// path is `/#0/md/#0`.
 fn notes() -> Tree {
     format!(
-        r#"{{"kind":{{"ts.stack":{{"children":[{{"key":"md","kind":{{"ts.markdown":{{"source":"{NOTES}"}}}}}}]}}}}}}"#
+        r#"{{"div":{{"children":[{{"div":{{"key":"md","children":[{{"markdown":{{"source":"{NOTES}"}}}}]}}}}]}}}}"#
     )
 }
 
@@ -83,10 +84,12 @@ fn notes() -> Tree {
 /// to open it through.
 const INLINE_NOTE: &str = "See [docs](https://example.com/docs) for more";
 
-/// An inline view of the package's `pic.png` above a note with a link.
+/// An inline view of the package's `pic.png` above a note with a link,
+/// whose markdown stands in a `div` keyed `note`: its path is
+/// `/#0/note/#0`.
 fn inline_view() -> Tree {
     format!(
-        r#"{{"score":500,"inline":{{"key":"picture","title":"Picture","content":{{"kind":{{"ts.stack":{{"children":[{{"kind":{{"ts.image":{{"source":{{"asset":"pic.png"}},"alt":{{"text":"A red picture"}}}}}}}},{{"key":"note","kind":{{"ts.markdown":{{"source":"{INLINE_NOTE}"}}}}}}]}}}}}}}}}}"#
+        r#"{{"key":"picture","title":"Picture","score":500,"content":{{"div":{{"children":[{{"image":{{"source":{{"asset":"pic.png"}},"alt":{{"text":"A red picture"}}}}}},{{"div":{{"key":"note","children":[{{"markdown":{{"source":"{INLINE_NOTE}"}}}}]}}}}]}}}}}}"#
     )
 }
 

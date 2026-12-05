@@ -67,6 +67,10 @@ fn the_icons_come_from_the_binary_and_paths_cannot_leave_the_set() {
 fn the_fallback_icon_is_embedded() {
     let assets = HeroIconAssets::new();
     assert!(assets.load(FALLBACK_ICON_PATH).expect("no io").is_some());
+    assert_eq!(
+        hero_icon_path(&assets, FALLBACK_ICON_NAME).as_ref(),
+        FALLBACK_ICON_PATH
+    );
 }
 
 #[test]

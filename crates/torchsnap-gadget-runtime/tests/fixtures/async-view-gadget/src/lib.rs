@@ -10,7 +10,6 @@
 // =========================================================
 
 use std::cell::RefCell;
-use torchsnap_gadget_sdk::model;
 use std::future::Future;
 use std::pin::Pin;
 use std::rc::Rc;
@@ -233,23 +232,26 @@ impl View for Page {
         }
     }
 
-    fn view(&self) -> ui::Node<PageMsg> {
-        let keys = ["s1".to_owned(), "s2".to_owned()];
-        ui::vstack()
-            .child(ui::status(&self.status))
-            .child(ui::list("Items").items(
-                &keys,
-                |key| key.as_str(),
-                |key| {
-                    let title = if key == "s1" {
-                        self.title.clone()
-                    } else {
-                        format!("Item {key}")
-                    };
-                    ui::item(key.as_str(), title)
-                },
-            ))
-            .into()
+    fn view(&self) -> ui::Primitive<PageMsg> {
+        let rows: Vec<_> = ["s1", "s2"]
+            .into_iter()
+            .map(|key| {
+                let title = if key == "s1" {
+                    self.title.clone()
+                } else {
+                    format!("Item {key}")
+                };
+                ui::list_entry(ui::ListEntry::new(key, title.as_str()))
+            })
+            .collect();
+        ui::column(
+            0.0,
+            ui::Edges::default(),
+            vec![
+                ui::status_line(&ui::Line::sanitized(&self.status)),
+                ui::list("items", "Items", ui::EntrySize::Single, rows, Vec::new()),
+            ],
+        )
     }
 }
 

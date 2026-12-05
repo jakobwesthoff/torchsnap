@@ -9,7 +9,7 @@
 // view type and returns it from `Gadget::ui`; the host gives the
 // gadget a lane of its own whose target makes the calls of
 // `ErasedUi`. A call runs the loop the SDK runs for a WASM view:
-// `update` once per event, then `view` inside the host's window and
+// `update` once per event, then `view` cut to the host's excerpts and
 // `subscriptions` once, and the tree goes out only when it changed.
 // The tree then takes the path a guest's tree takes, so a native view
 // is held to the same rules.
@@ -21,15 +21,14 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use torchsnap_gadget_ui::excerpt::{self, Asks, ExcerptAsk};
 use torchsnap_gadget_ui::limits::TREE_NODES;
-use torchsnap_gadget_ui::ui::{self, ImageRef};
-use torchsnap_gadget_ui::window::{self, WindowRequest};
 use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_gadget_ui::{
     Cmd, Effect, Event, OpenRequest, SubEntry, TaskSpec, TaskWork, View, ViewInfo,
 };
 
-use super::{HostView, Notify, OpenView, SessionId, UiEvent, ViewSubscription};
+use super::{HostView, Notify, OpenView, REMEMBERED_EXCERPT, SessionId, UiEvent, ViewSubscription};
 
 /// The calls a native gadget's lane makes into its views. They run on the
 /// lane's drain, never on the main thread, so a view may block on its own
@@ -40,7 +39,7 @@ pub trait ErasedUi: Send + Sync {
 
     fn open(&self, session: SessionId, request: &OpenView) -> Result<NativeReply, String>;
 
-    /// `host` holds the window the launcher shows and whether the host
+    /// `host` holds the excerpt the launcher shows and whether the host
     /// refused the last tree, which then goes out again even when it did
     /// not change.
     fn update(
@@ -114,9 +113,9 @@ pub struct NativeReply {
     pub tree: Option<TreeJson>,
     pub effects: Vec<Effect>,
     pub subscriptions: Vec<ViewSubscription>,
-    /// The bytes of every `ImageRef::bytes` the view's tree names. They
-    /// stay in memory, so the host takes each call's list and keeps the
-    /// bytes of keys it does not hold yet.
+    /// The bytes `View::image` gives for every key the view's tree shows
+    /// an image by. They stay in memory, so the host takes each call's list
+    /// and keeps the bytes of keys it does not hold yet.
     pub images: Vec<(String, Arc<[u8]>)>,
     /// What the call dropped, for the gadget's console.
     pub warnings: Vec<String>,
@@ -134,9 +133,6 @@ struct Session<V> {
     model: V,
     /// The fingerprint of the tree the host holds.
     last_hash: Option<u64>,
-    query: String,
-    /// What the view's long matcher list found under the query.
-    filter_memo: window::FilterMemo,
 }
 
 /// Core's host for the native view type `V`: the context the view shares
@@ -419,22 +415,28 @@ where
         let mut opened = Session {
             model,
             last_hash: None,
-            query: request.query.clone(),
-            filter_memo: window::FilterMemo::default(),
         };
-        let window = WindowRequest {
-            opening: true,
-            selected: request.remembered.clone(),
+        // The collection the launcher remembered an item of starts around
+        // it, as the SDK opens a WASM view; the others start at the top.
+        let asks = Asks {
+            excerpts: request
+                .remembered
+                .iter()
+                .map(|item| ExcerptAsk {
+                    count: REMEMBERED_EXCERPT,
+                    selected: Some(item.key.clone()),
+                    ..ExcerptAsk::default_for(item.key_path.clone())
+                })
+                .collect(),
             select: selected_by(&reply.effects),
-            query: opened.query.clone(),
-            ..WindowRequest::default()
+            query_changed: false,
+            opening: true,
         };
         render(
             &opened.model,
             &mut opened.last_hash,
-            &mut opened.filter_memo,
             false,
-            window,
+            &asks,
             &mut reply,
         );
         self.sessions().insert(session, opened);
@@ -464,14 +466,10 @@ where
         };
         let mut reply = NativeReply::default();
         let mut query_changed = false;
-        let mut reached_view = false;
         for native_event in events {
             let event = match native_event {
                 NativeEvent::Ui(ui_event) => {
-                    if let UiEvent::Query(query) = ui_event {
-                        open.query.clone_from(query);
-                        query_changed = true;
-                    }
+                    query_changed |= matches!(ui_event, UiEvent::Query(_));
                     event_of(&open.model, ui_event, &mut reply.warnings)
                 }
                 // A task's message reaches the view in the place its end
@@ -482,30 +480,32 @@ where
             let Some(event) = event else {
                 continue;
             };
-            reached_view = true;
             let cmd = open.model.update(&self.context, event);
             self.absorb(session, cmd, &mut reply);
         }
-        open.filter_memo.set_view_unchanged(!reached_view);
-        // The window the launcher shows, as the SDK builds it from the host
-        // state for a WASM view.
-        let defaults = WindowRequest::default();
-        let shown = host.window.as_ref();
-        let window = WindowRequest {
-            start: shown.map_or(defaults.start, |window| window.start),
-            count: shown.map_or(defaults.count, |window| window.count),
-            selected: shown.and_then(|window| window.selected.clone()),
+        // The excerpts the launcher shows, as the SDK reads them from the
+        // host state for a WASM view.
+        let asks = Asks {
+            excerpts: host
+                .excerpts
+                .iter()
+                .map(|shown| ExcerptAsk {
+                    key_path: shown.key_path.clone(),
+                    start: shown.start,
+                    count: shown.count,
+                    selected: shown.selected.clone(),
+                    visible: Some(shown.visible.clone()),
+                })
+                .collect(),
             select: selected_by(&reply.effects),
             query_changed,
-            query: open.query.clone(),
-            ..defaults
+            opening: false,
         };
         render(
             &open.model,
             &mut open.last_hash,
-            &mut open.filter_memo,
             host.resend,
-            window,
+            &asks,
             &mut reply,
         );
         self.sessions().insert(session, open);
@@ -625,9 +625,8 @@ fn selected_by(effects: &[Effect]) -> Option<String> {
 fn render<V: View>(
     model: &V,
     last_hash: &mut Option<u64>,
-    filter_memo: &mut window::FilterMemo,
     resend: bool,
-    window: WindowRequest,
+    asks: &Asks,
     reply: &mut NativeReply,
 ) {
     reply.subscriptions = model
@@ -646,29 +645,9 @@ fn render<V: View>(
             _ => ViewSubscription::Extension("unknown".into()),
         })
         .collect();
-    let mut build = |window: WindowRequest| {
-        let node = window::scope_with_memo(window, filter_memo, || model.view());
-        node.encode_with(|message| serde_json::to_string(message).map_err(|e| e.to_string()))
-            .map(|tree| (node, tree))
-    };
-    let encoded = build(window.clone()).and_then(|(node, tree)| {
-        // The window keeps its items under its own budget, but the rest of
-        // the tree can take the whole past the host's cap; the view then
-        // runs once more with a window that fits beside the rest.
-        if node.wire_nodes() <= TREE_NODES {
-            return Ok((node, tree));
-        }
-        let other = node.wire_nodes() - node.item_wire_nodes();
-        let budget = TREE_NODES
-            .saturating_sub(other)
-            .min(window::WINDOW_NODES as usize) as u32;
-        build(WindowRequest {
-            node_budget: budget,
-            ..window
-        })
-    });
-    let (node, tree) = match encoded {
-        Ok(built) => built,
+    let encode = |message: &V::Msg| serde_json::to_string(message).map_err(|e| e.to_string());
+    let rendered = match excerpt::render(|| model.view(), asks, encode) {
+        Ok(rendered) => rendered,
         // A message that does not encode is a bug of the view's message
         // type; the host keeps the tree it shows.
         Err(error) => {
@@ -679,19 +658,29 @@ fn render<V: View>(
             return;
         }
     };
-    // The bytes live in the gadget's memory, so naming them all costs only
-    // the reference counts; the host keeps the keys it does not hold yet.
-    reply.images = ui::image_uses(&node)
-        .into_iter()
-        .filter_map(|used| match used.source {
-            ImageRef::Bytes { key, bytes } => Some((key.clone(), Arc::clone(bytes))),
-            _ => None,
-        })
+    if let Some(retry) = rendered.retried {
+        reply.warnings.push(format!(
+            "The tree of the view {} has {} nodes, over the {TREE_NODES} the host takes; the view ran again with excerpts of at most {} nodes",
+            V::NAME,
+            retry.nodes,
+            retry.budget
+        ));
+    }
+    // The bytes live in the gadget's memory, so naming every key the tree
+    // shows costs only the reference counts; the host keeps the keys it
+    // does not hold yet. A key without bytes shows the placeholder.
+    let mut named = std::collections::HashSet::new();
+    reply.images = rendered
+        .cut
+        .images
+        .iter()
+        .filter(|used| named.insert(used.key.as_str()))
+        .filter_map(|used| Some((used.key.clone(), model.image(&used.key)?)))
         .collect();
-    let hash = tree.fingerprint();
+    let hash = rendered.tree.fingerprint();
     if resend || *last_hash != Some(hash) {
         *last_hash = Some(hash);
-        reply.tree = Some(tree);
+        reply.tree = Some(rendered.tree);
     }
 }
 

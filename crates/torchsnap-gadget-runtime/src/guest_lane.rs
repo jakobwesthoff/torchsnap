@@ -31,7 +31,7 @@ use super::runtime::lane::{
 };
 use super::runtime::requests::{Completion, RequestId, RequestOwner, RequestTable};
 use super::timer_set::{Fire, TimerSet};
-use super::ui_tree::{UiRecordLimiter, convert_view};
+use super::ui_tree::convert_view;
 use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_host_api::user_stamp::UserStamp;
 use torchsnap_host_api::views::{
@@ -51,13 +51,12 @@ pub(crate) trait SlotLinks: Send + Sync {
 }
 
 /// What the target needs to take a view's tree: the gadget whose icons
-/// it gates, the resolver of app icons, and the limit on repair records,
-/// shared with the gadget's searches.
+/// it gates, the resolver of app icons, the intakes of its images and
+/// markdown, and the opener of its links.
 #[derive(Default)]
 pub(crate) struct ViewTrees {
     pub(crate) gadget_id: String,
     pub(crate) app_icons: Option<torchsnap_images::icons::AppIconResolver>,
-    pub(crate) repairs: Arc<std::sync::Mutex<UiRecordLimiter>>,
     /// Checks the image bytes of the views' calls and reads the package
     /// files their trees name.
     pub(crate) images: super::view_images::ImageIntake,
@@ -205,15 +204,14 @@ impl GuestTarget {
         };
         let tree = match update.render {
             None => TreeReply::Same,
-            Some(tree) => self.view_tree(&TreeJson::from_json(tree)),
+            Some(tree) => self.take_view(id, &TreeJson::from_json(tree)),
         };
         let sent = update
             .images
             .into_iter()
             .map(|image| (image.key, Arc::<[u8]>::from(image.bytes)))
             .collect();
-        let (images, named_images) = take_images(&self.views, &self.console, id, sent, &tree);
-        let markdown = take_markdown(&self.views, &self.console, id, &tree);
+        let images = take_images(&self.views, &self.console, id, sent, &tree);
         SessionOutcome {
             reply: Ok(SessionReply {
                 tree,
@@ -224,93 +222,27 @@ impl GuestTarget {
                     .map(torchsnap_host_api::views::ViewSubscription::from)
                     .collect(),
                 images,
-                named_images,
                 wake: update.wake.iter().copied().map(SessionId).collect(),
-                markdown: markdown.documents,
-                links: markdown.links,
             }),
             wake_gadget: update.wake_gadget,
         }
     }
 
-    fn view_tree(&self, tree: &TreeJson) -> TreeReply {
-        view_tree(&self.views, &*self.clock, &self.console, tree)
+    fn take_view(&self, id: SessionId, tree: &TreeJson) -> TreeReply {
+        take_view(&self.views, &self.console, id, tree)
     }
 }
 
-/// Validate a view's tree as `views`' gadget sent it, and write what the
-/// validator noticed to `console`: warnings, and repair records within
-/// the gadget's limit. Native views take the same path.
-pub(crate) fn view_tree(
+/// Check a view's tree as `views`' gadget sent it for session `id`, with
+/// its markdown parsed through the session's intake, and write what the
+/// check noticed to `console`: warnings and a refusal. Native views take
+/// the same path.
+pub(crate) fn take_view(
     views: &ViewTrees,
-    clock: &dyn Clock,
     console: &Log,
+    id: SessionId,
     tree: &TreeJson,
 ) -> TreeReply {
-    let converted = convert_view(
-        tree,
-        &views.gadget_id,
-        views
-            .app_icons
-            .as_ref()
-            .map(|resolver| resolver as &dyn torchsnap_images::icons::ResolveAppIcon),
-    );
-    for warning in converted.warnings {
-        console.write(Level::Warn, "gadget.lane", warning, Vec::new(), None);
-    }
-    for record in converted.ui_records {
-        let is_repair = record.starts_with(super::ui_tree::REPAIR_RECORD_PREFIX);
-        if is_repair
-            && !views
-                .repairs
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .allow(clock.now())
-        {
-            continue;
-        }
-        console.write(Level::Warn, "gadget.ui", record, Vec::new(), None);
-    }
-    converted.tree
-}
-
-/// The images of a view call of session `id`, taken by `views`' intake,
-/// with what the call's valid tree names. What the intake refused goes to
-/// `console`. Native views take the same path.
-pub(crate) fn take_images(
-    views: &ViewTrees,
-    console: &Log,
-    id: SessionId,
-    sent: Vec<(String, Arc<[u8]>)>,
-    tree: &TreeReply,
-) -> (
-    super::view_images::TakenImages,
-    Option<super::view_images::NamedImages>,
-) {
-    let valid = match tree {
-        TreeReply::Valid(view) => Some(&**view),
-        TreeReply::Same | TreeReply::Refused(_) => None,
-    };
-    let mut warnings = Vec::new();
-    let taken = views.images.take(id, sent, valid, &mut warnings);
-    for warning in warnings {
-        console.write(Level::Warn, "gadget.ui", warning, Vec::new(), None);
-    }
-    taken
-}
-
-/// The parsed markdown of a view call's valid tree; nothing for a call
-/// without one. Native views take the same path.
-pub(crate) fn take_markdown(
-    views: &ViewTrees,
-    console: &Log,
-    id: SessionId,
-    tree: &TreeReply,
-) -> super::view_markdown::ParsedMarkdown {
-    let TreeReply::Valid(view) = tree else {
-        return super::view_markdown::ParsedMarkdown::default();
-    };
-    let mut warnings = Vec::new();
     // A link the gadget may not open stays text, so nothing offers it.
     let permits = |url: &str| {
         views
@@ -318,13 +250,54 @@ pub(crate) fn take_markdown(
             .as_ref()
             .is_some_and(|opener| opener.permits_url(url))
     };
-    let parsed = views
-        .markdown
-        .take_permitted(id, view, &permits, &mut warnings);
+    let mut markdown_warnings = Vec::new();
+    let mut markdown = |nodes: &[(String, &str)]| {
+        views
+            .markdown
+            .take_permitted(id, nodes, &permits, &mut markdown_warnings)
+    };
+    let converted = convert_view(
+        tree,
+        &views.gadget_id,
+        views
+            .app_icons
+            .as_ref()
+            .map(|resolver| resolver as &dyn torchsnap_images::icons::ResolveAppIcon),
+        &mut markdown,
+    );
+    for warning in markdown_warnings {
+        console.write(Level::Warn, "gadget.ui", warning, Vec::new(), None);
+    }
+    for warning in converted.warnings {
+        console.write(Level::Warn, "gadget.lane", warning, Vec::new(), None);
+    }
+    for record in converted.ui_records {
+        console.write(Level::Warn, "gadget.ui", record, Vec::new(), None);
+    }
+    converted.tree
+}
+
+/// The images of a view call of session `id`, taken by `views`' intake:
+/// the bytes the call sent and the package files its checked tree shows.
+/// What the intake refused goes to `console`. Native views take the same
+/// path.
+pub(crate) fn take_images(
+    views: &ViewTrees,
+    console: &Log,
+    id: SessionId,
+    sent: Vec<(String, Arc<[u8]>)>,
+    tree: &TreeReply,
+) -> super::view_images::TakenImages {
+    let named = match tree {
+        TreeReply::Valid(view) => Some(&view.images),
+        TreeReply::Same | TreeReply::Refused(_) => None,
+    };
+    let mut warnings = Vec::new();
+    let taken = views.images.take(id, sent, named, &mut warnings);
     for warning in warnings {
         console.write(Level::Warn, "gadget.ui", warning, Vec::new(), None);
     }
-    parsed
+    taken
 }
 
 /// How long the system may take to open a view's link before the host

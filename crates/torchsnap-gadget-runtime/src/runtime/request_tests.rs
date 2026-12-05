@@ -138,18 +138,25 @@ impl Rig {
         self.update(&[queued(Event::Completed(completion.id), completion.stamp)])
     }
 
-    /// The lines the fixture logged, oldest first.
+    /// The lines the fixture logged, oldest first: the values of its stats
+    /// facts, which a facts tree in rows lays out as label, value, label, …
     fn log(&self) -> Vec<String> {
+        use torchsnap_gadget_ui_host::{Caps, FromWire, Root};
         let tree = self
             .instance
             .stats("log")
             .expect("the call does not trap")
             .expect("the gadget answers");
-        crate::ui_tree::convert_stats(tree.into())
-            .expect("the log is a facts tree")
-            .0
+        let tree = torchsnap_ui_kit::Primitive::<String>::from_wire(
+            &tree.into(),
+            Root::Stats,
+            &Caps::HOST,
+        )
+        .expect("the log is a facts tree");
+        crate::test_trees::texts(&tree)
             .into_iter()
-            .map(|row| row.value)
+            .skip(1)
+            .step_by(2)
             .collect()
     }
 

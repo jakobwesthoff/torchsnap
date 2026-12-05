@@ -2,9 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use crate::components::{Button, Dialog, ListEntry, button, dialog, list_entry};
+use crate::components::{Button, Dialog, DialogAction, ListEntry, button, dialog, list_entry};
 use crate::primitives::DivProps;
 use crate::text::Line;
+use crate::tokens::Scale;
 use crate::{Actions, Primitive};
 
 /// The messages of a pretend gadget, and the strings they become.
@@ -40,14 +41,19 @@ fn every_command_of_a_tree_converts_in_place() {
         children: vec![
             entry(1),
             dialog(Dialog {
+                key: "sure".into(),
+                tone: Scale::Danger,
+                icon: None,
                 title: line("Sure?"),
-                body: None,
-                buttons: vec![Button::new(
-                    "cancel",
-                    line("Cancel"),
-                    Actions::new().primary("Cancel", Msg::Cancel),
-                )],
-                dismiss: Some(Msg::Cancel),
+                message: None,
+                confirm: DialogAction {
+                    label: line("Open"),
+                    message: Msg::Open(2),
+                },
+                cancel: Some(DialogAction {
+                    label: line("Cancel"),
+                    message: Msg::Cancel,
+                }),
             }),
         ],
         ..DivProps::default()
@@ -75,5 +81,32 @@ fn one_command_that_does_not_convert_fails_the_tree() {
     assert_eq!(
         tree.try_map_commands(&mut encode).err(),
         Some("cannot encode")
+    );
+}
+
+#[test]
+fn an_inline_view_converts_its_actions_and_its_content() {
+    let inline = crate::InlineTree::new("answer", line("4"), entry(4))
+        .scored(900)
+        .with_actions(Actions::new().copy(Msg::Open(9)));
+    let wire = inline
+        .try_map_commands(&mut encode)
+        .expect("every message encodes");
+    assert_eq!((wire.key.as_str(), wire.score), ("answer", 900));
+    assert_eq!(
+        wire.actions.copy.map(|action| action.command),
+        Some("open:9".to_owned())
+    );
+    let json = serde_json::to_string(&wire.content).expect("the content writes");
+    assert!(json.contains("\"open:4\""), "{json}");
+}
+
+#[test]
+fn an_inline_view_with_a_command_that_does_not_encode_fails() {
+    let inline = crate::InlineTree::new("answer", line("4"), entry(4))
+        .with_actions(Actions::new().primary("Break", Msg::Broken));
+    assert_eq!(
+        inline.try_map_commands(&mut encode).map(|_| ()),
+        Err("cannot encode")
     );
 }

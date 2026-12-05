@@ -5,7 +5,6 @@
 use super::*;
 use serde::{Deserialize, Serializer};
 use torchsnap_gadget_ui::Scored;
-use torchsnap_gadget_ui_host::model;
 use torchsnap_ui_kit::{Action, Icon};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -165,19 +164,25 @@ fn rows_travel_as_items_of_one_results_tree_in_order_with_their_scores() {
 #[test]
 fn an_inline_travels_as_its_own_tree_and_keeps_its_commands() {
     use torchsnap_gadget_ui::ui;
-    let inline = ui::inline("result", "4", ui::content::value("4", "2+2"))
-        .primary("Copy to Clipboard", Command::Copy("4".into()))
-        .scored(1000);
+    use torchsnap_gadget_ui_host::{FromWire, Root};
+    let inline = ui::InlineTree::new(
+        "result",
+        ui::Line::sanitized("4"),
+        ui::status_line(&ui::Line::sanitized("2+2")),
+    )
+    .with_actions(ui::Actions::new().primary("Copy to Clipboard", Command::Copy("4".into())))
+    .scored(1000);
     let (response, errors) =
         encode_response(QueryResponse::<Command>::nothing().with_inline(inline));
     assert!(errors.is_empty());
     assert!(response.results.is_none(), "no rows tree");
     let tree = response.inline.expect("an inline tree");
-    let checked = model::validate_inline(&wire_of(&tree), &Caps::HOST).expect("valid inline");
-    assert_eq!(checked.value.key(), "result");
-    assert_eq!(checked.value.title(), "4");
-    assert_eq!(checked.value.score(), 1000);
-    let primary = checked.value.actions().primary.clone().expect("primary");
+    let checked = ui::InlineTree::<String>::from_wire(&wire_of(&tree), Root::Inline, &Caps::HOST)
+        .expect("the host takes the inline");
+    assert_eq!(checked.key, "result");
+    assert_eq!(checked.title.as_str(), "4");
+    assert_eq!(checked.score, 1000);
+    let primary = checked.actions.primary.clone().expect("primary");
     assert_eq!(primary.label.as_deref(), Some("Copy to Clipboard"));
     assert_eq!(
         data::decode::<Command>(&primary.command),
@@ -186,31 +191,45 @@ fn an_inline_travels_as_its_own_tree_and_keeps_its_commands() {
 }
 
 #[test]
-fn an_inline_counts_the_pictures_it_sent_or_named_by_key_which_a_search_cannot_carry() {
-    use torchsnap_gadget_ui::ui;
-    let pictures = ui::vstack()
-        .child(ui::image(ui::ImageRef::asset("a.png"), ui::Alt::text("a")))
-        .child(ui::image(
-            ui::ImageRef::bytes("b", vec![1u8, 2]),
-            ui::Alt::text("b"),
-        ))
-        .child(ui::image(ui::ImageRef::key("c"), ui::Alt::text("c")));
-    let inline = ui::inline::<Command>("k", "t", pictures);
-    assert_eq!(unsent_pictures(&inline), 2);
-    let package_only = ui::inline::<Command>(
-        "k",
-        "t",
-        ui::image(ui::ImageRef::asset("a.png"), ui::Alt::text("a")),
+fn an_inline_counts_the_pictures_it_names_by_key_which_a_search_cannot_carry() {
+    use torchsnap_gadget_ui::ui::{
+        self,
+        primitives::{Alt, DivProps, ImageProps, ImageSource},
+    };
+    let image = |source: ImageSource| -> ui::Primitive<Command> {
+        ui::Primitive::from(ImageProps {
+            source,
+            alt: Alt::Decorative,
+            fit: ui::tokens::ImageFit::default(),
+        })
+    };
+    let pictures = ui::Primitive::from(DivProps {
+        children: vec![
+            image(ImageSource::Asset("a.png".into())),
+            image(ImageSource::Key("b".into())),
+            image(ImageSource::Key("c".into())),
+        ],
+        ..DivProps::default()
+    });
+    let title = || ui::Line::sanitized("t");
+    assert_eq!(
+        unsent_pictures(&ui::InlineTree::new("k", title(), pictures)),
+        2
     );
+    let package_only = ui::InlineTree::new("k", title(), image(ImageSource::Asset("a.png".into())));
     assert_eq!(unsent_pictures(&package_only), 0);
 }
 
 #[test]
 fn an_inline_with_an_unencodable_command_is_dropped_and_the_rows_stay() {
     use torchsnap_gadget_ui::ui;
-    let inline = ui::inline("k", "t", ui::text("x"))
-        .primary("Go", Unencodable)
-        .scored(1);
+    let inline = ui::InlineTree::new(
+        "k",
+        ui::Line::sanitized("t"),
+        ui::status_line(&ui::Line::sanitized("x")),
+    )
+    .with_actions(ui::Actions::new().primary("Go", Unencodable))
+    .scored(1);
     let response =
         QueryResponse::results(vec![row::<Unencodable>("a").scored(1)]).with_inline(inline);
     let (encoded, errors) = encode_response(response);

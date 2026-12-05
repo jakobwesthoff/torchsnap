@@ -942,3 +942,80 @@ fn a_new_alert_keeps_the_focus_on_retry(cx: &mut TestAppContext) {
         "Enter reached the Retry button the focus stayed on"
     );
 }
+
+// =========================================================
+// The page's scrollbar
+// =========================================================
+
+/// The General page in a window on a system that hides idle scrollbars
+/// when `hides`, after the frame the scrollbar asks for once it has seen
+/// the layout. The page is taller than the window.
+fn general_page_on(
+    hides: bool,
+    cx: &mut TestAppContext,
+) -> (
+    torchsnap_ui::test_support::scrollbars::SystemScrollbars,
+    WindowHandle<Settings>,
+    VisualTestContext,
+) {
+    let system = torchsnap_ui::test_support::scrollbars::SystemScrollbars::hiding(hides);
+    app(cx, &[]);
+    let (handle, mut cx) = open_at(cx, None);
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    cx.run_until_parked();
+    let overflow = handle
+        .read_with(&cx, |settings, _| f32::from(settings.scroll.max_offset().y))
+        .expect("the window is open");
+    assert!(overflow > 0.0, "the General page fits the window");
+    (system, handle, cx)
+}
+
+/// The page's scrollbar thumb, if one is drawn.
+fn page_thumb(cx: &mut VisualTestContext) -> Option<gpui::Bounds<gpui::Pixels>> {
+    let page = cx
+        .debug_bounds("settings-page-scroll")
+        .expect("the page scrolls");
+    cx.debug_bounds(torchsnap_ui::scroll::scrollbar::THUMB_SELECTOR)
+        .filter(|thumb| page.contains(&thumb.center()))
+}
+
+#[gpui::test]
+fn scrolling_the_page_does_not_show_its_scrollbar(cx: &mut TestAppContext) {
+    let (_system, handle, mut cx) = general_page_on(true, cx);
+    let page = cx
+        .debug_bounds("settings-page-scroll")
+        .expect("the page scrolls");
+    cx.simulate_event(gpui::ScrollEvent {
+        position: page.center(),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-80.))),
+        ..Default::default()
+    });
+    cx.run_until_parked();
+    let offset = handle
+        .read_with(&cx, |settings, _| f32::from(settings.scroll.offset().y))
+        .expect("the window is open");
+    assert!(offset < 0.0, "the page scrolled");
+    assert!(page_thumb(&mut cx).is_none());
+}
+
+#[gpui::test]
+fn the_pointer_at_the_pages_edge_shows_its_scrollbar(cx: &mut TestAppContext) {
+    let (_system, _, mut cx) = general_page_on(true, cx);
+    let page = cx
+        .debug_bounds("settings-page-scroll")
+        .expect("the page scrolls");
+    cx.simulate_mouse_move(page.center(), None, Modifiers::none());
+    assert!(page_thumb(&mut cx).is_none(), "the pointer over the page");
+    let edge = gpui::point(page.right() - px(4.), page.center().y);
+    cx.simulate_mouse_move(edge, None, Modifiers::none());
+    assert!(page_thumb(&mut cx).is_some(), "the pointer at the edge");
+    // Leaving starts the fade, which keeps the bar for a moment.
+    cx.simulate_mouse_move(page.center(), None, Modifiers::none());
+    assert!(page_thumb(&mut cx).is_some(), "the bar fades after");
+}
+
+#[gpui::test]
+fn a_system_that_shows_scrollbars_shows_the_pages_scrollbar(cx: &mut TestAppContext) {
+    let (_system, _, mut cx) = general_page_on(false, cx);
+    assert!(page_thumb(&mut cx).is_some());
+}

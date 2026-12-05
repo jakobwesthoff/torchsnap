@@ -2,13 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! A `markdown`: the source parsed and drawn by the markdown view, whose
-//! links the owner opens.
+//! A `markdown`: the owner's parsed document drawn by the markdown view,
+//! whose links the owner opens. The link that has the keyboard focus goes
+//! to the frame report.
 
 use std::rc::Rc;
-use std::sync::Arc;
 
-use gpui::{AnyElement, App, IntoElement, Window};
+use gpui::{AnyElement, App, IntoElement, Window, div};
 use torchsnap_ui_kit::primitives::MarkdownProps;
 
 use super::{Context, TreeOwner};
@@ -20,13 +20,27 @@ pub(super) fn render<A: Clone + 'static>(
     _: &mut Window,
     _: &mut App,
 ) -> AnyElement {
-    let document = Arc::new(torchsnap_markdown::parse(&props.source));
-    let owner = owner.clone();
+    let Some(document) = owner.document(&context.path, &props.source) else {
+        return div().into_any_element();
+    };
+    let opener = owner.clone();
     let path = context.path.clone();
-    crate::markdown::view::MarkdownView::new(
+    let view = crate::markdown::view::MarkdownView::new(
         context.id(),
         document,
-        move |index, url, window, cx| owner.open_link(&path, index, url, window, cx),
-    )
-    .into_any_element()
+        move |index, url, window, cx| {
+            opener.open_link(&path, index, url, window, cx);
+            // The click opened the link; an actionable around the text
+            // would run on it too.
+            cx.stop_propagation();
+        },
+    );
+    let view = match context.report.clone() {
+        Some(report) => {
+            let path = context.path.clone();
+            view.on_link_focus(move |index, _, _, _| report.link_focused(path.clone(), index))
+        }
+        None => view,
+    };
+    view.into_any_element()
 }

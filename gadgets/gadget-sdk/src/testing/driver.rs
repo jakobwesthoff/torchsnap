@@ -251,13 +251,6 @@ fn query_for<G: Gadget>(
                     rows.omitted,
                 );
             }
-            if let Some(inline) = &trees.inline {
-                check_repairs(
-                    &format!("the inline view of the answer to {query:?}"),
-                    &inline.diagnostics,
-                    inline.omitted,
-                );
-            }
         }
         Err(refusal) => panic!(
             "the host refuses the answer to {query:?} ({:?}): {refusal}",

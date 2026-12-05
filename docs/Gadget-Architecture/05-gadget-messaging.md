@@ -22,7 +22,7 @@ crates/torchsnap-app/src/adapters/gadgets.rs
     │   torchsnap_core::runtime::spawn_blocking
     ▼
 GadgetHost::stats(source, item) / GadgetHost::settings_action(source, item)
-    │   match by gadget id (source)
+    │   match by gadget id (source); stats checks the tree it gets back
     ▼
 Gadget::stats(item) / Gadget::settings_action(item)
     │
@@ -42,7 +42,9 @@ as a `PortError` with the `anyhow` chain as its detail.
 (`crates/torchsnap-gadget-host/src/lib.rs`) find the slot whose `gadget.id() == source`
 (`find_dispatch_target`) and call the gadget.
 
-`stats` answers `Vec<StatLine>`, rows of `label` and `value` text.
+`stats` answers the gadget's tree, checked by
+`Primitive::from_wire(&tree, Root::Stats, &Caps::HOST)` as a display-only
+tree of primitives. A tree the host refuses is the error of the item.
 `settings_action` answers a `SettingsActionReply { message }`: `None`
 when the action worked, the failure text otherwise. The page shows the
 message as a red error under the item until the action runs again
@@ -52,15 +54,14 @@ message as a red error under the item until the action runs again
 
 `WasmGadgetBridge::stats` (`crates/torchsnap-gadget-runtime/src/bridge.rs`)
 runs `gadget-events.stats(stats-request)` on the gadget's lane
-(`run_stats`) under the call's time limit. The answer is a tree of one
-`ts.facts` node; `convert_stats` (`wasm/ui_tree.rs`) validates it and maps
-each fact to a `StatLine`. A tree the validator refuses is the error of
-the item.
+(`run_stats`) under the call's time limit and hands the tree to `GadgetHost::stats`
+as the gadget wrote it. The host does the checking, as it does for a
+native gadget's tree.
 
 `WasmGadgetBridge::settings_action` sends the `settings-action(id)`
 event alone in a `gadget-events.update` call (`run_alone`) and judges
 the effects of the answer with `judge_settings_action`
-(`wasm/judge.rs`):
+(`judge.rs`):
 
 - The text of the first `show-message` is the action's failure. A
   message that is empty or white space becomes "The settings action
@@ -120,7 +121,9 @@ fn update(&mut self, event: GadgetEvent<Command>) -> Cmd<Command> {
 ```
 
 `StatsReply` (`gadgets/gadget-sdk/src/settings_page.rs`) collects rows
-with `.row(label, value)` and answers as a `ts.facts` tree. The default `stats` answers every item with the error
+with `.row(label, value)`. `StatsReply::into_tree` sends them as the
+kit's `facts` in the rows layout, one fact a row, each label and value
+cleaned and cut to a line. The default `stats` answers every item with the error
 `gadget has no statistics: <item>`, and `StatsReply::unknown_item(item)`
 gives a gadget's own fall-through arm the same error. The SDK keeps one
 message per settings action as well: of several, the first counts and
@@ -133,7 +136,8 @@ id `stats` and the "Clear history" action with the id `clear-history`.
 ## Native gadgets
 
 A native gadget whose settings page has `stats` or `action` items
-overrides `Gadget::stats` and `Gadget::settings_action`
+overrides `Gadget::stats`, which answers a `TreeJson`, and
+`Gadget::settings_action`
 (`crates/torchsnap-host-api/src/gadget_contract.rs`); the clipboard gadget
 answers `stats` and `clear-history` there. The
 defaults answer every item with an error that names it: `the gadget has

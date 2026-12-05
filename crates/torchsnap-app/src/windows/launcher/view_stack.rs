@@ -21,7 +21,6 @@ use torchsnap_core::settings::keys;
 
 use super::escape::{self, Activation, EscapeMode, EscapeOutcome, EscapeState};
 use super::view::ViewOpening;
-use super::view_stops::StopKey;
 use super::{Launcher, Stop, session};
 
 /// The most view levels the stack keeps below the view that shows. A
@@ -47,7 +46,9 @@ pub(super) enum StackLevel {
         text: String,
         /// The text after the prefix, the query the view had.
         query: String,
-        selected: Option<StopKey>,
+        /// The item the view had selected, with the key path of the list,
+        /// grid or tabgroup that held it.
+        selected: Option<crate::ports::launcher::RememberedItem>,
         activation: Activation,
     },
 }
@@ -113,9 +114,15 @@ impl Launcher {
             .update(cx, |input, cx| input.set_text(text, window, cx));
     }
 
-    /// Whether a host overlay waits in the view's place.
+    /// Whether an overlay takes Escape: the host's confirmation, or the
+    /// overlay of the view's tree.
     fn overlay_open(&self) -> bool {
         self.confirm.is_some()
+            || self
+                .view
+                .as_ref()
+                .and_then(|open| open.shown_tree())
+                .is_some_and(|tree| tree.actions.overlay.is_some())
     }
 
     /// The field's text after the prefix, and how the launcher's state
@@ -163,9 +170,21 @@ impl Launcher {
         })
     }
 
-    /// The footer's words for Escape.
-    pub(super) fn escape_hint(&self, in_content: bool, cx: &App) -> &'static str {
-        escape::hint(self.escape_outcome(in_content, cx))
+    /// The footer's words for Escape. Under a view's overlay they name the
+    /// button Escape answers as, such as a dialog's cancel button or, in a
+    /// dialog without one, its confirm button.
+    pub(super) fn escape_hint(&self, in_content: bool, cx: &App) -> String {
+        let outcome = self.escape_outcome(in_content, cx);
+        let button = self
+            .view
+            .as_ref()
+            .and_then(|open| open.shown_tree())
+            .and_then(|tree| tree.actions.overlay.as_ref()?.escape_label.as_ref())
+            .filter(|_| outcome == EscapeOutcome::CloseOverlay && self.confirm.is_none());
+        match button {
+            Some(label) => label.as_str().to_owned(),
+            None => escape::hint(outcome).to_owned(),
+        }
     }
 
     /// Escape.
@@ -400,7 +419,7 @@ impl Launcher {
             argument: open.argument.clone(),
             text: self.query.clone(),
             query: open.query.clone(),
-            selected: open.selected.clone(),
+            selected: open.keyboard.remembered(None),
             activation: open.activation.clone(),
         })
     }

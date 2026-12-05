@@ -5,7 +5,7 @@ description = "Starting point for new Torchsnap gadgets"
 version = "0.1.0"
 wasm = "template_gadget.wasm"
 icon = "heroicons:puzzle-piece"
-api = "0.11"
+api = "0.12"
 
 # `Command::OpenUrl` calls `opener::open_url` with an https URL.
 [permissions.opener]

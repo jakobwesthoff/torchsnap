@@ -352,8 +352,8 @@ impl View for Page {
         }
     }
 
-    fn view(&self) -> ui::Node<PageMsg> {
-        ui::inline("status", &self.status, ui::text(&self.status)).into()
+    fn view(&self) -> ui::Primitive<PageMsg> {
+        ui::status_line(&ui::Line::sanitized(&self.status))
     }
 
     fn subscriptions(&self) -> torchsnap_gadget_ui::Sub<PageMsg> {
@@ -373,10 +373,11 @@ impl View for Page {
     }
 }
 
-/// A long list the host's matcher filters by the query, whose texts come
-/// from a word a task fetched.
+/// A long list the view filters by the query with the matcher, whose
+/// texts come from a word a task fetched.
 struct Words {
     word: String,
+    query: String,
     keys: Vec<String>,
 }
 
@@ -390,10 +391,11 @@ impl View for Words {
     type Context = Shop;
     type Msg = WordsMsg;
 
-    fn open(_: &Shop, _: OpenRequest) -> Result<(Self, Cmd<WordsMsg>), String> {
+    fn open(_: &Shop, request: OpenRequest) -> Result<(Self, Cmd<WordsMsg>), String> {
         Ok((
             Words {
                 word: "alpha".into(),
+                query: request.query,
                 keys: (0..1_500).map(|n| n.to_string()).collect(),
             },
             Cmd::task("word", async {
@@ -403,21 +405,53 @@ impl View for Words {
     }
 
     fn update(&mut self, _: &Shop, event: Event<WordsMsg>) -> Cmd<WordsMsg> {
-        if let Event::Msg(WordsMsg::Fetched(word)) = event {
-            self.word = word;
+        match event {
+            Event::Msg(WordsMsg::Fetched(word)) => self.word = word,
+            Event::Query(query) => self.query = query,
+            _ => {}
         }
         Cmd::none()
     }
 
-    fn view(&self) -> ui::Node<WordsMsg> {
-        ui::list("Words")
-            .filter_matcher()
-            .items(
-                &self.keys,
-                |key| key.as_str(),
-                |key| ui::item(key.as_str(), format!("{} {key}", self.word)),
-            )
-            .into()
+    fn view(&self) -> ui::Primitive<WordsMsg> {
+        let titles: Vec<WordTitle> = self
+            .keys
+            .iter()
+            .map(|key| WordTitle(format!("{} {key}", self.word)))
+            .collect();
+        let found = ui::filter_list(&titles, &self.query);
+        let rows: Vec<_> = found
+            .sections
+            .iter()
+            .flat_map(|section| &section.items)
+            .map(|hit| {
+                let key = &self.keys[hit.index];
+                ui::list_entry(ui::ListEntry {
+                    title_highlights: hit.title_highlights.clone(),
+                    ..ui::ListEntry::new(key.as_str(), ui::Line::sanitized(&titles[hit.index].0))
+                })
+            })
+            .collect();
+        ui::list(
+            "words",
+            ui::Line::sanitized("Words"),
+            ui::EntrySize::Single,
+            rows,
+            Vec::new(),
+        )
+    }
+}
+
+/// The title of a word's row, as the matcher reads it.
+struct WordTitle(String);
+
+impl ui::MatchFields for WordTitle {
+    fn match_fields(&self) -> Option<ui::Fields<'_>> {
+        Some(ui::Fields {
+            title: &self.0,
+            subtitle: None,
+            keywords: &[],
+        })
     }
 }
 
@@ -442,13 +476,13 @@ fn open_page(
 }
 
 fn status(page: &testing::TestSession<Page>) -> String {
-    page.tree().inline().expect("the status").title().to_owned()
+    page.texts().into_iter().next().expect("the status")
 }
 
 fn host_state() -> HostState {
     HostState {
         resend: false,
-        collection: None,
+        collections: Vec::new(),
         props: Vec::new(),
     }
 }
@@ -671,7 +705,7 @@ fn a_task_message_reaches_the_view_so_a_long_filtered_list_is_matched_again() {
     let gadget = fresh();
     let mut words = testing::open::<Words>(&gadget, OpenRequest::new("alpha")).expect("opens");
     assert!(
-        words.collection().expect("a list").total() > 0,
+        words.collection("words").expect("a list").total > 0,
         "every title starts with alpha"
     );
 
@@ -680,7 +714,7 @@ fn a_task_message_reaches_the_view_so_a_long_filtered_list_is_matched_again() {
     let _ = words.answer_http(0, testing::http_ok("beta"));
 
     assert_eq!(
-        words.collection().expect("a list").total(),
+        words.collection("words").expect("a list").total,
         0,
         "no title matches alpha any more"
     );

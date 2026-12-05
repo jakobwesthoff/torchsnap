@@ -33,3 +33,6 @@ pub(crate) mod timer_set;
 pub(crate) mod ui_tree;
 pub(crate) mod view_images;
 pub(crate) mod view_markdown;
+
+#[cfg(test)]
+pub(crate) mod test_trees;

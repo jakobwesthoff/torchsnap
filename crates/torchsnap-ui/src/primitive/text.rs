@@ -44,7 +44,9 @@ pub(super) fn render<A: Clone + 'static>(
         element.whitespace_nowrap()
     };
     let element = match props.align {
-        TextAlign::Start => element,
+        // Set even for the default, so a parent that centres its text,
+        // such as the welcome page's column, leaves the text at the start.
+        TextAlign::Start => element.text_left(),
         TextAlign::Center => element.text_center(),
         TextAlign::End => element.text_right(),
     };

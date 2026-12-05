@@ -61,7 +61,6 @@ fn the_registry_lists_every_component_group() {
         "Popover",
         "Text field",
         "Shared states",
-        "Section header",
         "Empty state",
     ] {
         assert!(groups.contains(&expected), "no story for {expected}");

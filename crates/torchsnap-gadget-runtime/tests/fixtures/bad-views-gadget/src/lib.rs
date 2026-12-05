@@ -6,7 +6,6 @@
 // describes them.
 
 use torchsnap_gadget_sdk::prelude::*;
-use torchsnap_gadget_sdk::model;
 
 struct BadViews;
 
@@ -34,8 +33,8 @@ impl View for First {
         Cmd::none()
     }
 
-    fn view(&self) -> ui::Node<String> {
-        ui::text("first").into()
+    fn view(&self) -> ui::Primitive<String> {
+        text("first")
     }
 }
 
@@ -52,9 +51,16 @@ impl View for Second {
         Cmd::none()
     }
 
-    fn view(&self) -> ui::Node<String> {
-        ui::text("second").into()
+    fn view(&self) -> ui::Primitive<String> {
+        text("second")
     }
+}
+
+fn text(text: &str) -> ui::Primitive<String> {
+    ui::Primitive::from(ui::primitives::TextProps {
+        text: ui::Block::sanitized(text),
+        ..Default::default()
+    })
 }
 
 torchsnap_gadget_sdk::define_gadget!(BadViews, views: [First, Second]);

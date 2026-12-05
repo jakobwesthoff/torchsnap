@@ -151,28 +151,6 @@ impl Utf16Positions {
     }
 }
 
-/// The char index of every UTF-16 offset of `utf16_offsets` that starts a
-/// char of `text`, in ascending order. An offset inside a surrogate pair
-/// or past the end names no char and is dropped.
-pub fn utf16_to_char_indices(text: &str, utf16_offsets: &[u32]) -> Vec<usize> {
-    let mut offsets = utf16_offsets.to_vec();
-    offsets.sort_unstable();
-    let mut wanted = offsets.into_iter().peekable();
-    let mut indices = Vec::new();
-    let mut utf16 = 0u32;
-    for (index, ch) in text.chars().enumerate() {
-        while wanted.peek().is_some_and(|offset| *offset < utf16) {
-            wanted.next();
-        }
-        if wanted.peek() == Some(&utf16) {
-            indices.push(index);
-            wanted.next();
-        }
-        utf16 += ch.len_utf16() as u32;
-    }
-    indices
-}
-
 #[cfg(test)]
 #[path = "unicode_tests.rs"]
 mod tests;

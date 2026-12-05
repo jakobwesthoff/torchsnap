@@ -612,7 +612,7 @@ fn stress_scrolling_away_from_the_tail_and_back(cx: &mut TestAppContext) {
     stress.list.update(cx, |l, cx| {
         if let Rows::Variable(state) = &l.rows {
             let m = state.metrics();
-            state.set_offset(m.max_offset());
+            state.set_offset(m.max_offset(), cx);
         }
         cx.notify();
     });
@@ -643,9 +643,9 @@ fn stress_a_width_change_keeps_the_position(cx: &mut TestAppContext) {
     );
 
     // In the middle: the row at the top stays the row at the top.
-    stress.list.update(cx, |l, _| {
+    stress.list.update(cx, |l, cx| {
         if let Rows::Variable(state) = &l.rows {
-            state.set_offset(state.metrics().content / 2.0);
+            state.set_offset(state.metrics().content / 2.0, cx);
         }
     });
     settle(cx);
@@ -686,9 +686,9 @@ fn stress_filtering_with_reset(cx: &mut TestAppContext) {
 #[gpui::test]
 fn stress_a_reset_of_a_list_that_does_not_follow_goes_to_the_top(cx: &mut TestAppContext) {
     let (stress, cx) = mount_stress(cx, false);
-    stress.list.update(cx, |l, _| {
+    stress.list.update(cx, |l, cx| {
         if let Rows::Variable(state) = &l.rows {
-            state.set_offset(state.metrics().content / 2.0);
+            state.set_offset(state.metrics().content / 2.0, cx);
         }
     });
     settle(cx);

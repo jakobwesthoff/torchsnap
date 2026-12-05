@@ -2,16 +2,15 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The matcher filter of a list: it matches each item's title, subtitle
-//! and keywords against the query, orders the matches by score inside
-//! each section and computes the highlights. The host runs it over a list
-//! the gadget sent whole; a list too long for that is filtered where it is
-//! built, before its window is cut, through the same function.
+//! The matcher filter a gadget runs over its own lists: it matches each
+//! item's title, subtitle and keywords against the query, orders the
+//! matches by score inside each section and computes the highlights. A
+//! view calls it on `query-changed` and builds its list from what it
+//! keeps.
 //!
 //! It uses `nucleo-matcher` with the configuration core's catalog search
 //! uses, so a list filtered here ranks like the result list.
 
-use std::fmt;
 use std::ops::Range;
 
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
@@ -19,53 +18,6 @@ use nucleo_matcher::{Config, Matcher, Utf32Str};
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::item::{Item, Scored};
-
-/// The matcher as a collection holds it once the gadget asked for it.
-/// A function pointer that only `filter_matcher` sets: a gadget that never
-/// asks for the matcher holds no reference to it, so its build links none
-/// of the matcher's code.
-#[derive(Clone, Copy)]
-pub struct MatcherFilter(MatcherFn);
-
-pub(crate) type MatcherFn = fn(&[Range<usize>], &[MatchText], &str) -> Filtered;
-
-impl MatcherFilter {
-    pub(crate) fn new() -> Self {
-        Self(filter_items::<MatchText>)
-    }
-
-    /// A matcher that is `matcher`, for a test that counts or steers its runs.
-    #[cfg(test)]
-    pub(crate) fn with(matcher: MatcherFn) -> Self {
-        Self(matcher)
-    }
-
-    /// Run the matcher over the cleaned text of a list's items, as
-    /// [`filter_items`] does. A collection calls it when it filters itself
-    /// before it is windowed.
-    pub(crate) fn filter(
-        &self,
-        sections: &[Range<usize>],
-        items: &[MatchText],
-        query: &str,
-    ) -> Filtered {
-        (self.0)(sections, items, query)
-    }
-}
-
-impl fmt::Debug for MatcherFilter {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("MatcherFilter")
-    }
-}
-
-/// There is one matcher, so any two are equal. Comparing the pointers
-/// would depend on how the compiler merged the code.
-impl PartialEq for MatcherFilter {
-    fn eq(&self, _other: &Self) -> bool {
-        true
-    }
-}
 
 /// What a filtered list shows: the sections that kept an item, in their
 /// order, each with its matching items best first.
@@ -76,9 +28,9 @@ pub struct Filtered {
 }
 
 impl Filtered {
-    /// Whether a query left nothing of a list that had items. The host
-    /// then shows its own "No matches" instead of the gadget's empty
-    /// state, which stands for a list that is empty before filtering.
+    /// Whether a query left nothing of a list that had items, so a view
+    /// can say "No matches" rather than show the empty state of a list that
+    /// is empty before filtering.
     pub fn no_matches(&self) -> bool {
         self.no_matches
     }
@@ -97,14 +49,16 @@ pub struct FilteredSection {
 pub struct FilteredItem {
     /// The item's position in the list the gadget sent.
     pub index: usize,
-    /// Char indices into the title, ascending.
+    /// UTF-16 offsets into the title the item's fields gave, ascending, as
+    /// a text's highlights count them.
     pub title_highlights: Vec<u32>,
-    /// Char indices into the subtitle, ascending.
+    /// UTF-16 offsets into the subtitle the item's fields gave, ascending.
     pub subtitle_highlights: Vec<u32>,
 }
 
-/// What the matcher reads of one item: its cleaned title, subtitle and
-/// keywords.
+/// What the matcher reads of one item: the title, subtitle and keywords
+/// the view shows, so the highlights point into the shown text, such as a
+/// `Line` after `Line::sanitized`.
 #[derive(Debug, Clone, Copy)]
 pub struct Fields<'a> {
     pub title: &'a str,
@@ -112,15 +66,15 @@ pub struct Fields<'a> {
     pub keywords: &'a [String],
 }
 
-/// An item the matcher can read. `None` stands for a place that never
-/// matches, such as an inert slot.
+/// An item the matcher can read. `None` stands for an item that never
+/// matches.
 pub trait MatchFields {
     fn match_fields(&self) -> Option<Fields<'_>>;
 }
 
-/// The text the matcher reads of an item: its title, subtitle and
-/// keywords as the validator cleans them, so the matcher's highlights
-/// point into the text the host shows.
+/// The text the matcher reads of a result row: its title, subtitle and
+/// keywords as the host cleans them, so the matcher's highlights point
+/// into the text the host shows.
 pub(crate) struct MatchText {
     pub(crate) title: String,
     pub(crate) subtitle: Option<String>,
@@ -151,10 +105,16 @@ impl MatchFields for MatchText {
     }
 }
 
+/// Filter the `items` of a list or grid without sections by `query`, as
+/// [`filter_items`] does with one section over all of them.
+pub fn filter_list<T: MatchFields>(items: &[T], query: &str) -> Filtered {
+    filter_items(std::slice::from_ref(&(0..items.len())), items, query)
+}
+
 /// Filter `items` by `query`. `sections` gives each section's range of
-/// item indices, in order; a list without sections passes one range over
-/// all items. A query of only spaces counts as empty and shows every item
-/// in the gadget's order without highlights.
+/// item indices, in order; a list without sections calls [`filter_list`].
+/// A query of only spaces counts as empty and shows every item in the
+/// gadget's order without highlights.
 pub fn filter_items<T: MatchFields>(
     sections: &[Range<usize>],
     items: &[T],
@@ -187,11 +147,14 @@ pub fn filter_items<T: MatchFields>(
             .filter_map(|index| {
                 let fields = items.get(index)?.match_fields()?;
                 scratch.score(&pattern, &mut matcher, fields).map(
-                    |(score, title_highlights, subtitle_highlights)| {
+                    |(score, title_chars, subtitle_chars)| {
                         let item = FilteredItem {
                             index,
-                            title_highlights,
-                            subtitle_highlights,
+                            title_highlights: crate::highlight::chars(fields.title, &title_chars),
+                            subtitle_highlights: fields
+                                .subtitle
+                                .map(|subtitle| crate::highlight::chars(subtitle, &subtitle_chars))
+                                .unwrap_or_default(),
                         };
                         (score, item)
                     },

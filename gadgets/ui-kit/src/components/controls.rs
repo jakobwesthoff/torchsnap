@@ -32,6 +32,10 @@ pub enum ButtonKind {
     /// An action with a border, the plain button.
     #[default]
     Outline,
+    /// An action on step 9 of a scale, for a dialog's confirm button in
+    /// its tone. `Filled(Accent)` looks as `Primary`, `Filled(Danger)` as
+    /// `Destructive`.
+    Filled(Scale),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -56,10 +60,10 @@ pub struct Button<A> {
 
 impl<A> Button<A> {
     /// An outline button of the regular size reading `label`.
-    pub fn new(key: impl Into<Key>, label: Line, actions: Actions<A>) -> Self {
+    pub fn new(key: impl Into<Key>, label: impl Into<Line>, actions: Actions<A>) -> Self {
         Self {
             key: key.into(),
-            label,
+            label: label.into(),
             icon: None,
             kind: ButtonKind::default(),
             size: ButtonSize::default(),
@@ -70,29 +74,32 @@ impl<A> Button<A> {
 }
 
 /// The tree of `button`: an actionable around its label, whose fill
-/// follows the pointer and the press, and whose border turns to the accent
-/// while it has the keyboard's focus.
+/// follows the pointer and the press, and which the host's focus ring
+/// surrounds while it has the keyboard's focus.
 pub fn button<A>(button: Button<A>) -> Primitive<A> {
     let (height, inset, text_size) = match button.size {
         ButtonSize::Regular => (BUTTON_HEIGHT, 12.0, TextSize::Base),
         ButtonSize::Small => (SMALL_BUTTON_HEIGHT, 10.0, TextSize::Sm),
     };
+    // A filled button sits on step 9 of its scale and turns to step 10
+    // under the pointer and the press. The danger fill keeps its colour.
+    let filled = |scale: Scale| {
+        let active = match scale {
+            Scale::Danger => scale.step(Step::of(9)),
+            _ => scale.step(Step::of(10)),
+        };
+        (
+            Some(scale.step(Step::of(9))),
+            active,
+            active,
+            Color::Clear,
+            Color::Contrast(scale),
+        )
+    };
     let (fill, hover, pressed, border, color) = match button.kind {
-        ButtonKind::Primary => (
-            Some(Color::Accent(Step::of(9))),
-            Color::Accent(Step::of(10)),
-            Color::Accent(Step::of(10)),
-            Color::Clear,
-            Color::Contrast(Scale::Accent),
-        ),
-        // The danger fill keeps its colour under the pointer and the press.
-        ButtonKind::Destructive => (
-            Some(Color::Danger(Step::of(9))),
-            Color::Danger(Step::of(9)),
-            Color::Danger(Step::of(9)),
-            Color::Clear,
-            Color::Contrast(Scale::Accent),
-        ),
+        ButtonKind::Primary => filled(Scale::Accent),
+        ButtonKind::Destructive => filled(Scale::Danger),
+        ButtonKind::Filled(scale) => filled(scale),
         ButtonKind::Quiet => (
             None,
             Color::Hover,
@@ -147,10 +154,7 @@ pub fn button<A>(button: Button<A>) -> Primitive<A> {
             base,
             hover: in_state(hover),
             pressed: in_state(pressed),
-            focused: Some(Style {
-                border: edges(Color::Accent(Step::of(9))),
-                ..Style::default()
-            }),
+            focus_ring: true,
             ..Look::default()
         }
     };
@@ -231,44 +235,132 @@ pub fn empty_state<A>(empty: EmptyState<A>) -> Primitive<A> {
 // Dialog
 // =========================================================
 
-/// A dialog over the view: a question, what it is about, and its buttons.
-/// `dismiss` runs when the user closes it without a button, with Escape.
+/// A dialog over the view: a question or a notice, what it is about, and
+/// one or two buttons.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Dialog<A> {
+    pub key: Key,
+    /// Colours the icon and fills the confirm button.
+    pub tone: Scale,
+    pub icon: Option<Icon>,
     pub title: Line,
-    pub body: Option<Primitive<A>>,
-    /// The buttons from the left; the last is the one the dialog is for.
-    pub buttons: Vec<Button<A>>,
-    pub dismiss: Option<A>,
+    pub message: Option<Block>,
+    /// The button Return runs.
+    pub confirm: DialogAction<A>,
+    /// The button Escape runs. Without it the dialog only informs, and
+    /// Escape sends `confirm.message`.
+    pub cancel: Option<DialogAction<A>>,
+}
+
+/// A button of a dialog: what it reads and the message it sends.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DialogAction<A> {
+    pub label: Line,
+    pub message: A,
 }
 
 /// The tree of `dialog`: an overlay whose frame the host draws, holding
-/// the title, the body and the buttons at the end as one tab stop that
-/// takes the search field's arrows.
-pub fn dialog<A>(dialog: Dialog<A>) -> Primitive<A> {
-    let mut children = vec![line_text(
-        &dialog.title,
-        TextSize::Lg,
+/// the icon on the left of the title and message, and the buttons
+/// right-aligned below as one tab stop that takes the search field's
+/// arrows.
+pub fn dialog<A: Clone>(dialog: Dialog<A>) -> Primitive<A> {
+    let Dialog {
+        key,
+        tone,
+        icon,
+        title,
+        message,
+        confirm,
+        cancel,
+    } = dialog;
+
+    // Neither text is cut to one line: a long question wraps rather than
+    // lose the name of what it is about.
+    let wrapping = |text: Block, size, weight, color| {
+        Primitive::from(TextProps {
+            text,
+            size,
+            weight,
+            color,
+            align: TextAlign::Start,
+            ..TextProps::default()
+        })
+    };
+    let mut texts = vec![wrapping(
+        Block::from(title.clone()),
+        TextSize::Md,
         Weight::Semibold,
         Color::Text,
     )];
-    children.extend(dialog.body);
-    if !dialog.buttons.is_empty() {
-        let buttons = dialog.buttons.into_iter().map(button).collect();
-        let mut row = flex(Axis::Horizontal, 8.0, buttons);
-        row.layout.justify = Justify::End;
-        row.layout.padding = padding(0.0, 0.0, 4.0, 0.0);
-        children.push(Primitive::from(TabgroupProps {
-            key: "buttons".into(),
-            active: true,
-            child: Primitive::from(row),
-        }));
-    }
-    let mut column = flex(Axis::Vertical, 12.0, children);
-    column.layout.align = Align::Stretch;
+    texts.extend(
+        message
+            .map(|message| wrapping(message, TextSize::Sm, Weight::Regular, Color::TextSecondary)),
+    );
+    let mut texts = flex(Axis::Vertical, 6.0, texts);
+    texts.layout.align = Align::Stretch;
+    texts.sizing.grow = 1.0;
+    texts.sizing.min.width = Size::Points(0.0);
+    let head = match icon {
+        Some(icon) => {
+            let glyph = Primitive::from(IconProps {
+                icon,
+                size: IconSize::Lg,
+                color: tone.step(Step::of(9)),
+                color_in: Default::default(),
+                label: None,
+            });
+            // A title without a message stands at the large icon's
+            // middle; with a message the icon stays at the top, beside the
+            // title.
+            let lone_title = texts.children.len() == 1;
+            let mut head = flex(Axis::Horizontal, 14.0, vec![glyph, Primitive::from(texts)]);
+            head.layout.align = if lone_title {
+                Align::Center
+            } else {
+                Align::Start
+            };
+            Primitive::from(head)
+        }
+        None => Primitive::from(texts),
+    };
+
+    // Escape answers as the cancel button does, or, in a dialog that only
+    // informs, as its one button.
+    let dismiss = cancel
+        .as_ref()
+        .map_or(&confirm.message, |cancel| &cancel.message)
+        .clone();
+    let action = |key: &str, kind, action: DialogAction<A>| {
+        let actions = Actions::new().primary(action.label.as_str(), action.message);
+        button(Button {
+            kind,
+            ..Button::new(key, action.label, actions)
+        })
+    };
+    const CONFIRM: &str = "confirm";
+    let mut buttons = Vec::new();
+    buttons.extend(cancel.map(|cancel| action("cancel", ButtonKind::Quiet, cancel)));
+    buttons.push(action(CONFIRM, ButtonKind::Filled(tone), confirm));
+    let mut row = flex(Axis::Horizontal, 8.0, buttons);
+    row.layout.justify = Justify::End;
+    row.layout.align = Align::Start;
+    // The group starts on the confirm button, so Return runs it.
+    let buttons = Primitive::from(TabgroupProps {
+        key: "buttons".into(),
+        active: true,
+        initial: Some(CONFIRM.into()),
+        child: Primitive::from(row),
+    });
+
+    // The overlay has no key of its own, so the body carries the dialog's.
+    // A keyed wrapper around the overlay would be an in-flow child that
+    // takes a gap in the gadget's layout.
+    let mut body = flex(Axis::Vertical, 20.0, vec![head, buttons]);
+    body.layout.align = Align::Stretch;
+    body.key = Some(key);
     Primitive::from(OverlayProps {
-        label: dialog.title,
-        dismiss: dialog.dismiss,
-        child: Primitive::from(column),
+        label: title,
+        dismiss: Some(dismiss),
+        child: Primitive::from(body),
     })
 }

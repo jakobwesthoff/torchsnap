@@ -19,39 +19,30 @@ fn host() -> (ViewHost<NotesView>, Arc<Notes>) {
     (ViewHost::new(Arc::clone(&notes)), notes)
 }
 
-/// The tree as JSON values, to read what the view sent.
-fn json(tree: &torchsnap_gadget_ui::wire::TreeJson) -> serde_json::Value {
-    serde_json::from_str(tree.as_str()).expect("a tree is JSON")
+/// The tree as the host takes it.
+fn valid(tree: &torchsnap_gadget_ui::wire::TreeJson) -> ui::Primitive<String> {
+    use torchsnap_gadget_ui_host::FromWire as _;
+    ui::Primitive::from_wire(
+        tree,
+        torchsnap_gadget_ui_host::Root::View,
+        &torchsnap_gadget_ui_host::model::Caps::HOST,
+    )
+    .unwrap_or_else(|refusal| panic!("the host refuses the tree: {refusal}"))
 }
 
-/// The collection object of a tree: the one that holds `items`.
-fn collection_of(value: &serde_json::Value) -> Option<&serde_json::Value> {
-    match value {
-        serde_json::Value::Object(map) if map.contains_key("items") => Some(value),
-        serde_json::Value::Object(map) => map.values().find_map(collection_of),
-        serde_json::Value::Array(list) => list.iter().find_map(collection_of),
-        _ => None,
-    }
-}
-
+/// The keys of the rows and cells of a tree, in order.
 fn keys(tree: &torchsnap_gadget_ui::wire::TreeJson) -> Vec<String> {
-    let value = json(tree);
-    collection_of(&value)
-        .and_then(|collection| collection["items"].as_array())
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|item| item["key"].as_str().map(str::to_owned))
-                .collect()
-        })
-        .unwrap_or_default()
+    torchsnap_gadget_ui_host::index::index(&valid(tree))
+        .actionables
+        .iter()
+        .filter(|actionable| actionable.item)
+        .map(|actionable| actionable.key.to_owned())
+        .collect()
 }
 
 /// The nodes of a tree, counted as the host caps them.
 fn nodes(tree: &torchsnap_gadget_ui::wire::TreeJson) -> usize {
-    serde_json::from_str::<torchsnap_gadget_ui::ui::Node<String>>(tree.as_str())
-        .expect("a view tree decodes")
-        .wire_nodes()
+    valid(tree).node_count()
 }
 
 const ONE: SessionId = SessionId(1);
@@ -588,9 +579,28 @@ fn notify_all_goes_to_the_bound_notify_in_the_views_envelope() {
     );
 }
 
-// ----- the window ------------------------------------------------------------
+// ----- the excerpt ------------------------------------------------------------
 
-/// A native view of 10 000 letters, for the window the host asks for.
+/// A row of a list of letters, keyed by the letter.
+fn letter_row(letter: &str) -> ui::Primitive<NotesMsg> {
+    ui::list_entry(ui::ListEntry::new(letter, ui::Line::sanitized(letter)))
+}
+
+/// A list keyed `letters` of one row per letter.
+fn letter_list(letters: &[String]) -> ui::Primitive<NotesMsg> {
+    ui::list(
+        "letters",
+        ui::Line::sanitized("Letters"),
+        ui::EntrySize::Single,
+        letters
+            .iter()
+            .map(|letter| letter_row(letter))
+            .collect::<Vec<_>>(),
+        Vec::new(),
+    )
+}
+
+/// A native view of 10 000 letters, for the excerpt the host asks for.
 struct Shelf {
     letters: Vec<String>,
 }
@@ -613,55 +623,56 @@ impl View for Shelf {
         Cmd::none()
     }
 
-    fn view(&self) -> ui::Node<NotesMsg> {
-        ui::list("Letters")
-            .items(
-                &self.letters,
-                |letter| letter.as_str(),
-                |letter| ui::item(letter.as_str(), letter.as_str()),
-            )
-            .into()
+    fn view(&self) -> ui::Primitive<NotesMsg> {
+        letter_list(&self.letters)
     }
 }
 
-/// The offset of the collection a tree carries.
-fn offset(tree: &torchsnap_gadget_ui::wire::TreeJson) -> i64 {
-    let value = json(tree);
-    collection_of(&value).map_or(0, |collection| collection["offset"].as_i64().unwrap_or(0))
+/// The offset of the list of letters a tree carries.
+fn offset(tree: &torchsnap_gadget_ui::wire::TreeJson) -> u32 {
+    torchsnap_gadget_ui_host::index::index(&valid(tree))
+        .collections
+        .iter()
+        .find(|collection| collection.key_path == "letters")
+        .map_or(0, |collection| collection.offset)
 }
 
 fn shown(start: u32, count: u32) -> HostView {
     HostView {
-        window: Some(crate::views::CollectionWindow {
+        excerpts: vec![crate::views::CollectionExcerpt {
+            key_path: "letters".into(),
             start,
             count,
             selected: None,
             visible: start..start + 8,
-        }),
+        }],
         ..HostView::default()
     }
 }
 
 #[test]
-fn a_native_view_builds_the_window_the_host_shows_and_keeps_it_on_a_tick() {
+fn a_native_view_builds_the_excerpt_the_host_shows_and_keeps_it_on_a_tick() {
     let host: ViewHost<Shelf> = ViewHost::new(Notes::with(&[]));
     host.open(ONE, &request("shelf", "")).expect("opens");
     let scrolled = host.update(ONE, &[], &shown(5_000, 60)).expect("updates");
-    let tree = scrolled.tree.expect("the window moved");
+    let tree = scrolled.tree.expect("the excerpt moved");
     assert_eq!(offset(&tree), 5_000);
     assert_eq!(keys(&tree).len(), 60);
 
     let ticked = host
         .update(ONE, &[UiEvent::Tick("t".into())], &shown(5_000, 60))
         .expect("updates");
-    assert!(ticked.tree.is_none(), "the same window, the same tree");
+    assert!(ticked.tree.is_none(), "the same excerpt, the same tree");
 }
 
 #[test]
 fn a_native_view_opens_around_the_remembered_key() {
     let host: ViewHost<Shelf> = ViewHost::new(Notes::with(&[]));
     let mut open = request("shelf", "");
-    open.remembered = Some("l7000".into());
+    open.remembered = Some(crate::views::RememberedItem {
+        key_path: "letters".into(),
+        key: "l7000".into(),
+    });
     let opened = host.open(ONE, &open).expect("opens");
     let tree = opened.tree.expect("the first tree");
     assert_eq!(offset(&tree), 6_975);
@@ -681,17 +692,30 @@ fn a_native_view_names_the_bytes_of_its_images() {
         fn update(&mut self, _notes: &Notes, _event: Event<NotesMsg>) -> Cmd<NotesMsg> {
             Cmd::none()
         }
-        fn view(&self) -> ui::Node<NotesMsg> {
-            ui::vstack()
-                .child(ui::image(
-                    ui::ImageRef::bytes("shot", vec![1u8, 2, 3]),
-                    ui::Alt::text("A shot"),
-                ))
-                .child(ui::image(
-                    ui::ImageRef::asset("a.png"),
-                    ui::Alt::decorative(),
-                ))
-                .into()
+        /// A shot by key with bytes, one by key without, and a file of
+        /// the package.
+        fn view(&self) -> ui::Primitive<NotesMsg> {
+            use ui::primitives::{Alt, DivProps, ImageProps, ImageSource};
+            let image = |source: ImageSource| {
+                ui::Primitive::from(ImageProps {
+                    source,
+                    alt: Alt::Decorative,
+                    fit: ui::tokens::ImageFit::default(),
+                })
+            };
+            ui::Primitive::from(DivProps {
+                children: vec![
+                    image(ImageSource::Key("shot".into())),
+                    image(ImageSource::Key("gone".into())),
+                    image(ImageSource::Asset("a.png".into())),
+                    image(ImageSource::Key("shot".into())),
+                ],
+                ..DivProps::default()
+            })
+        }
+
+        fn image(&self, key: &str) -> Option<Arc<[u8]>> {
+            (key == "shot").then(|| Arc::from(vec![1u8, 2, 3]))
         }
     }
     let host: ViewHost<Shot> = ViewHost::new(Notes::with(&[]));
@@ -701,85 +725,11 @@ fn a_native_view_names_the_bytes_of_its_images() {
         .iter()
         .map(|(key, bytes)| (key.as_str(), &**bytes))
         .collect();
-    assert_eq!(images, [("shot", &[1u8, 2, 3][..])]);
-}
-
-thread_local! {
-    /// How many items `Picker` built on this test's thread.
-    static PICKER_BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-/// `Shelf` with the host's matcher, counting the items it builds. A rested
-/// selection appends `zz` to every title and keeps the keys.
-struct Picker {
-    letters: Vec<String>,
-    suffix: &'static str,
-}
-
-impl View for Picker {
-    const NAME: &'static str = "picker";
-    type Context = Notes;
-    type Msg = NotesMsg;
-
-    fn open(_notes: &Notes, _request: OpenRequest) -> Result<(Self, Cmd<NotesMsg>), String> {
-        Ok((
-            Picker {
-                letters: (0..10_000).map(|n| format!("l{n}")).collect(),
-                suffix: "",
-            },
-            Cmd::none(),
-        ))
-    }
-
-    fn update(&mut self, _notes: &Notes, event: Event<NotesMsg>) -> Cmd<NotesMsg> {
-        if let Event::Selected { .. } = event {
-            self.suffix = " zz";
-        }
-        Cmd::none()
-    }
-
-    fn view(&self) -> ui::Node<NotesMsg> {
-        ui::list("Letters")
-            .filter_matcher()
-            .items(
-                &self.letters,
-                |letter| letter.as_str(),
-                |letter| {
-                    PICKER_BUILT.with(|built| built.set(built.get() + 1));
-                    ui::item(letter.as_str(), format!("{letter}{}", self.suffix))
-                },
-            )
-            .into()
-    }
-}
-
-#[test]
-fn a_native_view_s_window_moves_under_one_query_build_only_the_window() {
-    let built = || PICKER_BUILT.with(|built| built.replace(0));
-    let host: ViewHost<Picker> = ViewHost::new(Notes::with(&[]));
-    host.open(ONE, &request("picker", "")).expect("opens");
-    built();
-    host.update(ONE, &[UiEvent::Query("l1".into())], &shown(0, 50))
-        .expect("updates");
-    assert_eq!(built(), 10_000, "the query matches every letter once");
-
-    let moved = host.update(ONE, &[], &shown(200, 50)).expect("updates");
-    assert!(built() <= 50, "the move builds its window only");
-    let tree = moved.tree.expect("the window moved");
-    assert_eq!(offset(&tree), 200);
-}
-
-#[test]
-fn a_native_view_s_changed_titles_are_matched_again_under_the_same_query() {
-    let host: ViewHost<Picker> = ViewHost::new(Notes::with(&[]));
-    host.open(ONE, &request("picker", "")).expect("opens");
-    host.update(ONE, &[UiEvent::Query("zz".into())], &shown(0, 50))
-        .expect("updates");
-    let renamed = host
-        .update(ONE, &[UiEvent::Selected(None)], &shown(0, 50))
-        .expect("updates");
-    let tree = renamed.tree.expect("the titles changed");
-    assert_eq!(keys(&tree).len(), 50, "every renamed letter matches");
+    assert_eq!(
+        images,
+        [("shot", &[1u8, 2, 3][..])],
+        "once, and only with bytes"
+    );
 }
 
 // ----- the trait's defaults ---------------------------------------------------
@@ -988,19 +938,13 @@ impl View for Jumper {
         }
     }
 
-    fn view(&self) -> ui::Node<NotesMsg> {
-        ui::list("Letters")
-            .items(
-                &self.letters,
-                |letter| letter.as_str(),
-                |letter| ui::item(letter.as_str(), letter.as_str()),
-            )
-            .into()
+    fn view(&self) -> ui::Primitive<NotesMsg> {
+        letter_list(&self.letters)
     }
 }
 
 #[test]
-fn a_select_effect_moves_the_window_to_its_key() {
+fn a_select_effect_moves_the_excerpt_to_its_key() {
     let host: ViewHost<Jumper> = ViewHost::new(Notes::with(&[]));
     host.open(ONE, &request("jumper", "")).expect("opens");
 
@@ -1013,7 +957,7 @@ fn a_select_effect_moves_the_window_to_its_key() {
         .expect("updates");
 
     assert_eq!(reply.effects, [Effect::Select("l7000".into())]);
-    let tree = reply.tree.expect("the window moved");
+    let tree = reply.tree.expect("the excerpt moved");
     assert_eq!(offset(&tree), 6_970, "the key at the middle of 60 items");
     assert!(keys(&tree).contains(&"l7000".to_owned()));
 }
@@ -1046,19 +990,31 @@ impl View for Crowded {
         Cmd::none()
     }
 
-    fn view(&self) -> ui::Node<NotesMsg> {
-        let mut texts = ui::vstack();
-        for n in 0..self.others {
-            texts = texts.child(ui::text(format!("line {n}")));
+    /// The texts in divs of at most 256, the children a container may
+    /// hold, above the list.
+    fn view(&self) -> ui::Primitive<NotesMsg> {
+        use ui::primitives::{DivProps, TextProps};
+        let div = |children| {
+            ui::Primitive::from(DivProps {
+                children,
+                ..DivProps::default()
+            })
+        };
+        let mut texts = (0..self.others).map(|n| {
+            ui::Primitive::from(TextProps {
+                text: ui::Block::sanitized(&format!("line {n}")),
+                ..TextProps::default()
+            })
+        });
+        let mut groups = Vec::new();
+        loop {
+            let group: Vec<_> = texts.by_ref().take(256).collect();
+            if group.is_empty() {
+                break;
+            }
+            groups.push(div(group));
         }
-        ui::vstack()
-            .child(texts)
-            .child(ui::list("Letters").items(
-                &self.letters,
-                |letter| letter.as_str(),
-                |letter| ui::item(letter.as_str(), letter.as_str()),
-            ))
-            .into()
+        div(vec![div(groups), letter_list(&self.letters)])
     }
 }
 
@@ -1070,8 +1026,9 @@ fn a_tree_over_the_node_cap_runs_the_view_again_with_the_room_the_rest_leaves() 
     host.open(SessionId(2), &request("crowded", "10"))
         .expect("opens");
 
-    // A window of 512 items beside 1 500 texts is over the cap, so the view
-    // runs again with the room the texts leave.
+    // An excerpt of 512 rows takes as many as fit the excerpt's node budget.
+    // Beside 1 500 texts that is over the cap, so the view runs again with
+    // the room the texts leave.
     let crowded = host
         .update(ONE, &[], &shown(0, 512))
         .expect("updates")
@@ -1082,11 +1039,15 @@ fn a_tree_over_the_node_cap_runs_the_view_again_with_the_room_the_rest_leaves() 
         .expect("updates")
         .tree
         .expect("a tree");
-    assert_eq!(keys(&roomy).len(), 512, "little beside the list: no cut");
-    let beside_roomy = nodes(&roomy) - 512;
-    let beside_crowded = beside_roomy + 1_490;
-    assert_eq!(nodes(&crowded), TREE_NODES);
-    assert_eq!(keys(&crowded).len(), TREE_NODES - beside_crowded);
+    let row = letter_row("l0").node_count();
+    let budgeted = torchsnap_gadget_ui::excerpt::EXCERPT_NODES as usize / row;
+    assert_eq!(keys(&roomy).len(), budgeted, "little beside the list");
+    let beside_roomy = nodes(&roomy) - budgeted * row;
+    // 1 490 texts more, in five divs more.
+    let beside_crowded = beside_roomy + 1_490 + 5;
+    let fitting = (TREE_NODES - beside_crowded) / row;
+    assert_eq!(keys(&crowded).len(), fitting);
+    assert_eq!(nodes(&crowded), beside_crowded + fitting * row);
 }
 
 /// A message whose encoding always fails.
@@ -1114,14 +1075,11 @@ impl View for Stubborn {
         Cmd::none()
     }
 
-    fn view(&self) -> ui::Node<Unencodable> {
-        ui::list("Things")
-            .items(
-                &["a"],
-                |key| *key,
-                |key| ui::item(*key, *key).primary("Go", Unencodable),
-            )
-            .into()
+    fn view(&self) -> ui::Primitive<Unencodable> {
+        ui::list_entry(ui::ListEntry {
+            actions: ui::Actions::new().primary("Go", Unencodable),
+            ..ui::ListEntry::new("a", ui::Line::sanitized("a"))
+        })
     }
 }
 

@@ -10,11 +10,11 @@ Its view `hx` shows the tree its argument names when it opens:
 
 | Argument | Tree |
 |---|---|
-| `deep` | a stack of 200 nested stacks, past the parser's depth limit |
+| `deep` | 200 nested `div`s, past the parser's depth limit |
 | `bidi` | text with bidirectional controls, a zero-width space and a tag character |
-| `dup-keys` | two items with one key |
-| `nodes:<n>` | `n` nodes: a stack of stacks of text |
-| `items:<n>` | a collection of `n` items |
+| `dup-keys` | a list of two rows with one key |
+| `nodes:<n>` | `n` nodes: a `div` of `div`s of text |
+| `items:<n>` | a list of `n` rows, sent whole |
 | `image:<bytes>` | one image of `bytes` bytes under the key `big` |
 
 The search answers `hx:cycle` and `hx:bidi` with an inline view that holds

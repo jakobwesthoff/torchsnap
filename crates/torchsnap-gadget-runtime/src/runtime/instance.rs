@@ -884,22 +884,24 @@ impl WasmGadgetInstance {
         let guest = self.ui()?;
         let op = self.console.op("gadget.ui.open");
         op.field("view", request.view.as_str());
-        // The key the launcher remembered for the view, so the view's first
-        // window centres on it.
-        let collection = request
+        // The item the launcher remembered for the view, so the first excerpt
+        // of its list or grid centres on it.
+        let collections = request
             .remembered
-            .as_ref()
-            .map(|key| ui_types::CollectionState {
+            .iter()
+            .map(|item| ui_types::CollectionState {
+                key_path: item.key_path.clone(),
                 start: 0,
-                count: torchsnap_gadget_ui::window::DEFAULT_COUNT,
-                selected: Some(key.clone()),
+                count: torchsnap_host_api::views::REMEMBERED_EXCERPT,
+                selected: Some(item.key.clone()),
                 props: Vec::new(),
-            });
+            })
+            .collect();
         let wit = ui_types::OpenRequest {
             view: request.view.clone(),
             argument: request.argument.clone(),
             query: request.query.clone(),
-            collection,
+            collections,
             props: Vec::new(),
         };
         let mut call = self.begin_call(&op, GuestExport::UiOpen);
@@ -1276,7 +1278,7 @@ fn guest_trapped_because(error: wasmtime::Error, bound: Option<String>) -> anyho
         .context("call the gadget's enable()")
 }
 
-/// What the host tells a view's update, in the WIT's terms: the window
+/// What the host tells a view's update, in the WIT's terms: each excerpt
 /// with the items on screen as props, and the image keys it did not keep.
 fn host_state(host: &HostView) -> ui_types::HostState {
     use crate::bindings::torchsnap::gadget::tree::{Prop, Value};
@@ -1284,21 +1286,23 @@ fn host_state(host: &HostView) -> ui_types::HostState {
         name: name.to_owned(),
         value: Value::Int(i64::from(value)),
     };
-    let collection = host
-        .window
-        .as_ref()
-        .map(|window| ui_types::CollectionState {
-            start: window.start,
-            count: window.count,
-            selected: window.selected.clone(),
+    let collections = host
+        .excerpts
+        .iter()
+        .map(|excerpt| ui_types::CollectionState {
+            key_path: excerpt.key_path.clone(),
+            start: excerpt.start,
+            count: excerpt.count,
+            selected: excerpt.selected.clone(),
             props: vec![
-                int("visible-start", window.visible.start),
+                int("visible-start", excerpt.visible.start),
                 int(
                     "visible-count",
-                    window.visible.end.saturating_sub(window.visible.start),
+                    excerpt.visible.end.saturating_sub(excerpt.visible.start),
                 ),
             ],
-        });
+        })
+        .collect();
     let mut props = Vec::new();
     if !host.images_missing.is_empty() {
         props.push(Prop {
@@ -1308,7 +1312,7 @@ fn host_state(host: &HostView) -> ui_types::HostState {
     }
     ui_types::HostState {
         resend: host.resend,
-        collection,
+        collections,
         props,
     }
 }

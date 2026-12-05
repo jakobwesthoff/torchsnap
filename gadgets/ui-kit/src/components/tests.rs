@@ -17,8 +17,18 @@ fn nodes(tree: &Tree) -> Vec<&Tree> {
     let mut found = vec![tree];
     let children: Vec<&Tree> = match tree {
         Primitive::Div(div) => div.children.iter().collect(),
-        Primitive::VirtualList(list) => list.rows.iter().chain([&list.placeholder]).collect(),
-        Primitive::VirtualGrid(grid) => grid.cells.iter().chain([&grid.placeholder]).collect(),
+        Primitive::VirtualList(list) => list
+            .rows
+            .built()
+            .iter()
+            .chain([&list.placeholder])
+            .collect(),
+        Primitive::VirtualGrid(grid) => grid
+            .cells
+            .built()
+            .iter()
+            .chain([&grid.placeholder])
+            .collect(),
         Primitive::Actionable(actionable) => vec![&actionable.child],
         Primitive::Tabgroup(group) => vec![&group.child],
         Primitive::Overlay(overlay) => vec![&overlay.child],
@@ -59,7 +69,7 @@ fn texts(tree: &Tree) -> Vec<String> {
 fn full_entry() -> ListEntry<String> {
     ListEntry {
         icon: Some(Icon::HeroIcon("clipboard".into())),
-        subtitle: Some(line("Copied from the terminal")),
+        subtitle: Some(Subtitle::Text(line("Copied from the terminal"))),
         size: EntrySize::Double,
         accessories: vec![
             Accessory::Text(line("2 KB")),
@@ -72,7 +82,7 @@ fn full_entry() -> ListEntry<String> {
             },
             Accessory::Icon(Icon::HeroIcon("star".into())),
         ],
-        highlights: vec![0, 1],
+        title_highlights: vec![0, 1],
         ..ListEntry::new("clip-1", line("cargo test"))
     }
 }
@@ -116,11 +126,167 @@ fn a_list_entry_shows_its_icon_texts_and_accessories_in_order() {
             .iter()
             .any(|node| matches!(node, Primitive::Time(_)))
     );
-    let large_icons = nodes(&tree)
+    let entry_icons = nodes(&tree)
         .into_iter()
-        .filter(|node| matches!(node, Primitive::Icon(icon) if icon.size == IconSize::Lg))
+        .filter(|node| matches!(node, Primitive::Icon(icon) if icon.size == ENTRY_ICON_SIZE))
         .count();
-    assert_eq!(large_icons, 1, "the entry's own icon is large");
+    assert_eq!(entry_icons, 1, "only the entry's own icon fills the box");
+}
+
+/// The icon of an entry that shows `icon`.
+fn entry_icon(icon: Icon) -> crate::primitives::IconProps {
+    let tree: Tree = list_entry(ListEntry {
+        icon: Some(icon),
+        ..ListEntry::new("one", line("One"))
+    });
+    nodes(&tree)
+        .into_iter()
+        .find_map(|node| match node {
+            Primitive::Icon(icon) => Some(icon.clone()),
+            _ => None,
+        })
+        .expect("the entry shows its icon")
+}
+
+fn every_kind_of_icon() -> [Icon; 5] {
+    [
+        Icon::HeroIcon("clipboard".into()),
+        Icon::Emoji("📋".into()),
+        Icon::DataUrl("data:image/png;base64,AA==".into()),
+        Icon::AssetIcon("icon.png".into()),
+        Icon::AppIcon("com.apple.Safari".into()),
+    ]
+}
+
+#[test]
+fn every_list_entry_icon_is_drawn_in_the_secondary_text() {
+    for icon in every_kind_of_icon() {
+        assert_eq!(
+            entry_icon(icon.clone()).color,
+            Color::TextSecondary,
+            "{icon:?}"
+        );
+    }
+}
+
+#[test]
+fn every_kind_of_list_entry_icon_fills_its_36_point_box() {
+    assert_eq!(ENTRY_ICON_BOX, 36.0);
+    assert_eq!(ENTRY_ICON_SIZE, IconSize::Xl);
+    for icon in every_kind_of_icon() {
+        assert_eq!(entry_icon(icon.clone()).size, IconSize::Xl, "{icon:?}");
+    }
+}
+
+/// The row of an entry: the div inside its actionable.
+fn entry_row(tree: &Tree) -> &crate::primitives::DivProps<Tree> {
+    let Primitive::Actionable(actionable) = tree else {
+        panic!("an entry is an actionable: {tree:?}");
+    };
+    let Primitive::Div(row) = &actionable.child else {
+        panic!("the entry's child is its row");
+    };
+    row
+}
+
+#[test]
+fn a_compact_list_entry_is_44_points_high_around_its_36_point_icon_box() {
+    let tree: Tree = list_entry(ListEntry {
+        icon: Some(Icon::HeroIcon("clipboard".into())),
+        subtitle: Some(Subtitle::Text(line("Copied from the terminal"))),
+        size: EntrySize::Compact,
+        ..ListEntry::new("one", line("One"))
+    });
+    let row = entry_row(&tree);
+    assert_eq!(row.sizing.size.height, Size::Points(44.0));
+    let Primitive::Div(icon_box) = &row.children[0] else {
+        panic!("the row starts with the icon box");
+    };
+    assert_eq!(
+        (icon_box.sizing.size.width, icon_box.sizing.size.height),
+        (Size::Points(36.0), Size::Points(36.0))
+    );
+    let subtitle_lines = nodes(&tree)
+        .into_iter()
+        .filter_map(|node| match node {
+            Primitive::Text(text) if text.text.as_str() == "Copied from the terminal" => {
+                text.max_lines
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(subtitle_lines, [1]);
+}
+
+#[test]
+fn a_time_subtitle_stands_under_the_title_in_the_subtitle_text() {
+    use crate::tokens::{TextSize, TimeStyle};
+    let tree: Tree = list_entry(ListEntry {
+        subtitle: Some(Subtitle::Time {
+            unix_seconds: 1_764_201_600,
+        }),
+        subtitle_highlights: vec![0, 1],
+        text: EntryText::Small,
+        ..ListEntry::new("clip", line("cargo test"))
+    });
+    let row = entry_row(&tree);
+    let [Primitive::Div(column)] = &row.children[..] else {
+        panic!(
+            "a bare entry's row holds its texts alone: {:?}",
+            row.children
+        );
+    };
+    let [Primitive::Text(title), Primitive::Time(time)] = &column.children[..] else {
+        panic!("the time stands under the title: {:?}", column.children);
+    };
+    assert_eq!(
+        (title.text.as_str(), title.size),
+        ("cargo test", TextSize::Sm)
+    );
+    assert_eq!(time.unix_seconds, 1_764_201_600);
+    assert_eq!(time.style, TimeStyle::Relative);
+    assert_eq!(time.size, TextSize::Xs);
+    assert_eq!(time.color, Color::TextSecondary);
+    assert!(checks_clean(&tree));
+}
+
+#[test]
+fn a_list_entry_marks_the_matches_in_its_title_and_its_subtitle() {
+    let tree: Tree = list_entry(ListEntry {
+        subtitle: Some(Subtitle::Text(line("Copied from the terminal"))),
+        title_highlights: vec![0, 1],
+        subtitle_highlights: vec![7, 8],
+        ..ListEntry::new("clip", line("cargo test"))
+    });
+    let highlights: Vec<Vec<u32>> = nodes(&tree)
+        .into_iter()
+        .filter_map(|node| match node {
+            Primitive::Text(props) => Some(props.highlights.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(highlights, [vec![0, 1], vec![7, 8]]);
+}
+
+#[test]
+fn a_small_list_entry_sets_its_title_in_sm_and_its_subtitle_in_xs() {
+    let sizes = |text: EntryText| -> Vec<crate::tokens::TextSize> {
+        let tree: Tree = list_entry(ListEntry {
+            subtitle: Some(Subtitle::Text(line("A subtitle"))),
+            text,
+            ..ListEntry::new("one", line("One"))
+        });
+        nodes(&tree)
+            .into_iter()
+            .filter_map(|node| match node {
+                Primitive::Text(props) => Some(props.size),
+                _ => None,
+            })
+            .collect()
+    };
+    use crate::tokens::TextSize;
+    assert_eq!(sizes(EntryText::Regular), [TextSize::Base, TextSize::Sm]);
+    assert_eq!(sizes(EntryText::Small), [TextSize::Sm, TextSize::Xs]);
 }
 
 #[test]
@@ -190,6 +356,69 @@ fn a_card_holds_its_child_between_its_heights_and_marks_its_selection() {
     assert!(checks_clean(&tree));
 }
 
+/// The card centres a short child with room that grows on both sides of
+/// it, not by centring the column: a centred column cuts a tall child at
+/// both ends and lets it shrink. The child stands in a box that does not
+/// shrink, so a tall child keeps its start and the card's clip takes its
+/// end.
+#[test]
+fn a_card_keeps_a_tall_childs_start_and_clips_its_end() {
+    let tree: Tree = card(text_node("2 + 2 = 4"));
+    let Primitive::Div(frame) = &tree else {
+        panic!("a card is a div");
+    };
+    assert_eq!(frame.layout.justify, crate::tokens::Justify::Start);
+    assert_eq!(frame.overflow.y, crate::tokens::OverflowMode::Hidden);
+    let [
+        Primitive::Div(before),
+        Primitive::Div(holder),
+        Primitive::Div(after),
+    ] = &frame.children[..]
+    else {
+        panic!("room, the child's box, room: {:?}", frame.children);
+    };
+    assert_eq!((before.sizing.grow, after.sizing.grow), (1.0, 1.0));
+    assert!(before.children.is_empty() && after.children.is_empty());
+    assert_eq!(holder.sizing.shrink, 0.0);
+    assert_eq!(holder.layout.axis, Axis::Vertical);
+    assert_eq!(holder.layout.align, Align::Stretch);
+    assert_eq!(texts(&tree), ["2 + 2 = 4"]);
+}
+
+/// The path of the first text in `tree`, whose own path is `here`, as the
+/// renderer and the host name it.
+fn text_path(tree: &Tree, here: String) -> Option<String> {
+    let children: Vec<&Tree> = match tree {
+        Primitive::Text(_) => return Some(here),
+        Primitive::Div(div) => div.children.iter().collect(),
+        Primitive::Actionable(actionable) => vec![&actionable.child],
+        _ => Vec::new(),
+    };
+    children
+        .into_iter()
+        .enumerate()
+        .find_map(|(position, child)| {
+            text_path(
+                child,
+                crate::path::child(&here, crate::path::key_of(child), position),
+            )
+        })
+}
+
+/// A host that indexed a tree alone names its root `/#0`; drawn inside a
+/// card, the same root stands one step below `card_child_parent`.
+#[test]
+fn the_cards_child_is_the_first_child_of_its_parent_path() {
+    let content = text_node("4");
+    let alone = text_path(&content, crate::path::child("", None, 0));
+    assert_eq!(alone.as_deref(), Some("/#0"));
+
+    let tree: Tree = card(content);
+    let card_path = crate::path::child("inline:calculator", None, 0);
+    let drawn = text_path(&tree, card_path.clone()).expect("the card holds the text");
+    assert_eq!(drawn, format!("{}/#0", card_child_parent(&card_path)));
+}
+
 #[test]
 fn a_group_puts_a_hairline_between_its_children_under_its_title() {
     let rows = vec![text_node("one"), text_node("two"), text_node("three")];
@@ -233,6 +462,55 @@ fn a_spacer_takes_the_free_room() {
         panic!("a spacer is a div");
     };
     assert_eq!(div.sizing.grow, 1.0);
+}
+
+#[test]
+fn a_column_stacks_its_children_across_its_width_inside_its_padding() {
+    let padding = Edges {
+        top: Space::Points(16.0),
+        right: Space::Points(16.0),
+        bottom: Space::Points(12.0),
+        left: Space::Points(16.0),
+    };
+    let tree: Tree = column(12.0, padding, vec![text_node("one"), text_node("two")]);
+    let Primitive::Div(column) = &tree else {
+        panic!("a column is a div");
+    };
+    assert_eq!(column.layout.axis, crate::tokens::Axis::Vertical);
+    assert_eq!(column.layout.align, crate::tokens::Align::Stretch);
+    assert_eq!(column.layout.gap, Space::Points(12.0));
+    assert_eq!(column.layout.padding, padding);
+    assert_eq!(column.sizing, crate::primitives::Sizing::default());
+    assert_eq!(texts(&tree), ["one", "two"]);
+    assert!(checks_clean(&tree));
+}
+
+#[test]
+fn a_scroll_area_takes_the_free_height_and_scrolls_it_from_the_field() {
+    let tree: Tree = scroll_area("clip-1", vec![text_node("one"), text_node("two")]);
+    let Primitive::Div(area) = &tree else {
+        panic!("a scroll area is a div");
+    };
+    assert_eq!(area.key.as_deref(), Some("clip-1"));
+    assert_eq!(area.layout.axis, crate::tokens::Axis::Vertical);
+    assert_eq!(area.layout.align, crate::tokens::Align::Stretch);
+    assert_eq!(
+        area.layout.padding,
+        Edges::default(),
+        "no padding of its own"
+    );
+    assert_eq!(area.sizing.grow, 1.0);
+    assert_eq!(area.sizing.min.height, Size::Points(0.0));
+    assert_eq!(
+        area.overflow,
+        crate::tokens::Overflow {
+            x: crate::tokens::OverflowMode::Hidden,
+            y: crate::tokens::OverflowMode::Auto,
+        }
+    );
+    assert!(area.scroll_from_field);
+    assert_eq!(texts(&tree), ["one", "two"]);
+    assert!(checks_clean(&tree));
 }
 
 // =========================================================
@@ -344,10 +622,27 @@ fn a_button_is_an_actionable_whose_frame_follows_its_kind() {
     let frame = frame_of(&outline);
     assert_eq!(frame.look.base.fill, None);
     assert_eq!(frame.look.base.border.top, Some(Color::Border));
-    assert_eq!(
-        frame.look.focused.and_then(|s| s.border.top),
-        Some(Color::Accent(Step::of(9)))
-    );
+}
+
+#[test]
+fn a_focused_button_of_every_kind_takes_the_hosts_ring_and_keeps_its_own_look() {
+    let kinds = [
+        ButtonKind::Primary,
+        ButtonKind::Destructive,
+        ButtonKind::Quiet,
+        ButtonKind::Outline,
+        ButtonKind::Filled(Scale::Success),
+    ];
+    for kind in kinds {
+        let tree: Tree = button(Button {
+            kind,
+            ..Button::new("save", line("Save"), crate::Actions::new())
+        });
+        let frame = frame_of(&tree);
+        assert!(frame.look.focus_ring, "{kind:?} rings when focused");
+        assert_eq!(frame.look.focused, None, "{kind:?} changes nothing else");
+        assert!(checks_clean(&tree));
+    }
 }
 
 #[test]
@@ -359,6 +654,7 @@ fn a_disabled_button_keeps_its_base_look() {
     let frame = frame_of(&tree);
     assert_eq!(frame.look.hover, None);
     assert_eq!(frame.look.pressed, None);
+    assert!(!frame.look.focus_ring);
     let Primitive::Actionable(actionable) = &tree else {
         unreachable!("checked in frame_of");
     };
@@ -392,76 +688,366 @@ fn an_empty_state_with_an_action_is_selectable() {
 }
 
 #[test]
-fn a_dialog_is_an_overlay_with_its_buttons_as_the_active_group() {
-    let tree: Tree = dialog(Dialog {
-        title: line("Delete this clip?"),
-        body: None,
-        buttons: vec![
-            Button::new("cancel", line("Cancel"), crate::Actions::new()),
-            delete_button(),
-        ],
-        dismiss: Some("cancel".to_owned()),
+fn a_filled_button_is_on_step_9_of_its_scale_with_the_scales_contrast() {
+    let tree: Tree = button(Button {
+        kind: ButtonKind::Filled(Scale::Warning),
+        ..Button::new("replace", line("Replace"), crate::Actions::new())
     });
+    let frame = frame_of(&tree);
+    assert_eq!(frame.look.base.fill, Some(Color::Warning(Step::of(9))));
+    assert_eq!(
+        frame.look.hover.and_then(|s| s.fill),
+        Some(Color::Warning(Step::of(10)))
+    );
+    let color = nodes(&tree).into_iter().find_map(|node| match node {
+        Primitive::Text(text) => Some(text.color),
+        _ => None,
+    });
+    assert_eq!(color, Some(Color::Contrast(Scale::Warning)));
+
+    // Danger keeps its fill under the pointer, as a destructive button.
+    let danger: Tree = button(Button {
+        kind: ButtonKind::Filled(Scale::Danger),
+        ..Button::new("delete", line("Delete"), crate::Actions::new())
+    });
+    let destructive: Tree = button(delete_button());
+    assert_eq!(frame_of(&danger).look, frame_of(&destructive).look);
+}
+
+/// The dialog that asks before a clip is deleted, in `tone`, with `icon`
+/// and with Cancel when `cancel` is set.
+fn delete_dialog(tone: Scale, icon: Option<Icon>, cancel: bool) -> Tree {
+    dialog(Dialog {
+        key: "delete-clip".into(),
+        tone,
+        icon,
+        title: line("Delete this clip?"),
+        message: Some(Block::sanitized("It cannot be undone.")),
+        confirm: DialogAction {
+            label: line("Delete"),
+            message: "delete".to_owned(),
+        },
+        cancel: cancel.then(|| DialogAction {
+            label: line("Cancel"),
+            message: "keep".to_owned(),
+        }),
+    })
+}
+
+/// The buttons of a dialog, from the left, and whether their group takes
+/// the search field's arrows.
+fn dialog_buttons(tree: &Tree) -> (Vec<&Tree>, bool) {
+    let group = nodes(tree)
+        .into_iter()
+        .find_map(|node| match node {
+            Primitive::Tabgroup(group) => Some(group),
+            _ => None,
+        })
+        .expect("a dialog's buttons are a tabgroup");
+    let buttons = nodes(&group.child)
+        .into_iter()
+        .filter(|node| matches!(node, Primitive::Actionable(_)))
+        .collect();
+    (buttons, group.active)
+}
+
+#[test]
+fn a_dialog_is_an_overlay_named_by_its_title_with_its_buttons_as_the_active_group() {
+    let tree = delete_dialog(Scale::Danger, None, true);
     let Primitive::Overlay(overlay) = &tree else {
         panic!("a dialog is an overlay");
     };
     assert_eq!(overlay.label, "Delete this clip?");
-    let group = nodes(&tree).into_iter().find_map(|node| match node {
-        Primitive::Tabgroup(group) => Some(group.active),
-        _ => None,
-    });
-    assert_eq!(group, Some(true));
-    assert_eq!(texts(&tree), ["Delete this clip?", "Cancel", "Delete"]);
-    assert!(checks_clean(&tree));
-}
-
-// =========================================================
-// Split with detail
-// =========================================================
-
-#[test]
-fn a_split_puts_the_list_at_its_share_beside_the_scrolling_detail() {
-    let list = list_entry(ListEntry::new("one", line("One")));
-    let detail = Detail {
-        key: "detail-one".into(),
-        content: vec![text_node("The whole clip")],
-        facts: sample_facts(),
-    };
-    let tree: Tree = split(list, detail, Share::Third);
-    let Primitive::Div(row) = &tree else {
-        panic!("a split is a div");
-    };
-    let Primitive::Div(list_pane) = &row.children[0] else {
-        panic!("the list pane is a div");
-    };
-    assert_eq!(list_pane.sizing.size.width, Size::Fraction(1.0 / 3.0));
-    let scrolled = nodes(&tree).into_iter().find_map(|node| match node {
-        Primitive::Div(div) if div.scroll_from_field => Some(div),
-        _ => None,
-    });
-    let scrolled = scrolled.expect("the detail scrolls from the field");
-    assert_eq!(scrolled.key.as_deref(), Some("detail-one"));
+    let (buttons, active) = dialog_buttons(&tree);
+    assert!(active);
+    assert_eq!(buttons.len(), 2);
     assert_eq!(
         texts(&tree),
-        ["One", "The whole clip", "Size", "2 KB", "Copied"]
+        [
+            "Delete this clip?",
+            "It cannot be undone.",
+            "Cancel",
+            "Delete"
+        ]
     );
     assert!(checks_clean(&tree));
 }
 
 #[test]
-fn a_detail_image_takes_a_third_of_its_row_in_a_four_by_three_box() {
-    let image = crate::primitives::ImageProps {
-        source: crate::primitives::ImageSource::Asset("preview.png".into()),
-        alt: crate::primitives::Alt::Decorative,
-        fit: Default::default(),
+fn a_dialogs_title_is_semibold_over_its_message_in_the_secondary_text() {
+    let tree = delete_dialog(Scale::Danger, None, true);
+    let styles: Vec<(Weight, Color)> = nodes(&tree)
+        .into_iter()
+        .filter_map(|node| match node {
+            Primitive::Text(text) => Some((text.weight, text.color)),
+            _ => None,
+        })
+        .take(2)
+        .collect();
+    assert_eq!(
+        styles,
+        [
+            (Weight::Semibold, Color::Text),
+            (Weight::Regular, Color::TextSecondary)
+        ]
+    );
+}
+
+#[test]
+fn a_dialogs_icon_is_large_in_step_9_of_its_tone() {
+    let tree = delete_dialog(Scale::Danger, Some(Icon::HeroIcon("trash".into())), true);
+    let icons: Vec<(IconSize, Color)> = nodes(&tree)
+        .into_iter()
+        .filter_map(|node| match node {
+            Primitive::Icon(icon) => Some((icon.size, icon.color)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(icons, [(IconSize::Lg, Color::Danger(Step::of(9)))]);
+    assert!(checks_clean(&tree));
+
+    let without = delete_dialog(Scale::Danger, None, true);
+    assert!(
+        !nodes(&without)
+            .into_iter()
+            .any(|node| matches!(node, Primitive::Icon(_)))
+    );
+}
+
+/// How the head of `tree`, the row of the icon and the texts, aligns
+/// them across.
+fn head_align(tree: &Tree) -> Align {
+    nodes(tree)
+        .into_iter()
+        .find_map(|node| match node {
+            Primitive::Div(div)
+                if div
+                    .children
+                    .iter()
+                    .any(|child| matches!(child, Primitive::Icon(_))) =>
+            {
+                Some(div.layout.align)
+            }
+            _ => None,
+        })
+        .expect("a dialog with an icon has a head")
+}
+
+#[test]
+fn a_dialogs_head_centres_a_lone_title_beside_the_icon_and_tops_one_with_a_message() {
+    let warning = Some(Icon::HeroIcon("exclamation-triangle".into()));
+    let with_message = delete_dialog(Scale::Danger, warning.clone(), true);
+    assert_eq!(head_align(&with_message), Align::Start);
+
+    let title_only = dialog(Dialog {
+        key: "delete-clip".into(),
+        tone: Scale::Danger,
+        icon: warning,
+        title: line("Delete this clip?"),
+        message: None,
+        confirm: DialogAction {
+            label: line("Delete"),
+            message: "delete".to_owned(),
+        },
+        cancel: None,
+    });
+    assert_eq!(head_align(&title_only), Align::Center);
+    assert_eq!(texts(&title_only), ["Delete this clip?", "Delete"]);
+    assert!(checks_clean(&title_only));
+}
+
+#[test]
+fn a_dialogs_confirm_button_is_filled_in_its_tone_and_its_cancel_is_quiet() {
+    let expected = |kind, key: &str, label: &str, message: &str| -> Tree {
+        button(Button {
+            kind,
+            ..Button::new(
+                key,
+                line(label),
+                crate::Actions::new().primary(label, message.to_owned()),
+            )
+        })
     };
-    let tree: Tree = detail_image(image);
-    let Primitive::Div(frame) = &tree else {
-        panic!("the image stands in a div");
+    for tone in [Scale::Danger, Scale::Accent, Scale::Success] {
+        let tree = delete_dialog(tone, None, true);
+        let (buttons, _) = dialog_buttons(&tree);
+        let [cancel, confirm] = buttons[..] else {
+            panic!("Cancel and the confirm button, got {buttons:?}");
+        };
+        assert_eq!(
+            *cancel,
+            expected(ButtonKind::Quiet, "cancel", "Cancel", "keep")
+        );
+        assert_eq!(
+            *confirm,
+            expected(ButtonKind::Filled(tone), "confirm", "Delete", "delete")
+        );
+    }
+}
+
+#[test]
+fn escape_sends_the_cancel_message_or_without_cancel_the_confirm_message() {
+    let dismiss = |tree: &Tree| match tree {
+        Primitive::Overlay(overlay) => overlay.dismiss.clone(),
+        _ => panic!("a dialog is an overlay"),
     };
-    assert_eq!(frame.sizing.size.width, Size::Fraction(1.0 / 3.0));
-    assert_eq!(frame.sizing.max.width, Size::Points(DETAIL_IMAGE_MAX_WIDTH));
-    assert_eq!(frame.sizing.aspect, Some(4.0 / 3.0));
+
+    let asking = delete_dialog(Scale::Danger, None, true);
+    assert_eq!(dismiss(&asking).as_deref(), Some("keep"));
+
+    let informing = delete_dialog(Scale::Info, None, false);
+    assert_eq!(dismiss(&informing).as_deref(), Some("delete"));
+    let (buttons, _) = dialog_buttons(&informing);
+    assert_eq!(buttons.len(), 1, "a dialog without cancel has no Cancel");
+    assert_eq!(texts(&informing).last().map(String::as_str), Some("Delete"));
+}
+
+#[test]
+fn a_dialogs_buttons_start_on_confirm_so_return_runs_it() {
+    for cancel in [true, false] {
+        let tree = delete_dialog(Scale::Danger, None, cancel);
+        let initial = nodes(&tree).into_iter().find_map(|node| match node {
+            Primitive::Tabgroup(group) => Some(group.initial.clone()),
+            _ => None,
+        });
+        assert_eq!(
+            initial,
+            Some(Some("confirm".to_owned())),
+            "cancel: {cancel}"
+        );
+    }
+}
+
+// =========================================================
+// List with detail
+// =========================================================
+
+/// A list with detail of two entries under the section "Today", with
+/// `detail`, at a third of the width.
+fn list_with_detail_of(detail: Option<Tree>) -> Tree {
+    list_with_detail(ListWithDetail {
+        key: "history".into(),
+        label: line("History"),
+        size: EntrySize::Compact,
+        rows: vec![
+            list_entry(ListEntry::new("one", line("One"))),
+            list_entry(ListEntry::new("two", line("Two"))),
+        ]
+        .into(),
+        sections: vec![crate::primitives::Section {
+            title: line("Today"),
+            first: 0,
+        }],
+        share: Share::Third,
+        detail,
+    })
+}
+
+/// The list pane and the detail pane of a list with detail.
+fn panes(
+    tree: &Tree,
+) -> (
+    &crate::primitives::DivProps<Tree>,
+    &crate::primitives::DivProps<Tree>,
+) {
+    let Primitive::Div(row) = tree else {
+        panic!("a list with detail is a div");
+    };
+    let [Primitive::Div(list_pane), Primitive::Div(detail_pane)] = &row.children[..] else {
+        panic!("a list with detail is two panes, got {:?}", row.children);
+    };
+    (list_pane, detail_pane)
+}
+
+#[test]
+fn a_list_with_detail_puts_its_list_at_its_share_of_the_width() {
+    let tree = list_with_detail_of(None);
+    let (list_pane, _) = panes(&tree);
+    assert_eq!(list_pane.sizing.size.width, Size::Fraction(1.0 / 3.0));
+    assert_eq!(list_pane.sizing.shrink, 0.0, "the share holds");
+    let expected: Tree = list(
+        "history",
+        line("History"),
+        EntrySize::Compact,
+        vec![
+            list_entry(ListEntry::new("one", line("One"))),
+            list_entry(ListEntry::new("two", line("Two"))),
+        ],
+        vec![crate::primitives::Section {
+            title: line("Today"),
+            first: 0,
+        }],
+    );
+    assert_eq!(list_pane.children, [expected]);
+    assert!(checks_clean(&tree));
+}
+
+#[test]
+fn the_detail_pane_takes_the_rest_behind_the_divider_without_padding_and_clips() {
+    let detail = column(0.0, Edges::default(), vec![text_node("The whole clip")]);
+    let tree = list_with_detail_of(Some(detail));
+    let (_, pane) = panes(&tree);
+    assert_eq!(pane.sizing.grow, 1.0);
+    assert_eq!(pane.sizing.min.width, Size::Points(0.0));
+    assert_eq!(pane.look.base.border.left, Some(Color::Divider));
+    assert_eq!(pane.layout.padding, Edges::default());
+    assert_eq!(
+        pane.overflow,
+        crate::tokens::Overflow {
+            x: crate::tokens::OverflowMode::Hidden,
+            y: crate::tokens::OverflowMode::Hidden,
+        }
+    );
+    assert!(checks_clean(&tree));
+}
+
+#[test]
+fn the_detail_pane_stretches_its_detail_over_its_whole_area() {
+    let detail = column(12.0, Edges::default(), vec![text_node("The whole clip")]);
+    let tree = list_with_detail_of(Some(detail));
+    let (_, pane) = panes(&tree);
+    assert_eq!(pane.layout.axis, crate::tokens::Axis::Vertical);
+    assert_eq!(
+        pane.layout.align,
+        crate::tokens::Align::Stretch,
+        "full width"
+    );
+    let [Primitive::Div(shown)] = &pane.children[..] else {
+        panic!("the pane holds the detail alone, got {:?}", pane.children);
+    };
+    assert_eq!(shown.sizing.grow, 1.0, "full height");
+    assert_eq!(
+        shown.sizing.min.height,
+        Size::Points(0.0),
+        "a scroll area inside it gets the overflow"
+    );
+    assert_eq!(
+        shown.layout.gap,
+        Space::Points(12.0),
+        "the gadget's own layout"
+    );
+    assert_eq!(texts(&tree)[2..], ["The whole clip"]);
+}
+
+#[test]
+fn a_detail_that_is_no_div_fills_the_pane_in_a_div_of_its_own() {
+    let tree = list_with_detail_of(Some(text_node("The whole clip")));
+    let (_, pane) = panes(&tree);
+    let [Primitive::Div(shown)] = &pane.children[..] else {
+        panic!("the pane holds one div, got {:?}", pane.children);
+    };
+    assert_eq!(shown.sizing.grow, 1.0);
+    assert_eq!(shown.sizing.min.height, Size::Points(0.0));
+    assert_eq!(shown.layout.align, crate::tokens::Align::Stretch);
+    assert_eq!(shown.children, [text_node("The whole clip")]);
+}
+
+#[test]
+fn a_list_with_detail_without_a_detail_shows_the_detail_placeholder() {
+    let tree = list_with_detail_of(None);
+    let (_, pane) = panes(&tree);
+    assert_eq!(pane.children, [placeholder_detail()]);
+    assert_eq!(pane.look.base.border.left, Some(Color::Divider));
     assert!(checks_clean(&tree));
 }
 
@@ -496,6 +1082,36 @@ fn unwrapped_code_is_a_list_of_one_row_a_line() {
 }
 
 #[test]
+fn unwrapped_code_is_read_and_wrapped_code_holds_no_list() {
+    let unwrapped: Tree = code("source", line("Source"), &block("a\nb"), false);
+    let Primitive::VirtualList(list) = &unwrapped else {
+        panic!("unwrapped code is a virtual list");
+    };
+    assert!(list.reading, "its lines are read, not chosen");
+    let wrapped: Tree = code("source", line("Source"), &block("a\nb"), true);
+    assert!(
+        !nodes(&wrapped)
+            .into_iter()
+            .any(|node| matches!(node, Primitive::VirtualList(_)))
+    );
+}
+
+#[test]
+fn a_list_of_entries_is_chosen_from_not_read() {
+    let tree: Tree = list(
+        "notes",
+        line("Notes"),
+        EntrySize::Single,
+        Vec::new(),
+        Vec::new(),
+    );
+    let Primitive::VirtualList(props) = &tree else {
+        panic!("a list is a virtual list");
+    };
+    assert!(!props.reading);
+}
+
+#[test]
 fn unwrapped_code_scrolls_sideways_to_whole_lines() {
     let tree: Tree = code("source", line("Source"), &block("a long line"), false);
     let Primitive::VirtualList(list) = &tree else {
@@ -511,7 +1127,7 @@ fn unwrapped_code_scrolls_sideways_to_whole_lines() {
 }
 
 #[test]
-fn long_code_sends_its_first_rows_and_the_count_of_all() {
+fn long_code_holds_every_line_for_the_sdk_to_cut() {
     let long = (0..2_000)
         .map(|n| n.to_string())
         .collect::<Vec<_>>()
@@ -520,17 +1136,21 @@ fn long_code_sends_its_first_rows_and_the_count_of_all() {
     let Primitive::VirtualList(list) = &tree else {
         panic!("unwrapped code is a virtual list");
     };
-    assert_eq!(list.rows.len(), crate::check::LIST_ROWS);
-    assert_eq!(list.total, Some(2_000));
+    assert_eq!(list.rows.len(), 2_000);
+    assert_eq!(list.total, None, "a list sent whole names no total");
 }
 
 #[test]
-fn wrapped_code_is_one_text_in_a_scrolling_div() {
+fn wrapped_code_is_one_text_as_tall_as_its_lines() {
     let tree: Tree = code("source", line("Source"), &block("a\nb"), true);
     let Primitive::Div(area) = &tree else {
         panic!("wrapped code is a div");
     };
-    assert!(area.overflow.y.scrolls());
+    assert!(!area.overflow.y.scrolls(), "it scrolls with what holds it");
+    assert_eq!(
+        area.sizing.shrink, 0.0,
+        "a scrolling parent does not squeeze it"
+    );
     assert_eq!(area.key.as_deref(), Some("source"));
     assert_eq!(texts(&tree), ["a\nb"]);
     assert!(checks_clean(&tree));
@@ -569,6 +1189,10 @@ fn a_spinner_turns_an_icon() {
     assert!(matches!(animate.child, Primitive::Icon(_)));
 }
 
+fn is_pulse(tree: &Tree) -> bool {
+    matches!(tree, Primitive::Animate(animate) if animate.animation == crate::tokens::Animation::Pulse)
+}
+
 #[test]
 fn every_placeholder_pulses_in_the_placeholder_fill() {
     let placeholders: [Tree; 4] = [
@@ -578,14 +1202,96 @@ fn every_placeholder_pulses_in_the_placeholder_fill() {
         placeholder_detail(),
     ];
     for tree in &placeholders {
-        assert!(
-            matches!(tree, Primitive::Animate(animate) if animate.animation == crate::tokens::Animation::Pulse),
-            "{tree:?}"
-        );
+        assert!(nodes(tree).into_iter().any(is_pulse), "{tree:?}");
         assert!(nodes(tree).into_iter().any(|node| matches!(
             node,
             Primitive::Div(div) if div.look.base.fill == Some(Color::Placeholder)
         )));
         assert!(checks_clean(tree));
     }
+}
+
+#[test]
+fn a_placeholder_entry_marks_its_selection_around_its_pulse() {
+    let tree: Tree = placeholder_entry(EntrySize::Double);
+    let Primitive::Div(row) = &tree else {
+        panic!("a placeholder entry is its row");
+    };
+    assert_eq!(
+        row.sizing.size.height,
+        Size::Points(EntrySize::Double.height())
+    );
+    // The selection stands still and shows at once; only the shapes pulse.
+    assert_eq!(row.look.base.border.left, Some(Color::Clear));
+    let selected = row.look.selected.expect("a selected look");
+    assert_eq!(selected.fill, Some(Color::Selection));
+    assert_eq!(selected.border.left, Some(Color::Accent(Step::of(9))));
+    assert!(matches!(row.children.as_slice(), [pulse] if is_pulse(pulse)));
+}
+
+#[test]
+fn placeholder_rows_stack_entry_placeholders_across_their_width() {
+    let tree: Tree = placeholder_rows(EntrySize::Single, 3);
+    let Primitive::Div(column) = &tree else {
+        panic!("placeholder rows are a div");
+    };
+    assert_eq!(column.key.as_deref(), Some(PLACEHOLDER_ROWS_KEY));
+    assert_eq!(column.layout.axis, Axis::Vertical);
+    assert_eq!(column.layout.align, Align::Stretch);
+    assert_eq!(
+        column.children,
+        vec![placeholder_entry(EntrySize::Single); 3],
+        "the rows a list shows for the entries it has not been sent"
+    );
+    assert!(checks_clean(&tree));
+}
+
+// =========================================================
+// Collections
+// =========================================================
+
+#[test]
+fn a_list_holds_its_rows_with_their_height_and_the_entry_placeholder() {
+    let rows = vec![
+        list_entry::<String>(ListEntry::new("a", line("A"))),
+        list_entry(ListEntry::new("b", line("B"))),
+    ];
+    let tree: Tree = list("notes", line("Notes"), EntrySize::Double, rows, Vec::new());
+    let Primitive::VirtualList(props) = &tree else {
+        panic!("a list is a virtual list");
+    };
+    assert_eq!(props.key, "notes");
+    assert_eq!(props.row_height, EntrySize::Double.height());
+    assert_eq!((props.total, props.offset, props.rows.len()), (None, 0, 2));
+    assert_eq!(props.section_height, None, "no sections, no header height");
+    assert_eq!(props.placeholder, placeholder_entry(EntrySize::Double));
+    assert!(checks_clean(&tree));
+}
+
+#[test]
+fn a_list_with_sections_gives_their_headers_room() {
+    let rows = vec![list_entry::<String>(ListEntry::new("a", line("A")))];
+    let sections = vec![crate::primitives::Section {
+        title: line("Today"),
+        first: 0,
+    }];
+    let tree: Tree = list("notes", line("Notes"), EntrySize::Single, rows, sections);
+    let Primitive::VirtualList(props) = &tree else {
+        panic!("a list is a virtual list");
+    };
+    assert_eq!(props.section_height, Some(SECTION_HEIGHT));
+    assert!(checks_clean(&tree));
+}
+
+#[test]
+fn a_grid_holds_its_cells_and_the_cell_placeholder() {
+    let cells = vec![placeholder_cell::<String>(), placeholder_cell()];
+    let tree: Tree = grid("emoji", line("Emoji"), 64.0, 1.0, cells, Vec::new());
+    let Primitive::VirtualGrid(props) = &tree else {
+        panic!("a grid is a virtual grid");
+    };
+    assert_eq!((props.min_cell_width, props.aspect), (64.0, 1.0));
+    assert_eq!(props.cells.len(), 2);
+    assert_eq!(props.placeholder, placeholder_cell());
+    assert!(checks_clean(&tree));
 }

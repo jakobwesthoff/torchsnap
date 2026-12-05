@@ -262,9 +262,10 @@ pub trait Gadget: ErasedSearch {
         None
     }
 
-    /// The rows of the stats item `item` of the gadget's settings page. A
-    /// gadget whose page has such items answers them here.
-    fn stats(&self, item: &str) -> anyhow::Result<Vec<StatLine>> {
+    /// The tree of the stats item `item` of the gadget's settings page, as
+    /// the gadget wrote it; the host checks it as a display-only tree of
+    /// primitives. A gadget whose page has such items answers them here.
+    fn stats(&self, item: &str) -> anyhow::Result<torchsnap_gadget_ui::wire::TreeJson> {
         anyhow::bail!("the gadget has no statistics \"{item}\"")
     }
 
@@ -294,13 +295,6 @@ pub struct PrefixClaim {
     pub view: Option<String>,
     /// What people call that view, when the gadget names it.
     pub view_title: Option<String>,
-}
-
-/// One row of a stats item on a gadget's settings page.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
-pub struct StatLine {
-    pub label: String,
-    pub value: String,
 }
 
 /// What an action item of a settings page reports. `message` is the text a

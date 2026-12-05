@@ -14,103 +14,64 @@
 
 pub mod limits;
 
-#[macro_use]
-mod build;
 mod cmd;
-mod collection;
-#[cfg(test)]
-mod collection_tests;
 mod encode;
 #[cfg(test)]
 mod encode_tests;
+pub mod excerpt;
 pub mod filter;
 #[cfg(test)]
 mod filter_tests;
-pub mod geometry;
-#[cfg(test)]
-mod geometry_tests;
 pub mod highlight;
-mod inline;
 mod item;
-pub mod layout;
 pub mod link;
 #[cfg(test)]
 mod link_tests;
-mod node;
-mod panes;
 mod prop;
-mod shapes;
 mod sub;
 #[cfg(test)]
 mod surface_tests;
-#[cfg(test)]
-mod tree_tests;
 mod view;
 #[cfg(test)]
 mod view_tests;
-pub mod window;
-#[cfg(test)]
-mod window_counters_tests;
 pub mod wire;
-#[cfg(test)]
-mod wire_nodes_tests;
 
 pub use cmd::{Cmd, Effect, MaybeSend, Never, Standing, TaskKind, TaskSpec, TaskWork, ViewRequest};
-pub use encode::{DroppedRow, EncodeError, EncodedResults, encode_catalog, encode_results};
-pub use inline::{Inline, InlineParts, ScoredInline};
+pub use encode::{
+    DroppedRow, EncodeError, EncodedResults, encode_catalog, encode_inline, encode_results,
+    encode_tree,
+};
 pub use item::{ItemParts, QueryResponse, Scored};
 pub use prop::{Prop, Value};
 pub use sub::{Sub, SubEntry, Timer};
 pub use view::{Event, OpenRequest, View, ViewInfo};
 
-/// Builders and helpers for the tree model. The tree itself arrives in a
-/// later step; the names the final API uses are fixed here so gadget
-/// code does not change when it does.
+/// What a gadget builds its trees with: the primitives and components of
+/// `torchsnap-ui-kit`, the rows of a search answer, and the matcher that
+/// ranks rows and filters a view's lists.
 pub mod ui {
-    pub use crate::build::{
-        Badge, Divider, Facts, Group, IconBuilder, Progress, Spacer, Stack, Text, Time, badge,
-        divider, facts, group, hstack, icon, progress, spacer, text, time, vstack,
-    };
-    pub use crate::collection::{
-        Collection, Empty, EmptyState, Grid, MAX_SECTIONS, Rows, Status, empty, grid, list, status,
-    };
-    pub use crate::filter::rank;
-    pub use crate::geometry;
-    pub use crate::geometry::{Aspect, CellSize, CollectionLayout, RowSize};
+    pub use crate::filter::{Fields, Filtered, MatchFields, filter_items, filter_list, rank};
     pub use crate::highlight;
-    pub use crate::inline::{Inline, InlineParts, ScoredInline, content, inline};
-    pub use crate::item::{Accessory, Cell, Item, item};
-    pub use crate::layout;
-    pub use crate::layout::{Fit, fit};
+    pub use crate::item::{Item, item};
     pub use crate::link;
-    pub use crate::node::{
-        Align, Axis, FactValue, Gap, IconSize, Node, SectionStart, TextStyle, TimeStyle, Tone,
-    };
-    pub use crate::panes::{
-        Alt, Code, Detail, Image, ImageFit, ImageRef, ImageUse, Markdown, Scroll, Share, Split,
-        code, detail, image, image_uses, markdown, scroll, split, with_detail,
+    pub use torchsnap_ui_kit::components::*;
+    pub use torchsnap_ui_kit::text::{Block, Line};
+    pub use torchsnap_ui_kit::{
+        Action, Actions, Dimensions, Edges, Icon, InlineTree, Key, MAX_INLINE_SCORE, Primitive,
+        PrimitiveKind, RowSource, Size, Slot, Space, path, primitives, text, tokens,
     };
 }
 
-/// The tree as the host and the SDK's test harness read it: the nodes and
-/// the encoders that write them into the wire table. The validator and
-/// the validated trees live in `torchsnap-gadget-ui-host`, which builds on
-/// these names. A gadget builds with [`ui`] and never names these. Nothing
-/// here is promised to stay as it is.
+/// The rows and the encoders as the host and the SDK's test harness read
+/// them. The checks and the checked rows live in
+/// `torchsnap-gadget-ui-host`, which builds on these names. A gadget
+/// builds with [`ui`] and never names these. Nothing here is promised to
+/// stay as it is.
 pub mod model {
     pub use crate::cmd::Never;
-    pub use crate::collection::merge_sections;
     pub use crate::encode::{
         DroppedRow, EncodeError, EncodedResults, encode_catalog, encode_results,
     };
-    pub use crate::inline::{Inline, ScoredInline};
-    pub use crate::item::{Accessory, Cell, Item, ResultItem, Results};
-    pub use crate::node::{
-        Align, Axis, BadgeNode, CodeNode, CollectionNode, Content, DetailNode, DividerNode,
-        EmptyNode, FactValue, FactsNode, Gap, GroupNode, IconNode, IconSize, ImageNode, Kind,
-        MarkdownNode, Node, ProgressNode, ScrollNode, SectionStart, SpacerNode, SplitNode,
-        StackNode, StatusNode, TextNode, TextStyle, TimeNode, TimeStyle, Tone,
-    };
-    pub use crate::panes::{Alt, ImageFit, ImageRef, Share};
+    pub use crate::item::{Item, ResultItem, Results};
     pub use crate::wire::TreeJson;
 }

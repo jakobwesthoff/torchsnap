@@ -14,17 +14,23 @@ pub mod check;
 mod commands;
 pub mod components;
 mod icon;
+pub mod path;
 mod primitive;
 pub mod primitives;
+mod roots;
+mod row_source;
 mod size;
 pub mod text;
 pub mod tokens;
+mod walk;
 
 pub use actions::{Action, Actions, Slot};
 pub use check::{Problem, Report};
 pub use icon::Icon;
 pub use primitive::{Primitive, PrimitiveKind};
 pub use primitives::PrimitiveProps;
+pub use roots::{InlineTree, MAX_INLINE_SCORE};
+pub use row_source::RowSource;
 pub use size::{Dimensions, Edges, Size, Space};
 
 /// The identity of an item, an inline view or a keyed element, unique

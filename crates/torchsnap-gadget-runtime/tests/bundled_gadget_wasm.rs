@@ -48,8 +48,10 @@ use torchsnap_gadget_runtime::bridge::WasmGadgetBridge;
 use torchsnap_gadget_runtime::manifest::Manifest;
 use torchsnap_gadget_runtime::runtime::WasmRuntime;
 use torchsnap_gadget_source::source::{ArchiveSource, DirectorySource, GadgetSource};
+use torchsnap_gadget_ui::wire::TreeJson;
+use torchsnap_gadget_ui_host::{Caps, FromWire, Root};
 use torchsnap_host_api::frecency::{FrecencyStore, GadgetFrecency};
-use torchsnap_host_api::gadget_contract::{Gadget, SettingsActionReply, StatLine};
+use torchsnap_host_api::gadget_contract::{Gadget, SettingsActionReply};
 use torchsnap_host_api::host::{HostError, OpenLimit};
 use torchsnap_network::website_metadata::WebsiteMetadataService;
 use torchsnap_settings::notifier::SettingsNotifier;
@@ -57,6 +59,7 @@ use torchsnap_settings::page::SettingsPage;
 use torchsnap_settings::{
     Durability, FileSettingsStore, GadgetSettings, SettingsInit, SettingsStore,
 };
+use torchsnap_ui_kit::Primitive;
 
 // =========================================================
 // Locating the built gadget
@@ -395,7 +398,7 @@ fn enabled_bridge(
 // Settings page calls
 // =========================================================
 
-fn ask_stats(bridge: &WasmGadgetBridge, item: &str) -> anyhow::Result<Vec<StatLine>> {
+fn ask_stats(bridge: &WasmGadgetBridge, item: &str) -> anyhow::Result<TreeJson> {
     Gadget::stats(bridge, item)
 }
 
@@ -403,11 +406,16 @@ fn ask_action(bridge: &WasmGadgetBridge, item: &str) -> anyhow::Result<SettingsA
     Gadget::settings_action(bridge, item)
 }
 
+/// The label and value of each row the `stats` item answers. The host
+/// takes a stats tree as a display-only tree, and the facts in rows that
+/// `StatsReply` sends show label, value, label, … as their texts.
 fn stats_of(bridge: &WasmGadgetBridge) -> Vec<(String, String)> {
-    ask_stats(bridge, "stats")
-        .expect("stats answers")
-        .into_iter()
-        .map(|row| (row.label, row.value))
+    let tree = ask_stats(bridge, "stats").expect("stats answers");
+    let tree = Primitive::<String>::from_wire(&tree, Root::Stats, &Caps::HOST)
+        .expect("the stats are a display-only tree");
+    texts(&tree)
+        .chunks(2)
+        .map(|pair| (pair[0].clone(), pair.get(1).cloned().unwrap_or_default()))
         .collect()
 }
 
@@ -696,9 +704,7 @@ fn first_view_tree(
     bridge: &WasmGadgetBridge,
     view: &str,
     query: &str,
-) -> std::sync::Arc<
-    torchsnap_gadget_ui_host::model::ValidView<torchsnap_host_api::commands::types::EntryIcon>,
-> {
+) -> std::sync::Arc<torchsnap_host_api::views::ViewTree> {
     use torchsnap_host_api::views::{OpenView, ViewMessage};
     let (sink, mut messages) = tokio::sync::mpsc::unbounded_channel();
     Gadget::view_sessions(bridge)
@@ -721,6 +727,51 @@ fn first_view_tree(
         }) => tree,
         other => panic!("the first message of {view} is no tree: {other:?}"),
     }
+}
+
+/// Every text of `tree` in tree order.
+fn texts(tree: &Primitive<String>) -> Vec<String> {
+    let mut found = Vec::new();
+    tree.walk(&mut |node| {
+        if let Primitive::Text(text) = node {
+            found.push(text.text.as_str().to_owned());
+        }
+    });
+    found
+}
+
+/// The rows of the list or the cells of the grid keyed `key` in `tree`,
+/// one line each: the key, the label and the texts of its actionable, and
+/// its actions by slot with their labels and commands.
+fn collection_lines(tree: &Primitive<String>, key: &str) -> Vec<String> {
+    let mut lines = Vec::new();
+    tree.walk(&mut |node| {
+        let members = match node {
+            Primitive::VirtualList(list) if list.key == key => list.rows.built(),
+            Primitive::VirtualGrid(grid) if grid.key == key => grid.cells.built(),
+            _ => return,
+        };
+        lines.extend(members.iter().map(member_line));
+    });
+    lines
+}
+
+fn member_line(member: &Primitive<String>) -> String {
+    let Primitive::Actionable(entry) = member else {
+        panic!("a member of a collection is no actionable: {member:?}");
+    };
+    let actions: Vec<String> = entry
+        .actions
+        .iter()
+        .map(|(slot, action)| format!("{slot:?} {:?} {}", action.label, action.command))
+        .collect();
+    format!(
+        "{} | {} | {:?} | {}",
+        entry.key,
+        entry.label.as_str(),
+        texts(&entry.child),
+        actions.join(" / ")
+    )
 }
 
 /// The title of the inline view a gadget offered, if any.
@@ -794,36 +845,12 @@ fn the_calculator_view_lists_the_history_newest_first_with_its_actions() {
         drop(db);
 
         let tree = first_view_tree(bridge, "calc", "");
-        let collection = tree.collection().expect("the history list");
-        let rows: Vec<String> = collection
-            .items()
-            .iter()
-            .filter_map(|slot| slot.item())
-            .map(|item| {
-                let actions: Vec<String> = item
-                    .actions()
-                    .iter()
-                    .map(|(slot, action)| format!("{slot:?} {:?} {}", action.label, action.command))
-                    .collect();
-                format!(
-                    "{} | {} | {:?} | {}",
-                    item.key(),
-                    item.title(),
-                    item.subtitle(),
-                    actions.join(" / ")
-                )
-            })
-            .collect();
         assert_eq!(
-            rows,
+            collection_lines(&tree.tree, "history"),
             vec![
-                r#"01H0000000000000000000000B | 6*7 | Some("42") | Primary Some("Copy to Clipboard") {"Copy":{"expression":"6*7","result":"42","result_type":"number"}} / Secondary Some("Show Details") {"ShowEntry":"01H0000000000000000000000B"} / Copy None {"Copy":{"expression":"6*7","result":"42","result_type":"number"}}"#.to_owned(),
-                r#"01H0000000000000000000000A | 2+2 | Some("4") | Primary Some("Copy to Clipboard") {"Copy":{"expression":"2+2","result":"4","result_type":"number"}} / Secondary Some("Show Details") {"ShowEntry":"01H0000000000000000000000A"} / Copy None {"Copy":{"expression":"2+2","result":"4","result_type":"number"}}"#.to_owned(),
+                r#"01H0000000000000000000000B | 6*7 | ["6*7", "42"] | Primary Some("Copy to Clipboard") {"Copy":{"expression":"6*7","result":"42","result_type":"number"}} / Secondary Some("Show Details") {"ShowEntry":"01H0000000000000000000000B"} / Copy None {"Copy":{"expression":"6*7","result":"42","result_type":"number"}}"#.to_owned(),
+                r#"01H0000000000000000000000A | 2+2 | ["2+2", "4"] | Primary Some("Copy to Clipboard") {"Copy":{"expression":"2+2","result":"4","result_type":"number"}} / Secondary Some("Show Details") {"ShowEntry":"01H0000000000000000000000A"} / Copy None {"Copy":{"expression":"2+2","result":"4","result_type":"number"}}"#.to_owned(),
             ]
-        );
-        assert_eq!(
-            collection.filter(),
-            torchsnap_gadget_ui_host::model::Filter::Matcher
         );
     });
 }
@@ -868,42 +895,25 @@ fn the_emoji_picker_answers_no_search_behind_the_colon_and_its_view_takes_it() {
     });
 }
 
-/// An item of a view as one line: key, title, subtitle and its actions.
-fn view_item_text(
-    item: &torchsnap_gadget_ui_host::model::ValidItem<
-        torchsnap_host_api::commands::types::EntryIcon,
-    >,
-) -> String {
-    let actions: Vec<String> = item
-        .actions()
-        .iter()
-        .map(|(slot, action)| format!("{slot:?} {:?} {}", action.label, action.command))
-        .collect();
-    format!(
-        "{} | {} | {:?} | {}",
-        item.key(),
-        item.title(),
-        item.subtitle(),
-        actions.join(" / ")
-    )
-}
-
 #[test]
 fn the_emoji_picker_view_shows_pizza_first_in_a_grid() {
-    use torchsnap_gadget_ui::ui::{Aspect, CellSize, CollectionLayout};
-
     with_enabled_gadget("emoji-picker", |bridge| {
         let tree = first_view_tree(bridge, "picker", "pizza");
-        let grid = tree.collection().expect("the emoji grid");
+        let mut grids = Vec::new();
+        tree.tree.walk(&mut |node| {
+            if let Primitive::VirtualGrid(grid) = node {
+                grids.push((grid.key.clone(), grid.min_cell_width, grid.aspect));
+            }
+        });
+        assert_eq!(grids, [("emoji".to_owned(), 64.0, 1.0)], "square cells");
+        let cells = collection_lines(&tree.tree, "emoji");
         assert_eq!(
-            grid.layout(),
-            CollectionLayout::Grid(CellSize::Small, Aspect::Square)
+            cells[0],
+            r#"🍕 | :pizza: | [] | Primary Some("Copy to Clipboard") {"Copy":"🍕"} / Copy None {"Copy":"🍕"}"#
         );
-        let first = grid.items()[0].item().expect("a shown cell");
-        assert_eq!(
-            view_item_text(first),
-            r#"🍕 | :pizza: | Some("pizza") | Primary Some("Copy to Clipboard") {"Copy":"🍕"} / Copy None {"Copy":"🍕"}"#
-        );
+        // The caption under the grid names the selected cell, which is the
+        // first while nothing is selected.
+        assert_eq!(texts(&tree.tree), [":pizza:", "pizza"]);
     });
 }
 
@@ -926,13 +936,11 @@ fn the_emoji_picker_view_lists_the_recent_emoji_in_frecency_order() {
         );
 
         let tree = first_view_tree(bridge, "picker", "");
-        let keys: Vec<&str> = tree
-            .collection()
-            .expect("the emoji grid")
-            .items()
+        let keys: Vec<String> = torchsnap_gadget_ui_host::index::index(&tree.tree)
+            .actionables
             .iter()
-            .filter_map(|slot| slot.item())
-            .map(|item| item.key())
+            .filter(|actionable| actionable.item)
+            .map(|actionable| actionable.key.to_owned())
             .collect();
         assert_eq!(keys, ["🍕", "😀"]);
     });
@@ -969,11 +977,14 @@ fn the_primary_action_of_an_emoji_cell_copies_the_emoji_and_dismisses() {
                 tree: Some(tree),
                 ..
             }) => {
-                let first = tree.collection().expect("the emoji grid").items()[0]
-                    .item()
+                let index = torchsnap_gadget_ui_host::index::index(&tree.tree);
+                let first = index
+                    .actionables
+                    .iter()
+                    .find(|actionable| actionable.item)
                     .expect("a shown cell");
-                assert_eq!(first.key(), "🍕");
-                (version, first.path().to_owned())
+                assert_eq!(first.key, "🍕");
+                (version, first.path.clone())
             }
             other => panic!("the picker's first message is no tree: {other:?}"),
         };

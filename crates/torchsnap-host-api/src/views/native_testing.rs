@@ -260,24 +260,37 @@ impl View for NotesView {
         Cmd::none()
     }
 
-    fn view(&self) -> ui::Node<NotesMsg> {
+    /// The notes that hold the query, in a list keyed `notes`, or the empty
+    /// state without one.
+    fn view(&self) -> ui::Primitive<NotesMsg> {
         self.note("view".into());
-        let shown: Vec<&String> = self
+        let rows: Vec<ui::Primitive<NotesMsg>> = self
             .notes
             .iter()
             .filter(|note| note.contains(&self.query))
+            .map(|note| {
+                ui::list_entry(ui::ListEntry {
+                    actions: ui::Actions::new().primary("Add", NotesMsg::Add(note.clone())),
+                    ..ui::ListEntry::new(note.as_str(), ui::Line::sanitized(note))
+                })
+            })
             .collect();
-        ui::list("Notes")
-            .items(
-                &shown,
-                |note| note.as_str(),
-                |note| {
-                    ui::item(note.as_str(), note.as_str())
-                        .primary("Add", NotesMsg::Add((*note).clone()))
-                },
-            )
-            .empty(ui::empty("No notes"))
-            .into()
+        if rows.is_empty() {
+            return ui::empty_state(ui::EmptyState {
+                key: "empty".to_owned(),
+                icon: None,
+                title: ui::Line::sanitized("No notes"),
+                description: None,
+                actions: ui::Actions::new(),
+            });
+        }
+        ui::list(
+            "notes",
+            ui::Line::sanitized("Notes"),
+            ui::EntrySize::Single,
+            rows,
+            Vec::new(),
+        )
     }
 
     fn subscriptions(&self) -> Sub<NotesMsg> {

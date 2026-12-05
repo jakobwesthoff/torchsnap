@@ -4,7 +4,7 @@
 
 //! The list of primitives, once, and what it generates: the tree type
 //! `Primitive`, the kinds without their props, and a `From` for each props
-//! type. A renderer takes the same list through [`primitive_list!`] to
+//! type. A renderer takes the same list through [`primitive_list!`](crate::primitive_list!) to
 //! generate its dispatch, so a new primitive that a renderer does not draw
 //! fails to compile there.
 

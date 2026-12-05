@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gpui::{AppContext, TestAppContext, VisualTestContext, px};
+use gpui::{AppContext, InteractiveElement, TestAppContext, VisualTestContext, px};
 use torchsnap_ui_kit::primitives::{Layout, Sizing};
 use torchsnap_ui_kit::text::Line;
 use torchsnap_ui_kit::tokens::{Axis, Color, Overflow, OverflowMode, Step, TextSize};
@@ -33,9 +33,33 @@ struct TestHost {
     ran: RefCell<Vec<String>>,
     ran_at: RefCell<Vec<(String, torchsnap_ui_kit::Slot)>>,
     selected: Vec<String>,
+    /// The keys it reports focused.
+    focused: Vec<String>,
     selected_row: std::cell::Cell<Option<u32>>,
     /// Seconds the clock stands past its start.
     later: std::cell::Cell<i64>,
+    /// The paths of the images it was asked for.
+    images: RefCell<Vec<String>>,
+    /// The sides, in points, of the icon pictures it was asked for.
+    icon_sides: RefCell<Vec<f32>>,
+    /// The paths of the actionables the pointer moved over.
+    pointed: RefCell<Vec<String>>,
+    /// Gives no markdown document, as an owner whose tree came without one.
+    no_documents: bool,
+    /// The area it names for a modal overlay.
+    modal_area: Option<ModalArea>,
+    /// Every picture it is asked for failed; otherwise each is loading.
+    pictures_fail: bool,
+}
+
+impl TestHost {
+    fn picture(&self) -> Picture {
+        if self.pictures_fail {
+            Picture::Failed
+        } else {
+            Picture::Loading
+        }
+    }
 }
 
 /// The key of the node at `path`: its last segment.
@@ -66,6 +90,7 @@ impl TreeOwner<String> for TestHost {
                 .selected
                 .iter()
                 .any(|selected| selected == key_of(path)),
+            focused: self.focused.iter().any(|focused| focused == key_of(path)),
             ..ActionableState::default()
         }
     }
@@ -74,12 +99,26 @@ impl TreeOwner<String> for TestHost {
         self.selected_row.get()
     }
 
-    fn image(&self, _: &ImageSource) -> Option<Arc<RenderImage>> {
-        None
+    fn image(&self, path: &str, _: &ImageSource) -> Picture {
+        self.images.borrow_mut().push(path.to_owned());
+        self.picture()
     }
 
-    fn icon_image(&self, _: &Icon) -> Option<Arc<RenderImage>> {
-        None
+    fn icon_image(&self, _: &Icon, side: f32) -> Picture {
+        self.icon_sides.borrow_mut().push(side);
+        self.picture()
+    }
+
+    fn document(
+        &self,
+        _: &str,
+        source: &torchsnap_ui_kit::text::Block,
+    ) -> Option<Arc<torchsnap_markdown::Document>> {
+        (!self.no_documents).then(|| Arc::new(torchsnap_markdown::parse(source)))
+    }
+
+    fn pointed(&self, path: &str, _: gpui::Point<gpui::Pixels>, _: &mut Window, _: &mut App) {
+        self.pointed.borrow_mut().push(path.to_owned());
     }
 
     fn open_link(&self, _: &str, _: usize, _: &str, _: &mut Window, _: &mut App) {}
@@ -89,6 +128,10 @@ impl TreeOwner<String> for TestHost {
             unix_seconds: 1_764_201_600 + self.later.get(),
             utc_offset_seconds: 0,
         }
+    }
+
+    fn modal_area(&self) -> Option<ModalArea> {
+        self.modal_area
     }
 }
 
@@ -448,12 +491,20 @@ fn an_actionable_asks_its_owner_for_its_state_by_path(cx: &mut TestAppContext) {
         fn selected_index(&self, _: &str) -> Option<u32> {
             None
         }
-        fn image(&self, _: &ImageSource) -> Option<Arc<RenderImage>> {
+        fn image(&self, _: &str, _: &ImageSource) -> Picture {
+            Picture::Failed
+        }
+        fn icon_image(&self, _: &Icon, _: f32) -> Picture {
+            Picture::Failed
+        }
+        fn document(
+            &self,
+            _: &str,
+            _: &torchsnap_ui_kit::text::Block,
+        ) -> Option<Arc<torchsnap_markdown::Document>> {
             None
         }
-        fn icon_image(&self, _: &Icon) -> Option<Arc<RenderImage>> {
-            None
-        }
+        fn pointed(&self, _: &str, _: gpui::Point<gpui::Pixels>, _: &mut Window, _: &mut App) {}
         fn open_link(&self, _: &str, _: usize, _: &str, _: &mut Window, _: &mut App) {}
         fn now(&self) -> Now {
             Now {
@@ -514,6 +565,10 @@ fn disabled_wins_over_focused_and_selected() {
         },
         spin: None,
         selected_item: false,
+        in_tabgroup: false,
+        fills_cell: false,
+        stop_focus: None,
+        stops: true,
         report: None,
     };
     assert_eq!(
@@ -713,6 +768,60 @@ fn a_clear_thick_border_keeps_its_room(cx: &mut TestAppContext) {
     assert_eq!(content.origin.x - edged.origin.x, px(2.0));
 }
 
+/// The kit's card, keyed "frame" by a column around it, holding a `div`
+/// keyed "content" of `height` points.
+fn card_around(height: f32) -> Primitive<String> {
+    let content = keyed(
+        "content",
+        Sizing {
+            size: Dimensions {
+                width: Size::Auto,
+                height: Size::Points(height),
+            },
+            ..Sizing::default()
+        },
+        Overflow::default(),
+        Vec::new(),
+    );
+    Primitive::from(DivProps {
+        key: Some("frame".into()),
+        layout: Layout {
+            axis: Axis::Vertical,
+            ..Layout::default()
+        },
+        children: vec![torchsnap_ui_kit::components::card(content)],
+        ..DivProps::default()
+    })
+}
+
+#[gpui::test]
+fn a_card_keeps_tall_content_whole_from_its_top(cx: &mut TestAppContext) {
+    let cx = draw(cx, Rc::default(), card_around(300.0));
+    let frame = cx.debug_bounds("frame").expect("laid out");
+    let content = cx.debug_bounds("content").expect("laid out");
+    assert_eq!(
+        f32::from(frame.size.height),
+        torchsnap_ui_kit::components::CARD_MAX_HEIGHT
+    );
+    assert_eq!(f32::from(content.size.height), 300.0, "the content shrank");
+    // The card's padding above its content.
+    assert_eq!(f32::from(content.origin.y - frame.origin.y), 12.0);
+}
+
+#[gpui::test]
+fn a_card_centres_short_content(cx: &mut TestAppContext) {
+    let cx = draw(cx, Rc::default(), card_around(20.0));
+    let frame = cx.debug_bounds("frame").expect("laid out");
+    let content = cx.debug_bounds("content").expect("laid out");
+    assert_eq!(
+        f32::from(frame.size.height),
+        torchsnap_ui_kit::components::CARD_MIN_HEIGHT
+    );
+    // 56 points less 24 of padding leave 12 above and below the 20.
+    assert_eq!(f32::from(content.origin.y - frame.origin.y), 18.0);
+    assert_eq!(f32::from(frame.bottom() - content.bottom()), 18.0);
+}
+
 #[gpui::test]
 fn an_aspect_takes_the_height_from_the_width(cx: &mut TestAppContext) {
     let boxed = Primitive::from(DivProps {
@@ -758,6 +867,7 @@ fn long_list() -> Primitive<String> {
         sections: Vec::new(),
         placeholder,
         scroll_x: false,
+        reading: false,
     });
     let pane = Sizing {
         size: Dimensions {
@@ -780,6 +890,59 @@ fn a_virtual_list_draws_the_sent_rows_and_the_placeholder_after_them(cx: &mut Te
     let first = cx.debug_bounds("row-0").expect("laid out");
     assert_eq!(second.origin.y - first.origin.y, px(20.0));
     assert!(cx.debug_bounds("placeholder").is_some());
+}
+
+/// A grid of square cells, each an actionable around a div that fills
+/// the cell.
+fn grid_of_filled_cells() -> Primitive<String> {
+    let fill = Sizing {
+        size: Dimensions {
+            width: Size::Fraction(1.0),
+            height: Size::Fraction(1.0),
+        },
+        ..Sizing::default()
+    };
+    let cells = (0..3)
+        .map(|n| {
+            Primitive::from(ActionableProps {
+                key: format!("cell-{n}"),
+                label: line("Cell"),
+                actions: Actions::new().primary("Open", "open".to_owned()),
+                disabled: false,
+                child: keyed(&format!("face-{n}"), fill, Overflow::default(), Vec::new()),
+            })
+        })
+        .collect();
+    let grid = Primitive::from(VirtualGridProps {
+        key: "grid".into(),
+        label: line("Cells"),
+        min_cell_width: 50.0,
+        aspect: 1.0,
+        section_height: None,
+        total: Some(3),
+        offset: 0,
+        cells,
+        sections: Vec::new(),
+        placeholder: keyed("placeholder", width(10.0), Overflow::default(), Vec::new()),
+    });
+    let pane = Sizing {
+        size: Dimensions {
+            width: Size::Points(200.0),
+            height: Size::Points(100.0),
+        },
+        ..Sizing::default()
+    };
+    keyed("pane", pane, Overflow::default(), vec![grid])
+}
+
+#[gpui::test]
+fn a_cells_actionable_fills_the_cell_so_a_full_size_child_does(cx: &mut TestAppContext) {
+    let cx = draw(cx, Rc::default(), grid_of_filled_cells());
+    // The grid knows its columns from the width of the frame before.
+    settle(cx);
+    let face = cx.debug_bounds("face-1").expect("laid out");
+    assert_eq!(face.size.width, px(50.0));
+    assert_eq!(face.size.height, px(50.0));
 }
 
 #[gpui::test]
@@ -931,6 +1094,282 @@ fn a_report_forgets_what_the_last_frame_did_not_draw(cx: &mut TestAppContext) {
     assert_eq!(report.bounds("test/entry"), None);
 }
 
+/// An actionable keyed `key` around a 40 by 20 point box.
+fn entry(key: &str) -> Primitive<String> {
+    let Primitive::Actionable(mut props) = selectable_entry() else {
+        unreachable!("a selectable entry is an actionable");
+    };
+    props.key = key.into();
+    Primitive::Actionable(props)
+}
+
+#[gpui::test]
+fn an_image_reports_its_box_and_is_asked_for_by_path(cx: &mut TestAppContext) {
+    let image = Primitive::from(ImageProps {
+        source: ImageSource::Key("shot".into()),
+        alt: Alt::Decorative,
+        fit: torchsnap_ui_kit::tokens::ImageFit::Cover,
+    });
+    let host = Rc::new(TestHost::default());
+    let tree = keyed("frame", width(40.0), Overflow::default(), vec![image]);
+    let (report, cx) = draw_reporting(cx, host.clone(), tree);
+    let frame = cx.debug_bounds("frame").expect("laid out");
+    let images = report.images();
+    assert_eq!(images.len(), 1, "{images:?}");
+    assert_eq!(images[0].path.as_ref(), "test/frame/#0");
+    assert_eq!(images[0].source, ImageSource::Key("shot".into()));
+    assert_eq!(images[0].fit, torchsnap_ui_kit::tokens::ImageFit::Cover);
+    assert_eq!(images[0].bounds, frame, "the image fills its box");
+    assert!(
+        host.images
+            .borrow()
+            .iter()
+            .all(|path| path == "test/frame/#0")
+    );
+}
+
+#[gpui::test]
+fn markdown_draws_the_owner_s_document_and_nothing_without_one(cx: &mut TestAppContext) {
+    let tree = || {
+        let markdown = Primitive::from(MarkdownProps {
+            source: torchsnap_ui_kit::text::Block::sanitized("Some *text*"),
+        });
+        keyed(
+            "note",
+            Sizing::default(),
+            Overflow::default(),
+            vec![markdown],
+        )
+    };
+    let cx_with = draw(cx, Rc::default(), tree());
+    let drawn = cx_with.debug_bounds("note").expect("laid out");
+    assert!(f32::from(drawn.size.height) > 0.0);
+
+    let without = Rc::new(TestHost {
+        no_documents: true,
+        ..TestHost::default()
+    });
+    let cx_without = draw(cx_with, without, tree());
+    let empty = cx_without.debug_bounds("note").expect("laid out");
+    assert_eq!(f32::from(empty.size.height), 0.0);
+}
+
+#[gpui::test]
+fn every_tab_stop_reports_its_focus_handle_and_the_one_that_has_focus(cx: &mut TestAppContext) {
+    let group = Primitive::from(TabgroupProps {
+        key: "tools".into(),
+        active: false,
+        initial: None,
+        child: keyed(
+            "buttons",
+            Sizing::default(),
+            Overflow::default(),
+            vec![entry("a"), entry("b")],
+        ),
+    });
+    let tree = keyed(
+        "root",
+        Sizing::default(),
+        Overflow::default(),
+        vec![
+            group,
+            entry("lone"),
+            scroller("pane", scrolls_y(OverflowMode::Auto), 100.0, 400.0),
+        ],
+    );
+    let (report, cx) = draw_reporting(cx, Rc::default(), tree);
+    for stop in ["test/root/tools", "test/root/lone", "test/root/pane"] {
+        assert!(report.focus(stop).is_some(), "{stop} is a tab stop");
+    }
+    assert!(
+        report.focus("test/root/tools/buttons/a").is_none(),
+        "a tabgroup's member is no stop of its own"
+    );
+
+    let lone = report.focus("test/root/lone").expect("a stop");
+    cx.update(|window, cx| lone.focus(window, cx));
+    settle(cx);
+    let focused = cx.update(|window, _| report.focused_stop(window));
+    assert_eq!(
+        focused,
+        Some(report::FocusedStop::Stop("test/root/lone".into()))
+    );
+
+    // Tab from there reaches the next stop in tree order.
+    cx.update(|window, cx| window.focus_next(cx));
+    settle(cx);
+    let next = cx.update(|window, _| report.focused_stop(window));
+    assert_eq!(
+        next,
+        Some(report::FocusedStop::Stop("test/root/pane".into()))
+    );
+}
+
+#[gpui::test]
+fn a_list_is_a_tab_stop(cx: &mut TestAppContext) {
+    let (report, _) = draw_reporting(cx, Rc::default(), long_list());
+    assert!(report.focus("test/pane/list").is_some());
+}
+
+#[gpui::test]
+fn a_click_on_a_link_inside_an_actionable_runs_nothing_of_the_actionable(cx: &mut TestAppContext) {
+    let markdown = Primitive::from(MarkdownProps {
+        source: torchsnap_ui_kit::text::Block::sanitized("[docs](https://example.com) and more"),
+    });
+    let Primitive::Actionable(mut actionable) = selectable_entry() else {
+        unreachable!("a selectable entry is an actionable");
+    };
+    actionable.child = keyed("note", width(200.0), Overflow::default(), vec![markdown]);
+    let host = Rc::new(TestHost::default());
+    let cx = draw(cx, host.clone(), Primitive::Actionable(actionable));
+    let paragraph = cx
+        .debug_bounds("markdown-paragraph")
+        .expect("the paragraph is drawn");
+
+    // The paragraph starts with the link.
+    cx.simulate_click(
+        paragraph.origin + gpui::point(px(3.), px(4.)),
+        gpui::Modifiers::none(),
+    );
+
+    assert!(host.ran.borrow().is_empty(), "the link ran the actionable");
+}
+
+#[gpui::test]
+fn the_actionable_rows_of_a_list_are_no_tab_stops_of_their_own(cx: &mut TestAppContext) {
+    let Primitive::Div(mut pane) = long_list() else {
+        unreachable!("the long list stands in a pane");
+    };
+    let Primitive::VirtualList(list) = &mut pane.children[0] else {
+        unreachable!("the pane holds the list");
+    };
+    list.rows = vec![entry("a"), entry("b")].into();
+    let (report, cx) = draw_reporting(cx, Rc::default(), Primitive::Div(pane));
+    settle(cx);
+    assert!(cx.debug_bounds("a").is_some(), "the row is drawn");
+    assert!(report.focus("test/pane/list").is_some());
+    assert!(
+        report.focus("test/pane/list/a").is_none(),
+        "a row is a member of the list's stop, as a tabgroup's member is"
+    );
+}
+
+/// A tree with a stop of every kind: a tabgroup, a lone actionable, a
+/// scrolling `div` and a list in a pane.
+fn tree_of_every_stop() -> Primitive<String> {
+    let group = Primitive::from(TabgroupProps {
+        key: "tools".into(),
+        active: false,
+        initial: None,
+        child: keyed(
+            "buttons",
+            Sizing::default(),
+            Overflow::default(),
+            vec![entry("a"), entry("b")],
+        ),
+    });
+    keyed(
+        "root",
+        Sizing::default(),
+        Overflow::default(),
+        vec![
+            group,
+            entry("lone"),
+            scroller("scroll", scrolls_y(OverflowMode::Auto), 100.0, 400.0),
+            long_list(),
+        ],
+    )
+}
+
+#[gpui::test]
+fn a_tree_drawn_without_stops_takes_no_focus_handle(cx: &mut TestAppContext) {
+    let report = report::FrameReport::default();
+    let filled = report.clone();
+    let (_, cx) = probe(cx, move || {
+        let owner = Rc::new(TestHost::default()) as Rc<dyn TreeOwner<String>>;
+        TreeElement::new("test", Rc::new(tree_of_every_stop()), owner)
+            .no_stops()
+            .report_to(filled.clone())
+            .into_any_element()
+    });
+    settle(cx);
+    assert!(cx.debug_bounds("lone").is_some(), "the tree is drawn");
+    for stop in [
+        "test/root/tools",
+        "test/root/lone",
+        "test/root/scroll",
+        "test/root/pane/list",
+    ] {
+        assert!(report.focus(stop).is_none(), "{stop} took a focus handle");
+    }
+}
+
+#[gpui::test]
+fn a_click_into_a_tree_drawn_without_stops_leaves_the_focus_where_it_was(cx: &mut TestAppContext) {
+    let field = cx.update(|cx| cx.focus_handle());
+    let host = Rc::new(TestHost::default());
+    let (_, cx) = probe(cx, {
+        let (field, host) = (field.clone(), host.clone());
+        move || {
+            let owner = host.clone() as Rc<dyn TreeOwner<String>>;
+            gpui::div()
+                .child(gpui::div().track_focus(&field).w(px(40.0)).h(px(20.0)))
+                .child(TreeElement::new("test", Rc::new(selectable_entry()), owner).no_stops())
+                .into_any_element()
+        }
+    });
+    cx.update(|window, cx| field.focus(window, cx));
+    settle(cx);
+
+    click_selector(cx, "entry");
+    settle(cx);
+
+    assert_eq!(*host.ran.borrow(), ["open"], "the click runs the entry");
+    assert!(
+        cx.update(|window, _| field.is_focused(window)),
+        "the click took the focus from the field"
+    );
+}
+
+#[gpui::test]
+fn moving_the_pointer_over_an_actionable_tells_the_owner(cx: &mut TestAppContext) {
+    let host = Rc::new(TestHost::default());
+    let cx = draw(cx, host.clone(), selectable_entry());
+    let bounds = cx.debug_bounds("entry").expect("laid out");
+    cx.simulate_mouse_move(bounds.center(), None, gpui::Modifiers::none());
+    assert!(
+        host.pointed
+            .borrow()
+            .iter()
+            .any(|path| path == "test/entry"),
+        "{:?}",
+        host.pointed.borrow()
+    );
+}
+
+#[gpui::test]
+fn on_frame_runs_once_the_report_holds_the_frame(cx: &mut TestAppContext) {
+    let report = report::FrameReport::default();
+    let filled = report.clone();
+    let seen = Rc::new(std::cell::Cell::new(false));
+    let saw = seen.clone();
+    let (_, cx) = probe(cx, move || {
+        let owner = Rc::new(TestHost::default()) as Rc<dyn TreeOwner<String>>;
+        let reading = filled.clone();
+        let saw = saw.clone();
+        TreeElement::new("test", Rc::new(selectable_entry()), owner)
+            .report_to(filled.clone())
+            .on_frame(move |_, _| saw.set(reading.bounds("test/entry").is_some()))
+            .into_any_element()
+    });
+    settle(cx);
+    assert!(seen.get(), "the actionable had reported when on_frame ran");
+    // The column around the tree keeps the entry's own size.
+    let bounds = cx.debug_bounds("entry").expect("laid out");
+    assert_eq!(f32::from(bounds.size.height), 20.0);
+    drop(report);
+}
+
 #[gpui::test]
 fn a_selected_row_scrolls_into_view_once_and_lets_the_user_scroll_away(cx: &mut TestAppContext) {
     let host = Rc::new(TestHost::default());
@@ -987,6 +1426,7 @@ fn the_row_selected_by_index_draws_selected(cx: &mut TestAppContext) {
         sections: Vec::new(),
         placeholder: keyed("placeholder", width(10.0), Overflow::default(), Vec::new()),
         scroll_x: false,
+        reading: false,
     });
     let pane = Sizing {
         size: Dimensions {
@@ -1076,6 +1516,38 @@ fn escape_on_an_overlay_without_dismiss_runs_nothing(cx: &mut TestAppContext) {
     assert!(host.ran.borrow().is_empty());
 }
 
+#[gpui::test]
+fn an_overlays_scrim_covers_the_area_its_owner_names(cx: &mut TestAppContext) {
+    // Wider and taller than the 200 point view, and offset from it, as a
+    // card is around the view it holds.
+    let area = gpui::Bounds {
+        origin: gpui::point(px(30.0), px(40.0)),
+        size: gpui::size(px(420.0), px(310.0)),
+    };
+    let host = Rc::new(TestHost {
+        modal_area: Some(ModalArea {
+            bounds: area,
+            corner_radius: px(16.0),
+        }),
+        ..TestHost::default()
+    });
+    let cx = draw_with_modal_keys(cx, host, view_with_overlay(Some("close")));
+    let scrim = cx
+        .debug_bounds(OVERLAY_SCRIM_SELECTOR)
+        .expect("the scrim is drawn");
+    assert_eq!(scrim, area);
+}
+
+#[gpui::test]
+fn without_a_modal_area_an_overlays_scrim_covers_the_node_it_sits_in(cx: &mut TestAppContext) {
+    let cx = draw_with_modal_keys(cx, Rc::default(), view_with_overlay(Some("close")));
+    let scrim = cx
+        .debug_bounds(OVERLAY_SCRIM_SELECTOR)
+        .expect("the scrim is drawn");
+    let view = cx.debug_bounds("view").expect("laid out");
+    assert_eq!(scrim, view);
+}
+
 // =========================================================
 // A list that scrolls sideways
 // =========================================================
@@ -1105,6 +1577,7 @@ fn wide_list(scroll_x: bool) -> Primitive<String> {
         sections: Vec::new(),
         placeholder: keyed("placeholder", width(10.0), Overflow::default(), Vec::new()),
         scroll_x,
+        reading: false,
     });
     let pane = Sizing {
         size: Dimensions {
@@ -1171,4 +1644,724 @@ fn a_list_that_scrolls_sideways_shows_its_horizontal_scrollbar(cx: &mut TestAppC
             .is_some(),
         "500 point rows in a 200 point pane need a horizontal thumb"
     );
+}
+
+#[test]
+fn an_emoji_takes_24_points_of_a_large_icon_and_80_percent_of_a_smaller_one() {
+    use torchsnap_ui_kit::tokens::IconSize;
+    assert_eq!(style::emoji_size(IconSize::Lg), 24.0);
+    assert_eq!(style::emoji_size(IconSize::Md), 16.0);
+    assert_eq!(style::emoji_size(IconSize::Sm), 12.8);
+}
+
+#[test]
+fn a_list_entry_draws_its_glyph_and_its_emoji_at_36_points() {
+    use torchsnap_ui_kit::components::ENTRY_ICON_SIZE;
+    assert_eq!(style::icon_side(ENTRY_ICON_SIZE), 36.0);
+    assert_eq!(style::emoji_size(ENTRY_ICON_SIZE), 36.0);
+}
+
+#[gpui::test]
+fn a_list_entry_asks_for_its_picture_at_36_points(cx: &mut TestAppContext) {
+    use torchsnap_ui_kit::components::{ListEntry, list_entry};
+    let host = Rc::new(TestHost::default());
+    let entry = list_entry(ListEntry {
+        icon: Some(Icon::AssetIcon("icon.png".into())),
+        ..ListEntry::new("picture", line("Picture"))
+    });
+    draw(cx, host.clone(), entry);
+    let sides = host.icon_sides.borrow();
+    assert!(!sides.is_empty(), "the entry asks for its picture");
+    assert!(sides.iter().all(|side| *side == 36.0), "{sides:?}");
+}
+
+// =========================================================
+// Lists and grids scroll by rows
+// =========================================================
+
+/// A list of `total` rows of `row_height` points, all sent, in a 200
+/// point wide pane `pane_height` high: row `n` is a `div` keyed "row-<n>".
+/// With `sections`, a header of 28 points stands above each section's
+/// first row.
+fn rows_in_pane(
+    total: u32,
+    row_height: f32,
+    pane_height: f32,
+    sections: Vec<torchsnap_ui_kit::primitives::Section>,
+) -> Primitive<String> {
+    let rows = (0..total)
+        .map(|n| {
+            keyed(
+                &format!("row-{n}"),
+                width(10.0),
+                Overflow::default(),
+                Vec::new(),
+            )
+        })
+        .collect();
+    let list = Primitive::from(VirtualListProps {
+        key: "list".into(),
+        label: line("Rows"),
+        row_height,
+        section_height: Some(28.0),
+        total: None,
+        offset: 0,
+        rows,
+        sections,
+        placeholder: keyed("placeholder", width(10.0), Overflow::default(), Vec::new()),
+        scroll_x: false,
+        reading: false,
+    });
+    let pane = Sizing {
+        size: Dimensions {
+            width: Size::Points(200.0),
+            height: Size::Points(pane_height),
+        },
+        ..Sizing::default()
+    };
+    keyed("pane", pane, Overflow::default(), vec![list])
+}
+
+/// How far `key` stands below the top of the pane.
+fn below_the_pane_top(cx: &mut VisualTestContext, key: &'static str) -> f32 {
+    top_of(cx, key) - top_of(cx, "pane")
+}
+
+fn wheel_lines_down(cx: &mut VisualTestContext, lines: f32) {
+    cx.simulate_event(gpui::ScrollEvent {
+        position: gpui::point(px(50.0), px(50.0)),
+        delta: gpui::ScrollDelta::Lines(gpui::point(0.0, -lines)),
+        ..Default::default()
+    });
+    settle(cx);
+}
+
+#[gpui::test]
+fn a_pixel_delta_short_of_a_row_scrolls_nothing_until_the_deltas_make_a_row(
+    cx: &mut TestAppContext,
+) {
+    let cx = draw(cx, Rc::default(), rows_in_pane(30, 20.0, 100.0, Vec::new()));
+    settle(cx);
+    wheel_down(cx, 8.0);
+    wheel_down(cx, 8.0);
+    assert_eq!(below_the_pane_top(cx, "row-0"), 0.0, "16 points are no row");
+    wheel_down(cx, 8.0);
+    assert_eq!(below_the_pane_top(cx, "row-0"), -20.0, "24 points make one");
+}
+
+#[gpui::test]
+fn a_line_delta_scrolls_one_row_per_line(cx: &mut TestAppContext) {
+    // 37 points are no line height of the test window, so a list that
+    // scrolled by its lines would land elsewhere.
+    // The 100 point pane cuts row 2, which ends at 111: one line brings it
+    // in whole, two more rows 3 and 4, which ends at 185.
+    let cx = draw(cx, Rc::default(), rows_in_pane(30, 37.0, 100.0, Vec::new()));
+    settle(cx);
+    wheel_lines_down(cx, 1.0);
+    assert_eq!(below_the_pane_top(cx, "row-0"), -11.0);
+    wheel_lines_down(cx, 2.0);
+    assert_eq!(below_the_pane_top(cx, "row-0"), -85.0);
+}
+
+#[gpui::test]
+fn a_section_title_counts_as_a_line_in_both_directions(cx: &mut TestAppContext) {
+    let section = |first: u32| torchsnap_ui_kit::primitives::Section {
+        title: line(&format!("from {first}")),
+        first,
+    };
+    // The header of the second section spans 88 to 116, below rows 0 to 2
+    // and above row 3; the 100 point pane cuts it at first.
+    let tree = rows_in_pane(10, 20.0, 100.0, vec![section(0), section(3)]);
+    let cx = draw(cx, Rc::default(), tree);
+    settle(cx);
+    wheel_lines_down(cx, 1.0);
+    assert_eq!(
+        below_the_pane_top(cx, "row-3"),
+        100.0,
+        "the second title ends at the bottom"
+    );
+    wheel_lines_down(cx, 1.0);
+    assert_eq!(below_the_pane_top(cx, "row-3"), 80.0, "row 3 ends there");
+    wheel_lines_down(cx, -1.0);
+    assert_eq!(
+        below_the_pane_top(cx, "row-0"),
+        0.0,
+        "the first title went, row 0 is whole at the top"
+    );
+}
+
+#[gpui::test]
+fn a_grid_scrolls_by_its_rows(cx: &mut TestAppContext) {
+    // Four columns of 50 point square cells in the 200 point pane.
+    let cx = draw(cx, Rc::default(), grid_of_cells(40));
+    settle(cx);
+    let start = top_of(cx, "face-0");
+    wheel_down(cx, 30.0);
+    assert_eq!(top_of(cx, "face-0"), start, "30 points are no grid row");
+    wheel_down(cx, 30.0);
+    assert_eq!(top_of(cx, "face-0"), start - 50.0);
+    assert_eq!(
+        top_of(cx, "face-4"),
+        start,
+        "the second grid row is at the top"
+    );
+}
+
+#[gpui::test]
+fn a_dragged_scrollbar_rests_with_a_whole_row_at_the_top(cx: &mut TestAppContext) {
+    let cx = draw(cx, Rc::default(), rows_in_pane(30, 20.0, 100.0, Vec::new()));
+    settle(cx);
+    let thumb = cx
+        .debug_bounds(crate::scroll::scrollbar::THUMB_SELECTOR)
+        .expect("30 rows in a 100 point pane need a thumb");
+    let grab = thumb.center();
+    let to = gpui::point(grab.x, grab.y + px(13.0));
+    cx.simulate_mouse_down(grab, gpui::MouseButton::Left, gpui::Modifiers::none());
+    cx.simulate_mouse_move(to, gpui::MouseButton::Left, gpui::Modifiers::none());
+    cx.simulate_mouse_up(to, gpui::MouseButton::Left, gpui::Modifiers::none());
+    settle(cx);
+    let scrolled = -below_the_pane_top(cx, "row-0");
+    assert!(scrolled > 0.0, "the drag scrolled");
+    assert_eq!(scrolled % 20.0, 0.0, "scrolled {scrolled} points");
+}
+
+#[gpui::test]
+fn the_end_of_a_list_sits_flush_with_the_bottom(cx: &mut TestAppContext) {
+    // Ten rows of 20 in a 90 point pane end flush 110 points down, with
+    // row 5 cut at the top; a step up brings row 5 in whole.
+    let cx = draw(cx, Rc::default(), rows_in_pane(10, 20.0, 90.0, Vec::new()));
+    settle(cx);
+    wheel_lines_down(cx, 50.0);
+    assert_eq!(below_the_pane_top(cx, "row-0"), -110.0);
+    assert_eq!(below_the_pane_top(cx, "row-9"), 70.0);
+    wheel_lines_down(cx, -1.0);
+    assert_eq!(below_the_pane_top(cx, "row-5"), 0.0);
+}
+
+#[gpui::test]
+fn a_rest_with_the_bottom_row_whole_stays_in_the_next_frames(cx: &mut TestAppContext) {
+    // In a 90 point pane, row 4 spans 80 to 100: a step down shows it
+    // whole 10 points down, halfway between two row tops.
+    let cx = draw(cx, Rc::default(), rows_in_pane(10, 20.0, 90.0, Vec::new()));
+    settle(cx);
+    wheel_lines_down(cx, 1.0);
+    assert_eq!(below_the_pane_top(cx, "row-0"), -10.0);
+    for _ in 0..3 {
+        cx.update(|window, _| window.refresh());
+        settle(cx);
+    }
+    assert_eq!(below_the_pane_top(cx, "row-0"), -10.0);
+    wheel_lines_down(cx, -1.0);
+    assert_eq!(below_the_pane_top(cx, "row-0"), 0.0);
+}
+
+#[gpui::test]
+fn a_row_selected_below_comes_in_flush_with_the_bottom(cx: &mut TestAppContext) {
+    let host = Rc::new(TestHost::default());
+    // Row 4 spans 80 to 100 of the 90 point pane.
+    host.selected_row.set(Some(4));
+    let cx = draw(cx, host.clone(), rows_in_pane(10, 20.0, 90.0, Vec::new()));
+    settle(cx);
+    assert_eq!(below_the_pane_top(cx, "row-4"), 70.0);
+    cx.update(|window, _| window.refresh());
+    settle(cx);
+    assert_eq!(
+        below_the_pane_top(cx, "row-4"),
+        70.0,
+        "the next frame keeps it"
+    );
+
+    host.selected_row.set(Some(9));
+    cx.update(|window, _| window.refresh());
+    settle(cx);
+    assert_eq!(below_the_pane_top(cx, "row-9"), 70.0);
+
+    host.selected_row.set(Some(0));
+    cx.update(|window, _| window.refresh());
+    settle(cx);
+    assert_eq!(
+        below_the_pane_top(cx, "row-0"),
+        0.0,
+        "a row above at the top"
+    );
+}
+
+#[gpui::test]
+fn a_pane_of_another_height_rests_at_the_nearest_row_top(cx: &mut TestAppContext) {
+    // Two steps in a 95 point pane rest 25 points down, with row 5 whole
+    // at the bottom; in a 90 point pane, that is no rest.
+    let tree = Rc::new(RefCell::new(rows_in_pane(10, 20.0, 95.0, Vec::new())));
+    let (view, cx) = draw_swappable(cx, tree.clone());
+    wheel_lines_down(cx, 2.0);
+    assert_eq!(below_the_pane_top(cx, "row-0"), -25.0);
+    *tree.borrow_mut() = rows_in_pane(10, 20.0, 90.0, Vec::new());
+    redraw(&view, cx);
+    assert_eq!(below_the_pane_top(cx, "row-0"), -20.0);
+}
+
+#[gpui::test]
+fn a_new_tree_without_the_rest_rests_at_the_nearest_line_top(cx: &mut TestAppContext) {
+    let section = |first: u32| torchsnap_ui_kit::primitives::Section {
+        title: line(&format!("from {first}")),
+        first,
+    };
+    // 25 points down is a rest of ten rows in the 95 point pane; with two
+    // section titles, the nearest line top is row 0's at 28.
+    let tree = Rc::new(RefCell::new(rows_in_pane(10, 20.0, 95.0, Vec::new())));
+    let (view, cx) = draw_swappable(cx, tree.clone());
+    wheel_lines_down(cx, 2.0);
+    assert_eq!(below_the_pane_top(cx, "row-0"), -25.0);
+    *tree.borrow_mut() = rows_in_pane(10, 20.0, 95.0, vec![section(0), section(3)]);
+    redraw(&view, cx);
+    assert_eq!(below_the_pane_top(cx, "row-0"), 0.0);
+}
+
+/// A grid of `total` square cells of at least 50 points in a 200 by 100
+/// point pane, each cell's face keyed "face-<n>".
+fn grid_of_cells(total: u32) -> Primitive<String> {
+    let fill = Sizing {
+        size: Dimensions {
+            width: Size::Fraction(1.0),
+            height: Size::Fraction(1.0),
+        },
+        ..Sizing::default()
+    };
+    let cells = (0..total)
+        .map(|n| keyed(&format!("face-{n}"), fill, Overflow::default(), Vec::new()))
+        .collect();
+    let grid = Primitive::from(VirtualGridProps {
+        key: "grid".into(),
+        label: line("Cells"),
+        min_cell_width: 50.0,
+        aspect: 1.0,
+        section_height: None,
+        total: None,
+        offset: 0,
+        cells,
+        sections: Vec::new(),
+        placeholder: keyed("placeholder", width(10.0), Overflow::default(), Vec::new()),
+    });
+    let pane = Sizing {
+        size: Dimensions {
+            width: Size::Points(200.0),
+            height: Size::Points(100.0),
+        },
+        ..Sizing::default()
+    };
+    keyed("pane", pane, Overflow::default(), vec![grid])
+}
+
+// =========================================================
+// Pictures on their way and pictures that do not come
+// =========================================================
+
+/// The skeleton tint every placeholder of the host is filled with.
+fn placeholder_tint() -> gpui::Hsla {
+    Colors::light()
+        .text_muted
+        .opacity(crate::loading::SKELETON_OPACITY)
+}
+
+/// The boxes painted in `colour` in the last frame, in window points.
+fn painted_in(cx: &mut VisualTestContext, colour: gpui::Hsla) -> Vec<gpui::Bounds<gpui::Pixels>> {
+    cx.update(|window, _| {
+        let scale = window.scale_factor();
+        window
+            .painted_quads()
+            .iter()
+            .filter(|quad| quad.background.as_solid() == Some(colour))
+            .map(|quad| {
+                let bounds = quad.bounds;
+                gpui::Bounds::new(
+                    gpui::point(px(bounds.origin.x.0 / scale), px(bounds.origin.y.0 / scale)),
+                    gpui::size(
+                        px(bounds.size.width.0 / scale),
+                        px(bounds.size.height.0 / scale),
+                    ),
+                )
+            })
+            .collect()
+    })
+}
+
+/// A 40 by 20 point `div` keyed "frame" around an image.
+fn framed_image() -> Primitive<String> {
+    let image = Primitive::from(ImageProps {
+        source: ImageSource::Key("shot".into()),
+        alt: Alt::Decorative,
+        fit: torchsnap_ui_kit::tokens::ImageFit::Contain,
+    });
+    keyed("frame", width(40.0), Overflow::default(), vec![image])
+}
+
+/// A `div` keyed "frame" around a picture icon of 20 points.
+fn framed_picture_icon() -> Primitive<String> {
+    let icon = Primitive::from(IconProps {
+        icon: Icon::AssetIcon("icon.png".into()),
+        size: torchsnap_ui_kit::tokens::IconSize::Md,
+        color: Color::Text,
+        color_in: States::default(),
+        label: None,
+    });
+    keyed("frame", Sizing::default(), Overflow::default(), vec![icon])
+}
+
+/// Past the loading wait every placeholder keeps, one frame drawn.
+fn past_the_wait(cx: &mut VisualTestContext) {
+    cx.executor()
+        .advance_clock(crate::loading::LOADING_AFTER + std::time::Duration::from_millis(50));
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_picture_on_its_way_fills_its_box_with_the_placeholder_after_the_wait(cx: &mut TestAppContext) {
+    // Reduce Motion stops the pulse, so the placeholder paints its tint
+    // whole once the wait is over.
+    cx.update(|cx| Theme::set_reduce_motion(true, cx));
+    let cx = draw(cx, Rc::default(), framed_image());
+    assert!(
+        painted_in(cx, placeholder_tint()).is_empty(),
+        "hidden during the wait"
+    );
+    past_the_wait(cx);
+    let frame = cx.debug_bounds("frame").expect("laid out");
+    assert_eq!(painted_in(cx, placeholder_tint()), [frame]);
+}
+
+#[gpui::test]
+fn a_failed_picture_keeps_the_placeholder_still_from_the_first_frame(cx: &mut TestAppContext) {
+    // Motion is on, so only a still placeholder paints its tint unchanged.
+    let host = Rc::new(TestHost {
+        pictures_fail: true,
+        ..TestHost::default()
+    });
+    let cx = draw(cx, host, framed_image());
+    let frame = cx.debug_bounds("frame").expect("laid out");
+    assert_eq!(painted_in(cx, placeholder_tint()), [frame]);
+    past_the_wait(cx);
+    assert_eq!(painted_in(cx, placeholder_tint()), [frame]);
+}
+
+#[gpui::test]
+fn a_picture_icon_on_its_way_shows_the_placeholder_in_its_box_after_the_wait(
+    cx: &mut TestAppContext,
+) {
+    cx.update(|cx| Theme::set_reduce_motion(true, cx));
+    let cx = draw(cx, Rc::default(), framed_picture_icon());
+    assert!(
+        painted_in(cx, placeholder_tint()).is_empty(),
+        "hidden during the wait"
+    );
+    past_the_wait(cx);
+    let painted = painted_in(cx, placeholder_tint());
+    assert_eq!(painted.len(), 1, "{painted:?}");
+    assert_eq!(painted[0].size, gpui::size(px(20.0), px(20.0)));
+}
+
+#[gpui::test]
+fn a_failed_picture_icon_keeps_the_placeholder_still_in_its_box(cx: &mut TestAppContext) {
+    let host = Rc::new(TestHost {
+        pictures_fail: true,
+        ..TestHost::default()
+    });
+    let cx = draw(cx, host, framed_picture_icon());
+    let painted = painted_in(cx, placeholder_tint());
+    assert_eq!(painted.len(), 1, "{painted:?}");
+    assert_eq!(painted[0].size, gpui::size(px(20.0), px(20.0)));
+}
+
+/// A `div` keyed "frame" of `width` by `height` points around an image.
+fn image_in_box(width: f32, height: f32) -> Primitive<String> {
+    let image = Primitive::from(ImageProps {
+        source: ImageSource::Key("shot".into()),
+        alt: Alt::Decorative,
+        fit: torchsnap_ui_kit::tokens::ImageFit::Contain,
+    });
+    let sizing = Sizing {
+        size: Dimensions {
+            width: Size::Points(width),
+            height: Size::Points(height),
+        },
+        ..Sizing::default()
+    };
+    keyed("frame", sizing, Overflow::default(), vec![image])
+}
+
+fn failing_host() -> Rc<TestHost> {
+    Rc::new(TestHost {
+        pictures_fail: true,
+        ..TestHost::default()
+    })
+}
+
+/// The bounds of the glyph of a failed picture in the last frame, if one
+/// was drawn.
+fn failed_glyph(cx: &mut VisualTestContext) -> Option<gpui::Bounds<gpui::Pixels>> {
+    cx.debug_bounds(super::image::FAILED_GLYPH_SELECTOR)
+}
+
+/// Asserts that `glyph` is a square of `side` points in the middle of
+/// `frame`, to a hundredth of a point.
+fn assert_centred_square(
+    glyph: gpui::Bounds<gpui::Pixels>,
+    frame: gpui::Bounds<gpui::Pixels>,
+    side: f32,
+) {
+    let close = |a: gpui::Pixels, b: f32| (f32::from(a) - b).abs() < 0.01;
+    assert!(
+        close(glyph.size.width, side) && close(glyph.size.height, side),
+        "a square of {side} points, got {glyph:?}"
+    );
+    let (centre, middle) = (glyph.center(), frame.center());
+    assert!(
+        close(centre.x, f32::from(middle.x)) && close(centre.y, f32::from(middle.y)),
+        "centred in {frame:?}, got {glyph:?}"
+    );
+}
+
+#[test]
+fn the_glyph_of_a_failed_picture_is_the_embedded_photo_heroicon() {
+    assert_eq!(super::image::FAILED_GLYPH, "photo");
+    assert_eq!(
+        crate::assets::hero_icon_path(&crate::assets::HeroIconAssets, super::image::FAILED_GLYPH),
+        "heroicons/photo.svg",
+        "the icon set holds it, so it is not the fallback"
+    );
+}
+
+#[gpui::test]
+fn a_failed_picture_in_a_large_box_shows_the_glyph_centred_at_two_fifths_of_its_height(
+    cx: &mut TestAppContext,
+) {
+    let cx = draw(cx, failing_host(), image_in_box(200.0, 100.0));
+    let frame = cx.debug_bounds("frame").expect("laid out");
+    let glyph = failed_glyph(cx).expect("a box of 100 points holds the glyph");
+    assert_centred_square(glyph, frame, 40.0);
+    assert_eq!(
+        painted_in(cx, placeholder_tint()),
+        [frame],
+        "the placeholder stays under it"
+    );
+}
+
+#[gpui::test]
+fn the_glyph_of_a_failed_picture_stops_growing_at_48_points(cx: &mut TestAppContext) {
+    let cx = draw(cx, failing_host(), image_in_box(400.0, 300.0));
+    let frame = cx.debug_bounds("frame").expect("laid out");
+    let glyph = failed_glyph(cx).expect("a large box holds the glyph");
+    assert_centred_square(glyph, frame, 48.0);
+}
+
+#[gpui::test]
+fn a_failed_picture_in_a_box_of_48_points_shows_the_glyph(cx: &mut TestAppContext) {
+    let cx = draw(cx, failing_host(), image_in_box(48.0, 48.0));
+    let frame = cx.debug_bounds("frame").expect("laid out");
+    let glyph = failed_glyph(cx).expect("48 points is the least box with a glyph");
+    // Two fifths of 48 points is 19.2, rounded to the whole points that
+    // layout gives a box.
+    assert_centred_square(glyph, frame, 19.0);
+}
+
+#[gpui::test]
+fn a_failed_picture_in_a_box_shorter_than_48_points_shows_no_glyph(cx: &mut TestAppContext) {
+    let cx = draw(cx, failing_host(), image_in_box(300.0, 47.0));
+    assert_eq!(failed_glyph(cx), None);
+    let frame = cx.debug_bounds("frame").expect("laid out");
+    assert_eq!(painted_in(cx, placeholder_tint()), [frame]);
+}
+
+#[gpui::test]
+fn a_failed_picture_in_a_box_narrower_than_48_points_shows_no_glyph(cx: &mut TestAppContext) {
+    let cx = draw(cx, failing_host(), image_in_box(47.0, 200.0));
+    assert_eq!(failed_glyph(cx), None);
+}
+
+#[gpui::test]
+fn a_failed_picture_icon_of_the_largest_size_shows_no_glyph(cx: &mut TestAppContext) {
+    let icon = Primitive::from(IconProps {
+        icon: Icon::AssetIcon("icon.png".into()),
+        size: torchsnap_ui_kit::tokens::IconSize::Xl,
+        color: Color::Text,
+        color_in: States::default(),
+        label: None,
+    });
+    let cx = draw(
+        cx,
+        failing_host(),
+        keyed("frame", Sizing::default(), Overflow::default(), vec![icon]),
+    );
+    let painted = painted_in(cx, placeholder_tint());
+    assert_eq!(painted.len(), 1, "the placeholder is drawn: {painted:?}");
+    assert_eq!(failed_glyph(cx), None);
+}
+
+#[gpui::test]
+fn a_picture_on_its_way_in_a_large_box_shows_no_glyph(cx: &mut TestAppContext) {
+    cx.update(|cx| Theme::set_reduce_motion(true, cx));
+    let cx = draw(cx, Rc::default(), image_in_box(200.0, 100.0));
+    assert_eq!(failed_glyph(cx), None, "during the wait");
+    past_the_wait(cx);
+    let frame = cx.debug_bounds("frame").expect("laid out");
+    assert_eq!(
+        painted_in(cx, placeholder_tint()),
+        [frame],
+        "the placeholder is drawn"
+    );
+    assert_eq!(failed_glyph(cx), None, "after the wait");
+}
+
+// =========================================================
+// A selected row the list has not been sent
+// =========================================================
+
+#[gpui::test]
+fn a_selected_row_the_list_has_not_been_sent_draws_its_placeholder_selected(
+    cx: &mut TestAppContext,
+) {
+    let placeholder = Primitive::from(DivProps {
+        sizing: width(40.0),
+        look: Look {
+            selected: Some(Style {
+                fill: Some(Color::Selection),
+                ..Style::default()
+            }),
+            ..Look::default()
+        },
+        ..DivProps::default()
+    });
+    let rows = (0..2)
+        .map(|n| {
+            keyed(
+                &format!("row-{n}"),
+                width(10.0),
+                Overflow::default(),
+                Vec::new(),
+            )
+        })
+        .collect();
+    let list = Primitive::from(VirtualListProps {
+        key: "list".into(),
+        label: line("Rows"),
+        row_height: 20.0,
+        section_height: None,
+        total: Some(10),
+        offset: 0,
+        rows,
+        sections: Vec::new(),
+        placeholder,
+        scroll_x: false,
+        reading: false,
+    });
+    let pane = Sizing {
+        size: Dimensions {
+            width: Size::Points(200.0),
+            height: Size::Points(100.0),
+        },
+        ..Sizing::default()
+    };
+    let host = Rc::new(TestHost::default());
+    host.selected_row.set(Some(3));
+    let (_, cx) = draw_reporting(
+        cx,
+        host,
+        keyed("pane", pane, Overflow::default(), vec![list]),
+    );
+    let pane = cx.debug_bounds("pane").expect("laid out");
+    let painted = painted_in(cx, Colors::light().selection);
+    assert_eq!(
+        painted.len(),
+        1,
+        "only the selected placeholder: {painted:?}"
+    );
+    assert_eq!(
+        painted[0].origin.y - pane.origin.y,
+        px(60.0),
+        "the fourth row"
+    );
+}
+
+// =========================================================
+// A list the search field scrolls
+// =========================================================
+
+#[gpui::test]
+fn a_list_hands_its_owner_the_handle_that_scrolls_it(cx: &mut TestAppContext) {
+    let (report, cx) = draw_reporting(cx, Rc::default(), long_list());
+    let handle = report
+        .scroll_handle("test/pane/list")
+        .expect("the list hands out its handle");
+    handle.set_offset(gpui::point(px(0.0), px(-40.0)));
+    cx.update(|window, _| window.refresh());
+    settle(cx);
+    let list = report.collection("test/pane/list").expect("drawn");
+    assert_eq!(list.visible, 2..7, "the list rests two rows down");
+}
+
+// =========================================================
+// The focus ring of a look
+// =========================================================
+
+/// A row of the kit's outline button keyed `save` and a 20 point `div`
+/// keyed `after` right behind it.
+fn button_row(disabled: bool) -> Primitive<String> {
+    use torchsnap_ui_kit::components::{Button, button};
+    let save = button(Button {
+        disabled,
+        ..Button::new("save", line("Save"), Actions::new())
+    });
+    let after = keyed("after", width(20.0), Overflow::default(), Vec::new());
+    Primitive::from(DivProps {
+        layout: Layout {
+            align: torchsnap_ui_kit::tokens::Align::Center,
+            ..Layout::default()
+        },
+        children: vec![save, after],
+        ..DivProps::default()
+    })
+}
+
+/// [`button_row`] drawn with the button focused when `focused`.
+fn draw_button(cx: &mut TestAppContext, focused: bool, disabled: bool) -> &mut VisualTestContext {
+    let host = TestHost {
+        focused: if focused {
+            vec!["save".into()]
+        } else {
+            Vec::new()
+        },
+        ..TestHost::default()
+    };
+    draw(cx, Rc::new(host), button_row(disabled))
+}
+
+#[gpui::test]
+fn a_focused_button_draws_the_focus_ring_outside_its_frame(cx: &mut TestAppContext) {
+    let cx = draw_button(cx, true, false);
+    let frame = cx.debug_bounds("save").expect("laid out");
+    let (ring, radius) =
+        crate::test_support::ring::ring_quad(cx).expect("a focused button draws the ring");
+    assert_eq!(ring, frame.dilate(px(crate::focus_ring::REACH)));
+    let corner = f32::from(Metrics::standard().radius_md);
+    assert_eq!(radius, corner + crate::focus_ring::REACH);
+}
+
+#[gpui::test]
+fn a_button_that_is_not_focused_or_is_disabled_draws_no_ring(cx: &mut TestAppContext) {
+    let unfocused = crate::test_support::ring::ring_quad(draw_button(cx, false, false));
+    assert_eq!(unfocused, None, "unfocused");
+    let disabled = crate::test_support::ring::ring_quad(draw_button(cx, true, true));
+    assert_eq!(disabled, None, "focused but disabled");
+}
+
+#[gpui::test]
+fn the_focus_ring_takes_no_room(cx: &mut TestAppContext) {
+    let bounds = |cx: &mut VisualTestContext| {
+        (
+            cx.debug_bounds("save").expect("laid out"),
+            cx.debug_bounds("after").expect("laid out"),
+        )
+    };
+    let unfocused = bounds(draw_button(cx, false, false));
+    let focused = bounds(draw_button(cx, true, false));
+    assert_eq!(focused, unfocused);
 }

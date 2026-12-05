@@ -37,6 +37,9 @@ pub(super) fn render<A: Clone + 'static>(
         let key = key.clone();
         element = element.debug_selector(move || key);
     }
+    if let Some(focus) = &context.stop_focus {
+        element = element.track_focus(focus);
+    }
     let overflow = props.overflow;
     let clip_x = overflow.x == OverflowMode::Hidden;
     let clip_y = overflow.y == OverflowMode::Hidden;
@@ -46,7 +49,9 @@ pub(super) fn render<A: Clone + 'static>(
         (false, true) => element.overflow_y_hidden(),
         (false, false) => element,
     };
-    let children = children(&props.children, context, owner, window, cx);
+    let mut children = children(&props.children, context, owner, window, cx);
+    children
+        .extend(look::focus_ring(&props.look, context, &theme).map(IntoElement::into_any_element));
     if context.group.is_some() && props.look.pressed.is_some() {
         let element = look::apply_pressed(element.id(context.id()), &props.look, context, &theme);
         return element.children(children).into_any_element();
@@ -76,10 +81,7 @@ fn scroll_container<A: Clone + 'static>(
 ) -> AnyElement {
     // The focus handle makes the content area a stop the keyboard can
     // reach; the owner moves the focus along the stops of `stops`.
-    let focus = window
-        .use_keyed_state(context.part("focus"), cx, |_, cx| cx.focus_handle())
-        .read(cx)
-        .clone();
+    let focus = context.stop_handle(window, cx);
     let handle = window
         .use_keyed_state(context.part("scroll"), cx, |_, _| ScrollHandle::new())
         .read(cx)
@@ -87,10 +89,12 @@ fn scroll_container<A: Clone + 'static>(
     if let Some(report) = &context.report {
         report.scroller_drawn(context.path.clone(), handle.clone());
     }
-    let view = ScrollView::new(context.part("scroll-view"))
+    let mut view = ScrollView::new(context.part("scroll-view"))
         .overflow(props.overflow.x, props.overflow.y)
-        .track(&handle)
-        .track_focus(&focus);
+        .track(&handle);
+    if let Some(focus) = &focus {
+        view = view.track_focus(focus);
+    }
     let view = style::apply_sizing(view, &props.sizing);
 
     let layout = props.layout;

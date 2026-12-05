@@ -8,7 +8,6 @@ use crate::controls::{
 };
 use crate::layout::row::Row;
 use crate::layout::sidebar::SidebarItem;
-use crate::list::list_row::ListRow;
 
 #[derive(Debug, Default, PartialEq)]
 struct Probe {
@@ -59,7 +58,6 @@ fn the_controls_implement_the_traits_they_are_listed_for() {
     disableable::<Switch>();
     disableable::<Row>();
     selectable::<SidebarItem>();
-    selectable::<ListRow>();
     sizable::<Button>();
     sizable::<ConfirmButton>();
     sizable::<CopyButton>();

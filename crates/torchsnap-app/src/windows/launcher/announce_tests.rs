@@ -3,26 +3,6 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use torchsnap_gadget_ui_host::ValidateContent as _;
-use torchsnap_gadget_ui_host::model::Icons;
-
-#[test]
-fn a_views_announcement_is_cut_to_160_characters() {
-    let long = "ä".repeat(200);
-    let cut = view_sentence(&long);
-    assert_eq!(cut.chars().count(), 160);
-    assert!(cut.ends_with('…'));
-    assert_eq!(view_sentence("Syncing"), "Syncing");
-}
-
-#[test]
-fn a_views_announcement_is_a_polite_live_value_that_stays_in_the_tree() {
-    let speech = view_speech("Syncing");
-    assert_eq!(speech.role, Role::Status);
-    assert_eq!(speech.value.as_deref(), Some("Syncing"));
-    assert!(speech.live);
-    assert!(!speech.hidden);
-}
 
 fn entry(title: &str, subtitle: Option<&str>) -> SourcedEntry {
     SourcedEntry {
@@ -66,9 +46,10 @@ fn nothing_listed_has_no_active_option() {
     assert_eq!(active_option(&[], None, false, 0), None);
 }
 
+/// A calculator's answer: "4" over its caption "2+2" in secondary text.
 fn calculator() -> InlineView {
-    use torchsnap_gadget_ui::ui;
-    use torchsnap_gadget_ui_host::model;
+    use torchsnap_ui_kit::primitives::TextProps;
+    use torchsnap_ui_kit::tokens::Color;
     InlineView {
         owner: "apps".into(),
         key: "Safari".into(),
@@ -76,10 +57,12 @@ fn calculator() -> InlineView {
         title: "4".into(),
         score: 1000,
         actions: Vec::new(),
-        content: model::Content::from(ui::text("2+2").caption().muted())
-            .validate_resolving(&mut Icons::new(|_| None))
-            .expect("the content is valid")
-            .value,
+        content: torchsnap_ui_kit::Primitive::from(TextProps {
+            text: torchsnap_ui_kit::text::Block::sanitized("2+2"),
+            color: Color::TextSecondary,
+            ..TextProps::default()
+        }),
+        icons: Default::default(),
         refreshed: false,
         markdown: Default::default(),
         images: Default::default(),

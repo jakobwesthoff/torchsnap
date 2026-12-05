@@ -321,8 +321,8 @@ impl VirtualList {
         let metrics = self.metrics();
         let target = (metrics.offset + distance).clamp(0.0, metrics.max_offset());
         match &self.rows {
-            Rows::Variable(state) => state.set_offset(target),
-            Rows::Uniform(handle) => handle.set_offset(target),
+            Rows::Variable(state) => state.set_offset(target, cx),
+            Rows::Uniform(handle) => handle.set_offset(target, cx),
         }
         cx.notify();
     }

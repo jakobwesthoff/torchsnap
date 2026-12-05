@@ -23,8 +23,8 @@ torchsnap-storage = { path = "../torchsnap-storage" }
 torchsnap-gadget-source = { path = "../torchsnap-gadget-source" }
 torchsnap-gadget-manifest = { version = "0.1.0", path = "../../gadgets/gadget-manifest" }
 torchsnap-gadget-sql = { version = "0.1.0", path = "../../gadgets/gadget-sql" }
-torchsnap-gadget-ui = { version = "0.11.0", path = "../../gadgets/gadget-ui", features = ["send-tasks"] }
-torchsnap-gadget-ui-host = { version = "0.11.0", path = "../../gadgets/gadget-ui-host" }
+torchsnap-gadget-ui = { version = "0.12.0", path = "../../gadgets/gadget-ui", features = ["send-tasks"] }
+torchsnap-gadget-ui-host = { version = "0.12.0", path = "../../gadgets/gadget-ui-host" }
 torchsnap-markdown = { version = "0.0.0", path = "../torchsnap-markdown" }
 anyhow = "1"
 blake3 = "1.8.3"
@@ -38,7 +38,7 @@ wasmtime = { version = "51.0", default-features = false, features = ["async", "c
 wasmtime-wasi = { version = "51.0", default-features = false, features = ["p2"] }
 wasmtime-wasi-io = "51"
 tempfile = "3.27.0"
-torchsnap-ui-kit = { version = "0.11.0", path = "../../gadgets/ui-kit" }
+torchsnap-ui-kit = { version = "0.12.0", path = "../../gadgets/ui-kit" }
 
 [target."cfg(unix)".dev-dependencies]
 libc = "0.2.186"

@@ -4,7 +4,7 @@
 
 //! `ScrollSource` over `ScrollHandle` and `ListState`.
 
-use gpui::{ListState, Point, ScrollHandle, UniformListScrollHandle, px};
+use gpui::{App, ListState, Point, ScrollHandle, UniformListScrollHandle, px};
 
 use super::scrollbar::Metrics;
 
@@ -15,8 +15,9 @@ pub trait ScrollSource {
     /// axis, measured at the last layout.
     fn metrics(&self) -> Metrics;
 
-    /// Scrolls to `offset` pixels from the start.
-    fn set_offset(&self, offset: f32);
+    /// Scrolls to `offset` pixels from the start. A source that lives in
+    /// an entity updates it through `cx`.
+    fn set_offset(&self, offset: f32, cx: &mut App);
 
     /// A thumb drag began. A list that measures rows lazily freezes the
     /// content height it reports so the thumb does not slide away under the
@@ -38,7 +39,7 @@ impl ScrollSource for ScrollHandle {
         }
     }
 
-    fn set_offset(&self, offset: f32) {
+    fn set_offset(&self, offset: f32, _: &mut App) {
         let current = ScrollHandle::offset(self);
         ScrollHandle::set_offset(self, Point::new(current.x, px(-offset)));
     }
@@ -58,7 +59,7 @@ impl ScrollSource for Horizontal {
         }
     }
 
-    fn set_offset(&self, offset: f32) {
+    fn set_offset(&self, offset: f32, _: &mut App) {
         let current = self.0.offset();
         self.0.set_offset(Point::new(px(-offset), current.y));
     }
@@ -69,8 +70,8 @@ impl ScrollSource for UniformListScrollHandle {
         ScrollSource::metrics(&self.0.borrow().base_handle)
     }
 
-    fn set_offset(&self, offset: f32) {
-        ScrollSource::set_offset(&self.0.borrow().base_handle, offset);
+    fn set_offset(&self, offset: f32, cx: &mut App) {
+        ScrollSource::set_offset(&self.0.borrow().base_handle, offset, cx);
     }
 }
 
@@ -87,7 +88,7 @@ impl ScrollSource for ListState {
         }
     }
 
-    fn set_offset(&self, offset: f32) {
+    fn set_offset(&self, offset: f32, _: &mut App) {
         self.set_offset_from_scrollbar(Point::new(px(0.0), px(-offset)));
     }
 

@@ -4,66 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::ScoredInline;
-use crate::node::{Content, Tone};
-use torchsnap_ui_kit::{Action, Actions, Icon, Key};
-
-/// What a row of a view's list shows at its right edge. A row shows at
-/// most three; the host drops the rest with a diagnostic. A row of the
-/// result list shows none.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case", rename_all_fields = "kebab-case")]
-#[non_exhaustive]
-pub enum Accessory {
-    Text(String),
-    /// A point in time, written out relative to now.
-    Time {
-        unix_seconds: i64,
-    },
-    Badge {
-        label: String,
-        #[serde(default)]
-        tone: Tone,
-    },
-    /// An icon, spoken by its label; without one a screen reader skips it.
-    #[non_exhaustive]
-    Icon {
-        icon: Icon,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        label: Option<String>,
-    },
-}
-
-impl Accessory {
-    pub fn text(text: impl Into<String>) -> Self {
-        Self::Text(text.into())
-    }
-
-    pub fn time(unix_seconds: i64) -> Self {
-        Self::Time { unix_seconds }
-    }
-
-    pub fn badge(label: impl Into<String>, tone: Tone) -> Self {
-        Self::Badge {
-            label: label.into(),
-            tone,
-        }
-    }
-
-    /// An icon a screen reader skips. An icon that tells something the
-    /// row does not say in words takes [`Accessory::labelled_icon`].
-    pub fn icon(icon: Icon) -> Self {
-        Self::Icon { icon, label: None }
-    }
-
-    /// An icon a screen reader speaks as `label`.
-    pub fn labelled_icon(icon: Icon, label: impl Into<String>) -> Self {
-        Self::Icon {
-            icon,
-            label: Some(label.into()),
-        }
-    }
-}
+use torchsnap_ui_kit::{Action, Actions, Icon, InlineTree, Key};
 
 /// One row of a result list. The fields are private so the row can grow
 /// without a source change in gadgets: they build it with [`item`].
@@ -86,35 +27,8 @@ pub struct Item<M> {
     title_highlights: Vec<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     subtitle_highlights: Vec<u32>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    accessories: Vec<Accessory>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    cell: Option<Cell>,
     #[serde(default, skip_serializing_if = "Actions::is_empty")]
     actions: Actions<M>,
-}
-
-/// What a grid's cell shows of its item: an icon, or a few leaves (texts,
-/// icons, badges, times) in stacks. The item's title is the cell's name and
-/// its caption, so a cell need not repeat it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Cell(pub(crate) Content);
-
-impl Cell {
-    /// One icon filling the cell.
-    pub fn icon(icon: Icon) -> Self {
-        Self(crate::build::icon(icon).into())
-    }
-
-    /// Leaves in stacks. The host refuses a tree whose cell holds anything
-    /// else.
-    pub fn leaves(content: impl Into<Content>) -> Self {
-        Self(content.into())
-    }
-
-    pub fn content(&self) -> &Content {
-        &self.0
-    }
 }
 
 /// Start a row: `key` identifies it within its list, `title` is what the
@@ -128,8 +42,6 @@ pub fn item<M>(key: impl Into<Key>, title: impl Into<String>) -> Item<M> {
         keywords: Vec::new(),
         title_highlights: Vec::new(),
         subtitle_highlights: Vec::new(),
-        accessories: Vec::new(),
-        cell: None,
         actions: Actions::new(),
     }
 }
@@ -159,19 +71,6 @@ impl<M> Item<M> {
     /// UTF-16 code unit offsets to highlight in the subtitle.
     pub fn subtitle_highlights(mut self, offsets: Vec<u32>) -> Self {
         self.subtitle_highlights = offsets;
-        self
-    }
-
-    /// Add something to show at the row's right edge, in a view's list.
-    pub fn accessory(mut self, accessory: Accessory) -> Self {
-        self.accessories.push(accessory);
-        self
-    }
-
-    /// What the item's cell shows in a grid. A list's row has no cell; the
-    /// host drops it there.
-    pub fn cell(mut self, cell: Cell) -> Self {
-        self.cell = Some(cell);
         self
     }
 
@@ -248,26 +147,13 @@ impl<M> Item<M> {
         &self.subtitle_highlights
     }
 
-    pub fn accessory_list(&self) -> &[Accessory] {
-        &self.accessories
-    }
-
-    pub fn cell_ref(&self) -> Option<&Cell> {
-        self.cell.as_ref()
-    }
-
     pub fn actions(&self) -> &Actions<M> {
         &self.actions
     }
 
-    /// The nodes the row takes in a tree: its own, one per accessory and
-    /// those of its cell.
+    /// The nodes the row takes in a tree: its own.
     pub fn wire_nodes(&self) -> usize {
-        1 + self.accessories.len()
-            + self
-                .cell
-                .as_ref()
-                .map_or(0, |cell| cell.content().wire_nodes())
+        1
     }
 
     /// The row with every command turned into another by `convert`. A
@@ -284,8 +170,6 @@ impl<M> Item<M> {
             keywords: self.keywords.clone(),
             title_highlights: self.title_highlights.clone(),
             subtitle_highlights: self.subtitle_highlights.clone(),
-            accessories: self.accessories.clone(),
-            cell: self.cell.clone(),
             actions: crate::encode::map_actions(&self.actions, convert)?,
         })
     }
@@ -300,8 +184,6 @@ impl<M> Item<M> {
             keywords: self.keywords,
             title_highlights: self.title_highlights,
             subtitle_highlights: self.subtitle_highlights,
-            accessories: self.accessories,
-            cell: self.cell,
             actions: self.actions,
         }
     }
@@ -318,8 +200,6 @@ pub struct ItemParts<M> {
     pub keywords: Vec<String>,
     pub title_highlights: Vec<u32>,
     pub subtitle_highlights: Vec<u32>,
-    pub accessories: Vec<Accessory>,
-    pub cell: Option<Cell>,
     pub actions: Actions<M>,
 }
 
@@ -351,8 +231,7 @@ pub struct ResultItem<C> {
 }
 
 impl<C> Results<C> {
-    /// The nodes the rows take: the results root and each row with its
-    /// accessories and cell.
+    /// The nodes the rows take: the results root and each row.
     pub fn wire_nodes(&self) -> usize {
         1 + self
             .items
@@ -371,7 +250,7 @@ pub struct QueryResponse<M> {
     pub results: Option<Vec<Scored<M>>>,
     /// The gadget's answer for the inline slot above the results. At
     /// most one inline view shows, the best one of all gadgets.
-    pub inline: Option<ScoredInline<M>>,
+    pub inline: Option<InlineTree<M>>,
 }
 
 impl<M> QueryResponse<M> {
@@ -391,12 +270,12 @@ impl<M> QueryResponse<M> {
 
     /// An answer that is an inline view only. The gadget takes no part
     /// in the result list.
-    pub fn inline(inline: ScoredInline<M>) -> Self {
+    pub fn inline(inline: InlineTree<M>) -> Self {
         Self::nothing().with_inline(inline)
     }
 
     /// Add an inline view to the answer.
-    pub fn with_inline(mut self, inline: ScoredInline<M>) -> Self {
+    pub fn with_inline(mut self, inline: InlineTree<M>) -> Self {
         self.inline = Some(inline);
         self
     }

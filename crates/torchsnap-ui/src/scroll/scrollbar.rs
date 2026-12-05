@@ -27,7 +27,8 @@ use crate::theme::{Theme, palette};
 /// can grab.
 pub const MIN_THUMB_LEN: f32 = 24.0;
 
-/// How long the thumb stays fully visible after the last scroll.
+/// How long the thumb stays fully visible after the pointer left the
+/// bar or a drag of the thumb ended.
 pub const IDLE_BEFORE_FADE: Duration = Duration::from_millis(900);
 
 /// How long the fade-out takes. With Reduce Motion on there is no fade:
@@ -148,8 +149,8 @@ pub(crate) const TRACK_OPACITY: f32 = 0.08;
 
 #[derive(Default)]
 struct ScrollbarState {
-    /// The offset at the last render, to notice that something scrolled.
-    last_offset: f32,
+    /// When the pointer last left the bar or ended a drag, from which the
+    /// bar stays for [`IDLE_BEFORE_FADE`] and then fades.
     last_activity: Option<Instant>,
     hovering: bool,
     /// How far below the thumb's top edge the pointer grabbed it. `Some`
@@ -167,12 +168,53 @@ struct ScrollbarState {
     hide_timer: Option<gpui::Task<()>>,
 }
 
+impl ScrollbarState {
+    /// The pointer entered or left the edge strip. The bar starts its fade
+    /// as the pointer leaves.
+    fn hover(&mut self, hovering: bool, now: Instant) {
+        if self.hovering && !hovering {
+            self.last_activity = Some(now);
+        }
+        self.hovering = hovering;
+    }
+
+    /// A drag of the thumb ended. The pointer has mostly left the narrow
+    /// strip by then, so the bar starts its fade here.
+    fn release(&mut self, now: Instant) {
+        self.last_activity = Some(now);
+        self.grab = None;
+    }
+
+    /// The pointer is on the bar or drags its thumb, which keeps it shown
+    /// and wide.
+    fn engaged(&self) -> bool {
+        self.hovering || self.grab.is_some()
+    }
+
+    fn since_activity(&self, now: Instant) -> Option<Duration> {
+        self.last_activity.map(|at| now.duration_since(at))
+    }
+}
+
+/// Whether the system hides idle scrollbars. GPUI's test platform always
+/// says no, so window tests can answer in its place.
+fn system_hides_scrollbars(cx: &App) -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some(hides) = crate::test_support::scrollbars::answer() {
+        return hides;
+    }
+    cx.should_auto_hide_scrollbars()
+}
+
 /// An overlay scrollbar for any [`ScrollSource`]. A vertical bar draws
 /// inside its parent's right edge, a horizontal one inside its bottom
 /// edge, so the parent must be positioned (`relative`) and have the
-/// scrolling element as its content. Fades after a pause on systems that
-/// hide scrollbars, unless it is always visible; shows on scroll and
-/// hover, drags, and jumps on a track click.
+/// scrolling element as its content. On a system that hides idle
+/// scrollbars, the bar shows only while the pointer is in the strip
+/// along that edge or drags the thumb, not while the content scrolls, and
+/// fades after a pause once the pointer has left; a system set to show
+/// scrollbars always, and [`Scrollbar::always_visible`], keep it shown.
+/// The bar drags, and jumps on a track click.
 #[derive(IntoElement)]
 pub struct Scrollbar {
     id: ElementId,
@@ -221,21 +263,12 @@ impl RenderOnce for Scrollbar {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let state = window.use_keyed_state(self.id.clone(), cx, |_, _| ScrollbarState::default());
         let metrics = self.source.metrics();
-        let auto_hide = cx.should_auto_hide_scrollbars() && !self.always;
+        let auto_hide = system_hides_scrollbars(cx) && !self.always;
         let now = Instant::now();
 
-        // The source changes its offset behind our back (wheel, keys,
-        // follow-tail), so the render is where scrolling is noticed.
         let (engaged, since_activity) = state.update(cx, |s, _| {
-            if (metrics.offset - s.last_offset).abs() > 0.5 {
-                s.last_activity = Some(now);
-            }
-            s.last_offset = metrics.offset;
             s.drawn = Some(metrics);
-            (
-                s.hovering || s.grab.is_some(),
-                s.last_activity.map(|at| now.duration_since(at)),
-            )
+            (s.engaged(), s.since_activity(now))
         });
         let reduce_motion = Theme::of(cx).reduce_motion;
         let opacity = thumb_opacity(
@@ -300,7 +333,7 @@ impl RenderOnce for Scrollbar {
         track
             .on_hover(move |hovered, _, cx| {
                 hover_state.update(cx, |s, cx| {
-                    s.hovering = *hovered;
+                    s.hover(*hovered, Instant::now());
                     cx.notify();
                 });
             })
@@ -317,11 +350,8 @@ impl RenderOnce for Scrollbar {
                 let grab = if (thumb.top..=thumb.top + thumb.len).contains(&local) {
                     local - thumb.top
                 } else {
-                    down_source.set_offset(offset_for_track_click(
-                        metrics,
-                        metrics.viewport,
-                        local,
-                    ));
+                    down_source
+                        .set_offset(offset_for_track_click(metrics, metrics.viewport, local), cx);
                     thumb.len / 2.0
                 };
                 down_state.update(cx, |s, cx| {
@@ -367,12 +397,10 @@ impl RenderOnce for Scrollbar {
                             let metrics = source.metrics();
                             let local =
                                 f32::from(along(axis, event.position) - state.read(cx).track_start);
-                            source.set_offset(offset_for_drag(
-                                metrics,
-                                metrics.viewport,
-                                local,
-                                grab,
-                            ));
+                            source.set_offset(
+                                offset_for_drag(metrics, metrics.viewport, local, grab),
+                                cx,
+                            );
                             state.update(cx, |_, cx| cx.notify());
                         });
                         let (state, source) = (paint_state.clone(), paint_source.clone());
@@ -430,7 +458,7 @@ fn end_drag(state: &gpui::Entity<ScrollbarState>, source: &dyn ScrollSource, cx:
     }
     source.drag_ended();
     state.update(cx, |s, cx| {
-        s.grab = None;
+        s.release(Instant::now());
         cx.notify();
     });
 }

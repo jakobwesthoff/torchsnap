@@ -6,10 +6,11 @@
 //! statistics block shows.
 
 use super::schema::ClipboardStats;
-use torchsnap_host_api::gadget_contract::StatLine;
 use torchsnap_settings::page::{
     ActionStyle, Item, SHORTCUT_KEY_PREFIX, Section, SettingsPage, ValueFormat,
 };
+use torchsnap_ui_kit::components::{Fact, FactValue};
+use torchsnap_ui_kit::text::Line;
 
 /// The page the React panel showed: the shortcut, the paste behaviour,
 /// retention, statistics and clearing the history. The host greys it
@@ -78,16 +79,19 @@ pub(super) fn page() -> SettingsPage {
     }
 }
 
-/// The rows of the statistics block: the total, the formats from the
+/// The facts of the statistics block: the total, the formats from the
 /// most to the least used, then the storage. Formats with the same
 /// count are ordered by name so the block does not reshuffle.
-pub(super) fn stats_rows(stats: &ClipboardStats) -> Vec<StatLine> {
+pub(super) fn stats_facts(stats: &ClipboardStats) -> Vec<Fact> {
     let mut formats: Vec<(&String, &u64)> = stats.entries_by_format.iter().collect();
     formats.sort_by(|(name_a, count_a), (name_b, count_b)| {
         count_b.cmp(count_a).then_with(|| name_a.cmp(name_b))
     });
 
-    let row = |label: String, value: String| StatLine { label, value };
+    let row = |label: String, value: String| Fact {
+        label: Line::sanitized(&label),
+        value: FactValue::Text(Line::sanitized(&value)),
+    };
     let mut rows = vec![row(
         "Total entries".to_owned(),
         stats.total_entries.to_string(),

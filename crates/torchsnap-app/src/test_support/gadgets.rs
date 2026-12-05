@@ -24,9 +24,11 @@ use crate::models::gadgets::GadgetsModel;
 use crate::models::launcher_session::LauncherSession;
 use crate::models::settings::SettingsModel;
 use crate::ports::PortError;
-use torchsnap_core::gadgets::{PrefixClaim, SettingsActionReply, StatLine};
+use torchsnap_core::gadgets::{PrefixClaim, SettingsActionReply};
 
-use crate::ports::gadgets::{GadgetDescription, GadgetIconRef, GadgetsChange, GadgetsPort};
+use crate::ports::gadgets::{
+    GadgetDescription, GadgetIconRef, GadgetsChange, GadgetsPort, StatsTree,
+};
 use crate::test_support::gate::Gate;
 use crate::test_support::settings::{FakeSettings, settings_model};
 
@@ -57,7 +59,7 @@ struct State {
     /// Whether `icon_image` panics, as a decoder bug would.
     icon_reads_panic: bool,
     /// What `stats` answers per `<id> <item>`, first scripted first.
-    stats: BTreeMap<String, VecDeque<Reply<Vec<StatLine>>>>,
+    stats: BTreeMap<String, VecDeque<Reply<StatsTree>>>,
     /// What `settings_action` answers per `<id> <item>`, first scripted first.
     actions: BTreeMap<String, VecDeque<Reply<SettingsActionReply>>>,
     subscribers: Vec<mpsc::UnboundedSender<GadgetsChange>>,
@@ -269,7 +271,7 @@ impl FakeGadgets {
 
     /// What the next `stats` of `item` of `id` answers; later ones answer
     /// no rows.
-    pub fn script_stats(&self, id: &str, item: &str, answer: Result<Vec<StatLine>, PortError>) {
+    pub fn script_stats(&self, id: &str, item: &str, answer: Result<StatsTree, PortError>) {
         self.lock()
             .stats
             .entry(format!("{id} {item}"))
@@ -282,7 +284,7 @@ impl FakeGadgets {
         &self,
         id: &str,
         item: &str,
-    ) -> oneshot::Sender<Result<Vec<StatLine>, PortError>> {
+    ) -> oneshot::Sender<Result<StatsTree, PortError>> {
         let (sender, receiver) = oneshot::channel();
         self.lock()
             .stats
@@ -452,14 +454,18 @@ impl GadgetsPort for FakeGadgets {
         icon
     }
 
-    fn stats(&self, id: &str, item: &str) -> BoxFuture<'static, Result<Vec<StatLine>, PortError>> {
+    fn stats(&self, id: &str, item: &str) -> BoxFuture<'static, Result<StatsTree, PortError>> {
         let mut state = self.lock();
         state.calls.push(format!("stats {id} {item}"));
         let reply = state
             .stats
             .get_mut(&format!("{id} {item}"))
             .and_then(VecDeque::pop_front);
-        answered(reply, Vec::new()).boxed()
+        answered(
+            reply,
+            StatsTree::from(torchsnap_ui_kit::primitives::DivProps::default()),
+        )
+        .boxed()
     }
 
     fn settings_action(

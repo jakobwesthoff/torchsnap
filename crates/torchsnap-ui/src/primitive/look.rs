@@ -8,7 +8,8 @@
 //! pointer tracking through the actionable's group.
 
 use gpui::{
-    Div, InteractiveElement, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, div,
+    Canvas, Div, InteractiveElement, Stateful, StatefulInteractiveElement, StyleRefinement, Styled,
+    div, px,
 };
 use torchsnap_ui_kit::Edges;
 use torchsnap_ui_kit::tokens::{Color, Look, States, Style};
@@ -92,6 +93,34 @@ pub(super) fn apply_look<E: Styled + InteractiveElement>(
         (Some(group), Some(hover)) => element.group_hover(group.clone(), refinement(hover, theme)),
         _ => element,
     }
+}
+
+/// The host's focus ring round a `div` whose look asks for it, while the
+/// actionable above is focused and not disabled. The ring follows the
+/// `div`'s border and corners in that state. It is a child of the `div`.
+pub(super) fn focus_ring(look: &Look, context: &Context, theme: &Theme) -> Option<Canvas<()>> {
+    let state = context.state;
+    if !(look.focus_ring && state.focused && !state.disabled) {
+        return None;
+    }
+    let style = look_in(look, state);
+    let width = px(style.border_width.unwrap_or(style::BORDER_WIDTH));
+    let side = |token: Option<Color>| if token.is_some() { width } else { px(0.) };
+    let border = gpui::Edges {
+        top: side(style.border.top),
+        right: side(style.border.right),
+        bottom: side(style.border.bottom),
+        left: side(style.border.left),
+    };
+    let radius = match style.radius {
+        None => Some(px(0.)),
+        Some(radius) => style::corner_radius(radius, theme),
+    };
+    Some(crate::focus_ring::box_ring(
+        border,
+        radius,
+        theme.colors.focus_ring,
+    ))
 }
 
 /// The pressed look of a `div`, keyed to the group of the actionable above.

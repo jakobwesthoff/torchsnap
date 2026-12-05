@@ -18,6 +18,8 @@
 
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_sdk::prelude::*;
+use torchsnap_gadget_sdk::ui::primitives::{ActionableProps, TabgroupProps, TextProps};
+use torchsnap_gadget_sdk::ui::tokens::TextSize;
 
 mod petnames;
 
@@ -167,29 +169,56 @@ impl View for EchoView {
         }
     }
 
-    fn view(&self) -> ui::Node<EchoMsg> {
+    fn view(&self) -> ui::Primitive<EchoMsg> {
+        let greeting = ui::column(
+            0.0,
+            ui::Edges {
+                top: ui::Space::Points(12.0),
+                right: ui::Space::Points(16.0),
+                bottom: ui::Space::Points(12.0),
+                left: ui::Space::Points(16.0),
+            },
+            vec![text("Hello from WASM gadget!", TextSize::Lg)],
+        );
         let typed = self.query.trim();
         // Until something is typed the echo says what to do and has
-        // nothing to copy.
+        // nothing to copy, so it is no stop.
         let echo = if typed.is_empty() {
-            ui::inline(
-                "echo",
-                "Type something after !",
-                ui::text("Type something after !"),
-            )
+            ui::card(text("Type something after !", TextSize::Base))
         } else {
-            ui::inline("echo", typed, ui::text(typed))
-                .primary("Copy", EchoMsg::Copy(typed.to_owned()))
-                .secondary("Fetch", EchoMsg::Fetch)
+            let card = ui::Primitive::from(ActionableProps {
+                key: "echo".into(),
+                label: typed.into(),
+                actions: Actions::new()
+                    .primary("Copy", EchoMsg::Copy(typed.to_owned()))
+                    .secondary("Fetch", EchoMsg::Fetch),
+                disabled: false,
+                child: ui::card(text(typed, TextSize::Base)),
+            });
+            // A lone actionable never takes the search field's Return, the
+            // tabgroup around it does, so Enter copies.
+            ui::Primitive::from(TabgroupProps {
+                key: "echo-stop".into(),
+                active: true,
+                initial: None,
+                child: card,
+            })
         };
-        let stack = ui::vstack()
-            .child(ui::text("Hello from WASM gadget!").title())
-            .child(echo);
-        match &self.fetch {
-            Some(status) => stack.child(ui::status(status)).into(),
-            None => stack.into(),
+        let mut parts = vec![greeting, echo];
+        if let Some(status) = &self.fetch {
+            parts.push(ui::status_line(&ui::Line::sanitized(status)));
         }
+        ui::column(0.0, ui::Edges::default(), parts)
     }
+}
+
+/// A text the kit has no component for: the greeting and the echo.
+fn text(content: &str, size: TextSize) -> ui::Primitive<EchoMsg> {
+    ui::Primitive::from(TextProps {
+        text: ui::Block::sanitized(content),
+        size,
+        ..TextProps::default()
+    })
 }
 
 #[cfg(test)]

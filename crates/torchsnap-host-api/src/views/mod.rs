@@ -18,13 +18,16 @@ use std::sync::Arc;
 
 use torchsnap_gadget_ui::{Effect, Standing};
 
-use torchsnap_gadget_ui_host::model::ValidView;
 use torchsnap_ui_kit::Slot;
 
-use crate::commands::types::EntryIcon;
 use crate::user_stamp::UserStamp;
 
 pub mod native;
+pub mod tree;
+
+pub use tree::{
+    ActionableEntry, CollectionEntry, OverlayEntry, ParsedMarkdown, ViewActions, ViewTree,
+};
 
 pub use native::{ErasedUi, NativeEvent, NativeReply, TaskSignal, TaskSink, ViewHost};
 
@@ -48,15 +51,30 @@ pub struct OpenView {
     pub stamp: Option<UserStamp>,
     /// The view stack went back to this view, which opens it again.
     pub rebuild: bool,
-    /// The key the launcher had selected when the view stack left this
-    /// view. The first window is built around it.
-    pub remembered: Option<String>,
+    /// The item the launcher had selected in a list or grid when the view
+    /// stack left this view. That collection's first excerpt is built
+    /// around it.
+    pub remembered: Option<RememberedItem>,
 }
 
-/// The part of a view's collection the launcher shows and wants, counted
-/// in items.
+/// An item the launcher remembered for a view: its key in the list or grid
+/// whose excerpt goes by `key_path`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CollectionWindow {
+pub struct RememberedItem {
+    pub key_path: String,
+    pub key: String,
+}
+
+/// How many items the first excerpt around a remembered item holds.
+pub const REMEMBERED_EXCERPT: u32 = 50;
+
+/// The part of one list or grid of a view the launcher shows and wants,
+/// counted in items.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CollectionExcerpt {
+    /// The collection's key path, the keys of its keyed ancestors and its
+    /// own, `/`-joined.
+    pub key_path: String,
     /// The first item the launcher wants.
     pub start: u32,
     pub count: u32,
@@ -72,9 +90,10 @@ pub struct HostView {
     /// The host refused the last tree, so the next one goes out even when
     /// it did not change.
     pub resend: bool,
-    /// The window the launcher shows. `None` before it asked for one and
-    /// after a query change, which starts at the top.
-    pub window: Option<CollectionWindow>,
+    /// The excerpts the launcher shows, one per list or grid it asked for.
+    /// Empty before it asked and after a query change, which starts every
+    /// collection at the top.
+    pub excerpts: Vec<CollectionExcerpt>,
     /// Image keys whose bytes reached the host and were not kept.
     pub images_missing: Vec<String>,
 }
@@ -84,7 +103,7 @@ pub struct HostView {
 pub enum UiEvent {
     /// The launcher's text after the prefix.
     Query(String),
-    /// The selection came to rest on a stop, or on none.
+    /// The selection came to rest on an actionable, or on none.
     Selected(Option<String>),
     /// The command of the action the user ran.
     Action(String),
@@ -167,7 +186,7 @@ pub enum ViewMessage {
         version: u64,
         /// The new tree; `None` when it did not change, was refused or the
         /// call failed.
-        tree: Option<Arc<ValidView<EntryIcon>>>,
+        tree: Option<Arc<ViewTree>>,
         /// Why the host refused the tree the call sent.
         refused: Option<String>,
         /// The error the view's call returned; the session stays open.
@@ -191,10 +210,6 @@ pub enum ViewMessage {
         /// that sends no tree, so the launcher resolves the images of the
         /// tree it shows on every update.
         images: ViewImages,
-        /// The parsed markdown of the newest tree. The `n`th link of a
-        /// document, counting the inlines that keep a target, opens by
-        /// [`ViewSessions::open_link`] at `<node path>#link<n>`.
-        markdown: ViewMarkdown,
     },
     /// The view's open returned an error: nothing opened.
     Failed { session: SessionId, reason: String },
@@ -238,13 +253,13 @@ pub trait ViewSessions: Send + Sync {
     /// End the session. Its view hears `close` when its open had returned.
     fn close(&self, session: SessionId);
 
-    /// The launcher shows `window` of the session's collection and wants
-    /// its items. A view call without events follows, unless the session
-    /// holds that window already or it came back short before; the window
-    /// rides on every later call until a query change.
-    fn want_window(&self, session: SessionId, window: CollectionWindow);
+    /// The launcher shows `excerpt` of one list or grid of the session's
+    /// tree and wants its items. A view call without events follows, unless
+    /// the session holds that excerpt already or it came back short before;
+    /// the excerpt rides on every later call until a query change.
+    fn want_excerpt(&self, session: SessionId, excerpt: CollectionExcerpt);
 
-    /// Run the action in `slot` of the stop at `path` of the session's tree
+    /// Run the action in `slot` of the actionable at `path` of the session's tree
     /// `version`, as the user asked at `stamp`. `None` when the session is
     /// not open, the version is no longer held or the tree has no such
     /// action: the activation is dropped.
@@ -261,7 +276,7 @@ pub trait ViewSessions: Send + Sync {
     /// activated any more.
     fn report_painted(&self, session: SessionId, version: u64);
 
-    /// Open the markdown link at `path` (`<node path>#link<n>`) of the
+    /// Open link `index`, in reading order, of the markdown at `path` of the
     /// session's tree `version`, as the user asked at `stamp`. The link
     /// opens off the caller's thread; the result says what it opens or why
     /// it does not.
@@ -270,8 +285,22 @@ pub trait ViewSessions: Send + Sync {
         session: SessionId,
         version: u64,
         path: &str,
+        index: usize,
         stamp: UserStamp,
     ) -> Result<torchsnap_gadget_ui::link::ValidLink, LinkRefused>;
+
+    /// The user closed the overlay at `path` of the session's tree
+    /// `version` without one of its actions, at `stamp`: its dismiss
+    /// command is queued. Returns its `seq`, `None` when the session is not
+    /// open, the version is no longer held or the overlay has no dismiss
+    /// command.
+    fn dismiss(
+        &self,
+        session: SessionId,
+        version: u64,
+        path: &str,
+        stamp: UserStamp,
+    ) -> Option<u64>;
 }
 
 /// An activation the session took.
@@ -292,7 +321,7 @@ pub enum TreeReply {
     /// The view sent no tree: it did not change.
     #[default]
     Same,
-    Valid(Arc<ValidView<EntryIcon>>),
+    Valid(Arc<ViewTree>),
     /// The host refused the tree for this reason.
     Refused(String),
 }
@@ -305,22 +334,13 @@ pub struct SessionReply {
     /// The complete list of what the view listens to.
     pub subscriptions: Vec<ViewSubscription>,
     /// Image bytes the call brought, checked and shared by content: the
-    /// bytes it sent and the package files its tree names.
+    /// bytes it sent and the package files its tree names. A valid tree
+    /// names the images the session keeps (`ViewTree::images`).
     pub images: Vec<(ImageSource, Arc<[u8]>)>,
-    /// What a valid tree names, so the session keeps only those bytes.
-    /// `None` when the call sent no valid tree.
-    pub named_images: Option<std::collections::HashSet<ImageSource>>,
     /// Other sessions of the gadget, and the session itself, whose tasks
     /// the call woke. At most `MOST_WOKEN` entries are read.
     pub wake: Vec<SessionId>,
-    /// The parsed markdown nodes of a valid tree, by node path.
-    pub markdown: std::collections::HashMap<String, Arc<torchsnap_markdown::Document>>,
-    /// The links of a valid tree's markdown by `<node path>#link<n>`.
-    pub links: Vec<(String, torchsnap_gadget_ui::link::ValidLink)>,
 }
-
-/// The parsed markdown of the tree an update carries, by node path.
-pub type ViewMarkdown = Arc<std::collections::HashMap<String, Arc<torchsnap_markdown::Document>>>;
 
 /// Why a markdown link did not open.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -337,7 +357,7 @@ pub enum LinkRefused {
 /// a key (`Key`), or a file of the gadget's package by its path
 /// (`Asset`). The two never meet, so a key that spells a path names other
 /// bytes than the file.
-pub use torchsnap_gadget_ui_host::model::ImageSource;
+pub use torchsnap_ui_kit::primitives::ImageSource;
 
 /// The image bytes a session holds when an update is published, for the
 /// launcher to draw the tree's images from.

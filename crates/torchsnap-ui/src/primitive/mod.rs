@@ -14,8 +14,10 @@
 //!
 //! What only the owner of the tree knows comes from a [`TreeOwner`]:
 //! running a command, which actionables and rows are selected, the pixels
-//! of an image, the time. What the owner needs to know about the layout
-//! goes back to it in a [`report::FrameReport`].
+//! of an image, the parsed markdown, the time. What the owner needs to
+//! know about the layout and the focus goes back to it in a
+//! [`report::FrameReport`], which [`TreeElement::on_frame`] tells it is
+//! complete.
 
 mod actionable;
 mod animate;
@@ -23,6 +25,7 @@ mod collection;
 mod div;
 mod icon;
 mod image;
+pub mod keyboard;
 mod look;
 mod markdown;
 mod overlay;
@@ -39,10 +42,13 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, ElementId, IntoElement, RenderImage, RenderOnce, SharedString, Window,
+    AnyElement, App, Bounds, ElementId, FocusHandle, IntoElement, ParentElement, Pixels, Point,
+    RenderImage, RenderOnce, SharedString, Styled, Window, div,
 };
+use torchsnap_markdown::Document;
 use torchsnap_ui_kit::primitives::*;
-use torchsnap_ui_kit::{Action, Icon, Primitive, Slot};
+use torchsnap_ui_kit::text::Block;
+use torchsnap_ui_kit::{Action, Icon, Primitive, Slot, path};
 
 use self::report::FrameReport;
 use crate::controls::time_label::Now;
@@ -82,20 +88,86 @@ pub trait TreeOwner<A> {
     /// selected and scrolls it into view whenever it changes.
     fn selected_index(&self, path: &str) -> Option<u32>;
 
-    /// The pixels of an image, once they are loaded.
-    fn image(&self, source: &ImageSource) -> Option<Arc<RenderImage>>;
+    /// The picture of the image at `path`. The owner learns the box each
+    /// image is drawn in from [`report::FrameReport::images`], so it can
+    /// decode for that size.
+    fn image(&self, path: &str, source: &ImageSource) -> Picture;
 
-    /// The pixels of an icon that is a picture rather than a Heroicon or
-    /// an emoji, once they are loaded.
-    fn icon_image(&self, icon: &Icon) -> Option<Arc<RenderImage>>;
+    /// The picture of an icon that is a picture rather than a Heroicon or
+    /// an emoji, drawn `side` points square.
+    fn icon_image(&self, icon: &Icon, side: f32) -> Picture;
+
+    /// The parsed document of the markdown at `path`, whose source in the
+    /// tree drawn is `source`. `None` draws nothing. An owner that parses
+    /// the source itself returns that; one whose document comes parsed
+    /// with the tree returns it, so its links are numbered as it numbers
+    /// them.
+    fn document(&self, path: &str, source: &Block) -> Option<Arc<Document>>;
 
     /// Opens link `index`, in reading order, of the markdown at `path`,
     /// whose target in the tree drawn is `url`.
     fn open_link(&self, path: &str, index: usize, url: &str, window: &mut Window, cx: &mut App);
 
+    /// The pointer moved over the actionable at `path`, to `position` in
+    /// window coordinates. An owner that selects a group's member under
+    /// the pointer does it here.
+    fn pointed(&self, path: &str, position: Point<Pixels>, window: &mut Window, cx: &mut App);
+
     /// The present, for a `time`.
     fn now(&self) -> Now;
+
+    /// The window area a modal overlay of this tree darkens and centres its
+    /// dialog in, such as the whole card around the view. `None` keeps it
+    /// to the node the overlay sits in.
+    fn modal_area(&self) -> Option<ModalArea> {
+        None
+    }
 }
+
+/// Where the pixels of an `image` or of a picture icon are, as the owner
+/// knows it.
+#[derive(Clone)]
+pub enum Picture {
+    /// Decoded, drawn in the node's box.
+    Ready(Arc<RenderImage>),
+    /// On its way: the box shows a placeholder that pulses, after the
+    /// loading wait every placeholder keeps.
+    Loading,
+    /// It does not come, such as a picture whose bytes do not decode or
+    /// that the owner has none of: the placeholder stays, still, with the
+    /// `photo` glyph in a box of 48 points or more each way.
+    Failed,
+}
+
+impl std::fmt::Debug for Picture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Ready(_) => f.write_str("Ready"),
+            Self::Loading => f.write_str("Loading"),
+            Self::Failed => f.write_str("Failed"),
+        }
+    }
+}
+
+/// An area of the window a modal overlay covers, in window coordinates,
+/// with the corner radius of what it covers, so the scrim's corners follow
+/// a rounded card.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ModalArea {
+    pub bounds: Bounds<Pixels>,
+    pub corner_radius: Pixels,
+}
+
+/// The debug selector of an overlay's scrim, for tests that look up the
+/// area it covers.
+pub const OVERLAY_SCRIM_SELECTOR: &str = "overlay-scrim";
+
+/// The debug selector of an overlay's dialog frame, for tests that look up
+/// where the dialog sits.
+pub const OVERLAY_DIALOG_SELECTOR: &str = "overlay-dialog";
+
+/// What runs once a frame of the tree is laid out.
+type OnFrame = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// A tree drawn for its owner, as an element to put into a window.
 #[derive(IntoElement)]
@@ -106,6 +178,10 @@ pub struct TreeElement<A: Clone + 'static> {
     /// window keep their state apart.
     root: SharedString,
     report: Option<FrameReport>,
+    on_frame: Option<OnFrame>,
+    /// Whether the tree's stops take focus handles; see
+    /// [`TreeElement::no_stops`].
+    stops: bool,
 }
 
 impl<A: Clone + 'static> TreeElement<A> {
@@ -119,13 +195,37 @@ impl<A: Clone + 'static> TreeElement<A> {
             owner,
             root: root.into(),
             report: None,
+            on_frame: None,
+            stops: true,
         }
+    }
+
+    /// Draws the tree without tab stops: no element in it takes a focus
+    /// handle, so neither Tab nor a click moves the focus into it. For a
+    /// tree whose selection and keys its owner keeps elsewhere, such as a
+    /// result row of a list while the focus stays in the search field.
+    #[must_use]
+    pub fn no_stops(mut self) -> Self {
+        self.stops = false;
+        self
     }
 
     /// Fills `report` with the layout of every frame drawn.
     #[must_use]
     pub fn report_to(mut self, report: FrameReport) -> Self {
         self.report = Some(report);
+        self
+    }
+
+    /// Runs `on_frame` once every element of the tree is laid out in a
+    /// frame, when the report holds the whole frame.
+    ///
+    /// The tree then stands in a column that fills the place given to the
+    /// element, so the root primitive sizes itself against that place as
+    /// it would without the column.
+    #[must_use]
+    pub fn on_frame(mut self, on_frame: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_frame = Some(Rc::new(on_frame));
         self
     }
 }
@@ -138,8 +238,21 @@ impl<A: Clone + 'static> RenderOnce for TreeElement<A> {
         if let Some(report) = &self.report {
             report.start_frame();
         }
-        let context = Context::root(self.root, self.report).child(child_key(&self.tree), 0);
-        draw(&self.tree, &context, &self.owner, window, cx)
+        let context =
+            Context::root(self.root, self.report, self.stops).child(path::key_of(&self.tree), 0);
+        let tree = draw(&self.tree, &context, &self.owner, window, cx);
+        match self.on_frame {
+            None => tree,
+            // Children prepaint before their parent's hook runs, so every
+            // element of the tree has reported by then.
+            Some(on_frame) => div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .on_children_prepainted(move |_, window, cx| on_frame(window, cx))
+                .child(tree)
+                .into_any_element(),
+        }
     }
 }
 
@@ -167,17 +280,36 @@ pub struct Context {
     /// Set on the item of a list or grid that the owner selected by
     /// index: the actionable that is the item draws as selected.
     selected_item: bool,
+    /// Set inside a tabgroup and inside an item of a list or grid: the
+    /// group's or the collection's element is the tab stop of its members,
+    /// so an actionable takes a focus handle of its own only outside both.
+    in_tabgroup: bool,
+    /// Set on the item of a list or grid, whose frame has the row's or the
+    /// cell's size: an actionable that is the item fills it, so a child
+    /// sized by a share of its parent takes a share of the cell.
+    fills_cell: bool,
+    /// The focus handle of the tabgroup this node is the child of. The
+    /// node's element tracks it, so the group is a tab stop without an
+    /// element of its own that would change the layout.
+    stop_focus: Option<FocusHandle>,
+    /// Whether a stop of the tree takes a focus handle, false in a tree
+    /// drawn with [`TreeElement::no_stops`].
+    stops: bool,
     report: Option<FrameReport>,
 }
 
 impl Context {
-    fn root(root: SharedString, report: Option<FrameReport>) -> Self {
+    fn root(root: SharedString, report: Option<FrameReport>, stops: bool) -> Self {
         Self {
             path: root,
             group: None,
             state: ActionableState::default(),
             spin: None,
             selected_item: false,
+            in_tabgroup: false,
+            fills_cell: false,
+            stop_focus: None,
+            stops,
             report,
         }
     }
@@ -185,9 +317,31 @@ impl Context {
     /// The context of the child at `position`, keyed `key` or not.
     fn child(&self, key: Option<&str>, position: usize) -> Self {
         Self {
-            path: child_path(&self.path, key, position),
+            path: path::child(&self.path, key, position).into(),
+            stop_focus: None,
+            fills_cell: false,
             ..self.clone()
         }
+    }
+
+    /// A focus handle kept for this node from frame to frame, under its
+    /// path, that Tab stops at, and none in a tree drawn without stops.
+    /// The handle goes to the frame report, so the owner can move the
+    /// focus to the stop.
+    fn stop_handle(&self, window: &mut Window, cx: &mut App) -> Option<FocusHandle> {
+        if !self.stops {
+            return None;
+        }
+        let handle = window
+            .use_keyed_state(self.part("focus"), cx, |_, cx| {
+                cx.focus_handle().tab_stop(true)
+            })
+            .read(cx)
+            .clone();
+        if let Some(report) = &self.report {
+            report.stop_drawn(self.path.clone(), handle.clone());
+        }
+        Some(handle)
     }
 
     /// The element id of the node, from its path.
@@ -199,31 +353,6 @@ impl Context {
     fn part(&self, part: &'static str) -> ElementId {
         ElementId::Name(format!("{}:{part}", self.path).into())
     }
-}
-
-/// The path of the child at `position` below `parent`: its key, or its
-/// position for a child without one.
-fn child_path(parent: &str, key: Option<&str>, position: usize) -> SharedString {
-    let segment = match key {
-        Some(key) => escape(key),
-        None => format!("#{position}"),
-    };
-    format!("{parent}/{segment}").into()
-}
-
-/// A key as a path segment: `%`, `/` and `#` are escaped, so no key can
-/// spell the path of another node, as the host's paths do.
-fn escape(key: &str) -> String {
-    let mut segment = String::with_capacity(key.len());
-    for character in key.chars() {
-        match character {
-            '%' => segment.push_str("%25"),
-            '/' => segment.push_str("%2F"),
-            '#' => segment.push_str("%23"),
-            other => segment.push(other),
-        }
-    }
-    segment
 }
 
 // =========================================================
@@ -261,31 +390,16 @@ fn children<A: Clone + 'static>(
         .iter()
         .enumerate()
         .map(|(position, child)| {
-            let context = context.child(child_key(child), position);
+            let context = context.child(path::key_of(child), position);
             draw(child, &context, owner, window, cx)
         })
         .collect()
 }
 
-/// The key of a primitive, for its path.
-fn child_key<A>(primitive: &Primitive<A>) -> Option<&str> {
-    match primitive {
-        Primitive::Div(props) => props.key.as_deref(),
-        Primitive::VirtualList(props) => Some(&props.key),
-        Primitive::VirtualGrid(props) => Some(&props.key),
-        Primitive::Actionable(props) => Some(&props.key),
-        Primitive::Tabgroup(props) => Some(&props.key),
-        Primitive::Text(_)
-        | Primitive::Time(_)
-        | Primitive::Icon(_)
-        | Primitive::Image(_)
-        | Primitive::Markdown(_)
-        | Primitive::Overlay(_)
-        | Primitive::Animate(_) => None,
-    }
-}
-
-/// Draws the one primitive a primitive holds, as its first child.
+/// Draws the one primitive a primitive holds, as its first child. A
+/// tabgroup's focus handle passes on to it, so a primitive that draws as
+/// its child, such as an `animate`, leaves the tab stop to the element
+/// below.
 fn only_child<A: Clone + 'static>(
     child: &Primitive<A>,
     context: &Context,
@@ -293,13 +407,9 @@ fn only_child<A: Clone + 'static>(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    draw(
-        child,
-        &context.child(child_key(child), 0),
-        owner,
-        window,
-        cx,
-    )
+    let mut inner = context.child(path::key_of(child), 0);
+    inner.stop_focus = context.stop_focus.clone();
+    draw(child, &inner, owner, window, cx)
 }
 
 #[cfg(test)]

@@ -14,14 +14,15 @@
 //! icon decodes follow the content from an observer, and the frame signal
 //! for the control channel comes from a next-frame callback.
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
-use torchsnap_ui::icon::Icon;
 
 use gpui::{
-    App, Context, Entity, FocusHandle, Focusable, KeyContext, MouseButton, ScrollEvent,
-    Subscription, Task, Window, prelude::*, px,
+    App, Bounds, Context, Entity, FocusHandle, Focusable, KeyContext, MouseButton, Pixels,
+    ScrollEvent, Subscription, Task, Window, canvas, prelude::*, px,
 };
 
 use torchsnap_control::snapshot::{LauncherSnapshot, SnapshotEntry, SnapshotView};
@@ -30,7 +31,6 @@ use self::root::LauncherRoot;
 use torchsnap_core::settings::keys;
 use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::layout::{Card, SearchRow};
-use torchsnap_ui::list::ListRow;
 use torchsnap_ui::motion;
 
 use crate::app_state::AppState;
@@ -49,16 +49,17 @@ use crate::shared::launcher_parts::icons::{IconCache, IconKey};
 use crate::shared::launcher_parts::mascot;
 use crate::shared::launcher_parts::mascot_info_overlay::MascotInfoOverlay;
 use crate::shared::launcher_parts::slots::{self, FooterState};
-use crate::shared::launcher_parts::{LauncherFooter, LauncherMascot, LauncherNotice, search_row};
+use crate::shared::launcher_parts::{
+    LauncherFooter, LauncherMascot, LauncherNotice, ResultRow, search_row,
+};
 use crate::shell::registry::{self, LauncherControl};
 use crate::shell::spec::WindowId;
 use mascot_lifecycle::PreparedMascot;
 use results::{HoverGate, ListState, PAGE_SIZE, ResultSet};
-use torchsnap_gadget_ui::ui::layout::INLINE_MAX_HEIGHT;
 use torchsnap_ui::controls::time_label::{SystemClock, TimeSource};
 use torchsnap_ui::text::text_field::{TextField, TextFieldEvent};
 use torchsnap_ui::theme;
-use view_stops::ResultStops;
+use torchsnap_ui_kit::components::CARD_MAX_HEIGHT;
 
 mod actions;
 mod announce;
@@ -66,7 +67,6 @@ mod confirm;
 mod content_images;
 mod escape;
 mod gadget_effects;
-mod gadget_view;
 #[cfg(test)]
 mod inline_tests;
 mod inline_view;
@@ -85,14 +85,16 @@ mod row_confirm_tests;
 mod screenshots;
 pub mod session;
 mod view;
+mod view_excerpts;
+mod view_keyboard;
+mod view_owner;
 mod view_panel;
 mod view_stack;
-mod view_stops;
 mod window;
 
 pub(crate) use actions::DETAIL_OVERFLOW;
 pub use actions::bindings;
-use actions::{GRID_COLUMNS, LAUNCHER_CONTEXT};
+use actions::{LAUNCHER_CONTEXT, LEFT_RIGHT_TAKEN};
 pub use gadget_effects::apply as apply_gadget_effects;
 pub use view_stack::show_with_view;
 
@@ -113,7 +115,7 @@ pub const CARD_TOP_OFFSET: f32 = 192.0 - 10.1;
 /// notice of `notice` points. Wrapped hints make the footer one line
 /// taller, and the card must not outgrow the window then.
 fn full_page_card(notice: f32, rows: usize) -> f32 {
-    SearchRow::HEIGHT + notice + 1.0 + rows as f32 * ListRow::HEIGHT + LauncherFooter::MAX_HEIGHT
+    SearchRow::HEIGHT + notice + 1.0 + rows as f32 * ResultRow::HEIGHT + LauncherFooter::MAX_HEIGHT
 }
 
 /// The window's height before it is placed on a screen: room for a card
@@ -323,15 +325,16 @@ pub struct Launcher {
     /// Whether the last frame drew a confirmation. The frame after it
     /// closed, however it closed, gives focus back to the field.
     confirmation_drawn: bool,
-    /// The focus of a confirmation's Cancel and action buttons. The action
-    /// has focus while the question waits, unless the user moved it to
-    /// Cancel.
-    confirm_focus: (FocusHandle, FocusHandle),
+    /// The keyboard of the waiting confirmation's dialog: the selected
+    /// button and the focus of the two.
+    confirm_keys: confirm::ConfirmKeys,
     input: Entity<TextField>,
     /// The text the current search runs for.
     query: String,
     results: ResultSet,
     list: ListState,
+    /// What the wheel over the results has moved short of a whole row.
+    row_steps: torchsnap_ui::scroll::RowSteps,
     /// The gadget-drawn view above the rows, if a gadget offers one.
     inline: Option<ShownInline>,
     /// The gadget's view that shows in the result list's place, while the
@@ -349,6 +352,9 @@ pub struct Launcher {
     /// there is one, else the first row.
     user_moved: bool,
     inline_measure: Option<InlineMeasure>,
+    /// The last frame of the inline view's content, which holds the boxes
+    /// its pictures are decoded for.
+    inline_report: torchsnap_ui::primitive::report::FrameReport,
     /// Where the inline view's times read the present.
     time_source: Arc<dyn TimeSource>,
     /// The tallest card the window holds, fixed when the window is
@@ -410,6 +416,11 @@ pub struct Launcher {
     /// The alt text of the mascot, shown over the card after a double
     /// click on it.
     mascot_info: Entity<MascotInfoOverlay>,
+    /// Where the last frame drew the card, in window coordinates: the area
+    /// a view's overlay darkens, search row and footer included. A frame
+    /// is laid out only after its tree is built, so the overlay takes the
+    /// card of the frame before.
+    card_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -547,13 +558,14 @@ impl Launcher {
                 if motion::fading_out(window, cx) {
                     return;
                 }
-                // A waiting confirmation keeps focus in its dialog.
-                let target = if this.confirm.is_some() {
-                    &this.confirm_focus.1
-                } else {
-                    &field
-                };
-                window.focus(target, cx);
+                // A waiting confirmation keeps focus on its buttons, once a
+                // frame drew them.
+                let target = this
+                    .confirm
+                    .as_ref()
+                    .and_then(|_| this.confirm_keys.focus_handle())
+                    .unwrap_or_else(|| field.clone());
+                window.focus(&target, cx);
                 // GPUI draws no frame for a focus move made while it reports
                 // a loss.
                 window.defer(cx, |window, _| window.refresh());
@@ -570,14 +582,12 @@ impl Launcher {
             trap: torchsnap_ui::overlay::focus_trap::FocusTrap::new(cx),
             confirm: None,
             confirmation_drawn: false,
-            confirm_focus: (
-                cx.focus_handle().tab_stop(true),
-                cx.focus_handle().tab_stop(true),
-            ),
+            confirm_keys: confirm::ConfirmKeys::default(),
             input,
             query: String::new(),
             results: ResultSet::default(),
             list: ListState::default(),
+            row_steps: torchsnap_ui::scroll::RowSteps::default(),
             inline: None,
             view: None,
             search_activation: escape::Activation::Plain,
@@ -586,6 +596,7 @@ impl Launcher {
             stop: Stop::Row,
             user_moved: false,
             inline_measure: None,
+            inline_report: Default::default(),
             time_source: Arc::new(SystemClock),
             card_height: None,
             hover: HoverGate::default(),
@@ -607,6 +618,7 @@ impl Launcher {
             rendered_since_show: false,
             mascot: None,
             mascot_info: cx.new(|_| MascotInfoOverlay::new()),
+            card_bounds: Rc::default(),
             _subscriptions: vec![
                 input_changed,
                 activation,
@@ -1112,13 +1124,15 @@ impl Launcher {
                 .read(cx)
                 .get::<keys::ConfirmDestructive>();
         if asks && let Some(row) = row {
-            self.confirm = Some(confirm::Confirmation {
-                slot,
-                label: slots::action_label(&action, &target.title),
-                title: target.title,
-                target: confirm::ConfirmTarget::Row(row),
-            });
-            cx.notify();
+            self.ask(
+                confirm::Confirmation {
+                    slot,
+                    label: slots::action_label(&action, &target.title),
+                    title: target.title,
+                    target: confirm::ConfirmTarget::Row(row),
+                },
+                cx,
+            );
             return;
         }
         self.execute(target, slot, window, cx);
@@ -1214,17 +1228,22 @@ impl Launcher {
     // ---- mouse ----
 
     fn on_scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
-        // A positive y scrolls the content down, which moves the window of
-        // rows up the list.
-        let delta = -f32::from(event.delta.pixel_delta(px(ListRow::HEIGHT)).y);
-        // The wheel scrolls the rows only: with the inline view selected
-        // the window moves under it and the selection stays.
-        let moved = match self.stop {
-            Stop::Inline => self.list.scroll(delta, self.results.len()),
-            Stop::Row => self.list.wheel(delta, self.results.len()),
-        };
-        if moved {
+        let rows = self
+            .row_steps
+            .take(event.delta, results::ROW_HEIGHT, event.touch_phase);
+        if self.scroll_rows(rows as isize) {
             cx.notify();
+        }
+    }
+
+    /// Moves the window of rows by `rows`, for the wheel and the
+    /// scrollbar. With a row selected the selection moves with the window;
+    /// with the inline view selected the window moves under it and the
+    /// selection stays. Returns whether the window moved.
+    fn scroll_rows(&mut self, rows: isize) -> bool {
+        match self.stop {
+            Stop::Inline => self.list.scroll(rows, self.results.len()),
+            Stop::Row => self.list.wheel(rows, self.results.len()),
         }
     }
 
@@ -1391,7 +1410,7 @@ impl Launcher {
             Some(measure) if measure.owner == shown.view.owner && measure.key == shown.view.key => {
                 measure.height
             }
-            _ => INLINE_MAX_HEIGHT,
+            _ => CARD_MAX_HEIGHT,
         }
     }
 
@@ -1443,7 +1462,7 @@ impl Launcher {
             .card_height
             .unwrap_or_else(|| f64::from(full_page_card(notice, PAGE_SIZE)));
         let fixed = SearchRow::HEIGHT + notice + 1.0 + inline + LauncherFooter::MAX_HEIGHT;
-        ResultStops::rows_in((card_height - f64::from(fixed)) as f32).clamp(1, PAGE_SIZE)
+        results::rows_in((card_height - f64::from(fixed)) as f32).clamp(1, PAGE_SIZE)
     }
 
     /// Fits the list to a work area of `work_height` and fixes the card
@@ -1497,8 +1516,8 @@ impl Launcher {
     }
 
     /// What the search row's Escape hint says: what Escape does now.
-    pub(super) fn search_row_escape(&self, window: &Window, cx: &App) -> &'static str {
-        escape::hint(self.escape_outcome(self.content_focused(window, cx), cx))
+    pub(super) fn search_row_escape(&self, window: &Window, cx: &App) -> String {
+        self.escape_hint(self.content_focused(window, cx), cx)
     }
 
     fn key_context(&self) -> KeyContext {
@@ -1514,10 +1533,10 @@ impl Launcher {
             if open.detail_overflows() {
                 context.add(DETAIL_OVERFLOW);
             }
-            if open.columns() > 1 {
-                context.add(GRID_COLUMNS);
+            if open.keyboard.field_takes().left_right {
+                context.add(LEFT_RIGHT_TAKEN);
             }
-            for action in open.selected_actions().0 {
+            for action in open.selected_actions(None).0 {
                 context.add(slots::slot_context_key(action.slot));
             }
             return context;
@@ -1535,15 +1554,12 @@ impl Launcher {
 // Rendering
 // =========================================================
 
-/// The size icons are decoded at: the row's icon size in device pixels.
+/// The size icons are decoded at: the side the renderer draws a list
+/// entry's icon at, in device pixels.
 fn icon_pixel_size(window: &Window) -> u32 {
-    (Icon::LIST_SIZE * window.scale_factor()).round() as u32
-}
-
-/// The size an inline view's icon of `size` is decoded at, in device
-/// pixels.
-fn inline_icon_pixels(size: torchsnap_gadget_ui::ui::IconSize, window: &Window) -> u32 {
-    (inline_view::icon_points(size) * window.scale_factor()).round() as u32
+    let side =
+        torchsnap_ui::primitive::style::icon_side(torchsnap_ui_kit::components::ENTRY_ICON_SIZE);
+    (side * window.scale_factor()).round() as u32
 }
 
 impl Render for Launcher {
@@ -1558,24 +1574,10 @@ impl Render for Launcher {
         // Painting first: a newly painted tree can end a waiting question,
         // and nothing below may draw one that ended.
         self.paint_view(cx);
-        let confirmation = self.confirm.as_ref().map(|waiting| {
-            let confirm = cx.weak_entity();
-            let cancel = cx.weak_entity();
-            confirm::modal(
-                waiting,
-                (&self.confirm_focus.0, &self.confirm_focus.1),
-                move |window, cx| {
-                    torchsnap_ui::released::ignore_released(
-                        confirm.update(cx, |this, cx| this.click_confirm(window, cx)),
-                    );
-                },
-                move |_, cx| {
-                    torchsnap_ui::released::ignore_released(
-                        cancel.update(cx, |this, cx| this.cancel_confirmation(cx)),
-                    );
-                },
-            )
-        });
+        let confirmation = self
+            .confirm
+            .is_some()
+            .then(|| self.confirmation_dialog(window, cx));
         // Focus goes back to the field, also when the confirmation opened
         // from a control of the content: the field's keys answer next.
         let drawn = std::mem::replace(&mut self.confirmation_drawn, confirmation.is_some());
@@ -1585,7 +1587,7 @@ impl Render for Launcher {
         let search_row = search_row(
             self.input.clone(),
             mascot_placement.and_then(|p| p.anchor_from_right),
-            self.search_row_escape(window, cx),
+            &self.search_row_escape(window, cx),
         );
         let content = if self.view.is_some() {
             Some(self.view_panel(window, cx).into_any_element())
@@ -1606,6 +1608,7 @@ impl Render for Launcher {
             })
             // Clicks inside the card never reach the dismiss handler.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(self.card_bounds_recorder(cx))
             .child(search_row)
             // Focus on a notice's button takes the arrows and Return from
             // the launcher's bindings, through the dispatch path.
@@ -1616,7 +1619,7 @@ impl Render for Launcher {
 
         let announcement = self.announcement_text();
         let active_option = match self.view.as_mut() {
-            Some(open) => open.active_option(),
+            Some(open) => open.active_option(Some(window)),
             None => announce::active_option(
                 self.results.entries(),
                 self.live_inline(),
@@ -1624,11 +1627,6 @@ impl Render for Launcher {
                 self.list.selected(),
             ),
         };
-        let view_speech = self
-            .view
-            .as_ref()
-            .and_then(|open| open.spoken.as_ref())
-            .map(|(sentence, _)| sentence.clone());
         self.input
             .update(cx, |input, cx| input.set_active_option(active_option, cx));
 
@@ -1658,11 +1656,40 @@ impl Render for Launcher {
             announcement: announcement
                 .as_deref()
                 .map(|text| announce::status_node(text).into_any_element()),
-            view_speech: view_speech
-                .as_deref()
-                .map(|text| announce::view_speech_node(text).into_any_element()),
             mascot: mascot_element,
         }
+    }
+}
+
+impl Launcher {
+    /// An empty layer over the card that keeps the card's bounds in
+    /// [`Launcher::card_bounds`] each frame. A view's overlay drawn before
+    /// the card moved or changed its size would darken the old place, so
+    /// a frame that finds the card elsewhere while a view shows draws the
+    /// launcher again.
+    fn card_bounds_recorder(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let recorded = Rc::clone(&self.card_bounds);
+        let view_shows = self.view.is_some();
+        let launcher = cx.weak_entity();
+        canvas(
+            move |bounds, _, cx| {
+                let moved = recorded.replace(Some(bounds)) != Some(bounds);
+                // GPUI drops a notify made during a draw; the deferred one
+                // redraws once it is over.
+                if moved && view_shows {
+                    cx.defer(move |cx| {
+                        torchsnap_ui::released::ignore_released(
+                            launcher.update(cx, |_, cx| cx.notify()),
+                        );
+                    });
+                }
+            },
+            |_, (), _, _| {},
+        )
+        .absolute()
+        .top(px(0.))
+        .left(px(0.))
+        .size_full()
     }
 }
 
@@ -1705,17 +1732,29 @@ impl Launcher {
         let rows = self.results.entries()[visible]
             .iter()
             .filter_map(|entry| Some((entry.icon.clone()?, pixel_size, entry.source.clone())));
-        let inline = self.inline.iter().flat_map(|shown| {
-            inline_view::icons(&shown.view.content)
+        // The picture icons of the search's inline view and of the open
+        // view's tree, at the sizes they are drawn.
+        let scale = window.scale_factor();
+        let tree_assets = |content: &torchsnap_ui_kit::Primitive<String>,
+                           entries: &HashMap<torchsnap_ui_kit::Icon, EntryIcon>,
+                           owner: &str| {
+            view_owner::tree_icons(content)
                 .into_iter()
-                .map(|(icon, size)| {
-                    (
-                        icon.clone(),
-                        inline_icon_pixels(size, window),
-                        shown.view.owner.clone(),
-                    )
+                .filter_map(|(icon, side)| {
+                    let entry = entries.get(&icon)?.clone();
+                    Some((entry, (side * scale).round() as u32, owner.to_owned()))
                 })
+                .collect::<Vec<_>>()
+        };
+        let inline = self.inline.iter().flat_map(|shown| {
+            tree_assets(&shown.view.content, &shown.view.icons, &shown.view.owner)
         });
+        let view = self.view.iter().flat_map(|open| {
+            open.shown_tree()
+                .map(|tree| tree_assets(&tree.tree, &tree.icons, &open.session.gadget))
+                .unwrap_or_default()
+        });
+        let inline = inline.chain(view);
         let assets: Vec<(EntryIcon, u32, String)> = inline
             .chain(rows)
             .filter(|(icon, _, _)| matches!(icon, EntryIcon::AssetIcon(_) | EntryIcon::DataUrl(_)))

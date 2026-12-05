@@ -3,7 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! An `icon`: a Heroicon in its colour, an emoji, or a picture from the
-//! owner. A spin of the `animate` above turns a Heroicon.
+//! owner, which shows the placeholder of a picture until it is there. A
+//! spin of the `animate` above turns a Heroicon.
 
 use std::rc::Rc;
 use std::time::Duration;
@@ -26,7 +27,7 @@ pub(super) fn render<A: Clone + 'static>(
     props: &IconProps,
     context: &Context,
     owner: &Rc<dyn TreeOwner<A>>,
-    _: &mut Window,
+    window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
     let theme = Theme::of(cx);
@@ -60,14 +61,16 @@ pub(super) fn render<A: Clone + 'static>(
                     .into_any_element(),
             }
         }
-        // An emoji takes 80 % of its box, as a list row's does.
         Icon::Emoji(emoji) => div()
-            .text_size(side * 0.8)
+            .text_size(px(style::emoji_size(props.size)))
             .child(SharedString::from(emoji.clone()))
             .into_any_element(),
-        other => match owner.icon_image(other) {
-            Some(image) => img(image).size(side).into_any_element(),
-            None => div().size(side).into_any_element(),
+        other => match owner.icon_image(other, style::icon_side(props.size)) {
+            super::Picture::Ready(image) => img(image).size(side).into_any_element(),
+            waiting => div()
+                .size(side)
+                .child(super::image::placeholder(&waiting, context, window, cx))
+                .into_any_element(),
         },
     };
     frame.child(picture).into_any_element()

@@ -3,9 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
-use torchsnap_gadget_ui_host::model::ImageSource;
 use torchsnap_platform::fake::Fake;
 use torchsnap_ui::image::Fit;
+use torchsnap_ui_kit::primitives::ImageSource;
 
 use super::*;
 use crate::test_support::gate::FullImagePool;
@@ -131,6 +131,23 @@ fn a_picture_the_view_holds_decodes_and_shows_once_ready(cx: &mut TestAppContext
     assert_eq!(
         shown(&entity, "notes", &held, &request("photo"), cx),
         Some("ready")
+    );
+}
+
+#[gpui::test]
+fn a_picture_of_a_view_that_holds_no_bytes_at_all_shows_as_failed(cx: &mut TestAppContext) {
+    let (entity, cx) = mount(cx, ContentImages::new(jobs()));
+    let none = images(&[]);
+    frame(&entity, "notes", &none, &[request("gone")], cx);
+    assert_eq!(
+        shown(&entity, "notes", &none, &request("gone"), cx),
+        Some("failed"),
+        "it never comes, so it does not wait"
+    );
+    assert_eq!(
+        shown(&entity, "other", &none, &request("gone"), cx),
+        None,
+        "another view's frame did not draw it"
     );
 }
 
@@ -264,7 +281,7 @@ async fn a_refused_picture_is_asked_for_again_once_a_place_frees(cx: &mut TestAp
 }
 
 #[gpui::test]
-fn a_request_for_bytes_the_view_lacks_is_skipped_and_the_frames_others_decode(
+fn a_request_for_bytes_the_view_lacks_fails_without_a_decode_and_the_frames_others_decode(
     cx: &mut TestAppContext,
 ) {
     let (jobs, decodes) = counted_jobs();
@@ -279,7 +296,10 @@ fn a_request_for_bytes_the_view_lacks_is_skipped_and_the_frames_others_decode(
         cx,
     );
     assert_eq!(decodes.dispatched(), 1, "only the held picture decodes");
-    assert_eq!(shown(&entity, "notes", &held, &request("absent"), cx), None);
+    assert_eq!(
+        shown(&entity, "notes", &held, &request("absent"), cx),
+        Some("failed")
+    );
     assert_eq!(
         shown(&entity, "notes", &held, &request("photo"), cx),
         Some("ready")

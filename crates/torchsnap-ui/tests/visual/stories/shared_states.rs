@@ -19,7 +19,6 @@ use torchsnap_ui::controls::{
 };
 use torchsnap_ui::layout::row::Row;
 use torchsnap_ui::layout::sidebar::SidebarItem;
-use torchsnap_ui::list::list_row::ListRow;
 use torchsnap_ui::prelude::*;
 
 pub const STORIES: &[Story] = &[
@@ -140,12 +139,6 @@ fn selected(_: &mut Window, _: &mut App) -> AnyElement {
         .child(pair(
             SidebarItem::new("shared-item", "General"),
             SidebarItem::new("shared-item-on", "General").selected(true),
-        ))
-        .child(pair(
-            ListRow::new("shared-list-row", "Calendar").subtitle("Plans the week"),
-            ListRow::new("shared-list-row-on", "Calendar")
-                .subtitle("Plans the week")
-                .selected(true),
         ))
         .into_any_element()
 }

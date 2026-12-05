@@ -20,7 +20,7 @@ use crate::tokens::{
     Align, Animation, Axis, Color, Display, Family, IconSize, ImageFit, Justify, Look, Overflow,
     States, TextAlign, TextSize, TimeStyle, Weight,
 };
-use crate::{Actions, Dimensions, Edges, Icon, Key, Size, Space, is_default};
+use crate::{Actions, Dimensions, Edges, Icon, Key, RowSource, Size, Space, is_default};
 
 /// What every props type is: a wire type with a name, maybe a key, and a
 /// check of the values its type cannot rule out.
@@ -247,6 +247,13 @@ impl<N: Serialize + DeserializeOwned + Clone> PrimitiveProps for DivProps<N> {
                 report.within(&format!("look.{state}.border_width"), width, &BORDER_WIDTH);
             }
         }
+        // The ring lies outside the `div`, where its own clip cuts it off.
+        if look.focus_ring && self.overflow != Overflow::default() {
+            report.problem(
+                "look.focus_ring",
+                "a div that clips or scrolls cannot show a focus ring",
+            );
+        }
 
         if self.overflow.scrolls() && self.key.is_none() {
             report.problem("key", "a scrolling div needs a key to keep its offset");
@@ -409,7 +416,7 @@ pub struct ImageProps {
 }
 
 /// Where an image's pixels come from.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ImageSource {
     /// A file of the gadget's package, by its path inside the package.
@@ -456,10 +463,9 @@ impl PrimitiveProps for MarkdownProps {
 // Virtual collections
 // =========================================================
 
-// TODO: how a long list's rows arrive by window, and what of API 0.11's
-// window requests (`initial`, `selected_index`, `matcher`, `loading`)
-// the two collections keep, is decided with the switch of the launcher
-// (phase 2 of the plan).
+// A gadget passes every row of a collection; the SDK cuts a long one to
+// the excerpt the host asked for at its key path and sets `total` and
+// `offset`, and the host asks for the other rows as the user scrolls.
 
 /// The first row of a section, under its header.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -490,8 +496,13 @@ pub struct VirtualListProps<N> {
     /// The index of the first of `rows` in the whole list.
     #[serde(default, skip_serializing_if = "is_default")]
     pub offset: u32,
-    #[serde(default = "Vec::new", skip_serializing_if = "Vec::is_empty")]
-    pub rows: Vec<N>,
+    /// The rows sent. Before the cut, every row of the list, built or as
+    /// a source.
+    #[serde(
+        default = "RowSource::default",
+        skip_serializing_if = "RowSource::is_empty"
+    )]
+    pub rows: RowSource<N>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sections: Vec<Section>,
     /// Drawn for every row the gadget has not sent yet.
@@ -502,6 +513,12 @@ pub struct VirtualListProps<N> {
     /// the others.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub scroll_x: bool,
+    /// The rows are lines to read, such as code, not items to choose: the
+    /// list is never the stop that takes the search field's keys, and
+    /// Ctrl+D and Ctrl+U scroll it from the field when no `div` of the view
+    /// is marked `scroll_from_field`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reading: bool,
 }
 
 impl<N> VirtualListProps<N> {
@@ -513,10 +530,16 @@ impl<N> VirtualListProps<N> {
             section_height: self.section_height,
             total: self.total,
             offset: self.offset,
-            rows: self.rows.into_iter().map(&mut convert).collect(),
+            rows: self
+                .rows
+                .into_rows()
+                .into_iter()
+                .map(&mut convert)
+                .collect(),
             sections: self.sections,
             placeholder: convert(self.placeholder),
             scroll_x: self.scroll_x,
+            reading: self.reading,
         }
     }
 }
@@ -533,7 +556,7 @@ impl<N: Serialize + DeserializeOwned + Clone> PrimitiveProps for VirtualListProp
         if let Some(height) = self.section_height {
             report.within("section_height", height, &ROW_HEIGHT);
         }
-        check_window(
+        check_excerpt(
             report,
             self.total,
             self.offset,
@@ -562,8 +585,13 @@ pub struct VirtualGridProps<N> {
     pub total: Option<u32>,
     #[serde(default, skip_serializing_if = "is_default")]
     pub offset: u32,
-    #[serde(default = "Vec::new", skip_serializing_if = "Vec::is_empty")]
-    pub cells: Vec<N>,
+    /// The cells sent. Before the cut, every cell of the grid, built or
+    /// as a source.
+    #[serde(
+        default = "RowSource::default",
+        skip_serializing_if = "RowSource::is_empty"
+    )]
+    pub cells: RowSource<N>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sections: Vec<Section>,
     pub placeholder: N,
@@ -579,7 +607,12 @@ impl<N> VirtualGridProps<N> {
             section_height: self.section_height,
             total: self.total,
             offset: self.offset,
-            cells: self.cells.into_iter().map(&mut convert).collect(),
+            cells: self
+                .cells
+                .into_rows()
+                .into_iter()
+                .map(&mut convert)
+                .collect(),
             sections: self.sections,
             placeholder: convert(self.placeholder),
         }
@@ -599,7 +632,7 @@ impl<N: Serialize + DeserializeOwned + Clone> PrimitiveProps for VirtualGridProp
         if let Some(height) = self.section_height {
             report.within("section_height", height, &ROW_HEIGHT);
         }
-        check_window(
+        check_excerpt(
             report,
             self.total,
             self.offset,
@@ -610,9 +643,9 @@ impl<N: Serialize + DeserializeOwned + Clone> PrimitiveProps for VirtualGridProp
     }
 }
 
-/// The window of a virtual collection lies inside the whole, and its
+/// The excerpt of a virtual collection lies inside the whole, and its
 /// sections start in order inside the whole and have a header height.
-fn check_window(
+fn check_excerpt(
     report: &mut Report,
     total: Option<u32>,
     offset: u32,
@@ -633,7 +666,7 @@ fn check_window(
     if end > total {
         report.problem(
             "total",
-            format!("the window ends at {end}, past the {total} of the whole"),
+            format!("the excerpt ends at {end}, past the {total} of the whole"),
         );
     }
     if !sections.is_empty() && section_height.is_none() {
@@ -716,6 +749,12 @@ pub struct TabgroupProps<N> {
     /// first group in tree order does.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub active: bool,
+    /// The key of the member the group selects when it first appears, and
+    /// again when the host starts its selection over, such as after a
+    /// query change. Without it the first member in tree order. The host
+    /// refuses a key that names no member of the group.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub initial: Option<Key>,
     pub child: N,
 }
 
@@ -724,6 +763,7 @@ impl<N> TabgroupProps<N> {
         TabgroupProps {
             key: self.key,
             active: self.active,
+            initial: self.initial,
             child: convert(self.child),
         }
     }

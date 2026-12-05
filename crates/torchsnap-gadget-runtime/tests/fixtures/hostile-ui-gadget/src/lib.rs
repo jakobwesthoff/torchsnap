@@ -65,21 +65,18 @@ impl GadgetEventsGuest for Hostile {
     }
 }
 
-/// A text node, as the JSON of a tree.
+/// A text, as the JSON of a tree.
 fn text_node(text: &str) -> String {
     let text = text.replace('\\', "\\\\").replace('"', "\\\"");
-    format!(r#"{{"kind":{{"ts.text":{{"text":"{text}"}}}}}}"#)
+    format!(r#"{{"text":{{"text":"{text}"}}}}"#)
 }
 
-/// A stack of `children`, each already the JSON of a node.
-fn stack(children: &[String]) -> String {
-    format!(
-        r#"{{"kind":{{"ts.stack":{{"children":[{}]}}}}}}"#,
-        children.join(",")
-    )
+/// A `div` of `children`, each already the JSON of a node.
+fn div(children: &[String]) -> String {
+    format!(r#"{{"div":{{"children":[{}]}}}}"#, children.join(","))
 }
 
-/// A stack of stacks of text with `total` nodes, no stack holding more
+/// A `div` of `div`s of text with `total` nodes, no `div` holding more
 /// than 200 children.
 fn many_nodes(total: usize) -> Tree {
     let below_root = total - 1;
@@ -92,37 +89,45 @@ fn many_nodes(total: usize) -> Tree {
     for leaf in 0..leaves {
         members[leaf % groups].push(text_node("x"));
     }
-    let stacks: Vec<String> = members.iter().map(|group| stack(group)).collect();
-    stack(&stacks)
+    let divs: Vec<String> = members.iter().map(|group| div(group)).collect();
+    div(&divs)
 }
 
-/// A collection of `count` items, each under a key of its own.
-fn collection_of(count: usize) -> Tree {
-    let items: Vec<String> = (0..count)
-        .map(|index| format!(r#"{{"key":"item-{index}","title":"Item"}}"#))
-        .collect();
-    collection_json(&items)
-}
-
-/// A collection whose items are the JSON of rows.
-fn collection_json(items: &[String]) -> Tree {
+/// A row of a list: an actionable keyed `key` around the text `title`.
+fn row(key: &str, title: &str) -> String {
     format!(
-        r#"{{"kind":{{"ts.collection":{{"label":"Items","total":{},"layout":{{"rows":{{}}}},"items":[{}]}}}}}}"#,
-        items.len(),
-        items.join(",")
+        r#"{{"actionable":{{"key":"{key}","label":"{title}","child":{}}}}}"#,
+        text_node(title)
+    )
+}
+
+/// A list of `count` rows, each under a key of its own.
+fn collection_of(count: usize) -> Tree {
+    let rows: Vec<String> = (0..count)
+        .map(|index| row(&format!("item-{index}"), "Item"))
+        .collect();
+    collection_json(&rows)
+}
+
+/// A list keyed `items`, sent whole, whose rows are the JSON of nodes.
+fn collection_json(rows: &[String]) -> Tree {
+    format!(
+        r#"{{"virtual_list":{{"key":"items","label":"Items","row_height":20.0,"rows":[{}],"placeholder":{}}}}}"#,
+        rows.join(","),
+        text_node("")
     )
 }
 
 /// A decorative image of the bytes sent under `key`.
 fn image_node(key: &str) -> String {
-    format!(r#"{{"kind":{{"ts.image":{{"source":{{"key":"{key}"}},"alt":"decorative"}}}}}}"#)
+    format!(r#"{{"image":{{"source":{{"key":"{key}"}},"alt":"decorative"}}}}"#)
 }
 
-/// A stack `depth` levels deep: nested past what the host reads.
+/// A `div` `depth` levels deep: nested past what the host reads.
 fn deep(depth: usize) -> Tree {
     let mut node = text_node("bottom");
     for _ in 0..depth {
-        node = stack(&[node]);
+        node = div(&[node]);
     }
     node
 }
@@ -141,30 +146,27 @@ fn tree_for(mode: &str) -> (Tree, Vec<ImageBytes>) {
             key: "big".to_owned(),
             bytes: vec![7; bytes.parse().expect("a byte count")],
         };
-        return (stack(&[image_node("big")]), vec![bytes]);
+        return (div(&[image_node("big")]), vec![bytes]);
     }
     match mode {
         "deep" => (deep(200), none()),
         // U+202E, U+2066, U+200F, U+061C, a zero-width space and a tag
         // character, among letters.
         "bidi" => (
-            stack(&[text_node("a\u{202e}b\u{2066}c\u{200f}d\u{061c}e\u{200b}f\u{e0041}g")]),
+            div(&[text_node("a\u{202e}b\u{2066}c\u{200f}d\u{061c}e\u{200b}f\u{e0041}g")]),
             none(),
         ),
         "dup-keys" => (
-            collection_json(&[
-                r#"{"key":"same","title":"One"}"#.to_owned(),
-                r#"{"key":"same","title":"Two"}"#.to_owned(),
-            ]),
+            collection_json(&[row("same", "One"), row("same", "Two")]),
             none(),
         ),
-        _ => (stack(&[text_node("nothing hostile")]), none()),
+        _ => (div(&[text_node("nothing hostile")]), none()),
     }
 }
 
 /// The inline view that holds `inner`.
 fn inline_around(inner: Tree) -> Tree {
-    format!(r#"{{"score":500,"inline":{{"key":"hostile","title":"Hostile","content":{inner}}}}}"#)
+    format!(r#"{{"key":"hostile","title":"Hostile","score":500,"content":{inner}}}"#)
 }
 
 impl QueryGuest for Hostile {
@@ -202,7 +204,7 @@ fn update_of(render: Option<Tree>, images: Vec<ImageBytes>) -> ViewUpdate {
     }
 }
 
-/// A stack of `count` images, each under a key of its own and `bytes` long,
+/// A `div` of `count` images, each under a key of its own and `bytes` long,
 /// and the bytes that go with them.
 fn images_tree(rest: &str) -> (Tree, Vec<ImageBytes>) {
     let (count, bytes) = rest.split_once(':').expect("<count>:<bytes>");
@@ -218,7 +220,7 @@ fn images_tree(rest: &str) -> (Tree, Vec<ImageBytes>) {
             bytes: vec![7; bytes],
         });
     }
-    (stack(&nodes), images)
+    (div(&nodes), images)
 }
 
 /// Starts `<url>:<count>` requests and says how many started and how the
@@ -264,7 +266,7 @@ fn react(message: &str) -> Option<Tree> {
     }
     if message == "count" {
         let taken = TAKEN.with(Cell::get);
-        return Some(stack(&[text_node(&format!("taken={taken}"))]));
+        return Some(div(&[text_node(&format!("taken={taken}"))]));
     }
     if message == "loop" {
         #[allow(clippy::empty_loop)]
@@ -272,7 +274,7 @@ fn react(message: &str) -> Option<Tree> {
     }
     if let Some(rest) = message.strip_prefix("http:") {
         let said = start_requests(rest);
-        return Some(stack(&[text_node(&said)]));
+        return Some(div(&[text_node(&said)]));
     }
     if let Some(count) = message.strip_prefix("publish:") {
         let entries = {
@@ -283,7 +285,7 @@ fn react(message: &str) -> Option<Tree> {
             format!(r#"{{"items":[{}]}}"#, rows.join(","))
         };
         let outcome = catalog::publish(&entries);
-        return Some(stack(&[text_node(&format!(
+        return Some(div(&[text_node(&format!(
             "accepted={} cut={} reason={}",
             outcome.accepted,
             outcome.cut,

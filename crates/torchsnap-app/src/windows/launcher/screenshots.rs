@@ -5,35 +5,55 @@
 //! Screenshots of the launcher in both appearances, compared with the
 //! references in `tests/references/`.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::test_support::screenshots::{check_both, references};
 use gpui::{
-    App, AppContext as _, HeadlessAppContext, Window, WindowAppearance, WindowHandle, px, size,
+    App, AppContext as _, HeadlessAppContext, Window, WindowAppearance, WindowHandle, point, px,
+    size,
 };
 use image::RgbaImage;
-use torchsnap_gadget_ui::ui::layout::ROW_HEIGHT;
+use torchsnap_core::views::ParsedMarkdown;
 use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::test_support::screenshot::{Scene, Tolerance, assert_matches_reference, capture};
 use torchsnap_ui::theme::Theme;
+use torchsnap_ui_kit::components::{
+    Accessory, DETAIL_PADDING, EmptyState, EntrySize, Fact, FactValue, FactsLayout, ListEntry,
+    ListWithDetail, Share, Subtitle, code, column as kit_column, divider, empty_state, facts, grid,
+    list, list_entry, list_with_detail, scroll_area,
+};
+use torchsnap_ui_kit::primitives::{
+    ActionableProps, Alt, DivProps, IconProps, ImageProps, ImageSource, Layout, Section, Sizing,
+    TextProps,
+};
+use torchsnap_ui_kit::text::{Block, Line};
+use torchsnap_ui_kit::tokens::{
+    Align, Axis, Color, IconSize, Justify, Look, Radius, Scale, Step, Style, TextSize, Weight,
+};
+use torchsnap_ui_kit::{
+    Action as KitAction, Actions, Dimensions, Edges, Icon, Primitive, Size, Space,
+};
 
 use super::session::LauncherWindow;
 use super::{Launcher, WINDOW_WIDTH, unplaced_window_height};
 use crate::models::launcher_session::LauncherSession;
 use crate::ports::launcher::{
     Action, ActionSlot, EntryIcon, IconBytes, InlineView, LauncherPort, SearchHandle,
-    SearchMessage, SearchSink, SourcedEntry,
+    SearchMessage, SearchSink, SourcedEntry, UpdateEntry, ViewMessage, ViewTree,
 };
 use crate::shared::launcher_parts::slots::ALL_SLOTS;
 use crate::test_support::settings::{
     MakeSettings, run_held_writes, settings_model, settings_model_held,
 };
-use torchsnap_gadget_ui_host::ValidateView as _;
-use torchsnap_gadget_ui_host::model::Icons;
 
-/// Answers every query with the same fixed entries.
+/// Answers every query with the same fixed entries. Its one picture is
+/// [`GRADIENT_ICON`]; every other asset icon fails to load.
 struct FixtureBackend(Vec<SourcedEntry>);
+
+/// The asset icon that loads as [`gradient_png`].
+const GRADIENT_ICON: &str = "gradient.png";
 
 impl LauncherPort for FixtureBackend {
     fn search(&self, _query: String, sink: SearchSink) -> SearchHandle {
@@ -66,8 +86,14 @@ impl LauncherPort for FixtureBackend {
         Ok(crate::ports::launcher::PostAction::KeepOpen)
     }
 
-    fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
-        None
+    fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes> {
+        match icon {
+            EntryIcon::AssetIcon(path) if path == GRADIENT_ICON => Some(IconBytes {
+                format: crate::ports::launcher::IconFormat::Png,
+                bytes: gradient_png(),
+            }),
+            _ => None,
+        }
     }
 
     // A fixture port opens no view.
@@ -180,10 +206,84 @@ impl LauncherPort for InlineFixtureBackend {
     fn close(&self, _: &crate::ports::launcher::ViewSession) {}
 }
 
-/// An inline view of the calculator with `content`, as the host's
-/// validator passes it.
-fn fixture_view(title: &str, content: torchsnap_gadget_ui_host::model::Content) -> InlineView {
-    use torchsnap_gadget_ui_host::model::{Caps, validate_content_with};
+// =========================================================
+// Trees as a gadget builds them
+// =========================================================
+
+type Tree = Primitive<String>;
+
+fn line(text: &str) -> Line {
+    Line::sanitized(text)
+}
+
+fn hero(name: &str) -> Icon {
+    Icon::HeroIcon(name.into())
+}
+
+/// `content` as text in `size`, `weight` and `color`.
+fn text(content: &str, size: TextSize, weight: Weight, color: Color) -> Tree {
+    Tree::from(TextProps {
+        text: Block::sanitized(content),
+        size,
+        weight,
+        color,
+        ..TextProps::default()
+    })
+}
+
+/// `children` one above the other, `gap` points apart, each as wide as
+/// the stack.
+fn stack(gap: f32, children: Vec<Tree>) -> DivProps<Tree> {
+    DivProps {
+        layout: Layout {
+            axis: Axis::Vertical,
+            align: Align::Stretch,
+            gap: Space::Points(gap),
+            ..Layout::default()
+        },
+        children,
+        ..DivProps::default()
+    }
+}
+
+/// A [`stack`] that fills the view's height, so a list in it takes the
+/// room the other children leave.
+fn column(gap: f32, children: Vec<Tree>) -> Tree {
+    let mut column = stack(gap, children);
+    column.sizing.grow = 1.0;
+    column.sizing.min.height = Size::Points(0.0);
+    Tree::from(column)
+}
+
+/// `child` inset by `x` points at the sides and `y` above and below.
+fn inset(x: f32, y: f32, child: Tree) -> Tree {
+    let mut frame = stack(0.0, vec![child]);
+    frame.layout.padding = Edges {
+        top: Space::Points(y),
+        right: Space::Points(x),
+        bottom: Space::Points(y),
+        left: Space::Points(x),
+    };
+    Tree::from(frame)
+}
+
+/// `tree` as the host passes a tree its check took. The scenes hold no
+/// markdown, and their icons are hero icons and emoji, which the renderer
+/// draws without a picture.
+fn checked(tree: Tree) -> Arc<ViewTree> {
+    Arc::new(ViewTree::from_checked(
+        tree,
+        |_| ParsedMarkdown::default(),
+        |_| HashMap::new(),
+    ))
+}
+
+// =========================================================
+// Inline views
+// =========================================================
+
+/// An inline view of the calculator showing `content`.
+fn fixture_view(title: &str, content: Tree) -> InlineView {
     InlineView {
         owner: "calculator".into(),
         key: "result".into(),
@@ -194,38 +294,48 @@ fn fixture_view(title: &str, content: torchsnap_gadget_ui_host::model::Content) 
             Action::labeled(ActionSlot::Primary, "Copy to Clipboard"),
             Action::unlabeled(ActionSlot::Copy),
         ],
-        content: validate_content_with(&content.encode(), &Caps::HOST, &mut Icons::new(|_| None))
-            .expect("the fixture is valid")
-            .value,
+        content,
+        icons: HashMap::new(),
         refreshed: false,
-        markdown: Default::default(),
+        markdown: HashMap::new(),
         images: Default::default(),
     }
 }
 
-/// The calculator's answer to `2+2`.
+/// The calculator's answer to `2+2`: the value large over the expression.
 fn fixture_answer() -> InlineView {
-    fixture_view("4", torchsnap_gadget_ui::ui::content::value("4", "2+2"))
+    let content = stack(
+        4.0,
+        vec![
+            text("4", TextSize::ThreeXl, Weight::Semibold, Color::Text),
+            text("2+2", TextSize::Sm, Weight::Regular, Color::TextSecondary),
+        ],
+    );
+    fixture_view("4", Tree::from(content))
 }
 
 /// A view whose text wraps past the tallest frame.
 fn fixture_long_view() -> InlineView {
-    use torchsnap_gadget_ui::ui;
-    let content = ui::vstack()
-        .gap(ui::Gap::Small)
-        .child(ui::text("Definition").title())
-        .child(ui::text(
-            "A calculator is a device that performs arithmetic operations on numbers. \
-             The simplest ones add, subtract, multiply and divide; others handle \
-             square roots, logarithms, trigonometry and statistics, and some can \
-             plot graphs or run programs written by their owners. Mechanical \
-             calculators came first, with gears and levers; electronic ones \
-             followed in the 1960s and fitted into a pocket a decade later. The \
-             text goes on past the frame, so the frame clips it at its tallest \
-             and the last lines of this paragraph never show.",
-        ))
-        .into();
-    fixture_view("Definition", content)
+    let content = stack(
+        4.0,
+        vec![
+            text("Definition", TextSize::Lg, Weight::Regular, Color::Text),
+            text(
+                "A calculator is a device that performs arithmetic operations on numbers. \
+                 The simplest ones add, subtract, multiply and divide; others handle \
+                 square roots, logarithms, trigonometry and statistics, and some can \
+                 plot graphs or run programs written by their owners. Mechanical \
+                 calculators came first, with gears and levers; electronic ones \
+                 followed in the 1960s and fitted into a pocket a decade later. The \
+                 text goes on past the frame, so the frame clips it at its tallest \
+                 and the last lines of this paragraph never show.",
+                TextSize::Base,
+                Weight::Regular,
+                Color::Text,
+            ),
+        ],
+    );
+    fixture_view("Definition", Tree::from(content))
 }
 
 /// The launcher with three rows under `view`, after typing "ca". `rows`
@@ -385,36 +495,46 @@ impl LauncherPort for ViewFixtureBackend {
 /// What a view scene shows.
 #[derive(Clone, Copy)]
 enum ViewScene {
-    /// The calculator's answer over its history.
+    /// The calculator's answer as the first row of its history.
     Calc,
-    /// A list in two sections with accessories.
+    /// A list in two sections with badges.
     Sections,
     /// An empty list's empty state.
     Empty,
-    /// The open waited past the busy delay with no tree yet.
+    /// The open waited past the busy delay with no tree yet: the busy bar
+    /// over the placeholder rows that stand in for the first tree.
     Busy,
     /// The host refused the tree for a new query.
     Error,
     /// A destructive Delete waits for the user's confirmation.
     Confirm,
     /// A list of 10 000 scrolled to place 5 000, which the tree does not
-    /// hold, past the wait before its stand-ins draw.
+    /// hold, past the wait before its placeholders show.
     Placeholders,
-    /// An emoji grid with its third cell selected and named by the caption.
+    /// The list of [`ViewScene::Placeholders`] after Page Down moved the
+    /// selection past the rows the tree holds, onto a placeholder.
+    PlaceholderSelected,
+    /// A list of notes in two sections, scrolled by the wheel to its end.
+    ListEnd,
+    /// An emoji grid with the seal selected and named in the caption
+    /// under the grid, the query's letters marked in its shortcode.
     Grid,
     /// A list of double-height rows with long subtitles.
     RowsDouble,
     /// The calculator behind a bare `=`: its hint over its history.
     CalcHint,
-    /// The calculator's error for `=s` over its history.
+    /// The calculator's error for `=s` over the history it matches.
     CalcError,
     /// Notes beside the detail of the selected one: its text in code.
-    SplitText,
+    ListWithDetailText,
     /// Notes beside the detail of the selected one: a long wrapped text in
     /// code above its facts.
-    SplitWrapped,
+    ListWithDetailWrapped,
     /// Photos beside the detail of the selected one: its picture.
-    SplitImage,
+    ListWithDetailImage,
+    /// The picture of [`ViewScene::ListWithDetailImage`] without the bytes
+    /// the session never sent: the still placeholder in its box.
+    ListWithDetailImageFailed,
 }
 
 /// The query that opens the view `scene` shows.
@@ -428,120 +548,341 @@ fn scene_query(scene: ViewScene) -> &'static str {
         | ViewScene::Empty
         | ViewScene::Confirm
         | ViewScene::Placeholders
+        | ViewScene::PlaceholderSelected
+        | ViewScene::ListEnd
         | ViewScene::RowsDouble
-        | ViewScene::SplitText
-        | ViewScene::SplitWrapped
-        | ViewScene::SplitImage => "notes ",
+        | ViewScene::ListWithDetailText
+        | ViewScene::ListWithDetailWrapped
+        | ViewScene::ListWithDetailImage
+        | ViewScene::ListWithDetailImageFailed => "notes ",
     }
 }
 
-/// The calculator's view as its `view()` builds it, with the hint or the
-/// error above the history. The rows carry no time accessory, whose
-/// relative text would change with the day the test runs.
-fn calculator_tree(error: Option<&str>) -> torchsnap_gadget_ui::ui::Node<String> {
-    use torchsnap_gadget_ui::ui;
-    let history = [("2+2", "4"), ("12*7", "84"), ("sqrt(144)", "12")];
-    let current =
-        error.map(|message| ui::inline("error", message, ui::content::error(message, "s")));
-    ui::vstack()
-        .gap(ui::Gap::Small)
-        .when_some(current, |stack, inline| stack.child(inline))
-        .when(error.is_none(), |stack| {
-            stack.child(
-                ui::text("Type a math expression, such as 2 + 3 * 4 or sqrt(144)")
-                    .caption()
-                    .muted(),
-            )
-        })
-        .child(
-            ui::list("History")
-                .items(
-                    &history,
-                    |(expression, _)| *expression,
-                    |(expression, value)| {
-                        ui::item(*expression, *expression)
-                            .subtitle(*value)
-                            .icon(torchsnap_ui_kit::Icon::HeroIcon("clock".into()))
-                            .primary("Copy", format!("copy {value}"))
-                    },
-                )
-                .filter_matcher()
-                .empty(ui::empty("No calculations yet").description("Copied results show up here")),
-        )
-        .into()
+/// A list entry keyed `key` with `icon`, `title` and `subtitle`, that runs
+/// `actions`.
+fn entry(
+    key: &str,
+    icon: Icon,
+    title: &str,
+    subtitle: &str,
+    actions: Actions<String>,
+) -> ListEntry<String> {
+    ListEntry {
+        icon: Some(icon),
+        subtitle: Some(Subtitle::Text(line(subtitle))),
+        actions,
+        ..ListEntry::new(key, line(title))
+    }
 }
 
-/// The tree of `scene`, as the host's validator passes it.
-fn scene_tree(scene: ViewScene) -> Arc<crate::ports::launcher::ViewTree> {
-    use torchsnap_gadget_ui::ui;
-    let history = [("2+2", "4"), ("12*7", "84"), ("sqrt(2)", "1.4142")];
-    let node: ui::Node<String> = match scene {
-        ViewScene::Calc | ViewScene::Busy | ViewScene::Error => ui::vstack()
-            .child(
-                ui::inline("result", "4", ui::content::value("4", "2+2"))
-                    .primary("Copy to Clipboard", "copy".to_owned()),
-            )
-            .child(ui::list("History").items(
-                &history,
-                |(expression, _)| *expression,
-                |(expression, value)| {
-                    ui::item(*expression, *value)
-                        .subtitle(*expression)
-                        .primary("Copy", format!("copy {value}"))
-                },
+/// The calculator's history as rows keyed `h0` and on, each titled by its
+/// expression over its value and copying the value. The rows carry no
+/// time accessory, whose relative text would change with the day the test
+/// runs.
+fn history_rows(history: &[(&str, &str)]) -> Vec<Tree> {
+    history
+        .iter()
+        .enumerate()
+        .map(|(index, (expression, value))| {
+            list_entry(entry(
+                &format!("h{index}"),
+                hero("clock"),
+                expression,
+                value,
+                Actions::new().primary("Copy", format!("copy {value}")),
             ))
-            .into(),
-        ViewScene::Sections | ViewScene::Confirm => {
-            let today = [("Standup notes", "Team"), ("Grocery list", "Home")];
-            let older = [("Trip ideas", "Travel")];
-            // The confirmation scene's notes delete after asking.
-            let deletes = matches!(scene, ViewScene::Confirm);
-            let row = |(title, tag): &(&str, &str)| {
-                let row = ui::item(*title, *title)
-                    .subtitle("Edited 2 hours ago")
-                    .icon(torchsnap_ui_kit::Icon::HeroIcon("document-text".into()))
-                    .accessory(ui::Accessory::badge(*tag, ui::Tone::Accent))
-                    .primary("Open", format!("open {title}"));
-                if deletes {
-                    row.delete(
-                        torchsnap_ui_kit::Action::new(format!("delete {title}")).destructive(),
-                    )
-                } else {
-                    row
-                }
-            };
-            ui::list("Notes")
-                .section("Today", &today, |(title, _)| *title, row)
-                .section("Older", &older, |(title, _)| *title, row)
-                .into()
+        })
+        .collect()
+}
+
+fn history(rows: Vec<Tree>) -> Tree {
+    list(
+        "history",
+        line("History"),
+        EntrySize::Single,
+        rows,
+        Vec::new(),
+    )
+}
+
+/// The calculator's view behind a bare `=`: its hint above the history.
+fn calculator_hint() -> Tree {
+    let history_rows = history_rows(&[("2+2", "4"), ("12*7", "84"), ("sqrt(144)", "12")]);
+    column(
+        0.0,
+        vec![
+            inset(
+                16.0,
+                12.0,
+                text(
+                    "Type a math expression, such as 2 + 3 * 4 or sqrt(144)",
+                    TextSize::Sm,
+                    Weight::Regular,
+                    Color::TextSecondary,
+                ),
+            ),
+            history(history_rows),
+        ],
+    )
+}
+
+/// The calculator's view for `=s`: why `s` has no value, above the
+/// history the calculator matched against it, with the match marked.
+fn calculator_error() -> Tree {
+    let message = "Variable identifier is not bound to anything by context: \"s\".";
+    let icon = Tree::from(IconProps {
+        icon: hero("exclamation-circle"),
+        size: IconSize::Md,
+        color: Color::Danger(Step::of(9)),
+        color_in: Default::default(),
+        label: None,
+    });
+    let texts = stack(
+        2.0,
+        vec![
+            text(message, TextSize::Base, Weight::Regular, Color::Text),
+            text("s", TextSize::Sm, Weight::Regular, Color::TextSecondary),
+        ],
+    );
+    let mut error = DivProps {
+        layout: Layout {
+            axis: Axis::Horizontal,
+            align: Align::Start,
+            gap: Space::Points(10.0),
+            ..Layout::default()
+        },
+        children: vec![icon, Tree::from(texts)],
+        ..DivProps::default()
+    };
+    error.layout.padding = Edges {
+        top: Space::Points(12.0),
+        right: Space::Points(16.0),
+        bottom: Space::Points(12.0),
+        left: Space::Points(16.0),
+    };
+    let matched = list_entry(ListEntry {
+        title_highlights: vec![0],
+        ..entry(
+            "h2",
+            hero("clock"),
+            "sqrt(144)",
+            "12",
+            Actions::new().primary("Copy", "copy 12".to_owned()),
+        )
+    });
+    column(0.0, vec![Tree::from(error), history(vec![matched])])
+}
+
+/// A note of the notes list, edited two hours ago and tagged `tag`, that
+/// opens and, in the confirmation scene, deletes after asking.
+fn note_row(title: &str, tag: &str, deletes: bool) -> Tree {
+    let actions = Actions::new().primary("Open", format!("open {title}"));
+    let actions = if deletes {
+        actions.delete(KitAction::new(format!("delete {title}")).destructive())
+    } else {
+        actions
+    };
+    list_entry(ListEntry {
+        accessories: vec![Accessory::Badge {
+            label: line(tag),
+            scale: Scale::Accent,
+        }],
+        ..entry(
+            &title.to_lowercase().replace(' ', "-"),
+            hero("document-text"),
+            title,
+            "Edited 2 hours ago",
+            actions,
+        )
+    })
+}
+
+/// A cell of the emoji grid: the emoji in the middle of a frame whose edge
+/// turns to the accent while the cell is selected.
+fn emoji_cell(glyph: &str, name: &str) -> Tree {
+    let emoji = Tree::from(IconProps {
+        icon: Icon::Emoji(glyph.to_owned()),
+        size: IconSize::Xl,
+        color: Color::Text,
+        color_in: Default::default(),
+        label: None,
+    });
+    let edge = |color| Edges::all(Some(color));
+    let frame = DivProps {
+        layout: Layout {
+            align: Align::Center,
+            justify: Justify::Center,
+            ..Layout::default()
+        },
+        sizing: Sizing {
+            size: Dimensions {
+                width: Size::Fraction(1.0),
+                height: Size::Fraction(1.0),
+            },
+            ..Sizing::default()
+        },
+        look: Look {
+            base: Style {
+                border: edge(Color::Clear),
+                border_width: Some(2.0),
+                radius: Some(Radius::Lg),
+                ..Style::default()
+            },
+            selected: Some(Style {
+                border: edge(Color::Accent(Step::of(9))),
+                ..Style::default()
+            }),
+            ..Look::default()
+        },
+        children: vec![emoji],
+        ..DivProps::default()
+    };
+    let shortcode = name.replace(' ', "_");
+    Tree::from(ActionableProps {
+        key: shortcode.clone(),
+        label: line(&format!(":{shortcode}:")),
+        actions: Actions::new().primary("Copy to Clipboard", format!("copy {glyph}")),
+        disabled: false,
+        child: Tree::from(frame),
+    })
+}
+
+/// The emoji picker's line under its grid: the selected cell's shortcode,
+/// then its name muted, each one `base` line with the query's matches
+/// marked, as `gadgets/emoji-picker` draws it.
+fn emoji_caption(
+    shortcode: &str,
+    shortcode_highlights: Vec<u32>,
+    name: &str,
+    name_highlights: Vec<u32>,
+) -> Tree {
+    let caption_line = |content: &str, color, highlights| {
+        Tree::from(TextProps {
+            text: Block::sanitized(content),
+            size: TextSize::Base,
+            color,
+            max_lines: Some(1),
+            highlights,
+            ..TextProps::default()
+        })
+    };
+    Tree::from(DivProps {
+        layout: Layout {
+            axis: Axis::Horizontal,
+            align: Align::Center,
+            gap: Space::Points(8.0),
+            padding: Edges {
+                left: Space::Points(16.0),
+                right: Space::Points(16.0),
+                ..Edges::default()
+            },
+            ..Layout::default()
+        },
+        sizing: Sizing {
+            size: Dimensions {
+                width: Size::Auto,
+                height: Size::Points(28.0),
+            },
+            shrink: 0.0,
+            ..Sizing::default()
+        },
+        children: vec![
+            caption_line(shortcode, Color::Text, shortcode_highlights),
+            caption_line(name, Color::TextMuted, name_highlights),
+        ],
+        ..DivProps::default()
+    })
+}
+
+/// The tree of `scene`, as the host passes it.
+fn scene_tree(scene: ViewScene) -> Arc<ViewTree> {
+    let tree = match scene {
+        ViewScene::Calc | ViewScene::Busy | ViewScene::Error => {
+            let result = list_entry(entry(
+                "result",
+                hero("calculator"),
+                "4",
+                "2+2",
+                Actions::new().primary("Copy to Clipboard", "copy".to_owned()),
+            ));
+            let mut rows = vec![result];
+            rows.extend(history_rows(&[
+                ("2+2", "4"),
+                ("12*7", "84"),
+                ("sqrt(2)", "1.4142"),
+            ]));
+            history(rows)
         }
-        ViewScene::Placeholders => {
-            let letters: Vec<String> = (0..10_000).map(|n| format!("Note {n}")).collect();
-            let request = torchsnap_gadget_ui::window::WindowRequest {
-                start: 0,
-                count: 50,
-                ..torchsnap_gadget_ui::window::WindowRequest::default()
-            };
-            let tree = torchsnap_gadget_ui::window::scope(request, || {
-                let node: ui::Node<String> = ui::list("Notes")
-                    .items(
-                        &letters,
-                        |name| name.as_str(),
-                        |name| {
-                            ui::item(name.as_str(), name.as_str())
-                                .subtitle("Edited 2 hours ago")
-                                .primary("Open", format!("open {name}"))
-                        },
-                    )
-                    .into();
-                node.validate_view_resolving(
-                    |message| Ok(message.clone()),
-                    &mut Icons::new(|_| None),
-                )
-                .expect("the fixture is valid")
-                .value
-            });
-            return Arc::new(tree);
+        ViewScene::Sections | ViewScene::Confirm => {
+            let deletes = matches!(scene, ViewScene::Confirm);
+            list(
+                "notes",
+                line("Notes"),
+                EntrySize::Single,
+                vec![
+                    note_row("Standup notes", "Team", deletes),
+                    note_row("Grocery list", "Home", deletes),
+                    note_row("Trip ideas", "Travel", deletes),
+                ],
+                vec![
+                    Section {
+                        title: line("Today"),
+                        first: 0,
+                    },
+                    Section {
+                        title: line("Older"),
+                        first: 2,
+                    },
+                ],
+            )
+        }
+        ViewScene::Placeholders | ViewScene::PlaceholderSelected => {
+            let rows: Vec<_> = (0..10_000)
+                .map(|n| {
+                    let name = format!("Note {n}");
+                    list_entry(entry(
+                        &format!("note-{n}"),
+                        hero("document-text"),
+                        &name,
+                        "Edited 2 hours ago",
+                        Actions::new().primary("Open", format!("open {name}")),
+                    ))
+                })
+                .collect();
+            let mut notes = list("notes", line("Notes"), EntrySize::Single, rows, Vec::new());
+            // As the SDK sends a list the host has not asked about yet: its
+            // first excerpt.
+            torchsnap_gadget_ui::excerpt::cut(
+                &mut notes,
+                &torchsnap_gadget_ui::excerpt::Asks {
+                    opening: true,
+                    ..Default::default()
+                },
+                torchsnap_gadget_ui::excerpt::EXCERPT_NODES,
+            );
+            notes
+        }
+        ViewScene::ListEnd => {
+            let tags = ["Team", "Home", "Travel"];
+            let rows: Vec<_> = (0..16)
+                .map(|n| note_row(&format!("Note {n}"), tags[n % tags.len()], false))
+                .collect();
+            list(
+                "notes",
+                line("Notes"),
+                EntrySize::Single,
+                rows,
+                vec![
+                    Section {
+                        title: line("Today"),
+                        first: 0,
+                    },
+                    Section {
+                        title: line("Older"),
+                        first: 6,
+                    },
+                ],
+            )
         }
         ViewScene::Grid => {
             let emoji = [
@@ -560,18 +901,40 @@ fn scene_tree(scene: ViewScene) -> Arc<crate::ports::launcher::ViewTree> {
                 ("🐟", "fish"),
                 ("🦈", "shark"),
             ];
-            ui::grid("Emoji", ui::CellSize::Small, ui::Aspect::Square)
-                .items(
-                    &emoji,
-                    |(glyph, _)| *glyph,
-                    |(glyph, name)| {
-                        ui::item(*glyph, format!(":{}:", name.replace(' ', "_")))
-                            .subtitle(*name)
-                            .icon(torchsnap_ui_kit::Icon::Emoji((*glyph).to_owned()))
-                            .primary("Copy to Clipboard", format!("copy {glyph}"))
+            let grid = grid(
+                "emoji",
+                line("Emoji"),
+                64.0,
+                1.0,
+                emoji
+                    .iter()
+                    .map(|(glyph, name)| emoji_cell(glyph, name))
+                    .collect::<Vec<_>>(),
+                Vec::new(),
+            );
+            // The picker stands its grid in a pane that grows into the
+            // room the caption leaves.
+            let pane = Tree::from(DivProps {
+                layout: Layout {
+                    axis: Axis::Vertical,
+                    align: Align::Stretch,
+                    ..Layout::default()
+                },
+                sizing: Sizing {
+                    grow: 1.0,
+                    min: Dimensions {
+                        width: Size::Auto,
+                        height: Size::Points(0.0),
                     },
-                )
-                .into()
+                    ..Sizing::default()
+                },
+                children: vec![grid],
+                ..DivProps::default()
+            });
+            // `sea` matches the seal's shortcode, so its letters are marked
+            // after the colon; a shortcode match leaves the name unmarked.
+            let caption = emoji_caption(":seal:", vec![1, 2, 3], "seal", Vec::new());
+            column(0.0, vec![pane, caption])
         }
         ViewScene::RowsDouble => {
             let notes = [
@@ -588,128 +951,172 @@ fn scene_tree(scene: ViewScene) -> Arc<crate::ports::launcher::ViewTree> {
                     "A week by the sea in May, or the mountains in September when it is quiet",
                 ),
             ];
-            ui::list("Notes")
-                .rows(ui::RowSize::Double)
-                .items(
-                    &notes,
-                    |(title, _)| *title,
-                    |(title, body)| {
-                        ui::item(*title, *title)
-                            .subtitle(*body)
-                            .icon(torchsnap_ui_kit::Icon::HeroIcon("document-text".into()))
-                            .primary("Open", format!("open {title}"))
-                    },
-                )
-                .into()
+            let rows: Vec<_> = notes
+                .iter()
+                .enumerate()
+                .map(|(index, (title, body))| {
+                    list_entry(ListEntry {
+                        size: EntrySize::Double,
+                        ..entry(
+                            &format!("note-{index}"),
+                            hero("document-text"),
+                            title,
+                            body,
+                            Actions::new().primary("Open", format!("open {title}")),
+                        )
+                    })
+                })
+                .collect();
+            list("notes", line("Notes"), EntrySize::Double, rows, Vec::new())
         }
-        ViewScene::Empty => {
-            let nothing: [(&str, &str); 0] = [];
-            ui::list("Notes")
-                .items(
-                    &nothing,
-                    |(title, _)| *title,
-                    |(title, _)| ui::item(*title, *title),
-                )
-                .empty(
-                    ui::empty("No notes yet")
-                        .description("Notes you write show here.")
-                        .icon(torchsnap_ui_kit::Icon::HeroIcon("document-text".into())),
-                )
-                .into()
-        }
-        ViewScene::CalcHint => calculator_tree(None),
-        ViewScene::SplitText | ViewScene::SplitWrapped | ViewScene::SplitImage => split_tree(scene),
-        ViewScene::CalcError => calculator_tree(Some(
-            "Variable identifier is not bound to anything by context: \"s\".",
-        )),
+        // A gadget shows the empty state in the list's place.
+        ViewScene::Empty => empty_state(EmptyState {
+            key: "empty".into(),
+            icon: Some(hero("document-text")),
+            title: line("No notes yet"),
+            description: Some(line("Notes you write show here.")),
+            actions: Actions::new(),
+        }),
+        ViewScene::CalcHint => calculator_hint(),
+        ViewScene::CalcError => calculator_error(),
+        ViewScene::ListWithDetailText
+        | ViewScene::ListWithDetailWrapped
+        | ViewScene::ListWithDetailImage
+        | ViewScene::ListWithDetailImageFailed => list_with_detail_tree(scene),
     };
-    Arc::new(
-        node.validate_view_resolving(
-            |message| Ok(message.clone()),
-            &mut Icons::new(|icon| match icon {
-                torchsnap_ui_kit::Icon::HeroIcon(name) => Some(EntryIcon::HeroIcon(name)),
-                torchsnap_ui_kit::Icon::Emoji(glyph) => Some(EntryIcon::Emoji(glyph)),
-                _ => None,
-            }),
-        )
-        .expect("the fixture is valid")
-        .value,
-    )
+    checked(tree)
 }
 
 /// A list of three entries beside the detail of the first, which the
 /// launcher selects when the view opens.
-fn split_tree(scene: ViewScene) -> torchsnap_gadget_ui::ui::Node<String> {
-    use torchsnap_gadget_ui::ui;
+fn list_with_detail_tree(scene: ViewScene) -> Tree {
     let entries = [
-        ("Meeting notes", "Copied 2 minutes ago"),
-        ("Grocery list", "Copied yesterday"),
-        ("Address", "Copied last week"),
+        ("meeting-notes", "Meeting notes", "Copied 2 minutes ago"),
+        ("grocery-list", "Grocery list", "Copied yesterday"),
+        ("address", "Address", "Copied last week"),
     ];
-    let detail = match scene {
-        ViewScene::SplitImage => ui::detail(
-            "Meeting notes",
-            ui::vstack()
-                .gap(ui::Gap::Medium)
-                .child(ui::image(
-                    ui::ImageRef::key("photo"),
-                    ui::Alt::text("A gradient"),
-                ))
-                .child(ui::facts([("Size", "64 x 48")])),
+    let fact = |label: &str, value: &str| Fact {
+        label: line(label),
+        value: FactValue::Text(line(value)),
+    };
+    let (content, detail_facts) = match scene {
+        ViewScene::ListWithDetailImage | ViewScene::ListWithDetailImageFailed => (
+            // A picture alone takes the content's full width, as high as
+            // its 4:3 asks.
+            vec![Primitive::from(DivProps {
+                sizing: Sizing {
+                    size: Dimensions {
+                        width: Size::Fraction(1.0),
+                        height: Size::Auto,
+                    },
+                    shrink: 0.0,
+                    aspect: Some(64.0 / 48.0),
+                    ..Sizing::default()
+                },
+                children: vec![Primitive::from(ImageProps {
+                    source: ImageSource::Key("photo".into()),
+                    alt: Alt::Text(line("A gradient")),
+                    fit: Default::default(),
+                })],
+                ..DivProps::default()
+            })],
+            vec![fact("Size", "64 x 48")],
         ),
-        ViewScene::SplitWrapped => ui::detail(
-            "Meeting notes",
-            ui::vstack()
-                .gap(ui::Gap::Medium)
-                .child(
-                    ui::code(
-                        "The agenda for the planning meeting has three parts. First we go \
-                         through what shipped last week and what is still open, then we \
-                         decide what the team takes on next, and last we agree on who \
-                         answers the questions that came up in the review. Bring the \
-                         numbers from your own area, since the notes of the last meeting \
-                         were thin and nobody could say afterwards why the second item \
-                         was dropped. The room is booked for an hour, so the three parts \
-                         get twenty minutes each and anything left over moves to the \
-                         channel.\n\nOne more thing before we start: the review of the \
-                         detail pane is still open. Whoever picks it up should read the \
-                         thread first, because the numbers in the first post were \
-                         corrected twice and the final ones are only in the last reply. \
-                         If something does not add up, say so in the channel instead of \
-                         fixing it quietly, so that everyone works from the same figures \
-                         when we meet again next week and decide what ships.",
-                    )
-                    .wrap(true)
-                    .key("text"),
-                )
-                .child(ui::divider())
-                .child(ui::facts([("Type", "Text"), ("Copied", "2 minutes ago")])),
-        ),
-        _ => ui::detail(
-            "Meeting notes",
-            ui::vstack()
-                .gap(ui::Gap::Medium)
-                .child(ui::text("Meeting notes").title())
-                .child(
-                    ui::code("- ship the detail pane\n- review the grid\n- write the docs")
-                        .key("text"),
+        ViewScene::ListWithDetailWrapped => (
+            vec![code(
+                "text",
+                line("Meeting notes"),
+                &Block::sanitized(
+                    "The agenda for the planning meeting has three parts. First we go \
+                     through what shipped last week and what is still open, then we \
+                     decide what the team takes on next, and last we agree on who \
+                     answers the questions that came up in the review. Bring the \
+                     numbers from your own area, since the notes of the last meeting \
+                     were thin and nobody could say afterwards why the second item \
+                     was dropped. The room is booked for an hour, so the three parts \
+                     get twenty minutes each and anything left over moves to the \
+                     channel.\n\nOne more thing before we start: the review of the \
+                     detail pane is still open. Whoever picks it up should read the \
+                     thread first, because the numbers in the first post were \
+                     corrected twice and the final ones are only in the last reply. \
+                     If something does not add up, say so in the channel instead of \
+                     fixing it quietly, so that everyone works from the same figures \
+                     when we meet again next week and decide what ships.\n\nThe minutes \
+                     go to the channel by Friday. Whoever takes them writes down every \
+                     decision with the name of the person who owns it and the date it is \
+                     due, and links the tickets that come out of it, so the next meeting \
+                     starts from the list of what was promised instead of from memory.",
                 ),
+                true,
+            )],
+            vec![fact("Type", "Text"), fact("Copied", "2 minutes ago")],
+        ),
+        _ => (
+            vec![
+                text("Meeting notes", TextSize::Lg, Weight::Regular, Color::Text),
+                code(
+                    "text",
+                    line("Meeting notes"),
+                    &Block::sanitized(
+                        "- ship the detail pane\n- review the grid\n- write the docs",
+                    ),
+                    false,
+                ),
+            ],
+            Vec::new(),
         ),
     };
-    ui::with_detail(
-        ui::list("History").items(
-            &entries,
-            |(title, _)| *title,
-            |(title, subtitle)| {
-                ui::item(*title, *title)
-                    .subtitle(*subtitle)
-                    .icon(torchsnap_ui_kit::Icon::HeroIcon("document-text".into()))
-                    .primary("Copy", format!("copy {title}"))
-            },
-        ),
-        Some(detail),
-    )
-    .into()
+    let rows = entries
+        .iter()
+        .map(|(key, title, subtitle)| {
+            list_entry(entry(
+                key,
+                hero("document-text"),
+                title,
+                subtitle,
+                Actions::new().primary("Copy", format!("copy {title}")),
+            ))
+        })
+        .collect();
+    // The detail as the clipboard history lays it out: the content in a
+    // scroll area, and under it the facts, or without facts the room they
+    // would take below the content.
+    let padding = |left, right, top, bottom| Edges {
+        top: Space::Points(top),
+        right: Space::Points(right),
+        bottom: Space::Points(bottom),
+        left: Space::Points(left),
+    };
+    let bottom = if detail_facts.is_empty() {
+        DETAIL_PADDING
+    } else {
+        0.0
+    };
+    let content = kit_column(
+        12.0,
+        padding(DETAIL_PADDING, DETAIL_PADDING, DETAIL_PADDING, bottom),
+        content,
+    );
+    let mut parts = vec![scroll_area("detail-meeting-notes", vec![content])];
+    if !detail_facts.is_empty() {
+        parts.push(kit_column(
+            12.0,
+            padding(DETAIL_PADDING, DETAIL_PADDING, 12.0, DETAIL_PADDING),
+            vec![
+                divider(Axis::Vertical),
+                facts(detail_facts, FactsLayout::Cells),
+            ],
+        ));
+    }
+    list_with_detail(ListWithDetail {
+        key: "history".into(),
+        label: line("History"),
+        size: EntrySize::Single,
+        rows,
+        sections: Vec::new(),
+        share: Share::TwoFifths,
+        detail: Some(kit_column(0.0, Edges::default(), parts)),
+    })
 }
 
 /// A PNG of a 64 by 48 gradient, the picture of the image scene.
@@ -727,13 +1134,15 @@ fn gradient_png() -> Vec<u8> {
     bytes
 }
 
+/// The session's update of `version`, with `tree`, or with the reason
+/// the host refused one, covering the inputs up to `covered`.
 fn scene_update(
     version: u64,
-    tree: Option<Arc<crate::ports::launcher::ViewTree>>,
+    tree: Option<Arc<ViewTree>>,
     refused: Option<&str>,
     covered: u64,
-) -> crate::ports::launcher::ViewMessage {
-    crate::ports::launcher::ViewMessage::Update {
+) -> ViewMessage {
+    ViewMessage::Update {
         session: 1,
         version,
         tree,
@@ -743,11 +1152,26 @@ fn scene_update(
         effects: Vec::new(),
         stamp: None,
         gadget_initiated: false,
-        entry: crate::ports::launcher::UpdateEntry::OpenUser,
+        entry: UpdateEntry::OpenUser,
         subscribes_selection: false,
         images: Default::default(),
-        markdown: Default::default(),
     }
+}
+
+/// Draws `count` frames, each after the tasks the one before started: the
+/// renderer lays a tree out in one frame, a list or grid takes its size
+/// in the next, and the launcher's keys and image requests go by the
+/// report of a frame already drawn.
+fn draw_frames(cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>, count: usize) {
+    for _ in 0..count {
+        cx.run_until_parked();
+        handle
+            .update(cx, |_, window, cx| {
+                window.simulate_next_frame(cx);
+            })
+            .expect("the window is open");
+    }
+    cx.run_until_parked();
 }
 
 /// The launcher on the view `scene` shows, opened by its query.
@@ -786,16 +1210,12 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
             cx.run_until_parked();
             match scene {
                 ViewScene::Busy => {
-                    handle
-                        .update(cx, |launcher, _, cx| {
-                            let long_ago =
-                                cx.background_executor().now() - super::view::BUSY_AFTER * 2;
-                            if let Some(open) = launcher.view.as_mut() {
-                                open.outstanding = super::view::Outstanding::opened(long_ago);
-                            }
-                            cx.notify();
-                        })
-                        .expect("the window is open");
+                    // The placeholder rows start their wait in the first
+                    // frame that draws them; the busy delay is as long.
+                    draw_frames(cx, handle, 1);
+                    cx.advance_clock(
+                        super::view::BUSY_AFTER.max(torchsnap_ui::loading::LOADING_AFTER),
+                    );
                 }
                 ViewScene::Error => {
                     backend.deliver(scene_update(1, Some(scene_tree(scene)), None, 0));
@@ -819,12 +1239,38 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
                 | ViewScene::RowsDouble
                 | ViewScene::CalcHint
                 | ViewScene::CalcError
-                | ViewScene::SplitText
-                | ViewScene::SplitWrapped => {
+                | ViewScene::ListWithDetailText
+                | ViewScene::ListWithDetailWrapped => {
                     backend.deliver(scene_update(1, Some(scene_tree(scene)), None, 0));
                 }
-                ViewScene::SplitImage => {
-                    let crate::ports::launcher::ViewMessage::Update {
+                ViewScene::ListWithDetailImageFailed => {
+                    backend.deliver(scene_update(1, Some(scene_tree(scene)), None, 0));
+                    // One frame lays out the picture's box, the next finds
+                    // that the session holds no bytes for it.
+                    draw_frames(cx, handle, 3);
+                }
+                ViewScene::PlaceholderSelected => {
+                    backend.deliver(scene_update(1, Some(scene_tree(scene)), None, 0));
+                    draw_frames(cx, handle, 3);
+                    // A page at a time, past the 50 rows the tree holds.
+                    for _ in 0..8 {
+                        handle
+                            .update(cx, |_, window, cx| {
+                                window.dispatch_action(
+                                    Box::new(super::actions::MoveSelection(
+                                        super::actions::Step::PageDown,
+                                    )),
+                                    cx,
+                                );
+                            })
+                            .expect("the window is open");
+                        draw_frames(cx, handle, 1);
+                    }
+                    draw_frames(cx, handle, 2);
+                    cx.advance_clock(torchsnap_ui::loading::LOADING_AFTER);
+                }
+                ViewScene::ListWithDetailImage => {
+                    let ViewMessage::Update {
                         session,
                         version,
                         tree,
@@ -836,17 +1282,16 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
                         gadget_initiated,
                         entry,
                         subscribes_selection,
-                        markdown,
                         ..
                     } = scene_update(1, Some(scene_tree(scene)), None, 0)
                     else {
                         unreachable!("built as an update");
                     };
-                    let images = std::collections::HashMap::from([(
-                        torchsnap_gadget_ui_host::model::ImageSource::Key("photo".into()),
-                        std::sync::Arc::<[u8]>::from(gradient_png()),
+                    let images = HashMap::from([(
+                        ImageSource::Key("photo".into()),
+                        Arc::<[u8]>::from(gradient_png()),
                     )]);
-                    backend.deliver(crate::ports::launcher::ViewMessage::Update {
+                    backend.deliver(ViewMessage::Update {
                         session,
                         version,
                         tree,
@@ -859,44 +1304,59 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
                         entry,
                         subscribes_selection,
                         images: Arc::new(images),
-                        markdown,
                     });
-                    // One frame measures the picture's box, the next asks
+                    // One frame lays out the picture's box, the next asks
                     // for its decode, whose end draws it.
-                    for _ in 0..3 {
-                        cx.run_until_parked();
-                        handle
-                            .update(cx, |_, window, cx| {
-                                window.simulate_next_frame(cx);
-                            })
-                            .expect("the window is open");
-                    }
+                    draw_frames(cx, handle, 3);
                 }
                 ViewScene::Placeholders => {
                     backend.deliver(scene_update(1, Some(scene_tree(scene)), None, 0));
-                    cx.run_until_parked();
+                    draw_frames(cx, handle, 3);
+                    // The wheel over the list, down to the row at place
+                    // 5 000, far past the 50 rows the tree holds.
+                    let rows = 5_000.0 * EntrySize::Single.height();
                     handle
-                        .update(cx, |launcher, _, cx| {
-                            launcher.scroll_view(5_000.0 * ROW_HEIGHT, cx);
+                        .update(cx, |_, window, cx| {
+                            window.dispatch_event(
+                                gpui::InputEvent::to_platform_input(gpui::ScrollEvent {
+                                    position: point(px(WINDOW_WIDTH / 2.0), px(450.0)),
+                                    delta: gpui::ScrollDelta::Pixels(point(px(0.0), px(-rows))),
+                                    ..Default::default()
+                                }),
+                                cx,
+                            );
                         })
                         .expect("the window is open");
-                    cx.run_until_parked();
-                    // As the busy scene does, the wait lies in the past.
+                    // The placeholders start their wait in the first frame
+                    // that draws them and show once it is over.
+                    draw_frames(cx, handle, 2);
+                    cx.advance_clock(torchsnap_ui::loading::LOADING_AFTER);
+                }
+                ViewScene::ListEnd => {
+                    backend.deliver(scene_update(1, Some(scene_tree(scene)), None, 0));
+                    draw_frames(cx, handle, 3);
+                    // Far more lines down than the list holds rows.
                     handle
-                        .update(cx, |launcher, _, cx| {
-                            let long_ago =
-                                cx.background_executor().now() - super::view::STAND_IN_AFTER * 2;
-                            if let Some(open) = launcher.view.as_mut() {
-                                open.missing_since = Some(long_ago);
-                            }
-                            cx.notify();
+                        .update(cx, |_, window, cx| {
+                            window.dispatch_event(
+                                gpui::InputEvent::to_platform_input(gpui::ScrollEvent {
+                                    position: point(px(WINDOW_WIDTH / 2.0), px(450.0)),
+                                    delta: gpui::ScrollDelta::Lines(point(0.0, -100.0)),
+                                    ..Default::default()
+                                }),
+                                cx,
+                            );
                         })
                         .expect("the window is open");
+                    draw_frames(cx, handle, 2);
                 }
                 ViewScene::Grid => {
                     backend.deliver(scene_update(1, Some(scene_tree(scene)), None, 0));
-                    cx.run_until_parked();
-                    for _ in 0..2 {
+                    // The keys take the grid's columns from a drawn frame.
+                    draw_frames(cx, handle, 3);
+                    // From the crab to the seal, the eighth cell, which the
+                    // caption names.
+                    for _ in 0..7 {
                         handle
                             .update(cx, |_, window, cx| {
                                 window.dispatch_action(
@@ -907,17 +1367,13 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
                                 );
                             })
                             .expect("the window is open");
-                        cx.run_until_parked();
+                        draw_frames(cx, handle, 1);
                     }
                 }
                 ViewScene::Confirm => {
                     backend.deliver(scene_update(1, Some(scene_tree(scene)), None, 0));
-                    cx.run_until_parked();
                     // The tree has to be painted before its action runs.
-                    handle
-                        .update(cx, |_, window, _| window.refresh())
-                        .expect("the window is open");
-                    cx.run_until_parked();
+                    draw_frames(cx, handle, 3);
                     // The key, not the action, so the window knows the
                     // keyboard moved focus and the action's button draws
                     // its ring. The window, not the launcher, takes the key,
@@ -930,11 +1386,8 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
                         );
                     })
                     .expect("the window is open");
-                    cx.run_until_parked();
                     // The dialog takes focus once its first frame is drawn.
-                    handle
-                        .update(cx, |_, window, _| window.refresh())
-                        .expect("the window is open");
+                    draw_frames(cx, handle, 2);
                 }
             }
             cx.run_until_parked();
@@ -967,6 +1420,89 @@ fn fixture_entries() -> Vec<SourcedEntry> {
 
 fn launcher_image(appearance: WindowAppearance) -> RgbaImage {
     launcher_scene(appearance, "ca", None)
+}
+
+/// One row of each kind of icon: a Heroicon, an emoji, a picture, a
+/// picture that does not load, and a row whose title and subtitle are too
+/// long for it.
+fn icon_kind_entries() -> Vec<SourcedEntry> {
+    let rows = [
+        (
+            "Calculator",
+            "A Heroicon",
+            EntryIcon::HeroIcon("calculator".into()),
+        ),
+        ("Calendar", "An emoji", EntryIcon::Emoji("📅".into())),
+        (
+            "Camera roll",
+            "A picture",
+            EntryIcon::AssetIcon(GRADIENT_ICON.into()),
+        ),
+        (
+            "Cache cleaner",
+            "A picture that does not load",
+            EntryIcon::AssetIcon("missing.png".into()),
+        ),
+        (
+            "Captain's log of the long voyage around the cape, with every stop and every storm on the way",
+            "A title and a subtitle too long for the row: both end in an ellipsis where the row ends, \
+             and neither wraps onto a second line",
+            EntryIcon::HeroIcon("book-open".into()),
+        ),
+    ];
+    rows.into_iter()
+        .enumerate()
+        .map(|(index, (title, subtitle, icon))| SourcedEntry {
+            source: "fixture".into(),
+            id: title.into(),
+            title: title.into(),
+            subtitle: Some(subtitle.into()),
+            icon: Some(icon),
+            score: 1000 - index as u32,
+            title_positions: vec![0, 1],
+            subtitle_positions: Vec::new(),
+            actions: vec![Action::unlabeled(ActionSlot::Primary)],
+        })
+        .collect()
+}
+
+/// The launcher over [`icon_kind_entries`], once the picture is decoded.
+fn launcher_icon_kinds(appearance: WindowAppearance) -> RgbaImage {
+    capture(Scene::new(
+        size(px(WINDOW_WIDTH), px(unplaced_window_height())),
+        appearance,
+        |cx: &mut App| {
+            Theme::set_reduce_motion(true, cx);
+            cx.bind_keys(crate::keymap::all_bindings());
+            let launcher_session = cx.new(|_| LauncherSession::default());
+            let settings = super::tests::test_settings(cx);
+            cx.set_global(
+                LauncherWindow::new(
+                    Arc::new(FixtureBackend(icon_kind_entries())),
+                    Arc::new(HeroIconAssets::new()),
+                    launcher_session,
+                    settings,
+                )
+                .on_test_executor(),
+            );
+        },
+        |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
+        move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
+            handle
+                .update(cx, |launcher, window, cx| {
+                    launcher.set_query("ca", window, cx);
+                })
+                .expect("the window is open");
+            // The rows ask for their pictures, the decodes finish, and the
+            // rows draw what they got.
+            draw_frames(cx, handle, 3);
+        },
+    ))
+}
+
+#[test]
+fn launcher_icon_kinds_screenshot() {
+    check_both("launcher-icon-kinds", launcher_icon_kinds);
 }
 
 /// The launcher after typing `query`, with the mascot info overlay showing
@@ -1441,6 +1977,7 @@ fn launcher_half_faded() {
     });
 }
 
+/// The calculator's answer above the rows, selected.
 #[test]
 fn launcher_inline_screenshot() {
     check_both("launcher-inline", |appearance| {
@@ -1448,6 +1985,7 @@ fn launcher_inline_screenshot() {
     });
 }
 
+/// The calculator's answer above the rows, with the first row selected.
 #[test]
 fn launcher_inline_row_selected() {
     check_both("launcher-inline-row-selected", |appearance| {
@@ -1455,6 +1993,7 @@ fn launcher_inline_row_selected() {
     });
 }
 
+/// An inline view taller than the frame, clipped at its tallest.
 #[test]
 fn launcher_inline_long() {
     check_both("launcher-inline-long", |appearance| {
@@ -1470,10 +2009,52 @@ fn launcher_view_placeholders() {
 }
 
 #[test]
+fn launcher_view_placeholder_selected() {
+    check_both("launcher-view-placeholder-selected", |appearance| {
+        launcher_view(appearance, ViewScene::PlaceholderSelected)
+    });
+}
+
+#[test]
+fn launcher_view_list_with_detail_image_failed() {
+    check_both(
+        "launcher-view-list-with-detail-image-failed",
+        |appearance| launcher_view(appearance, ViewScene::ListWithDetailImageFailed),
+    );
+}
+
+#[test]
+fn launcher_view_list_end() {
+    check_both("launcher-view-list-end", |appearance| {
+        launcher_view(appearance, ViewScene::ListEnd)
+    });
+}
+
+#[test]
 fn launcher_view_grid() {
     check_both("launcher-view-grid", |appearance| {
         launcher_view(appearance, ViewScene::Grid)
     });
+}
+
+/// The scene's caption keeps the picker's sizes, which
+/// `gadgets/emoji-picker` tests on its own tree: `base` lines in a row
+/// of 28 points.
+#[test]
+fn the_grid_scenes_caption_has_the_pickers_sizes() {
+    let Primitive::Div(caption) = emoji_caption(":seal:", Vec::new(), "seal", Vec::new()) else {
+        panic!("the caption is a row");
+    };
+    assert_eq!(caption.sizing.size.height, Size::Points(28.0));
+    let sizes: Vec<_> = caption
+        .children
+        .iter()
+        .map(|line| match line {
+            Primitive::Text(text) => text.size,
+            other => panic!("a caption line is a text, got {other:?}"),
+        })
+        .collect();
+    assert_eq!(sizes, [TextSize::Base, TextSize::Base]);
 }
 
 #[test]
@@ -1540,22 +2121,22 @@ fn launcher_view_calc_error() {
 }
 
 #[test]
-fn launcher_view_split_text() {
-    check_both("launcher-view-split-text", |appearance| {
-        launcher_view(appearance, ViewScene::SplitText)
+fn launcher_view_list_with_detail_text() {
+    check_both("launcher-view-list-with-detail-text", |appearance| {
+        launcher_view(appearance, ViewScene::ListWithDetailText)
     });
 }
 
 #[test]
-fn launcher_view_split_wrapped() {
-    check_both("launcher-view-split-wrapped", |appearance| {
-        launcher_view(appearance, ViewScene::SplitWrapped)
+fn launcher_view_list_with_detail_wrapped() {
+    check_both("launcher-view-list-with-detail-wrapped", |appearance| {
+        launcher_view(appearance, ViewScene::ListWithDetailWrapped)
     });
 }
 
 #[test]
-fn launcher_view_split_image() {
-    check_both("launcher-view-split-image", |appearance| {
-        launcher_view(appearance, ViewScene::SplitImage)
+fn launcher_view_list_with_detail_image() {
+    check_both("launcher-view-list-with-detail-image", |appearance| {
+        launcher_view(appearance, ViewScene::ListWithDetailImage)
     });
 }

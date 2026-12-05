@@ -7,6 +7,7 @@
 //! and the host shows a pulse only after its loading wait, so content that
 //! arrives quickly never flashes one.
 
+use super::frames::selection_edge;
 use super::list_entry::{ENTRY_ICON_BOX, EntrySize};
 use super::{fixed, flex, line_text, padding};
 use crate::primitives::{AnimateProps, DivProps, IconProps, Sizing};
@@ -15,7 +16,7 @@ use crate::tokens::{
     Align, Animation, Axis, Color, IconSize, Justify, Look, Overflow, OverflowMode, Radius, Step,
     Style, TextSize, Weight,
 };
-use crate::{Dimensions, Edges, Icon, Primitive, Size};
+use crate::{Dimensions, Icon, Primitive, Size};
 
 /// How tall a progress bar's track is, and the space above it under its
 /// label.
@@ -122,7 +123,10 @@ fn bar<A>(width: Size, height: f32) -> Primitive<A> {
 }
 
 /// The stand-in for a list entry of `size` that has not arrived: its icon
-/// box and two bars where the title and the subtitle go.
+/// box and two bars where the title and the subtitle go. The row takes
+/// the look of a selected entry while the selection rests on it; the look
+/// stands outside the pulse, so it shows at once and stays still while the
+/// shapes inside wait and pulse.
 pub fn placeholder_entry<A>(size: EntrySize) -> Primitive<A> {
     let icon = Primitive::from(shape(
         Size::Points(ENTRY_ICON_BOX),
@@ -140,22 +144,29 @@ pub fn placeholder_entry<A>(size: EntrySize) -> Primitive<A> {
     );
     texts.layout.align = Align::Start;
     texts.sizing.grow = 1.0;
-    let mut row = flex(Axis::Horizontal, 12.0, vec![icon, Primitive::from(texts)]);
-    row.layout.padding = padding(10.0, 20.0, 0.0, 0.0);
+    let mut shapes = flex(Axis::Horizontal, 12.0, vec![icon, Primitive::from(texts)]);
+    // With the row's 2 point edge, the icon stands where a real entry's does.
+    shapes.layout.padding = padding(10.0, 20.0, 0.0, 0.0);
+    let mut row = flex(Axis::Vertical, 0.0, vec![pulse(Primitive::from(shapes))]);
+    row.layout.align = Align::Stretch;
+    row.layout.justify = Justify::Center;
     row.sizing.size.height = Size::Points(size.height());
-    // The clear edge keeps the room of a real entry's selection bar.
-    row.look = Look {
-        base: Style {
-            border: Edges {
-                left: Some(Color::Clear),
-                ..Edges::default()
-            },
-            border_width: Some(2.0),
-            ..Style::default()
-        },
-        ..Look::default()
-    };
-    pulse(Primitive::from(row))
+    row.look = selection_edge();
+    Primitive::from(row)
+}
+
+/// The key of [`placeholder_rows`], by which a host finds them drawn.
+pub const PLACEHOLDER_ROWS_KEY: &str = "placeholder-rows";
+
+/// The stand-in for content of a view that has not arrived, such as the
+/// first tree a host waits for: `rows` placeholder entries of `size`, one
+/// under the other across the width.
+pub fn placeholder_rows<A>(size: EntrySize, rows: usize) -> Primitive<A> {
+    let entries = (0..rows).map(|_| placeholder_entry(size)).collect();
+    let mut column = flex(Axis::Vertical, 0.0, entries);
+    column.key = Some(PLACEHOLDER_ROWS_KEY.into());
+    column.layout.align = Align::Stretch;
+    Primitive::from(column)
 }
 
 /// The stand-in for a grid cell that has not arrived: a square in its

@@ -2,41 +2,43 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Writes the display tree, the inline view and a list of rows as the
+//! Writes a tree of primitives, an inline view and a list of rows as the
 //! JSON the host decodes.
 //!
-//! The tree's types are the JSON's shape, so writing is serde. The one
-//! thing left is the commands: a gadget's actions hold its message type,
-//! and the host stores each as the text the gadget gets back, so every
-//! tree passes `map_commands` once before it is written.
+//! The types are the JSON's shape, so writing is serde. The one thing left
+//! is the commands: a gadget's actions hold its message type, and the host
+//! stores each as the text the gadget gets back, so every tree has its
+//! commands converted once before it is written.
 
 use std::fmt;
 
 use serde::Serialize;
 
-use crate::Never;
-use crate::inline::{Inline, ScoredInline};
 use crate::item::{Item, ResultItem, Results, Scored};
-use crate::node::Node;
 use crate::wire::TreeJson;
-use torchsnap_ui_kit::Slot;
+use torchsnap_ui_kit::{InlineTree, Primitive, Slot};
 
-/// A message of an inline's action that could not be turned into the
-/// command string the host stores.
+/// A message that could not be turned into the command string the host
+/// stores, with the slot of a row's action that holds it. A tree's
+/// commands stand in actionables and overlays, where the slot is not
+/// known.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EncodeError {
-    pub slot: Slot,
+    pub slot: Option<Slot>,
     pub reason: String,
 }
 
 impl fmt::Display for EncodeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "the {} action does not encode: {}",
-            self.slot.wire_name(),
-            self.reason
-        )
+        match self.slot {
+            Some(slot) => write!(
+                f,
+                "the {} action does not encode: {}",
+                slot.wire_name(),
+                self.reason
+            ),
+            None => write!(f, "a command does not encode: {}", self.reason),
+        }
     }
 }
 
@@ -53,7 +55,10 @@ pub(crate) fn map_actions<M, D>(
 ) -> Result<torchsnap_ui_kit::Actions<D>, EncodeError> {
     actions
         .try_map(convert)
-        .map_err(|(slot, reason)| EncodeError { slot, reason })
+        .map_err(|(slot, reason)| EncodeError {
+            slot: Some(slot),
+            reason,
+        })
 }
 
 fn write<T: Serialize>(value: &T) -> TreeJson {
@@ -62,60 +67,29 @@ fn write<T: Serialize>(value: &T) -> TreeJson {
     )
 }
 
-impl<M> Node<M> {
-    /// The tree as the JSON the host receives. `messages` turns an
-    /// action's message into the command string the host keeps; a
-    /// message that does not encode fails the whole tree.
-    pub fn encode_with(
-        &self,
-        mut messages: impl FnMut(&M) -> Result<String, String>,
-    ) -> Result<TreeJson, EncodeError> {
-        Ok(write(&self.map_commands(&mut messages)?))
-    }
+/// A tree of primitives as the JSON the host receives. `messages` turns a
+/// message into the command string the host keeps; one that does not
+/// encode fails the whole tree.
+pub fn encode_tree<M>(
+    tree: &Primitive<M>,
+    mut messages: impl FnMut(&M) -> Result<String, String>,
+) -> Result<TreeJson, EncodeError> {
+    let tree = tree
+        .try_map_commands(&mut |message: &M| messages(message))
+        .map_err(|reason| EncodeError { slot: None, reason })?;
+    Ok(write(&tree))
 }
 
-impl Node<Never> {
-    /// The tree as the JSON the host receives. Content holds no action,
-    /// so encoding cannot fail.
-    pub fn encode(&self) -> TreeJson {
-        self.encode_with(|never| match *never {})
-            .expect("content holds no message to encode")
-    }
-}
-
-impl Node<Never> {
-    /// The tree as a node of any command type. Content holds no action,
-    /// so there is no command to turn.
-    pub fn widen<C>(&self) -> Node<C> {
-        self.map_commands(&mut |never: &Never| match *never {})
-            .expect("content holds no message to convert")
-    }
-}
-
-impl<M> Inline<M> {
-    /// The inline as JSON, without a score. `messages` turns an action's
-    /// message into the command string the host keeps.
-    pub fn encode_with(
-        &self,
-        mut messages: impl FnMut(&M) -> Result<String, String>,
-    ) -> Result<TreeJson, EncodeError> {
-        let inline = self.map_commands(&mut messages)?;
-        Ok(write(&ScoredInline { score: 0, inline }))
-    }
-}
-
-impl<M> ScoredInline<M> {
-    /// The inline as JSON, with its score.
-    pub fn encode_with(
-        &self,
-        mut messages: impl FnMut(&M) -> Result<String, String>,
-    ) -> Result<TreeJson, EncodeError> {
-        let inline = self.inline.map_commands(&mut messages)?;
-        Ok(write(&ScoredInline {
-            score: self.score,
-            inline,
-        }))
-    }
+/// An inline view as the JSON the host receives, its actions' and its
+/// content's messages turned into command strings by `messages`.
+pub fn encode_inline<M>(
+    inline: &InlineTree<M>,
+    mut messages: impl FnMut(&M) -> Result<String, String>,
+) -> Result<TreeJson, EncodeError> {
+    let inline = inline
+        .try_map_commands(&mut |message: &M| messages(message))
+        .map_err(|reason| EncodeError { slot: None, reason })?;
+    Ok(write(&inline))
 }
 
 /// A row that was left out of an encoded results tree.

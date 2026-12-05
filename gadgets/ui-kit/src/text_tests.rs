@@ -207,3 +207,11 @@ fn reading_a_text_checks_it_and_writing_gives_the_plain_string() {
         .expect_err("a long block refuses");
     assert!(error.to_string().contains("a block is at most"), "{error}");
 }
+
+#[test]
+fn a_string_becomes_a_line_cleaned_and_cut_as_sanitized_makes_it() {
+    let long = "x".repeat(LINE_GRAPHEMES + 10);
+    assert_eq!(Line::from("Copy\u{0}"), Line::sanitized("Copy\u{0}"));
+    assert_eq!(Line::from(long.clone()), Line::sanitized(&long));
+    assert_eq!(Line::from("Copy").as_str(), "Copy");
+}

@@ -57,7 +57,7 @@ never runs over a long gadget text. The path is then cut to its last 256 bytes
 behind an ellipsis and the reason to 256 bytes.
 
 **Data rules stay repairs after decoding.** Lengths, counts, text cleaning,
-keys, links, the fraction clamp, highlights past the text, sections, windows
+keys, links, the fraction clamp, highlights past the text, sections, excerpts
 and the calendar range of a time keep their code on the typed tree and report a
 diagnostic. A value the declared type cannot hold is a `Decode` refusal. A value
 the type holds and the data rules do not accept is repaired. A tree of

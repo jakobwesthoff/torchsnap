@@ -799,14 +799,14 @@ fn define_gadget_without_views_describes_none_and_refuses_open() {
         view: "calc".into(),
         argument: None,
         query: String::new(),
-        collection: None,
+        collections: Vec::new(),
         props: Vec::new(),
     };
     let opened = <CounterWiring as UiGuest>::open(1, request);
     assert_eq!(opened.err().as_deref(), Some("the gadget has no views"));
     let state = HostState {
         resend: false,
-        collection: None,
+        collections: Vec::new(),
         props: Vec::new(),
     };
     let updated = <CounterWiring as UiGuest>::update(1, Vec::new(), state);
@@ -828,15 +828,8 @@ fn define_gadget_without_views_describes_none_and_refuses_open() {
 
 /// The label and value of each fact of a stats tree.
 fn rows_of(tree: &str) -> Vec<(String, String)> {
-    let written: serde_json::Value = serde_json::from_str(tree).expect("the SDK writes JSON");
-    let facts = written["kind"]["ts.facts"]["facts"]
-        .as_array()
-        .expect("the facts node names its facts");
-    let text = |value: &serde_json::Value| value.as_str().expect("a text").to_owned();
-    facts
-        .iter()
-        .map(|fact| (text(&fact["label"]), text(&fact["value"]["text"])))
-        .collect()
+    testing::facts_of(&torchsnap_gadget_ui::wire::TreeJson::from_json(tree))
+        .expect("the host takes the stats")
 }
 
 fn settings_stats(item: &str) -> Result<Vec<(String, String)>, String> {

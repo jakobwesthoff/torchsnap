@@ -47,9 +47,10 @@ use crate::traits::Disableable;
 /// The key context the field sets on its root.
 pub const CONTEXT: &str = "TextField";
 
-/// A context key an ancestor sets while Left and Right move through a grid
-/// of cells; the field then leaves those keys to it.
-pub const GRID_COLUMNS: &str = "grid_columns";
+/// A context key an ancestor sets while Left and Right move a selection,
+/// such as through a grid's cells or a row of buttons; the field then
+/// leaves those keys to it.
+pub const LEFT_RIGHT_TAKEN: &str = "left_right_taken";
 
 /// The context key the field adds while text is selected. Copy and Cut
 /// are bound only then, so without a selection Cmd+C reaches the window's
@@ -101,7 +102,7 @@ actions!(
 pub fn bindings() -> Vec<KeyBinding> {
     let field = Some(CONTEXT);
     let with_selection = Some("TextField && has_selection");
-    let caret = format!("{CONTEXT} && !{GRID_COLUMNS}");
+    let caret = format!("{CONTEXT} && !{LEFT_RIGHT_TAKEN}");
     vec![
         KeyBinding::new("backspace", Backspace, field),
         KeyBinding::new("shift-backspace", Backspace, field),

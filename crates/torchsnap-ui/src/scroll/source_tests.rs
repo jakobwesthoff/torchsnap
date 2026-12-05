@@ -4,19 +4,19 @@
 
 use super::*;
 
-#[test]
-fn a_scroll_handle_reports_the_distance_scrolled_as_positive() {
+#[gpui::test]
+fn a_scroll_handle_reports_the_distance_scrolled_as_positive(cx: &mut gpui::TestAppContext) {
     let handle = ScrollHandle::new();
-    ScrollSource::set_offset(&handle, 40.0);
+    cx.update(|cx| ScrollSource::set_offset(&handle, 40.0, cx));
     assert_eq!(handle.offset().y, px(-40.0));
     assert_eq!(handle.metrics().offset, 40.0);
 }
 
-#[test]
-fn a_scroll_handle_keeps_its_horizontal_offset() {
+#[gpui::test]
+fn a_scroll_handle_keeps_its_horizontal_offset(cx: &mut gpui::TestAppContext) {
     let handle = ScrollHandle::new();
     handle.set_offset(Point::new(px(-7.0), px(0.0)));
-    ScrollSource::set_offset(&handle, 12.0);
+    cx.update(|cx| ScrollSource::set_offset(&handle, 12.0, cx));
     assert_eq!(handle.offset().x, px(-7.0));
 }
 

@@ -4,8 +4,15 @@
 
 //! Turning the commands of a tree into commands of another type, such as a
 //! gadget's messages into the strings its tree sends over the wire.
+//!
+//! The tree is borrowed: a gadget's test harness checks the tree of an
+//! answer it hands back to the test afterwards, and a message type need
+//! not be `Clone` for that.
 
-use crate::primitives::{ActionableProps, DivProps, OverlayProps};
+use crate::primitives::{
+    ActionableProps, AnimateProps, DivProps, OverlayProps, TabgroupProps, VirtualGridProps,
+    VirtualListProps,
+};
 use crate::{Actions, Primitive};
 
 impl<A> Primitive<A> {
@@ -13,7 +20,7 @@ impl<A> Primitive<A> {
     /// actions of each actionable and the dismiss command of an overlay.
     /// The first command that does not convert fails the whole tree.
     pub fn try_map_commands<B, E>(
-        self,
+        &self,
         convert: &mut dyn FnMut(&A) -> Result<B, E>,
     ) -> Result<Primitive<B>, E> {
         let mut failed = None;
@@ -29,67 +36,105 @@ impl<A> Primitive<A> {
 /// `failed`, every further node becomes an empty `div`, so the walk ends
 /// without converting more; the caller drops the tree.
 fn map<A, B, E>(
-    node: Primitive<A>,
+    node: &Primitive<A>,
     convert: &mut dyn FnMut(&A) -> Result<B, E>,
     failed: &mut Option<E>,
 ) -> Primitive<B> {
     if failed.is_some() {
         return Primitive::from(DivProps::default());
     }
-    let mut child = |node: Primitive<A>| map(node, convert, failed);
+    let mut nodes = |nodes: &[Primitive<A>], failed: &mut Option<E>| -> Vec<Primitive<B>> {
+        nodes
+            .iter()
+            .map(|node| map(node, convert, failed))
+            .collect()
+    };
     match node {
-        Primitive::Div(props) => Primitive::Div(Box::new(props.map_nodes(&mut child))),
-        Primitive::Text(props) => Primitive::Text(props),
-        Primitive::Time(props) => Primitive::Time(props),
-        Primitive::Icon(props) => Primitive::Icon(props),
-        Primitive::Image(props) => Primitive::Image(props),
-        Primitive::Markdown(props) => Primitive::Markdown(props),
-        Primitive::VirtualList(props) => Primitive::VirtualList(Box::new(props.map_nodes(child))),
-        Primitive::VirtualGrid(props) => Primitive::VirtualGrid(Box::new(props.map_nodes(child))),
-        Primitive::Tabgroup(props) => Primitive::Tabgroup(Box::new(props.map_nodes(child))),
-        Primitive::Animate(props) => Primitive::Animate(Box::new(props.map_nodes(child))),
+        Primitive::Text(props) => Primitive::Text(props.clone()),
+        Primitive::Time(props) => Primitive::Time(props.clone()),
+        Primitive::Icon(props) => Primitive::Icon(props.clone()),
+        Primitive::Image(props) => Primitive::Image(props.clone()),
+        Primitive::Markdown(props) => Primitive::Markdown(props.clone()),
+        Primitive::Div(props) => Primitive::Div(Box::new(DivProps {
+            key: props.key.clone(),
+            layout: props.layout,
+            sizing: props.sizing,
+            overflow: props.overflow,
+            look: props.look,
+            scroll_from_field: props.scroll_from_field,
+            children: nodes(&props.children, failed),
+        })),
+        Primitive::VirtualList(props) => {
+            // Converting a tree needs every row; after the cut a list holds
+            // no source.
+            let rows = props.rows.read_all(|rows| nodes(rows, failed));
+            Primitive::VirtualList(Box::new(VirtualListProps {
+                key: props.key.clone(),
+                label: props.label.clone(),
+                row_height: props.row_height,
+                section_height: props.section_height,
+                total: props.total,
+                offset: props.offset,
+                rows: rows.into(),
+                sections: props.sections.clone(),
+                placeholder: map(&props.placeholder, convert, failed),
+                scroll_x: props.scroll_x,
+                reading: props.reading,
+            }))
+        }
+        Primitive::VirtualGrid(props) => {
+            let cells = props.cells.read_all(|cells| nodes(cells, failed));
+            Primitive::VirtualGrid(Box::new(VirtualGridProps {
+                key: props.key.clone(),
+                label: props.label.clone(),
+                min_cell_width: props.min_cell_width,
+                aspect: props.aspect,
+                section_height: props.section_height,
+                total: props.total,
+                offset: props.offset,
+                cells: cells.into(),
+                sections: props.sections.clone(),
+                placeholder: map(&props.placeholder, convert, failed),
+            }))
+        }
+        Primitive::Tabgroup(props) => Primitive::Tabgroup(Box::new(TabgroupProps {
+            key: props.key.clone(),
+            active: props.active,
+            initial: props.initial.clone(),
+            child: map(&props.child, convert, failed),
+        })),
+        Primitive::Animate(props) => Primitive::Animate(Box::new(AnimateProps {
+            animation: props.animation,
+            child: map(&props.child, convert, failed),
+        })),
         Primitive::Actionable(props) => {
-            let ActionableProps {
-                key,
-                label,
-                actions,
-                disabled,
-                child: inner,
-            } = *props;
-            let actions = match actions.try_map(convert) {
+            let actions = match props.actions.try_map(convert) {
                 Ok(actions) => actions,
                 Err((_, error)) => {
                     *failed = Some(error);
                     Actions::new()
                 }
             };
-            let inner = map(inner, convert, failed);
             Primitive::Actionable(Box::new(ActionableProps {
-                key,
-                label,
+                key: props.key.clone(),
+                label: props.label.clone(),
                 actions,
-                disabled,
-                child: inner,
+                disabled: props.disabled,
+                child: map(&props.child, convert, failed),
             }))
         }
         Primitive::Overlay(props) => {
-            let OverlayProps {
-                label,
-                dismiss,
-                child: inner,
-            } = *props;
-            let dismiss = match dismiss.as_ref().map(&mut *convert).transpose() {
+            let dismiss = match props.dismiss.as_ref().map(&mut *convert).transpose() {
                 Ok(dismiss) => dismiss,
                 Err(error) => {
                     *failed = Some(error);
                     None
                 }
             };
-            let inner = map(inner, convert, failed);
             Primitive::Overlay(Box::new(OverlayProps {
-                label,
+                label: props.label.clone(),
                 dismiss,
-                child: inner,
+                child: map(&props.child, convert, failed),
             }))
         }
     }

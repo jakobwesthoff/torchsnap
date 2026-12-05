@@ -78,10 +78,13 @@ fn stats(formats: &[(&str, u64)], bytes: u64) -> ClipboardStats {
     }
 }
 
-fn rows(reply: Vec<StatLine>) -> Vec<(String, String)> {
-    reply
+fn rows(facts: Vec<Fact>) -> Vec<(String, String)> {
+    facts
         .into_iter()
-        .map(|row| (row.label, row.value))
+        .map(|fact| match fact.value {
+            FactValue::Text(value) => (fact.label.into_string(), value.into_string()),
+            FactValue::Time { .. } => panic!("the clipboard's facts are texts"),
+        })
         .collect()
 }
 
@@ -91,7 +94,7 @@ fn row(label: &str, value: &str) -> (String, String) {
 
 #[test]
 fn stats_list_the_total_then_the_formats_by_count_then_the_storage() {
-    let reply = stats_rows(&stats(
+    let reply = stats_facts(&stats(
         &[("text", 5), ("image", 7), ("files", 1)],
         3 * 1024 * 1024,
     ));
@@ -109,7 +112,7 @@ fn stats_list_the_total_then_the_formats_by_count_then_the_storage() {
 
 #[test]
 fn formats_of_equal_count_keep_a_fixed_order() {
-    let reply = stats_rows(&stats(&[("rtf", 2), ("html", 2)], 0));
+    let reply = stats_facts(&stats(&[("rtf", 2), ("html", 2)], 0));
     let labels: Vec<String> = rows(reply).into_iter().map(|(label, _)| label).collect();
     assert_eq!(
         labels,
@@ -119,14 +122,14 @@ fn formats_of_equal_count_keep_a_fixed_order() {
 
 #[test]
 fn an_unknown_format_is_capitalized() {
-    let reply = stats_rows(&stats(&[("webarchive", 1)], 0));
+    let reply = stats_facts(&stats(&[("webarchive", 1)], 0));
     assert_eq!(rows(reply)[1], row("Webarchive", "1"));
 }
 
 #[test]
 fn sizes_scale_from_bytes_to_gigabytes() {
     let storage = |bytes| {
-        rows(stats_rows(&stats(&[], bytes)))
+        rows(stats_facts(&stats(&[], bytes)))
             .pop()
             .expect("a storage row")
             .1

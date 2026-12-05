@@ -24,15 +24,14 @@ use torchsnap_core::network::website_metadata::favicon_url::{
     HOST_FAVICON_SCHEME, parse_host_favicon_url,
 };
 use torchsnap_core::sinks::{ResultSink, SinkClosed};
-use torchsnap_core::unicode::utf16_to_char_indices;
 use torchsnap_core::{image_pool, runtime};
 
 use torchsnap_core::views::{self as core_views, OpenRefused, SessionId, UiEvent};
 
 use crate::ports::launcher::{
     Action, ActionSlot, IconBytes, InlineView, LauncherPort, OpenViewRequest, PostAction, Route,
-    SearchHandle, SearchMessage, SearchSink, SourcedEntry, ViewAsk, ViewInput, ViewMessage,
-    ViewSession, ViewSink, ViewWindow,
+    SearchHandle, SearchMessage, SearchSink, SourcedEntry, ViewAsk, ViewExcerpt, ViewInput,
+    ViewMessage, ViewSession, ViewSink,
 };
 use crate::shared::gadget_icon;
 
@@ -206,9 +205,12 @@ impl LauncherPort for CoreLauncher {
             .report_view_painted(&session.gadget, SessionId(session.id), version);
     }
 
-    fn collection_window(&self, session: &ViewSession, window: ViewWindow) {
-        self.host
-            .want_view_window(&session.gadget, SessionId(session.id), core_window(window));
+    fn collection_excerpt(&self, session: &ViewSession, excerpt: ViewExcerpt) {
+        self.host.want_view_excerpt(
+            &session.gadget,
+            SessionId(session.id),
+            core_excerpt(excerpt),
+        );
     }
 
     fn open_view_link(
@@ -216,6 +218,7 @@ impl LauncherPort for CoreLauncher {
         session: &ViewSession,
         version: u64,
         path: &str,
+        index: usize,
         activation: crate::views::activation::UserActivation,
     ) -> bool {
         match self.host.open_view_link(
@@ -223,14 +226,31 @@ impl LauncherPort for CoreLauncher {
             SessionId(session.id),
             version,
             path,
+            index,
             activation.stamp(),
         ) {
             Ok(_) => true,
             Err(refused) => {
-                log::debug!("the host did not open the link {path}: {refused}");
+                log::debug!("the host did not open link {index} of {path}: {refused}");
                 false
             }
         }
+    }
+
+    fn dismiss_view(
+        &self,
+        session: &ViewSession,
+        version: u64,
+        path: &str,
+        activation: crate::views::activation::UserActivation,
+    ) -> bool {
+        self.host.dismiss_view_overlay(
+            &session.gadget,
+            SessionId(session.id),
+            version,
+            path,
+            activation.stamp(),
+        )
     }
 
     fn close(&self, session: &ViewSession) {
@@ -437,8 +457,6 @@ fn convert_inline(view: core_types::InlineView) -> InlineView {
     // The host keeps its own handle on the offer, so this copies it once,
     // for the launcher's own types.
     let offer = Arc::unwrap_or_clone(view.offer);
-    // The validator counts highlight offsets in UTF-16 units; the
-    // launcher highlights by char index, as it does for rows.
     InlineView {
         owner: offer.owner,
         key: offer.key,
@@ -447,15 +465,16 @@ fn convert_inline(view: core_types::InlineView) -> InlineView {
         score: offer.score,
         actions: convert_actions(&offer.actions),
         content: offer.content,
+        icons: offer.icons,
         refreshed: view.refreshed,
-        markdown: Arc::new(offer.markdown),
+        markdown: offer.markdown,
         images: Arc::new(
             offer
                 .images
                 .into_iter()
                 .map(|(path, bytes)| {
                     (
-                        torchsnap_gadget_ui_host::model::ImageSource::Asset(path),
+                        torchsnap_ui_kit::primitives::ImageSource::Asset(path),
                         bytes,
                     )
                 })
@@ -479,12 +498,6 @@ fn convert_actions(actions: &core_types::EntryActions) -> Vec<Action> {
 
 fn convert_entry(entry: core_types::SourcedEntry) -> SourcedEntry {
     let inner = entry.inner;
-    let title_positions = utf16_to_char_indices(&inner.title, &inner.title_positions.0);
-    let subtitle_positions = inner
-        .subtitle
-        .as_deref()
-        .map(|subtitle| utf16_to_char_indices(subtitle, &inner.subtitle_positions.0))
-        .unwrap_or_default();
     SourcedEntry {
         source: entry.source,
         actions: convert_actions(&inner.actions),
@@ -493,8 +506,8 @@ fn convert_entry(entry: core_types::SourcedEntry) -> SourcedEntry {
         subtitle: inner.subtitle,
         icon: inner.icon,
         score: inner.score,
-        title_positions,
-        subtitle_positions,
+        title_positions: inner.title_positions.0,
+        subtitle_positions: inner.subtitle_positions.0,
     }
 }
 
@@ -509,12 +522,13 @@ fn core_open(request: OpenViewRequest) -> core_views::OpenView {
     }
 }
 
-fn core_window(window: ViewWindow) -> core_views::CollectionWindow {
-    core_views::CollectionWindow {
-        start: window.start,
-        count: window.count,
-        selected: window.selected,
-        visible: window.visible,
+fn core_excerpt(excerpt: ViewExcerpt) -> core_views::CollectionExcerpt {
+    core_views::CollectionExcerpt {
+        key_path: excerpt.key_path,
+        start: excerpt.start,
+        count: excerpt.count,
+        selected: excerpt.selected,
+        visible: excerpt.visible,
     }
 }
 
@@ -553,7 +567,6 @@ fn convert_view_message(message: core_views::ViewMessage) -> ViewMessage {
             entry,
             gadget_initiated,
             images,
-            markdown,
         } => ViewMessage::Update {
             session: session.0,
             version,
@@ -567,7 +580,6 @@ fn convert_view_message(message: core_views::ViewMessage) -> ViewMessage {
             entry,
             subscribes_selection,
             images,
-            markdown,
         },
         core_views::ViewMessage::Failed { session, reason } => ViewMessage::Failed {
             session: session.0,
