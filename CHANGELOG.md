@@ -70,6 +70,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gets an error at once instead of holding the launcher; the gadget reads
   such a file in a task of its own, which the view starts through
   `to_gadget`.
+- For gadget authors: a view's list is `ui::list(label)` or
+  `ui::grid(label, size, aspect)`, filled with `.items(slice, key, build)`
+  and `.section(..)`. A list of at most 300 items under 1 000 nodes goes to
+  the launcher whole; a longer one goes in the window of at most 512 items
+  the launcher asks for, which the list turns into a node only inside
+  `View::view`. `.filter_matcher()` filters the list by the query with the
+  launcher's matcher, `ui::rank(query, rows)` ranks rows with it for a
+  gadget that filters itself, and `ui::empty(title)` is a list's empty
+  state, with an action through `.action(label, message)`. A gadget whose
+  rows run nothing names `Never` as its message type. In a test,
+  `TestSession::scroll_to` asks for a window and a tree with an item the
+  launcher cannot use fails the test unless
+  `Fakes::current().allow_inert_slots(true)` allows it.
 - The calculator answers math typed without a prefix again: `2+2` shows
   `4` over the expression in a frame of its own above the results, the
   first thing selected. Enter or Cmd+C copies the value and records it in
@@ -487,8 +500,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   such a button has focus, Return presses it and the arrows leave the
   selection alone; Escape takes focus back to the search field first, and
   the Escape hints say "Back to search" until it has.
-- Tab also reaches a gadget view's links, in reading order, and its
-  detail pane. Return opens the focused link, and the footer says where it
+- Tab also reaches a gadget view's links, in reading order with those of
+  its inline first, and its detail pane. Return opens the focused link, and the footer says where it
   goes: "Opens example.com". A focused link that the view takes away hands
   focus back to the search field.
 - While a gadget view's detail pane holds more than it shows, Ctrl+D and
@@ -844,13 +857,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lists one flat row per record.
 - The Tauri build and its React windows are gone; `just start` runs the
   GPUI app, and building Torchsnap or a gadget needs no bun.
-- Gadgets have no views of their own besides the inline view above the
-  results (ADR 78, ADR 120). A gadget that asks for another view shows its
-  result rows instead: the calculator lists its history behind `=`. An
-  entry that opens a view, such
-  as Clipboard History, shows "<entry title>: view not available yet" in
-  the footer. Gadget
-  settings are the pages the host draws; ZeroTier has none.
+- Gadget settings are the pages the host draws; ZeroTier has none.
 - For gadget authors: the TypeScript SDK `@torchsnap/gadget-sdk` and the
   `frontend/` folders are removed. `[frontend]` tables in a manifest
   are ignored. The messages `stats`, `clear_history` and `refresh` are
@@ -904,13 +911,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   outside the Basic Multilingual Plane highlights the letters the query
   matched, instead of letters before them.
 - A gadget icon or website icon whose file declares a huge picture is no
-  longer decoded: a raster picture wider or taller than 4096 pixels, or one
+  longer decoded: a raster picture wider or taller than 4096 pixels (1024
+  for a website icon), or one
   whose decoding would take more than 64 MiB, is refused from its header
   before memory is allocated for it, and the icon falls back as for any
   picture that does not decode. Before, a file of a few KB could make the
   app allocate hundreds of MiB.
-- A gadget or website whose icon makes the image decoder hang no longer
-  stops the icons of every other gadget and website. Each gadget decodes
+- A gadget or website whose icon or picture makes the image decoder hang no
+  longer stops the icons of every other gadget and website. Each gadget decodes
   two pictures at a time and each website one, and a decode that has
   itself run for 15 seconds makes way for the next picture of someone
   else. A gadget with one such decode goes on with the other; with two, it

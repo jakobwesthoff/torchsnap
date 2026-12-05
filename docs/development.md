@@ -374,8 +374,9 @@ connect them, both in `torchsnap-app/src/bridge/`:
   which runs a future or a blocking job on core's runtime and returns a
   GPUI `Task`. Dropping the task aborts a future. Decoding a picture that
   a gadget or a website supplied goes through `call_image_decode`, onto
-  `ImagePool::shared()`: two threads that no gadget call uses, at most 64
-  jobs, and a job beyond that answers `BridgeError::PoolFull`. Core's streams come
+  `ImagePool::shared()`: three threads that no gadget call uses, at most 64
+  jobs, and a job beyond that answers `BridgeError::PoolFull`. A gadget has
+  two decodes in flight at once and a website one. Core's streams come
   back through `bridge::pump` (`pump`, `broadcast_stream`,
   `watch_stream`). A broadcast that lagged arrives as
   `Broadcast::Lagged(n)`.
