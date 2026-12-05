@@ -72,6 +72,10 @@ minisign = "0.10.0"
 tar = { version = "0.4.46", default-features = false }
 torchsnap-caps = { path = "../torchsnap-caps", features = ["test-support"] }
 torchsnap-gadget-source = { path = "../torchsnap-gadget-source", features = ["test-support"] }
+# The integration tests use the crate's own test-support items, such as
+# `crash::install_without_frames`. Written by hand: `cargo add` refuses a
+# crate as its own dependency.
+torchsnap-app = { path = ".", features = ["test-support"] }
 
 [lints.clippy]
 unwrap_used = "deny"

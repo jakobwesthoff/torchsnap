@@ -26,7 +26,9 @@ fn panics_when_asked() {
     let Ok(dir) = std::env::var(DIR_VAR) else {
         return;
     };
-    crash::install(dir.into());
+    // The note is about the report, not its frames, which would take about
+    // half a second to resolve.
+    crash::install_without_frames(dir.into());
     panic!("index out of bounds\nsecond line");
 }
 

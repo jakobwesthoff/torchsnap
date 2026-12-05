@@ -251,6 +251,21 @@ fn write_report(dir: &Path, entry: &PanicEntry, backtrace: &str, earlier: &[Pani
 /// hook that was installed before keeps running, so the message still
 /// reaches stderr. Every panic is also logged as an error with its stack.
 pub fn install(dir: PathBuf) {
+    install_with(dir, Stack::text);
+}
+
+/// [`install`], with a report whose backtrace says it was not resolved.
+/// For tests whose process crashes on purpose and that read anything of
+/// the report but its frames: resolving the stack of a test binary takes
+/// about half a second.
+#[cfg(feature = "test-support")]
+pub fn install_without_frames(dir: PathBuf) {
+    install_with(dir, |_| "not resolved in this test".to_owned());
+}
+
+/// [`install`], with `stack_text` turning a crash's stack into the
+/// report's backtrace.
+fn install_with(dir: PathBuf, stack_text: fn(&Stack) -> String) {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let thread = std::thread::current();
@@ -275,7 +290,7 @@ pub fn install(dir: PathBuf) {
             // recovered panic leaves its stack to the log file's writer.
             let backtrace = stack
                 .as_ref()
-                .map_or_else(|| BACKTRACE_UNAVAILABLE.to_owned(), Stack::text);
+                .map_or_else(|| BACKTRACE_UNAVAILABLE.to_owned(), stack_text);
             write_report(&dir, &entry, &backtrace, &earlier);
         }
         if inside_backtrace {

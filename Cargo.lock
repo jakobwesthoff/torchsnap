@@ -7436,6 +7436,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "torchsnap-app",
  "torchsnap-caps",
  "torchsnap-console",
  "torchsnap-control",

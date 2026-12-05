@@ -30,7 +30,21 @@ fn panics_when_asked() {
     };
     let mode = std::env::var(MODE_VAR).unwrap_or_default();
     without_core_dumps();
-    crash::install(dir.clone().into());
+    // A panic during another panic's unwinding makes std's default hook
+    // print a resolved backtrace of its own, and these modes' tests read
+    // the report, not stderr. A silent hook takes its place, and the crash
+    // hook calls that one as the hook before it.
+    if matches!(mode.as_str(), "nested" | "runtime-double") {
+        std::panic::set_hook(Box::new(|_| {}));
+    }
+    // Only `worker` reads the frames of its report. Resolving them takes
+    // about half a second in a test binary of this size, so the other
+    // modes write their reports without.
+    if mode == "worker" {
+        crash::install(dir.clone().into());
+    } else {
+        crash::install_without_frames(dir.clone().into());
+    }
     match mode.as_str() {
         "runtime" => on_thread("torchsnap-core", "recovered on a runtime thread"),
         "default-runtime" => on_thread("torchsnap-default-runtime", "recovered on the default"),
@@ -197,6 +211,11 @@ fn a_panic_leaves_a_crash_report_and_still_prints_the_default_message() {
         "{report}"
     );
     assert!(report.contains("\nbacktrace:\n"), "{report}");
+    let (_, frames) = report.split_once("\nbacktrace:\n").expect("a backtrace");
+    assert!(
+        frames.contains("on_thread"),
+        "the backtrace names the function that panicked: {frames}"
+    );
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         stderr.contains("the first line"),
