@@ -366,8 +366,10 @@ its crash note, so the key names stay as they are.
 
 When the process had panicked before, the report ends with the section
 `panics before this one:`: the last three panics of the process, one per
-line with time, `recovered` or `crash`, thread, location and message. A
-recovered panic is often the root cause of the crash that follows.
+line with time, `recovered` or `crash`, thread, location and message. The
+texts are escaped like a line of the log file: a message is one line,
+control characters are escaped and URL queries are removed. A recovered
+panic is often the root cause of the crash that follows.
 
 A panic counts as recovered when it happens inside code that catches
 panics on purpose (the delivery of a settings change to a gadget) or on a

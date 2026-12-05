@@ -63,7 +63,7 @@ use std::panic::PanicHookInfo;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use torchsnap_core::console::Stack;
+use torchsnap_core::console::{Stack, file_text};
 use torchsnap_core::panics::{self, ScopeVerdict};
 use torchsnap_core::runtime;
 
@@ -130,18 +130,32 @@ impl Earlier {
 /// poisoned lock is recovered: a panic hook that panics aborts.
 static EARLIER: Mutex<Earlier> = Mutex::new(Earlier(VecDeque::new()));
 
-/// The earlier panics as lines for a report, one per panic, the message
-/// continued on indented lines.
+/// Notes `entry` among the panics of the process and returns those that
+/// came before it. A poisoned lock is recovered: the hook must not panic.
+fn remember(entry: PanicEntry) -> Vec<PanicEntry> {
+    EARLIER
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(entry)
+}
+
+/// The longest thread name or location of an earlier panic in a report.
+const EARLIER_LABEL_BYTES: usize = 256;
+
+/// The earlier panics as lines for a report, one per panic. A panic's
+/// message and its thread name can carry what a gadget or a file path put
+/// into them, so every text goes through the rule of the log file (ADR 101):
+/// one line, control characters escaped, URL queries and credentials gone.
 fn render_recovered(entries: &[PanicEntry]) -> String {
     let mut text = String::new();
     for entry in entries {
-        let message = entry.message.replace('\n', "\n    ");
         text.push_str(&format!(
-            "- {} {} thread {} at {}: {message}\n",
-            entry.time,
+            "- {} {} thread {} at {}: {}\n",
+            file_text(&entry.time, EARLIER_LABEL_BYTES),
             entry.kind.label(),
-            entry.thread,
-            entry.location
+            file_text(&entry.thread, EARLIER_LABEL_BYTES),
+            file_text(&entry.location, EARLIER_LABEL_BYTES),
+            file_text(&entry.message, EARLIER_MESSAGE_BYTES),
         ));
     }
     text
@@ -243,10 +257,7 @@ pub fn install(dir: PathBuf) {
             message: panic_message(info),
             kind,
         };
-        let earlier = EARLIER
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(entry.clone());
+        let earlier = remember(entry.clone());
         if kind == Kind::Crash {
             write_report(&dir, &entry, &backtrace, &earlier);
         }
@@ -338,10 +349,17 @@ mod tests {
     }
 
     #[test]
-    fn a_multi_line_message_continues_on_indented_lines() {
-        let text = render_recovered(&[entry("first\nsecond", Kind::Crash)]);
+    fn an_earlier_message_is_one_line_without_control_codes_or_url_secrets() {
+        let text = render_recovered(&[entry(
+            "first\nsecond \u{1b}[31m https://h.invalid/?key=SECRET",
+            Kind::Crash,
+        )]);
+
         assert!(text.contains("crash thread"), "{text}");
-        assert!(text.ends_with("first\n    second\n"), "{text}");
+        assert_eq!(text.lines().count(), 1, "{text}");
+        assert!(!text.contains('\u{1b}'), "{text}");
+        assert!(!text.contains("SECRET"), "{text}");
+        assert!(text.contains("first\\nsecond"), "{text}");
     }
 
     #[test]
@@ -370,23 +388,20 @@ mod tests {
     }
 
     #[test]
-    fn a_poisoned_ring_still_stores_the_next_panic() {
-        let ring = Mutex::new(Earlier::default());
-        let poisoned = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let _held = ring.lock().expect("not poisoned yet");
-            panic!("poisons the lock");
-        }));
+    fn the_hooks_ring_still_stores_a_panic_after_its_lock_was_poisoned() {
+        let poisoned = std::panic::catch_unwind(|| {
+            let _held = EARLIER.lock().expect("not poisoned yet");
+            panic!("poisons the hook's lock");
+        });
         assert!(poisoned.is_err());
 
-        let before = ring
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(entry("after the poison", Kind::Recovered));
+        remember(entry("after the poison", Kind::Recovered));
 
-        assert!(before.is_empty());
-        assert_eq!(
-            ring.lock().unwrap_or_else(PoisonError::into_inner).0.len(),
-            1
+        let ring = EARLIER.lock().unwrap_or_else(PoisonError::into_inner);
+        assert!(
+            ring.0.iter().any(|e| e.message == "after the poison"),
+            "{:?}",
+            ring.0
         );
     }
 
