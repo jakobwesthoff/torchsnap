@@ -46,6 +46,21 @@ wit_bindgen::generate!({
     default_bindings_module: "::torchsnap_gadget_sdk",
 });
 
+/// `GadgetViews` without views, for the gadgets the SDK's own tests start
+/// without a wiring.
+#[cfg(test)]
+macro_rules! without_views {
+    ($($gadget:ty),* $(,)?) => {
+        $(
+            impl $crate::GadgetViews for $gadget {
+                fn views() -> Vec<$crate::ViewInfo> {
+                    Vec::new()
+                }
+            }
+        )*
+    };
+}
+
 #[doc(hidden)]
 pub mod adapter;
 pub mod cache;

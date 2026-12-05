@@ -472,3 +472,5 @@ fn the_harness_passes_a_gadget_without_a_catalog() {
     let gadget = testing::start::<Bare>().expect("starts");
     assert!(testing::catalog(&gadget).is_empty());
 }
+
+without_views!(Bare, Broken, Counted, Huge, Peeky, Shelf);

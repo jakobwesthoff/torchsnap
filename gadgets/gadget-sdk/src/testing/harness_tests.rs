@@ -506,3 +506,5 @@ fn a_timer_fires_by_its_key_and_an_unknown_key_fails_the_test() {
         "the subscribed timers are listed: {text}"
     );
 }
+
+without_views!(Net);

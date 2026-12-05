@@ -32,6 +32,7 @@ use crate::runtime::{self, Dropped, Entry};
 use crate::torchsnap::host::command_types::{CommandError, CommandResult};
 use crate::torchsnap::host::http_types::{HttpError, HttpResponse};
 use crate::torchsnap::host::website_metadata::{LookupResult, WebsiteMetadataError};
+use crate::views::GadgetViews;
 use crate::{Gadget, GadgetEvent, StatsReply, data, executor};
 
 /// A started gadget. The value itself stays in the SDK's cell, as it
@@ -58,23 +59,25 @@ impl<G: Gadget> TestGadget<G> {
 /// Start `G` on fresh fakes, seeded from the `manifest.toml` of the crate
 /// under test (`CARGO_MANIFEST_DIR`, which cargo sets while it runs the
 /// tests). A gadget that is held on this thread is stopped first.
-pub fn start<G: Gadget>() -> Result<TestGadget<G>, String> {
+pub fn start<G: Gadget + GadgetViews>() -> Result<TestGadget<G>, String> {
     start_with::<G>(|_| {})
 }
 
 /// [`start`], with `setup` run on the fresh fakes before the gadget
 /// starts. It sees the manifest's settings already, so it can override
 /// them.
-pub fn start_with<G: Gadget>(setup: impl FnOnce(&Fakes)) -> Result<TestGadget<G>, String> {
+pub fn start_with<G: Gadget + GadgetViews>(
+    setup: impl FnOnce(&Fakes),
+) -> Result<TestGadget<G>, String> {
     start_from_with::<G>(&crate_dir()?, setup)
 }
 
 /// [`start`] with the manifest of `manifest_dir`.
-pub fn start_from<G: Gadget>(manifest_dir: &Path) -> Result<TestGadget<G>, String> {
+pub fn start_from<G: Gadget + GadgetViews>(manifest_dir: &Path) -> Result<TestGadget<G>, String> {
     start_from_with::<G>(manifest_dir, |_| {})
 }
 
-pub fn start_from_with<G: Gadget>(
+pub fn start_from_with<G: Gadget + GadgetViews>(
     manifest_dir: &Path,
     setup: impl FnOnce(&Fakes),
 ) -> Result<TestGadget<G>, String> {
@@ -120,12 +123,13 @@ fn crate_dir() -> Result<PathBuf, String> {
 }
 
 /// A manifest names no prefixes, since the host refuses one that does. A
-/// bundled gadget's prefixes in code are the ones `bundled.toml` lists for
-/// it, since the host reserves those before the gadget runs. The list sits
+/// bundled gadget's prefixes in code, its search prefixes and its views'
+/// together, are the ones `bundled.toml` lists for it, since the host
+/// reserves those before the gadget runs. The list sits
 /// beside the gadget's directory, as `gadgets/bundled.toml` does. A gadget
 /// it does not name, or one without such a list or a manifest, has nothing
 /// to compare.
-fn check_prefixes<G: Gadget>(manifest_dir: &Path) -> Result<(), String> {
+fn check_prefixes<G: Gadget + GadgetViews>(manifest_dir: &Path) -> Result<(), String> {
     #[derive(serde::Deserialize)]
     struct Bundled {
         gadgets: Vec<String>,
@@ -159,14 +163,17 @@ fn check_prefixes<G: Gadget>(manifest_dir: &Path) -> Result<(), String> {
     }
     let mut listed = bundled.prefixes.get(id).cloned().unwrap_or_default();
     listed.sort();
-    let mut declared: Vec<String> = G::PREFIXES.iter().map(|p| (*p).to_owned()).collect();
+    let mut declared: Vec<String> = G::PREFIXES
+        .iter()
+        .map(|p| (*p).to_owned())
+        .chain(G::views().into_iter().filter_map(|view| view.prefix))
+        .collect();
     declared.sort();
     if declared == listed {
         return Ok(());
     }
     Err(format!(
-        "the gadget's PREFIXES {:?} differ from the prefixes {listed:?} that {} lists for `{id}`",
-        G::PREFIXES,
+        "the gadget's PREFIXES and view prefixes {declared:?} differ from the prefixes {listed:?} that {} lists for `{id}`",
         path.display()
     ))
 }

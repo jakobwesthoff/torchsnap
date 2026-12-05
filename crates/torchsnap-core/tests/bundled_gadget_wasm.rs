@@ -522,22 +522,68 @@ fn every_bundled_gadget_has_a_search_pin() {
 fn the_bundled_prefix_table_equals_what_every_bundled_gadget_describes() {
     let list = bundled_list();
     for id in &list.gadgets {
-        let listed: std::collections::BTreeSet<String> = list
-            .prefixes
-            .get(id)
-            .into_iter()
-            .flatten()
-            .cloned()
-            .collect();
         with_enabled_gadget(id, |bridge| {
-            let described: std::collections::BTreeSet<String> =
-                Gadget::search_prefixes(bridge).iter().cloned().collect();
-            assert_eq!(
-                described, listed,
-                "{id} describes other prefixes than gadgets/bundled.toml lists for it"
-            );
+            if let Some(mismatch) = prefix_mismatch(&list, id, bridge) {
+                panic!("{mismatch}");
+            }
         });
     }
+}
+
+/// What is wrong with the table's entry for `id` against what `bridge`
+/// describes: its search prefixes and its views' prefixes together.
+fn prefix_mismatch(list: &BundledList, id: &str, bridge: &WasmGadgetBridge) -> Option<String> {
+    let listed: std::collections::BTreeSet<String> = list
+        .prefixes
+        .get(id)
+        .into_iter()
+        .flatten()
+        .cloned()
+        .collect();
+    let views = Gadget::views(bridge);
+    let described: std::collections::BTreeSet<String> = Gadget::search_prefixes(bridge)
+        .iter()
+        .cloned()
+        .chain(views.iter().filter_map(|view| view.prefix.clone()))
+        .collect();
+    (described != listed).then(|| {
+        format!(
+            "{id} describes the prefixes {described:?}, gadgets/bundled.toml lists {listed:?} for it"
+        )
+    })
+}
+
+/// The comparison counts view prefixes, over a fixture with a view `v `
+/// beside its search prefix `vs `.
+#[test]
+fn the_prefix_comparison_counts_the_prefixes_of_views() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/views-gadget");
+    let source: Arc<dyn GadgetSource + Send + Sync> =
+        Arc::new(DirectorySource::open(&fixture).expect("the fixture opens"));
+    let _runtime = torchsnap_core::runtime::handle().enter();
+    let data = tempfile::tempdir().expect("a data directory is created");
+    let (bridge, _crashes) = enabled_bridge(source, data.path());
+    let table = |prefixes: &[&str]| BundledList {
+        gadgets: vec!["views-gadget".into()],
+        prefixes: [(
+            "views-gadget".to_owned(),
+            prefixes.iter().map(|prefix| (*prefix).to_owned()).collect(),
+        )]
+        .into(),
+    };
+
+    let lacking = prefix_mismatch(&table(&["vs "]), "views-gadget", &bridge);
+    assert_eq!(
+        lacking.as_deref(),
+        Some(
+            "views-gadget describes the prefixes {\"v \", \"vs \"}, gadgets/bundled.toml lists {\"vs \"} for it"
+        )
+    );
+    assert_eq!(
+        prefix_mismatch(&table(&["v ", "vs "]), "views-gadget", &bridge),
+        None
+    );
+    Gadget::disable(&bridge);
 }
 
 fn row_text(entry: &ScoredEntry) -> String {

@@ -664,3 +664,5 @@ fn wakes(response: &wit_search::SearchResponse) -> bool {
             )
     })
 }
+
+without_views!(Probe);

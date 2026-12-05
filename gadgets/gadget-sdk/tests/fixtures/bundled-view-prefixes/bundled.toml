@@ -1,0 +1,7 @@
+# A bundled gadget list whose entry for `lacking` holds the search prefix
+# only and whose entry for `complete` holds the view prefix too.
+gadgets = ["lacking", "complete"]
+
+[prefixes]
+lacking = ["="]
+complete = ["=", "v "]

@@ -247,6 +247,24 @@ impl Gadget for Prefixed {
     }
 }
 
+/// `=` as its search prefix and a view under `v `.
+struct PrefixedWithView;
+
+impl Gadget for PrefixedWithView {
+    type Msg = Msg;
+    const PREFIXES: &'static [&'static str] = &["="];
+
+    fn start(_ctx: StartContext) -> Result<(Self, Cmd<Msg>), String> {
+        Ok((PrefixedWithView, Cmd::none()))
+    }
+}
+
+impl crate::GadgetViews for PrefixedWithView {
+    fn views() -> Vec<crate::ViewInfo> {
+        vec![crate::ViewInfo::new("calc", Some("v ".into()), false)]
+    }
+}
+
 /// A message that encodes but cannot be decoded again.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 enum Lossy {
@@ -1166,6 +1184,7 @@ fn a_start_can_seed_the_fakes_before_the_gadget_starts() {
             }
         }
     }
+    without_views!(ReadsSetting);
     assert!(testing::start::<ReadsSetting>().is_err());
     let started = testing::start_with::<ReadsSetting>(|fakes| fakes.set_setting("ready", "true"));
     assert!(started.is_ok());
@@ -1210,6 +1229,26 @@ fn a_bundled_gadget_whose_prefixes_match_bundled_toml_starts() {
     fakes_fresh();
     testing::start_from::<Prefixed>(&fixture("bundled-prefixes/listed"))
         .expect("the gadget's PREFIXES are the listed ones");
+    stop();
+}
+
+#[test]
+fn a_bundled_gadget_whose_view_prefix_is_not_listed_fails_to_start() {
+    fakes_fresh();
+    let error = testing::start_from::<PrefixedWithView>(&fixture("bundled-view-prefixes/lacking"))
+        .err()
+        .expect("bundled.toml lists only `=` for the gadget");
+    assert!(
+        error.contains("[\"=\", \"v \"]") && error.contains("[\"=\"]"),
+        "both lists are named: {error}"
+    );
+}
+
+#[test]
+fn a_bundled_gadget_whose_search_and_view_prefixes_are_listed_starts() {
+    fakes_fresh();
+    testing::start_from::<PrefixedWithView>(&fixture("bundled-view-prefixes/complete"))
+        .expect("bundled.toml lists both prefixes");
     stop();
 }
 
@@ -1306,3 +1345,12 @@ fn each_entry_point_honours_exactly_the_effects_of_the_host_table() {
     }
     assert!(honoured_by(Entry::Search).is_empty());
 }
+
+without_views!(
+    DismissesAtStart,
+    FailsToStart,
+    LossyCatalogGadget,
+    LossyGadget,
+    Prefixed,
+    Quiet
+);

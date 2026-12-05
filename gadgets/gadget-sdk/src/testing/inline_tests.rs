@@ -151,3 +151,5 @@ action.primary.command=\"{\\\"Copy\\\":\\\"4\\\"}\" action.copy.command=\"{\\\"C
 ";
     assert_eq!(dump(&answer("4", "2+2")), expected);
 }
+
+without_views!(Answers);
