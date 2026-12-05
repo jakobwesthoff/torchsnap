@@ -106,8 +106,9 @@ pub(crate) struct Completion {
 
 /// What a guest call may do with requests, by the export it runs in.
 ///
-/// `enable`, `update` and `search` carry the gadget's own tasks, so they
-/// start, cancel and take. A `stats` call reads, so it takes and cancels.
+/// `enable`, `update` and `search` carry the gadget's own tasks, and a
+/// view's `open` and `update` carry the session's, so they start, cancel
+/// and take. A `stats` call reads, so it takes and cancels.
 /// `describe` and `disable` run no task, but the SDK drops the gadget's
 /// tasks in them, which cancels.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -131,19 +132,21 @@ impl RequestAccess {
             cancel: true,
         };
         match export {
-            GuestExport::Enable | GuestExport::GadgetEventsUpdate | GuestExport::Search => all,
+            GuestExport::Enable
+            | GuestExport::GadgetEventsUpdate
+            | GuestExport::Search
+            | GuestExport::UiOpen
+            | GuestExport::UiUpdate => all,
             GuestExport::GadgetEventsStats => Self {
                 start: false,
                 take: true,
                 cancel: true,
             },
-            // A view call starts no request (sessions own none yet), but a
-            // `to_gadget` in it may cancel a gadget-scope task's.
+            // A view's `describe` and `close` run no task, but a `close` drops
+            // the session's, which cancels what they wait on.
             GuestExport::GadgetEventsDescribe
             | GuestExport::Disable
             | GuestExport::UiDescribe
-            | GuestExport::UiOpen
-            | GuestExport::UiUpdate
             | GuestExport::UiClose => Self {
                 start: false,
                 take: false,
@@ -1658,7 +1661,7 @@ mod tests {
     // ─── what a call may do ──────────────────────────────
 
     #[test]
-    fn requests_may_be_started_only_in_enable_update_and_search() {
+    fn requests_may_be_started_only_in_enable_update_search_and_the_calls_of_a_view() {
         let starting: Vec<GuestExport> = [
             GuestExport::Enable,
             GuestExport::Disable,
@@ -1680,13 +1683,15 @@ mod tests {
             vec![
                 GuestExport::Enable,
                 GuestExport::Search,
-                GuestExport::GadgetEventsUpdate
+                GuestExport::GadgetEventsUpdate,
+                GuestExport::UiOpen,
+                GuestExport::UiUpdate
             ]
         );
     }
 
     #[test]
-    fn stats_may_take_and_cancel_and_describe_and_disable_may_only_cancel() {
+    fn stats_may_take_and_cancel_and_describe_disable_and_close_may_only_cancel() {
         assert_eq!(
             RequestAccess::of(GuestExport::GadgetEventsStats),
             RequestAccess {
@@ -1699,8 +1704,6 @@ mod tests {
             GuestExport::GadgetEventsDescribe,
             GuestExport::Disable,
             GuestExport::UiDescribe,
-            GuestExport::UiOpen,
-            GuestExport::UiUpdate,
             GuestExport::UiClose,
         ] {
             assert_eq!(
@@ -1708,6 +1711,21 @@ mod tests {
                 RequestAccess {
                     start: false,
                     take: false,
+                    cancel: true
+                },
+                "{export:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_views_open_and_update_start_take_and_cancel() {
+        for export in [GuestExport::UiOpen, GuestExport::UiUpdate] {
+            assert_eq!(
+                RequestAccess::of(export),
+                RequestAccess {
+                    start: true,
+                    take: true,
                     cancel: true
                 },
                 "{export:?}"

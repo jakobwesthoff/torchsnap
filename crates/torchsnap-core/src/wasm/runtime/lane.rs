@@ -38,7 +38,7 @@ use super::requests::{RequestId, Stamp};
 use crate::gadget_notes::GadgetNotes;
 use crate::views::{
     Activated, CollectionWindow, EndReason, HostView, LinkRefused, OpenRefused, OpenView,
-    SessionId, SessionOutcome, UiEvent, UiQueued, ViewSessions, ViewSink,
+    QueuedEvent, SessionId, SessionOutcome, UiEvent, UiQueued, ViewSessions, ViewSink,
 };
 use torchsnap_gadget_ui::link::ValidLink;
 
@@ -136,6 +136,11 @@ pub(crate) trait LaneTarget: Send + Sync + 'static {
 
     /// No call of session `id` can run any more.
     fn session_forgotten(&self, _id: SessionId) {}
+
+    /// A completion the lane did not queue, as its session ended or the lane
+    /// closed: the request's outcome is no use to anybody. Runs outside the
+    /// lane's lock.
+    fn drop_completion(&self, _request: RequestId) {}
 
     /// Open a markdown link of a view of the gadget, as its permissions
     /// allow, off the caller's thread. Runs outside the lane's lock.
@@ -451,6 +456,29 @@ impl<T: LaneTarget> GadgetLane<T> {
             self.shared
                 .target
                 .debug("a notify found no open session of the gadget");
+        }
+    }
+
+    /// A request a task of session `id` started is done. It joins the
+    /// session's next call, behind what waits for it; a session that takes
+    /// none any more, or a closed lane, leaves the outcome to the target.
+    pub(crate) fn session_completed(
+        &self,
+        id: SessionId,
+        request: RequestId,
+        stamp: Option<Stamp>,
+    ) {
+        let queued = {
+            let mut state = self.shared.lock();
+            let queued = !state.closed && state.sessions.completed(id, request, stamp);
+            if queued {
+                self.shared.changed.notify_all();
+                self.shared.start_drain(&mut state);
+            }
+            queued
+        };
+        if !queued {
+            self.shared.target.drop_completion(request);
         }
     }
 
@@ -931,6 +959,20 @@ impl<T: LaneTarget> Shared<T> {
         }
     }
 
+    /// A session's turn on the drain is over. A view call that ran starts the
+    /// hold of the `notify` messages; one that did not leaves it as it was.
+    /// A message that arrived during the turn waits for its end.
+    fn end_turn(self: &Arc<Self>, state: &mut State<T>, ran_a_view_call: bool) {
+        let now = self.clock.now();
+        state.ui_call_running = false;
+        if ran_a_view_call {
+            state.ui_call_ended = Some(now);
+        }
+        if std::mem::take(&mut state.release_after_call) {
+            self.arm_release(state, now);
+        }
+    }
+
     /// Tells the target of the sessions that ended or left the table since
     /// the last time. Under the state lock, so the order of the marks is the
     /// order of the sessions' phases: the target takes the table's lock and
@@ -1012,7 +1054,23 @@ impl<T: LaneTarget> Shared<T> {
     /// One call of a view session, and what its answer becomes. The guest
     /// call runs without the lock; the decision about its answer and the
     /// message to the launcher happen under it.
-    fn run_session(self: &Arc<Self>, id: SessionId, work: SessionWork) {
+    fn run_session(self: &Arc<Self>, id: SessionId, mut work: SessionWork) {
+        // A completion whose request was cancelled meanwhile is not told. A
+        // batch of nothing else asks for no call: the view has nothing to
+        // hear, and no window or image wants one either.
+        if let SessionWork::Update { events, host, ask } = &mut work {
+            let before = events.len();
+            events.retain(|queued| match queued.event {
+                QueuedEvent::Completed(request) => self.target.deliver(request),
+                QueuedEvent::Ui(_) => true,
+            });
+            if before > 0 && events.is_empty() && ask.is_none() && host.images_missing.is_empty() {
+                let mut state = self.lock();
+                self.end_turn(&mut state, false);
+                self.changed.notify_all();
+                return;
+            }
+        }
         let outcome = catch_unwind(AssertUnwindSafe(|| {
             crate::panics::recovering(|| match &work {
                 SessionWork::Open(request) => Some(self.target.open_session(id, request)),
@@ -1029,11 +1087,7 @@ impl<T: LaneTarget> Shared<T> {
         self.target.end_call();
         let mut state = self.lock();
         let now = self.clock.now();
-        state.ui_call_running = false;
-        state.ui_call_ended = Some(now);
-        if std::mem::take(&mut state.release_after_call) {
-            self.arm_release(&mut state, now);
-        }
+        self.end_turn(&mut state, true);
         let closed = state.closed;
         let mut finished = state.sessions.finish(id, &work, outcome, closed);
         self.tell_target_of_marks(&mut state);
@@ -1199,7 +1253,7 @@ mod tests {
 
     use super::super::clock::FakeClock;
     use super::*;
-    use crate::views::{SessionReply, TreeReply, ViewMessage};
+    use crate::views::{QueuedEvent, SessionReply, TreeReply, ViewMessage};
 
     const WAIT: Duration = Duration::from_secs(10);
 
@@ -1253,6 +1307,13 @@ mod tests {
         late: Mutex<Vec<LateAnswer>>,
         /// `closed:<id>` and `forgotten:<id>`, as the lane told the target.
         marks: Mutex<Vec<String>>,
+        /// The events of each session update, the host's own among them.
+        session_batches: Mutex<Vec<Vec<QueuedEvent>>>,
+        /// The completions the lane left to the target.
+        dropped_completions: Mutex<Vec<RequestId>>,
+        /// Runs in each `deliver`, as a target that asks the lane for
+        /// something while it looks at a completion would.
+        on_deliver: Mutex<Option<Box<dyn Fn() + Send>>>,
     }
 
     /// The events of a call whose caller gave up, and its answer.
@@ -1381,9 +1442,16 @@ mod tests {
             events: &[UiQueued],
             host: &HostView,
         ) -> SessionOutcome {
+            self.session_batches
+                .lock()
+                .unwrap()
+                .push(events.iter().map(|queued| queued.event.clone()).collect());
             self.session_updates.lock().unwrap().push((
                 id,
-                events.iter().map(|queued| queued.event.clone()).collect(),
+                events
+                    .iter()
+                    .filter_map(|queued| queued.event.clone().into_ui())
+                    .collect(),
                 host.clone(),
             ));
             self.session_call(format!("update:{}", id.0))
@@ -1445,7 +1513,14 @@ mod tests {
         }
 
         fn deliver(&self, id: RequestId) -> bool {
+            if let Some(hook) = &*self.on_deliver.lock().unwrap() {
+                hook();
+            }
             !self.gone.lock().unwrap().contains(&id)
+        }
+
+        fn drop_completion(&self, request: RequestId) {
+            self.dropped_completions.lock().unwrap().push(request);
         }
 
         fn end_call(&self) {
@@ -2924,6 +2999,160 @@ mod tests {
         assert!(
             marks(&rig).is_empty(),
             "the target cancels everything itself"
+        );
+    }
+
+    // ----- completions of a session's requests -----
+
+    fn batches(rig: &Rig) -> Vec<Vec<QueuedEvent>> {
+        rig.fake.session_batches.lock().unwrap().clone()
+    }
+
+    fn dropped(rig: &Rig) -> Vec<RequestId> {
+        rig.fake.dropped_completions.lock().unwrap().clone()
+    }
+
+    fn completed(request: RequestId) -> QueuedEvent {
+        QueuedEvent::Completed(request)
+    }
+
+    #[test]
+    fn a_completion_that_lands_while_the_open_runs_reaches_the_session_after_the_open() {
+        let rig = rig();
+        let (entered, release) = rig.fake.hold_next_call();
+        let (sink, _received) = view_sink();
+        let id = ViewSessions::open(&*rig.lane, request("list"), sink).expect("opens");
+        entered.recv_timeout(WAIT).expect("the open runs");
+
+        rig.lane.session_completed(id, 7, None);
+
+        release.send(()).unwrap();
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(batches(&rig), [[completed(7)]]);
+        assert!(dropped(&rig).is_empty());
+    }
+
+    #[test]
+    fn a_completion_that_lands_while_an_update_runs_waits_for_the_next_call() {
+        let rig = rig();
+        let (id, _received) = open_session(&rig);
+        let (entered, release) = rig.fake.hold_next_call();
+        ViewSessions::send(&*rig.lane, id, query("a"), None);
+        entered.recv_timeout(WAIT).expect("the update runs");
+
+        rig.lane.session_completed(id, 7, None);
+        ViewSessions::send(&*rig.lane, id, query("b"), None);
+
+        release.send(()).unwrap();
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(
+            batches(&rig),
+            [
+                vec![QueuedEvent::Ui(query("a"))],
+                vec![completed(7), QueuedEvent::Ui(query("b"))]
+            ]
+        );
+    }
+
+    #[test]
+    fn a_completion_is_a_stamped_event_of_its_own_and_moves_no_seq() {
+        let rig = rig();
+        let (id, received) = open_session(&rig);
+        rig.lane
+            .session_completed(id, 7, Some(stamp(&rig.clock, 3)));
+
+        received.wait(2);
+
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(received.so_far()[1], "update 1 v0 c0 Update", "covered 0");
+        assert_eq!(
+            ViewSessions::send(&*rig.lane, id, query("a"), None),
+            Some(1),
+            "the completion took no seq"
+        );
+    }
+
+    #[test]
+    fn a_completion_for_a_closed_unknown_or_ended_session_is_left_to_the_target() {
+        let rig = rig();
+        let (id, _received) = open_session(&rig);
+        let release = hold_lane(&rig);
+        ViewSessions::close(&*rig.lane, id);
+
+        rig.lane.session_completed(id, 7, None);
+        rig.lane.session_completed(SessionId(99), 8, None);
+        release.send(()).unwrap();
+        assert!(rig.lane.wait_idle(WAIT));
+        rig.lane.close();
+        rig.lane.session_completed(id, 9, None);
+
+        assert_eq!(dropped(&rig), [7, 8, 9]);
+        assert!(batches(&rig).is_empty());
+    }
+
+    #[test]
+    fn a_batch_of_only_stale_completions_runs_no_call() {
+        let rig = rig();
+        let (id, _received) = open_session(&rig);
+        rig.fake.gone.lock().unwrap().insert(7);
+
+        rig.lane.session_completed(id, 7, None);
+
+        assert!(rig.lane.wait_idle(WAIT));
+        assert!(batches(&rig).is_empty(), "no guest call for nothing");
+        assert_eq!(rig.fake.order_so_far(), ["open:1"]);
+        assert!(dropped(&rig).is_empty(), "the table already forgot it");
+    }
+
+    #[test]
+    fn a_stale_completion_beside_a_live_event_is_dropped_before_the_call() {
+        let rig = rig();
+        let (id, _received) = open_session(&rig);
+        rig.fake.gone.lock().unwrap().insert(7);
+        let release = hold_lane(&rig);
+
+        rig.lane.session_completed(id, 7, None);
+        rig.lane.session_completed(id, 8, None);
+        ViewSessions::send(&*rig.lane, id, query("a"), None);
+        release.send(()).unwrap();
+
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(
+            batches(&rig),
+            [vec![completed(8), QueuedEvent::Ui(query("a"))]]
+        );
+    }
+
+    #[test]
+    fn a_notify_during_a_turn_of_only_stale_completions_still_reaches_the_view() {
+        let rig = rig();
+        let (id, _received) = open_session(&rig);
+        assert!(rig.lane.wait_idle(WAIT));
+        rig.clock.advance(Duration::from_secs(1));
+        rig.fake.gone.lock().unwrap().insert(7);
+        // The notify arrives while the turn's calls are being looked at.
+        let lane = Arc::downgrade(&rig.lane);
+        *rig.fake.on_deliver.lock().unwrap() = Some(Box::new(move || {
+            if let Some(lane) = lane.upgrade() {
+                lane.notify(Some(id), "changed");
+            }
+        }));
+
+        rig.lane.session_completed(id, 7, None);
+        assert!(rig.lane.wait_idle(WAIT));
+        *rig.fake.on_deliver.lock().unwrap() = None;
+
+        // No view call ran, so the hold since the last one is long over.
+        assert_eq!(
+            rig.timers.delays(),
+            [Duration::ZERO],
+            "the release is armed"
+        );
+        rig.timers.fire_all();
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(
+            batches(&rig),
+            [vec![QueuedEvent::Ui(UiEvent::Message("changed".into()))]]
         );
     }
 

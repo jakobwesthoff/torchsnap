@@ -41,14 +41,18 @@ const NO_ORIGINS: &str = "gadget manifest declares no permissions.http origins";
 const SHORTEST_SLEEP_MS: u32 = 50;
 
 impl GadgetState {
-    /// The table, when the running call may start a request.
-    fn table_for_start(&self) -> Result<Arc<RequestTable>, String> {
-        if !self.request_access.start {
-            return Err("a request can only start from a call made for the gadget".to_owned());
-        }
-        self.requests
+    /// The table and the owner of the request, when the running call may
+    /// start one.
+    fn table_for_start(&self) -> Result<(Arc<RequestTable>, RequestOwner), String> {
+        const REFUSED: &str = "a request can only start from a call made for the gadget";
+        let (true, Some(owner)) = (self.request_access.start, self.current_owner) else {
+            return Err(REFUSED.to_owned());
+        };
+        let table = self
+            .requests
             .clone()
-            .ok_or_else(|| "requests are not available for this gadget".to_owned())
+            .ok_or_else(|| "requests are not available for this gadget".to_owned())?;
+        Ok((table, owner))
     }
 
     fn table_for_take(&self) -> Option<&Arc<RequestTable>> {
@@ -61,7 +65,7 @@ impl GadgetState {
 
 impl Host for GadgetState {
     fn start_http(&mut self, request: HttpRequest) -> Result<RequestId, String> {
-        let table = self.table_for_start()?;
+        let (table, owner) = self.table_for_start()?;
         let Some(http) = self.caps.http.clone() else {
             self.log_cap_error(HTTP_TARGET, "start", &NO_ORIGINS);
             return Err(NO_ORIGINS.to_owned());
@@ -79,7 +83,7 @@ impl Host for GadgetState {
             }),
             stop: Stop::Drop,
         };
-        table.start(work, self.call_stamp, RequestOwner::Gadget)
+        table.start(work, self.call_stamp, owner)
     }
 
     fn start_command(
@@ -87,7 +91,7 @@ impl Host for GadgetState {
         binary: String,
         options: CommandOptions,
     ) -> Result<RequestId, String> {
-        let table = self.table_for_start()?;
+        let (table, owner) = self.table_for_start()?;
         let Some(command) = self.caps.command.clone() else {
             self.log_cap_error(COMMAND_TARGET, "start", &NO_RULES);
             return Err(NO_RULES.to_owned());
@@ -129,11 +133,11 @@ impl Host for GadgetState {
             }),
             stop: Stop::Kill(kill),
         };
-        table.start(work, self.call_stamp, RequestOwner::Gadget)
+        table.start(work, self.call_stamp, owner)
     }
 
     fn start_metadata(&mut self, domain: String) -> Result<RequestId, String> {
-        let table = self.table_for_start()?;
+        let (table, owner) = self.table_for_start()?;
         let Some(cap) = self.caps.website_metadata.clone() else {
             self.log_cap_error(METADATA_TARGET, "start", &NOT_DECLARED);
             return Err(NOT_DECLARED.to_owned());
@@ -155,11 +159,11 @@ impl Host for GadgetState {
             }),
             stop: Stop::RunsOn,
         };
-        table.start(work, self.call_stamp, RequestOwner::Gadget)
+        table.start(work, self.call_stamp, owner)
     }
 
     fn start_sleep(&mut self, milliseconds: u32) -> Result<RequestId, String> {
-        let table = self.table_for_start()?;
+        let (table, owner) = self.table_for_start()?;
         let wait = Duration::from_millis(u64::from(milliseconds.max(SHORTEST_SLEEP_MS)));
         let work = Work {
             kind: Kind::Sleep,
@@ -169,7 +173,7 @@ impl Host for GadgetState {
             }),
             stop: Stop::Drop,
         };
-        table.start(work, self.call_stamp, RequestOwner::Gadget)
+        table.start(work, self.call_stamp, owner)
     }
 
     fn cancel(&mut self, request: RequestId) {
@@ -235,6 +239,7 @@ mod tests {
                 take: true,
                 cancel: true,
             },
+            current_owner: Some(RequestOwner::Gadget),
             requests: Some(Arc::new(RequestTable::new(
                 Arc::new(AtomicU64::new(0)),
                 FakeClock::new(),
@@ -349,6 +354,7 @@ mod tests {
                 take: true,
                 cancel: true,
             },
+            current_owner: Some(RequestOwner::Gadget),
             requests: Some(Arc::new(RequestTable::new(
                 Arc::new(AtomicU64::new(0)),
                 FakeClock::new(),
@@ -387,5 +393,119 @@ mod tests {
             .expect("the outcome is ready")
             .expect("the server answers");
         assert_eq!(response.status, 202);
+    }
+
+    // ----- whose request a start is -----
+
+    fn state_for(owner: Option<RequestOwner>) -> (GadgetState, Arc<RequestTable>) {
+        let table = Arc::new(RequestTable::new(
+            Arc::new(AtomicU64::new(0)),
+            FakeClock::new(),
+            |_| {},
+        ));
+        let state = GadgetState {
+            request_access: RequestAccess {
+                start: true,
+                take: true,
+                cancel: true,
+            },
+            current_owner: owner,
+            requests: Some(Arc::clone(&table)),
+            ..GadgetState::default_for_test()
+        };
+        (state, table)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_start_in_a_session_call_belongs_to_the_session() {
+        let session = crate::views::SessionId(1);
+        let (mut state, table) = state_for(Some(RequestOwner::Session(session)));
+        state.start_sleep(60_000).expect("the session may sleep");
+        assert_eq!(table.open_requests(), 1);
+
+        table.close_owner(session);
+
+        assert_eq!(table.open_requests(), 0, "it was the session's");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_start_in_a_gadget_call_survives_the_close_of_a_session() {
+        let (mut state, table) = state_for(Some(RequestOwner::Gadget));
+        state.start_sleep(60_000).expect("the gadget may sleep");
+
+        table.close_owner(crate::views::SessionId(1));
+
+        assert_eq!(table.open_requests(), 1);
+    }
+
+    #[test]
+    fn a_start_in_a_call_with_no_owner_is_refused() {
+        let (mut state, table) = state_for(None);
+
+        let refused = state.start_sleep(100).expect_err("no owner, no start");
+
+        assert!(refused.contains("a call made for the gadget"), "{refused}");
+        assert_eq!(table.open_requests(), 0);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_start_for_a_session_that_ended_is_refused_with_its_reason() {
+        let session = crate::views::SessionId(1);
+        let (mut state, table) = state_for(Some(RequestOwner::Session(session)));
+        table.close_owner(session);
+
+        let refused = state.start_sleep(100).expect_err("the view is closed");
+
+        assert_eq!(refused, "the view is closed");
+        assert_eq!(table.open_requests(), 0);
+    }
+
+    /// An id by value is only a number: one another table minted, whose
+    /// counter started far past every id the caller's table holds, is not
+    /// in the caller's table, so it answers as a made-up one does.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_foreign_request_id_behaves_like_a_made_up_one() {
+        let (mut state, table) = state_for(Some(RequestOwner::Session(crate::views::SessionId(1))));
+        state.start_sleep(60_000).expect("starts");
+        let (other, _completions) = {
+            let (sender, receiver) = std::sync::mpsc::channel();
+            let sender = Mutex::new(sender);
+            let table = RequestTable::new(
+                Arc::new(AtomicU64::new(1_000)),
+                FakeClock::new(),
+                move |completion| {
+                    sender
+                        .lock()
+                        .expect("never poisoned")
+                        .send(completion)
+                        .expect("listens");
+                },
+            );
+            (table, receiver)
+        };
+        let foreign = other
+            .start(
+                Work {
+                    kind: Kind::Sleep,
+                    future: Box::pin(async {
+                        tokio::time::sleep(Duration::from_secs(60)).await;
+                        Outcome::Slept
+                    }),
+                    stop: Stop::Drop,
+                },
+                None,
+                RequestOwner::Gadget,
+            )
+            .expect("the other table starts it");
+        assert!(foreign > 1_000);
+
+        let made_up = foreign + 1;
+        state.cancel(foreign);
+        state.cancel(made_up);
+        assert!(state.take_http(foreign).is_none());
+        assert!(state.take_http(made_up).is_none());
+
+        assert_eq!(other.open_requests(), 1, "the other table's request stays");
+        assert_eq!(table.open_requests(), 1, "so does the caller's own");
     }
 }

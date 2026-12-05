@@ -26,7 +26,7 @@ use crate::wasm::published_catalog::PublishedCatalog;
 
 use super::epoch::CallBudget;
 use super::limits::{GuestLimiter, GuestLimits};
-use super::requests::{RequestAccess, RequestTable, Stamp};
+use super::requests::{RequestAccess, RequestOwner, RequestTable, Stamp};
 
 pub struct GadgetState {
     pub(crate) gadget_id: String,
@@ -68,6 +68,10 @@ pub struct GadgetState {
     pub(crate) request_access: RequestAccess,
     /// The export the running call entered by.
     pub(crate) current_export: Option<super::limits::GuestExport>,
+    /// Who the requests the running call starts belong to: the gadget scope,
+    /// or the session the call is made for. `None` outside a call that may
+    /// start one.
+    pub(crate) current_owner: Option<RequestOwner>,
     /// The stamp requests started in the running call inherit.
     pub(crate) call_stamp: Option<Stamp>,
     /// The entries this instance published, which `catalog.publish`
@@ -107,6 +111,7 @@ impl GadgetState {
             requests: None,
             request_access: RequestAccess::NONE,
             current_export: None,
+            current_owner: None,
             call_stamp: None,
             published: None,
             notify: None,

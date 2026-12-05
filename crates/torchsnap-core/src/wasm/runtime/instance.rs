@@ -29,11 +29,11 @@ use super::exports::{GadgetExports, missing_export};
 use super::into_anyhow;
 use super::lane::{Event, Queued, call_stamp};
 use super::limits::{CallClass, GuestExport};
-use super::requests::{RequestAccess, RequestTable};
+use super::requests::{RequestAccess, RequestOwner, RequestTable};
 use super::slow::{Ended, SlowCallReport};
 use super::state::GadgetState;
 use crate::gadget_status::HostNoteKind;
-use crate::views::{HostView, OpenView, SessionId, UiEvent, UiQueued};
+use crate::views::{HostView, OpenView, QueuedEvent, SessionId, UiEvent, UiQueued};
 use crate::wasm::bindings::exports::torchsnap::gadget::gadget_events as wit_events;
 use crate::wasm::bindings::exports::torchsnap::gadget::ui as wit_ui;
 use crate::wasm::bindings::torchsnap::gadget::ui_types;
@@ -563,6 +563,7 @@ impl Drop for GuestCall<'_> {
         state.current_op = None;
         state.request_access = RequestAccess::NONE;
         state.current_export = None;
+        state.current_owner = None;
         state.call_stamp = None;
         // The outcomes this call was told of and did not take go.
         if let Some(requests) = &state.requests {
@@ -607,6 +608,12 @@ impl WasmGadgetInstance {
         store.data_mut().limiter.reset_denied();
         store.data_mut().request_access = RequestAccess::of(export);
         store.data_mut().current_export = Some(export);
+        store.data_mut().current_owner = match export {
+            GuestExport::Enable | GuestExport::Search | GuestExport::GadgetEventsUpdate => {
+                Some(RequestOwner::Gadget)
+            }
+            _ => None,
+        };
         store.data_mut().call_stamp = None;
         let running = self.timing.begin(
             &mut store,
@@ -844,6 +851,10 @@ impl WasmGadgetInstance {
             props: Vec::new(),
         };
         let mut call = self.begin_call(&op, GuestExport::UiOpen);
+        call.data_mut().current_owner = Some(RequestOwner::Session(id));
+        // The requests the open starts inherit the stamp of the user's
+        // interaction behind it, none for a rebuild.
+        call.data_mut().call_stamp = request.stamp;
         let result = guest
             .call_open(&mut *call, id.0, &wit)
             .map_err(|trap| call.trapped(&op, "call the gadget's ui.open()", trap));
@@ -861,25 +872,51 @@ impl WasmGadgetInstance {
     ) -> anyhow::Result<Result<ui_types::ViewUpdate, String>> {
         let guest = self.ui()?;
         let op = self.console.op("gadget.ui.update");
-        op.field("events", events.len());
-        let wit: Vec<ui_types::Event> = events
+        let state = host_state(host);
+        let mut call = self.begin_call(&op, GuestExport::UiUpdate);
+        call.data_mut().current_owner = Some(RequestOwner::Session(id));
+        // The completions are handed over now that the store is held: a
+        // request that a cancel removed after the lane looked is not told.
+        let told: Vec<&UiQueued> = match call.data().requests.clone() {
+            Some(requests) => events
+                .iter()
+                .filter(|queued| match queued.event {
+                    QueuedEvent::Completed(request) => requests.deliver(request),
+                    QueuedEvent::Ui(_) => true,
+                })
+                .collect(),
+            None => events.iter().collect(),
+        };
+        op.field("events", told.len());
+        // The requests the call starts inherit the newest stamp among its
+        // events, completions included.
+        call.data_mut().call_stamp = told
+            .iter()
+            .filter_map(|queued| queued.stamp)
+            .max_by_key(|stamp| stamp.value);
+        let wit: Vec<ui_types::Event> = told
             .iter()
             .map(|queued| match &queued.event {
-                UiEvent::Query(text) => ui_types::Event::QueryChanged(text.clone()),
-                UiEvent::Selected(key) => ui_types::Event::SelectionChanged(key.clone()),
-                UiEvent::Action(command) => ui_types::Event::Action(command.clone()),
-                UiEvent::Tick(key) => ui_types::Event::Tick(key.clone()),
-                UiEvent::Setting { key, value } => {
+                QueuedEvent::Ui(UiEvent::Query(text)) => {
+                    ui_types::Event::QueryChanged(text.clone())
+                }
+                QueuedEvent::Ui(UiEvent::Selected(key)) => {
+                    ui_types::Event::SelectionChanged(key.clone())
+                }
+                QueuedEvent::Ui(UiEvent::Action(command)) => {
+                    ui_types::Event::Action(command.clone())
+                }
+                QueuedEvent::Ui(UiEvent::Tick(key)) => ui_types::Event::Tick(key.clone()),
+                QueuedEvent::Ui(UiEvent::Setting { key, value }) => {
                     ui_types::Event::SettingChanged(ui_types::SettingChange {
                         key: key.clone(),
                         value: value.clone(),
                     })
                 }
-                UiEvent::Message(text) => ui_types::Event::Message(text.clone()),
+                QueuedEvent::Ui(UiEvent::Message(text)) => ui_types::Event::Message(text.clone()),
+                QueuedEvent::Completed(request) => ui_types::Event::Completed(*request),
             })
             .collect();
-        let state = host_state(host);
-        let mut call = self.begin_call(&op, GuestExport::UiUpdate);
         let result = guest
             .call_update(&mut *call, id.0, &wit, &state)
             .map_err(|trap| call.trapped(&op, "call the gadget's ui.update()", trap));

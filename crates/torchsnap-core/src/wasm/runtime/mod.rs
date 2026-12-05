@@ -69,6 +69,8 @@ mod bounds_tests;
 mod events_tests;
 #[cfg(test)]
 mod request_tests;
+#[cfg(test)]
+mod session_request_tests;
 
 pub use cached_component::CachedComponent;
 pub use engine::WasmRuntime;

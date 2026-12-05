@@ -117,7 +117,10 @@ impl LaneTarget for NativeUiTarget {
         events: &[UiQueued],
         host: &HostView,
     ) -> SessionOutcome {
-        let events: Vec<_> = events.iter().map(|queued| queued.event.clone()).collect();
+        let events: Vec<_> = events
+            .iter()
+            .filter_map(|queued| queued.event.clone().into_ui())
+            .collect();
         self.outcome(id, self.ui.update(id, &events, host))
     }
 

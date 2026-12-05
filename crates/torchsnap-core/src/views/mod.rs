@@ -94,16 +94,37 @@ pub enum UiEvent {
     Message(String),
 }
 
-/// An event waiting for its session's next call. `seq` numbers the
-/// session's events in the order the launcher sent them.
+/// What waits in a session's queue: an event of the launcher, or one the
+/// host makes itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UiQueued {
-    pub event: UiEvent,
-    pub stamp: Option<UserStamp>,
-    pub seq: u64,
+pub(crate) enum QueuedEvent {
+    Ui(UiEvent),
+    /// A request a task of the session started is done.
+    Completed(u64),
+}
+
+impl QueuedEvent {
+    /// The launcher's event, `None` for one of the host's.
+    pub(crate) fn into_ui(self) -> Option<UiEvent> {
+        match self {
+            QueuedEvent::Ui(event) => Some(event),
+            QueuedEvent::Completed(_) => None,
+        }
+    }
+}
+
+/// An event waiting for its session's next call. `seq` numbers the
+/// launcher's events of the session in the order it sent them; an event of
+/// the host has none.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct UiQueued {
+    pub(crate) event: QueuedEvent,
+    pub(crate) stamp: Option<UserStamp>,
+    pub(crate) seq: u64,
     /// No user input caused the event, or one it replaced: a timer, a
-    /// setting change, a `notify`, the echo of the gadget's `set-query`.
-    pub gadget: bool,
+    /// setting change, a `notify`, the echo of the gadget's `set-query`,
+    /// a completion that carries no stamp.
+    pub(crate) gadget: bool,
 }
 
 /// What a view's call answered with.

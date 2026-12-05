@@ -32,8 +32,8 @@ use super::Timers;
 use crate::gadgets::UserStamp;
 use crate::views::{
     Activated, CallKind, CollectionWindow, EndReason, HostView, LinkRefused, MAX_SESSIONS,
-    OpenRefused, OpenView, SessionId, SessionOutcome, StoreKey, TreeReply, UiEvent, UiQueued,
-    UpdateEntry, ViewImages, ViewMarkdown, ViewMessage, ViewSink, judge_view_effects,
+    OpenRefused, OpenView, QueuedEvent, SessionId, SessionOutcome, StoreKey, TreeReply, UiEvent,
+    UiQueued, UpdateEntry, ViewImages, ViewMarkdown, ViewMessage, ViewSink, judge_view_effects,
 };
 use crate::wasm::timer_set::{Fire, TimerSet};
 
@@ -355,7 +355,7 @@ impl Slot {
             + self
                 .pending
                 .iter()
-                .filter(|queued| matches!(queued.event, UiEvent::Message(_)))
+                .filter(|queued| matches!(queued.event, QueuedEvent::Ui(UiEvent::Message(_))))
                 .count()
     }
 }
@@ -454,7 +454,10 @@ pub(super) enum Mark {
 
 /// The key under which an event replaces a waiting one of the same kind.
 /// An action and a message are barriers that nothing moves across.
-fn coalescing_key(event: &UiEvent) -> Option<(&'static str, &str)> {
+fn coalescing_key(event: &QueuedEvent) -> Option<(&'static str, &str)> {
+    let QueuedEvent::Ui(event) = event else {
+        return None;
+    };
     match event {
         UiEvent::Query(_) => Some(("query", "")),
         UiEvent::Selected(_) => Some(("selection", "")),
@@ -542,7 +545,7 @@ impl Sessions {
         slot.next_seq += 1;
         let queued = UiQueued {
             gadget: caused_by_gadget(&event, stamp),
-            event,
+            event: QueuedEvent::Ui(event),
             stamp,
             seq: slot.next_seq,
         };
@@ -575,6 +578,39 @@ impl Sessions {
         }
         slot.pending.push(queued);
         Some(slot.next_seq)
+    }
+
+    /// Queue the completion of a request a task of session `id` started,
+    /// with the stamp it carries. `false` when the session takes none: it
+    /// is closing or gone.
+    pub(super) fn completed(
+        &mut self,
+        id: SessionId,
+        request: u64,
+        stamp: Option<UserStamp>,
+    ) -> bool {
+        let Some(slot) = self.slots.get_mut(&id) else {
+            return false;
+        };
+        if !matches!(
+            slot.phase,
+            Phase::Opening(_) | Phase::Running { .. } | Phase::Open
+        ) {
+            return false;
+        }
+        // The completion belongs to no `seq` of the launcher's, and joins
+        // `pending` behind whatever waits there. A running call has taken
+        // its events out, so a completion that lands meanwhile runs in the
+        // call after it.
+        slot.pending.push(UiQueued {
+            event: QueuedEvent::Completed(request),
+            stamp,
+            seq: 0,
+            // A completion that inherited a user's stamp continues that
+            // input; one without a stamp is the gadget's own doing.
+            gadget: stamp.is_none(),
+        });
+        true
     }
 
     /// Queue the action in `slot` of the stop at `path` of tree `version`
@@ -808,7 +844,7 @@ impl Sessions {
                 // before the query's tree arrived points into the old list.
                 if events
                     .iter()
-                    .any(|queued| matches!(queued.event, UiEvent::Query(_)))
+                    .any(|queued| matches!(queued.event, QueuedEvent::Ui(UiEvent::Query(_))))
                 {
                     slot.window.reset();
                 }
@@ -968,7 +1004,10 @@ impl Sessions {
                 // of a `set-query` or a selection answers nothing typed.
                 let answers_input = events.iter().any(|queued| {
                     queued.stamp.is_some()
-                        && matches!(queued.event, UiEvent::Query(_) | UiEvent::Action(_))
+                        && matches!(
+                            queued.event,
+                            QueuedEvent::Ui(UiEvent::Query(_) | UiEvent::Action(_))
+                        )
                 });
                 let gadget_initiated = events.iter().any(|queued| queued.gadget);
                 let mut warnings = Vec::new();
@@ -1486,7 +1525,12 @@ mod tests {
         match sessions.take_work(SessionId(1)) {
             Some(SessionWork::Update { events, .. }) => events
                 .into_iter()
-                .map(|queued| (queued.event, queued.seq))
+                .map(|queued| {
+                    (
+                        queued.event.into_ui().expect("a launcher event"),
+                        queued.seq,
+                    )
+                })
                 .collect(),
             other => panic!("expected an update, got {other:?}"),
         }
@@ -1600,7 +1644,12 @@ mod tests {
         };
         let kept: Vec<(UiEvent, Option<u64>)> = events
             .into_iter()
-            .map(|queued| (queued.event, queued.stamp.map(|stamp| stamp.value)))
+            .map(|queued| {
+                (
+                    queued.event.into_ui().expect("a launcher event"),
+                    queued.stamp.map(|stamp| stamp.value),
+                )
+            })
             .collect();
         assert_eq!(kept, [(query("ab"), Some(4)), (tick("t"), Some(9))]);
     }
@@ -1767,7 +1816,12 @@ mod tests {
         };
         let queued: Vec<(UiEvent, Option<u64>)> = events
             .into_iter()
-            .map(|queued| (queued.event, queued.stamp.map(|stamp| stamp.value)))
+            .map(|queued| {
+                (
+                    queued.event.into_ui().expect("a launcher event"),
+                    queued.stamp.map(|stamp| stamp.value),
+                )
+            })
             .collect();
         assert_eq!(
             queued,
@@ -1892,7 +1946,9 @@ mod tests {
         second.activate(SessionId(1), 1, &item, ActionSlot::Primary, stamp(1));
 
         let command = |sessions: &mut Sessions| match sessions.take_work(SessionId(1)) {
-            Some(SessionWork::Update { events, .. }) => events[0].event.clone(),
+            Some(SessionWork::Update { events, .. }) => {
+                events[0].event.clone().into_ui().expect("a launcher event")
+            }
             other => panic!("an update, got {other:?}"),
         };
         assert_eq!(command(&mut first), UiEvent::Action("first:copy-h1".into()));
@@ -1958,6 +2014,110 @@ mod tests {
                 "{what}"
             );
         }
+    }
+
+    #[test]
+    fn a_completion_takes_no_seq_and_lends_the_call_its_stamp() {
+        let mut sessions = with_tree("a");
+        let inherited = stamp(5);
+        assert!(sessions.completed(SessionId(1), 7, Some(inherited)));
+
+        let work = sessions.take_work(SessionId(1)).expect("an update");
+        let SessionWork::Update { events, .. } = &work else {
+            panic!("an update, got {work:?}");
+        };
+        assert_eq!(events.len(), 1);
+        assert_eq!((events[0].seq, events[0].stamp), (0, Some(inherited)));
+        let finished = sessions.finish(SessionId(1), &work, Ok(Some(valid("b"))), false);
+        match finished.message {
+            Some((
+                _,
+                ViewMessage::Update {
+                    covered,
+                    stamp: told,
+                    ..
+                },
+            )) => {
+                assert_eq!(covered, 0);
+                assert_eq!(
+                    told,
+                    Some(inherited),
+                    "the call carries the inherited stamp"
+                );
+            }
+            other => panic!("an update, got {other:?}"),
+        }
+    }
+
+    /// The `gadget_initiated` of the message a call publishes that holds
+    /// only a completion carrying `inherited`.
+    fn completion_initiated(inherited: Option<UserStamp>) -> bool {
+        let mut sessions = with_tree("a");
+        assert!(sessions.completed(SessionId(1), 7, inherited));
+        let work = sessions.take_work(SessionId(1)).expect("an update");
+        let finished = sessions.finish(SessionId(1), &work, Ok(Some(valid("b"))), false);
+        match finished.message {
+            Some((
+                _,
+                ViewMessage::Update {
+                    gadget_initiated, ..
+                },
+            )) => gadget_initiated,
+            other => panic!("an update, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_stamped_completion_is_the_users_change_not_the_gadgets() {
+        assert!(!completion_initiated(Some(stamp(5))));
+    }
+
+    #[test]
+    fn an_unstamped_completion_is_the_gadgets_own_change() {
+        assert!(completion_initiated(None));
+    }
+
+    #[test]
+    fn a_completion_is_a_barrier_for_the_coalescing_of_queries() {
+        let mut sessions = one_open();
+        sessions.send(SessionId(1), query("a"), None);
+        assert!(sessions.completed(SessionId(1), 7, None));
+        sessions.send(SessionId(1), query("b"), None);
+
+        let Some(SessionWork::Update { events, .. }) = sessions.take_work(SessionId(1)) else {
+            panic!("an update");
+        };
+
+        let seen: Vec<(QueuedEvent, u64)> = events
+            .into_iter()
+            .map(|queued| (queued.event, queued.seq))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                (QueuedEvent::Ui(query("a")), 1),
+                (QueuedEvent::Completed(7), 0),
+                (QueuedEvent::Ui(query("b")), 2)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_session_takes_a_completion_while_it_opens_runs_or_is_open_and_not_after() {
+        let mut sessions = Sessions::default();
+        sessions
+            .open(SessionId(1), request(), quiet())
+            .expect("opens");
+        assert!(sessions.completed(SessionId(1), 1, None), "opening");
+        let work = sessions.take_work(SessionId(1)).expect("the open");
+        assert!(sessions.completed(SessionId(1), 2, None), "the open runs");
+        sessions.finish(SessionId(1), &work, Ok(Some(ok())), false);
+        assert!(sessions.completed(SessionId(1), 3, None), "open");
+
+        sessions.close(SessionId(1));
+
+        assert!(!sessions.completed(SessionId(1), 4, None), "closing");
+        assert!(!sessions.completed(SessionId(2), 5, None), "unknown");
     }
 
     #[test]
@@ -2245,7 +2405,10 @@ mod tests {
                 let SessionWork::Update { events, host, .. } = &work else {
                     unreachable!("matched above");
                 };
-                let events = events.iter().map(|queued| queued.event.clone()).collect();
+                let events = events
+                    .iter()
+                    .filter_map(|queued| queued.event.clone().into_ui())
+                    .collect();
                 let host = host.clone();
                 (events, host, work)
             }

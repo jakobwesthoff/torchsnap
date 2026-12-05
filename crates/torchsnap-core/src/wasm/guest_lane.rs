@@ -28,7 +28,7 @@ use super::runtime::clock::Clock;
 use super::runtime::lane::{
     Event, GadgetLane, LaneTarget, Queued, TimerCancel, Timers, call_stamp,
 };
-use super::runtime::requests::{Completion, RequestId, RequestTable};
+use super::runtime::requests::{Completion, RequestId, RequestOwner, RequestTable};
 use super::timer_set::{Fire, TimerSet};
 use super::ui_tree::{UiRecordLimiter, convert_view};
 use crate::gadgets::UserStamp;
@@ -569,6 +569,10 @@ impl LaneTarget for GuestTarget {
         self.table.forget_owner(id);
     }
 
+    fn drop_completion(&self, request: RequestId) {
+        self.table.cancel(request);
+    }
+
     fn honour_view_effects(&self, effects: Vec<Effect>) {
         // They are gadget-wide, so they carry no stamp.
         match self.links.upgrade() {
@@ -673,11 +677,17 @@ impl LaneLink {
 
     /// A request finished: tell the gadget, with the stamp it carries.
     pub(crate) fn completed(&self, completion: Completion) {
-        if let Some(lane) = self.lane.get().and_then(Weak::upgrade) {
-            lane.enqueue(Queued {
+        let Some(lane) = self.lane.get().and_then(Weak::upgrade) else {
+            return;
+        };
+        match completion.owner {
+            RequestOwner::Gadget => lane.enqueue(Queued {
                 event: Event::Completed(completion.id),
                 stamp: completion.stamp,
-            });
+            }),
+            RequestOwner::Session(session) => {
+                lane.session_completed(session, completion.id, completion.stamp);
+            }
         }
     }
 }

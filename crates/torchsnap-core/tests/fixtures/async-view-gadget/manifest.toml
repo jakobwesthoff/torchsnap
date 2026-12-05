@@ -1,0 +1,7 @@
+[gadget]
+id = "async-view-gadget"
+name = "Async View Test Gadget"
+description = "Test-only fixture whose view starts requests from tasks"
+version = "0.0.0"
+wasm = "async_view_gadget.wasm"
+icon = "heroicons:clock"
