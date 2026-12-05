@@ -888,6 +888,7 @@ mod tests {
 
     /// A cap that allows `*.dat` under the config directory, the directory
     /// itself and a file in it that the operating system will not open.
+    #[cfg(unix)]
     fn cap_with_an_unreadable_file(tmp: &TempDir) -> (FilesystemCap, PathBuf) {
         use std::os::unix::fs::PermissionsExt as _;
 
