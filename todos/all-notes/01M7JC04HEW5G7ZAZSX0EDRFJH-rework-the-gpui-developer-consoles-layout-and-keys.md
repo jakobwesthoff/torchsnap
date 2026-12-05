@@ -19,7 +19,7 @@ Jakob reported it on 2026-11-16 from the Developer Tools window of the bundle bu
 
 ## Steps
 
-Done: the Page key caps (`PgUp`/`PgDn`), the level pill colours and the content-sized columns (timestamp on one line). Open: "Wrap long console messages and fields inside the message column" and "Show the console's copy action as an icon in its own slot", then "Bring an off-screen console selection into view before the arrow keys move it" (Page keys then page by the rows in view) and "Let the console's columns be resized" (a generic column layer in `torchsnap-ui`). "Compare the GPUI console with the Tauri console feature by feature" finds what Jakob did not get to; its findings become further steps.
+Done: the Page key caps (`PgUp`/`PgDn`), the level pill colours, the content-sized columns (timestamp on one line) and the wrapping of messages and fields. Open: "Show the console's copy action as an icon in its own slot", then "Bring an off-screen console selection into view before the arrow keys move it" (Page keys then page by the rows in view) and "Let the console's columns be resized" (a generic column layer in `torchsnap-ui`). "Compare the GPUI console with the Tauri console feature by feature" finds what Jakob did not get to; its findings become further steps.
 
 ## Relations
 

@@ -962,3 +962,123 @@ fn showing_the_copy_button_does_not_change_the_height_of_the_row(cx: &mut TestAp
         "the selected row shows its copy button"
     );
 }
+
+// =========================================================
+// Wrapping inside the message column
+// =========================================================
+
+/// A path of 300 characters with no space in it: no break point but the
+/// middle of a word.
+fn long_path() -> String {
+    format!("/Users/someone/{}", "directory/".repeat(30))
+}
+
+fn rich(seq: u64) -> Arc<Record> {
+    use torchsnap_core::console::Value;
+    let mut record = Record::new(
+        Level::Info,
+        torchsnap_core::console::Origin::Host,
+        "test",
+        format!(
+            "a long message that has to wrap because it is longer than the message column is wide, record {seq}, and then some more words to be sure"
+        ),
+    );
+    record.seq = seq;
+    record.time = last_millisecond_of_the_day();
+    record.fields = vec![
+        ("version".into(), Value::Text("0.1.0".into())),
+        ("path".into(), Value::Text(long_path())),
+    ];
+    record.op = Some(5);
+    record.duration = Some(Duration::from_millis(38));
+    Arc::new(record)
+}
+
+/// The console showing `rich` rows in a window of the given width, with the
+/// first row selected so that its copy slot has a button.
+fn console_with_rich_rows(
+    cx: &mut TestAppContext,
+    width: f32,
+) -> (WindowHandle<ConsoleWindow>, &mut VisualTestContext) {
+    let fake = FakeConsole::new();
+    open_in_utc(&fake, cx);
+    let (handle, visual) = window(cx);
+    visual.simulate_resize(gpui::size(gpui::px(width), gpui::px(500.)));
+    fake.send(vec![rich(1), rich(2)], 0);
+    visual.run_until_parked();
+    focus_list(handle, visual);
+    visual.simulate_keystrokes("down");
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+    (handle, visual)
+}
+
+#[gpui::test]
+fn the_fields_wrap_inside_the_list_instead_of_running_past_its_edge(cx: &mut TestAppContext) {
+    let (_, visual) = console_with_rich_rows(cx, 700.0);
+    let list = visual.debug_bounds("console-list").expect("the list");
+    let fields = cell(visual, "console-fields", 1);
+    assert!(
+        fields.right() <= list.right(),
+        "the fields end at {:?}, past the list's edge at {:?}",
+        fields.right(),
+        list.right()
+    );
+}
+
+#[gpui::test]
+fn the_copy_slot_never_overlaps_the_fields(cx: &mut TestAppContext) {
+    let (_, visual) = console_with_rich_rows(cx, 700.0);
+    let fields = cell(visual, "console-fields", 1);
+    let slot = cell(visual, "console-copy-slot", 1);
+    assert!(
+        fields.right() <= slot.left(),
+        "the fields reach {:?}, the copy slot starts at {:?}",
+        fields.right(),
+        slot.left()
+    );
+}
+
+#[gpui::test]
+fn every_field_is_an_item_of_its_own_that_wraps_a_long_value_inside_the_word(
+    cx: &mut TestAppContext,
+) {
+    let (_, visual) = console_with_rich_rows(cx, 700.0);
+    let list = visual.debug_bounds("console-list").expect("the list");
+    let version = cell(visual, "console-field-version", 1);
+    let path = cell(visual, "console-field-path", 1);
+    assert_eq!(
+        f32::from(version.size.height),
+        16.0,
+        "a short field is one line"
+    );
+    assert!(
+        path.right() <= list.right(),
+        "the path item stays inside the list"
+    );
+    assert!(
+        path.size.height >= gpui::px(32.),
+        "a 300 character value wraps to several lines: {:?}",
+        path.size
+    );
+}
+
+#[gpui::test]
+fn a_long_message_wraps_inside_its_column_and_the_operation_stays_on_its_line(
+    cx: &mut TestAppContext,
+) {
+    let (_, visual) = console_with_rich_rows(cx, 700.0);
+    let list = visual.debug_bounds("console-list").expect("the list");
+    let message = cell(visual, "console-message", 1);
+    let op = cell(visual, "console-op", 1);
+    assert!(message.right() <= list.right());
+    assert!(
+        message.size.height >= gpui::px(32.),
+        "the message wraps: {message:?}"
+    );
+    assert_eq!(
+        message.top(),
+        op.top(),
+        "the operation shares the message's first line, it is not a line of its own"
+    );
+}

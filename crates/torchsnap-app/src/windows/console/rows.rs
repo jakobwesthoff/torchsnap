@@ -9,10 +9,11 @@
 use chrono::{DateTime, FixedOffset, Local};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, ElementId, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled, div, px,
+    AnyElement, App, ElementId, Entity, FontWeight, HighlightStyle, InteractiveElement,
+    IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, StyledText, div,
+    px,
 };
-use torchsnap_core::console::{Level, Origin, Record, Row, Source, View, format_duration};
+use torchsnap_core::console::{Level, Origin, Record, Row, Source, Value, View, format_duration};
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::controls::{ButtonSize, CopyButton};
 use torchsnap_ui::scroll::{ColumnInsets, ColumnLayout};
@@ -193,6 +194,28 @@ fn gap_text(missed: u64) -> String {
     format!("{missed} {noun} dropped before this point")
 }
 
+/// One field as `key=value` in one text, so the value can break inside a
+/// word at the item's width. The key, the sign and the value take a tone
+/// each.
+fn field_item(seq: u64, key: &str, value: &Value, palette: &Palette) -> impl IntoElement {
+    let text = format!("{key}={value}");
+    let tone = |color| HighlightStyle {
+        color: Some(color),
+        ..HighlightStyle::default()
+    };
+    let sign = key.len()..key.len() + 1;
+    let highlights = vec![
+        (0..key.len(), tone(palette.text_tertiary)),
+        (sign.clone(), tone(palette.text_muted)),
+        (sign.end..text.len(), tone(palette.text_secondary)),
+    ];
+    let selector = format!("console-field-{key}-{seq}");
+    div()
+        .debug_selector(move || selector.clone())
+        .max_w_full()
+        .child(StyledText::new(text).with_highlights(highlights))
+}
+
 /// The debug selector of a cell of record `seq`, which tests find it by.
 fn cell_selector(name: &'static str, seq: u64) -> impl Fn() -> String + 'static {
     move || format!("{name}-{seq}")
@@ -261,8 +284,11 @@ fn record_row(
         })
         .child(source_label);
 
-    let mut head = div().flex().flex_row().gap(px(8.)).child(
+    // The message wraps inside its column, so the duration, the operation
+    // and the copy slot beside it always keep their room.
+    let mut head = div().flex().flex_row().items_start().gap(INSETS.gap).child(
         div()
+            .debug_selector(cell_selector("console-message", seq))
             .flex_1()
             .min_w_0()
             .child(SharedString::from(record.message.clone())),
@@ -275,22 +301,13 @@ fn record_row(
                 .child(SharedString::from(format_duration(duration))),
         );
     }
-
-    let fields = fields_text(record);
-    let mut detail = div()
-        .flex()
-        .flex_row()
-        .flex_wrap()
-        .gap(px(8.))
-        .text_color(palette.text_tertiary);
-    if !fields.is_empty() {
-        detail = detail.child(SharedString::from(fields));
-    }
     if let Some(op) = record.op {
         let op_model = model.clone();
-        detail = detail.child(
+        head = head.child(
             operation_accessible(op)
                 .apply(div().id(ElementId::NamedInteger("console-op".into(), seq)))
+                .debug_selector(cell_selector("console-op", seq))
+                .flex_none()
                 .cursor_pointer()
                 .text_color(palette.accent)
                 .on_click(move |_, _, cx| {
@@ -299,7 +316,23 @@ fn record_row(
                 .child(SharedString::from(format!("#{op}"))),
         );
     }
-    let has_detail = !record.fields.is_empty() || record.op.is_some();
+
+    // Each field is an item of its own, so a long value wraps inside its
+    // item and the items wrap inside the column.
+    let detail = div()
+        .debug_selector(cell_selector("console-fields", seq))
+        .flex()
+        .flex_row()
+        .flex_wrap()
+        .gap_x(px(12.))
+        .gap_y(px(2.))
+        .children(
+            record
+                .fields
+                .iter()
+                .map(|(key, value)| field_item(seq, key, value, &palette)),
+        );
+    let has_detail = !record.fields.is_empty();
 
     let mut row = row_accessible(record, zone)
         .apply(div().id(id))
@@ -359,6 +392,7 @@ fn record_row(
     // tab stop with `c` as the keyboard's copy.
     row = row.child(
         div()
+            .debug_selector(cell_selector("console-copy-slot", seq))
             .flex_none()
             .w(px(56.))
             .h(px(16.))

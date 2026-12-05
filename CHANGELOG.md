@@ -61,6 +61,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a time such as `23:59:59.999` stays on one line and a long gadget name
   shows in full. The selected row keeps its height while it shows its Copy
   button.
+- A record of the GPUI developer console wraps inside its message
+  column: a long message breaks at spaces, and every field (`key=value`)
+  is an item of its own that wraps in turn and breaks a long value, such
+  as a path, inside the word. The fields are always shown. The operation
+  number (`#5`) sits on the record's first line next to the duration.
 - Debug builds of the GPUI app write gadget log records of level info
   and above to stderr as `torchsnap WARN gadget:<id>: <message>`, also
   while the developer console is off. Nothing is collected for the
