@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The control socket and the single-instance socket close a connection
+  from another user before reading anything from it, and log the
+  refusal. Their file mode kept other users out before, except where an
+  inherited macOS ACL entry let them connect.
 - A gadget that panics while handling a setting change no longer stops
   every other settings reaction until the next restart. The panic is
   logged with the gadget's id, and later changes still reach the other

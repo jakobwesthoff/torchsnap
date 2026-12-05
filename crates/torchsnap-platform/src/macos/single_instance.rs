@@ -181,6 +181,41 @@ enum Request {
 
 const REPLY_OK: &str = "ok";
 
+// =========================================================
+// Peer check
+// =========================================================
+
+/// The effective uid of the peer on the other end of `stream`, as the
+/// kernel recorded it at connect.
+fn peer_uid(stream: &UnixStream) -> io::Result<u32> {
+    use std::os::fd::AsRawFd;
+
+    let mut uid: libc::uid_t = 0;
+    let mut gid: libc::gid_t = 0;
+    // SAFETY: the descriptor stays open while `stream` is borrowed, and
+    // both out-pointers point at live locals.
+    if unsafe { libc::getpeereid(stream.as_raw_fd(), &mut uid, &mut gid) } == 0 {
+        Ok(uid)
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+/// Decides whether a peer whose effective uid is `peer` may talk to a
+/// primary that serves `owner`. A peer whose credentials cannot be read
+/// is refused. The error is the reason to log.
+///
+/// The endpoint's 0600 mode keeps other users out, but an inheritable ACL
+/// entry on a parent directory survives the chmod on macOS. The peer's
+/// uid is recorded by the kernel, so it holds then too.
+fn check_peer(peer: io::Result<u32>, owner: u32) -> Result<(), String> {
+    match peer {
+        Ok(uid) if uid == owner => Ok(()),
+        Ok(uid) => Err(format!("its user {uid} is not the primary's user {owner}")),
+        Err(error) => Err(format!("its credentials cannot be read: {error}")),
+    }
+}
+
 fn read_line(stream: &UnixStream) -> io::Result<String> {
     let mut line = String::new();
     BufReader::new(stream.take(MAX_LINE)).read_line(&mut line)?;
@@ -311,6 +346,8 @@ pub struct MacSingleInstance {
     timing: Timing,
     shared: Arc<Shared>,
     primary: AtomicBool,
+    /// The effective uid a peer must have to be served.
+    owner: u32,
 }
 
 static PROCESS_INSTANCE: OnceLock<PlatformResult<Arc<MacSingleInstance>>> = OnceLock::new();
@@ -353,6 +390,8 @@ impl MacSingleInstance {
                 stopped: AtomicBool::new(false),
             }),
             primary: AtomicBool::new(false),
+            // SAFETY: `geteuid` has no preconditions and cannot fail.
+            owner: unsafe { libc::geteuid() },
         }
     }
 
@@ -392,8 +431,11 @@ impl MacSingleInstance {
         }
     }
 
+    /// Serves the endpoint on its own thread. A connection whose peer is
+    /// not `owner` is closed before anything is read from it.
     fn serve(&self, listener: UnixListener) {
         let shared = self.shared.clone();
+        let owner = self.owner;
         thread::Builder::new()
             .name("single-instance".into())
             .spawn(move || {
@@ -403,6 +445,10 @@ impl MacSingleInstance {
                     }
                     match stream {
                         Ok(stream) => {
+                            if let Err(reason) = check_peer(peer_uid(&stream), owner) {
+                                log::warn!("single instance: refused a connection, {reason}");
+                                continue;
+                            }
                             let shared = shared.clone();
                             // A connection may stall for its read timeout;
                             // the accept loop must not wait for it.
@@ -927,6 +973,63 @@ mod tests {
             error.to_string().contains("not a private directory"),
             "{error}"
         );
+    }
+
+    // ---------- peer check ----------
+
+    fn euid() -> u32 {
+        // SAFETY: `geteuid` has no preconditions and cannot fail.
+        unsafe { libc::geteuid() }
+    }
+
+    #[test]
+    fn a_peer_of_the_primarys_own_user_is_admitted() {
+        assert_eq!(check_peer(Ok(UID), UID), Ok(()));
+    }
+
+    #[test]
+    fn a_peer_of_another_user_is_refused_and_both_uids_are_named() {
+        let reason = check_peer(Ok(0), UID).expect_err("another user is refused");
+
+        assert!(reason.contains(" 0 "), "{reason}");
+        assert!(reason.contains("501"), "{reason}");
+    }
+
+    #[test]
+    fn a_peer_whose_credentials_cannot_be_read_is_refused() {
+        let reason = check_peer(Err(io::Error::other("no credentials")), UID)
+            .expect_err("unknown peer is refused");
+
+        assert!(reason.contains("no credentials"), "{reason}");
+    }
+
+    #[test]
+    fn the_peer_uid_is_the_effective_uid_of_the_connecting_process() {
+        let dir = private_tmp();
+        let endpoint = dir.path().join("peer.sock");
+        let listener = UnixListener::bind(&endpoint).expect("binds");
+        let _client = UnixStream::connect(&endpoint).expect("connects");
+        let (server_side, _) = listener.accept().expect("accepts");
+
+        assert_eq!(peer_uid(&server_side).expect("credentials"), euid());
+    }
+
+    // The test process cannot connect as another user, so the primary is
+    // told to serve a uid that is not the test's.
+    #[test]
+    fn a_connection_from_another_user_is_closed_without_reading_a_request() {
+        let dir = private_tmp();
+        let endpoint = dir.path().join("si.sock");
+        let mut primary = instance(&endpoint);
+        primary.owner = euid().wrapping_add(1);
+        primary.acquire().expect("primary acquires");
+        let received = collecting(&primary);
+
+        instance(&endpoint)
+            .forward(&launch(&["refused"]))
+            .expect_err("the primary does not answer");
+
+        assert!(received.try_recv().is_err(), "a launch was delivered");
     }
 
     #[test]
