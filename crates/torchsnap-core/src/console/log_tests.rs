@@ -217,7 +217,7 @@ fn operation_ids_keep_counting_across_off_and_on() {
 // ---- operations and the log file -------------------------------
 
 use super::super::collector::FileRecord;
-use super::super::stack::serial;
+use crate::test_support::stack_serial;
 
 fn file_mirrored(enabled: bool) -> (Collector, Arc<Mutex<Vec<FileRecord>>>) {
     let seen: Arc<Mutex<Vec<FileRecord>>> = Arc::default();
@@ -481,7 +481,7 @@ fn stack_text_of(record: &Record) -> String {
 
 #[test]
 fn a_direct_write_goes_through_the_named_anchor() {
-    let _serial = serial();
+    let _serial = stack_serial();
     let collector = on();
     collector
         .log()
@@ -495,7 +495,7 @@ fn a_direct_write_goes_through_the_named_anchor() {
 
 #[test]
 fn a_failed_operation_goes_through_the_named_anchor() {
-    let _serial = serial();
+    let _serial = stack_serial();
     let collector = on();
     collector.log().op("t.fail").fail("failed", &"cause");
 
@@ -507,7 +507,7 @@ fn a_failed_operation_goes_through_the_named_anchor() {
 
 #[test]
 fn a_finished_operation_goes_through_the_named_anchor() {
-    let _serial = serial();
+    let _serial = stack_serial();
     let collector = on();
     collector
         .log()
@@ -522,7 +522,7 @@ fn a_finished_operation_goes_through_the_named_anchor() {
 
 #[test]
 fn a_dropped_operation_goes_through_the_named_anchor() {
-    let _serial = serial();
+    let _serial = stack_serial();
     let collector = on();
     drop(collector.log().op("t.drop"));
 
@@ -534,7 +534,7 @@ fn a_dropped_operation_goes_through_the_named_anchor() {
 
 #[test]
 fn a_file_only_record_goes_through_the_named_anchor() {
-    let _serial = serial();
+    let _serial = stack_serial();
     // The console is off, so the operation is inert and writes through
     // `write_to_file`, a different path than `write`.
     let (collector, seen) = file_mirrored(false);

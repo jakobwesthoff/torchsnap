@@ -25,29 +25,3 @@ impl Clock for SystemClock {
         Instant::now()
     }
 }
-
-/// A clock a test moves by hand.
-#[cfg(test)]
-pub(crate) struct FakeClock {
-    now: std::sync::Mutex<Instant>,
-}
-
-#[cfg(test)]
-impl FakeClock {
-    pub(crate) fn new() -> std::sync::Arc<Self> {
-        std::sync::Arc::new(Self {
-            now: std::sync::Mutex::new(Instant::now()),
-        })
-    }
-
-    pub(crate) fn advance(&self, by: std::time::Duration) {
-        *self.now.lock().expect("clock lock is never poisoned") += by;
-    }
-}
-
-#[cfg(test)]
-impl Clock for FakeClock {
-    fn now(&self) -> Instant {
-        *self.now.lock().expect("clock lock is never poisoned")
-    }
-}

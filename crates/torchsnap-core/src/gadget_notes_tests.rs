@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::wasm::runtime::clock::FakeClock;
+use crate::test_support::FakeClock;
 
 fn notes() -> (GadgetNotes, Arc<FakeClock>) {
     let clock = FakeClock::new();

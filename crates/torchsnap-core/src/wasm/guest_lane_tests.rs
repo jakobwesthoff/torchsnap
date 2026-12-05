@@ -108,7 +108,7 @@ fn a_link_of_a_scheme_not_granted_or_without_an_opener_is_refused() {
 // ----- the warnings and records of a view's tree ---------------------------
 
 use crate::console::Collector;
-use crate::wasm::runtime::clock::FakeClock;
+use crate::test_support::FakeClock;
 use torchsnap_gadget_ui::{Icon, ui};
 
 fn encoded(node: ui::Node<()>) -> WireTree {

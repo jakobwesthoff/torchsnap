@@ -10,12 +10,12 @@ use super::super::http::TARGET as HTTP_TARGET;
 use super::*;
 use crate::caps::{CommandCap, HttpCap};
 use crate::console::{Collector, FileRecord, Level};
+use crate::test_support::FakeClock;
 use crate::wasm::argv_matcher::{CompiledArgvConstraint, CompiledCommandRule};
 use crate::wasm::bindings::torchsnap::host::command::{CommandOptions, Host as CommandHost};
 use crate::wasm::bindings::torchsnap::host::http::{
     Host as HttpHost, HttpMethod as WitMethod, HttpRequest,
 };
-use crate::wasm::runtime::clock::FakeClock;
 use crate::wasm::runtime::requests::RequestAccess;
 
 /// A state allowed to start requests whose console is off and whose

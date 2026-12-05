@@ -193,7 +193,7 @@ async fn a_fetch_start_for_a_domain_that_is_no_bare_host_is_an_invalid_argument(
     env.state.current_owner = Some(RequestOwner::Gadget);
     env.state.requests = Some(Arc::new(RequestTable::new(
         Arc::new(AtomicU64::new(0)),
-        crate::wasm::runtime::clock::FakeClock::new(),
+        crate::test_support::FakeClock::new(),
         |_| {},
     )));
 

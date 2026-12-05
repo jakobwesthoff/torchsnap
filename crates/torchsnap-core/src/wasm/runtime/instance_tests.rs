@@ -4,6 +4,16 @@
 
 use super::*;
 
+/// `trapped_because` for a call that hit no bound.
+fn trapped(op: &Operation, step: &'static str, trap: wasmtime::Error) -> anyhow::Error {
+    trapped_because(op, step, trap, None)
+}
+
+/// `guest_trapped_because` for a call that hit no bound.
+fn guest_trapped(error: wasmtime::Error) -> anyhow::Error {
+    guest_trapped_because(error, None)
+}
+
 // ---- slow-call reports and the gadget's card --------------
 
 use crate::gadget_status::{HostNoteKind, HostNotes, ProblemNotes};

@@ -8,8 +8,8 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Instant;
 
-use super::super::clock::FakeClock;
 use super::*;
+use crate::test_support::FakeClock;
 use crate::views::{QueuedEvent, SessionReply, TreeReply, ViewMessage};
 
 const WAIT: Duration = Duration::from_secs(10);

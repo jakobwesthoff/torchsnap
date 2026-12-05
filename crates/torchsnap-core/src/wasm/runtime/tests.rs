@@ -2,7 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use std::sync::{Arc, Mutex};
+
+use wasmtime::component::Component;
+
 use super::*;
+use crate::wasm::bindings;
+use crate::wasm::logging::channel::LogContext;
 
 /// Bytes of the committed `minimal-gadget` fixture. The
 /// fixture is a standalone `wasm32-wasip2` crate under

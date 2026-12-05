@@ -199,15 +199,6 @@ impl PartialEq for Stack {
 
 impl Eq for Stack {}
 
-/// Tests that resolve a stack or expect a capture take this lock: a
-/// resolution in another test would make the capture decline.
-#[cfg(test)]
-pub(crate) fn serial() -> std::sync::MutexGuard<'static, ()> {
-    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    LOCK.lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
 #[cfg(test)]
 #[path = "stack_tests.rs"]
 mod tests;

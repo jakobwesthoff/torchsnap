@@ -2418,7 +2418,7 @@ fn inline_host(
     gadgets: Vec<(Arc<ScriptedGadget>, GadgetSourceKind)>,
 ) -> (
     Arc<GadgetHost>,
-    Arc<crate::wasm::runtime::clock::FakeClock>,
+    Arc<crate::test_support::FakeClock>,
     Arc<RecordingHost>,
 ) {
     let mut fixture = fixture();
@@ -2428,7 +2428,7 @@ fn inline_host(
     let services = Arc::clone(&fixture.services);
     let context = fixture.context();
     fixture.host.initialize_and_start(context);
-    let clock = crate::wasm::runtime::clock::FakeClock::new();
+    let clock = crate::test_support::FakeClock::new();
     fixture
         .host
         .set_notes_clock(Arc::clone(&clock) as Arc<dyn crate::wasm::runtime::clock::Clock>);

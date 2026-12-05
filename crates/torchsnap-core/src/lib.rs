@@ -43,7 +43,7 @@ pub mod settings;
 pub mod shortcuts;
 pub mod sinks;
 pub mod storage;
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod test_support;
 pub mod unicode;
 pub mod updates;

@@ -865,8 +865,8 @@ fn the_gadgets_page_reason_is_the_shared_refusal_line() {
 
 mod typed_manifest {
     use super::*;
-    use crate::wasm::manifest::schedules::ScheduleError;
     use crate::wasm::manifest::{GadgetIdError, ManifestError, ManifestPath, validate_gadget_id};
+    use torchsnap_gadget_manifest::schedules::ScheduleError;
 
     fn error_of(source: &str) -> ManifestError {
         Manifest::parse(source).expect_err(source)

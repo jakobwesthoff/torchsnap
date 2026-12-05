@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use crate::test_support::stack_serial;
 
 #[test]
 fn a_window_admits_its_limit_per_second_and_starts_over_with_the_next() {
@@ -17,7 +18,7 @@ fn a_window_admits_its_limit_per_second_and_starts_over_with_the_next() {
 
 #[test]
 fn a_capture_names_the_function_that_took_it() {
-    let _serial = serial();
+    let _serial = stack_serial();
     let text = Stack::capture_unbudgeted().text();
     // The dev profile has line tables; a release build keeps the symbol
     // table only, and both carry the function name.
@@ -29,7 +30,7 @@ fn a_capture_names_the_function_that_took_it() {
 
 #[test]
 fn only_error_and_warn_capture() {
-    let _serial = serial();
+    let _serial = stack_serial();
     let budget = CaptureBudget::new();
     let before = Stack::captured_by_this_thread();
     for level in [Level::Trace, Level::Debug, Level::Info] {
@@ -42,7 +43,7 @@ fn only_error_and_warn_capture() {
 
 #[test]
 fn an_exhausted_budget_takes_no_capture() {
-    let _serial = serial();
+    let _serial = stack_serial();
     let window = SecondWindow::new(1);
     let before = Stack::captured_by_this_thread();
 
@@ -54,7 +55,7 @@ fn an_exhausted_budget_takes_no_capture() {
 
 #[test]
 fn warns_cannot_use_up_the_errors_share() {
-    let _serial = serial();
+    let _serial = stack_serial();
     let budget = CaptureBudget::new();
     let warns = (0..100)
         .filter(|_| Stack::capture_for(Level::Warn, &budget).is_some())
@@ -72,7 +73,7 @@ fn warns_cannot_use_up_the_errors_share() {
 
 #[test]
 fn nothing_captures_while_a_thread_resolves() {
-    let _serial = serial();
+    let _serial = stack_serial();
     let stack = Stack::capture_unbudgeted();
     let (started, started_rx) = std::sync::mpsc::channel();
     let (release, release_rx) = std::sync::mpsc::channel::<()>();
@@ -95,7 +96,7 @@ fn nothing_captures_while_a_thread_resolves() {
 
 #[test]
 fn nothing_captures_inside_backtrace_code() {
-    let _serial = serial();
+    let _serial = stack_serial();
     let window = SecondWindow::new(100);
     let _inside = BacktraceGuard::enter();
     assert!(Stack::capture_within(&window, 3).is_none());
@@ -103,7 +104,7 @@ fn nothing_captures_inside_backtrace_code() {
 
 #[test]
 fn text_counts_as_resolving_and_ends_the_count_when_done() {
-    let _serial = serial();
+    let _serial = stack_serial();
     let stack = Stack::capture_unbudgeted();
     assert_eq!(RESOLVING.load(Ordering::SeqCst), 0);
     let text = stack.text();

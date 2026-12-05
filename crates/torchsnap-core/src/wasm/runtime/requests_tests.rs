@@ -3,9 +3,10 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use std::sync::mpsc;
+use std::time::Duration;
 
-use super::super::clock::FakeClock;
 use super::*;
+use crate::test_support::FakeClock;
 
 const WAIT: Duration = Duration::from_secs(10);
 

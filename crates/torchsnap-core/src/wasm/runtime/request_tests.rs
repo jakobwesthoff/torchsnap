@@ -22,12 +22,13 @@ use crate::wasm::bindings::torchsnap::gadget::ui_types::Effect;
 use crate::wasm::logging::channel::LogContext;
 
 use super::WasmRuntime;
-use super::clock::{Clock, FakeClock};
+use super::clock::Clock;
 use super::host::test_support::edit_caps;
 use super::instance::WasmGadgetInstance;
 use super::lane::{Event, Queued};
 use super::requests::{Completion, RequestTable, Stamp};
 use super::state::GadgetState;
+use crate::test_support::FakeClock;
 
 const ASYNC_GADGET_WASM: &[u8] =
     include_bytes!("../../../tests/fixtures/async-gadget/async_gadget.wasm");

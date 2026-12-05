@@ -117,15 +117,4 @@ impl CompileFailed {
 }
 
 #[cfg(test)]
-use std::sync::{Arc, Mutex};
-
-#[cfg(test)]
-use super::bindings;
-#[cfg(test)]
-use super::logging::channel::LogContext;
-#[cfg(test)]
-#[cfg(test)]
-use wasmtime::component::Component;
-
-#[cfg(test)]
 mod tests;

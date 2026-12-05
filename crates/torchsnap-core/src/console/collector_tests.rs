@@ -1371,7 +1371,7 @@ fn a_gadget_debug_record_reaches_the_file_at_level_debug() {
 
 #[test]
 fn verbose_levels_carry_no_stack() {
-    let _serial = serial();
+    let _serial = stack_serial();
     let (collector, seen) = host_mirrored(false);
     collector.set_file_level(Level::Trace);
     let before = Stack::captured_by_this_thread();
@@ -1420,7 +1420,7 @@ fn a_gadget_that_floods_debug_lines_still_gets_its_error_into_the_file() {
 
 // ---- stacks of host records ----------------------------------
 
-use super::super::stack::serial;
+use crate::test_support::stack_serial;
 
 fn stacks_of(seen: &SeenRecords) -> Vec<bool> {
     taken(seen).iter().map(|r| r.stack.is_some()).collect()
@@ -1428,7 +1428,7 @@ fn stacks_of(seen: &SeenRecords) -> Vec<bool> {
 
 #[test]
 fn a_host_error_with_the_console_off_hands_its_stack_to_the_file_mirror() {
-    let _serial = serial();
+    let _serial = stack_serial();
     let (collector, seen) = host_mirrored(false);
 
     collector
@@ -1446,7 +1446,7 @@ fn a_host_error_with_the_console_off_hands_its_stack_to_the_file_mirror() {
 
 #[test]
 fn an_error_with_the_console_off_and_no_file_mirror_captures_nothing() {
-    let _serial = serial();
+    let _serial = stack_serial();
     let collector = Collector::build(false, Limits::default(), None);
     let before = Stack::captured_by_this_thread();
 
@@ -1463,7 +1463,7 @@ fn an_error_with_the_console_off_and_no_file_mirror_captures_nothing() {
 
 #[test]
 fn an_error_about_a_gadget_with_the_console_off_captures_nothing() {
-    let _serial = serial();
+    let _serial = stack_serial();
     let (collector, seen) = host_mirrored(false);
     let before = Stack::captured_by_this_thread();
 
@@ -1482,7 +1482,7 @@ fn an_error_about_a_gadget_with_the_console_off_captures_nothing() {
 
 #[test]
 fn an_error_about_a_gadget_with_the_console_on_has_its_stack_on_the_console_only() {
-    let _serial = serial();
+    let _serial = stack_serial();
     let (collector, seen) = host_mirrored(true);
 
     collector
@@ -1498,7 +1498,7 @@ fn an_error_about_a_gadget_with_the_console_on_has_its_stack_on_the_console_only
 
 #[test]
 fn a_host_warn_with_a_file_mirror_hands_its_stack_to_the_file_with_the_console_off() {
-    let _serial = serial();
+    let _serial = stack_serial();
     let (collector, seen) = host_mirrored(false);
 
     collector
@@ -1511,7 +1511,7 @@ fn a_host_warn_with_a_file_mirror_hands_its_stack_to_the_file_with_the_console_o
 
 #[test]
 fn a_warn_without_a_file_mirror_captures_only_for_the_console() {
-    let _serial = serial();
+    let _serial = stack_serial();
     let collector = Collector::build(false, Limits::default(), None);
     let before = Stack::captured_by_this_thread();
     assert!(collector.capture_stack(Level::Warn, false).is_none());
@@ -1528,7 +1528,7 @@ fn a_warn_without_a_file_mirror_captures_only_for_the_console() {
 
 #[test]
 fn a_warn_about_a_gadget_hands_no_stack_to_the_file_and_captures_nothing_with_the_console_off() {
-    let _serial = serial();
+    let _serial = stack_serial();
     let (collector, seen) = host_mirrored(false);
     let before = Stack::captured_by_this_thread();
 
@@ -1543,7 +1543,7 @@ fn a_warn_about_a_gadget_hands_no_stack_to_the_file_and_captures_nothing_with_th
 
 #[test]
 fn info_and_below_carry_no_stack() {
-    let _serial = serial();
+    let _serial = stack_serial();
     let collector = on();
     for level in [Level::Trace, Level::Debug, Level::Info] {
         collector.log().write(level, "t", "m", vec![], None);
@@ -1553,7 +1553,7 @@ fn info_and_below_carry_no_stack() {
 
 #[test]
 fn a_burst_of_errors_captures_its_budget_and_then_declines() {
-    let _serial = serial();
+    let _serial = stack_serial();
     let collector = on();
     for n in 0..200 {
         collector
@@ -1576,7 +1576,7 @@ fn a_burst_of_errors_captures_its_budget_and_then_declines() {
 
 #[test]
 fn a_failed_operation_with_the_console_off_hands_its_stack_to_the_file() {
-    let _serial = serial();
+    let _serial = stack_serial();
     let (collector, seen) = host_mirrored(false);
 
     collector
@@ -1589,7 +1589,7 @@ fn a_failed_operation_with_the_console_off_hands_its_stack_to_the_file() {
 
 #[test]
 fn a_failed_live_operation_keeps_its_stack_as_a_detail() {
-    let _serial = serial();
+    let _serial = stack_serial();
     let collector = on();
 
     collector
@@ -1604,7 +1604,7 @@ fn a_failed_live_operation_keeps_its_stack_as_a_detail() {
 
 #[test]
 fn a_log_crate_record_with_a_stack_stores_it_as_a_detail() {
-    let _serial = serial();
+    let _serial = stack_serial();
     let collector = on();
     let record = log::Record::builder()
         .level(log::Level::Error)

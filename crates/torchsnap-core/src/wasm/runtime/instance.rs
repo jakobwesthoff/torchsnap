@@ -1234,14 +1234,8 @@ pub fn is_guest_call_failure(error: &anyhow::Error) -> bool {
 /// Turn the error of a failed guest call into a [`GuestCallFailed`]. Its
 /// `Display` is `step` and the root cause, one line for the launcher
 /// footer and the copied details. The whole chain, backtrace included,
-/// also goes to the call's console record as the field `trap`.
-#[cfg(test)]
-fn trapped(op: &Operation, step: &'static str, trap: wasmtime::Error) -> anyhow::Error {
-    trapped_because(op, step, trap, None)
-}
-
-/// `trapped` with the bound the call hit as the root cause, when it hit
-/// one.
+/// also goes to the call's console record as the field `trap`. The bound
+/// the call hit is the root cause when it hit one.
 fn trapped_because(
     op: &Operation,
     step: &'static str,
@@ -1263,14 +1257,8 @@ fn trapped_because(
 /// The guest's `enable()` trapped, for example on a guest panic.
 /// The outermost layer of a trap is the multi-line wasm backtrace, so
 /// Settings show the root cause, the trap itself. The converted error
-/// keeps the chain.
-#[cfg(test)]
-fn guest_trapped(error: wasmtime::Error) -> anyhow::Error {
-    guest_trapped_because(error, None)
-}
-
-/// `guest_trapped` with the bound the call hit as the root cause, when
-/// it hit one.
+/// keeps the chain. The bound the call hit is the root cause when it hit
+/// one.
 fn guest_trapped_because(error: wasmtime::Error, bound: Option<String>) -> anyhow::Error {
     let root_cause = bound.unwrap_or_else(|| error.root_cause().to_string());
     into_anyhow(error)

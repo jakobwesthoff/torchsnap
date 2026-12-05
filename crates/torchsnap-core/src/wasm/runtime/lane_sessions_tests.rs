@@ -861,7 +861,7 @@ fn lines(message: &ViewMessage) -> (Option<String>, Vec<String>, usize) {
 
 #[test]
 fn a_session_earns_one_footer_line_per_note_window() {
-    let clock = crate::wasm::runtime::clock::FakeClock::new();
+    let clock = crate::test_support::FakeClock::new();
     let notes = GadgetNotes::new(Arc::clone(&clock) as Arc<dyn crate::wasm::runtime::clock::Clock>);
 
     let mut first = update_saying(1, None, &["saved", "and again"]);
@@ -899,7 +899,7 @@ fn a_session_earns_one_footer_line_per_note_window() {
 /// next record.
 #[test]
 fn held_back_lines_are_recorded_once_per_window() {
-    let clock = crate::wasm::runtime::clock::FakeClock::new();
+    let clock = crate::test_support::FakeClock::new();
     let notes = GadgetNotes::new(Arc::clone(&clock) as Arc<dyn crate::wasm::runtime::clock::Clock>);
     let mut held = HeldLines::default();
 
@@ -926,7 +926,7 @@ fn held_back_lines_are_recorded_once_per_window() {
 /// session ends, and the session leaves the table.
 #[test]
 fn the_lines_held_since_the_last_record_are_named_when_the_session_ends() {
-    let clock = crate::wasm::runtime::clock::FakeClock::new();
+    let clock = crate::test_support::FakeClock::new();
     let notes = GadgetNotes::new(Arc::clone(&clock) as Arc<dyn crate::wasm::runtime::clock::Clock>);
     let mut held = HeldLines::default();
     let mut burst = update_saying(1, None, &["one", "two", "three", "four"]);
@@ -943,7 +943,7 @@ fn the_lines_held_since_the_last_record_are_named_when_the_session_ends() {
 
 #[test]
 fn a_session_that_held_nothing_since_its_record_ends_without_one() {
-    let clock = crate::wasm::runtime::clock::FakeClock::new();
+    let clock = crate::test_support::FakeClock::new();
     let notes = GadgetNotes::new(Arc::clone(&clock) as Arc<dyn crate::wasm::runtime::clock::Clock>);
     let mut held = HeldLines::default();
     let mut burst = update_saying(1, None, &["one", "two"]);
@@ -954,7 +954,7 @@ fn a_session_that_held_nothing_since_its_record_ends_without_one() {
 
 #[test]
 fn a_held_back_failure_line_writes_no_record() {
-    let clock = crate::wasm::runtime::clock::FakeClock::new();
+    let clock = crate::test_support::FakeClock::new();
     let notes = GadgetNotes::new(Arc::clone(&clock) as Arc<dyn crate::wasm::runtime::clock::Clock>);
     let mut held = HeldLines::default();
     let mut shown = update_saying(1, None, &["saved"]);
@@ -1113,7 +1113,7 @@ fn a_query_in_the_batch_drops_the_window_and_judges_nothing() {
 
 #[test]
 fn a_lines_text_is_cleaned_and_other_messages_pass_untouched() {
-    let notes = GadgetNotes::new(crate::wasm::runtime::clock::FakeClock::new());
+    let notes = GadgetNotes::new(crate::test_support::FakeClock::new());
     let mut message = update_saying(1, None, &["two\u{202e}words"]);
     limit_lines(
         &notes,

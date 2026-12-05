@@ -14,7 +14,7 @@ fn a_text_detail_returns_its_text_and_is_not_lazy() {
 
 #[test]
 fn a_stack_detail_is_named_stack_and_lazy_and_resolves_on_text() {
-    let _serial = super::super::stack::serial();
+    let _serial = crate::test_support::stack_serial();
     let detail = Detail::stack(Stack::capture_unbudgeted());
     assert_eq!(detail.name(), Detail::STACK);
     assert!(detail.is_lazy());

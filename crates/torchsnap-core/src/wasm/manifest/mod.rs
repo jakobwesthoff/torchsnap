@@ -15,8 +15,6 @@
 // failed load.
 // =========================================================
 
-#[cfg(test)]
-pub(crate) use torchsnap_gadget_manifest::schedules;
 pub use torchsnap_gadget_manifest::{
     ArgvConstraint, CommandPermissionDef, ConstraintSite, GadgetIcon, GadgetId, GadgetIdError,
     GadgetMeta, Manifest, ManifestError, ManifestPath, PermissionError, PermissionsDef,

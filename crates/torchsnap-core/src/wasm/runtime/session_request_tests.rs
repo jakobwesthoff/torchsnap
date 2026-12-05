@@ -30,12 +30,13 @@ use crate::wasm::guest_lane::{GuestLane, GuestTarget, LaneLink, SlotLinks, ViewT
 use crate::wasm::logging::channel::LogContext;
 
 use super::WasmRuntime;
-use super::clock::{Clock, FakeClock};
+use super::clock::Clock;
 use super::host::test_support::edit_caps;
 use super::instance::WasmGadgetInstance;
 use super::lane::{GadgetLane, LaneConfig, Timers};
 use super::requests::{RequestTable, Stamp};
 use super::state::GadgetState;
+use crate::test_support::FakeClock;
 
 const WASM: &[u8] =
     include_bytes!("../../../tests/fixtures/async-view-gadget/async_view_gadget.wasm");

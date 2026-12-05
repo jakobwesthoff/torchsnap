@@ -5,7 +5,7 @@
 use std::sync::Mutex;
 
 use super::*;
-use crate::wasm::runtime::clock::FakeClock;
+use crate::test_support::FakeClock;
 use crate::wasm::runtime::lane::TimerCancel;
 
 type TimerJob = Box<dyn FnOnce() + Send>;
