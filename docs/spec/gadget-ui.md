@@ -390,7 +390,9 @@ commit of that reset instead. Until then no new entries are written.
 
 - `input` (text field) and `slider` as primitives. Their state lives in
   the host; the gadget gets the value as an event. An `input` takes focus
-  from the search field when Tab reaches it.
+  from the search field when Tab reaches it. How the value goes from the
+  renderer through the tree's owner to the gadget is open and is
+  discussed before `input` is built.
 - Select as a shared component: an actionable that opens an overlay
   anchored to it, with a list. The overlay then also opens anchored to an
   element, not only as a dialog.
