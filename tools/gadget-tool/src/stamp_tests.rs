@@ -26,13 +26,12 @@ fn gadget_value(text: &str, key: &str) -> Option<String> {
 }
 
 #[test]
-fn adds_the_api_and_level_at_the_end_of_the_gadget_table() {
+fn adds_the_api_at_the_end_of_the_gadget_table() {
     let stamped = stamp_manifest(MANIFEST, "0.3").expect("stamps");
     let lines: Vec<&str> = stamped.lines().collect();
     assert_eq!(lines[5], "api = \"0.3\"", "{stamped}");
-    assert_eq!(lines[6], "level = 1", "{stamped}");
-    assert_eq!(lines[7], "", "{stamped}");
-    assert_eq!(lines[8], "[permissions]", "{stamped}");
+    assert_eq!(lines[6], "", "{stamped}");
+    assert_eq!(lines[7], "[permissions]", "{stamped}");
     assert_eq!(lines[0], "# A comment above the table.");
 }
 
@@ -62,31 +61,6 @@ fn a_comment_on_the_api_line_stays() {
 }
 
 #[test]
-fn declares_level_one_when_the_manifest_has_no_level() {
-    let stamped = stamp_manifest(MANIFEST, "0.3").expect("stamps");
-    assert_eq!(gadget_value(&stamped, "level").as_deref(), Some("1"));
-}
-
-#[test]
-fn keeps_the_level_a_manifest_declares() {
-    let with_level = MANIFEST.replace(
-        "wasm = \"hello.wasm\"\n",
-        "wasm = \"hello.wasm\"\nlevel = 2\n",
-    );
-    let stamped = stamp_manifest(&with_level, "0.3").expect("stamps");
-    assert_eq!(gadget_value(&stamped, "level").as_deref(), Some("2"));
-    assert_eq!(stamped.matches("level =").count(), 1, "{stamped}");
-}
-
-#[test]
-fn a_level_key_of_another_table_does_not_count() {
-    let other = format!("{MANIFEST}\n[extra]\nlevel = 7\n");
-    let stamped = stamp_manifest(&other, "0.3").expect("stamps");
-    assert_eq!(gadget_value(&stamped, "level").as_deref(), Some("1"));
-    assert_eq!(parsed(&stamped)["extra"]["level"].as_integer(), Some(7));
-}
-
-#[test]
 fn an_api_key_of_another_table_is_left_alone() {
     let other = format!("{MANIFEST}api = \"keep\"\n");
     let stamped = stamp_manifest(&other, "0.3").expect("stamps");
@@ -107,7 +81,6 @@ fn a_second_stamp_changes_nothing() {
 fn the_gadget_table_may_be_the_last_one_and_end_without_a_newline() {
     let stamped = stamp_manifest("[gadget]\nid = \"x\"\nwasm = \"x.wasm\"", "0.3").expect("stamps");
     assert_eq!(gadget_value(&stamped, "api").as_deref(), Some("\"0.3\""));
-    assert_eq!(gadget_value(&stamped, "level").as_deref(), Some("1"));
 }
 
 #[test]

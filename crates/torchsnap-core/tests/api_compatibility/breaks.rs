@@ -70,9 +70,9 @@ fn depth_of(rule: &str, path: &str) -> usize {
         "R5" => 5,
         "M4" => 2,
         "M1" | "M2" | "M3" => 1,
-        // The vocabulary: `level` alone, the rest a kind, property,
+        // The vocabulary: `format` alone, the rest a kind, property,
         // record, extension or rule below its section.
-        "V1" | "V2" | "V3" | "V4" if path == "level" || path == "format" => 1,
+        "V1" | "V2" | "V3" | "V4" if path == "format" => 1,
         // A rule is named by its family and its name: `rules/refusal/x`.
         "V4" if path.starts_with("rules/") || path == "rules" => 3,
         "V1" | "V2" | "V3" | "V4" => 2,

@@ -6,7 +6,6 @@ version = "0.1.0"
 wasm = "awake_gadget.wasm"
 icon = "heroicons:bolt"
 api = "0.11"
-level = 1
 
 # Every entry shows Amphetamine's real application icon via the
 # `app-icon` entry icon (its bundle id, `com.if.Amphetamine`);

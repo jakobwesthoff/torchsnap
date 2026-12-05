@@ -28,8 +28,8 @@ enum Command {
     /// Builds the crate in DIR for wasm32-wasip2 in release mode, copies
     /// the component to the path `gadget.wasm` of its manifest.toml names,
     /// writes the gadget API of the SDK the crate resolves into the
-    /// manifest (and `level` when it names none), refuses a manifest
-    /// Torchsnap would refuse and packs the directory.
+    /// manifest, refuses a manifest Torchsnap would refuse and packs the
+    /// directory.
     Build {
         /// The gadget directory, holding Cargo.toml and manifest.toml
         #[arg(default_value = ".")]

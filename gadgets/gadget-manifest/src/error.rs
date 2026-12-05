@@ -34,8 +34,6 @@ pub enum ManifestError {
         #[source]
         source: ApiParseError,
     },
-    #[error("`level` must be a positive whole number, found {found}")]
-    InvalidLevel { found: i64 },
     #[error("invalid `gadget.version`: `{found}` is not a semantic version such as `1.2.0`")]
     InvalidVersion {
         found: String,

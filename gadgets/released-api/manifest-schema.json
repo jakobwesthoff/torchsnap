@@ -22,8 +22,7 @@
         "version": { "type": "string", "required": true },
         "wasm": { "type": "string", "required": true },
         "icon": { "type": "string", "required": true },
-        "api": { "type": "string", "required": false },
-        "level": { "type": "integer", "required": false }
+        "api": { "type": "string", "required": false }
       }
     },
     "settings": {

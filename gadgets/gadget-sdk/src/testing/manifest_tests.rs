@@ -179,14 +179,6 @@ fn an_api_that_is_no_major_minor_fails_the_start() {
 }
 
 #[test]
-fn a_level_below_one_fails_the_start() {
-    assert_eq!(
-        refusal_line("level", &manifest("level = 0", "")),
-        "`level` must be a positive whole number, found 0"
-    );
-}
-
-#[test]
 fn a_version_that_is_no_semantic_version_fails_the_start() {
     let text = manifest("", "").replace("version = \"0.1.0\"", "version = \"latest\"");
     assert_eq!(
@@ -236,10 +228,11 @@ fn a_gadget_id_the_host_refuses_names_the_id_to_use() {
 
 #[test]
 fn the_error_names_the_manifest_the_host_refuses() {
-    let error = start_with_manifest("names", &manifest("level = 0", ""))
+    let error = start_with_manifest("names", &manifest("api = \"x\"", ""))
         .expect_err("the host refuses the manifest");
     assert!(
-        error.starts_with("the host refuses ") && error.contains("manifest.toml: `level`"),
+        error.starts_with("the host refuses ")
+            && error.contains("manifest.toml: invalid manifest: `api`"),
         "{error}"
     );
 }
@@ -248,22 +241,17 @@ fn the_error_names_the_manifest_the_host_refuses() {
 // Another gadget API
 // =========================================================
 
-/// The host does not enable a gadget for another API or a higher level,
-/// and says why in the words of its version check.
+/// The host does not enable a gadget for another API, and says why in
+/// the words of its version check.
 #[test]
-fn a_gadget_for_another_api_or_a_higher_level_fails_the_start() {
-    for (name, gadget) in [
-        ("other-api", "api = \"0.2\""),
-        ("higher-level", "level = 2"),
-    ] {
-        let text = manifest(gadget, "");
-        let host = torchsnap_gadget_manifest::Manifest::parse(&text)
-            .expect("the header parses")
-            .check_gadget_api()
-            .expect_err("the host does not enable it")
-            .to_string();
-        assert_eq!(refusal(name, &text), host, "{gadget}");
-    }
+fn a_gadget_for_another_api_fails_the_start() {
+    let text = manifest("api = \"0.2\"", "");
+    let host = torchsnap_gadget_manifest::Manifest::parse(&text)
+        .expect("the header parses")
+        .check_gadget_api()
+        .expect_err("the host does not enable it")
+        .to_string();
+    assert_eq!(refusal("other-api", &text), host);
 }
 
 // =========================================================

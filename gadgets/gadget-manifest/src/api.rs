@@ -55,10 +55,6 @@ pub const HOST_PACKAGE_API: PackageApi = PackageApi {
 /// files, so a version bump there fails until this follows.
 pub const HOST_GADGET_API: [PackageApi; 2] = [GADGET_PACKAGE_API, HOST_PACKAGE_API];
 
-/// The UI level of this host: how much of the vocabulary a gadget may
-/// use. Level 1 is the only level there is.
-pub const HOST_GADGET_LEVEL: u32 = 1;
-
 /// A declared `api` is `major.minor`, such as `0.3`.
 pub fn parse(declared: &str) -> Result<(u32, u32), ApiParseError> {
     let (major, minor) = declared
@@ -93,16 +89,8 @@ impl ApiParseError {
 pub struct ApiMismatch {
     declared: String,
     newer: bool,
-    subject: Subject,
     /// The registration the declared version was judged against.
     row: PackageApi,
-}
-
-/// What a mismatch is about.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Subject {
-    Api,
-    Level,
 }
 
 /// Which way a version misses the host's registration.
@@ -146,13 +134,6 @@ fn judge_declared(host: &PackageApi, declared: &str) -> Result<(), Direction> {
 impl fmt::Display for ApiMismatch {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let declared = &self.declared;
-        if self.subject == Subject::Level {
-            return write!(
-                f,
-                "built for gadget level {declared}, this Torchsnap supports up to \
-                 {HOST_GADGET_LEVEL}, update Torchsnap"
-            );
-        }
         let row = &self.row;
         let built_for = if row.package == HOST_PACKAGE_API.package {
             format!("imports {} {declared}", row.package)
@@ -237,7 +218,6 @@ fn mismatch_in(table: &[PackageApi], message: &str) -> Option<ApiMismatch> {
     Some(ApiMismatch {
         declared,
         newer: direction == Direction::Newer,
-        subject: Subject::Api,
         row: *row,
     })
 }
@@ -261,24 +241,8 @@ fn check_against(table: &[PackageApi], declared: Option<&str>) -> Result<(), Api
     judge_declared(row, declared).map_err(|direction| ApiMismatch {
         declared: declared.to_owned(),
         newer: direction == Direction::Newer,
-        subject: Subject::Api,
         row: *row,
     })
-}
-
-/// Whether a gadget that declares `declared` as its `level` can run on
-/// this host. A gadget that declares nothing passes. Level 1 is the only
-/// level, so a mismatch always means a newer one.
-pub fn check_level(declared: Option<u32>) -> Result<(), ApiMismatch> {
-    match declared {
-        Some(level) if level > HOST_GADGET_LEVEL => Err(ApiMismatch {
-            declared: level.to_string(),
-            newer: true,
-            subject: Subject::Level,
-            row: GADGET_PACKAGE_API,
-        }),
-        _ => Ok(()),
-    }
 }
 
 #[cfg(test)]

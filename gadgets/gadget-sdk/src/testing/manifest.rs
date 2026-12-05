@@ -19,8 +19,8 @@ use super::state::{self, OpenerGrant, Permissions};
 
 /// Read and parse `dir/manifest.toml` as the host does, or `None` when
 /// there is no such file. A manifest the host refuses, or one for another
-/// gadget API or a higher level, which the host does not enable, is an
-/// `Err` with the host's text.
+/// gadget API, which the host does not enable, is an `Err` with the host's
+/// text.
 pub(super) fn read(dir: &Path) -> Result<Option<Manifest>, String> {
     let path = dir.join("manifest.toml");
     let text = match std::fs::read_to_string(&path) {

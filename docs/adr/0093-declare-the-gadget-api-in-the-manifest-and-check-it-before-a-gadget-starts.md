@@ -10,6 +10,8 @@ Amends [56. Version the WIT contract and both gadget SDKs in lockstep](0056-vers
 
 Amended by [126. Check every change of the gadget API against the released copy](0126-check-every-change-of-the-gadget-api-against-the-released-copy.md)
 
+Amended by [137. Remove the manifest level key](0137-remove-the-manifest-level-key.md)
+
 ## Context
 
 A component built against another version of the WIT packages fails at

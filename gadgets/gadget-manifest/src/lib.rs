@@ -180,12 +180,6 @@ pub struct GadgetMeta {
     /// component for another API fails with a linker message instead.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api: Option<String>,
-
-    /// The UI level the gadget was built for. The host refuses a level
-    /// above its own. `just build-gadget` writes it; absent means the
-    /// gadget makes no claim.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub level: Option<i64>,
 }
 
 // =========================================================
@@ -375,22 +369,14 @@ impl Manifest {
     }
 
     /// Whether the gadget API the manifest declares is the host's.
-    ///
-    /// The `api` is judged first, then the `level`.
     pub fn check_gadget_api(&self) -> Result<(), api::ApiMismatch> {
-        api::check(self.gadget.api.as_deref())?;
-        // `parse` rejected a level below 1 and one beyond `u32`.
-        api::check_level(
-            self.gadget
-                .level
-                .and_then(|level| u32::try_from(level).ok()),
-        )
+        api::check(self.gadget.api.as_deref())
     }
 
     /// Parse a manifest from TOML source text.
     ///
     /// The `[gadget]` table is judged first. A gadget built for another API
-    /// or level is refused with the version message at `enable` and in the
+    /// is refused with the version message at `enable` and in the
     /// install review, which tells the user what to do. Its manifest may
     /// use tables, rule kinds or item types this host does not know, so
     /// nothing past the header is read for it: the manifest holds the
@@ -410,12 +396,7 @@ impl Manifest {
         if let Some(api) = &gadget.api {
             api::parse(api).map_err(|source| ManifestError::InvalidApi { source })?;
         }
-        if let Some(level) = gadget.level
-            && !(1..=i64::from(u32::MAX)).contains(&level)
-        {
-            return Err(ManifestError::InvalidLevel { found: level });
-        }
-        // Judged with the header for every API, like `api` and `level`.
+        // Judged with the header for every API, like `api`.
         if let Err(source) = semver::Version::parse(&gadget.version) {
             return Err(ManifestError::InvalidVersion {
                 found: gadget.version,
@@ -519,7 +500,7 @@ pub(crate) const ROOT_KEYS: [&str; 7] = [
 ];
 
 /// The keys of `[gadget]` that the host reads, as their TOML names.
-pub(crate) const GADGET_KEYS: [&str; 8] = [
+pub(crate) const GADGET_KEYS: [&str; 7] = [
     "id",
     "name",
     "description",
@@ -527,7 +508,6 @@ pub(crate) const GADGET_KEYS: [&str; 8] = [
     "wasm",
     "icon",
     "api",
-    "level",
 ];
 
 /// The keys of the manifest's root and of its `[gadget]` table that no

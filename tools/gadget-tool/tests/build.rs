@@ -82,7 +82,6 @@ fn a_build_stamps_copies_and_packs() {
         manifest.contains(&format!("api = \"{}\"", GADGET_PACKAGE_API.track())),
         "{manifest}"
     );
-    assert!(manifest.contains("level = 1"), "{manifest}");
 
     let packed = members(&built.archive);
     assert_eq!(packed, built.members);
@@ -129,14 +128,6 @@ fn cargo_runs_in_the_gadget_directory() {
     build(&project.dir, &project.options()).expect("builds");
     let calls = recorded_calls(&project.sandbox.root);
     assert_eq!(Path::new(&calls[0][0]), project.dir);
-}
-
-#[test]
-fn a_level_the_manifest_declares_stays() {
-    let manifest = MANIFEST.replace("version = \"0.1.0\"\n", "version = \"0.1.0\"\nlevel = 1\n");
-    let project = Project::current(&manifest);
-    build(&project.dir, &project.options()).expect("builds");
-    assert_eq!(project.manifest().matches("level =").count(), 1);
 }
 
 #[test]

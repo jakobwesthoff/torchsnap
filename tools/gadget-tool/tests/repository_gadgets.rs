@@ -3,7 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Every gadget of the repository carries the gadget API of the SDK it
-//! builds against and a level, as `cargo torchsnap build` writes them.
+//! builds against, as `cargo torchsnap build` writes it, and no key the
+//! host does not read.
 
 use std::fs;
 use std::path::PathBuf;
@@ -16,7 +17,7 @@ fn gadgets() -> PathBuf {
 }
 
 #[test]
-fn every_gadget_manifest_of_the_repository_carries_the_current_api_and_a_level() {
+fn every_gadget_manifest_of_the_repository_carries_the_current_api() {
     let wit = gadgets().join("gadget-sdk/wit/torchsnap-gadget.wit");
     let current = api_of_wit(&fs::read_to_string(&wit).expect("the SDK's WIT file"), &wit)
         .expect("the WIT file has a package line");
@@ -38,7 +39,12 @@ fn every_gadget_manifest_of_the_repository_carries_the_current_api_and_a_level()
             "{}",
             path.display()
         );
-        assert!(manifest.gadget.level.is_some(), "{}", path.display());
+        assert!(
+            manifest.unknown_keys.is_empty(),
+            "{}: {:?}",
+            path.display(),
+            manifest.unknown_keys
+        );
         checked.push(manifest.gadget.id.as_str().to_owned());
     }
     // A listing that found nothing would pass the loop above.

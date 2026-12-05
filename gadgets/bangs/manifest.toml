@@ -6,7 +6,6 @@ version = "0.1.0"
 wasm = "bangs_gadget.wasm"
 icon = "heroicons:arrow-top-right-on-square"
 api = "0.11"
-level = 1
 
 [storage.sql]
 migrations = [

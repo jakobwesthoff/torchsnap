@@ -18,11 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - For gadget authors: `cargo torchsnap build [<dir>]` builds a gadget for
   `wasm32-wasip2`, copies the component to the path `gadget.wasm` names,
-  writes the gadget API of the SDK the gadget resolves into `manifest.toml`
-  (and `level = 1` when there is none), refuses a manifest Torchsnap would
-  refuse and packs `<dir>.torchsnap`. `cargo torchsnap pack [<dir>]` packs
-  a gadget that is built already after the same manifest check. Install
-  the tool with `cargo install --git https://github.com/jakobwesthoff/torchsnap torchsnap-gadget-tool`.
+  writes the gadget API of the SDK the gadget resolves into `manifest.toml`,
+  refuses a manifest Torchsnap would refuse and packs `<dir>.torchsnap`.
+  `cargo torchsnap pack [<dir>]` packs a gadget that is built already after
+  the same manifest check. Install the tool with `cargo install --git https://github.com/jakobwesthoff/torchsnap torchsnap-gadget-tool`.
   `just build-gadget` and `just package-gadget` run it, so a repository
   gadget is judged by the same rules.
 
@@ -681,10 +680,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the manifest with Torchsnap's own rules, so a gadget's test fails where
   Torchsnap would refuse the gadget: a bad cron schedule or task id, a
   settings page it refuses, a `wasm`, icon or migration path outside the
-  gadget, a bad `api`, `level`, `version` or id, an unknown permission
+  gadget, a bad `api`, `version` or id, an unknown permission
   key. The error reads "the host refuses <dir>/manifest.toml: " with the
   line the Gadgets page shows and the rest of the error below it. A
-  gadget built for another gadget API or a higher level fails to start
+  gadget built for another gadget API fails to start
   with Torchsnap's version message. The fakes hold an HTTP origin in the
   form Torchsnap compares, so `HTTPS://Example.com/` grants
   `https://example.com`.
@@ -793,8 +792,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   without the matching export fails to enable, and Settings show the
   missing export. Gadgets built for API 0.3 must
   be rebuilt, and Torchsnap tells the user so. `execute` and shortcut
-  presses answer with effects instead of a post action. The manifest's
-  `[gadget]` table takes an optional `level`.
+  presses answer with effects instead of a post action.
 - A gadget prefix must be 1 to 8 characters long with a first or last
   character that is neither a letter nor a digit (`=`, `:`, `gh `). A
   gadget that is not bundled may not take a prefix that starts with a
@@ -1232,7 +1230,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   32 768 instructions and be 32 MiB long, as on the host. Before, such a
   test passed while the host refused the statement. The rules are in the
   crate `torchsnap-gadget-sql`, which the host uses as well.
-- A gadget built for a newer gadget API or level gets "<Gadget> needs a
+- A gadget built for a newer gadget API gets "<Gadget> needs a
   newer version of Torchsnap. Update Torchsnap." in Settings and in the
   install review even when its manifest uses something this version does
   not know, such as a new kind of argument rule or schedule. Before, it

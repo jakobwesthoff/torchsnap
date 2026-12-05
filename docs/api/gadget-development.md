@@ -220,15 +220,15 @@ check passes:
    resolves (`cargo metadata`): `major.minor` of the package line in the
    SDK's `wit/torchsnap-gadget.wit`. A gadget outside the repository gets
    the number of the SDK it builds with.
-2. It sets `api` in `[gadget]` to that number, and `level = 1` when the
-   manifest names no level (see [`[gadget]`](#gadget-required)). Comments
-   and key order stay, and a second run changes nothing.
+2. It sets `api` in `[gadget]` to that number (see
+   [`[gadget]`](#gadget-required)). Comments and key order stay, and a
+   second run changes nothing.
 3. It checks the stamped manifest with the rules Torchsnap applies when
    it enables a gadget or reviews an install. Whatever Torchsnap would
    refuse stops the command with the same words: a bad `version`, a path
    that leaves the gadget, a permission key that does not exist, a
-   `prefixes` key, a `[[tasks]]` table, and an `api` or `level` this
-   Torchsnap does not run. A key Torchsnap ignores, or a database size
+   `prefixes` key, a `[[tasks]]` table, and an `api` this Torchsnap does
+   not run. A key Torchsnap ignores, or a database size
    past its cap, prints a `warning:` line and does not stop the build.
 4. It runs `cargo build --release --target wasm32-wasip2` for the
    gadget's crate (the target must be installed:
@@ -245,7 +245,7 @@ check passes:
 `cargo torchsnap pack [<dir>]` runs steps 3 and 5 for a gadget that is
 built already. It does not run cargo and does not change the manifest;
 it stops when the component is missing at the path the manifest names
-and when the manifest's `api` or `level` is one Torchsnap does not run.
+and when the manifest's `api` is one Torchsnap does not run.
 `just package-gadget mygadget` runs it.
 
 A plain `cargo build --release -p mygadget-gadget` compiles the
@@ -1845,8 +1845,8 @@ the host refuses /path/to/gadget/manifest.toml: invalid schedule `cleanup`: ...
 
 After the manifest path comes the line the Gadgets page shows. A TOML
 error's line says only where, so the lines below it say what is wrong.
-A gadget built for another gadget API or a higher level fails with the
-host's version message. A key the host does not read prints the host's
+A gadget built for another gadget API fails with the host's version
+message. A key the host does not read prints the host's
 warning to the test's output, and the test goes on. For a gadget that
 `gadgets/bundled.toml` lists, the start also fails when `PREFIXES`
 differs from its entry in the `[prefixes]` table. `start_with(|fakes| ..)` seeds the fakes before the gadget
@@ -2069,7 +2069,6 @@ version     = "0.1.0"               # a semantic version
 wasm        = "mygadget_gadget.wasm" # gadget-relative path to the component
 icon        = "heroicons:bolt"       # or "emoji:🧮", a data URL, or a gadget-relative path to a WebP image
 api         = "0.11"                 # optional; written by `cargo torchsnap build`
-level       = 1                      # optional; written by `cargo torchsnap build`
 ```
 
 There is no `prefixes` key: a manifest that has one does not load, and
@@ -2093,14 +2092,9 @@ reads the version from a versioned import of another API, such as
 value of the WIT packages into `manifest.toml` before it packs the
 archive. A value that is not
 `major.minor` fails the manifest load.
-
-`level` is the UI level the gadget was built for, a positive integer.
-1 is the only level. A gadget that declares a higher one does not
-start, with the same "needs a newer version of Torchsnap" message.
-`cargo torchsnap build` writes `level = 1` when the manifest names none.
-The host checks `api` and `level` before it parses the settings page and
-before it refuses a `prefixes` key, so a gadget for another API gets the
-version message and not a page or prefix error.
+The host checks `api` before it parses the settings page and before it
+refuses a `prefixes` key, so a gadget for another API gets the version
+message and not a page or prefix error.
 
 An `icon` is one of four forms: `heroicons:<name>`, `emoji:<character>`
 (the character is drawn as text), a `data:image/<type>` URL, or a path to an image file. It shows in the settings sidebar and on
@@ -3240,7 +3234,6 @@ version = "0.1.0"
 wasm = "calculator_gadget.wasm"
 icon = "heroicons:calculator"
 api = "0.11"
-level = 1
 
 [permissions]
 clipboard = true

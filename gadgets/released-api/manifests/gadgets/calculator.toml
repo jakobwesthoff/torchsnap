@@ -6,7 +6,6 @@ version = "0.1.0"
 wasm = "calculator_gadget.wasm"
 icon = "heroicons:calculator"
 api = "0.10"
-level = 1
 
 [permissions]
 clipboard = true

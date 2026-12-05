@@ -233,7 +233,7 @@ Every change takes effect only after a restart because the
 A gadget (whether archived or a directory) contains:
 
 - `manifest.toml`, typed by `wasm::manifest::Manifest`. Declares
-  `[gadget]` metadata (with `api` and `level`), `[settings]` defaults,
+  `[gadget]` metadata (with `api`), `[settings]` defaults,
   `[shortcuts]`, `[settings-page]`, `[storage.sql]` migrations,
   `[schedules.<id>]`, and the `[permissions]` grants. `[frontend]` tables still
   parse and are ignored (ADR 0078).
@@ -273,7 +273,7 @@ only a disk-cached compiled artifact, not a live store.
 2. **Instantiate on enable.** When the gadget is enabled (at startup
    if its `enabled.<gadget-id>` setting is true, or later when the
    user toggles it on), `WasmGadgetBridge::start_up` checks the
-   manifest's `api` and `level`. It then instantiates the component: the interface gate
+   manifest's `api`. It then instantiates the component: the interface gate
    (`wasm/interface_gate.rs`) checks every import against the
    provisioned capabilities first, and the bridge builds a fresh
    `WasmGadgetInstance` (`crates/torchsnap-gadget-runtime/src/runtime/instance.rs`) with

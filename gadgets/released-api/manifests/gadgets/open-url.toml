@@ -6,7 +6,6 @@ version = "0.1.0"
 wasm = "open_url_gadget.wasm"
 icon = "heroicons:globe-alt"
 api = "0.10"
-level = 1
 
 [permissions]
 clipboard = true

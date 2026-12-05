@@ -75,7 +75,7 @@ fn unknown_keys_of_the_root_and_the_gadget_table_are_listed() {
 #[test]
 fn every_key_the_host_reads_is_known() {
     let manifest = Manifest::parse(&minimal(&format!(
-        "api = \"{}\"\nlevel = 1\n\
+        "api = \"{}\"\n\
              [settings]\nflag = true\n\
              [shortcuts]\nopen = {{ label = \"Open\", default = \"CmdOrCtrl+O\" }}\n\
              [storage.sql]\nmigrations = []\n\

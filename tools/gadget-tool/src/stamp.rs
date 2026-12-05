@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Writes the gadget API a build used, and the UI level, into the
-//! `[gadget]` table of a manifest.
+//! Writes the gadget API a build used into the `[gadget]` table of a
+//! manifest.
 //!
 //! The host compares `api` with its own when it enables the gadget and
 //! when it reviews an install, so a built gadget always names the API it
@@ -15,11 +15,8 @@ use toml_edit::{DocumentMut, Item, TableLike, Value};
 
 use crate::error::Error;
 
-/// The only UI level there is. A manifest that names another one keeps it.
-pub const DEFAULT_LEVEL: i64 = 1;
-
-/// `text` with `api` set and, when it names none, `level` set in its
-/// `[gadget]` table. Stamping a stamped manifest returns it unchanged.
+/// `text` with `api` set in its `[gadget]` table. Stamping a stamped
+/// manifest returns it unchanged.
 pub fn stamp_manifest(text: &str, api: &str) -> Result<String, Error> {
     let mut document: DocumentMut = text.parse().map_err(Error::NotToml)?;
     // `as_table_like_mut` takes both `[gadget]` and `gadget = { ... }`.
@@ -28,9 +25,6 @@ pub fn stamp_manifest(text: &str, api: &str) -> Result<String, Error> {
         .and_then(Item::as_table_like_mut)
         .ok_or(Error::NoGadgetTable)?;
     set_string(gadget, "api", api);
-    if !gadget.contains_key("level") {
-        gadget.insert("level", toml_edit::value(DEFAULT_LEVEL));
-    }
     Ok(document.to_string())
 }
 
