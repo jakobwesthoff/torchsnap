@@ -2823,6 +2823,7 @@ mod tests {
         let tmp = tempfile::tempdir().expect("tempdir");
         let bridge = enabled_views_bridge(tmp.path());
         let (id, mut received) = open_list(&bridge);
+        let lane = bridge.lane().expect("lane");
 
         Gadget::view_sessions(&bridge).expect("sessions").send(
             id,
@@ -2841,6 +2842,8 @@ mod tests {
             ),
             "{ended:?}"
         );
+        // Whatever the drain still had to send is out once it is idle.
+        assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
         assert!(received.try_recv().is_err(), "nothing follows the end");
         assert!(bridge.lane().is_none(), "the crash took the lane");
     }
@@ -2848,9 +2851,9 @@ mod tests {
     #[test]
     fn disable_ends_every_session_once_and_pays_the_close_it_owes() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let bridge = enabled_views_bridge(tmp.path());
-        let (id, mut received) = open_list(&bridge);
-        let lane = bridge.lane().expect("lane");
+        let (bridge, collector) = test_bridge_collecting("views-gadget", tmp.path());
+        Gadget::enable(&bridge).expect("enables");
+        let (_id, mut received) = open_list(&bridge);
 
         Gadget::disable(&bridge);
 
@@ -2866,10 +2869,7 @@ mod tests {
             "{ended:?}"
         );
         assert!(received.try_recv().is_err(), "one end only");
-        assert!(
-            lane.take_owed_closes().is_empty(),
-            "the disable called the close of {id:?}"
-        );
+        assert_eq!(closes_and_disables(&collector), ["close", "disable"]);
     }
 
     #[test]
@@ -2978,6 +2978,7 @@ mod tests {
             "{ended:?}"
         );
         assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
+        assert!(received.try_recv().is_err(), "nothing follows the end");
         Gadget::disable(&bridge);
 
         assert!(
