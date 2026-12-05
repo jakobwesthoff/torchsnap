@@ -29,6 +29,7 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1"
+base64 = "0.23"
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 futures = "0.3"
 gpui.workspace = true
@@ -56,7 +57,6 @@ tempfile = "3"
 minisign = "0.10.0"
 flate2 = "1.1.11"
 tar = { version = "0.4.46", default-features = false }
-base64 = "0.23"
 torchsnap-core = { version = "0.16.0", path = "../torchsnap-core", features = ["test-support"] }
 
 [lints.clippy]
