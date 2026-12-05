@@ -17,6 +17,7 @@ import 'just/doctor.just'
 import 'just/maintenance.just'
 import 'just/tools.just'
 import? 'just/bundle.just'
+import? 'just/sign.just'
 
 # Show available recipes
 default:
