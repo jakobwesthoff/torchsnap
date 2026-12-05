@@ -15,12 +15,17 @@
 // never sees its result published.
 // =========================================================
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, VecDeque};
+
+use torchsnap_gadget_ui::Slot as ActionSlot;
+use torchsnap_gadget_ui::ui::ValidView;
+
+use crate::commands::types::EntryIcon;
 
 use crate::gadgets::UserStamp;
 use crate::views::{
-    EndReason, MAX_SESSIONS, OpenRefused, OpenView, SessionId, SessionOutcome, TreeReply, UiEvent,
-    UiQueued, UpdateEntry, ViewMessage, ViewSink,
+    Activated, EndReason, MAX_SESSIONS, OpenRefused, OpenView, SessionId, SessionOutcome,
+    TreeReply, UiEvent, UiQueued, UpdateEntry, ViewMessage, ViewSink,
 };
 
 /// Where a session is in its life.
@@ -46,8 +51,106 @@ enum Phase {
     Orphaned,
 }
 
+/// What an action of a tree runs.
+#[derive(Debug, Clone)]
+struct TableAction {
+    command: String,
+    /// The item it belongs to; `None` for the inline and the empty state.
+    item_key: Option<String>,
+}
+
+/// The actions of one tree version, by the path of their stop, each with
+/// its slot.
+#[derive(Debug, Default)]
+struct ActionTable {
+    actions: HashMap<String, Vec<(ActionSlot, TableAction)>>,
+}
+
+impl ActionTable {
+    fn of(view: &ValidView<EntryIcon>) -> Self {
+        let mut actions: HashMap<String, Vec<(ActionSlot, TableAction)>> = HashMap::new();
+        let mut add =
+            |path: &str, item_key: Option<&str>, stop: &torchsnap_gadget_ui::Actions<String>| {
+                for (slot, action) in stop.iter() {
+                    actions.entry(path.to_owned()).or_default().push((
+                        slot,
+                        TableAction {
+                            command: action.command.clone(),
+                            item_key: item_key.map(str::to_owned),
+                        },
+                    ));
+                }
+            };
+        if let Some(inline) = view.inline() {
+            add(inline.path(), None, inline.actions());
+        }
+        if let Some(collection) = view.collection() {
+            for item in collection.items().iter().filter_map(|slot| slot.item()) {
+                add(item.path(), Some(item.key()), item.actions());
+            }
+            if let Some(action) = collection.empty().and_then(|empty| empty.action()) {
+                actions.entry(collection.empty_path()).or_default().push((
+                    ActionSlot::Primary,
+                    TableAction {
+                        command: action.command.clone(),
+                        item_key: None,
+                    },
+                ));
+            }
+        }
+        Self { actions }
+    }
+}
+
+/// The most tree versions a session keeps the actions of.
+const MAX_TABLES: usize = 8;
+
+/// The action tables of the trees the launcher may still activate: the one
+/// it painted last and the ones that arrived after it.
+#[derive(Debug, Default)]
+struct ActionTables {
+    versions: VecDeque<(u64, ActionTable)>,
+    painted: u64,
+}
+
+impl ActionTables {
+    /// Keep the table of a new version. Over the cap, the painted table
+    /// and the newest stay; the oldest unpainted one between them goes.
+    fn push(&mut self, version: u64, table: ActionTable) {
+        self.versions.push_back((version, table));
+        if self.versions.len() > MAX_TABLES {
+            let painted = self.painted;
+            let oldest_unpainted = self
+                .versions
+                .iter()
+                .position(|(held, _)| *held != painted)
+                .expect("over the cap, more than the painted version is held");
+            self.versions.remove(oldest_unpainted);
+        }
+    }
+
+    /// The launcher painted `version`: the older ones go.
+    fn painted(&mut self, version: u64) {
+        self.painted = version;
+        self.versions.retain(|(held, _)| *held >= version);
+    }
+
+    fn find(&self, version: u64, path: &str, slot: ActionSlot) -> Option<&TableAction> {
+        let (_, table) = self.versions.iter().find(|(held, _)| *held == version)?;
+        table
+            .actions
+            .get(path)?
+            .iter()
+            .find(|(held, _)| *held == slot)
+            .map(|(_, action)| action)
+    }
+}
+
 struct Slot {
     phase: Phase,
+    /// The view the session shows.
+    view: String,
+    tables: ActionTables,
     pending: Vec<UiQueued>,
     sink: ViewSink,
     next_seq: u64,
@@ -122,6 +225,8 @@ impl Sessions {
         self.slots.insert(
             id,
             Slot {
+                view: request.view.clone(),
+                tables: ActionTables::default(),
                 phase: Phase::Opening(request),
                 pending: Vec::new(),
                 sink,
@@ -178,6 +283,37 @@ impl Sessions {
         }
         slot.pending.push(queued);
         Some(slot.next_seq)
+    }
+
+    /// Queue the action in `slot` of the stop at `path` of tree `version`
+    /// of session `id` as a stamped `action` event.
+    pub(super) fn activate(
+        &mut self,
+        id: SessionId,
+        version: u64,
+        path: &str,
+        slot: ActionSlot,
+        stamp: UserStamp,
+    ) -> Option<Activated> {
+        let session = self.slots.get(&id)?;
+        if !matches!(session.phase, Phase::Open) {
+            return None;
+        }
+        let action = session.tables.find(version, path, slot)?.clone();
+        let view = session.view.clone();
+        let seq = self.send(id, UiEvent::Action(action.command), Some(stamp))?;
+        Some(Activated {
+            view,
+            item_key: action.item_key,
+            seq,
+        })
+    }
+
+    /// The launcher painted tree `version` of session `id`.
+    pub(super) fn report_painted(&mut self, id: SessionId, version: u64) {
+        if let Some(slot) = self.slots.get_mut(&id) {
+            slot.tables.painted(version);
+        }
     }
 
     /// End session `id` as the launcher asks.
@@ -332,7 +468,11 @@ impl Sessions {
                 match outcome.reply {
                     Ok(reply) => {
                         slot.phase = Phase::Open;
-                        let message = publish(id, slot, reply, entry, request.stamp, 0);
+                        // The open the user asked for answers the user; a
+                        // rebuild answers nothing they did.
+                        let answers_input = !request.rebuild;
+                        let message =
+                            publish(id, slot, reply, entry, request.stamp, 0, answers_input);
                         Finished {
                             message: Some((slot.sink.clone(), message)),
                             wake,
@@ -359,8 +499,22 @@ impl Sessions {
                     .iter()
                     .filter_map(|queued| queued.stamp)
                     .max_by_key(|stamp| stamp.value);
+                // Only user-caused events carry a stamp, so an unstamped echo
+                // of a `set-query` or a selection answers nothing typed.
+                let answers_input = events.iter().any(|queued| {
+                    queued.stamp.is_some()
+                        && matches!(queued.event, UiEvent::Query(_) | UiEvent::Action(_))
+                });
                 let message = match outcome.reply {
-                    Ok(reply) => publish(id, slot, reply, UpdateEntry::Update, stamp, covered),
+                    Ok(reply) => publish(
+                        id,
+                        slot,
+                        reply,
+                        UpdateEntry::Update,
+                        stamp,
+                        covered,
+                        answers_input,
+                    ),
                     // The session stays with its last good tree; the reply
                     // carried no tree, so nothing asks for a resend.
                     Err(failed) => ViewMessage::Update {
@@ -373,6 +527,7 @@ impl Sessions {
                         effects: Vec::new(),
                         stamp,
                         entry: UpdateEntry::Update,
+                        answers_input,
                     },
                 };
                 Finished {
@@ -433,6 +588,8 @@ impl Sessions {
             id,
             Slot {
                 phase: Phase::Open,
+                view: "forced".into(),
+                tables: ActionTables::default(),
                 pending: Vec::new(),
                 sink,
                 next_seq: 0,
@@ -451,6 +608,7 @@ fn publish(
     entry: UpdateEntry,
     stamp: Option<UserStamp>,
     covered: u64,
+    answers_input: bool,
 ) -> ViewMessage {
     let (tree, refused) = match reply.tree {
         TreeReply::Same => {
@@ -460,6 +618,7 @@ fn publish(
         TreeReply::Valid(tree) => {
             slot.version += 1;
             slot.resend = false;
+            slot.tables.push(slot.version, ActionTable::of(&tree));
             (Some(tree), None)
         }
         TreeReply::Refused(reason) => {
@@ -477,6 +636,7 @@ fn publish(
         effects: reply.effects,
         stamp,
         entry,
+        answers_input,
     }
 }
 
@@ -692,5 +852,314 @@ mod tests {
         sessions.close(SessionId(1));
         assert_eq!(sessions.send(SessionId(1), query("a"), None), None);
         assert_eq!(sessions.send(SessionId(5), query("a"), None), None);
+    }
+
+    // ----- action tables ------------------------------------------------
+
+    use std::sync::Arc;
+
+    /// A view with an inline, an item with two slots and an empty state
+    /// with an action. `tag` goes into every command, so trees of two
+    /// gadgets tell their commands apart.
+    fn tree(tag: &str) -> Arc<ValidView<EntryIcon>> {
+        use torchsnap_gadget_ui::ui;
+        let node: ui::Node<String> = ui::vstack()
+            .child(
+                ui::inline("result", "4", ui::text("4"))
+                    .primary("Copy", format!("{tag}:copy-result")),
+            )
+            .child(
+                ui::list("History")
+                    .item(
+                        ui::item("h1", "2+2")
+                            .primary("Copy", format!("{tag}:copy-h1"))
+                            .open_settings(torchsnap_gadget_ui::Action::new(format!(
+                                "{tag}:settings"
+                            ))),
+                    )
+                    .empty(ui::empty("Nothing"))
+                    .empty_action("Help", format!("{tag}:help")),
+            )
+            .into();
+        Arc::new(
+            node.validate_view_with(|message| Ok(message.clone()))
+                .expect("a valid view")
+                .value
+                .map_icons(&mut |_| None),
+        )
+    }
+
+    fn valid(tag: &str) -> SessionOutcome {
+        SessionOutcome {
+            reply: Ok(SessionReply {
+                tree: TreeReply::Valid(tree(tag)),
+                effects: Vec::new(),
+            }),
+            wake_gadget: false,
+        }
+    }
+
+    fn stamp(value: u64) -> UserStamp {
+        UserStamp {
+            value,
+            user_event_at: std::time::Instant::now(),
+        }
+    }
+
+    /// Session 1 open with the first tree of `tag` as version 1.
+    fn with_tree(tag: &str) -> Sessions {
+        let mut sessions = Sessions::default();
+        sessions
+            .open(SessionId(1), request(), quiet())
+            .expect("opens");
+        let work = sessions.take_work(SessionId(1)).expect("the open");
+        sessions.finish(SessionId(1), &work, Ok(Some(valid(tag))), false);
+        sessions
+    }
+
+    /// Run one update of session 1 that answers with a new tree.
+    fn next_tree(sessions: &mut Sessions, tag: &str) {
+        sessions.send(SessionId(1), query("x"), None);
+        let work = sessions.take_work(SessionId(1)).expect("an update");
+        sessions.finish(SessionId(1), &work, Ok(Some(valid(tag))), false);
+    }
+
+    fn paths() -> (String, String, String) {
+        let tree = tree("a");
+        let collection = tree.collection().expect("a list");
+        (
+            tree.inline().expect("an inline").path().to_owned(),
+            collection.items()[0]
+                .item()
+                .expect("an item")
+                .path()
+                .to_owned(),
+            collection.empty_path(),
+        )
+    }
+
+    #[test]
+    fn an_activation_queues_the_action_as_a_stamped_barrier() {
+        let mut sessions = with_tree("a");
+        let (inline, item, _) = paths();
+
+        let activated = sessions
+            .activate(SessionId(1), 1, &item, ActionSlot::Primary, stamp(5))
+            .expect("the item's action");
+        assert_eq!(
+            activated,
+            Activated {
+                view: "list".into(),
+                item_key: Some("h1".into()),
+                seq: 1
+            }
+        );
+        let inline_run = sessions
+            .activate(SessionId(1), 1, &inline, ActionSlot::Primary, stamp(6))
+            .expect("the inline's action");
+        assert_eq!(inline_run.item_key, None);
+
+        let Some(SessionWork::Update { events, .. }) = sessions.take_work(SessionId(1)) else {
+            panic!("an update");
+        };
+        let queued: Vec<(UiEvent, Option<u64>)> = events
+            .into_iter()
+            .map(|queued| (queued.event, queued.stamp.map(|stamp| stamp.value)))
+            .collect();
+        assert_eq!(
+            queued,
+            [
+                (UiEvent::Action("a:copy-h1".into()), Some(5)),
+                (UiEvent::Action("a:copy-result".into()), Some(6))
+            ]
+        );
+    }
+
+    #[test]
+    fn the_empty_state_action_runs_at_its_path() {
+        let mut sessions = with_tree("a");
+        let (_, _, empty) = paths();
+
+        let activated = sessions
+            .activate(SessionId(1), 1, &empty, ActionSlot::Primary, stamp(1))
+            .expect("the empty state's action");
+        assert_eq!(activated.item_key, None);
+    }
+
+    #[test]
+    fn an_activation_of_a_version_no_longer_held_is_dropped() {
+        let mut sessions = with_tree("a");
+        next_tree(&mut sessions, "b");
+        sessions.report_painted(SessionId(1), 2);
+        let (_, item, _) = paths();
+
+        assert_eq!(
+            sessions.activate(SessionId(1), 1, &item, ActionSlot::Primary, stamp(1)),
+            None
+        );
+        assert!(
+            sessions
+                .activate(SessionId(1), 2, &item, ActionSlot::Primary, stamp(2))
+                .is_some()
+        );
+        assert_eq!(
+            sessions.activate(SessionId(1), 3, &item, ActionSlot::Primary, stamp(3)),
+            None,
+            "a version not sent yet"
+        );
+    }
+
+    #[test]
+    fn a_burst_of_trees_before_a_paint_keeps_the_painted_table() {
+        let mut sessions = with_tree("a");
+        sessions.report_painted(SessionId(1), 1);
+        for _ in 0..10 {
+            next_tree(&mut sessions, "b");
+        }
+        let (_, item, _) = paths();
+
+        assert!(
+            sessions
+                .activate(SessionId(1), 1, &item, ActionSlot::Primary, stamp(1))
+                .is_some(),
+            "the painted version stays"
+        );
+        assert!(
+            sessions
+                .activate(SessionId(1), 11, &item, ActionSlot::Primary, stamp(2))
+                .is_some(),
+            "the newest stays"
+        );
+        assert_eq!(
+            sessions.activate(SessionId(1), 2, &item, ActionSlot::Primary, stamp(3)),
+            None,
+            "the oldest unpainted one went"
+        );
+        let held = sessions.slots[&SessionId(1)].tables.versions.len();
+        assert_eq!(held, MAX_TABLES);
+    }
+
+    #[test]
+    fn an_activation_of_a_closed_or_opening_session_is_dropped() {
+        let (_, item, _) = paths();
+        let mut sessions = with_tree("a");
+        sessions.close(SessionId(1));
+        assert_eq!(
+            sessions.activate(SessionId(1), 1, &item, ActionSlot::Primary, stamp(1)),
+            None
+        );
+
+        let mut opening = Sessions::default();
+        opening
+            .open(SessionId(1), request(), quiet())
+            .expect("opens");
+        assert_eq!(
+            opening.activate(SessionId(1), 1, &item, ActionSlot::Primary, stamp(1)),
+            None
+        );
+    }
+
+    #[test]
+    fn an_activation_of_an_absent_path_or_slot_is_dropped() {
+        let mut sessions = with_tree("a");
+        let (inline, item, _) = paths();
+
+        assert_eq!(
+            sessions.activate(SessionId(1), 1, "/nowhere", ActionSlot::Primary, stamp(1)),
+            None
+        );
+        assert_eq!(
+            sessions.activate(SessionId(1), 1, &inline, ActionSlot::Delete, stamp(1)),
+            None,
+            "the inline has no delete action"
+        );
+        assert_eq!(
+            sessions.activate(SessionId(7), 1, &item, ActionSlot::Primary, stamp(1)),
+            None,
+            "a made-up session"
+        );
+    }
+
+    #[test]
+    fn two_gadgets_with_the_same_path_run_their_own_commands() {
+        let (_, item, _) = paths();
+        let mut first = with_tree("first");
+        let mut second = with_tree("second");
+        first.activate(SessionId(1), 1, &item, ActionSlot::Primary, stamp(1));
+        second.activate(SessionId(1), 1, &item, ActionSlot::Primary, stamp(1));
+
+        let command = |sessions: &mut Sessions| match sessions.take_work(SessionId(1)) {
+            Some(SessionWork::Update { events, .. }) => events[0].event.clone(),
+            other => panic!("an update, got {other:?}"),
+        };
+        assert_eq!(command(&mut first), UiEvent::Action("first:copy-h1".into()));
+        assert_eq!(
+            command(&mut second),
+            UiEvent::Action("second:copy-h1".into())
+        );
+    }
+
+    /// The `answers_input` of the message a finished call publishes.
+    fn answers(sessions: &mut Sessions, events: Vec<(UiEvent, Option<UserStamp>)>) -> bool {
+        for (event, stamp) in events {
+            sessions.send(SessionId(1), event, stamp);
+        }
+        let work = sessions.take_work(SessionId(1)).expect("an update");
+        let finished = sessions.finish(SessionId(1), &work, Ok(Some(valid("a"))), false);
+        match finished.message {
+            Some((_, ViewMessage::Update { answers_input, .. })) => answers_input,
+            other => panic!("an update, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_call_answers_input_only_for_stamped_queries_and_actions() {
+        let mut sessions = with_tree("a");
+        assert!(answers(&mut sessions, vec![(query("a"), Some(stamp(1)))]));
+        assert!(
+            !answers(&mut sessions, vec![(query("b"), None)]),
+            "a set-query echo"
+        );
+        assert!(!answers(
+            &mut sessions,
+            vec![(UiEvent::Selected(Some("h1".into())), Some(stamp(2)))]
+        ));
+        assert!(answers(
+            &mut sessions,
+            vec![(UiEvent::Action("x".into()), Some(stamp(3)))]
+        ));
+        assert!(!answers(&mut sessions, vec![(tick("t"), None)]));
+    }
+
+    #[test]
+    fn a_user_open_answers_input_and_a_rebuild_does_not() {
+        for (rebuild, expected) in [(false, true), (true, false)] {
+            let mut sessions = Sessions::default();
+            let mut open = request();
+            open.rebuild = rebuild;
+            sessions.open(SessionId(1), open, quiet()).expect("opens");
+            let work = sessions.take_work(SessionId(1)).expect("the open");
+            let finished = sessions.finish(SessionId(1), &work, Ok(Some(valid("a"))), false);
+            let Some((
+                _,
+                ViewMessage::Update {
+                    answers_input,
+                    entry,
+                    ..
+                },
+            )) = finished.message
+            else {
+                panic!("an update");
+            };
+            assert_eq!(answers_input, expected, "rebuild {rebuild}");
+            assert_eq!(
+                entry,
+                if rebuild {
+                    UpdateEntry::Rebuild
+                } else {
+                    UpdateEntry::OpenUser
+                }
+            );
+        }
     }
 }

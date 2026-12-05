@@ -121,6 +121,20 @@ pub enum Slot {
     OpenSettings,
 }
 
+/// The model crate names the same six slots.
+impl From<Slot> for torchsnap_gadget_ui::Slot {
+    fn from(slot: Slot) -> Self {
+        match slot {
+            Slot::Primary => Self::Primary,
+            Slot::Secondary => Self::Secondary,
+            Slot::Copy => Self::Copy,
+            Slot::Reveal => Self::Reveal,
+            Slot::Delete => Self::Delete,
+            Slot::OpenSettings => Self::OpenSettings,
+        }
+    }
+}
+
 /// One action: what the launcher shows and what running it does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Action<C = String> {

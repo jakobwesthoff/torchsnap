@@ -2079,6 +2079,56 @@ impl GadgetHost {
         self.sessions_of(gadget)?.send(session, event, stamp)
     }
 
+    /// Run the action in `slot` of the stop at `path` of `gadget`'s session
+    /// tree `version`, as the user asked at `stamp`. `false` when it was
+    /// dropped: the session, the version or the action is gone. A run
+    /// action of an item counts as a use of it for the view's frecency,
+    /// written off the caller's thread.
+    pub fn activate_view(
+        &self,
+        gadget: &str,
+        session: crate::views::SessionId,
+        version: u64,
+        path: &str,
+        slot: Slot,
+        stamp: UserStamp,
+    ) -> bool {
+        let Some(sessions) = self.sessions_of(gadget) else {
+            return false;
+        };
+        let Some(activated) = sessions.activate(session, version, path, slot.into(), stamp) else {
+            return false;
+        };
+        let views = self
+            .slots
+            .iter()
+            .find(|slot| slot.gadget.id() == gadget)
+            .map(|slot| slot.gadget.views());
+        let records = views
+            .iter()
+            .flat_map(|views| views.iter())
+            .find(|view| view.name == activated.view)
+            .is_some_and(|view| view.record_frecency);
+        if let Some(key) = view_frecency_key(&activated, slot, records) {
+            let frecency = Arc::clone(&self.frecency);
+            let gadget = gadget.to_owned();
+            crate::runtime::spawn_blocking(move || frecency.record(&gadget, &key));
+        }
+        true
+    }
+
+    /// The launcher painted `gadget`'s session tree `version`.
+    pub fn report_view_painted(
+        &self,
+        gadget: &str,
+        session: crate::views::SessionId,
+        version: u64,
+    ) {
+        if let Some(sessions) = self.sessions_of(gadget) {
+            sessions.report_painted(session, version);
+        }
+    }
+
     /// End `gadget`'s session.
     pub fn close_view(&self, gadget: &str, session: crate::views::SessionId) {
         if let Some(sessions) = self.sessions_of(gadget) {
@@ -2467,6 +2517,23 @@ enum Unresolved {
     UnknownEntry,
     /// The entry has no action in the requested slot.
     EmptySlot,
+}
+
+/// The frecency key a view activation is recorded under, the view's name
+/// and the item's key under the gadget's id, so a view item never shares
+/// a key with one of the gadget's rows. Only a view that asks for it
+/// records, only an item's action counts, and opening its settings
+/// inspects the item rather than using it.
+fn view_frecency_key(
+    activated: &crate::views::Activated,
+    slot: Slot,
+    records: bool,
+) -> Option<String> {
+    if !records || slot == Slot::OpenSettings {
+        return None;
+    }
+    let key = activated.item_key.as_ref()?;
+    Some(format!("view:{}:{key}", activated.view))
 }
 
 /// Resolve the command in `slot` of the stored entry and record the
@@ -6731,7 +6798,46 @@ mod host_services_tests {
             ),
             None
         );
+        assert!(!host.activate_view("notes", session, 1, "/x", Slot::Primary, stamp_now()));
+        host.report_view_painted("notes", session, 1);
         host.close_view("notes", session);
+    }
+
+    fn stamp_now() -> UserStamp {
+        UserStamp {
+            value: 1,
+            user_event_at: std::time::Instant::now(),
+        }
+    }
+
+    #[test]
+    fn a_view_item_records_frecency_under_its_view_only_when_the_view_asks() {
+        let activated = |item_key: Option<&str>| crate::views::Activated {
+            view: "calc".into(),
+            item_key: item_key.map(str::to_owned),
+            seq: 1,
+        };
+        assert_eq!(
+            view_frecency_key(&activated(Some("h1")), Slot::Primary, true),
+            Some("view:calc:h1".to_owned())
+        );
+        assert_eq!(
+            view_frecency_key(&activated(Some("h1")), Slot::Copy, true).as_deref(),
+            Some("view:calc:h1")
+        );
+        assert_eq!(
+            view_frecency_key(&activated(Some("h1")), Slot::Primary, false),
+            None
+        );
+        assert_eq!(
+            view_frecency_key(&activated(Some("h1")), Slot::OpenSettings, true),
+            None
+        );
+        assert_eq!(
+            view_frecency_key(&activated(None), Slot::Primary, true),
+            None,
+            "an inline"
+        );
     }
 
     #[test]

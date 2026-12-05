@@ -16,8 +16,8 @@
 
 use std::sync::Arc;
 
-use torchsnap_gadget_ui::Effect;
 use torchsnap_gadget_ui::ui::ValidView;
+use torchsnap_gadget_ui::{Effect, Slot};
 
 use crate::commands::types::EntryIcon;
 use crate::gadgets::UserStamp;
@@ -111,6 +111,11 @@ pub enum ViewMessage {
         /// The newest user stamp among the call's events or the open's.
         stamp: Option<UserStamp>,
         entry: UpdateEntry,
+        /// The call answered what the user typed or ran: its batch held a
+        /// stamped query change or action, or it was the open the user
+        /// asked for. A tree that does not answer the user is held to the
+        /// dwell before its actions run.
+        answers_input: bool,
     },
     /// The view's open returned an error: nothing opened.
     Failed { session: SessionId, reason: String },
@@ -153,6 +158,35 @@ pub trait ViewSessions: Send + Sync {
 
     /// End the session. Its view hears `close` when its open had returned.
     fn close(&self, session: SessionId);
+
+    /// Run the action in `slot` of the stop at `path` of the session's tree
+    /// `version`, as the user asked at `stamp`. `None` when the session is
+    /// not open, the version is no longer held or the tree has no such
+    /// action: the activation is dropped.
+    fn activate(
+        &self,
+        session: SessionId,
+        version: u64,
+        path: &str,
+        slot: Slot,
+        stamp: UserStamp,
+    ) -> Option<Activated>;
+
+    /// The launcher painted the tree `version`, so older ones cannot be
+    /// activated any more.
+    fn report_painted(&self, session: SessionId, version: u64);
+}
+
+/// An activation the session took.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Activated {
+    /// The view the session shows.
+    pub view: String,
+    /// The key of the item whose action ran; `None` for the inline and the
+    /// empty state.
+    pub item_key: Option<String>,
+    /// The `seq` of the queued action.
+    pub seq: u64,
 }
 
 /// The tree a view call answered with, as the host took it.

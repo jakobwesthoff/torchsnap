@@ -35,8 +35,8 @@ use std::time::{Duration, Instant};
 use super::clock::Clock;
 use super::requests::{RequestId, Stamp};
 use crate::views::{
-    EndReason, OpenRefused, OpenView, SessionId, SessionOutcome, UiEvent, UiQueued, ViewSessions,
-    ViewSink,
+    Activated, EndReason, OpenRefused, OpenView, SessionId, SessionOutcome, UiEvent, UiQueued,
+    ViewSessions, ViewSink,
 };
 
 #[path = "lane_sessions.rs"]
@@ -493,6 +493,37 @@ impl<T: LaneTarget> ViewSessions for GadgetLane<T> {
         state.sessions.close(session);
         self.shared.changed.notify_all();
         self.shared.start_drain(&mut state);
+    }
+
+    fn activate(
+        &self,
+        session: SessionId,
+        version: u64,
+        path: &str,
+        slot: torchsnap_gadget_ui::Slot,
+        stamp: Stamp,
+    ) -> Option<Activated> {
+        let mut state = self.shared.lock();
+        if state.closed {
+            return None;
+        }
+        let activated = state.sessions.activate(session, version, path, slot, stamp);
+        match &activated {
+            Some(_) => {
+                self.shared.changed.notify_all();
+                self.shared.start_drain(&mut state);
+            }
+            // The launcher activated what the host no longer holds, as the
+            // entry store drops a stale entry.
+            None => self.shared.target.debug(&format!(
+                "dropped an activation of {path} in version {version} of a session"
+            )),
+        }
+        activated
+    }
+
+    fn report_painted(&self, session: SessionId, version: u64) {
+        self.shared.lock().sessions.report_painted(session, version);
     }
 }
 
