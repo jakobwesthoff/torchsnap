@@ -7,14 +7,18 @@
 # one property and checks that the tool names it.
 
 import os
+import pathlib
 import plistlib
 import stat
 import subprocess
+import sys
 import tempfile
-import pathlib
+import unittest
 import zipfile
 
 import bundle_fixtures as fx
+
+MACOS_ONLY = "builds Mach-O stubs with the macOS toolchain (cc -arch arm64)"
 
 ENTITLEMENTS = {
     "com.apple.security.cs.disable-library-validation": True,
@@ -49,6 +53,7 @@ class VerifyCase(fx.BundleCase):
         subprocess.run([*command, str(self.app)], check=True, capture_output=True)
 
 
+@unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
 class StructureTest(VerifyCase):
     def test_an_assembled_bundle_passes(self):
         self.assemble_ok()
@@ -83,6 +88,7 @@ class StructureTest(VerifyCase):
         self.assert_fails_naming(self.verify("--required-resources", extra), "not-there.bin")
 
 
+@unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
 class MascotPackTest(VerifyCase):
     """`mascots.pack` is the one shipped file whose content is checked:
     the app finds each image by the name `mascots.json` implies."""
@@ -121,6 +127,7 @@ class MascotPackTest(VerifyCase):
         self.assert_fails_naming(self.verify(), "mascots.pack")
 
 
+@unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
 class GadgetAssetsTest(VerifyCase):
     """A gadget archive is packed with a blacklist, so one built without
     its gitignored data still passes the build. The bangs gadget reads
@@ -183,6 +190,7 @@ class GadgetAssetsTest(VerifyCase):
                     self.assertIn(archive.removesuffix(".torchsnap"), bundled)
 
 
+@unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
 class PlistTest(VerifyCase):
     def test_wrong_executable_name_fails(self):
         self.assemble_ok()
@@ -218,6 +226,7 @@ class PlistTest(VerifyCase):
         self.assert_fails_naming(self.verify(), "LSRequiresCarbon")
 
 
+@unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
 class MinimumMacosTest(VerifyCase):
     def test_binary_minos_below_the_plist_fails(self):
         self.assemble_ok(binary=fx.compile_stub(self.scratch, min_os="11.0"))
@@ -241,12 +250,14 @@ class MinimumMacosTest(VerifyCase):
         self.assertEqual(self.verify("--min-macos", same).returncode, 0)
 
 
+@unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
 class ArchitectureTest(VerifyCase):
     def test_an_x86_64_only_binary_fails(self):
         self.assemble_ok(binary=fx.compile_stub(self.scratch, arch="x86_64", min_os="11.0"))
         self.assert_fails_naming(self.verify(), "arm64")
 
 
+@unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
 class SignatureTest(VerifyCase):
     def test_signed_with_runtime_and_entitlements_passes(self):
         self.assemble_ok()
@@ -292,6 +303,7 @@ class SignatureTest(VerifyCase):
         self.assert_fails_naming(failing, "stapler")
 
 
+@unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
 class PathLeakTest(VerifyCase):
     def setUp(self):
         super().setUp()

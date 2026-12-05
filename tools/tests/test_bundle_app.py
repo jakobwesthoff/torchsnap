@@ -9,14 +9,19 @@
 
 import plistlib
 import stat
+import sys
+import unittest
 
 import bundle_fixtures as fx
+
+MACOS_ONLY = "builds Mach-O stubs with the macOS toolchain (cc -arch arm64)"
 
 
 def plist_of(app):
     return plistlib.loads((app / "Contents/Info.plist").read_bytes())
 
 
+@unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
 class LayoutTest(fx.BundleCase):
     def test_binary_lands_in_macos_dir_as_torchsnap_and_is_executable(self):
         self.assemble_ok()
@@ -74,6 +79,7 @@ class LayoutTest(fx.BundleCase):
         self.assertEqual([p for p in self.app.rglob("._*")], [])
 
 
+@unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
 class PlistTest(fx.BundleCase):
     def test_version_fills_both_version_keys(self):
         self.assemble_ok(version="0.17.0-beta.1")
@@ -137,6 +143,7 @@ class TemplateTest(fx.BundleCase):
         self.assertEqual(icon.read_bytes()[:4], b"icns")
 
 
+@unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
 class FailureTest(fx.BundleCase):
     def test_a_missing_required_resource_fails_and_names_it(self):
         (self.sources / "assets/app-icon/compiled/Assets.car").unlink()

@@ -21,6 +21,8 @@ import tempfile
 import textwrap
 import unittest
 
+MACOS_ONLY = "tools/test-instance-socket asks getconf for DARWIN_USER_TEMP_DIR, which only macOS has"
+
 TOOLS = pathlib.Path(__file__).resolve().parent.parent
 
 # Records how it was started in $FAKE_MARKER, then creates the socket
@@ -100,6 +102,7 @@ def write_executable(path, text):
 
 
 @unittest.skipUnless(shutil.which("jq"), "needs jq")
+@unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
 class BenchMemoryTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

@@ -10,7 +10,10 @@ import pathlib
 import re
 import shutil
 import subprocess
+import sys
 import unittest
+
+MACOS_ONLY = "the release and bundle recipes are macOS-only ([macos] in just/)"
 
 REPO = pathlib.Path(__file__).resolve().parent.parent.parent
 RECIPE = (REPO / "just/bundle.just").read_text()
@@ -22,6 +25,7 @@ class BundleRecipeTest(unittest.TestCase):
         self.assertIn("import 'just/bundle.just'", justfile)
         self.assertNotIn("import?", justfile)
 
+    @unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
     def test_just_lists_both_recipes(self):
         if shutil.which("just") is None:
             self.skipTest("just is not installed")

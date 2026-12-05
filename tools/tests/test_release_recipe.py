@@ -20,8 +20,11 @@ import pathlib
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
+
+MACOS_ONLY = "the release and bundle recipes are macOS-only ([macos] in just/)"
 
 REPO = pathlib.Path(__file__).resolve().parent.parent.parent
 RELEASE_JUST = REPO / "just/release.just"
@@ -444,6 +447,7 @@ class ReleaseCase(unittest.TestCase):
 # =========================================================
 
 
+@unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
 class BuildHappyPathTest(ReleaseCase):
     def test_a_release_is_staged(self):
         result = self.build()
@@ -540,6 +544,7 @@ class BuildHappyPathTest(ReleaseCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
 
+@unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
 class BuildGadgetApiTest(ReleaseCase):
     """The released copy of the gadget API and the check against the last release."""
 
@@ -630,6 +635,7 @@ class BuildGadgetApiTest(ReleaseCase):
         self.assertEqual(len(self.calls_starting("cargo-api-check")), 1)
 
 
+@unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
 class BuildRealArchiveTest(ReleaseCase):
     def downloads(self):
         return [c for c in self.calls_starting("curl") if "releases/download/" in c]
@@ -728,6 +734,7 @@ class BuildRealArchiveTest(ReleaseCase):
         self.assertEqual(len(self.calls_starting("cargo-test")), 1)
 
 
+@unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
 class BuildCredentialsTest(ReleaseCase):
     def test_the_build_and_the_tests_run_without_credentials(self):
         self.build()
@@ -807,6 +814,7 @@ class BuildCredentialsTest(ReleaseCase):
         self.assertEqual(self.calls_starting("fullcycle"), [])
 
 
+@unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
 class BuildPreconditionsTest(ReleaseCase):
     def test_a_version_that_is_not_semver_fails(self):
         self.assert_build_fails(self.build("0.17"), "is not a semver version")
@@ -859,6 +867,7 @@ class BuildPreconditionsTest(ReleaseCase):
         self.assertEqual(self.calls_starting("bundle"), [])
 
 
+@unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
 class BuildFeedCheckTest(ReleaseCase):
     def test_a_version_below_the_live_one_fails(self):
         self.assert_build_fails(self.build(STUB_FEED_VERSION="0.18.0"), "is not greater than 0.18.0")
@@ -893,6 +902,7 @@ class BuildFeedCheckTest(ReleaseCase):
         self.assert_build_fails(self.build(), "has no version")
 
 
+@unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
 class BuildFailureTest(ReleaseCase):
     def test_a_failing_verify_update_stops_before_the_dmg(self):
         result = self.build(STUB_VERIFY_UPDATE_EXIT="1")
@@ -1011,6 +1021,7 @@ class VersionCheckOnTheTreeTest(unittest.TestCase):
 # =========================================================
 
 
+@unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
 class PublishTest(ReleaseCase):
     def setUp(self):
         super().setUp()
@@ -1107,6 +1118,7 @@ class PublishTest(ReleaseCase):
         self.assertIn("latest release is v0.16.0", result.stderr)
 
 
+@unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
 class PublishPrereleaseTest(ReleaseCase):
     def test_a_prerelease_is_not_latest_and_leaves_the_feed_and_the_website_alone(self):
         version = "0.17.0-beta.1"
@@ -1216,6 +1228,7 @@ class RecipeTextTest(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 0, result.stdout)
 
+    @unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
     def test_just_parses_the_file_with_the_new_recipes(self):
         if not shutil.which("just"):
             self.skipTest("needs just")

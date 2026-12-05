@@ -24,6 +24,13 @@ The first Linux build of the tests (2026-11-25) switched these macOS-only parts 
 - `crates/torchsnap-app/src/shell/key_source.rs`: off macOS, `accelerator_name` is a stub that returns `None`. `torchsnap_platform::macos::key_capture` exists on macOS only, and the Linux key capture (`Unsupported`) reports no key at all. A Linux key capture needs a name table for its own key codes. The table belongs next to the capture in torchsnap-platform, and the stub goes with it.
 - `crates/torchsnap-app/src/test_support/mock_launcher_tests.rs`, `app_icons_come_from_the_workspace`: built on macOS only. It asks the real workspace for the icon of `/System/Applications/Calculator.app`. It needs a Linux twin once app icons come from the icon theme.
 - The screenshot harness and the ring, font and visual tests that render with it: [Run the screenshot harness and its tests on Linux](01M8AC4Q09H5QT3HCNJJA67E5C-run-the-screenshot-harness-and-its-tests-on-linux.md).
+- The tool tests in `tools/tests/` that need macOS are skipped elsewhere. Each module names its reason in `MACOS_ONLY`:
+  - the release and bundle recipes are `[macos]` (`test_release_recipe`, one test of `test_bundle_recipe`, two of `test_cutover_recipes`);
+  - `test_verify_bundle` and `test_bundle_app` build Mach-O stubs with `cc -arch arm64`;
+  - `tools/test-instance-socket` reads `getconf DARWIN_USER_TEMP_DIR`, so its own socket tests and those of `test_bench_memory`, `test_bench_speed` and `test_update_rehearsal` skip;
+  - `FullcycleTest` of `test_doctor_coverage` skips, since `just fullcycle` ends in `just bundle-smoke`, so `just fullcycle` itself fails on Linux.
+
+  A Linux build needs a `fullcycle` without the bundle step and a socket location for test instances; [Decide the control socket's Linux location and the control API's authentication](01KWH4J9BPTRAYF451YZD2145V-decide-the-control-sockets-linux-location-and-the-control-apis.md) holds the latter.
 
 ## Linux testbed follow-ups
 

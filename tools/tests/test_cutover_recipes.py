@@ -12,11 +12,15 @@ import pathlib
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import tomllib
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parent.parent.parent
+
+# `just --summary` lists a recipe marked `[macos]` only on macOS.
+MACOS_RECIPES = "the bundle recipes are macOS-only ([macos] in just/bundle.just)"
 
 
 def text(relative):
@@ -44,6 +48,7 @@ class FullcycleTest(unittest.TestCase):
         self.assertEqual(lines, ["just fmt-check", "just lint", "just check", "just test",
                                  "just bundle-smoke"])
 
+    @unittest.skipUnless(sys.platform == "darwin", MACOS_RECIPES)
     def test_the_recipe_exists(self):
         self.assertIn("bundle-smoke", just_summary())
 
@@ -288,6 +293,7 @@ class RemovedToolsTest(unittest.TestCase):
             with self.subTest(file=relative):
                 self.assertNotIn("verify-bundle-plist", text(relative))
 
+    @unittest.skipUnless(sys.platform == "darwin", MACOS_RECIPES)
     def test_adr_52_names_the_recipe_that_exists(self):
         adr = text("docs/adr/0052-register-torchsnap-archives-as-an-exported-file-type.md")
         self.assertNotIn("just verify-bundle", adr)

@@ -10,7 +10,10 @@ import importlib.util
 import os
 import pathlib
 import subprocess
+import sys
 import unittest
+
+MACOS_ONLY = "tools/test-instance-socket asks getconf for DARWIN_USER_TEMP_DIR, which only macOS has"
 
 TOOL = pathlib.Path(__file__).resolve().parent.parent / "test-instance-socket"
 
@@ -32,6 +35,7 @@ class TestInstanceSocketTest(unittest.TestCase):
         self.assertEqual(module.short_hash(b"a"), 0xE40C292C)
         self.assertEqual(module.short_hash(b"foobar"), 0xBF9CF968)
 
+    @unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
     def test_socket_lies_in_the_short_directory_below_the_user_temp_directory(self):
         module = load()
         user_temp = subprocess.check_output(
@@ -47,6 +51,7 @@ class TestInstanceSocketTest(unittest.TestCase):
             "%sts-%08x/control.sock" % (user_temp, module.short_hash(b"/tmp/ts-bench.abc")),
         )
 
+    @unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
     def test_command_line_prints_the_socket_of_the_profile(self):
         result = subprocess.run(
             [str(TOOL), "/tmp/ts-bench.abc"], capture_output=True, text=True, check=False

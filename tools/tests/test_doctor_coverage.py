@@ -32,8 +32,11 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
+
+MACOS_ONLY = "`just fullcycle` ends in `just bundle-smoke`, a macOS-only recipe"
 
 REPO = pathlib.Path(__file__).resolve().parent.parent.parent
 DOCTOR = REPO / "just/doctor.just"
@@ -750,6 +753,7 @@ class UncoveredTest(unittest.TestCase):
         self.assertEqual(sorted(set(NOT_CHECKED) & listed), [])
 
 
+@unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
 class FullcycleTest(unittest.TestCase):
     def test_the_walk_reaches_what_fullcycle_really_runs(self):
         dump = load_dump()

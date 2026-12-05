@@ -21,6 +21,8 @@ import textwrap
 import threading
 import unittest
 
+MACOS_ONLY = "tools/test-instance-socket asks getconf for DARWIN_USER_TEMP_DIR, which only macOS has"
+
 TOOLS = pathlib.Path(__file__).resolve().parent.parent
 SCRIPT = TOOLS / "bench-speed"
 loader = importlib.machinery.SourceFileLoader("bench_speed", str(SCRIPT))
@@ -212,6 +214,7 @@ SHIM_TAILS = {
 }
 
 
+@unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
 class BenchSpeedWholeToolTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
