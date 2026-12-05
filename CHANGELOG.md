@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- App discovery logs a scan-started and a scan-finished record with the
+  app count and duration, and a panic in the background refresh thread
+  logs its message as an error, in the GPUI build.
 - The GPUI launcher shows a notice under the search row when gadgets
   that are turned on failed to start, with buttons to open the Gadgets
   settings page or dismiss it until another gadget fails.
@@ -68,6 +71,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.16.0] - 2026-11-06
 
 ### Added
+
+- App discovery logs a scan-started and a scan-finished record with the
+  app count and duration, and a panic in the background refresh thread
+  logs its message as an error, in the GPUI build.
 
 - `just coverage`, `just coverage-crates` and `just coverage-frontend`
   write test coverage reports for the Rust crate and the frontend to
@@ -244,6 +251,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- App discovery logs a scan-started and a scan-finished record with the
+  app count and duration, and a panic in the background refresh thread
+  logs its message as an error, in the GPUI build.
+
 - Torchsnap installs with Homebrew:
   `brew install --cask jakobwesthoff/tap/torchsnap`.
 - When an action in the launcher fails, the launcher stays open and its
@@ -365,6 +376,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- App discovery logs a scan-started and a scan-finished record with the
+  app count and duration, and a panic in the background refresh thread
+  logs its message as an error, in the GPUI build.
+
 - Rust gadgets can implement `Messaging` from the gadget SDK instead of
   `MessagingGuest`: one enum lists every method the frontend calls,
   and the SDK decodes each call into it and rejects unknown methods
@@ -480,6 +495,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- App discovery logs a scan-started and a scan-finished record with the
+  app count and duration, and a panic in the background refresh thread
+  logs its message as an error, in the GPUI build.
+
 - Torchsnap updates itself. "Check for Updates..." in the menu-bar
   menu, or the button in Settings → General, opens a window with the
   notes of every version since yours. "Install and Restart" downloads
@@ -517,6 +536,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.11.0] - 2026-09-24
 
 ### Added
+
+- App discovery logs a scan-started and a scan-finished record with the
+  app count and duration, and a panic in the background refresh thread
+  logs its message as an error, in the GPUI build.
 
 - `.torchsnap` gadget files open in Torchsnap from Finder (double-click
   or "Open With"), and Finder shows them with their own document icon.
@@ -578,6 +601,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- App discovery logs a scan-started and a scan-finished record with the
+  app count and duration, and a panic in the background refresh thread
+  logs its message as an error, in the GPUI build.
+
 - `just build --sign` code-signs the macOS bundle with the hardened
   runtime and the entitlements gadget code needs to run under it: ad-hoc
   by default, or with the identity in `APPLE_SIGNING_IDENTITY`. The README
@@ -618,6 +645,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.9.2] - 2026-09-21
 
 ### Added
+
+- App discovery logs a scan-started and a scan-finished record with the
+  app count and duration, and a panic in the background refresh thread
+  logs its message as an error, in the GPUI build.
 
 - The README describes how to set up a fresh checkout.
 - `just audit` checks the host and gadget Cargo lockfiles with
@@ -681,6 +712,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- App discovery logs a scan-started and a scan-finished record with the
+  app count and duration, and a panic in the background refresh thread
+  logs its message as an error, in the GPUI build.
+
 - The menu bar menu has an **Open Launcher** entry at the top.
 
 ### Changed
@@ -726,6 +761,10 @@ requires an app restart, and the app itself is neither code-signed nor
 self-updating. See [Known limitations](#known-limitations).
 
 ### Added
+
+- App discovery logs a scan-started and a scan-finished record with the
+  app count and duration, and a panic in the background refresh thread
+  logs its message as an error, in the GPUI build.
 
 #### Launcher
 

@@ -25,10 +25,11 @@
 // =========================================================
 
 use std::collections::HashSet;
+use std::panic;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, RwLock};
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::Context;
 
@@ -130,7 +131,7 @@ impl AppLauncherGadget {
             // closure that only touched `end.failed` would capture
             // that field alone and drop the guard here, at once.
             let mut end = end;
-            match discovery.discover() {
+            let refresh = || match discover_logged(&*discovery, "background") {
                 Ok(mut apps) => {
                     let valid_keys = extract_icons(&icon_cache, &*discovery, &mut apps);
                     icon_cache.cleanup("app-launcher", &valid_keys);
@@ -144,9 +145,48 @@ impl AppLauncherGadget {
                     // Keep serving the old cache rather than clearing it.
                     log::warn!("background app discovery failed: {e:#}");
                 }
+            };
+
+            // The panic hook's output goes to stderr, which a release
+            // build started from Finder discards. Logging the message
+            // here puts it in the log, then the panic goes on so the
+            // thread still ends as panicked.
+            if let Err(payload) = panic::catch_unwind(panic::AssertUnwindSafe(refresh)) {
+                log::error!(
+                    "background app discovery panicked: {}",
+                    panic_message(&*payload)
+                );
+                panic::resume_unwind(payload);
             }
         }))
     }
+}
+
+/// Run discovery and log its start, and on success its result count
+/// and duration. `kind` names the scan in the records ("initial" or
+/// "background"). A failure is logged by the caller, which decides
+/// how to treat it.
+fn discover_logged(discovery: &dyn AppDiscovery, kind: &str) -> anyhow::Result<Vec<DiscoveredApp>> {
+    log::info!("{kind} app discovery started");
+    let started = Instant::now();
+    let apps = discovery.discover()?;
+    log::info!(
+        "{kind} app discovery finished: {} apps in {} ms",
+        apps.len(),
+        started.elapsed().as_millis()
+    );
+    Ok(apps)
+}
+
+/// The text of a panic payload. `panic!` with a literal yields a
+/// `&str`, with format arguments a `String`; anything else has no
+/// text to show.
+fn panic_message(payload: &(dyn std::any::Any + Send)) -> &str {
+    payload
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+        .unwrap_or("non-text panic payload")
 }
 
 /// What ends a refresh thread, on every way out of it including a
@@ -260,7 +300,7 @@ impl Gadget for AppLauncherGadget {
         // results appear without waiting for icon extraction.
         // Phase 2: Extract icons in the background and update the
         // cache — icons fill in on subsequent searches.
-        match self.discovery.discover() {
+        match discover_logged(&*self.discovery, "initial") {
             Ok(mut apps) => {
                 // Publish the app list right away with fallback icons.
                 {
@@ -884,5 +924,216 @@ mod tests {
         let now = 10_000;
         assert!(refresh_is_due(now, 0, now + RETRY_INTERVAL_SECS + 1));
         assert!(refresh_is_due(now, 0, now + 10_000));
+    }
+}
+
+#[cfg(test)]
+mod log_tests {
+    use super::*;
+    use std::path::PathBuf;
+    use std::sync::Mutex;
+    use std::thread::ThreadId;
+
+    /// One record the capturing logger saw.
+    struct Captured {
+        thread: ThreadId,
+        level: log::Level,
+        message: String,
+    }
+
+    static CAPTURED: Mutex<Vec<Captured>> = Mutex::new(Vec::new());
+
+    struct CapturingLogger;
+
+    impl log::Log for CapturingLogger {
+        fn enabled(&self, metadata: &log::Metadata) -> bool {
+            metadata.target().ends_with("app_launcher")
+        }
+
+        fn log(&self, record: &log::Record) {
+            if !self.enabled(record.metadata()) {
+                return;
+            }
+            CAPTURED
+                .lock()
+                .expect("capture list not poisoned")
+                .push(Captured {
+                    thread: thread::current().id(),
+                    level: record.level(),
+                    message: record.args().to_string(),
+                });
+        }
+
+        fn flush(&self) {}
+    }
+
+    /// Installs the logger once per test binary. Tests run in parallel
+    /// threads of one process, so each test reads only the records of
+    /// the thread that ran the code under test. The logger keeps only
+    /// the app launcher's records and the level stops at `Info`:
+    /// wasmtime and cranelift emit trace records by the million while
+    /// a wasm test compiles a component, and capturing those stalls
+    /// the whole suite.
+    fn install_logger() {
+        static LOGGER: CapturingLogger = CapturingLogger;
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| {
+            log::set_logger(&LOGGER).expect("no other logger in the core test binary");
+            log::set_max_level(log::LevelFilter::Info);
+        });
+    }
+
+    /// Level and message of every record `thread` logged for the app
+    /// launcher, in order.
+    fn records_of(thread: ThreadId) -> Vec<(log::Level, String)> {
+        CAPTURED
+            .lock()
+            .expect("capture list not poisoned")
+            .iter()
+            .filter(|c| c.thread == thread)
+            .map(|c| (c.level, c.message.clone()))
+            .collect()
+    }
+
+    struct FixedDiscovery(Vec<&'static str>);
+
+    impl AppDiscovery for FixedDiscovery {
+        fn discover(&self) -> anyhow::Result<Vec<DiscoveredApp>> {
+            Ok(self
+                .0
+                .iter()
+                .map(|name| DiscoveredApp {
+                    id: format!("/Applications/{name}.app"),
+                    name: name.to_string(),
+                    path: PathBuf::from(format!("/Applications/{name}.app")),
+                    bundle_id: None,
+                    icon_path: None,
+                })
+                .collect())
+        }
+
+        fn icon(&self, _app: &DiscoveredApp) -> anyhow::Result<Option<image::DynamicImage>> {
+            Ok(None)
+        }
+    }
+
+    struct Failing;
+
+    impl AppDiscovery for Failing {
+        fn discover(&self) -> anyhow::Result<Vec<DiscoveredApp>> {
+            anyhow::bail!("mdfind timed out")
+        }
+
+        fn icon(&self, _app: &DiscoveredApp) -> anyhow::Result<Option<image::DynamicImage>> {
+            Ok(None)
+        }
+    }
+
+    struct PanickingWith(&'static str);
+
+    impl AppDiscovery for PanickingWith {
+        fn discover(&self) -> anyhow::Result<Vec<DiscoveredApp>> {
+            panic!("{}", self.0);
+        }
+
+        fn icon(&self, _app: &DiscoveredApp) -> anyhow::Result<Option<image::DynamicImage>> {
+            Ok(None)
+        }
+    }
+
+    fn gadget(discovery: impl AppDiscovery + 'static) -> (tempfile::TempDir, AppLauncherGadget) {
+        let dir = tempfile::tempdir().expect("temporary directory can be created");
+        let caps = Arc::new(ProvisionedCaps {
+            opener: None,
+            http: None,
+            filesystem: None,
+            command: None,
+            clipboard: None,
+            sql_storage: None,
+            website_metadata: None,
+            icon_cache: Some(Arc::new(IconCache::new(dir.path().to_path_buf()))),
+            settings: None,
+            frecency: None,
+            path_resolver: None,
+        });
+        (dir, AppLauncherGadget::new(caps, discovery))
+    }
+
+    fn assert_start_then_finish(records: &[(log::Level, String)], count: usize) {
+        let [(start_level, start), (finish_level, finish)] = records else {
+            panic!("expected a start and a finish record, got {records:?}");
+        };
+        assert_eq!(*start_level, log::Level::Info);
+        assert!(start.contains("started"), "start record: {start}");
+        assert_eq!(*finish_level, log::Level::Info);
+        assert!(
+            finish.contains("finished") && finish.contains(&format!("{count} apps")),
+            "finish record: {finish}"
+        );
+        assert!(
+            finish.contains(" ms"),
+            "finish record has no duration: {finish}"
+        );
+    }
+
+    #[test]
+    fn the_initial_scan_logs_start_and_finish_with_count_and_duration() {
+        install_logger();
+        let (_dir, gadget) = gadget(FixedDiscovery(vec!["Safari", "Mail"]));
+
+        gadget.enable().expect("enable succeeds");
+
+        assert_start_then_finish(&records_of(thread::current().id()), 2);
+    }
+
+    #[test]
+    fn a_background_scan_logs_start_and_finish_with_count_and_duration() {
+        install_logger();
+        let (_dir, gadget) = gadget(FixedDiscovery(vec!["Safari", "Mail", "Notes"]));
+
+        let handle = gadget
+            .maybe_trigger_background_refresh()
+            .expect("the first search starts a refresh");
+        let thread_id = handle.thread().id();
+        handle.join().expect("refresh thread does not panic");
+
+        assert_start_then_finish(&records_of(thread_id), 3);
+    }
+
+    #[test]
+    fn a_failed_scan_logs_start_and_no_finish() {
+        install_logger();
+        let (_dir, gadget) = gadget(Failing);
+
+        gadget.enable().expect("enable reports failures by log");
+
+        let records = records_of(thread::current().id());
+        assert_eq!(records.len(), 2, "records: {records:?}");
+        assert!(records[0].1.contains("started"));
+        assert_eq!(records[1].0, log::Level::Warn);
+        assert!(records[1].1.contains("mdfind timed out"));
+    }
+
+    #[test]
+    fn a_panicking_refresh_logs_the_panic_message_as_an_error() {
+        install_logger();
+        let (_dir, gadget) = gadget(PanickingWith("backend lost the plot"));
+
+        let handle = gadget
+            .maybe_trigger_background_refresh()
+            .expect("the first search starts a refresh");
+        let thread_id = handle.thread().id();
+        assert!(handle.join().is_err(), "the refresh thread did not panic");
+
+        let errors: Vec<_> = records_of(thread_id)
+            .into_iter()
+            .filter(|(level, _)| *level == log::Level::Error)
+            .collect();
+        assert_eq!(errors.len(), 1, "error records: {errors:?}");
+        assert!(
+            errors[0].1.contains("backend lost the plot"),
+            "error record: {}",
+            errors[0].1
+        );
     }
 }
