@@ -87,6 +87,7 @@ fn rig_with_opener(
 }
 
 fn rig_over(opener: Arc<dyn Opener>, cx: &mut TestAppContext) -> (Rig, &mut VisualTestContext) {
+    cx.update(|cx| cx.set_global(crate::models::app_pool::AppPool::core()));
     rig_with_opener(Fake::new(), opener, true, solid, cx)
 }
 

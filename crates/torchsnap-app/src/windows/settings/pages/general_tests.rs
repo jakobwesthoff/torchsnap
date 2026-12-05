@@ -605,6 +605,7 @@ fn acknowledgements_over<'a>(
     let fake = fake_with_acknowledgements(dir);
     let mut platform = fake.platform();
     platform.opener = opener;
+    cx.update(|cx| cx.set_global(crate::models::app_pool::AppPool::core()));
     let (_rig, cx) = rig_over(fake, platform, true, &[], cx);
     cx.run_until_parked();
     cx

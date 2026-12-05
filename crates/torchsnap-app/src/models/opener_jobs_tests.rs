@@ -354,9 +354,9 @@ fn wait_for(started: &mpsc::Receiver<()>) {
 }
 
 #[gpui::test]
-async fn a_pool_override_puts_the_call_on_the_test_executor(cx: &mut TestAppContext) {
+async fn the_app_pool_puts_the_call_on_the_test_executor(cx: &mut TestAppContext) {
     let (probe, mut seen) = ProbeOpener::new(false);
-    cx.update(|cx| cx.set_global(PoolOverride::test_executor()));
+    cx.update(|cx| cx.set_global(crate::models::app_pool::AppPool::test_executor()));
     let jobs = cx.update(|cx| OpenerJobs::new(probe, cx));
 
     let outcome = cx

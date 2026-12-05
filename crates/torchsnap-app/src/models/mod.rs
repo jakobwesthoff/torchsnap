@@ -5,6 +5,7 @@
 //! The process-wide models (section 5.2 of the architecture). A model
 //! that lives with one window belongs to that window's module.
 
+pub mod app_pool;
 pub mod decode_job;
 pub mod gadgets;
 pub mod install;

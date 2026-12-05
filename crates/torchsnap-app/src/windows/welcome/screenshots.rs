@@ -67,7 +67,7 @@ fn install_fixture(variant: Variant, cx: &mut App) {
     };
     crate::shortcuts::init(FakeShortcuts::new(problems), cx);
     crate::welcome::init(Arc::default(), cx);
-    cx.set_global(crate::models::login_item::PoolOverride::test_executor());
+    cx.set_global(crate::models::app_pool::AppPool::test_executor());
 }
 
 /// The window after `forward` presses of the forward button.

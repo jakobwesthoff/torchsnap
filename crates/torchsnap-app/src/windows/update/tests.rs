@@ -63,22 +63,45 @@ struct Rig {
 /// The app over a fake update port and the platform fakes, with the
 /// window registered but not open.
 fn app(phase: Phase, cx: &mut TestAppContext) -> Rig {
-    cx.update(|cx| cx.set_global(crate::models::login_item::PoolOverride::test_executor()));
     let platform = Fake::new();
     let opener = platform.platform().opener;
-    app_with_opener(phase, platform, opener, cx)
+    app_on(
+        phase,
+        platform,
+        opener,
+        crate::models::app_pool::AppPool::test_executor(),
+        cx,
+    )
 }
 
-/// `app` with `opener` in place of the platform fake's.
+/// `app` with `opener` in place of the platform fake's, calls on core's
+/// pool so that they leave the test thread.
 fn app_with_opener(
     phase: Phase,
     platform: Fake,
     opener: Arc<dyn Opener>,
     cx: &mut TestAppContext,
 ) -> Rig {
+    app_on(
+        phase,
+        platform,
+        opener,
+        crate::models::app_pool::AppPool::core(),
+        cx,
+    )
+}
+
+fn app_on(
+    phase: Phase,
+    platform: Fake,
+    opener: Arc<dyn Opener>,
+    pool: crate::models::app_pool::AppPool,
+    cx: &mut TestAppContext,
+) -> Rig {
     let fake = FakeUpdate::new(phase);
     let state_platform = platform.platform();
     cx.update(|cx| {
+        cx.set_global(pool);
         cx.set_global(AppState::new(state_platform));
         install_model(&fake, cx);
         init_with(opener, cx);

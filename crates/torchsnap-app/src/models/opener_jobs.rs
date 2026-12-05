@@ -29,7 +29,7 @@ use torchsnap_core::host::OPEN_WAIT;
 use torchsnap_platform::{OpenLimit, Opener, PlatformResult};
 
 use crate::bridge::call::BlockingPool;
-use crate::models::login_item::PoolOverride;
+use crate::models::app_pool::AppPool;
 
 #[derive(Clone)]
 pub struct OpenerJobs {
@@ -38,13 +38,9 @@ pub struct OpenerJobs {
 }
 
 impl OpenerJobs {
-    /// Jobs on core's pool, or on the pool a [`PoolOverride`] names for
-    /// window tests that have no core runtime.
+    /// Jobs on the app's pool ([`AppPool`]).
     pub fn new(opener: Arc<dyn Opener>, cx: &App) -> Self {
-        let pool = cx
-            .try_global::<PoolOverride>()
-            .map_or(BlockingPool::Core, |over| over.0);
-        Self::with_pool(opener, pool)
+        Self::with_pool(opener, AppPool::of(cx))
     }
 
     pub fn with_pool(opener: Arc<dyn Opener>, pool: BlockingPool) -> Self {

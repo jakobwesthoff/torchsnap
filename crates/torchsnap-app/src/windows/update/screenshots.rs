@@ -72,6 +72,7 @@ fn update_image(appearance: WindowAppearance, phase: Phase) -> RgbaImage {
             let platform = Fake::new();
             let opener = platform.platform().opener;
             cx.set_global(AppState::new(platform.platform()));
+            cx.set_global(crate::models::app_pool::AppPool::core());
             install_model(&FakeUpdate::new(phase), cx);
             init_with(opener, cx);
         },

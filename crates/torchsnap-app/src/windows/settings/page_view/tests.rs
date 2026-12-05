@@ -1143,6 +1143,7 @@ fn open_in_system_over(opener: Arc<dyn torchsnap_platform::Opener>, cx: &mut Tes
     platform.opener = opener;
     cx.update(|cx| {
         cx.set_global(AppState::new(platform));
+        cx.set_global(crate::models::app_pool::AppPool::core());
         open_in_system("https://torchsnap.app/docs", cx);
     });
 }

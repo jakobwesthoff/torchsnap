@@ -56,6 +56,7 @@ fn app(cx: &mut TestAppContext) -> (Arc<FakeSettings>, Arc<FakeGadgets>) {
             launcher_session,
         });
         cx.set_global(state);
+        cx.set_global(crate::models::app_pool::AppPool::core());
         crate::test_support::maintenance::install_stores(cx);
         super::super::init(cx);
     });

@@ -71,6 +71,7 @@ pub fn init(cx: &mut App) {
     main_thread.install();
     cx.set_global(Hotkeys(handlers));
     cx.set_global(AppState::new(platform));
+    cx.set_global(crate::models::app_pool::AppPool::core());
 }
 
 /// How long the app stays Regular. yabai notices the switch to Regular

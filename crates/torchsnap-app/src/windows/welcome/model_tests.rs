@@ -18,7 +18,7 @@ fn rig(stored_checks: Option<bool>, cx: &mut TestAppContext) -> Rig {
 }
 
 fn rig_on(platform: Fake, stored_checks: Option<bool>, cx: &mut TestAppContext) -> Rig {
-    cx.update(|cx| cx.set_global(crate::models::login_item::PoolOverride::test_executor()));
+    cx.update(|cx| cx.set_global(crate::models::app_pool::AppPool::test_executor()));
     let state = Arc::<WelcomeState>::default();
     let (welcome_state, login_item) = (state.clone(), platform.platform().login_item);
     let model = cx
@@ -55,7 +55,7 @@ fn built_on_the_test_executor(
     cx: &mut TestAppContext,
 ) -> Entity<WelcomeModel> {
     cx.update(|cx| {
-        cx.set_global(crate::models::login_item::PoolOverride::test_executor());
+        cx.set_global(crate::models::app_pool::AppPool::test_executor());
         cx.new(|cx| WelcomeModel::new(state, login_item, None, cx))
     })
 }
@@ -95,8 +95,10 @@ async fn a_panicking_login_item_read_counts_as_off(cx: &mut TestAppContext) {
     let login_item = Arc::new(Exploding {
         panic_on_read: true,
     });
-    let model =
-        cx.update(|cx| cx.new(|cx| WelcomeModel::new(Arc::default(), login_item, None, cx)));
+    let model = cx.update(|cx| {
+        cx.set_global(crate::models::app_pool::AppPool::core());
+        cx.new(|cx| WelcomeModel::new(Arc::default(), login_item, None, cx))
+    });
 
     cx.run_until_parked();
     until(&model, |model, cx| model.launch_at_login(cx).is_some(), cx).await;
@@ -110,8 +112,10 @@ async fn a_panicking_login_item_change_puts_the_switch_back(cx: &mut TestAppCont
     let login_item = Arc::new(Exploding {
         panic_on_read: false,
     });
-    let model =
-        cx.update(|cx| cx.new(|cx| WelcomeModel::new(Arc::default(), login_item, None, cx)));
+    let model = cx.update(|cx| {
+        cx.set_global(crate::models::app_pool::AppPool::core());
+        cx.new(|cx| WelcomeModel::new(Arc::default(), login_item, None, cx))
+    });
     cx.run_until_parked();
     until(&model, |model, cx| model.launch_at_login(cx).is_some(), cx).await;
 

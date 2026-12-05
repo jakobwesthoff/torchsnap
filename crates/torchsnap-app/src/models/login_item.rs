@@ -12,11 +12,12 @@
 use std::sync::Arc;
 use torchsnap_core::error::SharedError;
 
-use gpui::{Context, Global, Task};
+use gpui::{Context, Task};
 use torchsnap_platform::{LoginItem, PlatformError};
 
 use crate::bridge::call::BlockingPool;
 use crate::bridge::main_thread::BridgeError;
+use crate::models::app_pool::AppPool;
 
 /// Where the state stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,20 +30,6 @@ enum State {
     Changing(bool),
 }
 
-/// The pool the next [`LoginItemModel`] runs its calls on, in place of
-/// core's. The shell's window tests have no core runtime.
-pub struct PoolOverride(pub BlockingPool);
-
-impl Global for PoolOverride {}
-
-impl PoolOverride {
-    /// Calls run on GPUI's test executor.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn test_executor() -> Self {
-        Self(BlockingPool::TEST_EXECUTOR)
-    }
-}
-
 pub struct LoginItemModel {
     port: Arc<dyn LoginItem>,
     pool: BlockingPool,
@@ -53,9 +40,7 @@ pub struct LoginItemModel {
 
 impl LoginItemModel {
     pub fn new(port: Arc<dyn LoginItem>, cx: &mut Context<Self>) -> Self {
-        let pool = cx
-            .try_global::<PoolOverride>()
-            .map_or(BlockingPool::Core, |over| over.0);
+        let pool = AppPool::of(cx);
         Self::with_pool(port, pool, cx)
     }
 

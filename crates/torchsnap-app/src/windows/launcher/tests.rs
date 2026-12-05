@@ -895,7 +895,7 @@ fn show_file_reveals_the_moved_file(cx: &mut TestAppContext) {
     let fake = torchsnap_platform::fake::Fake::new();
     cx.update(|_, cx| {
         cx.set_global(AppState::new(fake.platform()));
-        cx.set_global(crate::models::login_item::PoolOverride::test_executor());
+        cx.set_global(crate::models::app_pool::AppPool::test_executor());
     });
 
     let open = cx
@@ -916,7 +916,10 @@ fn show_file_with(
     let (_launcher, cx) = recovered(cx);
     let mut platform = torchsnap_platform::fake::Fake::new().platform();
     platform.opener = opener;
-    cx.update(|_, cx| cx.set_global(AppState::new(platform)));
+    cx.update(|_, cx| {
+        cx.set_global(AppState::new(platform));
+        cx.set_global(crate::models::app_pool::AppPool::core());
+    });
     let open = cx
         .debug_bounds("settings-notice-open")
         .expect("the button is drawn");
