@@ -71,7 +71,8 @@ did not see. The gadget's calls already run one at a time on its lane
   activation names the version, the stop's path and the slot; one the
   host no longer holds is dropped quietly. The launcher's port takes a
   `UserActivation`, which only the launcher's key and click handlers
-  build, and an architecture test holds that.
+  build, and clippy's `disallowed-methods` holds that: each call site
+  names its reason in an `#[expect]`.
 - **Effects by entry point and stamp.** Core judges a view call's effects
   by what the call was: the user's open and a call with a user event may
   ask for every UI effect, opening Settings only when the call answered

@@ -71,11 +71,15 @@ Other rules the test checks:
   `crate::models` only if they are on the list in `tests/architecture.rs`,
   each entry with its reason. The list may only shrink. Sources under
   `src/ports/` name neither `torchsnap_ui` nor `gpui`.
-- The app's windows and shared components hold at most 47 literal
+- The app's windows and shared components hold at most 60 literal
   `text_size(px(<number>))` and `rounded(px(<number>))` sites outside
   their tests (the ceiling in `tests/architecture.rs`, which may only go
   down). Sizes come from `Metrics` or a named constant.
-- Only `src/shell/registry.rs` calls `.remove_window()`.
+- Only `src/shell/registry.rs` calls `.remove_window()`. Clippy's
+  `disallowed-methods` in `crates/torchsnap-app/clippy.toml` enforces it,
+  and the registry's call carries the `#[expect]`. The same list keeps
+  `UserActivation::from_user_input` to the launcher's key and click
+  handlers.
 - No source of `torchsnap-platform`, `torchsnap-ui` or `torchsnap-app`
   contains `orderOut`.
 - No type named `SelectableText` exists.

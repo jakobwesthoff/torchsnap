@@ -15,6 +15,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use proc_macro2::{Delimiter, Span, TokenStream, TokenTree};
+use syn::punctuated::Punctuated;
+use syn::visit::{self, Visit};
+use syn::{
+    Attribute, Block, Expr, ExprCall, ExprLit, ExprMethodCall, ItemMod, Lit, Macro, Meta, Stmt,
+    Token,
+};
+
 // =========================================================
 // Workspace walking
 // =========================================================
@@ -86,6 +94,174 @@ fn source_crate_dirs() -> Vec<PathBuf> {
                 .map(|dir| workspace_root().join(dir)),
         )
         .collect()
+}
+
+// =========================================================
+// Reading Rust source
+// =========================================================
+
+/// The 1-based line a span starts on.
+fn line_of(span: Span) -> usize {
+    span.start().line
+}
+
+/// Parses `text` as a Rust file. `what` names the file in the panic.
+fn parse_source(text: &str, what: &str) -> syn::File {
+    syn::parse_file(text)
+        .unwrap_or_else(|error| panic!("{what} is not Rust syn can parse: {error}"))
+}
+
+/// Parses the Rust file at `path`.
+fn parse_rust_file(path: &Path) -> syn::File {
+    parse_source(&read(path), &path.display().to_string())
+}
+
+/// Parses a snippet of a planted test.
+fn snippet(text: &str) -> syn::File {
+    parse_source(text, "the planted snippet")
+}
+
+/// One token of a macro's body, groups opened and closed in place so a
+/// rule can look for a short run of tokens without a tree.
+#[derive(Debug)]
+enum Tok {
+    Ident(String),
+    Punct(char),
+    Literal(String),
+    Open(Delimiter),
+    Close(Delimiter),
+}
+
+fn flatten(tokens: TokenStream, out: &mut Vec<Tok>) {
+    for tree in tokens {
+        match tree {
+            TokenTree::Ident(ident) => out.push(Tok::Ident(ident.to_string())),
+            TokenTree::Punct(punct) => out.push(Tok::Punct(punct.as_char())),
+            TokenTree::Literal(literal) => out.push(Tok::Literal(literal.to_string())),
+            TokenTree::Group(group) => {
+                out.push(Tok::Open(group.delimiter()));
+                flatten(group.stream(), out);
+                out.push(Tok::Close(group.delimiter()));
+            }
+        }
+    }
+}
+
+/// What a macro invocation's tokens read as. A macro's body is a token
+/// stream to syn. The common macros (`format!`, `assert!`, `vec![a, b]`,
+/// `thread_local!`) take expressions or statements, which the rules then
+/// walk like any other code. A body that is neither (a `matches!` pattern
+/// with a guard, a `msg_send!` selector, a `macro_rules!` definition)
+/// stays tokens, and a rule matches the few names it looks for there.
+enum MacroBody {
+    Exprs(Vec<Expr>),
+    Statements(Vec<Stmt>),
+    Tokens(Vec<Tok>),
+}
+
+fn macro_body(mac: &Macro) -> MacroBody {
+    if let Ok(args) = mac.parse_body_with(Punctuated::<Expr, Token![,]>::parse_terminated) {
+        return MacroBody::Exprs(args.into_iter().collect());
+    }
+    if let Ok(statements) = mac.parse_body_with(Block::parse_within) {
+        return MacroBody::Statements(statements);
+    }
+    let mut tokens = Vec::new();
+    flatten(mac.tokens.clone(), &mut tokens);
+    MacroBody::Tokens(tokens)
+}
+
+/// Walks what a macro invocation holds with `visitor`: its expressions or
+/// statements through the visitor's own methods, a body that parses as
+/// neither through `scan_tokens`.
+fn visit_macro_body<V>(visitor: &mut V, mac: &Macro, scan_tokens: impl FnOnce(&mut V, &[Tok]))
+where
+    V: for<'ast> Visit<'ast>,
+{
+    match macro_body(mac) {
+        MacroBody::Exprs(exprs) => exprs.iter().for_each(|expr| visitor.visit_expr(expr)),
+        MacroBody::Statements(statements) => {
+            statements.iter().for_each(|stmt| visitor.visit_stmt(stmt));
+        }
+        MacroBody::Tokens(tokens) => scan_tokens(visitor, &tokens),
+    }
+}
+
+/// The condition of a `cfg` attribute, as far as the rules need it. syn
+/// does not evaluate `cfg`, so a rule asks what the condition says
+/// about `test` and the features, never whether it holds in a build.
+#[derive(Debug, Clone, PartialEq)]
+enum Cfg {
+    Test,
+    Feature(String),
+    All(Vec<Cfg>),
+    Any(Vec<Cfg>),
+    Not(Box<Cfg>),
+    Other,
+}
+
+fn cfg_of(meta: &Meta) -> Cfg {
+    match meta {
+        Meta::Path(path) if path.is_ident("test") => Cfg::Test,
+        Meta::NameValue(pair) if pair.path.is_ident("feature") => match &pair.value {
+            Expr::Lit(ExprLit {
+                lit: Lit::Str(name),
+                ..
+            }) => Cfg::Feature(name.value()),
+            _ => Cfg::Other,
+        },
+        Meta::List(list) => {
+            let operands = list
+                .parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)
+                .map(|operands| operands.iter().map(cfg_of).collect::<Vec<_>>())
+                .unwrap_or_default();
+            if list.path.is_ident("all") {
+                Cfg::All(operands)
+            } else if list.path.is_ident("any") {
+                Cfg::Any(operands)
+            } else if list.path.is_ident("not") && operands.len() == 1 {
+                Cfg::Not(Box::new(operands.into_iter().next().expect("one operand")))
+            } else {
+                Cfg::Other
+            }
+        }
+        _ => Cfg::Other,
+    }
+}
+
+/// The condition of `attr` when it is a `#[cfg(..)]`.
+fn attr_cfg(attr: &Attribute) -> Option<Cfg> {
+    if !attr.path().is_ident("cfg") {
+        return None;
+    }
+    attr.parse_args::<Meta>().ok().map(|meta| cfg_of(&meta))
+}
+
+/// Whether the item behind the condition builds on a test build only:
+/// `test`, `all(test, ..)`, or `any(test, ..)` whose other operands are
+/// test features such as `feature = "test-support"`. An `any` with
+/// another operand, `target_os = "macos"` for one, builds in production
+/// too.
+fn is_test_only(cfg: &Cfg) -> bool {
+    match cfg {
+        Cfg::Test => true,
+        Cfg::All(operands) => operands.iter().any(is_test_only),
+        Cfg::Any(operands) => {
+            operands.iter().any(is_test_only)
+                && operands.iter().all(|operand| {
+                    is_test_only(operand)
+                        || matches!(operand, Cfg::Feature(name) if name.contains("test"))
+                })
+        }
+        Cfg::Feature(_) | Cfg::Not(_) | Cfg::Other => false,
+    }
+}
+
+/// The first attribute of `attrs` that gates its item on a test build.
+fn test_cfg_attr(attrs: &[Attribute]) -> Option<&Attribute> {
+    attrs
+        .iter()
+        .find(|attr| attr_cfg(attr).is_some_and(|cfg| is_test_only(&cfg)))
 }
 
 // =========================================================
@@ -691,25 +867,38 @@ fn no_source_names_a_system_font() {
     assert!(offenders.is_empty(), "{offenders:#?}");
 }
 
-/// The attribute that keeps a window's pixel-exact screenshot tests out
-/// of `cargo test --workspace`: they run only from `just test-visual`.
-const SCREENSHOT_GATE: &str = "#[cfg(all(test, feature = \"visual-tests\"))]";
+/// Whether `cfg` is the condition that keeps a window's pixel-exact
+/// screenshot tests out of `cargo test --workspace`: `all(test, feature =
+/// "visual-tests")`, which only `just test-visual` turns on.
+fn is_screenshot_gate(cfg: &Cfg) -> bool {
+    matches!(cfg, Cfg::All(operands)
+        if operands.len() == 2
+            && operands.contains(&Cfg::Test)
+            && operands.contains(&Cfg::Feature("visual-tests".to_owned())))
+}
 
-/// The `mod screenshots;` declarations of `text` whose line above is not
-/// the [`SCREENSHOT_GATE`], as 1-based line numbers.
-fn ungated_screenshot_modules(text: &str) -> Vec<usize> {
-    let lines: Vec<&str> = text.lines().collect();
-    lines
-        .iter()
-        .enumerate()
-        .filter(|(_, line)| line.trim() == "mod screenshots;")
-        .filter(|(index, _)| {
-            index
-                .checked_sub(1)
-                .is_none_or(|above| lines[above].trim() != SCREENSHOT_GATE)
-        })
-        .map(|(index, _)| index + 1)
-        .collect()
+/// Finds the `mod screenshots;` declarations without the screenshot gate,
+/// as the 1-based line of the `mod`, whatever their visibility.
+#[derive(Default)]
+struct UngatedScreenshotModules(Vec<usize>);
+
+impl<'ast> Visit<'ast> for UngatedScreenshotModules {
+    fn visit_item_mod(&mut self, module: &'ast ItemMod) {
+        let gated = module
+            .attrs
+            .iter()
+            .any(|attr| attr_cfg(attr).is_some_and(|cfg| is_screenshot_gate(&cfg)));
+        if module.ident == "screenshots" && module.content.is_none() && !gated {
+            self.0.push(line_of(module.mod_token.span));
+        }
+        visit::visit_item_mod(self, module);
+    }
+}
+
+fn ungated_screenshot_modules(file: &syn::File) -> Vec<usize> {
+    let mut modules = UngatedScreenshotModules::default();
+    modules.visit_file(file);
+    modules.0
 }
 
 #[test]
@@ -717,7 +906,7 @@ fn every_screenshot_module_of_the_app_sits_behind_the_visual_tests_feature() {
     let offenders: Vec<String> = rust_files(&crate_dir("torchsnap-app").join("src"))
         .into_iter()
         .flat_map(|file| {
-            ungated_screenshot_modules(&read(&file))
+            ungated_screenshot_modules(&parse_rust_file(&file))
                 .into_iter()
                 .map(move |line| format!("{}:{line}", file.display()))
         })
@@ -912,25 +1101,80 @@ fn ports_name_neither_the_ui_crate_nor_gpui() {
 /// the app's windows and shared components hold outside their tests,
 /// measured on 2026-11-24. Tokens (`Metrics`) are the way to size text
 /// and corners; the count may only go down. Sizes named by a constant do
-/// not count. The earlier count of 47 skipped every line after a
-/// `#[cfg(test)]` line followed by `mod tests;`, which hid 13 sites of
-/// production code, 11 of them in `welcome/mod.rs`.
+/// not count.
 const RAW_SIZE_CEILING: usize = 60;
 
-fn raw_size_sites(text: &str) -> usize {
-    ["text_size(px(", "rounded(px("]
-        .iter()
-        .map(|pattern| {
-            text.match_indices(pattern)
-                .filter(|(at, _)| {
-                    text[at + pattern.len()..]
-                        .chars()
-                        .next()
-                        .is_some_and(|c| c.is_ascii_digit())
-                })
-                .count()
-        })
-        .sum()
+/// Whether `expr` starts with a number, as the argument of `px(` does for
+/// `px(12.)` and `px(12. * scale)`. A constant, a variable or a
+/// parenthesised sum does not.
+fn starts_with_number(expr: &Expr) -> bool {
+    match expr {
+        Expr::Lit(ExprLit {
+            lit: Lit::Int(_) | Lit::Float(_),
+            ..
+        }) => true,
+        Expr::Binary(binary) => starts_with_number(&binary.left),
+        Expr::Cast(cast) => starts_with_number(&cast.expr),
+        Expr::MethodCall(call) => starts_with_number(&call.receiver),
+        _ => false,
+    }
+}
+
+/// Counts the `text_size` and `rounded` calls whose one argument is
+/// `px(<number>)`. The calls of a macro body that reads as expressions
+/// count too, a body that does not by its tokens.
+#[derive(Default)]
+struct RawSizes(usize);
+
+impl RawSizes {
+    fn is_sized_by_a_raw_px(args: &Punctuated<Expr, Token![,]>) -> bool {
+        let Some(Expr::Call(px)) = args.first().filter(|_| args.len() == 1) else {
+            return false;
+        };
+        matches!(&*px.func, Expr::Path(path) if path.path.is_ident("px"))
+            && px.args.len() == 1
+            && px.args.first().is_some_and(starts_with_number)
+    }
+
+    fn scan_tokens(&mut self, tokens: &[Tok]) {
+        for window in tokens.windows(5) {
+            if let [
+                Tok::Ident(method),
+                Tok::Open(Delimiter::Parenthesis),
+                Tok::Ident(px),
+                Tok::Open(Delimiter::Parenthesis),
+                Tok::Literal(literal),
+            ] = window
+                && (method == "text_size" || method == "rounded")
+                && px == "px"
+                && literal.starts_with(|c: char| c.is_ascii_digit())
+            {
+                self.0 += 1;
+            }
+        }
+    }
+}
+
+impl<'ast> Visit<'ast> for RawSizes {
+    fn visit_expr_method_call(&mut self, call: &'ast ExprMethodCall) {
+        if (call.method == "text_size" || call.method == "rounded")
+            && Self::is_sized_by_a_raw_px(&call.args)
+        {
+            self.0 += 1;
+        }
+        visit::visit_expr_method_call(self, call);
+    }
+
+    fn visit_macro(&mut self, mac: &'ast Macro) {
+        visit::visit_macro(self, mac);
+        visit_macro_body(self, mac, Self::scan_tokens);
+    }
+}
+
+fn raw_size_sites(file: &syn::File) -> usize {
+    let mut sizes = RawSizes::default();
+    sizes.visit_file(file);
+    sizes.0
 }
 
 #[test]
@@ -943,7 +1187,7 @@ fn raw_pixel_sizes_in_windows_and_shared_do_not_grow() {
             if is_test_file_name(&file) {
                 continue;
             }
-            let count = raw_size_sites(&read(&file));
+            let count = raw_size_sites(&parse_rust_file(&file));
             if count > 0 {
                 sites.push(format!("{}: {count}", file.display()));
             }
@@ -960,16 +1204,17 @@ fn raw_pixel_sizes_in_windows_and_shared_do_not_grow() {
 // Rule: windows start no GPUI background task
 // =========================================================
 
-/// The ways a window starts a task on GPUI's background executor.
-/// GPUI's macOS dispatcher does not catch a panic in such a task, so a
-/// port call that can run gadget code or hand a link or a path to the
-/// platform's opener goes through a model onto core's blocking pool, and
-/// one that decodes bytes a gadget supplied onto the image pool (ADR 0102,
-/// ADR 0106).
-const BACKGROUND_SPAWNS: [&str; 2] = ["background_spawn(", "background_executor().spawn("];
-
-/// The files of `src/windows` that may start one, each with how many and
-/// why. A new one in a listed file fails the count too.
+/// The files of `src/windows` that may start a task on GPUI's background
+/// executor, each with how many and why. A new one in a listed file fails
+/// the count too. GPUI's macOS dispatcher does not catch a panic in such
+/// a task, so a port call that can run gadget code or hand a link or a
+/// path to the platform's opener goes through a model onto core's
+/// blocking pool, and one that decodes bytes a gadget supplied onto the
+/// image pool (ADR 0102, ADR 0106).
+///
+/// The rule cannot be a clippy `disallowed-methods` entry: `models/` and
+/// `bridge/` call the same methods, and clippy cannot scope a ban to a
+/// directory.
 const BACKGROUND_ALLOWLIST: &[(&str, usize, &str)] = &[
     (
         "settings/pages/host_pages.rs",
@@ -983,41 +1228,104 @@ const BACKGROUND_ALLOWLIST: &[(&str, usize, &str)] = &[
     ),
 ];
 
-/// How many background tasks the code of `text` starts. Comments do not
-/// count, and a call split over lines does.
-fn background_spawn_sites(text: &str) -> usize {
-    let code: String = text
-        .lines()
-        .filter(|line| !line.trim_start().starts_with("//"))
-        .flat_map(|line| line.chars().filter(|c| !c.is_whitespace()))
-        .collect();
-    BACKGROUND_SPAWNS
-        .iter()
-        .map(|pattern| code.matches(pattern).count())
-        .sum()
+/// Counts the ways a window starts a task on GPUI's background executor:
+/// `background_spawn(..)` as a method or a function, and
+/// `background_executor().spawn(..)`. The receiver of the second may be
+/// anything, as syn does not resolve types.
+#[derive(Default)]
+struct BackgroundSpawns(usize);
+
+impl BackgroundSpawns {
+    fn scan_tokens(&mut self, tokens: &[Tok]) {
+        for (at, token) in tokens.iter().enumerate() {
+            let Tok::Ident(name) = token else {
+                continue;
+            };
+            let rest = &tokens[at + 1..];
+            let spawn_call = name == "background_spawn"
+                && matches!(rest.first(), Some(Tok::Open(Delimiter::Parenthesis)));
+            let executor_spawn = name == "background_executor"
+                && matches!(
+                    rest,
+                    [
+                        Tok::Open(Delimiter::Parenthesis),
+                        Tok::Close(Delimiter::Parenthesis),
+                        Tok::Punct('.'),
+                        Tok::Ident(spawn),
+                        Tok::Open(Delimiter::Parenthesis),
+                        ..
+                    ] if spawn == "spawn"
+                );
+            if spawn_call || executor_spawn {
+                self.0 += 1;
+            }
+        }
+    }
 }
 
-/// Whether `parent`, the text of the module file that holds the file
-/// `module`, declares it right after `#[cfg(test)]`.
-fn declared_for_tests(parent: &str, module: &str) -> bool {
-    let lines: Vec<&str> = parent.lines().collect();
-    lines.iter().enumerate().any(|(index, line)| {
-        line.trim() == "#[cfg(test)]"
-            && lines.get(index + 1).is_some_and(|next| {
-                let next = next.trim();
-                [
-                    format!("mod {module};"),
-                    format!("pub mod {module};"),
-                    format!("pub(crate) mod {module};"),
-                ]
-                .contains(&next.to_owned())
-            })
-    })
+impl<'ast> Visit<'ast> for BackgroundSpawns {
+    fn visit_expr_call(&mut self, call: &'ast ExprCall) {
+        if matches!(&*call.func, Expr::Path(path)
+            if path.path.segments.last().is_some_and(|last| last.ident == "background_spawn"))
+        {
+            self.0 += 1;
+        }
+        visit::visit_expr_call(self, call);
+    }
+
+    fn visit_expr_method_call(&mut self, call: &'ast ExprMethodCall) {
+        let on_the_executor = matches!(&*call.receiver, Expr::MethodCall(inner)
+            if inner.method == "background_executor" && inner.args.is_empty());
+        if call.method == "background_spawn" || (call.method == "spawn" && on_the_executor) {
+            self.0 += 1;
+        }
+        visit::visit_expr_method_call(self, call);
+    }
+
+    fn visit_macro(&mut self, mac: &'ast Macro) {
+        visit::visit_macro(self, mac);
+        visit_macro_body(self, mac, Self::scan_tokens);
+    }
+}
+
+fn background_spawn_sites(file: &syn::File) -> usize {
+    let mut spawns = BackgroundSpawns::default();
+    spawns.visit_file(file);
+    spawns.0
+}
+
+/// Finds the `mod <name>;` declaration of a test module.
+struct TestModuleDeclaration<'a> {
+    name: &'a str,
+    found: bool,
+}
+
+impl<'ast> Visit<'ast> for TestModuleDeclaration<'_> {
+    fn visit_item_mod(&mut self, module: &'ast ItemMod) {
+        if module.content.is_none()
+            && module.ident == self.name
+            && test_cfg_attr(&module.attrs).is_some()
+        {
+            self.found = true;
+        }
+        visit::visit_item_mod(self, module);
+    }
+}
+
+/// Whether `parent`, the module file that holds the file `module`,
+/// declares it under a test cfg.
+fn declared_for_tests(parent: &syn::File, module: &str) -> bool {
+    let mut declaration = TestModuleDeclaration {
+        name: module,
+        found: false,
+    };
+    declaration.visit_file(parent);
+    declaration.found
 }
 
 /// Whether the file at `path` is a test module of its parent: the module
 /// file of its directory (`mod.rs`) or the file named like the directory
-/// declares it under `#[cfg(test)]`.
+/// declares it under a test cfg.
 fn is_test_file(path: &Path) -> bool {
     let Some(module) = path.file_stem().and_then(|stem| stem.to_str()) else {
         return false;
@@ -1029,7 +1337,7 @@ fn is_test_file(path: &Path) -> bool {
     siblings
         .iter()
         .filter(|parent| parent.is_file())
-        .any(|parent| declared_for_tests(&read(parent), module))
+        .any(|parent| declared_for_tests(&parse_rust_file(parent), module))
 }
 
 #[test]
@@ -1040,7 +1348,7 @@ fn windows_start_no_background_task_outside_the_allowlist() {
         if is_test_file_name(&file) || is_test_file(&file) {
             continue;
         }
-        let sites = background_spawn_sites(&read(&file));
+        let sites = background_spawn_sites(&parse_rust_file(&file));
         if sites > 0 {
             let relative = file.strip_prefix(&root).expect("under src/windows");
             found.insert(relative.to_string_lossy().into_owned(), sites);
@@ -1057,55 +1365,33 @@ fn windows_start_no_background_task_outside_the_allowlist() {
 // Rule: no test module is written inline
 // =========================================================
 
-/// Whether `line` is an attribute that gates the item below it on a test
-/// build only: `cfg(test)`, `cfg(all(test, ...))`, or `cfg(any(test, ...))`
-/// whose other operands are test features such as `feature = "test-support"`.
-/// An `any` with another operand, `target_os = "macos"` for one, builds in
-/// production too.
-fn is_test_cfg(line: &str) -> bool {
-    let line = line.trim();
-    if line == "#[cfg(test)]" || line.starts_with("#[cfg(all(test,") {
-        return true;
+/// Finds the modules with a body that build on a test build only, as the
+/// 1-based line of their cfg attribute. Further attributes may sit
+/// between the cfg and the `mod`, and a module may sit in a function
+/// body.
+#[derive(Default)]
+struct InlineTestModules(Vec<usize>);
+
+impl<'ast> Visit<'ast> for InlineTestModules {
+    fn visit_item_mod(&mut self, module: &'ast ItemMod) {
+        if module.content.is_some()
+            && let Some(attr) = test_cfg_attr(&module.attrs)
+        {
+            self.0.push(line_of(attr.pound_token.span));
+        }
+        visit::visit_item_mod(self, module);
     }
-    line.strip_prefix("#[cfg(any(test,")
-        .and_then(|rest| rest.strip_suffix("))]"))
-        .is_some_and(|operands| {
-            operands
-                .split(',')
-                .map(str::trim)
-                .filter(|operand| !operand.is_empty())
-                .all(|operand| operand.starts_with("feature = \"") && operand.contains("test"))
-        })
+
+    fn visit_macro(&mut self, mac: &'ast Macro) {
+        visit::visit_macro(self, mac);
+        visit_macro_body(self, mac, |_, _| {});
+    }
 }
 
-/// Whether `line` opens a module with a body, `mod name {`, whatever its
-/// visibility. A `mod name;` line declares a file and does not match.
-fn opens_inline_module(line: &str) -> bool {
-    let line = line.trim();
-    let line = match line.strip_prefix("pub(") {
-        Some(rest) => rest.split_once(')').map_or(line, |(_, after)| after.trim()),
-        None => line.strip_prefix("pub ").unwrap_or(line),
-    };
-    line.starts_with("mod ") && line.ends_with('{')
-}
-
-/// The inline modules under a test cfg in `text`, as 1-based line numbers
-/// of the attribute. Further attributes may sit between the cfg and the
-/// `mod`.
-fn inline_test_modules(text: &str) -> Vec<usize> {
-    let lines: Vec<&str> = text.lines().collect();
-    lines
-        .iter()
-        .enumerate()
-        .filter(|(_, line)| is_test_cfg(line))
-        .filter(|(index, _)| {
-            lines[index + 1..]
-                .iter()
-                .find(|line| !line.trim_start().starts_with("#["))
-                .is_some_and(|item| opens_inline_module(item))
-        })
-        .map(|(index, _)| index + 1)
-        .collect()
+fn inline_test_modules(file: &syn::File) -> Vec<usize> {
+    let mut modules = InlineTestModules::default();
+    modules.visit_file(file);
+    modules.0
 }
 
 /// The `src` directories of the crates under `crates/`, `gadgets/` and
@@ -1129,7 +1415,7 @@ fn no_production_file_writes_a_test_module_inline() {
         .filter(|file| !is_test_file_name(file))
         .flat_map(|file| {
             let relative = file.strip_prefix(&root).unwrap_or(&file).to_owned();
-            inline_test_modules(&read(&file))
+            inline_test_modules(&parse_rust_file(&file))
                 .into_iter()
                 .map(move |line| format!("{}:{line}", relative.display()))
         })
@@ -1167,62 +1453,93 @@ mod planted {
         for cfg in [
             "#[cfg(test)]",
             "#[cfg(all(test, feature = \"visual-tests\"))]",
+            "#[cfg(all(feature = \"visual-tests\", test))]",
             "#[cfg(any(test, feature = \"test-support\"))]",
         ] {
             let text = format!("fn work() {{}}\n{cfg}\nmod tests {{\n}}\n");
-            assert_eq!(inline_test_modules(&text), [2], "{cfg}");
+            assert_eq!(inline_test_modules(&snippet(&text)), [2], "{cfg}");
         }
     }
 
     #[test]
     fn an_inline_test_module_behind_more_attributes_or_with_visibility_is_caught() {
         let text = "#[cfg(test)]\n#[allow(dead_code)]\npub(crate) mod helpers {\n}\n";
-        assert_eq!(inline_test_modules(text), [1]);
+        assert_eq!(inline_test_modules(&snippet(text)), [1]);
+    }
+
+    #[test]
+    fn an_inline_test_module_in_a_function_or_a_macro_body_is_caught() {
+        let in_function = "fn work() {\n    #[cfg(test)]\n    mod tests {\n    }\n}\n";
+        assert_eq!(inline_test_modules(&snippet(in_function)), [2]);
+        let in_macro = "gated! {\n    #[cfg(test)]\n    mod tests {\n    }\n}\n";
+        assert_eq!(inline_test_modules(&snippet(in_macro)), [2]);
+    }
+
+    #[test]
+    fn a_test_module_named_in_a_comment_or_a_string_is_not_one() {
+        let text = "// #[cfg(test)]\n// mod tests {\nfn text() -> &'static str {\n    \"#[cfg(test)] mod tests {}\"\n}\n";
+        assert!(inline_test_modules(&snippet(text)).is_empty());
     }
 
     #[test]
     fn an_any_cfg_with_a_production_operand_is_not_a_test_cfg() {
-        assert!(!is_test_cfg("#[cfg(any(test, target_os = \"macos\"))]"));
-        assert!(!is_test_cfg(
-            "#[cfg(any(test, feature = \"test-support\", target_os = \"macos\"))]"
-        ));
-        let text = "#[cfg(any(test, target_os = \"macos\"))]\nmod hotkey_ledger {\n}\n";
-        assert!(inline_test_modules(text).is_empty());
+        for cfg in [
+            "#[cfg(any(test, target_os = \"macos\"))]",
+            "#[cfg(any(test, feature = \"test-support\", target_os = \"macos\"))]",
+        ] {
+            let text = format!("{cfg}\nmod hotkey_ledger {{\n}}\n");
+            assert!(inline_test_modules(&snippet(&text)).is_empty(), "{cfg}");
+        }
     }
 
     #[test]
     fn a_test_module_declared_as_a_file_passes() {
         let text = "#[cfg(test)]\n#[path = \"view_tests.rs\"]\nmod tests;\n";
-        assert!(inline_test_modules(text).is_empty());
+        assert!(inline_test_modules(&snippet(text)).is_empty());
     }
 
     #[test]
     fn a_module_that_is_not_gated_on_test_passes() {
         let text = "#[cfg(not(test))]\nmod live {\n}\n";
-        assert!(inline_test_modules(text).is_empty());
+        assert!(inline_test_modules(&snippet(text)).is_empty());
     }
 
     #[test]
     fn a_test_gated_helper_function_passes() {
         let text = "#[cfg(test)]\nfn helper() {\n}\n#[cfg(test)]\nuse std::fmt;\n";
-        assert!(inline_test_modules(text).is_empty());
+        assert!(inline_test_modules(&snippet(text)).is_empty());
     }
 
     #[test]
     fn a_screenshot_module_gated_only_by_test_is_caught() {
         let text = "pub mod results;\n#[cfg(test)]\nmod screenshots;\n";
-        assert_eq!(ungated_screenshot_modules(text), [3]);
+        assert_eq!(ungated_screenshot_modules(&snippet(text)), [3]);
     }
 
     #[test]
-    fn a_screenshot_module_without_any_attribute_is_caught() {
-        assert_eq!(ungated_screenshot_modules("mod screenshots;\n"), [1]);
+    fn a_screenshot_module_without_any_attribute_or_with_visibility_is_caught() {
+        assert_eq!(
+            ungated_screenshot_modules(&snippet("mod screenshots;\n")),
+            [1]
+        );
+        assert_eq!(
+            ungated_screenshot_modules(&snippet("pub(crate) mod screenshots;\n")),
+            [1]
+        );
     }
 
     #[test]
     fn a_screenshot_module_behind_the_visual_tests_feature_passes() {
-        let text = format!("{SCREENSHOT_GATE}\nmod screenshots;\n");
-        assert!(ungated_screenshot_modules(&text).is_empty());
+        for gate in [
+            "#[cfg(all(test, feature = \"visual-tests\"))]",
+            "#[cfg(all(feature = \"visual-tests\", test))]",
+        ] {
+            let text = format!("{gate}\nmod screenshots;\n");
+            assert!(
+                ungated_screenshot_modules(&snippet(&text)).is_empty(),
+                "{gate}"
+            );
+        }
     }
 
     /// The model crate is shared by the host and every gadget, which
@@ -1467,16 +1784,35 @@ mod planted {
 
     #[test]
     fn a_background_task_of_either_spelling_is_counted_over_line_breaks() {
-        let code = "cx.background_spawn(async move { a() });\n\
+        let code = "fn start(cx: &mut App) {\n\
+                    cx.background_spawn(async move { a() });\n\
                     cx.background_executor()\n    .spawn(async move { b() });\n\
-                    cx.background_executor().timer(delay).await;";
-        assert_eq!(background_spawn_sites(code), 2);
+                    cx.background_executor().timer(delay);\n\
+                    }";
+        assert_eq!(background_spawn_sites(&snippet(code)), 2);
     }
 
     #[test]
-    fn a_comment_that_names_a_background_task_is_not_counted() {
-        let code = "/// Runs on `cx.background_spawn(` once.\n// background_executor().spawn(x)\n";
-        assert_eq!(background_spawn_sites(code), 0);
+    fn a_background_task_started_as_a_function_call_is_counted() {
+        let code = "fn start(cx: &mut App) {\n    App::background_spawn(cx, task);\n}";
+        assert_eq!(background_spawn_sites(&snippet(code)), 1);
+    }
+
+    #[test]
+    fn a_comment_or_a_string_that_names_a_background_task_is_not_counted() {
+        let code = "/// Runs on `cx.background_spawn(` once.\n\
+                    // background_executor().spawn(x)\n\
+                    fn text() -> &'static str {\n    \"cx.background_spawn(x)\"\n}\n";
+        assert_eq!(background_spawn_sites(&snippet(code)), 0);
+    }
+
+    #[test]
+    fn a_background_task_in_a_macro_body_is_counted() {
+        let as_arguments =
+            "fn start(cx: &mut App) {\n    log::info!(\"{:?}\", cx.background_spawn(x));\n}";
+        assert_eq!(background_spawn_sites(&snippet(as_arguments)), 1);
+        let as_tokens = "fn start(cx: &mut App) {\n    odd! { => cx.background_spawn(x); cx.background_executor().spawn(y) }\n}";
+        assert_eq!(background_spawn_sites(&snippet(as_tokens)), 2);
     }
 
     #[test]
@@ -1491,10 +1827,14 @@ mod planted {
 
     #[test]
     fn a_file_counts_as_a_test_file_only_when_its_parent_declares_it_for_tests() {
-        let declared = "#[cfg(test)]\nmod tests;\nmod body;\n";
-        assert!(declared_for_tests(declared, "tests"));
-        assert!(!declared_for_tests(declared, "body"));
-        assert!(!declared_for_tests("mod tests;\n", "tests"));
+        let declared = snippet("#[cfg(test)]\nmod tests;\nmod body;\n");
+        assert!(declared_for_tests(&declared, "tests"));
+        assert!(!declared_for_tests(&declared, "body"));
+        assert!(!declared_for_tests(&snippet("mod tests;\n"), "tests"));
+        let between = snippet("#[cfg(test)]\n#[path = \"x.rs\"]\npub(crate) mod tests;\n");
+        assert!(declared_for_tests(&between, "tests"));
+        let inline = snippet("#[cfg(test)]\nmod tests {\n}\n");
+        assert!(!declared_for_tests(&inline, "tests"));
     }
 
     #[test]
@@ -1560,7 +1900,32 @@ mod planted {
 
     #[test]
     fn raw_sizes_count_numbers_but_not_names() {
-        let text = "div().text_size(px(12.)).rounded(px(4.)).text_size(px(SIZE)).rounded(px(r))";
-        assert_eq!(raw_size_sites(text), 2);
+        let text = "fn f() {\n    div().text_size(px(12.)).rounded(px(4.)).text_size(px(SIZE)).rounded(px(r));\n}";
+        assert_eq!(raw_size_sites(&snippet(text)), 2);
+    }
+
+    #[test]
+    fn a_raw_size_is_counted_over_line_breaks_and_in_a_macro_body() {
+        let split = "fn f() {\n    div()\n        .text_size(\n            px(12.),\n        );\n}";
+        assert_eq!(raw_size_sites(&snippet(split)), 1);
+        let in_arguments = "fn f() {\n    let row = vec![div().text_size(px(9.))];\n}";
+        assert_eq!(raw_size_sites(&snippet(in_arguments)), 1);
+        let in_tokens = "fn f() {\n    odd! { => div().rounded(px(3.)) }\n}";
+        assert_eq!(raw_size_sites(&snippet(in_tokens)), 1);
+    }
+
+    #[test]
+    fn a_size_that_starts_with_a_number_is_raw_and_one_that_does_not_is_not() {
+        let raw = "fn f() {\n    div().text_size(px(12. * scale));\n}";
+        assert_eq!(raw_size_sites(&snippet(raw)), 1);
+        let named = "fn f() {\n    div().text_size(px(scale * 12.)).rounded(px(-1.));\n}";
+        assert_eq!(raw_size_sites(&snippet(named)), 0);
+    }
+
+    #[test]
+    fn a_comment_or_a_string_that_names_a_raw_size_is_not_counted() {
+        let text =
+            "// .text_size(px(12.))\nfn text() -> &'static str {\n    \"rounded(px(3.))\"\n}\n";
+        assert_eq!(raw_size_sites(&snippet(text)), 0);
     }
 }
