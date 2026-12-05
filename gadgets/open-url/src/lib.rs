@@ -12,29 +12,52 @@
 // Suffix List via the `addr` crate so random dot-separated
 // words don't produce false positives.
 //
-// Metadata enrichment (page title, favicon) goes through the
-// host's `website-metadata` interface in `Blocking` mode,
-// mirroring the pre-WASM native gadget's behaviour. The
-// asymmetric explicit-vs-bare handling on lookup outcomes is
-// load-bearing: bare domains that the host can't reach are
-// suppressed entirely, while explicit-scheme URLs always
-// produce a result.
+// Metadata enrichment (page title, favicon) comes from the
+// host's `website-metadata` interface. A search answers from
+// what the host's cache holds or from what an earlier lookup
+// found, and a cold domain starts one `lookup` task whose
+// answer refreshes the search. The asymmetric explicit-vs-bare
+// handling is load-bearing: a bare domain nobody has answered
+// for shows nothing, and one the host can't reach is
+// suppressed entirely, while an explicit-scheme URL always
+// produces a result, with its fallback row until the lookup
+// has answered.
 //
 // See `01KQF2TCBZ6N2M4KN8299DDFNW-decide-whether-open-url-uses-cached-metadata-for-explicit-scheme-urls.md`
 // for the deferred follow-up that splits the lookup mode by
 // URL kind once we have UX data to motivate it.
 // =========================================================
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_sdk::prelude::*;
+use torchsnap_gadget_sdk::torchsnap::host::website_metadata::WebsiteMetadataError;
 use torchsnap_gadget_sdk::website_metadata::Metadata;
+
+/// The key of the lookup task. One key for every domain: a lookup
+/// for another domain replaces the running one and cancels its
+/// request, so only the domain on screen is fetched.
+const LOOKUP_TASK: &str = "lookup";
 
 /// Same priority tier as bangs. Lower than a perfect title
 /// match plus heavy frecency, high enough to stay near the top
 /// when present.
 const URL_SCORE: u32 = 500;
 
-struct OpenUrlPlugin;
+/// How many looked-up sites the gadget keeps. The answer that finds the
+/// map full empties it first.
+const MAX_REMEMBERED_SITES: usize = 64;
+
+struct OpenUrlPlugin {
+    /// What the lookups found, by domain. Answers the search when
+    /// the host's cache is cold again.
+    looked_up: HashMap<String, Site>,
+    /// The domain the running lookup is for. `search` takes `&self`
+    /// and starts the lookup, so this is where it records that.
+    pending: RefCell<Option<String>>,
+}
 define_gadget!(OpenUrlPlugin);
 
 // =========================================================
@@ -131,11 +154,61 @@ fn detect_url(query: &str) -> Option<DetectedUrl> {
 // Search
 // =========================================================
 
-/// What a URL result's actions do. Both carry the full URL.
+/// What a URL result's actions do, and the message of the lookup
+/// task. The actions carry the full URL.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 enum Command {
     OpenUrl(String),
     CopyUrl(String),
+    /// A lookup finished for the domain. `None` is an answer that
+    /// says nothing (the host's `pending`), which is looked up again.
+    Looked(String, Option<Site>),
+}
+
+/// What is known about a site, in the shape the gadget keeps and the
+/// task message carries.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+enum Site {
+    Found {
+        title: Option<String>,
+        favicon: Option<String>,
+    },
+    /// Reachable, but the host extracted no title or favicon.
+    NoData,
+    Unreachable,
+}
+
+impl Site {
+    /// `None` for `Pending`: nothing is known yet.
+    fn of(metadata: Metadata) -> Option<Self> {
+        match metadata {
+            Metadata::Found(entry) => Some(Site::Found {
+                title: entry.title,
+                favicon: entry.favicon,
+            }),
+            Metadata::NoData => Some(Site::NoData),
+            Metadata::Unreachable => Some(Site::Unreachable),
+            Metadata::Pending => None,
+        }
+    }
+}
+
+/// Look `domain` up and say how it went. A refused or failed lookup
+/// is a bug of the manifest or the input, so it is logged like one and
+/// then counts as unreachable.
+async fn look_up(domain: String) -> Command {
+    let site = match website_metadata::lookup_async(&domain).await {
+        Ok(metadata) => Site::of(metadata),
+        Err(RequestError::Failed(WebsiteMetadataError::InvalidDomain(reason))) => {
+            warn!(domain = domain, reason = reason; "website-metadata rejected domain as invalid");
+            Some(Site::Unreachable)
+        }
+        Err(error) => {
+            error!(domain = domain; "website-metadata lookup failed: {error:?}");
+            Some(Site::Unreachable)
+        }
+    };
+    Command::Looked(domain, site)
 }
 
 /// The row for a detected URL: Enter opens it, Cmd+C copies it.
@@ -156,14 +229,16 @@ fn site_icon(favicon: Option<String>) -> Icon {
     favicon.map_or_else(|| Icon::HeroIcon("globe-alt".to_string()), Icon::AssetIcon)
 }
 
-// The gadget keeps no state: every query is answered from the host's
-// website metadata.
 impl Gadget for OpenUrlPlugin {
     type Msg = Command;
 
     fn start(_ctx: StartContext) -> Result<(Self, Cmd<Command>), String> {
         info!("Open URL enabled");
-        Ok((OpenUrlPlugin, Cmd::none()))
+        let gadget = OpenUrlPlugin {
+            looked_up: HashMap::new(),
+            pending: RefCell::new(None),
+        };
+        Ok((gadget, Cmd::none()))
     }
 
     fn stop(self) {
@@ -180,6 +255,23 @@ impl Gadget for OpenUrlPlugin {
                 Ok(()) => Cmd::dismiss(),
                 Err(error) => Cmd::show_message(format!("copy URL to clipboard: {error}")),
             },
+            GadgetEvent::Msg(Command::Looked(domain, site)) => {
+                self.pending
+                    .borrow_mut()
+                    .take_if(|pending| *pending == domain);
+                if let Some(site) = site {
+                    // A full map is emptied whole, every older answer
+                    // with it, and the newest answer starts the next
+                    // one. No answer is worth the bookkeeping of
+                    // ranking them: a forgotten site is looked up
+                    // again on its next keystroke.
+                    if self.looked_up.len() >= MAX_REMEMBERED_SITES {
+                        self.looked_up.clear();
+                    }
+                    self.looked_up.insert(domain, site);
+                }
+                Cmd::refresh_search()
+            }
             _ => Cmd::none(),
         }
     }
@@ -193,41 +285,63 @@ impl Gadget for OpenUrlPlugin {
             return (SearchResponse::nothing(), Cmd::none());
         };
 
-        // `Blocking` mode is correct here: for bare domains
-        // the entry's existence depends on whether the host
-        // can reach the domain, so the lookup is part of
-        // result validity, not just decoration. Showing /
-        // hiding the entry must not flicker between
-        // keystrokes.
-        let (title, icon) = match website_metadata::lookup_blocking(&detected.domain) {
-            Metadata::Found(entry) => {
-                let title = entry.title.unwrap_or_else(|| detected.domain.clone());
-                (title, site_icon(entry.favicon))
+        // The host's cache first: it is the freshest answer. A cold
+        // cache falls back to what an earlier lookup found, and only a
+        // domain with neither gets a lookup. The host fetches on a
+        // `lookup` task, never inside this keystroke.
+        let known = Site::of(website_metadata::lookup_cached(&detected.domain))
+            .or_else(|| self.looked_up.get(&detected.domain).cloned());
+        let Some(site) = known else {
+            let lookup = self.start_lookup(&detected.domain);
+            if detected.has_explicit_scheme {
+                // The user committed to the URL by typing the scheme,
+                // so the row shows its fallback until the lookup
+                // answers.
+                let row = url_row(
+                    detected.domain.clone(),
+                    detected.domain,
+                    &detected.full_url,
+                    site_icon(None),
+                );
+                return (SearchResponse::results(vec![row.scored(URL_SCORE)]), lookup);
             }
-            Metadata::NoData => (
-                // Reachable but no metadata — show the fallback in
-                // both branches.
-                detected.domain.clone(),
-                site_icon(None),
+            // A bare domain's row depends on whether the host can
+            // reach it. Showing nothing until the lookup answers keeps
+            // typo-words ending in `.com` from flickering in and out.
+            return (SearchResponse::nothing(), lookup);
+        };
+
+        let (title, icon) = match site {
+            Site::Found { title, favicon } => (
+                title.unwrap_or_else(|| detected.domain.clone()),
+                site_icon(favicon),
             ),
-            Metadata::Unreachable => {
-                if detected.has_explicit_scheme {
-                    // User typed a scheme — show fallback even when
-                    // unreachable.
-                    (detected.domain.clone(), site_icon(None))
-                } else {
-                    // Bare domain that's unreachable — suppress so
-                    // typo-words ending in `.com` don't litter
-                    // results with entries that go nowhere.
-                    return (SearchResponse::nothing(), Cmd::none());
-                }
+            // Reachable but no metadata: the fallback in both branches.
+            Site::NoData => (detected.domain.clone(), site_icon(None)),
+            Site::Unreachable if detected.has_explicit_scheme => {
+                (detected.domain.clone(), site_icon(None))
             }
-            Metadata::Pending => unreachable!("lookup_blocking never returns Pending"),
+            // A bare domain that is unreachable is suppressed, so
+            // typo-words ending in `.com` don't litter results with
+            // entries that go nowhere.
+            Site::Unreachable => return (SearchResponse::nothing(), Cmd::none()),
         };
 
         let entry = url_row(detected.domain, title, &detected.full_url, icon).scored(URL_SCORE);
 
         (SearchResponse::results(vec![entry]), Cmd::none())
+    }
+}
+
+impl OpenUrlPlugin {
+    /// The task that looks `domain` up, unless that lookup runs already.
+    fn start_lookup(&self, domain: &str) -> Cmd<Command> {
+        let mut pending = self.pending.borrow_mut();
+        if pending.as_deref() == Some(domain) {
+            return Cmd::none();
+        }
+        *pending = Some(domain.to_owned());
+        Cmd::task(LOOKUP_TASK, look_up(domain.to_owned()))
     }
 }
 
@@ -341,6 +455,168 @@ mod tests {
         assert!(testing::search(&gadget, "unset.example.com").0.is_nothing());
         assert_eq!(answer(&gadget, "https://unset.example.com").rows().len(), 1);
         assert!(error_records() >= 1, "the SDK reports the denied lookup");
+    }
+
+    // ----- lookups that answer later ------------------------
+
+    use torchsnap_gadget_sdk::testing::{RequestKind, answer_metadata, pending};
+    use torchsnap_gadget_sdk::torchsnap::host::website_metadata::WebsiteMetadataError;
+
+    /// The domains the gadget waits on a metadata answer for.
+    fn waiting_for() -> Vec<String> {
+        pending()
+            .into_iter()
+            .filter(|request| request.kind == RequestKind::Metadata)
+            .map(|request| request.target)
+            .collect()
+    }
+
+    /// A host whose cache is cold for `domain`, as it is the first time.
+    fn cold(domain: &str) {
+        Fakes::current().set_website(domain, LookupResult::Pending);
+    }
+
+    #[test]
+    fn a_bare_domain_nobody_looked_up_shows_nothing_and_asks_for_the_lookup() {
+        let gadget = started();
+        cold("example.com");
+        assert!(testing::search(&gadget, "example.com").0.is_nothing());
+        assert_eq!(waiting_for(), ["example.com"]);
+    }
+
+    #[test]
+    fn the_answer_to_a_lookup_refreshes_the_search_and_the_row_appears() {
+        let mut gadget = started();
+        cold("example.com");
+        assert!(testing::search(&gadget, "example.com").0.is_nothing());
+        let cmd = answer_metadata(
+            &mut gadget,
+            "example.com",
+            Ok(hit(
+                Some("Example Domain"),
+                Some("torchsnap-favicon://localhost/e.png"),
+            )),
+        );
+        assert_eq!(cmd.effects(), [Effect::RefreshSearch]);
+        let response = answer(&gadget, "example.com");
+        let rows = response.rows();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].item.title_text(), "Example Domain");
+        assert_eq!(
+            rows[0].item.icon_ref(),
+            Some(&Icon::AssetIcon(
+                "torchsnap-favicon://localhost/e.png".into()
+            ))
+        );
+        assert!(
+            waiting_for().is_empty(),
+            "the answered domain is not asked again"
+        );
+    }
+
+    #[test]
+    fn a_bare_domain_the_lookup_found_unreachable_stays_hidden() {
+        let mut gadget = started();
+        cold("typo.example.com");
+        assert!(testing::search(&gadget, "typo.example.com").0.is_nothing());
+        let cmd = answer_metadata(
+            &mut gadget,
+            "typo.example.com",
+            Ok(LookupResult::Unreachable),
+        );
+        assert_eq!(cmd.effects(), [Effect::RefreshSearch]);
+        assert!(testing::search(&gadget, "typo.example.com").0.is_nothing());
+        assert!(
+            waiting_for().is_empty(),
+            "an unreachable answer is remembered"
+        );
+    }
+
+    #[test]
+    fn a_typed_scheme_shows_its_fallback_at_once_and_the_title_when_it_arrives() {
+        let mut gadget = started();
+        cold("example.com");
+        let first = answer(&gadget, "https://example.com");
+        assert_eq!(first.rows()[0].item.title_text(), "example.com");
+        assert_eq!(waiting_for(), ["example.com"]);
+        let cmd = answer_metadata(&mut gadget, "example.com", Ok(hit(Some("Example"), None)));
+        assert_eq!(cmd.effects(), [Effect::RefreshSearch]);
+        let second = answer(&gadget, "https://example.com");
+        assert_eq!(second.rows()[0].item.title_text(), "Example");
+    }
+
+    #[test]
+    fn the_same_domain_searched_again_while_it_is_pending_starts_no_second_lookup() {
+        let gadget = started();
+        cold("example.com");
+        let _ = testing::search(&gadget, "example.com");
+        let _ = testing::search(&gadget, "example.com/page");
+        let _ = testing::search(&gadget, "example.com/page/two");
+        assert_eq!(waiting_for(), ["example.com"]);
+    }
+
+    #[test]
+    fn a_lookup_for_another_domain_replaces_the_running_one_and_cancels_its_request() {
+        let gadget = started();
+        cold("github.co");
+        cold("github.com");
+        let _ = testing::search(&gadget, "github.co");
+        let first = pending()[0].id;
+        let _ = testing::search(&gadget, "github.com");
+        assert_eq!(waiting_for(), ["github.com"]);
+        assert_eq!(Fakes::current().cancelled_requests(), [first]);
+    }
+
+    #[test]
+    fn a_lookup_the_host_refuses_is_logged_and_counts_as_unreachable() {
+        let mut gadget = started();
+        cold("example.com");
+        cold("localhost");
+        let _ = testing::search(&gadget, "example.com");
+        let _ = error_records();
+        let cmd = answer_metadata(
+            &mut gadget,
+            "example.com",
+            Err(WebsiteMetadataError::PermissionDenied("no grant".into())),
+        );
+        assert_eq!(cmd.effects(), [Effect::RefreshSearch]);
+        assert_eq!(error_records(), 1);
+        assert!(testing::search(&gadget, "example.com").0.is_nothing());
+        let _ = testing::search(&gadget, "http://localhost");
+        let cmd = answer_metadata(
+            &mut gadget,
+            "localhost",
+            Err(WebsiteMetadataError::InvalidDomain("bad".into())),
+        );
+        assert_eq!(cmd.effects(), [Effect::RefreshSearch]);
+        assert_eq!(answer(&gadget, "http://localhost").rows().len(), 1);
+    }
+
+    #[test]
+    fn the_sites_the_gadget_remembers_are_bounded() {
+        let mut gadget = started();
+        for index in 0..=MAX_REMEMBERED_SITES {
+            let domain = format!("site{index}.example.com");
+            cold(&domain);
+            let _ = testing::search(&gadget, &domain);
+            let _ = answer_metadata(&mut gadget, domain.as_str(), Ok(hit(Some("T"), None)));
+        }
+        let newest = format!("site{MAX_REMEMBERED_SITES}.example.com");
+        cold(&newest);
+        assert_eq!(
+            answer(&gadget, &newest).rows().len(),
+            1,
+            "the newest answer is kept"
+        );
+        assert!(waiting_for().is_empty());
+
+        let oldest = "site0.example.com";
+        assert!(testing::search(&gadget, oldest).0.is_nothing());
+        assert_eq!(
+            waiting_for(),
+            [oldest],
+            "an older answer is forgotten and looked up again"
+        );
     }
 
     #[test]
