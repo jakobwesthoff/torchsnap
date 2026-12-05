@@ -199,7 +199,6 @@ impl ImageIntake {
         named: &HashSet<StoreKey>,
         warnings: &mut Vec<String>,
     ) {
-        let budget = LIVE_IMAGE_BYTES as usize;
         let paths: Vec<&str> = named
             .iter()
             .filter_map(|key| match key {
@@ -215,50 +214,118 @@ impl ImageIntake {
             .filter(|path| !held.contains_key(*path))
             .collect();
         wanted.sort_unstable();
-        // A file is at most 8 MiB, so a read starts only while one more
-        // file of that size still fits the budget.
-        let room_for_one = |used: usize| used + IMAGE_BYTES as usize <= budget;
         for path in wanted {
             let holding: usize = held.values().map(|bytes| bytes.len()).sum();
             if state.failed.contains(path) {
                 continue;
             }
-            if let Some(position) = state.cache.iter().position(|(cached, _)| cached == path) {
-                let entry = state.cache.remove(position).expect("found above");
-                held.insert(path.to_owned(), Arc::clone(&entry.1));
-                state.cache.push_back(entry);
+            if let Some(bytes) = cached(&mut state.cache, path) {
+                held.insert(path.to_owned(), bytes);
                 continue;
             }
             if !room_for_one(holding) || !room_for_one(read) {
                 continue;
             }
-            let Some(assets) = &self.assets else {
+            let Some(bytes) = self.read_file(state, path, "a view", warnings) else {
                 continue;
             };
-            if !crate::wasm::bindings::is_package_asset_path(path) {
-                warnings.push(format!(
-                    "The image file {path:?} of a view is no path inside the gadget's package; it shows the placeholder"
-                ));
-                state.failed.insert(path.to_owned());
-                continue;
-            }
-            match assets(path, IMAGE_BYTES) {
-                Ok(bytes) => {
-                    read += bytes.len();
-                    let bytes = self.shared(state, session, Arc::from(bytes));
-                    cache(&mut state.cache, path, &bytes);
-                    held.insert(path.to_owned(), bytes);
-                }
-                Err(error) => {
-                    warnings.push(format!(
-                        "The image file {path:?} of a view could not be read ({error:#}); it shows the placeholder"
-                    ));
-                    state.failed.insert(path.to_owned());
-                }
-            }
+            read += bytes.len();
+            let bytes = self.shared(state, session, Arc::from(bytes));
+            cache(&mut state.cache, path, &bytes);
+            held.insert(path.to_owned(), bytes);
         }
         state.held.insert(session, held);
     }
+
+    /// The package files the images of a search's inline view name, by
+    /// path. A search has no session, so the files come from the cache the
+    /// views share or a read, within the live budget for one call.
+    pub(crate) fn inline_files(
+        &self,
+        content: &ValidNode<EntryIcon>,
+        warnings: &mut Vec<String>,
+    ) -> HashMap<String, Arc<[u8]>> {
+        let mut named = HashSet::new();
+        collect(content, &mut named);
+        let mut paths: Vec<String> = named
+            .into_iter()
+            .filter_map(|key| match key {
+                StoreKey::Asset(path) => Some(path),
+                StoreKey::Bytes(_) => None,
+            })
+            .collect();
+        paths.sort_unstable();
+
+        let mut state = self.state();
+        let mut files = HashMap::new();
+        let mut read = 0usize;
+        for path in paths {
+            if state.failed.contains(&path) {
+                continue;
+            }
+            if let Some(bytes) = cached(&mut state.cache, &path) {
+                files.insert(path, bytes);
+                continue;
+            }
+            if !room_for_one(read) {
+                continue;
+            }
+            let Some(bytes) = self.read_file(&mut state, &path, "a search's inline view", warnings)
+            else {
+                continue;
+            };
+            read += bytes.len();
+            let bytes: Arc<[u8]> = Arc::from(bytes);
+            cache(&mut state.cache, &path, &bytes);
+            files.insert(path, bytes);
+        }
+        files
+    }
+
+    /// Read the package file `path` for an image of `of`. A path the asset
+    /// rule refuses or a file that cannot be read is written to `warnings`
+    /// and never tried again; without a reader nothing is read.
+    fn read_file(
+        &self,
+        state: &mut IntakeState,
+        path: &str,
+        of: &str,
+        warnings: &mut Vec<String>,
+    ) -> Option<Vec<u8>> {
+        let assets = self.assets.as_ref()?;
+        if !crate::wasm::bindings::is_package_asset_path(path) {
+            warnings.push(format!(
+                "The image file {path:?} of {of} is no path inside the gadget's package; it shows the placeholder"
+            ));
+            state.failed.insert(path.to_owned());
+            return None;
+        }
+        match assets(path, IMAGE_BYTES) {
+            Ok(bytes) => Some(bytes),
+            Err(error) => {
+                warnings.push(format!(
+                    "The image file {path:?} of {of} could not be read ({error:#}); it shows the placeholder"
+                ));
+                state.failed.insert(path.to_owned());
+                None
+            }
+        }
+    }
+}
+
+/// A file is at most 8 MiB, so a read starts only while one more file of
+/// that size still fits the live budget after `used` bytes.
+fn room_for_one(used: usize) -> bool {
+    used + IMAGE_BYTES as usize <= LIVE_IMAGE_BYTES as usize
+}
+
+/// The cached bytes of `path`, which become the newest entry.
+fn cached(cache: &mut VecDeque<(String, Arc<[u8]>)>, path: &str) -> Option<Arc<[u8]>> {
+    let position = cache.iter().position(|(cached, _)| cached == path)?;
+    let entry = cache.remove(position).expect("the position was just found");
+    let bytes = Arc::clone(&entry.1);
+    cache.push_back(entry);
+    Some(bytes)
 }
 
 /// Keep `bytes` of `path` as the newest cache entry, within the cache's
@@ -513,6 +580,102 @@ mod tests {
         }
         assert_eq!(warnings.len(), 2, "one warning per file: {warnings:?}");
         assert_eq!(read.load(Ordering::SeqCst), IMAGE_BYTES as usize + 1);
+    }
+
+    // ---- a search's inline view ------------------------------
+
+    /// Inline content of a picture per path in `paths` and one by key.
+    fn inline_content(paths: &[&str]) -> ValidNode<EntryIcon> {
+        let mut stack = ui::vstack::<torchsnap_gadget_ui::Never>()
+            .child(ui::image(ui::ImageRef::key("sent"), ui::Alt::decorative()));
+        for path in paths {
+            stack = stack.child(ui::image(ui::ImageRef::asset(*path), ui::Alt::decorative()));
+        }
+        ui::Content::from(stack)
+            .validate()
+            .expect("valid inline content")
+            .value
+            .map_icons(&mut |_| None)
+    }
+
+    #[test]
+    fn an_inline_reads_its_package_files_once_and_serves_them_after() {
+        let (files, read) = package(100);
+        let intake = ImageIntake::new(Some(files));
+        let content = inline_content(&["img/a.png", "img/b.png"]);
+        let mut warnings = Vec::new();
+        for _ in 0..5 {
+            let images = intake.inline_files(&content, &mut warnings);
+            let mut paths: Vec<&str> = images.keys().map(String::as_str).collect();
+            paths.sort_unstable();
+            assert_eq!(paths, ["img/a.png", "img/b.png"], "no file for the key");
+            assert_eq!(images["img/a.png"], bytes(&[3u8; 100]));
+        }
+        assert_eq!(read.load(Ordering::SeqCst), 200, "each file read once");
+        assert!(warnings.is_empty(), "{warnings:?}");
+    }
+
+    #[test]
+    fn an_inline_and_a_view_share_the_cache_of_package_files() {
+        let (files, read) = package(100);
+        let intake = ImageIntake::new(Some(files));
+        let mut warnings = Vec::new();
+        intake.take(
+            ONE,
+            Vec::new(),
+            Some(&asset_view(&["img/a.png".to_owned()])),
+            &mut warnings,
+        );
+        let images = intake.inline_files(&inline_content(&["img/a.png"]), &mut warnings);
+        assert_eq!(images.len(), 1);
+        assert_eq!(read.load(Ordering::SeqCst), 100, "the inline took no read");
+    }
+
+    #[test]
+    fn a_new_intake_reads_the_package_files_of_an_inline_afresh() {
+        let content = inline_content(&["img/a.png"]);
+        let mut warnings = Vec::new();
+        let (before, _) = package(10);
+        let images = ImageIntake::new(Some(before)).inline_files(&content, &mut warnings);
+        assert_eq!(images["img/a.png"].len(), 10);
+
+        // A reload brings a new intake, which reads the new package.
+        let (after, read) = package(20);
+        let images = ImageIntake::new(Some(after)).inline_files(&content, &mut warnings);
+        assert_eq!(images["img/a.png"].len(), 20);
+        assert_eq!(read.load(Ordering::SeqCst), 20);
+    }
+
+    #[test]
+    fn an_inline_file_over_8_mib_is_dropped_with_a_warning_once() {
+        let (files, read) = package(10);
+        let intake = ImageIntake::new(Some(files));
+        let content = inline_content(&["huge.png", "img/a.png"]);
+        let mut warnings = Vec::new();
+        for _ in 0..3 {
+            let images = intake.inline_files(&content, &mut warnings);
+            assert_eq!(images.keys().collect::<Vec<_>>(), ["img/a.png"]);
+        }
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("\"huge.png\""), "{}", warnings[0]);
+        assert_eq!(read.load(Ordering::SeqCst), IMAGE_BYTES as usize + 1 + 10);
+    }
+
+    #[test]
+    fn an_inline_reads_no_more_than_the_live_budget() {
+        let size = (7.9 * 1024.0 * 1024.0) as usize;
+        let (files, read) = package(size);
+        let intake = ImageIntake::new(Some(files));
+        let paths: Vec<String> = (0..40).map(|n| format!("img/{n:02}.png")).collect();
+        let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+        let mut warnings = Vec::new();
+        let images = intake.inline_files(&inline_content(&paths), &mut warnings);
+        assert!(!images.is_empty());
+        assert!(
+            read.load(Ordering::SeqCst) as u64 <= LIVE_IMAGE_BYTES,
+            "{} bytes read",
+            read.load(Ordering::SeqCst)
+        );
     }
 
     #[test]

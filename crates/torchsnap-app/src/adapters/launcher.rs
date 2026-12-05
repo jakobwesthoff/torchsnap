@@ -851,6 +851,8 @@ mod tests {
                     ..EntryActions::new().primary("Copy to Clipboard", "copy-4".to_owned())
                 },
                 content,
+                markdown: Default::default(),
+                images: Default::default(),
             }),
             refreshed: true,
         }))
@@ -1633,6 +1635,8 @@ mod tests {
                     .primary("Run", "pass".to_owned())
                     .secondary("Break", "fail".to_owned()),
                 content: stacked_text("42", vec![]),
+                markdown: Default::default(),
+                images: Default::default(),
             };
             Some(GadgetResponse::WithInline {
                 inline: core_types::InlineAnswer::Offer(Box::new(offer)),

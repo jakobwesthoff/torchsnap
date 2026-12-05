@@ -1772,13 +1772,22 @@ impl ErasedSearch for WasmGadgetBridge {
                 if wake && let Some(lane) = self.slot.lane() {
                     lane.request_wake();
                 }
-                let converted = super::ui_tree::convert_answer(
+                let mut converted = super::ui_tree::convert_answer(
                     answer,
                     &self.gadget_id,
                     self.inline_permitted(),
                     self.app_icon_resolver
                         .as_ref()
                         .map(|r| r as &dyn super::bindings::ResolveAppIcon),
+                );
+                // The package files of an inline view come through the
+                // intake of the instance's views, so a search and a view
+                // share its cache and the files it could not read.
+                let lane = self.slot.lane();
+                super::ui_tree::complete_inline(
+                    &mut converted.response,
+                    lane.as_ref().map(|lane| &lane.target().views().images),
+                    &mut converted.warnings,
                 );
                 for warning in converted.warnings {
                     self.log(Level::Warn, "gadget.search", warning);
@@ -3070,6 +3079,46 @@ mod tests {
             .iter()
             .any(|record| record.message.contains("\"large\"") && record.message.contains("8 MiB"));
         assert!(refused, "the refusal is written to the console");
+    }
+
+    #[test]
+    fn a_search_inline_from_the_guest_carries_its_package_picture_and_its_links_as_text() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector) = collecting_bridge("images-gadget", tmp.path());
+
+        let Some(GadgetResponse::WithInline {
+            inline: crate::commands::types::InlineAnswer::Offer(offer),
+            results: None,
+        }) = bridge.search("anything", None)
+        else {
+            panic!("the fixture offers an inline view");
+        };
+
+        let picture =
+            std::fs::read(std::path::Path::new(FIXTURE_ROOT).join("images-gadget/pic.png"))
+                .expect("the fixture's picture");
+        assert_eq!(
+            offer.images.get("pic.png").map(|bytes| &**bytes),
+            Some(&picture[..]),
+            "the package picture comes with the offer"
+        );
+        let note = offer.markdown.get("/note").expect("the note is parsed");
+        let torchsnap_markdown::Block::Paragraph(runs) = &note.blocks[0] else {
+            panic!("a paragraph: {note:?}");
+        };
+        let texts: Vec<&str> = runs.iter().map(|run| run.text.as_str()).collect();
+        assert_eq!(texts.concat(), "See docs for more");
+        assert!(
+            runs.iter().all(|run| run.link.is_none()),
+            "a search's inline opens no link: {runs:?}"
+        );
+        // The picture's 4:3 box makes the content taller than the frame,
+        // which the validator records as a repair; no file failed.
+        let warned = warnings(&collector);
+        assert!(
+            !warned.iter().any(|warning| warning.contains("image file")),
+            "{warned:?}"
+        );
     }
 
     /// The first console record of `collector` from now on that

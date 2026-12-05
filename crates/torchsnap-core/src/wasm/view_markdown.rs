@@ -135,6 +135,22 @@ impl MarkdownIntake {
     }
 }
 
+/// The parsed markdown of a search's inline view, by node path. A search
+/// has no session to open a link through, so every link keeps its text
+/// and loses its target.
+pub(crate) fn inline_documents(content: &ValidNode<EntryIcon>) -> HashMap<String, Arc<Document>> {
+    let mut nodes = Vec::new();
+    collect(content, &mut nodes);
+    nodes
+        .into_iter()
+        .map(|(path, source)| {
+            let mut document = torchsnap_markdown::parse(source);
+            for_each_inline(&mut document.blocks, &mut |inline| inline.link = None);
+            (path.to_owned(), Arc::new(document))
+        })
+        .collect()
+}
+
 /// `document` with only its first `keep` links.
 fn keep_links(document: &Document, keep: usize) -> Document {
     let mut kept = document.clone();
@@ -235,6 +251,52 @@ mod tests {
             .iter()
             .map(|(path, link)| (path.clone(), link.url().to_owned()))
             .collect()
+    }
+
+    // ---- a search's inline view ------------------------------
+
+    /// Every run of `document`'s paragraphs, as text and link target.
+    fn runs(document: &Document) -> Vec<(String, Option<String>)> {
+        document
+            .blocks
+            .iter()
+            .flat_map(|block| match block {
+                Block::Paragraph(inlines) => inlines.clone(),
+                _ => Vec::new(),
+            })
+            .map(|inline| (inline.text, inline.link))
+            .collect()
+    }
+
+    #[test]
+    fn an_inline_keeps_the_text_of_each_link_without_its_target() {
+        let content = ui::Content::from(
+            ui::vstack::<torchsnap_gadget_ui::Never>()
+                .child(ui::markdown("See [docs](https://example.com/docs) now").key("note"))
+                .child(
+                    ui::hstack()
+                        .child(ui::markdown("[deeper](https://example.com/deep)").key("deep")),
+                ),
+        )
+        .validate()
+        .expect("valid inline content")
+        .value
+        .map_icons(&mut |_| None);
+
+        let documents = inline_documents(&content);
+
+        let mut paths: Vec<&str> = documents.keys().map(String::as_str).collect();
+        paths.sort_unstable();
+        assert_eq!(paths, ["/#1/deep", "/note"]);
+        assert_eq!(
+            runs(&documents["/note"]),
+            [
+                ("See ".to_owned(), None),
+                ("docs".to_owned(), None),
+                (" now".to_owned(), None),
+            ]
+        );
+        assert_eq!(runs(&documents["/#1/deep"]), [("deeper".to_owned(), None)]);
     }
 
     #[test]

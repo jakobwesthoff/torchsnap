@@ -4,7 +4,9 @@
 
 // Views that send image bytes and markdown through the WIT: one image
 // is over the host's limit for one image, and the markdown holds links
-// the host must refuse. The README says why there is no SDK here.
+// the host must refuse. Its search answers an inline view of a package
+// picture and a note with a link. The README says why there is no SDK
+// here.
 
 wit_bindgen::generate!({
     path: ["../../../../../gadgets/gadget-sdk/wit", "wit/world.wit"],
@@ -16,6 +18,7 @@ use exports::torchsnap::gadget::gadget_events::{
     GadgetEvent, GadgetInfo, GadgetUpdate, Guest as GadgetEventsGuest, StatRow,
 };
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
+use exports::torchsnap::gadget::search::{Guest as SearchGuest, SearchResponse};
 use exports::torchsnap::gadget::ui::Guest as UiGuest;
 use torchsnap::gadget::tree::{ImageBytes, Node, Prop, Tree, Value};
 use torchsnap::gadget::ui_types::{Event, HostState, OpenRequest, ViewInfo, ViewUpdate};
@@ -125,6 +128,65 @@ fn notes() -> Tree {
             },
         ],
         props: Vec::new(),
+    }
+}
+
+/// A link the host strips in a search's inline view, which has no session
+/// to open it through.
+const INLINE_NOTE: &str = "See [docs](https://example.com/docs) for more";
+
+/// An inline view of the package's `pic.png` above a note with a link.
+fn inline_view() -> Tree {
+    Tree {
+        root: 0,
+        nodes: vec![
+            Node {
+                kind: "ts.inline".to_owned(),
+                key: Some("picture".to_owned()),
+                props: vec![
+                    text("title", "Picture"),
+                    Prop {
+                        name: "score".to_owned(),
+                        value: Value::Int(500),
+                    },
+                ],
+                children: vec![1],
+            },
+            Node {
+                kind: "ts.stack".to_owned(),
+                key: None,
+                props: Vec::new(),
+                children: vec![2, 3],
+            },
+            Node {
+                kind: "ts.image".to_owned(),
+                key: None,
+                props: vec![
+                    text("source-kind", "asset"),
+                    text("source", "pic.png"),
+                    text("alt", "A red picture"),
+                ],
+                children: Vec::new(),
+            },
+            Node {
+                kind: "ts.markdown".to_owned(),
+                key: Some("note".to_owned()),
+                props: vec![text("source", INLINE_NOTE)],
+                children: Vec::new(),
+            },
+        ],
+        props: Vec::new(),
+    }
+}
+
+impl SearchGuest for Images {
+    fn search(_query: String, _matched_prefix: Option<String>) -> SearchResponse {
+        SearchResponse {
+            results: None,
+            inline: Some(inline_view()),
+            wake_gadget: false,
+            props: Vec::new(),
+        }
     }
 }
 

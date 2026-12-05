@@ -5,3 +5,6 @@ description = "Test-only fixture: views that send image bytes and markdown past 
 version = "0.0.0"
 wasm = "images_gadget.wasm"
 icon = "heroicons:beaker"
+
+[permissions]
+inline-view = true

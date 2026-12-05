@@ -211,6 +211,8 @@ pub(crate) fn convert_answer(
                     score: inline.score,
                     actions: entry_actions(inline.actions),
                     content,
+                    markdown: Default::default(),
+                    images: Default::default(),
                 }))
             }
             Err(refusal) => {
@@ -233,6 +235,28 @@ pub(crate) fn convert_answer(
         response,
         warnings,
         ui_records,
+    }
+}
+
+/// Complete the inline offer of `response`: its markdown parsed and the
+/// package files its pictures name, read through `images`, the intake of
+/// the gadget's instance. Without an intake the pictures show the
+/// placeholder.
+pub(crate) fn complete_inline(
+    response: &mut Option<GadgetResponse>,
+    images: Option<&super::view_images::ImageIntake>,
+    warnings: &mut Vec<String>,
+) {
+    let Some(GadgetResponse::WithInline {
+        inline: InlineAnswer::Offer(offer),
+        ..
+    }) = response
+    else {
+        return;
+    };
+    offer.markdown = super::view_markdown::inline_documents(&offer.content);
+    if let Some(images) = images {
+        offer.images = images.inline_files(&offer.content, warnings);
     }
 }
 
@@ -490,6 +514,76 @@ mod tests {
             Some(Action::labeled("Copy to Clipboard", "copy".to_owned()))
         );
         assert_eq!(offer.actions.copy.expect("copy").command, "copy");
+    }
+
+    /// An inline of a package picture above a note with a link.
+    fn picture_inline_tree() -> WireTree {
+        let content = ui::vstack::<torchsnap_gadget_ui::Never>()
+            .child(ui::image(
+                ui::ImageRef::asset("pic.png"),
+                ui::Alt::decorative(),
+            ))
+            .child(ui::markdown("See [docs](https://example.com/docs)").key("note"));
+        ui::inline("picture", "Picture", content)
+            .scored(500)
+            .encode_with(|command: &String| Ok(command.clone()))
+            .expect("encodes")
+    }
+
+    fn the_offer(response: &Option<GadgetResponse>) -> &InlineOffer {
+        match response {
+            Some(GadgetResponse::WithInline {
+                inline: InlineAnswer::Offer(offer),
+                ..
+            }) => offer,
+            other => panic!("expected an offer, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_completed_inline_carries_its_markdown_without_link_targets_and_its_package_files() {
+        let mut response = convert(answer(None, Some(picture_inline_tree())), true).response;
+        let files: super::super::view_images::AssetFiles =
+            std::sync::Arc::new(|path: &str, _cap: u64| Ok(path.as_bytes().to_vec()));
+        let intake = super::super::view_images::ImageIntake::new(Some(files));
+        let mut warnings = Vec::new();
+
+        complete_inline(&mut response, Some(&intake), &mut warnings);
+
+        let offer = the_offer(&response);
+        assert_eq!(
+            offer.images.get("pic.png").map(|bytes| &**bytes),
+            Some(&b"pic.png"[..])
+        );
+        let note = offer.markdown.get("/note").expect("the note is parsed");
+        let torchsnap_markdown::Block::Paragraph(runs) = &note.blocks[0] else {
+            panic!("a paragraph: {note:?}");
+        };
+        assert_eq!(runs.last().map(|run| run.text.as_str()), Some("docs"));
+        assert!(runs.iter().all(|run| run.link.is_none()), "{runs:?}");
+        assert!(warnings.is_empty(), "{warnings:?}");
+    }
+
+    #[test]
+    fn an_inline_completed_without_an_intake_has_its_markdown_and_no_files() {
+        let mut response = convert(answer(None, Some(picture_inline_tree())), true).response;
+        let mut warnings = Vec::new();
+
+        complete_inline(&mut response, None, &mut warnings);
+
+        let offer = the_offer(&response);
+        assert!(offer.images.is_empty());
+        assert!(offer.markdown.contains_key("/note"));
+    }
+
+    #[test]
+    fn completing_an_answer_without_an_offer_changes_nothing() {
+        let mut response = convert(answer(Some(rows_tree(Vec::new())), None), true).response;
+        complete_inline(&mut response, None, &mut Vec::new());
+        assert!(
+            matches!(&response, Some(GadgetResponse::Results(rows)) if rows.is_empty()),
+            "{response:?}"
+        );
     }
 
     #[test]

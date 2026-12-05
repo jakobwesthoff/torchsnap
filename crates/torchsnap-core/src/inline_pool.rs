@@ -78,6 +78,8 @@ mod tests {
                 .expect("a divider is valid")
                 .value
                 .map_icons(&mut |_| None),
+            markdown: Default::default(),
+            images: Default::default(),
         }
     }
 

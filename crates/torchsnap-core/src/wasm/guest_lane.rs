@@ -108,6 +108,11 @@ impl GuestTarget {
         self
     }
 
+    /// What the target takes a view's tree with.
+    pub(crate) fn views(&self) -> &ViewTrees {
+        &self.views
+    }
+
     #[cfg(test)]
     pub(crate) fn open_requests(&self) -> usize {
         self.table.open_requests()

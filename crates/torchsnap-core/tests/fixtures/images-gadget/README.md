@@ -12,3 +12,9 @@ Its view `notes` shows one markdown node, key `md`, with three links:
 `https://apple.com@evil.example/` is refused by the host's link rule
 and keeps its text, and `http://example.com/plain` passes the link rule
 but not an opener that grants only `https`.
+
+Its search answers every query with an inline view (the manifest grants
+`inline-view`): the package file `pic.png` (a 4 by 3 PNG) above a
+markdown note, key `note`, with one link. A search has no session to
+open a link through, so the host keeps the link's text and drops its
+target.
