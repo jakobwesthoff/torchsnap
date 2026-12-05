@@ -13,7 +13,8 @@ use gpui::{
 };
 
 use crate::a11y::{Accessible, Role};
-use crate::theme::{self, Theme};
+use crate::motion::{self, Tween};
+use crate::theme;
 use crate::traits::Disableable;
 
 use super::interaction::{Handler, interactive};
@@ -21,61 +22,19 @@ use super::interaction::{Handler, interactive};
 /// How long the thumb takes to cross the track.
 const SLIDE: Duration = Duration::from_millis(150);
 
-/// Where the thumb is on its way between the ends of the track, and
-/// where it is heading. `0.0` is the off end, `1.0` the on end.
-struct Slide {
-    from: f32,
-    to: f32,
-    since: Option<Instant>,
-}
-
-impl Slide {
-    /// A thumb resting at the end that `checked` names.
-    fn resting(checked: bool) -> Self {
-        let end = if checked { 1.0 } else { 0.0 };
-        Self {
-            from: end,
-            to: end,
-            since: None,
-        }
+/// The thumb position to draw for a switch showing `checked`, and
+/// whether the thumb still needs frames. `0.0` is the off end of the
+/// track, `1.0` the on end. A toggle mid-slide turns around from where
+/// the thumb was last drawn. A zero `slide` (Reduce motion) puts the thumb
+/// at its end at once, also in the middle of a slide.
+fn thumb_position(thumb: &mut Tween, checked: bool, slide: Duration, now: Instant) -> (f32, bool) {
+    let end = if checked { 1.0 } else { 0.0 };
+    if slide.is_zero() && thumb.is_running() {
+        *thumb = Tween::new(end);
     }
-
-    fn position(&self, now: Instant) -> f32 {
-        let Some(since) = self.since else {
-            return self.to;
-        };
-        let progress = (now.saturating_duration_since(since).as_secs_f32() / SLIDE.as_secs_f32())
-            .clamp(0.0, 1.0);
-        let eased = 1.0 - (1.0 - progress).powi(3);
-        self.from + (self.to - self.from) * eased
-    }
-
-    /// The thumb position to draw for a switch showing `checked` and
-    /// whether the slide still needs frames. A toggle mid-slide turns
-    /// around from where the thumb is. With `reduce_motion` the thumb
-    /// is at its end at once and never needs a frame.
-    fn advance(&mut self, checked: bool, reduce_motion: bool, now: Instant) -> (f32, bool) {
-        let end = if checked { 1.0 } else { 0.0 };
-        if reduce_motion {
-            *self = Self::resting(checked);
-            return (end, false);
-        }
-        if self.to != end {
-            *self = Self {
-                from: self.position(now),
-                to: end,
-                since: Some(now),
-            };
-        }
-        let position = self.position(now);
-        let sliding = self
-            .since
-            .is_some_and(|since| now.saturating_duration_since(since) < SLIDE);
-        if !sliding {
-            *self = Self::resting(checked);
-        }
-        (position, sliding)
-    }
+    thumb.retarget(end, slide);
+    let position = thumb.sample(now);
+    (position, thumb.is_running())
 }
 
 type ChangeHandler = Rc<dyn Fn(&bool, &mut Window, &mut App)>;
@@ -130,13 +89,15 @@ impl RenderOnce for Switch {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
         let checked = self.checked;
-        let slide = window.use_keyed_state((self.id.clone(), "slide"), cx, |_, _| {
-            Slide::resting(checked)
+        let thumb = window.use_keyed_state((self.id.clone(), "slide"), cx, |_, _| {
+            Tween::new(if checked { 1.0 } else { 0.0 })
         });
-        let reduce_motion = Theme::of(cx).reduce_motion;
-        let (position, sliding) = slide.update(cx, |slide, _| {
-            slide.advance(checked, reduce_motion, Instant::now())
-        });
+        // The executor's clock is the one the fade and the window timers
+        // use, so a test that advances it moves the thumb as well.
+        let now = cx.background_executor().now();
+        let slide = motion::duration(SLIDE, cx);
+        let (position, sliding) =
+            thumb.update(cx, |thumb, _| thumb_position(thumb, checked, slide, now));
         if sliding {
             window.request_animation_frame();
         }
@@ -234,39 +195,91 @@ mod tests {
         cx.run_until_parked();
     }
 
+    /// A thumb resting at the end that `checked` names.
+    fn resting(checked: bool) -> Tween {
+        Tween::new(if checked { 1.0 } else { 0.0 })
+    }
+
     #[test]
     fn a_slide_runs_from_one_end_to_the_other_in_its_time() {
         let start = Instant::now();
-        let mut slide = Slide::resting(false);
-        assert_eq!(slide.advance(false, false, start), (0.0, false));
-        let (position, sliding) = slide.advance(true, false, start);
+        let mut thumb = resting(false);
+        assert_eq!(
+            thumb_position(&mut thumb, false, SLIDE, start),
+            (0.0, false)
+        );
+        let (position, sliding) = thumb_position(&mut thumb, true, SLIDE, start);
         assert_eq!((position, sliding), (0.0, true));
-        let (middle, sliding) = slide.advance(true, false, start + SLIDE / 2);
+        let (middle, sliding) = thumb_position(&mut thumb, true, SLIDE, start + SLIDE / 2);
         assert!(sliding && middle > 0.5 && middle < 1.0, "{middle}");
-        assert_eq!(slide.advance(true, false, start + SLIDE), (1.0, false));
-        assert_eq!(slide.advance(true, false, start + SLIDE * 3), (1.0, false));
+        assert_eq!(
+            thumb_position(&mut thumb, true, SLIDE, start + SLIDE),
+            (1.0, false)
+        );
+        assert_eq!(
+            thumb_position(&mut thumb, true, SLIDE, start + SLIDE * 3),
+            (1.0, false)
+        );
     }
 
     #[test]
     fn a_toggle_mid_slide_turns_around_from_where_the_thumb_is() {
         let start = Instant::now();
-        let mut slide = Slide::resting(false);
-        slide.advance(true, false, start);
-        let (middle, _) = slide.advance(true, false, start + SLIDE / 2);
-        let (turned, sliding) = slide.advance(false, false, start + SLIDE / 2);
+        let mut thumb = resting(false);
+        thumb_position(&mut thumb, true, SLIDE, start);
+        let (middle, _) = thumb_position(&mut thumb, true, SLIDE, start + SLIDE / 2);
+        let (turned, sliding) = thumb_position(&mut thumb, false, SLIDE, start + SLIDE / 2);
         assert!(sliding);
         assert_eq!(turned, middle);
-        assert_eq!(slide.advance(false, false, start + SLIDE * 2), (0.0, false));
+        assert_eq!(
+            thumb_position(&mut thumb, false, SLIDE, start + SLIDE * 2),
+            (0.0, false)
+        );
     }
 
     #[test]
     fn reduced_motion_puts_the_thumb_at_its_end_without_frames() {
         let start = Instant::now();
-        let mut slide = Slide::resting(false);
-        assert_eq!(slide.advance(true, true, start), (1.0, false));
-        assert_eq!(slide.advance(false, true, start), (0.0, false));
+        let mut thumb = resting(false);
+        assert_eq!(
+            thumb_position(&mut thumb, true, Duration::ZERO, start),
+            (1.0, false)
+        );
+        assert_eq!(
+            thumb_position(&mut thumb, false, Duration::ZERO, start),
+            (0.0, false)
+        );
         // Motion turned on again in the middle of nothing starts no slide.
-        assert_eq!(slide.advance(false, false, start), (0.0, false));
+        assert_eq!(
+            thumb_position(&mut thumb, false, SLIDE, start),
+            (0.0, false)
+        );
+    }
+
+    #[test]
+    fn reduced_motion_in_the_middle_of_a_slide_ends_it_at_once() {
+        let start = Instant::now();
+        let mut thumb = resting(false);
+        thumb_position(&mut thumb, true, SLIDE, start);
+        thumb_position(&mut thumb, true, SLIDE, start + SLIDE / 4);
+        assert_eq!(
+            thumb_position(&mut thumb, true, Duration::ZERO, start + SLIDE / 2),
+            (1.0, false)
+        );
+    }
+
+    #[test]
+    fn a_repeated_render_does_not_restart_the_slide() {
+        let start = Instant::now();
+        let mut thumb = resting(false);
+        thumb_position(&mut thumb, true, SLIDE, start);
+        let (middle, _) = thumb_position(&mut thumb, true, SLIDE, start + SLIDE / 2);
+        let (again, sliding) = thumb_position(&mut thumb, true, SLIDE, start + SLIDE / 2);
+        assert_eq!((again, sliding), (middle, true));
+        assert_eq!(
+            thumb_position(&mut thumb, true, SLIDE, start + SLIDE),
+            (1.0, false)
+        );
     }
 
     #[gpui::test]
@@ -289,6 +302,33 @@ mod tests {
             left < THUMB_ON,
             "the slide has only begun, the thumb is at {left}"
         );
+    }
+
+    #[gpui::test]
+    fn a_slide_follows_the_executor_clock(cx: &mut TestAppContext) {
+        let state = Rc::new(Cell::new(false));
+        let cx = toggling(cx, false, &state);
+        state.set(true);
+        // The slide's clock starts at the first frame that shows the new
+        // value.
+        redraw(cx);
+        assert_eq!(thumb_left(cx), THUMB_OFF);
+        cx.executor().advance_clock(SLIDE / 2);
+        redraw(cx);
+        let middle = thumb_left(cx);
+        assert!(
+            middle > THUMB_OFF && middle < THUMB_ON,
+            "half way through the slide the thumb is at {middle}"
+        );
+        cx.executor().advance_clock(SLIDE);
+        redraw(cx);
+        assert_eq!(thumb_left(cx), THUMB_ON);
+        // Frames asked for while the slide ran are delivered first; the
+        // one drawn after them asks for none.
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+        redraw(cx);
+        let idle = cx.update(|window, cx| window.simulate_next_frame(cx));
+        assert_eq!(idle, 0, "a finished slide still asks for frames");
     }
 
     #[gpui::test]
