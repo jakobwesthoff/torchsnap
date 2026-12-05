@@ -97,7 +97,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is recorded is read as words ("Command Space"). The sidebar's group
   titles, the hint line while a shortcut is recorded, the shortcut and
   launch at login error lines, the empty gadget list, the line beside
-  the install file picker and the launcher's Escape key are read too.
+  the install file picker, the waiting line of the shortcut recorder, the
+  titles of the console's columns and the launcher's Escape key are read
+  too.
 - Screen readers read a disabled control of the GPUI build as disabled:
   button, switch, checkbox, filter pill, segmented control, select,
   slider, drop zone, text field and the label of a settings row.

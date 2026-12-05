@@ -57,12 +57,13 @@ use std::rc::Rc;
 use gpui::{
     Context, ElementId, EventEmitter, FocusHandle, InteractiveElement, IntoElement, KeyUpEvent,
     Keystroke, ModifiersChangedEvent, ParentElement, Render, SharedString, Styled, Subscription,
-    Window, div, px,
+    Text, Window, div, px,
 };
 
 use super::shortcut_combo::{Effect, HintKind, Input, Recorder};
 use super::{Button, ShortcutKeys};
 use crate::a11y::{Accessible, Role};
+use crate::a11y_text;
 use crate::assets::HeroIconAssets;
 use crate::icon::Icon;
 use crate::keys::{Modifiers, caps_of_accelerator, spoken_combo};
@@ -226,6 +227,17 @@ impl ShortcutRecorder {
     /// reader sees, so the label carries it.
     fn hint_accessible(&self) -> Accessible {
         Accessible::labelled(Role::Status, self.hint())
+    }
+
+    /// The line shown while a recording waits for the first key, as a text
+    /// node keyed by this recorder, so several recorders in one window
+    /// never share an id.
+    fn waiting_line(&self) -> Text {
+        a11y_text::text(
+            &ElementId::from(self.id.clone()),
+            "waiting",
+            self.text.waiting.clone(),
+        )
     }
 
     /// The sentence announced after a recording committed, until the next
@@ -395,10 +407,14 @@ impl Render for ShortcutRecorder {
             let caps = self.recorder.preview_caps();
             let preview = if caps.is_empty() {
                 div()
+                    .debug_selector({
+                        let selector = format!("{}-waiting", self.id);
+                        move || selector
+                    })
                     .text_size(px(12.))
                     .italic()
                     .text_color(palette.text_muted)
-                    .child(self.text.waiting.clone())
+                    .child(self.waiting_line())
                     .into_any_element()
             } else {
                 ShortcutKeys::new(caps)
@@ -704,6 +720,50 @@ mod tests {
             announcement(cx, &harness).as_deref(),
             Some("Kürzel gesetzt: Command V")
         );
+    }
+
+    #[gpui::test]
+    fn the_waiting_line_is_a_label_node_below_the_recorder(cx: &mut TestAppContext) {
+        use gpui::{Element, accesskit::Node};
+
+        let (harness, cx) = harness_with(cx, "", german(), None);
+        cx.update(|_, cx| {
+            let line = harness.recorder.read(cx).waiting_line();
+            assert_eq!(Element::a11y_role(&line), Some(Role::Label));
+            let mut node = Node::new(Role::Label);
+            Element::write_a11y_info(&line, &mut node);
+            assert_eq!(node.value(), Some("warte…"));
+            assert_eq!(
+                line.id(),
+                Some(&ElementId::from((ElementId::from("launcher"), "waiting")))
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn recorders_with_different_ids_give_their_waiting_lines_different_ids(
+        cx: &mut TestAppContext,
+    ) {
+        use gpui::AppContext as _;
+
+        let (first, cx) = harness(cx, "");
+        let second = cx.update(|window, cx| {
+            let keys = first.keys.clone();
+            cx.new(|cx| ShortcutRecorder::new("other", "", keys, sample_text(), window, cx))
+        });
+        cx.update(|_, cx| {
+            let first = first.recorder.read(cx).waiting_line();
+            let second = second.read(cx).waiting_line();
+            assert_ne!(first.id(), second.id());
+        });
+    }
+
+    #[gpui::test]
+    fn the_waiting_line_is_drawn_while_a_recording_has_no_key_yet(cx: &mut TestAppContext) {
+        let (harness, cx) = harness(cx, "Super+Space");
+        assert!(cx.debug_bounds("launcher-waiting").is_none());
+        start(cx, &harness);
+        assert!(cx.debug_bounds("launcher-waiting").is_some());
     }
 
     #[gpui::test]

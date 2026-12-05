@@ -22,10 +22,11 @@
 use gpui::{
     App, AppContext as _, Div, ElementId, Empty, Entity, EntityId, Font, InteractiveElement,
     IntoElement, MouseButton, ParentElement, Pixels, Render, RenderOnce, SharedString,
-    StatefulInteractiveElement, Styled, TextRun, Window, div, px,
+    StatefulInteractiveElement, Styled, Text, TextRun, Window, div, px,
 };
 
 use crate::a11y::{Accessible, Role};
+use crate::a11y_text;
 use crate::theme;
 
 // =========================================================
@@ -343,7 +344,8 @@ impl Render for ColumnDrag {
 /// The handles take no focus, and pressing one leaves the focus where it
 /// was. They are hidden from assistive technology: the pointer action has a
 /// keyboard counterpart in [`ColumnLayout::fit`], which the owner binds to a
-/// key. The header is one group named "Column headers".
+/// key. The header is one group named "Column headers", and each title in
+/// it is a text node keyed by the header and the column.
 #[derive(IntoElement)]
 pub struct ColumnHeader {
     layout: Entity<ColumnLayout>,
@@ -354,6 +356,17 @@ impl ColumnHeader {
     pub fn new(layout: Entity<ColumnLayout>, insets: ColumnInsets) -> Self {
         Self { layout, insets }
     }
+}
+
+/// The title of the column `column` in the header of `layout`. Headers of
+/// several lists in one window have columns of the same name, so the
+/// layout's entity makes the id unique.
+fn title_text(layout: EntityId, column: &'static str, title: SharedString) -> Text {
+    a11y_text::text(
+        &ElementId::from(("column-header", layout.as_u64())),
+        column,
+        title,
+    )
 }
 
 impl RenderOnce for ColumnHeader {
@@ -391,7 +404,7 @@ impl RenderOnce for ColumnHeader {
                 .overflow_hidden()
                 .text_ellipsis()
                 .whitespace_nowrap()
-                .child(title);
+                .child(title_text(layout_id, id, title));
             cell = cell.child(label);
             if resize == Resize::Drag {
                 cell = cell.child(self.handle(id, insets.gap, &palette));
@@ -755,6 +768,38 @@ mod tests {
             click_count: clicks,
             first_mouse: false,
         });
+    }
+
+    #[test]
+    fn a_column_title_is_a_label_node_keyed_by_header_and_column() {
+        use gpui::{Element, accesskit::Node};
+
+        let layout = EntityId::from(7_u64);
+        let title = title_text(layout, "source", "Source".into());
+        assert_eq!(Element::a11y_role(&title), Some(Role::Label));
+        let mut node = Node::new(Role::Label);
+        Element::write_a11y_info(&title, &mut node);
+        assert_eq!(node.value(), Some("Source"));
+        assert_eq!(
+            title.id(),
+            Some(&ElementId::from((
+                ElementId::from(("column-header", layout.as_u64())),
+                "source"
+            )))
+        );
+    }
+
+    #[test]
+    fn titles_of_different_columns_and_different_headers_have_different_ids() {
+        let ids = [
+            title_text(EntityId::from(1_u64), "time", "Time".into()),
+            title_text(EntityId::from(1_u64), "source", "Source".into()),
+            title_text(EntityId::from(2_u64), "time", "Time".into()),
+        ]
+        .map(|title| title.id().cloned());
+        assert_ne!(ids[0], ids[1]);
+        assert_ne!(ids[0], ids[2]);
+        assert_ne!(ids[1], ids[2]);
     }
 
     #[gpui::test]
