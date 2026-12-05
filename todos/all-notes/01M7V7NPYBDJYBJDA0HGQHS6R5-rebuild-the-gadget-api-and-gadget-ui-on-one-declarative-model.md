@@ -1,0 +1,47 @@
+---
+title: "Rebuild the gadget API and gadget UI on one declarative model"
+kind: plan
+component: gadget-sdk
+origin: discussion
+status: needs-discussion
+tags: [gpui-rewrite, api-design]
+---
+# Rebuild the gadget API and gadget UI on one declarative model
+
+Coordinates the rebuild of the gadget API and the introduction of gadget-drawn UI in the launcher, as designed in `plans/gadget-ui2/architecture.md` in the GPUI rewrite logbook (sections 1, 2, 14). Each step of section 14 is its own todo that points at this one with a *Part of* line. The order of the steps is still open (O3, below), so this plan stays `needs-discussion`.
+
+## Goal
+
+The target picture (architecture sections 1, 2 and 14.3):
+
+- A gadget describes its UI as a tree of generic host components. The host draws it with `torchsnap-ui` components and owns every key, focus, selection, scroll, size, colour, the footer and the accessibility tree. A gadget never sees a key, a pixel size or a colour. No node kind names a use case.
+- The tree is typed in Rust and open on the wire: a flat table of nodes whose kind is a name and whose properties are an open list, so the vocabulary grows without breaking built gadgets. A vocabulary file and a conformance test do the checking a closed WIT variant would have done.
+- Gadget UI appears in the launcher only. Panels and forms are a later option outside these steps. Settings stay data, drawn by the host from the manifest.
+- A search result is always a row. A gadget may return one inline view beside its rows (needs the `inline-view` permission). Views are sessions in the Elm shape (`open`, `update`, `view`, `subscriptions`, `close`) on a small view stack of at most 4 levels.
+- Everything that reaches a view is an event; everything a view wants leaves in the result as a tree, effects and subscriptions. Capabilities keep their manifest grants; effects only touch the host's own UI and are bounded by a user-stamp rule.
+- Application-level async: waiting code runs in a task (`Cmd::run`, `Cmd::task`) on a small SDK executor; no export is async, local capabilities including SQL stay synchronous. The blocking `http.fetch` and `command.run` go.
+- Gadget-wide state is a value the SDK holds: one `Gadget` trait replaces `Lifecycle`, `Search`, `Tasks` and `Messaging`. The catalog is published data. Settings pages stay data. One effect type everywhere. Every gadget, native or WASM, uses the same Rust traits.
+- Two packages, `torchsnap:host` (services) and `torchsnap:gadget` (model and exports), at 0.x minors rebuilt in lockstep with the bundled gadgets until the third-party readiness step, then 1.0.0 and additive only.
+- Guest bounds (time, memory, data) are in place before any gadget draws UI.
+
+## Steps
+
+The recommended order of architecture 14.1, by what each step delivers:
+
+1. Settle by throwaway tests the open technical questions that decide the package split, the epoch deadline, the `matcher` feature and the ADR (spike).
+2. The new interface: both packages at 0.4.0, reduced `lifecycle`, optional exports, fail-closed gate, effects as the return of `execute` and shortcuts. Every built gadget breaks once.
+3. Guest bounds: hostcall fuel, memory limit, epoch deadline and a hardened `filesystem.read_file`.
+4. Gadget state as a value with one `Gadget` trait and one `update`; every WASM gadget migrates.
+5. Settings actions and stats without `messaging`.
+6. Async and subscriptions at gadget scope: the `requests` interface, the request table, the SDK executor, `refresh-search`, `report-problem`; the blocking imports go. The largest and riskiest API step.
+7. Results as a tree with the inline view, together with results in the open tree (the model crate, the `tree` interface, the validator, the inline in the launcher).
+8. The catalog as published data.
+9. Remove the legacy interfaces the earlier steps replaced.
+10. Launcher views with lists.
+11. Large collections, the grid and the detail pane.
+12. Async tasks in views.
+13. Third-party readiness: both packages 1.0.0.
+
+The order is the maintainer's open point O3 (architecture 16.2). The recommended order puts the API rebuild and the migration of every gadget before the first view, so views are built once on the final shape and the blocking imports are gone before any view exists. The price is that the calculator's `=`, the emoji picker's `:` and the clipboard history behave as today until the view steps. The alternative is "UI first": views on today's API shape, changed again when the state-as-value step lands, with the legacy removal after the 1.0 promise (a 2.0 or a late promise).
+
+Panels and forms and a revisit of the gadget chip are later options outside this sequence (architecture 3.4, 9.4).
