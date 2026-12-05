@@ -247,7 +247,12 @@ mod tests {
         fn search(&self, _query: String, _sink: SearchSink) -> SearchHandle {
             SearchHandle::new(|| {})
         }
-        fn execute(&self, _: &str, _: &str, _: ActionSlot) -> Result<PostAction, String> {
+        fn execute(
+            &self,
+            _: &str,
+            _: &str,
+            _: ActionSlot,
+        ) -> Result<PostAction, torchsnap_core::error::SharedError> {
             Ok(PostAction::KeepOpen)
         }
         fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {

@@ -11,6 +11,8 @@
 
 use std::path::PathBuf;
 
+use torchsnap_core::error::SharedError;
+
 /// The fixed action slots of an entry (ADR 0055). The slot alone decides
 /// the key that runs an action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -174,10 +176,14 @@ pub trait LauncherPort: Send + Sync + 'static {
     fn search(&self, query: String, sink: SearchSink) -> SearchHandle;
 
     /// Runs the action in `slot` of the entry `source`/`entry_id` from the
-    /// latest search. The error string is the message the footer shows
+    /// latest search. The footer shows the error, chain on one line,
     /// after "<title> failed: ".
-    fn execute(&self, source: &str, entry_id: &str, slot: ActionSlot)
-    -> Result<PostAction, String>;
+    fn execute(
+        &self,
+        source: &str,
+        entry_id: &str,
+        slot: ActionSlot,
+    ) -> Result<PostAction, SharedError>;
 
     /// The encoded image behind an `EntryIcon::AssetIcon` or `DataUrl`. `None` when it
     /// cannot be read; the row then shows the fallback icon.

@@ -990,13 +990,13 @@ mod tests {
             _source: &str,
             entry_id: &str,
             slot: ActionSlot,
-        ) -> Result<PostAction, String> {
+        ) -> Result<PostAction, torchsnap_core::error::SharedError> {
             self.executed
                 .lock()
                 .expect("no test thread panics while holding the lock")
                 .push((entry_id.to_owned(), slot));
             if entry_id.starts_with("failing") {
-                Err("boom".into())
+                Err(torchsnap_core::error::SharedError::msg("boom"))
             } else if entry_id.starts_with("view") {
                 Ok(PostAction::ViewUnavailable)
             } else if entry_id.starts_with("dismissing") {
@@ -1739,7 +1739,12 @@ mod tests {
             SearchHandle::new(|| {})
         }
 
-        fn execute(&self, _: &str, _: &str, _: ActionSlot) -> Result<PostAction, String> {
+        fn execute(
+            &self,
+            _: &str,
+            _: &str,
+            _: ActionSlot,
+        ) -> Result<PostAction, torchsnap_core::error::SharedError> {
             Ok(PostAction::KeepOpen)
         }
 
@@ -2333,7 +2338,12 @@ mod tests {
             SearchHandle::new(|| {})
         }
 
-        fn execute(&self, _: &str, _: &str, _: ActionSlot) -> Result<PostAction, String> {
+        fn execute(
+            &self,
+            _: &str,
+            _: &str,
+            _: ActionSlot,
+        ) -> Result<PostAction, torchsnap_core::error::SharedError> {
             Ok(PostAction::KeepOpen)
         }
 

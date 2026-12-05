@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use torchsnap_core::commands::types::{
     self as core_types, PostAction as CorePostAction, ResultSource, Slot,
 };
+use torchsnap_core::error::SharedError;
 use torchsnap_core::gadget_host::GadgetHost;
 use torchsnap_core::host::HostServices;
 use torchsnap_core::network::website_metadata::favicon_store::FaviconStore;
@@ -88,11 +89,11 @@ impl LauncherPort for CoreLauncher {
         source: &str,
         entry_id: &str,
         slot: ActionSlot,
-    ) -> Result<PostAction, String> {
+    ) -> Result<PostAction, SharedError> {
         let post_action = self
             .host
             .execute(source, entry_id, core_slot(slot), self.services.as_ref())
-            .map_err(|error| format!("{error:#}"))?;
+            .map_err(SharedError::from)?;
         Ok(convert_post_action(post_action))
     }
 
