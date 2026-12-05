@@ -33,6 +33,7 @@ use super::actions::Step;
 use super::confirm::{ConfirmTarget, Confirmation};
 use super::content_images::ImageRequest;
 use super::escape::{self, Activation, EscapeOutcome, EscapeState};
+use super::results::HoverGate;
 use super::view_excerpts::CollectionAsks;
 use super::view_keyboard::ViewKeyboard;
 use super::view_owner;
@@ -177,6 +178,8 @@ pub(super) struct OpenedView {
     pub(super) outstanding: Outstanding,
     /// The tab stops, the selection and the last frame's layout.
     pub(super) keyboard: ViewKeyboard,
+    /// Which actionable the pointer moves the selection to, by its path.
+    hover: HoverGate<String>,
     /// The excerpts of the long lists and grids asked of the host.
     excerpts: CollectionAsks,
     /// Whether the last frame's detail was taller than its pane, which the
@@ -244,6 +247,7 @@ impl OpenedView {
         if let Some(tree) = tree {
             self.tree_icons = view_owner::tree_icons(&tree.tree).into();
             self.tree = Some((version, tree));
+            self.hover.rows_changed();
             // A tree that answers none of the queries sent still answers
             // the one before them while one of them is on its way.
             self.tree_query = match answered.clone() {
@@ -699,6 +703,7 @@ impl Launcher {
         self.confirm = None;
         self.view = Some(OpenedView {
             keyboard: ViewKeyboard::new(session.id),
+            hover: HoverGate::default(),
             session,
             view,
             argument,
@@ -872,13 +877,37 @@ impl Launcher {
         }
     }
 
-    /// The pointer moved over the actionable at `path` of session
-    /// `session`'s tree in `window`: it takes the selection.
+    /// The pointer moved to `position` over the actionable at `path` of
+    /// session `session`'s tree in `window`: it takes the selection when
+    /// the pointer really moved onto it (see [`HoverGate`]).
     pub(super) fn point_view(
         &mut self,
         session: u64,
         path: &str,
-        _position: Point<Pixels>,
+        position: Point<Pixels>,
+        window: Option<&Window>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(open) = self
+            .view
+            .as_mut()
+            .filter(|open| open.session.id == session && !open.closed)
+        else {
+            return;
+        };
+        let position = (position.x.into(), position.y.into());
+        if !open.hover.follows(path.to_owned(), position) {
+            return;
+        }
+        self.select_view_actionable(session, path, window, cx);
+    }
+
+    /// Gives the actionable at `path` of session `session`'s tree the
+    /// selection, as the pointer does.
+    fn select_view_actionable(
+        &mut self,
+        session: u64,
+        path: &str,
         window: Option<&Window>,
         cx: &mut Context<Self>,
     ) {
@@ -923,7 +952,7 @@ impl Launcher {
         }
         // Taking the selection is an interaction of its own: the click's
         // number comes after it, so the action runs as the latest one.
-        self.point_view(session, path, Point::default(), Some(&*window), cx);
+        self.select_view_actionable(session, path, Some(&*window), cx);
         let Some(open) = self
             .view
             .as_ref()

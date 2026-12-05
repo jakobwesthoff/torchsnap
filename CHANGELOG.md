@@ -1277,6 +1277,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- In a gadget's view, scrolling the list with the arrow keys no longer
+  hands the selection back to the row under the mouse pointer. The
+  pointer selects a row only when it moves onto it, as in the result
+  list.
+
 - A gadget in the user's gadgets directory can no longer take over the id
   of a bundled gadget. When a bundled gadget failed to load, its id was
   free: a copy with the same id loaded under it with the bundled gadget's

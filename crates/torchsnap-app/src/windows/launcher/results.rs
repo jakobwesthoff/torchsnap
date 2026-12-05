@@ -244,28 +244,40 @@ pub enum Hovered {
 /// `ResultList.tsx`, `onMouseEnter` in `ResultRow.tsx`, both under
 /// `src/launcher/` at `548d921b`).
 ///
-/// A row selects only when the pointer arrives on it from elsewhere, and
+/// A target selects only when the pointer arrives on it from elsewhere, and
 /// only by a move that changed the pointer's position. A key press that
-/// moved the selection away from the row under the pointer is therefore
-/// not undone by the next tiny move inside that row.
-#[derive(Debug, Default)]
-pub struct HoverGate {
-    under: Option<Hovered>,
+/// moved the selection away from the target under the pointer is therefore
+/// not undone by the next tiny move inside that target, nor by the move
+/// event GPUI sends when the content scrolls under a still pointer. The
+/// result list's targets are [`Hovered`]; a gadget view's are the host
+/// paths of its actionables.
+#[derive(Debug)]
+pub struct HoverGate<T = Hovered> {
+    under: Option<T>,
     position: Option<(f32, f32)>,
 }
 
-impl HoverGate {
+impl<T> Default for HoverGate<T> {
+    fn default() -> Self {
+        Self {
+            under: None,
+            position: None,
+        }
+    }
+}
+
+impl<T: PartialEq> HoverGate<T> {
     /// Whether a move event over `target` at `position` should select it.
-    pub fn follows(&mut self, target: Hovered, position: (f32, f32)) -> bool {
+    pub fn follows(&mut self, target: T, position: (f32, f32)) -> bool {
         if self.position.replace(position) == Some(position) {
             return false;
         }
-        self.under.replace(target) != Some(target)
+        self.under.replace(target).as_ref() != self.under.as_ref()
     }
 
-    /// Forgets what is under the pointer, for when the rows or the inline
-    /// view change: what is there now is new, and the next move may
-    /// select it.
+    /// Forgets what is under the pointer, for when the rows, the inline
+    /// view or the tree of a view change: what is there now is new, and
+    /// the next move may select it.
     pub fn rows_changed(&mut self) {
         self.under = None;
     }

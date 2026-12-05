@@ -7739,3 +7739,72 @@ fn a_views_picture_icons_are_walked_once_per_tree(cx: &mut TestAppContext) {
     assert_eq!(second.len(), 1);
     assert_ne!(second[0].0, first[0].0, "a new tree is walked again");
 }
+
+/// A move event of the pointer at (`x`, `y`) over the fruit row `key` of
+/// session 1.
+fn point_at(launcher: &Entity<Launcher>, key: &str, x: f32, y: f32, cx: &mut VisualTestContext) {
+    let path = format!("view:1/fruit/{key}");
+    launcher.update(cx, |launcher, cx| {
+        launcher.point_view(1, &path, gpui::point(gpui::px(x), gpui::px(y)), None, cx);
+    });
+}
+
+#[gpui::test]
+fn a_move_event_at_the_same_position_leaves_the_selection_the_keyboard_set(
+    cx: &mut TestAppContext,
+) {
+    let port = calc();
+    let (launcher, cx) = on_fruit(&port, false, cx);
+    point_at(&launcher, "apple", 10.0, 10.0, cx);
+    assert_eq!(selected(&launcher, cx).as_deref(), Some("apple"));
+    press(cx, "down");
+    assert_eq!(selected(&launcher, cx).as_deref(), Some("banana"));
+
+    // The list scrolled under the still pointer: cherry is under it now.
+    point_at(&launcher, "cherry", 10.0, 10.0, cx);
+
+    assert_eq!(selected(&launcher, cx).as_deref(), Some("banana"));
+}
+
+#[gpui::test]
+fn a_move_to_a_new_position_over_another_actionable_selects_it(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_fruit(&port, false, cx);
+    point_at(&launcher, "apple", 10.0, 10.0, cx);
+    press(cx, "down");
+
+    point_at(&launcher, "cherry", 10.0, 40.0, cx);
+
+    assert_eq!(selected(&launcher, cx).as_deref(), Some("cherry"));
+}
+
+#[gpui::test]
+fn a_move_inside_the_actionable_the_pointer_is_over_leaves_the_keyboards_selection(
+    cx: &mut TestAppContext,
+) {
+    let port = calc();
+    let (launcher, cx) = on_fruit(&port, false, cx);
+    point_at(&launcher, "apple", 10.0, 10.0, cx);
+    press(cx, "down");
+
+    point_at(&launcher, "apple", 12.0, 11.0, cx);
+
+    assert_eq!(selected(&launcher, cx).as_deref(), Some("banana"));
+}
+
+#[gpui::test]
+fn a_new_tree_lets_the_next_move_select_what_is_under_the_pointer(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_fruit(&port, false, cx);
+    point_at(&launcher, "apple", 10.0, 10.0, cx);
+    press(cx, "down");
+    port.deliver(
+        1,
+        tree_update(1, 2, calc_tree(&["apple", "banana", "cherry"], false), 0),
+    );
+    settle(cx);
+
+    point_at(&launcher, "apple", 12.0, 11.0, cx);
+
+    assert_eq!(selected(&launcher, cx).as_deref(), Some("apple"));
+}
