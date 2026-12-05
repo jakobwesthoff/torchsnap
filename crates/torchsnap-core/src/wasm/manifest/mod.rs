@@ -342,7 +342,14 @@ impl Manifest {
         {
             return Err(ManifestError::InvalidLevel { found: level });
         }
-        prefix_rules::check_shape(&manifest.gadget.prefixes)?;
+        // As with a page problem below, the version message tells the user
+        // what to do, so it wins over a prefix rule this host may judge
+        // differently from the gadget's API.
+        if let Err(problem) = prefix_rules::check_shape(&manifest.gadget.prefixes)
+            && manifest.check_gadget_api().is_ok()
+        {
+            return Err(problem.into());
+        }
 
         // Validate and normalize `[permissions]` entries.
         // `validate_permissions` consumes the raw value and returns a

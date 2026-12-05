@@ -106,6 +106,41 @@ fn prefixes_that_break_the_rules_fail_the_parse() {
 }
 
 #[test]
+fn a_prefix_problem_does_not_hide_a_newer_api() {
+    let m = Manifest::parse(&minimal("api = \"0.9\"\nprefixes = [\"g\"]"))
+        .expect("the prefix problem waits behind the api");
+    let message = m
+        .check_gadget_api()
+        .expect_err("api 0.9 is newer")
+        .to_string();
+    assert!(
+        message.contains("API 0.9") && message.contains("update Torchsnap"),
+        "{message}"
+    );
+}
+
+#[test]
+fn a_prefix_problem_does_not_hide_an_older_api() {
+    let m = Manifest::parse(&minimal("api = \"0.3\"\nprefixes = [\"g\"]"))
+        .expect("the prefix problem waits behind the api");
+    let message = m
+        .check_gadget_api()
+        .expect_err("api 0.3 is older")
+        .to_string();
+    assert!(
+        message.contains("API 0.3") && message.contains("rebuild the gadget"),
+        "{message}"
+    );
+}
+
+#[test]
+fn a_prefix_problem_does_not_hide_a_newer_level() {
+    let m = Manifest::parse(&minimal("level = 2\nprefixes = [\"g\"]"))
+        .expect("the prefix problem waits behind the level");
+    assert!(m.check_gadget_api().is_err());
+}
+
+#[test]
 fn prefixes_that_follow_the_rules_parse() {
     let m =
         Manifest::parse(&minimal(r#"prefixes = ["=", ":", "!", "gh ", "tpl:"]"#)).expect("parses");

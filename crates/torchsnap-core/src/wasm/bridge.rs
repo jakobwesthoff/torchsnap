@@ -802,6 +802,13 @@ impl Gadget for WasmGadgetBridge {
     }
 
     fn enable(&self) -> anyhow::Result<()> {
+        // Settings show the error under the gadget's switch (ADR 63). The
+        // user gets what they can do about it, and the versions go to the
+        // log for the gadget's developer.
+        self.manifest
+            .check_gadget_api()
+            .map_err(|mismatch| self.api_mismatch_error(&mismatch))?;
+
         // A gadget that does not ship with the app may not claim a prefix
         // a bundled gadget owns. The list is read now, not at
         // construction, because the loader fills it while it loads.
@@ -811,13 +818,6 @@ impl Gadget for WasmGadgetBridge {
                 .expect("the loader does not panic holding it");
             prefix_rules::check_against_bundled(&self.manifest.gadget.prefixes, &bundled)?;
         }
-
-        // Settings show the error under the gadget's switch (ADR 63). The
-        // user gets what they can do about it, and the versions go to the
-        // log for the gadget's developer.
-        self.manifest
-            .check_gadget_api()
-            .map_err(|mismatch| self.api_mismatch_error(&mismatch))?;
 
         // `gadget.compile` writes the error when preparing fails.
         let instance = self.ensure_instance().map_err(|error| {
@@ -836,6 +836,7 @@ impl Gadget for WasmGadgetBridge {
         })?;
 
         if let Err(error) = instance.exports.check_manifest(&self.manifest) {
+            instance.clear_caps();
             drop(instance);
             let _ = self.take_instance();
             return Err(error);
@@ -1596,6 +1597,23 @@ mod tests {
         assert!(
             bridge.current_instance().is_none(),
             "nothing was instantiated"
+        );
+    }
+
+    #[test]
+    fn the_api_message_wins_over_a_prefix_under_a_bundled_one() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = bridge_with_manifest("minimal-gadget", tmp.path(), |manifest| {
+            manifest.gadget.api = Some("0.9".to_owned());
+            manifest.gadget.prefixes = vec![":s".to_owned()];
+        })
+        .with_prefix_context(bundled(&[":"]));
+
+        let error = Gadget::enable(&bridge).expect_err("api 0.9 is newer");
+
+        assert!(
+            format!("{error:#}").contains("needs a newer version of Torchsnap"),
+            "{error:#}"
         );
     }
 
