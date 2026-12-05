@@ -307,7 +307,7 @@ call time.
 
 | Interface | Manifest gate | Notes |
 |---|---|---|
-| `logging` | always | Structured logs + timing spans, routed to host logger. |
+| `logging` | always | Flat structured log records with typed fields and `logging::op` for timed work, routed to the host's collector. |
 | `clipboard` | `[permissions] clipboard = true` | Write-only (`write-text`). Read intentionally not exposed. |
 | `settings` | always | Scoped to `gadgets.<id>.*`; JSON-encoded values. |
 | `frecency` | `[permissions] frecency = true` | Read-only top-N by score; tracking happens automatically host-side. |
@@ -352,8 +352,8 @@ WIT interfaces:
 - `sql_storage::Row` plus `query_one` / `query_all` give typed column
   access over the raw `Vec<Vec<sql-value>>` interface.
 - `command`, `logging`, `website_metadata` modules wrap
-  the raw imports with conveniences (typed builders, `tracing`-style
-  span helpers, etc.).
+  the raw imports with conveniences (typed builders, the `trace!` to
+  `error!` macros and `logging::op`, etc.).
 
 A minimal gadget is roughly:
 

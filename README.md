@@ -63,8 +63,9 @@ Design rationale for individual subsystems lives in
    its Metal toolchain, zip, wasm-tools, ImageMagick, curl and uv, and
    lists how to install the missing ones.
 2. Run `just install`. It generates the gitignored assets the build
-   reads (the tray icon, the timezone data, and the DuckDuckGo bang
-   database, which it downloads) and fetches the crates of the root
+   reads (the timezone data and the DuckDuckGo bang database, which it
+   downloads), makes the tray icon in `assets/tray-icon/`, which is
+   tracked, and fetches the crates of the root
    workspace and of `gadgets/`. The time-zone table
    `assets/mascot/timezone-coordinates.json` comes from the system's
    `zone.tab` through `just asset-timezone-data`; the mascot export
