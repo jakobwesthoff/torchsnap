@@ -203,6 +203,19 @@ pub trait SingleInstance: Send + Sync {
     fn release(&self) -> PlatformResult<()>;
 }
 
+/// Which code signatures [`BundleInstaller`] accepts on a staged bundle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignaturePolicy {
+    /// A valid signature that satisfies the running app's designated
+    /// requirement: same identifier, same signing team. An ad-hoc signed
+    /// update never passes, since an ad-hoc requirement names one exact
+    /// build.
+    MatchRunningApp,
+    /// Any valid signature, ad hoc included. Only for the local update
+    /// rehearsal, whose builds are signed ad hoc.
+    AnyValid,
+}
+
 /// Swaps an installed bundle for a staged one and relaunches it. The rules
 /// that decide whether an install is allowed live in core; this trait only
 /// checks signatures, moves files and starts processes. Core's
@@ -215,14 +228,15 @@ pub trait BundleInstaller: Send + Sync {
     /// A directory on `bundle`'s volume for the staging directory, as the
     /// swap is a rename and works only within one volume.
     fn staging_root(&self, bundle: &Path) -> PlatformResult<PathBuf>;
-    /// Checks the code signature of the staged bundle.
-    fn verify_staged(&self, staged: &Path) -> PlatformResult<()>;
+    /// Checks the code signature of the staged bundle under `policy`.
+    fn verify_staged(&self, staged: &Path, policy: SignaturePolicy) -> PlatformResult<()>;
     /// Replaces `bundle` with `staged`, asking for administrator rights
-    /// when the user cannot write `bundle`'s parent. A cancelled prompt is
-    /// [`PlatformError::Cancelled`]; any other failure is
+    /// when the user cannot write `bundle`'s parent. The privileged install
+    /// checks its own copy of `staged` under `policy` again. A cancelled
+    /// prompt is [`PlatformError::Cancelled`]; any other failure is
     /// [`PlatformError::NotReplaced`], naming the previous version's place
     /// when it did not return to `bundle`.
-    fn install(&self, staged: &Path, bundle: &Path) -> PlatformResult<()>;
+    fn install(&self, staged: &Path, bundle: &Path, policy: SignaturePolicy) -> PlatformResult<()>;
     /// Starts `bundle` once this process has exited.
     fn relaunch(&self, bundle: &Path) -> PlatformResult<()>;
 }

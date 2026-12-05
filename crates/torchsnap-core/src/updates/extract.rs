@@ -18,10 +18,12 @@
 //!   no `.`.
 //! - The first component is the same `*.app` directory for every entry,
 //!   and that root is a directory.
-//! - Modes are masked to `0o777`: no setuid, setgid or sticky bit. The
-//!   staged root is `0755` whatever the archive says, as the Tauri
-//!   updater sets it, so every user of the Mac can start the app.
-//! - The unpacked size is capped.
+//! - Modes are masked to `0o755`: no write for group and others, no
+//!   setuid, setgid or sticky bit. The staged root is `0755` whatever the
+//!   archive says, as the Tauri updater sets it, so every user of the Mac
+//!   can start the app.
+//! - The unpacked size, the decompressed stream, the number of entries and
+//!   the length of each entry path are capped.
 //! - The staged `Info.plist` names the signed version and an executable
 //!   that exists in `Contents/MacOS/`.
 //!
@@ -31,12 +33,14 @@
 //!
 //! On any failure the staging directory is removed.
 
+use std::cell::Cell;
 use std::ffi::OsString;
 use std::fmt;
 use std::fs;
 use std::io::{self, Read as _};
 use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Component, Path, PathBuf};
+use std::rc::Rc;
 use std::str::FromStr as _;
 
 use flate2::read::GzDecoder;
@@ -81,16 +85,42 @@ impl std::error::Error for ExtractError {}
 /// `<staging>/<Name>.app`. `version` is the signed version the bundle
 /// must carry.
 pub fn extract(archive: &[u8], staging: &Path, version: &str) -> Result<PathBuf, ExtractError> {
-    extract_with_limit(archive, staging, version, MAX_UNPACKED_BYTES)
+    extract_with_limits(archive, staging, version, &LIMITS)
 }
 
-fn extract_with_limit(
+/// Bounds the work per archive and the directory modes kept until the end.
+pub const MAX_ENTRIES: usize = 100_000;
+
+/// The longest entry path, in bytes. macOS's `PATH_MAX` is 1024 for a
+/// whole path, so a longer entry could not be created anyway.
+pub const MAX_PATH_BYTES: usize = 1024;
+
+/// The decompressed tar stream: the unpacked files plus headers, padding
+/// and long-name records, which the `tar` crate reads into memory before
+/// the entry they belong to is seen.
+pub const MAX_STREAM_BYTES: u64 = MAX_UNPACKED_BYTES + 512 * 1024 * 1024;
+
+struct Limits {
+    unpacked_bytes: u64,
+    stream_bytes: u64,
+    entries: usize,
+    path_bytes: usize,
+}
+
+const LIMITS: Limits = Limits {
+    unpacked_bytes: MAX_UNPACKED_BYTES,
+    stream_bytes: MAX_STREAM_BYTES,
+    entries: MAX_ENTRIES,
+    path_bytes: MAX_PATH_BYTES,
+};
+
+fn extract_with_limits(
     archive: &[u8],
     staging: &Path,
     version: &str,
-    limit: u64,
+    limits: &Limits,
 ) -> Result<PathBuf, ExtractError> {
-    let result = unpack(archive, staging, limit).and_then(|bundle| {
+    let result = unpack(archive, staging, limits).and_then(|bundle| {
         check_bundle(&bundle, version)?;
         Ok(bundle)
     });
@@ -105,10 +135,60 @@ fn extract_with_limit(
 // The allowlist loop
 // =========================================================
 
-fn unpack(archive: &[u8], staging: &Path, limit: u64) -> Result<PathBuf, ExtractError> {
-    let mut archive = tar::Archive::new(GzDecoder::new(archive));
+/// Hands out at most `remaining` bytes of `inner` and fails the read that
+/// would go past them, noting it in `exceeded`: `tar` reports read errors
+/// as its own, and the flag tells this one apart.
+struct CappedStream<R> {
+    inner: R,
+    remaining: u64,
+    exceeded: Rc<Cell<bool>>,
+}
+
+impl<R: io::Read> io::Read for CappedStream<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.remaining == 0 {
+            // At the cap: only the end of the stream may follow.
+            if buf.is_empty() || self.inner.read(&mut [0_u8; 1])? == 0 {
+                return Ok(0);
+            }
+            self.exceeded.set(true);
+            return Err(io::Error::other("the decompressed archive is too large"));
+        }
+        let max = buf
+            .len()
+            .min(usize::try_from(self.remaining).unwrap_or(usize::MAX));
+        let read = self.inner.read(&mut buf[..max])?;
+        self.remaining -= read as u64;
+        Ok(read)
+    }
+}
+
+fn unpack(archive: &[u8], staging: &Path, limits: &Limits) -> Result<PathBuf, ExtractError> {
+    let exceeded = Rc::new(Cell::new(false));
+    let stream = CappedStream {
+        inner: GzDecoder::new(archive),
+        remaining: limits.stream_bytes,
+        exceeded: exceeded.clone(),
+    };
+    unpack_stream(stream, staging, limits).map_err(|error| {
+        if exceeded.get() {
+            ExtractError::TooLarge
+        } else {
+            error
+        }
+    })
+}
+
+fn unpack_stream(
+    stream: impl io::Read,
+    staging: &Path,
+    limits: &Limits,
+) -> Result<PathBuf, ExtractError> {
+    let limit = limits.unpacked_bytes;
+    let mut archive = tar::Archive::new(stream);
     let mut root: Option<OsString> = None;
     let mut unpacked: u64 = 0;
+    let mut count: usize = 0;
     // Directory modes are applied once everything is written, deepest
     // first, so a read-only directory does not block its own contents.
     let mut directory_modes: Vec<(PathBuf, u32)> = Vec::new();
@@ -116,9 +196,24 @@ fn unpack(archive: &[u8], staging: &Path, limit: u64) -> Result<PathBuf, Extract
     let entries = archive.entries().map_err(corrupt)?;
     for entry in entries {
         let mut entry = entry.map_err(corrupt)?;
+        count += 1;
+        if count > limits.entries {
+            return Err(ExtractError::Layout(format!(
+                "the archive has more than {} entries",
+                limits.entries
+            )));
+        }
         let path = entry.path().map_err(corrupt)?.into_owned();
+        if path.as_os_str().len() > limits.path_bytes {
+            return Err(ExtractError::Layout(format!(
+                "an entry path is longer than {} bytes",
+                limits.path_bytes
+            )));
+        }
         let kind = entry.header().entry_type();
-        let mode = entry.header().mode().map_err(corrupt)? & 0o777;
+        // No write for group and others, and no setuid, setgid or sticky
+        // bit.
+        let mode = entry.header().mode().map_err(corrupt)? & 0o755;
 
         // Only plain names; anything else could leave `staging`.
         let mut names = Vec::new();
@@ -403,6 +498,19 @@ mod tests {
     }
 
     #[test]
+    fn masks_group_and_world_write_bits() {
+        let mut entries = bundle_entries("0.17.0");
+        entries[1].mode = 0o777;
+        entries[2].mode = 0o666;
+        entries[4].mode = 0o777;
+        let scratch = Scratch::new();
+        let staged = extract(&gzip(&tar_bytes(&entries)), &scratch.staging(), "0.17.0").unwrap();
+        assert_eq!(mode(&staged.join("Contents")), 0o755);
+        assert_eq!(mode(&staged.join("Contents/Info.plist")), 0o644);
+        assert_eq!(mode(&staged.join("Contents/MacOS/torchsnap")), 0o755);
+    }
+
+    #[test]
     fn applies_read_only_directory_modes_after_their_contents() {
         let mut entries = bundle_entries("0.17.0");
         entries[3].mode = 0o555;
@@ -680,15 +788,112 @@ mod tests {
             0o644,
             &vec![0_u8; 4096],
         ));
-        let error = extract_with_limit(
+        let error = extract_with_limits(
             &gzip(&tar_bytes(&entries)),
             &scratch.staging(),
             "0.17.0",
-            4000,
+            &Limits {
+                unpacked_bytes: 4000,
+                ..LIMITS
+            },
         )
         .expect_err("4 KiB of zeros exceed a 4000-byte limit");
         assert_eq!(error, ExtractError::TooLarge);
         assert!(!scratch.staging().exists());
+    }
+
+    /// A GNU long-name record is read into memory before its entry is
+    /// seen, so only the cap on the decompressed stream bounds it.
+    #[test]
+    fn rejects_a_stream_that_decompresses_beyond_the_cap() {
+        let scratch = Scratch::new();
+        let mut builder = tar::Builder::new(Vec::new());
+        builder
+            .append_data(
+                &mut tar_header(EntryType::Regular, 0o644, 1),
+                format!("Torchsnap.app/{}", "a".repeat(64 * 1024)),
+                &b"x"[..],
+            )
+            .unwrap();
+        let mut bytes = tar_bytes(&bundle_entries("0.17.0"));
+        bytes.truncate(bytes.len() - 1024);
+        bytes.extend(builder.into_inner().unwrap());
+        let error = extract_with_limits(
+            &gzip(&bytes),
+            &scratch.staging(),
+            "0.17.0",
+            &Limits {
+                stream_bytes: 32 * 1024,
+                ..LIMITS
+            },
+        )
+        .expect_err("64 KiB of name exceed a 32 KiB stream");
+        assert_eq!(error, ExtractError::TooLarge);
+        assert!(!scratch.staging().exists());
+    }
+
+    #[test]
+    fn rejects_more_entries_than_the_cap() {
+        let scratch = Scratch::new();
+        let mut entries = bundle_entries("0.17.0");
+        for index in 0..3 {
+            entries.push(RawEntry::file(
+                &format!("Torchsnap.app/Contents/extra-{index}"),
+                0o644,
+                b"x",
+            ));
+        }
+        let error = extract_with_limits(
+            &gzip(&tar_bytes(&entries)),
+            &scratch.staging(),
+            "0.17.0",
+            &Limits {
+                entries: 7,
+                ..LIMITS
+            },
+        )
+        .expect_err("8 entries exceed a cap of 7");
+        assert!(matches!(error, ExtractError::Layout(_)), "{error:?}");
+        assert!(!scratch.staging().exists());
+    }
+
+    #[test]
+    fn accepts_exactly_the_entry_cap() {
+        let scratch = Scratch::new();
+        let entries = bundle_entries("0.17.0");
+        let count = entries.len();
+        let staged = extract_with_limits(
+            &gzip(&tar_bytes(&entries)),
+            &scratch.staging(),
+            "0.17.0",
+            &Limits {
+                entries: count,
+                ..LIMITS
+            },
+        );
+        assert!(staged.is_ok(), "{staged:?}");
+    }
+
+    #[test]
+    fn rejects_a_path_longer_than_the_cap() {
+        let long = format!("Torchsnap.app/Contents/{}", "a".repeat(MAX_PATH_BYTES));
+        let mut builder = tar::Builder::new(Vec::new());
+        builder
+            .append_data(
+                &mut tar_header(EntryType::Regular, 0o644, 1),
+                &long,
+                &b"x"[..],
+            )
+            .unwrap();
+        let mut bytes = tar_bytes(&bundle_entries("0.17.0"));
+        bytes.truncate(bytes.len() - 1024);
+        bytes.extend(builder.into_inner().unwrap());
+        let scratch = Scratch::new();
+        let error = extract(&gzip(&bytes), &scratch.staging(), "0.17.0")
+            .expect_err("the path is longer than the cap");
+        assert!(matches!(error, ExtractError::Layout(_)), "{error:?}");
+        assert!(!scratch.staging().exists());
+        assert_eq!(scratch.strays(), Vec::<PathBuf>::new());
     }
 
     // =========================================================

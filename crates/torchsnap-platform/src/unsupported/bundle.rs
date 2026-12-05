@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::{BundleInstaller, PlatformError, PlatformResult};
+use crate::{BundleInstaller, PlatformError, PlatformResult, SignaturePolicy};
 
 use super::Unsupported;
 
@@ -19,12 +19,17 @@ impl BundleInstaller for Unsupported {
             operation: "BundleInstaller::staging_root",
         })
     }
-    fn verify_staged(&self, _staged: &Path) -> PlatformResult<()> {
+    fn verify_staged(&self, _staged: &Path, _policy: SignaturePolicy) -> PlatformResult<()> {
         Err(PlatformError::Unsupported {
             operation: "BundleInstaller::verify_staged",
         })
     }
-    fn install(&self, _staged: &Path, _bundle: &Path) -> PlatformResult<()> {
+    fn install(
+        &self,
+        _staged: &Path,
+        _bundle: &Path,
+        _policy: SignaturePolicy,
+    ) -> PlatformResult<()> {
         Err(PlatformError::Unsupported {
             operation: "BundleInstaller::install",
         })

@@ -23,7 +23,9 @@
 # With `--check-paths`: the executable's strings hold no path below the
 # home directory or the checkout, except paths that start with an entry
 # of `packaging/macos/path-allowlist.txt`. A release binary carries the
-# maintainer's home path into every download otherwise.
+# maintainer's home path into every download otherwise. Nor do they hold
+# `TORCHSNAP_UPDATE_PUBKEY`, which only a build with core's
+# `test-update-trust` feature has (ADR 0089).
 #
 # Usage:
 #   tools/verify-bundle <path/to/Torchsnap.app> [--signed] [--stapled]
@@ -224,10 +226,20 @@ def check_stapled(app):
 # Build-machine paths in the binary
 # =========================================================
 
+# The variable name exists only in builds with `test-update-trust`, which
+# trusts a key from the environment and plain http on 127.0.0.1.
+UPDATE_TRUST_MARKER = "TORCHSNAP_UPDATE_PUBKEY"
+
+
 def check_paths(binary, home, checkout, allowlist):
     if not binary.is_file():
         return
     strings = run("strings", "-a", binary).stdout
+    check(
+        UPDATE_TRUST_MARKER not in strings,
+        "no test-update-trust build",
+        f"the binary holds {UPDATE_TRUST_MARKER}: it was built with core's test-update-trust feature",
+    )
     allowed = read_list(allowlist) if allowlist else []
     leaks = set()
     for prefix in {p.rstrip("/") for p in (home, checkout) if p}:
