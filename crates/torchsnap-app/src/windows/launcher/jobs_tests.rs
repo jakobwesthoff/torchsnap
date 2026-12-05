@@ -423,6 +423,44 @@ async fn a_row_that_leaves_the_view_drops_its_icon_task_and_loads_again_when_it_
     busy.release().await;
 }
 
+#[gpui::test]
+async fn a_key_the_cache_evicted_leaves_the_ask_again_set_and_a_loading_one_stays(
+    cx: &mut TestAppContext,
+) {
+    let (port, _seen) = Probe::new(Outcome::Return(PostAction::KeepOpen));
+    setup(port, true, cx);
+    let handle = open(cx);
+
+    let (evicted, loading) = cx.update(|cx| {
+        handle
+            .update(cx, |launcher, window, cx| {
+                let size = icon_pixel_size(window);
+                let evicted = IconKey::new(EntryIcon::AssetIcon(PathBuf::from("gone.png")), size);
+                let loading = IconKey::new(EntryIcon::AssetIcon(PathBuf::from("left.png")), size);
+                // `loading` is in the cache as loading with no task, as a
+                // row that left the view is; `evicted` is not in the cache.
+                launcher.icons.mark_loading(loading.clone());
+                launcher.icons_to_ask_again.insert(evicted.clone());
+                launcher.icons_to_ask_again.insert(loading.clone());
+                launcher.request_visible_icons(window, cx);
+                (evicted, loading)
+            })
+            .expect("the window exists")
+    });
+
+    cx.update(|cx| {
+        let launcher = handle.read(cx).expect("open");
+        assert!(
+            !launcher.icons_to_ask_again.contains(&evicted),
+            "a key the cache no longer holds stays in the set"
+        );
+        assert!(
+            launcher.icons_to_ask_again.contains(&loading),
+            "a loading key whose row left the view lost its entry"
+        );
+    });
+}
+
 // =========================================================
 // A result after the launcher is gone
 // =========================================================

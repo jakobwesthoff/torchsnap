@@ -74,6 +74,13 @@ impl<T> DecodeJob<T> {
         Self { task, probe: None }
     }
 
+    /// A job built from a task and a probe, for a test that controls when
+    /// the task answers.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn from_parts(task: Task<Result<T, BridgeError>>, probe: Option<JobProbe>) -> Self {
+        Self { task, probe }
+    }
+
     /// What the pool knows of the job; none for a job that is not on the
     /// image pool.
     pub fn probe(&self) -> Option<JobProbe> {

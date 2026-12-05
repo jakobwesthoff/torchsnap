@@ -107,6 +107,11 @@ core's pool a decode that never ends holds a thread that gadget calls need.
   a site that serves two such favicons, is enough. The app has to be
   restarted to get image decoding back. Remembering the hanging pictures
   only stops a third and later submission of the same bytes.
+- A decode that starts less than 2 seconds before its deadline is not told
+  from a slow one: it counts as unavailable and is asked for again. On a
+  busy pool, where jobs wait in the queue until shortly before their
+  deadline, one input that hangs the decoder can therefore take both
+  threads.
 - A gadget's blocking website lookup waits for a favicon decode: at most
   10 seconds per decode. A lookup stops at the first favicon that hangs the
   decoder, so one lookup costs one wait of 10 seconds and one image pool
