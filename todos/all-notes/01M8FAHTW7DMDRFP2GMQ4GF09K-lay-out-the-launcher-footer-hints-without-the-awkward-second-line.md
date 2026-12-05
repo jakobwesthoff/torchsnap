@@ -51,6 +51,10 @@ entry title at all, since it then repeats the primary hint's label.
 
 The review of the new macOS references (`design/mac-refs-18f8930f/review.md` in the logbook, sheet `review/sheet-025.png`) found that the story `hint-bar-wrapped` (`crates/torchsnap-ui`) differs between the platforms: on the Mac the hints fit on two lines (Return Open Safari; then Copy, Reveal in Finder, Open settings, left-aligned), on Linux the second line holds Copy and Reveal in Finder pushed to the right and "Open settings" falls onto a third line that the bar's `MAX_HEIGHT` (two lines, `crates/torchsnap-ui/src/layout/hint_bar.rs`) cuts off. The key caps with Command and Option symbols are about 3 px wider on Linux (another fallback font for U+2318 and U+2325), which is enough to need the third line. So whenever the hints need a third line, the bar drops hints without saying so, on either platform; the Linux reference has recorded that broken state. The fix of this todo should cover it: never cut a hint in half, and decide what happens to hints that do not fit.
 
+## Stopgap in place (2026-12-01)
+
+Jakob, asqr round 103: until the layout is decided, the bar grows by every line its hints need (`5ac85c39`: `max_h` and `overflow_hidden` removed from `hints_bar`; test `hints_on_a_third_line_stay_inside_the_bar`). Side effect, read in the code, not seen in a picture: in list mode the window reserves two footer lines (`LauncherFooter::MAX_HEIGHT` in `page_rows`), so a third line makes the card about 24 pt taller than that and it reaches into the 64 pt shadow pad below the card; in view mode the view's content gives up the room. The layout this todo decides replaces the stopgap; comparison pictures of the three candidates are being rendered.
+
 ## Relations
 
 - Relates to: [Give gadget views actions of their own in the footer](01M85WCRF6QN5KDEGX6H0GDN4V-give-gadget-views-actions-of-their-own-in-the-footer.md)
