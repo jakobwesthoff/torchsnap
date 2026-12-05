@@ -1560,6 +1560,7 @@ pub(crate) fn launcher_with_items() -> (CoreLauncher, Arc<Heard>, tempfile::Temp
     };
     let searched = |_message: core_types::SearchMessage| -> Result<(), SinkClosed> { Ok(()) };
     let (launcher, dir) = launcher_over("views", gadget, "x", Arc::new(searched));
+    wait_until_the_view_routes::<ItemsView>(&launcher);
     (launcher, heard, dir)
 }
 
@@ -1570,7 +1571,29 @@ pub(crate) fn launcher_with_docs() -> (CoreLauncher, tempfile::TempDir) {
         search_prefixes: Vec::new(),
     };
     let searched = |_message: core_types::SearchMessage| -> Result<(), SinkClosed> { Ok(()) };
-    launcher_over("views", gadget, "x", Arc::new(searched))
+    let (launcher, dir) = launcher_over("views", gadget, "x", Arc::new(searched));
+    wait_until_the_view_routes::<DocsView>(&launcher);
+    (launcher, dir)
+}
+
+/// Waits until the gadget `views` runs and routes the prefix of view `V`.
+/// `start_gadgets` starts each gadget on a blocking thread of its own, so
+/// under load a test could route a query or open the view before the
+/// gadget had started, and saw `Route::Plain` or `NoSuchView`.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test waits for a host thread, which no GPUI executor drives"
+)]
+fn wait_until_the_view_routes<V: torchsnap_gadget_ui::View>(launcher: &CoreLauncher) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let prefix = V::PREFIX.expect("the test views declare a prefix");
+    while launcher.route(&format!("{prefix}x")) == Route::Plain {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the views gadget started within 10 seconds"
+        );
+        runtime::block_on(tokio::time::sleep(std::time::Duration::from_millis(5)));
+    }
 }
 
 fn view_request(gadget: &str, view: &str, query: &str) -> OpenViewRequest {
