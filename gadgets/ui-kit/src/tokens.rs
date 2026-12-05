@@ -194,6 +194,9 @@ pub enum Tone {
     Success,
     Warning,
     Danger,
+    /// Text or an icon on an accent or a danger fill, such as the label
+    /// of a primary button.
+    OnAccent,
 }
 
 // =========================================================

@@ -40,6 +40,7 @@ pub fn tone_colour(tone: Tone, palette: &Palette) -> Hsla {
         Tone::Success => palette.success,
         Tone::Warning => palette.warning,
         Tone::Danger => palette.error,
+        Tone::OnAccent => palette.on_accent,
     }
 }
 
