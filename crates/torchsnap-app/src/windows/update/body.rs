@@ -13,9 +13,10 @@ use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::{Button, ButtonVariant, CopyButton, ErrorDetails, ProgressBar};
 use torchsnap_ui::flex::{h_flex, v_flex};
+use torchsnap_ui::layout::selectable;
 use torchsnap_ui::markdown::view::MarkdownView;
 use torchsnap_ui::scroll::scroll_view::ScrollView;
-use torchsnap_ui::text::label::{StepStyled, TextStep};
+use torchsnap_ui::text::label::{Label, LabelTone, StepStyled, TextStep};
 use torchsnap_ui::theme::{self, Metrics};
 use torchsnap_updates::state::{Available, Phase};
 use torchsnap_updates::{failure_detail, failure_sentence};
@@ -33,25 +34,25 @@ pub(super) fn header_accessible(phase: &Phase) -> Accessible {
     Accessible::labelled(Role::Status, label)
 }
 
-pub fn header(phase: &Phase, metrics: &Metrics) -> impl IntoElement {
+pub fn header(phase: &Phase) -> impl IntoElement {
+    let header_id = ElementId::from("update-header");
     header_accessible(phase)
         .apply(div().id("update-header"))
         .flex()
         .flex_col()
         .flex_none()
         .gap(px(4.))
-        .child(
-            div()
-                .debug_selector(|| "update-title".into())
-                .text_step_size(TextStep::Lg, metrics)
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(SharedString::from(words::title(phase))),
-        )
+        .child(selectable(
+            "update-title",
+            Label::part(&header_id, "title", words::title(phase))
+                .step(TextStep::Lg)
+                .semibold(),
+        ))
         .children(words::subtitle(phase).map(|text| {
-            div()
-                .debug_selector(|| "update-subtitle".into())
-                .text_step_size(TextStep::Control, metrics)
-                .child(SharedString::from(text))
+            selectable(
+                "update-subtitle",
+                Label::part(&header_id, "subtitle", text).step(TextStep::Control),
+            )
         }))
 }
 
@@ -120,11 +121,14 @@ pub fn content(window: &UpdateWindow, phase: &Phase, cx: &mut Context<UpdateWind
                 progress_accessible(*downloaded, *total)
                     .apply(div().id("update-progress-text"))
                     .debug_selector(|| "update-progress".into())
-                    .text_step_size(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
-                    .child(SharedString::from(words::download_progress(
-                        *downloaded,
-                        *total,
-                    ))),
+                    .child(
+                        Label::part(
+                            &ElementId::from("update-progress-text"),
+                            "text",
+                            words::download_progress(*downloaded, *total),
+                        )
+                        .step(TextStep::Xs),
+                    ),
             )
         }
         Phase::Failed { error, .. } => area.child(failed_view(
@@ -166,7 +170,8 @@ fn available_view(
         .map(|problem| problem.message().to_owned())
         .or_else(|| words::gadget_hint(available));
 
-    let sections = window.notes.iter().enumerate().map(|(index, section)| {
+    let model = window.model.read(cx);
+    let sections = model.notes().iter().enumerate().map(|(index, section)| {
         let opener = window.opener.clone();
         v_flex()
             .gap(px(6.))
@@ -190,15 +195,12 @@ fn available_view(
         .min_h_0()
         .gap(px(8.))
         .children(hint.map(|text| {
-            div()
-                .debug_selector(|| "update-hint".into())
-                .text_step_size(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
-                .text_color(palette.text_secondary)
-                .child(a11y_text::text(
-                    &ElementId::from("update-hint"),
-                    "text",
-                    text,
-                ))
+            selectable(
+                "update-hint",
+                Label::part(&ElementId::from("update-hint"), "text", text)
+                    .step(TextStep::Xs)
+                    .tone(LabelTone::Secondary),
+            )
         }))
         .child(
             div()
@@ -217,7 +219,7 @@ fn available_view(
         )
         .child(h_flex().child(CopyButton::new(
             "update-copy-notes",
-            window.notes_text.clone(),
+            model.notes_text().to_owned(),
             "Copy release notes",
             "Copied",
         )))

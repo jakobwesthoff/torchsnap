@@ -6,12 +6,14 @@
 //!
 //! GPUI binds neither Tab nor Shift+Tab, so each window root installs
 //! [`focus_bindings`] in its key context and handles [`FocusNext`] and
-//! [`FocusPrev`] with [`move_focus`]. A control becomes a tab stop through
+//! [`FocusPrev`] with [`move_focus`], which [`FocusCycling::focus_cycling`] registers. A control becomes a tab stop through
 //! its focus handle (`cx.focus_handle().tab_stop(true)`). `Confirm` and
 //! `Cancel` are bound by the components that take them (a modal, a
 //! select).
 
-use gpui::{App, Context, FocusHandle, KeyBinding, Subscription, Window, actions};
+use gpui::{
+    App, Context, FocusHandle, InteractiveElement, KeyBinding, Subscription, Window, actions,
+};
 
 actions!(
     ui,
@@ -43,6 +45,18 @@ pub fn move_focus(forward: bool, window: &mut Window, cx: &mut App) {
         window.focus_prev(cx);
     }
 }
+
+/// Handles both focus actions on a window root with [`move_focus`]. The
+/// root carries the key context [`focus_bindings`] was made for.
+pub trait FocusCycling: InteractiveElement + Sized {
+    #[must_use]
+    fn focus_cycling<T: 'static>(self, cx: &mut Context<T>) -> Self {
+        self.on_action(cx.listener(|_, _: &FocusNext, window, cx| move_focus(true, window, cx)))
+            .on_action(cx.listener(|_, _: &FocusPrev, window, cx| move_focus(false, window, cx)))
+    }
+}
+
+impl<E: InteractiveElement> FocusCycling for E {}
 
 /// Gives focus back to the window when the focused element leaves the
 /// frame, so that the window's keys keep working. `root` is the handle

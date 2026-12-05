@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use gpui::{App, Context, Entity, EventEmitter, Task};
 use serde_json::Value;
+use torchsnap_markdown::{Document, parse};
 use torchsnap_updates::state::{
     AUTOMATIC_CHECKS_KEY, InstallOutcome, Phase, Trigger, UpdateEvent, automatic_checks_enabled,
     tray_text,
@@ -35,6 +36,13 @@ pub enum UpdateModelEvent {
     Installed,
 }
 
+/// One release of the notes of an offer, parsed once per offer.
+pub struct NoteSection {
+    /// The version, with its date when the release has one.
+    pub heading: String,
+    pub document: Arc<Document>,
+}
+
 pub struct UpdateModel {
     port: Arc<dyn UpdatePort>,
     settings: Entity<SettingsModel>,
@@ -45,6 +53,11 @@ pub struct UpdateModel {
     /// without an offer clears it.
     offered: Option<String>,
     pool: BlockingPool,
+    /// The notes of the offer on show and the version they belong to.
+    notes: Vec<NoteSection>,
+    notes_for: Option<String>,
+    /// Every release's notes as one Markdown text, for the copy button.
+    notes_text: String,
     _pump: Task<()>,
 }
 
@@ -71,14 +84,52 @@ impl UpdateModel {
         // first read: it waits on the stream and wins over the read.
         let _pump = pump::pump(port.changes(), cx.weak_entity(), cx, Self::apply);
         let phase = port.phase();
-        Self {
+        let mut model = Self {
             offered: offered_version(&phase, None),
             phase,
             port,
             settings,
             pool,
+            notes: Vec::new(),
+            notes_for: None,
+            notes_text: String::new(),
             _pump,
+        };
+        model.refresh_notes();
+        model
+    }
+
+    /// Parses the notes again when another version is on offer, and drops
+    /// them when none is. Every other change of the offer keeps the parsed
+    /// notes.
+    fn refresh_notes(&mut self) {
+        let Phase::Available(available) = &self.phase else {
+            self.notes.clear();
+            self.notes_for = None;
+            self.notes_text.clear();
+            return;
+        };
+        if self.notes_for.as_deref() == Some(&available.version) {
+            return;
         }
+        self.notes_for = Some(available.version.clone());
+        self.notes = available
+            .releases
+            .iter()
+            .map(|release| NoteSection {
+                heading: match &release.date {
+                    Some(date) => format!("{} ({date})", release.version),
+                    None => release.version.clone(),
+                },
+                document: Arc::new(parse(&release.notes)),
+            })
+            .collect();
+        self.notes_text = available
+            .releases
+            .iter()
+            .map(|release| format!("## {}\n\n{}", release.version, release.notes))
+            .collect::<Vec<_>>()
+            .join("\n\n");
     }
 
     fn apply(&mut self, event: UpdateEvent, cx: &mut Context<Self>) {
@@ -87,6 +138,7 @@ impl UpdateModel {
                 if phase != self.phase {
                     self.offered = offered_version(&phase, self.offered.take());
                     self.phase = phase;
+                    self.refresh_notes();
                     cx.notify();
                 }
             }
@@ -100,6 +152,17 @@ impl UpdateModel {
 
     pub fn phase(&self) -> &Phase {
         &self.phase
+    }
+
+    /// The releases of the offer on show, newest first, as the machine
+    /// lists them. Empty while no update is on offer.
+    pub fn notes(&self) -> &[NoteSection] {
+        &self.notes
+    }
+
+    /// The same releases as one Markdown text.
+    pub fn notes_text(&self) -> &str {
+        &self.notes_text
     }
 
     /// The tray item's text: "Update to X..." while an update waits.

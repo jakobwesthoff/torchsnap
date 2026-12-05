@@ -17,11 +17,10 @@ struct TwoFields {
 }
 
 impl Render for TwoFields {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .key_context("Probe")
-            .on_action(|_: &FocusNext, window, cx| move_focus(true, window, cx))
-            .on_action(|_: &FocusPrev, window, cx| move_focus(false, window, cx))
+            .focus_cycling(cx)
             .child(div().id("first").track_focus(&self.first))
             .child(div().id("second").track_focus(&self.second))
     }

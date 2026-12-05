@@ -8,6 +8,7 @@ use std::rc::Rc;
 use gpui::{AppContext as _, Subscription, TestAppContext};
 use serde_json::json;
 use torchsnap_core::error::SharedError;
+use torchsnap_updates::release_notes::ReleaseNotes;
 use torchsnap_updates::state::{Available, FailedStep};
 
 use super::*;
@@ -270,4 +271,123 @@ fn dropping_the_model_ends_the_subscription(cx: &mut TestAppContext) {
     fake.announce_phase(Phase::Checking);
     cx.run_until_parked();
     assert_eq!(fake.listening(), 0);
+}
+
+// =========================================================
+// Notes
+// =========================================================
+
+fn offer_of(version: &str, releases: &[(&str, Option<&str>, &str)]) -> Phase {
+    Phase::Available(Available {
+        installed: "0.16.0".into(),
+        version: version.into(),
+        releases: releases
+            .iter()
+            .map(|(version, date, notes)| ReleaseNotes {
+                version: (*version).into(),
+                date: date.map(Into::into),
+                notes: (*notes).into(),
+            })
+            .collect(),
+        pending_gadget_changes: 0,
+        location_problem: None,
+        download_url: "https://example.invalid/Torchsnap.dmg".into(),
+    })
+}
+
+fn headings(rig: &Rig, cx: &mut TestAppContext) -> Vec<String> {
+    rig.model.read_with(cx, |model, _| {
+        model.notes().iter().map(|s| s.heading.clone()).collect()
+    })
+}
+
+fn notes_text(rig: &Rig, cx: &mut TestAppContext) -> String {
+    rig.model
+        .read_with(cx, |model, _| model.notes_text().to_owned())
+}
+
+#[gpui::test]
+fn the_notes_of_an_offer_are_parsed_per_release_with_their_dates(cx: &mut TestAppContext) {
+    let rig = rig(
+        offer_of(
+            "0.18.0",
+            &[
+                ("0.18.0", Some("2026-12-01"), "- Added a thing."),
+                ("0.17.0", None, "### Fixed\n\n- A fix."),
+            ],
+        ),
+        cx,
+    );
+    assert_eq!(headings(&rig, cx), ["0.18.0 (2026-12-01)", "0.17.0"]);
+    let documents = rig.model.read_with(cx, |model, _| {
+        model
+            .notes()
+            .iter()
+            .map(|section| (*section.document).clone())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(documents[0], torchsnap_markdown::parse("- Added a thing."));
+    assert_eq!(
+        documents[1],
+        torchsnap_markdown::parse("### Fixed\n\n- A fix.")
+    );
+}
+
+#[gpui::test]
+fn the_notes_text_joins_every_release_under_its_version(cx: &mut TestAppContext) {
+    let rig = rig(
+        offer_of(
+            "0.18.0",
+            &[
+                ("0.18.0", Some("2026-12-01"), "- New."),
+                ("0.17.0", None, "- Old."),
+            ],
+        ),
+        cx,
+    );
+    assert_eq!(
+        notes_text(&rig, cx),
+        "## 0.18.0\n\n- New.\n\n## 0.17.0\n\n- Old."
+    );
+}
+
+#[gpui::test]
+fn an_announced_offer_replaces_the_notes_and_leaving_it_drops_them(cx: &mut TestAppContext) {
+    let rig = rig(offer_of("0.18.0", &[("0.18.0", None, "- One.")]), cx);
+    rig.fake
+        .announce_phase(offer_of("0.19.0", &[("0.19.0", None, "- Two.")]));
+    cx.run_until_parked();
+    assert_eq!(headings(&rig, cx), ["0.19.0"]);
+    assert_eq!(notes_text(&rig, cx), "## 0.19.0\n\n- Two.");
+
+    rig.fake.announce_phase(Phase::Checking);
+    cx.run_until_parked();
+    assert!(headings(&rig, cx).is_empty());
+    assert_eq!(notes_text(&rig, cx), "");
+}
+
+#[gpui::test]
+fn the_notes_are_parsed_once_while_the_same_version_stays_on_offer(cx: &mut TestAppContext) {
+    let rig = rig(offer_of("0.18.0", &[("0.18.0", None, "- One.")]), cx);
+    let first = rig
+        .model
+        .read_with(cx, |model, _| model.notes()[0].document.clone());
+    // Another detail of the same offer changes, the notes do not.
+    let Phase::Available(mut same) = offer_of("0.18.0", &[("0.18.0", None, "- One.")]) else {
+        unreachable!("offer_of builds an offer");
+    };
+    same.pending_gadget_changes = 3;
+    rig.fake.announce_phase(Phase::Available(same));
+    cx.run_until_parked();
+    let second = rig
+        .model
+        .read_with(cx, |model, _| model.notes()[0].document.clone());
+    assert!(Arc::ptr_eq(&first, &second));
+}
+
+#[gpui::test]
+fn a_phase_without_an_offer_has_no_notes_from_the_start(cx: &mut TestAppContext) {
+    let rig = rig(Phase::Idle, cx);
+    assert!(headings(&rig, cx).is_empty());
+    assert_eq!(notes_text(&rig, cx), "");
 }

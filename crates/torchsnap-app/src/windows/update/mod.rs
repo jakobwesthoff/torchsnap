@@ -27,14 +27,13 @@ use std::sync::Arc;
 use torchsnap_ui::flex::h_flex;
 
 use gpui::{
-    App, Bounds, Context, Entity, FocusHandle, Focusable, Global, InteractiveElement, IntoElement,
-    KeyBinding, ParentElement, Render, ScrollHandle, Styled, Subscription, TitlebarOptions, Window,
-    WindowBounds, WindowOptions, actions, px, size,
+    App, Context, Entity, FocusHandle, Focusable, Global, InteractiveElement, IntoElement,
+    KeyBinding, ParentElement, Render, ScrollHandle, Styled, Subscription, Window, WindowOptions,
+    actions, px,
 };
 use serde_json::json;
-use torchsnap_markdown::{Document, parse};
 use torchsnap_platform::Opener;
-use torchsnap_ui::actions::{FocusNext, FocusPrev, focus_bindings, keep_focus, move_focus};
+use torchsnap_ui::actions::{FocusCycling as _, focus_bindings, keep_focus};
 use torchsnap_ui::theme;
 use torchsnap_updates::state::Phase;
 
@@ -44,7 +43,7 @@ use self::words::{
 use crate::models::opener_jobs::OpenerJobs;
 use crate::models::update::UpdateModel;
 use crate::shell::registry;
-use crate::shell::spec::{OpenRequest, Presentation, WindowId, WindowSpec};
+use crate::shell::spec::{OpenRequest, Presentation, WindowId, WindowSpec, centered_options};
 
 /// The key context of the window root.
 pub const CONTEXT: &str = "UpdateWindow";
@@ -96,22 +95,11 @@ pub fn init_with(opener: Arc<dyn Opener>, cx: &mut App) {
     registry::register::<UpdateWindow>(cx);
 }
 
-/// One release of the notes, parsed once per offer.
-struct NoteSection {
-    heading: String,
-    document: Arc<Document>,
-}
-
 pub struct UpdateWindow {
     model: Entity<UpdateModel>,
     opener: OpenerJobs,
     focus: FocusHandle,
     notes_scroll: ScrollHandle,
-    /// The notes of the offer on show and the version they belong to.
-    notes: Vec<NoteSection>,
-    notes_for: Option<String>,
-    /// Every release's notes as one Markdown text, for the copy button.
-    notes_text: String,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -131,59 +119,20 @@ impl UpdateWindow {
         // focus goes, focus returns to the window so that Escape and Return
         // still reach it.
         let subscriptions = vec![
-            cx.observe(&model, |this, _, cx| {
-                this.refresh_notes(cx);
-                cx.notify();
-            }),
+            cx.observe(&model, |_, _, cx| cx.notify()),
             keep_focus(&focus, window, cx),
         ];
-        let mut this = Self {
+        Self {
             model,
             opener,
             focus,
             notes_scroll: ScrollHandle::new(),
-            notes: Vec::new(),
-            notes_for: None,
-            notes_text: String::new(),
             _subscriptions: subscriptions,
-        };
-        this.refresh_notes(cx);
-        this
+        }
     }
 
     fn phase(&self, cx: &App) -> Phase {
         self.model.read(cx).phase().clone()
-    }
-
-    /// Parses the notes again when the offer changed.
-    fn refresh_notes(&mut self, cx: &App) {
-        let Phase::Available(available) = self.model.read(cx).phase() else {
-            self.notes.clear();
-            self.notes_for = None;
-            self.notes_text.clear();
-            return;
-        };
-        if self.notes_for.as_deref() == Some(&available.version) {
-            return;
-        }
-        self.notes_for = Some(available.version.clone());
-        self.notes = available
-            .releases
-            .iter()
-            .map(|release| NoteSection {
-                heading: match &release.date {
-                    Some(date) => format!("{} ({date})", release.version),
-                    None => release.version.clone(),
-                },
-                document: Arc::new(parse(&release.notes)),
-            })
-            .collect();
-        self.notes_text = available
-            .releases
-            .iter()
-            .map(|release| format!("## {}\n\n{}", release.version, release.notes))
-            .collect::<Vec<_>>()
-            .join("\n\n");
     }
 
     fn choose(&mut self, choice: Choice, cx: &mut Context<Self>) {
@@ -250,19 +199,7 @@ impl WindowSpec for UpdateWindow {
     }
 
     fn options((): &Self::Params, cx: &App) -> WindowOptions {
-        WindowOptions {
-            titlebar: Some(TitlebarOptions {
-                title: Some(Self::ID.title().into()),
-                ..TitlebarOptions::default()
-            }),
-            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                None,
-                size(px(WINDOW_SIZE.0), px(WINDOW_SIZE.1)),
-                cx,
-            ))),
-            window_min_size: Some(size(px(MINIMUM_SIZE.0), px(MINIMUM_SIZE.1))),
-            ..WindowOptions::default()
-        }
+        centered_options(Self::ID, WINDOW_SIZE, MINIMUM_SIZE, cx)
     }
 
     fn build((): Self::Params, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -285,7 +222,7 @@ impl WindowSpec for UpdateWindow {
             "subtitle": subtitle(phase),
             "choices": choices(phase).into_iter().map(Choice::label).collect::<Vec<_>>(),
             "primary": primary(phase).map(Choice::label),
-            "releases": self.notes.len(),
+            "releases": self.model.read(cx).notes().len(),
             "progress": match phase {
                 Phase::Downloading { downloaded, total, .. } => {
                     Some(download_progress(*downloaded, *total))
@@ -318,14 +255,13 @@ impl Render for UpdateWindow {
             .on_action(cx.listener(|this, _: &PressPrimary, window, cx| {
                 this.press_primary(window, cx);
             }))
-            .on_action(cx.listener(|_, _: &FocusNext, window, cx| move_focus(true, window, cx)))
-            .on_action(cx.listener(|_, _: &FocusPrev, window, cx| move_focus(false, window, cx)))
+            .focus_cycling(cx)
             .flex()
             .flex_col()
             .gap(px(16.))
             .p(px(24.))
             .bg(palette.surface)
-            .child(body::header(&phase, &torchsnap_ui::theme::metrics(cx)))
+            .child(body::header(&phase))
             .child(body::content(self, &phase, cx))
             .child(
                 h_flex()

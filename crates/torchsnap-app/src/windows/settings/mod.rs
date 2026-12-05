@@ -20,7 +20,7 @@ use gpui::{
     ParentElement, Render, ScrollHandle, SharedString, Styled, Subscription, Window, div, point,
     prelude::*, px,
 };
-use torchsnap_ui::actions::{FocusNext, FocusPrev, focus_bindings, keep_focus, move_focus};
+use torchsnap_ui::actions::{FocusCycling as _, focus_bindings, keep_focus};
 use torchsnap_ui::flex::v_flex;
 use torchsnap_ui::layout::banner::{Banner, BannerKind};
 use torchsnap_ui::overlay::modal::BehindModal;
@@ -280,19 +280,9 @@ impl Settings {
         }))
     }
 
-    fn move_focus_action(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
-        move_focus(forward, window, cx);
-    }
-
     /// The handler of every action of the window, on its root.
     pub(crate) fn on_actions<E: InteractiveElement>(element: E, cx: &mut Context<Self>) -> E {
-        element
-            .on_action(cx.listener(|this, _: &FocusNext, window, cx| {
-                this.move_focus_action(true, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &FocusPrev, window, cx| {
-                this.move_focus_action(false, window, cx);
-            }))
+        element.focus_cycling(cx)
     }
 }
 

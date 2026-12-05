@@ -5,6 +5,26 @@
 use super::*;
 use torchsnap_core::error::{Chain, find_source};
 
+#[gpui::test]
+fn a_centered_window_has_its_title_size_and_minimum(cx: &mut gpui::TestAppContext) {
+    let options =
+        cx.update(|cx| centered_options(WindowId::Update, (560.0, 480.0), (460.0, 360.0), cx));
+    assert_eq!(
+        options.titlebar.and_then(|titlebar| titlebar.title),
+        Some("Software Update".into())
+    );
+    assert_eq!(options.window_min_size, Some(size(px(460.0), px(360.0))));
+    let Some(WindowBounds::Windowed(bounds)) = options.window_bounds else {
+        panic!("the window opens windowed");
+    };
+    assert_eq!(bounds.size, size(px(560.0), px(480.0)));
+    let display = cx.update(|cx| {
+        cx.primary_display()
+            .expect("the test platform has a display")
+    });
+    assert_eq!(bounds.center(), display.bounds().center());
+}
+
 #[test]
 fn a_window_is_named_by_its_label_or_its_lower_case_name() {
     let names = [

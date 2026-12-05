@@ -18,14 +18,13 @@ use torchsnap_ui::flex::h_flex;
 use torchsnap_ui::text::label::{StepStyled, TextStep};
 
 use gpui::{
-    App, AppContext as _, Bounds, ClipboardItem, Context, ElementId, Entity, FocusHandle,
-    Focusable, Global, InteractiveElement, IntoElement, ParentElement, Render, SharedString,
-    Styled, Subscription, TitlebarOptions, Window, WindowBounds, WindowOptions, actions, div, px,
-    size,
+    App, AppContext as _, ClipboardItem, Context, ElementId, Entity, FocusHandle, Focusable,
+    Global, InteractiveElement, IntoElement, ParentElement, Render, SharedString, Styled,
+    Subscription, Window, WindowOptions, actions, div, px,
 };
 use torchsnap_core::console::{Level, Record, Source, View};
 use torchsnap_ui::a11y::{Accessible, Role};
-use torchsnap_ui::actions::{FocusNext, FocusPrev, keep_focus, move_focus};
+use torchsnap_ui::actions::{FocusCycling as _, keep_focus};
 use torchsnap_ui::controls::select::{Select, SelectOption};
 use torchsnap_ui::controls::{Button, ButtonVariant, FilterPill};
 use torchsnap_ui::focus_ring::{Placement, RingGroup, focus_ring};
@@ -45,11 +44,15 @@ use crate::app_state;
 use crate::models::gadgets::GadgetsModel;
 use crate::ports::console::ConsolePort;
 use crate::shell::registry;
-use crate::shell::spec::{OpenRequest, Presentation, WindowId, WindowSpec};
+use crate::shell::spec::{OpenRequest, Presentation, WindowId, WindowSpec, centered_options};
 use crate::tokens::AppColors;
 
 /// The key context of the window's root.
 pub const CONTEXT: &str = "Console";
+
+/// The window's size and the smallest it can be resized to.
+pub const WINDOW_SIZE: (f32, f32) = (900.0, 600.0);
+pub const MINIMUM_SIZE: (f32, f32) = (700.0, 400.0);
 
 /// The key context of the record list, which is one tab stop. The arrow
 /// keys move a selection inside it and letters act on the selected row.
@@ -446,19 +449,7 @@ impl WindowSpec for ConsoleWindow {
     }
 
     fn options((): &Self::Params, cx: &App) -> WindowOptions {
-        WindowOptions {
-            titlebar: Some(TitlebarOptions {
-                title: Some(Self::ID.title().into()),
-                ..TitlebarOptions::default()
-            }),
-            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                None,
-                size(px(900.), px(600.)),
-                cx,
-            ))),
-            window_min_size: Some(size(px(700.), px(400.))),
-            ..WindowOptions::default()
-        }
+        centered_options(Self::ID, WINDOW_SIZE, MINIMUM_SIZE, cx)
     }
 
     fn build((): Self::Params, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -740,12 +731,11 @@ impl Render for ConsoleWindow {
         theme::window_root(cx)
             .key_context(CONTEXT)
             .track_focus(&self.focus)
+            .focus_cycling(cx)
             .on_action(cx.listener(|this, _: &Clear, _, cx| this.clear(cx)))
             .on_action(cx.listener(|this, _: &FocusFilter, window, cx| {
                 this.focus_filter(window, cx);
             }))
-            .on_action(cx.listener(|_, _: &FocusNext, window, cx| move_focus(true, window, cx)))
-            .on_action(cx.listener(|_, _: &FocusPrev, window, cx| move_focus(false, window, cx)))
             .flex()
             .flex_col()
             .bg(palette.surface)

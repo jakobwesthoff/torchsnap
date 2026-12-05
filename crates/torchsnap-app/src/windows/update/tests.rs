@@ -190,7 +190,9 @@ fn an_offer_lists_every_release_with_its_date_and_the_gadget_hint(cx: &mut TestA
     assert!(cx.debug_bounds("update-release-1").is_some());
     assert!(cx.debug_bounds("update-hint").is_some(), "2 gadget changes");
     let heading = handle
-        .read_with(&cx, |window, _| window.notes[0].heading.clone())
+        .read_with(&cx, |window, cx| {
+            window.model.read(cx).notes()[0].heading.clone()
+        })
         .expect("open");
     assert_eq!(heading, "0.18.0 (2026-12-01)");
 }
