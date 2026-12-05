@@ -850,3 +850,124 @@ fn a_click_on_a_link_names_it_by_its_node_and_place(cx: &mut TestAppContext) {
     );
     assert_eq!(*opened.borrow(), ["/notes#link1"]);
 }
+
+// ----- images -------------------------------------------------------------------
+
+/// A view of one image keyed `photo`, with `alt` when given.
+fn photo_view(alt: Option<&str>) -> Arc<ValidView<String>> {
+    let alt = alt.map_or_else(ui::Alt::decorative, ui::Alt::text);
+    let node: ui::Node<String> = ui::vstack()
+        .child(
+            ui::image(ui::ImageRef::bytes("photo", vec![1u8, 2, 3]), alt)
+                .fit(ui::ImageFit::Cover)
+                .key("photo"),
+        )
+        .into();
+    Arc::new(view_of(node, 50))
+}
+
+#[test]
+fn an_image_with_alt_text_is_named_by_it_and_a_decorative_one_is_hidden() {
+    for (alt, said) in [
+        (Some("A cat"), Speech::Image("A cat".into())),
+        (None, Speech::Hidden),
+    ] {
+        let view = photo_view(alt);
+        let ValidKind::Stack { children, .. } = view.header()[0].kind() else {
+            panic!("the root stack stands whole");
+        };
+        assert_eq!(speech(&children[0], NOW), said, "{alt:?}");
+    }
+}
+
+/// The photo view drawn with `shown` as the decoded pictures; every list
+/// of pictures a frame asks for lands in `asked`.
+fn photo_surface(
+    cx: &mut TestAppContext,
+    room: f32,
+    shown: std::rc::Rc<std::cell::RefCell<HashMap<ImageRequest, ShownImage>>>,
+    asked: std::rc::Rc<std::cell::RefCell<Vec<Vec<ImageRequest>>>>,
+) -> &mut gpui::VisualTestContext {
+    cx.update(torchsnap_ui::theme::init);
+    let view = photo_view(Some("A cat"));
+    let (_, cx) = torchsnap_ui::test_support::probe(cx, move || {
+        let asked = std::rc::Rc::clone(&asked);
+        ViewSurface::new(
+            Arc::clone(&view),
+            HashMap::new(),
+            Arc::new(SystemClock),
+            room,
+        )
+        .session(1)
+        .images(Arc::new(shown.borrow().clone()))
+        .on_images(move |requests, _, _| asked.borrow_mut().push(requests))
+        .into_any_element()
+    });
+    next_frame(cx);
+    cx
+}
+
+/// Draws the frame a refresh asked for, as the platform would.
+fn next_frame(cx: &mut gpui::VisualTestContext) {
+    cx.run_until_parked();
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn an_image_takes_a_box_of_four_by_three_at_the_full_width_and_waits_as_a_placeholder(
+    cx: &mut TestAppContext,
+) {
+    let cx = photo_surface(cx, 600.0, std::rc::Rc::default(), std::rc::Rc::default());
+    let image = cx
+        .debug_bounds("view-image:/photo")
+        .expect("the image is drawn");
+    // The probe is 680 wide and display nodes stand 16 in from each side.
+    assert_eq!(f32::from(image.size.width), 648.0);
+    assert_eq!(f32::from(image.size.height), 648.0 * 3.0 / 4.0);
+    assert!(cx.debug_bounds("view-image-placeholder:/photo").is_some());
+    assert!(cx.debug_bounds("view-image-picture:/photo").is_none());
+}
+
+#[gpui::test]
+fn an_image_box_is_no_taller_than_the_room(cx: &mut TestAppContext) {
+    let cx = photo_surface(cx, 200.0, std::rc::Rc::default(), std::rc::Rc::default());
+    let image = cx
+        .debug_bounds("view-image:/photo")
+        .expect("the image is drawn");
+    assert_eq!(f32::from(image.size.height), 200.0);
+}
+
+#[gpui::test]
+fn a_measured_image_asks_for_its_decode_and_draws_it_once_decoded(cx: &mut TestAppContext) {
+    let shown: std::rc::Rc<std::cell::RefCell<HashMap<ImageRequest, ShownImage>>> =
+        std::rc::Rc::default();
+    let asked: std::rc::Rc<std::cell::RefCell<Vec<Vec<ImageRequest>>>> = std::rc::Rc::default();
+    let cx = photo_surface(
+        cx,
+        600.0,
+        std::rc::Rc::clone(&shown),
+        std::rc::Rc::clone(&asked),
+    );
+    let scale = cx.update(|window, _| window.scale_factor());
+    let wanted = ImageRequest {
+        source: ui::ImageSource::Key("photo".into()),
+        box_px: ((648.0 * scale).ceil() as u32, (486.0 * scale).ceil() as u32),
+        fit: torchsnap_ui::image::Fit::Cover,
+    };
+    assert_eq!(
+        asked.borrow().last().map(Vec::as_slice),
+        Some(std::slice::from_ref(&wanted))
+    );
+
+    let picture = Arc::new(torchsnap_ui::image::render_image_from_rgba(
+        image::RgbaImage::new(4, 3),
+    ));
+    shown
+        .borrow_mut()
+        .insert(wanted, ShownImage::Ready(picture));
+    cx.update(|window, _| window.refresh());
+    next_frame(cx);
+    assert!(cx.debug_bounds("view-image-picture:/photo").is_some());
+    assert!(cx.debug_bounds("view-image-placeholder:/photo").is_none());
+}

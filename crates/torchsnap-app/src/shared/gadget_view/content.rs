@@ -15,19 +15,24 @@
 //! are static text, a fact is its label and value, a progress its label
 //! and fraction; icons, dividers and spacers are left out.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, ElementId, FontWeight, HighlightStyle, Hsla, ImageSource, RenderImage,
-    SharedString, StyledText, Window, div, img, prelude::*, px, relative, svg,
+    AnyElement, App, ElementId, FontWeight, HighlightStyle, Hsla, ImageSource, ObjectFit,
+    RenderImage, SharedString, StyledText, Window, canvas, div, img, prelude::*, px, relative, svg,
 };
 use torchsnap_gadget_ui::ui::layout::HOST;
 use torchsnap_gadget_ui::ui::{
-    Align, Axis, FactValue, IconSize, TextStyle, TimeStyle, Tone, ValidKind, ValidNode,
+    Align, Axis, FactValue, IconSize, ImageFit, ImageSource as ModelImageSource, TextStyle,
+    TimeStyle, Tone, ValidKind, ValidNode,
 };
+use torchsnap_ui::image::Fit;
+
+use super::{ImageRequest, ShownImage};
 use torchsnap_markdown::Document;
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::a11y_text;
@@ -196,6 +201,8 @@ pub(super) fn speech<I>(node: &ValidNode<I>, now: time_label::Now) -> Speech {
         | ValidKind::Code { .. }
         | ValidKind::Scroll { .. }
         | ValidKind::Markdown { .. } => Speech::Children,
+        // An image without alt text is decorative.
+        ValidKind::Image { alt: Some(alt), .. } => Speech::Image(alt.clone()),
         ValidKind::Icon {
             label: Some(label), ..
         } => Speech::Image(label.clone()),
@@ -267,6 +274,10 @@ pub(super) struct Drawer<'a, I> {
     /// Opens a markdown link by its address, `<node path>#link<n>`; without
     /// one the links draw and open nothing.
     pub(super) on_link: Option<LinkHandler>,
+    /// The pictures the launcher decoded, by what they were decoded for.
+    pub(super) images: &'a HashMap<ImageRequest, ShownImage>,
+    /// Collects the pictures this frame draws, in tree order.
+    pub(super) requests: &'a RefCell<Vec<ImageRequest>>,
 }
 
 /// What a markdown link's click or key press runs, with the link's address.
@@ -286,6 +297,10 @@ impl<I: Eq + Hash> Drawer<'_, I> {
             return drawn;
         }
         let id = child_id(node, "speech");
+        // An image's box spans its column, so the node around it must too:
+        // a stack that aligns its children to the start gives a node only
+        // the width of its content, which an image has none of.
+        let spans = matches!(node.kind(), ValidKind::Image { .. });
         match speech(node, self.time_source.now()) {
             Speech::Children => drawn,
             Speech::Heading(title) => a11y_text::heading_node(id, 2, title)
@@ -301,6 +316,7 @@ impl<I: Eq + Hash> Drawer<'_, I> {
             Speech::Image(label) => Accessible::labelled(Role::Image, label)
                 .apply(div().id(id))
                 .flex_none()
+                .when(spans, Styled::w_full)
                 .child(drawn)
                 .into_any_element(),
             Speech::Progress { label, fraction } => {
@@ -321,6 +337,7 @@ impl<I: Eq + Hash> Drawer<'_, I> {
                 .hidden()
                 .apply(div().id(id))
                 .flex_none()
+                .when(spans, Styled::w_full)
                 .child(drawn)
                 .into_any_element(),
         }
@@ -413,8 +430,9 @@ impl<I: Eq + Hash> Drawer<'_, I> {
             ValidKind::Scroll { child, .. } => self.scroll(node, child, window, cx),
             ValidKind::Code { text, wrap, .. } => self.code(node, text, *wrap, window, cx),
             ValidKind::Markdown { .. } => self.markdown(node),
-            // TODO: draw the scroll, code, markdown and image nodes of a
-            // view (01M7V7S7GEAMJ0HYW73H71H8DN-add-large-collections-the-grid-and-the-detail-pane-to-launcher-views.md).
+            ValidKind::Image { source, fit, .. } => {
+                self.image(node, source.as_ref(), *fit, window, cx)
+            }
             // A kind of a later vocabulary level, or one the validator
             // keeps out of display content, takes no room.
             _ => div().into_any_element(),
@@ -544,6 +562,99 @@ impl<I: Eq + Hash> Drawer<'_, I> {
             .debug_selector(move || format!("view-markdown:{path}"))
             .w_full()
             .child(view)
+            .into_any_element()
+    }
+
+    /// An image: a box across the width at 4:3, at most the room high,
+    /// with the decoded picture fitted into it, or a tinted placeholder
+    /// while the picture is on its way, missing or refused.
+    ///
+    /// The decode needs the box in device pixels, which only the layout
+    /// knows. The box measured in the last frame is kept for the node, so
+    /// the first frame draws the placeholder and asks for nothing, and the
+    /// frame the box is known in asks for the decode.
+    fn image(
+        &self,
+        node: &ValidNode<I>,
+        source: Option<&ModelImageSource>,
+        fit: ImageFit,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let measured =
+            window.use_keyed_state(ElementId::from(self.state_id("image", node)), cx, |_, _| {
+                None::<(u32, u32)>
+            });
+        let fit = match fit {
+            ImageFit::Cover => Fit::Cover,
+            // A fit of a later level draws the whole picture.
+            _ => Fit::Contain,
+        };
+        let request = source
+            .zip(*measured.read(cx))
+            .map(|(source, box_px)| ImageRequest {
+                source: source.clone(),
+                box_px,
+                fit,
+            });
+        let shown = request
+            .as_ref()
+            .and_then(|request| self.images.get(request));
+        if let Some(request) = request.clone() {
+            self.requests.borrow_mut().push(request);
+        }
+        let path = node.path().to_owned();
+        let picture = match shown {
+            Some(ShownImage::Ready(picture)) => {
+                let path = path.clone();
+                img(ImageSource::Render(Arc::clone(picture)))
+                    .size_full()
+                    .object_fit(match fit {
+                        Fit::Cover => ObjectFit::Cover,
+                        Fit::Contain => ObjectFit::Contain,
+                    })
+                    .debug_selector(move || format!("view-image-picture:{path}"))
+                    .into_any_element()
+            }
+            Some(ShownImage::Failed) | None => {
+                let path = path.clone();
+                div()
+                    .size_full()
+                    .bg(self.palette.surface_inset)
+                    .debug_selector(move || format!("view-image-placeholder:{path}"))
+                    .into_any_element()
+            }
+        };
+        let tracker = canvas(
+            move |bounds, window, cx| {
+                let scale = window.scale_factor();
+                let box_px = (
+                    (f32::from(bounds.size.width) * scale).ceil() as u32,
+                    (f32::from(bounds.size.height) * scale).ceil() as u32,
+                );
+                if *measured.read(cx) != Some(box_px) {
+                    measured.update(cx, |measured, _| *measured = Some(box_px));
+                    // The box is known now; one more frame asks for the
+                    // decode at it. A refresh while the frame draws would
+                    // be lost, so the next frame is asked for.
+                    window.request_animation_frame();
+                }
+            },
+            |_, (), _, _| {},
+        )
+        .absolute()
+        .top(px(0.))
+        .left(px(0.))
+        .size_full();
+        div()
+            .debug_selector(move || format!("view-image:{path}"))
+            .relative()
+            .w_full()
+            .aspect_ratio(4.0 / 3.0)
+            .max_h(px(self.room))
+            .overflow_hidden()
+            .child(picture)
+            .child(tracker)
             .into_any_element()
     }
 

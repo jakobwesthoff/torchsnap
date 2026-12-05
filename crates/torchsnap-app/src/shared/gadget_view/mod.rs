@@ -69,6 +69,22 @@ const DISPLAY_INSET_X: f32 = 16.0;
 /// host parsed them.
 pub type Documents = Arc<HashMap<String, Arc<torchsnap_markdown::Document>>>;
 
+/// A picture of a view as the launcher decodes it: from the bytes of
+/// `source`, fitted into a box of `box_px` device pixels as `fit` says.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ImageRequest {
+    pub source: torchsnap_gadget_ui::ui::ImageSource,
+    pub box_px: (u32, u32),
+    pub fit: torchsnap_ui::image::Fit,
+}
+
+/// A decoded picture, or the end of trying: the placeholder stays.
+#[derive(Clone)]
+pub enum ShownImage {
+    Ready(Arc<gpui::RenderImage>),
+    Failed,
+}
+
 /// A place of a view the selection can rest on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SurfaceStop {
@@ -81,6 +97,7 @@ pub enum SurfaceStop {
 }
 
 type StopHandler = Rc<dyn Fn(SurfaceStop, &mut Window, &mut App)>;
+type ImagesHandler = Rc<dyn Fn(Vec<ImageRequest>, &mut Window, &mut App)>;
 type MeasureHandler = Rc<dyn Fn(SurfaceMeasure, &mut Window, &mut App)>;
 
 /// A surface's layout as GPUI laid it out, in points.
@@ -117,6 +134,8 @@ pub struct ViewSurface<I: Eq + Hash + Clone + 'static> {
     state: SharedString,
     markdown: Documents,
     on_link: Option<content::LinkHandler>,
+    images: Arc<HashMap<ImageRequest, ShownImage>>,
+    on_images: Option<ImagesHandler>,
     on_measure: Option<MeasureHandler>,
     icons: HashMap<I, InlineIcon>,
     time_source: Arc<dyn TimeSource>,
@@ -147,6 +166,8 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
             state: SharedString::new_static("view"),
             markdown: Documents::default(),
             on_link: None,
+            images: Arc::default(),
+            on_images: None,
             on_measure: None,
             icons,
             time_source,
@@ -212,6 +233,24 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
     #[must_use]
     pub fn session(mut self, id: u64) -> Self {
         self.state = SharedString::from(format!("session-{id}"));
+        self
+    }
+
+    /// The pictures the launcher decoded for the view so far.
+    #[must_use]
+    pub fn images(mut self, shown: Arc<HashMap<ImageRequest, ShownImage>>) -> Self {
+        self.images = shown;
+        self
+    }
+
+    /// Runs after each frame with the pictures the frame drew, in tree
+    /// order, so the launcher decodes what shows.
+    #[must_use]
+    pub fn on_images(
+        mut self,
+        handler: impl Fn(Vec<ImageRequest>, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_images = Some(Rc::new(handler));
         self
     }
 
@@ -407,6 +446,9 @@ pub fn inline_label<I>(title: &str, content: &ValidNode<I>) -> String {
 impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::of(cx);
+        // The pictures this frame draws, collected while the nodes are
+        // built and handed on once the frame is laid out.
+        let requests: Rc<std::cell::RefCell<Vec<ImageRequest>>> = Rc::default();
         let drawer = Drawer {
             palette: theme.colors,
             metrics: theme.metrics,
@@ -419,6 +461,8 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
             fill: false,
             markdown: &self.markdown,
             on_link: self.on_link.clone(),
+            images: &self.images,
+            requests: &requests,
         };
         // The display nodes stand inset from the window's edge, where the
         // inline frame's content and the status line start; the rows and
@@ -513,8 +557,13 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
                 .child(marker(|parts, bounds| parts.list = Some(bounds)))
         });
         let on_measure = self.on_measure.clone();
+        let on_images = self.on_images.clone();
         let report = canvas(
             move |bounds, window, cx| {
+                if let Some(on_images) = &on_images {
+                    let asked = std::mem::take(&mut *requests.borrow_mut());
+                    on_images(asked, window, cx);
+                }
                 let parts = measured.borrow();
                 let top = f32::from(bounds.origin.y);
                 let measure = SurfaceMeasure {

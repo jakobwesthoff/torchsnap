@@ -121,6 +121,8 @@ impl<I: Eq + Hash + 'static> RenderOnce for InlineFrame<I> {
             fill: false,
             markdown: &HashMap::new(),
             on_link: None,
+            images: &HashMap::new(),
+            requests: &std::cell::RefCell::new(Vec::new()),
         };
         let content = drawer.node(&self.content, Axis::Vertical, window, cx);
         let measure = self.on_measure;

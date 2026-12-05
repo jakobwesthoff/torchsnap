@@ -135,7 +135,7 @@ pub enum DecodeRefusal {
 }
 
 /// How a picture is fitted into its box.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Fit {
     /// The whole picture, inside the box, aspect kept.
     Contain,
