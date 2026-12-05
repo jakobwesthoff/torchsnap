@@ -11,7 +11,7 @@
 //!   into `Match` (fuzzy match against known networks) or
 //!   `JoinById` (the input is exactly 16 hex characters and
 //!   maps to either an existing entry or a synthetic
-//!   "Connect to network <id>" entry).
+//!   `"Connect to network <id>"` entry).
 //!
 //! * **Match scoring.** `match_networks` runs the launcher's
 //!   nucleo matcher against network names and assembles
@@ -39,7 +39,7 @@ pub enum Intent {
     None,
     /// Bare 16-hex-char input. Matched against history first;
     /// if absent, the entry-builder produces a synthetic
-    /// "Join ZeroTier Network: <id>" entry.
+    /// `"Join ZeroTier Network: <id>"` entry.
     JoinById(String),
     /// Fuzzy-match against known networks by name. Partial-id
     /// matching is intentionally not supported — short queries

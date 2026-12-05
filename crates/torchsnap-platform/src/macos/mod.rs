@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The macOS implementations. A service without one yet is wired to
-//! [`Unsupported`](crate::unsupported::Unsupported); the TODO next to it
+//! [`Unsupported`]; the TODO next to it
 //! names the package that implements it.
 
 pub mod alerts;

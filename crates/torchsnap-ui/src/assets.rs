@@ -8,7 +8,7 @@
 //! Regular, Medium and SemiBold are made from
 //! `assets/fonts/Inter-Variable.woff2` next to them (Inter 4.001, SIL
 //! Open Font License 1.1, `assets/fonts/LICENSE.txt`,
-//! https://github.com/rsms/inter) with fontTools 4.68's instancer at
+//! <https://github.com/rsms/inter>) with fontTools 4.68's instancer at
 //! `wght` 400, 500 and 600, name IDs 16/17 set to `Inter` and the style.
 //! Italic and SemiBold Italic are instances of `InterVariable-Italic.woff2`
 //! from the Inter v4.1 release (also 4.001) at `wght` 400 and 600 and
@@ -16,7 +16,7 @@
 //! cannot load woff2.
 //!
 //! The monospace faces are Geist Mono 1.9.0 (SIL Open Font License 1.1,
-//! `assets/fonts/GeistMono-OFL.txt`, https://github.com/vercel/geist-font):
+//! `assets/fonts/GeistMono-OFL.txt`, <https://github.com/vercel/geist-font>):
 //! `GeistMono-Regular.ttf`, `GeistMono-SemiBold.ttf`,
 //! `GeistMono-Italic.ttf` and `GeistMono-SemiBoldItalic.ttf` from the
 //! `GeistMono/ttf/` folder of the v1.9.0 release, unmodified.

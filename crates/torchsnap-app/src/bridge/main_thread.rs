@@ -49,8 +49,8 @@ pub enum BridgeError {
     PoolFull,
 }
 
-/// A model keeps a bridge failure as the cause of a [`PortError`]
-/// (`crate::ports::PortError`) without a conversion of its own.
+/// A model keeps a bridge failure as the cause of a
+/// [`PortError`](crate::ports::PortError) without a conversion of its own.
 impl From<BridgeError> for SharedError {
     fn from(error: BridgeError) -> Self {
         Self::new(error)

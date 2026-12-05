@@ -517,7 +517,7 @@ impl Welcome {
             )
     }
 
-    /// "Press <keys> now to open the launcher.", for a shortcut that works.
+    /// `"Press <keys> now to open the launcher."`, for a shortcut that works.
     fn press_instruction(&self, cx: &App) -> impl IntoElement {
         let palette = theme::palette(cx);
         div()

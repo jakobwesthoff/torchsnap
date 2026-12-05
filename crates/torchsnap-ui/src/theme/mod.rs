@@ -47,7 +47,7 @@ pub struct Fonts {
     pub mono: &'static str,
 }
 
-/// The colours of both appearances. [`Theme::sync`] and [`Theme::force`]
+/// The colours of both appearances. [`Theme::sync`] and `Theme::force`
 /// pick the one that matches the appearance they are given.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ThemeSet {

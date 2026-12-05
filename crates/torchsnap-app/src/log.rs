@@ -104,7 +104,7 @@ fn file_line(time: &str, record: &Record, stack: Option<&str>) -> String {
     file_line_of(time, record, &record_key_values(record), stack)
 }
 
-/// [`file_line`] for key-values that the caller has read already: the
+/// `file_line` for key-values that the caller has read already: the
 /// logger reads them once per record.
 fn file_line_of(
     time: &str,

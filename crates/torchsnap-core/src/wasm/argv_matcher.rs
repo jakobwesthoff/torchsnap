@@ -276,7 +276,7 @@ pub fn matches<'r>(
 
 /// The arguments of `argv` that `rule`'s `path-under` positions
 /// accepted, for the checks the caller makes beyond the root. `rule`
-/// must be the rule [`matches`] returned for `argv`.
+/// must be the rule [`matches()`] returned for `argv`.
 pub fn path_under_arguments<'a>(rule: &CompiledCommandRule, argv: &'a [String]) -> Vec<&'a str> {
     let rest = match rule.argv.last() {
         Some(CompiledArgvConstraint::Rest(inner)) => Some(inner.as_ref()),

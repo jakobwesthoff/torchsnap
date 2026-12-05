@@ -771,7 +771,7 @@ fn trapped(op: &Operation, step: &'static str, trap: wasmtime::Error) -> anyhow:
     trapped_because(op, step, trap, None)
 }
 
-/// [`trapped`] with the bound the call hit as the root cause, when it hit
+/// `trapped` with the bound the call hit as the root cause, when it hit
 /// one.
 fn trapped_because(
     op: &Operation,
@@ -800,7 +800,7 @@ fn guest_trapped(error: wasmtime::Error) -> anyhow::Error {
     guest_trapped_because(error, None)
 }
 
-/// [`guest_trapped`] with the bound the call hit as the root cause, when
+/// `guest_trapped` with the bound the call hit as the root cause, when
 /// it hit one.
 fn guest_trapped_because(error: wasmtime::Error, bound: Option<String>) -> anyhow::Error {
     let root_cause = bound.unwrap_or_else(|| error.root_cause().to_string());

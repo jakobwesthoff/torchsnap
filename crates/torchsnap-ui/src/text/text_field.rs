@@ -7,7 +7,7 @@
 //! The painting element and the `EntityInputHandler` follow GPUI's
 //! `crates/gpui/examples/input.rs` (Zed, Apache-2.0, see
 //! `THIRD-PARTY-NOTICES`). Editing itself lives in
-//! [`EditorState`](super::editor_state::EditorState); this module turns
+//! [`EditorState`]; this module turns
 //! keys, mouse and the platform's text services into calls on it, paints
 //! it and reports changes as [`TextFieldEvent`]s.
 //!

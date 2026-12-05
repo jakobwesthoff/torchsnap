@@ -189,7 +189,7 @@ pub trait LauncherPort: Send + Sync + 'static {
 
     /// Runs the action in `slot` of the entry `source`/`entry_id` from the
     /// latest search. The footer shows the error, chain on one line,
-    /// after "<title> failed: ".
+    /// after `"<title> failed: "`.
     ///
     /// `stamp` is the user interaction that ran the action: the key press
     /// or click, numbered when it happened. The gadget lends it to the

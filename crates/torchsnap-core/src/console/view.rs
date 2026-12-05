@@ -339,7 +339,8 @@ impl View {
     /// line alone.
     ///
     /// The text of a stack is resolved here, which is slow the first time:
-    /// call this off the threads that draw (see [`Detail::is_lazy`]).
+    /// call this off the threads that draw (see
+    /// [`Detail::is_lazy`](super::Detail::is_lazy)).
     pub fn copy_record(record: &Record) -> String {
         let mut text = Self::copy_line(record);
         for detail in &record.details {

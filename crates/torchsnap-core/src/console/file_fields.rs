@@ -4,7 +4,7 @@
 
 //! How the fields and the duration of a record are written into the log
 //! file (ADR 0101): the console shows them, so the file does too, through
-//! the text rule of [`file_text`](super::file_text).
+//! the text rule of [`file_text`](super::file_text()).
 
 use std::time::Duration;
 
