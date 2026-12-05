@@ -550,15 +550,19 @@ fn requests_from_a_view_update_start_up_to_the_cap_and_refuse_the_rest() {
         "{answered}"
     );
     assert!(answered.contains("Busy"), "{answered}");
-    assert_the_requests_end_with_the_turn_off(&bridge, &never);
+    assert_the_requests_end_with_the_turn_off(&bridge, &never, true);
 }
 
-/// The requests of `server` run at most `RUNNING_NETWORK_REQUESTS` at once;
-/// the turn-off returns within its limit and ends them all, so none of the
-/// waiting ones starts when a running one ends.
+/// The requests of `server` run at most `RUNNING_NETWORK_REQUESTS` at once,
+/// and the turn-off returns within its limit and ends them all.
+/// `watch_after` also waits half a second to see that none of the waiting
+/// requests starts once a running one ended. Which call started the
+/// requests does not change what the turn-off does to them, so one of the
+/// tests that share this helper watches.
 fn assert_the_requests_end_with_the_turn_off(
     bridge: &Arc<WasmGadgetBridge>,
     never: &httpmock::Mock<'_>,
+    watch_after: bool,
 ) {
     assert!(
         eventually(std::time::Duration::from_secs(10), || never.calls()
@@ -576,6 +580,9 @@ fn assert_the_requests_end_with_the_turn_off(
         disabling.elapsed()
     );
 
+    if !watch_after {
+        return;
+    }
     // A request that was cancelled frees its slot for no other.
     std::thread::sleep(std::time::Duration::from_millis(500));
     assert_eq!(
@@ -608,7 +615,7 @@ fn requests_from_a_gadget_update_start_up_to_the_cap_and_refuse_the_rest() {
         "{said}"
     );
     assert!(said.contains("Busy"), "{said}");
-    assert_the_requests_end_with_the_turn_off(&bridge, &never);
+    assert_the_requests_end_with_the_turn_off(&bridge, &never, false);
 }
 
 // ---- the images of a view --------------------------------
