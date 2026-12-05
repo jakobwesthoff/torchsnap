@@ -283,9 +283,6 @@ impl GadgetsModel {
         self.crashes.get(id).map(String::as_str)
     }
 
-    /// The gadgets that crashed and were turned off, as `(id, name)` in
-    /// id order. A crash of a gadget the list does not know shows under
-    /// its id.
     /// What the running gadget `id` reported as wrong.
     pub fn problem(&self, id: &str) -> Option<&str> {
         self.problems.get(id).map(String::as_str)
@@ -297,6 +294,9 @@ impl GadgetsModel {
         self.port.prefixes(id)
     }
 
+    /// The gadgets that crashed and were turned off, as `(id, name)` in
+    /// id order. A crash of a gadget the list does not know shows under
+    /// its id.
     pub fn crashed_gadgets(&self) -> Vec<(String, String)> {
         self.crashes
             .keys()
