@@ -134,6 +134,16 @@ pub(crate) fn trigger_text(
     }
 }
 
+/// The colour of the trigger's text: the placeholder's while it shows, the
+/// primary text's for a choice.
+fn trigger_colour(showing_placeholder: bool, palette: &theme::Palette) -> gpui::Hsla {
+    if showing_placeholder {
+        palette.placeholder
+    } else {
+        palette.text_primary
+    }
+}
+
 /// What the trigger shows for a choice, or nothing while the placeholder
 /// shows: the value assistive technology reads after the label.
 pub(crate) fn chosen_text(
@@ -579,11 +589,7 @@ impl RenderOnce for Select {
                 .border_color(palette.border_input)
                 .bg(palette.surface)
                 .text_step(TextStep::Md, &crate::theme::metrics(cx))
-                .text_color(if showing_placeholder {
-                    palette.text_muted
-                } else {
-                    palette.text_primary
-                })
+                .text_color(trigger_colour(showing_placeholder, &palette))
                 .child(div().flex_1().truncate().child(text))
                 .child(
                     svg()

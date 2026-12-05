@@ -41,8 +41,11 @@ pub fn colour(color: Color, theme: &Theme) -> Hsla {
         Color::Selection => palette.selection,
         Color::Border => palette.border,
         Color::Divider => palette.border_divider,
-        // The skeleton tint of the host's own placeholders.
-        Color::Placeholder => palette.text_muted.opacity(crate::loading::SKELETON_OPACITY),
+        // The skeleton tint of the host's own placeholders, a tint of the
+        // placeholder text, which is fainter than the muted text.
+        Color::Placeholder => palette
+            .placeholder
+            .opacity(crate::loading::SKELETON_OPACITY),
         Color::Clear => gpui::transparent_black(),
         Color::Neutral(step) => radix::NEUTRAL.step(step.get(), dark),
         Color::Accent(step) => radix::ACCENT.step(step.get(), dark),

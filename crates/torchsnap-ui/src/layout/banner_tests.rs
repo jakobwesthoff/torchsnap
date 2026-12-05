@@ -14,6 +14,24 @@ fn centre(bounds: Bounds<Pixels>) -> Point<Pixels> {
     bounds.center()
 }
 
+#[test]
+fn an_error_banner_writes_in_the_error_text_on_tints_of_the_error_fill() {
+    for palette in [theme::Colors::light(), theme::Colors::dark()] {
+        assert_eq!(
+            colours(BannerKind::Error, &palette),
+            (palette.error_text, palette.error)
+        );
+        assert_eq!(
+            colours(BannerKind::Info, &palette),
+            (palette.accent, palette.accent)
+        );
+        assert_eq!(
+            colours(BannerKind::Notice, &palette),
+            (palette.text_secondary, palette.text_secondary)
+        );
+    }
+}
+
 #[gpui::test]
 fn a_one_line_banner_has_its_fixed_height(cx: &mut TestAppContext) {
     for kind in [BannerKind::Error, BannerKind::Info, BannerKind::Notice] {

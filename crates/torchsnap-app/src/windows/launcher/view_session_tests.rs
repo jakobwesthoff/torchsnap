@@ -6757,7 +6757,7 @@ fn a_picture_the_session_holds_no_bytes_for_keeps_the_still_placeholder(cx: &mut
     // at once, and it does not pulse.
     let tint = cx.update(|_, cx| {
         torchsnap_ui::theme::palette(cx)
-            .text_muted
+            .placeholder
             .opacity(torchsnap_ui::loading::SKELETON_OPACITY)
     });
     let frame = cx.debug_bounds("photo").expect("laid out");
@@ -7555,7 +7555,7 @@ fn a_picture_already_known_shows_in_the_frame_after_its_first(cx: &mut TestAppCo
 
     let tint = cx.update(|_, cx| {
         torchsnap_ui::theme::palette(cx)
-            .text_muted
+            .placeholder
             .opacity(torchsnap_ui::loading::SKELETON_OPACITY)
     });
     let failed_shows = cx.update(|window, _| {

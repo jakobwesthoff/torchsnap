@@ -568,6 +568,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Muted text, hints and captions are darker and read at 5.8:1 on the
+  light window; they share the grey of the secondary text. The
+  placeholder of an empty text field or select keeps the fainter grey.
+  Error messages are a darker red (5.1:1 on the light window), while a
+  destructive button and an error banner's tint keep the bright red. The
+  focus ring is a darker orange that reaches 3:1 on the light window and
+  its sidebar. In the light settings sidebar the selected entry stands
+  out more than the one under the pointer.
+- For gadget authors: the label of a `ui::badge` on the danger scale is on
+  danger step 11, the red of the host's error text.
+- For gadget authors: a `text` that wraps shrinks in a row to the room
+  the other children leave and wraps there, instead of keeping its whole
+  line and running past the row's edge. A short label beside it breaks
+  mid-word unless it is in a `div` with `shrink: 0`.
 - For gadget authors: the host refuses a `virtual_grid` with `sections`,
   which only a list has, and a list or grid taller than 2^24 (16 777 216)
   points: a list's rows times its row height plus its section headers, a

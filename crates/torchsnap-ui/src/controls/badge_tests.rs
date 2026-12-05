@@ -46,8 +46,31 @@ fn success_and_warning_have_their_own_text_colour() {
     let palette = Colors::light();
     assert_eq!(Tone::Success.colours(&palette).0, palette.success);
     assert_eq!(Tone::Warning.colours(&palette).0, palette.warning);
-    let others = [palette.text_secondary, palette.accent, palette.error];
+    let others = [palette.text_secondary, palette.accent, palette.error_text];
     assert!(!others.contains(&palette.success));
+}
+
+/// An error badge reads in the error text colour on a tint and an outline
+/// of the solid error colour, as every error fill takes it.
+#[test]
+fn an_error_badge_writes_in_the_error_text_on_a_tint_of_the_error_fill() {
+    for palette in [Colors::light(), Colors::dark()] {
+        assert_eq!(Tone::Error.hue(&palette), palette.error);
+        assert_eq!(
+            Tone::Error.colours(&palette),
+            (palette.error_text, palette.error.opacity(0.15))
+        );
+    }
+}
+
+#[test]
+fn the_other_tones_tint_in_their_text_colour() {
+    let palette = Colors::light();
+    for tone in [Tone::Neutral, Tone::Accent, Tone::Success, Tone::Warning] {
+        let (text, tint) = tone.colours(&palette);
+        assert_eq!(tone.hue(&palette), text, "{tone:?}");
+        assert_eq!(tint, text.opacity(0.15), "{tone:?}");
+    }
 }
 
 #[gpui::test]
@@ -93,10 +116,9 @@ fn each_tone_outlines_an_outlined_badge_in_its_own_colour(cx: &mut TestAppContex
                 .into_any_element()
         });
         let palette = cx.update(|_, cx| theme::palette(cx));
-        let (text, _) = tone.colours(&palette);
         let outline = match tone {
             Tone::Neutral => palette.border,
-            _ => text.opacity(0.4),
+            _ => tone.hue(&palette).opacity(0.4),
         };
         assert!(paints_border(cx, outline), "{tone:?}");
     }

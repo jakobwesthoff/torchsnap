@@ -151,13 +151,24 @@ fn ids(id: &ElementId, announcement: Option<u64>) -> (ElementId, ElementId) {
     )
 }
 
+/// The colour of a banner's icon and button labels, and the colour its
+/// fill, edge and button hovers are tints of. An error's text takes the
+/// error text colour, its tints the solid error colour.
+fn colours(kind: BannerKind, palette: &theme::Palette) -> (gpui::Hsla, gpui::Hsla) {
+    match kind {
+        BannerKind::Error => (palette.error_text, palette.error),
+        BannerKind::Info => (palette.accent, palette.accent),
+        BannerKind::Notice => (palette.text_secondary, palette.text_secondary),
+    }
+}
+
 impl RenderOnce for Banner {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
-        let (tint, icon) = match self.kind {
-            BannerKind::Error => (palette.error, ERROR_ICON),
-            BannerKind::Info => (palette.accent, INFO_ICON),
-            BannerKind::Notice => (palette.text_secondary, INFO_ICON),
+        let (ink, tint) = colours(self.kind, &palette);
+        let icon = match self.kind {
+            BannerKind::Error => ERROR_ICON,
+            BannerKind::Info | BannerKind::Notice => INFO_ICON,
         };
 
         let selector = self.selector;
@@ -179,7 +190,7 @@ impl RenderOnce for Banner {
             .rounded(px(6.))
             .text_step(TextStep::Sm, &crate::theme::metrics(cx))
             .font_weight(FontWeight::SEMIBOLD)
-            .text_color(tint)
+            .text_color(ink)
             .hover(|style| style.bg(tint.opacity(0.12)))
             .child(label)
         });
@@ -200,7 +211,7 @@ impl RenderOnce for Banner {
             .justify_center()
             .rounded(px(6.))
             .hover(|style| style.bg(tint.opacity(0.12)))
-            .child(svg().path(DISMISS_ICON).size(px(14.)).text_color(tint))
+            .child(svg().path(DISMISS_ICON).size(px(14.)).text_color(ink))
         });
 
         let (row_id, message_id) = ids(&self.id, self.announcement);
@@ -217,7 +228,7 @@ impl RenderOnce for Banner {
                         .path(icon)
                         .size(px(16.))
                         .flex_none()
-                        .text_color(tint)
+                        .text_color(ink)
                         .opacity(self.dim),
                 )
                 .child(

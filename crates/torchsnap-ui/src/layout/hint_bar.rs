@@ -346,7 +346,7 @@ fn line_accessible(level: LineLevel, message: &SharedString) -> Accessible {
 /// The colours of the icon and the text of a line.
 fn line_colours(level: LineLevel, palette: &Palette) -> (gpui::Hsla, gpui::Hsla) {
     match level {
-        LineLevel::Error => (palette.error, palette.error),
+        LineLevel::Error => (palette.error_text, palette.error_text),
         LineLevel::Warning => (palette.warning, palette.text_primary),
     }
 }

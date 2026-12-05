@@ -120,7 +120,11 @@ rules of the host's own.
 
 - Defaults: grow 0, shrink 1, basis auto. An item does not shrink below
   its content (minimum size auto). A scroll container and a virtual list
-  have the minimum size 0.
+  have the minimum size 0, a `text` that wraps the minimum width 0. In a
+  row, a wrapping text shrinks to the room its neighbours leave, down to
+  nothing, and wraps there; a short label does too and then breaks
+  mid-word. A label that must stay whole goes in a `div` with
+  `shrink: 0`.
 - Every rule that changes the default behaviour can be set by the author:
   grow, shrink, basis, minimum and maximum sizes, overflow, alignment.
   Behaviour such as "the list keeps at least one row" is a minimum size a
@@ -282,7 +286,7 @@ pub struct Style {
 | Primitive | What it is |
 |---|---|
 | `div` | Flex or grid container with layout, look, state variants and overflow per axis |
-| `text` | Text with size, weight, family, colour, a line limit, highlights, an alignment (`start`, `center`, `end`) and whether it wraps; a text that does not wrap keeps each line whole for a parent that clips or scrolls it. The highlights are UTF-16 offsets into the text, strictly ascending, without a cap on their count; the host refuses others as a bad value, and the renderer walks them in one pass with the characters |
+| `text` | Text with size, weight, family, colour, a line limit, highlights, an alignment (`start`, `center`, `end`) and whether it wraps; a text that wraps has the minimum width 0, so in a row it shrinks and wraps in the room left to it (see "Layout"), and a text that does not wrap keeps each line whole for a parent that clips or scrolls it. The highlights are UTF-16 offsets into the text, strictly ascending, without a cap on their count; the host refuses others as a bad value, and the renderer walks them in one pass with the characters |
 | `time` | A point in time with a style (relative, date, date and time), which the host formats and keeps current with its clock; it takes the text props size, weight, family and colour |
 | `icon` | An icon, `sm` 16 px, `md` 20 px, `lg` 28 px or `xl` 36 px; an emoji takes 80 % of a `sm` or `md` side, 24 px at `lg` and the whole side at `xl`, and its box clips it. An emoji is one grapheme cluster of clean text, not blank; a Heroicons name is 1 to 64 characters of `a-z`, `0-9` and `-`. The host refuses others as a bad value, and draws a fallback glyph for a well-formed name its set lacks |
 | `image` | An image. While its picture is on its way, its box shows the placeholder fill, rounded, which pulses after the loading wait; a picture that does not come, such as one whose bytes the gadget never sent or that does not decode, keeps it, still, with the Heroicon `photo` in the muted text colour in its middle: two fifths of the box's height, 48 points at most, and only in a box at least 48 points wide and high. A picture `icon` does the same in its icon box, which is too small for the glyph |

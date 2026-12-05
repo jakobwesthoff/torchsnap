@@ -263,6 +263,82 @@ fn a_vertical_div_stacks_its_children(cx: &mut TestAppContext) {
 }
 
 // =========================================================
+// Text in a row
+// =========================================================
+
+/// A sentence far wider on one line than the 240 point rows below.
+const LONG_SENTENCE: &str = "A sentence long enough to wrap onto a second line in this row";
+
+fn sentence(wrap: bool) -> Primitive<String> {
+    Primitive::from(TextProps {
+        text: torchsnap_ui_kit::text::Block::sanitized(LONG_SENTENCE),
+        wrap,
+        ..TextProps::default()
+    })
+}
+
+/// A `div` keyed `key` that keeps its size, around `children`.
+fn unshrinking(key: &str, children: Vec<Primitive<String>>) -> Primitive<String> {
+    let sizing = Sizing {
+        shrink: 0.0,
+        ..Sizing::default()
+    };
+    keyed(key, sizing, Overflow::default(), children)
+}
+
+/// The width of `first` in a 240 point row keyed `row`, before a 40 point
+/// box keyed `after` that keeps its width: the distance from the row's
+/// left edge to the box's.
+fn width_before_a_box(cx: &mut TestAppContext, first: Primitive<String>) -> f32 {
+    let after = unshrinking(
+        "after",
+        vec![keyed(
+            "after-content",
+            width(40.0),
+            Overflow::default(),
+            Vec::new(),
+        )],
+    );
+    let row = keyed("row", width(240.0), Overflow::default(), vec![first, after]);
+    let cx = draw(cx, Rc::default(), row);
+    let row = cx.debug_bounds("row").expect("the row was laid out");
+    let after = cx.debug_bounds("after").expect("the box was laid out");
+    f32::from(after.origin.x - row.origin.x)
+}
+
+/// The width of the sentence on one line: in a box that keeps its size
+/// inside a row far wider than the line.
+fn line_width(cx: &mut TestAppContext) -> f32 {
+    let line = unshrinking("line", vec![sentence(true)]);
+    let wide = keyed("wide", width(4000.0), Overflow::default(), vec![line]);
+    let cx = draw(cx, Rc::default(), wide);
+    laid_out_width(cx, "line")
+}
+
+#[gpui::test]
+fn a_wrapping_text_in_a_row_shrinks_to_the_room_its_neighbours_leave(cx: &mut TestAppContext) {
+    let line = line_width(cx);
+    assert!(line > 240.0, "the sentence is wider than the row: {line}");
+    let text = width_before_a_box(cx, sentence(true));
+    assert_eq!(text, 200.0, "the row's 240 points less the 40 point box");
+}
+
+#[gpui::test]
+fn a_text_that_does_not_wrap_keeps_its_line_in_a_row(cx: &mut TestAppContext) {
+    let line = line_width(cx);
+    let text = width_before_a_box(cx, sentence(false));
+    assert_eq!(text, line);
+}
+
+#[gpui::test]
+fn a_wrapping_text_in_a_div_that_does_not_shrink_keeps_its_line(cx: &mut TestAppContext) {
+    let line = line_width(cx);
+    let label = unshrinking("label", vec![sentence(true)]);
+    let text = width_before_a_box(cx, label);
+    assert_eq!(text, line);
+}
+
+// =========================================================
 // Scroll containers
 // =========================================================
 
@@ -653,6 +729,15 @@ fn a_role_takes_the_palette_s_colour_and_a_step_the_scale_s(cx: &mut TestAppCont
             ..standard
         };
         assert_eq!(style::colour(Color::Selection, &theme), palette.selection);
+        assert_eq!(style::colour(Color::TextMuted, &theme), palette.text_muted);
+        // The skeleton fill is a tint of the placeholder text, not of the
+        // muted text, so it stays as faint as the placeholder is.
+        assert_eq!(
+            style::colour(Color::Placeholder, &theme),
+            palette
+                .placeholder
+                .opacity(crate::loading::SKELETON_OPACITY)
+        );
         assert_eq!(
             style::colour(Color::TextSecondary, &theme),
             palette.text_secondary
@@ -2171,7 +2256,7 @@ fn grid_of_cells(total: u32) -> Primitive<String> {
 /// The skeleton tint every placeholder of the host is filled with.
 fn placeholder_tint() -> gpui::Hsla {
     Colors::light()
-        .text_muted
+        .placeholder
         .opacity(crate::loading::SKELETON_OPACITY)
 }
 

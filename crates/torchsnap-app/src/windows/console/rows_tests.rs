@@ -101,9 +101,10 @@ fn field_runs_cover_key_sign_and_value_in_dimmed_tones() {
             colors,
             [palette.text_muted, palette.text_muted, palette.text_muted]
         );
+        // The muted tone shares the secondary text's step, so the fields
+        // stand apart from the message only.
         for color in colors {
             assert_ne!(color, palette.text_primary);
-            assert_ne!(color, palette.text_secondary);
         }
         assert!(runs.iter().all(|run| run.font == font));
     }

@@ -417,7 +417,7 @@ fn the_painted_colour_follows_placeholder_disabled_and_theme(cx: &mut TestAppCon
         field.set_placeholder("Name", cx);
         assert_eq!(
             field.display(&palette, text_color),
-            ("Name".into(), palette.text_muted)
+            ("Name".into(), palette.placeholder)
         );
         field.set_text("Ada", window, cx);
         assert_eq!(

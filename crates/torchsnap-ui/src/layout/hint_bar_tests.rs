@@ -166,7 +166,7 @@ fn a_warning_has_the_warning_icon_and_text_in_the_body_colour() {
     );
     assert_eq!(
         line_colours(LineLevel::Error, &palette),
-        (palette.error, palette.error)
+        (palette.error_text, palette.error_text)
     );
 }
 

@@ -63,11 +63,23 @@ The modal scrim and the layers of a floating surface are translucent and
 take no step. The step of every role is in `Colors::from_scales`.
 
 Roles that held the same colour in both appearances are one role:
-`text_muted` (once also `text_tertiary` and `placeholder`) and
-`surface_subtle` (once `surface_inset` and `surface_group`). Roles that no
-code read are gone. `row_hover` stays apart from `surface_hover`: in dark
-it is neutral 3, a step below the dark selection, so a row under the
-pointer does not look selected.
+`text_muted` (once also `text_tertiary`) and `surface_subtle` (once
+`surface_inset` and `surface_group`). Roles that no code read are gone.
+`row_hover` stays apart from `surface_hover`: in dark it is neutral 3, a
+step below the dark selection, so a row under the pointer does not look
+selected.
+
+The roles whose step was chosen against their contrast:
+
+| Role | Step |
+| --- | --- |
+| `text_muted` | neutral 11, the step of `text_secondary` |
+| `placeholder`, the placeholder of an empty text field or select | neutral 10 |
+| `error_text`, error text and the icon beside it | danger 11 |
+| `error`, the error fills and borders | danger 9 |
+| `focus_ring` | accent 10 |
+| `sidebar_selection` in light | accent 4 |
+| `sidebar_hover` in light | neutral 3 |
 
 ### One colour token for the primitives
 
@@ -91,7 +103,11 @@ renderer resolves every colour of a primitive in one place,
 The kit has no named constants that stand for roles, as the roles are on
 the wire under their own names.
 
-A badge sits on step 3 of its scale, the fill of an element at rest.
+The `placeholder` role on the wire is the faint fill of content on its
+way: the theme's `placeholder` at 15 %.
+
+A badge sits on step 3 of its scale, the fill of an element at rest. The
+label of a danger badge is on danger 11, as the host's error text is.
 
 ### Themes
 
@@ -103,7 +119,9 @@ come from the Radix tables and stay the same under an installed theme.
 - A change to a scale's value changes every role and every primitive
   colour on that step, in one place.
 - Some contrast pairs fall short of their WCAG floor with these steps:
-  muted text, error text and the focus ring on the light surface, among
-  others. The contrast tests in `theme/colors_tests.rs` pin each such pair
-  with its ratio, so any change to it shows there.
+  the placeholder on the surface (3.7:1 in light, 4.2:1 in dark), white on
+  accent 9 and on danger 9, the amber `warning` as text, and the green
+  `success` text on the light selection and on the light
+  `surface_subtle`. The contrast tests in `theme/colors_tests.rs` pin each
+  such pair with its ratio, so any change to it shows there.
 - `Tone`, `Fill` and `Border` are gone from the kit.

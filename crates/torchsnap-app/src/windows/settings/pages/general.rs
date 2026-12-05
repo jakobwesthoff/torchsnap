@@ -394,7 +394,7 @@ impl Render for General {
                     .px(px(16.))
                     .pb(px(8.))
                     .text_step_size(TextStep::Sm, &torchsnap_ui::theme::metrics(cx))
-                    .text_color(palette.error)
+                    .text_color(palette.error_text)
             }));
 
         // =====================================================

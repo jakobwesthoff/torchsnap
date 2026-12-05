@@ -29,7 +29,7 @@ fn each_tone_is_its_palette_colour() {
     assert_eq!(LabelTone::Secondary.colour(&p), p.text_secondary);
     assert_eq!(LabelTone::Muted.colour(&p), p.text_muted);
     assert_eq!(LabelTone::Accent.colour(&p), p.accent);
-    assert_eq!(LabelTone::Error.colour(&p), p.error);
+    assert_eq!(LabelTone::Error.colour(&p), p.error_text);
 }
 
 #[test]

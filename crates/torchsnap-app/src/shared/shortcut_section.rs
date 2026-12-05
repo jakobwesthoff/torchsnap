@@ -240,7 +240,7 @@ impl Render for ShortcutSection {
         let note = |part: &str, text: String| {
             note_line(&self.id, part, text)
                 .text_step_size(TextStep::Sm, &torchsnap_ui::theme::metrics(cx))
-                .text_color(palette.error)
+                .text_color(palette.error_text)
         };
         let problem = self.shown_problem(cx).map(|text| note("problem", text));
         let save_error = self

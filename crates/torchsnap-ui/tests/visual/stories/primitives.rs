@@ -33,7 +33,7 @@ pub const STORIES: &[Story] = &[
     Story::new("Primitives", "virtual list with sections", list).sized(360.0, 220.0),
     Story::new("Primitives", "virtual grid", grid).sized(360.0, 180.0),
     Story::new("Primitives", "text alignment and wrapping", text_layout).sized(360.0, 200.0),
-    Story::new("Primitives", "text in a row", text_in_a_row).sized(360.0, 160.0),
+    Story::new("Primitives", "text in a row", text_in_a_row).sized(360.0, 240.0),
     Story::new("Primitives", "pictures that do not come", failed_pictures).sized(360.0, 100.0),
 ];
 
@@ -591,9 +591,11 @@ fn text_layout(_: &mut Window, _: &mut App) -> AnyElement {
     }))
 }
 
-/// A long text beside an icon and beside a short label, each in a row of a
-/// 240 point box, with the box's overflow hidden: whether the text wraps
-/// inside the room the row leaves it or runs on past the box's edge.
+/// A long text in a row of a 240 point box, with the box's overflow
+/// hidden: beside an icon, beside a short label, and beside the same label
+/// in a `div` that does not shrink. A wrapping text shrinks to the room the
+/// row leaves it and wraps there; so does the bare label, which breaks
+/// mid-word, while the label in its `div` stays whole.
 fn text_in_a_row(_: &mut Window, _: &mut App) -> AnyElement {
     let sentence = "A sentence long enough to wrap onto a second line in this box";
     let row = |first: Primitive<String>| {
@@ -638,14 +640,22 @@ fn text_in_a_row(_: &mut Window, _: &mut App) -> AnyElement {
         color_in: Default::default(),
         label: None,
     });
-    let label = text("Note", TextSize::Base, Color::TextSecondary);
+    let label = || text("Note", TextSize::Base, Color::TextSecondary);
+    let kept_whole = Primitive::from(DivProps {
+        sizing: Sizing {
+            shrink: 0.0,
+            ..Sizing::default()
+        },
+        children: vec![label()],
+        ..DivProps::default()
+    });
     drawn(Primitive::from(DivProps {
         layout: Layout {
             axis: Axis::Vertical,
             gap: Space::Points(8.0),
             ..Layout::default()
         },
-        children: vec![row(icon), row(label)],
+        children: vec![row(icon), row(label()), row(kept_whole)],
         ..DivProps::default()
     }))
 }

@@ -27,9 +27,11 @@ pub struct Colors {
     // Text
     pub text_primary: Hsla,
     pub text_secondary: Hsla,
-    /// Text that steps back, such as a hint, a caption or the placeholder
-    /// of an empty text field.
+    /// Text that steps back, such as a hint or a caption.
     pub text_muted: Hsla,
+    /// The placeholder of an empty text field or select, fainter than any
+    /// text that is read.
+    pub placeholder: Hsla,
 
     // Surfaces
     /// The background of a floating surface and of the window content.
@@ -65,7 +67,12 @@ pub struct Colors {
     pub sidebar_hover: Hsla,
 
     // Status and interaction
+    /// The solid colour of an error: the fill of a destructive button, the
+    /// tint and edge of an error banner, the border of a field with a
+    /// problem.
     pub error: Hsla,
+    /// Text in the error colour, and the icon that stands beside it.
+    pub error_text: Hsla,
     pub warning: Hsla,
     /// Text and tint of a positive state.
     pub success: Hsla,
@@ -101,7 +108,8 @@ impl Colors {
         Self {
             text_primary: neutral(12),
             text_secondary: neutral(11),
-            text_muted: neutral(10),
+            text_muted: neutral(11),
+            placeholder: neutral(10),
 
             surface: surface(1),
             surface_subtle: surface(2),
@@ -117,14 +125,15 @@ impl Colors {
             on_accent: ACCENT.contrast(),
             selection: if dark { neutral(4) } else { accent(3) },
             row_hover: neutral(3),
-            sidebar_selection: if dark { neutral(5) } else { accent(3) },
-            sidebar_hover: neutral(4),
+            sidebar_selection: if dark { neutral(5) } else { accent(4) },
+            sidebar_hover: if dark { neutral(4) } else { neutral(3) },
 
             error: DANGER.step(9, dark),
+            error_text: DANGER.step(11, dark),
             warning: WARNING.step(9, dark),
             success: SUCCESS.step(11, dark),
             text_selection: accent(5),
-            focus_ring: accent(8),
+            focus_ring: accent(10),
             modal_scrim: if dark {
                 rgba(0x00000099).into()
             } else {

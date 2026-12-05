@@ -14,6 +14,14 @@ use crate::controls::testing::{
 };
 use crate::test_support::probe;
 
+#[test]
+fn the_trigger_shows_its_placeholder_in_the_placeholder_colour() {
+    for palette in [theme::Colors::light(), theme::Colors::dark()] {
+        assert_eq!(trigger_colour(true, &palette), palette.placeholder);
+        assert_eq!(trigger_colour(false, &palette), palette.text_primary);
+    }
+}
+
 fn options(count: usize) -> Vec<SelectOption> {
     (0..count)
         .map(|index| SelectOption::new(format!("v{index}"), format!("Option {index}")))

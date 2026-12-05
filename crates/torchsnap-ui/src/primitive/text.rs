@@ -37,8 +37,14 @@ pub(super) fn render<A: Clone + 'static>(
         Some(lines) => element.line_clamp(usize::from(lines)).text_ellipsis(),
         None => element,
     };
+    // GPUI measures a text's smallest width on one unwrapped line, so in a
+    // row a wrapping text would keep its whole line and run past the edge.
+    // A minimum of nothing lets it shrink and wrap in the room the row
+    // leaves; a label that must stay whole goes in a `div` that does not
+    // shrink. TODO: the widest word as the minimum, as CSS has it
+    // (01M8M9KVN4GS69B5VWJ0K89PA4-give-a-wrapping-text-its-widest-word-as-its-minimum-width.md).
     let element = if props.wrap {
-        element
+        element.min_w_0()
     } else {
         element.whitespace_nowrap()
     };

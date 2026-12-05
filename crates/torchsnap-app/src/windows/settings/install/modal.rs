@@ -184,7 +184,7 @@ fn failure(
     let mut block = v_flex().gap(px(8.)).child(
         div()
             .text_step(TextStep::Base, &torchsnap_ui::theme::metrics(cx))
-            .text_color(palette.error)
+            .text_color(palette.error_text)
             .child(nodes.text(reason.to_owned())),
     );
     let copyable = match detail {

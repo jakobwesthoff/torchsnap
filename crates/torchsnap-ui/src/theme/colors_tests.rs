@@ -85,17 +85,21 @@ fn other_surfaces(colors: &Colors) -> [(&'static str, Hsla); 5] {
 /// The selected sidebar entry and the one under the pointer must show
 /// against the sidebar's fill. A fill cannot reach the 3:1 of WCAG
 /// 1.4.11 there, so the test pins what the colours reach, and the
-/// selected label also changes weight and colour. In light the entry
-/// under the pointer stands out more than the selected one, which is
-/// open: a later palette change puts the selection above the hover.
+/// selected label also changes weight and colour. The selected entry
+/// stands out more than the one under the pointer, so a hovered entry
+/// does not look selected.
 #[test]
 fn the_sidebar_states_show_against_the_sidebar_fill() {
     for (theme, colors, pinned_selected, pinned_hover) in [
-        ("light", Colors::light(), 1.074, 1.164),
+        ("light", Colors::light(), 1.211, 1.082),
         ("dark", Colors::dark(), 1.223, 1.108),
     ] {
         let selected = ratio(colors.sidebar_selection, colors.surface_subtle);
         let hover = ratio(colors.sidebar_hover, colors.surface_subtle);
+        assert!(
+            selected > hover,
+            "{theme}: selected {selected:.3} against hover {hover:.3}"
+        );
         assert!(
             (selected - pinned_selected).abs() < 0.006,
             "{theme} selected: {selected:.3}, pinned at {pinned_selected}"
@@ -145,9 +149,36 @@ fn the_selection_is_orange_in_light_and_grey_in_dark() {
     assert_eq!(Colors::dark().selection, NEUTRAL.step(4, true));
 }
 
+/// The steps of round 45b's contrast answers, the same in both
+/// appearances: muted text on the text step 11, the placeholder a step
+/// fainter, error text on the text step of the red while error fills stay
+/// on its solid step, and the focus ring on the accent's hover step.
+#[test]
+fn the_muted_placeholder_error_and_focus_roles_take_their_steps() {
+    use super::super::radix::{ACCENT, DANGER, NEUTRAL};
+    for (dark, colors) in [(false, Colors::light()), (true, Colors::dark())] {
+        assert_eq!(colors.text_muted, NEUTRAL.step(11, dark));
+        assert_eq!(colors.placeholder, NEUTRAL.step(10, dark));
+        assert_eq!(colors.error_text, DANGER.step(11, dark));
+        assert_eq!(colors.error, DANGER.step(9, dark));
+        assert_eq!(colors.focus_ring, ACCENT.step(10, dark));
+    }
+}
+
+#[test]
+fn the_sidebar_selection_is_orange_4_in_light_over_a_hover_on_grey_3() {
+    use super::super::radix::{ACCENT, NEUTRAL};
+    let (light, dark) = (Colors::light(), Colors::dark());
+    assert_eq!(light.sidebar_selection, ACCENT.step(4, false));
+    assert_eq!(light.sidebar_hover, NEUTRAL.step(3, false));
+    assert_eq!(dark.sidebar_selection, NEUTRAL.step(5, true));
+    assert_eq!(dark.sidebar_hover, NEUTRAL.step(4, true));
+}
+
 /// The pairs that must reach their floor on the window surface: text
-/// at 4.5:1 and the focus ring at 3:1 (WCAG 1.4.3, 1.4.11). Each
-/// returns its name, foreground, background and floor.
+/// at 4.5:1, and the focus ring and the error colour as a field's border
+/// at 3:1 (WCAG 1.4.3, 1.4.11). Each returns its name, foreground,
+/// background and floor.
 fn required_pairs(theme: &str, colors: &Colors) -> Vec<(String, Hsla, Hsla, f32)> {
     let on =
         |name: &str, fg: Hsla, bg: Hsla, floor: f32| (format!("{theme} {name}"), fg, bg, floor);
@@ -156,7 +187,26 @@ fn required_pairs(theme: &str, colors: &Colors) -> Vec<(String, Hsla, Hsla, f32)
         .map(|(name, fg)| on(&format!("{name} on surface"), fg, colors.surface, 4.5))
         .collect();
     pairs.extend([
-        on("error on surface", colors.error, colors.surface, 4.5),
+        on(
+            "placeholder on surface",
+            colors.placeholder,
+            colors.surface,
+            4.5,
+        ),
+        on(
+            "error_text on surface",
+            colors.error_text,
+            colors.surface,
+            4.5,
+        ),
+        // An error note under a settings field sits on the card.
+        on(
+            "error_text on surface_subtle",
+            colors.error_text,
+            colors.surface_subtle,
+            4.5,
+        ),
+        on("error on surface", colors.error, colors.surface, 3.0),
         on("warning on surface", colors.warning, colors.surface, 4.5),
         on("success on surface", colors.success, colors.surface, 4.5),
         on(
@@ -192,24 +242,21 @@ fn required_pairs(theme: &str, colors: &Colors) -> Vec<(String, Hsla, Hsla, f32)
 }
 
 /// The pairs of `required_pairs` that miss their floor, with the ratio
-/// each has now. White on the solid accent and danger steps, and the amber
-/// `warning` as text, stay below by decision: amber is a fill colour. The
-/// others are open, as the Radix steps their roles take fall short where
-/// the theme's earlier values did not. A pair that reaches its floor must
-/// not be listed, and a listed one must keep its ratio, so a change to
-/// either shows here.
+/// each has now. They stay below by decision: the placeholder is fainter
+/// than read text, as Radix Themes sets it on step 10; white on the solid
+/// accent and danger steps is Radix's contrast colour there; the amber
+/// `warning` is a fill colour, not a text one. The green success text on
+/// the light selection and on the light card is open. A pair that reaches
+/// its floor must not be listed, and a listed one must keep its ratio, so
+/// a change to either shows here.
 const KNOWN_MISSES: &[(&str, f32)] = &[
-    ("light text_muted on surface", 3.695),
-    ("light error on surface", 3.815),
+    ("light placeholder on surface", 3.695),
     ("light warning on surface", 1.538),
     ("light success on selection", 4.171),
     ("light success on surface_subtle", 4.480),
     ("light on_accent on error", 3.914),
     ("light on_accent on accent", 2.971),
-    ("light focus_ring on surface", 2.291),
-    ("light focus_ring on surface_subtle", 2.233),
-    ("dark text_muted on surface", 4.154),
-    ("dark error on surface", 4.492),
+    ("dark placeholder on surface", 4.154),
     ("dark on_accent on error", 3.914),
     ("dark on_accent on accent", 2.971),
 ];
@@ -236,21 +283,9 @@ fn every_required_pair_reaches_its_floor_unless_it_is_a_known_miss() {
     }
 }
 
-/// Every text token on every other fill that stays below 4.5:1: the muted
-/// text, which misses on the window surface already. These are the pairs
-/// a later palette change can improve.
-const MISSES_ON_OTHER_SURFACES: &[&str] = &[
-    "light text_muted on surface_subtle 3.60",
-    "light text_muted on surface_hover 3.33",
-    "light text_muted on surface_active 3.09",
-    "light text_muted on row_hover 3.33",
-    "light text_muted on selection 3.35",
-    "dark text_muted on surface_subtle 3.76",
-    "dark text_muted on surface_hover 3.39",
-    "dark text_muted on surface_active 3.07",
-    "dark text_muted on row_hover 3.76",
-    "dark text_muted on selection 3.39",
-];
+/// Every text token on every other fill that stays below 4.5:1, with its
+/// ratio, so a palette change that makes a pair miss shows here.
+const MISSES_ON_OTHER_SURFACES: &[&str] = &[];
 
 #[test]
 fn text_on_the_other_fills_keeps_its_measured_misses() {

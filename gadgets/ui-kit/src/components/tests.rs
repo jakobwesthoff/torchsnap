@@ -352,6 +352,28 @@ fn a_neutral_badge_writes_its_label_in_the_secondary_text() {
     assert_eq!(color, Some(Color::TextSecondary));
 }
 
+/// The label of a danger badge is error text, so it takes the red's text
+/// step, as the host's error text does; the accent badge keeps the solid
+/// accent.
+#[test]
+fn a_danger_badge_writes_its_label_on_the_text_step_of_the_red() {
+    let label_colour = |scale| {
+        let tree: Tree = badge(line("Failed"), scale);
+        nodes(&tree).into_iter().find_map(|node| match node {
+            Primitive::Text(text) => Some(text.color),
+            _ => None,
+        })
+    };
+    assert_eq!(
+        label_colour(Scale::Danger),
+        Some(Color::Danger(Step::of(11)))
+    );
+    assert_eq!(
+        label_colour(Scale::Accent),
+        Some(Color::Accent(Step::of(9)))
+    );
+}
+
 // =========================================================
 // Frames
 // =========================================================

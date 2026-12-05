@@ -28,16 +28,29 @@ pub enum Tone {
 }
 
 impl Tone {
-    /// The text colour and the faint tint of the same hue.
+    /// The text colour and the faint tint of the tone's hue.
     pub(crate) fn colours(self, palette: &Palette) -> (Hsla, Hsla) {
         let text = match self {
+            Tone::Neutral => palette.text_secondary,
+            Tone::Accent => palette.accent,
+            Tone::Error => palette.error_text,
+            Tone::Success => palette.success,
+            Tone::Warning => palette.warning,
+        };
+        (text, self.hue(palette).opacity(0.15))
+    }
+
+    /// The colour the tint and the outline are made of. It is the text
+    /// colour, except for an error, whose text takes the error text colour
+    /// and whose fills the solid error colour.
+    pub(crate) fn hue(self, palette: &Palette) -> Hsla {
+        match self {
             Tone::Neutral => palette.text_secondary,
             Tone::Accent => palette.accent,
             Tone::Error => palette.error,
             Tone::Success => palette.success,
             Tone::Warning => palette.warning,
-        };
-        (text, text.opacity(0.15))
+        }
     }
 }
 
@@ -125,6 +138,7 @@ impl RenderOnce for Badge {
         let palette = theme::palette(cx);
         let metrics = theme::metrics(cx);
         let (text, tint) = self.tone.colours(&palette);
+        let hue = self.tone.hue(&palette);
         let accessible = self.accessible();
         let text_node = self.text_node();
         let badge = match self.look {
@@ -143,7 +157,7 @@ impl RenderOnce for Badge {
             Look::Outlined => {
                 let outline = match self.tone {
                     Tone::Neutral => palette.border,
-                    Tone::Accent | Tone::Error | Tone::Success | Tone::Warning => text.opacity(0.4),
+                    Tone::Accent | Tone::Error | Tone::Success | Tone::Warning => hue.opacity(0.4),
                 };
                 div()
                     .h(px(Self::HEIGHT))

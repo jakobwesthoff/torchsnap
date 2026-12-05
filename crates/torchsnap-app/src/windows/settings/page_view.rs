@@ -809,7 +809,7 @@ impl PageView {
                         format!("problem-{}-{}", pos.0, pos.1),
                         self.element_id(pos, "problem"),
                         problem.clone(),
-                        theme::palette(cx).error,
+                        theme::palette(cx).error_text,
                     ));
                 }
                 elements
@@ -891,7 +891,7 @@ impl PageView {
                         format!("action-error-{}-{}", pos.0, pos.1),
                         self.element_id(pos, "action-error"),
                         error,
-                        palette.error,
+                        palette.error_text,
                     ));
                 }
                 if let Some(message) = state.and_then(|state| state.message.as_ref()) {
@@ -1046,7 +1046,7 @@ impl PageView {
                 format!("stats-error-{}-{}", pos.0, pos.1),
                 self.element_id(pos, "stats-error"),
                 error.clone(),
-                theme::palette(cx).error,
+                theme::palette(cx).error_text,
             ));
         }
         elements
