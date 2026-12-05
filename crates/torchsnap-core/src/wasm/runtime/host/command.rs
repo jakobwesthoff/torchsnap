@@ -13,12 +13,10 @@
 // =========================================================
 
 use std::sync::Arc;
-use std::time::SystemTime;
 
 use crate::caps::{CommandCapError, CommandOptions, CommandResult};
+use crate::console::{Level, Log, Value};
 use crate::wasm::bindings;
-use crate::wasm::logging::channel::LogSender;
-use crate::wasm::logging::{LogItem, LogItemKind, LogLevel, LogSource};
 
 use super::super::GadgetState;
 
@@ -85,7 +83,7 @@ impl bindings::torchsnap::gadget::command::Host for GadgetState {
 
         // Clone the command cap Arc before accessing other self fields.
         // `self.caps()` borrows self, so we clone the Arc first to release
-        // the borrow before accessing `self.gadget_id` and `self.log_sender`.
+        // the borrow before accessing `self.gadget_id` and `self.console`.
         let command_cap = Arc::clone(self.caps.command.as_ref().ok_or_else(|| {
             WitErr::PermissionDenied("no `[[permissions.command]]` rules declared".into())
         })?);
@@ -93,8 +91,7 @@ impl bindings::torchsnap::gadget::command::Host for GadgetState {
         let argv_clone = options.args.clone();
         let native_options: CommandOptions = options.into();
 
-        let gadget_id = self.gadget_id.clone();
-        let log_sender = self.log_sender.clone();
+        let console = self.console.clone();
         let started = std::time::Instant::now();
 
         let outcome = command_cap.run(&binary, native_options);
@@ -119,14 +116,7 @@ impl bindings::torchsnap::gadget::command::Host for GadgetState {
             }),
         };
 
-        emit_command_audit(
-            &log_sender,
-            &gadget_id,
-            &binary,
-            &argv_clone,
-            &wit_outcome,
-            started,
-        );
+        emit_command_audit(&console, &binary, &argv_clone, &wit_outcome, started);
 
         outcome.map(|r| r.into()).map_err(|e| e.into())
     }
@@ -137,8 +127,7 @@ impl bindings::torchsnap::gadget::command::Host for GadgetState {
 // =========================================================
 
 fn emit_command_audit(
-    log_sender: &LogSender,
-    gadget_id: &str,
+    console: &Log,
     binary: &str,
     argv: &[String],
     outcome: &Result<
@@ -149,7 +138,7 @@ fn emit_command_audit(
 ) {
     use bindings::torchsnap::gadget::command::CommandError as WitErr;
 
-    let duration_ms = started.elapsed().as_millis() as u64;
+    let duration = started.elapsed();
 
     let (status_label, exit_label, output_label) = match outcome {
         Ok(result) => {
@@ -184,24 +173,25 @@ fn emit_command_audit(
         ),
     };
 
-    let metadata = vec![
-        ("binary".to_string(), binary.to_string()),
-        ("argv".to_string(), format!("{argv:?}")),
-        ("status".to_string(), status_label),
-        ("exit".to_string(), exit_label),
-        ("output".to_string(), output_label),
-        ("duration_ms".to_string(), duration_ms.to_string()),
+    // Trace while the call ran as the gadget's permissions allowed,
+    // Warn when the host denied or could not complete it.
+    let level = if status_label == "ok" {
+        Level::Trace
+    } else {
+        Level::Warn
+    };
+    let fields = vec![
+        ("binary".to_string(), Value::Text(binary.to_string())),
+        ("argv".to_string(), Value::Text(format!("{argv:?}"))),
+        ("status".to_string(), Value::Text(status_label)),
+        ("exit".to_string(), Value::Text(exit_label)),
+        ("output".to_string(), Value::Text(output_label)),
     ];
-
-    log_sender.send(LogItem {
-        seq: 0,
-        timestamp: SystemTime::now(),
-        source: LogSource::Gadget(gadget_id.to_string()),
-        kind: LogItemKind::Message {
-            level: LogLevel::Debug,
-            message: format!("command::run {binary}"),
-            metadata,
-            span_id: None,
-        },
-    });
+    console.write(
+        level,
+        "gadget.cap.command",
+        format!("ran {binary}"),
+        fields,
+        Some(duration),
+    );
 }

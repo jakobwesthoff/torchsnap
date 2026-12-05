@@ -106,8 +106,6 @@ mod tests {
     use crate::paths::{GadgetPaths, PlatformPaths};
     use crate::settings::notifier::SettingsNotifier;
     use crate::wasm::bindings::torchsnap::gadget::website_metadata as wit;
-    use crate::wasm::logging::channel::LogSender;
-    use crate::wasm::logging::spans::SpanRegistry;
 
     struct ShimEnv {
         server: MockServer,
@@ -170,8 +168,7 @@ mod tests {
         let state = GadgetState::new(
             "test-gadget".to_string(),
             WasiCtxBuilder::new().build(),
-            LogSender::test_sender(),
-            Arc::new(SpanRegistry::new()),
+            crate::console::Collector::new(false).log(),
             caps,
         );
 

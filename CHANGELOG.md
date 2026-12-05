@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Gadget API 0.3.0 (WIT package, Rust SDK and TypeScript SDK): the
+  `logging` interface writes flat records with typed fields and takes no
+  spans. The Rust SDK offers `trace!`, `debug!`, `info!`, `warn!` and
+  `error!` with `key = value; "format {}"` syntax, and `logging::op` for
+  something that takes time. `log_info!` and its siblings, `span_start`
+  and `span_end` are removed. Gadgets built against 0.2.0 no longer load
+  and have to be rebuilt.
+- The developer console collects records only while it is turned on,
+  and then from the start of the process. Host records about a gadget
+  carry the gadget's id, and records written while one call into a
+  gadget ran share an operation id.
 - The calculator uses evalexpr 11.3.1, the last MIT-licensed release,
   because evalexpr 12.0.0 and later are AGPL-3.0-only. Binary (`0b101`)
   and octal (`0o17`) literals, which evalexpr 13 added, are not

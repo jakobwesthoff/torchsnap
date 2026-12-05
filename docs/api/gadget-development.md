@@ -11,12 +11,13 @@ The single source of truth for the gadget contract is the WIT file at
 ergonomic helpers on top. When this guide and the WIT disagree, the
 WIT wins.
 
-The gadget API is at version 0.2.0: the WIT package
-`torchsnap:gadget@0.2.0`, the Rust SDK crate `torchsnap-gadget-sdk`
+The gadget API is at version 0.3.0: the WIT package
+`torchsnap:gadget@0.3.0`, the Rust SDK crate `torchsnap-gadget-sdk`
 and the TypeScript SDK package `@torchsnap/gadget-sdk` share one
 version number. When any of the three changes incompatibly, all three
-move to the same new version (ADR 0056). Gadgets built against 0.1.0
-need code changes and a rebuild.
+move to the same new version (ADR 0056). Gadgets built against 0.2.0
+need code changes and a rebuild: the `logging` interface changed and
+the host keeps no compatibility layer (ADR 0084).
 
 ## Contents
 
@@ -137,7 +138,7 @@ define_gadget!(MyGadget);
 
 impl LifecycleGuest for MyGadget {
     fn enable() -> Result<(), String> {
-        torchsnap_gadget_sdk::log_info!("gadget enabled");
+        info!("gadget enabled");
         Ok(())
     }
     fn disable() {}
@@ -854,21 +855,42 @@ gadget-facing module of its own. Its `entry-icon` and
 
 ### `logging`
 
-Structured logging with optional spans. The SDK's
-`gadgets/gadget-sdk/src/logging.rs` provides `log_info!`,
-`log_warn!`, `log_error!`, `log_debug!`, `log_trace!` macros
-modelled on `tracing`:
+The host collects log records only while the user has the developer
+console on. `logging::enabled()` says which. The SDK's macros ask it
+first and format nothing when it is false, so a gadget can log freely.
+
+`trace!`, `debug!`, `info!`, `warn!` and `error!` take typed
+`key = value` pairs, a semicolon and a format string, and the prelude
+brings them in:
 
 ```rust
-torchsnap_gadget_sdk::log_info!("user toggled feature", "feature" => "history", "enabled" => true);
+info!("Enabled with {} petnames", names.len());
+warn!(url = url, status = 503; "Fetch failed, keeping the cached list");
 ```
 
-The macros are `#[macro_export]`, not part of the prelude, so call
-them by their crate-qualified path as above, or bring one into
-scope explicitly with `use torchsnap_gadget_sdk::log_info;`.
+Field values are integers, floats, `bool`, `Duration`, `&str` and
+`String`. An unsigned integer above `i64::MAX` is written as text.
+Anything else goes through `Display` with `logging::display(&value)`.
 
-For explicit timing spans, call `logging::span_start` /
-`logging::span_end` directly.
+Something that takes time is an operation. It writes one record when it
+ends, with the time it took and its fields:
+
+```rust
+let names = logging::op("Generated petnames")
+    .field("count", 50_000)
+    .run(|| Ok::<_, String>(generate_petnames(50_000)))?;
+```
+
+`finish()` writes an Info record, `fail(&error)` an Error record, and
+an operation dropped by an early `return` a Warn record. A panic traps
+the component and the host writes the record for it.
+
+A gadget passes no ids. The host adds the gadget's id, marks the record
+as written by the gadget, and links it to the host call that is running
+the gadget (enable, a search, a task, a message), so the console can
+show everything one call wrote. There are no spans and no handles to
+carry around: `log_info!`, its siblings, `span_start` and `span_end`
+are gone in 0.3.0.
 
 ### `clipboard`
 

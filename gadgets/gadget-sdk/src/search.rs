@@ -46,7 +46,6 @@
 use serde::{Serialize, de::DeserializeOwned};
 
 use crate::exports::torchsnap::gadget::search as wit;
-use crate::logging::{LogLevel, log};
 use crate::torchsnap::gadget::types as wit_types;
 use crate::{EntryIcon, PostAction, SearchGuest, data};
 
@@ -279,12 +278,7 @@ impl<T: Search> SearchGuest for T {
 
 fn log_dropped_entries(errors: &[String]) {
     for error in errors {
-        log(
-            LogLevel::Warn,
-            "dropped an entry whose command could not be encoded",
-            &[("error".to_string(), error.clone())],
-            None,
-        );
+        crate::warn!(error = error; "dropped an entry whose command could not be encoded");
     }
 }
 
