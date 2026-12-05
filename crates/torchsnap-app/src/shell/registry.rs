@@ -460,10 +460,11 @@ fn finish_close(id: WindowId, end: End, cx: &mut App) {
         closing.timer.detach();
     }
     if end != End::WindowGone {
-        closing
-            .handle
-            .update(cx, |_, window, _| remove_window(window))
-            .ok();
+        torchsnap_ui::released::ignore_released(
+            closing
+                .handle
+                .update(cx, |_, window, _| remove_window(window)),
+        );
     }
     if let Some(on_closed) = closing.on_closed.take() {
         on_closed(cx);

@@ -38,9 +38,9 @@ pub(super) fn shown<W: WindowSpec>(handle: WindowHandle<W>, cx: &mut App) {
     if duration.is_zero() {
         return;
     }
-    handle
-        .update(cx, |_, window, cx| motion::fade_in(window, duration, cx))
-        .ok();
+    torchsnap_ui::released::ignore_released(
+        handle.update(cx, |_, window, cx| motion::fade_in(window, duration, cx)),
+    );
 }
 
 /// Turns the fade of a window that was closing back to a fade-in, from
@@ -50,9 +50,9 @@ pub(super) fn revived<W: WindowSpec>(handle: WindowHandle<W>, cx: &mut App) {
         return;
     };
     let duration = motion::duration(fade.fade_in, cx);
-    handle
-        .update(cx, |_, window, cx| motion::fade_in(window, duration, cx))
-        .ok();
+    torchsnap_ui::released::ignore_released(
+        handle.update(cx, |_, window, cx| motion::fade_in(window, duration, cx)),
+    );
 }
 
 /// Closes the window `id` after it fades out, then runs `on_closed`.
@@ -74,7 +74,7 @@ pub fn close_faded(id: WindowId, on_closed: impl FnOnce(&mut App) + 'static, cx:
 }
 
 fn fade_out(handle: AnyWindowHandle, duration: std::time::Duration, cx: &mut App) {
-    handle
-        .update(cx, |_, window, cx| motion::fade_out(window, duration, cx))
-        .ok();
+    torchsnap_ui::released::ignore_released(
+        handle.update(cx, |_, window, cx| motion::fade_out(window, duration, cx)),
+    );
 }
