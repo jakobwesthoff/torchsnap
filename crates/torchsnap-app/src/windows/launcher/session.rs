@@ -185,6 +185,7 @@ pub fn show(cx: &mut App) {
             launcher.set_query(&query, window, cx);
         }
         theme::set_appearance(window.appearance(), cx);
+        crate::platform::sync_reduce_motion(cx);
         launcher.prepare_show(window, cx);
         let (Some(platform), Some(raw)) = (MainThreadPlatform::current(), raw_handle(window))
         else {
