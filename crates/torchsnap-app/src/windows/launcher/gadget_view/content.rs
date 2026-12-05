@@ -547,13 +547,6 @@ impl<'a, I: Eq + Hash> Drawer<'a, I> {
         }
     }
 
-    /// The same drawer capping by `cap`.
-    pub(super) fn with_cap(&self, cap: Cap) -> Drawer<'a, I> {
-        let mut drawer = self.keyed(self.state.clone());
-        drawer.cap = cap;
-        drawer
-    }
-
     /// The same drawer for nodes in the detail column or, with `false`,
     /// outside it, see [`Drawer::in_detail_column`].
     pub(super) fn in_detail_column(&self, inside: bool) -> Drawer<'a, I> {

@@ -27,7 +27,7 @@ use torchsnap_ui::layout::split_pane::SplitShare;
 use torchsnap_ui::loading::Loading;
 
 use super::collection::{held, shown};
-use super::content::{Cap, Drawer, stack_layout};
+use super::content::{Drawer, stack_layout};
 use super::{SurfaceStop, ViewSurface};
 
 /// Room between a pane's edge and its content, as the display nodes have.
@@ -231,7 +231,6 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
                 let keyed = drawer
                     .keyed(SharedString::from(format!("{}:detail:{item}", self.state)))
                     .in_detail_column(true)
-                    .with_cap(Cap::Parent)
                     .collecting_code(&code_lists);
                 // The children of the content's stack stand in the scrolled
                 // area itself, which is as tall as the pane leaves it: what

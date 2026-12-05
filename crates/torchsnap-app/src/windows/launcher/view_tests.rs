@@ -7007,6 +7007,56 @@ fn a_wheel_step_over_a_view_with_an_inline_changes_no_measure(cx: &mut TestAppCo
     assert_eq!(after, before, "scrolling re-measured the view");
 }
 
+/// A stack of 60 lines of text keyed `inner`, which is taller than any pane.
+fn tall_inner_stack() -> ui::Node<String> {
+    let lines: Vec<ui::Node<String>> = (0..60)
+        .map(|line| {
+            ui::text(format!("line {line}"))
+                .key(format!("l{line}"))
+                .into()
+        })
+        .collect();
+    ui::vstack().key("inner").children(lines).into()
+}
+
+#[gpui::test]
+fn a_nested_stack_taller_than_the_detail_keeps_its_height_and_the_pane_scrolls(
+    cx: &mut TestAppContext,
+) {
+    let after: ui::Node<String> = ui::text("after the stack").key("after").into();
+    let (_port, launcher, cx) = on_split_detail(vec![tall_inner_stack(), after], 3, cx);
+    let (_, _, _, last_bottom) = box_of(cx, "view-text:/#1/body/inner/l59");
+    let (_, _, after_top, _) = box_of(cx, "view-text:/#1/body/after");
+    assert!(
+        last_bottom <= after_top,
+        "the stack's last line ends at {last_bottom}, the text after it starts at {after_top}"
+    );
+    let overflows = launcher.read_with(cx, |launcher, _| {
+        let open = launcher.view.as_ref().expect("the view");
+        let state = open.detail_scroll.borrow();
+        state.overflows()
+    });
+    assert!(overflows, "the pane scrolls what the stack takes beyond it");
+}
+
+#[gpui::test]
+fn a_nested_stack_above_a_split_keeps_its_height_and_the_node_after_it_stands_below(
+    cx: &mut TestAppContext,
+) {
+    let node: ui::Node<String> = ui::vstack()
+        .child(tall_inner_stack())
+        .child(ui::text("after the stack").key("after"))
+        .child(split_of(false, ui::text("detail").into()))
+        .into();
+    let (_port, _launcher, cx) = on_node(node, cx);
+    let (_, _, _, last_bottom) = box_of(cx, "view-text:/inner/l59");
+    let (_, _, after_top, _) = box_of(cx, "view-text:/after");
+    assert!(
+        last_bottom <= after_top,
+        "the stack's last line ends at {last_bottom}, the text after it starts at {after_top}"
+    );
+}
+
 // =========================================================
 // Keys and windows with nothing to move to
 // =========================================================

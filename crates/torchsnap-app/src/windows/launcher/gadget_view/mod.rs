@@ -628,7 +628,10 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
                 stops: true,
                 state: self.state.clone(),
                 cap: Cap::Parent,
-                fits_parent: true,
+                // Only the column of a view without a split gives way to
+                // its height. The detail scrolls and what stands above a
+                // split is clipped, so their stacks keep their height.
+                fits_parent: self.view.split().is_none(),
             },
         );
         // Where the list and the inline stand comes back from the layout:
