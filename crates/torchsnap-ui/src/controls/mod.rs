@@ -19,13 +19,14 @@ pub mod key_cap;
 pub mod progress_bar;
 pub mod segmented_control;
 pub mod select;
+pub mod shortcut_combo;
 pub mod shortcut_keys;
 pub mod shortcut_recorder;
 pub mod slider;
 pub mod switch;
 pub mod tag;
 #[cfg(test)]
-mod testing;
+pub(crate) mod testing;
 
 pub use badge::{Badge, Tone};
 pub use button::{Button, ButtonSize, ButtonVariant};

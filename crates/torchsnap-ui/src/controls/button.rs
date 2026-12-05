@@ -7,8 +7,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement, RenderOnce,
-    SharedString, StatefulInteractiveElement, Styled, Window, div, px,
+    App, ElementId, FocusHandle, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    RenderOnce, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
 };
 
 use crate::a11y::{Accessible, Role};
@@ -51,6 +51,7 @@ pub struct Button {
     variant: ButtonVariant,
     size: ButtonSize,
     disabled: bool,
+    focus_handle: Option<FocusHandle>,
     on_click: Option<Handler>,
 }
 
@@ -97,6 +98,7 @@ impl Button {
             variant: ButtonVariant::default(),
             size: ButtonSize::default(),
             disabled: false,
+            focus_handle: None,
             on_click: None,
         }
     }
@@ -114,6 +116,13 @@ impl Button {
     /// A disabled button takes no focus and runs no handler.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// Focuses the button through `handle`, so its owner can move focus to
+    /// it from code (a modal focuses its primary button when it opens).
+    pub fn track_focus(mut self, handle: &FocusHandle) -> Self {
+        self.focus_handle = Some(handle.clone());
         self
     }
 
@@ -195,7 +204,12 @@ impl RenderOnce for Button {
                 .hover(move |style| style.bg(hover))
                 .active(move |style| style.bg(pressed));
         }
-        let button = self.accessible.apply(button);
+        let mut button = self.accessible.apply(button);
+        // A disabled button takes no focus, so its handle stays unattached
+        // and focusing it from code does nothing.
+        if let (Some(handle), false) = (&self.focus_handle, self.disabled) {
+            button = button.track_focus(&handle.clone().tab_stop(true));
+        }
         interactive(button, self.disabled, self.on_click, cx)
     }
 }
@@ -294,6 +308,38 @@ mod tests {
         assert!(!paints_border(cx, ring));
         focus_first_tab_stop(cx);
         assert!(paints_border(cx, ring));
+    }
+
+    #[gpui::test]
+    fn a_tracked_handle_focuses_the_button_and_enter_runs_it(cx: &mut TestAppContext) {
+        let count = Count::default();
+        let handle = cx.update(|cx| cx.focus_handle());
+        let (_, cx) = probe(cx, {
+            let (count, handle) = (count.clone(), handle.clone());
+            move || target(counted(&count).track_focus(&handle))
+        });
+        cx.update(|window, cx| window.focus(&handle, cx));
+        assert!(cx.update(|window, _| handle.is_focused(window)));
+        press(cx, "enter");
+        assert_eq!(count.get(), 1);
+        // Tab reaches the same button, so the handle is a tab stop.
+        cx.update(|window, cx| window.blur(cx));
+        focus_first_tab_stop(cx);
+        assert!(cx.update(|window, _| handle.is_focused(window)));
+    }
+
+    #[gpui::test]
+    fn a_disabled_button_leaves_its_tracked_handle_unattached(cx: &mut TestAppContext) {
+        let count = Count::default();
+        let handle = cx.update(|cx| cx.focus_handle());
+        let (_, cx) = probe(cx, {
+            let (count, handle) = (count.clone(), handle.clone());
+            move || target(counted(&count).track_focus(&handle).disabled(true))
+        });
+        focus_first_tab_stop(cx);
+        press(cx, "enter");
+        assert_eq!(count.get(), 0);
+        assert!(!cx.update(|window, _| handle.is_focused(window)));
     }
 
     #[test]

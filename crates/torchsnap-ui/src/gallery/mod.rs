@@ -32,7 +32,9 @@ pub mod base_controls;
 pub mod containers;
 pub mod layout;
 pub mod markdown;
+pub mod modal;
 pub mod scroll;
+pub mod shortcut_recorder;
 pub mod slider;
 pub mod theme;
 
@@ -99,6 +101,8 @@ pub const SOURCES: &[&[Story]] = &[
     scroll::STORIES,
     slider::STORIES,
     markdown::STORIES,
+    modal::STORIES,
+    shortcut_recorder::STORIES,
 ];
 
 /// Every registered story.
@@ -238,6 +242,8 @@ mod tests {
             "Virtual list",
             "Slider",
             "MarkdownView",
+            "Modal",
+            "Shortcut recorder",
         ] {
             assert!(groups.contains(&expected), "no story for {expected}");
         }
