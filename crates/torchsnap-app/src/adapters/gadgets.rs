@@ -99,9 +99,7 @@ fn describe(
 /// The host events the gadgets model reacts to.
 fn gadgets_change(item: Broadcast<HostEvent>) -> Option<GadgetsChange> {
     match item {
-        Broadcast::Item(HostEvent::GadgetEnableFailuresChanged) => {
-            Some(GadgetsChange::EnableFailuresChanged)
-        }
+        Broadcast::Item(HostEvent::GadgetStatusChanged) => Some(GadgetsChange::StatusChanged),
         Broadcast::Item(HostEvent::ShortcutProblemsChanged) => None,
         Broadcast::Lagged(_) => Some(GadgetsChange::Resync),
     }
@@ -459,8 +457,8 @@ mod tests {
     #[test]
     fn enable_failure_events_and_lags_reach_the_model_and_shortcut_events_do_not() {
         assert_eq!(
-            gadgets_change(Broadcast::Item(HostEvent::GadgetEnableFailuresChanged)),
-            Some(GadgetsChange::EnableFailuresChanged)
+            gadgets_change(Broadcast::Item(HostEvent::GadgetStatusChanged)),
+            Some(GadgetsChange::StatusChanged)
         );
         assert_eq!(
             gadgets_change(Broadcast::Item(HostEvent::ShortcutProblemsChanged)),

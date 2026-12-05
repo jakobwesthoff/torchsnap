@@ -871,10 +871,7 @@ mod tests {
         let fake = Fake::new();
         let (main_thread, _recorder) = MainThread::recording();
         let (services, mut events) = services(&fake, main_thread);
-        services.emit(HostEvent::GadgetEnableFailuresChanged);
-        assert_eq!(
-            events.try_recv(),
-            Ok(HostEvent::GadgetEnableFailuresChanged)
-        );
+        services.emit(HostEvent::GadgetStatusChanged);
+        assert_eq!(events.try_recv(), Ok(HostEvent::GadgetStatusChanged));
     }
 }

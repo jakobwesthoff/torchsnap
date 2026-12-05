@@ -49,8 +49,8 @@ pub enum GadgetIconRef {
 /// Something about the gadgets changed in the host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GadgetsChange {
-    /// `enable_failures`, `crashes` or `problems` has new content.
-    EnableFailuresChanged,
+    /// The enable failures, crashes, problems or running gadgets changed.
+    StatusChanged,
     /// Changes were missed; read everything again.
     Resync,
 }

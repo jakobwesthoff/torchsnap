@@ -81,7 +81,7 @@ pub enum HostEvent {
     /// The gadgets that failed to start, crashed, reported a problem or
     /// started or stopped running changed (`GadgetHost::enable_failures`,
     /// `crashes`, `problems`, `prefixes`).
-    GadgetEnableFailuresChanged,
+    GadgetStatusChanged,
 }
 
 /// One shortcut to register with the OS.

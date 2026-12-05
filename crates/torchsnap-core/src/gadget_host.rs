@@ -1161,16 +1161,16 @@ impl GadgetHost {
         // -------------------------------------------------------
         let services = Arc::clone(&ctx.services);
         self.enable_failures
-            .set_on_change(move || services.emit(HostEvent::GadgetEnableFailuresChanged));
+            .set_on_change(move || services.emit(HostEvent::GadgetStatusChanged));
         let services = Arc::clone(&ctx.services);
         self.crash_notes
-            .set_on_change(move || services.emit(HostEvent::GadgetEnableFailuresChanged));
+            .set_on_change(move || services.emit(HostEvent::GadgetStatusChanged));
         let services = Arc::clone(&ctx.services);
         self.problem_notes
-            .set_on_change(move || services.emit(HostEvent::GadgetEnableFailuresChanged));
+            .set_on_change(move || services.emit(HostEvent::GadgetStatusChanged));
         let services = Arc::clone(&ctx.services);
         self.status
-            .set_on_change(move || services.emit(HostEvent::GadgetEnableFailuresChanged));
+            .set_on_change(move || services.emit(HostEvent::GadgetStatusChanged));
     }
 
     /// The prefixes the gadget `id` claims while it runs, each with the
@@ -5169,7 +5169,7 @@ mod host_services_tests {
         );
         assert_eq!(
             fixture.services.calls().last().map(String::as_str),
-            Some("emit GadgetEnableFailuresChanged"),
+            Some("emit GadgetStatusChanged"),
             "settings re-read the notes, and the launcher is not asked to do anything"
         );
     }

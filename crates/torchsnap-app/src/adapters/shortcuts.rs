@@ -73,7 +73,7 @@ mod tests {
         )));
         assert!(affects_problems(&Broadcast::Lagged(3)));
         assert!(!affects_problems(&Broadcast::Item(
-            HostEvent::GadgetEnableFailuresChanged
+            HostEvent::GadgetStatusChanged
         )));
     }
 
@@ -82,7 +82,7 @@ mod tests {
         let (events, _keep) = broadcast::channel(8);
         let mut changes = problem_changes(&events);
         events
-            .send(HostEvent::GadgetEnableFailuresChanged)
+            .send(HostEvent::GadgetStatusChanged)
             .expect("the stream subscribed");
         events
             .send(HostEvent::ShortcutProblemsChanged)

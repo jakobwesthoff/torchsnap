@@ -129,13 +129,13 @@ impl FakeGadgets {
     }
 
     /// Sets the failures and announces the change, as the host's
-    /// `GadgetEnableFailuresChanged` event does.
+    /// `GadgetStatusChanged` event does.
     pub fn set_failures(&self, failures: impl IntoIterator<Item = (&'static str, &'static str)>) {
         self.lock().failures = failures
             .into_iter()
             .map(|(id, reason)| (id.to_owned(), reason.to_owned()))
             .collect();
-        self.announce(GadgetsChange::EnableFailuresChanged);
+        self.announce(GadgetsChange::StatusChanged);
     }
 
     /// Sets the prefixes the gadget `id` claims, each with the gadget that
@@ -151,27 +151,27 @@ impl FakeGadgets {
                 })
                 .collect(),
         );
-        self.announce(GadgetsChange::EnableFailuresChanged);
+        self.announce(GadgetsChange::StatusChanged);
     }
 
     /// Sets the problem notes and announces the change, as the host's
-    /// `GadgetEnableFailuresChanged` event does.
+    /// `GadgetStatusChanged` event does.
     pub fn set_problems(&self, problems: impl IntoIterator<Item = (&'static str, &'static str)>) {
         self.lock().problems = problems
             .into_iter()
             .map(|(id, text)| (id.to_owned(), text.to_owned()))
             .collect();
-        self.announce(GadgetsChange::EnableFailuresChanged);
+        self.announce(GadgetsChange::StatusChanged);
     }
 
     /// Sets the crash notes and announces the change, as the host's
-    /// `GadgetEnableFailuresChanged` event does.
+    /// `GadgetStatusChanged` event does.
     pub fn set_crashes(&self, crashes: impl IntoIterator<Item = (&'static str, &'static str)>) {
         self.lock().crashes = crashes
             .into_iter()
             .map(|(id, cause)| (id.to_owned(), cause.to_owned()))
             .collect();
-        self.announce(GadgetsChange::EnableFailuresChanged);
+        self.announce(GadgetsChange::StatusChanged);
     }
 
     /// The gadgets `load_failures` reports. Announce a `Resync` for a
