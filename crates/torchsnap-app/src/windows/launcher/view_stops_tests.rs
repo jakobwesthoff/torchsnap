@@ -8,9 +8,11 @@
 use std::sync::Arc;
 
 use torchsnap_gadget_ui::Icon;
+use torchsnap_gadget_ui::ui::geometry::{CollectionGeometry, LayoutGeometry, RowSize, SectionSpan};
 use torchsnap_gadget_ui::ui::layout::{ROW_HEIGHT, SECTION_HEADER_HEIGHT};
 use torchsnap_gadget_ui::ui::{self, ValidView};
 
+use super::super::results::ListState;
 use super::*;
 use crate::ports::launcher::EntryIcon;
 use crate::shared::gadget_view::list_layout;
@@ -462,5 +464,204 @@ fn page_down_in_a_long_list_moves_by_a_page_of_places() {
     assert_eq!(
         geometry.page_up(&StopKey::Pending(9_999), 4.0 * ROW_HEIGHT),
         Some(StopKey::Pending(9_995))
+    );
+}
+
+// =========================================================
+// The result list's rows against a view's rows
+// =========================================================
+
+const ROW_COUNTS: [usize; 6] = [1, 2, 5, 8, 9, 20];
+const PAGES: [usize; 4] = [1, 3, 5, 8];
+
+/// The stops and the layout of `count` untitled rows of the single row
+/// height, with an inline stop above them when `inline` is set: what a view
+/// shows for as many rows as the result list holds.
+fn plain_rows(count: usize, inline: bool) -> (ViewStops, ListLayout) {
+    let keys: Vec<String> = (0..count).map(|index| format!("r{index:02}")).collect();
+    let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+    let layout = ListLayout {
+        order: ListOrder::Whole(count),
+        geometry: CollectionGeometry::new(
+            &[SectionSpan {
+                titled: false,
+                count: count as u32,
+            }],
+            LayoutGeometry::Rows(RowSize::Single),
+        ),
+    };
+    (ViewStops::listed(inline.then_some("inline"), &keys), layout)
+}
+
+fn row_stop(index: usize) -> StopKey {
+    item_stop(&format!("r{index:02}"))
+}
+
+/// The geometry of `plain_rows` with the rows' top at the surface's top.
+fn rows_geometry<'a>(
+    stops: &'a ViewStops,
+    layout: &'a ListLayout,
+    count: usize,
+) -> StopGeometry<'a> {
+    StopGeometry {
+        stops,
+        layout: Some(layout),
+        measure: SurfaceMeasure {
+            list_top: 0.0,
+            inline: None,
+            height: count as f32 * ROW_HEIGHT,
+            above: 0.0,
+        },
+    }
+}
+
+/// The result list's states over `count` rows with `page` rows shown: a
+/// selection on each row, once with the window where the selection put it
+/// and once after the wheel moved it a row either way.
+fn list_states(count: usize, page: usize) -> Vec<ListState> {
+    let mut states = Vec::new();
+    for from in 0..count {
+        let mut base = ListState::default();
+        base.set_page_size(page, count);
+        base.select(from, count);
+        states.push(base);
+        for delta in [1.0, -1.0] {
+            let mut wheeled = base;
+            if wheeled.wheel(delta, count) {
+                states.push(wheeled);
+            }
+        }
+    }
+    states
+}
+
+#[test]
+fn a_list_of_rows_and_a_view_with_equal_stops_page_identically() {
+    for inline in [false, true] {
+        for count in ROW_COUNTS {
+            let (stops, layout) = plain_rows(count, inline);
+            let geometry = rows_geometry(&stops, &layout, count);
+            let row_of = |stop: Option<StopKey>| stop.and_then(|stop| stops.list_position(&stop));
+            for page in PAGES {
+                let room = page as f32 * ROW_HEIGHT;
+                for state in list_states(count, page) {
+                    let from = state.selected();
+                    let case = format!("row {from} of {count}, page {page}, inline {inline}");
+
+                    let mut down = state;
+                    down.move_by(page as isize, count);
+                    assert_eq!(
+                        row_of(geometry.page_down(&row_stop(from), room)),
+                        Some(down.selected()),
+                        "PageDown from {case}"
+                    );
+
+                    let up = geometry.page_up(&row_stop(from), room);
+                    if inline && from == 0 {
+                        assert_eq!(
+                            up,
+                            Some(StopKey::Inline("inline".into())),
+                            "PageUp from the first row reaches the inline: {case}"
+                        );
+                    } else {
+                        let mut back = state;
+                        back.move_by(-(page as isize), count);
+                        assert_eq!(row_of(up), Some(back.selected()), "PageUp from {case}");
+                    }
+
+                    let mut next = state;
+                    next.move_by(1, count);
+                    assert_eq!(
+                        row_of(step(&stops, Some(&row_stop(from)), 1)),
+                        Some(next.selected()),
+                        "Down from {case}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_window_follows_a_page_key_like_scroll_to_show() {
+    for count in ROW_COUNTS {
+        let (stops, layout) = plain_rows(count, false);
+        let geometry = rows_geometry(&stops, &layout, count);
+        for page in PAGES {
+            let room = page as f32 * ROW_HEIGHT;
+            for state in list_states(count, page) {
+                let from = row_stop(state.selected());
+                let before = state.visible(count).start as f32 * ROW_HEIGHT;
+                for (delta, target) in [
+                    (page as isize, geometry.page_down(&from, room)),
+                    (-(page as isize), geometry.page_up(&from, room)),
+                ] {
+                    let mut moved = state;
+                    moved.move_by(delta, count);
+                    let target = target.expect("rows to page to");
+                    assert_eq!(
+                        moved.visible(count).start as f32 * ROW_HEIGHT,
+                        geometry.scroll_to_show(&target, before, room),
+                        "window after {delta:+} from row {} of {count}, page {page}, \
+                         window at {}",
+                        state.selected(),
+                        state.visible(count).start
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_inline_stop_pages_like_a_view_paged_from_its_inline() {
+    // A view's inline scrolls with the list, so its room is the page's rows
+    // and the inline: the rows' share is what the result list's page is.
+    for count in [0, 1, 2, 5, 8, 9, 20] {
+        let (stops, layout) = plain_rows(count, true);
+        for page in PAGES {
+            for inline_height in [56.0, 84.0, 140.0] {
+                let geometry = StopGeometry {
+                    stops: &stops,
+                    layout: Some(&layout),
+                    measure: SurfaceMeasure {
+                        list_top: inline_height,
+                        inline: Some((0.0, inline_height)),
+                        height: inline_height + count as f32 * ROW_HEIGHT,
+                        above: 0.0,
+                    },
+                };
+                let target = geometry
+                    .page_down(
+                        &StopKey::Inline("inline".into()),
+                        page as f32 * ROW_HEIGHT + inline_height,
+                    )
+                    .expect("a stop to page to");
+
+                // The result list shows the first row and moves down a page
+                // less one.
+                let mut list = ListState::default();
+                list.set_page_size(page, count);
+                list.select_first();
+                list.move_by(page as isize - 1, count);
+                let expected = (count > 0).then(|| list.selected());
+                let reached = stops.list_position(&target);
+                assert_eq!(
+                    reached, expected,
+                    "{count} rows, page {page}, inline {inline_height}"
+                );
+                if count == 0 {
+                    assert_eq!(target, StopKey::Inline("inline".into()), "no rows to enter");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_result_row_is_as_tall_as_a_single_row_of_a_view() {
+    assert_eq!(
+        RowSize::Single.points(),
+        torchsnap_ui::list::ListRow::HEIGHT
     );
 }

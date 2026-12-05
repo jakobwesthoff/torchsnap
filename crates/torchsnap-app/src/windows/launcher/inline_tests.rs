@@ -386,6 +386,216 @@ fn down_from_the_view_shows_the_rows_from_the_top(cx: &mut TestAppContext) {
     );
 }
 
+// ---- the page keys next to the view ----
+
+/// Lays the window out for a work area of `work_height` points and draws,
+/// so the page takes the room the drawn view leaves.
+fn fit_to_work_area(launcher: &Entity<Launcher>, work_height: f64, cx: &mut VisualTestContext) {
+    launcher.update(cx, |launcher, cx| {
+        launcher.fit_to_work_height(work_height);
+        cx.notify();
+    });
+    cx.run_until_parked();
+}
+
+fn page_of(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> usize {
+    launcher.read_with(cx, |launcher, _| launcher.list.page_size())
+}
+
+fn window_start(launcher: &Entity<Launcher>, count: usize, cx: &mut VisualTestContext) -> usize {
+    launcher.read_with(cx, |launcher, _| launcher.list.visible(count).start)
+}
+
+/// The first row of the window after the selection moved to `selected`: the
+/// window moves the least that shows it, and never past the list's end.
+fn window_after(start: usize, selected: usize, page: usize, count: usize) -> usize {
+    let start = if selected < start {
+        selected
+    } else if selected >= start + page {
+        selected + 1 - page
+    } else {
+        start
+    };
+    start.min(count.saturating_sub(page))
+}
+
+/// Presses the page keys through `count` rows next to the calculator's
+/// view, from the view down to the last row and back up to the view, and
+/// checks each stop and window against what a page of `page` rows does.
+fn page_keys_walk_the_rows(
+    work_height: Option<f64>,
+    pages: std::ops::RangeInclusive<usize>,
+    cx: &mut TestAppContext,
+) {
+    let count = 12;
+    let port = Arc::new(InlinePort::default());
+    let (launcher, cx) = answered(&port, rows(count), Some(calculator(1)), cx);
+    if let Some(work_height) = work_height {
+        fit_to_work_area(&launcher, work_height, cx);
+    }
+    let page = page_of(&launcher, cx);
+    assert!(pages.contains(&page), "the page next to the view is {page}");
+    assert_eq!(selection(&launcher, cx), None);
+
+    // A page key from the view shows the first page and selects its last row.
+    let (mut selected, mut start) = ((page - 1).min(count - 1), 0);
+    cx.simulate_keystrokes("pagedown");
+    assert_eq!(selection(&launcher, cx), Some(selected));
+    assert_eq!(window_start(&launcher, count, cx), start);
+
+    while selected < count - 1 {
+        selected = (selected + page).min(count - 1);
+        start = window_after(start, selected, page, count);
+        cx.simulate_keystrokes("pagedown");
+        assert_eq!(selection(&launcher, cx), Some(selected), "PageDown");
+        assert_eq!(window_start(&launcher, count, cx), start, "window");
+    }
+    cx.simulate_keystrokes("pagedown");
+    assert_eq!(
+        selection(&launcher, cx),
+        Some(count - 1),
+        "the last row stays"
+    );
+
+    while selected > 0 {
+        selected = selected.saturating_sub(page);
+        start = window_after(start, selected, page, count);
+        cx.simulate_keystrokes("pageup");
+        assert_eq!(selection(&launcher, cx), Some(selected), "PageUp");
+        assert_eq!(window_start(&launcher, count, cx), start, "window");
+    }
+    cx.simulate_keystrokes("pageup");
+    assert_eq!(selection(&launcher, cx), None, "the first row's PageUp");
+    cx.simulate_keystrokes("pageup");
+    assert_eq!(selection(&launcher, cx), None, "the view is the top");
+}
+
+#[gpui::test]
+fn page_keys_walk_the_rows_beside_the_view_on_a_roomy_window(cx: &mut TestAppContext) {
+    page_keys_walk_the_rows(None, 4..=7, cx);
+}
+
+#[gpui::test]
+fn page_keys_walk_the_rows_beside_the_view_on_a_short_work_area(cx: &mut TestAppContext) {
+    // 580 points leave room for 2 to 4 rows next to the view.
+    page_keys_walk_the_rows(Some(580.0), 2..=4, cx);
+}
+
+#[gpui::test]
+fn a_page_of_one_row_moves_one_row_from_the_view_and_back(cx: &mut TestAppContext) {
+    let port = Arc::new(InlinePort::default());
+    let (launcher, cx) = answered(&port, rows(12), Some(calculator(1)), cx);
+    fit_to_work_area(&launcher, 300.0, cx);
+    assert_eq!(page_of(&launcher, cx), 1);
+
+    cx.simulate_keystrokes("pagedown");
+    assert_eq!(selection(&launcher, cx), Some(0));
+    cx.simulate_keystrokes("pagedown");
+    assert_eq!(selection(&launcher, cx), Some(1));
+    cx.simulate_keystrokes("pageup");
+    assert_eq!(selection(&launcher, cx), Some(0));
+    cx.simulate_keystrokes("pageup");
+    assert_eq!(selection(&launcher, cx), None);
+}
+
+#[gpui::test]
+fn page_keys_on_fewer_rows_than_a_page_go_to_the_ends(cx: &mut TestAppContext) {
+    let port = Arc::new(InlinePort::default());
+    let (launcher, cx) = answered(&port, rows(3), None, cx);
+    assert_eq!(selection(&launcher, cx), Some(0));
+    assert!(page_of(&launcher, cx) >= 3);
+
+    cx.simulate_keystrokes("pagedown");
+    assert_eq!(selection(&launcher, cx), Some(2));
+    cx.simulate_keystrokes("pageup");
+    assert_eq!(selection(&launcher, cx), Some(0));
+    cx.simulate_keystrokes("pageup");
+    assert_eq!(selection(&launcher, cx), Some(0), "no view above the rows");
+}
+
+#[gpui::test]
+fn page_keys_on_fewer_rows_than_a_page_go_through_the_view(cx: &mut TestAppContext) {
+    let port = Arc::new(InlinePort::default());
+    let (launcher, cx) = answered(&port, rows(3), Some(calculator(1)), cx);
+    assert!(page_of(&launcher, cx) >= 3);
+
+    cx.simulate_keystrokes("pagedown");
+    assert_eq!(selection(&launcher, cx), Some(2));
+    cx.simulate_keystrokes("pageup");
+    assert_eq!(selection(&launcher, cx), Some(0));
+    cx.simulate_keystrokes("pageup");
+    assert_eq!(selection(&launcher, cx), None);
+    cx.simulate_keystrokes("pageup");
+    assert_eq!(selection(&launcher, cx), None);
+}
+
+#[gpui::test]
+fn page_up_reaches_the_view_only_from_the_first_row(cx: &mut TestAppContext) {
+    let port = Arc::new(InlinePort::default());
+    let (launcher, cx) = answered(&port, rows(12), Some(calculator(1)), cx);
+    assert!(page_of(&launcher, cx) >= 3);
+
+    cx.simulate_keystrokes("down down down down");
+    assert_eq!(selection(&launcher, cx), Some(3));
+    cx.simulate_keystrokes("pageup");
+    assert_eq!(selection(&launcher, cx), Some(0), "the rows come first");
+    cx.simulate_keystrokes("pageup");
+    assert_eq!(selection(&launcher, cx), None);
+}
+
+#[gpui::test]
+fn a_page_key_from_the_view_shows_the_rows_from_the_top_after_the_wheel(cx: &mut TestAppContext) {
+    let port = Arc::new(InlinePort::default());
+    let (launcher, cx) = answered(&port, rows(12), Some(calculator(1)), cx);
+    let page = page_of(&launcher, cx);
+    wheel_over_the_view(3.0, cx);
+    assert_ne!(
+        window_start(&launcher, 12, cx),
+        0,
+        "the wheel scrolled the rows"
+    );
+
+    cx.simulate_keystrokes("pagedown");
+
+    assert_eq!(selection(&launcher, cx), Some(page - 1));
+    assert_eq!(window_start(&launcher, 12, cx), 0);
+}
+
+#[gpui::test]
+fn page_keys_after_the_wheel_keep_the_selection_in_the_window(cx: &mut TestAppContext) {
+    let count = 12;
+    let port = Arc::new(InlinePort::default());
+    let (launcher, cx) = answered(&port, rows(count), Some(calculator(1)), cx);
+    let page = page_of(&launcher, cx);
+    cx.simulate_keystrokes("down");
+    // The wheel moves window and selection together.
+    launcher.update(cx, |launcher, cx| {
+        assert!(launcher.list.wheel(1.0, count));
+        cx.notify();
+    });
+    assert_eq!(
+        (selection(&launcher, cx), window_start(&launcher, count, cx)),
+        (Some(1), 1)
+    );
+
+    let mut selected = (1 + page).min(count - 1);
+    cx.simulate_keystrokes("pagedown");
+    assert_eq!(selection(&launcher, cx), Some(selected));
+    assert_eq!(
+        window_start(&launcher, count, cx),
+        window_after(1, selected, page, count)
+    );
+
+    let start = window_start(&launcher, count, cx);
+    selected = selected.saturating_sub(page);
+    cx.simulate_keystrokes("pageup");
+    assert_eq!(selection(&launcher, cx), Some(selected));
+    assert_eq!(
+        window_start(&launcher, count, cx),
+        window_after(start, selected, page, count)
+    );
+}
+
 /// Turns the wheel by `lines` towards the end of the list, with the
 /// pointer on the view. The pointer arrives there first, as GPUI sends a
 /// wheel only to what the pointer is over, and over the view it leaves a
