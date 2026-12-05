@@ -34,6 +34,12 @@ build-gadget name:
     set -euo pipefail
     dir="gadgets/{{ name }}"
 
+    # The bangs gadget ships its gitignored bang database as the offline
+    # fallback; `tools/verify-bundle` fails a bundle without it.
+    if [ "{{ name }}" = "bangs" ]; then
+        just ensure-bang-data
+    fi
+
     # Run cargo from inside the gadget workspace so
     # `gadgets/.cargo/config.toml` (which sets the default
     # target to `wasm32-wasip2`) is picked up and we share

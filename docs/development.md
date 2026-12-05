@@ -148,6 +148,7 @@ ADR 0095 sets the structure. These points belong to it.
 |----------|--------|
 | `TORCHSNAP_REPO_ROOT` | Debug builds only. The checkout the app reads the mascot export and the bundled gadgets from, by default the one it was built from. A release build has no checkout fallback. |
 | `TORCHSNAP_RESOURCE_DIR` | A directory laid out like `Contents/Resources`, read before the bundle's own. For a binary that runs outside a bundle. |
+| `TORCHSNAP_BANG_URL` | Read by `just asset-bang-data`: the URL it downloads the bang database from, instead of `https://duckduckgo.com/bang.js`. The recipe tests point it at a local server. |
 | `TORCHSNAP_GPUI_SHOW` | Any value. The launcher shows 300 ms after it is set up. |
 | `TORCHSNAP_GPUI_QUERY` | The text that is put into the search input after that first show. Read only together with `TORCHSNAP_GPUI_SHOW`. |
 | `TORCHSNAP_PROFILE_DIR` | An absolute path. Settings, data, cache and logs of the instance live below it. See [Test instances](control-api.md#test-instances). |
@@ -355,6 +356,18 @@ changed PNGs and commit them with the change. The recipe also deletes
 references that no story produces any more. It skips the app crate's
 tests that plant a changed pixel, since an update would store the planted
 pixel as the reference.
+
+## Bang data
+
+The bangs gadget reads `gadgets/bangs/assets/bang.json` as its offline
+fallback. The file is gitignored. `just asset-bang-data` downloads it
+(`just install` runs it) and replaces an existing file only when the
+download is a non-empty list of bangs with the `t`, `s`, `u` and `d`
+strings the gadget reads. `just build-gadget bangs` downloads it only
+when it is missing, so a stale file stays until `just asset-bang-data`
+refreshes it. `tools/verify-bundle` opens the archives named in
+`packaging/macos/required-gadget-assets.txt` and fails a bundle whose
+`bangs.torchsnap` lacks the file or holds other data.
 
 ## Control channel tests
 

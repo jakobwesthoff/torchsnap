@@ -20,6 +20,7 @@ VERIFY_BUNDLE = REPO / "tools/verify-bundle"
 MANIFEST = REPO / "packaging/macos/resources.manifest"
 MIN_MACOS = REPO / "packaging/macos/min-macos"
 REQUIRED = REPO / "packaging/macos/required-resources.txt"
+REQUIRED_GADGET_ASSETS = REPO / "packaging/macos/required-gadget-assets.txt"
 
 
 def manifest_entries(path=MANIFEST):
@@ -56,6 +57,23 @@ def write_mascot_pack(path, variants=("original",), drop=(), extra=(), method=zi
                 pack.writestr(name, data.get(name, "webp " + name))
 
 
+BANG_ENTRIES = [{"t": "w", "s": "Wikipedia", "u": "https://en.wikipedia.org/wiki/{{{s}}}", "d": "en.wikipedia.org"}]
+
+
+def write_gadget_archive(path, entries=None):
+    """A `.torchsnap` archive in miniature: a manifest and, by default,
+    the bundled bang data the bangs gadget reads as its offline fallback.
+
+    `entries` maps entry names to text and replaces the defaults.
+    """
+    if entries is None:
+        entries = {"manifest.toml": "[gadget]\n", "assets/bang.json": json.dumps(BANG_ENTRIES)}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, data in entries.items():
+            archive.writestr(name, data)
+
+
 def populate_source_tree(root, skip=()):
     """Create a file for every manifest source below `root`.
 
@@ -73,6 +91,9 @@ def populate_source_tree(root, skip=()):
             continue
         if source == MASCOT_PACK_SOURCE:
             write_mascot_pack(root / source)
+            continue
+        if source.endswith("*.torchsnap"):
+            write_gadget_archive(root / source.replace("*", "bangs"))
             continue
         if "*" in source:
             # Name the matches after the required files that land in the

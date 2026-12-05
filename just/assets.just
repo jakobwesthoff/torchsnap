@@ -6,8 +6,9 @@
 # files. It covers the document icon, tray icon alpha-mask creation,
 # the app icon candidates and the timezone data. The app bundle takes
 # the compiled app icon from `assets/app-icon/compiled/` as it is.
-# All recipes are incremental — they skip outputs that are already up
-# to date relative to their sources.
+# The recipes are incremental, they skip outputs that are already up
+# to date relative to their sources, except `asset-bang-data`, which
+# downloads on every run.
 #
 # The mascot images and their data in assets/mascot/ (`mascots.json`,
 # `mascot-groups.json`) come from the torchsnap-mascot repository

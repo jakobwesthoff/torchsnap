@@ -13,6 +13,10 @@
 # - The executable exists, is arm64 only, and its `minos` equals
 #   `LSMinimumSystemVersion` and `packaging/macos/min-macos`.
 # - Every path of `packaging/macos/required-resources.txt` exists.
+# - Every file of `packaging/macos/required-gadget-assets.txt` is in its
+#   gadget archive under `gadgets/`. A `.json` file must parse, and
+#   `assets/bang.json` must be a list of bangs, each with the `t`, `s`,
+#   `u` and `d` strings the bangs gadget reads.
 # - `mascots.pack`, when present, is a zip of stored entries that holds
 #   the three data files and exactly the images `mascots.json` implies.
 # - No `._*` file anywhere in the bundle.
@@ -32,6 +36,7 @@
 #   tools/verify-bundle <path/to/Torchsnap.app> [--signed] [--stapled]
 #       [--check-paths [--home DIR] [--checkout DIR] [--allowlist FILE]]
 #       [--min-macos FILE] [--required-resources FILE]
+#       [--required-gadget-assets FILE]
 #
 
 import argparse
@@ -186,6 +191,66 @@ def check_resources(app, required_file):
             check(path.is_file(), f"{entry} exists", f"{entry} is missing")
 
 
+# =========================================================
+# Gadget archives
+# =========================================================
+
+# The fields the bangs gadget deserializes without a default
+# (`BangEntry` in gadgets/bangs/src/lib.rs).
+BANG_FIELDS = ("t", "s", "u", "d")
+
+
+def read_pairs(path):
+    """The (archive, entry) pairs of a required-gadget-assets file."""
+    pairs = []
+    for line in read_list(path):
+        archive, entry = line.split(None, 1)
+        pairs.append((archive, entry.strip()))
+    return pairs
+
+
+def asset_problem(entry, data):
+    """What is wrong with the bytes of an archive entry, or None."""
+    if not entry.endswith(".json"):
+        return None
+    try:
+        parsed = json.loads(data)
+    except ValueError as error:
+        return f"is not JSON: {error}"
+    if entry == "assets/bang.json":
+        valid = (
+            isinstance(parsed, list)
+            and parsed
+            and all(isinstance(b, dict) and all(isinstance(b.get(f), str) for f in BANG_FIELDS) for b in parsed)
+        )
+        if not valid:
+            return "is not a non-empty list of bangs with t, s, u and d"
+    return None
+
+
+def check_gadget_assets(app, required_file):
+    """`package-gadget` packs a gadget directory with a blacklist, so an
+    archive built without a gitignored data file still passes the build
+    and ships without it."""
+    gadgets = app / "Contents/Resources/gadgets"
+    for archive_name, entry in read_pairs(required_file):
+        label = f"{archive_name} holds {entry}"
+        try:
+            with zipfile.ZipFile(gadgets / archive_name) as archive:
+                data = archive.read(entry)
+        except FileNotFoundError:
+            fail(f"{archive_name} is missing from gadgets/ (it must hold {entry})")
+            continue
+        except KeyError:
+            fail(f"{archive_name} lacks {entry}")
+            continue
+        except zipfile.BadZipFile as error:
+            fail(f"{archive_name} is unreadable: {error}")
+            continue
+        problem = asset_problem(entry, data)
+        check(problem is None, label, f"{archive_name}: {entry} {problem}")
+
+
 # The files the app reads from the pack besides the images, and the
 # pixel sizes each variant exists in (`file_size_for` in the app).
 PACK_DATA_FILES = ("mascots.json", "mascot-groups.json", "timezone-coordinates.json")
@@ -313,6 +378,7 @@ def main():
     parser.add_argument("--allowlist", default=str(PACKAGING / "path-allowlist.txt"))
     parser.add_argument("--min-macos", default=str(PACKAGING / "min-macos"))
     parser.add_argument("--required-resources", default=str(PACKAGING / "required-resources.txt"))
+    parser.add_argument("--required-gadget-assets", default=str(PACKAGING / "required-gadget-assets.txt"))
     args = parser.parse_args()
 
     app = pathlib.Path(args.app)
@@ -326,6 +392,7 @@ def main():
     check_plist(plist)
     check_executable(binary, plist, args.min_macos)
     check_resources(app, args.required_resources)
+    check_gadget_assets(app, args.required_gadget_assets)
     check_mascot_pack(app)
     check_no_apple_double(app)
     if args.signed:

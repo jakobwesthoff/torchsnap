@@ -121,6 +121,68 @@ class MascotPackTest(VerifyCase):
         self.assert_fails_naming(self.verify(), "mascots.pack")
 
 
+class GadgetAssetsTest(VerifyCase):
+    """A gadget archive is packed with a blacklist, so one built without
+    its gitignored data still passes the build. The bangs gadget reads
+    `assets/bang.json` when its live fetch fails."""
+
+    def archive(self):
+        return self.app / "Contents/Resources/gadgets/bangs.torchsnap"
+
+    def replace_archive(self, entries):
+        self.assemble_ok()
+        fx.write_gadget_archive(self.archive(), entries)
+        return self.verify()
+
+    def test_an_archive_with_its_required_asset_passes(self):
+        self.assemble_ok()
+        result = self.verify()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("bangs.torchsnap holds assets/bang.json", result.stdout)
+
+    def test_an_archive_without_the_asset_fails_and_names_it(self):
+        result = self.replace_archive({"manifest.toml": "[gadget]\n"})
+        self.assert_fails_naming(result, "assets/bang.json")
+
+    def test_a_missing_archive_fails_and_names_it(self):
+        self.assemble_ok()
+        self.archive().unlink()
+        self.assert_fails_naming(self.verify(), "bangs.torchsnap")
+
+    def test_a_file_that_is_no_zip_fails(self):
+        self.assemble_ok()
+        self.archive().write_bytes(b"not a zip")
+        self.assert_fails_naming(self.verify(), "bangs.torchsnap")
+
+    def test_an_error_page_instead_of_bang_data_fails(self):
+        result = self.replace_archive({"assets/bang.json": "<html>503</html>"})
+        self.assert_fails_naming(result, "assets/bang.json")
+
+    def test_data_that_is_no_list_of_bangs_fails(self):
+        for body in ("[]", "{}", "[1]", '[{"t": "w"}]'):
+            with self.subTest(body=body):
+                self.setUp()
+                result = self.replace_archive({"assets/bang.json": body})
+                self.assert_fails_naming(result, "assets/bang.json")
+
+    def test_a_given_list_replaces_the_default(self):
+        self.assemble_ok()
+        extra = self.scratch / "assets.txt"
+        extra.write_text("# comment\n\nbangs.torchsnap manifest.toml\nbangs.torchsnap not-there.bin\n")
+        result = self.verify("--required-gadget-assets", extra)
+        self.assert_fails_naming(result, "not-there.bin")
+        self.assertNotIn("manifest.toml is missing", result.stdout)
+
+    def test_the_default_list_names_only_bundled_gadgets(self):
+        bundled = subprocess.run([str(fx.REPO / "tools/list-bundled-gadgets"), str(fx.REPO / "gadgets/bundled.toml")],
+                                 capture_output=True, text=True, check=True).stdout.split()
+        for line in fx.REQUIRED_GADGET_ASSETS.read_text().splitlines():
+            if line.strip() and not line.startswith("#"):
+                archive = line.split()[0]
+                with self.subTest(archive=archive):
+                    self.assertIn(archive.removesuffix(".torchsnap"), bundled)
+
+
 class PlistTest(VerifyCase):
     def test_wrong_executable_name_fails(self):
         self.assemble_ok()

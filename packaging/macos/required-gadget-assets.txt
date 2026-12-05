@@ -1,0 +1,10 @@
+# Files that a bundled gadget archive (below Contents/Resources/gadgets/)
+# must hold. One line per file: the archive name, then the entry path
+# inside it. tools/verify-bundle opens each archive and checks them.
+#
+# The files are gitignored data that `package-gadget` packs only when it
+# exists, so an archive built without them passes the build.
+#
+# gadgets/bangs/assets/bang.json is the offline fallback the bangs gadget
+# imports when its live fetch fails; `just asset-bang-data` downloads it.
+bangs.torchsnap assets/bang.json
