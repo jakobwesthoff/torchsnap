@@ -28,9 +28,11 @@ image = { version = "0.25", default-features = false, features = ["webp", "png",
 log = "0.4"
 rand = "0.9"
 raw-window-handle = "0.6"
+semver = "1.0.28"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 smallvec = "1"
+tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 torchsnap-core = { version = "0.16.0", path = "../torchsnap-core" }
 torchsnap-platform = { path = "../torchsnap-platform" }

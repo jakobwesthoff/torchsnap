@@ -10,3 +10,4 @@ pub mod gadgets;
 pub mod mock_launcher;
 pub mod settings;
 pub mod shortcuts;
+pub mod update;

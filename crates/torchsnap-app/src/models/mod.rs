@@ -9,6 +9,7 @@ pub mod gadgets;
 pub mod launcher_session;
 pub mod settings;
 pub mod shortcuts;
+pub mod update;
 
 use std::sync::Arc;
 

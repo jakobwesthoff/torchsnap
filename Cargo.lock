@@ -7466,6 +7466,7 @@ dependencies = [
  "log",
  "rand 0.9.5",
  "raw-window-handle",
+ "semver",
  "serde",
  "serde_json",
  "smallvec",
