@@ -6913,11 +6913,11 @@ fn what_does_not_fit_a_view_without_a_list_is_clipped_and_a_scroll_node_scrolls(
     let (_, area, area_top, _) = box_of(cx, "view-area");
     let (_, _, _, last_bottom) = box_of(cx, "view-text:/lines/l39");
     assert!(last_bottom > area_top + area, "the last line is clipped");
-    // The text keeps its own height, it does not give way to the area.
+    // The node gives way to the area and clips its text.
     let (_, kept, _, _) = box_of(cx, "view-display-0");
     assert!(
-        kept > area,
-        "the text keeps its height: {kept} in an area of {area}"
+        kept <= area,
+        "the node is {kept} high in an area of {area}, it clips its text"
     );
     let top = first_line_top(cx, false);
     let room = cx.debug_bounds("view-area").expect("the area");
@@ -7054,6 +7054,20 @@ fn a_nested_stack_above_a_split_keeps_its_height_and_the_node_after_it_stands_be
     assert!(
         last_bottom <= after_top,
         "the stack's last line ends at {last_bottom}, the text after it starts at {after_top}"
+    );
+}
+
+#[gpui::test]
+fn text_above_a_list_gives_way_so_the_list_keeps_a_row_in_sight(cx: &mut TestAppContext) {
+    // A stack of 60 lines is taller than the area. As above a split, it is
+    // clipped and the list keeps at least one row inside the area.
+    let (_port, _launcher, cx) = on_view_over_list(vec![tall_inner_stack()], cx);
+    let (_, _, _, area_bottom) = box_of(cx, "view-area");
+    let (_, pane, pane_top, pane_bottom) = box_of(cx, "view-list-pane");
+    assert!(pane >= ROW_HEIGHT, "the list's pane is {pane} points high");
+    assert!(
+        pane_bottom <= area_bottom + 0.5,
+        "the pane ends at {pane_bottom}, the area at {area_bottom} (it starts at {pane_top})"
     );
 }
 

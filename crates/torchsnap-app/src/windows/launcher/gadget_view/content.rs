@@ -61,18 +61,6 @@ fn holds_image<I>(node: &ValidNode<I>) -> bool {
     }
 }
 
-/// Whether `node` holds a picture, a code block or a scroll area, which
-/// give way when the view's list needs the height.
-pub(super) fn holds_shrinkable<I>(node: &ValidNode<I>) -> bool {
-    match node.kind() {
-        ValidKind::Image { .. } | ValidKind::Code { .. } | ValidKind::Scroll { .. } => true,
-        ValidKind::Stack { children, .. } | ValidKind::Group { children, .. } => {
-            children.iter().any(holds_shrinkable)
-        }
-        _ => false,
-    }
-}
-
 /// Whether a child of a row that holds an image shares the width the images
 /// leave, instead of keeping the size of its own content.
 fn takes_the_rest<I>(node: &ValidNode<I>) -> bool {

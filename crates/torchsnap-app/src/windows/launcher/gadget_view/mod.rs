@@ -59,7 +59,7 @@ pub(crate) use collection::held;
 use collection::{
     Built, ShownSection, built, first_row_height, geometry, layout_geometry, row_size, shown,
 };
-use content::{Cap, Content, Drawer, Mode, badge_tone, holds_shrinkable, time_label_entity};
+use content::{Cap, Content, Drawer, Mode, badge_tone, time_label_entity};
 use detail::split_share;
 
 /// The host's words for a filtered list that kept nothing.
@@ -946,9 +946,9 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
 
     /// A view without a split: a column of the display nodes, the inline
     /// and the list, which has the view's height. The nodes keep their
-    /// height and what does not fit is clipped; a picture, a code block or
-    /// a scroll area gives way to the height the list needs, which keeps
-    /// at least one row. Only the list and the scroll nodes scroll.
+    /// height as long as it fits, and give way to the height the list
+    /// needs, which keeps at least one row; what does not fit is clipped.
+    /// Only the list and the scroll nodes scroll.
     fn plain_view(
         &self,
         drawer: &Drawer<'_, I>,
@@ -978,7 +978,6 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
                 .iter()
                 .enumerate()
                 .map(|(index, node)| {
-                    let gives_way = holds_shrinkable(node);
                     div()
                         .debug_selector(move || format!("view-display-{index}"))
                         .w_full()
@@ -990,10 +989,11 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
                         })
                         .flex()
                         .flex_col()
-                        .when(gives_way, |node| {
-                            node.flex_shrink(1.0).min_h_0().overflow_hidden()
-                        })
-                        .when(!gives_way, |node| node.flex_none())
+                        // Every node gives way to the height the list needs
+                        // and is clipped.
+                        .flex_shrink(1.0)
+                        .min_h_0()
+                        .overflow_hidden()
                         .child(drawer.node(node, Axis::Vertical, window, cx))
                         .into_any_element()
                 })
