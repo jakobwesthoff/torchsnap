@@ -14,6 +14,9 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::watch;
 
+use super::file_limit::{
+    Admit, FILE_BYTES_PER_WINDOW, FILE_LINES_PER_WINDOW, FILE_WINDOW, FileLimiter, LimitClass,
+};
 use super::file_text::file_text;
 use super::log::Log;
 use super::record::{Level, MAX_MESSAGE_BYTES, OpId, Origin, Record, Value};
@@ -259,6 +262,8 @@ pub(super) struct Shared {
     /// and error guest records reach it whatever the console setting
     /// says, and like the stderr mirror it never touches the buffer.
     file_mirror: OnceLock<FileMirror>,
+    /// What each gadget may add to the log file.
+    file_limiter: Mutex<FileLimiter>,
 }
 
 impl Shared {
@@ -311,6 +316,7 @@ impl Collector {
                 open_operations: Mutex::new(HashMap::new()),
                 mirror,
                 file_mirror: OnceLock::new(),
+                file_limiter: Mutex::new(FileLimiter::default()),
             }),
         };
         collector.set_enabled(enabled);
@@ -338,6 +344,19 @@ impl Collector {
         self.shared.file_mirror.set(Box::new(mirror)).is_ok()
     }
 
+    /// A host line about a limit, written straight to the mirror so that it
+    /// does not count against the budget it reports.
+    fn limit_note(&self, mirror: &FileMirror, gadget: &str, message: &str) {
+        mirror(&FileRecord {
+            origin: Origin::Host,
+            gadget: Some(file_text(gadget, FILE_LABEL_BYTES)),
+            target: "log.limit".to_owned(),
+            level: Level::Warn,
+            message: message.to_owned(),
+            fields: Vec::new(),
+        });
+    }
+
     /// Hands a record to the file mirror: the one place that builds the
     /// file copy, from the raw text and before any cap of the console.
     /// Called outside the buffer's lock, by `Log::write` and
@@ -358,6 +377,45 @@ impl Collector {
         let Some(mirror) = self.shared.file_mirror.get() else {
             return;
         };
+        // A gadget's own records and what it triggers at will are limited;
+        // the host's records about it (a trap, a failed start) are not.
+        let class = match (origin, gadget) {
+            (Origin::Guest, Some(_)) => Some(LimitClass::Guest),
+            (Origin::Host, Some(_)) if target.starts_with("gadget.cap.") => {
+                Some(LimitClass::Capability)
+            }
+            _ => None,
+        };
+        if let (Some(class), Some(gadget)) = (class, gadget) {
+            let bytes = message.len().min(GADGET_FILE_MESSAGE_BYTES);
+            let admit = self
+                .shared
+                .file_limiter
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .admit(gadget, class, bytes, Instant::now());
+            match admit {
+                Admit::Dropped => return,
+                Admit::FirstDropped => {
+                    self.limit_note(mirror, gadget, &format!(
+                        "log lines of gadget {} are limited to {FILE_LINES_PER_WINDOW} lines and {} KiB per {} s, further lines are dropped",
+                        file_text(gadget, FILE_LABEL_BYTES),
+                        FILE_BYTES_PER_WINDOW / 1024,
+                        FILE_WINDOW.as_secs()
+                    ));
+                    return;
+                }
+                Admit::Admitted { resumed: 0 } => {}
+                Admit::Admitted { resumed } => self.limit_note(
+                    mirror,
+                    gadget,
+                    &format!(
+                        "{resumed} log lines of gadget {} were dropped in the last window",
+                        file_text(gadget, FILE_LABEL_BYTES)
+                    ),
+                ),
+            }
+        }
         let (message_cap, fields) = match origin {
             Origin::Host => {
                 let logged = fields
@@ -625,6 +683,14 @@ impl Collector {
             );
             record.gadget = gadget;
             record.op = Some(id);
+            self.file_feed(
+                Origin::Host,
+                record.gadget.as_deref(),
+                &record.target,
+                record.level,
+                &record.message,
+                &[],
+            );
             self.push(record);
         }
     }
@@ -1132,6 +1198,112 @@ mod tests {
 
         assert!(taken(&seen).is_empty(), "the app's logger writes it");
         assert_eq!(collector.len(), 2);
+    }
+
+    #[test]
+    fn a_gadget_flood_is_cut_to_its_budget_and_the_host_records_about_it_still_pass() {
+        let (collector, seen) = host_mirrored(false);
+
+        for n in 0..40 {
+            collector.record_guest("g", None, Level::Warn, format!("line {n}"), vec![], None);
+        }
+        let log = collector.log().for_gadget("g");
+        log.write(Level::Error, "gadget.execute", "g trapped", vec![], None);
+        log.write(Level::Warn, "gadget.enable", "API mismatch", vec![], None);
+
+        let records = taken(&seen);
+        let guest: Vec<_> = records
+            .iter()
+            .filter(|r| r.origin == Origin::Guest)
+            .collect();
+        assert_eq!(guest.len(), FILE_LINES_PER_WINDOW as usize);
+        let notes: Vec<_> = records.iter().filter(|r| r.target == "log.limit").collect();
+        assert_eq!(notes.len(), 1, "one note at the first dropped line");
+        assert!(
+            notes[0].message.contains("further lines are dropped"),
+            "{notes:?}"
+        );
+        assert!(records.iter().any(|r| r.message == "g trapped"));
+        assert!(records.iter().any(|r| r.message == "API mismatch"));
+    }
+
+    #[test]
+    fn what_a_gadget_triggers_at_will_counts_as_its_own_class() {
+        let (collector, seen) = host_mirrored(false);
+        let log = collector.log().for_gadget("g");
+
+        for n in 0..40 {
+            log.write(
+                Level::Warn,
+                "gadget.cap.http",
+                format!("fetch {n} failed"),
+                vec![],
+                None,
+            );
+        }
+        collector.record_guest("g", None, Level::Warn, "own".into(), vec![], None);
+
+        let records = taken(&seen);
+        let capability = records
+            .iter()
+            .filter(|r| r.target == "gadget.cap.http")
+            .count();
+        assert_eq!(capability, FILE_LINES_PER_WINDOW as usize);
+        assert!(
+            records.iter().any(|r| r.message == "own"),
+            "the guest class has its own budget"
+        );
+    }
+
+    #[test]
+    fn a_host_record_without_a_gadget_is_never_limited() {
+        let (collector, seen) = host_mirrored(false);
+
+        for n in 0..100 {
+            collector
+                .log()
+                .write(Level::Warn, "settings.read", format!("n {n}"), vec![], None);
+        }
+
+        assert_eq!(taken(&seen).len(), 100);
+    }
+
+    #[test]
+    fn a_poisoned_limiter_lock_does_not_silence_the_file() {
+        let (collector, seen) = host_mirrored(false);
+        let poisoner = collector.clone();
+        let panicked = std::thread::spawn(move || {
+            let _held = poisoner
+                .shared
+                .file_limiter
+                .lock()
+                .expect("not poisoned yet");
+            panic!("a panic while the limiter is held");
+        })
+        .join();
+        assert!(panicked.is_err());
+
+        collector.record_guest("g", None, Level::Warn, "after".into(), vec![], None);
+
+        assert_eq!(taken(&seen).len(), 1);
+    }
+
+    #[test]
+    fn a_stuck_operation_warn_reaches_the_file_too() {
+        let (collector, seen) = host_mirrored(true);
+        collector.track_operation(5, "gadget.execute", Some("g"));
+        let later = Instant::now() + Duration::from_secs(10);
+
+        collector.report_stuck_operations(later, Duration::from_secs(5));
+
+        let records = taken(&seen);
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].target, "gadget.execute");
+        assert_eq!(records[0].gadget.as_deref(), Some("g"));
+        assert!(
+            records[0].message.contains("is still running after"),
+            "{records:?}"
+        );
     }
 
     // ---- which guest records a gadget is asked for ---------------

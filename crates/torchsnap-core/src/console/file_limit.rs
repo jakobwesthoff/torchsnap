@@ -1,0 +1,193 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The share of the log file a gadget can take (ADR 0101). The file keeps
+//! two generations of 1 MiB, and a gadget that logs in a loop, or that
+//! triggers a warning of the host at will, must not push the host's own
+//! records out of it.
+
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+/// Lines one gadget may add to the file per window and class. A person
+/// reading the file needs a line or two per problem, and 30 per minute
+/// is more than a healthy gadget writes.
+pub const FILE_LINES_PER_WINDOW: u32 = 30;
+
+/// Bytes one gadget may add per window and class. With the two classes
+/// and the edge of a fixed window (twice the budget around a boundary) one
+/// gadget needs about half an hour to replace the whole 2 MiB.
+pub const FILE_BYTES_PER_WINDOW: usize = 16 * 1024;
+
+/// The length of a window.
+pub const FILE_WINDOW: Duration = Duration::from_secs(60);
+
+/// What a gadget's record counts against: what the gadget writes itself,
+/// and what the host writes about a call the gadget makes at will.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum LimitClass {
+    Guest,
+    Capability,
+}
+
+/// What the limiter says about one line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Admit {
+    /// The line goes into the file. `resumed` is the number of lines the
+    /// bucket dropped in the window before, reported once.
+    Admitted { resumed: u32 },
+    /// The first line over the budget of this window: dropped, and the
+    /// file gets one note.
+    FirstDropped,
+    /// Another line over the budget: dropped.
+    Dropped,
+}
+
+struct Bucket {
+    window_start: Instant,
+    lines: u32,
+    bytes: usize,
+    dropped: u32,
+}
+
+#[derive(Default)]
+pub(super) struct FileLimiter {
+    buckets: HashMap<(String, LimitClass), Bucket>,
+}
+
+impl FileLimiter {
+    /// Counts a line of `bytes` bytes of `gadget` at `now`. The buckets
+    /// are bounded by the installed gadgets, since a gadget id is the key.
+    pub(super) fn admit(
+        &mut self,
+        gadget: &str,
+        class: LimitClass,
+        bytes: usize,
+        now: Instant,
+    ) -> Admit {
+        let bucket = self
+            .buckets
+            .entry((gadget.to_owned(), class))
+            .or_insert_with(|| Bucket {
+                window_start: now,
+                lines: 0,
+                bytes: 0,
+                dropped: 0,
+            });
+        let mut resumed = 0;
+        if now.duration_since(bucket.window_start) >= FILE_WINDOW {
+            resumed = bucket.dropped;
+            *bucket = Bucket {
+                window_start: now,
+                lines: 0,
+                bytes: 0,
+                dropped: 0,
+            };
+        }
+        // The first line of a window always fits, so a line longer than the
+        // byte budget is not lost for good.
+        let fits = bucket.lines < FILE_LINES_PER_WINDOW
+            && (bucket.bytes == 0 || bucket.bytes + bytes <= FILE_BYTES_PER_WINDOW);
+        if fits {
+            bucket.lines += 1;
+            bucket.bytes += bytes;
+            return Admit::Admitted { resumed };
+        }
+        bucket.dropped += 1;
+        if bucket.dropped == 1 {
+            Admit::FirstDropped
+        } else {
+            Admit::Dropped
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(start: Instant, seconds: u64) -> Instant {
+        start + Duration::from_secs(seconds)
+    }
+
+    #[test]
+    fn thirty_lines_pass_and_the_rest_of_the_window_is_dropped() {
+        let mut limiter = FileLimiter::default();
+        let start = Instant::now();
+        for _ in 0..FILE_LINES_PER_WINDOW {
+            assert_eq!(
+                limiter.admit("g", LimitClass::Guest, 10, start),
+                Admit::Admitted { resumed: 0 }
+            );
+        }
+        assert_eq!(
+            limiter.admit("g", LimitClass::Guest, 10, start),
+            Admit::FirstDropped
+        );
+        assert_eq!(
+            limiter.admit("g", LimitClass::Guest, 10, start),
+            Admit::Dropped
+        );
+    }
+
+    #[test]
+    fn the_byte_budget_ends_the_window_before_the_line_budget() {
+        let mut limiter = FileLimiter::default();
+        let start = Instant::now();
+        assert_eq!(
+            limiter.admit("g", LimitClass::Guest, FILE_BYTES_PER_WINDOW, start),
+            Admit::Admitted { resumed: 0 }
+        );
+        assert_eq!(
+            limiter.admit("g", LimitClass::Guest, 1, start),
+            Admit::FirstDropped
+        );
+    }
+
+    #[test]
+    fn the_next_window_admits_again_and_reports_the_count_once() {
+        let mut limiter = FileLimiter::default();
+        let start = Instant::now();
+        for _ in 0..FILE_LINES_PER_WINDOW + 2 {
+            limiter.admit("g", LimitClass::Guest, 10, start);
+        }
+
+        assert_eq!(
+            limiter.admit("g", LimitClass::Guest, 10, at(start, 60)),
+            Admit::Admitted { resumed: 2 }
+        );
+        assert_eq!(
+            limiter.admit("g", LimitClass::Guest, 10, at(start, 61)),
+            Admit::Admitted { resumed: 0 }
+        );
+    }
+
+    #[test]
+    fn gadgets_and_classes_have_their_own_budget() {
+        let mut limiter = FileLimiter::default();
+        let start = Instant::now();
+        for _ in 0..=FILE_LINES_PER_WINDOW {
+            limiter.admit("g", LimitClass::Guest, 10, start);
+        }
+        assert_eq!(
+            limiter.admit("other", LimitClass::Guest, 10, start),
+            Admit::Admitted { resumed: 0 }
+        );
+        assert_eq!(
+            limiter.admit("g", LimitClass::Capability, 10, start),
+            Admit::Admitted { resumed: 0 }
+        );
+    }
+
+    #[test]
+    fn a_line_over_the_byte_budget_in_a_fresh_window_is_admitted_alone() {
+        let mut limiter = FileLimiter::default();
+        let start = Instant::now();
+        assert_eq!(
+            limiter.admit("g", LimitClass::Guest, FILE_BYTES_PER_WINDOW + 1, start),
+            Admit::Admitted { resumed: 0 },
+            "the first line of a window always fits"
+        );
+    }
+}
