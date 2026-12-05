@@ -46,8 +46,8 @@ pub fn tone_colour(tone: Tone, palette: &Palette) -> Hsla {
 
 pub fn fill_colour(fill: Fill, palette: &Palette) -> Hsla {
     match fill {
-        Fill::Subtle => palette.surface_inset,
-        Fill::Raised => palette.surface_group,
+        Fill::Subtle => palette.surface_subtle,
+        Fill::Raised => palette.surface_subtle,
         Fill::Surface => palette.surface,
         Fill::Line => palette.border,
         Fill::Hover => palette.surface_hover,

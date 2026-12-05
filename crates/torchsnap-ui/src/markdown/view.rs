@@ -73,7 +73,7 @@ pub(crate) fn style_inlines(
         }
         if inline.code {
             run.font.family = mono_family.into();
-            run.background_color = Some(colors.surface_inset);
+            run.background_color = Some(colors.surface_subtle);
         }
         if let Some(url) = &inline.link {
             run.color = colors.accent;
@@ -298,7 +298,7 @@ impl Build {
                 .debug_selector(|| "markdown-code-block".into())
                 .p(Metrics::space(2.))
                 .rounded(metrics.radius_md)
-                .bg(self.theme.colors.surface_inset)
+                .bg(self.theme.colors.surface_subtle)
                 .font_family(self.theme.fonts.mono)
                 .text_size(metrics.text_sm.size)
                 .line_height(metrics.text_sm.line_height)

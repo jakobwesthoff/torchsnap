@@ -686,7 +686,7 @@ impl Render for ConsoleWindow {
                     .debug_selector(|| "console-counter".into())
                     .flex_none()
                     .text_step_size(TextStep::Sm, &theme::metrics(cx))
-                    .text_color(palette.text_tertiary)
+                    .text_color(palette.text_muted)
                     .child(SharedString::from(counter_text(view))),
             );
 
@@ -700,7 +700,7 @@ impl Render for ConsoleWindow {
                 .items_center()
                 .justify_center()
                 .text_step_size(TextStep::Md, &torchsnap_ui::theme::metrics(cx))
-                .text_color(palette.text_tertiary)
+                .text_color(palette.text_muted)
                 .child(SharedString::from(text))
         });
 

@@ -304,7 +304,7 @@ fn field_runs(key_len: usize, text_len: usize, font: &Font, palette: &Palette) -
     [
         (key_len, palette.text_muted),
         (1, palette.text_muted),
-        (value_len, palette.text_tertiary),
+        (value_len, palette.text_muted),
     ]
     .into_iter()
     .filter(|(len, _)| *len > 0)
@@ -385,7 +385,7 @@ fn gap_row(index: usize, missed: u64, cx: &App) -> AnyElement {
         .border_color(palette.border_divider)
         .font_family(theme.fonts.mono)
         .text_step_size(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
-        .text_color(palette.text_tertiary)
+        .text_color(palette.text_muted)
         .child(text)
         .into_any_element()
 }
@@ -575,7 +575,7 @@ fn record_row(
                 .cell("time")
                 .debug_selector(cell_selector("console-time", seq))
                 .whitespace_nowrap()
-                .text_color(palette.text_tertiary)
+                .text_color(palette.text_muted)
                 .child(SharedString::from(clock(record, zone))),
         )
         .child(

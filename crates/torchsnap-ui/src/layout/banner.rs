@@ -244,7 +244,7 @@ impl RenderOnce for Banner {
                 _ => tint.opacity(0.3),
             })
             .bg(match self.kind {
-                BannerKind::Notice => palette.surface_inset,
+                BannerKind::Notice => palette.surface_subtle,
                 _ => tint.opacity(0.1),
             })
             .text_step(TextStep::Base, &crate::theme::metrics(cx))

@@ -392,7 +392,7 @@ impl RenderOnce for ColumnHeader {
             .w_full()
             .gap(insets.gap)
             .pl(insets.leading)
-            .text_color(palette.text_tertiary);
+            .text_color(palette.text_muted);
 
         for (id, title, resize, width) in cells {
             let mut cell = h_flex().items_center().relative();

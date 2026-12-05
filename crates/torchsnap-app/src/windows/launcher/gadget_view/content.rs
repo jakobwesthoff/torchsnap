@@ -1126,7 +1126,7 @@ impl<I: Eq + Hash> Drawer<'_, I> {
                 let path = path.clone();
                 div()
                     .size_full()
-                    .bg(self.palette.surface_inset)
+                    .bg(self.palette.surface_subtle)
                     .debug_selector(move || format!("view-image-placeholder:{path}"))
                     .into_any_element()
             }
@@ -1162,7 +1162,7 @@ impl<I: Eq + Hash> Drawer<'_, I> {
             )
             .overflow_hidden()
             // The margins of a picture that does not fill its box.
-            .when(ready, |image_box| image_box.bg(self.palette.surface_inset))
+            .when(ready, |image_box| image_box.bg(self.palette.surface_subtle))
             .child(picture)
             .child(tracker)
             .into_any_element()

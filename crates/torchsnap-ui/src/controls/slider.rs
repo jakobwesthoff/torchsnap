@@ -354,7 +354,7 @@ impl RenderOnce for Slider {
                         .w_full()
                         .h(px(RAIL_HEIGHT))
                         .rounded_full()
-                        .bg(palette.surface_inset)
+                        .bg(palette.surface_subtle)
                         .child(
                             div()
                                 .h_full()

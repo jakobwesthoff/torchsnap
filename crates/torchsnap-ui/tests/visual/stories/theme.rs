@@ -38,7 +38,7 @@ fn palette(_: &mut Window, cx: &mut App) -> AnyElement {
             div()
                 .flex()
                 .gap(px(8.))
-                .child(swatch(palette.surface_inset))
+                .child(swatch(palette.surface_subtle))
                 .child(swatch(palette.border))
                 .child(swatch(palette.accent))
                 .child(swatch(palette.selection))

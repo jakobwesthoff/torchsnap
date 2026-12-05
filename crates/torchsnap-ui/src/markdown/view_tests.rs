@@ -88,7 +88,7 @@ fn bold_italic_and_code_change_the_font() {
     );
     assert_eq!(
         out.runs[2].background_color,
-        Some(Colors::light().surface_inset)
+        Some(Colors::light().surface_subtle)
     );
 }
 

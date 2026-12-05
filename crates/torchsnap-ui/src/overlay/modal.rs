@@ -165,7 +165,7 @@ pub(crate) fn frame<E: Styled>(element: E, cx: &App) -> E {
         .min_h_0()
         .p(Metrics::space(4.))
         .rounded(metrics.radius_xl)
-        .bg(palette.surface_group)
+        .bg(palette.surface_subtle)
         .shadow_xl()
 }
 

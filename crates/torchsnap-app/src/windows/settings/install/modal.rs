@@ -197,7 +197,7 @@ fn failure(
                 .px(px(8.))
                 .py(px(6.))
                 .rounded(px(6.))
-                .bg(palette.surface_inset)
+                .bg(palette.surface_subtle)
                 .text_step(TextStep::Sm, &torchsnap_ui::theme::metrics(cx))
                 .text_color(palette.text_secondary)
                 .child(nodes.text(detail.to_owned())),

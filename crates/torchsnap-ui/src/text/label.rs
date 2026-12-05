@@ -65,7 +65,6 @@ pub enum LabelTone {
     #[default]
     Primary,
     Secondary,
-    Tertiary,
     Muted,
     Accent,
     Error,
@@ -76,7 +75,6 @@ impl LabelTone {
         match self {
             LabelTone::Primary => palette.text_primary,
             LabelTone::Secondary => palette.text_secondary,
-            LabelTone::Tertiary => palette.text_tertiary,
             LabelTone::Muted => palette.text_muted,
             LabelTone::Accent => palette.accent,
             LabelTone::Error => palette.error,

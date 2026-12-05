@@ -249,7 +249,7 @@ fn assert_whole_and_centred(image: &RgbaImage, appearance: WindowAppearance, sou
     let (top, bottom) = (frame.1 - image_box.1, image_box.3 - frame.3);
     assert!(left.abs_diff(right) <= 3, "left {left}, right {right}");
     assert!(top.abs_diff(bottom) <= 3, "top {top}, bottom {bottom}");
-    let inset = to_pixel(palette.surface_inset);
+    let inset = to_pixel(palette.surface_subtle);
     for (x, y) in [
         (image_box.0 + 1, (image_box.1 + image_box.3) / 2),
         ((image_box.0 + image_box.2) / 2, image_box.1 + 1),

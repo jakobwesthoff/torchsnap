@@ -2,39 +2,41 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The semantic colour tokens, light and dark.
+//! The semantic colour tokens, light and dark: the roles the windows and
+//! controls paint with, each a step of one of the Radix scales in
+//! [`super::radix`].
 //!
-//! The first group carries the tokens of `theme.css`, the stylesheet of
-//! the React UI (Tailwind's oklch palette converted to sRGB). The rest
-//! came from Tailwind utilities at the use sites of the React UI, or the
-//! native UI needed them for the first time.
+//! A role takes the step whose job it has (see `radix`), the same step in
+//! both appearances, with two exceptions that make the dark theme read
+//! like the light one: the dark surfaces sit one step above the light
+//! ones, as the darkest steps make a window look too heavy, and the dark
+//! selection is a grey step, as the orange one turns brown on a dark
+//! surface. The scrim and the layers of a floating surface are
+//! translucent and take no step.
 //!
-//! The contrast tests at the end of this file list which text, error and
+//! The contrast tests in `colors_tests.rs` list which text, error and
 //! focus ring pairs reach WCAG 2.x (4.5:1 for text, 3:1 for the ring) and
 //! name the ones that do not.
 
-use gpui::{Hsla, WindowAppearance, rgb, rgba};
+use gpui::{Hsla, WindowAppearance, rgba};
+
+use super::radix::{ACCENT, DANGER, NEUTRAL, SUCCESS, WARNING};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Colors {
     // Text
     pub text_primary: Hsla,
     pub text_secondary: Hsla,
-    pub text_tertiary: Hsla,
+    /// Text that steps back, such as a hint, a caption or the placeholder
+    /// of an empty text field.
     pub text_muted: Hsla,
-    /// Labels of form rows.
-    pub text_label: Hsla,
-    /// The placeholder of an empty text field. Dark mode takes a fixed
-    /// grey, light mode the muted text.
-    pub placeholder: Hsla,
 
     // Surfaces
     /// The background of a floating surface and of the window content.
     pub surface: Hsla,
-    /// Key cap background.
-    pub surface_inset: Hsla,
-    pub surface_sidebar: Hsla,
-    pub surface_group: Hsla,
+    /// A surface set off from the one around it: a key cap, a sidebar, the
+    /// card of a modal.
+    pub surface_subtle: Hsla,
     pub surface_hover: Hsla,
     pub surface_active: Hsla,
 
@@ -42,37 +44,32 @@ pub struct Colors {
     pub border: Hsla,
     pub border_input: Hsla,
     pub border_divider: Hsla,
-    pub border_hover: Hsla,
 
     // Accent
     pub accent: Hsla,
     pub accent_hover: Hsla,
     /// Text and thumb colour on an accent or error fill.
     pub on_accent: Hsla,
-    pub accent_muted: Hsla,
     /// Background of the selected row.
     pub selection: Hsla,
-    /// Background of a list row under the pointer: lighter than the
-    /// surface and, in dark, darker than `selection`, so a hovered row is
-    /// not mistaken for the selected one.
+    /// Background of a list row under the pointer: apart from the surface
+    /// and, in dark, a step below `selection`, so a hovered row is not
+    /// mistaken for the selected one.
     pub row_hover: Hsla,
 
     /// Background of the selected entry of a sidebar, painted over
-    /// `surface_inset`.
+    /// `surface_subtle`.
     pub sidebar_selection: Hsla,
     /// Background of a sidebar entry under the pointer, painted over
-    /// `surface_inset`.
+    /// `surface_subtle`.
     pub sidebar_hover: Hsla,
 
-    // Status and interaction, without a token in `theme.css`
+    // Status and interaction
     pub error: Hsla,
     pub warning: Hsla,
-    /// Text and tint of a positive state. Reaches 4.5:1 on the surface
-    /// and on the selected row in both appearances.
+    /// Text and tint of a positive state.
     pub success: Hsla,
-    /// Background of selected text in the search field. The React
-    /// launcher leaves it to the browser; this is accent at 25 % in
-    /// light and 35 % in dark.
+    /// Background of selected text in the search field.
     pub text_selection: Hsla,
     /// The ring around a control focused from the keyboard.
     pub focus_ring: Hsla,
@@ -89,87 +86,50 @@ pub struct Colors {
 
 impl Colors {
     pub fn light() -> Self {
-        let gray_muted = rgb(0x6e7787).into();
-        let orange_500 = rgb(0xff6900).into();
-        Self {
-            text_primary: rgb(0x1e2939).into(),
-            text_secondary: rgb(0x4a5565).into(),
-            text_tertiary: rgb(0x6a7282).into(),
-            text_muted: gray_muted,
-            text_label: rgb(0x364153).into(),
-            placeholder: gray_muted,
-
-            surface: rgb(0xffffff).into(),
-            surface_inset: rgb(0xf9fafb).into(),
-            surface_sidebar: rgb(0xf8f5ef).into(),
-            surface_group: rgb(0xfaf8f3).into(),
-            surface_hover: rgb(0xf9fafb).into(),
-            surface_active: rgb(0xf3f4f6).into(),
-
-            border: rgb(0xe5e7eb).into(),
-            border_input: rgb(0xd1d5dc).into(),
-            border_divider: rgb(0xf3f4f6).into(),
-            border_hover: rgb(0xd1d5dc).into(),
-
-            accent: orange_500,
-            accent_hover: rgb(0xf54a00).into(),
-            on_accent: rgb(0xffffff).into(),
-            accent_muted: rgb(0xff8904).into(),
-            selection: rgba(0xff69001a).into(),
-            row_hover: rgb(0xf3f4f6).into(),
-            sidebar_selection: rgba(0xff690038).into(),
-            sidebar_hover: rgba(0x0000000f).into(),
-
-            error: rgb(0xe7000b).into(),
-            warning: rgb(0xfe9a00).into(),
-            success: rgb(0x007a33).into(),
-            text_selection: rgba(0xff690040).into(),
-            focus_ring: rgb(0x9c3900).into(),
-            modal_scrim: rgba(0x00000066).into(),
-
-            elevation_highlight: rgba(0xffffff0f).into(),
-            elevation_shadow_near: rgba(0x0000001f).into(),
-            elevation_shadow_far: rgba(0x00000029).into(),
-        }
+        Self::from_scales(false)
     }
 
     pub fn dark() -> Self {
-        let orange_500 = rgb(0xff6900).into();
+        Self::from_scales(true)
+    }
+
+    fn from_scales(dark: bool) -> Self {
+        let neutral = |step| NEUTRAL.step(step, dark);
+        let accent = |step| ACCENT.step(step, dark);
+        // The dark surfaces sit one step above the light ones.
+        let surface = |step: u8| neutral(if dark { step + 1 } else { step });
         Self {
-            text_primary: rgb(0xffffff).into(),
-            text_secondary: rgba(0xffffffb3).into(),
-            text_tertiary: rgba(0xffffff80).into(),
-            text_muted: rgba(0xffffff73).into(),
-            text_label: rgba(0xffffffcc).into(),
-            placeholder: rgb(0x818490).into(),
+            text_primary: neutral(12),
+            text_secondary: neutral(11),
+            text_muted: neutral(10),
 
-            surface: rgb(0x1c1c1e).into(),
-            surface_inset: rgb(0x2c2c2e).into(),
-            surface_sidebar: rgb(0x222224).into(),
-            surface_group: rgb(0x1f1f21).into(),
-            surface_hover: rgb(0x2a2a2c).into(),
-            surface_active: rgb(0x3a3a3c).into(),
+            surface: surface(1),
+            surface_subtle: surface(2),
+            surface_hover: surface(3),
+            surface_active: surface(4),
 
-            border: rgb(0x3a3a3c).into(),
-            border_input: rgb(0x48484a).into(),
-            border_divider: rgb(0x2c2c2e).into(),
-            border_hover: rgb(0x545456).into(),
+            border: neutral(6),
+            border_input: neutral(7),
+            border_divider: neutral(5),
 
-            accent: orange_500,
-            accent_hover: rgb(0xf54a00).into(),
-            on_accent: rgb(0xffffff).into(),
-            accent_muted: rgb(0xff8904).into(),
-            selection: rgb(0x2a2a2c).into(),
-            row_hover: rgb(0x242426).into(),
-            sidebar_selection: rgba(0xff690047).into(),
-            sidebar_hover: rgba(0xffffff12).into(),
+            accent: accent(9),
+            accent_hover: accent(10),
+            on_accent: ACCENT.contrast(),
+            selection: if dark { neutral(4) } else { accent(3) },
+            row_hover: neutral(3),
+            sidebar_selection: if dark { neutral(5) } else { accent(3) },
+            sidebar_hover: neutral(4),
 
-            error: rgb(0xfb2c36).into(),
-            warning: rgb(0xfe9a00).into(),
-            success: rgb(0x05df72).into(),
-            text_selection: rgba(0xff690059).into(),
-            focus_ring: rgb(0xffb86a).into(),
-            modal_scrim: rgba(0x00000099).into(),
+            error: DANGER.step(9, dark),
+            warning: WARNING.step(9, dark),
+            success: SUCCESS.step(11, dark),
+            text_selection: accent(5),
+            focus_ring: accent(8),
+            modal_scrim: if dark {
+                rgba(0x00000099).into()
+            } else {
+                rgba(0x00000066).into()
+            },
 
             elevation_highlight: rgba(0xffffff0f).into(),
             elevation_shadow_near: rgba(0x0000001f).into(),

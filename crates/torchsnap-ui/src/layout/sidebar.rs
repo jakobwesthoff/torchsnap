@@ -348,7 +348,7 @@ impl RenderOnce for Sidebar {
                 .h_full()
                 .relative()
                 .pt(px(inset))
-                .bg(palette.surface_inset)
+                .bg(palette.surface_subtle)
                 .border_r_1()
                 .border_color(palette.border)
                 .children(drag_area)

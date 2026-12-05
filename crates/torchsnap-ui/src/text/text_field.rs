@@ -858,7 +858,7 @@ impl TextField {
     /// text in the surrounding text colour.
     fn display(&self, palette: &theme::Palette, text_color: Hsla) -> (SharedString, Hsla) {
         if self.state.text().is_empty() {
-            (self.placeholder.clone(), palette.placeholder)
+            (self.placeholder.clone(), palette.text_muted)
         } else if self.disabled {
             (
                 SharedString::from(self.shown_text().into_owned()),

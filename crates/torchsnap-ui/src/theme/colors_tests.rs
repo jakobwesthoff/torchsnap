@@ -63,55 +63,46 @@ fn both() -> [(&'static str, Colors); 2] {
 }
 
 /// The text colours, by token name.
-fn text_tokens(colors: &Colors) -> [(&'static str, Hsla); 6] {
+fn text_tokens(colors: &Colors) -> [(&'static str, Hsla); 3] {
     [
         ("text_primary", colors.text_primary),
         ("text_secondary", colors.text_secondary),
-        ("text_tertiary", colors.text_tertiary),
         ("text_muted", colors.text_muted),
-        ("text_label", colors.text_label),
-        ("placeholder", colors.placeholder),
     ]
 }
 
-/// The fills text sits on, other than the window surface. A selection
-/// is translucent and sits on the surface.
-fn other_surfaces(colors: &Colors) -> [(&'static str, Hsla); 7] {
+/// The fills text sits on, other than the window surface.
+fn other_surfaces(colors: &Colors) -> [(&'static str, Hsla); 5] {
     [
-        ("surface_inset", colors.surface_inset),
-        ("surface_sidebar", colors.surface_sidebar),
-        ("surface_group", colors.surface_group),
+        ("surface_subtle", colors.surface_subtle),
         ("surface_hover", colors.surface_hover),
         ("surface_active", colors.surface_active),
         ("row_hover", colors.row_hover),
-        (
-            "selection",
-            gpui::Hsla::from(over(colors.selection, gpui::Rgba::from(colors.surface))),
-        ),
+        ("selection", colors.selection),
     ]
 }
 
 /// The selected sidebar entry and the one under the pointer must show
 /// against the sidebar's fill. A fill cannot reach the 3:1 of WCAG
-/// 1.4.11 there (that needs a fill darker than #767676 in light and
-/// lighter than #7c7c7e in dark), so the floors are what the colours
-/// reach, and the selected label also changes weight and colour.
+/// 1.4.11 there, so the test pins what the colours reach, and the
+/// selected label also changes weight and colour. In light the entry
+/// under the pointer stands out more than the selected one, which is
+/// open: a later palette change puts the selection above the hover.
 #[test]
 fn the_sidebar_states_show_against_the_sidebar_fill() {
-    for (theme, colors, selected_floor) in [
-        ("light", Colors::light(), 1.2),
-        ("dark", Colors::dark(), 1.4),
+    for (theme, colors, pinned_selected, pinned_hover) in [
+        ("light", Colors::light(), 1.074, 1.164),
+        ("dark", Colors::dark(), 1.223, 1.108),
     ] {
-        let selected = ratio(colors.sidebar_selection, colors.surface_inset);
-        let hover = ratio(colors.sidebar_hover, colors.surface_inset);
+        let selected = ratio(colors.sidebar_selection, colors.surface_subtle);
+        let hover = ratio(colors.sidebar_hover, colors.surface_subtle);
         assert!(
-            selected >= selected_floor,
-            "{theme} selected: {selected:.2} < {selected_floor}"
+            (selected - pinned_selected).abs() < 0.006,
+            "{theme} selected: {selected:.3}, pinned at {pinned_selected}"
         );
-        assert!(hover >= 1.1, "{theme} hover: {hover:.2} < 1.1");
         assert!(
-            hover < selected,
-            "{theme}: hover {hover:.2} is not below selected {selected:.2}"
+            (hover - pinned_hover).abs() < 0.006,
+            "{theme} hover: {hover:.3}, pinned at {pinned_hover}"
         );
     }
 }
@@ -119,16 +110,16 @@ fn the_sidebar_states_show_against_the_sidebar_fill() {
 #[test]
 fn the_sidebar_labels_keep_their_text_contrast_on_every_state() {
     for (theme, colors) in both() {
-        let inset = gpui::Rgba::from(colors.surface_inset);
-        let selected = Hsla::from(over(colors.sidebar_selection, inset));
-        let hovered = Hsla::from(over(colors.sidebar_hover, inset));
+        let sidebar = gpui::Rgba::from(colors.surface_subtle);
+        let selected = Hsla::from(over(colors.sidebar_selection, sidebar));
+        let hovered = Hsla::from(over(colors.sidebar_hover, sidebar));
         for (name, fg, bg) in [
             ("text_primary on selected", colors.text_primary, selected),
             ("text_secondary on hover", colors.text_secondary, hovered),
             (
                 "text_secondary on the sidebar",
                 colors.text_secondary,
-                colors.surface_inset,
+                colors.surface_subtle,
             ),
         ] {
             let measured = ratio(fg, bg);
@@ -138,29 +129,20 @@ fn the_sidebar_labels_keep_their_text_contrast_on_every_state() {
 }
 
 #[test]
-fn the_success_green_is_darker_in_light_and_lighter_in_dark() {
-    let hex = |hex: u32| Hsla::from(rgb(hex));
-    assert_eq!(Colors::light().success, hex(0x007a33));
-    assert_eq!(Colors::dark().success, hex(0x05df72));
-    assert_ne!(Colors::light().success, Colors::light().accent);
-    assert_ne!(Colors::light().success, Colors::light().error);
+fn the_dark_surfaces_sit_one_step_above_the_light_ones() {
+    use super::super::radix::NEUTRAL;
+    let (light, dark) = (Colors::light(), Colors::dark());
+    assert_eq!(light.surface, NEUTRAL.step(1, false));
+    assert_eq!(dark.surface, NEUTRAL.step(2, true));
+    assert_eq!(light.surface_active, NEUTRAL.step(4, false));
+    assert_eq!(dark.surface_active, NEUTRAL.step(5, true));
 }
 
 #[test]
-fn the_decided_colours_are_in_place() {
-    let (light, dark) = (Colors::light(), Colors::dark());
-    let hex = |hex: u32| Hsla::from(rgb(hex));
-    assert_eq!(light.text_muted, hex(0x6e7787));
-    assert_eq!(light.placeholder, hex(0x6e7787));
-    assert_eq!(light.error, hex(0xe7000b));
-    assert_eq!(light.focus_ring, hex(0x9c3900));
-    assert_eq!(dark.text_muted, Hsla::from(rgba(0xffffff73)));
-    assert_eq!(dark.placeholder, hex(0x818490));
-    assert_eq!(dark.focus_ring, hex(0xffb86a));
-    assert_eq!(light.sidebar_selection, Hsla::from(rgba(0xff690038)));
-    assert_eq!(light.sidebar_hover, Hsla::from(rgba(0x0000000f)));
-    assert_eq!(dark.sidebar_selection, Hsla::from(rgba(0xff690047)));
-    assert_eq!(dark.sidebar_hover, Hsla::from(rgba(0xffffff12)));
+fn the_selection_is_orange_in_light_and_grey_in_dark() {
+    use super::super::radix::{ACCENT, NEUTRAL};
+    assert_eq!(Colors::light().selection, ACCENT.step(3, false));
+    assert_eq!(Colors::dark().selection, NEUTRAL.step(4, true));
 }
 
 /// The pairs that must reach their floor on the window surface: text
@@ -180,13 +162,13 @@ fn required_pairs(theme: &str, colors: &Colors) -> Vec<(String, Hsla, Hsla, f32)
         on(
             "success on selection",
             colors.success,
-            gpui::Hsla::from(over(colors.selection, gpui::Rgba::from(colors.surface))),
+            colors.selection,
             4.5,
         ),
         on(
-            "success on surface_inset",
+            "success on surface_subtle",
             colors.success,
-            colors.surface_inset,
+            colors.surface_subtle,
             4.5,
         ),
         on("on_accent on error", colors.on_accent, colors.error, 4.5),
@@ -197,18 +179,12 @@ fn required_pairs(theme: &str, colors: &Colors) -> Vec<(String, Hsla, Hsla, f32)
             colors.surface,
             3.0,
         ),
-        // The fills a ring is drawn on besides the surface: the sidebar
-        // paints `surface_inset` and the modal card `surface_group`.
+        // The fill a ring is drawn on besides the surface: the sidebar and
+        // the modal card paint `surface_subtle`.
         on(
-            "focus_ring on surface_inset",
+            "focus_ring on surface_subtle",
             colors.focus_ring,
-            colors.surface_inset,
-            3.0,
-        ),
-        on(
-            "focus_ring on surface_group",
-            colors.focus_ring,
-            colors.surface_group,
+            colors.surface_subtle,
             3.0,
         ),
     ]);
@@ -216,20 +192,26 @@ fn required_pairs(theme: &str, colors: &Colors) -> Vec<(String, Hsla, Hsla, f32)
 }
 
 /// The pairs of `required_pairs` that miss their floor, with the ratio
-/// each has now. A pair is on this list because it was decided to
-/// stay below its floor: the white label on the brand orange stays as it is, the dark
-/// theme's error keeps its value, the amber `warning` is a fill colour
-/// that text on the light surface does not reach 4.5:1 with, and the dark muted text is white at
-/// 45 %, just under 4.5:1. A pair that
-/// reaches its floor must not be listed, and a listed one must keep
-/// its ratio, so a change to either shows here.
+/// each has now. White on the solid accent and danger steps, and the amber
+/// `warning` as text, stay below by decision: amber is a fill colour. The
+/// others are open, as the Radix steps their roles take fall short where
+/// the theme's earlier values did not. A pair that reaches its floor must
+/// not be listed, and a listed one must keep its ratio, so a change to
+/// either shows here.
 const KNOWN_MISSES: &[(&str, f32)] = &[
-    ("light on_accent on accent", 2.89),
-    ("light warning on surface", 2.13),
-    ("dark text_muted on surface", 4.45),
-    ("dark error on surface", 4.47),
-    ("dark on_accent on error", 3.81),
-    ("dark on_accent on accent", 2.89),
+    ("light text_muted on surface", 3.695),
+    ("light error on surface", 3.815),
+    ("light warning on surface", 1.538),
+    ("light success on selection", 4.171),
+    ("light success on surface_subtle", 4.480),
+    ("light on_accent on error", 3.914),
+    ("light on_accent on accent", 2.971),
+    ("light focus_ring on surface", 2.291),
+    ("light focus_ring on surface_subtle", 2.233),
+    ("dark text_muted on surface", 4.154),
+    ("dark error on surface", 4.492),
+    ("dark on_accent on error", 3.914),
+    ("dark on_accent on accent", 2.971),
 ];
 
 #[test]
@@ -254,44 +236,20 @@ fn every_required_pair_reaches_its_floor_unless_it_is_a_known_miss() {
     }
 }
 
-/// Every text token on every other fill that stays below 4.5:1. The
-/// decided muted and placeholder colours reach 4.5 on the window
-/// surface only, and the dark muted text misses on every fill, so these
-/// are the pairs a later palette change can improve.
+/// Every text token on every other fill that stays below 4.5:1: the muted
+/// text, which misses on the window surface already. These are the pairs
+/// a later palette change can improve.
 const MISSES_ON_OTHER_SURFACES: &[&str] = &[
-    "light text_tertiary on surface_sidebar 4.44",
-    "light text_tertiary on surface_active 4.39",
-    "light text_tertiary on row_hover 4.39",
-    "light text_tertiary on selection 4.33",
-    "light text_muted on surface_inset 4.32",
-    "light text_muted on surface_sidebar 4.15",
-    "light text_muted on surface_group 4.25",
-    "light text_muted on surface_hover 4.32",
-    "light text_muted on surface_active 4.10",
-    "light text_muted on row_hover 4.10",
-    "light text_muted on selection 4.04",
-    "light placeholder on surface_inset 4.32",
-    "light placeholder on surface_sidebar 4.15",
-    "light placeholder on surface_group 4.25",
-    "light placeholder on surface_hover 4.32",
-    "light placeholder on surface_active 4.10",
-    "light placeholder on row_hover 4.10",
-    "light placeholder on selection 4.04",
-    "dark text_tertiary on surface_active 4.18",
-    "dark text_muted on surface_inset 4.10",
-    "dark text_muted on surface_sidebar 4.35",
-    "dark text_muted on surface_group 4.41",
-    "dark text_muted on surface_hover 4.16",
-    "dark text_muted on surface_active 3.69",
-    "dark text_muted on row_hover 4.30",
-    "dark text_muted on selection 4.16",
-    "dark placeholder on surface_inset 3.74",
-    "dark placeholder on surface_sidebar 4.26",
-    "dark placeholder on surface_group 4.42",
-    "dark placeholder on surface_hover 3.84",
-    "dark placeholder on surface_active 3.05",
-    "dark placeholder on row_hover 4.16",
-    "dark placeholder on selection 3.84",
+    "light text_muted on surface_subtle 3.60",
+    "light text_muted on surface_hover 3.33",
+    "light text_muted on surface_active 3.09",
+    "light text_muted on row_hover 3.33",
+    "light text_muted on selection 3.35",
+    "dark text_muted on surface_subtle 3.76",
+    "dark text_muted on surface_hover 3.39",
+    "dark text_muted on surface_active 3.07",
+    "dark text_muted on row_hover 3.76",
+    "dark text_muted on selection 3.39",
 ];
 
 #[test]

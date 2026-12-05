@@ -580,7 +580,7 @@ impl RenderOnce for Select {
                 .bg(palette.surface)
                 .text_step(TextStep::Md, &crate::theme::metrics(cx))
                 .text_color(if showing_placeholder {
-                    palette.placeholder
+                    palette.text_muted
                 } else {
                     palette.text_primary
                 })

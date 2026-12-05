@@ -31,6 +31,13 @@ gadgets/emoji-picker/src/emojibase/
   Copyright (c) 2017-2019 Miles Johnson
   Licensed under the MIT License (gadgets/emoji-picker/src/emojibase/LICENSE).
 
+crates/torchsnap-ui/src/theme/radix/
+  The colour scales are copies of the sRGB values of the npm package
+  @radix-ui/colors 3.0.0 (https://github.com/radix-ui/colors), and the
+  contrast colours those of @radix-ui/themes 3.1.6.
+  Copyright (c) 2021 Radix
+  Licensed under the MIT License (crates/torchsnap-ui/src/theme/radix/LICENSE).
+
 crates/torchsnap-ui/assets/fonts/
   Inter-Variable.woff2 is the Inter 4.001 font
   (https://github.com/rsms/inter). Inter-Regular.ttf,

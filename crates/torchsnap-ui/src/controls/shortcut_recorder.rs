@@ -467,7 +467,7 @@ impl Render for ShortcutRecorder {
             let colour = if self.recorder.is_rejected() {
                 palette.accent
             } else {
-                palette.text_tertiary
+                palette.text_muted
             };
             self.hint_accessible().apply(
                 div()

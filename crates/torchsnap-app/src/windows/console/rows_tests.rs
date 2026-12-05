@@ -99,11 +99,7 @@ fn field_runs_cover_key_sign_and_value_in_dimmed_tones() {
         let colors: Vec<_> = runs.iter().map(|run| run.color).collect();
         assert_eq!(
             colors,
-            [
-                palette.text_muted,
-                palette.text_muted,
-                palette.text_tertiary
-            ]
+            [palette.text_muted, palette.text_muted, palette.text_muted]
         );
         for color in colors {
             assert_ne!(color, palette.text_primary);

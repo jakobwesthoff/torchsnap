@@ -459,7 +459,7 @@ impl Welcome {
                     "choices-note",
                     pages::CHOICES_NOTE,
                     TextStep::Sm,
-                    LabelTone::Tertiary,
+                    LabelTone::Muted,
                 )
                 .mt(px(12.)),
             )

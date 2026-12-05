@@ -62,7 +62,7 @@ impl RenderOnce for ErrorDetails {
             .debug_selector(move || selector)
             .p(px(12.))
             .rounded(px(6.))
-            .bg(palette.surface_inset)
+            .bg(palette.surface_subtle)
             .text_step_size(TextStep::Md, &crate::theme::metrics(cx))
             .text_color(palette.text_secondary)
             .child(self.message);

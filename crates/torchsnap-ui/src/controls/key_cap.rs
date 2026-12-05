@@ -68,7 +68,7 @@ impl RenderOnce for KeyCap {
             .rounded(px(4.))
             .border_1()
             .border_color(palette.border)
-            .bg(palette.surface_inset)
+            .bg(palette.surface_subtle)
             // A one-pixel lower edge makes the cap look raised.
             .shadow(vec![BoxShadow::new(px(0.), px(1.), palette.border)])
             .font_family(MONO_FONT_FAMILY)

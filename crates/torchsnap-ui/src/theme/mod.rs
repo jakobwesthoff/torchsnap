@@ -4,8 +4,8 @@
 
 //! The look of every window: colours, metrics and fonts, light and dark.
 //!
-//! The colours are those of the React UI's theme (Tailwind's oklch values
-//! converted to sRGB). The theme lives in a GPUI global that follows the OS
+//! The colours are steps of the Radix colour scales ([`radix`]), given
+//! their jobs in [`colors`]. The theme lives in a GPUI global that follows the OS
 //! appearance. There is no theme setting. Each window root calls
 //! [`Theme::sync`] when its window's appearance changes, and components
 //! read [`Theme::of`] inside `render`. A host that wants other colours
@@ -14,6 +14,7 @@
 
 pub mod colors;
 pub mod metrics;
+pub mod radix;
 
 use gpui::{App, Div, Global, Styled, WindowAppearance, div};
 

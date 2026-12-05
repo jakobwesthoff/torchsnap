@@ -370,7 +370,7 @@ impl Render for EmblemLink {
             div()
                 .debug_selector(|| "general-emblem-address".to_owned())
                 .text_size(px(ADDRESS_TEXT_SIZE))
-                .text_color(palette.text_tertiary)
+                .text_color(palette.text_muted)
                 .child(ADDRESS)
         });
 
