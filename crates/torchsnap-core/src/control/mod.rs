@@ -1391,6 +1391,9 @@ mod takeover_tests {
             server.stop();
             stopped_tx.send(()).expect("the test waits for it");
         });
+        // 200 ms shows that `stop` had not returned yet, not that it waits
+        // for the rebind. The final `!socket.exists()` pins that: a `stop`
+        // that does not wait leaves the rebound socket behind.
         assert_eq!(
             stopped_rx.recv_timeout(Duration::from_millis(200)),
             Err(RecvTimeoutError::Timeout),
@@ -1606,6 +1609,19 @@ mod takeover_tests {
         let error = result.expect_err("the path stays taken");
         assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
         assert_eq!(link_steps, 2);
+    }
+
+    // `stop` removes a socket by the identity read before the link, so the
+    // linked file must carry the same device and inode as the private one.
+    #[tokio::test]
+    async fn the_linked_socket_has_the_identity_the_bind_reports() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let socket = dir.path().join("control.sock");
+
+        let (_listener, reported) =
+            bind_restricted(&socket, restrict_to_owner).expect("the bind succeeds");
+
+        assert_eq!(SocketId::of(&socket), Some(reported));
     }
 
     #[tokio::test]
@@ -2003,27 +2019,22 @@ mod server_tests {
         assert!(!socket.exists());
     }
 
+    // A quit can find the reactor ended already, and a second quit path can
+    // follow the first. Neither may start a server again or fail.
     #[tokio::test]
-    async fn stopping_twice_stops_the_server_once_and_harms_nothing() {
+    async fn stopping_a_handle_whose_reactor_ended_does_nothing_twice_over() {
         let dir = tempfile::tempdir().expect("temp dir");
         let socket = dir.path().join("control.sock");
         let host = mock_host_at(&socket);
         let handle = ControlHandle::new();
-        let notifier = SettingsNotifier::new();
-        let watch = notifier.watch_with_initial("controlChannel.enabled", json!(true));
-        crate::runtime::spawn(run_reactor(
-            handle.clone(),
-            host.clone() as Arc<dyn ControlHost>,
-            watch,
-            true,
-        ));
-        wait_for(&socket, true).await;
+        run_reactor_to_its_end(&handle, &host, true, &[]).await;
+        assert_eq!(start_attempts(&host), 1, "the reactor started one server");
 
         handle.stop();
         handle.stop();
 
+        assert_eq!(start_attempts(&host), 1);
         assert!(!socket.exists());
-        drop(notifier);
     }
 
     /// A start that panics under the state lock poisons it. `stop` runs on
