@@ -76,7 +76,7 @@ pub fn panel_screen(platform: &MainThreadPlatform) -> Option<Screen> {
 
 /// The window's AppKit handle. GPUI's test windows have none, so a test
 /// gets a stand-in the recording fake ignores.
-fn raw_handle(window: &Window) -> Option<RawWindowHandle> {
+pub fn window_handle(window: &Window) -> Option<RawWindowHandle> {
     let handle = HasWindowHandle::window_handle(window)
         .ok()
         .map(|handle| handle.as_raw());
@@ -96,9 +96,19 @@ fn native(
     platform: Option<&MainThreadPlatform>,
     call: impl FnOnce(&MainThreadPlatform, RawWindowHandle) -> torchsnap_platform::PlatformResult<()>,
 ) -> bool {
-    let (Some(platform), Some(handle)) = (platform, raw_handle(window)) else {
+    let (Some(platform), Some(handle)) = (platform, window_handle(window)) else {
         return false;
     };
+    call_native(platform, handle, call)
+}
+
+/// [`native`] for a caller that already holds the handle, such as one
+/// that runs the call outside the update the handle came from.
+pub fn call_native(
+    platform: &MainThreadPlatform,
+    handle: RawWindowHandle,
+    call: impl FnOnce(&MainThreadPlatform, RawWindowHandle) -> torchsnap_platform::PlatformResult<()>,
+) -> bool {
     match call(platform, handle) {
         Ok(()) => true,
         Err(error) => {
@@ -129,13 +139,28 @@ pub fn set_close_enabled(window: &Window, platform: Option<&MainThreadPlatform>,
     });
 }
 
+/// Puts a panel at `frame`. Returns whether AppKit accepted it.
+pub fn place_panel(platform: &MainThreadPlatform, handle: RawWindowHandle, frame: Rect) -> bool {
+    call_native(platform, handle, |platform, handle| {
+        platform.window.set_frame(handle, frame)
+    })
+}
+
+/// Orders a panel front as the key window without activating the app.
+/// Returns whether AppKit accepted it.
+pub fn order_panel_front(platform: &MainThreadPlatform, handle: RawWindowHandle) -> bool {
+    call_native(platform, handle, |platform, handle| {
+        platform.window.show_without_activation(handle)
+    })
+}
+
 /// Puts a panel at `frame` and orders it front as the key window without
 /// activating the app. Returns whether it is shown.
 pub fn show_panel(window: &Window, platform: Option<&MainThreadPlatform>, frame: Rect) -> bool {
-    native(window, platform, |platform, handle| {
-        platform.window.set_frame(handle, frame)?;
-        platform.window.show_without_activation(handle)
-    })
+    let (Some(platform), Some(handle)) = (platform, window_handle(window)) else {
+        return false;
+    };
+    place_panel(platform, handle, frame) && order_panel_front(platform, handle)
 }
 
 // =========================================================
