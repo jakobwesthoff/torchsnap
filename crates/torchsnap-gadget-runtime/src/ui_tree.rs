@@ -335,12 +335,14 @@ pub(crate) struct ConvertedView {
     pub(crate) ui_records: Vec<String>,
 }
 
-/// Check a view's tree with the host's caps and derive its tables once:
+/// Check a view's tree as the root `root` (a launcher view or a settings
+/// page's) with the host's caps and derive its tables once:
 /// the actions by actionable path, the overlay's dismiss command, the
 /// lists and grids, the images, and the picture icons through the gate
 /// every icon of `gadget_id` passes, and its markdown through `markdown`.
 pub(crate) fn convert_view(
     tree: &TreeJson,
+    root: Root,
     gadget_id: &str,
     app_icons: Option<&dyn ResolveAppIcon>,
     markdown: &mut ParseMarkdown<'_>,
@@ -348,7 +350,7 @@ pub(crate) fn convert_view(
     use torchsnap_host_api::views::TreeReply;
     let mut warnings = Vec::new();
     let mut ui_records = Vec::new();
-    let primitive = match Primitive::<String>::from_wire(tree, Root::View, &Caps::HOST) {
+    let primitive = match Primitive::<String>::from_wire(tree, root, &Caps::HOST) {
         Ok(primitive) => primitive,
         Err(refusal) => {
             ui_records.push(format!("refused the view's tree: {refusal}"));

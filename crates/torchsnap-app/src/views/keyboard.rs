@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The keyboard of an open view: the renderer's keyboard state over the
+//! The keyboard of an open view, in the launcher and on a settings page: the renderer's keyboard state over the
 //! view's trees (`torchsnap_ui::primitive::keyboard`), the report of the
 //! last frame it moves by, and what the launcher asks of both.
 //!
@@ -19,14 +19,25 @@ use torchsnap_ui::primitive::keyboard::{Current, Keyboard};
 use torchsnap_ui::primitive::report::{FocusedStop, FrameReport};
 use torchsnap_ui::primitive::stops::{self, Arrow, Arrows, TabStop};
 
-use super::actions::Step;
 use crate::ports::launcher::{RememberedItem, ViewTree};
 
+/// How far a selection move goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    Next,
+    Previous,
+    PageDown,
+    PageUp,
+    /// One member left or right in a view's tabgroup or grid.
+    Left,
+    Right,
+}
+
 /// The keyboard of one view session.
-pub(super) struct ViewKeyboard {
-    pub(super) keyboard: Keyboard,
+pub(crate) struct ViewKeyboard {
+    pub(crate) keyboard: Keyboard,
     /// Filled by the renderer with every frame of the view's tree.
-    pub(super) report: FrameReport,
+    pub(crate) report: FrameReport,
     /// The first segment of every path of the view's tree.
     root: SharedString,
     /// What Ctrl+D and Ctrl+U scroll from the search field, by path: the
@@ -36,7 +47,7 @@ pub(super) struct ViewKeyboard {
 }
 
 impl ViewKeyboard {
-    pub(super) fn new(session: u64) -> Self {
+    pub(crate) fn new(session: u64) -> Self {
         let root: SharedString = format!("view:{session}").into();
         Self {
             keyboard: Keyboard::new(root.clone()),
@@ -46,24 +57,24 @@ impl ViewKeyboard {
         }
     }
 
-    pub(super) fn root(&self) -> &SharedString {
+    pub(crate) fn root(&self) -> &SharedString {
         &self.root
     }
 
     /// The host's path of the node the renderer names `path`: the paths
     /// differ by the root segment in front.
-    pub(super) fn host_path<'p>(&self, path: &'p str) -> &'p str {
+    pub(crate) fn host_path<'p>(&self, path: &'p str) -> &'p str {
         path.strip_prefix(self.root.as_ref()).unwrap_or(path)
     }
 
     /// The renderer's path of the node the host names `host_path`.
-    pub(super) fn render_path(&self, host_path: &str) -> SharedString {
+    pub(crate) fn render_path(&self, host_path: &str) -> SharedString {
         format!("{}{host_path}", self.root).into()
     }
 
     /// Takes up `tree`, a new tree on screen; `reset` selects the first
     /// member of every stop, as for a new query.
-    pub(super) fn settle(&mut self, tree: &ViewTree, reset: bool) {
+    pub(crate) fn settle(&mut self, tree: &ViewTree, reset: bool) {
         let root = self.root.clone();
         let documents = |path: &str, _: &torchsnap_ui_kit::text::Block| {
             let host = path.strip_prefix(root.as_ref()).unwrap_or(path);
@@ -75,7 +86,7 @@ impl ViewKeyboard {
 
     /// The stop the selection that counts lives in: the focused tabgroup,
     /// list or grid, else the active stop.
-    pub(super) fn current_stop(&self, window: Option<&Window>) -> Option<usize> {
+    pub(crate) fn current_stop(&self, window: Option<&Window>) -> Option<usize> {
         let focused = window
             .and_then(|window| self.report.focused_stop(window))
             .and_then(|focused| match focused {
@@ -92,18 +103,18 @@ impl ViewKeyboard {
     }
 
     /// The selection that counts.
-    pub(super) fn current(&self, window: Option<&Window>) -> Option<Current> {
+    pub(crate) fn current(&self, window: Option<&Window>) -> Option<Current> {
         self.keyboard.current(self.current_stop(window)?)
     }
 
     /// The key selected in the list or grid at `key_path`, also one behind
     /// an overlay, which an excerpt asked for centres on.
-    pub(super) fn selected_key_in(&self, key_path: &str) -> Option<String> {
+    pub(crate) fn selected_key_in(&self, key_path: &str) -> Option<String> {
         self.keyboard.selected_key_in(key_path)
     }
 
     /// The arrows the stop of the selection that counts takes.
-    pub(super) fn takes(&self, window: Option<&Window>) -> Arrows {
+    pub(crate) fn takes(&self, window: Option<&Window>) -> Arrows {
         self.current_stop(window)
             .map_or_else(Arrows::default, |stop| {
                 self.keyboard.takes(stop, &self.report)
@@ -114,7 +125,7 @@ impl ViewKeyboard {
     /// key of the selection that counts and the stop it lives in. Under an
     /// overlay it is the selection behind it, which the view shows again
     /// once the overlay goes, not a button of the overlay.
-    pub(super) fn remembered(&self, window: Option<&Window>) -> Option<RememberedItem> {
+    pub(crate) fn remembered(&self, window: Option<&Window>) -> Option<RememberedItem> {
         let current = if self.keyboard.overlay_shows() {
             self.keyboard.behind_overlay()?
         } else {
@@ -127,7 +138,7 @@ impl ViewKeyboard {
     }
 
     /// Moves the selection that counts one step. Returns whether it moved.
-    pub(super) fn step(&mut self, step: Step, window: Option<&Window>) -> bool {
+    pub(crate) fn step(&mut self, step: Step, window: Option<&Window>) -> bool {
         let Some(stop) = self.current_stop(window) else {
             return false;
         };
@@ -142,7 +153,7 @@ impl ViewKeyboard {
     }
 
     /// Whether what Ctrl+D and Ctrl+U scroll holds more than it shows.
-    pub(super) fn detail_overflows(&self) -> bool {
+    pub(crate) fn detail_overflows(&self) -> bool {
         self.scroll_from_field
             .as_ref()
             .and_then(|path| self.report.scroll_handle(path))
@@ -152,7 +163,7 @@ impl ViewKeyboard {
     /// Scrolls it by half a page, down for `down`: a list of lines by half
     /// the rows in view, a `div` by half its height
     /// (`FrameReport::scroll_half_page`).
-    pub(super) fn scroll_detail(&self, down: bool, cx: &mut App) {
+    pub(crate) fn scroll_detail(&self, down: bool, cx: &mut App) {
         if let Some(path) = &self.scroll_from_field {
             self.report.scroll_half_page(path, down, cx);
         }
@@ -168,13 +179,13 @@ impl ViewKeyboard {
     }
 
     /// Whether a scrolling `div` of the view has the focus.
-    pub(super) fn scroller_focused(&self, window: &Window) -> bool {
+    pub(crate) fn scroller_focused(&self, window: &Window) -> bool {
         self.focused_scroller(window).is_some()
     }
 
     /// Scrolls the scrolling `div` that has the focus by a line, or by its
     /// height for `page`, down for `down`. Returns whether one had it.
-    pub(super) fn scroll_focused(&self, down: bool, page: bool, window: &Window) -> bool {
+    pub(crate) fn scroll_focused(&self, down: bool, page: bool, window: &Window) -> bool {
         let Some(handle) = self
             .focused_scroller(window)
             .and_then(|path| self.report.scroll_handle(&path))
@@ -192,7 +203,7 @@ impl ViewKeyboard {
 
     /// The markdown link that has the focus, if one has: the markdown's
     /// path as the renderer names it and the link's index in reading order.
-    pub(super) fn focused_link(&self, window: &Window) -> Option<(SharedString, usize)> {
+    pub(crate) fn focused_link(&self, window: &Window) -> Option<(SharedString, usize)> {
         match self.report.focused_stop(window)? {
             FocusedStop::Link { path, index } => Some((path, index)),
             FocusedStop::Stop(_) => None,
@@ -201,7 +212,7 @@ impl ViewKeyboard {
 
     /// Whether the focus is on a link or a scrolling `div` of the view, which
     /// take Return and the arrows themselves.
-    pub(super) fn content_stop_focused(&self, window: &Window) -> bool {
+    pub(crate) fn content_stop_focused(&self, window: &Window) -> bool {
         match self.report.focused_stop(window) {
             Some(FocusedStop::Link { .. }) => true,
             Some(FocusedStop::Stop(path)) => self.keyboard.stop_at(&path).is_some_and(|stop| {
@@ -213,5 +224,5 @@ impl ViewKeyboard {
 }
 
 #[cfg(test)]
-#[path = "view_keyboard_tests.rs"]
+#[path = "keyboard_tests.rs"]
 mod tests;

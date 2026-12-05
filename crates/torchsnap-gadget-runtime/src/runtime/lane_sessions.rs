@@ -20,6 +20,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use torchsnap_gadget_ui::Effect;
+use torchsnap_gadget_ui::Surface;
 use torchsnap_gadget_ui::limits::LIVE_IMAGE_BYTES;
 use torchsnap_gadget_ui::link::ValidLink;
 use torchsnap_ui_kit::Slot as ActionSlot;
@@ -118,6 +119,8 @@ struct Slot {
     phase: Phase,
     /// The view the session shows.
     view: String,
+    /// Where the session is shown.
+    surface: Surface,
     tables: ActionTables,
     subscribed: Subscribed,
     /// `notify` messages that wait for the hold after a UI call to pass.
@@ -456,20 +459,24 @@ impl Sessions {
             return Err(OpenRefused::TooMany(self.slots.len()));
         }
         // The launcher shows one view at a time and closes the one it
-        // showed first, so a second live session of the gadget is a bug.
-        let live = self.slots.values().any(|slot| {
-            matches!(
-                slot.phase,
-                Phase::Opening(_) | Phase::Running { .. } | Phase::Open
-            )
+        // showed first, so a second live launcher session of the gadget is
+        // a bug. A settings page shows each of its view items beside it.
+        let surface = request.surface;
+        let live_launcher = self.slots.values().any(|slot| {
+            slot.surface == Surface::Launcher
+                && matches!(
+                    slot.phase,
+                    Phase::Opening(_) | Phase::Running { .. } | Phase::Open
+                )
         });
-        if live {
+        if surface == Surface::Launcher && live_launcher {
             return Err(OpenRefused::AlreadyOpen);
         }
         self.slots.insert(
             id,
             Slot {
                 view: request.view.clone(),
+                surface,
                 tables: ActionTables::default(),
                 subscribed: Subscribed::default(),
                 held: Vec::new(),
@@ -1282,6 +1289,7 @@ impl Sessions {
             Slot {
                 phase: Phase::Open,
                 view: "forced".into(),
+                surface: Surface::Launcher,
                 tables: ActionTables::default(),
                 subscribed: Subscribed::default(),
                 held: Vec::new(),
@@ -1554,6 +1562,7 @@ fn publish(
     } = answered;
     let refused_tree = matches!(reply.tree, TreeReply::Refused(_));
     let kind = CallKind {
+        surface: slot.surface,
         entry,
         stamped: stamp.is_some(),
         answers_input,

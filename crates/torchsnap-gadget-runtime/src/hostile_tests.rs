@@ -663,6 +663,7 @@ fn the_images_a_view_keeps_live_stay_within_the_budget() {
 /// The request to open the view `hx` with `argument`.
 fn open_request(argument: &str) -> torchsnap_host_api::views::OpenView {
     torchsnap_host_api::views::OpenView {
+        surface: Default::default(),
         view: "hx".into(),
         argument: Some(argument.into()),
         query: String::new(),

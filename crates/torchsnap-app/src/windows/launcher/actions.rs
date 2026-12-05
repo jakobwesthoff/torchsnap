@@ -26,20 +26,9 @@ use super::{Launcher, Stop};
 use crate::ports::launcher::ActionSlot;
 use crate::shared::launcher_parts::slots::{self, ALL_SLOTS};
 use crate::views::activation::UserActivation;
+pub use crate::views::keyboard::Step;
 
 actions!(launcher, [Cancel]);
-
-/// How far a selection move goes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Step {
-    Next,
-    Previous,
-    PageDown,
-    PageUp,
-    /// One member left or right in a view's tabgroup or grid.
-    Left,
-    Right,
-}
 
 impl Step {
     /// The keys that move the selection, in the launcher's context.

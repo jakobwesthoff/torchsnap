@@ -880,3 +880,70 @@ fn items_report_type_key_and_conditions() {
         assert_eq!(item.enabled_when().len(), conditions, "{type_name}");
     }
 }
+
+// =====================================================
+// View items
+// =====================================================
+
+fn view(name: &str) -> Item {
+    Item::View {
+        label: None,
+        view: name.into(),
+    }
+}
+
+#[test]
+fn a_view_item_names_its_view_in_messages_and_stores_nothing() {
+    let item = view("history");
+    assert_eq!(item.type_name(), "view");
+    assert_eq!(item.key(), None);
+    assert!(item.enabled_when().is_empty());
+    assert_eq!(page_of(vec![item]).validate(&namespace()), Ok(()));
+}
+
+#[test]
+fn a_view_name_follows_the_view_name_rule() {
+    for name in ["History", "recent_entries", "-x", "a b"] {
+        assert!(
+            problem(view(name)).contains(&format!("view name `{name}` is not valid")),
+            "{name}"
+        );
+    }
+    assert_eq!(
+        problem(view("Bad")),
+        "section 1 \"Main\", item 1 (view \"Bad\"): view name `Bad` is not valid: use lowercase \
+         letters, digits and hyphens between them"
+    );
+}
+
+#[test]
+fn a_view_label_is_optional_but_not_empty() {
+    let labelled = |label: &str| Item::View {
+        label: Some(label.into()),
+        view: "history".into(),
+    };
+    assert!(problem(labelled(" ")).ends_with("label must not be empty"));
+    assert_eq!(
+        page_of(vec![labelled("Recent entries")]).validate(&namespace()),
+        Ok(())
+    );
+}
+
+#[test]
+fn a_view_shown_by_two_items_is_rejected_and_names_the_first() {
+    let error = page_of(vec![view("history"), view("history")])
+        .validate(&namespace())
+        .expect_err("a view has one session on a page");
+    assert_eq!(
+        error.to_string(),
+        "section 1 \"Main\", item 2 (view \"history\"): view `history` is shown twice on the \
+         page, first by section 1 \"Main\", item 1 (view \"history\")"
+    );
+}
+
+#[test]
+fn a_view_and_an_action_of_one_name_do_not_clash() {
+    page_of(vec![view("history"), action("history")])
+        .validate(&namespace())
+        .expect("views and actions are named apart");
+}

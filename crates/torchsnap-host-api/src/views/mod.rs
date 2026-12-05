@@ -44,6 +44,9 @@ pub struct SessionId(pub u64);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenView {
     pub view: String,
+    /// Where the view is shown. A settings page's view opens beside the
+    /// launcher's, and its effects are judged by what a page can do.
+    pub surface: torchsnap_gadget_ui::Surface,
     pub argument: Option<String>,
     /// The launcher's text after the prefix.
     pub query: String,
@@ -402,6 +405,8 @@ pub struct JudgedEffects {
 /// What a view call was, for the effects it may ask for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CallKind {
+    /// Where the session of the call is shown.
+    pub surface: torchsnap_gadget_ui::Surface,
     pub entry: UpdateEntry,
     /// The call's batch held an event of the user's.
     pub stamped: bool,
@@ -424,6 +429,11 @@ impl CallKind {
 
     /// The standing the call's effects are judged by.
     fn standing(self) -> Standing {
+        // A settings page has no query to answer, no list to select in and
+        // no launcher to close or dismiss: what it can show is a message.
+        if self.surface == torchsnap_gadget_ui::Surface::Settings {
+            return Standing::ViewMessageOnly;
+        }
         match (self.entry, self.stamped) {
             (UpdateEntry::OpenUser | UpdateEntry::Update, true) if self.answers_input => {
                 Standing::ViewAnswering

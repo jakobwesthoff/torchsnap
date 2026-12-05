@@ -312,3 +312,28 @@ fn a_key_the_lane_let_go_of_takes_new_bytes_without_a_report() {
     assert_eq!(&*fresh, b"B");
     assert!(written(&collector, "gadget.ui").is_empty());
 }
+
+#[test]
+fn a_session_shown_on_a_settings_page_is_checked_as_a_settings_view() {
+    let collector = Collector::new(true);
+    let views = ViewTrees::default();
+    let scrolling = tree_json(&json!({ "div": { "key": "pane", "overflow": { "y": "auto" } } }));
+
+    views.begin(SessionId(1), torchsnap_gadget_ui::Surface::Launcher);
+    views.begin(SessionId(2), torchsnap_gadget_ui::Surface::Settings);
+
+    let launcher = take_view(&views, &collector.log(), SessionId(1), &scrolling);
+    assert!(matches!(launcher, TreeReply::Valid(_)), "{launcher:?}");
+    let settings = take_view(&views, &collector.log(), SessionId(2), &scrolling);
+    let TreeReply::Refused(reason) = settings else {
+        panic!("a page has no room for a scrolling div");
+    };
+    assert!(reason.contains("a scrolling div"), "{reason}");
+
+    views.end(SessionId(2));
+    let after = take_view(&views, &collector.log(), SessionId(2), &scrolling);
+    assert!(
+        matches!(after, TreeReply::Valid(_)),
+        "an ended session is forgotten"
+    );
+}

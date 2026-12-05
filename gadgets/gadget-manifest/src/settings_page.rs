@@ -153,6 +153,13 @@ struct RawStats {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct RawView {
+    label: Option<String>,
+    view: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RawAction {
     label: String,
     description: Option<String>,
@@ -372,6 +379,13 @@ fn build_item(
                 refresh: raw.refresh,
             }
         }
+        "view" => {
+            let raw: RawView = fields(table).map_err(fail)?;
+            Item::View {
+                label: raw.label,
+                view: raw.view,
+            }
+        }
         "action" => {
             let raw: RawAction = fields(table).map_err(fail)?;
             Item::Action {
@@ -531,6 +545,7 @@ pub(crate) fn probe_raw_types(probe: &mut impl Probe) {
     probe.probe::<RawChoice>("settings-items.choice");
     probe.probe::<RawShortcut>("settings-items.shortcut");
     probe.probe::<RawStats>("settings-items.stats");
+    probe.probe::<RawView>("settings-items.view");
     probe.probe::<RawAction>("settings-items.action");
     probe.probe::<RawNote>("settings-items.note");
     probe.probe::<RawFormat>("settings-items.slider.format");

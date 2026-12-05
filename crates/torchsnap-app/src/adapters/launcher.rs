@@ -513,6 +513,7 @@ fn convert_entry(entry: core_types::SourcedEntry) -> SourcedEntry {
 
 fn core_open(request: OpenViewRequest) -> core_views::OpenView {
     core_views::OpenView {
+        surface: Default::default(),
         view: request.view,
         argument: request.argument,
         query: request.query,
@@ -541,7 +542,7 @@ fn ui_event(input: ViewInput) -> UiEvent {
 
 /// Hands a session's messages to `sink` in the order the lane sent them.
 /// The lane drops its end when the session is gone, which ends the task.
-fn forward_view_messages(
+pub(super) fn forward_view_messages(
     mut messages: tokio::sync::mpsc::UnboundedReceiver<core_views::ViewMessage>,
     sink: ViewSink,
 ) {

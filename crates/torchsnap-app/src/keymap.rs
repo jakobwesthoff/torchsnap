@@ -104,6 +104,7 @@ pub fn all_bindings() -> Vec<KeyBinding> {
     bindings.extend(windows::launcher::bindings());
     bindings.extend(windows::console::bindings());
     bindings.extend(windows::settings::bindings());
+    bindings.extend(windows::settings::page_view::view_bindings());
     bindings.extend(windows::welcome::bindings());
     bindings.extend(windows::update::bindings());
     // Escape closes a modal wherever one opens, such as the install

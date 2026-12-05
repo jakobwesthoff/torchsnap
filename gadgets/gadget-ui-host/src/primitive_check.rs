@@ -64,6 +64,9 @@ pub enum Root {
     Inline,
     /// What a stats item of the gadget's settings page shows.
     Stats,
+    /// A view item of the gadget's settings page: a launcher view's rules,
+    /// without what a page has no room for.
+    SettingsView,
 }
 
 impl Root {
@@ -72,6 +75,7 @@ impl Root {
             Root::View => "view",
             Root::Inline => "inline",
             Root::Stats => "stats",
+            Root::SettingsView => "settings view",
         }
     }
 }
@@ -88,7 +92,7 @@ pub trait FromWire: Sized {
 impl FromWire for Primitive<String> {
     fn from_wire(tree: &TreeJson, root: Root, caps: &Caps) -> Result<Self, Refusal> {
         let display_only = match root {
-            Root::View => false,
+            Root::View | Root::SettingsView => false,
             Root::Stats => true,
             Root::Inline => {
                 return Err(refuse(
@@ -99,7 +103,7 @@ impl FromWire for Primitive<String> {
             }
         };
         let node: Primitive<String> = decode(tree, root.name(), caps)?;
-        Walk::new(caps).root(&node, display_only)?;
+        Walk::new(caps).root(&node, display_only, root == Root::SettingsView)?;
         stop_placements(&node)?;
         Ok(node)
     }
@@ -153,7 +157,7 @@ impl FromWire for InlineTree<String> {
             inline.key.len() + inline.title.len() + actions_text_bytes(&inline.actions),
             at,
         )?;
-        walk.root(&inline.content, true)?;
+        walk.root(&inline.content, true, false)?;
         stop_placements(&inline.content)?;
         Ok(inline)
     }
@@ -225,6 +229,8 @@ fn command(command: &str, path: &str, caps: &Caps) -> Result<(), Refusal> {
 #[derive(Debug, Clone, Copy)]
 struct Within {
     display_only: bool,
+    /// The content is a view item of a settings page.
+    settings_page: bool,
 }
 
 /// A node's place in the tree: its parent's path, its position among its
@@ -253,8 +259,16 @@ impl<'a> Walk<'a> {
         }
     }
 
-    fn root(&mut self, node: &Primitive<String>, display_only: bool) -> Result<(), Refusal> {
-        let within = Within { display_only };
+    fn root(
+        &mut self,
+        node: &Primitive<String>,
+        display_only: bool,
+        settings_page: bool,
+    ) -> Result<(), Refusal> {
+        let within = Within {
+            display_only,
+            settings_page,
+        };
         let place = Place {
             parent: "",
             position: 0,
@@ -299,6 +313,9 @@ impl<'a> Walk<'a> {
         }
         if within.display_only {
             display_only(node, &path)?;
+        }
+        if within.settings_page {
+            settings_page(node, &path)?;
         }
         self.text(own_text_bytes(node), &path)?;
 
@@ -496,7 +513,10 @@ impl<'a> Walk<'a> {
     /// The placeholder of a list or grid is drawn for every row not sent,
     /// at paths no table of the host holds, so it is display only.
     fn placeholder(&mut self, child: &Primitive<String>, below: &Place<'_>) -> Result<(), Refusal> {
-        let within = Within { display_only: true };
+        let within = Within {
+            display_only: true,
+            settings_page: false,
+        };
         self.only_child(child, below, within)
     }
 }
@@ -694,6 +714,25 @@ fn display_only(node: &Primitive<String>, path: &str) -> Result<(), Refusal> {
         RefusalKind::MisplacedKind,
         path,
         format!("{kind} in display-only content (stats, an inline view's content, a placeholder)"),
+    ))
+}
+
+/// Refuses what a settings page has no room for: it grows with its content
+/// and scrolls as a whole, so a collection has no height to be cut to, a
+/// scrolling `div` no height to scroll in, and a modal overlay no card to
+/// darken.
+fn settings_page(node: &Primitive<String>, path: &str) -> Result<(), Refusal> {
+    let kind = match node {
+        Primitive::Overlay(_) => "an overlay",
+        Primitive::VirtualList(_) => "a virtual list",
+        Primitive::VirtualGrid(_) => "a virtual grid",
+        Primitive::Div(div) if div.overflow.scrolls() => "a scrolling div",
+        _ => return Ok(()),
+    };
+    Err(refuse(
+        RefusalKind::MisplacedKind,
+        path,
+        format!("{kind} in a settings page's view, which has no fixed height to hold it"),
     ))
 }
 

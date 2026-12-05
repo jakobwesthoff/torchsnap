@@ -2099,7 +2099,7 @@ fn icons_are_decoded_at_the_side_a_row_draws_them(cx: &mut TestAppContext) {
             )
         },
     );
-    let drawn = view_owner::tree_icons(&row);
+    let drawn = crate::views::owner::tree_icons(&row);
     assert_eq!(drawn.len(), 1, "{drawn:?}");
     cx.update(|window, _| {
         let side_in_pixels = (drawn[0].1 * window.scale_factor()).round() as u32;

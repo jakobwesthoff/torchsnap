@@ -598,3 +598,56 @@ fn enabled_when_is_checked_against_settings() {
             .ends_with("enabled-when is 1 is a number, but the default of \"mode\" is \"full\"")
     );
 }
+
+// =====================================================
+// View items
+// =====================================================
+
+#[test]
+fn a_view_item_reads_its_view_and_label() {
+    assert_eq!(
+        only_item("", "type = \"view\"\nview = \"history\""),
+        Item::View {
+            label: None,
+            view: "history".into(),
+        }
+    );
+    assert_eq!(
+        only_item(
+            "",
+            "type = \"view\"\nview = \"history\"\nlabel = \"Recent entries\""
+        ),
+        Item::View {
+            label: Some("Recent entries".into()),
+            view: "history".into(),
+        }
+    );
+}
+
+#[test]
+fn a_view_item_takes_no_other_field() {
+    for extra in [
+        "key = \"x\"",
+        "enabled-when = { key = \"x\", is = true }",
+        "id = \"x\"",
+    ] {
+        let error = item_rejection("", &format!("type = \"view\"\nview = \"history\"\n{extra}"));
+        assert!(error.contains("unknown field"), "{extra}: {error}");
+    }
+}
+
+#[test]
+fn a_view_item_needs_its_view() {
+    let error = item_rejection("", "type = \"view\"");
+    assert!(error.contains("missing field `view`"), "{error}");
+}
+
+#[test]
+fn a_view_name_outside_the_rule_is_rejected_by_the_manifest() {
+    let error = item_rejection("", "type = \"view\"\nview = \"Recent_Entries\"");
+    assert_eq!(
+        error,
+        "invalid settings page: section 1 \"Main\", item 1 (view \"Recent_Entries\"): view name \
+         `Recent_Entries` is not valid: use lowercase letters, digits and hyphens between them"
+    );
+}

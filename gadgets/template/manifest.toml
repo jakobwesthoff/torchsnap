@@ -48,6 +48,14 @@ type = "toggle"
 key = "verbose"
 label = "Verbose logging"
 
+# A `view` item shows the tree of the gadget's view of that name,
+# which `define_gadget!(.., views: [..])` lists.
+[[settings-page.section]]
+title = "Tools"
+[[settings-page.section.item]]
+type = "view"
+view = "tools"
+
 [[settings-page.section]]
 title = "Statistics"
 [[settings-page.section.item]]

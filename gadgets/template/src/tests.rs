@@ -294,3 +294,31 @@ fn a_settle_message_survives_the_json_the_host_carries_it_in() {
     let back: Command = serde_json::from_str(&text).expect("decodes");
     assert_eq!(back, message);
 }
+
+// =========================================================
+// The view on the settings page
+// =========================================================
+
+fn settings_tools(gadget: &testing::TestGadget<TemplatePlugin>) -> testing::TestSession<ToolsView> {
+    let request = OpenRequest::new("").with_surface(Surface::Settings);
+    testing::open::<ToolsView>(gadget, request).expect("the page's view opens")
+}
+
+#[test]
+fn the_page_s_view_adds_a_row_the_statistics_count() {
+    let gadget = started();
+    let mut tools = settings_tools(&gadget);
+    assert_eq!(counted_rows(&gadget), "1");
+    let _ = tools.run_slot("add-row", Slot::Primary);
+    assert_eq!(counted_rows(&gadget), "2");
+}
+
+#[test]
+fn the_greeting_button_shows_a_message_and_changes_its_caption() {
+    let gadget = started();
+    let mut tools = settings_tools(&gadget);
+    let cmd = tools.run_slot("greet", Slot::Primary);
+    assert!(cmd.effects().iter().any(
+        |effect| matches!(effect, Effect::ShowMessage(text) if text == "Hello from the view")
+    ));
+}

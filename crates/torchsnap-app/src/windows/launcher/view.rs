@@ -31,12 +31,9 @@ use torchsnap_ui_kit::{Primitive, path};
 
 use super::actions::Step;
 use super::confirm::{ConfirmTarget, Confirmation};
-use super::content_images::ImageRequest;
 use super::escape::{self, Activation, EscapeOutcome, EscapeState};
 use super::results::HoverGate;
 use super::view_excerpts::CollectionAsks;
-use super::view_keyboard::ViewKeyboard;
-use super::view_owner;
 use super::view_stack::{OpenOrigin, RequestedView};
 use super::{
     CHANGE_DWELL, CHANGED_NOTICE, FooterLine, Launcher, Runnable, gadget_effects, session,
@@ -50,6 +47,9 @@ use crate::shared::launcher_parts::slots::{self, FooterState};
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
 use crate::views::activation::UserActivation;
+use crate::views::content_images::ImageRequest;
+use crate::views::keyboard::ViewKeyboard;
+use crate::views::owner;
 
 /// How long a view may work on what the user sent before the launcher
 /// shows that it is busy.
@@ -245,7 +245,7 @@ impl OpenedView {
     ) -> Option<String> {
         let answered = self.outstanding.covered(covered);
         if let Some(tree) = tree {
-            self.tree_icons = view_owner::tree_icons(&tree.tree).into();
+            self.tree_icons = owner::tree_icons(&tree.tree).into();
             self.tree = Some((version, tree));
             self.hover.rows_changed();
             // A tree that answers none of the queries sent still answers
@@ -1043,11 +1043,11 @@ impl Launcher {
                     .collection_excerpt(&open.session, excerpt);
             }
         }
-        let requests = view_owner::image_requests(&open.keyboard.report, window.scale_factor());
-        let drawn = view_owner::drawn_by_path(&requests);
+        let requests = owner::image_requests(&open.keyboard.report, window.scale_factor());
+        let drawn = owner::drawn_by_path(&requests);
         let late = {
             let images = self.content_images.read(cx);
-            view_owner::drawn_late(&open.drawn_images, &drawn, |request| {
+            owner::drawn_late(&open.drawn_images, &drawn, |request| {
                 images.holds(&open.session.gadget, &open.images, request)
             })
         };

@@ -216,6 +216,7 @@ fn opened_with(argument: Option<&str>, collection: Option<CollectionState>) -> V
     crate::runtime::start::<Library>().expect("starts");
     let request = WitOpenRequest {
         view: "shelf".into(),
+        surface: crate::torchsnap::gadget::ui_types::Surface::Launcher,
         argument: argument.map(str::to_owned),
         query: String::new(),
         collections: collection.into_iter().collect(),

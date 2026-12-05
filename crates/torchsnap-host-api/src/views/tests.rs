@@ -7,6 +7,7 @@ use torchsnap_gadget_ui::ViewRequest;
 
 fn kind(entry: UpdateEntry, stamped: bool, answers_input: bool) -> CallKind {
     CallKind {
+        surface: torchsnap_gadget_ui::Surface::Launcher,
         entry,
         stamped,
         answers_input,
@@ -150,4 +151,37 @@ fn a_call_kind_names_itself_for_the_console() {
         kind(UpdateEntry::Update, false, false).name(),
         "update without a user event"
     );
+}
+
+#[test]
+fn a_settings_view_may_show_a_message_and_report_for_its_gadget_and_nothing_else() {
+    for (entry, stamped, answers_input) in [
+        (UpdateEntry::OpenUser, true, true),
+        (UpdateEntry::Update, true, true),
+        (UpdateEntry::Update, true, false),
+        (UpdateEntry::Update, false, false),
+        (UpdateEntry::Rebuild, false, false),
+    ] {
+        let settings = CallKind {
+            surface: torchsnap_gadget_ui::Surface::Settings,
+            ..kind(entry, stamped, answers_input)
+        };
+        let judged = judge_view_effects(settings, every_effect());
+        assert_eq!(names(&judged.ui), ["show-message"], "{}", settings.name());
+        assert_eq!(
+            names(&judged.gadget),
+            ["rerun-query", "report-problem", "clear-problem"]
+        );
+        assert_eq!(
+            judged.dropped,
+            [
+                "dismiss",
+                "close-view",
+                "open-view",
+                "open-settings",
+                "set-query",
+                "select"
+            ]
+        );
+    }
 }

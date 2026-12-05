@@ -21,13 +21,14 @@ use torchsnap_ui::scroll::{ScrollSource, Scrollbar};
 use torchsnap_ui::theme;
 use torchsnap_ui_kit::Icon as RowIcon;
 
+use super::inline_owner::InlineOwner;
 use super::inline_view::{self, InlineFrame};
 use super::results::{Hovered, ROW_HEIGHT};
-use super::view_owner::{self, InlineOwner};
 use super::{FooterLevel, FooterLine, Launcher, Runnable, ShownInline, Stop, session};
 use crate::ports::launcher::{ActionSlot, EntryIcon};
 use crate::shared::launcher_parts::icons::{IconKey, IconState};
 use crate::shared::launcher_parts::{LauncherFooter, ResultRow};
+use crate::views::owner;
 
 /// What the card shows while a query has results: under a hairline the
 /// inline view and the rows of the page with their scrollbar over the
@@ -262,14 +263,14 @@ impl Launcher {
         cx: &App,
     ) -> InlineOwner {
         let view = &shown.view;
-        let requests = view_owner::image_requests(&self.inline_report, window.scale_factor());
+        let requests = owner::image_requests(&self.inline_report, window.scale_factor());
         let shown_images = self
             .content_images
             .read(cx)
             .shown(&view.owner, &view.images);
         InlineOwner {
             markdown: view.markdown.clone(),
-            images: view_owner::FramePictures::new(requests, shown_images),
+            images: owner::FramePictures::new(requests, shown_images),
             icons: self.icon_pictures(&shown.icons, &view.icons, window),
             content_prefix: inline_view::content_prefix(view).into(),
             selected,
@@ -284,11 +285,11 @@ impl Launcher {
         let Some(view) = self.inline.as_ref().map(|shown| Arc::clone(&shown.view)) else {
             return;
         };
-        let requests = view_owner::image_requests(&self.inline_report, window.scale_factor());
-        let drawn = view_owner::drawn_by_path(&requests);
+        let requests = owner::image_requests(&self.inline_report, window.scale_factor());
+        let drawn = owner::drawn_by_path(&requests);
         let late = {
             let images = self.content_images.read(cx);
-            view_owner::drawn_late(&self.inline_drawn_images, &drawn, |request| {
+            owner::drawn_late(&self.inline_drawn_images, &drawn, |request| {
                 images.holds(&view.owner, &view.images, request)
             })
         };

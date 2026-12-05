@@ -43,9 +43,13 @@ use torchsnap_ui::theme::{self, Theme};
 use crate::app_state::AppState;
 use crate::models::opener_jobs::OpenerJobs;
 use crate::ports::PortError;
+use crate::ports::gadgets::GadgetsPort;
 pub use crate::ports::gadgets::StatsTree;
 
 mod values;
+mod view_item;
+
+pub use view_item::bindings as view_bindings;
 
 #[cfg(test)]
 mod tests;
@@ -158,6 +162,12 @@ pub trait PageSource {
 
     fn run(&self, action: &str, cx: &mut App) -> Task<Result<ActionOutcome, PortError>>;
 
+    /// The port a `view` item opens its session through. Host pages have
+    /// no gadget views, so theirs is `None`.
+    fn views(&self, _cx: &App) -> Option<(String, Arc<dyn GadgetsPort>)> {
+        None
+    }
+
     /// False greys the whole page, as for a disabled gadget.
     fn enabled(&self, cx: &App) -> bool;
 
@@ -215,6 +225,8 @@ pub struct PageView {
     fields: HashMap<Pos, Field>,
     stats: HashMap<Pos, StatsBlock>,
     actions: HashMap<Pos, ActionState>,
+    /// The sessions of the page's `view` items.
+    views: HashMap<Pos, view_item::ViewBlock>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -316,13 +328,18 @@ impl PageView {
             Box::new(move |cx| {
                 torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
                     this.load_missing_stats(cx);
+                    this.sync_views(cx);
                     cx.notify();
                 }));
             }),
         ));
         // A draft that was typed but never committed is written when the
         // page goes away.
-        subscriptions.push(cx.on_release(|this, cx| this.commit_all(cx)));
+        subscriptions.push(cx.on_release(|this, cx| {
+            this.commit_all(cx);
+            // The page is left: its views' sessions end with it.
+            this.close_views();
+        }));
 
         let mut view = Self {
             id,
@@ -333,9 +350,11 @@ impl PageView {
             fields,
             stats: HashMap::new(),
             actions: HashMap::new(),
+            views: HashMap::new(),
             _subscriptions: subscriptions,
         };
         view.load_missing_stats(cx);
+        view.sync_views(cx);
         view
     }
 
@@ -862,6 +881,29 @@ impl PageView {
 
             Item::Stats { label, refresh, .. } => {
                 self.stats_elements(pos, label.as_deref(), *refresh, enabled, weak, cx)
+            }
+
+            Item::View { label, .. } => {
+                let mut elements = Vec::new();
+                if let Some(label) = label {
+                    elements.push(
+                        Row::new(self.element_id(pos, "view"), label.clone()).into_any_element(),
+                    );
+                }
+                elements.extend(self.view_elements(pos, window, cx));
+                if let Some(message) = self
+                    .actions
+                    .get(&pos)
+                    .and_then(|state| state.message.as_ref())
+                {
+                    elements.push(self.message_note(
+                        pos,
+                        message,
+                        theme::palette(cx).text_secondary,
+                        cx,
+                    ));
+                }
+                elements
             }
 
             Item::Action {

@@ -35,24 +35,24 @@ use crate::ports::launcher::ViewImages;
 /// A picture of a view as the launcher decodes it: from the bytes of
 /// `source`, fitted into a box of `box_px` device pixels as `fit` says.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(super) struct ImageRequest {
-    pub(super) source: torchsnap_ui_kit::primitives::ImageSource,
-    pub(super) box_px: (u32, u32),
-    pub(super) fit: torchsnap_ui::image::Fit,
+pub(crate) struct ImageRequest {
+    pub(crate) source: torchsnap_ui_kit::primitives::ImageSource,
+    pub(crate) box_px: (u32, u32),
+    pub(crate) fit: torchsnap_ui::image::Fit,
 }
 
 /// A decoded picture, or the end of trying: the image's box stays empty.
 #[derive(Clone)]
-pub(super) enum ShownImage {
+pub(crate) enum ShownImage {
     Ready(Arc<gpui::RenderImage>),
     Failed,
 }
 
 /// The most decoded picture bytes the launcher keeps for one gadget.
-pub(super) const GADGET_CACHE_BYTES: u64 = 64 * 1024 * 1024;
+pub(crate) const GADGET_CACHE_BYTES: u64 = 64 * 1024 * 1024;
 
 /// The most pixels the decodes of one gadget yield in a second.
-pub(super) const GADGET_PIXELS_PER_SECOND: u64 = 32_000_000;
+pub(crate) const GADGET_PIXELS_PER_SECOND: u64 = 32_000_000;
 
 /// A blake3 digest of a picture's bytes.
 type Digest = [u8; 32];
@@ -145,7 +145,7 @@ impl ContentKey {
     }
 }
 
-pub(super) struct ContentImages {
+pub(crate) struct ContentImages {
     jobs: LauncherJobs,
     cache_bytes: u64,
     pixels_per_second: u64,
@@ -172,7 +172,7 @@ pub(super) struct ContentImages {
 }
 
 impl ContentImages {
-    pub(super) fn new(jobs: LauncherJobs) -> Self {
+    pub(crate) fn new(jobs: LauncherJobs) -> Self {
         Self::with_limits(jobs, GADGET_CACHE_BYTES, GADGET_PIXELS_PER_SECOND)
     }
 
@@ -199,7 +199,7 @@ impl ContentImages {
     /// view, by what the frame asked for. A picture whose bytes `images`,
     /// what the session holds, does not have has failed: nothing decodes
     /// it, so it never arrives.
-    pub(super) fn shown(
+    pub(crate) fn shown(
         &self,
         owner: &str,
         images: &ViewImages,
@@ -213,7 +213,7 @@ impl ContentImages {
 
     /// Whether the launcher holds `request` of `owner`'s view, decoded or
     /// failed, whichever frame asks.
-    pub(super) fn holds(&self, owner: &str, images: &ViewImages, request: &ImageRequest) -> bool {
+    pub(crate) fn holds(&self, owner: &str, images: &ViewImages, request: &ImageRequest) -> bool {
         !self.shown_of(owner, images, [request]).is_empty()
     }
 
@@ -244,7 +244,7 @@ impl ContentImages {
 
     /// A frame of `owner`'s view drew `requests`; the pictures it lacks are
     /// decoded, in the frame's order.
-    pub(super) fn want(
+    pub(crate) fn want(
         &mut self,
         owner: &str,
         images: &ViewImages,
@@ -317,7 +317,7 @@ impl ContentImages {
 
     /// The view sent a new tree: the pictures the pool refused are asked
     /// for again with its next frame.
-    pub(super) fn ask_refused_again(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn ask_refused_again(&mut self, cx: &mut Context<Self>) {
         if !self.refused.is_empty() {
             self.refused.clear();
             cx.notify();

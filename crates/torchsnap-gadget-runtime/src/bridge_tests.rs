@@ -1272,6 +1272,7 @@ fn open_list(bridge: &WasmGadgetBridge) -> (torchsnap_host_api::views::SessionId
         .expect("an enabled gadget has sessions")
         .open(
             torchsnap_host_api::views::OpenView {
+                surface: Default::default(),
                 view: "list".into(),
                 argument: None,
                 query: String::new(),
@@ -1308,6 +1309,7 @@ fn open_letters(
         .expect("an enabled gadget has sessions")
         .open(
             torchsnap_host_api::views::OpenView {
+                surface: Default::default(),
                 view: "letters".into(),
                 argument: None,
                 query: String::new(),
@@ -1387,6 +1389,7 @@ fn image_bytes_from_the_guest_are_kept_within_the_limit_for_one_image() {
         .expect("an enabled gadget has sessions")
         .open(
             torchsnap_host_api::views::OpenView {
+                surface: Default::default(),
                 view: "pictures".into(),
                 argument: None,
                 query: String::new(),
@@ -1508,6 +1511,7 @@ fn markdown_links_from_the_guest_open_only_as_the_link_rule_and_the_opener_allow
     let id = sessions
         .open(
             torchsnap_host_api::views::OpenView {
+                surface: Default::default(),
                 view: "notes".into(),
                 argument: None,
                 query: String::new(),
@@ -1750,6 +1754,7 @@ fn open_view(
         .expect("an enabled gadget has sessions")
         .open(
             torchsnap_host_api::views::OpenView {
+                surface: Default::default(),
                 view: view.into(),
                 argument: None,
                 query: String::new(),
@@ -6659,6 +6664,7 @@ fn fresh_stamp() -> torchsnap_host_api::user_stamp::UserStamp {
 fn a_view_call_the_gadget_answers_with_an_error_is_the_sessions_error() {
     let rig = target_rig("minimal-gadget", true);
     let request = torchsnap_host_api::views::OpenView {
+        surface: Default::default(),
         view: "list".into(),
         argument: None,
         query: String::new(),

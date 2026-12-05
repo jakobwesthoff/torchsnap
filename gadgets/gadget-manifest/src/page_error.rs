@@ -203,6 +203,16 @@ pub enum PageProblem {
         first: Box<PageLocation>,
     },
 
+    #[error("view `{view}` is shown twice on the page, first by {first}")]
+    DuplicateView {
+        view: String,
+        first: Box<PageLocation>,
+    },
+    #[error(
+        "view name `{name}` is not valid: use lowercase letters, digits and hyphens between them"
+    )]
+    InvalidViewName { name: String },
+
     // ----- keys and defaults -------------------------------------------
     #[error("key \"{key}\" is not declared in [settings]")]
     UndeclaredKey { key: String },

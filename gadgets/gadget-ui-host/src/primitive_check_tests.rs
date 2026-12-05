@@ -1005,3 +1005,75 @@ fn a_view_of_more_text_than_the_cap_is_refused() {
     assert_eq!(kind, RefusalKind::TooMuchText);
     assert!(detail.contains("524288 bytes of text"), "{detail}");
 }
+
+// =========================================================
+// A view of a settings page
+// =========================================================
+
+#[test]
+fn a_settings_view_holds_what_a_page_has_room_for() {
+    let tree = json!({ "div": { "key": "root", "children": [
+        { "text": { "text": "Last run" } },
+        { "tabgroup": { "key": "tools", "child": { "div": { "children": [entry("a"), entry("b")] } } } },
+        entry("clear"),
+    ] } });
+    check_as(tree, Root::SettingsView).expect("actionables and tabgroups fit a page");
+}
+
+#[test]
+fn a_settings_view_holds_no_list_grid_scrolling_div_or_overlay() {
+    let scrolling = json!({ "div": { "key": "pane", "overflow": { "y": "auto" } } });
+    let overlay = json!({ "overlay": { "label": "w", "child": { "text": { "text": "x" } } } });
+    let grid = json!({ "virtual_grid": {
+        "key": "cells", "min_cell_width": 40.0, "aspect": 1.0, "total": 0,
+        "placeholder": { "text": { "text": "" } }
+    } });
+    for (tree, kind) in [
+        (list("rows", 0, Vec::new()), "a virtual list"),
+        (grid, "a virtual grid"),
+        (scrolling, "a scrolling div"),
+        (overlay, "an overlay"),
+    ] {
+        let refusal = check_as(tree, Root::SettingsView).expect_err("a page has no room for it");
+        assert_eq!(refusal.kind, RefusalKind::MisplacedKind, "{kind}");
+        assert!(
+            refusal.detail.contains(kind) && refusal.detail.contains("in a settings page's view"),
+            "{}",
+            refusal.detail
+        );
+    }
+}
+
+#[test]
+fn the_same_trees_pass_as_a_launcher_view() {
+    let scrolling = json!({ "div": { "key": "pane", "overflow": { "y": "auto" } } });
+    check(scrolling).expect("only a settings page refuses a scrolling div");
+    check(list("rows", 0, Vec::new())).expect("only a settings page refuses a list");
+}
+
+#[test]
+fn a_settings_view_keeps_the_rules_of_a_launcher_view() {
+    let two_tabgroups_of_one_key = json!({ "div": { "children": [
+        { "tabgroup": { "key": "t", "child": entry("a") } },
+        { "tabgroup": { "key": "t", "child": entry("b") } },
+    ] } });
+    let launcher = refused(two_tabgroups_of_one_key.clone());
+    let refusal = check_as(two_tabgroups_of_one_key, Root::SettingsView).expect_err("refused");
+    assert_eq!((refusal.kind, refusal.detail), launcher);
+}
+
+/// No primitive is an input, so a tree that names one does not decode. The
+/// follow-up that allows inputs in a settings view starts by changing this.
+#[test]
+fn a_settings_view_holds_no_input() {
+    for kind in ["input", "slider", "select"] {
+        let tree = json!({ "div": { "children": [{ kind: { "key": "field" } }] } });
+        let refusal = check_as(tree, Root::SettingsView).expect_err("no such primitive");
+        assert_eq!(refusal.kind, RefusalKind::Decode, "{kind}");
+    }
+}
+
+#[test]
+fn the_roots_name_themselves_in_refusals() {
+    assert_eq!(Root::SettingsView.name(), "settings view");
+}

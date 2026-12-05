@@ -129,10 +129,25 @@ impl ViewInfo {
     }
 }
 
+/// Where a view is shown. A view opened for the settings page has no
+/// query to follow and no launcher to act on, so the host honours only
+/// what it can do there.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Surface {
+    /// The launcher's window, in place of the result list.
+    #[default]
+    Launcher,
+    /// An item of the gadget's settings page.
+    Settings,
+}
+
 /// What a view opens with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct OpenRequest {
+    /// Where the view is shown.
+    pub surface: Surface,
     /// Free text from the [`ViewRequest`] that opened the view, such as an
     /// item id.
     pub argument: Option<String>,
@@ -143,9 +158,15 @@ pub struct OpenRequest {
 impl OpenRequest {
     pub fn new(query: impl Into<String>) -> Self {
         Self {
+            surface: Surface::Launcher,
             argument: None,
             query: query.into(),
         }
+    }
+
+    pub fn with_surface(mut self, surface: Surface) -> Self {
+        self.surface = surface;
+        self
     }
 
     pub fn with_argument(mut self, argument: impl Into<String>) -> Self {

@@ -167,10 +167,22 @@ interface ui-types {
     props: list<prop>,
   }
 
+  /// Where a view is shown.
+  enum surface {
+    /// The launcher's window, in place of the result list.
+    launcher,
+    /// An item of the gadget's settings page, which has no query. The host
+    /// honours only `show-message`, `report-problem`, `clear-problem` and
+    /// `rerun-query` from its calls.
+    settings,
+  }
+
   /// What a view opens with.
   record open-request {
     /// The view's name, as `ui.describe` reported it.
     view: string,
+    /// Where the view is shown.
+    surface: surface,
     /// Free text from the `view-request` that opened the view.
     argument: option<string>,
     /// The launcher's text after the prefix.

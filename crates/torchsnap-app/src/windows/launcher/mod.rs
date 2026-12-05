@@ -64,9 +64,9 @@ use torchsnap_ui_kit::components::CARD_MAX_HEIGHT;
 mod actions;
 mod announce;
 mod confirm;
-mod content_images;
 mod escape;
 mod gadget_effects;
+mod inline_owner;
 #[cfg(test)]
 mod inline_tests;
 mod inline_view;
@@ -86,8 +86,7 @@ mod screenshots;
 pub mod session;
 mod view;
 mod view_excerpts;
-mod view_keyboard;
-mod view_owner;
+mod view_handler;
 mod view_panel;
 mod view_stack;
 mod window;
@@ -363,7 +362,7 @@ pub struct Launcher {
     /// The pictures the inline view's last frame drew, by path, against
     /// which the next frame tells a picture it drew on its way although
     /// the launcher held it.
-    inline_drawn_images: HashMap<gpui::SharedString, content_images::ImageRequest>,
+    inline_drawn_images: HashMap<gpui::SharedString, crate::views::content_images::ImageRequest>,
     /// Where the inline view's times read the present.
     time_source: Arc<dyn TimeSource>,
     /// The tallest card the window holds, fixed when the window is
@@ -408,7 +407,7 @@ pub struct Launcher {
     /// load that has not started its job by then never starts it.
     icon_tasks: HashMap<IconKey, Task<()>>,
     /// The decoded pictures of the open view's image nodes.
-    content_images: Entity<content_images::ContentImages>,
+    content_images: Entity<crate::views::content_images::ContentImages>,
     /// Icons marked loading in `icons` that no task is loading: the image
     /// pool had no room or kept the job waiting, or the row left the view
     /// before the load ended. The next `request_visible_icons` starts them
@@ -531,7 +530,7 @@ impl Launcher {
             .map(|window| window.settings.clone())
             .map(|model| cx.observe(&model, |this, _, cx| this.refresh_save_failure(cx)));
         let jobs = session::session(cx).jobs.clone();
-        let content_images = cx.new(|_| content_images::ContentImages::new(jobs));
+        let content_images = cx.new(|_| crate::views::content_images::ContentImages::new(jobs));
         // A picture that finished decoding draws with the next frame.
         let picture_decoded = cx.observe(&content_images, |_, _, cx| cx.notify());
 
@@ -980,7 +979,7 @@ impl Launcher {
         }
         self.inline = view.map(|view| ShownInline {
             tree: Arc::new(inline_view::tree(&view)),
-            icons: view_owner::tree_icons(&view.content).into(),
+            icons: crate::views::owner::tree_icons(&view.content).into(),
             view: Arc::new(view),
             stale: false,
         });

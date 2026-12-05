@@ -162,6 +162,7 @@ impl Rig {
             .open(
                 ONE,
                 &OpenView {
+                    surface: Default::default(),
                     view: "history".into(),
                     argument: None,
                     query: query.into(),
@@ -211,6 +212,7 @@ impl Rig {
 /// The request that opens the history without a query.
 fn rig_request() -> OpenView {
     OpenView {
+        surface: Default::default(),
         view: "history".into(),
         argument: None,
         query: String::new(),
@@ -1664,6 +1666,7 @@ fn a_view_of_a_gadget_that_is_not_enabled_does_not_open_and_its_actions_fail() {
     let refused = rig.host.open(
         SessionId(2),
         &OpenView {
+            surface: Default::default(),
             view: "history".into(),
             argument: None,
             query: String::new(),

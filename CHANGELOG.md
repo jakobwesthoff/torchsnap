@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- For gadget authors: a gadget's settings page can show one of its views.
+  A `type = "view"` item names the view (`view = "tools"`, with an optional
+  `label`), and the page draws the view's tree of primitives at that place,
+  with buttons that reach the view as its own messages. The view opens with
+  `OpenRequest::surface` set to `Surface::Settings` and runs beside the view
+  the launcher shows. Its tree holds no list, grid, scrolling area or
+  overlay, and of its effects the page honours `show_message`. The template
+  gadget has an example (`ToolsView`), and the SDK's test harness checks a
+  view item against the gadget's views. Inputs inside such a view are not part
+  of this change.
+
 - For gadget authors: `ui::long_text(ui::LongText::new(key, text))` shows
   a text of many lines in the normal font, or in the monospaced one with
   `family: ui::tokens::Family::Mono`, as the same virtual list of lines

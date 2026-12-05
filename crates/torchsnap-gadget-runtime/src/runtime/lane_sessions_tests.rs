@@ -12,6 +12,7 @@ fn quiet() -> ViewSink {
 
 fn request() -> OpenView {
     OpenView {
+        surface: Default::default(),
         view: "list".into(),
         argument: None,
         query: String::new(),
@@ -1883,4 +1884,67 @@ fn only_an_open_session_takes_a_woken_mark_or_a_floor_timer() {
 
     assert!(!sessions.mark_woken(SessionId(1)), "closing");
     assert!(!sessions.arm_wake_timer(SessionId(1)), "closing");
+}
+
+fn settings_request() -> OpenView {
+    OpenView {
+        surface: Surface::Settings,
+        ..request()
+    }
+}
+
+#[test]
+fn a_settings_session_opens_beside_a_live_launcher_session() {
+    let mut sessions = Sessions::default();
+    sessions
+        .open(SessionId(1), request(), quiet())
+        .expect("the launcher's view");
+    sessions
+        .open(SessionId(2), settings_request(), quiet())
+        .expect("a settings page's view item");
+    assert_eq!(
+        sessions.open(SessionId(3), request(), quiet()),
+        Err(OpenRefused::AlreadyOpen),
+        "a second launcher session is still refused"
+    );
+}
+
+#[test]
+fn a_launcher_session_opens_beside_live_settings_sessions() {
+    let mut sessions = Sessions::default();
+    sessions
+        .open(SessionId(1), settings_request(), quiet())
+        .expect("a settings page's view item");
+    sessions
+        .open(SessionId(2), request(), quiet())
+        .expect("the launcher's view");
+}
+
+#[test]
+fn a_page_shows_several_view_items_at_once() {
+    let mut sessions = Sessions::default();
+    for id in 1..=3 {
+        sessions
+            .open(SessionId(id), settings_request(), quiet())
+            .expect("one session per view item");
+    }
+}
+
+#[test]
+fn settings_sessions_count_against_the_cap_of_sessions() {
+    let mut sessions = Sessions::default();
+    for id in 0..MAX_SESSIONS as u64 {
+        sessions
+            .open(SessionId(id), settings_request(), quiet())
+            .expect("under the cap");
+    }
+    assert_eq!(
+        sessions.open(SessionId(99), settings_request(), quiet()),
+        Err(OpenRefused::TooMany(MAX_SESSIONS))
+    );
+    assert_eq!(
+        sessions.open(SessionId(100), request(), quiet()),
+        Err(OpenRefused::TooMany(MAX_SESSIONS)),
+        "the cap holds for the launcher's view too"
+    );
 }

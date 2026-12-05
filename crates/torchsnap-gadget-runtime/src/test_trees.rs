@@ -14,6 +14,7 @@ use torchsnap_host_api::views::{SessionId, TreeReply, ViewTree};
 
 use crate::ui_tree::convert_view;
 use crate::view_markdown::MarkdownIntake;
+use torchsnap_gadget_ui_host::Root;
 
 /// `tree` as the wire table a gadget sends.
 pub(crate) fn tree_json(tree: &Value) -> TreeJson {
@@ -25,7 +26,7 @@ pub(crate) fn tree_json(tree: &Value) -> TreeJson {
 pub(crate) fn view_tree(tree: &Value) -> Arc<ViewTree> {
     let intake = MarkdownIntake::default();
     let mut markdown = |nodes: &[(String, &str)]| intake.take(SessionId(1), nodes, &mut Vec::new());
-    match convert_view(&tree_json(tree), "test", None, &mut markdown).tree {
+    match convert_view(&tree_json(tree), Root::View, "test", None, &mut markdown).tree {
         TreeReply::Valid(view) => view,
         other => panic!("the test tree is not taken: {other:?}"),
     }

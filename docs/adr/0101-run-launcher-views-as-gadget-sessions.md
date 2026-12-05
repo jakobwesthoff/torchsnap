@@ -6,6 +6,8 @@ Date: 2026-11-21
 
 Accepted
 
+Amended by [109. Show a gadget's view on its settings page](0109-show-a-gadget-s-view-on-its-settings-page.md)
+
 Amended by [102. Draw large collections, grids, details and images in launcher views](0102-draw-large-collections-grids-details-and-images-in-launcher-views.md)
 
 Amended by [75. Bind every key from one table and draw shown keys from it](0075-bind-every-key-from-one-table-and-draw-shown-keys-from-it.md)

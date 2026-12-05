@@ -510,3 +510,44 @@ fn replies_that_keep_asking_for_replies_end_with_a_warning() {
     });
     assert!(warned);
 }
+
+// ---- a view on the settings page ---------------------------------------
+
+fn settings_session(query: &str) -> testing::TestSession<Checklist> {
+    let tasks = testing::start::<Tasks>().expect("starts");
+    let request = OpenRequest::new(query).with_surface(torchsnap_gadget_ui::Surface::Settings);
+    testing::open::<Checklist>(&tasks, request).expect("opens")
+}
+
+#[test]
+fn a_view_on_the_settings_page_opens_with_a_tree_the_page_can_hold() {
+    let _view = settings_session("water plants");
+}
+
+#[test]
+#[should_panic(expected = "the host drops the open-settings effect of the view checklist")]
+fn a_settings_view_may_not_open_the_settings_window_it_stands_in() {
+    let mut view = settings_session("");
+    let _ = view.send(ChecklistMsg::Settings);
+}
+
+#[test]
+#[should_panic(expected = "the host drops the open-view effect of the view checklist")]
+fn a_settings_view_may_not_open_another_view() {
+    let mut view = settings_session("");
+    let _ = view.send(ChecklistMsg::Show("checklist".into()));
+}
+
+#[test]
+#[should_panic(expected = "a virtual list in a settings page's view")]
+fn a_settings_view_whose_tree_holds_a_list_is_refused_as_the_host_refuses_it() {
+    let mut view = settings_session("water plants");
+    // The finished task shows in the list the page has no room for.
+    let _ = view.run_slot("current", Slot::Primary);
+}
+
+#[test]
+fn the_same_tree_passes_in_the_launcher() {
+    let mut view = session("water plants");
+    let _ = view.run_slot("current", Slot::Primary);
+}

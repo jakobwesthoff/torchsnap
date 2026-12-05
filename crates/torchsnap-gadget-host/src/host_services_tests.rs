@@ -1487,6 +1487,7 @@ fn a_view_opens_only_on_a_running_gadget_that_has_it() {
     let context = fixture.context();
     fixture.host.initialize_and_start(context);
     let request = |view: &str| torchsnap_host_api::views::OpenView {
+        surface: Default::default(),
         view: view.into(),
         argument: None,
         query: String::new(),

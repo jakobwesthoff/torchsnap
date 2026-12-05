@@ -96,6 +96,7 @@ impl LaneTarget for NativeUiTarget {
     fn end_call(&self) {}
 
     fn open_session(&self, id: SessionId, request: &OpenView) -> SessionOutcome {
+        self.views.begin(id, request.surface);
         self.outcome(id, self.ui.open(id, request))
     }
 
@@ -127,6 +128,7 @@ impl LaneTarget for NativeUiTarget {
     fn close_session(&self, id: SessionId) {
         self.views.images.forget(id);
         self.views.markdown.forget(id);
+        self.views.end(id);
         self.ui.close(id);
     }
 

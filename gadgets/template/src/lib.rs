@@ -31,6 +31,11 @@
 //   (`[[settings-page.section]]`, ADR 77) whose statistics
 //   block the gadget answers in `Gadget::stats`, by the `id`
 //   value of the manifest's `stats` item
+// - A view on that settings page: a `view` item in the manifest
+//   names the view `tools`, and `ToolsView` below draws two
+//   buttons there. Its buttons reach the view as `ToolsMsg`
+//   messages, as in a launcher view, and `to_gadget` hands one on
+//   to `update`
 // - Per-gadget SQLite storage via the `sql_storage::connection` host
 //   import and a `[storage.sql]` block in `manifest.toml`
 //   listing migration files. The host creates the database
@@ -63,7 +68,7 @@ struct TemplatePlugin {
     settled: Option<String>,
 }
 
-define_gadget!(TemplatePlugin);
+define_gadget!(TemplatePlugin, views: [ToolsView]);
 
 // =========================================================
 // The gadget
@@ -113,6 +118,14 @@ impl Gadget for TemplatePlugin {
             GadgetEvent::Msg(Command::Demo) => {
                 info!("Executed the demo entry");
                 Cmd::dismiss()
+            }
+            // The "Add a row" button of the settings page's view.
+            GadgetEvent::Msg(Command::AddRow) => {
+                let db = sql_storage::connection();
+                match db.execute("INSERT INTO enable_log DEFAULT VALUES", &[]) {
+                    Ok(_) => Cmd::none(),
+                    Err(e) => Cmd::show_message(format!("add a row: {e}")),
+                }
             }
             GadgetEvent::Msg(Command::OpenUrl(url)) => match opener::open_url(&url) {
                 Ok(()) => Cmd::dismiss(),
@@ -260,6 +273,8 @@ fn logged_rows() -> Result<i64, String> {
 enum Command {
     /// The demo catalog entry's primary action.
     Demo,
+    /// A row for `enable_log`, from the settings page's view.
+    AddRow,
     /// Open a website.
     OpenUrl(String),
     /// The settle task finished for this query.
@@ -273,6 +288,78 @@ fn echo_entry(query: &str) -> Scored<Command> {
         .icon(Icon::HeroIcon("puzzle-piece".into()))
         .primary("Run demo", Command::Demo)
         .scored(1000)
+}
+
+// =========================================================
+// A view on the settings page
+//
+// A `view` item of the settings page shows the tree of a view
+// of the gadget, here `tools`. The view runs as it would in the
+// launcher: `open` builds the model, `update` takes the messages
+// of its buttons and `view` draws them. On the settings page the
+// view has no query and no selection to follow, only the buttons
+// the user presses, and the host honours `Cmd::show_message`
+// from it (shown under the item) and the effects for the whole
+// gadget. A list, a grid, a scrolling area and a modal overlay
+// do not fit a page, and the host refuses a tree that holds one.
+// =========================================================
+
+/// The buttons of the template's settings page.
+struct ToolsView {
+    greeted: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+enum ToolsMsg {
+    AddRow,
+    Greet,
+}
+
+impl View for ToolsView {
+    const NAME: &'static str = "tools";
+    const TITLE: Option<&'static str> = Some("Tools");
+
+    type Context = TemplatePlugin;
+    type Msg = ToolsMsg;
+
+    fn open(
+        _plugin: &TemplatePlugin,
+        _request: OpenRequest,
+    ) -> Result<(Self, Cmd<ToolsMsg>), String> {
+        Ok((ToolsView { greeted: false }, Cmd::none()))
+    }
+
+    fn update(&mut self, _plugin: &TemplatePlugin, event: Event<ToolsMsg>) -> Cmd<ToolsMsg> {
+        match event {
+            // `to_gadget` runs `TemplatePlugin::update` with the
+            // message before the view draws again, so the statistics
+            // the page reloads count the new row.
+            Event::Msg(ToolsMsg::AddRow) => Self::to_gadget(Command::AddRow),
+            Event::Msg(ToolsMsg::Greet) => {
+                self.greeted = true;
+                Cmd::show_message("Hello from the view")
+            }
+            _ => Cmd::none(),
+        }
+    }
+
+    fn view(&self) -> ui::Primitive<ToolsMsg> {
+        let button = |key: &str, label: &str, message: ToolsMsg| {
+            ui::button(ui::Button::new(
+                key,
+                ui::Line::sanitized(label),
+                ui::Actions::new().primary(label, message),
+            ))
+        };
+        let greet = if self.greeted { "Greet again" } else { "Greet" };
+        ui::Primitive::from(ui::primitives::DivProps {
+            children: vec![
+                button("add-row", "Add a row", ToolsMsg::AddRow),
+                button("greet", greet, ToolsMsg::Greet),
+            ],
+            ..ui::primitives::DivProps::default()
+        })
+    }
 }
 
 // =========================================================

@@ -11,6 +11,7 @@
 //! the gadgets model, by the name of their item.
 
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui::{App, Entity, SharedString, Subscription, Task, Window};
 use serde_json::Value;
@@ -21,6 +22,7 @@ use crate::app_state;
 use crate::models::gadgets::GadgetsModel;
 use crate::models::settings::SettingsModel;
 use crate::ports::PortError;
+use crate::ports::gadgets::GadgetsPort;
 use crate::windows::settings::page_view::{ActionOutcome, PageSource, PageView, StatsTree};
 
 pub struct GadgetSource {
@@ -68,6 +70,10 @@ impl PageSource for GadgetSource {
     fn run(&self, action: &str, cx: &mut App) -> Task<Result<ActionOutcome, PortError>> {
         let answer = self.gadgets.read(cx).settings_action(&self.id, action, cx);
         cx.spawn(async move |_| outcome_of_settings_action(answer.await?))
+    }
+
+    fn views(&self, cx: &App) -> Option<(String, Arc<dyn GadgetsPort>)> {
+        Some((self.id.clone(), Arc::clone(self.gadgets.read(cx).port())))
     }
 
     fn enabled(&self, cx: &App) -> bool {

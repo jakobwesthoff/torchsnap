@@ -303,6 +303,7 @@ impl View for NotesView {
 
 pub fn request(view: &str, query: &str) -> OpenView {
     OpenView {
+        surface: Default::default(),
         view: view.into(),
         argument: None,
         query: query.into(),

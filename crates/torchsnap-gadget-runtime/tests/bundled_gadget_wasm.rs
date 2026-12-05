@@ -711,6 +711,7 @@ fn first_view_tree(
         .expect("a running gadget with views has sessions")
         .open(
             OpenView {
+                surface: Default::default(),
                 view: view.to_owned(),
                 argument: None,
                 query: query.to_owned(),
@@ -961,6 +962,7 @@ fn the_primary_action_of_an_emoji_cell_copies_the_emoji_and_dismisses() {
         let session = sessions
             .open(
                 OpenView {
+                    surface: Default::default(),
                     view: "picker".to_owned(),
                     argument: None,
                     query: "pizza".to_owned(),

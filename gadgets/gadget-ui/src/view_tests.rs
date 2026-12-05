@@ -133,3 +133,12 @@ fn events_carry_what_the_host_reports() {
     };
     assert_eq!(value, &serde_json::Value::Bool(false));
 }
+
+#[test]
+fn a_request_opens_for_the_launcher_unless_it_says_the_settings_page() {
+    use crate::view::Surface;
+    assert_eq!(OpenRequest::new("q").surface, Surface::Launcher);
+    assert_eq!(Surface::default(), Surface::Launcher);
+    let request = OpenRequest::new("").with_surface(Surface::Settings);
+    assert_eq!(request.surface, Surface::Settings);
+}

@@ -125,6 +125,14 @@ pub enum Item {
         confirm: Option<String>,
         enabled_when: Vec<Condition>,
     },
+    /// A tree of primitives the gadget's view `view` draws and updates
+    /// while the page is shown. Its actions reach the gadget as the
+    /// commands of that view, not as settings actions.
+    View {
+        label: Option<String>,
+        /// The view's name, as the gadget reports it.
+        view: String,
+    },
     Note {
         text: String,
         link: Option<Link>,
@@ -193,6 +201,7 @@ impl Item {
             Item::Shortcut { .. } => "shortcut",
             Item::Stats { .. } => "stats",
             Item::Action { .. } => "action",
+            Item::View { .. } => "view",
             Item::Note { .. } => "note",
         }
     }
@@ -206,7 +215,9 @@ impl Item {
             | Item::Text { key, .. }
             | Item::Choice { key, .. }
             | Item::Shortcut { key, .. } => Some(key),
-            Item::Stats { .. } | Item::Action { .. } | Item::Note { .. } => None,
+            Item::Stats { .. } | Item::Action { .. } | Item::View { .. } | Item::Note { .. } => {
+                None
+            }
         }
     }
 
@@ -218,7 +229,9 @@ impl Item {
             | Item::Text { enabled_when, .. }
             | Item::Choice { enabled_when, .. }
             | Item::Action { enabled_when, .. } => enabled_when,
-            Item::Shortcut { .. } | Item::Stats { .. } | Item::Note { .. } => &[],
+            Item::Shortcut { .. } | Item::Stats { .. } | Item::View { .. } | Item::Note { .. } => {
+                &[]
+            }
         }
     }
 
@@ -231,6 +244,7 @@ impl Item {
             }
             Item::Stats { source, .. } => Some(source),
             Item::Action { action, .. } => Some(action),
+            Item::View { view, .. } => Some(view),
             other => other.key(),
         }
     }
@@ -374,6 +388,9 @@ impl SettingsPage {
         let mut used_keys: HashMap<&str, PageLocation> = HashMap::new();
         // Ids of stats and action items, which a gadget answers by name.
         let mut used_ids: HashMap<&str, PageLocation> = HashMap::new();
+        // Views the page shows. Each gets one session, so a view shows
+        // once.
+        let mut used_views: HashMap<&str, PageLocation> = HashMap::new();
 
         for (section_index, section) in self.sections.iter().enumerate() {
             let title = section.title.as_deref();
@@ -408,6 +425,19 @@ impl SettingsPage {
                         ));
                     }
                     used_keys.insert(key, at.clone());
+                }
+
+                if let Item::View { view, .. } = item {
+                    if let Some(first) = used_views.get(view.as_str()) {
+                        return Err(SettingsPageError::new(
+                            at,
+                            PageProblem::DuplicateView {
+                                view: view.clone(),
+                                first: Box::new(first.clone()),
+                            },
+                        ));
+                    }
+                    used_views.insert(view, at.clone());
                 }
 
                 let id = match item {
@@ -590,6 +620,16 @@ fn validate_item(item: &Item, namespace: &dyn PageNamespace) -> Result<(), PageP
                 non_empty(Field::Label, label)?;
             }
             call(source, namespace)
+        }
+
+        Item::View { label, view } => {
+            if let Some(label) = label {
+                non_empty(Field::Label, label)?;
+            }
+            if crate::validate_entry_id("view name", view).is_err() {
+                return Err(PageProblem::InvalidViewName { name: view.clone() });
+            }
+            Ok(())
         }
 
         Item::Action {

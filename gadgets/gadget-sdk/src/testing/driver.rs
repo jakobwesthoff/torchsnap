@@ -101,13 +101,39 @@ pub fn start_from_with<G: Gadget + GadgetViews>(
         torchsnap_gadget_manifest::validate_entry_id("view", &view.name)
             .map_err(|error| error.to_string())?;
     }
-    state::with(|s| s.views = G::views().into_iter().map(|view| view.name).collect());
+    let defined: Vec<String> = G::views().into_iter().map(|view| view.name).collect();
+    check_view_items(manifest.as_ref(), &defined)?;
+    state::with(|s| s.views = defined);
     setup(&fakes);
     let start_effects = start_and_drive::<G>()?;
     Ok(TestGadget {
         gadget: PhantomData,
         start_effects,
     })
+}
+
+/// Each view item of the settings page names a view the gadget defines.
+/// The host finds out at the page's first open and shows the item as
+/// broken, so the test says it earlier.
+fn check_view_items(
+    manifest: Option<&torchsnap_gadget_manifest::Manifest>,
+    defined: &[String],
+) -> Result<(), String> {
+    let sections = manifest
+        .and_then(|manifest| manifest.settings_page.as_ref())
+        .into_iter()
+        .flat_map(|page| &page.sections);
+    for item in sections.flat_map(|section| &section.items) {
+        if let torchsnap_gadget_manifest::page::Item::View { view, .. } = item
+            && !defined.contains(view)
+        {
+            return Err(format!(
+                "the settings page's view item names the view `{view}`, which the gadget does \
+                 not define: list it in define_gadget!(.., views: [..])"
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Start the gadget and run the tasks its start began, as `enable` does,

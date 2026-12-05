@@ -135,6 +135,75 @@ fn weather_page() -> SettingsPage {
     }
 }
 
+/// The page of the Notes gadget: a toggle, then a view item with a label.
+fn notes_page() -> SettingsPage {
+    SettingsPage {
+        sections: vec![
+            Section {
+                title: None,
+                items: vec![toggle("pinned", "Show pinned notes first", None)],
+            },
+            Section {
+                title: Some("Tools".to_owned()),
+                items: vec![Item::View {
+                    label: Some("Housekeeping".to_owned()),
+                    view: "tools".to_owned(),
+                }],
+            },
+        ],
+    }
+}
+
+/// What the Notes gadget's `tools` view sends: a line of text above two
+/// buttons side by side.
+fn tools_tree() -> std::sync::Arc<crate::ports::launcher::ViewTree> {
+    use torchsnap_ui_kit::components::{Button, button, status_line};
+    use torchsnap_ui_kit::primitives::{DivProps, Layout};
+    use torchsnap_ui_kit::text::Line;
+    use torchsnap_ui_kit::tokens::Axis;
+    use torchsnap_ui_kit::{Actions, Primitive};
+    let tool = |key: &str, label: &str| {
+        button(Button::new(
+            key,
+            Line::sanitized(label),
+            Actions::new().primary(label, key.to_owned()),
+        ))
+    };
+    let buttons = Primitive::from(DivProps {
+        layout: Layout {
+            axis: Axis::Horizontal,
+            gap: torchsnap_ui_kit::Space::Points(8.0),
+            ..Layout::default()
+        },
+        children: vec![tool("compact", "Compact"), tool("export", "Export")],
+        ..DivProps::default()
+    });
+    let tree = Primitive::from(DivProps {
+        layout: Layout {
+            axis: Axis::Vertical,
+            gap: torchsnap_ui_kit::Space::Points(8.0),
+            padding: torchsnap_ui_kit::Edges {
+                top: 12.0,
+                right: 16.0,
+                bottom: 12.0,
+                left: 16.0,
+            }
+            .map(torchsnap_ui_kit::Space::Points),
+            ..Layout::default()
+        },
+        children: vec![
+            status_line(Line::sanitized("42 notes, last compacted yesterday")),
+            buttons,
+        ],
+        ..DivProps::default()
+    });
+    std::sync::Arc::new(crate::ports::launcher::ViewTree::from_checked(
+        tree,
+        |_| Default::default(),
+        |_| std::collections::HashMap::new(),
+    ))
+}
+
 fn fixture_gadgets() -> Vec<GadgetDescription> {
     let described = |id: &str, name: &str, description: &str| GadgetDescription {
         description: description.to_owned(),
@@ -153,7 +222,10 @@ fn fixture_gadgets() -> Vec<GadgetDescription> {
             version: Some("1.2.0".to_owned()),
             ..described("weather", "Weather", "Shows the forecast for a city")
         },
-        described("notes", "Notes", "Keeps short notes"),
+        GadgetDescription {
+            settings_page: Some(notes_page()),
+            ..described("notes", "Notes", "Keeps short notes")
+        },
         described(
             "quarterly-revenue",
             "Quarterly Revenue Dashboard for the Whole Company",
@@ -533,6 +605,79 @@ fn settings_builtin_gadget_page() {
 #[test]
 fn settings_wasm_gadget_page() {
     check("weather");
+}
+
+/// A gadget page with a view item: the Notes gadget's `tools` view shows a
+/// line of text and two buttons below its heading. With `message`, the
+/// view has shown a message after a button ran.
+fn settings_gadget_view_item(appearance: WindowAppearance, message: bool) -> RgbaImage {
+    use crate::ports::launcher::{UpdateEntry, ViewImages, ViewMessage};
+    let resources = tempfile::tempdir().expect("tempdir");
+    std::fs::write(resources.path().join("ACKNOWLEDGEMENTS.txt"), "notices")
+        .expect("create the acknowledgements file");
+    let resources_path = resources.path().to_owned();
+    let gadgets = FakeGadgets::new(fixture_gadgets());
+    let script = gadgets.clone();
+    capture(Scene::new(
+        size(px(WINDOW_SIZE.0), px(WINDOW_SIZE.1)),
+        appearance,
+        move |cx: &mut App| {
+            Theme::set_reduce_motion(true, cx);
+            cx.bind_keys(bindings());
+            install_fixture(&resources_path, FakeSettings::new(Vec::new()), gadgets, cx);
+        },
+        move |window: &mut Window, cx: &mut App| {
+            let gadgets = super::gadgets_model(cx);
+            cx.new(|cx| Settings::new(Some("notes".to_owned()), gadgets, window, cx))
+        },
+        move |cx: &mut HeadlessAppContext, _: &WindowHandle<Settings>| {
+            cx.run_until_parked();
+            let session = script
+                .settings_view_session("tools")
+                .expect("the page opened the view");
+            let effects = if message {
+                vec![torchsnap_gadget_ui::Effect::ShowMessage(
+                    "Compacted 42 notes".to_owned(),
+                )]
+            } else {
+                Vec::new()
+            };
+            script.send_to_settings_view(
+                "tools",
+                ViewMessage::Update {
+                    session: session.id,
+                    version: 1,
+                    tree: Some(tools_tree()),
+                    refused: None,
+                    failed: None,
+                    covered: 0,
+                    effects,
+                    stamp: None,
+                    gadget_initiated: false,
+                    entry: UpdateEntry::OpenUser,
+                    subscribes_selection: false,
+                    images: ViewImages::default(),
+                },
+            );
+            cx.run_until_parked();
+        },
+    ))
+}
+
+/// A view item shows its tree among the page's own items.
+#[test]
+fn settings_gadget_page_view_item() {
+    check_both("settings-gadget-page-view-item", |appearance| {
+        settings_gadget_view_item(appearance, false)
+    });
+}
+
+/// The message a view shows under its item.
+#[test]
+fn settings_gadget_page_view_item_message() {
+    check_both("settings-gadget-page-view-item-message", |appearance| {
+        settings_gadget_view_item(appearance, true)
+    });
 }
 
 /// The install review of a gadget with two command rules: one with a

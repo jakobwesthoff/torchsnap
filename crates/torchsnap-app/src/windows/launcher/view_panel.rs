@@ -29,11 +29,12 @@ use torchsnap_ui_kit::{Action, Icon, Slot};
 
 use super::actions::{CONTENT_FOCUS, SCROLLER_FOCUS};
 use super::results::PAGE_SIZE;
-use super::view_owner::{self, IconPictures, Selection, ViewOwner};
+use super::view_handler::LauncherHandler;
 use super::{FooterLevel, FooterLine, Launcher, confirmation_footer, elided_host, slots};
 use crate::ports::launcher::{ActionSlot, ViewTree};
 use crate::shared::launcher_parts::LauncherFooter;
 use crate::shared::launcher_parts::icons::{IconKey, IconState};
+use crate::views::owner::{self, IconPictures, Selection, ViewOwner};
 
 /// What the card shows while a view is open: the view in the height the
 /// card leaves besides the search row and the footer.
@@ -234,13 +235,13 @@ impl Launcher {
                 .map(|current| current.path),
             _ => None,
         };
-        let requests = view_owner::image_requests(&keyboard.report, window.scale_factor());
+        let requests = owner::image_requests(&keyboard.report, window.scale_factor());
         let shown = self
             .content_images
             .read(cx)
             .shown(&open.session.gadget, &open.images);
         ViewOwner {
-            launcher,
+            handler: Rc::new(LauncherHandler(launcher)),
             session: open.session.id,
             version,
             root: keyboard.root().clone(),
@@ -250,7 +251,7 @@ impl Launcher {
                 rows: keyboard.keyboard.selected_rows(),
                 reveals: keyboard.keyboard.reveals(),
             },
-            images: view_owner::FramePictures::new(requests, shown),
+            images: owner::FramePictures::new(requests, shown),
             icons: self.icon_pictures(&open.tree_icons, &tree.icons, window),
             time_source: self.time_source.clone(),
             tree,
@@ -262,7 +263,7 @@ impl Launcher {
     }
 
     /// The picture icons of a tree the icon cache holds, at the sizes the
-    /// tree draws them: `icons` from `view_owner::tree_icons`.
+    /// tree draws them: `icons` from `owner::tree_icons`.
     pub(super) fn icon_pictures(
         &self,
         icons: &[(torchsnap_ui_kit::Icon, f32)],

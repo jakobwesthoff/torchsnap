@@ -17,7 +17,7 @@ use std::time::Duration;
 use serde_json::Value as Json;
 use torchsnap_gadget_ui::excerpt::DEFAULT_COUNT;
 use torchsnap_gadget_ui::ui::{Primitive, primitives::DivProps};
-use torchsnap_gadget_ui::{Cmd, Effect, OpenRequest, Standing, Sub, View};
+use torchsnap_gadget_ui::{Cmd, Effect, OpenRequest, Standing, Sub, Surface, View};
 use torchsnap_gadget_ui_host::index::{IndexedCollection, index};
 use torchsnap_gadget_ui_host::model::Caps;
 use torchsnap_gadget_ui_host::{FromWire, Root};
@@ -86,6 +86,8 @@ impl Cause {
 /// selected.
 pub struct TestSession<V: View> {
     id: u64,
+    /// Where the view is shown, which decides the host's checks.
+    surface: Surface,
     tree: Primitive<String>,
     /// What the host acts on from the open.
     opened: Vec<Effect>,
@@ -121,9 +123,11 @@ where
         s.next_session += 1;
         s.next_session
     });
+    let surface = request.surface;
     let answer = stamped_call(true, || views::open::<V::Context, V>(id, request, &[]))?;
     let mut session = TestSession {
         id,
+        surface,
         tree: Primitive::from(DivProps::default()),
         opened: Vec::new(),
         excerpts: BTreeMap::new(),
@@ -512,7 +516,11 @@ where
             .map(|(key, bytes)| (key.clone(), bytes.len()))
             .collect();
         if let Some(wire) = &answer.tree {
-            match Primitive::from_wire(wire, Root::View, &Caps::HOST) {
+            let root = match self.surface {
+                Surface::Settings => Root::SettingsView,
+                _ => Root::View,
+            };
+            match Primitive::from_wire(wire, root, &Caps::HOST) {
                 Ok(tree) => self.tree = tree,
                 Err(refusal) => panic!(
                     "the host refuses the tree of the view {} ({:?}): {refusal}",
@@ -522,8 +530,15 @@ where
             }
         }
         for effect in answer.effects.iter().flatten() {
+            // A settings page has no query, selection or launcher: the host
+            // reads every call of the view there as one that may only show
+            // a message.
+            let standing = match self.surface {
+                Surface::Settings => Standing::ViewMessageOnly,
+                _ => cause.standing(),
+            };
             assert!(
-                effect.honoured_in(cause.standing()),
+                effect.honoured_in(standing),
                 "the host drops the {} effect of the view {} after a {}",
                 effect.name(),
                 V::NAME,

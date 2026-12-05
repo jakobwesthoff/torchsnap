@@ -1951,6 +1951,7 @@ and `action` also take `enabled-when`:
 | `choice` | `key`, `label`, `description`, `options = [{ value, label }]` |
 | `shortcut` | `shortcut` (the id of a `[shortcuts]` entry), `label`, `description` |
 | `stats` | `label`, `id`, `refresh` (shows a button that loads the rows again) |
+| `view` | `view` (the name of one of the gadget's views), `label` (a heading row above the view, none when omitted) |
 | `action` | `label`, `description`, `id`, `button` (the caption of the button, "Run" when omitted), `style` (`normal` or `destructive`), `confirm` (a question asked before the action runs) |
 | `note` | `text`, `link = { label, url }` (`http` or `https`) |
 
@@ -2003,6 +2004,10 @@ section and the item, for example `section 2 "History", item 1 (slider
   digits and hyphens between them, as the ids of schedules, shortcuts
   and views do, and no id is used twice on the page, whether by two
   `stats` items, two `action` items or one of each.
+- `view`: `view` uses the same characters as an id, and no view shows
+  twice on one page. The manifest cannot know the gadget's views, so the
+  page checks the name when it opens the view (see Views on the page),
+  and the SDK's test harness checks it when a test starts the gadget.
 
 #### Statistics and actions
 
@@ -2054,6 +2059,54 @@ when a refresh succeeds.
 
 The settings window gives a `stats` or `action` call 10 seconds. After
 that the item shows "The gadget did not answer in time".
+
+#### Views on the page
+
+A `view` item shows the tree of one of the gadget's
+[views](#views). The page opens a session for each `view` item while it
+is shown and the gadget is enabled, and ends it when the page is left or
+the gadget is turned off. The view is opened with an empty query and
+`OpenRequest::surface` set to `Surface::Settings`, and it opens beside the
+view the launcher may show: the gadget holds one launcher session and one
+settings session per `view` item, at most 8 sessions in all. A view
+used only on the page declares no `PREFIX`, so typing never routes to it.
+
+```toml
+[[settings-page.section]]
+title = "Tools"
+[[settings-page.section.item]]
+type = "view"
+view = "tools"
+```
+
+What the page does with the view:
+
+- The buttons of the tree reach the view as its own messages
+  (`Event::Msg`), as in the launcher. They are not settings actions, so
+  `GadgetEvent::SettingsAction` is for the `action` items only.
+- The host checks the tree by the rules of a launcher view's tree. It
+  also refuses a `virtual_list`, a `virtual_grid`, a scrolling `div` and
+  an `overlay`, each with a reason in the gadget's console. The
+  primitives have no input, so a tree cannot hold one.
+- Of a call's effects the host honours `show_message`, which the page
+  shows under the item and fades like the message of an action, and
+  `rerun_query`,
+  `report_problem` and `clear_problem`. It drops every other effect and
+  names it in the console.
+- A tree the host refuses, or an error the view returns, shows under the
+  item in red and leaves the last good tree on screen. A view that
+  fails to open, a name the gadget has no view for and a session that
+  ends (the gadget crashed or was turned off) show their reason in place
+  of the tree.
+- Tab moves through the view's tab stops among the page's own controls.
+  The arrows move the selection inside the focused tab group, and Return
+  or Space runs the primary action of what it has selected. A focused
+  markdown link opens on Return.
+- The view is not told where its selection rests, and the page applies
+  no dwell and asks for no confirmation of an action the view marks
+  destructive.
+- The page loads no pictures for a view: its `image` nodes and picture
+  icons stay unloaded.
 
 #### When a change is written
 

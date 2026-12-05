@@ -40,7 +40,7 @@ use torchsnap_gadget_ui::excerpt::{self, Asks, Cut, ExcerptAsk};
 use torchsnap_gadget_ui::limits::{IMAGE_BYTES, LIVE_IMAGE_BYTES};
 use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_gadget_ui::{
-    Cmd, Effect, Event, OpenRequest, Prop, SelectTarget, Selection, Value, View, ViewInfo,
+    Cmd, Effect, Event, OpenRequest, Prop, SelectTarget, Selection, Surface, Value, View, ViewInfo,
 };
 
 use crate::executor::Owner;
@@ -873,7 +873,10 @@ where
     G: Gadget,
     V: View<Context = G>,
 {
-    let mut open_request = OpenRequest::new(request.query);
+    let mut open_request = OpenRequest::new(request.query).with_surface(match request.surface {
+        wit::Surface::Settings => Surface::Settings,
+        wit::Surface::Launcher => Surface::Launcher,
+    });
     if let Some(argument) = request.argument {
         open_request = open_request.with_argument(argument);
     }

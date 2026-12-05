@@ -899,6 +899,10 @@ impl WasmGadgetInstance {
             .collect();
         let wit = ui_types::OpenRequest {
             view: request.view.clone(),
+            surface: match request.surface {
+                torchsnap_gadget_ui::Surface::Settings => ui_types::Surface::Settings,
+                _ => ui_types::Surface::Launcher,
+            },
             argument: request.argument.clone(),
             query: request.query.clone(),
             collections,

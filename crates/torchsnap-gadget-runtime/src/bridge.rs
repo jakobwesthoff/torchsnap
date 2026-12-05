@@ -483,6 +483,7 @@ impl InstanceSlot {
             })),
             markdown: super::view_markdown::MarkdownIntake::default(),
             opener: self.caps.opener.clone(),
+            settings_sessions: Default::default(),
         });
         let lane = Arc::new(GadgetLane::new_held(
             Arc::new(target),

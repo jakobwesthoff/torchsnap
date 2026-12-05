@@ -404,7 +404,7 @@ where
         if self.sessions().contains_key(&session) {
             return Err(format!("the session {} is open already", session.0));
         }
-        let mut open = OpenRequest::new(request.query.clone());
+        let mut open = OpenRequest::new(request.query.clone()).with_surface(request.surface);
         if let Some(argument) = &request.argument {
             open = open.with_argument(argument.clone());
         }

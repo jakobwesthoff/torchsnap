@@ -237,6 +237,7 @@ fn stamp(clock: &FakeClock, value: u64) -> Stamp {
 
 fn open_request(argument: Option<&str>, stamp: Option<Stamp>) -> OpenView {
     OpenView {
+        surface: Default::default(),
         view: "page".into(),
         argument: argument.map(str::to_owned),
         query: String::new(),

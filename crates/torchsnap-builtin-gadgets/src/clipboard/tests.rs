@@ -289,6 +289,7 @@ fn the_shortcut_opens_a_history_that_follows_new_copies() {
         .expect("a started gadget has sessions")
         .open(
             OpenView {
+                surface: Default::default(),
                 view: request.view.clone(),
                 argument: request.argument.clone(),
                 query: request.query.clone().unwrap_or_default(),

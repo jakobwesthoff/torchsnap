@@ -441,6 +441,7 @@ fn enabled(
 
 fn open_request(view: &str) -> OpenView {
     OpenView {
+        surface: Default::default(),
         view: view.to_owned(),
         argument: None,
         query: String::new(),

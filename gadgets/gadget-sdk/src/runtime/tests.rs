@@ -797,6 +797,7 @@ fn define_gadget_without_views_describes_none_and_refuses_open() {
     assert!(<CounterWiring as UiGuest>::describe().is_empty());
     let request = OpenRequest {
         view: "calc".into(),
+        surface: crate::wit_ui_types::Surface::Launcher,
         argument: None,
         query: String::new(),
         collections: Vec::new(),

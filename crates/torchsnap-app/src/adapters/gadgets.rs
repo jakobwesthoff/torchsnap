@@ -20,12 +20,17 @@ use torchsnap_core::host::HostEvent;
 use torchsnap_core::settings::page::SettingsPage;
 use torchsnap_core::wasm::manifest::{GadgetIcon, Manifest};
 
+use crate::adapters::launcher::forward_view_messages;
 use crate::bridge::pump::{self, Broadcast};
 use crate::ports::PortError;
 use crate::ports::gadgets::{
     GadgetDescription, GadgetIconRef, GadgetsChange, GadgetsPort, StatsTree,
 };
+use crate::ports::launcher::{ActionSlot, OpenRefused, ViewSession, ViewSink};
 use crate::shared::gadget_icon;
+use crate::views::activation::UserActivation;
+use torchsnap_core::views::{OpenView, SessionId};
+use torchsnap_gadget_ui::Surface;
 
 /// The native gadgets Settings list. The commands and system-commands
 /// gadgets have no metadata: they are internal and always on.
@@ -220,6 +225,77 @@ impl GadgetsPort for CoreGadgets {
         let (id, item) = (id.to_owned(), item.to_owned());
         let job = torchsnap_core::runtime::spawn_blocking(move || host.settings_action(&id, &item));
         answer_of(job).boxed()
+    }
+
+    fn open_settings_view(
+        &self,
+        id: &str,
+        view: &str,
+        sink: ViewSink,
+    ) -> Result<ViewSession, OpenRefused> {
+        let (core_sink, messages) = tokio::sync::mpsc::unbounded_channel();
+        let request = OpenView {
+            view: view.to_owned(),
+            surface: Surface::Settings,
+            argument: None,
+            query: String::new(),
+            stamp: None,
+            rebuild: false,
+            remembered: None,
+        };
+        let session = self.host.open_view(id, request, core_sink)?;
+        forward_view_messages(messages, sink);
+        Ok(ViewSession {
+            gadget: id.to_owned(),
+            id: session.0,
+        })
+    }
+
+    fn activate_settings_view(
+        &self,
+        session: &ViewSession,
+        version: u64,
+        path: &str,
+        slot: ActionSlot,
+        activation: UserActivation,
+    ) -> bool {
+        self.host.activate_view(
+            &session.gadget,
+            SessionId(session.id),
+            version,
+            path,
+            slot,
+            activation.stamp(),
+        )
+    }
+
+    fn report_settings_view_painted(&self, session: &ViewSession, version: u64) {
+        self.host
+            .report_view_painted(&session.gadget, SessionId(session.id), version);
+    }
+
+    fn open_settings_view_link(
+        &self,
+        session: &ViewSession,
+        version: u64,
+        path: &str,
+        index: usize,
+        activation: UserActivation,
+    ) -> bool {
+        self.host
+            .open_view_link(
+                &session.gadget,
+                SessionId(session.id),
+                version,
+                path,
+                index,
+                activation.stamp(),
+            )
+            .is_ok()
+    }
+
+    fn close_settings_view(&self, session: &ViewSession) {
+        self.host.close_view(&session.gadget, SessionId(session.id));
     }
 }
 

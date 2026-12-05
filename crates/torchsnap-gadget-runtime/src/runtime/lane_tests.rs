@@ -1079,6 +1079,7 @@ fn view_sink() -> (ViewSink, Arc<Received>) {
 
 fn request(view: &str) -> OpenView {
     OpenView {
+        surface: Default::default(),
         view: view.into(),
         argument: None,
         query: String::new(),

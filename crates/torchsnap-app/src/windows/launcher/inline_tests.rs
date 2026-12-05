@@ -1732,7 +1732,7 @@ fn a_search_inline_draws_its_package_picture_and_the_hosts_markdown(cx: &mut Tes
     cx.run_until_parked();
     let scale = cx.update(|window, _| window.scale_factor());
     let decoded = launcher.read_with(cx, |launcher, cx| {
-        let requests = super::view_owner::image_requests(&launcher.inline_report, scale);
+        let requests = crate::views::owner::image_requests(&launcher.inline_report, scale);
         let shown = launcher
             .content_images
             .read(cx)
@@ -1742,7 +1742,7 @@ fn a_search_inline_draws_its_package_picture_and_the_hosts_markdown(cx: &mut Tes
             .find(|(path, _)| path.ends_with("/pic/#0"))
             .expect("the picture was drawn")
             .clone();
-        let pictures = super::view_owner::FramePictures::new(requests, shown);
+        let pictures = crate::views::owner::FramePictures::new(requests, shown);
         (path.clone(), pictures.get(&path, &request.source))
     });
     assert!(
@@ -1829,7 +1829,7 @@ fn an_inline_cell_swapped_to_another_decoded_picture_draws_it_in_the_frame_of_th
     let drawn = launcher.update_in(cx, |launcher, window, cx| {
         let shown = launcher.inline.as_ref().expect("the view shows");
         let requests =
-            super::view_owner::image_requests(&launcher.inline_report, window.scale_factor());
+            crate::views::owner::image_requests(&launcher.inline_report, window.scale_factor());
         let held = launcher
             .content_images
             .read(cx)
@@ -1838,7 +1838,7 @@ fn an_inline_cell_swapped_to_another_decoded_picture_draws_it_in_the_frame_of_th
             panic!("two pictures drawn: {requests:?}");
         };
         let decoded = match held.get(b) {
-            Some(super::content_images::ShownImage::Ready(picture)) => Arc::clone(picture),
+            Some(crate::views::content_images::ShownImage::Ready(picture)) => Arc::clone(picture),
             _ => panic!("b is decoded"),
         };
         let swapped = ShownInline {
@@ -1891,7 +1891,7 @@ fn an_unchanged_picture_of_a_new_inline_view_draws_in_its_first_frame(cx: &mut T
             "the new view's bytes are in a new buffer"
         );
         let requests =
-            super::view_owner::image_requests(&launcher.inline_report, window.scale_factor());
+            crate::views::owner::image_requests(&launcher.inline_report, window.scale_factor());
         let held = launcher
             .content_images
             .read(cx)
@@ -1900,7 +1900,7 @@ fn an_unchanged_picture_of_a_new_inline_view_draws_in_its_first_frame(cx: &mut T
             panic!("one picture drawn: {requests:?}");
         };
         let decoded = match held.get(a) {
-            Some(super::content_images::ShownImage::Ready(picture)) => Arc::clone(picture),
+            Some(crate::views::content_images::ShownImage::Ready(picture)) => Arc::clone(picture),
             _ => panic!("a is decoded"),
         };
         let again = ShownInline {

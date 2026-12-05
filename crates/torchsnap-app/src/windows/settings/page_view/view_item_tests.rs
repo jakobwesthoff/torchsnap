@@ -1,0 +1,558 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Tests of a page's `view` items: the session each opens and ends, the
+//! tree it draws, and what a click or a key does to it. The host is the
+//! scripted `FakeGadgets`, which the tests send a view's messages through.
+
+use std::collections::HashMap;
+
+use gpui::{
+    Context, Entity, Modifiers, Render, Subscription, TestAppContext, VisualTestContext,
+    WindowHandle, div, px,
+};
+use serde_json::Value;
+use torchsnap_core::settings::page::{Item, Section, SettingsPage};
+use torchsnap_ui_kit::components::{ListEntry, list_entry};
+use torchsnap_ui_kit::primitives::{DivProps, TabgroupProps};
+use torchsnap_ui_kit::text::Line;
+use torchsnap_ui_kit::{Actions, Primitive};
+
+use super::super::*;
+use super::bindings;
+use crate::ports::launcher::{
+    EndReason, OpenRefused, UpdateEntry, ViewImages, ViewMessage, ViewTree,
+};
+use crate::test_support::gadgets::FakeGadgets;
+
+// =========================================================
+// Rig
+// =========================================================
+
+/// Whether the gadget of the page is on.
+struct Switch(bool);
+
+/// A page source with no values of its own, over the fake gadget host.
+struct ViewSource {
+    host: Arc<FakeGadgets>,
+    switch: Entity<Switch>,
+}
+
+impl PageSource for ViewSource {
+    fn value(&self, _: &str, _: &App) -> Option<Value> {
+        None
+    }
+
+    fn set_value(&self, _: &str, _: Value, _: &mut App) {}
+
+    fn stats(&self, _: &str, cx: &mut App) -> Task<Result<StatsTree, PortError>> {
+        cx.spawn(async move |_| Err(PortError::new("no stats")))
+    }
+
+    fn run(&self, _: &str, cx: &mut App) -> Task<Result<ActionOutcome, PortError>> {
+        cx.spawn(async move |_| Ok(ActionOutcome::default()))
+    }
+
+    fn views(&self, _: &App) -> Option<(String, Arc<dyn GadgetsPort>)> {
+        Some(("notes".to_owned(), self.host.clone()))
+    }
+
+    fn enabled(&self, cx: &App) -> bool {
+        self.switch.read(cx).0
+    }
+
+    fn observe(&self, cx: &mut App, mut on_change: Box<dyn FnMut(&mut App)>) -> Subscription {
+        cx.observe(&self.switch, move |_, cx| on_change(cx))
+    }
+}
+
+/// The window's root: the page, which a test can take away to leave it.
+struct Root {
+    page: Option<Entity<PageView>>,
+    /// The window's focus before a test moves it, so keys have a context.
+    focus: gpui::FocusHandle,
+}
+
+impl Render for Root {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .track_focus(&self.focus)
+            .key_context(crate::windows::settings::CONTEXT)
+            .on_action(|_: &torchsnap_ui::actions::FocusNext, window, cx| {
+                torchsnap_ui::actions::move_focus(true, window, cx)
+            })
+            .w(px(640.))
+            .children(self.page.clone())
+    }
+}
+
+struct Rig {
+    cx: VisualTestContext,
+    root: WindowHandle<Root>,
+    host: Arc<FakeGadgets>,
+    switch: Entity<Switch>,
+}
+
+fn view_item(label: Option<&str>, view: &str) -> Item {
+    Item::View {
+        label: label.map(str::to_owned),
+        view: view.to_owned(),
+    }
+}
+
+fn rig(items: Vec<Item>, cx: &mut TestAppContext) -> Rig {
+    let host = FakeGadgets::new(Vec::new());
+    let switch = cx.update(|cx| {
+        cx.bind_keys(crate::windows::settings::bindings());
+        cx.bind_keys(bindings());
+        cx.new(|_| Switch(true))
+    });
+    let source: Rc<dyn PageSource> = Rc::new(ViewSource {
+        host: host.clone(),
+        switch: switch.clone(),
+    });
+    let root = cx.add_window(|_, cx| Root {
+        page: None,
+        focus: cx.focus_handle(),
+    });
+    let mut visual = VisualTestContext::from_window(root.into(), cx);
+    root.update(&mut visual, |root, window, cx| {
+        let page = cx.new(|cx| {
+            PageView::new(
+                "notes",
+                SettingsPage {
+                    sections: vec![Section { title: None, items }],
+                },
+                source,
+                window,
+                cx,
+            )
+        });
+        root.page = Some(page);
+        cx.notify();
+    })
+    .expect("the window is open");
+    let focus = root
+        .read_with(&visual, |root, _| root.focus.clone())
+        .expect("the window is open");
+    visual.update(|window, cx| {
+        window.activate_window();
+        window.focus(&focus, cx);
+    });
+    visual.run_until_parked();
+    Rig {
+        cx: visual,
+        root,
+        host,
+        switch,
+    }
+}
+
+impl Rig {
+    /// What the page shows of a view the host sent `message` for.
+    fn send(&mut self, view: &str, message: ViewMessage) {
+        self.host.send_to_settings_view(view, message);
+        self.cx.run_until_parked();
+    }
+
+    fn click(&mut self, selector: &'static str) {
+        let bounds = self.cx.debug_bounds(selector).expect(selector);
+        self.cx.simulate_click(bounds.center(), Modifiers::none());
+        self.cx.run_until_parked();
+    }
+
+    fn has(&mut self, selector: &'static str) -> bool {
+        self.cx.debug_bounds(selector).is_some()
+    }
+
+    fn calls_with(&self, prefix: &str) -> Vec<String> {
+        self.host
+            .calls()
+            .into_iter()
+            .filter(|call| call.starts_with(prefix))
+            .collect()
+    }
+
+    fn leave_the_page(&mut self) {
+        self.root
+            .update(&mut self.cx, |root, _, cx| {
+                root.page = None;
+                cx.notify();
+            })
+            .expect("the window is open");
+        self.cx.run_until_parked();
+    }
+
+    fn switch_gadget(&mut self, on: bool) {
+        self.switch.update(&mut self.cx, |switch, cx| {
+            switch.0 = on;
+            cx.notify();
+        });
+        self.cx.run_until_parked();
+    }
+}
+
+/// A tabgroup keyed `tools` of the entries `a` and `b`, each with a primary
+/// action `open:<key>`.
+fn tools() -> Arc<ViewTree> {
+    let entry = |key: &str| {
+        list_entry(ListEntry {
+            actions: Actions::new().primary("Open", format!("open:{key}")),
+            ..ListEntry::new(key, Line::sanitized(key))
+        })
+    };
+    let tree = Primitive::from(TabgroupProps {
+        key: "tools".into(),
+        active: false,
+        initial: None,
+        child: Primitive::from(DivProps {
+            children: vec![entry("a"), entry("b")],
+            ..DivProps::default()
+        }),
+    });
+    Arc::new(ViewTree::from_checked(
+        tree,
+        |_| Default::default(),
+        |_| HashMap::new(),
+    ))
+}
+
+fn update(session: u64, version: u64, tree: Option<Arc<ViewTree>>) -> ViewMessage {
+    update_with(session, version, tree, None, Vec::new())
+}
+
+/// An update that carries `refused`, the reason the host refused the tree
+/// of the call, and `effects`.
+fn update_with(
+    session: u64,
+    version: u64,
+    tree: Option<Arc<ViewTree>>,
+    refused: Option<&str>,
+    effects: Vec<torchsnap_gadget_ui::Effect>,
+) -> ViewMessage {
+    ViewMessage::Update {
+        session,
+        version,
+        tree,
+        refused: refused.map(str::to_owned),
+        failed: None,
+        covered: 0,
+        effects,
+        stamp: None,
+        gadget_initiated: false,
+        entry: UpdateEntry::OpenUser,
+        subscribes_selection: false,
+        images: ViewImages::default(),
+    }
+}
+
+// =========================================================
+// The session of an item
+// =========================================================
+
+#[gpui::test]
+fn a_page_opens_one_session_for_each_view_item(cx: &mut TestAppContext) {
+    let rig = rig(
+        vec![
+            view_item(None, "recent"),
+            view_item(Some("Pinned"), "pinned"),
+        ],
+        cx,
+    );
+    assert_eq!(rig.host.open_settings_views(), 2);
+    assert_eq!(
+        rig.calls_with("open_settings_view"),
+        [
+            "open_settings_view notes recent",
+            "open_settings_view notes pinned"
+        ]
+    );
+}
+
+#[gpui::test]
+fn a_page_without_view_items_opens_no_session(cx: &mut TestAppContext) {
+    let rig = rig(Vec::new(), cx);
+    assert_eq!(rig.host.open_settings_views(), 0);
+}
+
+#[gpui::test]
+fn leaving_the_page_ends_its_sessions(cx: &mut TestAppContext) {
+    let mut rig = rig(vec![view_item(None, "recent")], cx);
+    assert_eq!(rig.host.open_settings_views(), 1);
+    rig.leave_the_page();
+    assert_eq!(rig.host.open_settings_views(), 0);
+    assert_eq!(rig.calls_with("close_settings_view").len(), 1);
+}
+
+#[gpui::test]
+fn turning_the_gadget_off_ends_the_sessions_and_on_again_opens_new_ones(cx: &mut TestAppContext) {
+    let mut rig = rig(vec![view_item(None, "recent")], cx);
+    let first = rig.host.settings_view_session("recent").expect("open");
+    rig.switch_gadget(false);
+    assert_eq!(rig.host.open_settings_views(), 0, "ended with the gadget");
+    rig.switch_gadget(true);
+    let second = rig
+        .host
+        .settings_view_session("recent")
+        .expect("opens again");
+    assert_ne!(first.id, second.id, "a new session, not the old one");
+}
+
+#[gpui::test]
+fn a_page_of_a_gadget_that_is_off_opens_nothing_until_it_is_on(cx: &mut TestAppContext) {
+    let host = FakeGadgets::new(Vec::new());
+    let switch = cx.update(|cx| cx.new(|_| Switch(false)));
+    let source: Rc<dyn PageSource> = Rc::new(ViewSource {
+        host: host.clone(),
+        switch: switch.clone(),
+    });
+    let root = cx.add_window(|_, cx| Root {
+        page: None,
+        focus: cx.focus_handle(),
+    });
+    let mut visual = VisualTestContext::from_window(root.into(), cx);
+    root.update(&mut visual, |root, window, cx| {
+        root.page = Some(cx.new(|cx| {
+            PageView::new(
+                "notes",
+                SettingsPage {
+                    sections: vec![Section {
+                        title: None,
+                        items: vec![view_item(None, "recent")],
+                    }],
+                },
+                source,
+                window,
+                cx,
+            )
+        }));
+        cx.notify();
+    })
+    .expect("the window is open");
+    visual.run_until_parked();
+    assert_eq!(host.open_settings_views(), 0);
+    switch.update(&mut visual, |switch, cx| {
+        switch.0 = true;
+        cx.notify();
+    });
+    visual.run_until_parked();
+    assert_eq!(host.open_settings_views(), 1);
+}
+
+#[gpui::test]
+fn a_view_the_gadget_does_not_have_says_so_under_the_item(cx: &mut TestAppContext) {
+    let host = FakeGadgets::new(Vec::new());
+    host.refuse_settings_view(OpenRefused::NoSuchView("recent".into()));
+    let switch = cx.update(|cx| cx.new(|_| Switch(true)));
+    let source: Rc<dyn PageSource> = Rc::new(ViewSource { host, switch });
+    let root = cx.add_window(|_, cx| Root {
+        page: None,
+        focus: cx.focus_handle(),
+    });
+    let mut visual = VisualTestContext::from_window(root.into(), cx);
+    let page = root
+        .update(&mut visual, |root, window, cx| {
+            let page = cx.new(|cx| {
+                PageView::new(
+                    "notes",
+                    SettingsPage {
+                        sections: vec![Section {
+                            title: None,
+                            items: vec![view_item(None, "recent")],
+                        }],
+                    },
+                    source,
+                    window,
+                    cx,
+                )
+            });
+            root.page = Some(page.clone());
+            cx.notify();
+            page
+        })
+        .expect("the window is open");
+    visual.run_until_parked();
+    let error = page.read_with(&visual, |page, _| {
+        page.views
+            .get(&(0, 0))
+            .and_then(|block| block.error.clone())
+    });
+    assert_eq!(error.as_deref(), Some("The gadget has no view \"recent\"."));
+    assert!(visual.debug_bounds("view-error-0-0").is_some());
+}
+
+// =========================================================
+// The tree
+// =========================================================
+
+#[gpui::test]
+fn the_tree_a_view_sends_is_drawn_and_a_click_runs_its_action(cx: &mut TestAppContext) {
+    let mut rig = rig(vec![view_item(None, "recent")], cx);
+    let session = rig.host.settings_view_session("recent").expect("open");
+    assert!(!rig.has("a"), "nothing before the first tree");
+
+    rig.send("recent", update(session.id, 1, Some(tools())));
+    assert!(rig.has("a") && rig.has("b"));
+
+    rig.click("b");
+    let ran = rig.calls_with("activate_settings_view");
+    assert_eq!(ran.len(), 1, "{ran:?}");
+    assert!(
+        ran[0].starts_with(&format!("activate_settings_view {} 1 ", session.id))
+            && ran[0].contains("/b")
+            && ran[0].ends_with("Primary"),
+        "{}",
+        ran[0]
+    );
+}
+
+#[gpui::test]
+fn the_host_hears_which_version_the_page_painted(cx: &mut TestAppContext) {
+    let mut rig = rig(vec![view_item(None, "recent")], cx);
+    let session = rig.host.settings_view_session("recent").expect("open");
+    rig.send("recent", update(session.id, 1, Some(tools())));
+    rig.send("recent", update(session.id, 2, Some(tools())));
+    let painted = rig.calls_with("settings_view_painted");
+    assert_eq!(
+        painted,
+        [
+            format!("settings_view_painted {} 1", session.id),
+            format!("settings_view_painted {} 2", session.id)
+        ]
+    );
+}
+
+#[gpui::test]
+fn a_refused_tree_keeps_the_last_good_one_and_says_why(cx: &mut TestAppContext) {
+    let mut rig = rig(vec![view_item(None, "recent")], cx);
+    let session = rig.host.settings_view_session("recent").expect("open");
+    rig.send("recent", update(session.id, 1, Some(tools())));
+
+    let refused = update_with(
+        session.id,
+        1,
+        None,
+        Some("/#0: a virtual list in a settings page's view"),
+        Vec::new(),
+    );
+    rig.send("recent", refused);
+    assert!(rig.has("a"), "the last good tree stays");
+    assert!(rig.has("view-error-0-0"), "the reason shows");
+
+    rig.send("recent", update(session.id, 2, Some(tools())));
+    assert!(!rig.has("view-error-0-0"), "a good tree clears it");
+}
+
+#[gpui::test]
+fn a_message_effect_shows_under_the_item(cx: &mut TestAppContext) {
+    let mut rig = rig(vec![view_item(None, "recent")], cx);
+    let session = rig.host.settings_view_session("recent").expect("open");
+    rig.send(
+        "recent",
+        update_with(
+            session.id,
+            1,
+            Some(tools()),
+            None,
+            vec![torchsnap_gadget_ui::Effect::ShowMessage("Cleared 3".into())],
+        ),
+    );
+    assert!(rig.has("action-message-0-0"));
+}
+
+#[gpui::test]
+fn the_end_of_the_session_says_so_and_takes_its_tree_away(cx: &mut TestAppContext) {
+    let mut rig = rig(vec![view_item(None, "recent")], cx);
+    let session = rig.host.settings_view_session("recent").expect("open");
+    rig.send("recent", update(session.id, 1, Some(tools())));
+    rig.send(
+        "recent",
+        ViewMessage::Ended {
+            session: session.id,
+            reason: EndReason::Crashed,
+        },
+    );
+    assert!(rig.has("view-error-0-0"));
+    assert!(!rig.has("a"), "a tree of an ended session is not shown");
+}
+
+#[gpui::test]
+fn a_view_that_failed_to_open_says_so(cx: &mut TestAppContext) {
+    let mut rig = rig(vec![view_item(None, "recent")], cx);
+    let session = rig.host.settings_view_session("recent").expect("open");
+    rig.send(
+        "recent",
+        ViewMessage::Failed {
+            session: session.id,
+            reason: "cannot open".into(),
+        },
+    );
+    assert!(rig.has("view-error-0-0"));
+}
+
+#[gpui::test]
+fn a_message_of_another_session_is_ignored(cx: &mut TestAppContext) {
+    let mut rig = rig(vec![view_item(None, "recent")], cx);
+    let session = rig.host.settings_view_session("recent").expect("open");
+    rig.send("recent", update(session.id + 100, 1, Some(tools())));
+    assert!(!rig.has("a"));
+}
+
+// =========================================================
+// The keyboard
+// =========================================================
+
+#[gpui::test]
+fn return_runs_the_selected_action_of_the_focused_stop_and_the_arrows_move_it(
+    cx: &mut TestAppContext,
+) {
+    let mut rig = rig(vec![view_item(None, "recent")], cx);
+    let session = rig.host.settings_view_session("recent").expect("open");
+    rig.send("recent", update(session.id, 1, Some(tools())));
+
+    // Tab reaches the view's stop among the page's controls.
+    rig.cx.simulate_keystrokes("tab");
+    rig.cx.run_until_parked();
+    rig.cx.simulate_keystrokes("enter");
+    rig.cx.run_until_parked();
+    let first = rig.calls_with("activate_settings_view");
+    assert_eq!(first.len(), 1, "{first:?}");
+    assert!(
+        first[0].contains("/a"),
+        "the first member runs: {}",
+        first[0]
+    );
+
+    // The entries of the group stand side by side.
+    rig.cx.simulate_keystrokes("right");
+    rig.cx.simulate_keystrokes("enter");
+    rig.cx.run_until_parked();
+    let second = rig.calls_with("activate_settings_view");
+    assert_eq!(second.len(), 2, "{second:?}");
+    assert!(
+        second[1].contains("/b"),
+        "the arrow moved on: {}",
+        second[1]
+    );
+}
+
+#[gpui::test]
+fn the_keys_of_a_view_item_do_nothing_while_the_focus_is_elsewhere(cx: &mut TestAppContext) {
+    let mut rig = rig(vec![view_item(None, "recent")], cx);
+    let session = rig.host.settings_view_session("recent").expect("open");
+    rig.send("recent", update(session.id, 1, Some(tools())));
+    rig.cx.simulate_keystrokes("enter down");
+    rig.cx.run_until_parked();
+    assert!(rig.calls_with("activate_settings_view").is_empty());
+}
+
+// =========================================================
+// The bindings
+// =========================================================
+
+#[test]
+fn the_view_item_keys_bind_every_move_and_both_run_keys() {
+    let bindings = bindings();
+    assert_eq!(bindings.len(), 8);
+}

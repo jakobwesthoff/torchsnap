@@ -6,6 +6,8 @@ Date: 2026-11-15
 
 Accepted
 
+Amended by [109. Show a gadget's view on its settings page](0109-show-a-gadget-s-view-on-its-settings-page.md)
+
 Amended by [78. Build gadget UI from layout primitives shared by host and SDK and show one inline view above the results](0078-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk-and-show-one-inline-view-above-the-results.md)
 
 ## Context

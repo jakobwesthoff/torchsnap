@@ -820,12 +820,12 @@ fn a_picture_the_session_sent_is_decoded_and_drawn_in_the_view(cx: &mut TestAppC
     let scale = cx.update(|window, _| window.scale_factor());
     let decoded = launcher.read_with(cx, |launcher, cx| {
         let open = launcher.view.as_ref().expect("the view is open");
-        let requests = view_owner::image_requests(&open.keyboard.report, scale);
+        let requests = owner::image_requests(&open.keyboard.report, scale);
         let shown = launcher
             .content_images
             .read(cx)
             .shown(&open.session.gadget, &open.images);
-        view_owner::FramePictures::new(requests, shown)
+        owner::FramePictures::new(requests, shown)
             .get("view:1/#0/photo/#0", &ImageSource::Key("photo".into()))
     });
     assert!(
@@ -7578,7 +7578,7 @@ fn a_cell_swapped_to_another_decoded_picture_draws_it_in_the_frame_of_the_swap(
     let swapped = checked(column(vec![picture_cell("b")]));
     let (drawn, decoded) = launcher.update_in(cx, |launcher, window, cx| {
         let open = launcher.view.as_ref().expect("the view is open");
-        let requests = view_owner::image_requests(&open.keyboard.report, window.scale_factor());
+        let requests = owner::image_requests(&open.keyboard.report, window.scale_factor());
         let shown = launcher
             .content_images
             .read(cx)
@@ -7587,7 +7587,7 @@ fn a_cell_swapped_to_another_decoded_picture_draws_it_in_the_frame_of_the_swap(
             .iter()
             .find(|(path, _)| path.as_ref() == "view:1/#0/#1/#0")
             .and_then(|(_, request)| match shown.get(request) {
-                Some(super::super::content_images::ShownImage::Ready(picture)) => {
+                Some(crate::views::content_images::ShownImage::Ready(picture)) => {
                     Some(Arc::clone(picture))
                 }
                 _ => None,

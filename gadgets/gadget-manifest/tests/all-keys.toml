@@ -139,6 +139,11 @@ id = "stats"
 refresh = true
 
 [[settings-page.section.item]]
+type = "view"
+label = "Recent entries"
+view = "recent"
+
+[[settings-page.section.item]]
 type = "action"
 label = "Clear history"
 description = "Deletes everything"

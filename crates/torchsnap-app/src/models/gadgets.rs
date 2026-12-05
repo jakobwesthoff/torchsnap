@@ -162,6 +162,11 @@ impl GadgetsModel {
     /// The tree of the stats item `item` of the gadget's settings page.
     /// The gadget gets [`MESSAGE_TIMEOUT`] to answer. Dropping the task
     /// abandons the call.
+    /// The port the settings views of gadgets open their sessions through.
+    pub fn port(&self) -> &Arc<dyn GadgetsPort> {
+        &self.port
+    }
+
     pub fn stats(&self, id: &str, item: &str, cx: &App) -> Task<Result<StatsTree, PortError>> {
         within_the_timeout(self.port.stats(id, item), cx)
     }

@@ -47,7 +47,7 @@ pub use encode::{
 pub use item::{ItemParts, QueryResponse, Scored};
 pub use prop::{Prop, Value};
 pub use sub::{Sub, SubEntry, Timer};
-pub use view::{Event, OpenRequest, Selection, View, ViewInfo};
+pub use view::{Event, OpenRequest, Selection, Surface, View, ViewInfo};
 
 /// What a gadget builds its trees with: the primitives and components of
 /// `torchsnap-ui-kit`, the rows of a search answer, and the matcher that

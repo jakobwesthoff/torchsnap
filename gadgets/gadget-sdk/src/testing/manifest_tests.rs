@@ -126,6 +126,24 @@ fn a_settings_item_on_an_undeclared_key_fails_the_start() {
 }
 
 #[test]
+fn a_view_item_naming_a_view_the_gadget_lacks_fails_the_start() {
+    let error = start_with_manifest(
+        "page-view",
+        &manifest(
+            "",
+            "[[settings-page.section]]\ntitle = \"Main\"\n\
+             [[settings-page.section.item]]\ntype = \"view\"\nview = \"recent\"",
+        ),
+    )
+    .expect_err("the page names a view the gadget lacks");
+    assert_eq!(
+        error,
+        "the settings page's view item names the view `recent`, which the gadget does not \
+         define: list it in define_gadget!(.., views: [..])"
+    );
+}
+
+#[test]
 fn an_unknown_settings_item_type_fails_the_start() {
     assert_eq!(
         refusal_line(

@@ -453,6 +453,10 @@ fn a_repair_record_is_allowed_once_per_second() {
 // ---- views -----------------------------------------------
 
 fn take_view(tree: &Value) -> ConvertedView {
+    take_view_as(tree, Root::View)
+}
+
+fn take_view_as(tree: &Value, root: Root) -> ConvertedView {
     let intake = crate::view_markdown::MarkdownIntake::default();
     let mut markdown = |nodes: &[(String, &str)]| {
         intake.take(
@@ -461,7 +465,7 @@ fn take_view(tree: &Value) -> ConvertedView {
             &mut Vec::new(),
         )
     };
-    convert_view(&tree_json(tree), "calc", None, &mut markdown)
+    convert_view(&tree_json(tree), root, "calc", None, &mut markdown)
 }
 
 #[test]
@@ -537,4 +541,21 @@ fn a_refused_view_tree_is_named_in_one_record() {
         "{:?}",
         converted.ui_records
     );
+}
+
+#[test]
+fn a_settings_view_s_tree_is_checked_as_a_settings_view() {
+    let rows = list_of("rows", 100, 40, 2);
+    let launcher = take_view_as(&rows, Root::View);
+    assert!(matches!(launcher.tree, TreeReply::Valid(_)));
+
+    let settings = take_view_as(&rows, Root::SettingsView);
+    let TreeReply::Refused(reason) = settings.tree else {
+        panic!("a page has no room for a list");
+    };
+    assert!(
+        reason.contains("a virtual list in a settings page's view"),
+        "{reason}"
+    );
+    assert_eq!(settings.ui_records.len(), 1);
 }

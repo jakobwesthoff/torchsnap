@@ -16,6 +16,7 @@ use super::*;
 use crate::testing::{self, Fakes};
 use crate::torchsnap::gadget::ui_types::{
     Effect as WitEffect, Event as WitEvent, HostState, OpenRequest as WitOpenRequest, Subscription,
+    Surface as WitSurface,
 };
 use crate::{Gadget, GadgetEvent, GadgetViews, StartContext, UiGuest, time};
 
@@ -135,6 +136,9 @@ impl View for ListView {
             return Err("cannot open".into());
         }
         note(format!("open:{}", request.query));
+        if request.surface == torchsnap_gadget_ui::Surface::Settings {
+            note("surface:settings");
+        }
         Ok((
             ListView {
                 query: request.query,
@@ -239,6 +243,7 @@ fn started() {
 fn request(view: &str, query: &str) -> WitOpenRequest {
     WitOpenRequest {
         view: view.into(),
+        surface: WitSurface::Launcher,
         argument: None,
         query: query.into(),
         collections: Vec::new(),
@@ -569,4 +574,20 @@ fn a_second_open_of_one_session_is_refused() {
         Some("the session 1 is open already")
     );
     assert_eq!(session_view(1), Some("list"));
+}
+
+#[test]
+fn a_view_opened_for_the_settings_page_hears_its_surface() {
+    started();
+    let settings = WitOpenRequest {
+        surface: WitSurface::Settings,
+        ..request("list", "")
+    };
+    open_export::<Notes, ListView>(1, settings).expect("opens");
+    assert!(log().contains(&"surface:settings".to_owned()));
+    open_export::<Notes, ListView>(2, request("list", "")).expect("opens");
+    assert!(
+        !log().contains(&"surface:settings".to_owned()),
+        "the launcher's open does not say settings"
+    );
 }

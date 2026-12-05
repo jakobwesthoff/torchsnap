@@ -655,6 +655,7 @@ fn the_template_shows_a_settings_page() {
         [
             ("text", Some("greeting")),
             ("toggle", Some("verbose")),
+            ("view", None),
             ("stats", None),
         ]
     );

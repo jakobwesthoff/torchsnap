@@ -592,6 +592,7 @@ them.
 | inline | A tree of primitives and a score. The host shows it above the search results in the kit's `card`, 56 to 140 pt high, as the first entry of the results' selection; the focus stays in the search field. |
 | results, catalog | Data records of result rows: title, subtitle, icon, keywords, actions, and for results a score. The host merges and sorts the rows of all gadgets, marks the matches and draws every row with the shared `list_entry`. |
 | stats | A tree of primitives that the stats item of the gadget's settings page shows; display only, without actionables |
+| settings view | A tree of primitives that a `view` item of the gadget's settings page shows. The rules of a view's tree apply, and the tree holds no `virtual_list`, `virtual_grid`, scrolling `div` or `overlay`. |
 
 The inline carries actions in the six slots as a whole and holds no
 actionables of its own. A view has no inline kind. The host draws the
@@ -825,6 +826,4 @@ commit's `just api-snapshot` makes it the 0.12 contract.
 - Select as a shared component: an actionable that opens an overlay
   anchored to it, with a list. The overlay then also opens anchored to an
   element, not only as a dialog.
-- A settings page item of the type `view`. The page of a gadget stays
-  data (ADR 77), and a `view` item shows a tree of primitives at any place
-  on it, with actionables for buttons.
+- `input`, `slider` and the select component inside a settings view.

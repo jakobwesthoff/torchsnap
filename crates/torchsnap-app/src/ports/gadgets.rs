@@ -23,6 +23,8 @@ use torchsnap_core::settings::page::SettingsPage;
 use torchsnap_core::wasm::manifest::{GadgetIcon, PermissionsDef};
 
 use super::PortError;
+use crate::ports::launcher::{ActionSlot, OpenRefused, ViewSession, ViewSink};
+use crate::views::activation::UserActivation;
 
 /// How Settings present one gadget. Fixed for the process: the host's
 /// gadget list does not change after start.
@@ -114,4 +116,48 @@ pub trait GadgetsPort: Send + Sync + 'static {
         id: &str,
         item: &str,
     ) -> BoxFuture<'static, Result<SettingsActionReply, PortError>>;
+
+    // The calls of a `view` item of a gadget's settings page. Each changes
+    // the host's session table and returns at once, as the launcher's
+    // view calls do, so the page makes them on the main thread.
+
+    /// Opens the gadget `id`'s view `view` for a view item of its settings
+    /// page. Its messages go to `sink`. The gadget may hold one such
+    /// session per item beside the view it shows in the launcher.
+    fn open_settings_view(
+        &self,
+        id: &str,
+        view: &str,
+        sink: ViewSink,
+    ) -> Result<ViewSession, OpenRefused>;
+
+    /// Runs the action in `slot` of the actionable at `path` of the view's
+    /// tree `version`, as the user's key press or click `activation` asked.
+    /// `false` when the host dropped it: the version, the action or the
+    /// session is gone.
+    fn activate_settings_view(
+        &self,
+        session: &ViewSession,
+        version: u64,
+        path: &str,
+        slot: ActionSlot,
+        activation: UserActivation,
+    ) -> bool;
+
+    /// The page painted the view's tree `version`.
+    fn report_settings_view_painted(&self, session: &ViewSession, version: u64);
+
+    /// Opens link `index` of the markdown at `path` of the view's tree
+    /// `version`, as `activation` asked. `false` when the host dropped it.
+    fn open_settings_view_link(
+        &self,
+        session: &ViewSession,
+        version: u64,
+        path: &str,
+        index: usize,
+        activation: UserActivation,
+    ) -> bool;
+
+    /// Ends the view's session.
+    fn close_settings_view(&self, session: &ViewSession);
 }

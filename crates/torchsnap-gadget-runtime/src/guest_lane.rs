@@ -65,6 +65,43 @@ pub(crate) struct ViewTrees {
     /// Opens the views' markdown links: the gadget's opener, which holds
     /// the schemes its manifest grants. `None` opens no link.
     pub(crate) opener: Option<Arc<torchsnap_caps::OpenerCap>>,
+    /// The sessions shown on a settings page, whose trees are checked for
+    /// what a page can hold.
+    pub(crate) settings_sessions: std::sync::Mutex<std::collections::HashSet<SessionId>>,
+}
+
+impl ViewTrees {
+    /// Notes where session `id` is shown, before its first tree arrives.
+    pub(crate) fn begin(&self, id: SessionId, surface: torchsnap_gadget_ui::Surface) {
+        if surface == torchsnap_gadget_ui::Surface::Settings {
+            self.settings_sessions
+                .lock()
+                .expect("no code that holds the lock panics")
+                .insert(id);
+        }
+    }
+
+    /// The session has ended.
+    pub(crate) fn end(&self, id: SessionId) {
+        self.settings_sessions
+            .lock()
+            .expect("no code that holds the lock panics")
+            .remove(&id);
+    }
+
+    /// The root the trees of session `id` are checked as.
+    fn root_of(&self, id: SessionId) -> torchsnap_gadget_ui_host::Root {
+        let settings = self
+            .settings_sessions
+            .lock()
+            .expect("no code that holds the lock panics")
+            .contains(&id);
+        if settings {
+            torchsnap_gadget_ui_host::Root::SettingsView
+        } else {
+            torchsnap_gadget_ui_host::Root::View
+        }
+    }
 }
 
 pub(crate) struct GuestTarget {
@@ -258,6 +295,7 @@ pub(crate) fn take_view(
     };
     let converted = convert_view(
         tree,
+        views.root_of(id),
         &views.gadget_id,
         views
             .app_icons
@@ -523,6 +561,7 @@ impl LaneTarget for GuestTarget {
     fn end_call(&self) {}
 
     fn open_session(&self, id: SessionId, request: &OpenView) -> SessionOutcome {
+        self.views.begin(id, request.surface);
         self.session_outcome(id, self.instance.ui_open(id, request))
     }
 
@@ -565,6 +604,7 @@ impl LaneTarget for GuestTarget {
     fn close_session(&self, id: SessionId) {
         self.views.images.forget(id);
         self.views.markdown.forget(id);
+        self.views.end(id);
         if let Err(error) = self
             .instance
             .ui_close(id, crate::runtime::limits::GuestExport::UiClose.class())
