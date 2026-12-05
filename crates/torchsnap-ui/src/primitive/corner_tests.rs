@@ -105,6 +105,50 @@ fn a_selected_row_between_two_others_stays_square(cx: &mut TestAppContext) {
     assert_eq!(bar_corners(cx), Some([0.0; 4]));
 }
 
+/// A tree drawn by [`TreeElement::in_corners`] with `corners`.
+fn draw_in_corners(
+    cx: &mut TestAppContext,
+    corners: gpui::Corners<Pixels>,
+    tree: Primitive<String>,
+) -> &mut VisualTestContext {
+    let (_, cx) = probe(cx, move || {
+        let owner = selected(&["row-1"]) as Rc<dyn TreeOwner<String>>;
+        TreeElement::new("test", Arc::new(tree.clone()), owner)
+            .in_corners(corners)
+            .into_any_element()
+    });
+    cx
+}
+
+#[gpui::test]
+fn a_tree_in_the_bottom_corners_of_a_host_box_rounds_its_fill_and_bar(cx: &mut TestAppContext) {
+    let corners = gpui::Corners {
+        top_left: px(0.0),
+        top_right: px(0.0),
+        bottom_right: px(16.0),
+        bottom_left: px(16.0),
+    };
+    let cx = draw_in_corners(
+        cx,
+        corners,
+        list_entry(ListEntry::new("row-1", line("A row"))),
+    );
+    let expected = [0.0, 0.0, 16.0, 16.0];
+    assert_eq!(fill_corners(cx), Some(expected), "the selection fill");
+    assert_eq!(bar_corners(cx), Some(expected), "the accent bar");
+}
+
+#[gpui::test]
+fn a_tree_drawn_without_corners_stays_square(cx: &mut TestAppContext) {
+    let cx = draw_in_corners(
+        cx,
+        gpui::Corners::default(),
+        list_entry(ListEntry::new("row-1", line("A row"))),
+    );
+    assert_eq!(fill_corners(cx), Some([0.0; 4]));
+    assert_eq!(bar_corners(cx), Some([0.0; 4]));
+}
+
 /// A column holding `children` in a `div` of radius `radius` with a 1
 /// point border, with `overflow` and `padding`.
 fn rounded_box(

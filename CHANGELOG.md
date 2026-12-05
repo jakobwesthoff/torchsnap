@@ -1498,6 +1498,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A selected result at the bottom of the launcher card, where no footer
+  follows it (an entry with no action and no hint), follows the card's
+  rounded corners. Its selection fill and accent bar no longer stick out
+  square past them.
 - The launcher mascot's info overlay covers the card fully. The search
   field's placeholder, icon and caret no longer show through behind the
   text.

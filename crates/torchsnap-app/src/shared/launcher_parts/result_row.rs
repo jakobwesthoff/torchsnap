@@ -15,8 +15,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    App, ClickEvent, InteractiveElement, IntoElement, MouseMoveEvent, ParentElement, Pixels, Point,
-    RenderImage, RenderOnce, SharedString, StatefulInteractiveElement, Window, div,
+    App, ClickEvent, Corners, InteractiveElement, IntoElement, MouseMoveEvent, ParentElement,
+    Pixels, Point, RenderImage, RenderOnce, SharedString, StatefulInteractiveElement, Window, div,
 };
 use torchsnap_markdown::Document;
 use torchsnap_ui::a11y::{Accessible, Role};
@@ -46,6 +46,8 @@ pub struct ResultRow {
     /// it is missing the icon's box stays empty.
     picture: Option<Arc<RenderImage>>,
     selected: bool,
+    /// The curve of the card's corners the row stands in, if any.
+    corners: Corners<Pixels>,
     on_click: Option<ClickHandler>,
     on_mouse_move: Option<MouseMoveHandler>,
 }
@@ -67,6 +69,7 @@ impl ResultRow {
             icon: None,
             picture: None,
             selected: false,
+            corners: Corners::default(),
             on_click: None,
             on_mouse_move: None,
         }
@@ -104,6 +107,16 @@ impl ResultRow {
     #[must_use]
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
+        self
+    }
+
+    /// Rounds the row's selection fill and accent bar to `corners`, the
+    /// inner curve of the card corners the row stands in. GPUI clips the
+    /// card with a rectangle, so a selected row at a corner would paint
+    /// square over the curve.
+    #[must_use]
+    pub fn corners(mut self, corners: Corners<Pixels>) -> Self {
+        self.corners = corners;
         self
     }
 
@@ -165,7 +178,8 @@ impl RenderOnce for ResultRow {
                 picture: self.picture.clone(),
             }) as Rc<dyn TreeOwner<String>>,
         )
-        .no_stops();
+        .no_stops()
+        .in_corners(self.corners);
         let mut row = self.accessible().apply(div().id(self.id));
         if let Some(handler) = self.on_mouse_move {
             row = row.on_mouse_move(handler);

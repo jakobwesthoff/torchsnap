@@ -2207,3 +2207,62 @@ fn launcher_view_list_with_detail_image() {
         launcher_view(appearance, ViewScene::ListWithDetailImage)
     });
 }
+
+/// Two results that run nothing, such as a gadget's "service not running"
+/// notice, so the card has no footer under them.
+fn informational_entries() -> Vec<SourcedEntry> {
+    let mut entries = icon_kind_entries();
+    entries.truncate(2);
+    for entry in &mut entries {
+        entry.actions = Vec::new();
+    }
+    entries
+}
+
+/// The launcher over [`informational_entries`] with the last row
+/// selected, which then stands in the card's bottom corners.
+fn launcher_last_row_without_footer(appearance: WindowAppearance) -> RgbaImage {
+    capture(Scene::new(
+        size(px(WINDOW_WIDTH), px(unplaced_window_height())),
+        appearance,
+        |cx: &mut App| {
+            Theme::set_reduce_motion(true, cx);
+            cx.bind_keys(crate::keymap::all_bindings());
+            let launcher_session = cx.new(|_| LauncherSession::default());
+            let settings = super::tests::test_settings(cx);
+            cx.set_global(
+                LauncherWindow::new(
+                    Arc::new(FixtureBackend(informational_entries())),
+                    Arc::new(HeroIconAssets::new()),
+                    launcher_session,
+                    settings,
+                )
+                .on_test_executor(),
+            );
+        },
+        |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
+        move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
+            handle
+                .update(cx, |launcher, window, cx| {
+                    launcher.set_query("ca", window, cx);
+                })
+                .expect("the window is open");
+            draw_frames(cx, handle, 3);
+            handle
+                .update(cx, |launcher, _, cx| {
+                    launcher.list.move_by(1, 2);
+                    cx.notify();
+                })
+                .expect("the window is open");
+            draw_frames(cx, handle, 3);
+        },
+    ))
+}
+
+#[test]
+fn launcher_last_row_without_footer_screenshot() {
+    check_both(
+        "launcher-last-row-without-footer",
+        launcher_last_row_without_footer,
+    );
+}

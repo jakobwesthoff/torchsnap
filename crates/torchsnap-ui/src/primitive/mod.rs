@@ -211,6 +211,9 @@ pub struct TreeElement<A: Clone + 'static> {
     /// Whether the tree's stops take focus handles; see
     /// [`TreeElement::no_stops`].
     stops: bool,
+    /// The corners of the box the tree stands in; see
+    /// [`TreeElement::in_corners`].
+    corners: gpui::Corners<Pixels>,
 }
 
 impl<A: Clone + 'static> TreeElement<A> {
@@ -226,6 +229,7 @@ impl<A: Clone + 'static> TreeElement<A> {
             report: None,
             on_frame: None,
             stops: true,
+            corners: gpui::Corners::default(),
         }
     }
 
@@ -242,6 +246,17 @@ impl<A: Clone + 'static> TreeElement<A> {
     #[must_use]
     pub fn no_stops(mut self) -> Self {
         self.stops = false;
+        self
+    }
+
+    /// Draws the tree as standing in the corners of a rounded box the
+    /// caller draws, with the inner curve of each corner in `corners`.
+    /// The tree's root rounds its fill and its accent bar to them, as the
+    /// child of a rounded `div` does (see `corners`). For a host that
+    /// draws the box from plain GPUI elements.
+    #[must_use]
+    pub fn in_corners(mut self, corners: gpui::Corners<Pixels>) -> Self {
+        self.corners = corners;
         self
     }
 
@@ -275,8 +290,10 @@ impl<A: Clone + 'static> RenderOnce for TreeElement<A> {
             report.start_frame();
         }
         let behind_overlay = stops::shows_overlay(&self.tree);
-        let context = Context::root(self.root, self.report, self.stops, behind_overlay)
+        let mut context = Context::root(self.root, self.report, self.stops, behind_overlay)
             .child(path::key_of(&self.tree), 0);
+        // `child` starts a node square, so the host's corners go on after it.
+        context.corners = self.corners;
         let tree = draw(&self.tree, &context, &self.owner, window, cx);
         match self.on_frame {
             None => tree,

@@ -73,7 +73,10 @@ Left out:
 - A hover or pressed look with a radius of its own, since GPUI's
   refinement replaces all four corners. No kit look sets one.
 - Plain GPUI containers of the host, such as the launcher card, a section
-  and the result row.
+  and the result row. Where such a container needs it, the host hands a
+  tree its corners itself (`TreeElement::in_corners`): the launcher's
+  results panel does so for a last result row with no footer below it
+  (2026-12-02).
 - The focus ring, unchanged. It lies 4 points outside the border box, and
   a clipping ancestor closer than that cuts it.
 

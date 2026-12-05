@@ -76,7 +76,8 @@ What remains:
   `primitives-rows-in-their-states-*`, `primitives-virtual-list-with-sections-*`,
   the new `components-list-with-detail-wide-*`, `components-card-*`, every
   `badge-*`, `button-*`, `filter-pill-*`, `key-cap-default-*`, `tooltip-short-*`,
-  `settings-general-footer-*` and `launcher-mascot-info-*`. Check on the Mac that the key caps' symbols now come
+  `settings-general-footer-*`, `launcher-mascot-info-*` and the new
+  `launcher-last-row-without-footer-*`. Check on the Mac that the key caps' symbols now come
   from Inter, as on Linux.
 - One update from a folder the user may not write (ADR 0111), which must
   show the download offer instead of the swap. Jakob skipped it on

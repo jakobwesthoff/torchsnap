@@ -9,11 +9,12 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 use torchsnap_ui::flex::v_flex;
+use torchsnap_ui::layout::Card;
 use torchsnap_ui_kit::{Icon, Slot};
 
 use gpui::{
-    App, Context, InteractiveElement, IntoElement, MouseMoveEvent, ParentElement, RenderImage,
-    RenderOnce, ScrollEvent, Styled, WeakEntity, Window, div, prelude::*, px,
+    App, Context, Corners, InteractiveElement, IntoElement, MouseMoveEvent, ParentElement, Pixels,
+    RenderImage, RenderOnce, ScrollEvent, Styled, WeakEntity, Window, div, prelude::*, px,
 };
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::assets::FALLBACK_ICON_NAME;
@@ -107,6 +108,23 @@ impl RenderOnce for ResultsPanel {
     }
 }
 
+/// `rows` with the last one rounded at its bottom corners to `radius`.
+fn round_last_row(mut rows: Vec<ResultRow>, radius: Pixels) -> Vec<ResultRow> {
+    if let Some(last) = rows.pop() {
+        rows.push(last.corners(bottom_corners(radius)));
+    }
+    rows
+}
+
+fn bottom_corners(radius: Pixels) -> Corners<Pixels> {
+    Corners {
+        top_left: px(0.),
+        top_right: px(0.),
+        bottom_right: radius,
+        bottom_left: radius,
+    }
+}
+
 impl Launcher {
     /// The results panel: the inline view, the visible rows and the footer.
     pub(super) fn results_panel(
@@ -126,7 +144,7 @@ impl Launcher {
             .as_ref()
             .map(|shown| self.render_inline(shown, window, cx));
 
-        let rows: Vec<ResultRow> = visible
+        let mut rows: Vec<ResultRow> = visible
             .map(|index| {
                 let entry = &self.results.entries()[index];
                 let clicked = entry.clone();
@@ -176,6 +194,13 @@ impl Launcher {
             }
         }
         .map(|footer| self.footer_in_card(footer));
+
+        // Without a footer the last row ends the card, so it follows the
+        // card's bottom corners. The card draws its hairline outside its
+        // box, so the row's curve is the card's whole radius.
+        if footer.is_none() {
+            rows = round_last_row(rows, Card::corner_radius(cx));
+        }
 
         let metrics = Metrics {
             content: count as f32 * ROW_HEIGHT,
