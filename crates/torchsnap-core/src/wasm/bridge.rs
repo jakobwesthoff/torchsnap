@@ -1597,6 +1597,32 @@ migrations = ["migrations/001_init.sql"]
         );
     }
 
+    /// The fixture that traps in any call on demand, enabled once.
+    fn enabled_trapping_calls(
+        tmp: &std::path::Path,
+    ) -> (WasmGadgetBridge, Arc<WasmGadgetInstance>) {
+        let bridge = test_bridge("trapping-calls-gadget", tmp).expect("bridge");
+        bridge.enable().expect("the fixture enables");
+        let instance = bridge
+            .current_instance()
+            .expect("enabled gadget has an instance");
+        (bridge, instance)
+    }
+
+    #[test]
+    fn the_trapping_calls_fixture_counts_its_enables_and_answers_normal_calls() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, instance) = enabled_trapping_calls(tmp.path());
+
+        let count = instance
+            .handle_message("count", "{}")
+            .expect("the call does not trap")
+            .expect("the gadget answers");
+
+        assert_eq!(count, "1");
+        bridge.disable();
+    }
+
     #[test]
     fn instance_drop_releases_memory() {
         // After `take_instance` and every local clone are
