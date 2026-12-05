@@ -559,6 +559,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The SDK's test fakes hold a gadget's tests to the host's size limits. A
+  file read over 16 MiB fails with the host's `io` error, an HTTP body
+  over the request's `max_body_size` or 16 MiB reaches the gadget as the
+  host's `http-error`, and the SQL fake refuses a value over 16 MiB, more
+  than 256 columns and a result over 16 MiB. Before, such a test passed
+  while the host refused the same call. The limits are in
+  `torchsnap_gadget_ui::limits`.
 - A gadget built for a newer gadget API or level gets "<Gadget> needs a
   newer version of Torchsnap. Update Torchsnap." in Settings and in the
   install review even when its manifest uses something this version does

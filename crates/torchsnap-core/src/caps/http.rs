@@ -153,7 +153,7 @@ pub struct HttpPermissions {
 
 /// The most response body a gadget request may bring in. A guest's
 /// `max_body_size` can lower it, never raise it.
-const RESPONSE_CAP: u64 = 16 * 1024 * 1024;
+const RESPONSE_CAP: u64 = torchsnap_gadget_ui::limits::HTTP_BODY_BYTES;
 
 /// The body limit of a request: the guest's own, clamped to the cap.
 fn effective_max_body(guest: Option<u64>) -> u64 {

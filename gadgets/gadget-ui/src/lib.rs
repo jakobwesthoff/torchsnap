@@ -12,6 +12,8 @@
 //! The crate has no WIT types. The SDK encodes these values into the
 //! generated bindings and core decodes the bindings into them.
 
+pub mod limits;
+
 mod actions;
 mod cmd;
 mod item;

@@ -10,7 +10,7 @@ use crate::torchsnap::host::assets::AssetsError;
 use crate::torchsnap::host::clipboard::ClipboardError;
 use crate::torchsnap::host::command_types::CommandOptions;
 use crate::torchsnap::host::filesystem::FsError;
-use crate::torchsnap::host::http_types::{HttpMethod, HttpRequest};
+use crate::torchsnap::host::http_types::{HttpError, HttpMethod, HttpRequest, HttpResponse};
 use crate::torchsnap::host::opener::OpenerError;
 use crate::torchsnap::host::path_resolver::ResolveError;
 use crate::torchsnap::host::website_metadata::{CacheEntry, WebsiteMetadataError};
@@ -171,6 +171,34 @@ fn a_file_the_test_put_there_can_be_read_and_measured() {
     ));
 }
 
+/// The host's cap on a file read, an HTTP body and a SQL result, pinned
+/// here so a change of the shared limit shows in these tests.
+const HOST_CAP: usize = 16 * 1024 * 1024;
+
+#[test]
+fn a_file_over_the_hosts_read_cap_is_refused_on_read_and_still_measured() {
+    let fakes = fakes();
+    fakes.put_file("/at-cap", &vec![0; HOST_CAP]);
+    fakes.put_file("/over-cap", &vec![0; HOST_CAP + 1]);
+
+    assert_eq!(
+        filesystem::read_file("/at-cap").expect("at the cap").len(),
+        HOST_CAP
+    );
+    match filesystem::read_file("/over-cap") {
+        Err(FsError::Io(text)) => {
+            assert_eq!(text, "the file is longer than the 16777216-byte read limit")
+        }
+        other => panic!("expected the host's io refusal, got {other:?}"),
+    }
+    // The host refuses the read only; it looks the file up without reading.
+    assert!(filesystem::file_exists("/over-cap"));
+    assert_eq!(
+        filesystem::metadata("/over-cap").expect("measured").size,
+        HOST_CAP as u64 + 1
+    );
+}
+
 #[test]
 fn an_asset_read_is_recorded_and_a_missing_one_is_not_found() {
     let fakes = fakes();
@@ -230,6 +258,58 @@ fn a_started_http_request_is_recorded_whole() {
     assert!(matches!(seen.method, HttpMethod::Delete));
     assert_eq!(seen.headers, sent.headers);
     assert_eq!(seen.body.as_deref(), Some(b"{}".as_slice()));
+}
+
+/// Start a request with `max_body_size`, finish it with a body of `len`
+/// bytes and take what the gadget reads.
+fn body_through_the_fake(
+    max_body_size: Option<u64>,
+    len: usize,
+) -> Option<Result<HttpResponse, HttpError>> {
+    let fakes = fakes();
+    let mut sent = request("https://example.com/body");
+    sent.max_body_size = max_body_size;
+    let id = requests::start_http(&sent).expect("started");
+    fakes.finish_http(
+        id,
+        Ok(HttpResponse {
+            status: 200,
+            headers: Vec::new(),
+            body: vec![b'x'; len],
+        }),
+    );
+    requests::take_http(id)
+}
+
+#[test]
+fn a_body_over_the_hosts_cap_reaches_the_gadget_as_the_hosts_error() {
+    let delivered = body_through_the_fake(None, HOST_CAP).expect("held");
+    assert_eq!(delivered.expect("at the cap").body.len(), HOST_CAP);
+
+    for max_body_size in [None, Some(u64::MAX)] {
+        match body_through_the_fake(max_body_size, HOST_CAP + 1).expect("held") {
+            Err(HttpError::Other(text)) => assert_eq!(
+                text,
+                "response Content-Length (16777217 bytes) exceeds max size limit (16777216 bytes)",
+                "{max_body_size:?}"
+            ),
+            other => panic!("{max_body_size:?}: expected the host's error, got {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn a_body_over_the_requests_own_limit_reaches_the_gadget_as_the_hosts_error() {
+    let delivered = body_through_the_fake(Some(100), 100).expect("held");
+    assert_eq!(delivered.expect("at the limit").body.len(), 100);
+
+    match body_through_the_fake(Some(100), 101).expect("held") {
+        Err(HttpError::Other(text)) => assert_eq!(
+            text,
+            "response Content-Length (101 bytes) exceeds max size limit (100 bytes)"
+        ),
+        other => panic!("expected the host's error, got {other:?}"),
+    }
 }
 
 #[test]
@@ -341,6 +421,80 @@ fn two_connections_see_the_same_database() {
     let second = sql_storage::connection();
     let rows = sql_storage::query_all(&second, "SELECT a FROM t", &[]).expect("selects");
     assert_eq!(rows.len(), 1);
+}
+
+/// The error of a query the fake must refuse.
+fn refused(result: Result<Vec<sql_storage::Row>, String>) -> String {
+    match result {
+        Ok(rows) => panic!("expected a refusal, got {} rows", rows.len()),
+        Err(error) => error,
+    }
+}
+
+#[test]
+fn a_result_over_the_hosts_cap_is_refused_with_the_hosts_text() {
+    fakes();
+    let db = sql_storage::connection();
+    // Twenty rows of a million bytes each: every value is far below the
+    // cap, the result is over it.
+    let error = refused(sql_storage::query_all(
+        &db,
+        "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c LIMIT 20) \
+         SELECT zeroblob(1000000) FROM c",
+        &[],
+    ));
+    assert!(
+        error.contains("the result is larger than 16777216 bytes"),
+        "{error}"
+    );
+
+    let rows = sql_storage::query_all(
+        &db,
+        "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c LIMIT 10) \
+         SELECT zeroblob(1000000) FROM c",
+        &[],
+    )
+    .expect("10 MB of rows is within the cap");
+    assert_eq!(rows.len(), 10);
+}
+
+#[test]
+fn a_value_over_the_hosts_cap_is_refused() {
+    fakes();
+    let db = sql_storage::connection();
+    let error = refused(sql_storage::query_all(
+        &db,
+        &format!("SELECT zeroblob({})", HOST_CAP + 1),
+        &[],
+    ));
+    assert!(error.contains("too big"), "{error}");
+    db.execute("CREATE TABLE t (b BLOB)", &[]).expect("creates");
+    let error = db
+        .execute(
+            &format!("INSERT INTO t VALUES (zeroblob({}))", HOST_CAP + 1),
+            &[],
+        )
+        .expect_err("a stored value over the cap");
+    assert!(error.contains("too big"), "{error}");
+}
+
+#[test]
+fn a_statement_of_more_than_256_columns_is_refused() {
+    fakes();
+    let db = sql_storage::connection();
+    let columns = |count: usize| {
+        (0..count)
+            .map(|index| index.to_string())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    sql_storage::query_all(&db, &format!("SELECT {}", columns(256)), &[]).expect("256 columns");
+    let error = refused(sql_storage::query_all(
+        &db,
+        &format!("SELECT {}", columns(257)),
+        &[],
+    ));
+    assert!(error.contains("too many columns"), "{error}");
 }
 
 #[test]

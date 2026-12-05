@@ -1,0 +1,20 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The sizes the host allows a gadget's calls. The host enforces them, and
+//! the SDK's test fakes hold a gadget's tests to the same values.
+
+/// The longest file a gadget's `filesystem` read returns.
+pub const FILE_READ_BYTES: u64 = 16 * 1024 * 1024;
+
+/// The longest HTTP response body a gadget's request brings in. A
+/// request's `max-body-size` can lower it, never raise it.
+pub const HTTP_BODY_BYTES: u64 = 16 * 1024 * 1024;
+
+/// The most one SQL query of a gadget may collect, and the longest value
+/// one statement may build.
+pub const SQL_RESULT_BYTES: usize = 16 * 1024 * 1024;
+
+/// The most columns one SQL statement of a gadget may have.
+pub const SQL_COLUMNS: usize = 256;

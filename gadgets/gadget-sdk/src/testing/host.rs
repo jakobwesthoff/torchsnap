@@ -337,6 +337,34 @@ pub mod requests {
         Ok(start(StartedRequest::Http(request.clone())))
     }
 
+    /// `response` when its body fits the limit of the request `id`
+    /// started with, else the error the host gives for a body over the
+    /// limit. The host takes the request's own `max_body_size` up to its
+    /// cap; a request the test never started gets the cap.
+    pub(in crate::testing) fn within_body_limit(
+        id: RequestId,
+        response: HttpResponse,
+    ) -> Result<HttpResponse, HttpError> {
+        let cap = torchsnap_gadget_ui::limits::HTTP_BODY_BYTES;
+        let asked = state::with(|s| {
+            s.requests
+                .started
+                .iter()
+                .find_map(|(started, request)| match request {
+                    StartedRequest::Http(request) if *started == id => request.max_body_size,
+                    _ => None,
+                })
+        });
+        let limit = asked.map_or(cap, |asked| asked.min(cap));
+        let length = response.body.len() as u64;
+        if length > limit {
+            return Err(HttpError::Other(format!(
+                "response Content-Length ({length} bytes) exceeds max size limit ({limit} bytes)"
+            )));
+        }
+        Ok(response)
+    }
+
     pub fn start_command(binary: &str, options: &CommandOptions) -> Result<RequestId, String> {
         if super::limited(|p| p.command) == Some(false) {
             return Err(NO_RULES.to_owned());
@@ -463,8 +491,17 @@ pub mod filesystem {
         })
     }
 
+    /// The host reads a file of at most the cap and refuses a longer one
+    /// with an `io` error that names no path.
     pub fn read_file(path: &str) -> Result<Vec<u8>, FsError> {
-        resolve(path)
+        let bytes = resolve(path)?;
+        let cap = torchsnap_gadget_ui::limits::FILE_READ_BYTES;
+        if bytes.len() as u64 > cap {
+            return Err(FsError::Io(format!(
+                "the file is longer than the {cap}-byte read limit"
+            )));
+        }
+        Ok(bytes)
     }
 
     pub fn file_exists(path: &str) -> bool {
@@ -589,6 +626,20 @@ pub mod sql_storage {
         }
     }
 
+    /// What a result row costs besides its cells, as the host counts it:
+    /// the `Vec` that holds them.
+    const ROW_OVERHEAD: usize = std::mem::size_of::<Vec<SqlValue>>();
+
+    /// What a cell costs as the host counts it: the value and the bytes of
+    /// its text or blob.
+    fn cell_cost(value: ValueRef<'_>) -> usize {
+        let len = match value {
+            ValueRef::Text(bytes) | ValueRef::Blob(bytes) => bytes.len(),
+            _ => 0,
+        };
+        std::mem::size_of::<SqlValue>() + len
+    }
+
     /// The host refuses to load a gadget that imports the service without
     /// `sql-storage = true`, so a call without the grant is an error.
     fn granted() -> Result<(), String> {
@@ -620,11 +671,28 @@ pub mod sql_storage {
             let mut rows = statement
                 .query(rusqlite::params_from_iter(params.iter().map(to_sqlite)))
                 .map_err(|e| format!("query: execute SQL query: {e}"))?;
+            // The host adds up what each row holds in memory and refuses
+            // the row that takes the result over the cap before it copies
+            // the row.
+            let cap = torchsnap_gadget_ui::limits::SQL_RESULT_BYTES;
+            let mut size = 0usize;
             let mut collected = Vec::new();
             while let Some(row) = rows
                 .next()
                 .map_err(|e| format!("query: read result row: {e}"))?
             {
+                size = size.saturating_add(ROW_OVERHEAD);
+                for index in 0..columns {
+                    let value = row
+                        .get_ref(index)
+                        .map_err(|e| format!("query: read result row: {e}"))?;
+                    size = size.saturating_add(cell_cost(value));
+                }
+                if size > cap {
+                    return Err(format!(
+                        "query: read result row: the result is larger than {cap} bytes"
+                    ));
+                }
                 let mut values = Vec::with_capacity(columns);
                 for index in 0..columns {
                     let value = row
@@ -645,8 +713,11 @@ pub mod sql_storage {
     }
 
     /// The database of this thread, opened on first use with foreign keys
-    /// enforced as on the host.
+    /// enforced and a gadget statement's limits on the length of a value
+    /// and the number of columns, as on the host.
     pub(in crate::testing) fn shared_connection() -> Rc<rusqlite::Connection> {
+        use rusqlite::limits::Limit;
+        use torchsnap_gadget_ui::limits::{SQL_COLUMNS, SQL_RESULT_BYTES};
         state::with(|s| {
             s.sql
                 .get_or_insert_with(|| {
@@ -655,6 +726,18 @@ pub mod sql_storage {
                     connection
                         .pragma_update(None, "foreign_keys", true)
                         .expect("foreign_keys is a plain pragma");
+                    connection
+                        .set_limit(
+                            Limit::SQLITE_LIMIT_LENGTH,
+                            i32::try_from(SQL_RESULT_BYTES).expect("16 MiB fits an i32"),
+                        )
+                        .expect("an open connection takes a limit");
+                    connection
+                        .set_limit(
+                            Limit::SQLITE_LIMIT_COLUMN,
+                            i32::try_from(SQL_COLUMNS).expect("256 fits an i32"),
+                        )
+                        .expect("an open connection takes a limit");
                     Rc::new(connection)
                 })
                 .clone()
