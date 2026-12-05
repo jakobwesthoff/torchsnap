@@ -232,9 +232,10 @@ fn ui_slot(slot: Slot) -> ActionSlot {
 /// view wins over `Dismiss`, so the user learns why nothing opened.
 fn convert_effects(effects: &[Effect]) -> PostAction {
     let mut answer = PostAction::KeepOpen;
+    let mut view_requested = false;
     for effect in effects {
         match effect {
-            Effect::OpenView(_) => return PostAction::ViewUnavailable,
+            Effect::OpenView(_) => view_requested = true,
             Effect::Dismiss => answer = PostAction::Dismiss,
             // The launcher has no line to show a message in.
             other => log::warn!(
@@ -242,6 +243,9 @@ fn convert_effects(effects: &[Effect]) -> PostAction {
                 other.name()
             ),
         }
+    }
+    if view_requested {
+        return PostAction::ViewUnavailable;
     }
     answer
 }
@@ -364,13 +368,17 @@ mod tests {
     #[test]
     fn effects_fold_into_what_the_launcher_acts_on() {
         let view = || Effect::OpenView(ViewRequest::named("history"));
-        let cases: [(Vec<Effect>, PostAction); 8] = [
+        let cases: [(Vec<Effect>, PostAction); 9] = [
             (vec![], PostAction::KeepOpen),
             (vec![Effect::Dismiss], PostAction::Dismiss),
             (vec![view()], PostAction::ViewUnavailable),
             // The user learns why nothing opened, so the view wins.
             (vec![Effect::Dismiss, view()], PostAction::ViewUnavailable),
             (vec![view(), Effect::Dismiss], PostAction::ViewUnavailable),
+            (
+                vec![view(), Effect::ShowMessage("done".into())],
+                PostAction::ViewUnavailable,
+            ),
             // The launcher has no line for a message yet.
             (
                 vec![Effect::ShowMessage("done".into())],
@@ -391,6 +399,29 @@ mod tests {
         for (effects, expected) in cases {
             assert_eq!(convert_effects(&effects), expected, "{effects:?}");
         }
+    }
+
+    #[test]
+    fn every_effect_the_launcher_cannot_show_is_logged_even_after_a_view_request() {
+        let effects = [
+            Effect::OpenView(ViewRequest::named("history")),
+            Effect::ShowMessage("done".into()),
+            Effect::Extension {
+                kind: "x".into(),
+                args: Vec::new(),
+            },
+        ];
+        let records = crate::test_support::log_capture::logged_during(|| {
+            assert_eq!(convert_effects(&effects), PostAction::ViewUnavailable);
+        });
+        let warns: Vec<_> = records
+            .iter()
+            .filter(|record| record.level == log::Level::Warn)
+            .map(|record| record.message.as_str())
+            .collect();
+        assert_eq!(warns.len(), 2, "{warns:?}");
+        assert!(warns[0].contains("show-message"), "{warns:?}");
+        assert!(warns[1].contains("extension"), "{warns:?}");
     }
 
     #[test]

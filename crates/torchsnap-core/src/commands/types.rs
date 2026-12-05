@@ -72,11 +72,12 @@ impl NativeOutcome {
         }
     }
 
-    // The host's share leaves the launcher nothing to show, so each of
-    // these also hides it.
+    // The host hides the launcher when it runs a result action's host
+    // share, so the effects stay empty here and a shortcut press, which
+    // has no launcher to hide, drops nothing.
     fn host_effect(host: HostEffect) -> Self {
         Self {
-            effects: vec![Effect::Dismiss],
+            effects: Vec::new(),
             host: Some(host),
         }
     }
@@ -808,19 +809,15 @@ mod native_outcome_tests {
                 vec![Effect::OpenView(ViewRequest::named("history"))],
                 None,
             ),
-            (
-                NativeOutcome::quit(),
-                vec![Effect::Dismiss],
-                Some(HostEffect::Quit),
-            ),
+            (NativeOutcome::quit(), vec![], Some(HostEffect::Quit)),
             (
                 NativeOutcome::show_settings(),
-                vec![Effect::Dismiss],
+                vec![],
                 Some(HostEffect::ShowSettings),
             ),
             (
                 NativeOutcome::show_devtools(),
-                vec![Effect::Dismiss],
+                vec![],
                 Some(HostEffect::ShowDevtools),
             ),
         ];

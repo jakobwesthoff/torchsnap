@@ -1622,12 +1622,17 @@ impl GadgetHost {
         let gadget_slot = find_dispatch_target(&self.slots, source)?;
         let outcome = gadget_slot.gadget.execute(&command)?;
         apply_host_effect(services, outcome.host);
+        // The host's share leaves the launcher nothing to show.
+        let mut effects = outcome.effects;
+        if outcome.host.is_some() {
+            effects.push(Effect::Dismiss);
+        }
         Ok(apply_effects(
             services,
             &self.console,
             source,
             EntryPoint::Result,
-            outcome.effects,
+            effects,
         ))
     }
 
@@ -4562,7 +4567,7 @@ mod host_services_tests {
     #[test]
     fn the_host_share_runs_before_the_effects_and_both_reach_their_targets() {
         let outcome = NativeOutcome {
-            effects: vec![Effect::Dismiss],
+            effects: Vec::new(),
             host: Some(HostEffect::ShowDevtools),
         };
         let (calls, effects, _) = execute_with(outcome);
@@ -4715,7 +4720,7 @@ mod host_services_tests {
             ),
             (NativeOutcome::show_devtools(), "show_devtools"),
         ] {
-            let (calls, _) = press_shortcut_answering(outcome);
+            let (calls, records) = press_shortcut_answering(outcome);
 
             assert_eq!(
                 calls,
@@ -4724,6 +4729,7 @@ mod host_services_tests {
                     effect.to_string()
                 ],
             );
+            assert_eq!(records.len(), 0, "{effect}: {records:#?}");
         }
     }
 
