@@ -24,3 +24,7 @@ One entry point: move the pre-open work (sync reduce motion, show the mascot unl
 ## Test
 
 Tray test with the real launcher registered (`install_with_mascots` as in the session tests): handle menu item `open-launcher`, assert `prepared_mascot(cx).is_some()`. The same for `GpuiControl::window_open("launcher")`.
+
+## Decisions
+
+- 2026-11-17, Jakob (asqr 01M7NKJ0WGGPG12432YHM6CM4G): every open of the launcher goes through one entry that picks the mascot, and the window owns the decoded image (see the matching todo on the release side). Both are done together.

@@ -1,0 +1,24 @@
+---
+title: "Revisit hiding the search query and command text in the log file"
+kind: improvement
+component: backend
+status: needs-discussion
+horizon: someday
+origin: request
+tags: [gpui-rewrite, logging, privacy]
+---
+# Revisit hiding the search query and command text in the log file
+
+When the log file was decided to carry the console's detail (2026-11-17, asqr 01M7NKJ0WGGPG12432YHM6CM4G), Jakob kept the `query` of a search and the `command` of a command hidden as `<hidden>` "erstmal komplett" and asked for a todo "was das dann später mal beleuchtet und wir drüber nachdenken".
+
+## Question
+
+Whether a search query or a command line belongs in a file that users attach to bug reports, and if so in which form (always, only at debug or trace level, only while the developer console is on, shortened). The reason for hiding them today is that the file travels with bug reports (ADR 0101).
+
+## Revisit when
+
+The log level setting of the Developer page exists and someone needs query or command text from a user's log to debug a report.
+
+## Relations
+
+- Depends on: [Write the console detail of warnings and errors to the log file with larger compressed rotation](01M7NKYY3TZYWG0802D4N74R69-write-the-console-detail-of-warnings-and-errors-to-the-log-file-with.md)

@@ -21,7 +21,11 @@ The image (up to 384 px RGBA plus its atlas entry) stays held; `apply_settings` 
 
 ## Suggested fix
 
-Tie the release to the window's removal, not to the fade: the registry runs a per-window removal hook (`WindowSpec::closed(cx)` or a callback registered at open) on every removal path (`finish_close`, `force_close` of an open window, `watch_closes`), and the launcher releases the mascot there. Route control `window.close(launcher)` through the launcher's dismiss, as `actions::close_active_window` (`actions.rs`, around 56-60) already does.
+The launcher window owns the decoded mascot: the image lives in the launcher's view (or state the window owns) and is dropped with the window, on every removal path, without a release call. `LauncherSession` keeps only which mascot comes next (the pick and the recent characters). Route control `window.close(launcher)` through the launcher's dismiss, as `actions::close_active_window` (`actions.rs`, around 56-60) already does. ADR 0094 exists only on gpui-rewrite, so it is rewritten in place to say who owns the image.
+
+## Decisions
+
+- 2026-11-17, Jakob (asqr 01M7NKJ0WGGPG12432YHM6CM4G), on the manual release: "sollte das nicht weggeräumt werden, wenn das bild nicht mehr benötigt wird. Also wieso müssen wir das manuell handeln? Wirkt wie ein architektonischer fehler für mich". He chose ownership by the window over removal hooks ("jep klingt sinnvoller"). Plan review with three reviewers.
 
 ## Test
 
