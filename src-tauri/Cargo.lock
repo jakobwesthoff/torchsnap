@@ -5971,6 +5971,7 @@ dependencies = [
  "cron",
  "evalexpr",
  "gdk",
+ "global-hotkey",
  "globset",
  "httpmock",
  "image",

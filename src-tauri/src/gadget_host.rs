@@ -1420,7 +1420,7 @@ mod tests {
     use super::*;
     use crate::commands::types::{Action, CatalogEntry, EntryActions};
     use crate::gadgets::ErasedSearch;
-    use tauri_plugin_global_shortcut::Shortcut;
+    use global_hotkey::hotkey::HotKey as Shortcut;
 
     // -------------------------------------------------------
     // Mock Gadget
@@ -2193,8 +2193,8 @@ mod tests {
     ];
 
     /// Modifier tokens in the order `buildAccelerator` writes them.
-    fn recorder_modifiers() -> [(&'static str, tauri_plugin_global_shortcut::Modifiers); 4] {
-        use tauri_plugin_global_shortcut::Modifiers;
+    fn recorder_modifiers() -> [(&'static str, global_hotkey::hotkey::Modifiers); 4] {
+        use global_hotkey::hotkey::Modifiers;
         [
             ("Control", Modifiers::CONTROL),
             ("Alt", Modifiers::ALT),
@@ -2205,7 +2205,7 @@ mod tests {
 
     #[test]
     fn every_modifier_combination_the_recorder_writes_parses_into_a_distinct_shortcut() {
-        use tauri_plugin_global_shortcut::Modifiers;
+        use global_hotkey::hotkey::Modifiers;
 
         let modifiers = recorder_modifiers();
         let mut parsed: Vec<(String, Shortcut)> = Vec::new();

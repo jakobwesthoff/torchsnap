@@ -16,8 +16,8 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
+pub use global_hotkey::hotkey::HotKey as Shortcut;
 use serde::Serialize;
-use tauri_plugin_global_shortcut::Shortcut;
 
 /// Settings key of the launcher toggle shortcut.
 pub const LAUNCHER_SETTINGS_KEY: &str = "globalShortcut";
