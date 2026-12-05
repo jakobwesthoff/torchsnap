@@ -52,3 +52,36 @@ bundle:
 [macos]
 bundle-verify *ARGS:
     tools/verify-bundle "{{ BUNDLE_OUT }}/Torchsnap.app" {{ ARGS }}
+
+# What `just fullcycle` ends with. It assembles an unsigned bundle from
+# the debug binary and the gadgets of `gadgets/bundled.toml`, then runs
+# `tools/verify-bundle` without `--signed` and `--check-paths`: the debug
+# binary carries the paths of this checkout, and nothing is signed. That
+# catches a broken Info.plist template, a resource that the manifest or
+# `required-resources.txt` names but the checkout lacks, and an
+# executable with the wrong architecture or deployment target, on every
+# push. The bundle goes to its own directory, so `target/bundle` keeps
+# the release bundle of the last `just bundle`. The debug build shares
+# `target/` with the tests, which have compiled most of it already.
+
+# Assemble an unsigned debug bundle and check it (macOS)
+[macos]
+bundle-smoke:
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    MACOSX_DEPLOYMENT_TARGET="$(tr -d '[:space:]' < packaging/macos/min-macos)"
+    export MACOSX_DEPLOYMENT_TARGET
+
+    version=$(cargo metadata --no-deps --format-version 1 \
+        | jq -r '.packages[] | select(.name == "torchsnap-app") | .version')
+    [ -n "$version" ] || { echo "no torchsnap-app version in cargo metadata" >&2; exit 1; }
+
+    just stage-bundled-gadgets
+    cargo build -p torchsnap-app --bin torchsnap
+
+    tools/bundle-app \
+        --binary target/debug/torchsnap \
+        --version "$version" \
+        --out target/bundle-smoke
+    tools/verify-bundle target/bundle-smoke/Torchsnap.app

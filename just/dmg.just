@@ -6,6 +6,6 @@
 # `packaging/macos/dmg-settings.py`; `tools/build-dmg` runs dmgbuild
 # through uv. The image is not signed or notarized here.
 
-# Build the styled DMG of the unsigned bundle (`just bundle release` makes it)
+# Build the styled DMG of the unsigned bundle (`just bundle` makes it)
 dmg app="target/bundle/Torchsnap.app" out="target/bundle/Torchsnap.dmg":
     tools/build-dmg --app "{{app}}" --out "{{out}}"

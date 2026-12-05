@@ -6,9 +6,9 @@
 # =========================================================
 # bench-speed: launcher latency benchmark for Torchsnap
 #
-# Measures two things through the control channel, so the same
-# scenario runs against the Tauri app and against the GPUI build
-# (`torchsnap` from crate `torchsnap-app`):
+# Measures three things through the control channel, so the same
+# scenario runs against any build that answers it, such as the bundle of
+# `just bundle` or a bare `torchsnap` binary of crate `torchsnap-app`:
 #
 #   show_ack    `show` sent until its response arrives.
 #   show_ready  `show` sent until `snapshot` reports
@@ -45,9 +45,7 @@ import time
 from datetime import datetime
 
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_APP = os.path.join(
-    PROJECT_DIR, "src-tauri/target/release/bundle/macos/Torchsnap.app"
-)
+DEFAULT_APP = os.path.join(PROJECT_DIR, "target/bundle/Torchsnap.app")
 SETTINGS_DIR = os.path.expanduser("~/Library/Application Support/app.torchsnap")
 SETTINGS_FILE = os.path.join(SETTINGS_DIR, "settings.json")
 SOCK_PATH = os.path.join(SETTINGS_DIR, "control.sock")

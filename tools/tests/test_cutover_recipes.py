@@ -1,0 +1,224 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Static checks of the recipes, the CI workflow and the benchmark tools
+# after the Tauri host and bun left the repository. The recipes need a
+# Mac, a toolchain and minutes to run, so the checks read their text and
+# ask `just` whether the Justfile still parses.
+
+import pathlib
+import re
+import shutil
+import subprocess
+import unittest
+
+REPO = pathlib.Path(__file__).resolve().parent.parent.parent
+
+
+def text(relative):
+    return (REPO / relative).read_text()
+
+
+def recipe_body(source, name):
+    """The indented lines of recipe `name`, without the recipe line itself."""
+    match = re.search(rf"^{re.escape(name)}\b[^\n]*:[^\n]*\n((?:[ \t]+[^\n]*\n|\n)+)", source, re.MULTILINE)
+    assert match, f"recipe {name} not found"
+    return match.group(1)
+
+
+def just_summary():
+    if shutil.which("just") is None:
+        raise unittest.SkipTest("just is not installed")
+    return subprocess.run(["just", "--summary"], cwd=REPO, capture_output=True,
+                          text=True, check=True).stdout.split()
+
+
+class FullcycleTest(unittest.TestCase):
+    def test_fullcycle_ends_in_the_bundle_smoke_test(self):
+        lines = [line.strip() for line in recipe_body(text("just/quality.just"), "fullcycle").splitlines()
+                 if line.strip()]
+        self.assertEqual(lines, ["just fmt-check", "just lint", "just check", "just test",
+                                 "just bundle-smoke"])
+
+    def test_the_recipe_exists(self):
+        self.assertIn("bundle-smoke", just_summary())
+
+
+class BundleSmokeTest(unittest.TestCase):
+    def setUp(self):
+        self.body = recipe_body(text("just/bundle.just"), "bundle-smoke")
+
+    def test_it_builds_the_debug_binary(self):
+        self.assertRegex(self.body, r"cargo build -p torchsnap-app --bin torchsnap")
+        self.assertNotIn("--release", self.body)
+
+    def test_it_stages_the_gadgets_before_the_build(self):
+        # The gadget archives are compiled into the resources the bundle
+        # tool copies, and the binary build does not need them.
+        self.assertLess(self.body.index("just stage-bundled-gadgets"),
+                        self.body.index("tools/bundle-app"))
+
+    def test_it_assembles_below_target_without_touching_the_release_bundle(self):
+        self.assertIn("target/bundle-smoke", self.body)
+        self.assertNotIn("{{ BUNDLE_OUT }}", self.body)
+
+    def test_it_verifies_the_bundle_unsigned(self):
+        verify = self.body[self.body.index("tools/verify-bundle"):]
+        self.assertNotIn("--signed", verify)
+        self.assertNotIn("--stapled", verify)
+
+    def test_it_runs_after_assembly(self):
+        self.assertLess(self.body.index("tools/bundle-app"), self.body.index("tools/verify-bundle"))
+
+    def test_the_version_comes_from_the_app_crate(self):
+        self.assertRegex(self.body, r'select\(\.name == "torchsnap-app"\)')
+
+    def test_the_deployment_target_comes_from_the_min_macos_file(self):
+        # verify-bundle compares the binary's minos with this file.
+        self.assertRegex(self.body, r"MACOSX_DEPLOYMENT_TARGET=.*packaging/macos/min-macos")
+
+
+class NoDeletedToolingTest(unittest.TestCase):
+    def test_no_recipe_file_names_tauri_bun_or_a_gpui_twin(self):
+        # release.just keeps TAURI_SIGNING_PRIVATE_KEY_PASSWORD as an
+        # accepted name of the password variable of existing release.env files.
+        for path in sorted((REPO / "just").glob("*.just")) + [REPO / "Justfile"]:
+            source = path.read_text()
+            if path.name == "release.just":
+                source = source.replace("TAURI_SIGNING_PRIVATE_KEY_PASSWORD", "")
+            with self.subTest(path=path.name):
+                self.assertNotRegex(source, r"(?i)tauri|\bbun\b|src-tauri|node_modules")
+                self.assertNotRegex(source, r"-gpui\b")
+
+    def test_no_tool_is_a_bun_script(self):
+        for path in sorted((REPO / "tools").iterdir()):
+            if path.is_file():
+                first = path.read_bytes().split(b"\n", 1)[0]
+                with self.subTest(path=path.name):
+                    self.assertNotIn(b"bun", first)
+
+
+class InstallTest(unittest.TestCase):
+    def setUp(self):
+        self.source = text("just/install.just")
+
+    def test_install_makes_the_assets_and_fetches_both_workspaces(self):
+        self.assertRegex(self.source, r"(?m)^install: assets install-crates$")
+        body = recipe_body(self.source, "install-crates")
+        self.assertIn("cargo fetch --manifest-path Cargo.toml", body)
+        self.assertIn("cargo fetch --manifest-path gadgets/Cargo.toml", body)
+
+
+class DoctorTest(unittest.TestCase):
+    def setUp(self):
+        self.source = text("just/doctor.just")
+
+    def test_it_checks_what_the_release_needs(self):
+        for tool in ("uv", "shellcheck", "python3"):
+            with self.subTest(tool=tool):
+                self.assertRegex(self.source, rf"check {tool}\s")
+        self.assertIn("xcodebuild -version", self.source)
+
+    def test_it_checks_the_metal_toolchain(self):
+        self.assertIn("xcrun metal", self.source)
+        self.assertIn("xcodebuild -downloadComponent MetalToolchain", self.source)
+
+    def test_it_checks_no_deleted_tool(self):
+        self.assertNotRegex(self.source, r"(?i)tauri|check bun\b|pnpm|node")
+
+
+class CleanTest(unittest.TestCase):
+    def setUp(self):
+        self.body = recipe_body(text("just/maintenance.just"), "clean")
+
+    def test_it_removes_both_workspaces_and_the_release_outputs(self):
+        self.assertIn("cargo clean\n", self.body)
+        self.assertIn("rm -rf gadgets/target", self.body)
+        for path in ("target/bundle", "target/bundle-smoke", "target/release-dist", "target/bundled-gadgets"):
+            with self.subTest(path=path):
+                self.assertIn(path, self.body)
+
+    def test_it_leaves_no_frontend_outputs(self):
+        self.assertNotRegex(self.body, r"node_modules|src-tauri|(?<!-)\bdist\b")
+
+
+class AssetsRecipesTest(unittest.TestCase):
+    def setUp(self):
+        self.source = text("just/assets.just")
+
+    def test_no_recipe_refers_to_the_removed_icon_pipeline(self):
+        self.assertNotIn("asset-app-icons", self.source)
+        self.assertNotIn("icon.icns", self.source)
+
+    def test_the_assets_aggregate_holds_what_install_needs(self):
+        self.assertRegex(self.source, r"(?m)^assets: asset-timezone-data asset-tray-icon asset-bang-data$")
+
+
+class BenchmarkToolsTest(unittest.TestCase):
+    def test_bench_memory_builds_with_just_bundle_and_reads_the_bundle_of_target(self):
+        source = text("tools/bench-memory")
+        self.assertIn("just bundle", source)
+        self.assertIn('APP_BUNDLE="$PROJECT_DIR/target/bundle/Torchsnap.app"', source)
+        self.assertNotRegex(source, r"(?i)tauri|\bbun\b|src-tauri")
+
+    def test_bench_memory_has_no_stage_gadgets_flag_since_the_build_stages(self):
+        # `just bundle` always stages the bundled gadgets (ADR 68).
+        self.assertNotIn("--stage-gadgets", text("tools/bench-memory"))
+
+    def test_the_gadget_phase_queries_a_bundled_wasm_gadget(self):
+        source = text("tools/bench-memory")
+        self.assertNotIn("hello-world", source)
+        self.assertNotIn('"uni"', source)
+        self.assertIn("calculator", source)
+
+    def test_bench_speed_defaults_to_the_bundle_of_target(self):
+        source = text("tools/bench-speed")
+        self.assertIn('"target/bundle/Torchsnap.app"', source)
+        self.assertNotIn("src-tauri", source)
+
+    def test_memsnap_describes_no_webkit_children(self):
+        self.assertNotRegex(text("tools/memsnap"), r"(?i)webkit")
+
+
+class CiWorkflowTest(unittest.TestCase):
+    def setUp(self):
+        self.source = text(".github/workflows/ci.yml")
+
+    def test_there_is_no_bun_and_no_tauri(self):
+        self.assertNotRegex(self.source, r"(?i)\bbun\b|tauri")
+
+    def test_the_cache_covers_the_root_and_the_gadget_workspace(self):
+        self.assertRegex(self.source, r"workspaces: \|\n\s+\.\n\s+gadgets\n")
+
+    def test_the_job_uses_no_secrets(self):
+        self.assertNotRegex(self.source, r"\$\{\{\s*secrets\.")
+
+    def test_the_only_job_runs_fullcycle_on_one_macos_runner(self):
+        self.assertEqual(len(re.findall(r"^  [a-z-]+:\n    (?:#.*\n    )*(?:if|runs-on)", self.source, re.MULTILINE)), 1)
+        self.assertIn("runs-on: macos-latest", self.source)
+        self.assertIn("- run: just fullcycle", self.source)
+
+    def test_it_installs_what_the_recipes_call(self):
+        self.assertRegex(self.source, r"brew install .*imagemagick")
+        self.assertRegex(self.source, r"brew install .*jq")
+        self.assertRegex(self.source, r"brew install .*shellcheck")
+        self.assertRegex(self.source, r"tool: .*uv")
+
+    def test_no_release_step_runs_in_ci(self):
+        self.assertNotRegex(self.source, r"release-build|release-publish|notarize|sign-bundle|APPLE_")
+
+
+class FontLicenseTest(unittest.TestCase):
+    def test_the_bundle_ships_the_ofl_text_of_the_embedded_fonts(self):
+        manifest = text("packaging/macos/resources.manifest")
+        self.assertRegex(manifest, r"(?m)^crates/torchsnap-ui/assets/fonts/LICENSE\.txt\s+licenses/Inter-OFL\.txt$")
+        required = text("packaging/macos/required-resources.txt").split()
+        self.assertIn("licenses/Inter-OFL.txt", required)
+
+    def test_the_license_source_holds_the_ofl(self):
+        self.assertIn("SIL OPEN FONT LICENSE Version 1.1", text("crates/torchsnap-ui/assets/fonts/LICENSE.txt"))
+
+
+if __name__ == "__main__":
+    unittest.main()

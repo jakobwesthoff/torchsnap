@@ -22,8 +22,8 @@
 #
 #      memsnap snapshot -l "app started" -o snapshots.jsonl
 #
-# Both modes auto-discover the Torchsnap process and its
-# WebKit XPC child processes via macOS coalition groups. A
+# Both modes auto-discover the Torchsnap process and the other
+# processes of its macOS coalition group (XPC services it started). A
 # differently named build is selected with `-N <name>`. A binary
 # that was started from a shell shares that shell's coalition, so
 # `-S tree` measures it and its descendants instead.
@@ -39,7 +39,7 @@ set -euo pipefail
 # Process discovery
 #
 # Shared between both modes. Finds the torchsnap process
-# and all coalition members (WebKit XPC services).
+# and all coalition members (XPC services it started).
 # =========================================================
 
 PROCESS_NAME="torchsnap"
@@ -178,8 +178,8 @@ Options:
   -p, --pid <PID>        Process PID (auto-detected if omitted)
   -N, --process-name <NAME>
                          Executable name to look up [default: torchsnap]
-  -S, --scope <SCOPE>    coalition (process plus its coalition, WebKit
-                         helpers included) or tree (process plus its
+  -S, --scope <SCOPE>    coalition (process plus its coalition,
+                         XPC services included) or tree (process plus its
                          descendants) [default: coalition]
   -h, --help             Show this help
 EOF
@@ -261,8 +261,8 @@ Options:
   -p, --pid <PID>        Process PID (auto-detected if omitted)
   -N, --process-name <NAME>
                          Executable name to look up [default: torchsnap]
-  -S, --scope <SCOPE>    coalition (process plus its coalition, WebKit
-                         helpers included) or tree (process plus its
+  -S, --scope <SCOPE>    coalition (process plus its coalition,
+                         XPC services included) or tree (process plus its
                          descendants) [default: coalition]
   -h, --help             Show this help
 EOF

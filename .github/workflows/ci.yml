@@ -1,8 +1,9 @@
 name: CI
 
 # Runs the full quality cycle (`just fullcycle`) on every push to `main`
-# and on pull requests. Releases are built, signed and published from a
-# developer machine, so this workflow needs no secrets.
+# and on pull requests. It ends in `just bundle-smoke`, which assembles
+# an unsigned debug bundle and checks it. Releases are built, signed and
+# published from a developer machine, so this workflow needs no secrets.
 
 on:
   push:
@@ -24,24 +25,33 @@ jobs:
     # macOS runners count against the paid minutes of a private
     # repository, so the check only runs once the repository is public.
     if: ${{ !github.event.repository.private }}
-    # The host code is mostly macOS-only, and releases are built on
-    # Apple silicon.
+    # The app is macOS-only, and releases are built on Apple silicon.
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
 
       - uses: taiki-e/install-action@v2
         with:
-          tool: just,wasm-tools
+          tool: just,wasm-tools,uv
 
-      # `just install` generates the icon, mascot and tray assets with
-      # ImageMagick and cwebp, and merges mascot data with jq. `just lint`
-      # runs shellcheck.
-      - run: brew install imagemagick webp jq shellcheck
+      # The tools under `tools/` read TOML with `tomllib`, which Python
+      # has from 3.11.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # `just install` makes the tray icon with ImageMagick, `just bundle-smoke`
+      # reads the app version with jq, and `just lint` runs shellcheck.
+      - run: brew install imagemagick jq shellcheck
+
+      # GPUI compiles its Metal shaders with Xcode's `metal`. A runner
+      # image without it gets the toolchain from Apple.
+      - run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
 
       # rustup reads `rust-toolchain.toml` and installs the pinned
       # release, the wasm32-wasip2 target, clippy and rustfmt on first
-      # use.
+      # use. The cache covers the cargo git checkouts too, which hold
+      # the `gpui` dependency.
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
