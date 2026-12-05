@@ -3392,6 +3392,7 @@ end if";
     // ─── the awaited twin ─────────────────────────────────
 
     /// Runs `start` to its end.
+    #[cfg(unix)]
     async fn start_and_wait(
         cap: &CommandCap,
         binary: &str,
