@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The colour scales of the theme, from Radix Colors 3.0.0
-//! (https://github.com/radix-ui/colors). The step values are copies of
+//! (<https://github.com/radix-ui/colors>). The step values are copies of
 //! its sRGB scales, under the MIT License in `LICENSE` beside this file.
 //!
 //! A scale has twelve steps, each with a job: 1 and 2 are backgrounds, 3
