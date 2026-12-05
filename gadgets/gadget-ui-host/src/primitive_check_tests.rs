@@ -286,7 +286,7 @@ mod components {
     use torchsnap_ui_kit::components::*;
     use torchsnap_ui_kit::primitives::{Alt, DivProps, ImageProps, ImageSource, Sizing};
     use torchsnap_ui_kit::text::{Block, Line};
-    use torchsnap_ui_kit::tokens::Scale;
+    use torchsnap_ui_kit::tokens::{Family, Scale};
     use torchsnap_ui_kit::{Actions, Dimensions, Edges, Icon, Primitive, Size};
 
     use super::*;
@@ -439,6 +439,20 @@ mod components {
             code(Code {
                 wrap: true,
                 ..Code::new("source", source)
+            }),
+        );
+        passes(
+            "long text",
+            long_text(LongText::new(
+                "log",
+                Block::new("one\ntwo\n").expect("fits"),
+            )),
+        );
+        passes(
+            "monospaced long text",
+            long_text(LongText {
+                family: Family::Mono,
+                ..LongText::new("log", Block::new("one\ntwo\n").expect("fits"))
             }),
         );
         passes("progress", progress(Some(line("Copying")), Some(0.5)));

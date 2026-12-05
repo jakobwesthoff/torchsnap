@@ -28,6 +28,7 @@ pub const STORIES: &[Story] = &[
     Story::new("Components", "empty state", empty).sized(360.0, 160.0),
     Story::new("Components", "list with detail", list_with_detail_story).sized(560.0, 240.0),
     Story::new("Components", "code", code_story).sized(360.0, 100.0),
+    Story::new("Components", "long text", long_text_story).sized(360.0, 100.0),
     Story::new("Components", "progress", progress_story).sized(360.0, 60.0),
 ];
 
@@ -262,6 +263,14 @@ fn code_story(_: &mut Window, _: &mut App) -> AnyElement {
         "fn main() {\n    let config = std::env::var(\"TORCHSNAP_CONFIG\").unwrap_or_else(|_| default_path());\n}",
     );
     drawn(code(Code::new("source", source.clone())))
+}
+
+fn long_text_story(_: &mut Window, _: &mut App) -> AnyElement {
+    // The middle line runs past the area; the list scrolls sideways to it.
+    let log = block(
+        "Backup started\nCopied 3 of 4 folders to the external disk, 2.1 GB in 41 seconds, 12 files skipped\nBackup finished",
+    );
+    drawn(long_text(LongText::new("log", log)))
 }
 
 fn progress_story(_: &mut Window, _: &mut App) -> AnyElement {

@@ -5,7 +5,7 @@
 use std::sync::{Arc, Mutex};
 
 use super::*;
-use torchsnap_ui_kit::components::{Code, List, code, list};
+use torchsnap_ui_kit::components::{Code, List, LongText, code, list, long_text};
 use torchsnap_ui_kit::primitives::{ActionableProps, DivProps, ImageProps, TextProps};
 use torchsnap_ui_kit::text::{Block, Line};
 use torchsnap_ui_kit::{Actions, Primitive};
@@ -454,6 +454,30 @@ fn long_code_is_cut_like_any_list() {
     let collection = &cut.collections[0];
     assert!(collection.excerpted);
     assert_eq!((collection.total, collection.sent), (5_001, DEFAULT_COUNT));
+}
+
+#[test]
+fn a_long_text_of_lines_is_cut_to_the_excerpt_and_builds_only_that() {
+    // 200 000 lines of 100 characters are 20 MB, far over what one tree
+    // may hold; only the excerpt's lines are ever built.
+    let built = Arc::new(Mutex::new(0_usize));
+    let counter = Arc::clone(&built);
+    let lines = RowSource::new(200_000, move |range: Range<usize>| {
+        *counter.lock().expect("no test panics holding it") += range.len();
+        range.map(|n| format!("{n:0>100}")).collect()
+    });
+    let mut tree: Tree = long_text(LongText::from_lines("log", lines));
+    let cut = cut(&mut tree, &Asks::default(), EXCERPT_NODES);
+    let collection = &cut.collections[0];
+    assert!(collection.excerpted);
+    assert_eq!(
+        (collection.total, collection.sent),
+        (200_000, DEFAULT_COUNT)
+    );
+    assert!(
+        *built.lock().expect("no test panics holding it") <= EXCERPT_NODES as usize,
+        "a source builds the lines it sends, not the whole text"
+    );
 }
 
 #[test]

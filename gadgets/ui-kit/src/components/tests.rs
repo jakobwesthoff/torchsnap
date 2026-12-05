@@ -3,7 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::tokens::{Color, IconSize, Scale, Step};
+use crate::RowSource;
+use crate::tokens::{Color, Family, IconSize, Scale, Step, TextSize};
 use crate::{Icon, Report};
 
 type Tree = Primitive<String>;
@@ -1255,6 +1256,159 @@ fn wrapped_code_is_one_text_as_tall_as_its_lines() {
     assert_eq!(area.key.as_deref(), Some("source"));
     assert_eq!(texts(&tree), ["a\nb"]);
     assert!(checks_clean(&tree));
+}
+
+// =========================================================
+// Long text
+// =========================================================
+
+/// The list `long_text` makes of `text`.
+fn long_text_list(text: LongText) -> Box<crate::primitives::VirtualListProps<Tree>> {
+    let Primitive::VirtualList(list) = long_text::<String>(text) else {
+        panic!("a long text is a virtual list");
+    };
+    list
+}
+
+/// The family and size of every text of `tree`.
+fn fonts(tree: &Tree) -> Vec<(Family, TextSize)> {
+    nodes(tree)
+        .into_iter()
+        .filter_map(|node| match node {
+            Primitive::Text(text) => Some((text.family, text.size)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_long_text_is_a_read_list_of_whole_lines_that_scrolls_sideways() {
+    let tree: Tree = long_text(LongText::new("log", block("one\ntwo\nthree")));
+    let Primitive::VirtualList(list) = &tree else {
+        panic!("a long text is a virtual list");
+    };
+    assert_eq!(list.key.as_str(), "log");
+    assert_eq!(list.row_height, CODE_LINE_HEIGHT);
+    assert_eq!(list.rows.len(), 3);
+    assert_eq!(list.total, None, "a list sent whole has no total");
+    assert!(list.reading, "its lines are read, not chosen");
+    assert!(list.scroll_x);
+    assert_eq!(
+        texts(&tree),
+        ["one", "two", "three", ""],
+        "then the placeholder"
+    );
+    for node in nodes(&tree) {
+        if let Primitive::Text(text) = node {
+            assert!(!text.wrap, "a line keeps whole");
+            assert_eq!(text.max_lines, None, "and ends in no ellipsis");
+        }
+    }
+    assert!(checks_clean(&tree));
+}
+
+#[test]
+fn a_long_text_is_in_the_normal_font_unless_the_family_is_set() {
+    let sans: Tree = long_text(LongText::new("log", block("a\nb")));
+    assert_eq!(
+        fonts(&sans),
+        [(Family::Sans, TextSize::Base); 3],
+        "two lines and the placeholder"
+    );
+    let mono: Tree = long_text(LongText {
+        family: Family::Mono,
+        ..LongText::new("log", block("a\nb"))
+    });
+    assert_eq!(fonts(&mono), [(Family::Mono, TextSize::Sm); 3]);
+    assert!(checks_clean(&sans) && checks_clean(&mono));
+}
+
+#[test]
+fn a_long_text_in_the_monospaced_font_is_the_same_tree_as_code() {
+    let text = block("fn main() {\n\tprintln!();\n}");
+    let as_code: Tree = code(Code::new("source", text.clone()));
+    let as_long_text: Tree = long_text(LongText {
+        family: Family::Mono,
+        ..LongText::new("source", text)
+    });
+    assert_eq!(as_code, as_long_text);
+}
+
+#[test]
+fn the_text_steps_of_both_fonts_fit_a_row() {
+    // The host's line heights of the two steps (`Metrics::standard`); the
+    // renderer's test of the same numbers keeps them true.
+    let line_height = |size| match size {
+        TextSize::Sm => 16.0,
+        TextSize::Base => 20.0,
+        other => panic!("{other:?} is no step of a long text"),
+    };
+    for family in [Family::Sans, Family::Mono] {
+        assert!(line_height(super::long_text::size_of(family)) <= CODE_LINE_HEIGHT);
+    }
+}
+
+#[test]
+fn an_empty_long_text_is_one_empty_line() {
+    let list = long_text_list(LongText::new("log", block("")));
+    assert_eq!(list.rows.len(), 1);
+}
+
+#[test]
+fn a_long_texts_lines_are_cleaned_and_one_line_each() {
+    let lines = vec!["a\nb".to_owned(), "c\r\nd".to_owned(), "e\u{7}f".to_owned()];
+    let tree: Tree = long_text(LongText::from_lines("log", lines));
+    assert_eq!(texts(&tree), ["a b", "c  d", "ef", ""]);
+    assert!(checks_clean(&tree));
+}
+
+#[test]
+fn a_long_text_of_built_lines_builds_every_row() {
+    let list = long_text_list(LongText::from_lines("log", vec!["x".to_owned(); 2_000]));
+    assert!(!list.rows.is_source());
+    assert_eq!(list.rows.built().len(), 2_000);
+}
+
+#[test]
+fn a_long_text_from_a_source_builds_only_the_lines_asked_for() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let built = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&built);
+    // Ten million lines would take over 100 MB as a `String`, far over
+    // a block, and are never held.
+    let source = RowSource::new(10_000_000, move |range: std::ops::Range<usize>| {
+        counter.fetch_add(range.len(), Ordering::SeqCst);
+        range.map(|n| format!("line {n}")).collect()
+    });
+    let list = long_text_list(LongText::from_lines("log", source));
+
+    assert!(list.rows.is_source(), "the rows stay a source");
+    assert_eq!(list.rows.len(), 10_000_000);
+    assert_eq!(built.load(Ordering::SeqCst), 0, "no line is built yet");
+
+    let rows = list.rows.clone().into_range(5_000_000..5_000_003);
+    assert_eq!(built.load(Ordering::SeqCst), 3, "only the range is built");
+    let shown: Vec<String> = rows.iter().flat_map(|row| texts(row)).collect();
+    assert_eq!(shown, ["line 5000000", "line 5000001", "line 5000002"]);
+    assert!(rows.iter().all(checks_clean));
+    assert_eq!(
+        fonts(&rows[0]),
+        [(Family::Sans, TextSize::Base)],
+        "a source's rows take the family too"
+    );
+}
+
+#[test]
+fn a_long_text_holds_no_bound_on_its_whole_text() {
+    // 20 000 lines of 100 characters are 2 MB, four times the 512 KiB the
+    // texts of one tree may hold together, and still a list the SDK cuts.
+    let lines = (0..20_000)
+        .map(|n| format!("{n:0>100}"))
+        .collect::<Vec<_>>();
+    let list = long_text_list(LongText::from_lines("log", lines));
+    assert_eq!(list.rows.len(), 20_000);
 }
 
 // =========================================================

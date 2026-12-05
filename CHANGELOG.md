@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- For gadget authors: `ui::long_text(ui::LongText::new(key, text))` shows
+  a text of many lines in the normal font, or in the monospaced one with
+  `family: ui::tokens::Family::Mono`, as the same virtual list of lines
+  that `ui::code` uses. `ui::LongText::from_lines` takes a `Vec<String>`
+  or a `ui::RowSource` that builds only the lines asked for, so a log or a
+  file of any length has no bound on its whole text: the 512 KiB of text
+  per tree apply to the excerpt in view. It does not wrap.
+
 - The settings pages of the App Launcher and System Settings gadgets have
   a "Rescan now" button. It looks for new and removed applications or
   settings panes at once and says how many it found, so an app installed

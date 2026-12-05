@@ -605,10 +605,10 @@ not fit 140 pt keeps its start, and the card cuts its end.
 Built from primitives in `torchsnap_ui_kit::components`, used by the SDK
 and by the host: list entry, `card`, facts, badge, group, empty state,
 status line, list with detail, button, horizontal and vertical
-divider, spacer, column, scroll area, code, progress, spinner,
+divider, spacer, column, scroll area, code, long text, progress, spinner,
 placeholders, dialog. Each is a function that returns a `Primitive<A>`.
 A component with more than two inputs takes a struct with a `new` of
-what it needs (`List`, `Grid`, `Code`, `Column`, `ListWithDetail`,
+what it needs (`List`, `Grid`, `Code`, `LongText`, `Column`, `ListWithDetail`,
 `ListEntry`, `Button`, `EmptyState`, `Dialog`); a text input converts
 into a `Line` or `Block`, and lengths are `f32` points. The heights a
 gadget lays out by are constants of `torchsnap_ui_kit::components`, in
@@ -623,6 +623,19 @@ points.
   cannot, so it is one `text` in a `div` as tall as its lines, which scrolls with what holds
   it, such as the scroll area of a detail. For 5 000 lines in a 600 by 400 point pane,
   one `text` element took 6.4 ms a frame, the virtualized code view 0.3 ms.
+- **Long text** is the same list of lines in either font: a `LongText` has
+  a key, its `lines` and a `family`, the normal font unless set. It has no
+  label and does not wrap, as a list has rows of one height. Each line is
+  a row of 20 points (`CODE_LINE_HEIGHT`) holding one text without wrap, in
+  `base` (line height 20) for the normal font and `sm` (line height 16)
+  for `mono`; the list is `reading` and has `scroll_x`, as the list of
+  `code`. `LongText::new(key, text)` splits a `Block` at its line breaks,
+  so it holds at most `BLOCK_CHARS` characters. `LongText::from_lines(key,
+  lines)` takes one string a line, built lines or a `RowSource` that
+  builds the lines of the range it is asked for: the whole text is never
+  held, so the text has no bound but the excerpt the SDK sends. The 512 KiB
+  of a tree's texts apply to that excerpt. A line break inside a string is
+  drawn as a space. Wrapped long text has no component.
 - **Progress** is a track `div` with an inner `div` whose width is a
   fraction. The indeterminate state uses `animate`.
 - **List entry** sets its title in `base` and its subtitle in `sm`; with

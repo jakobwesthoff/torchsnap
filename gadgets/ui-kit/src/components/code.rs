@@ -5,17 +5,15 @@
 //! Code: a block of monospaced text, drawn a line at a time so a long one
 //! costs only the lines in view.
 
+use super::long_text::{LINE_INSET, line_list};
 use super::{flex, padding};
-use crate::primitives::{TextProps, VirtualListProps};
-use crate::text::{Block, Line};
+use crate::primitives::TextProps;
+use crate::text::Block;
 use crate::tokens::{Align, Axis, Family, TextSize};
-use crate::{Key, Primitive, Size};
+use crate::{Key, Primitive, RowSource};
 
-/// How tall one line of code is.
+/// How tall one line of code or of a long text is.
 pub const CODE_LINE_HEIGHT: f32 = 20.0;
-
-/// The space between a line of code and the sides of its area.
-const CODE_INSET: f32 = 12.0;
 
 /// A block of code.
 #[derive(Debug, Clone, PartialEq)]
@@ -56,39 +54,16 @@ pub fn code<A>(code: Code) -> Primitive<A> {
         let mut area = flex(Axis::Vertical, 0.0, vec![Primitive::from(mono(text))]);
         area.key = Some(key);
         area.layout.align = Align::Stretch;
-        area.layout.padding = padding(CODE_INSET, CODE_INSET, 0.0, 0.0);
+        area.layout.padding = padding(LINE_INSET, LINE_INSET, 0.0, 0.0);
         area.sizing.shrink = 0.0;
         return Primitive::from(area);
     }
 
-    let rows = text.split('\n').map(code_line).collect();
-    Primitive::from(VirtualListProps {
-        key,
-        label: Line::default(),
-        row_height: CODE_LINE_HEIGHT,
-        section_height: None,
-        total: None,
-        offset: 0,
-        rows,
-        sections: Vec::new(),
-        placeholder: code_line(""),
-        scroll_x: true,
-        reading: true,
-        active: false,
-    })
-}
-
-/// One line of code in its row, inset from the area's sides, whole: the
-/// list scrolls sideways to a long one.
-fn code_line<A>(line: &str) -> Primitive<A> {
-    let mut row = flex(
-        Axis::Horizontal,
-        0.0,
-        vec![unwrapped(mono(Block::sanitized(line)))],
-    );
-    row.layout.padding = padding(CODE_INSET, CODE_INSET, 0.0, 0.0);
-    row.sizing.size.height = Size::Points(CODE_LINE_HEIGHT);
-    Primitive::from(row)
+    let lines = text
+        .split('\n')
+        .map(str::to_owned)
+        .collect::<RowSource<String>>();
+    line_list(key, Family::Mono, lines)
 }
 
 fn mono(text: Block) -> TextProps {
@@ -98,11 +73,4 @@ fn mono(text: Block) -> TextProps {
         family: Family::Mono,
         ..TextProps::default()
     }
-}
-
-fn unwrapped<A>(props: TextProps) -> Primitive<A> {
-    Primitive::from(TextProps {
-        wrap: false,
-        ..props
-    })
 }

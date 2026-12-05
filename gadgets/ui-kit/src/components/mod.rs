@@ -16,6 +16,7 @@ mod feedback;
 mod frames;
 mod list_entry;
 mod list_with_detail;
+mod long_text;
 
 pub use badge::{BADGE_HEIGHT, badge};
 pub use code::{CODE_LINE_HEIGHT, Code, code};
@@ -41,6 +42,7 @@ pub use list_entry::{
     Subtitle, list_entry,
 };
 pub use list_with_detail::{DETAIL_PADDING, ListWithDetail, Share, list_with_detail};
+pub use long_text::{LongText, long_text};
 
 use crate::primitives::{DivProps, Layout, Sizing, TextProps};
 use crate::text::{Block, Line};

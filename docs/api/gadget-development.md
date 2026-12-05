@@ -1457,6 +1457,18 @@ is shown, and another note's detail starts at its top.
   the bottom line is whole, after Ctrl+U the top line. Wrapped (`wrap: true`), the text is one
   `text` as tall as its lines, which scrolls with what holds it, such as
   a scroll area.
+- `ui::long_text(ui::LongText::new(key, text))` shows a text of many lines in
+  the normal font; set `family: ui::tokens::Family::Mono` for the monospaced
+  one. It is the list of lines of `code` without wrapping: each line is a
+  row that scrolls sideways, only the lines in view are drawn, and the search
+  field's arrows and Return pass it by. `LongText::new` takes a `Block`, which
+  holds 128 000 characters at most. `ui::LongText::from_lines(key, lines)`
+  takes one string a line, as a `Vec<String>` or a `ui::RowSource` that builds
+  the lines of the range it is asked for, such as a log read from a file. Such
+  a text has no bound: the 512 KiB of text per tree apply to the excerpt in
+  view, not to the whole text. A line break inside a string is drawn as a
+  space. A long text that wraps has no component, as a list's rows have one
+  height.
 - A `markdown` (`ui::primitives::MarkdownProps { source }`) is drawn from
   Torchsnap's own parse of the source, never from the source as written.
   A link opens when the gadget's `[permissions.opener]` schemes include

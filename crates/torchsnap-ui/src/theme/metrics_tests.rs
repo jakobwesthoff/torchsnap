@@ -72,3 +72,20 @@ fn spacing_steps_are_four_pixels() {
     assert_eq!(Metrics::space(1.5), px(6.0));
     assert_eq!(Metrics::space(6.0), px(24.0));
 }
+
+/// A line of a long text or of code sits in a row of the kit's
+/// `CODE_LINE_HEIGHT`: `text_base` for the normal font, `text_sm` for the
+/// monospaced one. A taller line height would cut the line in its row.
+#[test]
+fn the_lines_of_a_long_text_fit_their_row() {
+    use crate::primitive::style::text_step;
+    use torchsnap_ui_kit::components::CODE_LINE_HEIGHT;
+    use torchsnap_ui_kit::tokens::TextSize as Step;
+
+    let metrics = Metrics::standard();
+    let row = px(CODE_LINE_HEIGHT);
+    assert!(metrics.text_base.line_height <= row);
+    assert!(metrics.text_sm.line_height <= row);
+    assert_eq!(text_step(Step::Base).of(&metrics), metrics.text_base);
+    assert_eq!(text_step(Step::Sm).of(&metrics), metrics.text_sm);
+}
