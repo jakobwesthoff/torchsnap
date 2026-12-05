@@ -252,3 +252,278 @@ fn every_kind_of_the_table_has_a_builder_and_every_encoded_property_is_listed() 
         }
     }
 }
+
+// ----- records, extensions, rules ------------------------------------------
+
+#[test]
+fn the_records_of_the_file_are_the_table() {
+    use crate::vocabulary::RECORDS;
+    let expected: Vec<Json> = RECORDS
+        .iter()
+        .map(|record| {
+            json!({
+                "record": record.record,
+                "props": record.props.iter().map(|prop| json!({
+                    "name": prop.name,
+                    "type": prop.ty.name(),
+                    "since": prop.since,
+                })).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    assert_eq!(file()["records"], json!(expected));
+}
+
+#[test]
+fn the_extensions_of_the_file_are_the_table() {
+    use crate::vocabulary::EXTENSIONS;
+    let expected: Vec<Json> = EXTENSIONS
+        .iter()
+        .map(|extension| json!({ "kind": extension.kind, "since": extension.since }))
+        .collect();
+    assert_eq!(file()["extensions"], json!(expected));
+}
+
+/// The records of the WIT that end in `props`, found by reading the
+/// package: a record added there is added to the table too, or this test
+/// names it. A record is read wherever its line stands and whatever its
+/// indentation, its body up to the brace that closes it.
+#[test]
+fn every_wit_record_that_ends_in_props_is_registered() {
+    use crate::vocabulary::RECORDS;
+    let wit = include_str!("../../gadget-sdk/wit/torchsnap-gadget.wit");
+    let mut found: Vec<&str> = Vec::new();
+    let mut lines = wit.lines();
+    while let Some(line) = lines.next() {
+        let Some(name) = line
+            .trim()
+            .strip_prefix("record ")
+            .and_then(|rest| rest.strip_suffix(" {"))
+        else {
+            continue;
+        };
+        let mut ends_in_props = false;
+        for body in lines.by_ref() {
+            let body = body.trim();
+            if body == "}" {
+                break;
+            }
+            if body.trim_end_matches(',') == "props: list<prop>" {
+                ends_in_props = true;
+            }
+        }
+        if ends_in_props && name != "node" {
+            found.push(name);
+        }
+    }
+    let mut registered: Vec<&str> = RECORDS.iter().map(|record| record.record).collect();
+    found.sort_unstable();
+    registered.sort_unstable();
+    assert_eq!(registered, found);
+}
+
+/// The unit variants of `enum_name` in `report.rs`, counted from the text.
+/// It only checks that the list of rules names every variant: the ids come
+/// from the exhaustive `id` match of the enum.
+fn variants_in_the_source(enum_name: &str) -> usize {
+    let source = include_str!("report.rs");
+    let start = source
+        .find(&format!("pub enum {enum_name} {{"))
+        .unwrap_or_else(|| panic!("report.rs has {enum_name}"));
+    let body = &source[start..];
+    let body = &body[..body.find("\n}\n").expect("the enum ends")];
+    body.lines()
+        .filter(|line| line.starts_with("    ") && !line.starts_with("     "))
+        .filter(|line| {
+            line.trim_start()
+                .starts_with(|c: char| c.is_ascii_uppercase())
+        })
+        .count()
+}
+
+#[test]
+fn the_rules_of_the_file_are_the_refusals_and_repairs_of_the_reports() {
+    use crate::report::{DiagnosticKind, RefusalKind};
+    assert_eq!(
+        variants_in_the_source("RefusalKind"),
+        RefusalKind::ALL.len()
+    );
+    assert_eq!(
+        variants_in_the_source("DiagnosticKind"),
+        DiagnosticKind::ALL.len()
+    );
+    let mut expected: Vec<Json> = Vec::new();
+    for kind in RefusalKind::ALL {
+        expected.push(json!({ "id": kind.id(), "outcome": kind.outcome() }));
+    }
+    for kind in DiagnosticKind::ALL {
+        expected.push(json!({ "id": kind.id(), "outcome": kind.outcome() }));
+    }
+    let mut ids: Vec<&str> = expected
+        .iter()
+        .map(|rule| rule["id"].as_str().expect("an id"))
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), expected.len(), "rule ids are unique");
+    assert_eq!(file()["rules"], json!(expected));
+}
+
+// ----- the public table of levels ------------------------------------------
+
+/// The table of `vocabulary.json` as the page `vocabulary-levels.md`
+/// shows it.
+fn levels_table(file: &Json) -> String {
+    let mut out = String::new();
+    out.push_str("# Vocabulary levels\n\n");
+    out.push_str(
+        "Generated from `vocabulary.json` by the test \
+         `the_public_levels_table_matches_the_vocabulary`; run it with \
+         `UPDATE_LEVELS_TABLE=1` to write this file.\n\n",
+    );
+    out.push_str(&format!("Level {}.\n\n", file["level"]));
+    out.push_str("## Properties every kind accepts\n\n");
+    out.push_str("| Property | Type | Class | Since |\n|---|---|---|---|\n");
+    for prop in file["common"].as_array().expect("common") {
+        out.push_str(&format!(
+            "| `{}` | {} | {} | {} |\n",
+            prop["name"].as_str().expect("a name"),
+            prop["type"].as_str().expect("a type"),
+            prop["class"].as_str().expect("a class"),
+            prop["since"]
+        ));
+    }
+    out.push_str("\n## Kinds\n\n");
+    out.push_str(
+        "| Kind | Since | Stands in | Most per tree | Needs a key | Children | When broken |\n\
+         |---|---|---|---|---|---|---|\n",
+    );
+    for kind in file["kinds"].as_array().expect("kinds") {
+        let placement = &kind["placement"];
+        let contexts: Vec<&str> = placement["contexts"]
+            .as_array()
+            .expect("contexts")
+            .iter()
+            .map(|context| context.as_str().expect("a context"))
+            .collect();
+        let count = |value: &Json| {
+            value
+                .as_u64()
+                .map_or_else(|| "any".to_owned(), |number| number.to_string())
+        };
+        let broken: Vec<String> = placement["outcomes"]
+            .as_object()
+            .expect("outcomes")
+            .iter()
+            .filter_map(|(column, outcome)| Some(format!("{column}: {}", outcome.as_str()?)))
+            .collect();
+        out.push_str(&format!(
+            "| `{}` | {} | {} | {} | {} | {} to {} | {} |\n",
+            kind["kind"].as_str().expect("a kind"),
+            kind["since"],
+            contexts.join(", "),
+            count(&placement["max-per-tree"]),
+            if placement["needs-key"] == json!(true) {
+                "yes"
+            } else {
+                "no"
+            },
+            placement["children"]["min"],
+            count(&placement["children"]["max"]),
+            broken.join(", "),
+        ));
+    }
+    for kind in file["kinds"].as_array().expect("kinds") {
+        let props = kind["props"].as_array().expect("props");
+        if props.is_empty() {
+            continue;
+        }
+        out.push_str(&format!(
+            "\n### `{}`\n\n",
+            kind["kind"].as_str().expect("a kind")
+        ));
+        out.push_str("| Property | Type | Required | Default | Values | Class | Since |\n");
+        out.push_str("|---|---|---|---|---|---|---|\n");
+        for prop in props {
+            let values: Vec<&str> = prop["values"]
+                .as_array()
+                .expect("values")
+                .iter()
+                .map(|value| value.as_str().expect("a value"))
+                .collect();
+            out.push_str(&format!(
+                "| `{}` | {} | {} | {} | {} | {} | {} |\n",
+                prop["name"].as_str().expect("a name"),
+                prop["type"].as_str().expect("a type"),
+                if prop["required"] == json!(true) {
+                    "yes"
+                } else {
+                    "no"
+                },
+                prop["default"].as_str().unwrap_or(""),
+                values.join(", "),
+                prop["class"].as_str().expect("a class"),
+                prop["since"],
+            ));
+        }
+    }
+    out.push_str("\n## Records\n\n");
+    out.push_str(
+        "Each record ends in `props`. The host reads the properties listed here \
+         and ignores the others.\n\n| Record | Properties |\n|---|---|\n",
+    );
+    for record in file["records"].as_array().expect("records") {
+        let props: Vec<String> = record["props"]
+            .as_array()
+            .expect("props")
+            .iter()
+            .map(|prop| format!("`{}`", prop["name"].as_str().expect("a name")))
+            .collect();
+        out.push_str(&format!(
+            "| `{}` | {} |\n",
+            record["record"].as_str().expect("a record"),
+            if props.is_empty() {
+                "none".to_owned()
+            } else {
+                props.join(", ")
+            }
+        ));
+    }
+    out.push_str("\n## Extensions\n\n");
+    let extensions = file["extensions"].as_array().expect("extensions");
+    if extensions.is_empty() {
+        out.push_str("This level knows no extension.\n");
+    } else {
+        for extension in extensions {
+            out.push_str(&format!(
+                "- `{}` since {}\n",
+                extension["kind"].as_str().expect("a kind"),
+                extension["since"]
+            ));
+        }
+    }
+    out.push_str("\n## Rules\n\n| Rule | Outcome |\n|---|---|\n");
+    for rule in file["rules"].as_array().expect("rules") {
+        out.push_str(&format!(
+            "| `{}` | {} |\n",
+            rule["id"].as_str().expect("an id"),
+            rule["outcome"].as_str().expect("an outcome")
+        ));
+    }
+    out
+}
+
+#[test]
+fn the_public_levels_table_matches_the_vocabulary() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("vocabulary-levels.md");
+    let rendered = levels_table(&file());
+    if std::env::var_os("UPDATE_LEVELS_TABLE").is_some() {
+        std::fs::write(&path, &rendered).expect("writes the table");
+    }
+    let on_disk = std::fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
+    assert!(
+        on_disk == rendered,
+        "vocabulary-levels.md is out of date: run the test with UPDATE_LEVELS_TABLE=1"
+    );
+}

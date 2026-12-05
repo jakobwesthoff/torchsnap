@@ -51,6 +51,8 @@ mod node;
 mod pane_tests;
 mod panes;
 #[cfg(test)]
+mod placement_table_tests;
+#[cfg(test)]
 mod placement_tests;
 mod prop;
 mod report;

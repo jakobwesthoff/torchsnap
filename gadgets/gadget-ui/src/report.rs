@@ -118,6 +118,232 @@ pub enum RefusalKind {
     MissingAlt,
 }
 
+#[cfg(test)]
+impl RefusalKind {
+    /// Every rule of this kind, in the order of the enum. The `id` match
+    /// below names each variant, so a variant added without an arm does not
+    /// compile; the test `the_rules_of_the_file_are_the_reports` fails
+    /// until the new variant is listed here too.
+    pub(crate) const ALL: &[RefusalKind] = &[
+        Self::EmptyTable,
+        Self::RootNotZero,
+        Self::TooManyNodes,
+        Self::TooMuchText,
+        Self::KeyTooLong,
+        Self::KindTooLong,
+        Self::TooManyProperties,
+        Self::ListTooLong,
+        Self::TooManyListElements,
+        Self::DataNotSupported,
+        Self::TreePropertyHoldsNodes,
+        Self::IndexOutOfRange,
+        Self::SharedReference,
+        Self::BackwardReference,
+        Self::Orphan,
+        Self::TooDeep,
+        Self::RootUnusable,
+        Self::RequiredNodeUnusable,
+        Self::WrongRoot,
+        Self::BlankTitle,
+        Self::MissingKey,
+        Self::InlineContent,
+        Self::LaterStep,
+        Self::MisplacedKind,
+        Self::ActionInContent,
+        Self::ActionTooLarge,
+        Self::ActionNotEncodable,
+        Self::MissingLabel,
+        Self::SectionTable,
+        Self::Window,
+        Self::MissingAlt,
+    ];
+
+    /// The name the vocabulary's rule list gives the rule.
+    pub(crate) fn id(self) -> &'static str {
+        match self {
+            Self::EmptyTable => "refusal/empty-table",
+            Self::RootNotZero => "refusal/root-not-zero",
+            Self::TooManyNodes => "refusal/too-many-nodes",
+            Self::TooMuchText => "refusal/too-much-text",
+            Self::KeyTooLong => "refusal/key-too-long",
+            Self::KindTooLong => "refusal/kind-too-long",
+            Self::TooManyProperties => "refusal/too-many-properties",
+            Self::ListTooLong => "refusal/list-too-long",
+            Self::TooManyListElements => "refusal/too-many-list-elements",
+            Self::DataNotSupported => "refusal/data-not-supported",
+            Self::TreePropertyHoldsNodes => "refusal/tree-property-holds-nodes",
+            Self::IndexOutOfRange => "refusal/index-out-of-range",
+            Self::SharedReference => "refusal/shared-reference",
+            Self::BackwardReference => "refusal/backward-reference",
+            Self::Orphan => "refusal/orphan",
+            Self::TooDeep => "refusal/too-deep",
+            Self::RootUnusable => "refusal/root-unusable",
+            Self::RequiredNodeUnusable => "refusal/required-node-unusable",
+            Self::WrongRoot => "refusal/wrong-root",
+            Self::BlankTitle => "refusal/blank-title",
+            Self::MissingKey => "refusal/missing-key",
+            Self::InlineContent => "refusal/inline-content",
+            Self::LaterStep => "refusal/later-step",
+            Self::MisplacedKind => "refusal/misplaced-kind",
+            Self::ActionInContent => "refusal/action-in-content",
+            Self::ActionTooLarge => "refusal/action-too-large",
+            Self::ActionNotEncodable => "refusal/action-not-encodable",
+            Self::MissingLabel => "refusal/missing-label",
+            Self::SectionTable => "refusal/section-table",
+            Self::Window => "refusal/window",
+            Self::MissingAlt => "refusal/missing-alt",
+        }
+    }
+
+    /// What the validator does about a broken rule: `refuse` the tree,
+    /// `repair` it and report, or only `notice` for an author.
+    pub(crate) fn outcome(self) -> &'static str {
+        match self {
+            Self::EmptyTable => "refuse",
+            Self::RootNotZero => "refuse",
+            Self::TooManyNodes => "refuse",
+            Self::TooMuchText => "refuse",
+            Self::KeyTooLong => "refuse",
+            Self::KindTooLong => "refuse",
+            Self::TooManyProperties => "refuse",
+            Self::ListTooLong => "refuse",
+            Self::TooManyListElements => "refuse",
+            Self::DataNotSupported => "refuse",
+            Self::TreePropertyHoldsNodes => "refuse",
+            Self::IndexOutOfRange => "refuse",
+            Self::SharedReference => "refuse",
+            Self::BackwardReference => "refuse",
+            Self::Orphan => "refuse",
+            Self::TooDeep => "refuse",
+            Self::RootUnusable => "refuse",
+            Self::RequiredNodeUnusable => "refuse",
+            Self::WrongRoot => "refuse",
+            Self::BlankTitle => "refuse",
+            Self::MissingKey => "refuse",
+            Self::InlineContent => "refuse",
+            Self::LaterStep => "refuse",
+            Self::MisplacedKind => "refuse",
+            Self::ActionInContent => "refuse",
+            Self::ActionTooLarge => "refuse",
+            Self::ActionNotEncodable => "refuse",
+            Self::MissingLabel => "refuse",
+            Self::SectionTable => "refuse",
+            Self::Window => "refuse",
+            Self::MissingAlt => "refuse",
+        }
+    }
+}
+
+#[cfg(test)]
+impl DiagnosticKind {
+    /// Every rule of this kind, in the order of the enum. The `id` match
+    /// below names each variant, so a variant added without an arm does not
+    /// compile; the test `the_rules_of_the_file_are_the_reports` fails
+    /// until the new variant is listed here too.
+    pub(crate) const ALL: &[DiagnosticKind] = &[
+        Self::UnknownProperty,
+        Self::WrongPropertyType,
+        Self::BadPropertyValue,
+        Self::DuplicateProperty,
+        Self::MissingProperty,
+        Self::UnknownKind,
+        Self::UnusableKind,
+        Self::KeyRejected,
+        Self::DuplicateKey,
+        Self::ChildrenCut,
+        Self::TextCut,
+        Self::HighlightsDropped,
+        Self::FractionClamped,
+        Self::TimeOutOfRange,
+        Self::FactsMismatch,
+        Self::FactsCut,
+        Self::MisplacedKind,
+        Self::ActionTooLarge,
+        Self::TallerThanFrame,
+        Self::ViewOnly,
+        Self::EmptySection,
+        Self::SectionsMerged,
+        Self::EmptyGroup,
+        Self::UnlabelledIcon,
+        Self::TallAboveSplit,
+        Self::StateKeyTaken,
+        Self::UnkeyedState,
+        Self::ImagesCut,
+        Self::CrowdedWindow,
+    ];
+
+    /// The name the vocabulary's rule list gives the rule.
+    pub(crate) fn id(self) -> &'static str {
+        match self {
+            Self::UnknownProperty => "diagnostic/unknown-property",
+            Self::WrongPropertyType => "diagnostic/wrong-property-type",
+            Self::BadPropertyValue => "diagnostic/bad-property-value",
+            Self::DuplicateProperty => "diagnostic/duplicate-property",
+            Self::MissingProperty => "diagnostic/missing-property",
+            Self::UnknownKind => "diagnostic/unknown-kind",
+            Self::UnusableKind => "diagnostic/unusable-kind",
+            Self::KeyRejected => "diagnostic/key-rejected",
+            Self::DuplicateKey => "diagnostic/duplicate-key",
+            Self::ChildrenCut => "diagnostic/children-cut",
+            Self::TextCut => "diagnostic/text-cut",
+            Self::HighlightsDropped => "diagnostic/highlights-dropped",
+            Self::FractionClamped => "diagnostic/fraction-clamped",
+            Self::TimeOutOfRange => "diagnostic/time-out-of-range",
+            Self::FactsMismatch => "diagnostic/facts-mismatch",
+            Self::FactsCut => "diagnostic/facts-cut",
+            Self::MisplacedKind => "diagnostic/misplaced-kind",
+            Self::ActionTooLarge => "diagnostic/action-too-large",
+            Self::TallerThanFrame => "diagnostic/taller-than-frame",
+            Self::ViewOnly => "diagnostic/view-only",
+            Self::EmptySection => "diagnostic/empty-section",
+            Self::SectionsMerged => "diagnostic/sections-merged",
+            Self::EmptyGroup => "diagnostic/empty-group",
+            Self::UnlabelledIcon => "diagnostic/unlabelled-icon",
+            Self::TallAboveSplit => "diagnostic/tall-above-split",
+            Self::StateKeyTaken => "diagnostic/state-key-taken",
+            Self::UnkeyedState => "diagnostic/unkeyed-state",
+            Self::ImagesCut => "diagnostic/images-cut",
+            Self::CrowdedWindow => "diagnostic/crowded-window",
+        }
+    }
+
+    /// What the validator does about a broken rule: `refuse` the tree,
+    /// `repair` it and report, or only `notice` for an author.
+    pub(crate) fn outcome(self) -> &'static str {
+        match self {
+            Self::UnknownProperty => "repair",
+            Self::WrongPropertyType => "repair",
+            Self::BadPropertyValue => "repair",
+            Self::DuplicateProperty => "repair",
+            Self::MissingProperty => "repair",
+            Self::UnknownKind => "repair",
+            Self::UnusableKind => "repair",
+            Self::KeyRejected => "repair",
+            Self::DuplicateKey => "repair",
+            Self::ChildrenCut => "repair",
+            Self::TextCut => "repair",
+            Self::HighlightsDropped => "repair",
+            Self::FractionClamped => "repair",
+            Self::TimeOutOfRange => "repair",
+            Self::FactsMismatch => "repair",
+            Self::FactsCut => "repair",
+            Self::MisplacedKind => "repair",
+            Self::ActionTooLarge => "repair",
+            Self::TallerThanFrame => "repair",
+            Self::ViewOnly => "repair",
+            Self::EmptySection => "repair",
+            Self::SectionsMerged => "repair",
+            Self::EmptyGroup => "repair",
+            Self::UnlabelledIcon => "notice",
+            Self::TallAboveSplit => "notice",
+            Self::StateKeyTaken => "repair",
+            Self::UnkeyedState => "notice",
+            Self::ImagesCut => "repair",
+            Self::CrowdedWindow => "repair",
+        }
+    }
+}
+
 /// A tree that is not shown at all.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refusal {

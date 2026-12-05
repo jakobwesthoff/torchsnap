@@ -423,6 +423,81 @@ pub const KINDS: &[KindDef] = &[
     },
 ];
 
+/// A property of a WIT record that ends in `props`, which the host reads by
+/// name.
+#[derive(Debug, Clone, Copy)]
+pub struct RecordPropDef {
+    pub name: &'static str,
+    pub ty: PropType,
+    pub since: u32,
+}
+
+/// A WIT record of the gadget package that ends in `props`, with the
+/// properties the host reads from it. A gadget may send other properties; the
+/// host ignores what it does not read.
+#[derive(Debug, Clone, Copy)]
+pub struct RecordDef {
+    pub record: &'static str,
+    pub props: &'static [RecordPropDef],
+}
+
+/// The records that end in `props`. `node` is left out: its properties are
+/// those of the kinds.
+pub const RECORDS: &[RecordDef] = &[
+    RecordDef {
+        record: "tree",
+        props: &[],
+    },
+    RecordDef {
+        record: "view-request",
+        props: &[],
+    },
+    RecordDef {
+        record: "view-info",
+        props: &[],
+    },
+    RecordDef {
+        record: "collection-state",
+        props: &[],
+    },
+    RecordDef {
+        record: "open-request",
+        props: &[],
+    },
+    RecordDef {
+        record: "host-state",
+        props: &[],
+    },
+    RecordDef {
+        record: "view-update",
+        props: &[],
+    },
+    RecordDef {
+        record: "gadget-info",
+        props: &[],
+    },
+    RecordDef {
+        record: "gadget-update",
+        props: &[],
+    },
+    RecordDef {
+        record: "search-response",
+        props: &[],
+    },
+];
+
+/// An extension kind the host knows. At this level it knows none: an
+/// extension is a name a gadget may send in an effect or a node, and the
+/// host drops one it does not know.
+#[derive(Debug, Clone, Copy)]
+pub struct ExtensionDef {
+    pub kind: &'static str,
+    pub since: u32,
+}
+
+/// The extension kinds of this level.
+pub const EXTENSIONS: &[ExtensionDef] = &[];
+
 pub(crate) fn find(kind: &str) -> Option<&'static KindDef> {
     KINDS.iter().find(|def| def.kind == kind)
 }

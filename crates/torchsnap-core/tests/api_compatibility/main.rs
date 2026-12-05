@@ -12,6 +12,7 @@
 
 mod lint;
 mod manifest;
+mod vocabulary;
 mod wit;
 
 /// One way the live contract differs from the released one.

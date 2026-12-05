@@ -435,7 +435,7 @@ enum Mode {
 }
 
 /// What a grid's cell may hold.
-const CELL_KINDS: &[&str] = &[
+pub(crate) const CELL_KINDS: &[&str] = &[
     "ts.stack", "ts.text", "ts.icon", "ts.badge", "ts.time", "ts.image",
 ];
 
@@ -445,7 +445,7 @@ const MAX_IMAGES: usize = 256;
 
 /// Kinds that only a view's placement pass decodes. Anywhere the walk
 /// meets one, it stands where the placement rules do not allow it.
-const VIEW_PLACED_KINDS: &[&str] = &[
+pub(crate) const VIEW_PLACED_KINDS: &[&str] = &[
     "ts.inline",
     "ts.collection",
     "ts.item",
@@ -1563,7 +1563,7 @@ struct InList<'p> {
 }
 
 /// The most accessories a row shows.
-const MAX_ACCESSORIES: usize = 3;
+pub(crate) const MAX_ACCESSORIES: usize = 3;
 
 impl<'a> Walker<'a> {
     /// One row, or `None` with a diagnostic for a row that cannot be used,
