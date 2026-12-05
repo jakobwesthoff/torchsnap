@@ -300,3 +300,90 @@ fn another_thread_gets_its_own_deadline() {
         "{failed:?}"
     );
 }
+
+// =========================================================
+// What the user is told
+// =========================================================
+
+#[test]
+fn a_loop_is_reported_as_exceeding_its_time_limit() {
+    let (_runtime, instance) = instance_under(fast_limits());
+
+    let error = answers_within_ten_seconds(move || search(&instance, "loop"))
+        .expect_err("a loop never answers");
+
+    assert_eq!(
+        failed_call(&error).to_string(),
+        "call the gadget's search(): ran longer than its time limit of 100 ms"
+    );
+}
+
+#[test]
+fn a_long_limit_is_reported_in_whole_seconds() {
+    let limits = GuestLimits {
+        long: Duration::from_secs(1),
+        ..fast_limits()
+    };
+    let (_runtime, instance) = instance_under(limits);
+
+    let error = answers_within_ten_seconds(move || instance.handle_message("loop", "{}"))
+        .expect_err("a loop never answers");
+
+    assert_eq!(
+        failed_call(&error).to_string(),
+        "call the gadget's handle_message(): ran longer than its time limit of 1 s"
+    );
+}
+
+#[test]
+fn growing_past_the_memory_limit_is_reported_as_such() {
+    let (_runtime, instance) = instance_under(GuestLimits::default());
+
+    let error = search(&instance, "grow").expect_err("512 MiB is past the 256 MiB default");
+
+    assert_eq!(
+        failed_call(&error).to_string(),
+        "call the gadget's search(): grew past its memory limit of 256 MiB"
+    );
+}
+
+/// A guest that survives a refused growth and then fails for another
+/// reason must not have that reason blamed on memory.
+#[test]
+fn a_refused_growth_the_guest_survived_is_not_blamed_for_a_later_timeout() {
+    let limits = GuestLimits {
+        memory_bytes: 64 * MIB,
+        ..fast_limits()
+    };
+    let (_runtime, instance) = instance_under(limits);
+
+    let error = answers_within_ten_seconds(move || search(&instance, "reserve-then-loop"))
+        .expect_err("the loop is stopped");
+
+    assert_eq!(failed_call(&error).trap(), Some(wasmtime::Trap::Interrupt));
+    assert!(
+        failed_call(&error).to_string().contains("time limit"),
+        "{}",
+        failed_call(&error)
+    );
+}
+
+#[test]
+fn a_looping_enable_reaches_settings_with_the_time_limit() {
+    let limits = GuestLimits {
+        long: Duration::from_millis(300),
+        ..fast_limits()
+    };
+    let (_runtime, instance) = instance_under(limits);
+    instance
+        .on_setting_changed("loop_enable", "1")
+        .expect("arm the loop");
+
+    let error =
+        answers_within_ten_seconds(move || instance.enable()).expect_err("enable never returns");
+
+    let message = error
+        .downcast_ref::<crate::gadgets::GadgetMessage>()
+        .unwrap_or_else(|| panic!("no gadget message in {error:#}"));
+    assert!(message.0.contains("time limit"), "{}", message.0);
+}

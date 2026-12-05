@@ -155,6 +155,14 @@ struct GuestCall<'a> {
     store: MutexGuard<'a, Store<GadgetState>>,
     /// Keeps the epoch ticking while the call runs.
     _running: RunningCall,
+    /// The bounds the call ran under, to tell the user which one it hit.
+    bounds: CallBounds,
+}
+
+/// The bounds one guest call ran under.
+struct CallBounds {
+    time_limit: Duration,
+    memory_bytes: usize,
 }
 
 impl Deref for GuestCall<'_> {
@@ -168,6 +176,50 @@ impl Deref for GuestCall<'_> {
 impl DerefMut for GuestCall<'_> {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.store
+    }
+}
+
+impl GuestCall<'_> {
+    /// Turn the error of a failed call into a [`GuestCallFailed`] that names
+    /// the bound the call hit, if it hit one.
+    fn trapped(&self, op: &Operation, step: &'static str, trap: wasmtime::Error) -> anyhow::Error {
+        let bound = self.bound_hit(&trap);
+        trapped_because(op, step, trap, bound)
+    }
+
+    /// The error of a failed `enable()`, which Settings show to the user.
+    fn guest_trapped(&self, error: wasmtime::Error) -> anyhow::Error {
+        let bound = self.bound_hit(&error);
+        guest_trapped_because(error, bound)
+    }
+
+    /// Which bound ended the call, when one did. A refused growth only
+    /// counts when it ended in an abort: a guest can survive one and fail
+    /// for another reason later in the call.
+    fn bound_hit(&self, error: &wasmtime::Error) -> Option<String> {
+        match error.downcast_ref::<wasmtime::Trap>() {
+            Some(wasmtime::Trap::Interrupt) => Some(format!(
+                "ran longer than its time limit of {}",
+                describe_duration(self.bounds.time_limit)
+            )),
+            Some(wasmtime::Trap::UnreachableCodeReached) if self.store.data().limiter.denied() => {
+                Some(format!(
+                    "grew past its memory limit of {} MiB",
+                    self.bounds.memory_bytes / (1024 * 1024)
+                ))
+            }
+            _ => None,
+        }
+    }
+}
+
+/// A limit as a person reads it: "2 s" or "100 ms".
+fn describe_duration(duration: Duration) -> String {
+    let millis = duration.as_millis();
+    if millis.is_multiple_of(1000) {
+        format!("{} s", millis / 1000)
+    } else {
+        format!("{millis} ms")
     }
 }
 
@@ -194,10 +246,15 @@ impl WasmGadgetInstance {
             op.field("wait", waited);
         }
         store.data_mut().current_op = op.id();
+        store.data_mut().limiter.reset_denied();
         let running = self.timing.begin(&mut store, export.class());
         GuestCall {
             store,
             _running: running,
+            bounds: CallBounds {
+                time_limit: self.timing.limits().limit(export.class()),
+                memory_bytes: self.timing.limits().memory_bytes,
+            },
         }
     }
 
@@ -209,7 +266,7 @@ impl WasmGadgetInstance {
             .exports
             .lifecycle
             .call_enable(&mut *call)
-            .map_err(guest_trapped)
+            .map_err(|trap| call.guest_trapped(trap))
             .and_then(|outcome| outcome.map_err(guest_returned_error));
         drop(call);
         match &result {
@@ -230,7 +287,7 @@ impl WasmGadgetInstance {
             .exports
             .lifecycle
             .call_disable(&mut *call)
-            .map_err(|trap| trapped(&op, "call the gadget's disable()", trap));
+            .map_err(|trap| call.trapped(&op, "call the gadget's disable()", trap));
         drop(call);
         match &result {
             Ok(()) => op.finish(format!("Disabled {}", self.gadget_name())),
@@ -256,7 +313,7 @@ impl WasmGadgetInstance {
         let mut call = self.begin_call(&op, GuestExport::OnSettingChanged);
         let result = guest
             .call_on_setting_changed(&mut *call, key, value)
-            .map_err(|trap| trapped(&op, "call the gadget's on_setting_changed()", trap));
+            .map_err(|trap| call.trapped(&op, "call the gadget's on_setting_changed()", trap));
         drop(call);
         match &result {
             Ok(()) => op.finish_at(
@@ -289,7 +346,7 @@ impl WasmGadgetInstance {
         let mut call = self.begin_call(&op, GuestExport::ShortcutPressed);
         let result = guest
             .call_shortcut_pressed(&mut *call, id)
-            .map_err(|trap| trapped(&op, "call the gadget's shortcut_pressed()", trap));
+            .map_err(|trap| call.trapped(&op, "call the gadget's shortcut_pressed()", trap));
         drop(call);
 
         let outcome = match result {
@@ -335,7 +392,7 @@ impl WasmGadgetInstance {
         let mut call = self.begin_call(&op, GuestExport::RunTask);
         let result = guest
             .call_run_task(&mut *call, task_id)
-            .map_err(|trap| trapped(&op, "call the gadget's run_task()", trap));
+            .map_err(|trap| call.trapped(&op, "call the gadget's run_task()", trap));
         drop(call);
         let subject = format!("{} task \"{task_id}\"", self.gadget_name());
         match &result {
@@ -369,7 +426,7 @@ impl WasmGadgetInstance {
         let mut call = self.begin_call(&op, GuestExport::HandleMessage);
         let result = guest
             .call_handle_message(&mut *call, method, payload)
-            .map_err(|trap| trapped(&op, "call the gadget's handle_message()", trap));
+            .map_err(|trap| call.trapped(&op, "call the gadget's handle_message()", trap));
         drop(call);
         match &result {
             Ok(Ok(_)) => op.finish_at(
@@ -397,7 +454,7 @@ impl WasmGadgetInstance {
         let mut call = self.begin_call(&op, GuestExport::Entries);
         let wit_entries = guest
             .call_entries(&mut *call)
-            .map_err(|trap| trapped(&op, "call the gadget's entries()", trap));
+            .map_err(|trap| call.trapped(&op, "call the gadget's entries()", trap));
         drop(call);
         match wit_entries {
             Ok(wit_entries) => {
@@ -463,7 +520,7 @@ impl WasmGadgetInstance {
 
         let response = guest
             .call_search(&mut *call, query, matched_prefix)
-            .map_err(|trap| trapped(&op, "call the gadget's search()", trap));
+            .map_err(|trap| call.trapped(&op, "call the gadget's search()", trap));
         drop(call);
         match response {
             Ok(response) => {
@@ -492,7 +549,7 @@ impl WasmGadgetInstance {
 
         let result = guest
             .call_execute(&mut *call, command)
-            .map_err(|trap| trapped(&op, "call the gadget's execute()", trap));
+            .map_err(|trap| call.trapped(&op, "call the gadget's execute()", trap));
         drop(call);
 
         let outcome = match result {
@@ -563,8 +620,20 @@ pub fn is_guest_call_failure(error: &anyhow::Error) -> bool {
 /// `Display` is `step` and the root cause, one line for the launcher
 /// footer and the copied details. The whole chain, backtrace included,
 /// also goes to the call's console record as the field `trap`.
+#[cfg(test)]
 fn trapped(op: &Operation, step: &'static str, trap: wasmtime::Error) -> anyhow::Error {
-    let root_cause = trap.root_cause().to_string();
+    trapped_because(op, step, trap, None)
+}
+
+/// [`trapped`] with the bound the call hit as the root cause, when it hit
+/// one.
+fn trapped_because(
+    op: &Operation,
+    step: &'static str,
+    trap: wasmtime::Error,
+    bound: Option<String>,
+) -> anyhow::Error {
+    let root_cause = bound.unwrap_or_else(|| trap.root_cause().to_string());
     let wasm_trap = trap.downcast_ref::<wasmtime::Trap>().copied();
     let cause = into_anyhow(trap);
     op.field("trap", format!("{cause:#}"));
@@ -580,8 +649,15 @@ fn trapped(op: &Operation, step: &'static str, trap: wasmtime::Error) -> anyhow:
 /// The outermost layer of a trap is the multi-line wasm backtrace, so
 /// Settings show the root cause, the trap itself. The converted error
 /// keeps the chain.
+#[cfg(test)]
 fn guest_trapped(error: wasmtime::Error) -> anyhow::Error {
-    let root_cause = error.root_cause().to_string();
+    guest_trapped_because(error, None)
+}
+
+/// [`guest_trapped`] with the bound the call hit as the root cause, when
+/// it hit one.
+fn guest_trapped_because(error: wasmtime::Error, bound: Option<String>) -> anyhow::Error {
+    let root_cause = bound.unwrap_or_else(|| error.root_cause().to_string());
     into_anyhow(error)
         .context(GadgetMessage(root_cause))
         .context("call the gadget's enable()")

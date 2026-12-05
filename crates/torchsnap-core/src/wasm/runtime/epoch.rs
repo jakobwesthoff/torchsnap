@@ -34,6 +34,10 @@ impl CallTiming {
         Self { ticker, limits }
     }
 
+    pub(crate) fn limits(&self) -> &GuestLimits {
+        &self.limits
+    }
+
     /// Prepare `store` for a guest call of `class`: the epoch ticks until
     /// the returned value drops, and the call traps when it has run for
     /// the class's limit. The deadline counts from now, so it is set

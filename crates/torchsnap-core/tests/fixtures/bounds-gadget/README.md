@@ -17,6 +17,9 @@ keyword, so the host tests can check each bound the host puts on a guest.
 | `clip2` | writes 30 MiB to the clipboard twice in one call |
 | anything else | returns nothing |
 
+`on-setting-changed` with the key `loop_enable` makes the next `enable()`
+compute forever.
+
 `handle-message` with the method `loop` computes forever; every other
 method answers an empty string. The call has a different time limit than
 `search`.

@@ -2278,6 +2278,120 @@ migrations = ["migrations/001_init.sql"]
         });
     }
 
+    // -----------------------------------------------------
+    // A gadget that runs past its time limit
+    // -----------------------------------------------------
+
+    /// The bounds fixture, enabled, under limits that stop a loop within
+    /// a fraction of a second, with a crash hook that records its causes.
+    fn looping_bridge(tmp: &std::path::Path) -> (Arc<WasmGadgetBridge>, Causes) {
+        let limits = crate::wasm::runtime::limits::GuestLimits {
+            quick: std::time::Duration::from_millis(100),
+            long: std::time::Duration::from_millis(300),
+            tick: std::time::Duration::from_millis(5),
+            ..Default::default()
+        };
+        let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("bounds-gadget");
+        let source: Arc<dyn GadgetSource + Send + Sync> =
+            Arc::new(DirectorySource::open(&fixture_path).expect("open the fixture"));
+        let manifest = source.manifest().clone();
+        let bridge = WasmGadgetBridge::new(
+            manifest,
+            WasmRuntime::with_limits(limits).expect("runtime"),
+            LogContext::test_context(),
+            source,
+            tmp,
+            test_caps(),
+        )
+        .expect("bridge");
+        bridge.enable().expect("the fixture enables");
+        let causes = Causes::default();
+        let sink = Arc::clone(&causes);
+        bridge.set_crash_hook(Arc::new(move |cause| {
+            sink.lock().expect("not poisoned").push(cause);
+            true
+        }));
+        (Arc::new(bridge), causes)
+    }
+
+    /// Runs `work` on its own thread and gives it ten seconds, so a call
+    /// that nothing stops fails its test and does not hang the run.
+    fn finishes_within_ten_seconds(work: impl FnOnce() + Send + 'static) {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            work();
+            crate::best_effort::discard(
+                sender.send(()),
+                "the test gave up waiting and dropped the receiver",
+            );
+        });
+        receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the call did not return in time");
+    }
+
+    #[test]
+    fn a_loop_in_search_turns_the_gadget_off_and_names_the_time_limit() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, causes) = looping_bridge(tmp.path());
+
+        let looping = Arc::clone(&bridge);
+        finishes_within_ten_seconds(move || {
+            assert!(looping.search("loop", None).is_none());
+        });
+
+        assert!(!bridge.instance_is_some(), "the instance is dropped");
+        let causes = causes.lock().expect("not poisoned");
+        assert_eq!(causes.len(), 1, "the host hears of the crash once");
+        assert_eq!(
+            causes[0],
+            "call the gadget's search(): ran longer than its time limit of 100 ms"
+        );
+    }
+
+    /// A user's disable that waits for the mutex behind a looping call
+    /// returns once the deadline has stopped the loop. It took the instance
+    /// out of the slot first, so the stopped call is not the crash and the
+    /// host is not told of one; the guest's `disable()` meets the poisoned
+    /// store.
+    #[test]
+    fn a_disable_behind_a_loop_returns_and_the_stopped_call_is_not_a_crash() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, causes) = looping_bridge(tmp.path());
+        let instance = bridge.current_instance().expect("an instance");
+
+        let looping = Arc::clone(&bridge);
+        let search = std::thread::spawn(move || looping.search("loop", None));
+        // The loop holds the store mutex from its first instruction on.
+        while instance.store.try_lock().is_ok() {
+            std::thread::yield_now();
+        }
+        let disabling = Arc::clone(&bridge);
+        finishes_within_ten_seconds(move || disabling.disable());
+
+        assert!(search.join().expect("search thread ends").is_none());
+        assert!(!bridge.instance_is_some(), "the instance is gone");
+        assert!(
+            causes.lock().expect("not poisoned").is_empty(),
+            "a user's disable is not a crash"
+        );
+    }
+
+    #[test]
+    fn a_disable_after_the_stopped_loop_finds_nothing_to_do() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, causes) = looping_bridge(tmp.path());
+        let looping = Arc::clone(&bridge);
+        finishes_within_ten_seconds(move || {
+            assert!(looping.search("loop", None).is_none());
+        });
+
+        let disabling = Arc::clone(&bridge);
+        finishes_within_ten_seconds(move || disabling.disable());
+
+        assert_eq!(causes.lock().expect("not poisoned").len(), 1);
+    }
+
     #[test]
     fn an_error_the_gadget_returns_is_no_crash() {
         let tmp = tempfile::tempdir().expect("tempdir");

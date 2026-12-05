@@ -10,6 +10,7 @@
 // =========================================================
 
 use std::hint::black_box;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 wit_bindgen::generate!({
     path: "../../../../../gadgets/gadget-sdk/wit",
@@ -27,18 +28,28 @@ use torchsnap::gadget::types::EntryActions;
 
 const MIB: usize = 1024 * 1024;
 
+/// Whether `enable()` computes forever, armed by a settings change.
+static LOOP_ENABLE: AtomicBool = AtomicBool::new(false);
+
 struct BoundsGadget;
 
 export!(BoundsGadget);
 
 impl LifecycleGuest for BoundsGadget {
     fn enable() -> Result<(), String> {
+        while LOOP_ENABLE.load(Ordering::SeqCst) {
+            black_box(0u64);
+        }
         Ok(())
     }
 
     fn disable() {}
 
-    fn on_setting_changed(_key: String, _value: String) {}
+    fn on_setting_changed(key: String, _value: String) {
+        if key == "loop_enable" {
+            LOOP_ENABLE.store(true, Ordering::SeqCst);
+        }
+    }
 
     fn shortcut_pressed(id: String) -> Result<PostAction, String> {
         Err(format!("declares no shortcuts: {id}"))
