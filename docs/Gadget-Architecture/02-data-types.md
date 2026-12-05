@@ -3,8 +3,10 @@
 The canonical names live in
 `gadgets/gadget-sdk/wit/torchsnap-gadget.wit`. Where the Rust host
 keeps a parallel definition (richer or differently shaped), it lives
-in `src-tauri/src/commands/types.rs`. The frontend has equivalent
-TypeScript copies that are kept in sync by hand.
+in `crates/torchsnap-core/src/commands/types.rs`. The launcher window
+has its own copies in `crates/torchsnap-app/src/ports/launcher.rs`; the
+adapter in `crates/torchsnap-app/src/adapters/launcher.rs` converts
+between them.
 
 This document covers the types gadgets exchange with the host:
 search results and their wrappers, action descriptors, icons,
@@ -49,8 +51,8 @@ their archive). `app-icon` requires the `icon-cache` permission in the
 manifest; the WASM response pass resolves it to an `asset-icon`
 pointing at the cached image, or drops the icon if the application
 cannot be found or the permission is missing (`resolve_entry_icon` in
-`src-tauri/src/wasm/bindings.rs`). `app-icon` never reaches the
-frontend as its own variant.
+`crates/torchsnap-core/src/wasm/bindings.rs`). `app-icon` never reaches the
+launcher as its own variant.
 
 ### `action`
 
@@ -90,16 +92,16 @@ the fields has no meaning, and an empty slot has no key and no
 footer hint. The same command may fill several slots. Outside macOS,
 Ctrl takes the place of Cmd. The default labels for `none` are
 "Copy", "Reveal in Finder", "Delete" and "Open settings", the same
-English text on every platform. The frontend owns the table from
-slot to key and default label (`src/launcher/actionSlots.ts`).
+English text on every platform. The launcher owns the default
+labels (`action_label` in
+`crates/torchsnap-app/src/shared/launcher_parts/slots.rs`).
 
 The host mirrors both records as `Action<C>` and `EntryActions<C>`
-(`src-tauri/src/commands/types.rs`), generic over the command type.
+(`crates/torchsnap-core/src/commands/types.rs`), generic over the command type.
 The host holds commands as `String`. Native gadgets use their own
 type through the typed `Search` trait, which encodes it to a
-`String`. `EntryActions` serializes to the frontend as a list of
-`{ slot, label }` in slot order, without the commands, and `Slot`
-serializes in camelCase (`"openSettings"`).
+`String`. The launcher receives each action as `{ slot, label }` in
+slot order, without the command.
 
 ## Catalog mode
 
@@ -121,7 +123,7 @@ record catalog-entry {
 `keywords` is the catalog-only fallback match target: scored against
 `title + keywords`, but match positions on keyword hits are not
 highlighted. The host `CatalogEntry<C>`
-(`src-tauri/src/commands/types.rs`) has the same fields, with
+(`crates/torchsnap-core/src/commands/types.rs`) has the same fields, with
 `actions: EntryActions<C>`.
 
 ## Query mode
@@ -144,8 +146,7 @@ record scored-entry {
 
 Anything `execute()` needs travels in the commands of the entry's
 actions. The host `ScoredEntry<C>` carries them in
-`actions: EntryActions<C>`, which never serializes a command to the
-frontend.
+`actions: EntryActions<C>`, and no command reaches the launcher.
 
 The host `ScoredEntry` uses a `Utf16Positions` newtype around the
 highlight offsets and implements `FrecencyTarget` so the host can
@@ -165,7 +166,7 @@ variant search-response {
 Gadgets that don't participate in this keystroke should return
 `nothing`. Returning `results([])` is semantically different: it
 says the gadget participated and explicitly produced zero results,
-which evicts any stale per-source entries on the frontend. The
+which removes the source's earlier rows from the launcher. The
 bridge maps `search-response` to `Option<GadgetResponse>`:
 
 | WIT | Host |
@@ -183,19 +184,15 @@ two-tier display rationale.
 
 ```wit
 record view-response {
-  view: string,            // name registered in the gadget's frontend manifest
-  data: option<string>,    // JSON-encoded opaque payload forwarded to the view
+  view: string,            // name of the view the gadget asks for
+  data: option<string>,    // JSON-encoded opaque payload for the view
   results: list<scored-entry>,
 }
 ```
 
-`view` is resolved by name against the gadget's component registry
-on the frontend (`registry[gadgetId].views[view]` for `custom-ui`,
-`registry[gadgetId].inlineViews[view]` for `inline-ui`; see
-ADR 0022). `data` is forwarded as-is to the React component; the
-gadget's frontend parses the JSON itself. `results` carries the
-scored entries the gadget still wants to display in the result list
-(empty for full-takeover custom UIs).
+The launcher draws no gadget views (ADR 0078): it shows `results` and
+ignores `view` and `data`. `results` carries the scored entries the
+gadget wants in the result list.
 
 WIT has no opaque JSON variant, so `data` is encoded as a string on
 the wire. The host re-parses it into a `serde_json::Value` when
@@ -207,8 +204,8 @@ constructing `GadgetViewRef`.
 
 `command` is the `command` of the action the user triggered, exactly
 as the gadget returned it. The gadget receives neither the entry nor
-the slot. The frontend's `search_execute(source, entryId, slot)`
-names the entry and the slot. The host looks up the entry of the
+the slot. `LauncherPort::execute(source, entry_id, slot)` names the
+entry and the slot. The host looks up the entry of the
 current search by `(source, entryId)` and passes the command in that
 slot. If the entry is gone or the slot is empty, the host logs it
 and returns `Nothing` without calling the gadget.
@@ -232,22 +229,20 @@ enum post-action {
 `keep-open` is the multi-select escape hatch. `open-settings` hides the
 launcher and opens the Settings window on the executing gadget's
 section (ADR 0054). WASM gadgets cannot
-trigger custom-UI takeover from `execute`. That path exists only on
-the host `PostAction` enum (`PostAction::ShowCustomUI { view, data
-}`) and is reachable only from native gadgets. WASM gadgets request
-custom UI through `search-response::custom-ui` instead.
+request a custom view from `execute`. `PostAction::ShowCustomUI { view,
+data }` exists only on the host `PostAction` enum and is reachable only
+from native gadgets. The launcher answers it with a footer note that
+the view is not available yet (ADR 0078).
 
 The `Err(string)` arm surfaces a guest-reported failure to the host
 log; bridge-level failures (linker, store lock, serialization) surface
 separately so the two are distinguishable in logs.
 
-## Frontend wire types
+## Host wire types
 
-The host augments scored entries with their source gadget and
-streams them to the frontend over a Tauri channel. These types are
-serialize-only on the Rust side (defined in
-`src-tauri/src/commands/types.rs`); the launcher TypeScript has hand-
-maintained mirrors.
+The host augments scored entries with their source gadget and sends
+them to a `ResultSink`. These types are serialize-only on the Rust side
+(defined in `crates/torchsnap-core/src/commands/types.rs`).
 
 ### `SourcedEntry`
 
@@ -262,8 +257,9 @@ pub struct SourcedEntry {
 Gadgets never set `source`. The host attaches it via
 `SourcedEntry::new(source, scored)`, preventing one gadget from
 spoofing another gadget's id. Sort order is `score DESC, source ASC, id ASC` via
-`cmp_sort_key`; the TS comparator in
-`src/launcher/compareEntries.ts` mirrors this exactly.
+`cmp_sort_key`; `compare_entries` in
+`crates/torchsnap-app/src/windows/launcher/results.rs` sorts the same
+way.
 
 ### `ResultSource`
 
@@ -290,7 +286,7 @@ pub struct GadgetViewRef {
 ```
 
 Carried inside `SearchMessage` whenever a gadget returned
-`custom-ui` or `inline-ui`.
+`custom-ui` or `inline-ui`. The launcher adapter drops it.
 
 ### `SearchMessage`
 
@@ -307,11 +303,10 @@ enum SearchMessage {
 }
 ```
 
-The frontend keys its accumulator by `source`, replaces that
-source's batch on each new `SearchResults`, and stops when `Done`
-arrives. `matched_prefix` is set when a prefix-routed query
-exclusively reached this gadget (ADR 0012); the gadget's frontend
-component needs it to know which trigger character was matched.
+The launcher keys its batches by `source`, replaces that source's
+batch on each new `SearchResults`, and stops when `Done` arrives.
+`matched_prefix` is set when a prefix-routed query exclusively reached
+this gadget (ADR 0012).
 
 ## Lifecycle and settings
 
@@ -336,7 +331,7 @@ Settings defaults declared in `manifest.toml` `[settings]` are
 seeded into the host store on first load (existing user values
 never overwritten).
 
-## Messaging (frontend RPC)
+## Messaging
 
 ### `messaging::handle-message(method, payload) -> result<string, string>`
 
@@ -347,12 +342,12 @@ trait does both: it decodes each call into the gadget's `Request`
 enum and serializes the `serde_json::Value` that `handle()` returns
 (see [05-gadget-messaging.md](05-gadget-messaging.md#rust-sdk)).
 Strict request/response;
-WASM gadgets cannot stream. Native gadgets still receive a streaming
-`Channel<Value>` via `Gadget::handle_message`; only the WIT bridge
-is one-shot.
+WASM gadgets cannot stream. Native gadgets receive a `MessageSink`
+(`crates/torchsnap-core/src/sinks.rs`) via `Gadget::handle_message`;
+only the WIT bridge is one-shot.
 
-Returning `Err(string)` propagates as a Tauri command error visible
-to the frontend's `sendMessage` promise.
+Returning `Err(string)` makes `GadgetHost::handle_message` return an
+error to its caller.
 
 ## Scheduled tasks
 
@@ -371,10 +366,9 @@ scheduler loop in that case.
 - Highlight positions: the WIT contract says UTF-16 code unit
   offsets (`title-highlight-positions`,
   `subtitle-highlight-positions`). The Rust host wraps them in a
-  `Utf16Positions` newtype. The TypeScript frontend treats them as
-  JS string indices, which is correct for UTF-16, but historical
-  TODOs in the codebase noted nucleo grapheme-index issues; verify
-  with the current scoring pipeline if you touch highlighting.
-- Type sync: WIT records, host Rust structs, and frontend TS types
-  are kept in sync by hand. There is no code generation across the
-  Rust / TS boundary.
+  `Utf16Positions` newtype, and the launcher adapter converts them to
+  char indices (`utf16_to_char_indices`). Historical TODOs in the
+  codebase noted nucleo grapheme-index issues; verify with the current
+  scoring pipeline if you touch highlighting.
+- Type sync: WIT records and host Rust structs are kept in sync by
+  hand.

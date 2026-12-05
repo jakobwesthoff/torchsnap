@@ -1,58 +1,47 @@
 # Search Pipeline
 
 End-to-end flow of a single keystroke from the launcher input through the
-host, into gadgets, and back up to the React UI as streaming batches.
+host, into gadgets, and back up to the launcher window as streaming
+batches.
 
-## Frontend entry: `useSearch`
+## Launcher entry
 
-`src/launcher/hooks/useSearch.ts`
+The launcher window (`crates/torchsnap-app/src/windows/launcher/mod.rs`,
+`start_search`) calls `LauncherPort::search(query, sink)`. Each query
+change starts a new search. Until the new search's first message
+arrives, the rows of the previous query stay on screen. The first
+message then replaces them, and an empty query clears them at once.
 
-Each query change bumps a monotonic `generationRef` counter, allocates a
-fresh per-source accumulator `Map`, and constructs a Tauri
-`Channel<SearchMessage>`. The hook then issues the Tauri command
-`search` with `{ query, onResults: channel }`.
+`CoreLauncher::search` (`crates/torchsnap-app/src/adapters/launcher.rs`)
+runs `GadgetHost::search(&query, &forward)` on the runtime. `forward`
+is the `ResultSink` of the core (`crates/torchsnap-core/src/sinks.rs`):
+once the returned `SearchHandle` is dropped, it answers `SinkClosed`,
+which tells the host to stop sending. Tasks that already run continue.
 
-The channel's `onmessage` handler is gated by the generation counter:
-messages from a superseded query are dropped on arrival. On
-`searchResults` it replaces the per-source slice in the accumulator,
-flattens all slices, and re-sorts using `compareEntries` (which mirrors
-the Rust `cmp_sort_key`). On `done` it flips loading off.
+Message shape: `crates/torchsnap-core/src/commands/types.rs`. Variants
+are `SearchResults { source, entries, customGadgetView,
+inlineGadgetView, matchedPrefix }` and `Done`. `source` is
+`ResultSource::Catalog` or `ResultSource::Gadget { id }`. The adapter
+turns a `SearchResults` message into `SearchMessage::Results { source,
+entries }` of the launcher port, names the catalog source `"catalog"`
+and forwards neither view reference nor matched prefix. `Done` becomes
+`SearchMessage::Done`.
 
-`customGadgetView`, `inlineGadgetView`, and `matchedPrefix` use a
-"first non-null wins per generation" capture so the catalog batch
-(which carries `null` for all three) cannot clobber a later
-inline/custom view ref. The first message of a generation also sets
-`resultsQuery` to that generation's query, so the launcher knows which
-query the view refs belong to.
+The launcher keeps one batch per source. A new batch replaces the batch
+of its source, and an empty batch removes the source
+(`ResultSet::apply_batch`, `windows/launcher/results.rs`). All batches
+are merged and sorted with `compare_entries`.
 
-## Tauri command: `search`
-
-`src-tauri/src/commands/mod.rs`
-
-Async command that delegates straight to
-`GadgetHost::search(&query, &on_results)`. The channel is owned by the
-frontend; the host pushes `SearchMessage` values into it via
-`on_results.send(...)` and the channel serializes them across the
-Tauri bridge.
-
-Message shape: `src-tauri/src/commands/types.rs`. Variants are
-`SearchResults { source, entries, customGadgetView, inlineGadgetView,
-matchedPrefix }` and `Done`. `source` is `ResultSource::Catalog` or
-`ResultSource::Gadget { id }`.
-
-Sibling commands in the same module:
-- `search_execute(source, entry_id, slot)`: runs the action in `slot`
-  of an entry. Wraps `GadgetHost::execute` in
-  `tokio::task::spawn_blocking`. The blocking pool is mandatory because
-  gadget `execute()` may reach `http::fetch`, which calls
-  `Handle::current()` inside reqwest. Tauri's sync IPC thread has no
-  Tokio context.
-- `gadget_message`: same `spawn_blocking` rationale for
-  `handle-message` RPC.
+`GadgetHost::execute(source, entry_id, slot, services)` runs the action
+in `slot` of an entry and `GadgetHost::handle_message` carries a
+gadget message. Both call into gadgets, which may reach `http::fetch`,
+and reqwest needs a current Tokio runtime there. The callers therefore
+invoke them from a thread with one (`GadgetHost::execute` documents
+this precondition).
 
 ## Host dispatch: `GadgetHost::search`
 
-`src-tauri/src/gadget_host.rs`
+`crates/torchsnap-core/src/gadget_host.rs`
 
 Two branches: prefix-exclusive and the normal catalog + fan-out path.
 Empty queries short-circuit by sending only `Done`.
@@ -108,8 +97,9 @@ to `spawn_blocking`. Inside the blocking task:
   DESC, source ASC, id ASC.
 
 The host always emits exactly one `SearchResults { source: Catalog,
-... }` message even when the vector is empty. The frontend uses the
-catalog batch as the canonical "new generation, recompute" signal.
+... }` message even when the vector is empty. The launcher replaces the
+catalog's earlier batch with it, so an empty batch removes the catalog's
+old rows.
 
 #### Phase 2: query-gadget fan-out
 
@@ -126,8 +116,8 @@ arrival is non-deterministic. Per response:
   false)`, frecency bonus, sort by `cmp_sort_key`, emit
   `SearchResults`.
 
-An empty entry list is still emitted so the per-source key on the
-frontend uses the message to evict that source's prior entries.
+An empty entry list is still emitted so the launcher removes that
+source's earlier rows.
 
 After the `JoinSet` drains, the host emits `Done`.
 
@@ -138,21 +128,21 @@ After the `JoinSet` drains, the host emits `Done`.
 - Query phase: N concurrent `spawn_blocking` tasks (one per active
   gadget) on Tokio's blocking pool. The host streams results back as
   each task completes, with no all-or-nothing barrier.
-- The blocking pool is mandatory for the same Tokio-runtime-context
-  reason as `search_execute`: WASM gadgets reach host imports like
-  `http::fetch` and `command::run` from inside `search()`.
+- The blocking pool is used because WASM gadgets reach host imports
+  like `http::fetch` and `command::run` from inside `search()`, and
+  those need a current Tokio runtime.
 
 ### Stale-call elision (WASM only)
 
-`src-tauri/src/wasm/runtime/instance.rs`.
+`crates/torchsnap-core/src/wasm/runtime/instance.rs`.
 
 WASM components are single-threaded by spec, so every guest export
 serializes on the per-instance store mutex. When a guest blocks
 inside a host import (e.g. `website-metadata::lookup` in `Blocking`
 mode), every later keystroke's `search()` call queues behind it.
 Without elision, FIFO would drain the entire backlog after the slow
-call finishes, wasting compute on results the frontend would
-discard by generation anyway.
+call finishes, wasting compute on results of queries the
+user has already replaced.
 
 `WasmGadgetInstance::search` increments
 `search_generation: AtomicU64` on entry, then re-checks the counter
@@ -175,7 +165,7 @@ Translates `GadgetResponse` (host-internal, in
 - `CustomUI { view, data, results }` with `allow_custom_ui = true` →
   view ref + entries.
 - `CustomUI { ... }` with `allow_custom_ui = false` → view ref dropped
-  with an `eprintln!` warning, entries kept (ADR 0021: `CustomUI` is
+  with a warning record in the dev console log, entries kept (ADR 0021: `CustomUI` is
   prefix-mode-only).
 - `InlineUI { view, data, results }` → view ref + entries in either
   mode.
@@ -185,7 +175,7 @@ Translates `GadgetResponse` (host-internal, in
 In the fan-out path only one gadget can claim the inline slot per
 search. The host tracks `inline_claimed: bool` across the
 `join_next` loop. The first arriving `InlineUI` wins; later inline
-view refs are dropped with a warning. Because completion order is
+view refs are dropped with a warning record. Because completion order is
 non-deterministic, the winner is non-deterministic.
 
 The prefix path is single-gadget so the contention question does not
@@ -200,16 +190,13 @@ The key `(score DESC, source ASC, id ASC)` is implemented in:
 - Rust prefix phase uses score-DESC only, not the full key; see the
   comment in the prefix path for the reason.
 - `SourcedEntry::cmp_sort_key`: `commands/types.rs`.
-- TypeScript: `src/launcher/compareEntries.ts`, used in `useSearch.ts`
-  and in the launcher's selection-stability binary search
-  (`src/launcher/Launcher.tsx`).
-
-The frontend relies on each backend batch arriving pre-sorted. The
-contract is implicit (no type enforces it).
+- The launcher: `compare_entries` in
+  `crates/torchsnap-app/src/windows/launcher/results.rs` sorts the
+  merged batches with the same key.
 
 ## EntryStore: search-to-execute handoff
 
-`EntryStore` (`src-tauri/src/entry_store.rs`) bridges the gap between
+`EntryStore` (`crates/torchsnap-core/src/entry_store.rs`) bridges the gap between
 the search phase and the execute phase. It holds the `ScoredEntry`
 values of the most recent search, keyed by
 `(source_gadget_id, entry_id)`, together with the current search
@@ -228,7 +215,7 @@ generation, both under one `RwLock`.
   takes the command of the action in `slot`
   (`resolve_command` in `gadget_host.rs`). That command goes to the
   gadget's `execute()`. The commands stay on the host side:
-  `EntryActions` serializes to the frontend as `{ slot, label }`
+  the launcher receives each action as `{ slot, label }`
   only. If the entry is absent (stale UI referencing a previous
   search) or the slot is empty, the host logs the mismatch and
   returns `PostAction::Nothing`.
@@ -302,40 +289,37 @@ WIT differences worth noting:
 
 - `gadgets/bangs/`: query gadget. Demonstrates prefix-free
   search with `!`-prefixed bang tokens detected inside the query text.
-- `gadgets/calculator/`: query gadget with a prefix (`=`).
-  Demonstrates prefix-exclusive routing with custom UI (history view)
-  and inline UI (heuristic result above the list).
-- `gadgets/emoji-picker/`: query gadget with a prefix (`:`).
-  Uses custom UI (`EmojiGrid` view) and `frecency::top-items` for
+- `gadgets/calculator/`: query gadget with a prefix (`=`). With the
+  prefix it answers `CustomUi` with the history rows, without it
+  `InlineUi` for math-looking queries. The launcher shows the rows of
+  both responses and no view.
+- `gadgets/emoji-picker/`: query gadget with a prefix (`:`). Answers
+  `CustomUi` with the emoji rows and uses `frecency::top-items` for
   an empty-query browse mode. Returns empty `entries()`.
 - `gadgets/hello-world/`: hybrid gadget with one catalog entry (`"greet"`)
-  plus `search()` for prefix mode (`!` → custom echo view) and
-  fuzzy petname matching in the non-prefix path.
+  plus `search()` for prefix mode (`!` answers `CustomUi` with no rows)
+  and fuzzy petname matching in the non-prefix path.
 
-## Custom vs inline UI vs structured results (ADR 0021)
+## Custom vs inline UI vs structured results (ADR 0021, ADR 0078)
 
 Three response shapes flow through the same `SearchResults` message:
 
-| Variant | Where allowed | Frontend effect |
+| Variant | Where the core honours its view | Launcher effect |
 |---|---|---|
-| `Results` | always | merged into the result list |
-| `InlineUI` | always (one-per-search winner) | mounts an inline component above the list; entries also merged |
-| `CustomUI` | prefix mode only | replaces the list wholesale with the gadget's view |
+| `Results` | always | rows merged into the result list |
+| `InlineUI` | always (one-per-search winner) | rows merged, view not drawn |
+| `CustomUI` | prefix mode only | rows merged, view not drawn |
 
-`GadgetViewRef` (`commands/types.rs`) carries `gadgetId`,
-`view`, and optional JSON `data`. The frontend uses `gadgetId` to
-look up the React component in its gadget registry; `view` selects
-between `views[view]` (custom) or `inlineViews[view]` (inline).
-See [04-frontend-reception.md](04-frontend-reception.md) for how
-these messages are received, accumulated, and rendered.
+`GadgetViewRef` (`commands/types.rs`) carries `gadgetId`, `view` and
+optional JSON `data`. The adapter of the launcher drops it, so no
+window draws a gadget view (ADR 0078).
 
 ## Cancellation semantics
 
-The Tauri command future is awaited on the host side; if the
-frontend tears down (e.g. the launcher closes), the channel sender
-errors are silently dropped (`let _ = on_results.send(...)`). Tasks
-already running on the blocking pool are not cancelled. They run to
-completion and their messages are then discarded by the frontend's
-generation guard. The WASM stale-elision path is the only place that
-actively avoids redundant work; everywhere else, "cancellation" means
-"the result is discarded after the fact".
+Dropping the `SearchHandle` of a superseded search makes its sink
+answer `SinkClosed`. The host stops sending on it and ignores the error
+(`let _ = on_results.send(...)`). Tasks already running on the blocking
+pool are not cancelled. They run to completion and their messages are
+discarded by the closed sink, and the `EntryStore` drops entries of any
+generation but the current one. The WASM stale-elision path is the only
+place that actively avoids redundant work.

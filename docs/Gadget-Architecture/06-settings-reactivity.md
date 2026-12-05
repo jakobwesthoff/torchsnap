@@ -2,17 +2,20 @@
 
 ## Overview
 
-Gadget settings are persisted in the `tauri-plugin-store` JSON file
-(`settings.json`). Writes always originate from a frontend webview;
-the host listens for the resulting Tauri event and routes the change
+Settings are persisted in `settings.json`, held in memory by a
+`SettingsStore` (`crates/torchsnap-core/src/settings/store.rs`;
+`FileSettingsStore` is the implementation). Writes come from the
+settings model of the app. The store announces each written key through
+`SettingsStore::notify`, and `spawn_settings_dispatch`
+(`crates/torchsnap-core/src/settings/dispatch.rs`) routes the change
 through three independent paths: an in-process watch-channel notifier
 for non-gadget subsystems, a per-gadget coalescing dispatcher for
 gadget reactivity, and a shortcut-reactor signal for global hotkey
 re-registration.
 
-Cross-window propagation (ADR 0006), per-gadget coalescing (ADR 0026),
-and the WASM `settings` / `lifecycle::on-setting-changed` interfaces
-(ADR 0029) are the three load-bearing mechanisms.
+Change propagation (ADR 0006), per-gadget coalescing (ADR 0026), and the
+WASM `settings` / `lifecycle::on-setting-changed` interfaces (ADR 0029)
+are the three load-bearing mechanisms.
 
 ## Key Layout
 
@@ -26,56 +29,41 @@ The enabled toggle lives at top level (`enabled.<id>`), *outside*
 the `gadgets.<id>.*` namespace. Gadgets never observe their own
 enabled-state writes. Only the host acts on that key.
 
-## Cross-Window Store (ADR 0006)
+## Writing settings (ADR 0006)
 
-`src/settingsStore.ts` is a singleton wrapper around
-`tauri-plugin-store` shared by every webview (launcher and settings
-window). Each webview has its own JS `Store` `rid`; the underlying
-Rust store is a singleton per file path, so a write in one window is
-already visible to reads in another. Notification is the only piece
-the wrapper adds:
+`SettingsModel` (`crates/torchsnap-app/src/models/settings.rs`) is the
+app's only settings writer. A `set` shows at once in the model, and the
+store gets the value later through one ordered writer:
 
-1. `setSetting(key, value)` calls `store.set` + `store.save`, then
-   `emit("settings-changed", { key })`.
-2. `initStore()` registers a `listen("settings-changed", …)` that
-   refetches the value from the store, updates an in-memory cache,
-   and notifies local subscribers.
-3. `getSettingSync<T>(key)` returns the cached value synchronously.
-   The store is loaded fully before React mounts so first-render reads
-   never see `undefined`.
+- The queue keeps the latest value per key, so rapid changes to one key
+  reach the store and the gadget once, with the final value.
+- A drain starts after 150 ms without a new `set` (`QUIET_PERIOD`), and
+  at once when any window closes. At most one drain runs, and it writes
+  all queued keys with one save.
 
-`useSetting<T>(key)` (`src/hooks/useSetting.ts`) sits on top:
-`useSyncExternalStore` over the cache and `subscribe`, so a changed
-`key` returns the new key's value on the same render, and
-`setSetting` for writes. `useGadgetSetting<T>(key)`
-(`src/contexts/useGadgetSetting.ts`) prepends `gadgets.<id>.` derived
-from the surrounding `GadgetContextProvider`.
+`SettingsPort::write` (`crates/torchsnap-app/src/ports/settings.rs`)
+puts each value into the store, saves once and then announces every
+written key. Every window observes the same model, and
+`SettingsPort::changes` carries announcements made by anyone, the echo
+of the model's own writes included.
 
-## Backend Listener
+`SettingsStore::set` changes the value in memory and tells nobody; a
+change reaches subscribers only through `notify`. That keeps start-up
+writes of default values quiet.
 
-`src-tauri/src/lib.rs` registers a single listener for
-`"settings-changed"`:
+## Settings dispatch
+
+`spawn_settings_dispatch` subscribes to the store's announcements and
+applies each on a dedicated thread, in the order announced. For each
+key it runs three stages, each guarded on its own so a panic in one does
+not keep the next from hearing about the key:
 
 ```rust
-app.listen("settings-changed", move |event: tauri::Event| {
-    #[derive(serde::Deserialize)]
-    struct Payload {
-        key: String,
-    }
-    if let Ok(payload) = serde_json::from_str::<Payload>(event.payload()) {
-        let value = store_for_listener
-            .get(&payload.key)
-            .unwrap_or(serde_json::Value::Null);
-
-        notifier.notify(&payload.key, value.clone());
-
-        host_for_listener.handle_setting_changed(&payload.key, value);
-
-        if host_for_listener.is_key_watched(&payload.key) {
-            host_for_listener.notify_shortcut_change();
-        }
-    }
-});
+notifier.notify(key, value.clone());
+host.handle_setting_changed(key, value);
+if host.is_key_watched(key) {
+    host.notify_shortcut_change();
+}
 ```
 
 The three callees are independent:
@@ -87,9 +75,12 @@ The three callees are independent:
 - `notify_shortcut_change`: wakes the shortcut reactor so global
   hotkeys are re-registered.
 
-## Host Routing — `handle_setting_changed`
+A receiver that fell behind the channel capacity applies the current
+value of every key in the store instead.
 
-`src-tauri/src/gadget_host.rs`. `route_setting_key` turns the store key
+## Host Routing: `handle_setting_changed`
+
+`crates/torchsnap-core/src/gadget_host.rs`. `route_setting_key` turns the store key
 into the gadget id and a `SlotChange`, the slot with that id is looked
 up, and `GadgetSlot::submit` enqueues the change into the slot's
 `CoalescingDispatcher` and dispatches it. Both kinds of change share the
@@ -100,7 +91,7 @@ whichever caller drains handles both kinds (ADR 0067).
 
 The dispatcher is reused as a serialization point even for the
 enable/disable toggle. The handler calls `apply_enabled_setting` in
-`src-tauri/src/gadget_status.rs`, which flips
+`crates/torchsnap-core/src/gadget_status.rs`, which flips
 `GadgetSlot::enabled: AtomicBool` and, on a real transition, calls
 `gadget.enable()` or `gadget.disable()`. A failed `enable()` clears the
 flag again and keeps the error for Settings; turning the gadget off
@@ -125,7 +116,7 @@ Changes submitted through a slot never overlap each other; the startup
 
 ## CoalescingDispatcher (ADR 0026, ADR 0067)
 
-`src-tauri/src/settings/coalescing_dispatcher.rs`. One per gadget slot.
+`crates/torchsnap-core/src/settings/coalescing_dispatcher.rs`. One per gadget slot.
 One mutex holds the queue and a `draining` flag:
 
 - The queue: `enqueue(key, value)` does
@@ -145,10 +136,10 @@ running drain or drained by its own caller's `dispatch()`.
 Threading model:
 
 - `enqueue` and `dispatch` run on the caller's thread: the
-  `settings-changed` listener's tokio worker, or the `spawn_blocking`
-  thread of a Retry (`gadget_retry_enable`, ADR 0064). Tauri runs Rust
-  listener callbacks one at a time, so only a Retry runs at the same
-  time as another caller.
+  `settings-dispatch` thread, or the thread of a Retry
+  (`GadgetHost::retry_enable`, ADR 0064). The dispatch thread applies
+  changes one at a time, so only a Retry runs at the same time as
+  another caller.
 - `dispatch` runs the callback inline on the draining thread, also for
   changes other callers enqueued. For a setting change the slot's
   handler calls `gadget.setting_changed(k, v.clone())`, which for
@@ -161,7 +152,7 @@ dispatcher delivers nothing more to that gadget.
 
 ## Native Gadget API
 
-`Gadget` trait (`src-tauri/src/gadgets/mod.rs`):
+`Gadget` trait (`crates/torchsnap-core/src/gadgets/mod.rs`):
 
 ```rust
 fn initialize_settings(&self, settings: SettingsInit) -> SettingsInit { settings }
@@ -180,7 +171,7 @@ relative keys.
 
 ### Bridge wiring
 
-`WasmGadgetBridge` (`src-tauri/src/wasm/bridge.rs`):
+`WasmGadgetBridge` (`crates/torchsnap-core/src/wasm/bridge.rs`):
 
 - `initialize_settings` reads `[settings]` from the manifest
   (`manifest.toml`) and calls `settings.ensure(key, json_value)` for
@@ -196,8 +187,8 @@ relative keys.
   time this fires, the `CoalescingDispatcher` has already collapsed
   rapid same-key writes.
 
-`GadgetSettings` (`src-tauri/src/settings.rs`) carries the
-`Arc<Store>` plus a `gadgets.<id>.` prefix. `get_raw(key)` returns the
+`GadgetSettings` (`crates/torchsnap-core/src/settings/mod.rs`) carries the
+store plus a `gadgets.<id>.` prefix. `get_raw(key)` returns the
 raw JSON-encoded string for the WIT crossing; guests cannot escape
 their bucket regardless of the key string they pass.
 
@@ -277,7 +268,7 @@ existing user values.
 
 ## SettingsWatch (non-gadget only)
 
-`src-tauri/src/settings_notifier.rs` keeps `SettingsWatch<T>`, a typed
+`crates/torchsnap-core/src/settings/notifier.rs` keeps `SettingsWatch<T>`, a typed
 wrapper over `tokio::sync::watch::Receiver<Value>`. Subscribers obtain
 one via `SettingsNotifier::watch_with_initial(key, initial)` and call
 `.get()`, `.changed().await`, or `.blocking_changed()`.
@@ -290,12 +281,14 @@ for non-gadget subsystems that observe global settings:
 - `control`: watches the `controlChannel.*` keys to start/stop
   the Unix socket server.
 - `WebsiteMetadataService`: watches cache / network settings.
+- The dev console collector (`console/start.rs`): watches its enable
+  setting.
 
 ## Shortcut registration
 
 Global keyboard shortcuts are a settings-driven subsystem: shortcut
 bindings are persisted as settings keys, and the shortcut reactor is
-the third fan-out path from the `settings-changed` event listener.
+the third fan-out path of the settings dispatch.
 
 ### Declaration
 
@@ -311,15 +304,14 @@ pub struct GadgetShortcut {
 }
 ```
 
-WASM gadget manifests can declare `[shortcuts]` as a map of shortcut
-IDs to `ShortcutDef { label, default }`. The manifest parser reads
-this, but the `WasmGadgetBridge` does not yet implement `shortcuts()`
-or `handle_shortcut()`, so WASM gadgets cannot currently register
-global shortcuts.
+WASM gadget manifests declare `[shortcuts]` as a map of shortcut
+IDs to `ShortcutDef { label, default }`. `WasmGadgetBridge` implements
+`shortcuts()` and `handle_shortcut()` over them
+(`crates/torchsnap-core/src/wasm/bridge.rs`).
 
 ### Registration
 
-`GadgetHost::register_all_shortcuts` (`src-tauri/src/gadget_host.rs`)
+`GadgetHost::register_all_shortcuts` (`crates/torchsnap-core/src/gadget_host.rs`)
 runs a full unregister/re-register cycle every time it is called:
 
 1. `shortcut_requests` lists every shortcut in the order that decides
@@ -327,28 +319,26 @@ runs a full unregister/re-register cycle every time it is called:
    declaration of each active gadget, read from
    `gadgets.<gadget_id>.<settings_key>` with `default_shortcut` as the
    fallback.
-2. `plan_shortcuts` (`src-tauri/src/shortcuts.rs`) checks each request
+2. `plan_shortcuts` (`crates/torchsnap-core/src/shortcuts.rs`) checks each request
    on its own before anything is unregistered. A missing launcher
    combo, a combo that does not parse, or a combo an earlier request
    already holds becomes a `ShortcutProblem` for that settings key; a
    missing or invalid launcher shortcut is skipped, not replaced.
-3. `app.global_shortcut().unregister_all()` clears all existing
-   shortcuts.
-4. Each accepted shortcut is registered with its own `on_shortcut`
-   call, so a combo the OS refuses becomes a `Rejected` problem for
-   that shortcut only. The launcher toggle calls
-   `toggle_launcher_window`; gadget shortcuts call
-   `owner.handle_shortcut(&shortcut_id)`.
-5. The problems replace the previous ones and the host emits
-   `shortcut-problems-changed`. The `shortcut_problems` command hands
-   them to Settings, where `ShortcutProblemNote`
-   (`src/settings/ShortcutProblemNote.tsx`) explains each one below
-   the shortcut's row.
+3. `HostServices::register_shortcuts` receives every accepted
+   shortcut with its press callback and registers them. A combo the OS
+   refuses comes back as a `Rejected` problem for that shortcut only.
+   The launcher toggle calls `HostServices::on_launcher_shortcut`;
+   gadget shortcuts call `owner.handle_shortcut(&shortcut_id)`.
+4. The problems replace the previous ones and the host emits
+   `HostEvent::ShortcutProblemsChanged`. `ShortcutsPort::problems`
+   (`crates/torchsnap-app/src/ports/shortcuts.rs`) hands them to
+   Settings, which words each one in `problem_sentence`
+   (`crates/torchsnap-app/src/shared/shortcut_section.rs`).
 
 `handle_shortcut` returns a `PostAction`. If it returns
-`ShowCustomUI { view, data }`, the host positions the launcher on the
-cursor's monitor, shows it, and emits the `activate-gadget-custom-ui`
-Tauri event so the frontend can mount the gadget's view.
+`ShowCustomUI { view, data }`, the host calls
+`HostServices::show_launcher_with_gadget_view`. The app logs a warning
+that the view is not available (ADR 0078).
 
 ### Shortcut reactor
 
@@ -360,8 +350,7 @@ changes coalesce), the reactor drains any further pending signals via
 
 The signal is sent from two places:
 
-- The `settings-changed` event listener, when
-  `host.is_key_watched(&key)` returns true.
+- The settings dispatch, when `host.is_key_watched(&key)` returns true.
 - The gadget slot's handler, after it applied an `enabled.<id>` change
   (enabling/disabling a gadget may add or remove its shortcuts).
 
@@ -370,32 +359,21 @@ The signal is sent from two places:
 `"enabled.<id>"` keys, and all
 `"gadgets.<id>.<shortcut.settings_key>"` keys.
 
-## Frontend Settings UI
+## Settings window
 
-The Settings window builds gadget panels by importing each gadget's
-React settings component. Components consume `useGadgetSetting<T>`:
-
-```tsx
-const [retentionDays, setRetentionDays] = useGadgetSetting<number>("retentionDays");
-const [bringToFront, setBringToFront]  = useGadgetSetting<boolean>("bringToFrontOnPaste");
-```
-
-Writes go through `setSetting` → `emit("settings-changed", { key })` →
-the backend listener fires the three-path fan-out described above.
-The originating window receives the same event (no special-casing of
-self-emitted events), so its own `useSetting` cache stays consistent
-with the rest of the app through one code path.
+The Settings window draws each gadget's page from data (ADR 0077): host
+pages are built in Rust, native gadgets return theirs from
+`Gadget::settings_page`, and WASM gadgets declare theirs in
+`[settings-page]` of the manifest
+(`crates/torchsnap-core/src/settings/page.rs`). The window reads and
+writes through the `SettingsModel` described above, so a write in one
+window shows in the others through the same model.
 
 A gadget opens its own settings by returning `PostAction::OpenSettings`
 (`open-settings` in WIT) from `execute()`, typically for the command
 of a "configuration required" entry's `primary` action, as ZeroTier's
-"token not configured" entry does. A gadget view opens them with
-`openSettings()` from `useLauncher()`, which invokes the
-`gadget_open_settings` command with the view's gadget id. Both paths
-end in `show_settings_window_at`, which stores the gadget id in
-`SettingsStartSection`, opens the settings window and emits
-`"settings-start-section"` to it.
-The window takes the waiting section through
-`take_settings_start_section` on mount and on that event
-(`src/settings/useStartSection.ts`), and falls back to the Gadgets page
-for a gadget without a settings section of its own.
+"token not configured" entry does. `GadgetHost::execute` answers it
+with `HostServices::show_settings(Some(gadget_id))`, which opens the
+Settings window with that gadget id as the start section. A gadget id
+that matches no gadget opens `Destination::FALLBACK`
+(`crates/torchsnap-app/src/windows/settings/destination.rs`).

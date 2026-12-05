@@ -1,26 +1,26 @@
 # Gadget Architecture Overview
 
 Torchsnap gadgets are sandboxed WebAssembly components conforming to the
-`torchsnap:gadget@0.2.0` world defined in
-`gadgets/gadget-sdk/wit/torchsnap-gadget.wit`. The host (Rust + Tauri)
-loads them at runtime, mediates every capability they reach for, and
-streams their search results into the launcher UI.
+`torchsnap:gadget@0.3.0` world defined in
+`gadgets/gadget-sdk/wit/torchsnap-gadget.wit`. The host (the
+`torchsnap-core` crate) loads them at runtime, mediates every
+capability they reach for, and streams their search results to the
+launcher.
 
-The WIT package, the Rust SDK crate `torchsnap-gadget-sdk` and the
-TypeScript SDK package `@torchsnap/gadget-sdk` share one version
-number, currently 0.2.0. When any of the three changes incompatibly,
-all three move to the same new version (ADR 0056).
+The WIT package and the Rust SDK crate `torchsnap-gadget-sdk` share one
+version number, currently 0.3.0. When either changes incompatibly, both
+move to the same new version (ADR 0056, ADR 0078).
 
 A small number of capabilities (clipboard, app launcher, system
 preferences, system commands) still ship as **Builtin** native Rust
 gadgets compiled into the host binary. Everything new is WASM. Both
 kinds implement the same `Gadget` trait
-(`src-tauri/src/gadgets/mod.rs`), whose supertrait `ErasedSearch`
+(`crates/torchsnap-core/src/gadgets/mod.rs`), whose supertrait `ErasedSearch`
 holds `entries()`, `search()` and `execute()` with action commands
 as opaque strings. Native gadgets implement `Gadget` plus the typed
 `Search` trait, and a blanket impl turns `Search` into
 `ErasedSearch`. For WASM gadgets, both traits are implemented by
-`WasmGadgetBridge` (`src-tauri/src/wasm/bridge.rs`), which forwards
+`WasmGadgetBridge` (`crates/torchsnap-core/src/wasm/bridge.rs`), which forwards
 every call across the WIT boundary and passes command strings
 through unchanged.
 
@@ -37,10 +37,10 @@ through unchanged.
 - **Engine:** `wasmtime` with the component model, using the
   **Winch** baseline compiler (ADR 0043) for reduced memory footprint
   (~110 MB idle RSS vs ~242 MB with Cranelift for 7 gadgets). A
-  single `WasmRuntime` (`src-tauri/src/wasm/runtime/engine.rs`) is a
+  single `WasmRuntime` (`crates/torchsnap-core/src/wasm/runtime/engine.rs`) is a
   **stateless** compile/instantiate service that owns the shared
   `Engine`. Per-gadget `CachedComponent`
-  (`src-tauri/src/wasm/runtime/cached_component.rs`) wraps compilation
+  (`crates/torchsnap-core/src/wasm/runtime/cached_component.rs`) wraps compilation
   with a **disk-backed cache** (ADR 0044): compiled artifacts are
   serialized to disk and re-loaded via `deserialize_file`
   (mmap-backed, OS-pageable), reducing idle RSS further to ~52 MB
@@ -71,7 +71,7 @@ world gadget {
 
   export lifecycle;   // enable / disable / on-setting-changed
   export search;      // entries / search / execute
-  export messaging;   // handle-message (frontend RPC)
+  export messaging;   // handle-message (settings page RPC)
   export tasks;       // run-task (cron-scheduled)
 }
 ```
@@ -84,24 +84,23 @@ the SDK, since both exports are world-mandated.
 
 Gadgets ship as `.torchsnap` zip archives, or live as plain
 directories during development. Discovery
-(`src-tauri/src/wasm/discovery.rs`) walks three precedence-ordered
+(`crates/torchsnap-core/src/wasm/discovery.rs`) walks three precedence-ordered
 roots:
 
 1. **System** (`<resource_dir>/gadgets/`). Populated from
    `target/bundled-gadgets/` by the `stage-bundled-gadgets` Just
    recipe at build time. Only gadgets whitelisted in
    `gadgets/bundled.toml` end up here. Not uninstallable at runtime.
-2. **Dev** (`<CARGO_MANIFEST_DIR>/../gadgets/`, debug builds only).
+2. **Dev** (the `gadgets/` directory of the checkout, debug builds only).
    Stripped from release artifacts via `cfg(debug_assertions)`. Tagged
-   `GadgetSourceKind::Dev` for the settings UI badge.
+   `GadgetSourceKind::Dev`.
 3. **User** (`<app_data_dir>/gadgets/`). Install target for
    `.torchsnap` archives the user installs. Uninstallable.
 
 Within a single root, an archive shadows a sibling directory of the
 same stem. Across roots, the earlier root wins and the collision is
 logged. Source kinds (`Builtin`, `System`, `User`, `Dev`) are tracked
-on `GadgetSourceKind` and serialized to the frontend for badging and
-uninstall gating. See ADR 0035 for the full distribution flow and
+on `GadgetSourceKind`; only `User` gadgets can be uninstalled. See ADR 0035 for the full distribution flow and
 ADR 0036 for the trust model.
 
 The `GadgetSource` trait abstracts directory vs. archive reads.
@@ -110,36 +109,35 @@ rest of the host treats them interchangeably.
 
 ### Install and uninstall
 
-`src-tauri/src/gadget_install/` handles installing, replacing,
+`crates/torchsnap-core/src/gadget_install/` handles installing, replacing,
 undoing and uninstalling user gadgets at runtime (ADR 0051). Each
 submodule's header comment has the details.
 
 **Entry points.** The settings file picker and drop zone
-(`install_queue_submit`), files macOS asks the app to open
-(`RunEvent::Opened`), and `.torchsnap` paths on the command line,
-including those a second launch hands to the running instance through
-`tauri-plugin-single-instance`. `intake.rs` turns each into an
-absolute archive path.
+(`InstallOrigin::SettingsPicker`, `SettingsDrop`), files the OS asks the
+app to open (`OsOpenFile`), and `.torchsnap` paths on the command line
+(`CommandLine`), including those a second launch hands to the running
+instance (`crates/torchsnap-app/src/single_instance.rs`). `intake.rs`
+turns each into an absolute archive path.
 
 **Queue** (`queue.rs`). Every path becomes a request in one
-`InstallQueue`. The queue is created before the Tauri app is built and
-buffers requests until `setup` starts it. A request is `Staging`,
-`Ready` with a review, or `Failed`. `install-queue-changed` announces
-every change; the settings window pulls `install_queue_snapshot` and
-shows the first request.
+`InstallQueue`. The queue exists before the app is ready and buffers
+requests until `start` hands it the install context. A request is
+`Staging`, `Ready` with a review, or `Failed`. Every change is published
+as a snapshot on a `watch` channel (`subscribe`), which the Settings
+window observes.
 
-**Staging** (`staging.rs`). Each archive is copied to
-`<app_cache_dir>/install-staging/<ulid>.torchsnap` (16 MiB cap) and
-opened there with `ArchiveSource::open`, which validates the zip,
-parses the manifest and runs the path guard. The review and the
-install both use the staged copy.
+**Staging** (`staging.rs`). Each archive is copied into an app-owned
+staging directory and opened there with `ArchiveSource::open`, which
+validates the zip, parses the manifest and runs the path guard. The
+review and the install both use the staged copy.
 
-**Review** (`review.rs`, `provenance.rs`). Lists every grant of the
-manifest as its own item with a severity, and on a replace marks what
-is new and what the new version drops. On macOS it adds the download
-origin from the `kMDItemWhereFroms` and quarantine extended
-attributes. The frontend groups the items by what they touch
-(`src/settings/install/permissionModel.ts`).
+**Review** (`review.rs`, `provenance.rs`, `permission_groups.rs`).
+Lists every grant of the manifest as its own item with a severity, and
+on a replace marks what is new and what the new version drops. On macOS
+it adds the download origin from the `kMDItemWhereFroms` and quarantine
+extended attributes. `permission_groups.rs` groups the items by what
+they touch, in the words the review shows.
 
 **Decision** (`decision.rs`). Pure functions over two views of an id:
 the registry snapshot taken at startup (`registered.rs`, frozen like
@@ -160,11 +158,11 @@ initialized and before any gadget loads, each marker's
 settings keys are deleted, and leftover backups and staged copies are
 removed.
 
-**Pending changes.** `pending_gadget_changes` reports every change
-since startup, which the Gadgets list shows with an Undo
-(`install_undo`) and a restart bar. `restart_to_apply_gadget_changes`
-writes `<app_data_dir>/.reopen-gadget-settings` and restarts; the next
-setup consumes it and opens Settings on the Gadgets section.
+**Pending changes.** `PendingChanges` reports every change since
+startup, which the Gadgets page shows with an Undo and a restart bar.
+"Restart now" writes `<app_data_dir>/.reopen-gadget-settings`
+(`write_reopen_marker`) and restarts; the next start consumes it
+(`take_reopen_marker`) and opens Settings on the Gadgets page.
 
 Every change takes effect only after a restart because the
 `GadgetHost` slot list is frozen after app setup. Hot
@@ -176,10 +174,10 @@ A gadget (whether archived or a directory) contains:
 
 - `manifest.toml`, typed by `wasm::manifest::Manifest`. Declares
   `[gadget]` metadata, `[settings]` defaults, `[shortcuts]`,
-  `[frontend]`, `[storage.sql]` migrations, `[[tasks]]`, and the
-  per-capability `[permissions.*]` blocks.
+  `[settings-page]`, `[storage.sql]` migrations, `[[tasks]]`, and the
+  per-capability `[permissions.*]` blocks. `[frontend]` tables still
+  parse and are ignored (ADR 0078).
 - The compiled WASM component referenced by `[gadget] wasm = "..."`.
-- Optional frontend bundles (referenced from `[frontend]`).
 - Optional bundled assets readable through the `assets` host
   interface.
 
@@ -204,7 +202,7 @@ The host splits load and run into two phases so disabled gadgets cost
 only a disk-cached compiled artifact, not a live store.
 
 1. **Compile at load.** `WasmGadgetBridge::new`
-   (`src-tauri/src/wasm/bridge.rs`) reads the manifest, reads the
+   (`crates/torchsnap-core/src/wasm/bridge.rs`) reads the manifest, reads the
    gadget's WASM bytes via the `GadgetSource`, and creates a
    `CachedComponent` that compiles the bytes, serializes the compiled
    artifact to disk at
@@ -216,7 +214,7 @@ only a disk-cached compiled artifact, not a live store.
    if its `enabled.<gadget-id>` setting is true, or later when the
    user toggles it on), the bridge calls `WasmRuntime::instantiate`
    to build a fresh `WasmGadgetInstance`
-   (`src-tauri/src/wasm/runtime/instance.rs`) with its own wasmtime
+   (`crates/torchsnap-core/src/wasm/runtime/instance.rs`) with its own wasmtime
    `Store`, materializes the SQL database (creating files and running
    `[storage.sql]` migrations the first time), wires up host
    capability state on the instance from manifest permissions, then
@@ -255,11 +253,10 @@ itself. The host intercepts changes to that key and drives
 The stored key is the user's choice; the `AtomicBool` says whether the
 gadget runs (ADR 0063). When `enable()` fails, the host clears the flag
 but leaves the key on, and keeps the error per gadget id in
-`EnableFailures` (`src-tauri/src/gadget_status.rs`). Settings read it
-through the `gadget_enable_failures` command and the
-`gadget-enable-failures-changed` event and show it under the gadget's
+`EnableFailures` (`crates/torchsnap-core/src/gadget_status.rs`). Settings read it
+through `GadgetHost::enable_failures` and show it under the gadget's
 switch. Turning the gadget off removes the error. The Retry button
-next to the error calls `gadget_retry_enable`, which runs `enable()`
+next to the error calls `GadgetHost::retry_enable`, which runs `enable()`
 again through the same path as switching the gadget on, as long as
 its key is on (ADR 0064). For a WASM gadget the kept error is the
 guest's own message, or the trap's root cause when the guest trapped;
@@ -282,27 +279,24 @@ Three modes coexist (ADR 0023, ADR 0024):
   matched prefix is forwarded so the gadget sees the original
   trigger character (ADR 0012).
 
-Results stream over a Tauri channel as `SearchMessage`s
-(`src-tauri/src/commands/types.rs`). The frontend merges per-source
-batches into a single sorted list using the same `cmp_sort_key`
-ordering as the Rust side. Catalog and query results share the
-`SearchResults` variant; `Done` terminates the stream. The two-tier
-display (custom-ui replacing the result list, inline-ui above it,
-both gated to a single gadget per search) is ADR 0008 + ADR 0021.
+Results stream to a `ResultSink` as `SearchMessage`s
+(`crates/torchsnap-core/src/commands/types.rs`). The launcher merges
+per-source batches into a single sorted list with the same ordering as
+`cmp_sort_key`. Catalog and query results share the `SearchResults`
+variant; `Done` terminates the stream. The core still tags responses as
+custom or inline views (ADR 0008, ADR 0021), but no window draws a
+gadget view (ADR 0078): the launcher shows the `results` of every
+response. See [03-search-pipeline.md](03-search-pipeline.md).
 
-## Frontend integration
+## Gadget views
 
-Gadgets ship optional React frontends declared under `[frontend]` in
-the manifest. Custom and inline views are looked up by name from the
-gadget's component registry (ADR 0022 / ADR 0028). The frontend can
-make synchronous RPC calls back into the gadget via Tauri's invoke
-boundary, which routes to the WIT `messaging::handle-message` guest
-export. These calls are request/response only, with no streaming,
-using JSON-encoded payloads on both sides. See
-[04-frontend-reception.md](04-frontend-reception.md) for the full
-rendering pipeline and
-[05-gadget-messaging.md](05-gadget-messaging.md) for the messaging
-contract.
+Custom gadget views are out of scope until their UI is designed
+(ADR 0078). A gadget is Rust plus `manifest.toml`, with no `frontend/`
+folder. The `messaging::handle-message` export answers the messages of
+the gadget's settings page and its pressed shortcuts. These calls are
+request/response only, with no streaming, using JSON-encoded payloads on
+both sides. See [05-gadget-messaging.md](05-gadget-messaging.md) for the
+messaging contract.
 
 ## Host capabilities
 
@@ -351,7 +345,7 @@ WIT interfaces:
 - `Search` is generic over the gadget's own `Command` type. The SDK
   encodes each action's command to JSON for the WIT and decodes it
   again before `execute()` runs.
-- `Messaging` decodes each frontend call into the gadget's own
+- `Messaging` decodes each call into the gadget's own
   `Request` enum before `handle()` runs.
 - `settings::get` / `get_or` / `get_or_else` fold the JSON parse
   into the lookup.
