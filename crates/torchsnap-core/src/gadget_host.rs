@@ -1045,27 +1045,36 @@ impl GadgetHost {
     }
 
     /// Take in what `source`'s answer says about its inline view, and
-    /// return the messages the launcher needs for it: a note when the view
-    /// was refused, and the new winner when the winner changed.
-    /// `refreshed` marks an answer to a refresh, whose change of winner
-    /// the user may not have expected.
+    /// send the launcher what it needs for it: a note when the view was
+    /// refused, and the new winner when the winner changed. `refreshed`
+    /// marks an answer to a refresh, whose change of winner the user may
+    /// not have expected. Returns whether `sink` was closed.
+    ///
+    /// The winner goes out while the inline lock is held. A refresh and
+    /// the fan-out pick winners one after the other, and their messages
+    /// must reach the launcher in that order, or the launcher shows a view
+    /// the host no longer holds. The sink is a channel send that does not
+    /// wait.
     fn update_inline(
         &self,
         generation: SearchGeneration,
         source: &str,
         answer: InlineAnswer,
         refreshed: bool,
-    ) -> Vec<SearchMessage> {
-        let mut messages = Vec::new();
+        sink: &dyn ResultSink,
+    ) -> bool {
+        let mut closed = false;
         let offer = match answer {
             InlineAnswer::None => None,
             InlineAnswer::Offer(offer) => Some(*offer),
             InlineAnswer::Refused(reason) => {
                 if let Some(note) = self.notes.note(source, &reason) {
-                    messages.push(SearchMessage::Note {
-                        gadget: note.gadget,
-                        text: note.text,
-                    });
+                    closed |= sink
+                        .send(SearchMessage::Note {
+                            gadget: note.gadget,
+                            text: note.text,
+                        })
+                        .is_err();
                 }
                 None
             }
@@ -1073,15 +1082,15 @@ impl GadgetHost {
 
         let mut state = self.lock_inline();
         if state.generation != Some(generation) {
-            return messages;
+            return closed;
         }
         state.pool.offer(source, offer);
         let winner = state.pool.winner(|id| self.is_bundled(id)).cloned();
         if winner.as_ref() == state.shown.as_ref().map(|(_, offer)| offer) {
-            return messages;
+            return closed;
         }
         state.sent = true;
-        match winner {
+        let message = match winner {
             Some(winner) => {
                 let serial = self
                     .next_inline_serial
@@ -1094,29 +1103,35 @@ impl GadgetHost {
                     winner.actions.clone(),
                 );
                 state.shown = Some((serial, winner.clone()));
-                messages.push(SearchMessage::Inline(Some(InlineView {
+                SearchMessage::Inline(Some(InlineView {
                     serial,
                     offer: winner,
                     refreshed,
-                })));
+                }))
             }
             None => {
                 state.shown = None;
-                messages.push(SearchMessage::Inline(None));
+                // A key press on its way for the withdrawn view must find
+                // no command to run.
+                self.entry_store.clear_inline(generation);
+                SearchMessage::Inline(None)
             }
-        }
-        messages
+        };
+        closed | sink.send(message).is_err()
     }
 
     /// The search of `generation` is done: the launcher still waits for
-    /// the definitive word on the inline view when nothing was sent.
-    fn finish_inline(&self, generation: SearchGeneration) -> Option<SearchMessage> {
+    /// the definitive word on the inline view when nothing was sent. The
+    /// word goes out under the inline lock, as in `update_inline`, so a
+    /// refresh that picks a winner after it cannot be overtaken by it.
+    /// Returns whether `sink` was closed.
+    fn finish_inline(&self, generation: SearchGeneration, sink: &dyn ResultSink) -> bool {
         let mut state = self.lock_inline();
         if state.generation != Some(generation) || state.sent {
-            return None;
+            return false;
         }
         state.sent = true;
-        Some(SearchMessage::Inline(None))
+        sink.send(SearchMessage::Inline(None)).is_err()
     }
 
     pub fn set_console(&mut self, console: Log) {
@@ -1508,9 +1523,7 @@ impl GadgetHost {
                 })
                 .is_err();
         }
-        for message in self.update_inline(generation, gadget_id, inline, true) {
-            closed |= search.sink.send(message).is_err();
-        }
+        closed |= self.update_inline(generation, gadget_id, inline, true, search.sink.as_ref());
         if closed {
             self.refresh.end(&search.sink);
         }
@@ -1891,15 +1904,13 @@ impl GadgetHost {
                 }),
                 "the receiver may be gone",
             );
-            for message in self.update_inline(generation, &source, inline, false) {
-                crate::best_effort::discard(on_results.send(message), "the receiver may be gone");
-            }
+            // A closed sink means the receiver is gone; the search ends
+            // with this answer anyway.
+            self.update_inline(generation, &source, inline, false, on_results);
             self.refresh
                 .record(generation, &source, &searched_text, Some(&prefix_owned));
             drop(keystroke);
-            if let Some(message) = self.finish_inline(generation) {
-                crate::best_effort::discard(on_results.send(message), "the receiver may be gone");
-            }
+            self.finish_inline(generation, on_results);
             crate::best_effort::discard(
                 on_results.send(SearchMessage::Done),
                 "the receiver may be gone",
@@ -1998,16 +2009,14 @@ impl GadgetHost {
                     "the receiver may be gone",
                 );
             }
-            for message in self.update_inline(generation, &source, inline, false) {
-                crate::best_effort::discard(on_results.send(message), "the receiver may be gone");
-            }
+            // The receiver may be gone; the other gadgets' answers are
+            // drained all the same.
+            self.update_inline(generation, &source, inline, false, on_results);
             self.refresh.record(generation, &source, query, None);
             keystrokes.remove(&source);
         }
 
-        if let Some(message) = self.finish_inline(generation) {
-            crate::best_effort::discard(on_results.send(message), "the receiver may be gone");
-        }
+        self.finish_inline(generation, on_results);
         crate::best_effort::discard(
             on_results.send(SearchMessage::Done),
             "the receiver may be gone",
@@ -6997,6 +7006,86 @@ mod host_services_tests {
             gadget.ran().is_empty(),
             "the serial belongs to the earlier search"
         );
+    }
+
+    #[test]
+    fn a_withdrawn_inline_runs_nothing_for_a_key_press_still_on_its_way() {
+        let gadget =
+            ScriptedGadget::new("calc", vec![offering("calc", "answer", 900), taking_back()]);
+        let (host, _, services) = inline_host(vec![(Arc::clone(&gadget), GadgetSourceKind::User)]);
+        let (received, _) = search_messages(&host, "q");
+        let serial = last_inline_serial(&received).expect("an inline was sent");
+
+        crate::runtime::block_on(host.refresh_run("calc"));
+        assert_eq!(
+            only(&messages_of(&received), "inline")
+                .last()
+                .map(String::as_str),
+            Some("inline none")
+        );
+        let effects = host
+            .execute_inline("calc", "answer", serial, Slot::Primary, None, &*services)
+            .expect("a withdrawn inline is dropped quietly");
+
+        assert!(effects.is_empty());
+        assert!(gadget.ran().is_empty(), "{:?}", gadget.ran());
+    }
+
+    /// A sink that notes, for each inline message, whether `host` held its
+    /// inline lock while the message went out.
+    fn lock_watching_sink(
+        host: &Arc<GadgetHost>,
+    ) -> (Arc<dyn ResultSink>, Arc<Mutex<Vec<String>>>) {
+        let seen: Arc<Mutex<Vec<String>>> = Arc::default();
+        let kept = Arc::clone(&seen);
+        let host = Arc::downgrade(host);
+        let sink: Arc<dyn ResultSink> = Arc::new(
+            move |message: SearchMessage| -> Result<(), crate::sinks::SinkClosed> {
+                if let SearchMessage::Inline(view) = &message
+                    && let Some(host) = host.upgrade()
+                {
+                    let held = matches!(
+                        host.inline.try_lock(),
+                        Err(std::sync::TryLockError::WouldBlock)
+                    );
+                    let name = view
+                        .as_ref()
+                        .map_or("none".to_owned(), |view| view.offer.key.clone());
+                    kept.lock()
+                        .expect("not poisoned")
+                        .push(format!("{name} {}", if held { "held" } else { "free" }));
+                }
+                Ok(())
+            },
+        );
+        (sink, seen)
+    }
+
+    /// Two answers that pick winners one after the other must reach the
+    /// launcher in that order, or it shows a view the host no longer
+    /// holds. Each message goes out under the lock that picked it, so a
+    /// later pick waits for the earlier send.
+    #[test]
+    fn every_inline_message_goes_out_under_the_lock_that_picked_it() {
+        let refreshed = ScriptedGadget::new(
+            "r",
+            vec![offering("r", "first", 500), offering("r", "second", 500)],
+        );
+        let prefixed = ScriptedGadget::with_prefix("p", "=", vec![offering("p", "sum", 900)]);
+        let (host, _, _) = inline_host(vec![
+            (refreshed, GadgetSourceKind::User),
+            (prefixed, GadgetSourceKind::User),
+        ]);
+        let (sink, seen) = lock_watching_sink(&host);
+
+        crate::runtime::block_on(host.search("q", Arc::clone(&sink)));
+        crate::runtime::block_on(host.refresh_run("r"));
+        crate::runtime::block_on(host.search("=1", Arc::clone(&sink)));
+        crate::runtime::block_on(host.search("=", Arc::clone(&sink)));
+
+        let seen = seen.lock().expect("not poisoned").clone();
+        assert!(!seen.is_empty());
+        assert!(seen.iter().all(|line| line.ends_with(" held")), "{seen:?}");
     }
 
     fn last_inline_serial(received: &Received) -> Option<u64> {

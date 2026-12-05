@@ -140,6 +140,15 @@ impl EntryStore {
         });
     }
 
+    /// Forget the inline view of the search of `generation`: no gadget
+    /// offers one any more.
+    pub fn clear_inline(&self, generation: SearchGeneration) {
+        let mut inner = self.inner.write().expect("entry store not poisoned");
+        if inner.generation == generation {
+            inner.inline = None;
+        }
+    }
+
     /// The command behind `slot` of the inline view `(owner, key, serial)`,
     /// if that is the one on screen.
     pub fn inline_command(
@@ -403,6 +412,28 @@ mod tests {
             store
                 .inline_command("calc", "answer", 9, Slot::Primary)
                 .is_ok()
+        );
+    }
+
+    #[test]
+    fn clearing_the_inline_forgets_it_only_for_its_own_search() {
+        let store = EntryStore::new();
+        let old = store.begin_search();
+        let current = store.begin_search();
+        store.insert_inline(current, "calc", "answer", 7, commands("copy"));
+
+        store.clear_inline(old);
+        assert!(
+            store
+                .inline_command("calc", "answer", 7, Slot::Primary)
+                .is_ok(),
+            "an older search's clear arrives too late"
+        );
+
+        store.clear_inline(current);
+        assert_eq!(
+            store.inline_command("calc", "answer", 7, Slot::Primary),
+            Err(InlineUnresolved::Stale)
         );
     }
 
