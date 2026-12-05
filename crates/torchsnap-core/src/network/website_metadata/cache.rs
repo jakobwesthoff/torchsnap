@@ -117,7 +117,9 @@ pub fn store(db: &SqlStorage, entry: &CacheEntry<'_>) {
 
 /// Delete expired entries and return the favicon keys of remaining
 /// (non-expired) rows. Callers use this set for `FaviconStore::cleanup`.
-pub fn evict_expired(db: &SqlStorage, ttl_days: u32) -> Vec<String> {
+/// `None` means the keys could not be listed: an empty set would make
+/// every favicon file look like an orphan, so the caller must not clean up.
+pub fn evict_expired(db: &SqlStorage, ttl_days: u32) -> Option<Vec<String>> {
     // Delete expired rows.
     if let Err(error) = db.execute(
         "DELETE FROM website_metadata \
@@ -133,10 +135,10 @@ pub fn evict_expired(db: &SqlStorage, ttl_days: u32) -> Vec<String> {
         &[],
         |row| Ok(row.get::<String>(0).unwrap_or_default()),
     )
-    .unwrap_or_else(|error| {
+    .inspect_err(|error| {
         log::warn!("website metadata: list the favicon keys still in use: {error:#}");
-        Vec::new()
     })
+    .ok()
 }
 
 /// Remove all cached entries.
@@ -307,7 +309,7 @@ mod tests {
         // The fresh row's favicon_key is returned; the stale one is gone.
         assert!(lookup(&db, "keep.test", 30).is_some());
         assert!(lookup(&db, "drop.test", 30).is_none());
-        assert_eq!(remaining_keys, vec!["abc123".to_string()]);
+        assert_eq!(remaining_keys, Some(vec!["abc123".to_string()]));
     }
 
     #[test]
@@ -329,7 +331,7 @@ mod tests {
 
         let remaining = evict_expired(&db, 30);
         // Row is kept, but it has no favicon to track.
-        assert!(remaining.is_empty());
+        assert_eq!(remaining, Some(vec![]));
         assert!(lookup(&db, "no-icon.test", 30).is_some());
     }
 
@@ -440,16 +442,16 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_eviction_logs_both_statements_and_keeps_no_favicon_keys() {
+    fn a_failed_eviction_logs_both_statements_and_has_no_favicon_keys() {
         let tmp = TempDir::new().expect("tempdir");
         let db = open_db(&tmp);
         db.execute("DROP TABLE website_metadata", &[])
             .expect("drop the table");
 
-        let mut kept = vec!["unset".to_owned()];
+        let mut kept = Some(vec!["unset".to_owned()]);
         let warnings = warnings_of(|| kept = evict_expired(&db, 30));
 
-        assert!(kept.is_empty());
+        assert_eq!(kept, None, "the keys in use are unknown");
         assert_eq!(warnings.len(), 2, "{warnings:?}");
         assert!(
             warnings[0].starts_with(

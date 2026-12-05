@@ -318,6 +318,14 @@ impl WebsiteMetadataService {
     // Lifecycle
     // ---------------------------------------------------------
 
+    /// One round of the retention cleanup: expired metadata rows go, then
+    /// the favicon files no remaining row names.
+    fn retention_pass(&self, ttl_days: u32) {
+        if let Some(valid_keys) = cache::evict_expired(&self.db, ttl_days) {
+            self.favicons.cleanup(&valid_keys);
+        }
+    }
+
     /// Start the retention cleanup loop. Must be called after the
     /// service is wrapped in `Arc`.
     pub fn start_retention(self: &Arc<Self>) {
@@ -328,11 +336,7 @@ impl WebsiteMetadataService {
         std::thread::spawn(move || {
             loop {
                 let ttl_days = service.cache_ttl_days.load(Ordering::Relaxed).max(1);
-
-                // Evict expired metadata rows and collect remaining
-                // favicon keys for orphan cleanup.
-                let valid_keys = cache::evict_expired(&service.db, ttl_days);
-                service.favicons.cleanup(&valid_keys);
+                service.retention_pass(ttl_days);
 
                 // Wait for the cleanup interval or a shutdown signal.
                 let guard = shutdown.lock().expect("shutdown mutex not poisoned");

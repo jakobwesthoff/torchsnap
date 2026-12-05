@@ -259,6 +259,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The website metadata cache no longer deletes its favicon files when
+  its database cannot be queried for the keys still in use. The cleanup
+  waits for the next round.
 - A gadget with a long name no longer runs out of its entry in the
   Settings sidebar. The name is cut to one line with an ellipsis, and
   hovering the entry shows the full name.

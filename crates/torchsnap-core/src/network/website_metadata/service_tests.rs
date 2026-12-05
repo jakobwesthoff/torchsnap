@@ -633,3 +633,31 @@ async fn a_failing_cache_clear_names_the_cache_and_keeps_the_database_error() {
     );
     assert!(chain.contains("no such table"), "{chain}");
 }
+
+// =========================================================
+// Retention
+// =========================================================
+
+#[test]
+fn a_failed_key_query_leaves_the_favicon_files_alone() {
+    let env = new_test_env();
+    let stored = env
+        .service
+        .favicons
+        .store("https://example.test/i.png", &make_png_bytes(), "image/png")
+        .expect("favicon stored");
+    env.service
+        .db
+        .execute("DROP TABLE website_metadata", &[])
+        .expect("drop the table");
+
+    env.service.retention_pass(30);
+
+    assert!(
+        env.service
+            .favicons
+            .resolve(&stored.key, &stored.ext)
+            .is_some(),
+        "the keys in use are unknown, so no favicon may be treated as an orphan"
+    );
+}
