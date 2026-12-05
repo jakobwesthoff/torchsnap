@@ -37,7 +37,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 
 use anyhow::Context as _;
 
@@ -154,35 +154,51 @@ fn staging_root_among(
     candidates: &[PathBuf],
     device: fn(&Path) -> io::Result<u64>,
 ) -> PlatformResult<PathBuf> {
-    let found = || -> anyhow::Result<PathBuf> {
-        // The context is the path alone: the update window shows this
-        // chain as `<path>: <OS error>`.
-        let bundle_device = device(bundle).with_context(|| bundle.display().to_string())?;
-        candidates
-            .iter()
-            .find(|candidate| device(candidate).is_ok_and(|id| id == bundle_device))
-            .cloned()
-            .with_context(|| {
-                format!(
-                    "neither the temp folder nor the app's folder is on the volume of {}",
-                    bundle.display()
-                )
-            })
-    };
-    found().map_err(|source| PlatformError::failed(STAGING_ROOT, source))
+    find_staging_root(bundle, candidates, device)
+        .map_err(|source| PlatformError::failed(STAGING_ROOT, source))
+}
+
+fn find_staging_root(
+    bundle: &Path,
+    candidates: &[PathBuf],
+    device: fn(&Path) -> io::Result<u64>,
+) -> anyhow::Result<PathBuf> {
+    // The context is the path alone: the update window shows this chain
+    // as `<path>: <OS error>`.
+    let bundle_device = device(bundle).with_context(|| bundle.display().to_string())?;
+    candidates
+        .iter()
+        .find(|candidate| device(candidate).is_ok_and(|id| id == bundle_device))
+        .cloned()
+        .with_context(|| {
+            format!(
+                "neither the temp folder nor the app's folder is on the volume of {}",
+                bundle.display()
+            )
+        })
 }
 
 // =========================================================
 // Code signature of the staged bundle
 // =========================================================
 
+/// Runs `command` to its end and returns what it printed, whatever its
+/// exit status. A failure to start it reads `could not start <tool>:
+/// <OS error>` in the update window and the log, so that wording is kept
+/// here and not made a step like the other contexts.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "codesign reports a bad signature only through its exit status and stderr, and osascript reports the administrator prompt only on exit; the install runs off the main thread"
+)]
+fn run_tool(command: &mut Command, tool: &str) -> anyhow::Result<Output> {
+    command
+        .output()
+        .with_context(|| format!("could not start {tool}"))
+}
+
 /// Checks the signature of `staged`, and with a `requirement`, that it
 /// satisfies it. `codesign -R` reads a requirement given as text when it
 /// starts with `=`.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "codesign reports a bad signature only through its exit status and stderr; the install runs off the main thread"
-)]
 fn run_codesign(staged: &Path, requirement: Option<&str>) -> anyhow::Result<()> {
     debug_assert!(
         !is_main_thread(),
@@ -193,11 +209,7 @@ fn run_codesign(staged: &Path, requirement: Option<&str>) -> anyhow::Result<()> 
     if let Some(requirement) = requirement {
         command.arg("-R").arg(format!("={requirement}"));
     }
-    let output = command
-        .arg(staged)
-        .stdin(Stdio::null())
-        .output()
-        .context("start codesign")?;
+    let output = run_tool(command.arg(staged).stdin(Stdio::null()), "codesign")?;
     anyhow::ensure!(
         output.status.success(),
         "{}",
@@ -210,17 +222,14 @@ fn run_codesign(staged: &Path, requirement: Option<&str>) -> anyhow::Result<()> 
 /// takes a pid for running code. For an app signed with a Developer ID it
 /// names the bundle identifier and the team, so it holds for every
 /// release; for an ad-hoc signature it names this build's code hash.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "codesign is the documented way to read a designated requirement; the install runs off the main thread"
-)]
 fn running_app_requirement() -> anyhow::Result<String> {
-    let output = Command::new("/usr/bin/codesign")
-        .args(["--display", "--requirements", "-"])
-        .arg(std::process::id().to_string())
-        .stdin(Stdio::null())
-        .output()
-        .context("start codesign")?;
+    let output = run_tool(
+        Command::new("/usr/bin/codesign")
+            .args(["--display", "--requirements", "-"])
+            .arg(std::process::id().to_string())
+            .stdin(Stdio::null()),
+        "codesign",
+    )?;
     anyhow::ensure!(
         output.status.success(),
         "{}",
@@ -517,22 +526,19 @@ fn admin_script(command: &str) -> String {
 /// when the password prompt is dismissed.
 const USER_CANCELED: &str = "(-128)";
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "osascript shows the administrator prompt and reports its outcome only on exit; the install runs off the main thread"
-)]
 fn run_admin_script(script: &str) -> Result<(), EscalationFailure> {
     debug_assert!(
         !is_main_thread(),
         "osascript waits for the password prompt; install off the main thread"
     );
-    let output = Command::new("/usr/bin/osascript")
-        .arg("-e")
-        .arg(script)
-        .stdin(Stdio::null())
-        .output()
-        .context("start osascript")
-        .map_err(EscalationFailure::Failed)?;
+    let output = run_tool(
+        Command::new("/usr/bin/osascript")
+            .arg("-e")
+            .arg(script)
+            .stdin(Stdio::null()),
+        "osascript",
+    )
+    .map_err(EscalationFailure::Failed)?;
     if output.status.success() {
         return Ok(());
     }
@@ -1925,6 +1931,28 @@ mod tests {
         } else {
             Err(io::Error::from(io::ErrorKind::NotFound))
         }
+    }
+
+    /// The update window and the log show a tool that cannot start as
+    /// `could not start <tool>: <OS error>`.
+    #[test]
+    fn a_tool_that_cannot_start_reads_could_not_start_with_the_os_error() {
+        let error = run_tool(&mut Command::new("/nonexistent/codesign"), "codesign")
+            .expect_err("the program does not exist");
+
+        let text = format!("{error:#}");
+        assert!(text.starts_with("could not start codesign: "), "{text}");
+        assert!(text.contains("No such file or directory"), "{text}");
+        assert_eq!(
+            error.downcast_ref::<io::Error>().map(io::Error::kind),
+            Some(io::ErrorKind::NotFound)
+        );
+    }
+
+    #[test]
+    fn a_tool_that_starts_returns_its_output_whatever_its_status() {
+        let output = run_tool(&mut Command::new("/usr/bin/false"), "false").expect("false starts");
+        assert!(!output.status.success());
     }
 
     #[test]
