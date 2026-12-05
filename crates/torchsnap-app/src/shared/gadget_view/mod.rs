@@ -62,6 +62,8 @@ pub const UNTITLED: &str = "Untitled";
 /// The width a view's list fills unless a split gives it a pane of its
 /// own: the launcher card's, which a launcher test holds equal.
 pub const LIST_WIDTH: f32 = 680.0;
+/// Room left and right of a view's display nodes.
+const DISPLAY_INSET_X: f32 = 16.0;
 
 /// A place of a view the selection can rest on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -373,19 +375,34 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
             time_source: &self.time_source,
             spoken: true,
         };
-        let nodes =
-            |nodes: &[ValidNode<I>], window: &mut Window, cx: &mut App| -> Vec<AnyElement> {
-                nodes
-                    .iter()
-                    .map(|node| drawer.node(node, Axis::Vertical, window, cx))
-                    .collect()
-            };
+        // The display nodes stand inset from the window's edge, where the
+        // inline frame's content and the status line start; the rows and
+        // the inline frame reach the edge themselves, since they draw
+        // their selection across the whole width.
+        let block = |nodes: &[ValidNode<I>], window: &mut Window, cx: &mut App| {
+            (!nodes.is_empty()).then(|| {
+                div()
+                    .w_full()
+                    .px(px(DISPLAY_INSET_X))
+                    .flex()
+                    .flex_col()
+                    .gap(px(HOST.frame_padding_y))
+                    .children(
+                        nodes
+                            .iter()
+                            .map(|node| drawer.node(node, Axis::Vertical, window, cx)),
+                    )
+            })
+        };
         // TODO: draw the split's second pane, the detail of the selected
         // item or content of its own (01M7V7S7GEAMJ0HYW73H71H8DN-add-large-collections-the-grid-and-the-detail-pane-to-launcher-views.md);
         // until then the first pane takes the whole width.
-        let header = nodes(self.view.header(), window, cx);
-        let between = nodes(self.view.between(), window, cx);
-        let footer = nodes(self.view.footer(), window, cx);
+        // What stands first keeps the room an inline's content keeps from
+        // the query field.
+        let header =
+            block(self.view.header(), window, cx).map(|header| header.pt(px(HOST.frame_padding_y)));
+        let between = block(self.view.between(), window, cx);
+        let footer = block(self.view.footer(), window, cx);
         let inline = self.view.inline().map(|inline| {
             let selected = self.selected == Some(SurfaceStop::Inline);
             let accessible = Accessible::labelled(

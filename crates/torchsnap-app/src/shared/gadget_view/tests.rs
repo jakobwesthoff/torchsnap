@@ -459,3 +459,50 @@ fn a_view_announces_its_text_above_the_list_and_its_status() {
         .into();
     assert_eq!(announced_text(&view_of(quiet, 50)), None);
 }
+
+#[gpui::test]
+fn the_display_nodes_of_a_view_start_where_its_inline_content_and_status_line_do(
+    cx: &mut TestAppContext,
+) {
+    cx.update(torchsnap_ui::theme::init);
+    let notes = notes(3);
+    let node: ui::Node<String> = ui::vstack()
+        .child(
+            ui::text("Type a math expression")
+                .caption()
+                .muted()
+                .key("hint"),
+        )
+        .child(ui::list("Notes").items(
+            &notes,
+            |note| note.as_str(),
+            |note| ui::item(note.as_str(), note.as_str()),
+        ))
+        .child(ui::text("3 notes").key("count"))
+        .into();
+    let view = Arc::new(view_of(node, 50));
+    let (surface, cx) = torchsnap_ui::test_support::probe(cx, move || {
+        ViewSurface::new(
+            Arc::clone(&view),
+            HashMap::new(),
+            Arc::new(SystemClock),
+            6.0 * ROW_HEIGHT,
+        )
+        .into_any_element()
+    });
+    let hint = cx
+        .debug_bounds("view-text:/hint")
+        .expect("the hint above the list is drawn");
+    let count = cx
+        .debug_bounds("view-text:/count")
+        .expect("the text below the list is drawn");
+    let left = |bounds: gpui::Bounds<gpui::Pixels>| f32::from(bounds.left() - surface.left());
+    // The inline frame's content and the status line start 16 points in.
+    assert_eq!(left(hint), 16.0);
+    assert_eq!(left(count), 16.0);
+    assert_eq!(
+        f32::from(hint.top() - surface.top()),
+        HOST.frame_padding_y,
+        "the hint keeps the room an inline's content keeps from the field"
+    );
+}

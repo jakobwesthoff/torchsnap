@@ -831,6 +831,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   text behind a red error icon instead of a large red headline. Every
   gadget that shows an error with the SDK's `ui::content::error` gets the
   same look.
+- Text a gadget's view shows above or below its list, such as the
+  calculator's hint behind `=`, starts 16 points from the window's edge,
+  where an inline answer's text starts, and keeps room from the search
+  field, instead of sitting in the corner.
 - Text a gadget draws in the warning tone reads in the normal text colour,
   since the amber was hard to read on the light theme; warning icons
   stay amber.

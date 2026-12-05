@@ -337,7 +337,12 @@ impl<I: Eq + Hash> Drawer<'_, I> {
                 highlights,
                 max_lines,
                 ..
-            } => self.text(content, *style, *tone, highlights, *max_lines),
+            } => {
+                let path = node.path().to_owned();
+                self.text(content, *style, *tone, highlights, *max_lines)
+                    .debug_selector(move || format!("view-text:{path}"))
+                    .into_any_element()
+            }
             ValidKind::Icon {
                 icon, size, tone, ..
             } => self.icon(icon.as_ref(), *size, *tone),
@@ -370,7 +375,7 @@ impl<I: Eq + Hash> Drawer<'_, I> {
         tone: Tone,
         highlights: &[u32],
         max_lines: Option<u32>,
-    ) -> AnyElement {
+    ) -> gpui::Div {
         let size = text_size(style, &self.metrics);
         let positions: Vec<usize> = highlights.iter().map(|index| *index as usize).collect();
         let highlight = HighlightStyle {
@@ -392,7 +397,6 @@ impl<I: Eq + Hash> Drawer<'_, I> {
                 text.line_clamp(usize::try_from(lines).unwrap_or(usize::MAX))
             })
             .child(text)
-            .into_any_element()
     }
 
     pub(super) fn icon(&self, icon: Option<&I>, size: IconSize, tone: Tone) -> AnyElement {
