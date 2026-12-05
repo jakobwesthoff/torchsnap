@@ -40,13 +40,14 @@ impl<'kvs> log::kv::VisitSource<'kvs> for Pairs {
     }
 }
 
-/// Keeps the app's own records per thread, so parallel tests read
-/// only what their own thread logged.
+/// Keeps the records of the app and of the ui crate it is built on, per
+/// thread, so parallel tests read only what their own thread logged.
 struct CapturingLogger;
 
 impl log::Log for CapturingLogger {
     fn enabled(&self, metadata: &log::Metadata) -> bool {
         metadata.target().starts_with("torchsnap_app")
+            || metadata.target().starts_with("torchsnap_ui")
     }
 
     fn log(&self, record: &log::Record) {

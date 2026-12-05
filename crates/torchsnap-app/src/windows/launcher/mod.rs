@@ -848,7 +848,7 @@ impl Launcher {
         self.icons.mark_loading(key.clone());
         let backend = session::session(cx).port.clone();
         cx.spawn(async move |_, cx| {
-            let request = key.icon.clone();
+            let request = key.source.clone();
             let pixel_size = key.pixel_size;
             let image = cx
                 .background_spawn(async move {

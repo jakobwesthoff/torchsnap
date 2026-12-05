@@ -174,9 +174,7 @@ pub fn decode(store: &MascotStore, name: &str, mirrored: bool) -> anyhow::Result
     if mirrored {
         image::imageops::flip_horizontal_in_place(&mut rgba);
     }
-    Ok(Arc::new(
-        crate::shared::launcher_parts::icons::render_image_from_rgba(rgba),
-    ))
+    Ok(Arc::new(torchsnap_ui::image::render_image_from_rgba(rgba)))
 }
 
 #[cfg(test)]

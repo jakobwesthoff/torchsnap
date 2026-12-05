@@ -14,7 +14,6 @@ test-support = [
     "dep:gpui_platform",
     "gpui_platform/test-support",
     "dep:gpui_apple",
-    "dep:image",
 ]
 
 # The visual tests of `tests/visual.rs`, run by `just test-visual`. A
@@ -36,14 +35,14 @@ unicode-segmentation = "1.13"
 # real glyphs, and PNG files for references.
 gpui_platform = { workspace = true, optional = true }
 gpui_apple = { workspace = true, optional = true }
-image = { version = "0.25", default-features = false, features = ["png"], optional = true }
 anyhow = "1.0.104"
+image = { version = "0.25", default-features = false, features = ["png", "webp", "ico", "jpeg", "gif"] }
+smallvec = "1"
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
 gpui_platform = { workspace = true, features = ["test-support"] }
 gpui_apple.workspace = true
-image = { version = "0.25", default-features = false, features = ["png"] }
 global-hotkey = "0.8"
 tempfile = "3.27.0"
 

@@ -7473,7 +7473,6 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
- "smallvec",
  "tar",
  "tempfile",
  "thiserror 2.0.21",
@@ -7584,6 +7583,7 @@ dependencies = [
  "gpui_platform",
  "image",
  "log",
+ "smallvec",
  "tempfile",
  "unicode-segmentation",
 ]

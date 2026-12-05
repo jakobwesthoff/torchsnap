@@ -284,7 +284,7 @@ mod tests {
         for (pixel, alpha) in rgba.pixels_mut().zip(alphas) {
             *pixel = image::Rgba([255, 255, 255, alpha]);
         }
-        let frame = crate::shared::launcher_parts::icons::render_image_from_rgba(rgba);
+        let frame = torchsnap_ui::image::render_image_from_rgba(rgba);
         let bounds = Bounds::new(
             gpui::point(px(10.), px(10.)),
             gpui::size(px(100.), px(100.)),
