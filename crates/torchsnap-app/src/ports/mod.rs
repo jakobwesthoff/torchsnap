@@ -10,6 +10,7 @@ pub mod console;
 pub mod gadgets;
 pub mod launcher;
 pub mod settings;
+pub mod shortcuts;
 
 use std::fmt;
 

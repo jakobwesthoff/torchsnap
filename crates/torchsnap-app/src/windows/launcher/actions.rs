@@ -8,7 +8,7 @@
 //! The slot keys come from the same table as the footer's key caps
 //! (`slots::slot_key`), so a key shown in the footer is the key bound.
 
-use gpui::{App, Context, InteractiveElement, KeyBinding, Window, actions};
+use gpui::{Context, InteractiveElement, KeyBinding, Window, actions};
 
 use super::Launcher;
 use super::results::PAGE_SIZE;
@@ -70,26 +70,28 @@ fn slot_binding_context(slot: ActionSlot) -> String {
     }
 }
 
-pub fn bind_keys(cx: &mut App) {
-    super::search_input::bind_keys(cx);
+/// Every key of the launcher window and its search input.
+pub fn bindings() -> Vec<KeyBinding> {
     let ctx = Some(LAUNCHER_CONTEXT);
-    cx.bind_keys(
+    let mut bindings = super::search_input::bindings();
+    bindings.extend(
         Step::BINDINGS
             .map(|(keystroke, step)| KeyBinding::new(keystroke, MoveSelection(step), ctx)),
     );
-    cx.bind_keys([
+    bindings.extend([
         KeyBinding::new("escape", Cancel, ctx),
         // Focus trap: Tab does nothing, so focus never leaves the input.
         KeyBinding::new("tab", TrapTab, ctx),
         KeyBinding::new("shift-tab", TrapTab, ctx),
     ]);
-    cx.bind_keys(ALL_SLOTS.map(|slot| {
+    bindings.extend(ALL_SLOTS.map(|slot| {
         KeyBinding::new(
             &slots::slot_key(slot).keystroke(),
             RunSlot(slot),
             Some(&slot_binding_context(slot)),
         )
     }));
+    bindings
 }
 
 impl Launcher {

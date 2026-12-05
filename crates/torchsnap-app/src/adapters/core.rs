@@ -40,12 +40,14 @@ use super::gadgets::CoreGadgets;
 use super::host_services::{GpuiHostServices, HotkeyHandlers};
 use super::launcher::CoreLauncher;
 use super::settings::CoreSettings;
+use super::shortcuts::CoreShortcuts;
 use crate::app_state::Shutdown;
 use crate::bridge::main_thread::MainThread;
 use crate::ports::console::ConsolePort;
 use crate::ports::gadgets::GadgetsPort;
 use crate::ports::launcher::LauncherPort;
 use crate::ports::settings::SettingsPort;
+use crate::ports::shortcuts::ShortcutsPort;
 
 /// The bundle identifier whose directories the Tauri build uses.
 pub(crate) const APP_IDENTIFIER: &str = "app.torchsnap";
@@ -83,6 +85,7 @@ pub struct StartedCore {
     pub settings: Arc<dyn SettingsPort>,
     pub gadgets: Arc<dyn GadgetsPort>,
     pub console: Arc<dyn ConsolePort>,
+    pub shortcuts: Arc<dyn ShortcutsPort>,
     pub shutdown: Shutdown,
 }
 
@@ -242,8 +245,10 @@ pub fn start(
     let gadgets: Arc<dyn GadgetsPort> = Arc::new(CoreGadgets::new(
         Arc::clone(&host),
         source_registry,
-        host_events,
+        host_events.clone(),
     ));
+    let shortcuts: Arc<dyn ShortcutsPort> =
+        Arc::new(CoreShortcuts::new(Arc::clone(&host), host_events));
     let shutdown = CoreShutdown {
         host,
         metadata: metadata_service,
@@ -254,6 +259,7 @@ pub fn start(
         settings: Arc::new(CoreSettings::new(settings)),
         gadgets,
         console,
+        shortcuts,
         shutdown: Box::new(move || shutdown.run()),
     })
 }

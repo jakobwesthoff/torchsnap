@@ -51,6 +51,8 @@ pub struct SettingChanged {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingsSaveFailed {
     pub error: PortError,
+    /// The keys the failed drain carried.
+    pub keys: Vec<String>,
 }
 
 pub struct SettingsModel {
@@ -200,10 +202,11 @@ impl SettingsModel {
             return;
         }
         let port = self.port.clone();
+        let keys: Vec<String> = batch.iter().map(|(key, _)| key.clone()).collect();
         let job = self.pool.run(cx, move || port.write(batch));
         self.drain = Some(cx.spawn(async move |this, cx| {
             let result = job.await;
-            this.update(cx, |this, cx| this.drain_finished(result, cx))
+            this.update(cx, |this, cx| this.drain_finished(keys, result, cx))
                 .ok();
         }));
     }
@@ -219,6 +222,7 @@ impl SettingsModel {
 
     fn drain_finished(
         &mut self,
+        keys: Vec<String>,
         result: Result<Result<(), PortError>, crate::bridge::main_thread::BridgeError>,
         cx: &mut Context<Self>,
     ) {
@@ -232,7 +236,7 @@ impl SettingsModel {
         };
         if let Some(error) = failure {
             log::error!("saving the settings failed: {error}");
-            cx.emit(SettingsSaveFailed { error });
+            cx.emit(SettingsSaveFailed { error, keys });
         }
         if !self.queue.is_empty() {
             self.start_drain(cx);
@@ -329,7 +333,7 @@ mod tests {
     struct Rig {
         model: Entity<SettingsModel>,
         changed: Arc<std::sync::Mutex<Vec<String>>>,
-        failed: Arc<std::sync::Mutex<Vec<PortError>>>,
+        failed: Arc<std::sync::Mutex<Vec<SettingsSaveFailed>>>,
         _subscriptions: Vec<gpui::Subscription>,
     }
 
@@ -352,7 +356,7 @@ mod tests {
                     on_failure
                         .lock()
                         .expect("no panics while held")
-                        .push(event.error.clone());
+                        .push(event.clone());
                 }),
             ];
             Rig {
@@ -369,7 +373,7 @@ mod tests {
             self.changed.lock().expect("no panics while held").clone()
         }
 
-        fn failed(&self) -> Vec<PortError> {
+        fn failed(&self) -> Vec<SettingsSaveFailed> {
             self.failed.lock().expect("no panics while held").clone()
         }
 
@@ -565,7 +569,8 @@ mod tests {
         );
         assert_eq!(rig.changed(), ["frecency.enabled"]);
         assert_eq!(rig.failed().len(), 1);
-        assert_eq!(rig.failed()[0].detail.as_deref(), Some("disk full"));
+        assert_eq!(rig.failed()[0].keys, ["frecency.enabled"]);
+        assert_eq!(rig.failed()[0].error.detail.as_deref(), Some("disk full"));
     }
 
     #[gpui::test]

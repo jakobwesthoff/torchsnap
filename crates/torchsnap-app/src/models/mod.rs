@@ -8,6 +8,7 @@
 pub mod gadgets;
 pub mod launcher_session;
 pub mod settings;
+pub mod shortcuts;
 
 use std::sync::Arc;
 

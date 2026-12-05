@@ -105,6 +105,7 @@ fn build_slot<G, F>(
     source_kind: GadgetSourceKind,
     failures: Arc<EnableFailures>,
     shortcut_signal: mpsc::Sender<()>,
+    console: Log,
 ) -> anyhow::Result<GadgetSlot>
 where
     G: Gadget + 'static,
@@ -116,6 +117,7 @@ where
         source_kind,
         failures,
         shortcut_signal,
+        console,
     ))
 }
 
@@ -230,6 +232,10 @@ struct GadgetSlot {
 
     /// Wakes the host's shortcut reactor after a switch change.
     shortcut_signal: mpsc::Sender<()>,
+
+    /// Where a panic of the gadget while it handles a setting is
+    /// recorded.
+    console: Log,
 }
 
 impl GadgetSlot {
@@ -238,6 +244,7 @@ impl GadgetSlot {
         source_kind: GadgetSourceKind,
         failures: Arc<EnableFailures>,
         shortcut_signal: mpsc::Sender<()>,
+        console: Log,
     ) -> Self {
         Self {
             gadget,
@@ -246,6 +253,7 @@ impl GadgetSlot {
             dispatcher: CoalescingDispatcher::new(),
             failures,
             shortcut_signal,
+            console,
         }
     }
 
@@ -261,16 +269,35 @@ impl GadgetSlot {
     fn submit(&self, change: SlotChange, value: serde_json::Value) {
         self.dispatcher.enqueue(change, value);
 
-        self.dispatcher.dispatch(|change, value| match change {
-            SlotChange::Enabled => {
-                let new_enabled = value.as_bool().unwrap_or(true);
-                apply_enabled_setting(&*self.gadget, &self.enabled, &self.failures, new_enabled);
+        // A panic is caught per change. Left to unwind, it would keep
+        // the dispatcher's drain flag set and silence this gadget for
+        // good, and it would kill the settings-dispatch thread.
+        self.dispatcher.dispatch(|change, value| {
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match change {
+                SlotChange::Enabled => {
+                    let new_enabled = value.as_bool().unwrap_or(true);
+                    apply_enabled_setting(
+                        &*self.gadget,
+                        &self.enabled,
+                        &self.failures,
+                        new_enabled,
+                    );
 
-                // The reactor registers the shortcuts of active
-                // gadgets, so it runs once the switch is applied.
-                let _ = self.shortcut_signal.try_send(());
+                    // The reactor registers the shortcuts of active
+                    // gadgets, so it runs once the switch is applied.
+                    let _ = self.shortcut_signal.try_send(());
+                }
+                SlotChange::Setting(key) => self.gadget.setting_changed(key, value.clone()),
+            }));
+            if let Err(payload) = outcome {
+                crate::record!(
+                    self.console.for_gadget(self.gadget.id()),
+                    Error,
+                    "gadget.setting";
+                    "The gadget panicked while handling a settings change ({change:?}): {}",
+                    crate::settings::dispatch::panic_message(payload.as_ref())
+                );
             }
-            SlotChange::Setting(key) => self.gadget.setting_changed(key, value.clone()),
         });
     }
 }
@@ -541,6 +568,7 @@ impl GadgetHost {
             source_kind,
             Arc::clone(&self.enable_failures),
             self.shortcut_signal_tx.clone(),
+            self.console.clone(),
         )?);
         Ok(())
     }
@@ -1619,6 +1647,7 @@ pub(super) mod tests {
             source_kind,
             Arc::new(EnableFailures::default()),
             shortcut_signal,
+            Collector::new(false).log(),
         )
     }
 
@@ -2104,6 +2133,7 @@ pub(super) mod tests {
             GadgetSourceKind::User,
             Arc::new(EnableFailures::default()),
             shortcut_signal,
+            Collector::new(false).log(),
         );
 
         let error = result.err().expect("a failing factory yields no slot");
@@ -2121,6 +2151,7 @@ pub(super) mod tests {
             GadgetSourceKind::Dev,
             Arc::clone(&failures),
             shortcut_signal,
+            Collector::new(false).log(),
         )
         .expect("a succeeding factory yields a slot");
 
@@ -2375,6 +2406,8 @@ pub(super) mod tests {
             enables: AtomicUsize,
             disables: AtomicUsize,
             setting_changes: Mutex<Vec<(String, serde_json::Value)>>,
+            /// A `setting_changed` for this key panics after recording it.
+            panic_on_setting: Option<&'static str>,
             enable_gate: Mutex<Option<Gate>>,
             setting_gate: Mutex<Option<Gate>>,
         }
@@ -2387,6 +2420,7 @@ pub(super) mod tests {
                     enables: AtomicUsize::new(0),
                     disables: AtomicUsize::new(0),
                     setting_changes: Mutex::new(Vec::new()),
+                    panic_on_setting: None,
                     enable_gate: Mutex::new(None),
                     setting_gate: Mutex::new(None),
                 }
@@ -2437,6 +2471,9 @@ pub(super) mod tests {
                     .expect("not poisoned")
                     .push((key.to_string(), value));
                 pass(&self.setting_gate);
+                if self.panic_on_setting == Some(key) {
+                    panic!("gadget bug in setting_changed");
+                }
             }
         }
 
@@ -2453,6 +2490,11 @@ pub(super) mod tests {
 
         /// A slot for `gadget`, running when `active`.
         fn fixture(gadget: RecordingGadget, active: bool) -> Fixture {
+            fixture_logging_to(gadget, active, Collector::new(false).log())
+        }
+
+        /// Like `fixture`, with the slot's records going to `console`.
+        fn fixture_logging_to(gadget: RecordingGadget, active: bool, console: Log) -> Fixture {
             let gadget = Arc::new(gadget);
             let failures = Arc::new(EnableFailures::default());
             let (shortcut_signal, shortcut_signals) = mpsc::channel(16);
@@ -2461,6 +2503,7 @@ pub(super) mod tests {
                 GadgetSourceKind::Builtin,
                 Arc::clone(&failures),
                 shortcut_signal,
+                console,
             );
             slot.enabled.store(active, Ordering::SeqCst);
             Fixture {
@@ -2553,6 +2596,80 @@ pub(super) mod tests {
                 route_setting_key("enabled."),
                 Some(("", SlotChange::Enabled))
             );
+        }
+
+        // ---------------------------------------------------
+        // A panicking gadget
+        // ---------------------------------------------------
+
+        #[test]
+        fn a_panic_in_setting_changed_leaves_the_slot_delivering() {
+            let fixture = fixture(
+                RecordingGadget {
+                    panic_on_setting: Some("boom"),
+                    ..RecordingGadget::default()
+                },
+                true,
+            );
+
+            fixture.slot.submit(setting("boom"), json!(1));
+            fixture.slot.submit(setting("after"), json!(2));
+
+            assert_eq!(
+                fixture.setting_changes(),
+                vec![
+                    ("boom".to_string(), json!(1)),
+                    ("after".to_string(), json!(2))
+                ]
+            );
+        }
+
+        #[test]
+        fn a_panic_in_setting_changed_writes_one_error_about_its_gadget() {
+            let collector = Collector::new(true);
+            let fixture = fixture_logging_to(
+                RecordingGadget {
+                    panic_on_setting: Some("boom"),
+                    ..RecordingGadget::default()
+                },
+                true,
+                collector.log(),
+            );
+
+            fixture.slot.submit(setting("boom"), json!(1));
+
+            let records: Vec<_> = collector.records().into_iter().skip(1).collect();
+            assert_eq!(records.len(), 1, "{records:#?}");
+            assert_eq!(records[0].level, crate::console::Level::Error);
+            assert_eq!(records[0].gadget.as_deref(), Some("recorder"));
+            assert!(
+                records[0].message.contains("gadget bug in setting_changed"),
+                "{}",
+                records[0].message
+            );
+        }
+
+        #[test]
+        fn a_panic_keeps_the_rest_of_its_batch() {
+            let fixture = fixture(
+                RecordingGadget {
+                    panic_on_setting: Some("boom"),
+                    ..RecordingGadget::default()
+                },
+                true,
+            );
+
+            // Queued together, so one drain handles all three in order.
+            fixture.slot.dispatcher.enqueue(setting("boom"), json!(1));
+            fixture.slot.dispatcher.enqueue(setting("after"), json!(2));
+            fixture.slot.submit(setting("last"), json!(3));
+
+            let keys: Vec<String> = fixture
+                .setting_changes()
+                .into_iter()
+                .map(|(key, _)| key)
+                .collect();
+            assert_eq!(keys, ["boom", "after", "last"]);
         }
 
         // ---------------------------------------------------
@@ -2935,6 +3052,7 @@ mod host_services_tests {
                 GadgetSourceKind::Builtin,
                 Arc::new(EnableFailures::default()),
                 shortcut_signal,
+                Collector::new(false).log(),
             ));
         }
 
