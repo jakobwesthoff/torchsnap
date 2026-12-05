@@ -136,8 +136,9 @@ fn column(gap: f32, children: Vec<Primitive<String>>) -> Primitive<String> {
 }
 
 /// A list entry: an icon, a title over a subtitle, and a time at the end.
-/// The selected row takes the selection fill and an accent edge, its
-/// subtitle the normal tone.
+/// Every state has the same 2 px left border, clear until the row is
+/// selected, so the content does not move. The selected row takes the
+/// selection fill and an accent edge, its subtitle the normal tone.
 fn entry(key: &str, title: &str, disabled: bool) -> Primitive<String> {
     let icon = Primitive::from(IconProps {
         icon: Icon::HeroIcon("clipboard".into()),
@@ -194,6 +195,11 @@ fn entry(key: &str, title: &str, disabled: bool) -> Primitive<String> {
         look: Look {
             base: Style {
                 radius: Some(Radius::Md),
+                border: Edges {
+                    left: Some(Color::Clear),
+                    ..Edges::default()
+                },
+                border_width: Some(2.0),
                 ..Style::default()
             },
             selected: Some(Style {
