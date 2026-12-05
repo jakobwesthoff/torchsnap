@@ -63,6 +63,9 @@ pub mod settings_page;
 pub mod sql_storage;
 pub mod website_metadata;
 
+#[cfg(feature = "testing")]
+pub mod testing;
+
 // =========================================================
 // Flat trait re-exports
 //
@@ -108,13 +111,19 @@ pub use torchsnap_gadget_ui::{
 // higher-level `settings` helper module. The same applies to
 // `logging_host`.
 // =========================================================
-pub use torchsnap::host::command as command_host;
-pub use torchsnap::host::logging as logging_host;
-pub use torchsnap::host::settings as settings_host;
-pub use torchsnap::host::website_metadata as website_metadata_host;
-pub use torchsnap::host::{
-    assets, clipboard, filesystem, frecency, http, opener, path_resolver, platform,
-};
+// Host services come from the generated imports on a gadget's own
+// build and from the native fakes while the `testing` feature is on,
+// so the same paths work in both.
+#[cfg(feature = "testing")]
+use crate::testing::host as imports;
+#[cfg(not(feature = "testing"))]
+use crate::torchsnap::host as imports;
+
+pub use imports::command as command_host;
+pub use imports::logging as logging_host;
+pub use imports::settings as settings_host;
+pub use imports::website_metadata as website_metadata_host;
+pub use imports::{assets, clipboard, filesystem, frecency, http, opener, path_resolver, platform};
 pub use torchsnap::host::{command_types, http_types};
 
 pub mod prelude {

@@ -1,0 +1,7 @@
+[gadget]
+id = "fixture"
+
+[settings]
+enabledFlag = true
+retentionDays = 30
+greeting = "hello"

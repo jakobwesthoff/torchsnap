@@ -21,7 +21,7 @@
 //! a future iteration once gadget authors actually motivate
 //! them.
 
-pub use crate::torchsnap::host::sql_storage::{SqlHandle, SqlValue, connection};
+pub use crate::imports::sql_storage::{SqlHandle, SqlValue, connection};
 
 // =========================================================
 // Row — typed read-side accessor

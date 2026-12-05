@@ -46,27 +46,22 @@ pub use crate::logging_host::{Field, Level, Value};
 // =========================================================
 // The host boundary
 //
-// Native tests cannot call a WIT import, so a test build writes to a
-// thread-local list instead.
+// With the `testing` feature on, the logging import is the fake of
+// `testing`, which keeps the records of the thread for the test.
 // =========================================================
 
 /// True while the host takes a record of `level`. What it takes
 /// depends on how Torchsnap runs, so ask for every record and do not
 /// keep the answer.
-#[cfg(not(test))]
 pub fn enabled(level: Level) -> bool {
     crate::logging_host::enabled(level)
 }
 
 /// Write one record. `duration` is in microseconds and is the time
 /// of the whole thing the record reports.
-#[cfg(not(test))]
 pub fn log(level: Level, message: &str, fields: &[Field], duration: Option<u64>) {
     crate::logging_host::log(level, message, fields, duration);
 }
-
-#[cfg(test)]
-pub use test_sink::{enabled, log};
 
 // =========================================================
 // Values
@@ -329,68 +324,24 @@ impl Drop for Op {
     }
 }
 
-// =========================================================
-// Test sink
-// =========================================================
-
-#[cfg(test)]
-mod test_sink {
-    use std::cell::{Cell, RefCell};
-
-    use super::{Field, Level};
-
-    /// One record as the host would receive it.
-    #[derive(Debug, Clone)]
-    pub struct Written {
-        pub level: Level,
-        pub message: String,
-        pub fields: Vec<Field>,
-        pub duration: Option<u64>,
-    }
-
-    thread_local! {
-        static MIN_LEVEL: Cell<Option<Level>> = const { Cell::new(Some(Level::Trace)) };
-        static WRITTEN: RefCell<Vec<Written>> = const { RefCell::new(Vec::new()) };
-    }
-
-    pub fn enabled(level: Level) -> bool {
-        MIN_LEVEL
-            .with(Cell::get)
-            .is_some_and(|min| level as u8 >= min as u8)
-    }
-
-    pub fn log(level: Level, message: &str, fields: &[Field], duration: Option<u64>) {
-        WRITTEN.with(|written| {
-            written.borrow_mut().push(Written {
-                level,
-                message: message.to_owned(),
-                fields: fields.to_vec(),
-                duration,
-            });
-        });
-    }
-
-    /// The lowest level the fake host takes, or `None` for none.
-    pub fn set_min_level(min: Option<Level>) {
-        MIN_LEVEL.with(|flag| flag.set(min));
-    }
-
-    /// Take every level or none.
-    pub fn set_enabled(enabled: bool) {
-        set_min_level(enabled.then_some(Level::Trace));
-    }
-
-    pub fn take() -> Vec<Written> {
-        WRITTEN.with(|written| std::mem::take(&mut *written.borrow_mut()))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
 
-    use super::test_sink::{set_enabled, set_min_level, take};
     use super::*;
+    use crate::testing::Fakes;
+
+    fn set_min_level(min: Option<Level>) {
+        Fakes::current().set_log_level(min);
+    }
+
+    fn set_enabled(enabled: bool) {
+        set_min_level(enabled.then_some(Level::Trace));
+    }
+
+    fn take() -> Vec<crate::testing::LogRecord> {
+        Fakes::current().take_logs()
+    }
 
     fn fresh() {
         set_enabled(true);

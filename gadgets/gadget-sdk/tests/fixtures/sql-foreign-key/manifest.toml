@@ -1,0 +1,5 @@
+[gadget]
+id = "fixture"
+
+[storage.sql]
+migrations = ["migrations/001_init.sql"]
