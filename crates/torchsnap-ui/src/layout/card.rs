@@ -2,9 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! A floating surface: the surface colour, 16 px corners and the four
-//! shadow layers of the launcher card (`CARD_SHADOW` in `layout.ts`),
-//! children in a column, clipped to the corners.
+//! A floating surface: the surface colour, 16 px corners and four shadow
+//! layers (a hairline border, an inset highlight and a near and a far
+//! drop shadow), children in a column, clipped to the corners.
 //!
 //! The caller sizes and positions it and attaches handlers through the
 //! usual style and interaction methods; the card adds its look on top.
@@ -14,7 +14,7 @@ use gpui::{
     div, point, prelude::*, px,
 };
 
-use torchsnap_ui::theme::{self, Palette};
+use crate::theme::{self, Palette};
 
 #[derive(IntoElement)]
 pub struct Card {
@@ -85,7 +85,7 @@ mod tests {
     use gpui::{Modifiers, MouseButton, TestAppContext};
 
     use super::*;
-    use torchsnap_ui::test_support::probe;
+    use crate::test_support::probe;
 
     #[gpui::test]
     fn the_caller_sizes_the_card_and_its_children_fill_it(cx: &mut TestAppContext) {

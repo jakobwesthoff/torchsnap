@@ -27,6 +27,7 @@ use torchsnap_core::control::snapshot::{LauncherSnapshot, SnapshotEntry};
 use torchsnap_core::settings::keys;
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::assets::HeroIconAssets;
+use torchsnap_ui::layout::Card;
 use torchsnap_ui::motion;
 
 use crate::app_state::AppState;
@@ -41,7 +42,7 @@ use crate::shared::launcher_parts::mascot;
 use crate::shared::launcher_parts::mascot_info_overlay::MascotInfoOverlay;
 use crate::shared::launcher_parts::slots::{self, FooterState};
 use crate::shared::launcher_parts::{
-    Card, LauncherFooter, LauncherMascot, LauncherNotice, ResultIcon, ResultRow, SearchRow,
+    LauncherFooter, LauncherMascot, LauncherNotice, ResultIcon, ResultRow, SearchRow,
 };
 use crate::shell::registry::{self, LauncherControl};
 use crate::shell::spec::OpenRequest;

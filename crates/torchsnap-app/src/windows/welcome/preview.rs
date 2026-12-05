@@ -15,7 +15,8 @@ use std::sync::Arc;
 use gpui::{App, IntoElement, ParentElement, RenderImage, Styled, div, prelude::*, px};
 
 use crate::shared::launcher_parts::mascot::MascotPlacement;
-use crate::shared::launcher_parts::{Card, LauncherMascot, ResultIcon, ResultRow, SearchRow};
+use crate::shared::launcher_parts::{LauncherMascot, ResultIcon, ResultRow, SearchRow};
+use torchsnap_ui::layout::Card;
 
 /// The typed query, whose letters the results mark as matched.
 pub const QUERY: &str = "gho";

@@ -11,6 +11,7 @@ use super::{Story, sample_text};
 use crate::controls::switch::Switch;
 use crate::icon::Icon;
 use crate::layout::banner::{Banner, BannerKind};
+use crate::layout::card::Card;
 use crate::layout::row::Row;
 use crate::layout::section::Section;
 use crate::layout::sidebar::{Sidebar, SidebarGroup, SidebarItem};
@@ -21,6 +22,8 @@ pub const STORIES: &[Story] = &[
     Story::new("Banner", "error", banner_error).sized(480.0, 96.0),
     Story::new("Banner", "info with action", banner_info).sized(480.0, 96.0),
     Story::new("Banner", "notice with dismiss", banner_notice).sized(480.0, 96.0),
+    Story::new("Card", "empty", card_empty).sized(360.0, 160.0),
+    Story::new("Card", "with rows", card_rows).sized(360.0, 200.0),
     Story::new("Section", "rows", section).sized(480.0, 200.0),
     Story::new("Row", "with description", row).sized(480.0, 120.0),
     Story::new("Row", "wrapping description", row_wrapping).sized(480.0, 140.0),
@@ -59,6 +62,21 @@ fn banner_notice(_: &mut Window, _: &mut App) -> AnyElement {
     )
     .dismiss("Dismiss", |_, _| {})
     .into_any_element()
+}
+
+fn card_empty(_: &mut Window, _: &mut App) -> AnyElement {
+    Card::new("story-card-empty")
+        .w(px(320.))
+        .h(px(96.))
+        .into_any_element()
+}
+
+fn card_rows(_: &mut Window, cx: &mut App) -> AnyElement {
+    Card::new("story-card-rows")
+        .w(px(320.))
+        .child(sample_text("Floating surface", cx).p(px(16.)))
+        .child(sample_text("Rows stay inside the corners", cx).p(px(16.)))
+        .into_any_element()
 }
 
 fn section(_: &mut Window, _: &mut App) -> AnyElement {
