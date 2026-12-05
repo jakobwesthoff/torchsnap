@@ -1,4 +1,4 @@
-# 96. Show the app as Regular for a moment at launch so window managers attach
+# 96. Keep the app Accessory by default and offer Show in Dock
 
 Date: 2026-11-16
 
@@ -39,18 +39,27 @@ and the platform step of the start order turns Regular on and, 100 ms
 later, ends the phase in the state `dock::shown` holds.
 
 The `showInDock` setting (off by default, "Show in Dock" on the General
-page) makes the app a Regular app. It applies at once: switching it on
-sets Regular and activates the app, switching it off sets Accessory.
-With it on at start, `dock::init` keeps the app Regular after the phase.
-With it off at start, `dock::init` makes no call, so the 100 ms phase is
-not cut short.
+page) makes the app a Regular app. It applies at once, in this order:
+the policy, then the menu bar, then the activation. With it on at start,
+`dock::init` keeps the app Regular after the phase. With it off at start,
+`dock::init` makes no call, so the 100 ms phase is not cut short.
 
 A Regular app has a menu bar and a Dock menu, both set by `dock.rs`
 (Torchsnap, Launcher, Edit and Window menus; Open Launcher, Settings and,
 while the developer console is on, Developer Tools in the Dock menu). An
 Accessory app has no menu bar. A click on the Dock icon shows the
 launcher; AppKit reports that click only while no Torchsnap window is
-open.
+visible.
+
+An app that is active when it becomes Regular may get no menu bar from
+a plain activation. It gives up its active state (`deactivate_app`) and
+takes it again one timer tick later. This happens when the user turns the
+switch on in the window and when the app starts Regular while active. A
+change that arrives from a reload of `settings.json` activates nothing.
+
+The launcher is a panel that is ordered front without activating the app.
+A hidden app shows no windows, so `show_without_activation` is preceded
+by `NativeWindow::unhide_app`.
 
 ## Consequences
 
@@ -62,3 +71,8 @@ open.
   left the window without an AX reference (1 ms in two of three runs),
   and 10 ms, 50 ms and 100 ms worked in three runs each. The app keeps
   100 ms.
+- Cmd+H and Opt+Cmd+H are bound in every window. While the app is
+  Accessory their handlers do nothing, because the menu bar that shows
+  them does not exist.
+- With the switch on, the Dock click does not show the launcher while a
+  Torchsnap window is visible.
