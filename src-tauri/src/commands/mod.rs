@@ -10,7 +10,7 @@
 // channel for progressive rendering on the frontend.
 // =========================================================
 
-pub mod types;
+pub use torchsnap_core::commands::types;
 
 use std::sync::Arc;
 

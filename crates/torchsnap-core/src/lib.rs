@@ -9,3 +9,25 @@
 //! `tauri-plugin-*` crate, directly or transitively. A host (the Tauri
 //! app, or another launcher binary) supplies windows, shortcuts and
 //! the frontend through the traits this crate defines.
+
+pub mod caps;
+pub mod commands;
+pub mod control;
+pub mod entry_store;
+pub mod frecency;
+pub mod gadget_host;
+pub mod gadget_loader;
+pub mod gadget_status;
+pub mod gadgets;
+pub mod host;
+pub mod icons;
+pub mod network;
+pub mod paths;
+pub mod platform;
+pub mod runtime;
+pub mod settings;
+pub mod shortcuts;
+pub mod sinks;
+pub mod storage;
+pub mod unicode;
+pub mod wasm;

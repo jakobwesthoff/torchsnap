@@ -2,39 +2,27 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-mod caps;
 mod commands;
-mod control;
 mod devtools_commands;
-mod entry_store;
 mod favicon_protocol;
-mod frecency;
 mod frontend_control;
-mod gadget_host;
 mod gadget_install;
-pub mod gadget_loader;
 mod gadget_protocol;
-mod gadget_status;
-mod gadgets;
-pub mod host;
-mod icons;
 mod monitor_placement;
 mod navigation_guard;
-mod network;
-mod paths;
-mod platform;
-mod runtime;
-pub mod settings;
 mod shell;
-mod shortcuts;
-mod sinks;
-mod storage;
 mod tauri_host;
 mod tauri_settings;
-mod unicode;
 mod updates;
-mod wasm;
 mod welcome;
+
+// The launcher core lives in `torchsnap-core`. Naming its modules at
+// this crate's root keeps the `crate::<module>` paths of the Tauri
+// code short.
+use torchsnap_core::{
+    caps, control, frecency, gadget_host, gadget_loader, gadget_status, host, icons, network,
+    paths, runtime, settings, shortcuts, sinks, wasm,
+};
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};

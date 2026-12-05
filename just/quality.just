@@ -26,12 +26,12 @@ test-tools:
 test-tools-all:
     PYTHONDONTWRITEBYTECODE=1 uv run --quiet --with skia-pathops --with fonttools python -m unittest discover -s tools/tests -p 'test_*.py'
 
-# Unit tests plus integration tests under `src-tauri/tests/` — the
+# Unit tests plus integration tests under `crates/torchsnap-core/tests/` — the
 # latter load the committed `.wasm` fixtures from `tests/fixtures/`,
 # so run `just build-test-fixtures` first if you've edited any
 # fixture source.
 
-# Run the src-tauri Rust test suite
+# Run the Rust test suite of the workspace (torchsnap-core and the Tauri host)
 test-crates:
     cargo test --manifest-path src-tauri/Cargo.toml --workspace
 
@@ -161,7 +161,7 @@ audit:
     exit "$status"
 
 # The host lockfile and the gadget workspace lockfile cover the code
-# that ships. The fixture crates under `src-tauri/tests/fixtures/`
+# that ships. The fixture crates under `crates/torchsnap-core/tests/fixtures/`
 # only produce test inputs and are not audited.
 
 # Check the host and gadget Cargo lockfiles against the RustSec database

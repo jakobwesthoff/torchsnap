@@ -105,7 +105,7 @@ mod tests {
     // available in the native-target test runner, so the
     // exercising of `connect` / `disconnect` / `forget` lives
     // in the WASM-runtime integration tests under
-    // `src-tauri/tests/`.
+    // `crates/torchsnap-core/tests/`.
     //
     // The unit-testable invariants this module exposes
     // (entry-id parsing, intent classification) live in

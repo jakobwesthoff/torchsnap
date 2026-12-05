@@ -22,15 +22,6 @@ fn main() {
         }
     }
 
-    // Cargo caches proc macro expansions based on input tokens,
-    // not external files the macro reads. Both wasmtime's
-    // bindgen! (host side) and wit_bindgen's generate! (gadget
-    // SDK) read this WIT file at compile time. Without this
-    // directive, editing the WIT file does not trigger a host
-    // recompile — leaving the linker with stale interface
-    // signatures that reject rebuilt WASM gadgets.
-    println!("cargo:rerun-if-changed=../gadgets/gadget-sdk/wit/torchsnap-gadget.wit");
-
     // `tauri.conf.json` bundles the whole staging directory that
     // `just stage-bundled-gadgets` fills. tauri-build rejects a
     // resource path that does not exist but accepts an empty

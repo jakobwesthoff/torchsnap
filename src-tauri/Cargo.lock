@@ -5962,6 +5962,43 @@ checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 name = "torchsnap"
 version = "0.16.0"
 dependencies = [
+ "anyhow",
+ "chrono",
+ "gdk",
+ "infer",
+ "libc",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "percent-encoding",
+ "plist",
+ "reqwest",
+ "semver",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-nspanel",
+ "tauri-plugin-autostart",
+ "tauri-plugin-clipboard-manager",
+ "tauri-plugin-dialog",
+ "tauri-plugin-global-shortcut",
+ "tauri-plugin-opener",
+ "tauri-plugin-os",
+ "tauri-plugin-process",
+ "tauri-plugin-single-instance",
+ "tauri-plugin-store",
+ "tauri-plugin-updater",
+ "tempfile",
+ "tokio",
+ "torchsnap-core",
+ "ulid",
+ "url",
+]
+
+[[package]]
+name = "torchsnap-core"
+version = "0.16.0"
+dependencies = [
  "addr",
  "anyhow",
  "base64 0.23.1",
@@ -5970,7 +6007,6 @@ dependencies = [
  "clipboard-rs",
  "cron",
  "evalexpr",
- "gdk",
  "global-hotkey",
  "globset",
  "httpmock",
@@ -5993,19 +6029,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sys-locale",
- "tauri",
- "tauri-build",
- "tauri-nspanel",
- "tauri-plugin-autostart",
- "tauri-plugin-clipboard-manager",
- "tauri-plugin-dialog",
- "tauri-plugin-global-shortcut",
- "tauri-plugin-opener",
- "tauri-plugin-os",
- "tauri-plugin-process",
- "tauri-plugin-single-instance",
- "tauri-plugin-store",
- "tauri-plugin-updater",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -6018,10 +6041,6 @@ dependencies = [
  "wasmtime-wasi",
  "zip",
 ]
-
-[[package]]
-name = "torchsnap-core"
-version = "0.16.0"
 
 [[package]]
 name = "tower"
