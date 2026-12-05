@@ -109,6 +109,21 @@ fn two_domains_get_two_keys() {
     assert_eq!(example.rows()[0].item.key(), "example.com");
 }
 
+/// A page whose title shows nothing is a title the host would refuse the
+/// answer for, so the row is titled with the domain instead.
+#[test]
+fn a_page_title_that_shows_nothing_gives_the_row_the_domain_as_its_title() {
+    let gadget = started();
+    for (index, title) in ["", "   ", "\u{200b}\u{7}"].into_iter().enumerate() {
+        let domain = format!("blank{index}.com");
+        Fakes::current().set_website(&domain, hit(Some(title), None));
+        // `testing::query` fails the test when the host would refuse the
+        // answer.
+        let response = answer(&gadget, &domain);
+        assert_eq!(response.rows()[0].item.title_text(), domain, "{title:?}");
+    }
+}
+
 /// A domain of 200 bytes: three labels of 63 letters and `abcd.com`.
 fn long_domain(tail: &str) -> String {
     let domain = format!(
@@ -132,12 +147,12 @@ fn validated_key(gadget: &testing::TestGadget<OpenUrlPlugin>, domain: &str) -> S
     let encoded = model::encode_results(&rows, |command| Ok(format!("{command:?}")));
     let checked =
         testing::validate_results(&encoded.tree, &testing::Caps::HOST).expect("the rows validate");
-    let items = checked.value.items();
-    assert_eq!(items.len(), 1, "{:?}", checked.diagnostics);
+    let items = checked.items();
+    assert_eq!(items.len(), 1);
     items[0].key().to_owned()
 }
 
-/// The host drops a row whose key is over 128 bytes, so a long
+/// The host refuses a row whose key is over 128 bytes, so a long
 /// domain's key is its first 111 bytes, `~` and the hash of the whole
 /// domain. The key is pinned: frecency is stored by it, and a
 /// different key would lose what the user opened.

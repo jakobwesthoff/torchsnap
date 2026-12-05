@@ -51,7 +51,6 @@ fn a_publish_tells_the_gadget_what_the_host_did() {
 
     let taken = state.publish(one_entry());
     assert!(taken.accepted);
-    assert_eq!(taken.cut, 0);
     assert_eq!(taken.reason, None);
 
     let broken = one_entry().replace("\"key\"", "\"kee\"");

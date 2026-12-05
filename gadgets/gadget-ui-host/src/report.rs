@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The limits a tree is checked against, and what the check reports.
+//! The limits a tree is checked against, and what a refusal reports.
 
 use std::fmt;
 
@@ -34,7 +34,6 @@ pub struct Caps {
     /// of 512 KiB took 7.4 ms as wrapped code and 9.1 ms as text nodes of
     /// 1 KiB, and every frame of 1 MiB took over 15 ms.
     pub(crate) tree_text_bytes: usize,
-    pub(crate) line_graphemes: usize,
     pub(crate) items: usize,
     pub(crate) action_payload: usize,
     /// Sections of one collection. The SDK merges the sections past it
@@ -63,7 +62,6 @@ impl Caps {
         list_elements: 4_096,
         tree_list_elements: 16_384,
         tree_text_bytes: 512 * 1024,
-        line_graphemes: torchsnap_ui_kit::text::MAX_LINE_GRAPHEMES,
         items: torchsnap_gadget_ui::limits::MAX_LIST_ITEMS,
         action_payload: 4 * 1024,
         sections: torchsnap_gadget_ui::limits::MAX_SECTIONS,
@@ -132,77 +130,3 @@ impl fmt::Display for Refusal {
 }
 
 impl std::error::Error for Refusal {}
-
-/// What the validator of rows repaired or noticed in rows it accepted.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum DiagnosticKind {
-    MissingProperty,
-    KeyRejected,
-    DuplicateKey,
-    ChildrenCut,
-    TextCut,
-    HighlightsDropped,
-    ActionTooLarge,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Diagnostic {
-    pub kind: DiagnosticKind,
-    /// Where in the tree: keys and child positions below the root.
-    pub path: String,
-    pub detail: String,
-}
-
-/// The most diagnostics a result keeps. A tree of thousands of bad
-/// nodes would otherwise make a log line of its own.
-pub(crate) const MAX_DIAGNOSTICS: usize = 16;
-
-/// A value the validator accepted, with what it repaired on the way.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Checked<T> {
-    pub value: T,
-    /// The first 16 diagnostics (`MAX_DIAGNOSTICS`).
-    pub diagnostics: Vec<Diagnostic>,
-    /// How many further diagnostics were not kept.
-    pub omitted: usize,
-}
-
-impl<T> Checked<T> {
-    /// The same report around what `change` makes of the value.
-    pub(crate) fn map<U>(self, change: impl FnOnce(T) -> U) -> Checked<U> {
-        Checked {
-            value: change(self.value),
-            diagnostics: self.diagnostics,
-            omitted: self.omitted,
-        }
-    }
-}
-
-#[derive(Debug, Default)]
-pub(crate) struct Diagnostics {
-    kept: Vec<Diagnostic>,
-    omitted: usize,
-}
-
-impl Diagnostics {
-    pub(crate) fn push(&mut self, kind: DiagnosticKind, path: &str, detail: impl Into<String>) {
-        if self.kept.len() < MAX_DIAGNOSTICS {
-            self.kept.push(Diagnostic {
-                kind,
-                path: path.to_owned(),
-                detail: detail.into(),
-            });
-        } else {
-            self.omitted += 1;
-        }
-    }
-
-    pub(crate) fn finish<T>(self, value: T) -> Checked<T> {
-        Checked {
-            value,
-            diagnostics: self.kept,
-            omitted: self.omitted,
-        }
-    }
-}

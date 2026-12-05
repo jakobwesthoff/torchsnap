@@ -26,9 +26,9 @@ use std::time::Duration;
 
 use torchsnap_gadget_ui::ui;
 use torchsnap_gadget_ui::{Cmd, Effect, QueryResponse, Sub};
-use torchsnap_gadget_ui_host::model::{Caps, Diagnostic};
+use torchsnap_gadget_ui_host::model::Caps;
 
-use super::state::{self, Repair, StartedRequest};
+use super::state::{self, StartedRequest};
 use super::{Fakes, answer, manifest};
 use crate::command::{CommandError, CommandResult};
 use crate::http::{HttpError, HttpResponse};
@@ -266,22 +266,13 @@ fn query_for<G: Gadget>(
              in manifest.toml"
         );
     }
-    // The host validates every answer: a tree it refuses or repairs fails
-    // the test, naming the rule or the repairs.
-    match answer::checked_trees(&done.value) {
-        Ok(trees) => {
-            if let Some(rows) = &trees.rows {
-                check_repairs(
-                    &format!("the rows of the answer to {query:?}"),
-                    &rows.diagnostics,
-                    rows.omitted,
-                );
-            }
-        }
-        Err(refusal) => panic!(
+    // The host validates every answer: a tree it refuses fails the test,
+    // naming the rule.
+    if let Err(refusal) = answer::checked_trees(&done.value) {
+        panic!(
             "the host refuses the answer to {query:?} ({:?}): {refusal}",
             refusal.kind
-        ),
+        );
     }
     // The tasks the query started run to their first wait. Their effects
     // have no reply to ride on, so the host reads them with the next
@@ -705,7 +696,7 @@ pub fn with_gadget<G: Gadget, R>(_gadget: &mut TestGadget<G>, f: impl FnOnce(&mu
 /// gadget declares now is not the one its running instance published
 /// last, nothing since a [`restart`] meaning an empty list (its catalog
 /// reads state outside its value, which the host does not see change),
-/// when the host would refuse or repair the published tree, and when an
+/// when the host would refuse the published tree, and when an
 /// action's message does not survive its JSON.
 pub fn catalog<G: Gadget>(_gadget: &TestGadget<G>) -> Vec<ui::Item<G::Msg>> {
     runtime::end_of_call::<G>();
@@ -739,16 +730,13 @@ pub fn catalog<G: Gadget>(_gadget: &TestGadget<G>) -> Vec<ui::Item<G::Msg>> {
         ),
     }
 
-    if let Some(tree) = &held {
-        match model::validate_results(tree, &Caps::HOST) {
-            Ok(checked) => {
-                check_repairs("the catalog", &checked.diagnostics, checked.omitted);
-            }
-            Err(refusal) => panic!(
-                "the host refuses the catalog ({:?}), its previous entries stay: {refusal}",
-                refusal.kind
-            ),
-        }
+    if let Some(tree) = &held
+        && let Err(refusal) = model::validate_catalog(tree, &Caps::HOST)
+    {
+        panic!(
+            "the host refuses the catalog ({:?}), its previous entries stay: {refusal}",
+            refusal.kind
+        );
     }
     entries
 }
@@ -802,45 +790,6 @@ fn checked<M>(cmd: Cmd<M>) -> Cmd<M> {
     let cmd = without_dropped_commands(cmd);
     fail_on_unknown_views(&cmd.effects());
     cmd
-}
-
-/// The host shows a repaired tree, which is not the one the gadget sent,
-/// so a repair fails the test unless the test allows repairs. Each one is
-/// recorded first, so `testing::repairs()` lists it either way. `tree`
-/// names the tree as the failure does, `omitted` counts the repairs the
-/// validator did not keep.
-pub(super) fn check_repairs(tree: &str, diagnostics: &[Diagnostic], omitted: usize) {
-    if diagnostics.is_empty() {
-        return;
-    }
-    let allowed = state::with(|s| {
-        s.repairs
-            .extend(diagnostics.iter().map(|diagnostic| Repair {
-                tree: tree.to_owned(),
-                diagnostic: diagnostic.clone(),
-            }));
-        s.allow_repairs
-    });
-    if allowed {
-        return;
-    }
-    let mut cases: Vec<String> = diagnostics
-        .iter()
-        .map(|diagnostic| {
-            format!(
-                "{:?} at {}: {}",
-                diagnostic.kind, diagnostic.path, diagnostic.detail
-            )
-        })
-        .collect();
-    if omitted > 0 {
-        cases.push(format!("and {omitted} more"));
-    }
-    panic!(
-        "the host repairs {tree}: {}. A test about a repair allows it with \
-         Fakes::current().allow_repairs(true) after testing::start",
-        cases.join("; ")
-    );
 }
 
 pub(super) fn fail_on_drops(dropped: &[Dropped]) {

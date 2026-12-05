@@ -46,7 +46,6 @@ fn valid_items(response: &wit::QueryResponse) -> Vec<ValidItem<Icon>> {
     let tree = response.results.as_ref().expect("the answer has rows");
     validate_results(&wire_of(tree), &Caps::HOST)
         .expect("the rows pass the host's validator")
-        .value
         .into_items()
 }
 
@@ -116,6 +115,32 @@ fn entry_with_an_unencodable_command_is_dropped_and_reported() {
 }
 
 #[test]
+fn rows_past_the_hosts_limit_are_left_out_and_the_sdk_says_so() {
+    let limit = torchsnap_gadget_ui::limits::MAX_LIST_ITEMS;
+    let rows = (0..limit + 3)
+        .map(|index| row::<Command>(&format!("k{index}")).scored(1))
+        .collect();
+    crate::testing::fakes();
+
+    let (response, _) = encode_response(QueryResponse::results(rows));
+
+    let kept = valid_items(&response);
+    assert_eq!(kept.len(), limit);
+    assert_eq!(
+        kept.last().map(ValidItem::key),
+        Some(format!("k{}", limit - 1).as_str())
+    );
+    let warned = crate::testing::Fakes::current()
+        .take_logs()
+        .iter()
+        .any(|record| record.message.contains("3 rows past the host's limit"));
+    assert!(
+        warned,
+        "the SDK writes a warn record about the rows it left out"
+    );
+}
+
+#[test]
 fn a_response_without_results_encodes_to_nothing() {
     let (response, errors) = encode_response(QueryResponse::<Command>::nothing());
     assert!(response.results.is_none(), "no rows tree");
@@ -144,7 +169,6 @@ fn a_response_with_an_empty_list_encodes_to_empty_results() {
 fn valid_items_of(tree: &str) -> Vec<ValidItem<Icon>> {
     validate_results(&wire_of(tree), &Caps::HOST)
         .expect("valid")
-        .value
         .into_items()
 }
 

@@ -4,22 +4,26 @@
 
 use serde::{Deserialize, Serialize};
 
+use torchsnap_ui_kit::text::Line;
 use torchsnap_ui_kit::{Action, Actions, Icon, InlineTree, Key};
 
 /// One row of a result list. The fields are private so the row can grow
 /// without a source change in gadgets: they build it with [`item`].
+///
+/// The row's texts are [`Line`]s: the builders clean and cut what they are
+/// given, and a row on the wire whose text is not a line fails to read.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(bound(serialize = "M: Serialize", deserialize = "M: Deserialize<'de>"))]
 pub struct Item<M> {
     key: Key,
     #[serde(default)]
-    title: String,
+    title: Line,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    subtitle: Option<String>,
+    subtitle: Option<Line>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     icon: Option<Icon>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    keywords: Vec<String>,
+    keywords: Vec<Line>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     title_highlights: Vec<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -29,8 +33,9 @@ pub struct Item<M> {
 }
 
 /// Start a row: `key` identifies it within its list, `title` is what the
-/// user reads.
-pub fn item<M>(key: impl Into<Key>, title: impl Into<String>) -> Item<M> {
+/// user reads. A title that is no line (it holds control characters or is
+/// longer than a line) is cleaned and cut like [`Line::sanitized`] does.
+pub fn item<M>(key: impl Into<Key>, title: impl Into<Line>) -> Item<M> {
     Item {
         key: key.into(),
         title: title.into(),
@@ -44,7 +49,7 @@ pub fn item<M>(key: impl Into<Key>, title: impl Into<String>) -> Item<M> {
 }
 
 impl<M> Item<M> {
-    pub fn subtitle(mut self, text: impl Into<String>) -> Self {
+    pub fn subtitle(mut self, text: impl Into<Line>) -> Self {
         self.subtitle = Some(text.into());
         self
     }
@@ -54,7 +59,7 @@ impl<M> Item<M> {
         self
     }
 
-    pub fn keywords(mut self, keywords: impl IntoIterator<Item = impl Into<String>>) -> Self {
+    pub fn keywords(mut self, keywords: impl IntoIterator<Item = impl Into<Line>>) -> Self {
         self.keywords = keywords.into_iter().map(Into::into).collect();
         self
     }
@@ -123,18 +128,18 @@ impl<M> Item<M> {
     }
 
     pub fn title_text(&self) -> &str {
-        &self.title
+        self.title.as_str()
     }
 
     pub fn subtitle_text(&self) -> Option<&str> {
-        self.subtitle.as_deref()
+        self.subtitle.as_ref().map(Line::as_str)
     }
 
     pub fn icon_ref(&self) -> Option<&Icon> {
         self.icon.as_ref()
     }
 
-    pub fn keyword_list(&self) -> &[String] {
+    pub fn keyword_list(&self) -> &[Line] {
         &self.keywords
     }
 
@@ -156,7 +161,10 @@ impl<M> Item<M> {
     }
 
     /// The row with every command turned into another by `convert`. A
-    /// command that does not convert fails the row, naming its slot.
+    /// command that does not convert fails the row, naming its slot. The
+    /// highlight offsets that lie outside their text stay behind: the host
+    /// refuses a row that holds one, and a builder that cleaned or cut the
+    /// text can leave offsets of the longer text.
     pub(crate) fn map_commands<D>(
         &self,
         convert: &mut crate::encode::Convert<'_, M, D>,
@@ -167,8 +175,11 @@ impl<M> Item<M> {
             subtitle: self.subtitle.clone(),
             icon: self.icon.clone(),
             keywords: self.keywords.clone(),
-            title_highlights: self.title_highlights.clone(),
-            subtitle_highlights: self.subtitle_highlights.clone(),
+            title_highlights: within(&self.title_highlights, Some(self.title.as_str())),
+            subtitle_highlights: within(
+                &self.subtitle_highlights,
+                self.subtitle.as_ref().map(Line::as_str),
+            ),
             actions: crate::encode::map_actions(&self.actions, convert)?,
         })
     }
@@ -188,15 +199,26 @@ impl<M> Item<M> {
     }
 }
 
+/// The offsets of `offsets` that lie inside `text`, counted in UTF-16 code
+/// units; all of them are outside a text that is not there.
+fn within(offsets: &[u32], text: Option<&str>) -> Vec<u32> {
+    let length = text.map_or(0, |text| text.encode_utf16().count());
+    offsets
+        .iter()
+        .copied()
+        .filter(|&offset| (offset as usize) < length)
+        .collect()
+}
+
 /// The parts of an [`Item`], as [`Item::into_parts`] returns them.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct ItemParts<M> {
     pub key: Key,
-    pub title: String,
-    pub subtitle: Option<String>,
+    pub title: Line,
+    pub subtitle: Option<Line>,
     pub icon: Option<Icon>,
-    pub keywords: Vec<String>,
+    pub keywords: Vec<Line>,
     pub title_highlights: Vec<u32>,
     pub subtitle_highlights: Vec<u32>,
     pub actions: Actions<M>,

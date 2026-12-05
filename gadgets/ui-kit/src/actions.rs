@@ -53,10 +53,12 @@ impl<C> Action<C> {
         }
     }
 
-    /// An action with its own label.
+    /// An action with its own label, cleaned and cut to a line as
+    /// [`Line::sanitized`](crate::text::Line::sanitized) does. A label that
+    /// shows nothing is still refused by the host.
     pub fn labeled(label: impl Into<String>, command: C) -> Self {
         Self {
-            label: Some(label.into()),
+            label: Some(crate::text::Line::sanitized(&label.into()).into_string()),
             command,
             destructive: false,
         }

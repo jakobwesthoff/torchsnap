@@ -14,7 +14,6 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use torchsnap_gadget_ui::wire::TreeJson;
-use torchsnap_gadget_ui_host::model::Diagnostic;
 
 use crate::command::CommandOptions;
 use crate::http::Request as HttpRequest;
@@ -34,15 +33,6 @@ pub struct LogRecord {
     pub message: String,
     pub fields: Vec<Field>,
     pub duration: Option<u64>,
-}
-
-/// One repair the host's validator made to a tree a driver checked.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Repair {
-    /// Which tree, as a failure names it: `the inline view of the answer
-    /// to "2+2"`, `the catalog`, `the tree of the view calc`.
-    pub tree: String,
-    pub diagnostic: Diagnostic,
 }
 
 /// One call the opener fake recorded.
@@ -169,10 +159,6 @@ pub(crate) struct State {
     pub call_stamped: bool,
     /// The names of the views the started gadget lists.
     pub views: Vec<String>,
-    /// Whether a tree the host repairs passes the drivers.
-    pub allow_repairs: bool,
-    /// Every repair the drivers saw, oldest first.
-    pub repairs: Vec<Repair>,
     /// The starts the test made fail, oldest first: each refuses the next
     /// start of its kind.
     pub refusals: Vec<(super::RequestKind, StartError)>,
@@ -211,8 +197,6 @@ impl Default for State {
             next_session: 0,
             call_stamped: false,
             views: Vec::new(),
-            allow_repairs: false,
-            repairs: Vec::new(),
             refusals: Vec::new(),
             sql_failures: Vec::new(),
             connection_failure: None,

@@ -6,20 +6,23 @@
 //! stay data records in gadget API 0.12: the trees of views, inline views
 //! and stats are trees of primitives (`primitive_check`).
 //!
-//! The decoder (`decode`) has refused what the types cannot hold. Here the
-//! passes run cheapest first and any refusal ends the call: counts and
-//! sizes before any text is cleaned, then one walk over the rows that
-//! cleans each row's text and drops a row user data has broken.
+//! The decoder (`decode`) has refused what the types cannot hold, among
+//! them a text that is no line. Here the passes run cheapest first and any
+//! refusal ends the call, as it does for a tree: counts and sizes first,
+//! then one walk over the rows that refuses the first row to break a rule.
+//! Nothing is repaired: a refused answer shows no rows, and the refusal
+//! names the row.
 
 use std::collections::HashSet;
 
 use crate::decode::decode;
-use crate::report::{Caps, Checked, DiagnosticKind, Diagnostics, Refusal, RefusalKind};
+use crate::primitive_check::actions;
+use crate::report::{Caps, Refusal, RefusalKind};
 use crate::valid_rows::{ValidItem, ValidResults};
 use torchsnap_gadget_ui::model::{Item, Results};
 use torchsnap_gadget_ui::wire::TreeJson;
-use torchsnap_ui_kit::text::{clean_text, cut_graphemes, is_blank};
-use torchsnap_ui_kit::{Action, Actions, Icon, Slot};
+use torchsnap_ui_kit::text::{clean_text, is_blank};
+use torchsnap_ui_kit::{Actions, Icon};
 
 fn refuse(kind: RefusalKind, detail: impl Into<String>) -> Refusal {
     Refusal {
@@ -164,7 +167,7 @@ fn icon_value(icon: &Icon) -> &str {
 }
 
 // =========================================================
-// Pass 2: the walk
+// Pass 2: the rules of a row
 // =========================================================
 
 /// The refusal of a tree nested deeper than the caps allow.
@@ -176,29 +179,6 @@ pub(crate) fn too_deep(at: &str, depth: usize, caps: &Caps) -> Refusal {
             caps.depth
         ),
     )
-}
-
-struct Walker<'a> {
-    caps: &'a Caps,
-    diagnostics: Diagnostics,
-}
-
-impl Walker<'_> {
-    /// Clean one-line text and cut it at the line limit.
-    fn line(&mut self, raw: &str, path: &str) -> String {
-        let cleaned = clean_text(raw);
-        match cut_graphemes(&cleaned, self.caps.line_graphemes) {
-            Some(cut) => {
-                self.diagnostics.push(
-                    DiagnosticKind::TextCut,
-                    path,
-                    format!("a line is cut at {} graphemes", self.caps.line_graphemes),
-                );
-                cut
-            }
-            None => cleaned,
-        }
-    }
 }
 
 /// `raw` as a key the host can use: cleaned, not blank, within the cap.
@@ -213,60 +193,46 @@ pub(crate) fn usable_key(raw: &str, caps: &Caps) -> Option<String> {
 // =========================================================
 
 /// Check and decode the tree of a search response's rows, or of a
-/// published catalog.
-pub fn validate_results(
-    tree: &TreeJson,
-    caps: &Caps,
-) -> Result<Checked<ValidResults<Icon>>, Refusal> {
+/// published catalog. The first row to break a rule refuses the tree.
+pub fn validate_results(tree: &TreeJson, caps: &Caps) -> Result<ValidResults<Icon>, Refusal> {
     validate_rows(tree, "results", caps)
 }
 
 /// The rows of a published catalog, which carry no score.
-pub fn validate_catalog(
-    tree: &TreeJson,
-    caps: &Caps,
-) -> Result<Checked<ValidResults<Icon>>, Refusal> {
+pub fn validate_catalog(tree: &TreeJson, caps: &Caps) -> Result<ValidResults<Icon>, Refusal> {
     validate_rows(tree, "catalog", caps)
 }
 
-fn validate_rows(
-    tree: &TreeJson,
-    root: &str,
-    caps: &Caps,
-) -> Result<Checked<ValidResults<Icon>>, Refusal> {
+fn validate_rows(tree: &TreeJson, root: &str, caps: &Caps) -> Result<ValidResults<Icon>, Refusal> {
     let results: Results<String> = decode(tree, root, caps)?;
     check_nodes_of(results.wire_nodes(), caps)?;
+    if results.items.len() > caps.items {
+        return Err(refuse(
+            RefusalKind::ListTooLong,
+            format!(
+                "/: {} rows, the limit is {}",
+                results.items.len(),
+                caps.items
+            ),
+        ));
+    }
     let mut tally = Tally::new(caps);
     for row in &results.items {
         tally.item(&row.item)?;
     }
 
-    let mut walker = Walker {
-        caps,
-        diagnostics: Diagnostics::default(),
-    };
     let mut keys = HashSet::new();
     let mut items = Vec::new();
-    for (position, row) in results.items.iter().enumerate().take(caps.items) {
-        let path = format!("/{position}");
-        // The results root stands above its rows at depth 0.
-        if let Some(item) = walker.item(&row.item, row.score.unwrap_or(0), &path, 1, &mut keys)? {
-            items.push(item);
-        }
+    for (position, row) in results.items.iter().enumerate() {
+        items.push(check_item(
+            &row.item,
+            row.score.unwrap_or(0),
+            position,
+            &mut keys,
+            caps,
+        )?);
     }
-    if results.items.len() > caps.items {
-        walker.diagnostics.push(
-            DiagnosticKind::ChildrenCut,
-            "/",
-            format!(
-                "{} rows over the limit of {} are cut",
-                results.items.len() - caps.items,
-                caps.items
-            ),
-        );
-    }
-    let cut = results.items.len().saturating_sub(caps.items);
-    Ok(walker.diagnostics.finish(ValidResults { items, cut }))
+    Ok(ValidResults { items })
 }
 
 // =========================================================
@@ -274,8 +240,7 @@ fn validate_rows(
 // =========================================================
 
 /// What a host makes of the icons of checked rows. It runs once, after the
-/// last refusal, and only for the rows the validator keeps, so rows that
-/// are refused or dropped cost the host no lookup.
+/// last refusal, so a refused tree costs the host no lookup.
 pub trait Resolve {
     /// The icon a host draws.
     type Icon;
@@ -321,22 +286,21 @@ impl<F: FnMut(Icon) -> Option<J>, J> Resolve for Icons<F, J> {
     }
 }
 
-/// Runs `resolve` over checked rows, keeping their diagnostics. Their
-/// highlights stay the UTF-16 positions the host scores with.
+/// Runs `resolve` over checked rows. Their highlights stay the UTF-16
+/// positions the host scores with.
 pub(crate) fn resolve_results<R: Resolve>(
-    checked: Checked<ValidResults<Icon>>,
+    results: ValidResults<Icon>,
     resolve: &mut R,
-) -> Checked<ValidResults<R::Icon>> {
-    checked.map(|results| results.map_icons(&mut |icon| resolve.icon(icon)))
+) -> ValidResults<R::Icon> {
+    results.map_icons(&mut |icon| resolve.icon(icon))
 }
 
-/// [`validate_results`], then the resolver over the icons of the rows it
-/// keeps.
+/// [`validate_results`], then the resolver over the icons of the rows.
 pub fn validate_results_with<R: Resolve>(
     tree: &TreeJson,
     caps: &Caps,
     resolve: &mut R,
-) -> Result<Checked<ValidResults<R::Icon>>, Refusal> {
+) -> Result<ValidResults<R::Icon>, Refusal> {
     Ok(resolve_results(validate_results(tree, caps)?, resolve))
 }
 
@@ -344,142 +308,81 @@ pub fn validate_results_with<R: Resolve>(
 // Rows
 // =========================================================
 
-impl Walker<'_> {
-    /// The actions of a row, `None` when a command is over the payload cap,
-    /// which drops the row.
-    fn actions(&mut self, actions: &Actions<String>, path: &str) -> Option<Actions<String>> {
-        let mut checked = Actions::new();
-        for (slot, action) in actions.iter() {
-            if action.command.len() > self.caps.action_payload {
-                return None;
-            }
-            let label = action
-                .label
-                .as_deref()
-                .map(|label| self.line(label, path))
-                .filter(|label| !is_blank(label));
-            let mut kept = match label {
-                Some(label) => Action::labeled(label, action.command.clone()),
-                None => Action::new(action.command.clone()),
-            };
-            kept.destructive = action.destructive;
-            match slot {
-                Slot::Primary => checked.primary = Some(kept),
-                Slot::Secondary => checked.secondary = Some(kept),
-                Slot::Copy => checked.copy = Some(kept),
-                Slot::Reveal => checked.reveal = Some(kept),
-                Slot::Delete => checked.delete = Some(kept),
-                Slot::OpenSettings => checked.open_settings = Some(kept),
-                // `Slot` is `non_exhaustive` for authors; a slot added
-                // later has no place in `Actions` until it gets one here.
-                _ => {}
-            }
-        }
-        Some(checked)
-    }
-
-    fn offsets(&mut self, given: &[u32], name: &str, text: &str, path: &str) -> Vec<u32> {
-        let length = text.encode_utf16().count();
-        let kept: Vec<u32> = given
-            .iter()
-            .copied()
-            .filter(|&offset| (offset as usize) < length)
-            .collect();
-        if kept.len() != given.len() {
-            self.diagnostics.push(
-                DiagnosticKind::HighlightsDropped,
-                path,
-                format!("{name} offsets outside the text are dropped"),
-            );
-        }
-        kept
-    }
-
-    /// One row, or `None` with a diagnostic for a row that cannot be used,
-    /// as user data can be bad in ways code cannot prevent: the results
-    /// drop it.
-    fn item(
-        &mut self,
-        item: &Item<String>,
-        score: u32,
-        position_path: &str,
-        depth: usize,
-        keys: &mut HashSet<String>,
-    ) -> Result<Option<ValidItem<Icon>>, Refusal> {
-        if depth > self.caps.depth {
-            return Err(too_deep(position_path, depth, self.caps));
-        }
-        let Some(key) = usable_key(item.key(), self.caps) else {
-            self.diagnostics.push(
-                DiagnosticKind::KeyRejected,
-                position_path,
-                "a row needs a key of 1 to 128 bytes after cleaning, the row is dropped",
-            );
-            return Ok(None);
-        };
-        let path = format!("/{key}");
-        if !keys.insert(key.clone()) {
-            self.diagnostics.push(
-                DiagnosticKind::DuplicateKey,
-                &path,
+/// One row, or the refusal of the rule it breaks. `position` is the row's
+/// place in the list, which names it until its key is known to be usable.
+fn check_item(
+    item: &Item<String>,
+    score: u32,
+    position: usize,
+    keys: &mut HashSet<String>,
+    caps: &Caps,
+) -> Result<ValidItem<Icon>, Refusal> {
+    let key = usable_key(item.key(), caps)
+        .filter(|cleaned| cleaned == item.key())
+        .ok_or_else(|| {
+            refuse(
+                RefusalKind::MissingKey,
                 format!(
-                    "the key {key:?} is used by an earlier row or the inline, the row is dropped"
+                    "/{position}: a row's key is 1 to {} bytes, not blank, without control characters",
+                    caps.key_bytes
                 ),
-            );
-            return Ok(None);
-        }
-
-        let title = self.line(item.title_text(), &path);
-        if is_blank(&title) {
-            self.diagnostics.push(
-                DiagnosticKind::MissingProperty,
-                &path,
-                "a row needs a title that shows something, the row is dropped",
-            );
-            return Ok(None);
-        }
-        let Some(actions) = self.actions(item.actions(), &path) else {
-            self.diagnostics.push(
-                DiagnosticKind::ActionTooLarge,
-                &path,
-                format!(
-                    "an action command is over {} bytes, the row is dropped",
-                    self.caps.action_payload
-                ),
-            );
-            return Ok(None);
-        };
-
-        let subtitle = item.subtitle_text().map(|text| self.line(text, &path));
-        let title_highlights = self.offsets(
-            item.title_highlight_offsets(),
-            "title_highlights",
-            &title,
-            &path,
-        );
-        let subtitle_highlights = self.offsets(
-            item.subtitle_highlight_offsets(),
-            "subtitle_highlights",
-            subtitle.as_deref().unwrap_or_default(),
-            &path,
-        );
-        let keywords = item
+            )
+        })?;
+    let path = format!("/{key}");
+    if !keys.insert(key.clone()) {
+        return Err(refuse(
+            RefusalKind::DuplicateKey,
+            format!("{path}: the key {key:?} is used by an earlier row"),
+        ));
+    }
+    if is_blank(item.title_text()) {
+        return Err(refuse(
+            RefusalKind::BlankTitle,
+            format!("{path}: a row needs a title that shows something"),
+        ));
+    }
+    actions(item.actions(), &path, caps)?;
+    let title_highlights = offsets(
+        item.title_highlight_offsets(),
+        "title_highlights",
+        Some(item.title_text()),
+        &path,
+    )?;
+    let subtitle_highlights = offsets(
+        item.subtitle_highlight_offsets(),
+        "subtitle_highlights",
+        item.subtitle_text(),
+        &path,
+    )?;
+    Ok(ValidItem {
+        key,
+        path,
+        title: item.title_text().to_owned(),
+        subtitle: item.subtitle_text().map(str::to_owned),
+        score,
+        title_highlights,
+        subtitle_highlights,
+        keywords: item
             .keyword_list()
             .iter()
-            .map(|keyword| self.line(keyword, &path))
-            .collect();
-        let icon = item.icon_ref().cloned();
-        Ok(Some(ValidItem {
-            key,
-            path,
-            title,
-            subtitle,
-            score,
-            title_highlights,
-            subtitle_highlights,
-            keywords,
-            icon,
-            actions,
-        }))
+            .map(|keyword| keyword.as_str().to_owned())
+            .collect(),
+        icon: item.icon_ref().cloned(),
+        actions: item.actions().clone(),
+    })
+}
+
+/// `given`, when every offset lies inside `text`, counted in UTF-16 code
+/// units, the unit the host scores in.
+fn offsets(given: &[u32], name: &str, text: Option<&str>, path: &str) -> Result<Vec<u32>, Refusal> {
+    let length = text.map_or(0, |text| text.encode_utf16().count());
+    if let Some(&offset) = given.iter().find(|&&offset| offset as usize >= length) {
+        return Err(refuse(
+            RefusalKind::BadValue,
+            format!(
+                "{path}: {name}: the offset {offset} is outside a text of {length} UTF-16 units"
+            ),
+        ));
     }
+    Ok(given.to_vec())
 }

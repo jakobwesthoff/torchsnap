@@ -113,6 +113,46 @@ fn rows_are_written_with_their_score() {
 }
 
 #[test]
+fn rows_past_the_row_cap_are_left_out_and_counted() {
+    let cap = crate::limits::MAX_LIST_ITEMS;
+    let rows: Vec<_> = (0..cap + 2)
+        .map(|index| ui::item::<Msg>(format!("k{index}"), "T").scored(1))
+        .collect();
+    let encoded = rows_of(&rows);
+    let tree = json_of(&encoded.tree);
+    assert_eq!(tree["items"].as_array().map(Vec::len), Some(cap));
+    assert_eq!(
+        tree["items"][cap - 1]["item"]["key"],
+        format!("k{}", cap - 1)
+    );
+    assert_eq!(encoded.cut, 2);
+
+    let entries: Vec<_> = (0..cap + 1)
+        .map(|index| ui::item::<Msg>(format!("k{index}"), "T"))
+        .collect();
+    let catalog = model::encode_catalog(&entries, |message| Ok((*message).to_owned()));
+    assert_eq!(catalog.cut, 1);
+    assert_eq!(rows_of(&rows[..cap]).cut, 0);
+}
+
+#[test]
+fn highlights_outside_their_text_are_left_out_and_the_rest_stay() {
+    // "a😀" is 3 UTF-16 units; the subtitle is missing, so none of its
+    // offsets lie inside it.
+    let rows = [ui::item::<Msg>("a", "a😀")
+        .title_highlights(vec![0, 2, 3, 99])
+        .subtitle_highlights(vec![0])
+        .scored(1)];
+    let tree = json_of(&rows_of(&rows).tree);
+    assert_eq!(tree["items"][0]["item"]["title_highlights"], json!([0, 2]));
+    assert!(
+        tree["items"][0]["item"]
+            .get("subtitle_highlights")
+            .is_none()
+    );
+}
+
+#[test]
 fn a_catalog_is_a_list_of_rows_without_a_score() {
     let entries = [
         ui::item::<Msg>("greet", "Say Hello")

@@ -332,9 +332,6 @@ interface catalog {
     /// The host took the catalog. A catalog it refused leaves the previous
     /// entries in place.
     accepted: bool,
-    /// How many items past the cap of 512 the host cut. Zero when the
-    /// catalog was refused.
-    cut: u32,
     /// Why the host refused the catalog; `none` when it took it.
     reason: option<string>,
   }
@@ -343,11 +340,13 @@ interface catalog {
   /// gadget's whole catalog. An empty list clears it.
   ///
   /// The host ignores a row's `score` and an item's highlights and
-  /// scores each entry against the query itself. It keeps at most 512
-  /// items and cuts the rest. A tree it refuses (JSON it cannot read as the
-  /// types declare, or over the node, text or list caps) leaves the previous
-  /// entries in place and writes a `gadget.catalog` record; it never traps
-  /// the call. A tree too large to lift within the hostcall fuel fails the
+  /// scores each entry against the query itself. A tree it refuses leaves
+  /// the previous entries in place and writes a `gadget.catalog` record
+  /// naming the row; it never traps the call. It refuses JSON it cannot
+  /// read as the types declare (a text that is no line among them), more
+  /// than 512 items, a row with a key it cannot use or a key twice, a row
+  /// with a blank title, an action over the payload cap, a highlight outside
+  /// its text, and a tree over the node or text caps. A tree too large to lift within the hostcall fuel fails the
   /// call like the arguments of any other import. The entries count from
   /// the next keystroke, and the host drops them when the gadget stops.
   publish: func(entries: tree) -> publish-outcome;
@@ -377,7 +376,9 @@ interface query {
     /// the gadget takes no part in the list: the host sends no batch for
     /// it, and on a rerun the rows it sent before stay. `some` with no
     /// items is an answer of no rows, which removes the rows it sent
-    /// before.
+    /// before. A tree the host refuses, for the rules `catalog.publish`
+    /// lists, counts as `none` and writes a `gadget.ui` record naming
+    /// the row.
     results: option<tree>,
     /// An inline view for the space above the results: the JSON object
     /// of the kit's `InlineTree`, with its `key`, `title`, `score`,

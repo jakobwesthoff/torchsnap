@@ -80,8 +80,8 @@ the parser refuses nesting past 127 levels. The host then checks every
 tree with one set of limits (`Caps::HOST`). A tree of primitives that
 breaks a rule is refused, with the node's path and the reason; the host
 repairs nothing in it. The rows of a search answer or a catalog are
-repaired where a rule is about data, such as a text cut to its length,
-and the repair is reported as a diagnostic.
+checked the same way: a row that breaks a rule refuses the whole answer,
+with the row's path.
 
 ### Rows
 
@@ -93,14 +93,22 @@ in a catalog, where the host scores each entry. The key of an item is its id.
 | Field of `item` | Type | |
 |---|---|---|
 | `key` | string | required |
-| `title` | string | |
-| `subtitle` | string | |
+| `title` | line | not blank |
+| `subtitle` | line | |
 | `title_highlights`, `subtitle_highlights` | list of `u32` | UTF-16 code unit offsets the launcher draws in bold; ignored in a catalog |
-| `keywords` | list of strings | matched after the title in a catalog |
+| `keywords` | list of lines | matched after the title in a catalog |
 | `icon` | object | see [Icons](#icons) |
 | `actions` | object | one object per filled slot, see [Actions](#actions) |
 
-A results tree holds at most 512 items; the rest are cut. The host
+A line is a string that holds no control, bidi or invisible character
+and is at most 256 graphemes long; a row whose text is none fails the
+strict decode with its path. The host refuses the whole answer, with the
+row's path, for a key that is blank, over 128 bytes or holds control
+characters, a key an earlier row has, a blank title, an action whose
+command is over 4 096 bytes or whose label is blank or no line, a
+highlight offset outside its text, and more than 512 rows. The SDK's
+builders clean and cut the texts they are given, leave out the
+highlights outside their text and send the first 512 rows. The host
 converts a valid item of a search answer into a `ScoredEntry` and one of
 a catalog into a `CatalogEntry`
 (`crates/torchsnap-host-api/src/commands/types.rs`).
@@ -184,9 +192,8 @@ rows of a search answer, keeps the entries per instance in a
 `PublishedCatalog` and drops them when the gadget stops. A refused tree
 leaves the previous entries in place and writes a `gadget.catalog` warn
 record; it never traps the call. `publish` answers with a
-`publish-outcome`: `accepted` (the host took the catalog), `cut` (how
-many items past the cap of 512 the host cut, zero for a refused
-catalog) and `reason` (why the host refused it, `none` when it took it).
+`publish-outcome`: `accepted` (the host took the catalog) and `reason`
+(why the host refused it, `none` when it took it).
 Native gadgets return `Vec<CatalogEntry>` from
 `entries()`.
 

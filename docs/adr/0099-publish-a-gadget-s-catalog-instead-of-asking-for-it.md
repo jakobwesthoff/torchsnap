@@ -34,11 +34,10 @@ or store lock, so it answers at once while a lane call runs or a start
 builds its instance.
 
 **A publish is checked like the rows of a search answer.** The tree passes
-the validator with `Caps::HOST`, so a catalog holds at most 512 entries
-(the rest are cut) and a tree over 2 000 nodes or 2 MiB of text is
-refused. A refused tree leaves the previous list
-in place and writes one `gadget.catalog` warn record, at most one per
-second per instance; repairs are written the same way. A tree the host
+the validator with `Caps::HOST`, so a catalog of more than 512 entries,
+a tree over 2 000 nodes or 2 MiB of text and a row that breaks a rule of
+the rows of a search answer are refused. A refused tree leaves the previous
+list in place and writes one `gadget.catalog` warn record. A tree the host
 refuses never traps the call; a tree whose lift passes the hostcall fuel
 (ADR 98) fails the call like any other lift. `publish` may be called from
 every export. An item's score and highlights

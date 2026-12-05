@@ -9,9 +9,7 @@ use serde::Serialize;
 use torchsnap_gadget_ui::QueryResponse;
 use torchsnap_gadget_ui::ui::{InlineTree, Primitive};
 use torchsnap_gadget_ui_host::model;
-use torchsnap_gadget_ui_host::model::{
-    Caps, Checked, Diagnostic, Refusal, RefusalKind, ValidResults,
-};
+use torchsnap_gadget_ui_host::model::{Caps, Refusal, RefusalKind, ValidResults};
 use torchsnap_gadget_ui_host::{FromWire, Root};
 use torchsnap_ui_kit::Icon;
 
@@ -25,13 +23,6 @@ pub struct Validated {
     /// The inline view, if the answer offers one, with its commands as the
     /// strings the host keeps.
     pub inline: Option<InlineTree<String>>,
-    /// The repairs the check made to the rows, such as a cut text or a
-    /// dropped highlight. The host shows the repaired rows and writes these
-    /// to the gadget's console. The check keeps the first 16. An inline
-    /// view is never repaired: a broken one is refused.
-    pub diagnostics: Vec<Diagnostic>,
-    /// How many further repairs the check counted but did not keep.
-    pub omitted: usize,
 }
 
 /// Check `response` as the host does after the gadget's `query`: the
@@ -40,22 +31,15 @@ pub struct Validated {
 /// none of that tree.
 pub fn validate<M: Serialize>(response: &QueryResponse<M>) -> Result<Validated, Refusal> {
     let trees = checked_trees(response)?;
-    let (rows, diagnostics, omitted) = match trees.rows {
-        Some(checked) => (Some(checked.value), checked.diagnostics, checked.omitted),
-        None => (None, Vec::new(), 0),
-    };
     Ok(Validated {
-        rows,
+        rows: trees.rows,
         inline: trees.inline,
-        diagnostics,
-        omitted,
     })
 }
 
-/// Both trees of a query answer as the host checked them: the rows with
-/// their repairs, and the inline view.
+/// Both trees of a query answer as the host checked them.
 pub(super) struct CheckedTrees {
-    pub rows: Option<Checked<ValidResults<Icon>>>,
+    pub rows: Option<ValidResults<Icon>>,
     pub inline: Option<InlineTree<String>>,
 }
 

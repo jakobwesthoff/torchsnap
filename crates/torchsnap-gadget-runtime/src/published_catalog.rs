@@ -18,15 +18,14 @@
 // write.
 // =========================================================
 
-use std::sync::{Arc, Mutex, RwLock};
-use std::time::Instant;
+use std::sync::{Arc, RwLock};
 
 use torchsnap_gadget_manifest::ItemId;
 use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_gadget_ui_host::Refusal;
 use torchsnap_gadget_ui_host::model::{Caps, validate_catalog};
 
-use super::ui_tree::{UiRecordLimiter, entry_actions, entry_icon, repair_record};
+use super::ui_tree::{entry_actions, entry_icon};
 use torchsnap_console::{Level, Log, OpId};
 use torchsnap_host_api::commands::types::{CatalogEntry, EntryIcon};
 
@@ -54,12 +53,6 @@ struct Published {
 pub struct PublishedCatalog {
     state: RwLock<Published>,
     console: Log,
-    /// Keeps the records of refused publishes to one per second: a gadget
-    /// can publish many times within one call.
-    refusals: Mutex<UiRecordLimiter>,
-    /// The same for the repairs of accepted publishes.
-    repairs: Mutex<UiRecordLimiter>,
-    now: Box<dyn Fn() -> Instant + Send + Sync>,
 }
 
 /// What the host did with one publish, as the gadget is told.
@@ -67,20 +60,8 @@ pub struct PublishedCatalog {
 pub struct PublishOutcome {
     /// The catalog was taken. A refused one leaves the previous entries.
     pub accepted: bool,
-    /// How many items past the cap of the list were cut.
-    pub cut: u32,
     /// Why the catalog was refused.
     pub reason: Option<String>,
-}
-
-/// A tree turned into catalog entries, with the line that says what the
-/// validator repaired on the way.
-#[derive(Debug)]
-pub struct ConvertedCatalog {
-    pub entries: Vec<CatalogEntry>,
-    pub repairs: Option<String>,
-    /// How many entries past the row limit the validator cut.
-    pub cut: usize,
 }
 
 /// Turn a published tree into catalog entries. The tree passes the same
@@ -88,12 +69,8 @@ pub struct ConvertedCatalog {
 /// entry's score and highlights are dropped, since the host scores and
 /// highlights a catalog entry against each query itself. Icons stay as
 /// the gadget sent them.
-pub fn catalog_entries_from_tree(tree: &TreeJson) -> Result<ConvertedCatalog, Refusal> {
-    let checked = validate_catalog(tree, &Caps::HOST)?;
-    let repairs = repair_record("catalog", &checked);
-    let cut = checked.value.cut();
-    let entries = checked
-        .value
+pub fn catalog_entries_from_tree(tree: &TreeJson) -> Result<Vec<CatalogEntry>, Refusal> {
+    let entries = validate_catalog(tree, &Caps::HOST)?
         .into_items()
         .into_iter()
         .map(|item| {
@@ -108,27 +85,15 @@ pub fn catalog_entries_from_tree(tree: &TreeJson) -> Result<ConvertedCatalog, Re
             }
         })
         .collect();
-    Ok(ConvertedCatalog {
-        entries,
-        repairs,
-        cut,
-    })
+    Ok(entries)
 }
 
 impl PublishedCatalog {
     /// An empty catalog whose records go to `console`.
     pub fn new(console: Log) -> Self {
-        Self::with_clock(console, Instant::now)
-    }
-
-    /// [`PublishedCatalog::new`] with the clock the record limits read.
-    pub fn with_clock(console: Log, now: impl Fn() -> Instant + Send + Sync + 'static) -> Self {
         Self {
             state: RwLock::default(),
             console,
-            refusals: Mutex::default(),
-            repairs: Mutex::default(),
-            now: Box::new(now),
         }
     }
 
@@ -140,13 +105,12 @@ impl PublishedCatalog {
     pub fn replace(&self, tree: &TreeJson, op: Option<OpId>) -> PublishOutcome {
         let log = self.console.with_op(op);
         match catalog_entries_from_tree(tree) {
-            Ok(converted) => {
-                let count = converted.entries.len();
-                let cut = converted.cut;
+            Ok(entries) => {
+                let count = entries.len();
                 {
                     let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
                     state.generation += 1;
-                    state.raw = Arc::from(converted.entries);
+                    state.raw = Arc::from(entries);
                     state.resolved = None;
                 }
                 log.write(
@@ -156,41 +120,25 @@ impl PublishedCatalog {
                     Vec::new(),
                     None,
                 );
-                if let Some(repairs) = converted.repairs
-                    && self.allowed(&self.repairs)
-                {
-                    log.write(Level::Warn, TARGET, repairs, Vec::new(), None);
-                }
                 PublishOutcome {
                     accepted: true,
-                    cut: u32::try_from(cut).unwrap_or(u32::MAX),
                     reason: None,
                 }
             }
             Err(refusal) => {
-                if self.allowed(&self.refusals) {
-                    log.write(
-                        Level::Warn,
-                        TARGET,
-                        format!("refused the catalog tree, the previous entries stay: {refusal}"),
-                        Vec::new(),
-                        None,
-                    );
-                }
+                log.write(
+                    Level::Warn,
+                    TARGET,
+                    format!("refused the catalog tree, the previous entries stay: {refusal}"),
+                    Vec::new(),
+                    None,
+                );
                 PublishOutcome {
                     accepted: false,
-                    cut: 0,
                     reason: Some(refusal.to_string()),
                 }
             }
         }
-    }
-
-    fn allowed(&self, limiter: &Mutex<UiRecordLimiter>) -> bool {
-        limiter
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .allow((self.now)())
     }
 
     /// The current list with its icons resolved. `resolve` runs on the

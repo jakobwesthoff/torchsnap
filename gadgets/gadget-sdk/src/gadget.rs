@@ -134,9 +134,10 @@ pub trait Gadget: Sized + 'static {
     /// belongs in `query`.
     ///
     /// The host scores each entry against the query itself, so a score
-    /// and highlights set on an entry are ignored. It keeps at most 512
-    /// entries and refuses a list over 2 000 nodes or 512 KiB of text, in
-    /// which case the entries it had stay. A new list shows from the next
+    /// and highlights set on an entry are ignored. The SDK sends the first
+    /// 512 entries, since the host refuses a list of more. It also refuses
+    /// a list over 2 000 nodes or 512 KiB of text, or with a blank title or
+    /// a key used twice, in which case the entries it had stay. A new list shows from the next
     /// keystroke: `Cmd::rerun_query` asks `query` again and does not
     /// match the catalog again.
     fn catalog(&self) -> Vec<ui::Item<Self::Msg>> {
@@ -144,7 +145,7 @@ pub trait Gadget: Sized + 'static {
     }
 
     /// What the host did with the list the SDK just published, when it
-    /// refused the list or cut it. The default writes a warn record. The
+    /// refused the list. The default writes a warn record. The
     /// SDK passes an outcome only when it differs from the one it passed
     /// last, so a catalog the host keeps refusing does not report itself
     /// with every call.
@@ -152,12 +153,6 @@ pub trait Gadget: Sized + 'static {
         if !outcome.accepted {
             let reason = outcome.reason.as_deref().unwrap_or("no reason given");
             crate::warn!("The host refused the catalog and keeps the entries it had: {reason}");
-        } else if outcome.cut > 0 {
-            crate::warn!(
-                cut = u64::from(outcome.cut);
-                "The host cut {} entries of the catalog past its limit",
-                outcome.cut
-            );
         }
     }
 }
@@ -170,8 +165,6 @@ pub struct CatalogOutcome {
     /// before stay and the SDK sends the same list again after the next
     /// call that may have changed it.
     pub accepted: bool,
-    /// How many entries past the host's cap it cut.
-    pub cut: u32,
     /// Why the host refused the catalog.
     pub reason: Option<String>,
 }
@@ -180,7 +173,6 @@ impl CatalogOutcome {
     pub(crate) fn from_wit(outcome: crate::wit_catalog::PublishOutcome) -> Self {
         Self {
             accepted: outcome.accepted,
-            cut: outcome.cut,
             reason: outcome.reason,
         }
     }

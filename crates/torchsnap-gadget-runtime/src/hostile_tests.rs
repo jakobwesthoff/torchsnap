@@ -329,7 +329,7 @@ fn two_rows_with_one_key_are_refused_and_the_host_says_why() {
 // ---- the catalog -----------------------------------------
 
 #[test]
-fn a_catalog_over_the_cap_is_cut_and_the_gadget_is_told() {
+fn a_catalog_over_the_cap_is_refused_and_the_gadget_is_told() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, collector) = default_hostile_bridge(tmp.path());
     let (id, mut received, _) = open_hostile(&bridge, "nodes:3");
@@ -345,37 +345,32 @@ fn a_catalog_over_the_cap_is_cut_and_the_gadget_is_told() {
     };
 
     let within = publish(10);
-    assert!(within.contains("accepted=true cut=0"), "{within}");
+    assert!(within.contains("accepted=true"), "{within}");
     assert_eq!(kept(), 10);
 
-    // Past the cap of the list and within the cap of the tree: kept up to
-    // the cap, and the gadget is told how many were cut.
+    // Past the cap of the list and within the cap of the tree: refused,
+    // the gadget is told why and the list stays as it was.
     let over_the_list = publish(1_500);
-    let expected = format!("accepted=true cut={}", 1_500 - MAX_LIST_ITEMS);
+    assert!(over_the_list.contains("accepted=false"), "{over_the_list}");
+    let expected = format!("1500 rows, the limit is {MAX_LIST_ITEMS}");
     assert!(over_the_list.contains(&expected), "{over_the_list}");
-    // The count the gadget is told comes from the tree it sent; the list
-    // the host keeps comes from the validator, so each is checked on its own.
-    assert_eq!(kept(), MAX_LIST_ITEMS, "the list is cut at the cap");
+    assert_eq!(kept(), 10, "the refused list leaves the list as it was");
     assert!(
         collector
             .records()
             .iter()
             .any(|record| record.target == "gadget.catalog"
                 && record.level == Level::Warn
-                && record.message.contains("catalog tree")),
-        "the cut is on the console: {:?}",
+                && record.message.contains("refused the catalog tree")),
+        "the refusal is on the console: {:?}",
         gadget_records(&collector)
     );
 
-    // Past the cap of the tree: refused, and the gadget is told why.
+    // Past the cap of the tree: refused as well.
     let over_the_tree = publish(MAX_TREE_NODES + 48);
     assert!(over_the_tree.contains("accepted=false"), "{over_the_tree}");
     assert!(over_the_tree.contains("the limit is"), "{over_the_tree}");
-    assert_eq!(
-        kept(),
-        MAX_LIST_ITEMS,
-        "the refused tree leaves the list as it was"
-    );
+    assert_eq!(kept(), 10, "the refused tree leaves the list as it was");
 }
 
 // ---- the time and the requests of a call -----------------

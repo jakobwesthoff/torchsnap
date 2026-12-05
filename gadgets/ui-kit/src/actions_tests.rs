@@ -20,6 +20,17 @@ fn labeled_sets_the_label() {
 }
 
 #[test]
+fn labeled_cleans_and_cuts_the_label_to_a_line() {
+    let label = Action::labeled("Co\u{7}py\u{202e} URL", 1).label;
+    assert_eq!(label.as_deref(), Some("Copy URL"));
+
+    let long = "x".repeat(300);
+    let cut = Action::labeled(long, 1).label.expect("a label");
+    assert_eq!(cut.chars().count(), crate::text::MAX_LINE_GRAPHEMES);
+    assert!(cut.ends_with('…'));
+}
+
+#[test]
 fn iter_lists_filled_slots_in_slot_order() {
     let actions = Actions::new()
         .open_settings(5)

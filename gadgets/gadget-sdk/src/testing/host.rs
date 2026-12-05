@@ -132,36 +132,23 @@ pub mod catalog {
     use crate::torchsnap::gadget::catalog::PublishOutcome;
 
     /// Keeps the tree and answers as the host does: a tree it refuses is
-    /// not accepted, and items past its cap are counted as cut.
+    /// not accepted.
     pub fn publish(entries: &str) -> PublishOutcome {
-        use torchsnap_gadget_ui_host::model::{Caps, validate_results};
+        use torchsnap_gadget_ui_host::model::{Caps, validate_catalog};
         let tree = crate::tree::from_wit(entries);
-        let outcome = match validate_results(&tree, &Caps::HOST) {
+        let outcome = match validate_catalog(&tree, &Caps::HOST) {
             Ok(_) => PublishOutcome {
                 accepted: true,
-                cut: u32::try_from(
-                    super::rows(&tree).saturating_sub(torchsnap_gadget_ui::limits::MAX_LIST_ITEMS),
-                )
-                .unwrap_or(u32::MAX),
                 reason: None,
             },
             Err(refusal) => PublishOutcome {
                 accepted: false,
-                cut: 0,
                 reason: Some(refusal.to_string()),
             },
         };
         state::with(|s| s.published.push(tree));
         outcome
     }
-}
-
-/// How many rows a catalog tree holds, as the host counts what it cuts.
-fn rows(tree: &torchsnap_gadget_ui::wire::TreeJson) -> usize {
-    serde_json::from_str::<serde_json::Value>(tree.as_str())
-        .ok()
-        .and_then(|tree| tree["items"].as_array().map(Vec::len))
-        .unwrap_or(0)
 }
 
 pub mod ui_host {

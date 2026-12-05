@@ -43,13 +43,12 @@ Medium. The console's buffer has a Warn/Error ring of its own (`collector.rs` he
 
 - Verdict: refine. Effort: medium.
 - Holds (five limiters with their own windows; `REPAIR_RECORD_PREFIX` chosen by string match).
-- What needs settling first: its own question (bound the in-memory console per gadget, or only the file). Then shrink it by the todos that remove producers: 01M8MK0Z59 (repair records), 01M8MKXBPV (`HeldLines`), 01M8MJXTG6 (dropped-effect records). What is left after those may be just the file limiter, which exists.
+- What needs settling first: its own question (bound the in-memory console per gadget, or only the file). Then shrink it by the todos that remove producers: 01M8MKXBPV (`HeldLines`), 01M8MJXTG6 (dropped-effect records). What is left after those may be just the file limiter, which exists. The repair records and their `UiRecordLimiter` are already gone (round 95: a search answer or catalog with a broken row is refused whole, one error record per refusal, no limiter).
 - Order: after those three.
 
 ## Relations
 
 - Relates to: [Judge every effect list through the one honour table and write dropped effects in one record format](01M8MJXTG6H5S3FYQ8ZRGSZE6F-judge-every-effect-list-through-the-one-honour-table-and-write-dropped.md), the dropped-effects records are one of the producers
-- Relates to: [Refuse result rows that break a rule as trees are refused instead of repairing them](01M8MK0Z5979D5XPSTDFZWPM99-refuse-result-rows-that-break-a-rule-as-trees-are-refused-instead-of.md), which removes the repair records
 - Relates to: [Evaluate whether warning and error records need a call stack at all](01M8MJZV33J7B5ZVCX4VHE9EFH-evaluate-whether-warning-and-error-records-need-a-call-stack-at-all.md), whose `SecondWindow` is another per-second bound in the console
 
 Found by Opus in the review of 2026-11-29 (simplification).

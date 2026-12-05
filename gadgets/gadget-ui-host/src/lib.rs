@@ -27,17 +27,19 @@ mod decode_tests;
 #[cfg(test)]
 mod resolve_tests;
 #[cfg(test)]
+mod rows_tests;
+#[cfg(test)]
 mod test_support;
 
 pub use primitive_check::{FromWire, Root};
-pub use report::{Caps, Checked, Diagnostic, DiagnosticKind, Refusal, RefusalKind};
+pub use report::{Caps, Refusal, RefusalKind};
 
 /// The validator of rows, the rows it hands out and what it reports,
 /// together with the model crate's types: the names the host, the SDK's
 /// test harness and the tests of this crate use. Nothing here is promised
 /// to stay as it is.
 pub mod model {
-    pub use crate::report::{Caps, Checked, Diagnostic, DiagnosticKind, Refusal, RefusalKind};
+    pub use crate::report::{Caps, Refusal, RefusalKind};
     pub use crate::rows::{
         Icons, KeepIcons, Resolve, validate_catalog, validate_results, validate_results_with,
     };

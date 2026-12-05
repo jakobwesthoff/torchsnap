@@ -281,9 +281,8 @@ fn react(message: &str) -> Option<Tree> {
         };
         let outcome = catalog::publish(&entries);
         return Some(div(&[text_node(&format!(
-            "accepted={} cut={} reason={}",
+            "accepted={} reason={}",
             outcome.accepted,
-            outcome.cut,
             outcome.reason.unwrap_or_default()
         ))]));
     }

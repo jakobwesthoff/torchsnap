@@ -56,11 +56,15 @@ console shows it. Each part is cut at 1 KiB before text cleaning, so cleaning
 never runs over a long gadget text. The path is then cut to its last 256 bytes
 behind an ellipsis and the reason to 256 bytes.
 
-**Data rules stay repairs after decoding.** Lengths, counts, text cleaning,
-keys, links and highlights past the text keep their code on the typed tree and
-report a diagnostic. A value the declared type cannot hold is a `Decode` refusal. A value
-the type holds and the data rules do not accept is repaired. A tree of
-layout primitives (ADR 78) is not repaired: every rule refuses it.
+**Data rules refuse after decoding.** Lengths, counts, keys, links and
+highlights past the text keep their code on the typed tree. A value the
+declared type cannot hold is a `Decode` refusal, and so is a value the type
+holds and a data rule does not accept. Nothing is repaired, in a tree of
+layout primitives (ADR 78) or in the rows of a search response or a catalog:
+a row that breaks a rule refuses the whole answer, with the row's path. The
+texts of a row are `Line`s, so a text that is no line fails the decode with its
+path. The builders of the SDK clean and cut the texts they are given, leave
+out the highlight offsets outside their text and send the first 512 rows.
 
 **The bounds on untrusted text.** In this order:
 
@@ -163,11 +167,15 @@ where the table repaired or dropped:
 A collection without `total` is a whole list, and a nonzero `offset` without a
 `total` is refused.
 
-Still repaired, in the rows of a search response or a catalog: highlight
-offsets past the text are dropped, and a row whose key cleans to nothing is
-dropped. A tree of primitives repairs nothing: a `max_lines` of 0, highlight
-offsets past the text, a section's `first` past the total, a blank `alt` text
-and an inline `score` above 1 000 are refused as `BadValue`.
+In the rows of a search response or a catalog, a text that is no line is a
+`Decode` refusal, and the walk refuses the first row with a key that is
+unusable (`MissingKey`) or used before (`DuplicateKey`), a blank title
+(`BlankTitle`), an action over the payload cap (`ActionTooLarge`) or with a
+blank or unfit label, or a highlight offset past its text (`BadValue`), and
+a list of more than 512 rows (`ListTooLong`). In a tree of primitives a
+`max_lines` of 0, highlight offsets past the text, a section's `first` past
+the total, a blank `alt` text and an inline `score` above 1 000 are refused as
+`BadValue`.
 
 ## Two crates
 
@@ -265,4 +273,4 @@ The new dependency is `serde_path_to_error` 0.1.20 in both lockfiles.
 `cargo metadata` lists its licence as `MIT OR Apache-2.0`.
 
 Tests that built a node table by hand build JSON. Tests that asserted a repair
-listed above assert a `Decode` refusal with its path.
+listed above assert a refusal with its path.

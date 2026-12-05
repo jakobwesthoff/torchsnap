@@ -172,7 +172,7 @@ fn refuse(kind: RefusalKind, path: &str, reason: impl std::fmt::Display) -> Refu
 
 /// Each action of `actions` runs a command the payload cap allows and, with
 /// a label of its own, shows a fit, not blank line.
-fn actions(actions: &Actions<String>, path: &str, caps: &Caps) -> Result<(), Refusal> {
+pub(crate) fn actions(actions: &Actions<String>, path: &str, caps: &Caps) -> Result<(), Refusal> {
     let slots = [
         &actions.primary,
         &actions.secondary,

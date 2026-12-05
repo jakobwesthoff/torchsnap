@@ -715,7 +715,6 @@ fn a_search_answers_rows_with_their_actions_encoded() {
         &torchsnap_gadget_ui_host::model::Caps::HOST,
     )
     .expect("the rows pass the host's validator")
-    .value
     .into_items();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].title(), "count 0 prefix Some(\"=\")");

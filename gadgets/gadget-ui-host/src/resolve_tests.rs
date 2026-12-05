@@ -47,29 +47,26 @@ fn the_icon_of_each_row_kept_is_resolved_once() {
         counting.icons,
         [Icon::Emoji("🅰".into()), Icon::Emoji("🅱".into())]
     );
-    let icons: Vec<Option<&usize>> = checked.value.items().iter().map(|row| row.icon()).collect();
+    let icons: Vec<Option<&usize>> = checked.items().iter().map(|row| row.icon()).collect();
     assert_eq!(icons, [Some(&1), Some(&2)]);
 }
 
 #[test]
-fn a_dropped_row_s_icon_is_never_resolved() {
+fn the_icons_of_a_refused_answer_are_never_resolved() {
     let mut counting = Counting::default();
     let rows = r#"{"items":[
         {"item":{"key":"a","title":"A","icon":{"emoji":"🅰"}}},
-        {"item":{"key":" ","title":"Dropped","icon":{"emoji":"🅱"}}}
+        {"item":{"key":" ","title":"Refused","icon":{"emoji":"🅱"}}}
     ]}"#;
-    validate_results_with(&json(rows), &Caps::HOST, &mut counting).expect("valid rows");
-    assert_eq!(counting.icons, [Icon::Emoji("🅰".into())]);
+    validate_results_with(&json(rows), &Caps::HOST, &mut counting).expect_err("a blank key");
+    assert!(counting.icons.is_empty());
 }
 
 #[test]
 fn keep_icons_leaves_the_icons_as_written() {
     let checked =
         validate_results_with(&json(TWO_ROWS), &Caps::HOST, &mut KeepIcons).expect("valid rows");
-    assert_eq!(
-        checked.value.items()[0].icon(),
-        Some(&Icon::Emoji("🅰".into()))
-    );
+    assert_eq!(checked.items()[0].icon(), Some(&Icon::Emoji("🅰".into())));
 }
 
 #[test]
@@ -80,6 +77,6 @@ fn icons_resolves_with_the_closure_and_may_drop_an_icon() {
     });
     let checked =
         validate_results_with(&json(TWO_ROWS), &Caps::HOST, &mut resolve).expect("valid rows");
-    let icons: Vec<Option<&String>> = checked.value.items().iter().map(|row| row.icon()).collect();
+    let icons: Vec<Option<&String>> = checked.items().iter().map(|row| row.icon()).collect();
     assert_eq!(icons, [Some(&"🅰".to_owned()), None], "the row stays");
 }

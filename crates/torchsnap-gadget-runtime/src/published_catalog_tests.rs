@@ -6,7 +6,6 @@
 
 use std::cell::Cell;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_ui_host::model;
 
@@ -31,30 +30,17 @@ fn titled(key: &str) -> ui::Item<&'static str> {
     ui::item(key, format!("Title {key}"))
 }
 
-/// A store whose records `collector` holds and whose clock a test moves.
+/// A store whose records `collector` holds.
 struct Rig {
     collector: Collector,
-    clock: Arc<Mutex<Instant>>,
     catalog: PublishedCatalog,
 }
 
 impl Rig {
     fn new() -> Self {
         let collector = Collector::new(true);
-        let clock = Arc::new(Mutex::new(Instant::now()));
-        let catalog = PublishedCatalog::with_clock(collector.log().for_gadget("cat"), {
-            let clock = Arc::clone(&clock);
-            move || *clock.lock().expect("clock not poisoned")
-        });
-        Self {
-            collector,
-            clock,
-            catalog,
-        }
-    }
-
-    fn advance(&self, by: Duration) {
-        *self.clock.lock().expect("clock not poisoned") += by;
+        let catalog = PublishedCatalog::new(collector.log().for_gadget("cat"));
+        Self { collector, catalog }
     }
 
     fn publish(&self, tree: &TreeJson) {
@@ -198,11 +184,19 @@ fn score_and_highlights_of_an_item_are_dropped() {
 fn assert_refused_keeps_the_list(refused: TreeJson, rule: &str) {
     let rig = Rig::new();
     rig.publish(&tree(&[titled("a"), titled("b")]));
-    rig.publish(&refused);
-
+    assert_refused_keeps_the_list_of(&rig, &refused, rule);
     assert_eq!(rig.ids(), ["a", "b"], "{rule}: the last good list stays");
+}
+
+/// Publish `refused` to `rig`: its one new warn record says what was
+/// refused.
+fn assert_refused_keeps_the_list_of(rig: &Rig, refused: &TreeJson, rule: &str) {
+    let before = rig.records(Level::Warn).len();
+    rig.publish(refused);
+
     let warn = rig.records(Level::Warn);
-    assert_eq!(warn.len(), 1, "{rule}: one record");
+    assert_eq!(warn.len(), before + 1, "{rule}: one record");
+    let warn = &warn[before..];
     assert!(
         warn[0]
             .message
@@ -249,78 +243,57 @@ fn a_tree_over_the_node_cap_is_refused_and_the_list_stays() {
     );
 }
 
-#[test]
-fn refusal_records_are_limited_to_one_per_second() {
-    let rig = Rig::new();
-    let refused = TreeJson::from_json("{");
-    rig.publish(&refused);
-    rig.advance(Duration::from_millis(400));
-    rig.publish(&refused);
-    rig.advance(Duration::from_millis(400));
-    rig.publish(&refused);
-    assert_eq!(rig.records(Level::Warn).len(), 1, "three inside one second");
-
-    rig.advance(Duration::from_millis(300));
-    rig.publish(&refused);
-    assert_eq!(rig.records(Level::Warn).len(), 2, "one after the second");
+/// The JSON of a catalog of `count` entries keyed `k000`, `k001` and so on.
+fn catalog_json(count: usize) -> TreeJson {
+    let rows: Vec<String> = (0..count)
+        .map(|i| format!(r#"{{"item":{{"key":"k{i:03}","title":"x"}}}}"#))
+        .collect();
+    TreeJson::from_json(format!(r#"{{"items":[{}]}}"#, rows.join(",")))
 }
 
-// ---- repairs ------------------------------------------------
+#[test]
+fn a_catalog_of_the_most_entries_is_kept_and_one_more_is_refused() {
+    let rig = Rig::new();
+    rig.publish(&catalog_json(512));
+    assert_eq!(rig.ids().len(), 512);
+
+    assert_refused_keeps_the_list_of(&rig, &catalog_json(513), "513 rows, the limit is 512");
+    assert_eq!(rig.ids().len(), 512);
+}
 
 #[test]
-fn data_rules_repair_the_tree_and_keep_the_other_entries() {
-    let rig = Rig::new();
-    let items = [
-        titled("a"),
-        titled("a"),
-        ui::item("blank", " "),
-        titled("big").primary("Go", "big"),
-        titled("b"),
-    ];
-    // The command of `big` is one byte over the action cap.
-    let encoded = model::encode_catalog(&items, |message| {
-        Ok(match *message {
-            "big" => "x".repeat(4_097),
-            other => other.to_owned(),
+fn a_row_that_breaks_a_rule_refuses_the_whole_catalog_and_the_list_stays() {
+    let encode = |items: &[ui::Item<&'static str>]| {
+        model::encode_catalog(items, |message| {
+            Ok(match *message {
+                "big" => "x".repeat(4_097),
+                other => other.to_owned(),
+            })
         })
-    });
-    rig.publish(&encoded.tree);
-
-    assert_eq!(rig.ids(), ["a", "b"]);
-    let warn = rig.records(Level::Warn);
-    assert_eq!(warn.len(), 1, "one repair record");
-    assert!(
-        warn[0].message.starts_with("repaired the catalog tree: "),
-        "{}",
-        warn[0].message
-    );
-    assert!(
-        warn[0].message.contains("used by an earlier row"),
-        "{}",
-        warn[0].message
-    );
-}
-
-#[test]
-fn a_catalog_over_the_item_cap_is_cut_to_512_entries() {
-    let rig = Rig::new();
-    let items: Vec<_> = (0..513).map(|i| titled(&format!("k{i:03}"))).collect();
-    rig.publish(&tree(&items));
-    let ids = rig.ids();
-    assert_eq!(ids.len(), 512);
-    assert_eq!(ids.last().map(String::as_str), Some("k511"));
-}
-
-#[test]
-fn repair_records_are_limited_to_one_per_second() {
-    let rig = Rig::new();
-    let repaired = tree(&[titled("a"), titled("a")]);
-    rig.publish(&repaired);
-    rig.publish(&repaired);
-    assert_eq!(rig.records(Level::Warn).len(), 1);
-    rig.advance(Duration::from_secs(1));
-    rig.publish(&repaired);
-    assert_eq!(rig.records(Level::Warn).len(), 2);
+        .tree
+    };
+    let cases = [
+        (
+            encode(&[titled("a"), titled("a")]),
+            "used by an earlier row",
+        ),
+        (
+            encode(&[titled("a"), ui::item("blank", " ")]),
+            "needs a title",
+        ),
+        // The command of `big` is one byte over the action cap.
+        (
+            encode(&[titled("a"), titled("big").primary("Go", "big")]),
+            "an action command is over 4096 bytes",
+        ),
+        (
+            TreeJson::from_json(r#"{"items":[{"item":{"key":"a","title":"x\u0007"}}]}"#),
+            "catalog.items[0].item.title",
+        ),
+    ];
+    for (refused, rule) in cases {
+        assert_refused_keeps_the_list(refused, rule);
+    }
 }
 
 // ---- icons --------------------------------------------------
@@ -509,27 +482,29 @@ fn a_publish_through_one_handle_is_read_through_the_other() {
 }
 
 #[test]
-fn an_accepted_publish_says_so_and_cuts_nothing() {
+fn an_accepted_publish_says_so() {
     let rig = Rig::new();
     let outcome = rig.outcome_of(&tree(&[titled("a"), titled("b")]));
     assert_eq!(
         outcome,
         PublishOutcome {
             accepted: true,
-            cut: 0,
             reason: None
         }
     );
 }
 
 #[test]
-fn a_catalog_over_the_cap_reports_how_many_items_it_cut() {
+fn a_catalog_over_the_cap_is_refused_and_says_so() {
     let rig = Rig::new();
-    let items: Vec<_> = (0..515).map(|i| titled(&format!("k{i:03}"))).collect();
-    let outcome = rig.outcome_of(&tree(&items));
-    assert!(outcome.accepted);
-    assert_eq!(outcome.cut, 3);
-    assert_eq!(rig.ids().len(), 512);
+    let outcome = rig.outcome_of(&catalog_json(515));
+    assert!(!outcome.accepted);
+    assert!(
+        outcome
+            .reason
+            .is_some_and(|reason| reason.contains("515 rows, the limit is 512"))
+    );
+    assert!(rig.ids().is_empty());
 }
 
 #[test]
@@ -541,7 +516,6 @@ fn a_refused_publish_says_why_and_keeps_the_previous_entries() {
     let outcome = rig.outcome_of(&broken);
 
     assert!(!outcome.accepted);
-    assert_eq!(outcome.cut, 0);
     assert!(outcome.reason.is_some_and(|reason| !reason.is_empty()));
     assert_eq!(rig.ids(), ["a"]);
 }

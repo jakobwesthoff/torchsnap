@@ -218,7 +218,7 @@ fn a_row_s_fields_slots_and_icon_kinds_are_snake_case() {
         r#""title_highlights":[0,1],"subtitle":"Beta","subtitle_highlights":[0],"icon":{"hero_icon":"bolt"},"actions":{"open_settings":{"command":"s"}}"#,
     );
     let checked = validate_results(&row, &Caps::HOST).expect("a snake_case row reads");
-    let item = &checked.value.items()[0];
+    let item = &checked.items()[0];
     assert_eq!(item.title_highlights(), [0, 1]);
     assert_eq!(item.subtitle_highlights(), [0]);
     assert!(item.icon().is_some());

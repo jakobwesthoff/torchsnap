@@ -247,7 +247,7 @@ fn text_with_control_characters_or_past_its_length_fails_the_decode_with_its_pat
         detail.contains("view.text.text") && detail.contains("control"),
         "{detail}"
     );
-    let long_label = "x".repeat(Caps::HOST.line_graphemes + 1);
+    let long_label = "x".repeat(torchsnap_ui_kit::text::MAX_LINE_GRAPHEMES + 1);
     let (kind, detail) = refused(
         json!({ "actionable": { "key": "a", "label": long_label, "child": { "text": { "text": "a" } } } }),
     );

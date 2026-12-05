@@ -294,10 +294,10 @@ and `stop` takes it back. No `thread_local!` is needed.
 | `query(&self, &QueryRequest) -> (QueryResponse<Msg>, Cmd<Msg>)` | no | Every keystroke without a prefix, and behind one of `PREFIXES`. |
 | `stats(&self, &StatsRequest) -> Result<StatsReply, String>` | no | Rows for a `stats` item of the settings page. |
 | `catalog(&self) -> Vec<ui::Item<Msg>>` | no | The gadget's always-on entries, which the SDK publishes to the host (see [Catalog entries](#catalog-entries)). |
-| `catalog_published(&mut self, &CatalogOutcome)` | no | What the host did with the list the SDK just published, when it refused the list or cut it. |
+| `catalog_published(&mut self, &CatalogOutcome)` | no | What the host did with the list the SDK just published, when it refused the list. |
 
 `QueryRequest` holds `query` and `matched_prefix`, `StatsRequest` holds
-`item`, and `CatalogOutcome` holds `accepted`, `cut` and `reason`. All
+`item`, and `CatalogOutcome` holds `accepted` and `reason`. All
 three are `#[non_exhaustive]`.
 
 `GadgetEvent<Msg>` is what reaches `update`:
@@ -464,7 +464,9 @@ let row = ui::item("template-echo", query)
 ```
 
 `key` identifies the row within its list, `title` is what the user
-reads. The other builders are `subtitle`, `icon`, `keywords`,
+reads. The texts of a row, the title, the subtitle and the keywords, are
+lines: a `&str` or a `String` is cleaned and cut to 256 graphemes on its
+way in (`ui::Line::sanitized`). The other builders are `subtitle`, `icon`, `keywords`,
 `title_highlights` and `subtitle_highlights` (strictly ascending UTF-16
 code unit offsets the launcher draws in bold), the action slots (see
 [Slots](#slots)) and `with_actions`, which sets every slot at once. The
@@ -477,14 +479,22 @@ host** after `query()` returns; gadgets do not need to layer
 them in themselves.
 
 The host checks every answer against one set of limits (ADR 0078),
-among them 2 000 nodes and 512 KiB of text per tree and at most 512 rows;
-rows past 512 are cut. A tree that does not decode as the types declare
-(a wrong type, a missing field, an unknown kind, a value outside a closed
-set) and a rule about the shape of the tree refuse it, the console names the
-path and the reason, and the gadget's rows for that query show as if it had answered
-`nothing()`. A rule about data repairs the rows, such as a text cut to
-its length. Refusals and repairs are `gadget.ui` warn records, the
-repairs at most one a second per gadget.
+among them 2 000 nodes and 512 KiB of text per tree and at most 512 rows.
+The SDK sends the first 512 rows and writes a warn record for the rest.
+A tree that does not decode as the types declare (a wrong type, a missing
+field, an unknown kind, a value outside a closed set, a text that is no
+line), a rule about the shape of the tree and a rule about a row's data
+refuse it as a whole: the console names the path (the row's, for a row)
+and the reason, and the gadget's rows for that query show as if it had
+answered `nothing()`. A row's data rules are a key of 1 to 128 bytes, no
+control characters and no other row's, a title that shows something, an
+action command of at most 4 096 bytes and a label that is a line, and
+highlight offsets inside their text. The builders clean and cut the texts
+they are given (`ui::item("k", title)` takes a `&str` or a `String` and
+makes it a line), and the SDK leaves out highlight offsets outside their
+text; a title that shows nothing, a repeated key and the like are the
+gadget's to keep out of a row built from data. Refusals are `gadget.ui`
+warn records.
 
 ### Inline view
 
@@ -621,16 +631,16 @@ not published again by itself. Keep such state in the value and change
 it in `update`. A list that depends on the query belongs in `query`.
 
 The host scores each entry itself, so a score and highlights on an
-entry are ignored. It keeps at most 512 entries and cuts the rest. A
-list over 2 000 nodes or 512 KiB of text is refused, and the entries the
-host had stay; refusals and repairs are `gadget.catalog` warn records,
-at most one a second. A new list counts from the next keystroke:
+entry are ignored. The SDK sends the first 512 entries and writes a warn
+record for the rest. The host refuses a list over 2 000 nodes or 512 KiB
+of text and a list with an entry that breaks a rule of a row (see
+[Query](#query)), and the entries the host had stay; a refusal is a
+`gadget.catalog` warn record. A new list counts from the next keystroke:
 `Cmd::rerun_query` asks `query` again and does not match the catalog
 again. The list ends when the gadget stops.
 
 The host answers each publish with an outcome: whether it took the
-catalog, how many entries past the cap it cut and, for a refused
-catalog, why. When the host refused the list or cut it, the SDK passes
+catalog and, for a refused catalog, why. When the host refused the list, the SDK passes
 the outcome to `catalog_published`, and only when it differs from the
 one it passed last. The default writes a warn record, and a gadget
 overrides it to react. A refused catalog is sent again after the next
@@ -1052,7 +1062,7 @@ block of up to 128 000 characters.
 
 The host checks every tree before it shows it and refuses a tree that
 breaks a rule, with the node's path and the reason in the gadget's
-console; it repairs nothing. Among the rules: a key is 1 to 128 bytes
+console; it repairs nothing, as it repairs no row of a search answer or a catalog either. Among the rules: a key is 1 to 128 bytes
 and unique among its siblings, no two scrolling `div`s, tab groups,
 lists or grids share a key path, a tree holds at most 2 000 nodes,
 512 KiB of text in all its strings, one `overlay` and 256 images, and
@@ -2251,10 +2261,10 @@ holds the effects the start asked for.
 
 | Driver | What it does |
 |---|---|
-| `query(&gadget, query)`, `query_with_prefix(&gadget, prefix, query)` | Calls `query` and returns its response and `Cmd`. Fails the test when the host would refuse the rows or the inline view, naming the rule, or repair them (see [Repairs](#repairs)), and when the gadget answers with an inline view the manifest does not grant (`inline-view = true` under `[permissions]`), which the host drops. |
+| `query(&gadget, query)`, `query_with_prefix(&gadget, prefix, query)` | Calls `query` and returns its response and `Cmd`. Fails the test when the host would refuse the rows or the inline view, naming the rule, and when the gadget answers with an inline view the manifest does not grant (`inline-view = true` under `[permissions]`), which the host drops. |
 | `update(&mut gadget, event)` | Delivers an event and returns the `Cmd` the host would act on, with the effects of the tasks it started that finished without waiting on the host. |
 | `stats(&gadget, item)` | Calls `stats`. |
-| `catalog(&gadget)` | Returns the list `catalog` declares. Fails the test when it differs from the list the SDK published last ("the catalog changed since it was last published"), when the host would refuse or repair the published tree (see [Repairs](#repairs)), or when an action's message does not survive its JSON. |
+| `catalog(&gadget)` | Returns the list `catalog` declares. Fails the test when it differs from the list the SDK published last ("the catalog changed since it was last published"), when the host would refuse the published tree, or when an action's message does not survive its JSON. |
 | `published(&gadget)` | How many times the gadget published its catalog on these fakes; `Fakes::published_catalogs()` returns the trees. |
 | `subscriptions(&gadget)` | The gadget's subscriptions now. |
 | `tick(&mut gadget, key)` | Fires the timer `key`. |
@@ -2279,9 +2289,8 @@ The drivers fail the test, as the host would fail the call, when:
   the driver fails with "the gadget keeps waking itself".
 
 `testing::validate(&response)` returns the rows and the inline view of a
-query answer as the host takes them, with the repairs it made to the
-rows, or the host's refusal with the rule it broke. An inline view is
-never repaired: a broken one is refused. `testing::dump(&inline)` writes
+query answer as the host takes them, or the host's refusal with the rule
+it broke. `testing::dump(&inline)` writes
 an inline view as the indented JSON the host receives, for snapshot
 tests, and `testing::texts(&tree)` lists every text and markdown source
 of a tree in tree order.
@@ -2322,26 +2331,6 @@ call sent), `outline()` (the actionables as a screen reader meets them),
 `subscriptions()` and `open_effects()`. `Fakes::current().notified()`
 lists the `notify` calls the gadget made, with the session each named.
 
-### Repairs
-
-A repair is anything the host's check reports about the rows of a query
-answer or of the catalog that it accepts and shows: a row it drops for
-an unusable or repeated key, a blank title or an action too large, rows
-past the cap, a text it cuts and highlights it drops. A view's tree,
-a stats tree and an inline view are never repaired: the host refuses a
-broken one.
-
-The user sees the repaired rows, not the ones the gadget sent, so
-`query`, `query_with_prefix` and `catalog` fail the test on a repair.
-The failure names the tree (the rows of the answer to the query or the
-catalog) and each repair. A test about a repair sets
-`Fakes::current().allow_repairs(true)` after `testing::start`, which
-begins a fresh state without it; `testing::restart` and `testing::open`
-keep it. `testing::repairs()` lists the repairs the drivers saw, oldest
-first, also in a test that allows them. The check keeps the first 16
-repairs of each tree, and `Validated::omitted` counts the rest of a
-query answer.
-
 ### The fakes
 
 `Fakes::current()` reads what the gadget did and sets what the host
@@ -2354,8 +2343,7 @@ answers: the clipboard (`clipboard_text`, `clipboard_writes`,
 (`started_requests`, `cancelled_requests`, `refuse_next_start` to make
 the next start of a kind fail with a `StartError`, and `finish_http`,
 `finish_command`, `finish_metadata` and `finish_sleep` to end one by its
-id), logging (`set_log_level`, `take_logs`), views (`notified`)
-and repairs (`allow_repairs`, `repairs`). SQL runs
+id), logging (`set_log_level`, `take_logs`) and views (`notified`). SQL runs
 on the in-memory database, so a test reads and writes it through
 `sql_storage::connection()`; `fail_connection` and `fail_next_sql` make
 the connection or the next statement fail with a `SqlError`. The state of the fakes

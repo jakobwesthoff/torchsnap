@@ -103,9 +103,6 @@ pub struct WasmGadgetBridge {
     /// dropped with a warning when the catalog is read and when a
     /// search answer is converted.
     app_icon_resolver: Option<torchsnap_images::icons::AppIconResolver>,
-    /// Keeps the repair records of a gadget's search answers to one per
-    /// window.
-    ui_repairs: Mutex<super::ui_tree::UiRecordLimiter>,
     /// The live guest instance and what tears it down. Shared with the
     /// scheduler task, which must be able to report a crash.
     slot: Arc<InstanceSlot>,
@@ -981,7 +978,6 @@ impl WasmGadgetBridge {
             sql_config,
             gadget_source: source,
             app_icon_resolver,
-            ui_repairs: Mutex::default(),
             console,
             parsed_tasks,
             teardown_times: TeardownTimes::default(),
@@ -1211,24 +1207,6 @@ impl WasmGadgetBridge {
     /// that the instance's own call records do not cover.
     fn log(&self, level: Level, target: &'static str, message: String) {
         self.console.write(level, target, message, Vec::new(), None);
-    }
-
-    /// Write a `gadget.ui` record about a tree of a search answer. A
-    /// repair record is held back inside the limiter's window; a refusal
-    /// is always written, since it is the only trace of what the user
-    /// did not get to see.
-    fn log_ui_record(&self, record: String) {
-        let is_repair = record.starts_with(super::ui_tree::REPAIR_RECORD_PREFIX);
-        if is_repair
-            && !self
-                .ui_repairs
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .allow(std::time::Instant::now())
-        {
-            return;
-        }
-        self.log(Level::Warn, "gadget.ui", record);
     }
 
     /// The error that tells the user about a gadget API mismatch. The
@@ -2028,7 +2006,7 @@ impl ErasedSearch for WasmGadgetBridge {
                     self.log(Level::Warn, "gadget.search", warning);
                 }
                 for record in converted.ui_records {
-                    self.log_ui_record(record);
+                    self.log(Level::Warn, "gadget.ui", record);
                 }
                 converted.response
             }

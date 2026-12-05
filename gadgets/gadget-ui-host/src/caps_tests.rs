@@ -3,8 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Tests of where each cap of [`Caps`] draws its line for the rows of a
-//! search response: the bytes of text they count, the node limit and the
-//! rows a cap cuts. Each case takes the cap down to the tree's own size, so
+//! search response: the bytes of text they count and the node limit. Each case takes the cap down to the tree's own size, so
 //! a count that is off by one shows. The caps of trees of primitives are
 //! tested with `FromWire` (`primitive_check_tests`).
 
@@ -59,25 +58,4 @@ fn the_rows_of_a_response_hold_as_many_nodes_as_the_cap_and_no_more() {
     let refusal = validate_results(&rows(3), &nodes_cap(3)).expect_err("three rows");
     assert_eq!(refusal.kind, RefusalKind::TooManyNodes);
     assert_eq!(refusal.detail, "the tree holds 4 nodes, the limit is 3");
-}
-
-// --- what a cap cuts --------------------------------------------------------------------
-
-#[test]
-fn rows_past_the_cap_are_counted_as_cut() {
-    let rows = |count: usize| -> TreeJson {
-        let rows: Vec<_> = (0..count)
-            .map(|index| ui::item::<Msg>(format!("k{index}"), "t").scored(1))
-            .collect();
-        results_json(&rows)
-    };
-    let caps = Caps {
-        items: 2,
-        ..Caps::HOST
-    };
-    let checked = validate_results(&rows(5), &caps).expect("valid");
-    assert_eq!(checked.value.cut(), 3);
-    assert_eq!(checked.value.items().len(), 2);
-    let checked = validate_results(&rows(2), &caps).expect("valid");
-    assert_eq!(checked.value.cut(), 0);
 }

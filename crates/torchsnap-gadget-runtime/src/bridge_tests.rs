@@ -6308,44 +6308,6 @@ fn the_host_notes_handle_reaches_the_gadgets_sql_storage() {
 
 // ---- the host's own records and error texts --------------------------
 
-fn ui_records(collector: &torchsnap_console::Collector) -> Vec<String> {
-    collector
-        .records()
-        .iter()
-        .filter(|record| record.target == "gadget.ui")
-        .map(|record| record.message.clone())
-        .collect()
-}
-
-/// The limiter reads the real clock, so the test asks only what holds
-/// however slowly the calls come: the first repair is written, and a
-/// burst of them is not written in full.
-#[test]
-fn a_burst_of_repair_records_is_held_back_and_a_refusal_never() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector) = test_bridge_collecting("minimal-gadget", tmp.path());
-    let repair = format!(
-        "{}view tree: row 3: dropped",
-        crate::ui_tree::REPAIR_RECORD_PREFIX
-    );
-    let refusal = "refused the view's tree: too deep";
-    let burst = 200;
-
-    for _ in 0..burst {
-        bridge.log_ui_record(repair.clone());
-    }
-    for _ in 0..burst {
-        bridge.log_ui_record(refusal.to_owned());
-    }
-
-    let written = ui_records(&collector);
-    let repairs = written.iter().filter(|record| **record == repair).count();
-    let refusals = written.iter().filter(|record| *record == refusal).count();
-    assert!(repairs >= 1, "the first repair is written");
-    assert!(repairs < burst, "{repairs} of {burst} repairs were written");
-    assert_eq!(refusals, burst, "a refusal is always written");
-}
-
 #[test]
 fn a_failed_lane_call_reads_as_the_text_its_caller_can_use() {
     let tmp = tempfile::tempdir().expect("tempdir");

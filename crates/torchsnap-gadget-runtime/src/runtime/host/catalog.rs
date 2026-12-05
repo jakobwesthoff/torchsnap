@@ -29,14 +29,12 @@ impl bindings::torchsnap::gadget::catalog::Host for GadgetState {
             torchsnap_console::record!(log, Warn, "gadget.catalog"; "the instance keeps no catalog, the publish is dropped");
             return PublishOutcome {
                 accepted: false,
-                cut: 0,
                 reason: Some("the instance keeps no catalog".to_owned()),
             };
         };
         let outcome = catalog.replace(&TreeJson::from_json(entries), self.current_op);
         PublishOutcome {
             accepted: outcome.accepted,
-            cut: outcome.cut,
             reason: outcome.reason,
         }
     }

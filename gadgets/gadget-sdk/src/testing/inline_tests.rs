@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! What a gadget's test learns about its search answer: the rows and the
-//! inline view as the host's check passes them, the repairs it made to
-//! the rows, and a refusal as a failed test.
+//! inline view as the host's check passes them, and a refusal as a failed
+//! test.
 
 use crate::test_support::without_views;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -12,7 +12,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_ui::ui;
 use torchsnap_gadget_ui::{Cmd, QueryResponse};
-use torchsnap_gadget_ui_host::model::{DiagnosticKind, RefusalKind};
+use torchsnap_gadget_ui_host::model::RefusalKind;
 
 use super::*;
 use crate::{Gadget, GadgetEvent, QueryRequest, StartContext};
@@ -24,12 +24,16 @@ enum Msg {
 
 /// Answers "2+2" with an inline view, "blank" with one whose title shows
 /// nothing, "far" with one that highlights past the end of its text, which
-/// the host refuses, "badrow" with a row that does, which the host
-/// repairs, "many" with 20 such rows, and anything else with one row.
+/// the host refuses, "badrow" with a row that does the same, whose
+/// highlight the encoder leaves out, "blankrow" with a row whose title
+/// shows nothing, "many" with more rows than the host takes, and anything
+/// else with one row.
 struct Answers;
 
-/// A row whose title highlight lies past the end of its title, which the
-/// host drops.
+/// The rows the answer to "many" holds: over the host's row limit.
+const MANY: usize = torchsnap_gadget_ui::limits::MAX_LIST_ITEMS + 88;
+
+/// A row whose title highlight lies past the end of its title.
 fn far_row(key: String) -> torchsnap_gadget_ui::Scored<Msg> {
     ui::item(key.clone(), "A row")
         .title_highlights(vec![99])
@@ -97,9 +101,12 @@ impl Gadget for Answers {
                 .scored(1_000),
             ),
             "badrow" => QueryResponse::results(vec![far_row("row".into())]),
-            "many" => {
-                QueryResponse::results((0..20).map(|n| far_row(format!("row-{n}"))).collect())
-            }
+            "blankrow" => QueryResponse::results(vec![ui::item("row", "   ").scored(10)]),
+            "many" => QueryResponse::results(
+                (0..MANY)
+                    .map(|n| ui::item(format!("row-{n}"), "A row").scored(10))
+                    .collect(),
+            ),
             _ => QueryResponse::results(vec![
                 ui::item("row", "A row")
                     .primary("Open", Msg::Copy("row".into()))
@@ -138,7 +145,6 @@ fn validate_gives_the_inline_view_the_host_would_show() {
     assert_eq!(inline.score, 1_000);
     assert_eq!(texts(&inline.content), ["4", "2+2"]);
     assert!(inline.actions.primary.is_some() && inline.actions.copy.is_some());
-    assert!(checked.diagnostics.is_empty(), "{:?}", checked.diagnostics);
 }
 
 #[test]
@@ -155,22 +161,27 @@ fn validate_gives_the_rows_the_host_would_list() {
 }
 
 #[test]
-fn validate_reports_the_repairs_the_host_makes_to_rows() {
+fn the_encoder_leaves_out_a_highlight_past_its_text_so_the_host_takes_the_row() {
     let gadget = started();
-    Fakes::current().allow_repairs(true);
     let (response, _) = query(&gadget, "badrow");
 
-    let checked = validate(&response).expect("a repair is no refusal");
+    let checked = validate(&response).expect("the host takes the answer");
 
-    assert_eq!(checked.rows.expect("the rows").items().len(), 1);
-    assert_eq!(
-        checked
-            .diagnostics
-            .iter()
-            .map(|diagnostic| diagnostic.kind)
-            .collect::<Vec<_>>(),
-        [DiagnosticKind::HighlightsDropped]
-    );
+    let rows = checked.rows.expect("the rows");
+    assert_eq!(rows.items().len(), 1);
+    assert!(rows.items()[0].title_highlights().is_empty());
+}
+
+#[test]
+fn validate_refuses_a_row_that_shows_nothing_with_the_rule() {
+    // The harness fails a search the host refuses, so the answer is built
+    // here and checked by `validate`.
+    let response = Answers.query(&QueryRequest::new("blankrow")).0;
+
+    let refusal = validate(&response).expect_err("a blank title is refused");
+
+    assert_eq!(refusal.kind, RefusalKind::BlankTitle);
+    assert!(refusal.detail.starts_with("/row: "), "{}", refusal.detail);
 }
 
 #[test]
@@ -206,7 +217,7 @@ fn a_search_the_host_would_refuse_fails_the_test_with_the_rule() {
     assert!(message.contains("BlankTitle"), "{message}");
 }
 
-// ---- repairs ------------------------------------------------
+// ---- refusals ------------------------------------------------
 
 /// The message `call` fails the test with.
 fn failure_of<R>(call: impl FnOnce() -> R) -> String {
@@ -220,109 +231,37 @@ fn failure_of<R>(call: impl FnOnce() -> R) -> String {
 }
 
 #[test]
-fn a_search_the_host_repairs_fails_the_test_and_names_the_repair() {
+fn a_search_with_a_row_the_host_refuses_fails_the_test_and_names_the_row() {
     let gadget = started();
 
-    let message = failure_of(|| query(&gadget, "badrow"));
+    let message = failure_of(|| query(&gadget, "blankrow"));
 
-    assert!(message.contains("HighlightsDropped"), "{message}");
     assert!(
-        message.contains("Fakes::current().allow_repairs(true)"),
+        message.contains("the host refuses the answer to \"blankrow\" (BlankTitle): /row: "),
         "{message}"
     );
 }
 
 #[test]
-fn search_with_prefix_fails_on_a_repair_too() {
+fn search_with_prefix_fails_on_a_refused_row_too() {
     let gadget = started();
 
-    let message = failure_of(|| query_with_prefix(&gadget, "=", "badrow"));
+    let message = failure_of(|| query_with_prefix(&gadget, "=", "blankrow"));
 
-    assert!(message.contains("HighlightsDropped"), "{message}");
+    assert!(message.contains("BlankTitle"), "{message}");
 }
 
 #[test]
-fn a_repaired_row_names_the_rows_of_the_answer() {
+fn more_rows_than_the_host_takes_pass_the_harness_cut_to_its_limit() {
     let gadget = started();
 
-    let message = failure_of(|| query(&gadget, "badrow"));
-
-    assert!(
-        message.contains("the host repairs the rows of the answer to \"badrow\""),
-        "{message}"
-    );
-}
-
-#[test]
-fn more_repairs_than_the_validator_keeps_end_with_the_count() {
-    let gadget = started();
-
-    let message = failure_of(|| query(&gadget, "many"));
-
-    // 20 rows with one repair each; the validator keeps 16.
-    assert!(message.contains("; and 4 more."), "{message}");
-
-    Fakes::current().allow_repairs(true);
     let (response, _) = query(&gadget, "many");
-    let checked = validate(&response).expect("a repair is no refusal");
-    assert_eq!((checked.diagnostics.len(), checked.omitted), (16, 4));
-}
 
-#[test]
-fn a_test_that_allows_repairs_passes_and_reads_them() {
-    let gadget = started();
-    Fakes::current().allow_repairs(true);
-
-    let _ = query(&gadget, "badrow");
-
-    let repairs = repairs();
-    assert_eq!(repairs.len(), 1, "{repairs:?}");
-    assert_eq!(repairs[0].tree, "the rows of the answer to \"badrow\"");
+    let rows = validate(&response).expect("the host takes the answer").rows;
     assert_eq!(
-        repairs[0].diagnostic.kind,
-        DiagnosticKind::HighlightsDropped
+        rows.expect("the rows").items().len(),
+        torchsnap_gadget_ui::limits::MAX_LIST_ITEMS
     );
-    assert_eq!(repairs[0].diagnostic.path, "/row");
-}
-
-#[test]
-fn a_fresh_start_forbids_repairs_again() {
-    let _ = started();
-    Fakes::current().allow_repairs(true);
-
-    let gadget = started();
-
-    let message = failure_of(|| query(&gadget, "badrow"));
-    assert!(message.contains("HighlightsDropped"), "{message}");
-}
-
-#[test]
-fn a_restart_keeps_the_allowance_and_the_repairs() {
-    let mut gadget = started();
-    Fakes::current().allow_repairs(true);
-    let _ = query(&gadget, "badrow");
-
-    restart(&mut gadget).expect("the gadget restarts");
-    let _ = query(&gadget, "badrow");
-
-    assert_eq!(repairs().len(), 2);
-}
-
-#[test]
-fn allow_repairs_false_forbids_them_again() {
-    let gadget = started();
-    Fakes::current().allow_repairs(true);
-    Fakes::current().allow_repairs(false);
-
-    let message = failure_of(|| query(&gadget, "badrow"));
-    assert!(message.contains("HighlightsDropped"), "{message}");
-}
-
-#[test]
-fn a_search_without_repairs_records_none() {
-    let gadget = started();
-    let _ = query(&gadget, "2+2");
-    assert!(repairs().is_empty());
 }
 
 #[test]

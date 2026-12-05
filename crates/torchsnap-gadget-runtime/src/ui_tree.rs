@@ -10,7 +10,7 @@
 // that the host has lifted out of the guest's memory, and each passes the
 // host's check with its caps before anything else sees it. This module
 // turns the tables into what the host works with, and lists what it
-// noticed on the way: icons that failed the gate, repairs, refusals.
+// noticed on the way: icons that failed the gate and refusals.
 //
 // A tree that is refused costs the gadget that tree only: a refused
 // inline view never costs the rows, and a refused rows tree answers like
@@ -19,12 +19,11 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 use torchsnap_gadget_manifest::{GadgetId, ItemId};
 
 use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_gadget_ui_host::index::{TreeIndex, index};
-use torchsnap_gadget_ui_host::model::{Caps, Checked, Diagnostic, validate_results_with};
+use torchsnap_gadget_ui_host::model::{Caps, validate_results_with};
 use torchsnap_gadget_ui_host::{FromWire, Root};
 use torchsnap_ui_kit::{Actions, Icon, InlineTree, Primitive};
 
@@ -51,37 +50,9 @@ pub(crate) struct Converted {
     pub response: Option<GadgetResponse>,
     /// Icons that failed the gate, for the gadget's `gadget.search` log.
     pub warnings: Vec<String>,
-    /// What the validator refused or repaired, for the gadget's
-    /// `gadget.ui` log, one line each.
+    /// What the validator refused, for the gadget's `gadget.ui` log, one
+    /// line each.
     pub ui_records: Vec<String>,
-}
-
-/// At most one repair record per window per gadget, so a gadget that
-/// answers every keystroke with the same repair does not fill the log.
-#[derive(Debug, Default)]
-pub(crate) struct UiRecordLimiter {
-    last: Option<Instant>,
-}
-
-/// What a repair record starts with. The bridge limits these and writes
-/// every other record.
-pub(crate) const REPAIR_RECORD_PREFIX: &str = "repaired the ";
-
-/// How long a repair record keeps the next one out.
-const REPAIR_RECORD_WINDOW: Duration = Duration::from_secs(1);
-
-impl UiRecordLimiter {
-    /// Whether a repair record may be written at `now`. An allowed call
-    /// starts the next window.
-    pub(crate) fn allow(&mut self, now: Instant) -> bool {
-        let open = self
-            .last
-            .is_none_or(|last| now.saturating_duration_since(last) >= REPAIR_RECORD_WINDOW);
-        if open {
-            self.last = Some(now);
-        }
-        open
-    }
 }
 
 /// The host's own form of `icon`. An icon this host does not know, which a
@@ -168,25 +139,6 @@ pub(crate) fn entry_actions(actions: Actions<String>) -> EntryActions {
     }
 }
 
-/// One line for what the validator repaired in a tree it accepted. The
-/// validator keeps its first diagnostics and counts the rest, so a tree of
-/// thousands of bad rows is one line and not thousands.
-pub(crate) fn repair_record<T>(what: &str, checked: &Checked<T>) -> Option<String> {
-    if checked.diagnostics.is_empty() {
-        return None;
-    }
-    let cases: Vec<String> = checked
-        .diagnostics
-        .iter()
-        .map(|Diagnostic { path, detail, .. }| format!("{path}: {detail}"))
-        .collect();
-    let mut line = format!("{REPAIR_RECORD_PREFIX}{what} tree: {}", cases.join("; "));
-    if checked.omitted > 0 {
-        line.push_str(&format!("; and {} more", checked.omitted));
-    }
-    Some(line)
-}
-
 /// Convert the tables of `gadget_id`'s answer.
 ///
 /// `inline_permitted` is the gadget's `inline-view` permission: an inline
@@ -211,9 +163,7 @@ pub(crate) fn convert_answer(
         };
         match validate_results_with(&tree, &Caps::HOST, &mut gate) {
             Ok(checked) => {
-                ui_records.extend(repair_record("rows", &checked));
                 let entries: Vec<ScoredEntry> = checked
-                    .value
                     .into_items()
                     .into_iter()
                     .map(|item| {

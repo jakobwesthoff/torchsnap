@@ -99,16 +99,21 @@ pub struct DroppedRow {
     pub error: EncodeError,
 }
 
-/// The rows of a search response as a tree, and the rows that could
-/// not be encoded.
+/// The rows of a search response as a tree, the rows that could not be
+/// encoded and how many rows the row cap left out.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EncodedResults {
     pub tree: TreeJson,
     pub dropped: Vec<DroppedRow>,
+    /// The rows past [`MAX_LIST_ITEMS`](crate::limits::MAX_LIST_ITEMS),
+    /// which the host would refuse the answer for, so they are not written.
+    pub cut: usize,
 }
 
-/// Write rows into a results tree. A row whose messages do not encode is
-/// left out and named in `dropped`; the others stay.
+/// Write rows into a results tree, the first
+/// [`MAX_LIST_ITEMS`](crate::limits::MAX_LIST_ITEMS) of them: the rest are
+/// counted in `cut`. A row whose messages do not encode is left out and
+/// named in `dropped`; the others stay.
 pub fn encode_results<M>(
     rows: &[Scored<M>],
     messages: impl FnMut(&M) -> Result<String, String>,
@@ -120,9 +125,8 @@ pub fn encode_results<M>(
 }
 
 /// Write a gadget's catalog into a results tree: one row per entry,
-/// without a score, since the host scores catalog entries itself. An entry
-/// whose messages do not encode is left out and named in `dropped`; the
-/// others stay.
+/// without a score, since the host scores catalog entries itself. The cap
+/// and the entries that do not encode are as for [`encode_results`].
 pub fn encode_catalog<M>(
     entries: &[Item<M>],
     messages: impl FnMut(&M) -> Result<String, String>,
@@ -136,7 +140,12 @@ fn encode_items<'a, M: 'a>(
 ) -> EncodedResults {
     let mut rows = Vec::new();
     let mut dropped = Vec::new();
+    let mut cut = 0;
     for (item, score) in items {
+        if rows.len() >= crate::limits::MAX_LIST_ITEMS {
+            cut += 1;
+            continue;
+        }
         match item.map_commands(&mut messages) {
             Ok(item) => rows.push(ResultItem { score, item }),
             Err(error) => dropped.push(DroppedRow {
@@ -148,5 +157,6 @@ fn encode_items<'a, M: 'a>(
     EncodedResults {
         tree: write(&Results { items: rows }),
         dropped,
+        cut,
     }
 }

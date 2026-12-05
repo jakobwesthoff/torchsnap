@@ -148,7 +148,7 @@ fn a_rows_tree_the_validator_refuses_counts_as_no_rows_and_is_recorded() {
 }
 
 #[test]
-fn a_destructive_row_action_keeps_its_flag_without_a_repair_record() {
+fn a_destructive_row_action_keeps_its_flag_without_a_record() {
     let rows = vec![
         ui::item("a", "A")
             .delete(torchsnap_ui_kit::Action::new("delete a").destructive())
@@ -175,22 +175,32 @@ fn a_destructive_row_action_keeps_its_flag_without_a_repair_record() {
 }
 
 #[test]
-fn repairs_are_summed_up_in_one_record_with_the_first_cases() {
-    // Forty rows under one key: the first stays and 39 repairs follow.
-    let rows: Vec<String> = (0..40)
-        .map(|_| r#"{"item":{"key":"same","title":"T"}}"#.to_owned())
-        .collect();
+fn one_row_that_breaks_a_rule_refuses_every_row_and_the_record_names_it() {
+    let rows = [
+        r#"{"item":{"key":"first","title":"T"}}"#,
+        r#"{"item":{"key":"same","title":"T"}}"#,
+        r#"{"item":{"key":"same","title":"again"}}"#,
+    ];
     let tree = TreeJson::from_json(format!(r#"{{"items":[{}]}}"#, rows.join(",")));
     let converted = convert(answer(Some(tree), None), false);
-    assert_eq!(entries(&converted).len(), 1);
+    assert!(converted.response.is_none(), "the rows take no part");
     assert_eq!(converted.ui_records.len(), 1, "{:?}", converted.ui_records);
     assert!(
-        converted.ui_records[0].contains("and 23 more"),
+        converted.ui_records[0].starts_with("refused the rows tree: /same: "),
         "{}",
         converted.ui_records[0]
     );
+}
+
+#[test]
+fn a_row_text_that_is_no_line_refuses_the_rows_with_its_path() {
+    let tree =
+        TreeJson::from_json(r#"{"items":[{"item":{"key":"a","title":"x\u0007y"}}]}"#.to_owned());
+    let converted = convert(answer(Some(tree), None), false);
+    assert!(converted.response.is_none());
+    assert_eq!(converted.ui_records.len(), 1);
     assert!(
-        converted.ui_records[0].contains("same"),
+        converted.ui_records[0].contains("results.items[0].item.title"),
         "{}",
         converted.ui_records[0]
     );
@@ -437,18 +447,6 @@ fn an_app_icon_goes_through_the_resolver_in_rows_and_inline_content() {
         offer.icons.get(&Icon::AppIcon("com.y".into())),
         Some(&EntryIcon::AssetIcon("/cache/com.y.png".into()))
     );
-}
-
-// ---- the record limiter ---------------------------------
-
-#[test]
-fn a_repair_record_is_allowed_once_per_second() {
-    let start = Instant::now();
-    let mut limiter = UiRecordLimiter::default();
-    assert!(limiter.allow(start));
-    assert!(!limiter.allow(start + Duration::from_millis(999)));
-    assert!(limiter.allow(start + Duration::from_secs(1)));
-    assert!(!limiter.allow(start + Duration::from_millis(1_500)));
 }
 
 // ---- views -----------------------------------------------

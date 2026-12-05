@@ -337,8 +337,12 @@ impl Gadget for OpenUrlPlugin {
         };
 
         let (title, icon) = match site {
+            // A page can title itself with nothing visible, which the host
+            // refuses a row for; the domain stands in then.
             Site::Found { title, favicon } => (
-                title.unwrap_or_else(|| detected.domain.clone()),
+                title
+                    .filter(|title| !ui::text::is_blank(title))
+                    .unwrap_or_else(|| detected.domain.clone()),
                 site_icon(favicon),
             ),
             // Reachable but no metadata: the fallback in both branches.

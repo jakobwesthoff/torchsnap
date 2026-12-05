@@ -69,7 +69,8 @@ pub(crate) fn unsent_pictures<C>(inline: &torchsnap_gadget_ui::ui::InlineTree<C>
 
 /// The two trees of an answer. A row or an inline view whose commands do
 /// not encode is dropped whole and named in the errors: kept without that
-/// action it could lose its primary action.
+/// action it could lose its primary action. Rows past the host's row limit
+/// are left out, since the host refuses an answer with more.
 pub(crate) fn encode_response<C: Serialize>(
     response: QueryResponse<C>,
 ) -> (wit::QueryResponse, Vec<String>) {
@@ -79,6 +80,14 @@ pub(crate) fn encode_response<C: Serialize>(
         let encoded =
             torchsnap_gadget_ui::model::encode_results(&rows, |command| data::encode(command));
         errors.extend(encoded.dropped.iter().map(|row| row.error.to_string()));
+        if encoded.cut > 0 {
+            crate::warn!(
+                cut = u64::try_from(encoded.cut).unwrap_or(u64::MAX);
+                "The answer holds {} rows past the host's limit of {}; they are left out",
+                encoded.cut,
+                torchsnap_gadget_ui::limits::MAX_LIST_ITEMS
+            );
+        }
         crate::tree::to_wit(encoded.tree)
     });
 

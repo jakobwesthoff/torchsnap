@@ -71,6 +71,14 @@ pub(crate) fn sync<G: Gadget>() {
             "Dropped the catalog entry `{}`: {}", dropped.key, dropped.error
         );
     }
+    if encoded.cut > 0 {
+        crate::warn!(
+            cut = u64::try_from(encoded.cut).unwrap_or(u64::MAX);
+            "The catalog holds {} entries past the host's limit of {}; they are left out",
+            encoded.cut,
+            torchsnap_gadget_ui::limits::MAX_LIST_ITEMS
+        );
+    }
     let unchanged = PUBLISHED.with(|published| published.borrow().as_ref() == Some(&encoded.tree));
     if unchanged {
         return;
@@ -87,8 +95,8 @@ pub(crate) fn sync<G: Gadget>() {
     }
     let again = REPORTED.with(|reported| reported.borrow().as_ref() == Some(&outcome));
     if !again {
-        // An accepted list with nothing cut is not worth the gadget's time.
-        if !outcome.accepted || outcome.cut > 0 {
+        // An accepted list is not worth the gadget's time.
+        if !outcome.accepted {
             runtime::catalog_published::<G>(&outcome);
         }
         REPORTED.with(|reported| *reported.borrow_mut() = Some(outcome));

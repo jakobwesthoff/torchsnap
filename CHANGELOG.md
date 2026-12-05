@@ -159,7 +159,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the view `reply` once the gadget's `update` ran, so the tree of that
   call already shows the change. `notify` reaches every open session
   of a view, and `testing::open` drives a view in a test, failing it when
-  Torchsnap would refuse or repair the tree or drop an effect, when the
+  Torchsnap would refuse the tree or drop an effect, when the
   view is not in the gadget's list, or when the gadget or a view asks to
   open a view that is not.
   A view's own call that reads a file still in iCloud and not downloaded
@@ -238,12 +238,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   install review and the gadget's card list it under "Shows content in
   the launcher".
 - The SDK's `testing::query` fails a gadget's test when Torchsnap would
-  refuse or repair the answer, naming the rule or each repair (a text or
-  list cut at its limit, a highlight dropped), and when the answer has a
-  view above the results that the manifest does not grant with
-  `inline-view = true`. A test about a repair allows it with
-  `Fakes::current().allow_repairs(true)` and reads it with
-  `testing::repairs()`. `testing::validate` returns the rows and the view
+  refuse the answer, naming the rule, and when the answer has a view
+  above the results that the manifest does not grant with
+  `inline-view = true`. `testing::validate` returns the rows and the view
   above the results as Torchsnap takes them, `testing::dump` writes the
   view above the results as the JSON Torchsnap receives, for snapshot
   tests, and `testing::texts` lists the texts and markdown of a tree.
@@ -593,6 +590,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   local network" for other private addresses.
 
 ### Changed
+
+- For gadget authors: Torchsnap refuses a search answer or a published
+  catalog whole when one of its rows breaks a rule, as it refuses a view's
+  tree, and names the row in the console. It no longer cleans, cuts or
+  drops anything of a row, and the diagnostics, the repair records and the
+  test harness's `allow_repairs`, `repairs`, `Repair` and
+  `Validated::diagnostics` are gone. The texts of a row (title, subtitle,
+  keywords) are lines, so a text that is no line fails the decode; the
+  builders (`ui::item`, `subtitle`, `keywords` and the action labels) clean
+  and cut what they are given, and the SDK leaves out highlight offsets
+  outside their text and sends the first 512 rows or catalog entries,
+  with a warn record for the rest. A row with a key that is blank, over 128
+  bytes, holds control characters or repeats another's, a title that shows
+  nothing, an action over 4 096 bytes or a blank label refuses the answer.
+  `publish-outcome` has no `cut` and `CatalogOutcome` no `cut`.
 
 - For gadget authors: no WIT record ends in `props: list<prop>` any more,
   and the `prop` and `value` types of `tree` and the type-only host

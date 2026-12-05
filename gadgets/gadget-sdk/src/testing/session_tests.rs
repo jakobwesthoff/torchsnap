@@ -254,7 +254,6 @@ fn the_outline_names_each_actionable_by_its_label() {
 #[should_panic(expected = "the host refuses the tree of the view checklist (DuplicateKey)")]
 fn two_rows_under_one_key_are_refused_not_repaired() {
     let mut checklist = session("water plants");
-    testing::Fakes::current().allow_repairs(true);
     let _ = checklist.run_slot("current", Slot::Primary);
     let _ = checklist.run_slot("current", Slot::Primary);
 }

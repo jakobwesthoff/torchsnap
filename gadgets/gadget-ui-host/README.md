@@ -15,7 +15,8 @@ the host reads that text through this crate.
 list elements without keeping them, and decodes the types strictly: a
 wrong type, a missing field, a value outside a closed set and an unknown
 kind refuse the tree with the path and the reason. The primitives refuse
-a field they do not know as well; the row types ignore one.
+a field they do not know as well; the row types ignore one. The texts of
+a row are lines, so a text that is no line refuses the rows.
 
 A tree of primitives is read with `from_wire`, from the trait `FromWire`:
 `Root::View` and `Root::Stats` read a `Primitive<String>`, `Root::Inline`
@@ -32,9 +33,9 @@ the node's path on the kit's scheme (`torchsnap_ui_kit::path`), the name
 the renderer gives the same node.
 
 Rows stay data records. `validate_results`, `validate_results_with` and
-`validate_catalog` check them against `Caps::HOST`, clean their text and
-drop a row user data has broken; each repair is a `Diagnostic` in the
-returned `Checked` value, and a structural fault is a `Refusal`.
+`validate_catalog` check them against `Caps::HOST`. Like a tree of
+primitives, the rows repair nothing: the first row that breaks a rule is
+a `Refusal` with the row's path.
 `validate_results_with` takes a `Resolve` that maps each row's icon to
 the host's own type. What passes comes out as `ValidResults` and
 `ValidItem`, whose fields are private to this crate, so a value of those
@@ -65,9 +66,9 @@ dependency of its `testing` feature.
    ```rust
    use torchsnap_gadget_ui_host::model::{Caps, validate_results};
 
-   let checked = validate_results(&wire, &Caps::HOST)?;
-   for diagnostic in &checked.diagnostics {
-       println!("{}: {}", diagnostic.path, diagnostic.detail);
+   let rows = validate_results(&wire, &Caps::HOST)?;
+   for row in rows.items() {
+       println!("{}: {}", row.path(), row.title());
    }
    ```
 
@@ -78,5 +79,5 @@ dependency of its `testing` feature.
 - `src/index.rs`: the index of a checked tree.
 - `src/rows.rs` and `src/valid_rows.rs`: the check of rows and catalogs,
   and the checked rows.
-- `src/report.rs`: `Caps`, `Checked`, `Diagnostic` and `Refusal`.
+- `src/report.rs`: `Caps` and `Refusal`.
 - `src/decode.rs`: the byte cap, the pre-scan and the strict decode.

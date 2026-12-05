@@ -168,8 +168,8 @@ impl<I> ValidItem<I> {
 
 /// A results tree that passed the validator.
 ///
-/// Only this crate builds one, so its rows are the ones the validator
-/// kept, within the caps and with no key twice.
+/// Only this crate builds one, so its rows are within the caps and no key
+/// stands twice.
 ///
 /// ```compile_fail,E0451
 /// // The field is private, so no code outside the crate can join the
@@ -179,7 +179,7 @@ impl<I> ValidItem<I> {
 /// use torchsnap_gadget_ui_host::model::Caps;
 /// let rows = [ui::item("a", "A").scored(1)];
 /// let encoded = model::encode_results(&rows, |_: &u8| unreachable!("no actions"));
-/// let valid = || model::validate_results(&encoded.tree, &Caps::HOST).expect("valid").value;
+/// let valid = || model::validate_results(&encoded.tree, &Caps::HOST).expect("valid");
 /// let _forged = model::ValidResults {
 ///     items: valid().into_items().into_iter().chain(valid().into_items()).collect(),
 /// };
@@ -187,19 +187,12 @@ impl<I> ValidItem<I> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ValidResults<I> {
     pub(crate) items: Vec<ValidItem<I>>,
-    /// How many rows past the row limit the validator cut.
-    pub(crate) cut: usize,
 }
 
 impl<I> ValidResults<I> {
     /// The rows in the gadget's order.
     pub fn items(&self) -> &[ValidItem<I>] {
         &self.items
-    }
-
-    /// How many rows past the row limit the validator cut.
-    pub fn cut(&self) -> usize {
-        self.cut
     }
 
     /// The rows in the gadget's order, for a host that moves them into
@@ -217,7 +210,6 @@ impl<I> ValidResults<I> {
                 .into_iter()
                 .map(|item| item.map_icons(resolve))
                 .collect(),
-            cut: self.cut,
         }
     }
 }

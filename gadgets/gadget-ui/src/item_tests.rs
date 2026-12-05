@@ -97,3 +97,33 @@ fn a_response_can_say_nothing_or_hold_rows() {
         Some(Vec::new())
     );
 }
+
+// ---- texts that are lines --------------------------------------------------------
+
+#[test]
+fn the_builders_clean_and_cut_every_text_to_a_line() {
+    let long = "x".repeat(300);
+    let row: Item<u8> = item("k", "Ti\u{7}tle")
+        .subtitle(long.as_str())
+        .keywords(["ke\u{202e}y", "ok"]);
+    assert_eq!(row.title_text(), "Title");
+    let subtitle = row.subtitle_text().expect("a subtitle");
+    assert_eq!(subtitle.chars().count(), 256);
+    assert!(subtitle.ends_with('…'));
+    assert_eq!(row.keyword_list(), ["key", "ok"]);
+}
+
+#[test]
+fn a_row_reads_from_the_wire_only_with_texts_that_are_lines() {
+    let read = |json: &str| serde_json::from_str::<Item<String>>(json);
+    assert!(read(r#"{"key":"k","title":"Fine"}"#).is_ok());
+    for json in [
+        r#"{"key":"k","title":"x\u0007"}"#,
+        r#"{"key":"k","title":"A","subtitle":"x\u202ey"}"#,
+        r#"{"key":"k","title":"A","keywords":["ok","x\u0000"]}"#,
+    ] {
+        assert!(read(json).is_err(), "{json}");
+    }
+    let long = format!(r#"{{"key":"k","title":"{}"}}"#, "x".repeat(257));
+    assert!(read(&long).is_err());
+}
