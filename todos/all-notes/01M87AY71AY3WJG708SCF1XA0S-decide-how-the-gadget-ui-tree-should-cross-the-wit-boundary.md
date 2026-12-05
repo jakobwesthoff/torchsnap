@@ -51,6 +51,36 @@ Jakob decides; a change of design becomes a new ADR amending ADR 115.
 
 Full report: [UI tree wire format review 2026-11-24](_assets/01M87AY71AY3WJG708SCF1XA0S-decide-how-the-gadget-ui-tree-should-cross-the-wit-boundary/wire-format-review-2026-11-24.md)
 
+## Spike results (2026-11-24)
+
+Measured on the throwaway branch `rw-wirespike` (M4 Pro, release builds,
+the WASM boundary under Winch):
+
+- Only name-keyed formats (JSON, CBOR, MessagePack with field names)
+  read an older gadget's tree when the host's types grew. postcard fails
+  on any inserted field and silently misreads an enum case inserted in
+  the middle; MessagePack in array mode breaks on an inserted field.
+- A closed-set value repairs per property in every format
+  (`#[serde(other)]`); a wrong-typed property fails the whole blob unless
+  wrapped (a lenient wrapper type).
+- Nesting is a hazard for untrusted input: rmp-serde aborts at depth
+  2 000 and postcard at 20 000 on a 2 MB stack; serde_json (128) and
+  ciborium (256) refuse. The flat table has no such hazard.
+- Size and speed: JSON is about half the payload of today's table and
+  cuts the guest's crossing cost by 44 to 59 % (500 rows: 176 to 85 us);
+  host validation is dominated by text cleaning in every design, so host
+  totals move 10 to 50 % (500 rows: 254 to 195 us). All of this is in
+  microseconds per view.
+- Gadget wasm size against today's encoder: JSON +40 KB, CBOR +24 KB,
+  MessagePack +47 KB. All candidate crates are MIT or Apache-2.0.
+- Not measured: the host's checked tree for blobs (host totals are lower
+  bounds), Cranelift, image and inline kinds.
+- Recommendation of the spike: (b) with JSON, with one generic command
+  mapping instead of a hand-written converter and a depth guard. Its
+  first step, one serde struct per node kind, is the same as option (e)'s.
+
+Full report: [Wire format spike 2026-11-24](_assets/01M87AY71AY3WJG708SCF1XA0S-decide-how-the-gadget-ui-tree-should-cross-the-wit-boundary/wire-format-spike-2026-11-24.md)
+
 ## Decisions
 
 - 2026-11-24, Jakob: examine option (b), the tree as one serialized blob with shared serde types, further, and compare JSON with binary formats, measured (speed, size). A spike on the throwaway branch rw-wirespike does that; the decision follows its report.
