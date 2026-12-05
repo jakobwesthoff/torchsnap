@@ -13,10 +13,15 @@
 
 use crate::keys::{Combo, Modifiers, caps};
 
-/// "⌃, ⌥ or ⌘": the modifiers of which a combination needs one.
-const HINT_IDLE: &str = "Hold ⌃, ⌥ or ⌘ and press a key. F-keys work on their own. Esc cancels.";
-const HINT_REJECTED: &str =
-    "Add ⌃, ⌥ or ⌘. Without one, the key would stop working in every other app.";
+/// Which line the recorder shows below itself. The wording belongs to the
+/// owner of the widget (see `RecorderText`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HintKind {
+    /// How to record a shortcut.
+    Idle,
+    /// Why the last key was not accepted.
+    Rejected,
+}
 
 /// Where a recording stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -165,11 +170,11 @@ impl Recorder {
     }
 
     /// The line below the recorder.
-    pub fn hint(&self) -> &'static str {
+    pub fn hint(&self) -> HintKind {
         if self.is_rejected() {
-            HINT_REJECTED
+            HintKind::Rejected
         } else {
-            HINT_IDLE
+            HintKind::Idle
         }
     }
 }
@@ -249,7 +254,7 @@ mod tests {
             }
         );
         assert!(recorder.preview_caps().is_empty());
-        assert_eq!(recorder.hint(), HINT_IDLE);
+        assert_eq!(recorder.hint(), HintKind::Idle);
     }
 
     #[test]
@@ -257,7 +262,7 @@ mod tests {
         let mut recorder = recording();
         recorder.handle(key_down(NONE, "A"));
         recorder.handle(Input::Start);
-        assert_eq!(recorder.hint(), HINT_IDLE);
+        assert_eq!(recorder.hint(), HintKind::Idle);
     }
 
     #[test]
@@ -278,7 +283,7 @@ mod tests {
         for held in [CMD, CMD_SHIFT, CTRL, NONE] {
             assert_eq!(recorder.handle(Input::Modifiers(held)), Effect::None);
         }
-        assert_eq!(recorder.hint(), HINT_IDLE);
+        assert_eq!(recorder.hint(), HintKind::Idle);
     }
 
     #[test]
@@ -287,7 +292,7 @@ mod tests {
         let mut recorder = recording();
         recorder.handle(Input::Modifiers(CMD));
         assert_eq!(recorder.handle(Input::Modifiers(NONE)), Effect::None);
-        assert_eq!(recorder.hint(), HINT_IDLE);
+        assert_eq!(recorder.hint(), HintKind::Idle);
         assert!(recorder.is_recording());
     }
 
@@ -360,11 +365,11 @@ mod tests {
         let mut recorder = recording();
         recorder.handle(Input::Modifiers(SHIFT));
         assert_eq!(recorder.handle(key_down(SHIFT, "A")), Effect::None);
-        assert_eq!(recorder.hint(), HINT_REJECTED);
+        assert_eq!(recorder.hint(), HintKind::Rejected);
         assert_eq!(recorder.preview_caps(), ["⇧", "A"]);
         assert_eq!(recorder.handle(Input::KeyUp), Effect::None);
         assert!(recorder.is_recording());
-        assert_eq!(recorder.hint(), HINT_REJECTED);
+        assert_eq!(recorder.hint(), HintKind::Rejected);
     }
 
     #[test]
@@ -380,7 +385,7 @@ mod tests {
     fn a_plain_key_is_rejected() {
         let mut recorder = recording();
         assert_eq!(recorder.handle(key_down(NONE, "A")), Effect::None);
-        assert_eq!(recorder.hint(), HINT_REJECTED);
+        assert_eq!(recorder.hint(), HintKind::Rejected);
     }
 
     #[test]
@@ -391,7 +396,7 @@ mod tests {
             key: None,
         };
         assert_eq!(recorder.handle(input), Effect::None);
-        assert_eq!(recorder.hint(), HINT_REJECTED);
+        assert_eq!(recorder.hint(), HintKind::Rejected);
         assert_eq!(recorder.handle(Input::KeyUp), Effect::None);
     }
 

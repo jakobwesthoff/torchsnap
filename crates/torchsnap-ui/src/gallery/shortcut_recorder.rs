@@ -13,7 +13,7 @@ use gpui::{AnyElement, App, IntoElement, Window};
 
 use super::Story;
 use crate::controls::shortcut_combo::Input;
-use crate::controls::shortcut_recorder::{KeySource, ShortcutRecorder};
+use crate::controls::shortcut_recorder::{KeySource, RecorderText, ShortcutRecorder};
 use crate::keys::Modifiers;
 
 const GROUP: &str = "ShortcutRecorder";
@@ -26,6 +26,26 @@ pub const STORIES: &[Story] = &[
     Story::new(GROUP, "recording complete", recording_complete),
     Story::new(GROUP, "recording rejected", recording_rejected),
 ];
+
+/// English sample wording of the recorder's strings: demo content of the
+/// gallery, also used by the recorder's own tests.
+pub fn sample_text() -> RecorderText {
+    RecorderText {
+        hint_idle: "Hold ⌃, ⌥ or ⌘ and press a key. F-keys work on their own. Esc cancels.".into(),
+        hint_rejected: "Add ⌃, ⌥ or ⌘. Without one, the key would stop working in every other app."
+            .into(),
+        cancel: "Cancel shortcut recording".into(),
+        change_button: "Change".into(),
+        waiting: "waiting…".into(),
+        group: "Shortcut".into(),
+        not_set: "not set".into(),
+        change_name: |label, combo| match label {
+            Some(label) => format!("Change shortcut: {label}, now {combo}"),
+            None => format!("Change shortcut, now {combo}"),
+        },
+        committed: |combo| format!("Shortcut set to {combo}"),
+    }
+}
 
 /// A key source that does nothing.
 struct NoKeys;
@@ -62,6 +82,7 @@ fn story(
                 format!("story-recorder-{name}"),
                 "Control+Alt+Space",
                 Rc::new(NoKeys),
+                sample_text(),
                 window,
                 cx,
             );

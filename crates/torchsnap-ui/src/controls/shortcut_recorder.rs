@@ -55,7 +55,7 @@ use gpui::{
     Window, div, px,
 };
 
-use super::shortcut_combo::{Effect, Input, Recorder};
+use super::shortcut_combo::{Effect, HintKind, Input, Recorder};
 use super::{Button, ButtonSize, ShortcutKeys};
 use crate::a11y::{Accessible, Role};
 use crate::assets::HeroIconAssets;
@@ -72,7 +72,35 @@ pub enum ShortcutRecorderEvent {
     Changed(String),
 }
 
+/// Every user-facing string of a [`ShortcutRecorder`], so the owner of the
+/// widget decides the wording and the language. The key names a spoken
+/// combination is built from come from [`crate::keys`].
+#[derive(Debug, Clone)]
+pub struct RecorderText {
+    /// The line below an idle recording, which says how to record.
+    pub hint_idle: SharedString,
+    /// The line that replaces it after a key was refused.
+    pub hint_rejected: SharedString,
+    /// The name of the button that cancels a recording.
+    pub cancel: SharedString,
+    /// The label of the button that starts a recording.
+    pub change_button: SharedString,
+    /// The preview while no key is held yet.
+    pub waiting: SharedString,
+    /// The name of the key group of a recorder without a label.
+    pub group: SharedString,
+    /// The spoken form of a shortcut that is not set.
+    pub not_set: SharedString,
+    /// The name of the change button for a recorder with a `label` (or
+    /// none) and the spoken combination it holds now.
+    pub change_name: fn(label: Option<&str>, combo: &str) -> String,
+    /// The announcement after a recording committed, given the spoken
+    /// combination.
+    pub committed: fn(combo: &str) -> String,
+}
+
 pub struct ShortcutRecorder {
+    text: RecorderText,
     id: SharedString,
     value: String,
     label: Option<SharedString>,
@@ -88,9 +116,6 @@ pub struct ShortcutRecorder {
 impl EventEmitter<ShortcutRecorderEvent> for ShortcutRecorder {}
 
 /// The names `Keystroke::key` has for a modifier released on its own.
-/// The spoken form of a shortcut that is not set.
-const NOT_SET: &str = "not set";
-
 const MODIFIER_KEYS: [&str; 5] = ["shift", "control", "alt", "platform", "function"];
 
 fn modifiers(held: gpui::Modifiers) -> Modifiers {
@@ -109,6 +134,7 @@ impl ShortcutRecorder {
         id: impl Into<SharedString>,
         value: impl Into<String>,
         key_source: Rc<dyn KeySource>,
+        text: RecorderText,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -117,6 +143,7 @@ impl ShortcutRecorder {
         // shortcuts always come back.
         let blur = cx.on_blur(&focus, window, |this, _, cx| this.cancel(cx));
         Self {
+            text,
             id: id.into(),
             value: value.into(),
             label: None,
@@ -154,18 +181,18 @@ impl ShortcutRecorder {
     }
 
     pub fn change_button_name(&self) -> String {
-        change_name(
-            self.label.as_deref(),
-            &spoken_combo(&caps_of_accelerator(&self.value), NOT_SET),
-        )
+        (self.text.change_name)(self.label.as_deref(), &self.spoken_value())
+    }
+
+    fn spoken_value(&self) -> String {
+        spoken_combo(&caps_of_accelerator(&self.value), &self.text.not_set)
     }
 
     /// The key caps as one node whose value is the combination in words,
     /// since the caps themselves are drawn text no reader sees.
     fn combo_accessible(&self) -> Accessible {
-        let combo = spoken_combo(&caps_of_accelerator(&self.value), NOT_SET);
-        Accessible::labelled(Role::Group, self.label.clone().unwrap_or("Shortcut".into()))
-            .valued(combo)
+        let name = self.label.clone().unwrap_or(self.text.group.clone());
+        Accessible::labelled(Role::Group, name).valued(self.spoken_value())
     }
 
     /// The hint line as a status. Its text is a string child, which no
@@ -209,8 +236,11 @@ impl ShortcutRecorder {
     }
 
     /// The line shown below the recorder while recording.
-    pub fn hint(&self) -> &'static str {
-        self.recorder.hint()
+    pub fn hint(&self) -> SharedString {
+        match self.recorder.hint() {
+            HintKind::Idle => self.text.hint_idle.clone(),
+            HintKind::Rejected => self.text.hint_rejected.clone(),
+        }
     }
 
     /// Starts a recording. Does nothing while disabled or already
@@ -281,8 +311,8 @@ impl ShortcutRecorder {
             self.key_source.resume_hotkeys();
         }
         if let Effect::Commit(combo) = effect {
-            self.announcement =
-                Some(format!("Shortcut set to {}", spoken_combo(&combo.caps(), NOT_SET)).into());
+            let spoken = spoken_combo(&combo.caps(), &self.text.not_set);
+            self.announcement = Some((self.text.committed)(&spoken).into());
             cx.emit(ShortcutRecorderEvent::Changed(combo.accelerator()));
         }
         cx.notify();
@@ -310,7 +340,7 @@ impl Render for ShortcutRecorder {
                     .text_size(px(12.))
                     .italic()
                     .text_color(palette.text_muted)
-                    .child("waiting…")
+                    .child(self.text.waiting.clone())
                     .into_any_element()
             } else {
                 ShortcutKeys::new(caps)
@@ -320,7 +350,7 @@ impl Render for ShortcutRecorder {
             let cancel = Button::icon(
                 element_id(&self.id, "cancel-button"),
                 Icon::hero(&HeroIconAssets::new(), "x-mark").size(16.),
-                "Cancel shortcut recording",
+                self.text.cancel.clone(),
             )
             .size(ButtonSize::Small)
             .on_click(move |_, cx| {
@@ -333,15 +363,18 @@ impl Render for ShortcutRecorder {
                 .child(preview)
                 .child(selectable(&self.id, "cancel", cancel))
         } else {
-            let change = Button::new(element_id(&self.id, "change-button"), "Change")
-                .aria_label(self.change_button_name())
-                .size(ButtonSize::Small)
-                .disabled(self.disabled)
-                .on_click(move |window, cx| {
-                    crate::released::ignore_released(
-                        this.update(cx, |this, cx| this.start(window, cx)),
-                    );
-                });
+            let change = Button::new(
+                element_id(&self.id, "change-button"),
+                self.text.change_button.clone(),
+            )
+            .aria_label(self.change_button_name())
+            .size(ButtonSize::Small)
+            .disabled(self.disabled)
+            .on_click(move |window, cx| {
+                crate::released::ignore_released(
+                    this.update(cx, |this, cx| this.start(window, cx)),
+                );
+            });
             div()
                 .flex()
                 .items_center()
@@ -402,15 +435,6 @@ impl Render for ShortcutRecorder {
     }
 }
 
-/// The name of the button that starts a recording. Several recorders can
-/// share a page, so it names the shortcut and what it is now.
-fn change_name(label: Option<&str>, combo: &str) -> String {
-    match label {
-        Some(label) => format!("Change shortcut: {label}, now {combo}"),
-        None => format!("Change shortcut, now {combo}"),
-    }
-}
-
 fn element_id(id: &SharedString, part: &str) -> ElementId {
     ElementId::from(SharedString::from(format!("{id}-{part}")))
 }
@@ -429,6 +453,7 @@ mod tests {
 
     use super::*;
     use crate::controls::testing::click_selector;
+    use crate::gallery::shortcut_recorder::sample_text;
 
     #[derive(Default)]
     struct FakeKeys {
@@ -461,12 +486,25 @@ mod tests {
         cx: &'a mut TestAppContext,
         value: &str,
     ) -> (Harness, &'a mut VisualTestContext) {
+        harness_with(cx, value, sample_text(), Some("Launcher"))
+    }
+
+    fn harness_with<'a>(
+        cx: &'a mut TestAppContext,
+        value: &str,
+        text: RecorderText,
+        label: Option<&'static str>,
+    ) -> (Harness, &'a mut VisualTestContext) {
         let keys = Rc::new(FakeKeys::default());
         let changes = Rc::new(RefCell::new(Vec::new()));
         let source = keys.clone();
         let value = value.to_owned();
         let (recorder, window) = cx.add_window_view(move |window, cx| {
-            ShortcutRecorder::new("launcher", value, source, window, cx).label("Launcher")
+            let recorder = ShortcutRecorder::new("launcher", value, source, text, window, cx);
+            match label {
+                Some(label) => recorder.label(label),
+                None => recorder,
+            }
         });
         let sink = changes.clone();
         window.update(|window, cx| {
@@ -518,28 +556,31 @@ mod tests {
         assert_eq!(
             spoken_combo(
                 &caps_of_accelerator("Control+Alt+Shift+Super+ArrowUp"),
-                NOT_SET
+                "not set"
             ),
             "Control Option Shift Command Up Arrow"
         );
         assert_eq!(
-            spoken_combo(&caps_of_accelerator("Super+Space"), NOT_SET),
+            spoken_combo(&caps_of_accelerator("Super+Space"), "not set"),
             "Command Space"
         );
         assert_eq!(
-            spoken_combo(&caps_of_accelerator("Super+V"), NOT_SET),
+            spoken_combo(&caps_of_accelerator("Super+V"), "not set"),
             "Command V"
         );
-        assert_eq!(spoken_combo::<String>(&[], NOT_SET), "not set");
+        assert_eq!(spoken_combo::<String>(&[], "not set"), "not set");
     }
 
     #[test]
     fn the_change_button_is_named_after_its_shortcut() {
         assert_eq!(
-            change_name(Some("Global Shortcut"), "Command Space"),
+            (sample_text().change_name)(Some("Global Shortcut"), "Command Space"),
             "Change shortcut: Global Shortcut, now Command Space"
         );
-        assert_eq!(change_name(None, "not set"), "Change shortcut, now not set");
+        assert_eq!(
+            (sample_text().change_name)(None, "not set"),
+            "Change shortcut, now not set"
+        );
     }
 
     #[gpui::test]
@@ -556,6 +597,52 @@ mod tests {
                 Accessible::labelled(Role::Group, "Launcher").valued("Command Space")
             );
         });
+    }
+
+    /// Wording that no part of the crate could produce by itself.
+    fn german() -> RecorderText {
+        RecorderText {
+            hint_idle: "Halte eine Taste".into(),
+            hint_rejected: "Das reicht nicht".into(),
+            cancel: "Aufnahme abbrechen".into(),
+            change_button: "Ändern".into(),
+            waiting: "warte…".into(),
+            group: "Kürzel".into(),
+            not_set: "leer".into(),
+            change_name: |label, combo| format!("Ändern {label:?}, jetzt {combo}"),
+            committed: |combo| format!("Kürzel gesetzt: {combo}"),
+        }
+    }
+
+    #[gpui::test]
+    fn every_string_the_recorder_speaks_or_shows_comes_from_its_text(cx: &mut TestAppContext) {
+        let (harness, cx) = harness_with(cx, "", german(), None);
+        cx.update(|_, cx| {
+            let recorder = harness.recorder.read(cx);
+            assert_eq!(recorder.hint(), "Halte eine Taste");
+            assert_eq!(recorder.change_button_name(), "Ändern None, jetzt leer");
+            assert_eq!(
+                recorder.combo_accessible(),
+                Accessible::labelled(Role::Group, "Kürzel").valued("leer")
+            );
+        });
+
+        start(cx, &harness);
+        cx.simulate_modifiers_change(gpui::Modifiers::shift());
+        key_down(cx, &harness, "A", "shift-a");
+        cx.update(|_, cx| {
+            assert_eq!(harness.recorder.read(cx).hint(), "Das reicht nicht");
+        });
+
+        cx.simulate_modifiers_change(gpui::Modifiers::command());
+        key_down(cx, &harness, "V", "cmd-v");
+        cx.simulate_event(gpui::KeyUpEvent {
+            keystroke: Keystroke::parse("cmd-v").expect("a valid keystroke"),
+        });
+        assert_eq!(
+            announcement(cx, &harness).as_deref(),
+            Some("Kürzel gesetzt: Command V")
+        );
     }
 
     #[gpui::test]

@@ -21,12 +21,32 @@ use serde_json::Value;
 use torchsnap_core::shortcuts::ShortcutProblem;
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::shortcut_recorder::{
-    KeySource, ShortcutRecorder, ShortcutRecorderEvent,
+    KeySource, RecorderText, ShortcutRecorder, ShortcutRecorderEvent,
 };
 use torchsnap_ui::theme;
 
 use crate::models::settings::{SettingChanged, SettingsModel, SettingsSaveFailed};
 use crate::models::shortcuts::ShortcutsModel;
+
+/// The wording of every shortcut recorder: what a recording asks for and
+/// how the recorder names itself to a screen reader.
+pub fn recorder_text() -> RecorderText {
+    RecorderText {
+        hint_idle: "Hold ⌃, ⌥ or ⌘ and press a key. F-keys work on their own. Esc cancels.".into(),
+        hint_rejected: "Add ⌃, ⌥ or ⌘. Without one, the key would stop working in every other app."
+            .into(),
+        cancel: "Cancel shortcut recording".into(),
+        change_button: "Change".into(),
+        waiting: "waiting…".into(),
+        group: "Shortcut".into(),
+        not_set: "not set".into(),
+        change_name: |label, combo| match label {
+            Some(label) => format!("Change shortcut: {label}, now {combo}"),
+            None => format!("Change shortcut, now {combo}"),
+        },
+        committed: |combo| format!("Shortcut set to {combo}"),
+    }
+}
 
 /// The sentence under the row for a shortcut that is not registered.
 pub fn problem_sentence(problem: &ShortcutProblem) -> String {
@@ -90,7 +110,8 @@ impl ShortcutSection {
         } = spec;
         let stored = stored_combo(settings.read(cx), &settings_key);
         let recorder = cx.new(|cx| {
-            ShortcutRecorder::new(id.clone(), stored, key_source, window, cx).label(label.clone())
+            ShortcutRecorder::new(id.clone(), stored, key_source, recorder_text(), window, cx)
+                .label(label.clone())
         });
 
         let _subscriptions = vec![
