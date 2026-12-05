@@ -37,4 +37,4 @@ test that a hung job of one source does not delay another source's job.
 
 ## Relations
 
-- Relates to: [Decide how gadgets provide UI without a WebView](01M7G96Y9FAEZ0CXSZ261GQ37P-decide-how-gadgets-provide-ui-without-a-webview.md)
+- Relates to: ADR 0114, the decision for gadget UI

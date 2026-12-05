@@ -70,4 +70,4 @@ Builds outside the repository stop loading, once; there are none before the thir
 - Part of: [Rebuild the gadget API and gadget UI on one declarative model](01M7V7NPYBDJYBJDA0HGQHS6R5-rebuild-the-gadget-api-and-gadget-ui-on-one-declarative-model.md)
 - Depends on: [Spike the open technical questions of the gadget API rebuild](01M7V7PC1ZG5TZC4MGAA1H4KR6-spike-the-open-technical-questions-of-the-gadget-api-rebuild.md)
 - Relates to: [Interface gate lists are hand-synced with the WIT file](01KWFZ4KKAQ7SPWNM2NCKET1G2-interface-gate-lists-are-hand-synced-with-the-wit-file.md)
-- Relates to: [Decide how gadgets provide UI without a WebView](01M7G96Y9FAEZ0CXSZ261GQ37P-decide-how-gadgets-provide-ui-without-a-webview.md)
+- Relates to: ADR 0114, the decision for gadget UI

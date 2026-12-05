@@ -6,6 +6,8 @@ Date: 2026-11-16
 
 Accepted
 
+Amended by [114. Describe gadget UI as a declarative tree of generic host components](0114-describe-gadget-ui-as-a-declarative-tree-of-generic-host-components.md)
+
 Supersedes [13. Allow plugins to provide custom UI components for the result area](0013-allow-plugins-to-provide-custom-ui-components-for-the-result-area.md)
 
 Supersedes [16. Allow plugins to stream live updates to their frontend component](0016-allow-plugins-to-stream-live-updates-to-their-frontend-component.md) (the frontend half)

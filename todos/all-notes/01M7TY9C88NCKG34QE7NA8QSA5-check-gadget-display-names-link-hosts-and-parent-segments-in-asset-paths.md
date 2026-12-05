@@ -43,4 +43,4 @@ refuses any `..` segment itself. Each with a test that fails first.
 
 ## Relations
 
-- Relates to: [Decide how gadgets provide UI without a WebView](01M7G96Y9FAEZ0CXSZ261GQ37P-decide-how-gadgets-provide-ui-without-a-webview.md)
+- Relates to: ADR 0114, the decision for gadget UI

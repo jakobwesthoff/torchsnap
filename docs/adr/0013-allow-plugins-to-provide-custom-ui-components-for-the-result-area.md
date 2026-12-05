@@ -6,6 +6,8 @@ Date: 2026-03-26
 
 Superseded by [78. Custom gadget views are out of scope until their UI is designed](0078-custom-gadget-views-are-out-of-scope-until-their-ui-is-designed.md)
 
+Superseded by [114. Describe gadget UI as a declarative tree of generic host components](0114-describe-gadget-ui-as-a-declarative-tree-of-generic-host-components.md)
+
 Amended by [21. Extend SearchResponse with inline UI and structured variants](0021-extend-search-response-with-inline-ui-and-structured-variants.md)
 
 Amended by [22. Use named view resolution for plugin UI components](0022-use-named-view-resolution-for-plugin-ui-components.md)

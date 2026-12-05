@@ -30,5 +30,4 @@ Once gadget views exist in the GPUI launcher: a full gadget view and an inline v
 
 ## Relations
 
-- Depends on: [Decide how gadgets provide UI without a WebView](01M7G96Y9FAEZ0CXSZ261GQ37P-decide-how-gadgets-provide-ui-without-a-webview.md)
-- Blocked by: the gadget view UI design (the GPUI launcher shows no gadget views yet, ADR 0078)
+- Blocked by: the gadget views of ADR 0114, not yet built (the GPUI launcher shows no gadget views yet)

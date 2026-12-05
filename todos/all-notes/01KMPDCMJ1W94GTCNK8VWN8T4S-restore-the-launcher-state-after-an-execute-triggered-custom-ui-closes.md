@@ -24,4 +24,4 @@ The GPUI launcher shows no custom views: `ShowCustomUI` becomes `PostAction::Vie
 
 ## Relations
 
-- Depends on: [Decide how gadgets provide UI without a WebView](01M7G96Y9FAEZ0CXSZ261GQ37P-decide-how-gadgets-provide-ui-without-a-webview.md)
+- Blocked by: the view stack of ADR 0114, not yet built
