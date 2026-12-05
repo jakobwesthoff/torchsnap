@@ -63,6 +63,11 @@ rw-codefill), but the pattern remains elsewhere.
 
 Full report: [Layout review 2026-11-24](_assets/01M8755BQXKNBBY0D1EKARASFY-let-the-layout-engine-size-every-view-element-and-enforce-it/layout-review-2026-11-24.md)
 
+## Decisions
+
+- 2026-11-24, Jakob: the window size may be computed in code, as the one documented exception; everything drawn inside the window is laid out by flex. Fix the layout in the next round.
+- 2026-11-24, lead: enforce the rule by name patterns first, with the screenshot harness on the allowlist; a typed list window may follow later. Paging keeps its row count but reads the list's height after layout.
+
 ## Relations
 
 - Part of: [Review the rewrite architecture and code size before further refactors](01M8754RVYE3EX51NTATDNVMB7-review-the-rewrite-architecture-and-code-size-before-further-refactors.md)

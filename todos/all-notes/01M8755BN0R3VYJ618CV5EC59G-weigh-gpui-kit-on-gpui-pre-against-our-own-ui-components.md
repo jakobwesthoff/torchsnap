@@ -50,6 +50,10 @@ Result: replace / adopt partly / keep, with effort, for Jakob.
 
 Full report: [GPUI Kit review 2026-11-24](_assets/01M8755BN0R3VYJ618CV5EC59G-weigh-gpui-kit-on-gpui-pre-against-our-own-ui-components/kit-review-2026-11-24.md)
 
+## Decisions
+
+- 2026-11-24, Jakob: selectable rendered text is a nice-to-have, not a reason to switch. With Kit at about 2 % of the code he agrees not to adopt it if the numbers hold; whether to close this todo is open (asqr 01M8797GMDR7XCYRGBMVE8P741).
+
 ## Relations
 
 - Part of: [Review the rewrite architecture and code size before further refactors](01M8754RVYE3EX51NTATDNVMB7-review-the-rewrite-architecture-and-code-size-before-further-refactors.md)

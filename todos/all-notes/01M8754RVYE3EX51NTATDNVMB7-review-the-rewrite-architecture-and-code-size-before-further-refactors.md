@@ -18,21 +18,22 @@ Production code only: no tests, comments, blank lines, docs, todos,
 assets, lockfiles or generated files. Test code includes modules
 declared under a test cfg, such as the screenshot modules
 (`#[cfg(all(test, feature = "visual-tests"))]`). The first count missed
-those and reported about 7 900 test lines as production code. The
+those, and braces inside string literals ended some test modules early;
+together it reported about 8 100 test lines as production code. The
 corrected Rust figures come from `crate_lines.py` in the logbook's
 `plans/archreview-scripts/`. The non-Rust lines are from the first
 count.
 
 - Before the rewrite (merge-base 20fb412a, 2026-11-15): about 35 400
   lines (Rust 21 549, of it `src-tauri` 17 670; TypeScript/JS 12 575).
-- `gpui-rewrite` 758b2672: about 107 400 lines (Rust 105 499), about
+- `gpui-rewrite` 758b2672: about 107 200 lines (Rust 105 288), about
   3.0 times.
 - torchsnap-core 35 814, torchsnap-app 27 041, torchsnap-ui 14 158,
   gadget-ui 8 743, gadget-sdk 5 987 (was 641), torchsnap-platform 4 050,
-  gadget-manifest 3 524, gadget-sql 1 522.
+  gadget-manifest 3 313, gadget-sql 1 522.
 - torchsnap-app windows: launcher 5 947, settings 4 528, console 1 883,
-  welcome 847, update 609; `shared` 3 938 (its `gadget_view` serves the
-  launcher only). Between windows and core: adapters 2 462, models
+  welcome 847, update 609; `shared` 3 938 (its `gadget_view`, 2 932, serves
+  the launcher only). Between windows and core: adapters 2 462, models
   1 956, ports 488, bridge 451.
 - torchsnap-ui: controls 3 223, gallery 1 888, text 1 621, layout 1 603,
   scroll 1 104, svg_policy 874, list 696, overlay 590.
@@ -118,3 +119,46 @@ the detail and split chains, the gallery move, the screenshot test
 helper); then the bridge and windows trims; the Kit spike before any
 work on torchsnap-ui components; then the core crate extraction from the
 leaves up, and the launcher card chain with the launcher model last.
+
+## Second wave: where the lines go (2026-11-24)
+
+The first wave's savings were small (about 5 to 6 %), so a second wave
+asked of each large block what its lines do and whether it needs that
+size. Verdicts per sub-area: needed, oversized, duplicate, removable.
+Savings are the agents' estimates.
+
+| block | lines | needed | saving | report |
+|---|---|---|---|---|
+| core `wasm` (gadget runtime) | 11 608 | about 10 400 | about 850 (7 %), of it 544 in `wasm/logging/`, the old log system nobody reads | [size-review-wasm-2026-11-24.md](_assets/01M8754RVYE3EX51NTATDNVMB7-review-the-rewrite-architecture-and-code-size-before-further-refactors/size-review-wasm-2026-11-24.md) |
+| gadget platform crates (gadget-ui, gadget-sdk, gadget-manifest, gadget-sql) | about 19 560 | about 15 700 | about 1 500 (8 %): WIT mirror macro, one effect table instead of four, builders wrapping node structs, icons resolved in the validator, SDK fakes, one vocabulary source | [size-review-gadgetplatform-2026-11-24.md](_assets/01M8754RVYE3EX51NTATDNVMB7-review-the-rewrite-architecture-and-code-size-before-further-refactors/size-review-gadgetplatform-2026-11-24.md) |
+| launcher window and `shared` | 9 885 | 9 053 | about 215 new (2 %); a render split into panels moves about 570 lines and saves none | [size-review-launcher-2026-11-24.md](_assets/01M8754RVYE3EX51NTATDNVMB7-review-the-rewrite-architecture-and-code-size-before-further-refactors/size-review-launcher-2026-11-24.md) |
+| torchsnap-ui and the other windows | 22 025 | 17 294 | about 650 to 780 (3 %): a text component, flex helpers, switch row, permission list, merged duplicates, unused `Checkbox` | [size-review-components-2026-11-24.md](_assets/01M8754RVYE3EX51NTATDNVMB7-review-the-rewrite-architecture-and-code-size-before-further-refactors/size-review-components-2026-11-24.md) |
+
+Findings that answer Jakob's questions:
+
+- The gadget views are already props-in components
+  (`shared/gadget_view`); the launcher's `view.rs` draws nothing (it is
+  the view session's state machine), and `mod.rs` holds 571 lines of
+  composition that read `Launcher` fields. The weak spot is
+  `ViewSurface` (22 props, a 272-line `render`).
+- The windows already compose torchsnap-ui components and keep state in
+  models; hand-built element code is about 17 % of their lines. What is
+  missing is a middle layer: a text component for the 81 hand-built
+  size, line height and colour triples, flex helpers, a switch row and a
+  settings page frame.
+- A finer, React-like split does not let more of GPUI Kit fit: the look
+  overrides come from our tokens and the shared `Accessible`, not from
+  how components are cut.
+- The gadget SDK's size is not its public API: author wrappers about
+  1 040 lines, plumbing about 2 600, test fakes 2 310. The string-kind
+  wire table of ADR 0115 drives about 4 500 lines of the platform and
+  keeps the format additive.
+
+Both waves together: about 8 700 to 9 800 production lines, 8 to 9 %
+of the code. The size is mostly the job the code does; the clear
+removals are the old log system and a few duplicates.
+
+## Decisions
+
+- 2026-11-24, Jakob: layout and the core cuts are to be done for sure. Order as suggested above; how agents, tests and review run for mechanical refactors is open (asqr 01M8797GMDR7XCYRGBMVE8P741, lead proposes sonnet or haiku, no plan review, `cargo check` per commit, full gates per batch).
+- 2026-11-24, Jakob: a second analysis wave on the large blocks (wasm, the gadget platform crates, the launcher with its gadget view, component structure of torchsnap-ui and the windows) runs.

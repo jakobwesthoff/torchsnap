@@ -28,6 +28,11 @@ and propose what moves into models or shared components, with effort.
 
 Full report: [Windows review 2026-11-24](_assets/01M8755VZ3A4HH7TKYNN7JTA7V-move-the-windows-state-and-repeated-patterns-into-shared-models-and/windows-review-2026-11-24.md)
 
+## Decisions
+
+- 2026-11-24, Jakob: make welcome and update lean in the next round.
+- 2026-11-24, lead: the launcher model comes after the layout fixes of the launcher card chain.
+
 ## Relations
 
 - Part of: [Review the rewrite architecture and code size before further refactors](01M8754RVYE3EX51NTATDNVMB7-review-the-rewrite-architecture-and-code-size-before-further-refactors.md)

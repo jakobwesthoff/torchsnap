@@ -31,6 +31,11 @@ order of the moves.
 
 Full report: [Core crates review 2026-11-24](_assets/01M8755W6RYH69YSSB82Z0Q2AR-split-torchsnap-core-and-the-plugin-platform-into-crates/core-crates-review-2026-11-24.md)
 
+## Decisions
+
+- 2026-11-24, Jakob: for now only the nine cuts inside torchsnap-core that dissolve the module cycle; the crate count is decided later. He asked whether `wasm` should be named after gadgets and what `gadget_host` is; naming is open (asqr 01M8797GMDR7XCYRGBMVE8P741).
+- 2026-11-24, lead: the app will import updates, control and install from their own crates; folding `core::platform` into torchsnap-platform becomes its own todo when the split starts.
+
 ## Relations
 
 - Part of: [Review the rewrite architecture and code size before further refactors](01M8754RVYE3EX51NTATDNVMB7-review-the-rewrite-architecture-and-code-size-before-further-refactors.md)

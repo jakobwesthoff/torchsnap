@@ -31,6 +31,11 @@ decision.
 
 Full report: [Gallery review 2026-11-24](_assets/01M8755VV1V3FJQ9WKTKPHYV9T-reduce-the-gallery-to-a-render-harness-for-visual-tests/gallery-review-2026-11-24.md)
 
+## Decisions
+
+- 2026-11-24, Jakob: delete the gallery window (`examples/gallery.rs`).
+- 2026-11-24, lead: move the stories and the visual harness into `crates/torchsnap-ui/tests/visual/`, with every reference PNG unchanged as the acceptance check; Kit scenes, if ever, get their own test target.
+
 ## Relations
 
 - Part of: [Review the rewrite architecture and code size before further refactors](01M8754RVYE3EX51NTATDNVMB7-review-the-rewrite-architecture-and-code-size-before-further-refactors.md)

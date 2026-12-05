@@ -35,6 +35,11 @@ with what they remove and what they cost, and the lead's recommendation.
 
 Full report: [Bridge review 2026-11-24](_assets/01M8755W3AVFXZ3AMD2YDN9K93-find-a-lighter-bridge-between-app-and-core/bridge-review-2026-11-24.md)
 
+## Decisions
+
+- 2026-11-24, Jakob: the trim is a round of its own.
+- 2026-11-24, lead (Jakob may veto): ports may return core types where the shape matches; the thin ports for maintenance and welcome go, with an amendment to ADR 0090; core settings announcements carry a writer token so the models' echo protocol can shrink.
+
 ## Relations
 
 - Part of: [Review the rewrite architecture and code size before further refactors](01M8754RVYE3EX51NTATDNVMB7-review-the-rewrite-architecture-and-code-size-before-further-refactors.md)
