@@ -6,6 +6,8 @@ Date: 2026-10-02
 
 Accepted
 
+Amended by [80. Assemble, sign, notarize and package without the Tauri bundler](0080-assemble-sign-notarize-and-package-without-the-tauri-bundler.md)
+
 ## Context
 
 Several assets are made from sources by tools, and some of their

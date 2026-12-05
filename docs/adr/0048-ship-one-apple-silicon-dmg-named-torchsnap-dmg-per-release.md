@@ -6,6 +6,8 @@ Date: 2026-09-23
 
 Accepted
 
+Amended by [80. Assemble, sign, notarize and package without the Tauri bundler](0080-assemble-sign-notarize-and-package-without-the-tauri-bundler.md)
+
 ## Context
 
 The download button on torchsnap.app links

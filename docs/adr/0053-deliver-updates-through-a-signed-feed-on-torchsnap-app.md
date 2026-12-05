@@ -8,6 +8,8 @@ Accepted
 
 Amends [50. Build and publish releases locally](0050-build-and-publish-releases-locally.md)
 
+Amended by [79. Update through the existing feed with an own client](0079-update-through-the-existing-feed-with-an-own-client.md)
+
 ## Context
 
 Torchsnap cannot update itself. A user replaces the app by hand with a

@@ -8,6 +8,8 @@ Accepted
 
 Amends [57. Deliver the mascot set from the torchsnap-mascot repository](0057-deliver-the-mascot-set-from-the-torchsnap-mascot-repository.md)
 
+Amended by [80. Assemble, sign, notarize and package without the Tauri bundler](0080-assemble-sign-notarize-and-package-without-the-tauri-bundler.md)
+
 ## Context
 
 The app icon was the plain Snappy mascot
