@@ -17,6 +17,7 @@ pub mod control;
 pub mod entry_store;
 pub mod frecency;
 pub mod gadget_host;
+pub mod gadget_install;
 pub mod gadget_loader;
 pub mod gadget_status;
 pub mod gadgets;

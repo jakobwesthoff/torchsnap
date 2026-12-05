@@ -1,0 +1,1025 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Permission grants grouped by what they touch, in the words the
+//! install review and the gadget cards show.
+//!
+//! Ported from `src/settings/install/permissionModel.ts` at 08644bdb.
+//!
+//! The review lists every grant separately. For people the question is
+//! what a gadget touches, so grants are grouped: programs it runs,
+//! network it reaches, files it reads or opens, links it opens, the
+//! clipboard, and data that stays its own. A group counts as broad when
+//! any of its grants is.
+//!
+//! Manifests often list a path for every operating system (a token file
+//! on macOS, Linux and Windows). Paths that cannot apply to the current
+//! system are set aside, so the list shows what the gadget can actually
+//! reach here.
+//!
+//! The wording is the binding half of ADR 0066: the review describes a
+//! command rule's working directory and variables as written, so what a
+//! person reads bounds what the rule allows.
+
+use super::review::{ArgvRule, Change, Permission, PermissionItem, Severity};
+
+/// The operating system a review is shown on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Platform {
+    MacOs,
+    Linux,
+    Windows,
+}
+
+impl Platform {
+    /// The system this build runs on.
+    pub fn current() -> Self {
+        if cfg!(target_os = "windows") {
+            Platform::Windows
+        } else if cfg!(target_os = "linux") {
+            Platform::Linux
+        } else {
+            Platform::MacOs
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GroupId {
+    Programs,
+    Network,
+    Files,
+    Links,
+    Clipboard,
+    OwnData,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EntryTag {
+    pub label: &'static str,
+    pub hint: &'static str,
+}
+
+/// One further condition of a command rule, shown on its own line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EntryLine {
+    pub text: String,
+    /// Labels that call out what this line leaves to the gadget.
+    pub tags: Vec<EntryTag>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupEntry {
+    pub text: String,
+    pub detail: Option<String>,
+    pub lines: Vec<EntryLine>,
+    /// Labels that call out what the entry's own line leaves to the gadget.
+    pub tags: Vec<EntryTag>,
+    pub change: Change,
+    pub broad: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PermissionGroup {
+    pub id: GroupId,
+    pub title: &'static str,
+    /// Iconify name of the group's icon.
+    pub icon: &'static str,
+    /// One sentence about every entry of the group.
+    pub note: Option<&'static str>,
+    pub broad: bool,
+    pub entries: Vec<GroupEntry>,
+    /// Entries that only apply on another operating system.
+    pub other_systems: Vec<GroupEntry>,
+}
+
+/// What the review says about a group, in display order. The review
+/// describes every command grant the same way and names no programs:
+/// what a program does with its arguments and configuration is not
+/// something the review can judge.
+const GROUPS: [(GroupId, &str, &str, Option<&str>); 6] = [
+    (
+        GroupId::Programs,
+        "Runs programs",
+        "heroicons:command-line",
+        Some("Each program runs outside the gadget's sandbox, with your rights."),
+    ),
+    (GroupId::Network, "Network", "heroicons:globe-alt", None),
+    (GroupId::Files, "Files", "heroicons:document", None),
+    (GroupId::Links, "Opens links", "heroicons:link", None),
+    (GroupId::Clipboard, "Clipboard", "heroicons:clipboard", None),
+    (GroupId::OwnData, "Own data", "heroicons:circle-stack", None),
+];
+
+/// Group `items` and the grants a new version `removed`, for `platform`.
+/// Groups without entries are left out.
+pub fn group_permissions(
+    items: &[PermissionItem],
+    removed: &[PermissionItem],
+    platform: Platform,
+) -> Vec<PermissionGroup> {
+    let mut groups: Vec<PermissionGroup> = GROUPS
+        .iter()
+        .map(|&(id, title, icon, note)| PermissionGroup {
+            id,
+            title,
+            icon,
+            note,
+            broad: false,
+            entries: Vec::new(),
+            other_systems: Vec::new(),
+        })
+        .collect();
+
+    for item in items.iter().chain(removed) {
+        let Described { group, entry, path } = describe(item);
+        let slot = groups
+            .iter_mut()
+            .find(|candidate| candidate.id == group)
+            .expect("every group id is listed in GROUPS");
+        slot.broad |= entry.broad && item.change != Change::Removed;
+        match path {
+            Some(path) if is_for_other_system(path, platform) => slot.other_systems.push(entry),
+            _ => slot.entries.push(entry),
+        }
+    }
+
+    groups.retain(|group| !group.entries.is_empty() || !group.other_systems.is_empty());
+    groups
+}
+
+const ANY_ARGUMENTS: EntryTag = EntryTag {
+    label: "Any arguments",
+    hint: "The gadget can pass this program arguments of its choosing, so it can make the program do anything those arguments allow.",
+};
+
+const ANY_VALUE: EntryTag = EntryTag {
+    label: "Any value",
+    hint: "The gadget can set this variable to a value of its choosing.",
+};
+
+/// Whether a constraint takes any text, alone or for every remaining argument.
+fn accepts_any_text(rule: &ArgvRule) -> bool {
+    match rule {
+        ArgvRule::AnyString => true,
+        ArgvRule::Rest { constraint } => accepts_any_text(constraint),
+        _ => false,
+    }
+}
+
+struct Described<'a> {
+    group: GroupId,
+    entry: GroupEntry,
+    /// The path pattern of a grant that names one, to set aside paths of
+    /// other systems.
+    path: Option<&'a str>,
+}
+
+/// The entry of a grant with nothing but a sentence.
+fn plain(item: &PermissionItem, text: impl Into<String>) -> GroupEntry {
+    GroupEntry {
+        text: text.into(),
+        detail: None,
+        lines: Vec::new(),
+        tags: Vec::new(),
+        change: item.change,
+        broad: item.severity == Severity::Warning,
+    }
+}
+
+/// Where one grant belongs and how it reads.
+fn describe(item: &PermissionItem) -> Described<'_> {
+    let (group, entry, path) = match &item.permission {
+        Permission::Command {
+            binary,
+            argv,
+            cwd,
+            env,
+        } => {
+            let detail = if argv.is_empty() {
+                "without arguments".to_string()
+            } else {
+                let rules: Vec<String> = argv.iter().map(describe_argv).collect();
+                format!("with {}", rules.join(", "))
+            };
+            let mut lines = Vec::new();
+            if let Some(cwd) = cwd {
+                lines.push(EntryLine {
+                    text: format!("in {} or a folder inside it", shorten_path(cwd)),
+                    tags: Vec::new(),
+                });
+            }
+            for rule in env {
+                lines.push(EntryLine {
+                    text: format!("sets {} to {}", rule.key, describe_argv(&rule.value)),
+                    tags: if accepts_any_text(&rule.value) {
+                        vec![ANY_VALUE]
+                    } else {
+                        Vec::new()
+                    },
+                });
+            }
+            let entry = GroupEntry {
+                detail: Some(detail),
+                lines,
+                tags: if argv.iter().any(accepts_any_text) {
+                    vec![ANY_ARGUMENTS]
+                } else {
+                    Vec::new()
+                },
+                ..plain(item, binary)
+            };
+            (GroupId::Programs, entry, None)
+        }
+        Permission::HttpOrigin { origin } => {
+            let text = if origin == "*" { "any website" } else { origin };
+            (GroupId::Network, plain(item, text), None)
+        }
+        Permission::OpenerOpenPath => (GroupId::Files, plain(item, "open files and folders"), None),
+        Permission::OpenerRevealPath => (
+            GroupId::Files,
+            plain(item, "show files in the file manager"),
+            None,
+        ),
+        Permission::FilesystemRead { pattern } => (
+            GroupId::Files,
+            plain(item, format!("read {}", shorten_path(pattern))),
+            Some(pattern.as_str()),
+        ),
+        Permission::OpenerScheme { scheme } => (
+            GroupId::Links,
+            plain(item, format!("{scheme}: links")),
+            None,
+        ),
+        Permission::Clipboard => (
+            GroupId::Clipboard,
+            plain(item, "copy text to the clipboard"),
+            None,
+        ),
+        Permission::WebsiteMetadata => (
+            GroupId::Network,
+            plain(item, "website titles and icons"),
+            None,
+        ),
+        Permission::Settings => (GroupId::OwnData, plain(item, "its own settings"), None),
+        Permission::Frecency => (
+            GroupId::OwnData,
+            plain(item, "which results you pick most often"),
+            None,
+        ),
+        Permission::SqlStorage => (GroupId::OwnData, plain(item, "its own database"), None),
+        Permission::IconCache => (GroupId::OwnData, plain(item, "the app icon cache"), None),
+        Permission::PathResolver => (
+            GroupId::OwnData,
+            plain(item, "standard folder locations"),
+            None,
+        ),
+    };
+    Described { group, entry, path }
+}
+
+const PATH_WORDS: [(&str, &str); 5] = [
+    ("${home}", "~"),
+    ("${xdg-config}", "config folder"),
+    ("${xdg-data}", "data folder"),
+    ("${gadget-data}", "the gadget's data"),
+    ("${gadget-archive}", "the gadget's package"),
+];
+
+/// Replace substitution variables with words a user knows.
+pub fn shorten_path(pattern: &str) -> String {
+    PATH_WORDS
+        .iter()
+        .fold(pattern.to_string(), |text, (variable, word)| {
+            text.replace(variable, word)
+        })
+}
+
+const MACOS_ONLY: [&str; 4] = [
+    "/Library/",
+    "/Applications/",
+    "/System/",
+    "${home}/Library/",
+];
+const LINUX_ONLY: [&str; 6] = [
+    "/var/lib/",
+    "/etc/",
+    "/proc/",
+    "/sys/",
+    "/run/",
+    "/usr/share/",
+];
+
+/// Whether a path pattern can only exist on another operating system.
+pub fn is_for_other_system(pattern: &str, platform: Platform) -> bool {
+    let bytes = pattern.as_bytes();
+    let drive_path =
+        bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\';
+    if drive_path || pattern.contains('\\') {
+        return platform != Platform::Windows;
+    }
+    if MACOS_ONLY.iter().any(|prefix| pattern.starts_with(prefix)) {
+        return platform != Platform::MacOs;
+    }
+    if LINUX_ONLY.iter().any(|prefix| pattern.starts_with(prefix)) {
+        return platform != Platform::Linux;
+    }
+    false
+}
+
+/// What a replacing version asks for that the installed one did not, and
+/// the reverse.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChangeSummary {
+    pub adds: Vec<String>,
+    pub drops: Vec<String>,
+}
+
+pub fn change_summary(items: &[PermissionItem], removed: &[PermissionItem]) -> ChangeSummary {
+    ChangeSummary {
+        adds: items
+            .iter()
+            .filter(|item| item.change == Change::Added)
+            .map(|item| describe(item).entry.text)
+            .collect(),
+        drops: removed
+            .iter()
+            .map(|item| describe(item).entry.text)
+            .collect(),
+    }
+}
+
+/// One argument position of a command rule, in words.
+pub fn describe_argv(rule: &ArgvRule) -> String {
+    match rule {
+        ArgvRule::Literal { value } => format!("\"{value}\""),
+        ArgvRule::Enum { values } => {
+            let quoted: Vec<String> = values.iter().map(|value| format!("\"{value}\"")).collect();
+            format!("one of {}", quoted.join(", "))
+        }
+        ArgvRule::Glob { pattern } => format!("text matching {pattern}"),
+        ArgvRule::Regex { pattern } => format!("text matching /{pattern}/"),
+        ArgvRule::PathUnder { root } => format!("a path inside {}", shorten_path(root)),
+        ArgvRule::AnyString => "any text".to_string(),
+        ArgvRule::Rest { constraint } => format!("any number of: {}", describe_argv(constraint)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gadget_install::decision::InstallDecision;
+    use crate::gadget_install::review::{EnvRule, build_review};
+    use crate::wasm::manifest::Manifest;
+
+    fn item(permission: Permission, severity: Severity, change: Change) -> PermissionItem {
+        PermissionItem {
+            permission,
+            severity,
+            change,
+        }
+    }
+
+    fn notice(permission: Permission) -> PermissionItem {
+        item(permission, Severity::Notice, Change::Unchanged)
+    }
+
+    fn info(permission: Permission) -> PermissionItem {
+        item(permission, Severity::Info, Change::Unchanged)
+    }
+
+    fn warning(permission: Permission) -> PermissionItem {
+        item(permission, Severity::Warning, Change::Unchanged)
+    }
+
+    fn command(
+        binary: &str,
+        argv: Vec<ArgvRule>,
+        cwd: Option<&str>,
+        env: Vec<EnvRule>,
+    ) -> Permission {
+        Permission::Command {
+            binary: binary.to_string(),
+            argv,
+            cwd: cwd.map(str::to_string),
+            env,
+        }
+    }
+
+    fn literal(value: &str) -> ArgvRule {
+        ArgvRule::Literal {
+            value: value.to_string(),
+        }
+    }
+
+    fn read(pattern: &str) -> Permission {
+        Permission::FilesystemRead {
+            pattern: pattern.to_string(),
+        }
+    }
+
+    fn zerotier_like() -> Vec<PermissionItem> {
+        vec![
+            notice(Permission::HttpOrigin {
+                origin: "http://localhost:9993".to_string(),
+            }),
+            notice(read("${xdg-config}/ZeroTier/One/authtoken.secret")),
+            notice(read(
+                "/Library/Application Support/ZeroTier/One/authtoken.secret",
+            )),
+            notice(read("/var/lib/zerotier-one/authtoken.secret")),
+            notice(read("C:\\ProgramData\\ZeroTier\\One\\authtoken.secret")),
+            notice(Permission::Clipboard),
+            info(Permission::Settings),
+            info(Permission::SqlStorage),
+        ]
+    }
+
+    fn texts(entries: &[GroupEntry]) -> Vec<&str> {
+        entries.iter().map(|entry| entry.text.as_str()).collect()
+    }
+
+    #[test]
+    fn groups_permissions_by_what_they_touch_in_a_fixed_order() {
+        let groups = group_permissions(
+            &[
+                info(Permission::Settings),
+                notice(Permission::OpenerScheme {
+                    scheme: "https".to_string(),
+                }),
+                notice(Permission::Clipboard),
+                warning(command("/usr/bin/mdfind", vec![], None, vec![])),
+                notice(read("/tmp/*")),
+                notice(Permission::HttpOrigin {
+                    origin: "https://api.example.com".to_string(),
+                }),
+            ],
+            &[],
+            Platform::MacOs,
+        );
+
+        let titles: Vec<&str> = groups.iter().map(|group| group.title).collect();
+        assert_eq!(
+            titles,
+            vec![
+                "Runs programs",
+                "Network",
+                "Files",
+                "Opens links",
+                "Clipboard",
+                "Own data"
+            ]
+        );
+    }
+
+    #[test]
+    fn leaves_out_groups_without_entries() {
+        let groups = group_permissions(&[notice(Permission::Clipboard)], &[], Platform::MacOs);
+
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].id, GroupId::Clipboard);
+        assert!(group_permissions(&[], &[], Platform::MacOs).is_empty());
+    }
+
+    #[test]
+    fn describes_each_entry_in_plain_words() {
+        let groups = group_permissions(
+            &[
+                warning(command(
+                    "/usr/bin/mdfind",
+                    vec![literal("-name"), ArgvRule::AnyString],
+                    None,
+                    vec![],
+                )),
+                warning(Permission::HttpOrigin {
+                    origin: "*".to_string(),
+                }),
+                warning(Permission::OpenerOpenPath),
+                notice(Permission::OpenerRevealPath),
+                notice(read("${home}/.config/weather/*")),
+                notice(Permission::OpenerScheme {
+                    scheme: "mailto".to_string(),
+                }),
+                notice(Permission::Clipboard),
+                info(Permission::Frecency),
+            ],
+            &[],
+            Platform::MacOs,
+        );
+
+        let by_group = |id: GroupId| -> Vec<(String, Option<String>)> {
+            groups
+                .iter()
+                .find(|group| group.id == id)
+                .expect("group is present")
+                .entries
+                .iter()
+                .map(|entry| (entry.text.clone(), entry.detail.clone()))
+                .collect()
+        };
+        assert_eq!(
+            by_group(GroupId::Programs),
+            vec![(
+                "/usr/bin/mdfind".to_string(),
+                Some("with \"-name\", any text".to_string())
+            )]
+        );
+        assert_eq!(
+            by_group(GroupId::Network),
+            vec![("any website".to_string(), None)]
+        );
+        assert_eq!(
+            by_group(GroupId::Files),
+            vec![
+                ("open files and folders".to_string(), None),
+                ("show files in the file manager".to_string(), None),
+                ("read ~/.config/weather/*".to_string(), None),
+            ]
+        );
+        assert_eq!(
+            by_group(GroupId::Links),
+            vec![("mailto: links".to_string(), None)]
+        );
+        assert_eq!(
+            by_group(GroupId::Clipboard),
+            vec![("copy text to the clipboard".to_string(), None)]
+        );
+        assert_eq!(
+            by_group(GroupId::OwnData),
+            vec![("which results you pick most often".to_string(), None)]
+        );
+    }
+
+    #[test]
+    fn describes_the_remaining_grants() {
+        let groups = group_permissions(
+            &[
+                notice(Permission::WebsiteMetadata),
+                info(Permission::IconCache),
+                info(Permission::PathResolver),
+                info(Permission::SqlStorage),
+                info(Permission::Settings),
+                notice(Permission::HttpOrigin {
+                    origin: "https://api.example.com".to_string(),
+                }),
+            ],
+            &[],
+            Platform::MacOs,
+        );
+
+        assert_eq!(
+            texts(&groups[0].entries),
+            vec!["website titles and icons", "https://api.example.com"]
+        );
+        assert_eq!(
+            texts(&groups[1].entries),
+            vec![
+                "the app icon cache",
+                "standard folder locations",
+                "its own database",
+                "its own settings"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_command_without_arguments_says_so() {
+        let groups = group_permissions(
+            &[warning(command("git", vec![], None, vec![]))],
+            &[],
+            Platform::MacOs,
+        );
+
+        assert_eq!(
+            groups[0].entries[0].detail.as_deref(),
+            Some("without arguments")
+        );
+    }
+
+    #[test]
+    fn names_the_folder_a_command_rule_may_run_in() {
+        let groups = group_permissions(
+            &[
+                warning(command("git", vec![], Some("${home}/projects"), vec![])),
+                warning(command("osascript", vec![], None, vec![])),
+            ],
+            &[],
+            Platform::MacOs,
+        );
+
+        let lines: Vec<Vec<&str>> = groups[0]
+            .entries
+            .iter()
+            .map(|entry| entry.lines.iter().map(|line| line.text.as_str()).collect())
+            .collect();
+        assert_eq!(
+            lines,
+            vec![vec!["in ~/projects or a folder inside it"], vec![]]
+        );
+    }
+
+    #[test]
+    fn lists_the_environment_variables_a_command_rule_may_set() {
+        let groups = group_permissions(
+            &[warning(command(
+                "git",
+                vec![],
+                Some("${home}/projects"),
+                vec![
+                    EnvRule {
+                        key: "GIT_AUTHOR_NAME".to_string(),
+                        value: ArgvRule::Regex {
+                            pattern: "[A-Za-z ]{1,64}".to_string(),
+                        },
+                    },
+                    EnvRule {
+                        key: "LC_ALL".to_string(),
+                        value: ArgvRule::Enum {
+                            values: vec!["C".to_string(), "en_US.UTF-8".to_string()],
+                        },
+                    },
+                ],
+            ))],
+            &[],
+            Platform::MacOs,
+        );
+
+        let lines: Vec<&str> = groups[0].entries[0]
+            .lines
+            .iter()
+            .map(|line| line.text.as_str())
+            .collect();
+        assert_eq!(
+            lines,
+            vec![
+                "in ~/projects or a folder inside it",
+                "sets GIT_AUTHOR_NAME to text matching /[A-Za-z ]{1,64}/",
+                "sets LC_ALL to one of \"C\", \"en_US.UTF-8\"",
+            ]
+        );
+    }
+
+    #[test]
+    fn says_once_that_programs_run_outside_the_sandbox() {
+        let groups = group_permissions(
+            &[
+                warning(command("git", vec![], None, vec![])),
+                warning(command("osascript", vec![], None, vec![])),
+                notice(Permission::Clipboard),
+            ],
+            &[],
+            Platform::MacOs,
+        );
+
+        let notes: Vec<(GroupId, Option<&str>)> =
+            groups.iter().map(|group| (group.id, group.note)).collect();
+        assert_eq!(
+            notes,
+            vec![
+                (
+                    GroupId::Programs,
+                    Some("Each program runs outside the gadget's sandbox, with your rights.")
+                ),
+                (GroupId::Clipboard, None),
+            ]
+        );
+    }
+
+    #[test]
+    fn marks_command_rules_that_accept_arbitrary_arguments_or_values() {
+        let rule =
+            |argv: Vec<ArgvRule>, env: Vec<EnvRule>| warning(command("tool", argv, None, env));
+        let groups = group_permissions(
+            &[
+                rule(vec![literal("log"), ArgvRule::AnyString], vec![]),
+                rule(
+                    vec![ArgvRule::Rest {
+                        constraint: Box::new(ArgvRule::AnyString),
+                    }],
+                    vec![],
+                ),
+                rule(
+                    vec![
+                        ArgvRule::Regex {
+                            pattern: ".*".to_string(),
+                        },
+                        ArgvRule::PathUnder {
+                            root: "${home}".to_string(),
+                        },
+                    ],
+                    vec![],
+                ),
+                rule(
+                    vec![],
+                    vec![EnvRule {
+                        key: "GIT_AUTHOR_NAME".to_string(),
+                        value: ArgvRule::AnyString,
+                    }],
+                ),
+                rule(
+                    vec![],
+                    vec![EnvRule {
+                        key: "LC_ALL".to_string(),
+                        value: literal("C"),
+                    }],
+                ),
+            ],
+            &[],
+            Platform::MacOs,
+        );
+
+        let entries = &groups[0].entries;
+        let labels = |tags: &[EntryTag]| tags.iter().map(|tag| tag.label).collect::<Vec<_>>();
+        let entry_tags: Vec<Vec<&str>> = entries.iter().map(|e| labels(&e.tags)).collect();
+        assert_eq!(
+            entry_tags,
+            vec![
+                vec!["Any arguments"],
+                vec!["Any arguments"],
+                vec![],
+                vec![],
+                vec![]
+            ]
+        );
+        // "Any value" belongs to the variable it describes.
+        let line_tags: Vec<Vec<Vec<&str>>> = entries
+            .iter()
+            .map(|e| e.lines.iter().map(|l| labels(&l.tags)).collect())
+            .collect();
+        assert_eq!(
+            line_tags,
+            vec![
+                vec![],
+                vec![],
+                vec![],
+                vec![vec!["Any value"]],
+                vec![vec![]]
+            ]
+        );
+    }
+
+    #[test]
+    fn marks_a_group_with_any_broad_entry_as_broad() {
+        let groups = group_permissions(
+            &[
+                warning(Permission::HttpOrigin {
+                    origin: "*".to_string(),
+                }),
+                notice(Permission::Clipboard),
+            ],
+            &[],
+            Platform::MacOs,
+        );
+
+        let broad = |id: GroupId| groups.iter().find(|g| g.id == id).map(|g| g.broad);
+        assert_eq!(broad(GroupId::Network), Some(true));
+        assert_eq!(broad(GroupId::Clipboard), Some(false));
+    }
+
+    #[test]
+    fn a_removed_broad_grant_does_not_make_its_group_broad() {
+        let groups = group_permissions(
+            &[],
+            &[item(
+                Permission::HttpOrigin {
+                    origin: "*".to_string(),
+                },
+                Severity::Warning,
+                Change::Removed,
+            )],
+            Platform::MacOs,
+        );
+
+        assert!(!groups[0].broad);
+        assert!(groups[0].entries[0].broad);
+    }
+
+    #[test]
+    fn puts_paths_for_other_operating_systems_aside() {
+        let groups = group_permissions(&zerotier_like(), &[], Platform::MacOs);
+        let files = groups
+            .iter()
+            .find(|group| group.id == GroupId::Files)
+            .expect("files group");
+
+        assert_eq!(
+            texts(&files.entries),
+            vec![
+                "read config folder/ZeroTier/One/authtoken.secret",
+                "read /Library/Application Support/ZeroTier/One/authtoken.secret",
+            ]
+        );
+        assert_eq!(
+            texts(&files.other_systems),
+            vec![
+                "read /var/lib/zerotier-one/authtoken.secret",
+                "read C:\\ProgramData\\ZeroTier\\One\\authtoken.secret",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_group_with_only_paths_of_other_systems_is_still_listed() {
+        let groups = group_permissions(&[notice(read("/var/lib/app/token"))], &[], Platform::MacOs);
+
+        assert_eq!(groups.len(), 1);
+        assert!(groups[0].entries.is_empty());
+        assert_eq!(groups[0].other_systems.len(), 1);
+    }
+
+    #[test]
+    fn keeps_changes_and_adds_removed_permissions_to_their_groups() {
+        let groups = group_permissions(
+            &[item(
+                Permission::HttpOrigin {
+                    origin: "*".to_string(),
+                },
+                Severity::Warning,
+                Change::Added,
+            )],
+            &[item(
+                Permission::Clipboard,
+                Severity::Notice,
+                Change::Removed,
+            )],
+            Platform::MacOs,
+        );
+
+        let change_of = |id: GroupId| {
+            groups
+                .iter()
+                .find(|g| g.id == id)
+                .map(|g| g.entries[0].change)
+        };
+        assert_eq!(change_of(GroupId::Network), Some(Change::Added));
+        assert_eq!(change_of(GroupId::Clipboard), Some(Change::Removed));
+    }
+
+    #[test]
+    fn shortens_substitution_variables_to_words_a_user_knows() {
+        assert_eq!(shorten_path("${home}/Documents/*"), "~/Documents/*");
+        assert_eq!(
+            shorten_path("${xdg-config}/app/config.toml"),
+            "config folder/app/config.toml"
+        );
+        assert_eq!(shorten_path("${xdg-data}/app"), "data folder/app");
+        assert_eq!(
+            shorten_path("${gadget-data}/cache"),
+            "the gadget's data/cache"
+        );
+        assert_eq!(
+            shorten_path("${gadget-archive}/run.sh"),
+            "the gadget's package/run.sh"
+        );
+        assert_eq!(shorten_path("/tmp/*"), "/tmp/*");
+    }
+
+    #[test]
+    fn recognizes_windows_paths_everywhere_but_on_windows() {
+        assert!(is_for_other_system("C:\\ProgramData\\x", Platform::MacOs));
+        assert!(is_for_other_system("C:\\ProgramData\\x", Platform::Linux));
+        assert!(!is_for_other_system(
+            "C:\\ProgramData\\x",
+            Platform::Windows
+        ));
+    }
+
+    #[test]
+    fn recognizes_macos_only_and_linux_only_locations() {
+        assert!(is_for_other_system(
+            "/Library/Application Support/x",
+            Platform::Linux
+        ));
+        assert!(!is_for_other_system(
+            "/Library/Application Support/x",
+            Platform::MacOs
+        ));
+        assert!(is_for_other_system("${home}/Library/x", Platform::Windows));
+        assert!(is_for_other_system("/var/lib/x", Platform::MacOs));
+        assert!(is_for_other_system("/etc/x", Platform::MacOs));
+        assert!(!is_for_other_system("/var/lib/x", Platform::Linux));
+    }
+
+    #[test]
+    fn treats_paths_that_work_everywhere_as_current() {
+        assert!(!is_for_other_system("${home}/.config/x", Platform::MacOs));
+        assert!(!is_for_other_system("/tmp/x", Platform::Linux));
+    }
+
+    #[test]
+    fn summarizes_what_a_new_version_adds_and_drops() {
+        let summary = change_summary(
+            &[
+                item(
+                    Permission::HttpOrigin {
+                        origin: "*".to_string(),
+                    },
+                    Severity::Warning,
+                    Change::Added,
+                ),
+                item(Permission::Settings, Severity::Info, Change::Unchanged),
+            ],
+            &[item(
+                Permission::Clipboard,
+                Severity::Notice,
+                Change::Removed,
+            )],
+        );
+
+        assert_eq!(
+            summary,
+            ChangeSummary {
+                adds: vec!["any website".to_string()],
+                drops: vec!["copy text to the clipboard".to_string()],
+            }
+        );
+    }
+
+    #[test]
+    fn describes_every_argument_constraint() {
+        assert_eq!(describe_argv(&literal("status")), "\"status\"");
+        assert_eq!(
+            describe_argv(&ArgvRule::Enum {
+                values: vec!["log".to_string(), "diff".to_string()]
+            }),
+            "one of \"log\", \"diff\""
+        );
+        assert_eq!(
+            describe_argv(&ArgvRule::Glob {
+                pattern: "*.md".to_string()
+            }),
+            "text matching *.md"
+        );
+        assert_eq!(
+            describe_argv(&ArgvRule::Regex {
+                pattern: "^[0-9]+$".to_string()
+            }),
+            "text matching /^[0-9]+$/"
+        );
+        assert_eq!(
+            describe_argv(&ArgvRule::PathUnder {
+                root: "${home}".to_string()
+            }),
+            "a path inside ~"
+        );
+        assert_eq!(describe_argv(&ArgvRule::AnyString), "any text");
+        assert_eq!(
+            describe_argv(&ArgvRule::Rest {
+                constraint: Box::new(ArgvRule::AnyString)
+            }),
+            "any number of: any text"
+        );
+    }
+
+    /// ADR 0066: what the review shows bounds what a command grant can
+    /// do. A manifest rule with a working directory, a declared variable
+    /// and an open argument reaches the screen with all three spelled out
+    /// and tagged, whatever the manifest wording.
+    #[test]
+    fn a_manifest_command_rule_reaches_the_review_text_with_cwd_env_and_open_arguments() {
+        let manifest = Manifest::parse(
+            r#"
+            [gadget]
+            id = "weather"
+            name = "Weather"
+            description = "Forecasts"
+            version = "1.0.0"
+            wasm = "gadget.wasm"
+            icon = "heroicons:beaker"
+
+            [[permissions.command]]
+            binary = "git"
+            cwd = "${home}/projects"
+            argv = [{ kind = "literal", value = "log" }, { kind = "any-string" }]
+
+            [permissions.command.env]
+            GIT_AUTHOR_NAME = { kind = "any-string" }
+            "#,
+        )
+        .expect("test manifest parses");
+        let review = build_review(
+            &manifest,
+            std::path::Path::new("/tmp/weather.torchsnap"),
+            None,
+            &InstallDecision::Fresh,
+        );
+
+        let groups = group_permissions(
+            &review.permissions,
+            &review.removed_permissions,
+            Platform::MacOs,
+        );
+
+        let programs = &groups[0];
+        assert_eq!(programs.id, GroupId::Programs);
+        assert!(programs.broad);
+        let entry = &programs.entries[0];
+        assert_eq!(entry.text, "git");
+        assert_eq!(entry.detail.as_deref(), Some("with \"log\", any text"));
+        assert_eq!(entry.tags, vec![ANY_ARGUMENTS]);
+        assert_eq!(entry.lines[0].text, "in ~/projects or a folder inside it");
+        assert_eq!(entry.lines[1].text, "sets GIT_AUTHOR_NAME to any text");
+        assert_eq!(entry.lines[1].tags, vec![ANY_VALUE]);
+    }
+}
