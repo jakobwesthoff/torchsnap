@@ -262,7 +262,7 @@ fn apps_from_bundle_paths(paths: &[PathBuf]) -> Vec<DiscoveredApp> {
             // Individual parse failures should not abort the
             // entire discovery. Log and continue.
             Err(e) => {
-                eprintln!("skipping {}: {e:#}", path.display());
+                log::warn!("skipping {}: {e:#}", path.display());
             }
         }
     }

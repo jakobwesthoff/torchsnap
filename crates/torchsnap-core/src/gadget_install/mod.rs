@@ -266,7 +266,7 @@ impl GadgetInstaller {
         relaunch: impl FnOnce() -> anyhow::Result<()>,
     ) -> anyhow::Result<()> {
         if let Err(e) = archive_ops::write_reopen_marker(&self.paths) {
-            eprintln!("failed to leave the reopen marker for Settings: {e:#}");
+            log::warn!("failed to leave the reopen marker for Settings: {e:#}");
         }
         relaunch().context("relaunch to apply the gadget changes")
     }
@@ -432,7 +432,7 @@ fn uninstall(
     // stray archive would load again after restart, so this is
     // worth a trace.
     if !removal.archive_removed && !removal.directory_removed {
-        eprintln!(
+        log::warn!(
             "uninstall of `{gadget_id}` found neither `{}` nor `{}`",
             paths.archive(gadget_id).display(),
             paths.directory(gadget_id).display()

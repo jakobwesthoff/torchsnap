@@ -38,7 +38,7 @@ pub fn take(data_dir: &Path) -> bool {
         Ok(()) => true,
         Err(e) if e.kind() == ErrorKind::NotFound => false,
         Err(e) => {
-            eprintln!("failed to remove the show-launcher marker: {e}");
+            log::warn!("failed to remove the show-launcher marker: {e}");
             false
         }
     }
