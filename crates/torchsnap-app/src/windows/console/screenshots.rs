@@ -6,8 +6,9 @@
 //! the references in `tests/references/`. The fixture shows what the layout
 //! has to hold: every level, a wrapping message, fields of several lengths
 //! with a path that has no break point, operations, durations, sources of
-//! different length, a selected row with its copy icon and the clock in a
-//! fixed zone, so the pictures do not depend on the machine.
+//! different length, a selected row and a hovered one, each with its copy
+//! icon, and the clock in a fixed zone, so the pictures do not depend on
+//! the machine.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -156,7 +157,8 @@ fn console_image(appearance: WindowAppearance) -> RgbaImage {
                         for _ in 0..3 {
                             model.select(Step::Next, 10, cx);
                         }
-                        model.set_hovered(3, true, cx);
+                        // The fourth record, under the pointer.
+                        model.set_hovered(4, true, cx);
                     });
                 })
                 .expect("the window is open");

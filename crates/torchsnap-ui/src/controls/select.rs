@@ -32,10 +32,13 @@ use super::checkbox::check_box;
 use super::interaction::DISABLED_OPACITY;
 
 /// One choice: the value that is reported and the text shown for it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SelectOption {
     pub value: SharedString,
     pub label: SharedString,
+    /// A colour dot drawn before the label in the open list, which lets
+    /// a reader follow the option's meaning elsewhere on the screen.
+    pub dot: Option<gpui::Hsla>,
 }
 
 impl SelectOption {
@@ -43,7 +46,13 @@ impl SelectOption {
         Self {
             value: value.into(),
             label: label.into(),
+            dot: None,
         }
+    }
+
+    pub fn dot(mut self, color: gpui::Hsla) -> Self {
+        self.dot = Some(color);
+        self
     }
 }
 
@@ -103,14 +112,16 @@ pub(crate) fn trigger_text(
     options: &[SelectOption],
     selected: &[SharedString],
     placeholder: &SharedString,
+    summary: Option<&SharedString>,
 ) -> SharedString {
     let mut chosen = options
         .iter()
         .filter(|option| selected.contains(&option.value));
-    match (chosen.next(), chosen.next()) {
-        (None, _) => placeholder.clone(),
-        (Some(only), None) => only.label.clone(),
-        (Some(_), Some(_)) => {
+    match (chosen.next(), chosen.next(), summary) {
+        (None, _, _) => placeholder.clone(),
+        (Some(_), _, Some(summary)) => summary.clone(),
+        (Some(only), None, None) => only.label.clone(),
+        (Some(_), Some(_), None) => {
             let count = options
                 .iter()
                 .filter(|option| selected.contains(&option.value))
@@ -125,11 +136,12 @@ pub(crate) fn trigger_text(
 pub(crate) fn chosen_text(
     options: &[SelectOption],
     selected: &[SharedString],
+    summary: Option<&SharedString>,
 ) -> Option<SharedString> {
     let any = options
         .iter()
         .any(|option| selected.contains(&option.value));
-    any.then(|| trigger_text(options, selected, &SharedString::default()))
+    any.then(|| trigger_text(options, selected, &SharedString::default(), summary))
 }
 
 /// The open list carries the select's own name, so a reader announces
@@ -169,6 +181,7 @@ pub struct Select {
     selected: Vec<SharedString>,
     multi: bool,
     placeholder: SharedString,
+    summary: Option<SharedString>,
     accessible: Accessible,
     width: f32,
     disabled: bool,
@@ -187,6 +200,8 @@ impl Select {
     pub const DEFAULT_WIDTH: f32 = 200.0;
     const LIST_PADDING: f32 = 4.0;
     const LIST_BORDER: f32 = 1.0;
+    /// The diameter of an option's colour dot.
+    pub const DOT: f32 = 8.0;
     /// The width of the 2 px ring slot around the closed control.
     const RING: f32 = 2.0;
 
@@ -232,6 +247,7 @@ impl Select {
             selected,
             multi,
             placeholder: SharedString::default(),
+            summary: None,
             accessible: Accessible::labelled(Role::ComboBox, aria_label),
             width: Self::DEFAULT_WIDTH,
             disabled: false,
@@ -243,6 +259,15 @@ impl Select {
     /// The text of the closed control while nothing is selected.
     pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
         self.placeholder = placeholder.into();
+        self
+    }
+
+    /// The text of the closed control while any value is selected, in
+    /// place of the one label or the count. A caller that knows what the
+    /// selection means (every source, say) names it better than "5
+    /// selected".
+    pub fn summary(mut self, summary: impl Into<SharedString>) -> Self {
+        self.summary = Some(summary.into());
         self
     }
 
@@ -429,6 +454,7 @@ impl RenderOnce for Select {
             selected,
             multi,
             placeholder,
+            summary,
             accessible,
             width,
             disabled,
@@ -455,8 +481,8 @@ impl RenderOnce for Select {
         let rows = options.len();
         let highlighted = highlighted.min(rows.saturating_sub(1));
 
-        let text = trigger_text(&options, &selected, &placeholder);
-        let chosen = chosen_text(&options, &selected);
+        let text = trigger_text(&options, &selected, &placeholder, summary.as_ref());
+        let chosen = chosen_text(&options, &selected, summary.as_ref());
         let showing_placeholder = !options
             .iter()
             .any(|option| selected.contains(&option.value));
@@ -467,6 +493,7 @@ impl RenderOnce for Select {
                 (
                     index,
                     option.label.clone(),
+                    option.dot,
                     selected.contains(&option.value),
                 )
             })
@@ -537,46 +564,57 @@ impl RenderOnce for Select {
                 ),
         );
 
-        let rows_view = list_rows.into_iter().map(|(index, label, is_selected)| {
-            let click = shared.clone();
-            let hover = shared.clone();
-            let row = div()
-                .id((id.clone(), format!("option-{index}")))
-                .debug_selector(move || format!("select-option-{index}"))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .h(px(Self::ROW_HEIGHT))
-                .px(px(8.))
-                .rounded(px(4.))
-                .text_size(px(13.))
-                .line_height(px(16.))
-                .text_color(palette.text_primary)
-                .cursor_pointer()
-                .aria_selected(is_selected)
-                .when(index == highlighted, |row| row.bg(palette.selection))
-                .on_mouse_move(move |_, _, cx| hover.highlight(index, cx))
-                .on_click(move |_, window, cx| click.commit(index, window, cx));
-            let row = option_accessible(&label, index, rows).apply(row);
-            let marker = if multi {
-                check_box(is_selected, &palette).into_any_element()
-            } else {
-                let slot = div().size(px(14.)).flex_none();
-                if is_selected {
-                    slot.child(
-                        svg()
-                            .path(CHECK_PATH)
-                            .size(px(14.))
-                            .text_color(palette.accent),
-                    )
-                    .into_any_element()
+        let rows_view = list_rows
+            .into_iter()
+            .map(|(index, label, dot, is_selected)| {
+                let click = shared.clone();
+                let hover = shared.clone();
+                let row = div()
+                    .id((id.clone(), format!("option-{index}")))
+                    .debug_selector(move || format!("select-option-{index}"))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .h(px(Self::ROW_HEIGHT))
+                    .px(px(8.))
+                    .rounded(px(4.))
+                    .text_size(px(13.))
+                    .line_height(px(16.))
+                    .text_color(palette.text_primary)
+                    .cursor_pointer()
+                    .aria_selected(is_selected)
+                    .when(index == highlighted, |row| row.bg(palette.selection))
+                    .on_mouse_move(move |_, _, cx| hover.highlight(index, cx))
+                    .on_click(move |_, window, cx| click.commit(index, window, cx));
+                let row = option_accessible(&label, index, rows).apply(row);
+                let marker = if multi {
+                    check_box(is_selected, &palette).into_any_element()
                 } else {
-                    slot.into_any_element()
-                }
-            };
-            row.child(marker)
-                .child(div().flex_1().truncate().child(label))
-        });
+                    let slot = div().size(px(14.)).flex_none();
+                    if is_selected {
+                        slot.child(
+                            svg()
+                                .path(CHECK_PATH)
+                                .size(px(14.))
+                                .text_color(palette.accent),
+                        )
+                        .into_any_element()
+                    } else {
+                        slot.into_any_element()
+                    }
+                };
+                let dot = dot.map(|color| {
+                    div()
+                        .debug_selector(move || format!("select-option-dot-{index}"))
+                        .size(px(Self::DOT))
+                        .flex_none()
+                        .rounded_full()
+                        .bg(color)
+                });
+                row.child(marker)
+                    .children(dot)
+                    .child(div().flex_1().truncate().child(label))
+            });
 
         let list = list_accessible(accessible.label.as_ref())
             .apply(div().id((id.clone(), "list")))
@@ -683,25 +721,46 @@ mod logic_tests {
 
     #[test]
     fn the_trigger_shows_the_placeholder_while_nothing_is_selected() {
-        let text = trigger_text(&options(), &[], &"Any level".into());
+        let text = trigger_text(&options(), &[], &"Any level".into(), None);
         assert_eq!(text, "Any level");
     }
 
     #[test]
     fn the_trigger_shows_the_label_of_one_selected_value() {
-        let text = trigger_text(&options(), &values(&["warn"]), &"Any level".into());
+        let text = trigger_text(&options(), &values(&["warn"]), &"Any level".into(), None);
         assert_eq!(text, "WARN");
     }
 
     #[test]
     fn the_trigger_counts_several_selected_values() {
-        let text = trigger_text(&options(), &values(&["warn", "info"]), &"Any".into());
+        let text = trigger_text(&options(), &values(&["warn", "info"]), &"Any".into(), None);
         assert_eq!(text, "2 selected");
     }
 
     #[test]
+    fn a_summary_replaces_the_label_and_the_count_while_a_value_is_selected() {
+        let summary = SharedString::from("All levels");
+        for selected in [&["warn"][..], &["warn", "info"][..]] {
+            let text = trigger_text(&options(), &values(selected), &"Any".into(), Some(&summary));
+            assert_eq!(text, "All levels");
+        }
+        assert_eq!(
+            chosen_text(&options(), &values(&["warn"]), Some(&summary)),
+            Some("All levels".into())
+        );
+    }
+
+    #[test]
+    fn a_summary_never_hides_the_placeholder_of_an_empty_selection() {
+        let summary = SharedString::from("All levels");
+        let text = trigger_text(&options(), &[], &"Any".into(), Some(&summary));
+        assert_eq!(text, "Any");
+        assert_eq!(chosen_text(&options(), &[], Some(&summary)), None);
+    }
+
+    #[test]
     fn a_selected_value_without_an_option_counts_as_nothing_selected() {
-        let text = trigger_text(&options(), &values(&["gone"]), &"Any level".into());
+        let text = trigger_text(&options(), &values(&["gone"]), &"Any level".into(), None);
         assert_eq!(text, "Any level");
     }
 
@@ -787,6 +846,23 @@ mod tests {
     fn row(cx: &mut VisualTestContext, index: usize) {
         let selector: &'static str = Box::leak(format!("select-option-{index}").into_boxed_str());
         click_selector(cx, selector);
+    }
+
+    #[gpui::test]
+    fn only_an_option_with_a_dot_draws_one_before_its_label(cx: &mut TestAppContext) {
+        let palette = theme::Palette::light();
+        let (_, cx) = probe(cx, move || {
+            let mut options = options(3);
+            options[1] = options[1].clone().dot(palette.gadget_dot(0));
+            target(Select::new("level", "Level", options, None).default_open(true))
+        });
+        assert!(cx.debug_bounds("select-option-dot-0").is_none());
+        let dot = bounds(cx, "select-option-dot-1");
+        let label_row = bounds(cx, "select-option-1");
+        assert_eq!(f32::from(dot.size.width), Select::DOT);
+        assert_eq!(f32::from(dot.size.height), Select::DOT);
+        assert!(dot.left() >= label_row.left() && dot.right() <= label_row.right());
+        assert!(cx.debug_bounds("select-option-dot-2").is_none());
     }
 
     #[gpui::test]
@@ -1119,9 +1195,9 @@ mod tests {
     #[test]
     fn a_chosen_option_is_the_value_of_the_select_and_no_choice_has_none() {
         let options = options(3);
-        let chosen = chosen_text(&options, &["v1".into()]);
+        let chosen = chosen_text(&options, &["v1".into()], None);
         assert_eq!(chosen.as_deref(), Some("Option 1"));
-        assert_eq!(chosen_text(&options, &[]), None);
+        assert_eq!(chosen_text(&options, &[], None), None);
     }
 
     /// A window whose select can change its id, to see keyed state go.

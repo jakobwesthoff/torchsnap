@@ -154,6 +154,16 @@ fn a_gap_marker_in_the_list_leaves_the_last_row_inside_the_list(cx: &mut TestApp
     );
 }
 
+#[test]
+fn the_closed_source_select_names_what_it_shows() {
+    let gadget = |id: &str| Source::Gadget(id.to_owned());
+    let all = [Source::Torchsnap, gadget("calculator"), gadget("clipboard")];
+    assert_eq!(sources_summary(&all, 3), "All sources");
+    assert_eq!(sources_summary(&[gadget("clipboard")], 3), "clipboard");
+    assert_eq!(sources_summary(&all[..2], 3), "2 sources");
+    assert_eq!(sources_summary(&[Source::Torchsnap], 1), "All sources");
+}
+
 #[gpui::test]
 fn the_clear_key_empties_the_port_and_the_list(cx: &mut TestAppContext) {
     let fake = FakeConsole::new();
@@ -602,13 +612,23 @@ fn the_selected_row_brings_its_copy_button_into_the_tab_order(cx: &mut TestAppCo
 }
 
 #[test]
-fn the_selected_row_has_the_theme_selection_background_in_both_themes() {
+fn a_row_is_filled_by_its_selection_then_its_hover_and_otherwise_not_at_all() {
     for palette in [Palette::light(), Palette::dark()] {
         assert_eq!(
-            rows::row_background(&palette, true),
+            rows::row_background(&palette, true, false),
             Some(palette.selection)
         );
-        assert_eq!(rows::row_background(&palette, false), None);
+        assert_eq!(
+            rows::row_background(&palette, false, true),
+            Some(palette.row_hover),
+            "a hovered row gets the hover fill"
+        );
+        assert_eq!(
+            rows::row_background(&palette, true, true),
+            Some(palette.selection),
+            "the selected row keeps its own fill under the pointer"
+        );
+        assert_eq!(rows::row_background(&palette, false, false), None);
     }
 }
 
@@ -770,6 +790,71 @@ fn the_strip_keeps_its_height_when_the_record_hints_appear(cx: &mut TestAppConte
     assert_eq!(before.bottom(), after.bottom());
 }
 
+/// Every hint of the table with a record selected: the longest strip.
+fn hint_bounds(visual: &mut VisualTestContext) -> Vec<(usize, gpui::Bounds<gpui::Pixels>)> {
+    (0..keys::table().len())
+        .map(|index| {
+            let selector: &'static str =
+                Box::leak(format!("console-hint-{index}").into_boxed_str());
+            let bounds = visual
+                .debug_bounds(selector)
+                .unwrap_or_else(|| panic!("hint {index} was laid out"));
+            (index, bounds)
+        })
+        .collect()
+}
+
+#[gpui::test]
+fn every_hint_lies_inside_the_window_at_any_width_with_a_record_selected(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    feed(&fake, 1, 3, visual);
+    focus_list(handle, visual);
+    visual.simulate_keystrokes("down");
+    visual.run_until_parked();
+
+    for width in [700., 800., 900., 1400.] {
+        visual.simulate_resize(gpui::size(gpui::px(width), gpui::px(500.)));
+        visual.run_until_parked();
+        let window = visual.update(|window, _| window.viewport_size());
+        for (index, bounds) in hint_bounds(visual) {
+            assert!(
+                bounds.left() >= gpui::px(0.) && bounds.right() <= window.width,
+                "hint {index} spans {:?} to {:?} in a window {:?} wide at {width} pt",
+                bounds.left(),
+                bounds.right(),
+                window.width
+            );
+            let strip = visual.debug_bounds("console-hints").expect("the strip");
+            assert!(
+                bounds.top() >= strip.top() && bounds.bottom() <= strip.bottom(),
+                "hint {index} spans {bounds:?} outside the strip {strip:?} at {width} pt"
+            );
+        }
+    }
+}
+
+#[gpui::test]
+fn the_strip_is_as_high_with_the_record_hints_as_without_at_the_narrowest_width(
+    cx: &mut TestAppContext,
+) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    visual.simulate_resize(gpui::size(gpui::px(700.), gpui::px(500.)));
+    feed(&fake, 1, 3, visual);
+    let before = visual.debug_bounds("console-hints").expect("the strip");
+
+    focus_list(handle, visual);
+    visual.simulate_keystrokes("down");
+    visual.run_until_parked();
+
+    let after = visual.debug_bounds("console-hints").expect("the strip");
+    assert_eq!(before.size.height, after.size.height);
+    assert_eq!(before.bottom(), after.bottom());
+}
+
 #[gpui::test]
 fn each_level_pill_is_drawn_in_its_levels_colour(cx: &mut TestAppContext) {
     let fake = FakeConsole::new();
@@ -903,6 +988,110 @@ fn a_long_source_name_is_not_cut_off(cx: &mut TestAppContext) {
         "{:?} is narrower than the name, {needed:?}",
         source.size.width
     );
+}
+
+#[gpui::test]
+fn every_source_cell_starts_with_a_dot_before_the_name(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open_in_utc(&fake, cx);
+    let (_, visual) = window(cx);
+    fake.send(vec![timed(1, None), timed(2, Some("clipboard"))], 0);
+    visual.run_until_parked();
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+
+    for seq in [1, 2] {
+        let cell = cell(visual, "console-source", seq);
+        let dot = visual
+            .debug_bounds(Box::leak(
+                format!("console-source-dot-{seq}").into_boxed_str(),
+            ))
+            .unwrap_or_else(|| panic!("the source cell of record {seq} has no dot"));
+        assert_eq!(f32::from(dot.size.width), rows::SOURCE_DOT);
+        assert_eq!(f32::from(dot.size.height), rows::SOURCE_DOT);
+        assert_eq!(dot.left(), cell.left(), "the dot leads the cell");
+        assert!(dot.right() < cell.right());
+    }
+}
+
+#[gpui::test]
+fn the_open_source_filter_gives_every_source_but_all_a_dot(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open_in_utc(&fake, cx);
+    let (_, visual) = window(cx);
+    fake.send(vec![timed(1, None), timed(2, Some("clipboard"))], 0);
+    visual.run_until_parked();
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+
+    let trigger = visual
+        .debug_bounds("select-trigger")
+        .expect("the source filter");
+    visual.simulate_click(trigger.center(), gpui::Modifiers::default());
+    visual.run_until_parked();
+
+    // Options: All sources, Torchsnap, clipboard.
+    assert!(visual.debug_bounds("select-option-dot-0").is_none());
+    assert!(visual.debug_bounds("select-option-dot-1").is_some());
+    assert!(visual.debug_bounds("select-option-dot-2").is_some());
+}
+
+#[gpui::test]
+fn the_source_column_holds_the_dot_and_the_longest_name(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open_in_utc(&fake, cx);
+    let (_, visual) = window(cx);
+    let name = "a-gadget-with-a-rather-long-identifier";
+    fake.send(vec![timed(1, Some(name))], 0);
+    visual.run_until_parked();
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+
+    let cell = cell(visual, "console-source", 1);
+    let needed = visual.update(|window, _| {
+        torchsnap_ui::scroll::columns::widest(
+            window,
+            &gpui::font(torchsnap_ui::assets::MONO_FONT_FAMILY),
+            gpui::px(rows::ROW_TEXT_SIZE),
+            &[name.into()],
+        )
+    });
+    assert!(
+        cell.size.width >= needed + gpui::px(rows::SOURCE_DOT + rows::SOURCE_DOT_GAP),
+        "{:?} leaves no room for the dot next to {needed:?}",
+        cell.size.width
+    );
+}
+
+#[gpui::test]
+fn a_hairline_runs_along_the_bottom_of_every_row_without_changing_its_height(
+    cx: &mut TestAppContext,
+) {
+    let fake = FakeConsole::new();
+    open_in_utc(&fake, cx);
+    let (_, visual) = window(cx);
+    fake.send(vec![timed(1, None), timed(2, Some("clipboard"))], 0);
+    visual.run_until_parked();
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+
+    for seq in [1, 2] {
+        let row = cell(visual, "console-row", seq);
+        let rule = cell(visual, "console-row-rule", seq);
+        assert_eq!(f32::from(rule.size.height), 1.0);
+        assert_eq!(
+            rule.bottom(),
+            row.bottom(),
+            "the rule lies on the row's bottom edge"
+        );
+        assert_eq!(rule.right(), row.right());
+        assert_eq!(rule.left(), row.left() + gpui::px(rows::ROW_STRIPE));
+        assert_eq!(
+            f32::from(row.size.height),
+            4.0 + 16.0 + 4.0,
+            "one line plus padding"
+        );
+    }
 }
 
 #[gpui::test]

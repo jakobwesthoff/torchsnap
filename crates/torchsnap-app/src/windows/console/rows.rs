@@ -35,14 +35,14 @@ pub(super) fn row(
     };
     match row {
         Some(Row::Record(record)) => {
-            let show_copy = hovered == Some(record.seq) || selected == Some(record.seq);
+            let hovered = hovered == Some(record.seq);
+            let selected = selected == Some(record.seq);
             record_row(
                 model,
                 columns,
                 zone,
                 &record,
-                show_copy,
-                selected == Some(record.seq),
+                RowState { hovered, selected },
                 cx,
             )
         }
@@ -63,10 +63,31 @@ pub(super) fn level_color(palette: &Palette, level: Level) -> gpui::Hsla {
     }
 }
 
-/// The fill of the row the keyboard selected, so it reads as marked in
-/// either theme. A row that is not selected keeps the window's surface.
-pub(super) fn row_background(palette: &Palette, selected: bool) -> Option<gpui::Hsla> {
-    selected.then_some(palette.selection)
+/// The diameter of the dot before a source's name.
+pub(super) const SOURCE_DOT: f32 = 8.0;
+/// The space between that dot and the name.
+pub(super) const SOURCE_DOT_GAP: f32 = 6.0;
+
+/// The colour of the dot before a source's name. A gadget takes the colour
+/// of its position among the gadgets seen. The host is not one of them and
+/// gets a neutral dot, so that its name still lines up with the others.
+pub(super) fn source_dot_color(palette: &Palette, position: Option<usize>) -> gpui::Hsla {
+    position.map_or(palette.text_muted, |position| palette.gadget_dot(position))
+}
+
+/// The fill of a row: the selection's while the keyboard has it selected,
+/// so it reads as marked in either theme, the hover fill while the pointer
+/// is over it, and none otherwise, which leaves the window's surface.
+pub(super) fn row_background(
+    palette: &Palette,
+    selected: bool,
+    hovered: bool,
+) -> Option<gpui::Hsla> {
+    if selected {
+        Some(palette.selection)
+    } else {
+        hovered.then_some(palette.row_hover)
+    }
 }
 
 /// The time zone the clock column shows. The machine's own, unless a window
@@ -253,15 +274,22 @@ thread_local! {
     pub(super) static ROWS_BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+/// What the pointer and the keyboard did to a row.
+#[derive(Clone, Copy)]
+struct RowState {
+    hovered: bool,
+    selected: bool,
+}
+
 fn record_row(
     model: &Entity<ConsoleModel>,
     columns: &Entity<ColumnLayout>,
     zone: ClockZone,
     record: &Record,
-    show_copy: bool,
-    selected: bool,
+    RowState { hovered, selected }: RowState,
     cx: &App,
 ) -> AnyElement {
+    let show_copy = hovered || selected;
     #[cfg(test)]
     ROWS_BUILT.with(|built| built.set(built.get() + 1));
     let theme = theme::Theme::of(cx);
@@ -277,6 +305,8 @@ fn record_row(
     let source_target = source.clone();
     let id = ElementId::NamedInteger("console-row".into(), seq);
 
+    let dot_color = source_dot_color(&palette, model.read(cx).dot_position(&source));
+
     let columns = columns.read(cx);
     let source_cell = source_accessible(&source)
         .apply(
@@ -285,16 +315,33 @@ fn record_row(
                 .id(ElementId::NamedInteger("console-source".into(), seq)),
         )
         .debug_selector(cell_selector("console-source", seq))
+        .flex()
+        .items_center()
+        .gap(px(SOURCE_DOT_GAP))
         .overflow_hidden()
-        .text_ellipsis()
-        .whitespace_nowrap()
         .cursor_pointer()
         .text_color(palette.text_secondary)
         .hover(|style| style.text_color(palette.text_primary))
         .on_click(move |_, _, cx| {
             source_model.update(cx, |model, cx| model.only_source(&source_target, cx));
         })
-        .child(source_label);
+        .child(
+            div()
+                .debug_selector(cell_selector("console-source-dot", seq))
+                .size(px(SOURCE_DOT))
+                .flex_none()
+                .rounded_full()
+                .bg(dot_color),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .child(source_label),
+        );
 
     // The message wraps inside its column, so the duration, the operation
     // and the copy slot beside it always keep their room.
@@ -350,8 +397,11 @@ fn record_row(
         .apply(div().id(id))
         .aria_selected(selected)
         .when(selected, |row| row.aria_active_descendant())
-        .when_some(row_background(&palette, selected), |row, fill| row.bg(fill))
+        .when_some(row_background(&palette, selected, hovered), |row, fill| {
+            row.bg(fill)
+        })
         .debug_selector(move || selector.clone())
+        .relative()
         .flex()
         .flex_row()
         .items_start()
@@ -426,7 +476,18 @@ fn record_row(
     if has_detail {
         body = body.child(detail);
     }
-    row = row.child(body);
+    // The rule lies over the row's bottom pixel instead of adding to its
+    // height. A border could not do it: the row's one border colour is the
+    // level stripe's.
+    let rule = div()
+        .debug_selector(cell_selector("console-row-rule", seq))
+        .absolute()
+        .bottom_0()
+        .left_0()
+        .right_0()
+        .h(px(1.))
+        .bg(palette.border_divider);
+    row = row.child(body).child(rule);
     row.into_any_element()
 }
 
@@ -494,6 +555,23 @@ mod tests {
             operation_accessible(12),
             Accessible::labelled(Role::Button, "Only show operation 12")
         );
+    }
+
+    #[test]
+    fn a_gadgets_dot_follows_its_position_and_the_hosts_is_neutral() {
+        for palette in [Palette::light(), Palette::dark()] {
+            assert_ne!(
+                source_dot_color(&palette, Some(0)),
+                source_dot_color(&palette, Some(1))
+            );
+            assert_eq!(
+                source_dot_color(&palette, Some(0)),
+                source_dot_color(&palette, Some(16))
+            );
+            assert_eq!(source_dot_color(&palette, Some(3)), palette.gadget_dot(3));
+            assert_eq!(source_dot_color(&palette, None), palette.text_muted);
+            assert!(!palette.gadget_dots.contains(&palette.text_muted));
+        }
     }
 
     #[test]
