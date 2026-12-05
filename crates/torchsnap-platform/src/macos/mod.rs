@@ -11,6 +11,7 @@ pub mod clipboard;
 pub mod hotkeys;
 pub mod icons;
 pub mod opener;
+pub mod single_instance;
 pub mod window;
 
 use std::rc::Rc;
@@ -22,7 +23,7 @@ use crate::unsupported::Unsupported;
 use crate::{MainThreadPlatform, Platform, PlatformError, PlatformResult, PlatformSinks};
 
 /// The `Send + Sync` services of macOS.
-pub fn platform(_sinks: &PlatformSinks) -> Platform {
+pub fn platform(sinks: &PlatformSinks) -> Platform {
     let unsupported = Arc::new(Unsupported);
     Platform {
         opener: Arc::new(opener::MacOpener),
@@ -32,9 +33,7 @@ pub fn platform(_sinks: &PlatformSinks) -> Platform {
         appearance: Arc::new(appearance::MacAppearance),
         // TODO: bundle resources (F2b); the app resolves them itself until then.
         resources: unsupported.clone(),
-        // TODO: the single-instance endpoint (F8a), which forwards later
-        // launches to `sinks.on_launch`.
-        single_instance: unsupported.clone(),
+        single_instance: attached_single_instance(sinks, &unsupported),
         // TODO: bundle swap and relaunch (R7).
         bundle: unsupported.clone(),
         // TODO: app and settings discovery and system info (F8e).
@@ -42,6 +41,25 @@ pub fn platform(_sinks: &PlatformSinks) -> Platform {
         settings_discovery: unsupported.clone(),
         icons: Arc::new(icons::MacIcons),
         system: unsupported,
+    }
+}
+
+/// The process's single-instance service with `sinks.on_launch` attached,
+/// which also delivers the launches the guard buffered before this point.
+/// Without an endpoint the service refuses its calls.
+fn attached_single_instance(
+    sinks: &PlatformSinks,
+    unsupported: &Arc<Unsupported>,
+) -> Arc<dyn crate::SingleInstance> {
+    match single_instance::process_instance() {
+        Ok(instance) => {
+            instance.attach(sinks.on_launch.clone());
+            instance
+        }
+        Err(error) => {
+            log::error!("{error}");
+            unsupported.clone()
+        }
     }
 }
 
