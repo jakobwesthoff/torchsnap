@@ -68,9 +68,13 @@ committed; the items below are what remains.
   `volume_of` reading `f_fstypename` through `c_chars_to_string`,
   `volume_can_swap` (`fs_type == "apfs"`), `bundle_is_writable`, and
   `install` with `swap_failure` and `touch`; the install tests that swap
-  return early off APFS. Then an update in place on the Mac (`just
-  rehearse-update`), and once from a folder the user may not write, which
-  must show the download offer.
+  return early off APFS. The update in place passed on the Mac on
+  2026-12-01 (`just rehearse-update` at `18f8930f`: offer, swap,
+  restart into the same profile, 9.0.1 installed, `codesign` clean,
+  nothing left behind), so the library code compiles and the swap works;
+  left: `bundle_tests.rs` under the macOS gates (first item), and one
+  update from a folder the user may not write, which must show the
+  download offer (by hand, with Jakob).
 
 - Compile the macOS code that naming step N1d (2026-12-01) changed by
   reading only, `EntryIcon` to the kit's `Icon` and its imports:
