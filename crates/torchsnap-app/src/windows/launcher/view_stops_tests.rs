@@ -186,6 +186,7 @@ fn geometry_of<'a>(
             list_top: 80.0,
             inline: Some((0.0, 60.0)),
             height,
+            above: 0.0,
         },
     }
 }
@@ -441,6 +442,7 @@ fn page_down_in_a_long_list_moves_by_a_page_of_places() {
             list_top: 0.0,
             inline: None,
             height: 10_000.0 * ROW_HEIGHT,
+            above: 0.0,
         },
     };
     assert_eq!(

@@ -1736,12 +1736,13 @@ impl Launcher {
         self.follow_view_scrollbar(cx);
         let in_content = self.content_focused(window, cx);
         let room = self.view_room();
+        let list_room = self.view_list_room();
         let filtered = self.view.as_mut().and_then(view::OpenedView::filtered);
         let now = cx.background_executor().now();
         let stand_ins = self
             .view
             .as_mut()
-            .is_some_and(|open| open.stand_ins_due(now, room));
+            .is_some_and(|open| open.stand_ins_due(now, list_room));
         let open = self
             .view
             .as_ref()
@@ -1749,6 +1750,16 @@ impl Launcher {
         let busy = self
             .view_busy(cx)
             .then(|| ProgressBar::new("view-busy", "Working").pulsing());
+        // A split's list scrolls in its pane, which holds its scrollbar;
+        // without one the room does.
+        let split = open.shown_tree().is_some_and(|tree| tree.split().is_some());
+        let scrollbar =
+            torchsnap_ui::scroll::Scrollbar::new("gadget-view-scrollbar", open.scrollbar.clone());
+        let (pane_scrollbar, room_scrollbar) = if split {
+            (Some(scrollbar), None)
+        } else {
+            (None, Some(scrollbar))
+        };
         let surface = open.shown_tree().map(|tree| {
             let icons = gadget_view::view_icons(tree)
                 .into_iter()
@@ -1778,6 +1789,7 @@ impl Launcher {
                 .selected(open.surface_selection())
                 .scroll(open.scroll)
                 .list_top(open.measure.list_top)
+                .list_width(open.list_width())
                 .stand_ins(stand_ins)
                 .on_measure(move |measure, _, cx| {
                     torchsnap_ui::released::ignore_released(
@@ -1794,6 +1806,15 @@ impl Launcher {
                         click.update(cx, |this, cx| this.click_view_stop(stop, cx)),
                     );
                 })
+        });
+        // A split's list pages in its pane: its own scroll from the top of
+        // the pane's column, in the pane's room.
+        let list_scroll = (open.scroll - open.measure.list_top).max(0.0);
+        let surface = surface.map(|surface| match pane_scrollbar {
+            Some(scrollbar) => surface
+                .pane_overlay(scrollbar)
+                .list_viewport(list_scroll, list_room),
+            None => surface,
         });
         let confirmation = open.confirm.as_ref().map(|waiting| {
             let confirm = cx.weak_entity();
@@ -1874,10 +1895,7 @@ impl Launcher {
                         this.scroll_view(delta, cx);
                     }))
                     .children(surface)
-                    .child(torchsnap_ui::scroll::Scrollbar::new(
-                        "gadget-view-scrollbar",
-                        open.scrollbar.clone(),
-                    ))
+                    .children(room_scrollbar)
                     .children(confirmation)
                     .children(busy.map(|bar| {
                         div()

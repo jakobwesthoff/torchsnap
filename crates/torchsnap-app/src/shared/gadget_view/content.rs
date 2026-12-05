@@ -264,11 +264,9 @@ pub(super) struct Drawer<'a, I> {
     /// the node's key path: the session, so another session of the same
     /// view starts fresh.
     pub(super) state: SharedString,
-    /// The surface's visible height, which a code or scroll area outside
-    /// a pane grows to at most.
+    /// The surface's visible height, which a code or scroll area grows to
+    /// at most.
     pub(super) room: f32,
-    /// Code and scroll areas fill the pane they stand in.
-    pub(super) fill: bool,
     /// The host's parse of each markdown node, by node path.
     pub(super) markdown: &'a HashMap<String, Arc<Document>>,
     /// Opens a markdown link by its address, `<node path>#link<n>`; without
@@ -282,6 +280,27 @@ pub(super) struct Drawer<'a, I> {
 
 /// What a markdown link's click or key press runs, with the link's address.
 pub(super) type LinkHandler = Rc<dyn Fn(String, &mut Window, &mut App)>;
+
+impl<'a, I: Eq + Hash> Drawer<'a, I> {
+    /// The same drawer keeping its nodes' state under `state`, such as the
+    /// detail of one item, whose scroll areas start fresh for another.
+    pub(super) fn keyed(&self, state: SharedString) -> Drawer<'a, I> {
+        Drawer {
+            palette: self.palette,
+            metrics: self.metrics,
+            mono: self.mono,
+            icons: self.icons,
+            time_source: self.time_source,
+            spoken: self.spoken,
+            state,
+            room: self.room,
+            markdown: self.markdown,
+            on_link: self.on_link.clone(),
+            images: self.images,
+            requests: self.requests,
+        }
+    }
+}
 
 impl<I: Eq + Hash> Drawer<'_, I> {
     /// `node` as an element, inside a stack laid out along `parent_axis`.
@@ -478,8 +497,8 @@ impl<I: Eq + Hash> Drawer<'_, I> {
         SharedString::from(format!("view-{kind}:{}:{key}", self.state))
     }
 
-    /// A scroll area: it fills a pane, and elsewhere it is as tall as its
-    /// child up to the room and scrolls the rest.
+    /// A scroll area: as tall as its child up to the room, scrolling the
+    /// rest.
     fn scroll(
         &self,
         node: &ValidNode<I>,
@@ -493,16 +512,12 @@ impl<I: Eq + Hash> Drawer<'_, I> {
         let area = div()
             .debug_selector(move || format!("view-scroll:{path}"))
             .w_full();
-        if self.fill {
-            area.size_full().min_h_0().child(view).into_any_element()
-        } else {
-            area.child(view.fit_content(self.room)).into_any_element()
-        }
+        area.child(view.fit_content(self.room)).into_any_element()
     }
 
-    /// Code: it fills a pane, and elsewhere it is as tall as its lines up to
-    /// the room. Only the lines in view are laid out; the list of lines is
-    /// kept across frames while the text stays the same.
+    /// Code: as tall as its lines up to the room. Only the lines in view
+    /// are laid out; the list of lines is kept across frames while the text
+    /// stays the same.
     fn code(
         &self,
         node: &ValidNode<I>,
@@ -528,13 +543,9 @@ impl<I: Eq + Hash> Drawer<'_, I> {
         let area = div()
             .debug_selector(move || format!("view-code:{path}"))
             .w_full();
-        let area = if self.fill {
-            area.size_full().min_h_0()
-        } else {
-            // With wrapping the line count is the least height; what wraps
-            // further scrolls inside.
-            area.h(px((lines as f32 * CODE_LINE_HEIGHT).min(self.room)))
-        };
+        // With wrapping the line count is the least height; what wraps
+        // further scrolls inside.
+        let area = area.h(px((lines as f32 * CODE_LINE_HEIGHT).min(self.room)));
         area.child(CodeView::new(list, cx)).into_any_element()
     }
 

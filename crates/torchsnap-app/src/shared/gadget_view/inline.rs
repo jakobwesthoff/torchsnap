@@ -118,7 +118,6 @@ impl<I: Eq + Hash + 'static> RenderOnce for InlineFrame<I> {
             spoken: false,
             state: SharedString::new_static("inline"),
             room: INLINE_MAX_HEIGHT,
-            fill: false,
             markdown: &HashMap::new(),
             on_link: None,
             images: &HashMap::new(),

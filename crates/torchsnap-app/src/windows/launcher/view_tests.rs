@@ -4453,3 +4453,133 @@ fn a_click_on_a_view_row_leaves_the_arrows_to_the_selection(cx: &mut TestAppCont
     cx.simulate_keystrokes("down");
     assert_ne!(selected(&launcher, cx), before);
 }
+
+// =========================================================
+// A split's panes
+// =========================================================
+
+/// A view of 30 notes beside the detail of `note 0`, under one line of
+/// text, as the host's validator passes it; a grid of small cells with
+/// `grid`.
+fn split_tree(grid: bool, lines: usize) -> Arc<ViewTree> {
+    let notes: Vec<String> = (0..30).map(|note| format!("note {note}")).collect();
+    // A detail of `lines` lines; a long one scrolls with a scrollbar of
+    // its own.
+    let detail = ui::detail(
+        "note 0",
+        ui::vstack()
+            .children((0..lines).map(|line| ui::Node::from(ui::text(format!("line {line}"))))),
+    );
+    let item = |note: &String| ui::item(note.as_str(), note.as_str());
+    let split = if grid {
+        ui::with_detail(
+            ui::grid("Notes", ui::CellSize::Small, ui::Aspect::Square).items(
+                &notes,
+                |note| note.as_str(),
+                item,
+            ),
+            Some(detail),
+        )
+    } else {
+        ui::with_detail(
+            ui::list("Notes").items(&notes, |note| note.as_str(), item),
+            Some(detail),
+        )
+    };
+    let node: ui::Node<String> = ui::vstack()
+        .child(ui::text("Notes of today").key("title"))
+        .child(split)
+        .into();
+    Arc::new(
+        node.validate_view_with(|message| Ok(message.clone()))
+            .expect("a valid view")
+            .value
+            .map_icons(&mut |_| None),
+    )
+}
+
+/// The launcher on the split view after its first tree, laid out.
+fn on_split(
+    grid: bool,
+    lines: usize,
+    cx: &mut TestAppContext,
+) -> (Arc<ViewPort>, Entity<Launcher>, &mut VisualTestContext) {
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(
+        1,
+        update(1, 1, Some(split_tree(grid, lines)), None, None, 0),
+    );
+    for _ in 0..3 {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+    }
+    cx.run_until_parked();
+    (port, launcher, cx)
+}
+
+fn wheel_at(position: gpui::Point<gpui::Pixels>, cx: &mut VisualTestContext) {
+    cx.simulate_event(gpui::ScrollEvent {
+        position,
+        delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-120.))),
+        ..Default::default()
+    });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_wheel_over_the_detail_scrolls_it_and_leaves_the_list_where_it_is(cx: &mut TestAppContext) {
+    let (_port, launcher, cx) = on_split(false, 40, cx);
+    let detail = cx
+        .debug_bounds("view-split-second")
+        .expect("the detail pane");
+    wheel_at(detail.center(), cx);
+    assert_eq!(view_scroll(&launcher, cx), 0.0);
+
+    let list = cx.debug_bounds("view-split-first").expect("the list pane");
+    wheel_at(list.center(), cx);
+    assert!(view_scroll(&launcher, cx) > 0.0, "the list scrolled");
+}
+
+#[gpui::test]
+fn the_list_of_a_split_pages_in_its_pane_below_what_stands_above(cx: &mut TestAppContext) {
+    let (_port, launcher, cx) = on_split(false, 1, cx);
+    launcher.read_with(cx, |launcher, _| {
+        let above = launcher
+            .view
+            .as_ref()
+            .expect("the view is open")
+            .measure
+            .above;
+        assert!(above > 0.0, "the title stands above the split");
+        assert_eq!(launcher.view_list_room(), launcher.view_room() - above);
+    });
+}
+
+#[gpui::test]
+fn the_scrollbar_of_a_split_stands_in_the_list_pane(cx: &mut TestAppContext) {
+    // A one-line detail draws no scrollbar, so the one found is the list's.
+    let (_port, _launcher, cx) = on_split(false, 1, cx);
+    let list = cx.debug_bounds("view-split-first").expect("the list pane");
+    let thumb = cx
+        .debug_bounds("scrollbar-thumb")
+        .expect("the list overflows");
+    assert!(list.contains(&thumb.center()), "{thumb:?} in {list:?}");
+}
+
+#[gpui::test]
+fn a_grid_beside_a_detail_fits_its_columns_to_its_pane(cx: &mut TestAppContext) {
+    let (_port, launcher, cx) = on_split(true, 1, cx);
+    let columns = launcher.update(cx, |launcher, _| {
+        launcher
+            .view
+            .as_mut()
+            .and_then(OpenedView::layout)
+            .expect("a grid")
+            .columns()
+    });
+    // Two fifths of the card, less the grid's insets, hold three cells of
+    // the small class.
+    assert_eq!(columns, 3);
+}

@@ -358,13 +358,24 @@ impl OpenedView {
     /// The shown list's order and geometry.
     pub(super) fn layout(&mut self) -> Option<ListLayout> {
         let filtered = self.filtered();
+        let width = self.list_width();
         let tree = self.shown_tree()?;
         let collection = tree.collection()?;
         Some(gadget_view::list_layout(
             collection,
             filtered.as_deref(),
-            gadget_view::LIST_WIDTH,
+            width,
         ))
+    }
+
+    /// The width the shown list fills: the card's, or with a split its
+    /// pane's share of it.
+    pub(super) fn list_width(&self) -> f32 {
+        self.shown_tree()
+            .and_then(|tree| tree.split())
+            .map_or(gadget_view::LIST_WIDTH, |split| {
+                gadget_view::LIST_WIDTH * split.share().fraction()
+            })
     }
 
     /// The stops of the shown tree, in order.
@@ -982,6 +993,7 @@ impl Launcher {
                 list_top: 0.0,
                 inline: None,
                 height: 0.0,
+                above: 0.0,
             },
             filtered: None,
             subscribes_selection: false,
@@ -1110,7 +1122,7 @@ impl Launcher {
         stamp: UserStamp,
         cx: &mut Context<Self>,
     ) {
-        let room = self.view_room();
+        let room = self.view_list_room();
         let now = cx.background_executor().now();
         let Some(open) = self.view.as_mut().filter(|open| open.confirm.is_none()) else {
             return;
@@ -1189,7 +1201,7 @@ impl Launcher {
 
     /// Scrolls the view to `offset`, within its height.
     pub(super) fn scroll_view_to(&mut self, offset: f32, cx: &mut Context<Self>) {
-        let room = self.view_room();
+        let room = self.view_list_room();
         let Some(open) = &mut self.view else {
             return;
         };
@@ -1205,7 +1217,7 @@ impl Launcher {
     /// Applies the offset the scrollbar asked for and leaves it the
     /// metrics of this render.
     pub(super) fn follow_view_scrollbar(&mut self, cx: &mut Context<Self>) {
-        let room = self.view_room();
+        let room = self.view_list_room();
         let Some(asked) = self.view.as_ref().map(|open| open.scrollbar.take_asked()) else {
             return;
         };
@@ -1227,7 +1239,7 @@ impl Launcher {
     /// places need, if they need one, and times the stand-ins of the shown
     /// places the tree does not hold.
     pub(super) fn ask_view_window(&mut self, cx: &mut Context<Self>) {
-        let room = self.view_room();
+        let room = self.view_list_room();
         let now = cx.background_executor().now();
         let Some(open) = self.view.as_mut().filter(|open| !open.closed) else {
             return;
@@ -1259,13 +1271,26 @@ impl Launcher {
             open.measure = measure;
             // The frame of a tree with fewer places is the first to
             // measure its height; the scroll stays within it.
-            let room = self.view_room();
+            let room = self.view_list_room();
             if let Some(open) = &mut self.view {
                 let (_, most) = open.scroll_extent(room);
                 open.scroll = open.scroll.min(most);
             }
             self.ask_view_window(cx);
             cx.notify();
+        }
+    }
+
+    /// The room the view's list pages in: the whole room, or with a split
+    /// the list's pane below what stands above it. The surface keeps that
+    /// content short enough to leave the pane one row of the list.
+    pub(super) fn view_list_room(&self) -> f32 {
+        let room = self.view_room();
+        match &self.view {
+            Some(open) if open.shown_tree().is_some_and(|tree| tree.split().is_some()) => {
+                (room - open.measure.above).max(0.0)
+            }
+            _ => room,
         }
     }
 
@@ -1352,7 +1377,7 @@ impl Launcher {
             } => {
                 let name = gadget_effects::gadget_name(&gadget, cx);
                 let now = cx.background_executor().now();
-                let room = self.view_room();
+                let room = self.view_list_room();
                 let Some(open) = self.view.as_mut() else {
                     return;
                 };
@@ -1590,7 +1615,7 @@ impl Launcher {
     /// the view shows it, and the move holds the dwell, as the user did
     /// not make it.
     fn select_asked(&mut self, key: &str, answers_input: bool, cx: &mut Context<Self>) {
-        let room = self.view_room();
+        let room = self.view_list_room();
         let now = cx.background_executor().now();
         let Some(open) = &mut self.view else {
             return;

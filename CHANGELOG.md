@@ -24,6 +24,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tinted box stands in while a picture decodes, and for one that does not
   decode. The decoded pictures of one gadget take at most 64 MiB, and its
   decodes at most 32 million pixels a second.
+- Gadget views show a list beside the detail of its selected item
+  (`ui::with_detail`) or beside content of their own (`ui::split`). The
+  detail shows only while its item is selected and says "Loading" in
+  between; an empty list's empty state stands in the detail pane. What
+  the view shows above the split keeps its height, and the list's pane
+  keeps at least one row; the list scrolls in its pane with its own
+  scrollbar, and the detail scrolls on its own.
 - Clipboard History opens in the launcher again, from its entry and with
   Cmd+Shift+V: the history, newest first, beside a preview of the
   selected entry with its type and when it was copied. Enter copies an
