@@ -401,6 +401,10 @@ enum ViewScene {
     Grid,
     /// A list of double-height rows with long subtitles.
     RowsDouble,
+    /// The calculator behind a bare `=`: its hint over its history.
+    CalcHint,
+    /// The calculator's error for `=s` over its history.
+    CalcError,
 }
 
 /// The query that opens the view `scene` shows.
@@ -408,12 +412,50 @@ fn scene_query(scene: ViewScene) -> &'static str {
     match scene {
         ViewScene::Calc | ViewScene::Busy | ViewScene::Error => "=2+2",
         ViewScene::Grid => ":sea",
+        ViewScene::CalcHint => "=",
+        ViewScene::CalcError => "=s",
         ViewScene::Sections
         | ViewScene::Empty
         | ViewScene::Confirm
         | ViewScene::Placeholders
         | ViewScene::RowsDouble => "notes ",
     }
+}
+
+/// The calculator's view as its `view()` builds it, with the hint or the
+/// error above the history. The rows carry no time accessory, whose
+/// relative text would change with the day the test runs.
+fn calculator_tree(error: Option<&str>) -> torchsnap_gadget_ui::ui::Node<String> {
+    use torchsnap_gadget_ui::ui;
+    let history = [("2+2", "4"), ("12*7", "84"), ("sqrt(144)", "12")];
+    let current =
+        error.map(|message| ui::inline("error", message, ui::content::error(message, "s")));
+    ui::vstack()
+        .gap(ui::Gap::Small)
+        .when_some(current, |stack, inline| stack.child(inline))
+        .when(error.is_none(), |stack| {
+            stack.child(
+                ui::text("Type a math expression, such as 2 + 3 * 4 or sqrt(144)")
+                    .caption()
+                    .muted(),
+            )
+        })
+        .child(
+            ui::list("History")
+                .items(
+                    &history,
+                    |(expression, _)| *expression,
+                    |(expression, value)| {
+                        ui::item(*expression, *expression)
+                            .subtitle(*value)
+                            .icon(torchsnap_gadget_ui::Icon::HeroIcon("clock".into()))
+                            .primary("Copy", format!("copy {value}"))
+                    },
+                )
+                .filter_matcher()
+                .empty(ui::empty("No calculations yet").description("Copied results show up here")),
+        )
+        .into()
 }
 
 /// The tree of `scene`, as the host's validator passes it.
@@ -559,6 +601,10 @@ fn scene_tree(scene: ViewScene) -> Arc<crate::ports::launcher::ViewTree> {
                 )
                 .into()
         }
+        ViewScene::CalcHint => calculator_tree(None),
+        ViewScene::CalcError => calculator_tree(Some(
+            "Variable identifier is not bound to anything by context: \"s\".",
+        )),
     };
     Arc::new(
         node.validate_view_with(|message| Ok(message.clone()))
@@ -655,7 +701,9 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
                 ViewScene::Calc
                 | ViewScene::Sections
                 | ViewScene::Empty
-                | ViewScene::RowsDouble => {
+                | ViewScene::RowsDouble
+                | ViewScene::CalcHint
+                | ViewScene::CalcError => {
                     backend.deliver(scene_update(1, Some(scene_tree(scene)), None, 0));
                 }
                 ViewScene::Placeholders => {
@@ -1522,6 +1570,46 @@ fn launcher_view_error_dark() {
         &references(),
         "launcher-view-error-dark",
         &launcher_view(WindowAppearance::Dark, ViewScene::Error),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_view_calc_hint_light() {
+    assert_matches_reference(
+        &references(),
+        "launcher-view-calc-hint-light",
+        &launcher_view(WindowAppearance::Light, ViewScene::CalcHint),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_view_calc_hint_dark() {
+    assert_matches_reference(
+        &references(),
+        "launcher-view-calc-hint-dark",
+        &launcher_view(WindowAppearance::Dark, ViewScene::CalcHint),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_view_calc_error_light() {
+    assert_matches_reference(
+        &references(),
+        "launcher-view-calc-error-light",
+        &launcher_view(WindowAppearance::Light, ViewScene::CalcError),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_view_calc_error_dark() {
+    assert_matches_reference(
+        &references(),
+        "launcher-view-calc-error-dark",
+        &launcher_view(WindowAppearance::Dark, ViewScene::CalcError),
         Tolerance::EXACT,
     );
 }
