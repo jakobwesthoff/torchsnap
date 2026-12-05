@@ -34,9 +34,13 @@ pub const CODE_LINE_HEIGHT: f32 = 20.0;
 const PADDING_X: f32 = 12.0;
 
 /// The lines of `text`, split at `\n`. A `\r` before the break is dropped,
-/// so text copied from Windows shows no stray mark.
+/// so text copied from Windows shows no stray mark. The break that ends
+/// the text closes its last line and opens none, so "a\nb\n" is two lines;
+/// an empty text is one empty line.
 fn lines(text: &str) -> Arc<[SharedString]> {
-    text.split('\n')
+    text.strip_suffix('\n')
+        .unwrap_or(text)
+        .split('\n')
         .map(|line| SharedString::from(line.strip_suffix('\r').unwrap_or(line).to_owned()))
         .collect()
 }
@@ -192,6 +196,27 @@ mod tests {
     #[test]
     fn an_empty_text_is_one_empty_line() {
         assert_eq!(lines("").len(), 1);
+    }
+
+    #[test]
+    fn the_newline_that_ends_a_text_starts_no_line_of_its_own() {
+        let rows =
+            |text: &str| -> Vec<String> { lines(text).iter().map(ToString::to_string).collect() };
+        assert_eq!(rows("a\nb\n"), ["a", "b"]);
+        assert_eq!(rows("a\r\nb\r\n"), ["a", "b"]);
+        // Only the last break ends the text; an empty line before it stays.
+        assert_eq!(rows("a\n\n"), ["a", ""]);
+        assert_eq!(rows("\n"), [""]);
+    }
+
+    #[gpui::test]
+    fn a_text_ending_in_a_newline_counts_its_lines_without_it(cx: &mut TestAppContext) {
+        let list = cx.new(|_| code_list("code", "a\nb\n", false));
+        let accessible = cx.update(|cx| CodeView::new(list, cx).accessible());
+        assert_eq!(
+            accessible,
+            Accessible::labelled(Role::Group, "Code").described("2 lines")
+        );
     }
 
     #[gpui::test]
