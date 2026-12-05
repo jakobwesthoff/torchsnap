@@ -86,8 +86,6 @@ impl GeneralHost for AppHost {
         crate::update::check_for_updates(cx);
     }
 
-    // TODO: WW registers the welcome window. Until it does, the registry
-    // answers that the window is not registered.
     fn show_welcome(&self, cx: &mut App) {
         if let Err(error) = registry::open(OpenRequest::Welcome, cx) {
             log::warn!("cannot open the welcome window: {error:?}");
@@ -432,6 +430,7 @@ mod tests {
 
     use super::*;
     use crate::models::settings::QUIET_PERIOD;
+    use crate::shell::spec::WindowId;
     use crate::shell::testing::tab_order;
     use crate::test_support::settings::{FakeSettings, settings_model};
     use crate::test_support::shortcuts::{FakeShortcuts, shortcuts_model};
@@ -866,6 +865,29 @@ mod tests {
         });
         cx.run_until_parked();
         assert_eq!(update.calls(), ["check Manual"]);
+    }
+
+    #[gpui::test]
+    fn the_app_host_opens_the_welcome_window_through_the_registry(cx: &mut TestAppContext) {
+        let requests = Rc::new(RefCell::new(Vec::new()));
+        let seen = requests.clone();
+        cx.update(|cx| {
+            registry::register_opener(
+                WindowId::Welcome,
+                move |request, _| {
+                    seen.borrow_mut().push(request);
+                    Ok(())
+                },
+                cx,
+            );
+            AppHost.show_welcome(cx);
+        });
+        assert_eq!(*requests.borrow(), [OpenRequest::Welcome]);
+    }
+
+    #[gpui::test]
+    fn the_app_host_survives_a_welcome_window_that_is_not_registered(cx: &mut TestAppContext) {
+        cx.update(|cx| AppHost.show_welcome(cx));
     }
 
     #[gpui::test]
