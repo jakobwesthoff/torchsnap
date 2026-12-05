@@ -47,8 +47,8 @@ pub struct SqlHandleEntry {
 impl bindings::torchsnap::gadget::sql_storage::Host for GadgetState {
     fn connection(&mut self) -> Resource<SqlHandleEntry> {
         let sql_cap = self.caps.sql_storage.as_ref().expect(
-            "sql::connection() called but no SQL storage is initialized — \
-             declare [storage.sql] in manifest.toml",
+            "the interface gate admits the sql-storage import only for a gadget \
+             that was provisioned with the SQL capability",
         );
 
         let entry = SqlHandleEntry {

@@ -362,7 +362,7 @@ async fn handle_connection(
                     &format!("Invalid request: longer than {MAX_REQUEST_BYTES} bytes"),
                 );
                 let mut response_bytes =
-                    serde_json::to_vec(&response).expect("serializing JSON-RPC response");
+                    serde_json::to_vec(&response).expect("a `serde_json::Value` always serializes");
                 response_bytes.push(b'\n');
                 let _ = writer.write_all(&response_bytes).await;
                 break;
@@ -385,7 +385,7 @@ async fn handle_connection(
                     break;
                 };
                 let mut response_bytes =
-                    serde_json::to_vec(&response).expect("serializing JSON-RPC response");
+                    serde_json::to_vec(&response).expect("a `serde_json::Value` always serializes");
                 response_bytes.push(b'\n');
                 if writer.write_all(&response_bytes).await.is_err() {
                     break;

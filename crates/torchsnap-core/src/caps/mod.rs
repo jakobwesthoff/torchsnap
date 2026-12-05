@@ -53,8 +53,10 @@ macro_rules! cap_accessor {
         $(#[$attr])*
         pub fn $name(&self) -> &Arc<$ty> {
             self.$name.as_ref().expect(concat!(
+                "the host provisions every capability a gadget requests and a gadget \
+                 calls only the accessors of its own requests, so ",
                 stringify!($ty),
-                " not provisioned — did you declare it in requested_caps()?"
+                " is present"
             ))
         }
     };
@@ -131,6 +133,47 @@ pub enum CapRequest {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn no_caps() -> ProvisionedCaps {
+        ProvisionedCaps {
+            opener: None,
+            http: None,
+            filesystem: None,
+            command: None,
+            clipboard: None,
+            sql_storage: None,
+            website_metadata: None,
+            icon_cache: None,
+            settings: None,
+            frecency: None,
+            path_resolver: None,
+        }
+    }
+
+    /// The message of the panic `call` raises.
+    fn panic_message(call: impl FnOnce() + std::panic::UnwindSafe) -> String {
+        let payload = std::panic::catch_unwind(call).expect_err("the accessor panics");
+        payload
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| payload.downcast_ref::<&str>().map(ToString::to_string))
+            .expect("the panic carries a text")
+    }
+
+    #[test]
+    fn an_accessor_for_a_missing_capability_says_why_the_capability_should_be_there() {
+        let caps = no_caps();
+
+        let message = panic_message(std::panic::AssertUnwindSafe(|| {
+            caps.opener();
+        }));
+
+        assert_eq!(
+            message,
+            "the host provisions every capability a gadget requests and a gadget calls only \
+             the accessors of its own requests, so OpenerCap is present"
+        );
+    }
 
     #[test]
     fn cap_request_opener_variant() {

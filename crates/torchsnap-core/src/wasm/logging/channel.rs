@@ -269,7 +269,7 @@ async fn logging_task(
 
         // Store the item in the ring buffer.
         {
-            let mut store = storage.lock().expect("logging storage lock poisoned");
+            let mut store = storage.lock().expect("logging storage not poisoned");
             store.push(item.clone());
         }
 
