@@ -1,0 +1,215 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The matcher filter of a list the gadget sent whole: the host matches
+//! each item's title, subtitle and keywords against the query, orders the
+//! matches by score inside each section and computes the highlights.
+//!
+//! It uses `nucleo-matcher` with the configuration core's catalog search
+//! uses, so a list filtered here ranks like the result list.
+
+use std::ops::Range;
+
+use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
+use nucleo_matcher::{Config, Matcher, Utf32Str};
+use unicode_segmentation::UnicodeSegmentation;
+
+use crate::valid::ValidItem;
+
+/// What a filtered list shows: the sections that kept an item, in their
+/// order, each with its matching items best first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Filtered {
+    pub sections: Vec<FilteredSection>,
+    no_matches: bool,
+}
+
+impl Filtered {
+    /// Whether a query left nothing of a list that had items. The host
+    /// then shows its own "No matches" instead of the gadget's empty
+    /// state, which stands for a list that is empty before filtering.
+    pub fn no_matches(&self) -> bool {
+        self.no_matches
+    }
+}
+
+/// One section of a filtered list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FilteredSection {
+    /// The section's position among the sections the gadget sent.
+    pub section: usize,
+    pub items: Vec<FilteredItem>,
+}
+
+/// One item that matched.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FilteredItem {
+    /// The item's position in the list the gadget sent.
+    pub index: usize,
+    /// Char indices into the title, ascending.
+    pub title_highlights: Vec<u32>,
+    /// Char indices into the subtitle, ascending.
+    pub subtitle_highlights: Vec<u32>,
+}
+
+/// Filter `items` by `query`. `sections` gives each section's range of
+/// item indices, in order; a list without sections passes one range over
+/// all items. A query of only spaces counts as empty and shows every item
+/// in the gadget's order without highlights.
+pub fn filter_items<I>(sections: &[Range<usize>], items: &[ValidItem<I>], query: &str) -> Filtered {
+    let pattern = Pattern::parse(query, CaseMatching::Smart, Normalization::Smart);
+    if pattern.atoms.is_empty() {
+        return Filtered {
+            sections: sections
+                .iter()
+                .enumerate()
+                .map(|(section, range)| FilteredSection {
+                    section,
+                    items: range.clone().map(unhighlighted).collect(),
+                })
+                .collect(),
+            no_matches: false,
+        };
+    }
+
+    let mut config = Config::DEFAULT;
+    config.prefer_prefix = true;
+    let mut matcher = Matcher::new(config);
+    let mut scratch = Scratch::default();
+
+    let mut kept = Vec::new();
+    for (section, range) in sections.iter().enumerate() {
+        let mut matches: Vec<(u32, FilteredItem)> = range
+            .clone()
+            .filter_map(|index| {
+                let item = items.get(index)?;
+                scratch.score(&pattern, &mut matcher, item).map(
+                    |(score, title_highlights, subtitle_highlights)| {
+                        let item = FilteredItem {
+                            index,
+                            title_highlights,
+                            subtitle_highlights,
+                        };
+                        (score, item)
+                    },
+                )
+            })
+            .collect();
+        if matches.is_empty() {
+            continue;
+        }
+        // A stable sort, so items of equal score keep the gadget's order.
+        matches.sort_by(|(a, _), (b, _)| b.cmp(a));
+        kept.push(FilteredSection {
+            section,
+            items: matches.into_iter().map(|(_, item)| item).collect(),
+        });
+    }
+    Filtered {
+        no_matches: kept.is_empty() && !items.is_empty(),
+        sections: kept,
+    }
+}
+
+fn unhighlighted(index: usize) -> FilteredItem {
+    FilteredItem {
+        index,
+        title_highlights: Vec::new(),
+        subtitle_highlights: Vec::new(),
+    }
+}
+
+/// Buffers the matcher fills, kept across the items of one call.
+#[derive(Default)]
+struct Scratch {
+    chars: Vec<char>,
+    indices: Vec<u32>,
+}
+
+impl Scratch {
+    /// The item's score and its title and subtitle highlights, or `None`
+    /// when it does not match. The title and the subtitle are matched on
+    /// their own, so their highlights are exact. An item where neither
+    /// holds every word of the query is matched once more against title,
+    /// subtitle and keywords together, so the words may fall into
+    /// different fields; that match has no highlights, since its offsets
+    /// point into the joined text.
+    fn score<I>(
+        &mut self,
+        pattern: &Pattern,
+        matcher: &mut Matcher,
+        item: &ValidItem<I>,
+    ) -> Option<(u32, Vec<u32>, Vec<u32>)> {
+        let title = self.field(pattern, matcher, item.title());
+        let subtitle = item
+            .subtitle()
+            .and_then(|subtitle| self.field(pattern, matcher, subtitle));
+        let best = title.iter().chain(&subtitle).map(|(score, _)| *score).max();
+        if let Some(score) = best {
+            let highlights =
+                |field: Option<(u32, Vec<u32>)>| field.map(|(_, h)| h).unwrap_or_default();
+            return Some((score, highlights(title), highlights(subtitle)));
+        }
+
+        let mut joined = item.title().to_owned();
+        for text in item
+            .subtitle()
+            .into_iter()
+            .chain(item.keywords().iter().map(String::as_str))
+        {
+            joined.push(' ');
+            joined.push_str(text);
+        }
+        let haystack = Utf32Str::new(&joined, &mut self.chars);
+        pattern
+            .score(haystack, matcher)
+            .map(|score| (score, Vec::new(), Vec::new()))
+    }
+
+    /// The score of one field and the char indices it matched at.
+    fn field(
+        &mut self,
+        pattern: &Pattern,
+        matcher: &mut Matcher,
+        text: &str,
+    ) -> Option<(u32, Vec<u32>)> {
+        self.indices.clear();
+        let haystack = Utf32Str::new(text, &mut self.chars);
+        let score = pattern.indices(haystack, matcher, &mut self.indices)?;
+        self.indices.sort_unstable();
+        self.indices.dedup();
+        let by_bytes = matches!(haystack, Utf32Str::Ascii(_));
+        let highlights = matched_chars(text, &self.indices, by_bytes);
+        Some((score, highlights))
+    }
+}
+
+/// The chars of every grapheme the matcher's `indices` point into, so a
+/// letter with combining marks lights up whole. The matcher reads a text
+/// one char per grapheme, so its indices count graphemes, except when every
+/// grapheme starts with an ASCII char (the text is ASCII, or holds only
+/// letters with combining marks): then it reads the bytes and its indices
+/// are byte offsets.
+fn matched_chars(text: &str, indices: &[u32], by_bytes: bool) -> Vec<u32> {
+    let mut chars = Vec::with_capacity(indices.len());
+    let mut wanted = indices.iter().map(|&index| index as usize).peekable();
+    let mut first_char = 0u32;
+    for (position, (first_byte, grapheme)) in text.grapheme_indices(true).enumerate() {
+        let length = grapheme.chars().count() as u32;
+        let covered = if by_bytes {
+            first_byte..first_byte + grapheme.len()
+        } else {
+            position..position + 1
+        };
+        let mut hit = false;
+        while let Some(index) = wanted.next_if(|index| *index < covered.end) {
+            hit |= covered.contains(&index);
+        }
+        if hit {
+            chars.extend(first_char..first_char + length);
+        }
+        first_char += length;
+    }
+    chars
+}

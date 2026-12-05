@@ -21,6 +21,9 @@ mod dump;
 mod encode;
 #[cfg(test)]
 mod encode_tests;
+pub mod filter;
+#[cfg(test)]
+mod filter_tests;
 mod inline;
 mod item;
 pub mod layout;

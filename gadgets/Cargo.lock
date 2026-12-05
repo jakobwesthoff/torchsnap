@@ -828,6 +828,7 @@ dependencies = [
 name = "torchsnap-gadget-ui"
 version = "0.8.0"
 dependencies = [
+ "nucleo-matcher",
  "serde",
  "serde_json",
  "unicode-normalization",
