@@ -1,0 +1,234 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// =========================================================
+// Control host
+//
+// What the control server asks of the program that embeds it. The
+// Tauri app answers from its webview and windows; another launcher
+// answers from its own views. Every method may block (a main-thread
+// hop, a wait for the frontend) because the server calls them on the
+// blocking pool.
+// =========================================================
+
+use std::path::PathBuf;
+
+use serde::Serialize;
+
+use super::handler::ControlError;
+use super::snapshot::LauncherSnapshot;
+
+pub trait ControlHost: Send + Sync + 'static {
+    /// Where the server listens (`<app data dir>/control.sock`).
+    fn socket_path(&self) -> PathBuf;
+
+    fn status(&self) -> Result<StatusReport, ControlError>;
+
+    /// Position the launcher on the monitor under the cursor and show
+    /// it. An error when the launcher is not ready to be shown.
+    fn show(&self) -> Result<(), ControlError>;
+
+    /// Hide the launcher without resetting its state.
+    fn hide(&self) -> Result<(), ControlError>;
+
+    fn toggle(&self) -> Result<(), ControlError>;
+
+    /// Reset the launcher's state, then hide it. An error when nothing
+    /// could take the reset, so the launcher is left as it is.
+    fn dismiss(&self) -> Result<(), ControlError>;
+
+    /// Put `text` in the search input and run the search as if it were
+    /// typed. Returns without waiting for results.
+    fn set_query(&self, text: &str) -> Result<(), ControlError>;
+
+    /// What the launcher shows right now.
+    fn snapshot(&self) -> Result<LauncherSnapshot, ControlError>;
+
+    fn windows(&self) -> Vec<WindowInfo>;
+
+    fn info(&self) -> Result<HostInfo, ControlError>;
+}
+
+// =========================================================
+// Answers
+// =========================================================
+
+/// The `status` answer.
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct StatusReport {
+    pub visible: bool,
+    pub focused: bool,
+    /// Whether `show`, `query` and `dismiss` can drive the launcher.
+    pub ready: bool,
+    /// Where the launcher was aimed, not where the compositor put it;
+    /// `None` before the first placement.
+    pub target_monitor: Option<TargetMonitor>,
+}
+
+/// The monitor the launcher was last placed on, in the logical units
+/// the placement computes with: the reported position and size divided
+/// by the monitor's scale factor. `name` and `scale_factor` are the
+/// windowing toolkit's; on Linux the name is GTK's model string, which
+/// may be missing or repeat for identical panels.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TargetMonitor {
+    pub name: Option<String>,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub scale_factor: f64,
+}
+
+/// One open window, for the `windows` answer.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct WindowInfo {
+    pub label: String,
+    pub title: String,
+    pub visible: bool,
+    pub focused: bool,
+}
+
+/// The version and git hash of a build, as the frontend's `build_info`
+/// and the control API's `info` report them.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildInfo {
+    pub version: &'static str,
+    pub git_hash: &'static str,
+}
+
+/// The display a Linux build is connected to.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct DisplayInfo {
+    /// `wayland` or `x11`; another backend by its type name.
+    pub backend: String,
+    /// The display, such as `wayland-0` or `:0`.
+    pub name: String,
+}
+
+/// What `info` needs from the host. The server adds the process id and
+/// the socket path.
+#[derive(Debug)]
+pub struct HostInfo {
+    pub build: BuildInfo,
+    pub data_dir: PathBuf,
+    /// `None` when the host has no tray.
+    pub tray_id: Option<String>,
+    /// `None` on platforms other than Linux.
+    pub display: Option<DisplayInfo>,
+}
+
+// =========================================================
+// Test double
+// =========================================================
+
+#[cfg(test)]
+pub(crate) mod testing {
+    use std::sync::Mutex;
+
+    use super::*;
+
+    /// A host that records the calls it receives and answers with what a
+    /// test configured.
+    #[derive(Default)]
+    pub(crate) struct MockControlHost {
+        pub calls: Mutex<Vec<String>>,
+        /// Called methods answer with this error when set.
+        pub fail_with: Mutex<Option<fn() -> ControlError>>,
+        pub status: Mutex<Option<StatusReport>>,
+        pub snapshot: Mutex<Option<LauncherSnapshot>>,
+        pub windows: Mutex<Vec<WindowInfo>>,
+        /// Where `socket_path` points; `/data/control.sock` when unset.
+        pub socket: Mutex<Option<PathBuf>>,
+    }
+
+    impl MockControlHost {
+        fn record(&self, call: impl Into<String>) -> Result<(), ControlError> {
+            self.calls.lock().expect("not poisoned").push(call.into());
+            match *self.fail_with.lock().expect("not poisoned") {
+                Some(error) => Err(error()),
+                None => Ok(()),
+            }
+        }
+
+        pub(crate) fn calls(&self) -> Vec<String> {
+            self.calls.lock().expect("not poisoned").clone()
+        }
+    }
+
+    impl ControlHost for MockControlHost {
+        fn socket_path(&self) -> PathBuf {
+            self.socket
+                .lock()
+                .expect("not poisoned")
+                .clone()
+                .unwrap_or_else(|| PathBuf::from("/data/control.sock"))
+        }
+
+        fn status(&self) -> Result<StatusReport, ControlError> {
+            self.record("status")?;
+            Ok(self
+                .status
+                .lock()
+                .expect("not poisoned")
+                .take()
+                .unwrap_or(StatusReport {
+                    visible: false,
+                    focused: false,
+                    ready: true,
+                    target_monitor: None,
+                }))
+        }
+
+        fn show(&self) -> Result<(), ControlError> {
+            self.record("show")
+        }
+
+        fn hide(&self) -> Result<(), ControlError> {
+            self.record("hide")
+        }
+
+        fn toggle(&self) -> Result<(), ControlError> {
+            self.record("toggle")
+        }
+
+        fn dismiss(&self) -> Result<(), ControlError> {
+            self.record("dismiss")
+        }
+
+        fn set_query(&self, text: &str) -> Result<(), ControlError> {
+            self.record(format!("set_query {text}"))
+        }
+
+        fn snapshot(&self) -> Result<LauncherSnapshot, ControlError> {
+            self.record("snapshot")?;
+            Ok(self
+                .snapshot
+                .lock()
+                .expect("not poisoned")
+                .take()
+                .expect("the test configured a snapshot"))
+        }
+
+        fn windows(&self) -> Vec<WindowInfo> {
+            std::mem::take(&mut *self.windows.lock().expect("not poisoned"))
+        }
+
+        fn info(&self) -> Result<HostInfo, ControlError> {
+            self.record("info")?;
+            Ok(HostInfo {
+                build: BuildInfo {
+                    version: "1.2.3",
+                    git_hash: "abc1234",
+                },
+                data_dir: PathBuf::from("/data"),
+                tray_id: Some("77-1".to_string()),
+                display: None,
+            })
+        }
+    }
+}

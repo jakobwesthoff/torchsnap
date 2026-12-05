@@ -15,6 +15,8 @@ use std::collections::HashMap;
 
 use serde_json::Value;
 
+use super::host::ControlHost;
+
 // =========================================================
 // ControlError
 //
@@ -68,10 +70,10 @@ impl ControlError {
 /// A single JSON-RPC method handler.
 ///
 /// Handlers are stateless structs that receive the request
-/// params and an `AppHandle` for accessing app state. They
+/// params and the `ControlHost` that carries out the method. They
 /// return either a success `Value` or a `ControlError`.
 pub trait Handler: Send + Sync {
-    fn handle(&self, params: Value, app: &tauri::AppHandle) -> Result<Value, ControlError>;
+    fn handle(&self, params: Value, host: &dyn ControlHost) -> Result<Value, ControlError>;
 }
 
 // =========================================================

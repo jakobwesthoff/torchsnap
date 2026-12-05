@@ -6,144 +6,105 @@
 // Launcher Visibility Handlers
 //
 // JSON-RPC methods for controlling the launcher window:
-// show, hide, toggle, and dismiss.
-//
-// All platform panel operations (show, hide, is_visible) must
-// run on the main thread on macOS. Control handlers run on a
-// blocking-pool thread, so we dispatch through
-// `app.run_on_main_thread()` and block on a channel to get the
-// result back.
+// show, hide, toggle, and dismiss. The host carries them out.
 // =========================================================
 
 use serde_json::Value;
-use tauri::Manager;
 
-use crate::LauncherLayoutState;
-use crate::control::ControlCommand;
 use crate::control::handler::{ControlError, Handler};
-use crate::{hide_launcher, request_launcher_dismiss, show_launcher};
+use crate::control::host::ControlHost;
 
-/// Run a closure on the main thread and block until it completes,
-/// returning its result. Needed because AppKit/NSPanel calls must
-/// happen on the main thread, but control handlers execute on a
-/// blocking-pool thread.
-pub(super) fn on_main_thread<Rt, F, R>(app: &tauri::AppHandle<Rt>, f: F) -> Result<R, ControlError>
-where
-    Rt: tauri::Runtime,
-    F: FnOnce() -> R + Send + 'static,
-    R: Send + 'static,
-{
-    let (tx, rx) = std::sync::mpsc::channel();
-    app.run_on_main_thread(move || {
-        let _ = tx.send(f());
-    })
-    .map_err(|e| ControlError::Internal {
-        message: format!("dispatch to main thread: {e:#}"),
-    })?;
-
-    rx.recv().map_err(|_| ControlError::Internal {
-        message: "main thread closure dropped without sending result".to_string(),
-    })
+fn ok() -> Value {
+    serde_json::json!({ "ok": true })
 }
 
-// =========================================================
-// show — Make the launcher visible
-// =========================================================
-
+/// Make the launcher visible.
 pub struct ShowHandler;
 
 impl Handler for ShowHandler {
-    fn handle(&self, _params: Value, app: &tauri::AppHandle) -> Result<Value, ControlError> {
-        let layout =
-            *app.state::<LauncherLayoutState>()
-                .get()
-                .ok_or_else(|| ControlError::Internal {
-                    message: "launcher layout not yet received from frontend".to_string(),
-                })?;
-
-        let handle = app.clone();
-        on_main_thread(app, move || {
-            crate::position_launcher_on_cursor_monitor(&handle, &layout);
-            show_launcher(&handle)
-        })?
-        .map_err(|e| ControlError::Internal {
-            message: format!("{e:#}"),
-        })?;
-
-        Ok(serde_json::json!({ "ok": true }))
+    fn handle(&self, _params: Value, host: &dyn ControlHost) -> Result<Value, ControlError> {
+        host.show()?;
+        Ok(ok())
     }
 }
 
-// =========================================================
-// hide — Hide the launcher without resetting state
-// =========================================================
-
+/// Hide the launcher without resetting state.
 pub struct HideHandler;
 
 impl Handler for HideHandler {
-    fn handle(&self, _params: Value, app: &tauri::AppHandle) -> Result<Value, ControlError> {
-        let handle = app.clone();
-        on_main_thread(app, move || hide_launcher(&handle))?;
-
-        Ok(serde_json::json!({ "ok": true }))
+    fn handle(&self, _params: Value, host: &dyn ControlHost) -> Result<Value, ControlError> {
+        host.hide()?;
+        Ok(ok())
     }
 }
 
-// =========================================================
-// toggle — Toggle launcher visibility
-// =========================================================
-
+/// Toggle launcher visibility.
 pub struct ToggleHandler;
 
 impl Handler for ToggleHandler {
-    fn handle(&self, _params: Value, app: &tauri::AppHandle) -> Result<Value, ControlError> {
-        let handle = app.clone();
-        on_main_thread(app, move || {
-            crate::toggle_launcher_window(&handle);
-        })?;
-
-        Ok(serde_json::json!({ "ok": true }))
+    fn handle(&self, _params: Value, host: &dyn ControlHost) -> Result<Value, ControlError> {
+        host.toggle()?;
+        Ok(ok())
     }
 }
 
-// =========================================================
-// dismiss — Reset frontend state and hide
-//
-// Pushes a Dismiss command through the control channel so
-// the frontend clears its query/selection, then asks the
-// platform dismiss path to hide the window. On Linux the
-// hide is driven by the frontend after it blanks its root
-// element; on macOS / Windows the hide happens synchronously.
-// =========================================================
-
+/// Reset the launcher's state and hide it.
 pub struct DismissHandler;
 
 impl Handler for DismissHandler {
-    fn handle(&self, _params: Value, app: &tauri::AppHandle) -> Result<Value, ControlError> {
-        // Without a frontend nothing would hide on Linux, where the
-        // frontend drives the hide, so the launcher is left as it is on
-        // every platform.
-        app.state::<crate::control::ControlChannelState>()
-            .deliver(ControlCommand::Dismiss)?;
-
-        let handle = app.clone();
-        on_main_thread(app, move || request_launcher_dismiss(&handle))?;
-
-        Ok(serde_json::json!({ "ok": true }))
+    fn handle(&self, _params: Value, host: &dyn ControlHost) -> Result<Value, ControlError> {
+        host.dismiss()?;
+        Ok(ok())
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use tauri::test::{mock_builder, mock_context, noop_assets};
-
     use super::*;
+    use crate::control::host::testing::MockControlHost;
+
+    fn fail() -> ControlError {
+        ControlError::InvalidState {
+            message: "not ready".to_string(),
+        }
+    }
 
     #[test]
-    fn on_main_thread_returns_the_closure_result() {
-        let app = mock_builder()
-            .build(mock_context(noop_assets()))
-            .expect("mock app builds");
-        assert_eq!(on_main_thread(app.handle(), || 42).expect("dispatched"), 42);
+    fn each_method_calls_its_host_method_and_answers_ok() {
+        let host = MockControlHost::default();
+
+        for (handler, expected) in [
+            (&ShowHandler as &dyn Handler, "show"),
+            (&HideHandler, "hide"),
+            (&ToggleHandler, "toggle"),
+            (&DismissHandler, "dismiss"),
+        ] {
+            let before = host.calls().len();
+
+            let answer = handler.handle(Value::Null, &host).expect("host succeeds");
+
+            assert_eq!(answer, serde_json::json!({"ok": true}));
+            assert_eq!(host.calls()[before..], [expected.to_string()]);
+        }
+    }
+
+    #[test]
+    fn a_host_error_becomes_the_methods_error() {
+        let host = MockControlHost::default();
+        *host.fail_with.lock().expect("not poisoned") = Some(fail);
+
+        for handler in [
+            &ShowHandler as &dyn Handler,
+            &HideHandler,
+            &ToggleHandler,
+            &DismissHandler,
+        ] {
+            let error = handler
+                .handle(Value::Null, &host)
+                .expect_err("the host refuses");
+
+            assert_eq!(error.code(), -1);
+            assert_eq!(error.message(), "not ready");
+        }
     }
 }

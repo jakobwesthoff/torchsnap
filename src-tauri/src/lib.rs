@@ -7,6 +7,7 @@ mod commands;
 mod control;
 mod entry_store;
 mod frecency;
+mod frontend_control;
 mod gadget_host;
 mod gadget_install;
 mod gadget_status;
@@ -45,7 +46,7 @@ use tauri::TitleBarStyle;
 
 use monitor_placement::{
     PLATFORM_COORDINATE_SPACE, ReportedMonitor, TargetMonitor, centered_window_origin,
-    launcher_window_origin, monitor_index_under_cursor,
+    launcher_window_origin, monitor_index_under_cursor, target_monitor_of,
 };
 use shell::{
     LauncherPanel as _, PlatformLauncherPanel, PlatformTray, PlatformWindowChrome, Tray as _,
@@ -447,7 +448,7 @@ fn monitor_under_cursor(app: &tauri::AppHandle) -> Option<tauri::Monitor> {
 pub(crate) fn position_launcher_on_cursor_monitor(app: &tauri::AppHandle, layout: &LauncherLayout) {
     if let Some(monitor) = monitor_under_cursor(app) {
         let reported = ReportedMonitor::of(&monitor);
-        let target = TargetMonitor::of(monitor.name().map(String::as_str), &reported);
+        let target = target_monitor_of(monitor.name().map(String::as_str), &reported);
         let (win_x, win_y) =
             launcher_window_origin(&reported, layout.window_width, layout.card_top_offset);
 
@@ -712,26 +713,9 @@ fn close_request_action(
 // Frecency Commands
 // =========================================================
 
-/// The version and git hash of this build, for the frontend's
-/// `build_info` and the control API's `info`. Both values are embedded
-/// at compile time via `env!()`.
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct BuildInfo {
-    version: &'static str,
-    git_hash: &'static str,
-}
-
-impl BuildInfo {
-    pub(crate) const CURRENT: BuildInfo = BuildInfo {
-        version: env!("CARGO_PKG_VERSION"),
-        git_hash: env!("GIT_HASH"),
-    };
-}
-
 #[tauri::command]
-fn build_info() -> BuildInfo {
-    BuildInfo::CURRENT
+fn build_info() -> control::host::BuildInfo {
+    frontend_control::host::BUILD_INFO
 }
 
 #[tauri::command]
@@ -834,8 +818,9 @@ async fn gadget_retry_enable(
 /// control channel. The channel is stored in managed state
 /// so that control handlers can push commands to it.
 #[tauri::command]
-fn control_subscribe(channel: Channel<control::ControlCommand>, app: tauri::AppHandle) {
-    app.state::<control::ControlChannelState>().set(channel);
+fn control_subscribe(channel: Channel<frontend_control::ControlCommand>, app: tauri::AppHandle) {
+    app.state::<frontend_control::ControlChannelState>()
+        .set(channel);
 }
 
 // =========================================================
@@ -885,7 +870,7 @@ pub fn run() {
             commands::search_execute,
             commands::gadget_message,
             control_subscribe,
-            control::snapshot::control_report_snapshot,
+            frontend_control::snapshot::control_report_snapshot,
             launcher_hide,
             gadget_open_settings,
             launcher_set_layout,
@@ -1350,9 +1335,15 @@ pub fn run() {
             // =========================================================
             // Control API server (Unix domain socket, JSON-RPC 2.0)
             // =========================================================
-            app.manage(control::ControlChannelState::new());
+            app.manage(frontend_control::ControlChannelState::new());
             app.manage(LauncherLayoutState::new());
-            control::start_control_server_reactor(app.handle(), &notifier, &settings);
+            control::start_control_server_reactor(
+                Arc::new(frontend_control::host::TauriControlHost::new(
+                    app.handle().clone(),
+                )),
+                &notifier,
+                &settings,
+            );
 
             // =========================================================
             // Hide dock icon (macOS only)

@@ -5,97 +5,85 @@
 // =========================================================
 // Query Handler
 //
-// Sets the search query text in the frontend via the control
-// channel. The frontend's `useSearch` hook then triggers the
-// search through its normal path.
+// Sets the search query text in the launcher. The launcher then runs
+// the search through its normal path, so the method returns without
+// results.
 //
 // Future: return search results directly in the JSON-RPC
 // response. This requires solving the double-search problem
-// (control handler and frontend both running the search).
+// (control handler and launcher both running the search).
 // =========================================================
 
 use serde_json::Value;
-use tauri::{Manager, Runtime};
 
 use crate::control::handler::{ControlError, Handler};
-use crate::control::{ControlChannelState, ControlCommand};
+use crate::control::host::ControlHost;
 
 pub struct QueryHandler;
 
 impl Handler for QueryHandler {
-    fn handle(&self, params: Value, app: &tauri::AppHandle) -> Result<Value, ControlError> {
-        query(params, app)
+    fn handle(&self, params: Value, host: &dyn ControlHost) -> Result<Value, ControlError> {
+        let text = params.get("text").and_then(|v| v.as_str()).ok_or_else(|| {
+            ControlError::InvalidState {
+                message: "missing required parameter 'text' (string)".to_string(),
+            }
+        })?;
+
+        host.set_query(text)?;
+
+        Ok(serde_json::json!({ "ok": true }))
     }
-}
-
-fn query<R: Runtime>(params: Value, app: &tauri::AppHandle<R>) -> Result<Value, ControlError> {
-    let text = params
-        .get("text")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| ControlError::InvalidState {
-            message: "missing required parameter 'text' (string)".to_string(),
-        })?
-        .to_string();
-
-    app.state::<ControlChannelState>()
-        .deliver(ControlCommand::SetQuery { text })?;
-
-    Ok(serde_json::json!({ "ok": true }))
 }
 
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use tauri::test::{mock_builder, mock_context, noop_assets};
 
     use super::*;
-    use crate::control::test_channels::recording;
-
-    fn app() -> tauri::App<tauri::test::MockRuntime> {
-        let app = mock_builder()
-            .build(mock_context(noop_assets()))
-            .expect("mock app builds");
-        app.manage(ControlChannelState::new());
-        app
-    }
+    use crate::control::host::testing::MockControlHost;
 
     #[test]
-    fn query_without_a_frontend_is_invalid_state() {
-        let app = app();
-        let error =
-            query(json!({"text": "firefox"}), app.handle()).expect_err("no frontend is subscribed");
-        assert_eq!(error.code(), -1);
-        assert_eq!(error.message(), "launcher frontend is not connected");
-    }
+    fn query_hands_the_text_to_the_host() {
+        let host = MockControlHost::default();
 
-    #[test]
-    fn query_hands_the_text_to_the_frontend() {
-        let app = app();
-        let (channel, received) = recording();
-        app.state::<ControlChannelState>().set(channel);
-
-        let result = query(json!({"text": "firefox"}), app.handle()).expect("query succeeds");
+        let result = QueryHandler
+            .handle(json!({"text": "firefox"}), &host)
+            .expect("query succeeds");
 
         assert_eq!(result, json!({"ok": true}));
-        assert_eq!(
-            *received.lock().expect("test lock"),
-            vec![r#"{"type":"setQuery","text":"firefox"}"#.to_string()]
-        );
+        assert_eq!(host.calls(), vec!["set_query firefox"]);
     }
 
     #[test]
     fn query_without_text_sends_nothing() {
-        let app = app();
-        let (channel, received) = recording();
-        app.state::<ControlChannelState>().set(channel);
+        let host = MockControlHost::default();
 
-        let error = query(json!({}), app.handle()).expect_err("text is required");
+        for params in [json!({}), Value::Null, json!({"text": 5})] {
+            let error = QueryHandler
+                .handle(params, &host)
+                .expect_err("text is required");
+
+            assert_eq!(error.code(), -1);
+            assert_eq!(
+                error.message(),
+                "missing required parameter 'text' (string)"
+            );
+        }
+        assert!(host.calls().is_empty());
+    }
+
+    #[test]
+    fn a_host_that_cannot_take_the_query_fails_the_method() {
+        let host = MockControlHost::default();
+        *host.fail_with.lock().expect("not poisoned") = Some(|| ControlError::InvalidState {
+            message: "launcher frontend is not connected".to_string(),
+        });
+
+        let error = QueryHandler
+            .handle(json!({"text": "firefox"}), &host)
+            .expect_err("no frontend");
 
         assert_eq!(error.code(), -1);
-        assert_eq!(
-            error.message(),
-            "missing required parameter 'text' (string)"
-        );
-        assert!(received.lock().expect("test lock").is_empty());
+        assert_eq!(error.message(), "launcher frontend is not connected");
     }
 }

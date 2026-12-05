@@ -17,17 +17,15 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 use serde_json::Value;
-use tauri::{Manager, Runtime};
 
-use crate::BuildInfo;
 use crate::control::handler::{ControlError, Handler};
-use crate::shell::TrayId;
+use crate::control::host::{BuildInfo, ControlHost, DisplayInfo};
 
 pub struct InfoHandler;
 
 impl Handler for InfoHandler {
-    fn handle(&self, _params: Value, app: &tauri::AppHandle) -> Result<Value, ControlError> {
-        let info = app_info(app)?;
+    fn handle(&self, _params: Value, host: &dyn ControlHost) -> Result<Value, ControlError> {
+        let info = app_info(host)?;
         Ok(serde_json::to_value(info).expect("app info serializes"))
     }
 }
@@ -41,135 +39,67 @@ struct AppInfo {
     build: BuildInfo,
     data_dir: PathBuf,
     socket_path: PathBuf,
-    /// `None` when no tray was built, which `setup()` does not allow;
-    /// a test app has none.
     tray_id: Option<String>,
-    /// `None` on platforms other than Linux.
     display: Option<DisplayInfo>,
 }
 
-#[derive(Debug, PartialEq, Serialize)]
-struct DisplayInfo {
-    /// `wayland` or `x11`; another GDK backend by its type name.
-    backend: String,
-    /// The display GDK connected to, such as `wayland-0` or `:0`.
-    name: String,
-}
-
-fn app_info<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<AppInfo, ControlError> {
-    let data_dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| ControlError::Internal {
-            message: format!("resolve app data dir: {e}"),
-        })?;
+fn app_info(host: &dyn ControlHost) -> Result<AppInfo, ControlError> {
+    let info = host.info()?;
     Ok(AppInfo {
         pid: std::process::id(),
-        build: BuildInfo::CURRENT,
-        data_dir,
-        socket_path: crate::control::socket_path(app),
-        tray_id: app.try_state::<TrayId>().map(|id| id.0.clone()),
-        display: display(app)?,
+        build: info.build,
+        data_dir: info.data_dir,
+        socket_path: host.socket_path(),
+        tray_id: info.tray_id,
+        display: info.display,
     })
-}
-
-/// The display GDK opened for the app's windows. GDK is not thread
-/// safe, so it is read on the main thread.
-#[cfg(target_os = "linux")]
-fn display<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<Option<DisplayInfo>, ControlError> {
-    super::launcher::on_main_thread(app, || {
-        use gdk::prelude::*;
-        gdk::Display::default().map(|display| DisplayInfo {
-            backend: display_backend(display.type_().name()),
-            name: display.name().to_string(),
-        })
-    })
-}
-
-#[cfg(not(target_os = "linux"))]
-fn display<R: Runtime>(_app: &tauri::AppHandle<R>) -> Result<Option<DisplayInfo>, ControlError> {
-    Ok(None)
-}
-
-/// The name of the GDK backend whose display has GObject type
-/// `type_name`.
-#[cfg(any(target_os = "linux", test))]
-fn display_backend(type_name: &str) -> String {
-    match type_name {
-        "GdkWaylandDisplay" => "wayland".to_string(),
-        "GdkX11Display" => "x11".to_string(),
-        other => other.to_string(),
-    }
 }
 
 #[cfg(test)]
 mod tests {
-    use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
-
     use super::*;
-
-    fn app() -> tauri::App<MockRuntime> {
-        mock_builder()
-            .build(mock_context(noop_assets()))
-            .expect("mock app builds")
-    }
+    use crate::control::host::testing::MockControlHost;
 
     #[test]
     fn info_identifies_the_process_and_build() {
-        let app = app();
-        let info = serde_json::to_value(app_info(app.handle()).expect("info")).expect("serializes");
+        let info = serde_json::to_value(app_info(&MockControlHost::default()).expect("info"))
+            .expect("serializes");
+
         assert_eq!(info["pid"], serde_json::json!(std::process::id()));
-        assert_eq!(info["version"], env!("CARGO_PKG_VERSION"));
-        assert_eq!(info["gitHash"], env!("GIT_HASH"));
+        assert_eq!(info["version"], "1.2.3");
+        assert_eq!(info["gitHash"], "abc1234");
     }
 
     #[test]
-    fn info_names_the_data_folder_and_the_socket_in_it() {
-        let app = app();
-        let info = app_info(app.handle()).expect("info");
-        assert_eq!(
-            info.data_dir,
-            app.path().app_data_dir().expect("data dir resolves")
-        );
-        assert_eq!(info.socket_path, info.data_dir.join("control.sock"));
+    fn info_names_the_data_folder_and_the_hosts_socket() {
+        let info = app_info(&MockControlHost::default()).expect("info");
+
+        assert_eq!(info.data_dir, PathBuf::from("/data"));
+        assert_eq!(info.socket_path, PathBuf::from("/data/control.sock"));
     }
 
     #[test]
-    fn info_has_no_tray_id_without_a_tray() {
-        let app = app();
-        assert_eq!(app_info(app.handle()).expect("info").tray_id, None);
-    }
+    fn info_reports_the_tray_id_and_no_display() {
+        let info = serde_json::to_value(app_info(&MockControlHost::default()).expect("info"))
+            .expect("serializes");
 
-    #[test]
-    fn info_reports_the_tray_id() {
-        let app = app();
-        app.manage(TrayId("4242-1".into()));
-        assert_eq!(
-            app_info(app.handle()).expect("info").tray_id,
-            Some("4242-1".to_string())
-        );
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    #[test]
-    fn info_has_no_display_outside_linux() {
-        let app = app();
-        let info = serde_json::to_value(app_info(app.handle()).expect("info")).expect("serializes");
+        assert_eq!(info["trayId"], "77-1");
         assert_eq!(info["display"], serde_json::Value::Null);
     }
 
     #[test]
-    fn display_backend_names_wayland() {
-        assert_eq!(display_backend("GdkWaylandDisplay"), "wayland");
-    }
+    fn a_host_error_fails_the_method() {
+        let host = MockControlHost::default();
+        *host.fail_with.lock().expect("not poisoned") = Some(|| ControlError::Internal {
+            message: "resolve app data dir".to_string(),
+        });
 
-    #[test]
-    fn display_backend_names_x11() {
-        assert_eq!(display_backend("GdkX11Display"), "x11");
-    }
-
-    #[test]
-    fn display_backend_keeps_another_backend_by_type_name() {
-        assert_eq!(display_backend("GdkBroadwayDisplay"), "GdkBroadwayDisplay");
+        assert_eq!(
+            InfoHandler
+                .handle(Value::Null, &host)
+                .expect_err("host fails")
+                .code(),
+            -3
+        );
     }
 }
