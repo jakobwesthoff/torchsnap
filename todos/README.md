@@ -83,21 +83,24 @@ again before acting on one.
 
 ## Components
 
-- `gadget-host`: the gadget runtime in `src-tauri`: the WASM runtime
-  (`src-tauri/src/wasm/`), capability implementations
-  (`src-tauri/src/caps/`), install and uninstall
-  (`src-tauri/src/gadget_install/`), host APIs, its memory footprint and
-  its architecture
-- `gadget-sdk`: the SDKs for gadget authors, Rust in
-  `gadgets/gadget-sdk/` (which owns the WIT world) and TypeScript in
-  `packages/gadget-sdk/`
-- `backend`: Rust and Tauri host code outside the gadget runtime:
-  search, settings, storage, IPC, the control API, metadata, errors
-- `frontend`: the React side in `src/`: launcher, settings and devtools
-  windows, shared UI infrastructure
+- `gadget-host`: the gadget runtime in `crates/torchsnap-core`: the WASM
+  runtime (`crates/torchsnap-core/src/wasm/`), capability implementations
+  (`crates/torchsnap-core/src/caps/`), install and uninstall
+  (`crates/torchsnap-core/src/gadget_install/`), host APIs, its memory
+  footprint and its architecture
+- `gadget-sdk`: the SDK for gadget authors, Rust in `gadgets/gadget-sdk/`
+  (which owns the WIT world)
+- `backend`: Rust host code outside the gadget runtime: search, settings,
+  storage, the control API, metadata, errors (`crates/torchsnap-core`,
+  the bridge and models in `crates/torchsnap-app`)
+- `ui`: the GPUI side: the component crate `crates/torchsnap-ui` and the
+  windows of `crates/torchsnap-app` (launcher, settings, console,
+  welcome, update), shared UI infrastructure
+- `frontend`: the React side that the Tauri build carried, gone with the
+  rewrite. Todos that still carry it are moved to `ui` or deleted
 - `gadgets`: work on a single gadget, WASM (`gadgets/<id>/`) or built-in
-  (`src-tauri/src/gadgets/`), and ideas for gadgets that do not exist
-  yet; the gadget is named in the title
+  (`crates/torchsnap-core/src/gadgets/`), and ideas for gadgets that do
+  not exist yet; the gadget is named in the title
 - `platform`: OS-specific bugs and integrations (macOS, Linux, Windows)
 - `project`: build, CI, release, repository-wide docs and product
   decisions; only when no other component fits
