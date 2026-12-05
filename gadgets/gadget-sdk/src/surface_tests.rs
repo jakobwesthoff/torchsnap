@@ -18,18 +18,66 @@ use std::collections::BTreeSet;
 
 /// Words that name the generated bindings or the module the `testing`
 /// feature swaps for them.
-const RAW_PATHS: [&str; 6] = [
+const RAW_PATHS: [&str; 8] = [
     "wit::",
     "bindings",
     "torchsnap::",
     "imports::",
     "exports::",
     "wit_",
+    "_import::",
+    "host::",
 ];
 
 /// Identifiers that name the generated bindings in a `use`: an import
-/// that has one of them in its path binds raw names.
-const RAW_WORDS: [&str; 5] = ["torchsnap", "bindings", "imports", "exports", "wit"];
+/// that has one of them in its path binds raw names. `host` is the module
+/// of the fakes the generated paths resolve to under the `testing` feature.
+const RAW_WORDS: [&str; 6] = ["torchsnap", "bindings", "imports", "exports", "wit", "host"];
+
+/// The names `lib.rs` gives the generated bindings and their traits with
+/// `use ... as <name>;`, such as `wit_tree`, `catalog_import` and
+/// `QueryGuest`. Every import of one of them binds raw names, so the list
+/// follows `lib.rs` and no alias slips through for want of a raw word.
+fn lib_aliases() -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    for line in include_str!("lib.rs").lines() {
+        let line = line.trim();
+        let Some(statement) = line.strip_prefix("pub use ").or(line.strip_prefix("use ")) else {
+            continue;
+        };
+        let Some((path, alias)) = statement.trim_end_matches(';').rsplit_once(" as ") else {
+            continue;
+        };
+        if words(path)
+            .iter()
+            .any(|word| RAW_WORDS.contains(&word.as_str()))
+        {
+            found.insert(alias.trim().to_owned());
+        }
+    }
+    found
+}
+
+/// The identifiers whose appearance in an import or a signature means a
+/// generated type: the fixed words and the aliases of `lib.rs`.
+fn raw_words() -> BTreeSet<String> {
+    let mut found = lib_aliases();
+    found.extend(RAW_WORDS.iter().map(|word| (*word).to_owned()));
+    found
+}
+
+/// `line` without a leading `pub`, `pub(crate)` or `pub(super)`, and the
+/// same line when it has none.
+fn without_visibility(line: &str) -> &str {
+    let Some(rest) = line.strip_prefix("pub") else {
+        return line;
+    };
+    let rest = match rest.strip_prefix('(') {
+        Some(restricted) => restricted.split_once(')').map_or(rest, |(_, after)| after),
+        None => rest,
+    };
+    rest.trim_start()
+}
 
 /// The identifiers in `text`.
 fn words(text: &str) -> BTreeSet<String> {
@@ -54,9 +102,10 @@ fn words(text: &str) -> BTreeSet<String> {
 /// a `}` or the `;`, an alias after `as` replacing the name before it.
 fn imported_raw_names(source: &str) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
+    let raw = raw_words();
     let mut lines = source.lines();
     while let Some(line) = lines.next() {
-        let line = line.trim();
+        let line = without_visibility(line.trim());
         if !line.starts_with("use ") {
             continue;
         }
@@ -66,10 +115,7 @@ fn imported_raw_names(source: &str) -> BTreeSet<String> {
             statement.push(' ');
             statement.push_str(next.trim());
         }
-        if !words(&statement)
-            .iter()
-            .any(|word| RAW_WORDS.contains(&word.as_str()))
-        {
+        if !words(&statement).iter().any(|word| raw.contains(word)) {
             continue;
         }
         let text = statement.replace(" as ", " as_ ");
@@ -98,20 +144,22 @@ fn imported_raw_names(source: &str) -> BTreeSet<String> {
     names
 }
 
-/// Where in `lines` the item after a `#[cfg(test)]` attribute ends: a
-/// `mod x;` or a one-line item ends at its line, a block at the closing
-/// line of the same indentation. Returns the closing line to wait for, or
-/// `None` when the item is already over.
+/// How the item after a `#[cfg(test)]` attribute ends, as the indentation
+/// of its closing line: `None` when the first line ends the item with a
+/// `;` (`mod x;`, a one-line `use`), else the indentation of the line that
+/// closes it, `}`, `};` or `);`. rustfmt closes a long `use` and a
+/// `static` with a struct literal with `};`.
 fn test_item_end(first: &str, raw: &str) -> Option<String> {
-    let line = first.trim();
-    if line.ends_with(';') || (line.starts_with("use ") && line.ends_with(';')) {
+    if first.trim().ends_with(';') {
         return None;
     }
-    if line.ends_with('{') {
-        let indent = &raw[..raw.len() - raw.trim_start().len()];
-        return Some(format!("{indent}}}"));
-    }
-    None
+    Some(raw[..raw.len() - raw.trim_start().len()].to_owned())
+}
+
+/// Whether `raw` closes the block that opened at `indent`.
+fn closes_block(raw: &str, indent: &str) -> bool {
+    raw.strip_prefix(indent)
+        .is_some_and(|rest| matches!(rest, "}" | "};" | ");"))
 }
 
 /// The public items of `source` that show a generated type, each as the
@@ -119,15 +167,17 @@ fn test_item_end(first: &str, raw: &str) -> Option<String> {
 /// an item marked `#[doc(hidden)]`.
 pub(crate) fn exposed(source: &str) -> Vec<String> {
     let imported = imported_raw_names(source);
+    let aliases = lib_aliases();
     let raw_in = |statement: &str| {
         let names = words(statement);
         RAW_PATHS.iter().any(|path| statement.contains(path))
             || imported.iter().any(|name| names.contains(name))
+            || aliases.iter().any(|alias| names.contains(alias))
     };
     let mut found = Vec::new();
     let mut hidden = false;
     let mut after_cfg_test = false;
-    // The closing line of the block being skipped, and why.
+    // The indentation of the closing line of the block being skipped.
     let mut skip_until: Option<String> = None;
     // The closing line of the body of a public enum or trait, whose
     // variants and method signatures are public.
@@ -135,8 +185,8 @@ pub(crate) fn exposed(source: &str) -> Vec<String> {
     let mut lines = source.lines();
     while let Some(raw) = lines.next() {
         let line = raw.trim();
-        if let Some(end) = &skip_until {
-            if raw == end {
+        if let Some(indent) = &skip_until {
+            if closes_block(raw, indent) {
                 skip_until = None;
             }
             continue;
@@ -188,7 +238,7 @@ pub(crate) fn exposed(source: &str) -> Vec<String> {
             }
             // The body of a method with a default is not a signature.
             if *is_trait && statement.ends_with('{') {
-                skip_until = Some(format!("{first_indent}}}"));
+                skip_until = Some(first_indent);
             }
             continue;
         }
@@ -206,7 +256,7 @@ pub(crate) fn exposed(source: &str) -> Vec<String> {
             && line.ends_with('{');
         if private_type {
             let indent = &raw[..raw.len() - raw.trim_start().len()];
-            skip_until = Some(format!("{indent}}}"));
+            skip_until = Some(indent.to_owned());
             hidden = false;
             continue;
         }
@@ -392,23 +442,13 @@ const TESTING_SOURCES: [(&str, &str); 6] = [
     ("testing/state.rs", include_str!("testing/state.rs")),
 ];
 
-/// Modules the crate declares that no gadget sees as such, each with the
-/// reason: they are `#[doc(hidden)]` and the macros alone reach them, or
-/// they are the stand-ins of the fakes, which are `pub(crate)`.
-const NOT_SCANNED: [(&str, &str); 4] = [
-    ("prelude", "inline in lib.rs, which is scanned"),
-    (
-        "adapter",
-        "#[doc(hidden)]: the macros call it with the generated types",
-    ),
-    (
-        "bindings",
-        "#[doc(hidden)]: the generated bindings themselves",
-    ),
-    (
-        "host",
-        "pub(crate): the fakes the generated paths resolve to in tests",
-    ),
+/// Modules a scanned file declares that no gadget sees as such, as the
+/// file that declares them and the module name.
+const NOT_SCANNED: [(&str, &str); 2] = [
+    // `#[doc(hidden)]`: the macros call it with the generated types.
+    ("lib.rs", "adapter"),
+    // `pub(crate)`: the fakes the generated paths resolve to in tests.
+    ("testing/mod.rs", "host"),
 ];
 
 /// Items of scanned modules that are `pub` for the crate's own code and
@@ -425,8 +465,9 @@ const NOT_EXPORTED: [(&str, &str); 3] = [
     ),
 ];
 
-/// The names of the modules `source` declares, `pub` or not, that
-/// `#[cfg(test)]` does not mark.
+/// The modules `source` declares, `pub` or not, that `#[cfg(test)]` does
+/// not mark and that have a file of their own: a module with a body is part
+/// of the file it stands in.
 fn declared_modules(source: &str) -> Vec<String> {
     let mut found = Vec::new();
     let mut test_only = false;
@@ -436,14 +477,10 @@ fn declared_modules(source: &str) -> Vec<String> {
             test_only = true;
             continue;
         }
-        let name = line
-            .strip_prefix("pub(crate) mod ")
-            .or_else(|| line.strip_prefix("pub mod "))
-            .or_else(|| line.strip_prefix("mod "));
+        let name = without_visibility(line).strip_prefix("mod ");
         if let Some(name) = name {
-            if !test_only {
-                let name = name.trim_end_matches([';', '{', ' ']);
-                found.push(name.to_owned());
+            if !test_only && name.trim_end().ends_with(';') {
+                found.push(name.trim_end_matches([';', ' ']).to_owned());
             }
             test_only = false;
         } else if !line.starts_with('#') && !line.is_empty() {
@@ -453,28 +490,81 @@ fn declared_modules(source: &str) -> Vec<String> {
     found
 }
 
+/// The modules `source`, the file `parent` under `src`, declares that
+/// neither a scanned file nor an exclusion for this parent accounts for. A
+/// module `m` of `a.rs` or `a/mod.rs` lives at `a/m.rs` or `a/m/mod.rs`,
+/// and of `lib.rs` at `m.rs` or `m/mod.rs`, so a file of the same name
+/// under another parent does not stand in for it.
+fn unaccounted_modules(
+    parent: &str,
+    source: &str,
+    scanned: &[&str],
+    excluded: &[(&str, &str)],
+) -> Vec<String> {
+    let directory = match parent {
+        "lib.rs" => String::new(),
+        _ => match parent.strip_suffix("/mod.rs") {
+            Some(directory) => format!("{directory}/"),
+            None => format!("{}/", parent.trim_end_matches(".rs")),
+        },
+    };
+    declared_modules(source)
+        .into_iter()
+        .filter(|name| {
+            let own = format!("{directory}{name}.rs");
+            let nested = format!("{directory}{name}/mod.rs");
+            !scanned.iter().any(|file| *file == own || *file == nested)
+                && !excluded
+                    .iter()
+                    .any(|(from, skipped)| *from == parent && skipped == name)
+        })
+        .collect()
+}
+
+/// The `pub use` statements of `source` that no `#[doc(hidden)]` marks,
+/// each as one line of text.
+fn public_use_statements(source: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut hidden = false;
+    let mut lines = source.lines();
+    while let Some(line) = lines.next() {
+        let line = line.trim();
+        if line.starts_with("#[doc(hidden)]") {
+            hidden = true;
+            continue;
+        }
+        if line.starts_with('#') || line.starts_with("//") || line.is_empty() {
+            continue;
+        }
+        if line.starts_with("pub use ") {
+            let mut statement = line.to_owned();
+            while !statement.ends_with(';') {
+                let Some(next) = lines.next() else { break };
+                statement.push(' ');
+                statement.push_str(next.trim());
+            }
+            if !hidden {
+                found.push(statement);
+            }
+        }
+        hidden = false;
+    }
+    found
+}
+
 #[test]
 fn the_list_of_sources_covers_every_module_the_crate_declares() {
-    let covered = |name: &str, list: &[(&str, &str)]| {
-        list.iter().any(|(file, _)| {
-            *file == format!("{name}.rs")
-                || *file == format!("{name}/mod.rs")
-                || *file == format!("testing/{name}.rs")
-                || *file == format!("testing/{name}/mod.rs")
-        })
-    };
-    let excluded = |name: &str| NOT_SCANNED.iter().any(|(skipped, _)| *skipped == name);
-    for (parent, source) in [
-        ("lib.rs", include_str!("lib.rs")),
-        ("testing/mod.rs", include_str!("testing/mod.rs")),
-    ] {
-        for name in declared_modules(source) {
-            let scanned = covered(&name, &SOURCES) || covered(&name, &TESTING_SOURCES);
-            assert!(
-                scanned || excluded(&name),
-                "`{parent}` declares the module `{name}`, which the guard neither scans nor excludes"
-            );
-        }
+    let scanned: Vec<&str> = SOURCES
+        .iter()
+        .chain(TESTING_SOURCES.iter())
+        .map(|(file, _)| *file)
+        .collect();
+    for (parent, source) in SOURCES.iter().chain(TESTING_SOURCES.iter()) {
+        let missing = unaccounted_modules(parent, source, &scanned, &NOT_SCANNED);
+        assert!(
+            missing.is_empty(),
+            "`{parent}` declares the modules {missing:?}, which the guard neither scans nor excludes"
+        );
     }
 }
 
@@ -492,4 +582,116 @@ fn no_public_item_of_the_sdk_shows_a_generated_type() {
         }
     }
     assert!(shown.is_empty(), "generated types in the API: {shown:#?}");
+}
+
+#[test]
+fn an_alias_of_the_bindings_binds_raw_names() {
+    // Each alias is one `lib.rs` gives the bindings, so none of them has a
+    // raw word of its own in the path.
+    for (import, name) in [
+        ("use crate::wit_tree::Tree;", "Tree"),
+        ("use crate::catalog_import::Item;", "Item"),
+        ("use crate::ui_host_import::Notify;", "Notify"),
+        ("use crate::QueryGuest;", "QueryGuest"),
+        ("use super::host::Thing;", "Thing"),
+        ("use crate::testing::host::catalog::Item;", "Item"),
+    ] {
+        let source = format!("{import}\npub fn raw(&self) -> {name} {{\n}}\n");
+        assert_eq!(exposed(&source).len(), 1, "{import}");
+    }
+}
+
+#[test]
+fn a_public_use_of_a_generated_item_binds_its_name() {
+    for import in [
+        "pub(crate) use crate::torchsnap::host::http::HttpError as Failure;",
+        "#[doc(hidden)]\npub use crate::torchsnap::host::http::HttpError as Failure;",
+    ] {
+        let source = format!("{import}\npub fn f() -> Failure {{\n}}\n");
+        assert_eq!(exposed(&source).len(), 1, "{import}");
+    }
+    // A public use is a leak itself and binds the name for the next item.
+    let both = "pub use crate::torchsnap::host::http::HttpError as Failure;\n\
+                pub fn f() -> Failure {\n}\n";
+    assert_eq!(exposed(both).len(), 2);
+}
+
+#[test]
+fn a_test_only_item_that_ends_with_a_semicolon_after_its_block_is_skipped_whole() {
+    // rustfmt breaks a long `use` over lines and closes it with `};`; a
+    // static with a struct literal closes the same way. Neither may make
+    // the guard skip what follows.
+    for item in [
+        "#[cfg(test)]\nuse crate::{\n    a::B,\n    c::D,\n};\n",
+        "#[cfg(test)]\nstatic X: T = T {\n    a: 1,\n};\n",
+        "#[cfg(test)]\nfn helper(\n    a: u8,\n) -> u8 {\n    a\n}\n",
+    ] {
+        let source = format!("{item}pub fn f() -> wit::X {{\n}}\n");
+        assert_eq!(exposed(&source).len(), 1, "{item}");
+    }
+    // What the test-only item holds stays out.
+    let inside = "#[cfg(test)]\nuse crate::{\n    a::B,\n};\n";
+    assert_eq!(exposed(inside), Vec::<String>::new());
+}
+
+#[test]
+fn a_module_is_found_by_its_path_under_its_own_parent() {
+    let scanned = ["assets.rs", "runtime/mod.rs", "testing/session.rs"];
+    let excluded = [("lib.rs", "adapter")];
+    // A module the crate declares and the list lacks.
+    assert_eq!(
+        unaccounted_modules("lib.rs", "pub mod session;\n", &scanned, &excluded),
+        vec!["session".to_owned()],
+        "testing/session.rs is not the module `session` of lib.rs"
+    );
+    // A module with a file in the list, one that is excluded under its
+    // parent, an inline module and a test-only one.
+    let source = "pub mod assets;\n#[doc(hidden)]\npub mod adapter;\npub mod prelude {\n}\n\
+                  #[cfg(test)]\nmod tests;\n";
+    assert_eq!(
+        unaccounted_modules("lib.rs", source, &scanned, &excluded),
+        Vec::<String>::new()
+    );
+    // The exclusion belongs to one parent.
+    assert_eq!(
+        unaccounted_modules("testing/mod.rs", "mod adapter;\n", &scanned, &excluded),
+        vec!["adapter".to_owned()]
+    );
+    // A module of `runtime/mod.rs` lives under `runtime/`.
+    assert_eq!(
+        unaccounted_modules("runtime/mod.rs", "mod extra;\n", &scanned, &excluded),
+        vec!["extra".to_owned()]
+    );
+}
+
+#[test]
+fn a_public_use_of_a_function_the_crate_does_not_export_is_found() {
+    let source = "#[doc(hidden)]\npub use views::{describe, open_export};\n\
+                  pub use views::{\n    GadgetViews,\n    update_export,\n};\n\
+                  pub use views::{GadgetViews, ViewExt};\n";
+    assert_eq!(
+        public_use_statements(source),
+        vec![
+            "pub use views::{ GadgetViews, update_export, };".to_owned(),
+            "pub use views::{GadgetViews, ViewExt};".to_owned(),
+        ],
+        "a use under #[doc(hidden)] is left out"
+    );
+}
+
+#[test]
+fn lib_rs_exports_none_of_the_functions_it_keeps_back() {
+    let exported = public_use_statements(include_str!("lib.rs"));
+    for (_, text) in NOT_EXPORTED {
+        let name = text
+            .strip_prefix("pub fn ")
+            .and_then(|rest| rest.split(['<', '(']).next())
+            .expect("every NOT_EXPORTED text starts with `pub fn <name>`");
+        for statement in &exported {
+            assert!(
+                !words(statement).contains(name),
+                "`{name}` is not exported, and `{statement}` does"
+            );
+        }
+    }
 }
