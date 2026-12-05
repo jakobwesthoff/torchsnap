@@ -447,6 +447,55 @@ fn icons_are_resolved_once_per_published_list() {
     assert_eq!(entries[0].id, "b");
 }
 
+/// Answers no path on its first call and `path` on every later one, as an
+/// icon cache that could not extract an icon the first time does.
+struct MissesOnce {
+    calls: Mutex<u32>,
+    path: &'static str,
+}
+
+impl ResolveAppIcon for MissesOnce {
+    fn resolve(&self, _gadget_id: &str, _identifier: &str) -> Option<String> {
+        let mut calls = self.calls.lock().expect("not poisoned");
+        *calls += 1;
+        (*calls > 1).then(|| self.path.to_owned())
+    }
+}
+
+#[test]
+fn an_app_icon_that_did_not_resolve_is_resolved_again_at_the_next_read() {
+    let rig = Rig::new();
+    rig.publish(&tree(&[
+        titled("app").icon(Icon::AppIcon("com.example.App".into()))
+    ]));
+    let resolver = MissesOnce {
+        calls: Mutex::new(0),
+        path: "/cache/app.webp",
+    };
+    let gate = |entries: &mut [CatalogEntry]| {
+        resolve_catalog_entries_asset_icons(entries, "cat", Some(&resolver))
+    };
+
+    let first = rig.catalog.snapshot(gate);
+    assert_eq!(first[0].icon, None, "the first read misses");
+    let second = rig.catalog.snapshot(gate);
+
+    assert_eq!(
+        second[0].icon,
+        Some(EntryIcon::AssetIcon("/cache/app.webp".into())),
+        "the list with the missed icon was not kept"
+    );
+    assert_eq!(
+        rig.records(Level::Warn).len(),
+        1,
+        "the warning of the miss is written once per list"
+    );
+    let third = rig
+        .catalog
+        .snapshot(|_| panic!("a list whose icons all resolved is kept"));
+    assert_eq!(third[0].icon, second[0].icon);
+}
+
 #[test]
 fn the_warnings_of_a_list_are_written_once() {
     let rig = Rig::new();

@@ -26,7 +26,7 @@ use torchsnap_gadget_ui::ui::{Caps, validate_results};
 use torchsnap_gadget_ui::wire::WireTree;
 
 use super::ui_tree::{UiRecordLimiter, entry_actions, entry_icon, repair_record};
-use crate::commands::types::CatalogEntry;
+use crate::commands::types::{CatalogEntry, EntryIcon};
 use crate::console::{Level, Log, OpId};
 
 /// The target of every record about a gadget's catalog.
@@ -44,6 +44,9 @@ struct Published {
     /// The entries with their icons resolved, and the generation they
     /// were resolved for.
     resolved: Option<(u64, Arc<[CatalogEntry]>)>,
+    /// The generation whose icon warnings were written, so a list that is
+    /// resolved again does not repeat them.
+    warned: Option<u64>,
 }
 
 /// The catalog of one gadget instance.
@@ -156,11 +159,13 @@ impl PublishedCatalog {
             .allow((self.now)())
     }
 
-    /// The current list with its icons resolved. `resolve` runs once per
-    /// published list, on the first read after the publish, and returns
-    /// the warnings about the icons it dropped. It runs with no lock
-    /// held, so a publish inside a guest call never waits for icon I/O,
-    /// and a list taken here stays as it is when a publish follows.
+    /// The current list with its icons resolved. `resolve` runs on the
+    /// first read after a publish and returns the warnings about the icons
+    /// it dropped, which are written once per published list. A list in
+    /// which an app icon did not resolve is not kept, so the next read
+    /// asks the icon cache again. `resolve` runs with no lock held, so a
+    /// publish inside a guest call never waits for icon I/O, and a list
+    /// taken here stays as it is when a publish follows.
     pub fn snapshot(
         &self,
         resolve: impl FnOnce(&mut [CatalogEntry]) -> Vec<String>,
@@ -176,18 +181,33 @@ impl PublishedCatalog {
         };
 
         let mut entries = raw.to_vec();
-        for warning in resolve(&mut entries) {
-            self.console
-                .write(Level::Warn, TARGET, warning, Vec::new(), None);
-        }
+        let warnings = resolve(&mut entries);
+        let missed_an_app_icon = raw.iter().zip(&entries).any(|(sent, read)| {
+            matches!(sent.icon, Some(EntryIcon::AppIcon(_))) && read.icon.is_none()
+        });
         let resolved: Arc<[CatalogEntry]> = Arc::from(entries);
 
         // Two readers that resolved the same list at once both store it;
         // the icon cache gives both the same answer. A publish that came
-        // in meanwhile keeps its newer list unresolved.
-        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
-        if state.generation == generation {
-            state.resolved = Some((generation, Arc::clone(&resolved)));
+        // in meanwhile keeps its newer list unresolved, and the warnings
+        // about the older one are dropped with it.
+        let write_warnings = {
+            let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
+            let current = state.generation == generation;
+            if current && !missed_an_app_icon {
+                state.resolved = Some((generation, Arc::clone(&resolved)));
+            }
+            let first_warnings = current && state.warned != Some(generation);
+            if first_warnings {
+                state.warned = Some(generation);
+            }
+            first_warnings
+        };
+        if write_warnings {
+            for warning in warnings {
+                self.console
+                    .write(Level::Warn, TARGET, warning, Vec::new(), None);
+            }
         }
         resolved
     }
