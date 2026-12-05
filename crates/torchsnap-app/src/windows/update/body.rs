@@ -10,6 +10,7 @@ use gpui::{
     ParentElement, SharedString, Stateful, Styled, Window, div, px,
 };
 use torchsnap_core::updates::state::{Available, Phase};
+use torchsnap_core::updates::{failure_detail, failure_sentence};
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::{Button, ButtonVariant, CopyButton, ProgressBar};
@@ -124,9 +125,11 @@ pub fn content(window: &UpdateWindow, phase: &Phase, cx: &mut Context<UpdateWind
                     ))),
             )
         }
-        Phase::Failed {
-            message, detail, ..
-        } => area.child(failed_view(message, detail, cx)),
+        Phase::Failed { error, .. } => area.child(failed_view(
+            &failure_sentence(error),
+            &failure_detail(error),
+            cx,
+        )),
         Phase::Idle | Phase::UpToDate { .. } | Phase::Unsupported { .. } => area,
     }
     .into_any_element()

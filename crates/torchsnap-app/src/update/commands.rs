@@ -14,6 +14,7 @@ use gpui::App;
 use serde_json::{Value, json};
 use torchsnap_core::updates::location::LocationProblem;
 use torchsnap_core::updates::state::Phase;
+use torchsnap_core::updates::{failure_detail, failure_sentence};
 
 use super::model;
 use crate::adapters::control_host::register_command;
@@ -90,15 +91,11 @@ pub fn phase_json(phase: &Phase) -> Value {
             "total": total,
         }),
         Phase::Installing { version } => json!({ "state": "installing", "version": version }),
-        Phase::Failed {
-            step,
-            message,
-            detail,
-        } => json!({
+        Phase::Failed { step, error } => json!({
             "state": "failed",
             "step": step.name(),
-            "message": message,
-            "detail": detail,
+            "message": failure_sentence(error),
+            "detail": failure_detail(error),
         }),
     }
 }
@@ -116,6 +113,9 @@ mod tests {
     use std::sync::Arc;
 
     use gpui::TestAppContext;
+    use torchsnap_core::error::SharedError;
+    use torchsnap_core::updates::backend::InstallError;
+    use torchsnap_core::updates::download::DownloadError;
     use torchsnap_core::updates::state::{Available, FailedStep, InstallOutcome};
 
     use super::*;
@@ -194,12 +194,18 @@ mod tests {
             (
                 Phase::Failed {
                     step: FailedStep::Download,
-                    message: "no".into(),
-                    detail: "no\ndns error".into(),
+                    error: SharedError::new(InstallError::Download {
+                        host: None,
+                        source: DownloadError::Transport("dns error".into()),
+                    }),
                 },
                 json!({
-                    "state": "failed", "step": "download", "message": "no",
-                    "detail": "no\ndns error",
+                    "state": "failed", "step": "download",
+                    "message": "Torchsnap could not download the update. \
+                        Check the internet connection and try again later.",
+                    "detail": "Torchsnap could not download the update. \
+                        Check the internet connection and try again later.\n\
+                        the transfer failed: dns error",
                 }),
             ),
         ];

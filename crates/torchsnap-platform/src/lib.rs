@@ -25,6 +25,8 @@
 mod error_summary;
 pub mod fake;
 pub mod geometry;
+#[cfg(all(test, target_os = "macos"))]
+mod log_capture;
 #[cfg(target_os = "macos")]
 pub mod macos;
 pub mod mascot_store;

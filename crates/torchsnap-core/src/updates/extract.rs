@@ -35,7 +35,6 @@
 
 use std::cell::Cell;
 use std::ffi::OsString;
-use std::fmt;
 use std::fs;
 use std::io::{self, Read as _};
 use std::path::{Component, Path, PathBuf};
@@ -46,38 +45,38 @@ use flate2::read::GzDecoder;
 use semver::Version;
 use tar::EntryType;
 
+use crate::error::Cause;
+
 /// More than ten times the unpacked size of the 0.16.0 bundle.
 pub const MAX_UNPACKED_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, thiserror::Error)]
 pub enum ExtractError {
     /// Not a gzip-compressed tar, or cut short.
-    Corrupt(String),
+    #[error("the archive is damaged")]
+    Corrupt(#[source] io::Error),
     /// An entry breaks the allowlist rules.
+    #[error("the archive layout is not allowed: {0}")]
     Layout(String),
+    #[error("the archive unpacks to more than {MAX_UNPACKED_BYTES} bytes")]
     TooLarge,
     /// The unpacked tree is not the bundle the signature announced.
+    #[error("the archive holds no valid app: {0}")]
     Bundle(String),
+    /// A file of the unpacked bundle could not be read.
+    #[error("the archive holds no valid app: {file} cannot be read")]
+    BundleFile {
+        file: String,
+        #[source]
+        source: Cause,
+    },
     /// Writing to the staging directory failed.
-    Io(String),
+    #[error("unpacking failed")]
+    Io(#[source] io::Error),
+    /// The staged root did not take the mode the app needs.
+    #[error("unpacking failed: the staged app has mode {mode:o}, not 755")]
+    StagedMode { mode: u32 },
 }
-
-impl fmt::Display for ExtractError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Corrupt(detail) => write!(f, "the archive is damaged: {detail}"),
-            Self::Layout(detail) => write!(f, "the archive layout is not allowed: {detail}"),
-            Self::TooLarge => write!(
-                f,
-                "the archive unpacks to more than {MAX_UNPACKED_BYTES} bytes"
-            ),
-            Self::Bundle(detail) => write!(f, "the archive holds no valid app: {detail}"),
-            Self::Io(detail) => write!(f, "unpacking failed: {detail}"),
-        }
-    }
-}
-
-impl std::error::Error for ExtractError {}
 
 /// Unpacks `archive` (a `.tar.gz`) into `staging`, an empty directory
 /// the caller created on the app's volume, and returns the staged
@@ -301,9 +300,7 @@ fn unpack_stream(
     modes::set(&bundle, 0o755).map_err(io_error)?;
     let root_mode = modes::of(&fs::metadata(&bundle).map_err(io_error)?) & 0o7777;
     if root_mode != 0o755 {
-        return Err(ExtractError::Io(format!(
-            "the staged app has mode {root_mode:o}, not 755"
-        )));
+        return Err(ExtractError::StagedMode { mode: root_mode });
     }
     Ok(bundle)
 }
@@ -371,9 +368,13 @@ mod modes {
 // =========================================================
 
 fn check_bundle(bundle: &Path, version: &str) -> Result<(), ExtractError> {
-    let invalid = |detail: String| ExtractError::Bundle(detail);
-    let plist = plist::Value::from_file(bundle.join("Contents/Info.plist"))
-        .map_err(|error| invalid(format!("Contents/Info.plist: {error}")))?;
+    let invalid = ExtractError::Bundle;
+    let plist = plist::Value::from_file(bundle.join("Contents/Info.plist")).map_err(|error| {
+        ExtractError::BundleFile {
+            file: "Contents/Info.plist".into(),
+            source: Box::new(error),
+        }
+    })?;
     let dict = plist
         .as_dictionary()
         .ok_or_else(|| invalid("Info.plist is not a dictionary".into()))?;
@@ -402,8 +403,13 @@ fn check_bundle(bundle: &Path, version: &str) -> Result<(), ExtractError> {
             "CFBundleExecutable {executable:?} is not a file name"
         )));
     }
-    let metadata = fs::symlink_metadata(bundle.join("Contents/MacOS").join(executable))
-        .map_err(|error| invalid(format!("executable {executable}: {error}")))?;
+    let metadata =
+        fs::symlink_metadata(bundle.join("Contents/MacOS").join(executable)).map_err(|error| {
+            ExtractError::BundleFile {
+                file: format!("executable {executable}"),
+                source: Box::new(error),
+            }
+        })?;
     if !metadata.is_file() || modes::of(&metadata) & 0o111 == 0 {
         return Err(invalid(format!(
             "executable {executable} is not an executable file"
@@ -425,11 +431,11 @@ fn same_version(a: &str, b: &str) -> bool {
 }
 
 fn corrupt(error: io::Error) -> ExtractError {
-    ExtractError::Corrupt(error.to_string())
+    ExtractError::Corrupt(error)
 }
 
 fn io_error(error: io::Error) -> ExtractError {
-    ExtractError::Io(error.to_string())
+    ExtractError::Io(error)
 }
 
 /// `io::copy` reports errors of both sides. Data errors come from the
@@ -773,7 +779,11 @@ mod tests {
         let mut entries = bundle_entries("0.17.0");
         entries.remove(2);
         let error = assert_rejected(entries);
-        assert!(matches!(error, ExtractError::Bundle(_)), "{error:?}");
+        assert!(
+            matches!(&error, ExtractError::BundleFile { file, .. } if file == "Contents/Info.plist"),
+            "{error:?}"
+        );
+        assert!(crate::error::find_source::<plist::Error>(&error).is_some());
     }
 
     #[test]
@@ -781,7 +791,13 @@ mod tests {
         let mut entries = bundle_entries("0.17.0");
         entries.remove(4);
         let error = assert_rejected(entries);
-        assert!(matches!(error, ExtractError::Bundle(_)), "{error:?}");
+        assert!(
+            matches!(&error, ExtractError::BundleFile { file, .. } if file == "executable torchsnap"),
+            "{error:?}"
+        );
+        let io =
+            crate::error::find_source::<io::Error>(&error).expect("the io error is the source");
+        assert_eq!(io.kind(), io::ErrorKind::NotFound);
     }
 
     #[test]
@@ -846,7 +862,7 @@ mod tests {
             },
         )
         .expect_err("4 KiB of zeros exceed a 4000-byte limit");
-        assert_eq!(error, ExtractError::TooLarge);
+        assert!(matches!(error, ExtractError::TooLarge), "{error:?}");
         assert!(!scratch.staging().exists());
     }
 
@@ -876,7 +892,7 @@ mod tests {
             },
         )
         .expect_err("64 KiB of name exceed a 32 KiB stream");
-        assert_eq!(error, ExtractError::TooLarge);
+        assert!(matches!(error, ExtractError::TooLarge), "{error:?}");
         assert!(!scratch.staging().exists());
     }
 
@@ -980,12 +996,10 @@ mod unsupported_tests {
         let error = extract(&bundle_archive("0.17.0"), &staging, "0.17.0")
             .expect_err("no file can be given its mode");
 
-        assert_eq!(
-            error,
-            ExtractError::Io(format!(
-                "{}",
-                io::Error::new(io::ErrorKind::Unsupported, modes::UNSUPPORTED)
-            ))
-        );
+        let ExtractError::Io(io) = &error else {
+            panic!("expected an io error, got {error:?}");
+        };
+        assert_eq!(io.kind(), io::ErrorKind::Unsupported);
+        assert_eq!(io.to_string(), modes::UNSUPPORTED);
     }
 }

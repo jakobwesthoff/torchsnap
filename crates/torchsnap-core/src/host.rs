@@ -16,7 +16,42 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use crate::error::{Cause, Chain, SharedError};
 use crate::shortcuts::Shortcut;
+
+/// What a host service could not do. The variant says which service
+/// failed, for a caller that branches on it, and the source is what the
+/// host reported.
+#[derive(Debug, thiserror::Error)]
+pub enum HostError {
+    /// The host cannot name one of the app's directories.
+    #[error("the host cannot provide the {which} directory")]
+    Directory {
+        which: &'static str,
+        #[source]
+        source: Cause,
+    },
+    #[error("open the URL")]
+    OpenUrl(#[source] Cause),
+    #[error("open the path")]
+    OpenPath(#[source] Cause),
+    #[error("reveal the path")]
+    RevealPath(#[source] Cause),
+    #[error("write to the clipboard")]
+    Clipboard(#[source] Cause),
+}
+
+impl HostError {
+    /// What the host reported, its causes on one line and without the
+    /// variant's own words. Gadgets see this text, so it stays what the
+    /// host's message was before the error had a type.
+    pub fn reported(&self) -> String {
+        match std::error::Error::source(self) {
+            Some(cause) => Chain(cause).to_string(),
+            None => self.to_string(),
+        }
+    }
+}
 
 /// An event the host announces to its UI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,13 +80,13 @@ pub trait HostServices: Send + Sync + 'static {
     // Directories
     // -------------------------------------------------------
 
-    fn home_dir(&self) -> anyhow::Result<PathBuf>;
-    fn config_dir(&self) -> anyhow::Result<PathBuf>;
-    fn data_dir(&self) -> anyhow::Result<PathBuf>;
+    fn home_dir(&self) -> Result<PathBuf, HostError>;
+    fn config_dir(&self) -> Result<PathBuf, HostError>;
+    fn data_dir(&self) -> Result<PathBuf, HostError>;
     /// Where the app keeps its own data (`settings.json`, databases,
     /// user gadgets, the control socket).
-    fn app_data_dir(&self) -> anyhow::Result<PathBuf>;
-    fn app_cache_dir(&self) -> anyhow::Result<PathBuf>;
+    fn app_data_dir(&self) -> Result<PathBuf, HostError>;
+    fn app_cache_dir(&self) -> Result<PathBuf, HostError>;
     /// Where bundled resources (the shipped gadgets) live; `None` when
     /// the program runs outside a bundle.
     fn resource_dir(&self) -> Option<PathBuf>;
@@ -60,10 +95,10 @@ pub trait HostServices: Send + Sync + 'static {
     // Opening things and the clipboard
     // -------------------------------------------------------
 
-    fn open_url(&self, url: &str) -> Result<(), String>;
-    fn open_path(&self, path: &str) -> Result<(), String>;
-    fn reveal_path(&self, path: &str) -> Result<(), String>;
-    fn write_clipboard(&self, text: &str) -> Result<(), String>;
+    fn open_url(&self, url: &str) -> Result<(), HostError>;
+    fn open_path(&self, path: &str) -> Result<(), HostError>;
+    fn reveal_path(&self, path: &str) -> Result<(), HostError>;
+    fn write_clipboard(&self, text: &str) -> Result<(), HostError>;
 
     // -------------------------------------------------------
     // Windows and the launcher
@@ -93,14 +128,74 @@ pub trait HostServices: Send + Sync + 'static {
 
     /// Make exactly `registrations` the registered global shortcuts:
     /// drop the earlier ones, register these one by one. Returns the
-    /// settings key and the reason for each shortcut the OS refused, so
+    /// settings key and the error for each shortcut the OS refused, so
     /// that one refused combo costs only itself.
     fn register_shortcuts(
         &self,
         registrations: Vec<ShortcutRegistration>,
-    ) -> BTreeMap<String, String>;
+    ) -> BTreeMap<String, SharedError>;
 
     fn emit(&self, event: HostEvent);
+}
+
+#[cfg(test)]
+mod error_tests {
+    use std::io;
+
+    use crate::error::{Chain, find_source};
+
+    use super::*;
+
+    fn denied() -> io::Error {
+        io::Error::new(io::ErrorKind::PermissionDenied, "operation not permitted")
+    }
+
+    #[test]
+    fn a_missing_directory_names_which_one_and_keeps_the_cause() {
+        let error = HostError::Directory {
+            which: "app data",
+            source: Box::new(denied()),
+        };
+
+        assert_eq!(
+            Chain(&error).to_string(),
+            "the host cannot provide the app data directory: operation not permitted"
+        );
+        let cause = find_source::<io::Error>(&error).expect("the io error is the source");
+        assert_eq!(cause.kind(), io::ErrorKind::PermissionDenied);
+    }
+
+    #[test]
+    fn an_os_action_names_itself_and_keeps_the_cause_findable() {
+        let cases = [
+            (HostError::OpenUrl(Box::new(denied())), "open the URL"),
+            (HostError::OpenPath(Box::new(denied())), "open the path"),
+            (HostError::RevealPath(Box::new(denied())), "reveal the path"),
+            (
+                HostError::Clipboard(Box::new(denied())),
+                "write to the clipboard",
+            ),
+        ];
+
+        for (error, words) in cases {
+            assert_eq!(
+                Chain(&error).to_string(),
+                format!("{words}: operation not permitted")
+            );
+            assert!(find_source::<io::Error>(&error).is_some(), "{words}");
+        }
+    }
+
+    #[test]
+    fn what_the_host_reported_leaves_out_the_variants_words() {
+        #[derive(Debug, thiserror::Error)]
+        #[error("open failed")]
+        struct OpenFailed(#[source] io::Error);
+
+        let error = HostError::OpenPath(Box::new(OpenFailed(denied())));
+
+        assert_eq!(error.reported(), "open failed: operation not permitted");
+    }
 }
 
 // =========================================================
@@ -144,9 +239,12 @@ pub(crate) mod testing {
             }
         }
 
-        fn directory(&self, path: PathBuf) -> anyhow::Result<PathBuf> {
+        fn directory(&self, which: &'static str, path: PathBuf) -> Result<PathBuf, HostError> {
             match self.directory_error.lock().expect("not poisoned").clone() {
-                Some(message) => Err(anyhow::anyhow!(message)),
+                Some(message) => Err(HostError::Directory {
+                    which,
+                    source: message.into(),
+                }),
                 None => Ok(path),
             }
         }
@@ -161,39 +259,39 @@ pub(crate) mod testing {
     }
 
     impl HostServices for RecordingHost {
-        fn home_dir(&self) -> anyhow::Result<PathBuf> {
-            self.directory(self.root.join("home"))
+        fn home_dir(&self) -> Result<PathBuf, HostError> {
+            self.directory("home", self.root.join("home"))
         }
-        fn config_dir(&self) -> anyhow::Result<PathBuf> {
-            self.directory(self.root.join("config"))
+        fn config_dir(&self) -> Result<PathBuf, HostError> {
+            self.directory("config", self.root.join("config"))
         }
-        fn data_dir(&self) -> anyhow::Result<PathBuf> {
-            self.directory(self.root.join("data"))
+        fn data_dir(&self) -> Result<PathBuf, HostError> {
+            self.directory("data", self.root.join("data"))
         }
-        fn app_data_dir(&self) -> anyhow::Result<PathBuf> {
-            self.directory(self.root.join("data").join("app.torchsnap"))
+        fn app_data_dir(&self) -> Result<PathBuf, HostError> {
+            self.directory("app data", self.root.join("data").join("app.torchsnap"))
         }
-        fn app_cache_dir(&self) -> anyhow::Result<PathBuf> {
-            self.directory(self.root.join("cache").join("app.torchsnap"))
+        fn app_cache_dir(&self) -> Result<PathBuf, HostError> {
+            self.directory("app cache", self.root.join("cache").join("app.torchsnap"))
         }
         fn resource_dir(&self) -> Option<PathBuf> {
             None
         }
-        fn open_url(&self, url: &str) -> Result<(), String> {
+        fn open_url(&self, url: &str) -> Result<(), HostError> {
             self.record(format!("open_url {url}"));
             Ok(())
         }
-        fn open_path(&self, path: &str) -> Result<(), String> {
+        fn open_path(&self, path: &str) -> Result<(), HostError> {
             self.record(format!("open_path {path}"));
             Ok(())
         }
-        fn reveal_path(&self, path: &str) -> Result<(), String> {
+        fn reveal_path(&self, path: &str) -> Result<(), HostError> {
             self.record(format!("reveal_path {path}"));
             Ok(())
         }
-        fn write_clipboard(&self, text: &str) -> Result<(), String> {
+        fn write_clipboard(&self, text: &str) -> Result<(), HostError> {
             if let Some(error) = self.clipboard_error.lock().expect("not poisoned").clone() {
-                return Err(error);
+                return Err(HostError::Clipboard(error.into()));
             }
             self.clipboard
                 .lock()
@@ -224,7 +322,7 @@ pub(crate) mod testing {
         fn register_shortcuts(
             &self,
             registrations: Vec<ShortcutRegistration>,
-        ) -> BTreeMap<String, String> {
+        ) -> BTreeMap<String, SharedError> {
             let refuse = self.refuse.lock().expect("not poisoned").clone();
             let mut rejected = BTreeMap::new();
             let mut stored = self.registrations.lock().expect("not poisoned");
@@ -232,7 +330,8 @@ pub(crate) mod testing {
             for registration in registrations {
                 match refuse.get(&registration.settings_key) {
                     Some(reason) => {
-                        rejected.insert(registration.settings_key, reason.clone());
+                        rejected
+                            .insert(registration.settings_key, SharedError::msg(reason.clone()));
                     }
                     None => stored.push((registration.settings_key, registration.on_press)),
                 }

@@ -33,13 +33,16 @@ use torchsnap_core::commands::types::{ResultSource, SearchMessage};
 use torchsnap_core::control::handler::ControlError;
 use torchsnap_core::control::host::{BuildInfo, ControlHost, HostInfo, StatusReport, WindowInfo};
 use torchsnap_core::control::snapshot::{LauncherSnapshot, SnapshotEntry};
+use torchsnap_core::error::SharedError;
 use torchsnap_core::frecency::FrecencyStore;
 use torchsnap_core::gadget_host::{GadgetHost, ProvisioningContext};
-use torchsnap_core::host::{HostEvent, HostServices, ShortcutRegistration};
+use torchsnap_core::host::{HostError, HostEvent, HostServices, ShortcutRegistration};
 use torchsnap_core::icons::IconCache;
 use torchsnap_core::network::website_metadata::WebsiteMetadataService;
-use torchsnap_core::platform::app_discovery::{AppDiscovery, DiscoveredApp};
-use torchsnap_core::platform::settings_discovery::{SettingsDiscovery, SettingsPane};
+use torchsnap_core::platform::app_discovery::{AppDiscovery, AppDiscoveryError, DiscoveredApp};
+use torchsnap_core::platform::settings_discovery::{
+    SettingsDiscovery, SettingsDiscoveryError, SettingsPane,
+};
 use torchsnap_core::settings::dispatch::spawn_settings_dispatch;
 use torchsnap_core::settings::notifier::SettingsNotifier;
 use torchsnap_core::settings::{FileSettingsStore, SettingsInit, SettingsStore};
@@ -51,26 +54,31 @@ use torchsnap_core::{control, gadget_loader, runtime, wasm};
 struct NoDesktop;
 
 impl AppDiscovery for NoDesktop {
-    fn discover(&self) -> anyhow::Result<Vec<DiscoveredApp>> {
+    fn discover(&self) -> Result<Vec<DiscoveredApp>, AppDiscoveryError> {
         Ok(Vec::new())
     }
 
-    fn icon(&self, _app: &DiscoveredApp) -> anyhow::Result<Option<image::DynamicImage>> {
+    fn icon(&self, _app: &DiscoveredApp) -> Result<Option<image::DynamicImage>, AppDiscoveryError> {
         Ok(None)
     }
 }
 
 impl SettingsDiscovery for NoDesktop {
-    fn discover(&self) -> anyhow::Result<Vec<SettingsPane>> {
+    fn discover(&self) -> Result<Vec<SettingsPane>, SettingsDiscoveryError> {
         Ok(Vec::new())
     }
 
-    fn icon(&self, _source: &std::path::Path) -> anyhow::Result<Option<image::DynamicImage>> {
+    fn icon(
+        &self,
+        _source: &std::path::Path,
+    ) -> Result<Option<image::DynamicImage>, SettingsDiscoveryError> {
         Ok(None)
     }
 
-    fn pane_url(&self, pane_id: &str) -> anyhow::Result<String> {
-        anyhow::bail!("no settings pane `{pane_id}` without a desktop")
+    fn pane_url(&self, pane_id: &str) -> Result<String, SettingsDiscoveryError> {
+        Err(SettingsDiscoveryError::PaneUrl(
+            format!("no settings pane `{pane_id}` without a desktop").into(),
+        ))
     }
 }
 
@@ -81,35 +89,43 @@ struct HeadlessServices {
 }
 
 impl HostServices for HeadlessServices {
-    fn home_dir(&self) -> anyhow::Result<PathBuf> {
+    fn home_dir(&self) -> Result<PathBuf, HostError> {
         Ok(self.data_dir.join("home"))
     }
-    fn config_dir(&self) -> anyhow::Result<PathBuf> {
+    fn config_dir(&self) -> Result<PathBuf, HostError> {
         Ok(self.data_dir.join("config"))
     }
-    fn data_dir(&self) -> anyhow::Result<PathBuf> {
+    fn data_dir(&self) -> Result<PathBuf, HostError> {
         Ok(self.data_dir.join("data"))
     }
-    fn app_data_dir(&self) -> anyhow::Result<PathBuf> {
+    fn app_data_dir(&self) -> Result<PathBuf, HostError> {
         Ok(self.data_dir.clone())
     }
-    fn app_cache_dir(&self) -> anyhow::Result<PathBuf> {
+    fn app_cache_dir(&self) -> Result<PathBuf, HostError> {
         Ok(self.data_dir.join("cache"))
     }
     fn resource_dir(&self) -> Option<PathBuf> {
         None
     }
-    fn open_url(&self, _url: &str) -> Result<(), String> {
-        Err("a headless launcher opens nothing".to_string())
+    fn open_url(&self, _url: &str) -> Result<(), HostError> {
+        Err(HostError::OpenUrl(
+            "a headless launcher opens nothing".into(),
+        ))
     }
-    fn open_path(&self, _path: &str) -> Result<(), String> {
-        Err("a headless launcher opens nothing".to_string())
+    fn open_path(&self, _path: &str) -> Result<(), HostError> {
+        Err(HostError::OpenPath(
+            "a headless launcher opens nothing".into(),
+        ))
     }
-    fn reveal_path(&self, _path: &str) -> Result<(), String> {
-        Err("a headless launcher reveals nothing".to_string())
+    fn reveal_path(&self, _path: &str) -> Result<(), HostError> {
+        Err(HostError::RevealPath(
+            "a headless launcher reveals nothing".into(),
+        ))
     }
-    fn write_clipboard(&self, _text: &str) -> Result<(), String> {
-        Err("a headless launcher has no clipboard".to_string())
+    fn write_clipboard(&self, _text: &str) -> Result<(), HostError> {
+        Err(HostError::Clipboard(
+            "a headless launcher has no clipboard".into(),
+        ))
     }
     fn quit(&self) {
         std::process::exit(0);
@@ -131,7 +147,7 @@ impl HostServices for HeadlessServices {
     fn register_shortcuts(
         &self,
         _registrations: Vec<ShortcutRegistration>,
-    ) -> BTreeMap<String, String> {
+    ) -> BTreeMap<String, SharedError> {
         BTreeMap::new()
     }
     fn emit(&self, _event: HostEvent) {}
@@ -289,7 +305,10 @@ fn main() -> anyhow::Result<()> {
         settings.as_ref(),
     )?);
     let metadata_service = Arc::new(WebsiteMetadataService::new(
-        services.app_cache_dir()?.join("website-metadata"),
+        services
+            .app_cache_dir()
+            .context("resolve the app cache directory")?
+            .join("website-metadata"),
         &notifier,
         30,
     )?);
@@ -301,7 +320,12 @@ fn main() -> anyhow::Result<()> {
         services: Arc::clone(&services),
         store: Arc::clone(&settings),
         frecency,
-        icon_cache: Arc::new(IconCache::new(services.app_cache_dir()?.join("icons"))),
+        icon_cache: Arc::new(IconCache::new(
+            services
+                .app_cache_dir()
+                .context("resolve the app cache directory")?
+                .join("icons"),
+        )),
         metadata_service,
     };
     gadget_loader::register_builtin_gadgets(&mut host, &context, NoDesktop, NoDesktop);

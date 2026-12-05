@@ -17,6 +17,19 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::error::Cause;
+
+/// Why a settings pane scan, an icon or a pane URL failed.
+#[derive(Debug, thiserror::Error)]
+pub enum SettingsDiscoveryError {
+    #[error("list the settings panes")]
+    Scan(#[source] Cause),
+    #[error("draw a settings pane icon")]
+    Icon(#[source] Cause),
+    #[error("look up the URL of a settings pane")]
+    PaneUrl(#[source] Cause),
+}
+
 /// A single discovered system settings pane.
 #[derive(Clone)]
 pub struct SettingsPane {
@@ -49,17 +62,17 @@ pub trait SettingsDiscovery: Send + Sync {
     /// Returns the list of panes that can be opened by the user.
     /// Platform-specific filtering (e.g., requiring URL scheme
     /// support on macOS) is handled by the implementation.
-    fn discover(&self) -> anyhow::Result<Vec<SettingsPane>>;
+    fn discover(&self) -> Result<Vec<SettingsPane>, SettingsDiscoveryError>;
 
     /// Get the icon of a settings pane as a decoded image, from the
     /// `icon_source` that `discover` stored on the pane. Returns
     /// `Ok(None)` if no icon is available.
-    fn icon(&self, source: &Path) -> anyhow::Result<Option<image::DynamicImage>>;
+    fn icon(&self, source: &Path) -> Result<Option<image::DynamicImage>, SettingsDiscoveryError>;
 
     /// The URL that opens the pane with this id (`SettingsPane::id`),
     /// for example `x-apple.systempreferences:<id>`. The gadget hands
     /// it to its opener capability, which owns the permission checks.
     ///
     /// Fails where the platform cannot open settings panes yet.
-    fn pane_url(&self, pane_id: &str) -> anyhow::Result<String>;
+    fn pane_url(&self, pane_id: &str) -> Result<String, SettingsDiscoveryError>;
 }

@@ -14,6 +14,7 @@ use base64::engine::general_purpose::STANDARD;
 use semver::Version;
 
 use super::*;
+use crate::error::{Chain, find_source};
 use crate::updates::backend::{SignaturePolicy, SwapError};
 use crate::updates::download::{DownloadError, Response};
 use crate::updates::location::LocationProblem;
@@ -27,10 +28,17 @@ const MACOS: (u32, u32, u32) = (15, 0, 0);
 // Fakes
 // =========================================================
 
+/// What the fake network answers for a URL. A failure is a factory, as
+/// a `DownloadError` cannot be cloned.
+enum Canned {
+    Served(Response),
+    Failed(Box<dyn Fn() -> DownloadError + Send>),
+}
+
 /// Serves canned responses by URL and records each request.
 #[derive(Default)]
 struct FakeNetwork {
-    responses: Mutex<HashMap<String, Result<Response, DownloadError>>>,
+    responses: Mutex<HashMap<String, Canned>>,
     requests: Mutex<Vec<(String, String, u64)>>,
 }
 
@@ -39,14 +47,14 @@ impl FakeNetwork {
         self.responses
             .lock()
             .unwrap()
-            .insert(url.to_string(), Ok(Response { status, body }));
+            .insert(url.to_string(), Canned::Served(Response { status, body }));
     }
 
-    fn fail(&self, url: &str, error: DownloadError) {
+    fn fail(&self, url: &str, error: impl Fn() -> DownloadError + Send + 'static) {
         self.responses
             .lock()
             .unwrap()
-            .insert(url.to_string(), Err(error));
+            .insert(url.to_string(), Canned::Failed(Box::new(error)));
     }
 
     fn requested(&self) -> Vec<(String, String, u64)> {
@@ -66,13 +74,11 @@ impl Downloader for FakeNetwork {
             .lock()
             .unwrap()
             .push((url.to_string(), accept.to_string(), limit));
-        let response = self
-            .responses
-            .lock()
-            .unwrap()
-            .get(url.as_str())
-            .cloned()
-            .unwrap_or(Err(DownloadError::Status(404)))?;
+        let response = match self.responses.lock().unwrap().get(url.as_str()) {
+            Some(Canned::Served(response)) => response.clone(),
+            Some(Canned::Failed(error)) => return Err(error()),
+            None => return Err(DownloadError::Status(404)),
+        };
         if response.body.len() as u64 > limit {
             return Err(DownloadError::TooLarge { limit });
         }
@@ -86,10 +92,13 @@ impl Downloader for FakeNetwork {
 /// Records the swap calls. `install` checks the staged bundle is a real
 /// unpacked tree, then answers with `install_result`.
 struct FakeSwap {
-    bundle: Result<PathBuf, SwapError>,
+    /// `Err` holds the executable path of a copy outside a bundle.
+    bundle: Result<PathBuf, PathBuf>,
     staging_root: tempfile::TempDir,
-    verify_result: Result<(), SwapError>,
+    verify_error: Option<fn() -> SwapError>,
     install_result: Mutex<Option<SwapError>>,
+    staging_root_error: Option<fn() -> SwapError>,
+    relaunch_error: Option<fn() -> SwapError>,
     /// When set, `install` creates a backup directory next to the staged
     /// bundle and reports it as kept.
     keep_backup: bool,
@@ -104,8 +113,10 @@ impl FakeSwap {
         Self {
             bundle: Ok(PathBuf::from(bundle)),
             staging_root: tempfile::tempdir().unwrap(),
-            verify_result: Ok(()),
+            verify_error: None,
             install_result: Mutex::new(None),
+            staging_root_error: None,
+            relaunch_error: None,
             keep_backup: false,
             leave_previous: false,
             calls: Mutex::new(Vec::new()),
@@ -138,12 +149,15 @@ impl FakeSwap {
 impl BundleSwap for FakeSwap {
     fn locate(&self) -> Result<PathBuf, SwapError> {
         self.record("locate".into());
-        self.bundle.clone()
+        self.bundle.clone().map_err(SwapError::NotInBundle)
     }
 
     fn staging_root(&self, bundle: &Path) -> Result<PathBuf, SwapError> {
         self.record(format!("staging_root {}", bundle.display()));
-        Ok(self.staging_root.path().to_path_buf())
+        match self.staging_root_error {
+            Some(error) => Err(error()),
+            None => Ok(self.staging_root.path().to_path_buf()),
+        }
     }
 
     fn verify_staged(&self, staged: &Path, policy: SignaturePolicy) -> Result<(), SwapError> {
@@ -151,7 +165,7 @@ impl BundleSwap for FakeSwap {
             "verify_staged {} {policy:?}",
             staged.file_name().unwrap().to_string_lossy()
         ));
-        self.verify_result.clone()
+        self.verify_error.map_or(Ok(()), |error| Err(error()))
     }
 
     fn install(
@@ -178,7 +192,7 @@ impl BundleSwap for FakeSwap {
             let backup = staged.parent().unwrap().join("backup.app");
             std::fs::create_dir(&backup).unwrap();
             return Err(SwapError::Replace {
-                detail: "the move back failed".into(),
+                source: "the move back failed".into(),
                 kept_backup: Some(backup),
             });
         }
@@ -190,7 +204,10 @@ impl BundleSwap for FakeSwap {
 
     fn relaunch(&self, bundle: &Path) -> Result<(), SwapError> {
         self.record(format!("relaunch {}", bundle.display()));
-        Ok(())
+        match self.relaunch_error {
+            Some(error) => Err(error()),
+            None => Ok(()),
+        }
     }
 }
 
@@ -283,6 +300,13 @@ impl Harness {
     /// Installs and asserts it failed before anything was swapped, with
     /// no staging directory left behind.
     fn install_rejected(&self) -> InstallError {
+        let error = self.install_rejected_without_staging_check();
+        assert_eq!(self.swap.staging_entries(), Vec::<PathBuf>::new());
+        error
+    }
+
+    /// Installs and asserts it failed before anything was swapped.
+    fn install_rejected_without_staging_check(&self) -> InstallError {
         let offer = self.offer();
         let (result, _) = self.install(&offer);
         let error = result.expect_err("the install must fail");
@@ -295,7 +319,6 @@ impl Harness {
             "nothing may be swapped: {:?}",
             self.swap.calls()
         );
-        assert_eq!(self.swap.staging_entries(), Vec::<PathBuf>::new());
         error
     }
 }
@@ -502,13 +525,15 @@ fn check_reports_an_unreachable_feed() {
     let harness = Harness::new();
     harness
         .network
-        .fail(FEED_URL, DownloadError::Transport("dns".into()));
+        .fail(FEED_URL, || DownloadError::Transport("dns".into()));
     assert!(matches!(
         harness.check(),
         Err(CheckError::Unreachable { .. })
     ));
     let harness = Harness::new();
-    harness.network.fail(FEED_URL, DownloadError::Status(500));
+    harness
+        .network
+        .fail(FEED_URL, || DownloadError::Status(500));
     assert!(matches!(
         harness.check(),
         Err(CheckError::Unreachable { .. })
@@ -551,9 +576,7 @@ fn check_names_the_location_problem_of_a_disk_image_copy() {
 #[test]
 fn check_names_a_copy_outside_a_bundle() {
     let mut swap = FakeSwap::at("/unused");
-    swap.bundle = Err(SwapError::NotInBundle(PathBuf::from(
-        "/target/debug/torchsnap",
-    )));
+    swap.bundle = Err(PathBuf::from("/target/debug/torchsnap"));
     let harness = Harness::with_swap(swap);
     harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
     assert_eq!(
@@ -572,7 +595,7 @@ fn install_downloads_verifies_stages_and_swaps() {
     harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
     let offer = harness.offer();
     let (result, progress) = harness.install(&offer);
-    assert_eq!(result, Ok(()));
+    result.expect("the install succeeds");
     assert_eq!(
         harness.swap.calls(),
         vec![
@@ -616,7 +639,7 @@ fn install_hands_the_rehearsal_policy_to_the_swap() {
     harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
     let offer = harness.offer();
     let (result, _) = harness.install(&offer);
-    assert_eq!(result, Ok(()));
+    result.expect("the install succeeds");
     assert_eq!(
         &harness.swap.calls()[3..],
         [
@@ -632,9 +655,12 @@ fn install_refuses_a_copy_on_a_disk_image_before_downloading() {
     harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
     let offer = harness.offer();
     let (result, _) = harness.install(&offer);
-    assert_eq!(
-        result,
-        Err(InstallError::Location(LocationProblem::DiskImage))
+    assert!(
+        matches!(
+            result,
+            Err(InstallError::Location(LocationProblem::DiskImage))
+        ),
+        "{result:?}"
     );
     assert_eq!(harness.network.requested().len(), 1, "only the feed");
 }
@@ -743,12 +769,11 @@ fn install_rejects_signed_archives_that_break_the_layout_rules() {
 fn install_rejects_an_oversized_archive() {
     let harness = Harness::new();
     harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
-    harness.network.fail(
-        ARCHIVE_URL,
-        DownloadError::TooLarge {
+    harness
+        .network
+        .fail(ARCHIVE_URL, || DownloadError::TooLarge {
             limit: ARCHIVE_LIMIT,
-        },
-    );
+        });
     assert!(matches!(
         harness.install_rejected(),
         InstallError::Verification { .. }
@@ -761,22 +786,23 @@ fn install_reports_a_failed_download_with_the_archive_host() {
     harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
     harness
         .network
-        .fail(ARCHIVE_URL, DownloadError::Transport("reset".into()));
-    assert_eq!(
-        harness.install_rejected(),
-        InstallError::Download {
-            host: Some("github.com".into()),
-            detail: "reset".into(),
-        }
+        .fail(ARCHIVE_URL, || DownloadError::Transport("reset".into()));
+    let error = harness.install_rejected();
+    assert!(
+        matches!(
+            &error,
+            InstallError::Download { host: Some(host), source: DownloadError::Transport(_) }
+                if host == "github.com"
+        ),
+        "{error:?}"
     );
 }
 
 #[test]
 fn install_stops_when_the_staged_code_signature_is_invalid() {
     let mut swap = FakeSwap::at("/Applications/Torchsnap.app");
-    swap.verify_result = Err(SwapError::InvalidCodeSignature(
-        "a sealed resource is missing".into(),
-    ));
+    swap.verify_error =
+        Some(|| SwapError::InvalidCodeSignature("a sealed resource is missing".into()));
     let harness = Harness::with_swap(swap);
     harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
     assert!(matches!(
@@ -794,7 +820,10 @@ fn install_reports_a_cancelled_password_prompt() {
     harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
     let offer = harness.offer();
     let (result, _) = harness.install(&offer);
-    assert_eq!(result, Err(InstallError::AuthorizationCancelled));
+    assert!(
+        matches!(result, Err(InstallError::AuthorizationCancelled)),
+        "{result:?}"
+    );
     assert_eq!(harness.swap.staging_entries(), Vec::<PathBuf>::new());
 }
 
@@ -822,7 +851,7 @@ fn install_deletes_the_staging_directory_after_a_failed_swap_that_left_the_app()
     let apps = tempfile::tempdir().unwrap();
     let swap = FakeSwap::installed_in(&apps);
     *swap.install_result.lock().unwrap() = Some(SwapError::Replace {
-        detail: "mv failed".into(),
+        source: "mv failed".into(),
         kept_backup: None,
     });
     let harness = Harness::with_swap(swap);
@@ -840,7 +869,7 @@ fn install_keeps_the_staging_directory_when_the_app_is_missing_after_a_failed_sw
     let apps = tempfile::tempdir().unwrap();
     let swap = FakeSwap::at(apps.path().join("Torchsnap.app").to_str().unwrap());
     *swap.install_result.lock().unwrap() = Some(SwapError::Replace {
-        detail: "mv failed".into(),
+        source: "mv failed".into(),
         kept_backup: None,
     });
     let harness = Harness::with_swap(swap);
@@ -861,7 +890,10 @@ fn install_keeps_the_staging_directory_holding_a_previous_app() {
     harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
     let offer = harness.offer();
     let (result, _) = harness.install(&offer);
-    assert_eq!(result, Err(InstallError::AuthorizationCancelled));
+    assert!(
+        matches!(result, Err(InstallError::AuthorizationCancelled)),
+        "{result:?}"
+    );
     let staging = harness.swap.staging_entries();
     assert_eq!(staging.len(), 1);
     assert!(staging[0].join("Torchsnap.app.previous").is_dir());
@@ -886,9 +918,488 @@ fn install_refuses_an_offer_from_another_backend() {
 #[test]
 fn relaunch_starts_the_located_bundle() {
     let harness = Harness::new();
-    assert_eq!(harness.backend.relaunch(), Ok(()));
+    harness.backend.relaunch().expect("the relaunch succeeds");
     assert_eq!(
         harness.swap.calls(),
         vec!["locate", "relaunch /Applications/Torchsnap.app"]
     );
+}
+
+// =========================================================
+// The texts the update window shows, per failure
+// =========================================================
+
+/// The window sentence and the copied detail of an install failure.
+fn install_texts(error: &InstallError) -> (String, String) {
+    (error.sentence(), error.detail())
+}
+
+fn check_texts(error: &CheckError) -> (String, String) {
+    (error.sentence(), error.detail())
+}
+
+const UNREACHABLE_SENTENCE: &str = "Torchsnap could not get update information from torchsnap.app. \
+     Check the internet connection and try again later.";
+const INVALID_FEED_SENTENCE: &str =
+    "The update information on torchsnap.app is incomplete. Try again later.";
+const VERIFICATION_SENTENCE: &str =
+    "The downloaded update could not be verified, so it was not installed.";
+const CANCELLED_SENTENCE: &str =
+    "Installing the update needs an administrator password, and none was given.";
+const RELAUNCH_SENTENCE: &str = "The update is installed, but Torchsnap could not restart itself. \
+     Open Torchsnap again to use the new version.";
+
+/// What a window shows for a failure: the sentence, then the sentence
+/// and its technical cause on the next line.
+fn texts(sentence: &str, cause: &str) -> (String, String) {
+    (sentence.to_string(), format!("{sentence}\n{cause}"))
+}
+
+#[test]
+fn an_unreachable_feed_shows_the_transport_cause() {
+    let harness = Harness::new();
+    harness
+        .network
+        .fail(FEED_URL, || DownloadError::Transport("dns".into()));
+    assert_eq!(
+        check_texts(&harness.check().unwrap_err()),
+        texts(UNREACHABLE_SENTENCE, "the transfer failed: dns")
+    );
+}
+
+#[test]
+fn a_feed_with_an_error_status_shows_the_status() {
+    let harness = Harness::new();
+    harness
+        .network
+        .fail(FEED_URL, || DownloadError::Status(500));
+    assert_eq!(
+        check_texts(&harness.check().unwrap_err()),
+        texts(UNREACHABLE_SENTENCE, "the server answered with status 500")
+    );
+}
+
+#[test]
+fn an_oversized_feed_is_an_invalid_feed() {
+    let harness = Harness::new();
+    harness
+        .network
+        .fail(FEED_URL, || DownloadError::TooLarge { limit: FEED_LIMIT });
+    assert_eq!(
+        check_texts(&harness.check().unwrap_err()),
+        texts(
+            INVALID_FEED_SENTENCE,
+            "the response is larger than 4194304 bytes"
+        )
+    );
+}
+
+#[test]
+fn a_feed_that_is_no_json_shows_the_parse_cause() {
+    let harness = Harness::new();
+    harness.network.serve(FEED_URL, 200, b"<html>".to_vec());
+    assert_eq!(
+        check_texts(&harness.check().unwrap_err()),
+        texts(
+            INVALID_FEED_SENTENCE,
+            "the feed is not JSON: expected value at line 1 column 1"
+        )
+    );
+}
+
+#[test]
+fn a_feed_without_the_platform_shows_what_is_missing() {
+    let harness = Harness::new();
+    harness.serve_feed(serde_json::json!({
+        "version": "0.17.0",
+        "platforms": { "darwin-x86_64": { "url": ARCHIVE_URL, "signature": "x" } },
+    }));
+    let (sentence, detail) = check_texts(&harness.check().unwrap_err());
+    assert_eq!(sentence, INVALID_FEED_SENTENCE);
+    assert!(
+        detail.ends_with("\nthe feed has no entry for darwin-aarch64-app or darwin-aarch64"),
+        "{detail}"
+    );
+}
+
+#[test]
+fn an_archive_url_that_is_not_https_shows_the_url() {
+    let harness = Harness::new();
+    harness.serve_feed(serde_json::json!({
+        "version": "0.17.0",
+        "platforms": {
+            "darwin-aarch64": { "url": "http://github.com/a.tar.gz", "signature": "x" },
+        },
+    }));
+    assert_eq!(
+        check_texts(&harness.check().unwrap_err()),
+        texts(
+            INVALID_FEED_SENTENCE,
+            "the archive URL http://github.com/a.tar.gz is not https"
+        )
+    );
+}
+
+#[test]
+fn a_copy_on_a_disk_image_shows_the_location_sentence_alone() {
+    let harness = Harness::with_swap(FakeSwap::at("/Volumes/Torchsnap/Torchsnap.app"));
+    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
+    let offer = harness.offer();
+    let (result, _) = harness.install(&offer);
+    let (sentence, detail) = install_texts(&result.unwrap_err());
+    assert!(
+        sentence.starts_with("Torchsnap is running straight from the disk image"),
+        "{sentence}"
+    );
+    assert_eq!(detail, sentence);
+}
+
+#[test]
+fn an_offer_of_another_backend_is_a_staging_failure() {
+    let harness = Harness::new();
+    let foreign = Offer::new(
+        Version::new(0, 17, 0),
+        None,
+        None,
+        serde_json::Value::Null,
+        None,
+        Arc::new(()),
+    );
+    let (result, _) = harness.install(&foreign);
+    assert_eq!(
+        install_texts(&result.unwrap_err()),
+        texts(
+            "Torchsnap could not prepare the update: \
+             the offer was not made by the feed backend",
+            "the offer was not made by the feed backend"
+        )
+    );
+}
+
+#[test]
+fn a_failed_download_shows_the_archive_host_and_the_transport_cause() {
+    let harness = Harness::new();
+    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
+    harness
+        .network
+        .fail(ARCHIVE_URL, || DownloadError::Transport("reset".into()));
+    assert_eq!(
+        install_texts(&harness.install_rejected()),
+        texts(
+            "Torchsnap could not download the update from github.com. \
+             Check the internet connection and try again later.",
+            "the transfer failed: reset"
+        )
+    );
+}
+
+#[test]
+fn an_oversized_archive_is_a_verification_failure_with_the_limit() {
+    let harness = Harness::new();
+    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
+    harness
+        .network
+        .fail(ARCHIVE_URL, || DownloadError::TooLarge {
+            limit: ARCHIVE_LIMIT,
+        });
+    assert_eq!(
+        install_texts(&harness.install_rejected()),
+        texts(
+            VERIFICATION_SENTENCE,
+            "the response is larger than 536870912 bytes"
+        )
+    );
+}
+
+#[test]
+fn a_tampered_archive_shows_the_signature_failure() {
+    let harness = Harness::new();
+    let archive = bundle_archive("0.17.0");
+    let signature = harness.key.sign_for_version(&archive, "0.17.0");
+    let mut tampered = archive.clone();
+    let middle = tampered.len() / 2;
+    tampered[middle] ^= 0x01;
+    harness.serve_feed(serde_json::json!({
+        "version": "0.17.0",
+        "platforms": { "darwin-aarch64": { "url": ARCHIVE_URL, "signature": signature } },
+    }));
+    harness.network.serve(ARCHIVE_URL, 200, tampered);
+    assert_eq!(
+        install_texts(&harness.install_rejected()),
+        texts(
+            VERIFICATION_SENTENCE,
+            "signature check failed: The signature verification failed"
+        )
+    );
+}
+
+#[test]
+fn a_signed_version_that_differs_from_the_feed_is_shown() {
+    let harness = Harness::new();
+    harness.serve_release("0.17.0", bundle_archive("0.16.5"), "0.16.5");
+    assert_eq!(
+        install_texts(&harness.install_rejected()),
+        texts(
+            VERIFICATION_SENTENCE,
+            "the archive was signed for version 0.16.5, the feed announces 0.17.0"
+        )
+    );
+}
+
+#[test]
+fn an_archive_that_breaks_the_layout_rules_shows_the_rule() {
+    let harness = Harness::new();
+    let mut entries = bundle_entries("0.17.0");
+    entries.push(RawEntry::dir("Other.app"));
+    harness.serve_release("0.17.0", gzip(&tar_bytes(&entries)), "0.17.0");
+    let (sentence, detail) = install_texts(&harness.install_rejected());
+    assert_eq!(sentence, VERIFICATION_SENTENCE);
+    assert!(
+        detail.starts_with(&format!(
+            "{VERIFICATION_SENTENCE}\nthe archive layout is not allowed: "
+        )),
+        "{detail}"
+    );
+}
+
+#[test]
+fn a_staging_directory_that_cannot_be_created_names_the_root() {
+    let harness = Harness::new();
+    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
+    let root = harness.swap.staging_root.path().to_path_buf();
+    std::fs::remove_dir(&root).unwrap();
+    let offer = harness.offer();
+    let (result, _) = harness.install(&offer);
+    let (sentence, detail) = install_texts(&result.unwrap_err());
+    let prefix = format!(
+        "Torchsnap could not prepare the update: create a staging directory in {}: \
+         No such file or directory (os error 2)",
+        root.display()
+    );
+    assert!(sentence.starts_with(&prefix), "{sentence}");
+    let cause = sentence
+        .strip_prefix("Torchsnap could not prepare the update: ")
+        .expect("the sentence starts with the prefix just checked");
+    assert_eq!(detail, format!("{sentence}\n{cause}"));
+    // The harness's temp dir would fail to delete a missing directory.
+    std::fs::create_dir(&root).unwrap();
+}
+
+#[test]
+fn a_missing_staging_root_is_a_staging_failure() {
+    let mut swap = FakeSwap::at("/Applications/Torchsnap.app");
+    swap.staging_root_error = Some(|| SwapError::NoStagingRoot("no volume match".into()));
+    let harness = Harness::with_swap(swap);
+    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
+    let cause = "no directory on the app's volume can hold the update: no volume match";
+    assert_eq!(
+        install_texts(&harness.install_rejected_without_staging_check()),
+        texts(
+            &format!("Torchsnap could not prepare the update: {cause}"),
+            cause
+        )
+    );
+}
+
+#[test]
+fn an_invalid_staged_code_signature_is_a_verification_failure() {
+    let mut swap = FakeSwap::at("/Applications/Torchsnap.app");
+    swap.verify_error =
+        Some(|| SwapError::InvalidCodeSignature("a sealed resource is missing".into()));
+    let harness = Harness::with_swap(swap);
+    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
+    assert_eq!(
+        install_texts(&harness.install_rejected()),
+        texts(
+            VERIFICATION_SENTENCE,
+            "the code signature of the staged app is invalid: a sealed resource is missing"
+        )
+    );
+}
+
+/// Runs the install against the swap `install_result` scripts and
+/// returns the failure.
+fn install_failing_in_the_swap(error: SwapError) -> InstallError {
+    let apps = tempfile::tempdir().unwrap();
+    let swap = FakeSwap::installed_in(&apps);
+    *swap.install_result.lock().unwrap() = Some(error);
+    let harness = Harness::with_swap(swap);
+    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
+    let offer = harness.offer();
+    let (result, _) = harness.install(&offer);
+    result.unwrap_err()
+}
+
+#[test]
+fn a_refused_swap_without_a_backup_shows_the_cause_in_the_sentence() {
+    let error = install_failing_in_the_swap(SwapError::Replace {
+        source: "Operation not permitted".into(),
+        kept_backup: None,
+    });
+    assert_eq!(
+        install_texts(&error),
+        texts(
+            "Torchsnap could not replace itself: Operation not permitted",
+            "Operation not permitted"
+        )
+    );
+}
+
+#[test]
+fn a_refused_swap_with_a_backup_names_the_backup_in_both_texts() {
+    let error = install_failing_in_the_swap(SwapError::Replace {
+        source: "Operation not permitted".into(),
+        kept_backup: Some(PathBuf::from("/Applications/Old.app")),
+    });
+    assert_eq!(
+        install_texts(&error),
+        (
+            "Torchsnap could not replace itself: Operation not permitted. \
+             The previous version is kept at /Applications/Old.app."
+                .to_string(),
+            "Torchsnap could not replace itself: Operation not permitted. \
+             The previous version is kept at /Applications/Old.app.\n\
+             Operation not permitted (backup kept at /Applications/Old.app)"
+                .to_string()
+        )
+    );
+}
+
+#[test]
+fn a_swap_error_that_is_no_replace_keeps_its_own_text_as_the_cause() {
+    let error = install_failing_in_the_swap(SwapError::NoStagingRoot("disk full".into()));
+    let cause = "no directory on the app's volume can hold the update: disk full";
+    assert_eq!(
+        install_texts(&error),
+        texts(
+            &format!("Torchsnap could not replace itself: {cause}"),
+            cause
+        )
+    );
+}
+
+#[test]
+fn a_cancelled_prompt_shows_its_sentence_alone() {
+    let error = install_failing_in_the_swap(SwapError::AuthorizationCancelled);
+    assert_eq!(
+        install_texts(&error),
+        (
+            CANCELLED_SENTENCE.to_string(),
+            CANCELLED_SENTENCE.to_string()
+        )
+    );
+}
+
+#[test]
+fn a_failed_relaunch_shows_the_platform_cause() {
+    let mut swap = FakeSwap::at("/Applications/Torchsnap.app");
+    swap.relaunch_error = Some(|| SwapError::Relaunch("no /bin/sh".into()));
+    let harness = Harness::with_swap(swap);
+    assert_eq!(
+        install_texts(&harness.backend.relaunch().unwrap_err()),
+        texts(RELAUNCH_SENTENCE, "relaunch failed: no /bin/sh")
+    );
+}
+
+// =========================================================
+// The causes the errors keep
+// =========================================================
+
+#[test]
+fn a_tampered_archive_keeps_the_signature_error_as_its_source() {
+    let harness = Harness::new();
+    let archive = bundle_archive("0.17.0");
+    let signature = harness.key.sign_for_version(&archive, "0.17.0");
+    let mut tampered = archive.clone();
+    let middle = tampered.len() / 2;
+    tampered[middle] ^= 0x01;
+    harness.serve_feed(serde_json::json!({
+        "version": "0.17.0",
+        "platforms": { "darwin-aarch64": { "url": ARCHIVE_URL, "signature": signature } },
+    }));
+    harness.network.serve(ARCHIVE_URL, 200, tampered);
+    let error = harness.install_rejected();
+    assert!(matches!(error, InstallError::Verification(_)), "{error:?}");
+    assert!(
+        find_source::<minisign_verify::Error>(&error).is_some(),
+        "{}",
+        Chain(&error)
+    );
+}
+
+#[test]
+fn a_failed_download_keeps_the_download_error_as_its_source() {
+    let harness = Harness::new();
+    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
+    harness
+        .network
+        .fail(ARCHIVE_URL, || DownloadError::Status(503));
+    let error = harness.install_rejected();
+    assert!(
+        matches!(
+            &error,
+            InstallError::Download { host: Some(host), source: DownloadError::Status(503) }
+                if host == "github.com"
+        ),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn an_unreachable_feed_keeps_the_download_error_as_its_source() {
+    let harness = Harness::new();
+    harness
+        .network
+        .fail(FEED_URL, || DownloadError::Status(500));
+    let error = harness.check().unwrap_err();
+    assert!(
+        matches!(&error, CheckError::Unreachable(DownloadError::Status(500))),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn a_staging_directory_that_cannot_be_created_keeps_the_io_error() {
+    let harness = Harness::new();
+    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
+    let root = harness.swap.staging_root.path().to_path_buf();
+    std::fs::remove_dir(&root).unwrap();
+    let offer = harness.offer();
+    let (result, _) = harness.install(&offer);
+    std::fs::create_dir(&root).unwrap();
+    let error = result.unwrap_err();
+    assert!(matches!(error, InstallError::Staging(_)), "{error:?}");
+    let io = find_source::<std::io::Error>(&error).expect("the io error is in the chain");
+    assert_eq!(io.kind(), std::io::ErrorKind::NotFound);
+}
+
+#[test]
+fn a_refused_swap_keeps_its_cause_and_its_backup() {
+    let error = install_failing_in_the_swap(SwapError::Replace {
+        source: "Operation not permitted".into(),
+        kept_backup: Some(PathBuf::from("/Applications/Old.app")),
+    });
+    let InstallError::Replace {
+        source,
+        kept_backup,
+    } = &error
+    else {
+        panic!("expected a replace error, got {error:?}");
+    };
+    assert_eq!(source.to_string(), "Operation not permitted");
+    assert_eq!(
+        kept_backup.as_deref(),
+        Some(Path::new("/Applications/Old.app"))
+    );
+}
+
+#[test]
+fn display_names_the_failure_and_leaves_the_sentence_to_the_window() {
+    let harness = Harness::new();
+    harness
+        .network
+        .fail(FEED_URL, || DownloadError::Status(500));
+    let error = harness.check().unwrap_err();
+    assert_eq!(error.to_string(), "the update feed is unreachable");
+    assert_ne!(error.sentence(), error.to_string());
 }

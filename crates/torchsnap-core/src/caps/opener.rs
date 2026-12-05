@@ -17,6 +17,8 @@
 // tests inject mock closures for isolation.
 // =========================================================
 
+use crate::host::HostError;
+
 /// Error type for opener operations.
 #[derive(Debug)]
 pub enum OpenerError {
@@ -45,9 +47,14 @@ pub struct OpenerPermissions {
 }
 
 /// Platform opener backend: takes the URL or path to act on,
-/// returns a backend error message on failure. Shared shape for
+/// returns the host's error on failure. Shared shape for
 /// `open_url_fn`, `open_path_fn`, and `reveal_path_fn`.
-type OpenerBackendFn = Box<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
+type OpenerBackendFn = Box<dyn Fn(&str) -> Result<(), HostError> + Send + Sync>;
+
+/// What a gadget sees of a failed backend: what the host reported.
+fn backend_failure(error: HostError) -> OpenerError {
+    OpenerError::BackendFailure(error.reported())
+}
 
 pub struct OpenerCap {
     schemes: Vec<String>,
@@ -96,7 +103,7 @@ impl OpenerCap {
 
     pub fn open_url(&self, url: &str) -> Result<(), OpenerError> {
         check_scheme(&self.schemes, url)?;
-        (self.open_url_fn)(url).map_err(OpenerError::BackendFailure)
+        (self.open_url_fn)(url).map_err(backend_failure)
     }
 
     pub fn open_path(&self, path: &str) -> Result<(), OpenerError> {
@@ -105,7 +112,7 @@ impl OpenerCap {
                 "open-path not granted".into(),
             ));
         }
-        (self.open_path_fn)(path).map_err(OpenerError::BackendFailure)
+        (self.open_path_fn)(path).map_err(backend_failure)
     }
 
     pub fn reveal_path(&self, path: &str) -> Result<(), OpenerError> {
@@ -114,7 +121,7 @@ impl OpenerCap {
                 "reveal-path not granted".into(),
             ));
         }
-        (self.reveal_path_fn)(path).map_err(OpenerError::BackendFailure)
+        (self.reveal_path_fn)(path).map_err(backend_failure)
     }
 }
 
@@ -322,12 +329,48 @@ mod tests {
                 open_path: false,
                 reveal_path: false,
             },
-            Box::new(|_| Err("simulated failure".into())),
+            Box::new(|_| Err(HostError::OpenUrl("simulated failure".into()))),
             Box::new(|_| Ok(())),
             Box::new(|_| Ok(())),
         );
         let err = cap.open_url("https://example.com").unwrap_err();
         assert!(matches!(err, OpenerError::BackendFailure(_)));
+    }
+
+    #[test]
+    fn a_failing_backend_reads_to_a_gadget_as_its_whole_chain() {
+        #[derive(Debug, thiserror::Error)]
+        #[error("no handler for the URL")]
+        struct NoHandler(#[source] std::io::Error);
+        let cap = OpenerCap::from_closures(
+            OpenerPermissions {
+                schemes: vec!["*".into()],
+                open_path: true,
+                reveal_path: true,
+            },
+            Box::new(|_| {
+                Err(HostError::OpenUrl(Box::new(NoHandler(
+                    std::io::Error::other("lookup failed"),
+                ))))
+            }),
+            Box::new(|_| Err(HostError::OpenPath("path refused".into()))),
+            Box::new(|_| Err(HostError::RevealPath("reveal refused".into()))),
+        );
+
+        assert_eq!(
+            cap.open_url("https://example.com")
+                .expect_err("fails")
+                .to_string(),
+            "backend failure: no handler for the URL: lookup failed"
+        );
+        assert_eq!(
+            cap.open_path("/x").expect_err("fails").to_string(),
+            "backend failure: path refused"
+        );
+        assert_eq!(
+            cap.reveal_path("/x").expect_err("fails").to_string(),
+            "backend failure: reveal refused"
+        );
     }
 
     #[test]

@@ -19,6 +19,8 @@ use anyhow::Context;
 use serde_json::Value;
 use tokio::sync::broadcast;
 
+use crate::error::Cause;
+
 /// How many unread changes a subscriber may fall behind before it
 /// loses the oldest ones.
 const CHANGE_CAPACITY: usize = 256;
@@ -29,6 +31,17 @@ pub struct SettingChange {
     pub key: String,
     /// The new value; `Value::Null` when the key is gone.
     pub value: Value,
+}
+
+/// Why the settings could not be written to disk.
+#[derive(Debug, thiserror::Error)]
+pub enum SettingsStoreError {
+    #[error("save the settings to {}", path.display())]
+    Save {
+        path: PathBuf,
+        #[source]
+        source: Cause,
+    },
 }
 
 /// The settings every host component reads and writes.
@@ -48,7 +61,7 @@ pub trait SettingsStore: Send + Sync + 'static {
     fn entries(&self) -> Vec<(String, Value)>;
 
     /// Write the store to disk.
-    fn save(&self) -> anyhow::Result<()>;
+    fn save(&self) -> Result<(), SettingsStoreError>;
 
     /// Send the current value of `key` to every subscriber.
     fn notify(&self, key: &str);
@@ -103,6 +116,20 @@ impl FileSettingsStore {
             self.notify(key);
         }
         Ok(changed)
+    }
+
+    fn write_file(&self) -> anyhow::Result<()> {
+        let bytes = {
+            let entries = self.entries.lock().expect("entries lock not poisoned");
+            serde_json::to_vec_pretty(&*entries).context("serialize the settings")?
+        };
+        if let Some(dir) = self.path.parent() {
+            std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
+        }
+        let staging = self.path.with_extension("json.tmp");
+        std::fs::write(&staging, bytes).with_context(|| format!("write {}", staging.display()))?;
+        std::fs::rename(&staging, &self.path)
+            .with_context(|| format!("move {} into place", self.path.display()))
     }
 }
 
@@ -161,18 +188,11 @@ impl SettingsStore for FileSettingsStore {
 
     /// Writes to a sibling file and renames it over the target, so a
     /// reader (the other build, `jq`) never sees half a file.
-    fn save(&self) -> anyhow::Result<()> {
-        let bytes = {
-            let entries = self.entries.lock().expect("entries lock not poisoned");
-            serde_json::to_vec_pretty(&*entries).context("serialize the settings")?
-        };
-        if let Some(dir) = self.path.parent() {
-            std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
-        }
-        let staging = self.path.with_extension("json.tmp");
-        std::fs::write(&staging, bytes).with_context(|| format!("write {}", staging.display()))?;
-        std::fs::rename(&staging, &self.path)
-            .with_context(|| format!("move {} into place", self.path.display()))
+    fn save(&self) -> Result<(), SettingsStoreError> {
+        self.write_file().map_err(|error| SettingsStoreError::Save {
+            path: self.path.clone(),
+            source: error.into(),
+        })
     }
 
     fn notify(&self, key: &str) {
@@ -257,6 +277,30 @@ mod tests {
         let reopened = store_in(&dir);
         assert_eq!(reopened.get("frecency.enabled"), Some(json!(false)));
         assert!(!dir.path().join("settings.json.tmp").exists());
+    }
+
+    #[test]
+    fn a_failed_save_names_the_file_and_keeps_the_io_error() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("settings.json");
+        let store = FileSettingsStore::open(&path).expect("opens");
+        // A directory where the save stages its file makes the write fail.
+        std::fs::create_dir(dir.path().join("settings.json.tmp")).expect("mkdir");
+
+        let error = store.save().expect_err("the staging file is a directory");
+
+        let SettingsStoreError::Save { path: failed, .. } = &error;
+        assert_eq!(failed, &path);
+        assert!(
+            crate::error::find_source::<std::io::Error>(&error).is_some(),
+            "{}",
+            crate::error::Chain(&error)
+        );
+        let text = crate::error::Chain(&error).to_string();
+        assert!(
+            text.starts_with(&format!("save the settings to {}: write ", path.display())),
+            "{text}"
+        );
     }
 
     #[test]

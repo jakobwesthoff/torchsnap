@@ -106,15 +106,29 @@ impl GadgetState {
                     open_path: false,
                     reveal_path: false,
                 },
-                Box::new(|_| Err("opener not initialized".into())),
-                Box::new(|_| Err("opener not initialized".into())),
-                Box::new(|_| Err("opener not initialized".into())),
+                Box::new(|_| {
+                    Err(crate::host::HostError::OpenUrl(
+                        "opener not initialized".into(),
+                    ))
+                }),
+                Box::new(|_| {
+                    Err(crate::host::HostError::OpenPath(
+                        "opener not initialized".into(),
+                    ))
+                }),
+                Box::new(|_| {
+                    Err(crate::host::HostError::RevealPath(
+                        "opener not initialized".into(),
+                    ))
+                }),
             ))),
             http: Some(Arc::new(crate::caps::HttpCap::new(Vec::new()))),
             filesystem: None,
             command: None,
             clipboard: Some(Arc::new(crate::caps::ClipboardCap::new(Box::new(|_| {
-                Err("clipboard not initialized".into())
+                Err(crate::host::HostError::Clipboard(
+                    "clipboard not initialized".into(),
+                ))
             })))),
             sql_storage: None,
             website_metadata: None,

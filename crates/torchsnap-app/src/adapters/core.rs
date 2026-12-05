@@ -256,7 +256,9 @@ pub fn start(
         FrecencyStore::open(&app_data_dir, &notifier, settings.as_ref())
             .context("open the frecency store")?,
     );
-    let cache_dir = services.app_cache_dir()?;
+    let cache_dir = services
+        .app_cache_dir()
+        .context("resolve the app cache directory")?;
     let ttl_days = keys::read::<WebsiteMetadataCacheTtlDays>(
         settings.get(WebsiteMetadataCacheTtlDays::KEY).as_ref(),
     )

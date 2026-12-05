@@ -38,9 +38,9 @@ pub fn problem_sentence(problem: &ShortcutProblem) -> String {
         ShortcutProblem::TakenBy { label } => {
             format!("Already used by \"{label}\". Record a different shortcut.")
         }
-        ShortcutProblem::Rejected { reason } => format!(
+        ShortcutProblem::Rejected { error } => format!(
             "The system did not accept this shortcut, so it does not work. \
-             Another app may already use it. ({reason})"
+             Another app may already use it. ({error})"
         ),
     }
 }
@@ -238,6 +238,7 @@ impl Render for ShortcutSection {
 mod tests {
     use std::cell::{Cell, RefCell};
     use std::sync::Arc;
+    use torchsnap_core::error::SharedError;
 
     use gpui::{
         Element, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, TestAppContext, VisualTestContext,
@@ -415,7 +416,7 @@ mod tests {
         );
         assert_eq!(
             problem_sentence(&ShortcutProblem::Rejected {
-                reason: "already registered".to_owned()
+                error: SharedError::msg("already registered")
             }),
             "The system did not accept this shortcut, so it does not work. \
              Another app may already use it. (already registered)"
@@ -589,7 +590,7 @@ mod tests {
                 label: "Launcher".to_owned(),
             },
             ShortcutProblem::Rejected {
-                reason: "already registered".to_owned(),
+                error: SharedError::msg("already registered"),
             },
         ];
         let (rig, cx) = rig(&[], &[], cx);

@@ -39,6 +39,8 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use anyhow::Context as _;
+
 use crate::{
     BundleInstaller, Cause, PlatformError, PlatformResult, SignaturePolicy, is_main_thread,
 };
@@ -50,12 +52,14 @@ const INSTALL: &str = "BundleInstaller::install";
 const RELAUNCH: &str = "BundleInstaller::relaunch";
 
 /// How the administrator step ended when it did not install.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, thiserror::Error)]
 enum EscalationFailure {
     /// The user dismissed the password prompt; nothing ran.
+    #[error("the administrator prompt was cancelled")]
     Cancelled,
-    /// The prompt or the command failed; the text is for the log.
-    Failed(String),
+    /// The prompt or the command failed; the cause is for the log.
+    #[error("the administrator step failed")]
+    Failed(#[source] anyhow::Error),
 }
 
 /// Runs an AppleScript source with the administrator prompt. Injected so
@@ -72,7 +76,7 @@ pub struct MacBundleInstaller {
     fallback_dir: Option<PathBuf>,
     /// The running app's designated requirement as text. Injected so tests
     /// can name the requirement of a bundle they signed.
-    designated_requirement: fn() -> Result<String, String>,
+    designated_requirement: fn() -> anyhow::Result<String>,
 }
 
 impl MacBundleInstaller {
@@ -87,9 +91,11 @@ impl MacBundleInstaller {
 
     /// The requirement `codesign` tests the staged bundle against, if
     /// `policy` asks for one.
-    fn requirement(&self, policy: SignaturePolicy) -> Result<Option<String>, String> {
+    fn requirement(&self, policy: SignaturePolicy) -> anyhow::Result<Option<String>> {
         match policy {
-            SignaturePolicy::MatchRunningApp => (self.designated_requirement)().map(Some),
+            SignaturePolicy::MatchRunningApp => (self.designated_requirement)()
+                .map(Some)
+                .context("read the designated requirement of the running app"),
             SignaturePolicy::AnyValid => Ok(None),
         }
     }
@@ -150,22 +156,21 @@ fn staging_root_among(
     candidates: &[PathBuf],
     device: fn(&Path) -> io::Result<u64>,
 ) -> PlatformResult<PathBuf> {
-    let bundle_device = device(bundle).map_err(|error| {
-        PlatformError::failed(STAGING_ROOT, format!("{}: {error}", bundle.display()))
-    })?;
-    candidates
-        .iter()
-        .find(|candidate| device(candidate).is_ok_and(|id| id == bundle_device))
-        .cloned()
-        .ok_or_else(|| {
-            PlatformError::failed(
-                STAGING_ROOT,
+    let found = || -> anyhow::Result<PathBuf> {
+        let bundle_device =
+            device(bundle).with_context(|| format!("read the volume of {}", bundle.display()))?;
+        candidates
+            .iter()
+            .find(|candidate| device(candidate).is_ok_and(|id| id == bundle_device))
+            .cloned()
+            .with_context(|| {
                 format!(
                     "neither the temp folder nor the app's folder is on the volume of {}",
                     bundle.display()
-                ),
-            )
-        })
+                )
+            })
+    };
+    found().map_err(|source| PlatformError::failed(STAGING_ROOT, source))
 }
 
 // =========================================================
@@ -179,7 +184,7 @@ fn staging_root_among(
     clippy::disallowed_methods,
     reason = "codesign reports a bad signature only through its exit status and stderr; the install runs off the main thread"
 )]
-fn run_codesign(staged: &Path, requirement: Option<&str>) -> PlatformResult<()> {
+fn run_codesign(staged: &Path, requirement: Option<&str>) -> anyhow::Result<()> {
     debug_assert!(
         !is_main_thread(),
         "codesign blocks; verify off the main thread"
@@ -193,17 +198,13 @@ fn run_codesign(staged: &Path, requirement: Option<&str>) -> PlatformResult<()> 
         .arg(staged)
         .stdin(Stdio::null())
         .output()
-        .map_err(|error| {
-            PlatformError::failed(VERIFY_STAGED, format!("could not start codesign: {error}"))
-        })?;
-    if output.status.success() {
-        Ok(())
-    } else {
-        Err(PlatformError::failed(
-            VERIFY_STAGED,
-            String::from_utf8_lossy(&output.stderr).trim().to_owned(),
-        ))
-    }
+        .context("start codesign")?;
+    anyhow::ensure!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr).trim()
+    );
+    Ok(())
 }
 
 /// The designated requirement of this process, read by `codesign`, which
@@ -214,28 +215,30 @@ fn run_codesign(staged: &Path, requirement: Option<&str>) -> PlatformResult<()> 
     clippy::disallowed_methods,
     reason = "codesign is the documented way to read a designated requirement; the install runs off the main thread"
 )]
-fn running_app_requirement() -> Result<String, String> {
+fn running_app_requirement() -> anyhow::Result<String> {
     let output = Command::new("/usr/bin/codesign")
         .args(["--display", "--requirements", "-"])
         .arg(std::process::id().to_string())
         .stdin(Stdio::null())
         .output()
-        .map_err(|error| format!("could not start codesign: {error}"))?;
-    if !output.status.success() {
-        return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
-    }
+        .context("start codesign")?;
+    anyhow::ensure!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr).trim()
+    );
     designated_requirement_of(&String::from_utf8_lossy(&output.stdout))
 }
 
 /// The requirement text in `codesign --display --requirements -` output,
 /// whose line `designated => <requirement>` holds it.
-fn designated_requirement_of(output: &str) -> Result<String, String> {
+fn designated_requirement_of(output: &str) -> anyhow::Result<String> {
     output
         .lines()
         .find_map(|line| line.strip_prefix("designated => "))
         .map(|requirement| requirement.trim().to_owned())
         .filter(|requirement| !requirement.is_empty())
-        .ok_or_else(|| "the running app has no designated requirement".to_owned())
+        .ok_or_else(|| anyhow::anyhow!("the running app has no designated requirement"))
 }
 
 // =========================================================
@@ -264,12 +267,24 @@ fn swap_bundle(bundle: &Path, staged: &Path) -> io::Result<()> {
 fn replace_bundle(bundle: &Path, staged: &Path, backup: &Path) -> io::Result<()> {
     std::fs::rename(bundle, backup)?;
     if let Err(error) = std::fs::rename(staged, bundle) {
-        // Best effort: the error worth reporting is the failed move. If the
-        // undo fails too, the install reports where the backup is.
-        let _ = std::fs::rename(backup, bundle);
+        restore_backup(backup, bundle);
         return Err(error);
     }
     Ok(())
+}
+
+/// Puts `backup` back to `bundle` after a failed move. Best effort: the
+/// error worth returning is the failed move. If the undo fails too, the
+/// install reports where the backup is, and the log has the reason it did
+/// not go back.
+fn restore_backup(backup: &Path, bundle: &Path) {
+    if let Err(error) = std::fs::rename(backup, bundle) {
+        log::warn!(
+            "could not put {} back to {}: {error}",
+            backup.display(),
+            bundle.display()
+        );
+    }
 }
 
 /// Where the fallback moves keep the current app: next to the staged
@@ -392,28 +407,32 @@ fn privileged_install_command(
     kept: &Path,
     version: &str,
     requirement: Option<&str>,
-) -> Result<String, String> {
+) -> anyhow::Result<String> {
     let quoted = |path: &Path| {
-        if !path.is_absolute() {
-            return Err(format!("{} is not an absolute path", path.display()));
-        }
+        anyhow::ensure!(
+            path.is_absolute(),
+            "{} is not an absolute path",
+            path.display()
+        );
         path.to_str()
             .map(sh_quote)
-            .ok_or_else(|| format!("{} is not valid UTF-8", path.display()))
+            .ok_or_else(|| anyhow::anyhow!("{} is not valid UTF-8", path.display()))
     };
-    if version.is_empty() {
-        return Err("the signed version is empty".to_owned());
-    }
-    let parent = bundle
-        .parent()
-        .ok_or_else(|| format!("{} has no parent folder", bundle.display()))?;
-    let template = quoted(&parent.join(".torchsnap-update.XXXXXX"))?;
+    anyhow::ensure!(!version.is_empty(), "the signed version is empty");
+    let Some(parent) = bundle.parent() else {
+        anyhow::bail!("{} has no parent folder", bundle.display());
+    };
+    let template = quoted(&parent.join(".torchsnap-update.XXXXXX"))
+        .context("quote the work directory template")?;
     // The pattern stays outside the quotes so the shell expands it.
-    let stale = format!("{}/.torchsnap-update.*", quoted(parent)?);
+    let stale = format!(
+        "{}/.torchsnap-update.*",
+        quoted(parent).context("quote the app's folder")?
+    );
     let version = sh_quote(version);
-    let bundle = quoted(bundle)?;
-    let staged = quoted(staged)?;
-    let kept = quoted(kept)?;
+    let bundle = quoted(bundle).context("quote the app's path")?;
+    let staged = quoted(staged).context("quote the staged path")?;
+    let kept = quoted(kept).context("quote the kept path")?;
     let swap = sh_quote(SWAP_BUNDLE_JXA);
     let requirement = requirement
         .map(|requirement| format!(" -R {}", sh_quote(&format!("={requirement}"))))
@@ -517,9 +536,8 @@ fn run_admin_script(script: &str) -> Result<(), EscalationFailure> {
         .arg(script)
         .stdin(Stdio::null())
         .output()
-        .map_err(|error| {
-            EscalationFailure::Failed(format!("could not start osascript: {error}"))
-        })?;
+        .context("start osascript")
+        .map_err(EscalationFailure::Failed)?;
     if output.status.success() {
         return Ok(());
     }
@@ -527,7 +545,10 @@ fn run_admin_script(script: &str) -> Result<(), EscalationFailure> {
     if stderr.contains(USER_CANCELED) {
         Err(EscalationFailure::Cancelled)
     } else {
-        Err(EscalationFailure::Failed(stderr.trim().to_owned()))
+        Err(EscalationFailure::Failed(anyhow::anyhow!(
+            "{}",
+            stderr.trim()
+        )))
     }
 }
 
@@ -653,14 +674,14 @@ impl MacBundleInstaller {
         log::debug!("the app's folder is not writable, asking for administrator rights");
         let requirement = self
             .requirement(policy)
-            .map_err(|message| self.not_replaced(bundle, backup, message))?;
+            .map_err(|source| self.not_replaced(bundle, backup, source))?;
         let kept = privileged_kept_path(bundle);
         // A path that is taken already holds something else, which the
         // command leaves alone and the error must not name.
         let kept_was_free = std::fs::symlink_metadata(&kept).is_err();
         let command =
             privileged_install_command(bundle, staged, &kept, version, requirement.as_deref())
-                .map_err(|message| self.not_replaced(bundle, backup, message))?;
+                .map_err(|source| self.not_replaced(bundle, backup, source))?;
         match (self.escalate)(&admin_script(&command)) {
             Ok(()) => Ok(()),
             // Nothing runs before the prompt is answered, so a cancelled
@@ -676,9 +697,9 @@ impl MacBundleInstaller {
                     }),
                 }
             }
-            Err(EscalationFailure::Failed(message)) => {
-                log::error!("the privileged install failed: {message}");
-                let error = self.not_replaced(bundle, backup, message);
+            Err(EscalationFailure::Failed(source)) => {
+                log::error!("the privileged install failed: {source:#}");
+                let error = self.not_replaced(bundle, backup, source);
                 let kept_by_root = kept_was_free
                     && std::fs::symlink_metadata(bundle).is_err()
                     && std::fs::symlink_metadata(&kept).is_ok();
@@ -696,6 +717,63 @@ impl MacBundleInstaller {
                 })
             }
         }
+    }
+
+    /// Checks that leave everything untouched when they fail, and the path
+    /// the unprivileged moves keep the current app at. A rename across
+    /// volumes would fail too, but only after the fallback had started
+    /// moving.
+    fn check_install(&self, staged: &Path, bundle: &Path) -> anyhow::Result<PathBuf> {
+        for path in [staged, bundle] {
+            anyhow::ensure!(
+                path.is_absolute(),
+                "{} is not an absolute path",
+                path.display()
+            );
+        }
+        let staged_device = (self.device)(staged)
+            .with_context(|| format!("read the volume of {}", staged.display()))?;
+        let bundle_device = (self.device)(bundle)
+            .with_context(|| format!("read the volume of {}", bundle.display()))?;
+        anyhow::ensure!(
+            staged_device == bundle_device,
+            "{} is on another volume than {}",
+            staged.display(),
+            bundle.display()
+        );
+        let backup = backup_path(staged);
+        anyhow::ensure!(
+            std::fs::symlink_metadata(&backup).is_err(),
+            "{} exists already",
+            backup.display()
+        );
+        Ok(backup)
+    }
+
+    fn verify_signature(&self, staged: &Path, policy: SignaturePolicy) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            staged.is_absolute(),
+            "{} is not an absolute path",
+            staged.display()
+        );
+        let requirement = self.requirement(policy)?;
+        run_codesign(staged, requirement.as_deref())
+    }
+
+    fn start_relaunch_helper(&self, bundle: &Path) -> anyhow::Result<()> {
+        // `open` would read a relative path starting with `-` as an option.
+        anyhow::ensure!(
+            bundle.is_absolute(),
+            "{} is not an absolute path",
+            bundle.display()
+        );
+        let args = relaunch_args(
+            std::process::id(),
+            Path::new("/usr/bin/open"),
+            bundle,
+            &relaunch_environment_args(),
+        );
+        spawn_detached(&args).context("start the relaunch helper")
     }
 
     /// The error of a failed install, after moving a stranded backup to
@@ -717,8 +795,8 @@ impl MacBundleInstaller {
 impl BundleInstaller for MacBundleInstaller {
     fn locate(&self) -> PlatformResult<PathBuf> {
         debug_assert!(!is_main_thread(), "{LOCATE} belongs off the main thread");
-        let executable = std::env::current_exe()
-            .map_err(|error| PlatformError::failed(LOCATE, error.to_string()))?;
+        let executable =
+            std::env::current_exe().map_err(|source| PlatformError::failed(LOCATE, source))?;
         locate_from(&executable)
     }
 
@@ -745,16 +823,8 @@ impl BundleInstaller for MacBundleInstaller {
             !is_main_thread(),
             "{VERIFY_STAGED} belongs off the main thread"
         );
-        if !staged.is_absolute() {
-            return Err(PlatformError::failed(
-                VERIFY_STAGED,
-                format!("{} is not an absolute path", staged.display()),
-            ));
-        }
-        let requirement = self
-            .requirement(policy)
-            .map_err(|message| PlatformError::failed(VERIFY_STAGED, message))?;
-        run_codesign(staged, requirement.as_deref())
+        self.verify_signature(staged, policy)
+            .map_err(|source| PlatformError::failed(VERIFY_STAGED, source))
     }
 
     fn install(
@@ -765,38 +835,13 @@ impl BundleInstaller for MacBundleInstaller {
         policy: SignaturePolicy,
     ) -> PlatformResult<()> {
         debug_assert!(!is_main_thread(), "{INSTALL} belongs off the main thread");
-        let refuse = |message: String| PlatformError::NotReplaced {
-            operation: INSTALL,
-            source: message.into(),
-            kept_backup: None,
-        };
-
-        // Checks that leave everything untouched when they fail. A rename
-        // across volumes would fail too, but only after the fallback had
-        // started moving.
-        for path in [staged, bundle] {
-            if !path.is_absolute() {
-                return Err(refuse(format!(
-                    "{} is not an absolute path",
-                    path.display()
-                )));
-            }
-        }
-        let staged_device = (self.device)(staged)
-            .map_err(|error| refuse(format!("{}: {error}", staged.display())))?;
-        let bundle_device = (self.device)(bundle)
-            .map_err(|error| refuse(format!("{}: {error}", bundle.display())))?;
-        if staged_device != bundle_device {
-            return Err(refuse(format!(
-                "{} is on another volume than {}",
-                staged.display(),
-                bundle.display()
-            )));
-        }
-        let backup = backup_path(staged);
-        if std::fs::symlink_metadata(&backup).is_ok() {
-            return Err(refuse(format!("{} exists already", backup.display())));
-        }
+        let backup =
+            self.check_install(staged, bundle)
+                .map_err(|source| PlatformError::NotReplaced {
+                    operation: INSTALL,
+                    source: source.into(),
+                    kept_backup: None,
+                })?;
 
         // Swap where the file system can. Anything but a permission error
         // means it cannot (`ENOTSUP` on HFS+, other errors elsewhere), and
@@ -816,7 +861,7 @@ impl BundleInstaller for MacBundleInstaller {
             }
             Err(error) => {
                 log::error!("failed to install the update: {error}");
-                return Err(self.not_replaced(bundle, &backup, error.to_string()));
+                return Err(self.not_replaced(bundle, &backup, error));
             }
         }
 
@@ -829,25 +874,8 @@ impl BundleInstaller for MacBundleInstaller {
 
     fn relaunch(&self, bundle: &Path) -> PlatformResult<()> {
         debug_assert!(!is_main_thread(), "{RELAUNCH} belongs off the main thread");
-        // `open` would read a relative path starting with `-` as an option.
-        if !bundle.is_absolute() {
-            return Err(PlatformError::failed(
-                RELAUNCH,
-                format!("{} is not an absolute path", bundle.display()),
-            ));
-        }
-        let args = relaunch_args(
-            std::process::id(),
-            Path::new("/usr/bin/open"),
-            bundle,
-            &relaunch_environment_args(),
-        );
-        spawn_detached(&args).map_err(|error| {
-            PlatformError::failed(
-                RELAUNCH,
-                format!("could not start the relaunch helper: {error}"),
-            )
-        })
+        self.start_relaunch_helper(bundle)
+            .map_err(|source| PlatformError::failed(RELAUNCH, source))
     }
 }
 
@@ -860,7 +888,8 @@ mod tests {
     use std::time::{Duration, SystemTime};
 
     use super::*;
-    use crate::error_summary::{ErrorSummary, summary};
+    use crate::error_summary::{ErrorSummary, chain, find_source, summary};
+    use crate::log_capture::logged_during;
 
     // ---------------------------------------------------------
     // Helpers
@@ -889,7 +918,7 @@ mod tests {
     /// The identifier [`make_signed_bundle`] signs with.
     const TEST_REQUIREMENT: &str = r#"identifier "app.torchsnap.test-signed""#;
 
-    fn test_requirement() -> Result<String, String> {
+    fn test_requirement() -> anyhow::Result<String> {
         Ok(TEST_REQUIREMENT.to_owned())
     }
 
@@ -1107,6 +1136,37 @@ mod tests {
         assert_eq!(error.kind(), io::ErrorKind::NotFound);
         assert_eq!(version_of(&bundle), "old");
         assert!(!backup.exists());
+    }
+
+    #[test]
+    fn a_backup_that_cannot_be_put_back_is_logged_with_its_cause() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let bundle = dir.path().join("App.app");
+        let backup = dir.path().join("missing-backup");
+
+        let records = logged_during(|| restore_backup(&backup, &bundle));
+
+        assert_eq!(records.len(), 1, "{records:?}");
+        assert_eq!(records[0].level, log::Level::Warn);
+        assert!(
+            records[0].message.contains("missing-backup")
+                && records[0].message.contains("No such file"),
+            "{}",
+            records[0].message
+        );
+    }
+
+    #[test]
+    fn a_backup_that_goes_back_leaves_no_trace_in_the_log() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let bundle = dir.path().join("App.app");
+        let backup = dir.path().join("backup");
+        make_bundle(&backup, "old");
+
+        let records = logged_during(|| restore_backup(&backup, &bundle));
+
+        assert!(records.is_empty(), "{records:?}");
+        assert_eq!(version_of(&bundle), "old");
     }
 
     #[test]
@@ -1888,6 +1948,26 @@ mod tests {
     }
 
     #[test]
+    fn a_device_the_system_cannot_read_stays_the_source_of_the_staging_error() {
+        let root = staging_root_among(
+            Path::new("/missing/T.app"),
+            &[PathBuf::from("/tmp")],
+            fake_device,
+        );
+        let error = root.expect_err("the bundle has no device");
+        assert!(
+            find_source::<io::Error>(&error).is_some(),
+            "the OS error is a source: {}",
+            chain(&error)
+        );
+        assert!(
+            chain(&error).contains("/missing/T.app"),
+            "the path is named: {}",
+            chain(&error)
+        );
+    }
+
+    #[test]
     fn staging_root_fails_for_a_missing_bundle() {
         let root = staging_root_among(
             Path::new("/missing/T.app"),
@@ -2082,6 +2162,11 @@ mod tests {
                 ..
             }
         ));
+        assert!(
+            find_source::<io::Error>(&error).is_some(),
+            "the OS error is a source: {}",
+            chain(&error)
+        );
         assert_eq!(version_of(&paths.bundle), "old");
     }
 
@@ -2091,7 +2176,7 @@ mod tests {
     /// Records each script the administrator step was given and answers
     /// with `answer`.
     fn recording_escalation(
-        answer: Result<(), EscalationFailure>,
+        answer: fn() -> Result<(), EscalationFailure>,
     ) -> (
         Scripts,
         impl Fn(&str) -> Result<(), EscalationFailure> + Send + Sync,
@@ -2103,7 +2188,7 @@ mod tests {
                 .lock()
                 .expect("not poisoned")
                 .push(script.to_owned());
-            answer.clone()
+            answer()
         };
         (scripts, escalate)
     }
@@ -2111,7 +2196,7 @@ mod tests {
     #[test]
     fn install_asks_for_administrator_rights_when_the_app_folder_is_read_only() {
         let paths = layout(tempfile::tempdir().expect("temp dir"), "Torchsnap.app");
-        let (scripts, escalate) = recording_escalation(Err(EscalationFailure::Cancelled));
+        let (scripts, escalate) = recording_escalation(|| Err(EscalationFailure::Cancelled));
         let installer = installer_with(escalate, None);
 
         let result = {
@@ -2145,7 +2230,8 @@ mod tests {
     #[test]
     fn install_reports_a_failed_administrator_step_without_a_backup_when_nothing_moved() {
         let paths = layout(tempfile::tempdir().expect("temp dir"), "Torchsnap.app");
-        let (_, escalate) = recording_escalation(Err(EscalationFailure::Failed("exit 1".into())));
+        let (_, escalate) =
+            recording_escalation(|| Err(EscalationFailure::Failed(anyhow::anyhow!("exit 1"))));
         let installer = installer_with(escalate, None);
 
         let result = {
@@ -2168,7 +2254,7 @@ mod tests {
     #[test]
     fn install_with_any_valid_signature_asks_for_no_requirement() {
         let paths = layout(tempfile::tempdir().expect("temp dir"), "Torchsnap.app");
-        let (scripts, escalate) = recording_escalation(Err(EscalationFailure::Cancelled));
+        let (scripts, escalate) = recording_escalation(|| Err(EscalationFailure::Cancelled));
         let installer = MacBundleInstaller {
             designated_requirement: || panic!("no requirement is read for any valid signature"),
             ..installer_with(escalate, None)
@@ -2206,7 +2292,7 @@ mod tests {
     fn install_asks_for_no_password_without_the_running_apps_requirement() {
         let paths = layout(tempfile::tempdir().expect("temp dir"), "Torchsnap.app");
         let installer = MacBundleInstaller {
-            designated_requirement: || Err("not signed".into()),
+            designated_requirement: || Err(anyhow::anyhow!("not signed")),
             ..installer_with(never_escalates, None)
         };
 
@@ -2222,7 +2308,11 @@ mod tests {
 
         assert_eq!(
             summary(result),
-            Err(ErrorSummary::not_replaced(INSTALL, "not signed", None))
+            Err(ErrorSummary::not_replaced(
+                INSTALL,
+                "read the designated requirement of the running app: not signed",
+                None
+            ))
         );
         assert_eq!(version_of(&paths.bundle), "old");
     }
@@ -2251,9 +2341,9 @@ mod tests {
                 if output.status.success() {
                     Ok(())
                 } else {
-                    Err(EscalationFailure::Failed(
-                        String::from_utf8_lossy(&output.stderr).into_owned(),
-                    ))
+                    Err(EscalationFailure::Failed(anyhow::anyhow!(
+                        String::from_utf8_lossy(&output.stderr).into_owned()
+                    )))
                 }
             },
             None,
@@ -2293,7 +2383,7 @@ mod tests {
                 fs::set_permissions(&apps, fs::Permissions::from_mode(0o755))
                     .expect("the dir is made writable");
                 fs::rename(&bundle, privileged_kept_path(&bundle)).expect("the app is kept");
-                Err(EscalationFailure::Failed("mv failed".into()))
+                Err(EscalationFailure::Failed(anyhow::anyhow!("mv failed")))
             },
             None,
         );
@@ -2334,7 +2424,7 @@ mod tests {
                 fs::set_permissions(&apps, fs::Permissions::from_mode(0o755))
                     .expect("the dir is made writable");
                 fs::rename(&bundle, &elsewhere).expect("the app is moved away");
-                Err(EscalationFailure::Failed("mv failed".into()))
+                Err(EscalationFailure::Failed(anyhow::anyhow!("mv failed")))
             },
             None,
         );
@@ -2368,7 +2458,7 @@ mod tests {
                 fs::set_permissions(&apps, fs::Permissions::from_mode(0o755))
                     .expect("the dir is made writable");
                 fs::rename(&bundle, &backup).expect("the app moves to the backup");
-                Err(EscalationFailure::Failed("mv failed".into()))
+                Err(EscalationFailure::Failed(anyhow::anyhow!("mv failed")))
             },
             None,
         );
@@ -2427,7 +2517,7 @@ mod tests {
         bundle
     }
 
-    fn installer_requiring(requirement: fn() -> Result<String, String>) -> MacBundleInstaller {
+    fn installer_requiring(requirement: fn() -> anyhow::Result<String>) -> MacBundleInstaller {
         MacBundleInstaller {
             designated_requirement: requirement,
             ..installer_with(never_escalates, None)
@@ -2454,7 +2544,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("temp dir");
         let bundle = signed_bundle(dir.path());
         let installer = installer_requiring(|| {
-            Ok(r#"cdhash H"0123456789abcdef0123456789abcdef01234567""#.into())
+            Ok(r#"cdhash H"0123456789abcdef0123456789abcdef01234567""#.to_owned())
         });
         let result = installer.verify_staged(&bundle, SignaturePolicy::MatchRunningApp);
         assert!(
@@ -2473,11 +2563,14 @@ mod tests {
     fn verify_staged_fails_without_the_running_apps_requirement() {
         let dir = tempfile::tempdir().expect("temp dir");
         let bundle = signed_bundle(dir.path());
-        let result = installer_requiring(|| Err("not signed".into()))
+        let result = installer_requiring(|| Err(anyhow::anyhow!("not signed")))
             .verify_staged(&bundle, SignaturePolicy::MatchRunningApp);
         assert_eq!(
             summary(result),
-            Err(ErrorSummary::failed(VERIFY_STAGED, "not signed"))
+            Err(ErrorSummary::failed(
+                VERIFY_STAGED,
+                "read the designated requirement of the running app: not signed"
+            ))
         );
     }
 
@@ -2509,12 +2602,23 @@ mod tests {
     }
 
     #[test]
-    fn designated_requirement_is_read_from_the_codesign_output() {
+    fn a_missing_designated_requirement_says_so() {
+        let error = designated_requirement_of("Executable=/x\n").expect_err("no designated line");
         assert_eq!(
-            designated_requirement_of(
-                "# designated => anchor apple\ndesignated => identifier \"app.torchsnap\" and anchor apple generic\n"
-            ),
-            Ok(r#"identifier "app.torchsnap" and anchor apple generic"#.into())
+            error.to_string(),
+            "the running app has no designated requirement"
+        );
+    }
+
+    #[test]
+    fn designated_requirement_is_read_from_the_codesign_output() {
+        let requirement = designated_requirement_of(
+            "# designated => anchor apple\ndesignated => identifier \"app.torchsnap\" and anchor apple generic\n",
+        )
+        .expect("the designated line is read");
+        assert_eq!(
+            requirement,
+            r#"identifier "app.torchsnap" and anchor apple generic"#
         );
         assert!(designated_requirement_of("").is_err());
         assert!(designated_requirement_of("designated => \n").is_err());

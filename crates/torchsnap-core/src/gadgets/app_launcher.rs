@@ -169,7 +169,9 @@ impl AppLauncherGadget {
 fn discover_logged(discovery: &dyn AppDiscovery, kind: &str) -> anyhow::Result<Vec<DiscoveredApp>> {
     log::info!("{kind} app discovery started");
     let started = Instant::now();
-    let apps = discovery.discover()?;
+    let apps = discovery
+        .discover()
+        .context("run the application discovery")?;
     log::info!(
         "{kind} app discovery finished: {} apps in {} ms",
         apps.len(),
@@ -246,9 +248,11 @@ fn extract_icons(
 
         let source_mtime = std::fs::metadata(&app.path).and_then(|m| m.modified()).ok();
 
-        if let Some(path) =
-            icon_cache.ensure_icon("app-launcher", &key, source_mtime, || discovery.icon(app))
-        {
+        if let Some(path) = icon_cache.ensure_icon("app-launcher", &key, source_mtime, || {
+            discovery
+                .icon(app)
+                .context("draw the icon of an application")
+        }) {
             app.icon_path = Some(path);
         }
         valid_keys.insert(key);
@@ -404,6 +408,7 @@ fn unix_now() -> i64 {
 mod tests {
     use super::*;
     use crate::commands::types::Action;
+    use crate::platform::app_discovery::AppDiscoveryError;
     use std::collections::VecDeque;
     use std::path::{Path, PathBuf};
     use std::sync::Mutex;
@@ -449,14 +454,16 @@ mod tests {
     /// did not expect shows up in the call count and not as a panic
     /// in the refresh thread.
     struct ScriptedDiscovery {
-        script: Mutex<VecDeque<anyhow::Result<Vec<DiscoveredApp>>>>,
+        script: Mutex<VecDeque<Result<Vec<DiscoveredApp>, AppDiscoveryError>>>,
         calls: Arc<AtomicUsize>,
         started: Option<Mutex<Sender<()>>>,
         release: Option<Mutex<Receiver<()>>>,
     }
 
     impl ScriptedDiscovery {
-        fn new(script: Vec<anyhow::Result<Vec<DiscoveredApp>>>) -> (Self, Arc<AtomicUsize>) {
+        fn new(
+            script: Vec<Result<Vec<DiscoveredApp>, AppDiscoveryError>>,
+        ) -> (Self, Arc<AtomicUsize>) {
             let calls = Arc::new(AtomicUsize::new(0));
             let discovery = Self {
                 script: Mutex::new(script.into()),
@@ -483,7 +490,7 @@ mod tests {
     }
 
     impl AppDiscovery for ScriptedDiscovery {
-        fn discover(&self) -> anyhow::Result<Vec<DiscoveredApp>> {
+        fn discover(&self) -> Result<Vec<DiscoveredApp>, AppDiscoveryError> {
             self.calls.fetch_add(1, Ordering::SeqCst);
             if let Some(started) = &self.started {
                 let _ = started.lock().expect("sender lock").send(());
@@ -499,10 +506,13 @@ mod tests {
                 .lock()
                 .expect("script lock")
                 .pop_front()
-                .unwrap_or_else(|| Err(anyhow::anyhow!("script exhausted")))
+                .unwrap_or_else(|| Err(AppDiscoveryError::Scan("script exhausted".into())))
         }
 
-        fn icon(&self, _app: &DiscoveredApp) -> anyhow::Result<Option<image::DynamicImage>> {
+        fn icon(
+            &self,
+            _app: &DiscoveredApp,
+        ) -> Result<Option<image::DynamicImage>, AppDiscoveryError> {
             Ok(Some(image::DynamicImage::new_rgba8(16, 16)))
         }
     }
@@ -517,8 +527,8 @@ mod tests {
         }
     }
 
-    fn failure() -> anyhow::Result<Vec<DiscoveredApp>> {
-        Err(anyhow::anyhow!("discovery failed"))
+    fn failure() -> Result<Vec<DiscoveredApp>, AppDiscoveryError> {
+        Err(AppDiscoveryError::Scan("discovery failed".into()))
     }
 
     fn caps_with_icons_in(icon_dir: &Path) -> Arc<ProvisionedCaps> {
@@ -720,11 +730,14 @@ mod tests {
     struct PanickingDiscovery;
 
     impl AppDiscovery for PanickingDiscovery {
-        fn discover(&self) -> anyhow::Result<Vec<DiscoveredApp>> {
+        fn discover(&self) -> Result<Vec<DiscoveredApp>, AppDiscoveryError> {
             panic!("discovery panics on purpose");
         }
 
-        fn icon(&self, _app: &DiscoveredApp) -> anyhow::Result<Option<image::DynamicImage>> {
+        fn icon(
+            &self,
+            _app: &DiscoveredApp,
+        ) -> Result<Option<image::DynamicImage>, AppDiscoveryError> {
             Ok(None)
         }
     }
@@ -930,6 +943,7 @@ mod tests {
 #[cfg(test)]
 mod log_tests {
     use super::*;
+    use crate::platform::app_discovery::AppDiscoveryError;
     use std::path::PathBuf;
     use std::sync::Mutex;
     use std::thread::ThreadId;
@@ -998,7 +1012,7 @@ mod log_tests {
     struct FixedDiscovery(Vec<&'static str>);
 
     impl AppDiscovery for FixedDiscovery {
-        fn discover(&self) -> anyhow::Result<Vec<DiscoveredApp>> {
+        fn discover(&self) -> Result<Vec<DiscoveredApp>, AppDiscoveryError> {
             Ok(self
                 .0
                 .iter()
@@ -1012,7 +1026,10 @@ mod log_tests {
                 .collect())
         }
 
-        fn icon(&self, _app: &DiscoveredApp) -> anyhow::Result<Option<image::DynamicImage>> {
+        fn icon(
+            &self,
+            _app: &DiscoveredApp,
+        ) -> Result<Option<image::DynamicImage>, AppDiscoveryError> {
             Ok(None)
         }
     }
@@ -1020,11 +1037,14 @@ mod log_tests {
     struct Failing;
 
     impl AppDiscovery for Failing {
-        fn discover(&self) -> anyhow::Result<Vec<DiscoveredApp>> {
-            anyhow::bail!("mdfind timed out")
+        fn discover(&self) -> Result<Vec<DiscoveredApp>, AppDiscoveryError> {
+            Err(AppDiscoveryError::Scan("mdfind timed out".into()))
         }
 
-        fn icon(&self, _app: &DiscoveredApp) -> anyhow::Result<Option<image::DynamicImage>> {
+        fn icon(
+            &self,
+            _app: &DiscoveredApp,
+        ) -> Result<Option<image::DynamicImage>, AppDiscoveryError> {
             Ok(None)
         }
     }
@@ -1032,11 +1052,14 @@ mod log_tests {
     struct PanickingWith(&'static str);
 
     impl AppDiscovery for PanickingWith {
-        fn discover(&self) -> anyhow::Result<Vec<DiscoveredApp>> {
+        fn discover(&self) -> Result<Vec<DiscoveredApp>, AppDiscoveryError> {
             panic!("{}", self.0);
         }
 
-        fn icon(&self, _app: &DiscoveredApp) -> anyhow::Result<Option<image::DynamicImage>> {
+        fn icon(
+            &self,
+            _app: &DiscoveredApp,
+        ) -> Result<Option<image::DynamicImage>, AppDiscoveryError> {
             Ok(None)
         }
     }

@@ -30,6 +30,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use anyhow::Context as _;
 use serde::{Deserialize, Serialize};
 
 use crate::{ForwardedLaunch, InstanceRole, PlatformError, PlatformResult, SingleInstance};
@@ -67,7 +68,7 @@ fn short_dir(uid: u32, anchor: &Path) -> PathBuf {
 
 /// Where the single-instance endpoint of a profile lives. `profile_override`
 /// is the value of `TORCHSNAP_PROFILE_DIR`; `data_dir` is the app's data
-/// directory. Pure: [`prepare_endpoint_dir`] creates the directory.
+/// directory. Pure: [`prepare_dir`] creates the directory.
 pub fn endpoint_path(profile_override: Option<&Path>, data_dir: &Path, uid: u32) -> PathBuf {
     socket_path(profile_override, data_dir, uid, ENDPOINT_FILE, 0)
 }
@@ -103,7 +104,8 @@ pub fn socket_path(
 /// Creates the directory of the control socket, under the same rules as
 /// the single-instance endpoint's.
 pub fn prepare_socket_dir(socket: &Path, uid: u32) -> PlatformResult<()> {
-    prepare_dir(socket, uid, "ControlServer::prepare_socket")
+    prepare_dir(socket, uid)
+        .map_err(|source| PlatformError::failed("ControlServer::prepare_socket", source))
 }
 
 /// The control socket of this process: in `data_dir`, or in the short
@@ -124,42 +126,34 @@ pub fn process_control_socket(data_dir: &Path) -> PlatformResult<PathBuf> {
     Ok(socket)
 }
 
-/// Creates the endpoint's directory.
-fn prepare_endpoint_dir(endpoint: &Path, uid: u32) -> PlatformResult<()> {
-    prepare_dir(endpoint, uid, "SingleInstance::acquire")
-}
-
-/// A directory under `/tmp` has a name anyone can predict, so it is
-/// created private (0700) and refused when another user owns it or the
-/// group or others can enter it.
-fn prepare_dir(endpoint: &Path, uid: u32, operation: &'static str) -> PlatformResult<()> {
-    let fail = |message: String| PlatformError::failed(operation, message);
+/// Creates the directory of an endpoint. A directory under `/tmp` has a
+/// name anyone can predict, so it is created private (0700) and refused
+/// when another user owns it or the group or others can enter it.
+fn prepare_dir(endpoint: &Path, uid: u32) -> anyhow::Result<()> {
     let dir = endpoint
         .parent()
-        .ok_or_else(|| fail(format!("endpoint {} has no directory", endpoint.display())))?;
+        .with_context(|| format!("find the directory of the endpoint {}", endpoint.display()))?;
     match fs::DirBuilder::new().mode(0o700).create(dir) {
         Ok(()) => return Ok(()),
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
         // The data directory has parents that may not exist yet; they
         // are the user's own, so the umask-derived mode is fine there.
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return fs::create_dir_all(dir)
-                .map_err(|error| fail(format!("cannot create {}: {error}", dir.display())));
+            return fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()));
         }
-        Err(error) => return Err(fail(format!("cannot create {}: {error}", dir.display()))),
+        Err(error) => return Err(error).with_context(|| format!("create {}", dir.display())),
     }
     if !dir.starts_with("/tmp") {
         return Ok(());
     }
-    let meta = fs::metadata(dir)
-        .map_err(|error| fail(format!("cannot inspect {}: {error}", dir.display())))?;
+    let meta = fs::metadata(dir).with_context(|| format!("inspect {}", dir.display()))?;
     if meta.uid() != uid || meta.mode() & 0o077 != 0 {
-        return Err(fail(format!(
+        anyhow::bail!(
             "{} is not a private directory of this user (owner {}, mode {:o})",
             dir.display(),
             meta.uid(),
             meta.mode() & 0o777
-        )));
+        );
     }
     Ok(())
 }
@@ -208,12 +202,13 @@ fn peer_uid(stream: &UnixStream) -> io::Result<u32> {
 /// The endpoint's 0600 mode keeps other users out, but an inheritable ACL
 /// entry on a parent directory survives the chmod on macOS. The peer's
 /// uid is recorded by the kernel, so it holds then too.
-fn check_peer(peer: io::Result<u32>, owner: u32) -> Result<(), String> {
-    match peer {
-        Ok(uid) if uid == owner => Ok(()),
-        Ok(uid) => Err(format!("its user {uid} is not the primary's user {owner}")),
-        Err(error) => Err(format!("its credentials cannot be read: {error}")),
-    }
+fn check_peer(peer: io::Result<u32>, owner: u32) -> anyhow::Result<()> {
+    let uid = peer.context("read the peer's credentials")?;
+    anyhow::ensure!(
+        uid == owner,
+        "its user {uid} is not the primary's user {owner}"
+    );
+    Ok(())
 }
 
 fn read_line(stream: &UnixStream) -> io::Result<String> {
@@ -442,7 +437,7 @@ impl MacSingleInstance {
                     match stream {
                         Ok(stream) => {
                             if let Err(reason) = check_peer(peer_uid(&stream), owner) {
-                                log::warn!("single instance: refused a connection, {reason}");
+                                log::warn!("single instance: refused a connection, {reason:#}");
                                 continue;
                             }
                             let shared = shared.clone();
@@ -459,15 +454,11 @@ impl MacSingleInstance {
 
     /// Serializes concurrent starts: without it, two processes that both
     /// find the endpoint stale could remove each other's fresh socket.
-    fn lock_endpoint(&self) -> PlatformResult<File> {
-        let fail = |error: io::Error| {
-            PlatformError::failed(
-                "SingleInstance::acquire",
-                format!("cannot lock the endpoint: {error}"),
-            )
-        };
-        let file = File::create(self.endpoint.with_extension("lock")).map_err(fail)?;
-        file.lock().map_err(fail)?;
+    fn lock_endpoint(&self) -> anyhow::Result<File> {
+        let lock_path = self.endpoint.with_extension("lock");
+        let file = File::create(&lock_path)
+            .with_context(|| format!("create the lock file {}", lock_path.display()))?;
+        file.lock().context("lock the endpoint")?;
         Ok(file)
     }
 }
@@ -485,46 +476,41 @@ impl Drop for MacSingleInstance {
     }
 }
 
-impl SingleInstance for MacSingleInstance {
-    fn acquire(&self) -> PlatformResult<InstanceRole> {
-        let fail = |message: String| PlatformError::failed("SingleInstance::acquire", message);
-        prepare_endpoint_dir(&self.endpoint, self.uid)?;
+impl MacSingleInstance {
+    fn acquire_role(&self) -> anyhow::Result<InstanceRole> {
+        prepare_dir(&self.endpoint, self.uid).context("prepare the endpoint directory")?;
         let _lock = self.lock_endpoint()?;
         let deadline = Instant::now() + self.timing.retry_window;
         loop {
             match UnixListener::bind(&self.endpoint) {
                 Ok(listener) => {
                     fs::set_permissions(&self.endpoint, Permissions::from_mode(0o600))
-                        .map_err(|error| fail(format!("cannot restrict the endpoint: {error}")))?;
+                        .context("restrict the endpoint to its owner")?;
                     self.primary.store(true, Ordering::Release);
                     self.serve(listener);
                     return Ok(InstanceRole::Primary);
                 }
                 Err(error) if error.kind() == io::ErrorKind::AddrInUse => {}
                 Err(error) => {
-                    return Err(fail(format!(
-                        "cannot bind {}: {error}",
-                        self.endpoint.display()
-                    )));
+                    return Err(error).with_context(|| format!("bind {}", self.endpoint.display()));
                 }
             }
             match self.probe() {
                 Probe::Alive => return Ok(InstanceRole::Secondary),
-                Probe::Dead => self.remove_endpoint()?,
+                Probe::Dead => self.remove_stale_endpoint()?,
                 Probe::Silent if Instant::now() >= deadline => {
                     log::warn!(
                         "single instance: taking over {}, its owner stayed silent",
                         self.endpoint.display()
                     );
-                    self.remove_endpoint()?;
+                    self.remove_stale_endpoint()?;
                 }
                 Probe::Silent => pause(self.timing.poll),
             }
         }
     }
 
-    fn forward(&self, launch: &ForwardedLaunch) -> PlatformResult<()> {
-        let fail = |message: String| PlatformError::failed("SingleInstance::forward", message);
+    fn forward_launch(&self, launch: &ForwardedLaunch) -> anyhow::Result<()> {
         let request = Request::Launch {
             args: launch.args.clone(),
             cwd: launch.cwd.to_string_lossy().into_owned(),
@@ -536,7 +522,7 @@ impl SingleInstance for MacSingleInstance {
             // since the primary may have acted on the request.
             match exchange(&self.endpoint, &request, self.timing.retry_window) {
                 Ok(reply) if reply == REPLY_OK => return Ok(()),
-                Ok(reply) => return Err(fail(format!("the primary replied {reply:?}"))),
+                Ok(reply) => anyhow::bail!("the primary replied {reply:?}"),
                 Err(error)
                     if matches!(
                         error.kind(),
@@ -545,12 +531,12 @@ impl SingleInstance for MacSingleInstance {
                 {
                     pause(self.timing.poll);
                 }
-                Err(error) => return Err(fail(format!("cannot reach the primary: {error}"))),
+                Err(error) => return Err(error).context("reach the primary"),
             }
         }
     }
 
-    fn release(&self) -> PlatformResult<()> {
+    fn release_endpoint(&self) -> anyhow::Result<()> {
         if !self.primary.swap(false, Ordering::AcqRel) {
             return Ok(());
         }
@@ -561,27 +547,35 @@ impl SingleInstance for MacSingleInstance {
         match fs::remove_file(&self.endpoint) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(PlatformError::failed(
-                "SingleInstance::release",
-                format!("cannot remove {}: {error}", self.endpoint.display()),
-            )),
+            Err(error) => Err(error).with_context(|| format!("remove {}", self.endpoint.display())),
+        }
+    }
+
+    fn remove_stale_endpoint(&self) -> anyhow::Result<()> {
+        match fs::remove_file(&self.endpoint) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(error) => {
+                Err(error).with_context(|| format!("remove the stale {}", self.endpoint.display()))
+            }
         }
     }
 }
 
-impl MacSingleInstance {
-    fn remove_endpoint(&self) -> PlatformResult<()> {
-        match fs::remove_file(&self.endpoint) {
-            Ok(()) => Ok(()),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(PlatformError::failed(
-                "SingleInstance::acquire",
-                format!(
-                    "cannot remove the stale {}: {error}",
-                    self.endpoint.display()
-                ),
-            )),
-        }
+impl SingleInstance for MacSingleInstance {
+    fn acquire(&self) -> PlatformResult<InstanceRole> {
+        self.acquire_role()
+            .map_err(|source| PlatformError::failed("SingleInstance::acquire", source))
+    }
+
+    fn forward(&self, launch: &ForwardedLaunch) -> PlatformResult<()> {
+        self.forward_launch(launch)
+            .map_err(|source| PlatformError::failed("SingleInstance::forward", source))
+    }
+
+    fn release(&self) -> PlatformResult<()> {
+        self.release_endpoint()
+            .map_err(|source| PlatformError::failed("SingleInstance::release", source))
     }
 }
 
@@ -590,9 +584,9 @@ mod tests {
     use std::sync::mpsc;
 
     use super::*;
-    use crate::error_summary::chain;
+    use crate::error_summary::{chain, find_source};
 
-    /// `prepare_endpoint_dir` compares against the owner of the test
+    /// `prepare_dir` compares against the owner of the test
     /// directories, which is the user running the tests.
     fn uid() -> u32 {
         // SAFETY: `getuid` has no preconditions and cannot fail.
@@ -602,7 +596,7 @@ mod tests {
     const UID: u32 = 501;
 
     /// A fresh directory under `/tmp` that only this user can enter, the
-    /// way `prepare_endpoint_dir` demands it. Not `std::env::temp_dir`:
+    /// way `prepare_dir` demands it. Not `std::env::temp_dir`:
     /// its path is too long for a socket.
     fn private_tmp() -> tempfile::TempDir {
         let dir = tempfile::tempdir_in("/tmp").expect("tmp is writable");
@@ -918,6 +912,52 @@ mod tests {
             ),
             "{error}"
         );
+        assert!(
+            find_source::<io::Error>(&error).is_some(),
+            "the OS error is a source: {}",
+            chain(&error)
+        );
+        assert!(
+            chain(&error).contains("bind"),
+            "the step is named: {}",
+            chain(&error)
+        );
+    }
+
+    #[test]
+    fn a_directory_that_cannot_be_created_keeps_the_os_error_as_its_source() {
+        let dir = private_tmp();
+        let file = dir.path().join("a-file");
+        fs::write(&file, "not a directory").expect("writes");
+
+        let error = prepare_socket_dir(&file.join("below").join("control.sock"), uid())
+            .expect_err("a file cannot hold a directory");
+
+        assert!(
+            find_source::<io::Error>(&error).is_some(),
+            "{}",
+            chain(&error)
+        );
+        assert!(chain(&error).contains("create"), "{}", chain(&error));
+    }
+
+    #[test]
+    fn a_lock_file_that_cannot_be_created_keeps_the_os_error_as_its_source() {
+        let dir = private_tmp();
+        // A directory sits where the lock file belongs, so creating the
+        // file fails after the endpoint's directory is fine.
+        fs::create_dir(dir.path().join("si.lock")).expect("creates");
+
+        let error = instance(&dir.path().join("si.sock"))
+            .acquire()
+            .expect_err("a directory is not a lock file");
+
+        assert!(
+            find_source::<io::Error>(&error).is_some(),
+            "{}",
+            chain(&error)
+        );
+        assert!(chain(&error).contains("lock file"), "{}", chain(&error));
     }
 
     #[test]
@@ -935,6 +975,34 @@ mod tests {
                 ..
             }
         ));
+        assert!(
+            find_source::<io::Error>(&error).is_some(),
+            "the OS error is a source: {}",
+            chain(&error)
+        );
+    }
+
+    #[test]
+    fn a_primary_that_replies_nonsense_is_named_in_the_error() {
+        let dir = private_tmp();
+        let endpoint = dir.path().join("si.sock");
+        let listener = UnixListener::bind(&endpoint).expect("binds");
+        let primary = thread::spawn(move || {
+            let (stream, _) = listener.accept().expect("accepts");
+            read_line(&stream).expect("reads the request");
+            (&stream).write_all(b"huh\n").expect("answers");
+        });
+
+        let error = instance(&endpoint)
+            .forward(&launch(&["x"]))
+            .expect_err("the reply is not ok");
+        primary.join().expect("primary finishes");
+
+        assert!(
+            chain(&error).contains("the primary replied \"huh\""),
+            "{}",
+            chain(&error)
+        );
     }
 
     #[test]
@@ -965,11 +1033,10 @@ mod tests {
         fs::create_dir(&shared).expect("creates");
         fs::set_permissions(&shared, Permissions::from_mode(0o755)).expect("chmod");
         // The tempdir lives under /tmp, so the check applies.
-        let error = prepare_endpoint_dir(&shared.join("si.sock"), uid()).expect_err("refused");
+        let error = prepare_dir(&shared.join("si.sock"), uid()).expect_err("refused");
         assert!(
-            chain(&error).contains("not a private directory"),
-            "{}",
-            chain(&error)
+            format!("{error:#}").contains("not a private directory"),
+            "{error:#}"
         );
     }
 
@@ -982,12 +1049,14 @@ mod tests {
 
     #[test]
     fn a_peer_of_the_primarys_own_user_is_admitted() {
-        assert_eq!(check_peer(Ok(UID), UID), Ok(()));
+        check_peer(Ok(UID), UID).expect("the primary's own user is admitted");
     }
 
     #[test]
     fn a_peer_of_another_user_is_refused_and_both_uids_are_named() {
-        let reason = check_peer(Ok(0), UID).expect_err("another user is refused");
+        let reason = check_peer(Ok(0), UID)
+            .expect_err("another user is refused")
+            .to_string();
 
         assert!(reason.contains(" 0 "), "{reason}");
         assert!(reason.contains("501"), "{reason}");
@@ -998,7 +1067,11 @@ mod tests {
         let reason = check_peer(Err(io::Error::other("no credentials")), UID)
             .expect_err("unknown peer is refused");
 
-        assert!(reason.contains("no credentials"), "{reason}");
+        assert!(reason.downcast_ref::<io::Error>().is_some(), "{reason:#}");
+        assert!(
+            format!("{reason:#}").contains("no credentials"),
+            "{reason:#}"
+        );
     }
 
     #[test]

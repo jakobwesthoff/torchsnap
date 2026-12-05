@@ -18,6 +18,17 @@ use std::path::PathBuf;
 
 use image::DynamicImage;
 
+use crate::error::Cause;
+
+/// Why an application scan or an icon failed.
+#[derive(Debug, thiserror::Error)]
+pub enum AppDiscoveryError {
+    #[error("list the installed applications")]
+    Scan(#[source] Cause),
+    #[error("draw an application icon")]
+    Icon(#[source] Cause),
+}
+
 /// A single discovered application on the system.
 #[derive(Clone)]
 pub struct DiscoveredApp {
@@ -69,7 +80,7 @@ pub trait AppDiscovery: Send + Sync {
     /// `Err`. An implementation whose backend can answer with nothing
     /// when it fails, such as Spotlight on macOS, returns `Err` for a
     /// list without any app.
-    fn discover(&self) -> anyhow::Result<Vec<DiscoveredApp>>;
+    fn discover(&self) -> Result<Vec<DiscoveredApp>, AppDiscoveryError>;
 
     /// Extract the icon for an application as a decoded image.
     ///
@@ -78,5 +89,5 @@ pub trait AppDiscovery: Send + Sync {
     ///
     /// The returned image may be any resolution — the icon cache
     /// handles resizing and format conversion.
-    fn icon(&self, app: &DiscoveredApp) -> anyhow::Result<Option<DynamicImage>>;
+    fn icon(&self, app: &DiscoveredApp) -> Result<Option<DynamicImage>, AppDiscoveryError>;
 }

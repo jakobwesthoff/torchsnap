@@ -183,6 +183,7 @@ pub fn download_progress(downloaded: u64, total: Option<u64>) -> String {
 
 #[cfg(test)]
 mod tests {
+    use torchsnap_core::error::SharedError;
     use torchsnap_core::updates::location::LocationProblem;
     use torchsnap_core::updates::state::Available;
 
@@ -202,8 +203,7 @@ mod tests {
     fn failed(step: FailedStep, message: &str) -> Phase {
         Phase::Failed {
             step,
-            message: message.into(),
-            detail: format!("{message}\ncause"),
+            error: SharedError::from(anyhow::anyhow!("{message}")),
         }
     }
 

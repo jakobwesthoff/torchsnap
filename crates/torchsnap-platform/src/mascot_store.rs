@@ -13,7 +13,6 @@
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
-use std::fmt;
 use std::fs::File;
 use std::io::Cursor;
 use std::ops::Range;
@@ -23,45 +22,40 @@ use memmap2::Mmap;
 use zip::CompressionMethod;
 use zip::ZipArchive;
 
+use crate::Cause;
+
 /// Why the store did not open or did not give an entry.
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum MascotStoreError {
     /// The pack or directory could not be opened or mapped.
+    #[error("open {}", path.display())]
     Open {
         path: PathBuf,
+        #[source]
         source: std::io::Error,
     },
-    /// The file is not a pack the store can serve.
-    BadPack { path: PathBuf, reason: String },
+    /// The file is not a pack the store can serve, because the zip
+    /// library cannot read it.
+    #[error("{} is no mascot pack", path.display())]
+    BadPack {
+        path: PathBuf,
+        #[source]
+        source: Cause,
+    },
+    /// The file is a zip that breaks a rule of packs, such as an entry
+    /// that is compressed.
+    #[error("{} is no mascot pack: {reason}", path.display())]
+    BadPackEntry { path: PathBuf, reason: String },
     /// The store holds no entry of this name.
+    #[error("no mascot file {name}")]
     Missing { name: String },
     /// An entry of a directory exists but could not be read.
+    #[error("read {}", path.display())]
     Read {
         path: PathBuf,
+        #[source]
         source: std::io::Error,
     },
-}
-
-impl fmt::Display for MascotStoreError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Open { path, source } => write!(f, "open {}: {source}", path.display()),
-            Self::BadPack { path, reason } => {
-                write!(f, "{} is no mascot pack: {reason}", path.display())
-            }
-            Self::Missing { name } => write!(f, "no mascot file {name}"),
-            Self::Read { path, source } => write!(f, "read {}: {source}", path.display()),
-        }
-    }
-}
-
-impl std::error::Error for MascotStoreError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Open { source, .. } | Self::Read { source, .. } => Some(source),
-            Self::BadPack { .. } | Self::Missing { .. } => None,
-        }
-    }
 }
 
 /// The mascot files by name, from a pack or a directory.
@@ -148,46 +142,48 @@ impl MascotStore {
 
 impl Pack {
     fn open(path: &Path) -> Result<Self, MascotStoreError> {
-        let open_error = |source| MascotStoreError::Open {
+        let file = File::open(path).map_err(|source| MascotStoreError::Open {
             path: path.to_owned(),
             source,
-        };
-        let bad = |reason: String| MascotStoreError::BadPack {
-            path: path.to_owned(),
-            reason,
-        };
-        let file = File::open(path).map_err(open_error)?;
+        })?;
         // SAFETY: the map is read only. Another process truncating the file
         // while it is mapped would fault a read of the cut pages (SIGBUS);
         // nothing in Torchsnap writes a pack in place.
-        let map = unsafe { Mmap::map(&file) }.map_err(open_error)?;
+        let map = unsafe { Mmap::map(&file) }.map_err(|source| MascotStoreError::Open {
+            path: path.to_owned(),
+            source,
+        })?;
+        let bad_pack = |source: zip::result::ZipError| MascotStoreError::BadPack {
+            path: path.to_owned(),
+            source: source.into(),
+        };
+        let bad_entry = |reason: String| MascotStoreError::BadPackEntry {
+            path: path.to_owned(),
+            reason,
+        };
 
-        let mut archive =
-            ZipArchive::new(Cursor::new(&map[..])).map_err(|error| bad(error.to_string()))?;
+        let mut archive = ZipArchive::new(Cursor::new(&map[..])).map_err(bad_pack)?;
         let mut entries = BTreeMap::new();
         for index in 0..archive.len() {
-            let entry = archive
-                .by_index_raw(index)
-                .map_err(|error| bad(error.to_string()))?;
+            let entry = archive.by_index_raw(index).map_err(bad_pack)?;
             if entry.is_dir() {
                 continue;
             }
-            let name = entry
-                .name()
-                .map_err(|error| bad(error.to_string()))?
-                .into_owned();
+            let name = entry.name().map_err(bad_pack)?.into_owned();
             if entry.compression() != CompressionMethod::Stored {
-                return Err(bad(format!("{name} is compressed, entries must be stored")));
+                return Err(bad_entry(format!(
+                    "{name} is compressed, entries must be stored"
+                )));
             }
             let start = entry
                 .data_start()
-                .ok_or_else(|| bad(format!("{name} has no data offset")))?;
+                .ok_or_else(|| bad_entry(format!("{name} has no data offset")))?;
             let range = usize::try_from(start)
                 .ok()
                 .zip(usize::try_from(entry.size()).ok())
                 .and_then(|(start, size)| Some(start..start.checked_add(size)?))
                 .filter(|range| range.end <= map.len())
-                .ok_or_else(|| bad(format!("{name} reaches past the end of the file")))?;
+                .ok_or_else(|| bad_entry(format!("{name} reaches past the end of the file")))?;
             entries.insert(name, range);
         }
         drop(archive);
@@ -297,6 +293,7 @@ mod tests {
                 "{error:?}"
             );
             assert_eq!(error.to_string(), "no mascot file snappy-nobody-96.webp");
+            assert!(std::error::Error::source(&error).is_none());
         }
     }
 
@@ -321,8 +318,12 @@ mod tests {
         write_pack(&path, CompressionMethod::Deflated, &FILES);
         let error = MascotStore::open(&path).expect_err("must be stored");
         assert!(
-            matches!(&error, MascotStoreError::BadPack { reason, .. } if reason.contains("must be stored")),
+            matches!(&error, MascotStoreError::BadPackEntry { reason, .. } if reason.contains("must be stored")),
             "{error:?}"
+        );
+        assert!(
+            error.to_string().contains("deflated.pack"),
+            "the pack is named: {error}"
         );
     }
 
@@ -331,10 +332,17 @@ mod tests {
         let tmp = tempfile::tempdir().expect("tempdir");
         let path = tmp.path().join("junk.pack");
         std::fs::write(&path, b"this is not a zip file at all").expect("write");
-        assert!(matches!(
-            MascotStore::open(&path),
-            Err(MascotStoreError::BadPack { .. })
-        ));
+        let error = MascotStore::open(&path).expect_err("no zip");
+        assert!(
+            matches!(&error, MascotStoreError::BadPack { .. }),
+            "{error:?}"
+        );
+        let source = std::error::Error::source(&error).expect("the zip error is the source");
+        assert!(source.downcast_ref::<zip::result::ZipError>().is_some());
+        assert!(
+            !error.to_string().contains(&source.to_string()),
+            "Display does not repeat the source: {error}"
+        );
     }
 
     #[test]
@@ -342,6 +350,12 @@ mod tests {
         let tmp = tempfile::tempdir().expect("tempdir");
         let error = MascotStore::open(&tmp.path().join("nowhere.pack")).expect_err("no file");
         assert!(matches!(error, MascotStoreError::Open { .. }), "{error:?}");
+        let source = std::error::Error::source(&error).expect("the OS error is the source");
+        assert!(source.downcast_ref::<std::io::Error>().is_some());
+        assert!(
+            !error.to_string().contains("No such file"),
+            "Display does not repeat the source: {error}"
+        );
     }
 
     #[test]

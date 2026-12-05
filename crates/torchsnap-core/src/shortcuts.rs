@@ -19,6 +19,8 @@ use std::sync::Mutex;
 pub use global_hotkey::hotkey::HotKey as Shortcut;
 use serde::Serialize;
 
+use crate::error::SharedError;
+
 /// Settings key of the launcher toggle shortcut.
 pub const LAUNCHER_SETTINGS_KEY: &str = "globalShortcut";
 
@@ -50,7 +52,20 @@ pub enum ShortcutProblem {
     /// A shortcut earlier in the order already has the same combo.
     TakenBy { label: String },
     /// The OS or the shortcut plugin refused to register the combo.
-    Rejected { reason: String },
+    ///
+    /// The wire shape keeps the key `reason`, which carries the error's
+    /// chain on one line.
+    Rejected {
+        #[serde(rename = "reason", serialize_with = "serialize_chain")]
+        error: SharedError,
+    },
+}
+
+fn serialize_chain<S: serde::Serializer>(
+    error: &SharedError,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_str(error)
 }
 
 /// The outcome of planning: shortcuts to register in order, and
@@ -300,6 +315,26 @@ mod tests {
     }
 
     #[test]
+    fn a_rejection_serializes_the_whole_chain_as_its_reason() {
+        use anyhow::Context as _;
+
+        let error = Err::<(), _>(std::io::Error::other("HotKey already registered"))
+            .context("register Alt+Space")
+            .expect_err("fails");
+        let problem = ShortcutProblem::Rejected {
+            error: SharedError::from(error),
+        };
+
+        assert_eq!(
+            serde_json::to_value(&problem).expect("serializes"),
+            serde_json::json!({
+                "kind": "rejected",
+                "reason": "register Alt+Space: HotKey already registered"
+            })
+        );
+    }
+
+    #[test]
     fn problems_serialize_with_a_kind_tag() {
         let cases = [
             (
@@ -320,7 +355,7 @@ mod tests {
             ),
             (
                 ShortcutProblem::Rejected {
-                    reason: "HotKey already registered".into(),
+                    error: SharedError::msg("HotKey already registered"),
                 },
                 serde_json::json!({ "kind": "rejected", "reason": "HotKey already registered" }),
             ),

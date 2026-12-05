@@ -14,7 +14,6 @@
 //! signature is accepted in the prehashed (`ED`) and the legacy (`Ed`)
 //! algorithm, as the plugin accepts both.
 
-use std::fmt;
 use std::str::FromStr as _;
 
 use base64::Engine as _;
@@ -22,34 +21,29 @@ use base64::engine::general_purpose::STANDARD;
 use minisign_verify::{PublicKey, Signature};
 use semver::Version;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+use crate::error::Cause;
+
+#[derive(Debug, thiserror::Error)]
 pub enum VerifyError {
-    /// Key or signature is not base64 of a minisign text file.
-    Malformed(String),
+    /// Key or signature is not base64 of a minisign text file. `what`
+    /// names the part that failed to decode.
+    #[error("malformed key or signature: {what}")]
+    Malformed {
+        what: &'static str,
+        #[source]
+        source: Cause,
+    },
     /// The signature does not verify: wrong key, other data, an edited
-    /// trusted comment. Holds `minisign-verify`'s message.
-    Invalid(String),
+    /// trusted comment.
+    #[error("signature check failed")]
+    Invalid(#[source] minisign_verify::Error),
     /// The trusted comment carries no `version:` field.
+    #[error("the signature names no version")]
     MissingSignedVersion,
     /// The archive was signed for another version than the feed names.
+    #[error("the archive was signed for version {signed}, the feed announces {announced}")]
     SignedVersionMismatch { signed: String, announced: String },
 }
-
-impl fmt::Display for VerifyError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Malformed(detail) => write!(f, "malformed key or signature: {detail}"),
-            Self::Invalid(detail) => write!(f, "signature check failed: {detail}"),
-            Self::MissingSignedVersion => f.write_str("the signature names no version"),
-            Self::SignedVersionMismatch { signed, announced } => write!(
-                f,
-                "the archive was signed for version {signed}, the feed announces {announced}"
-            ),
-        }
-    }
-}
-
-impl std::error::Error for VerifyError {}
 
 /// Checks that `data` was signed by `public_key_b64` for exactly
 /// `announced_version`.
@@ -59,14 +53,23 @@ pub fn verify_archive(
     public_key_b64: &str,
     announced_version: &str,
 ) -> Result<(), VerifyError> {
-    let public_key = PublicKey::decode(&base64_to_text(public_key_b64.trim())?)
-        .map_err(|error| VerifyError::Malformed(format!("public key: {error}")))?;
-    let signature = Signature::decode(&base64_to_text(signature_b64.trim())?)
-        .map_err(|error| VerifyError::Malformed(format!("signature: {error}")))?;
+    let public_key =
+        PublicKey::decode(&base64_to_text(public_key_b64.trim())?).map_err(|error| {
+            VerifyError::Malformed {
+                what: "public key",
+                source: Box::new(error),
+            }
+        })?;
+    let signature = Signature::decode(&base64_to_text(signature_b64.trim())?).map_err(|error| {
+        VerifyError::Malformed {
+            what: "signature",
+            source: Box::new(error),
+        }
+    })?;
 
     public_key
         .verify(data, &signature, true)
-        .map_err(|error| VerifyError::Invalid(error.to_string()))?;
+        .map_err(VerifyError::Invalid)?;
 
     // The trusted comment is covered by the global signature that
     // `verify` checked, so only now can its `version:` be believed.
@@ -105,13 +108,20 @@ fn verify_signed_version(trusted_comment: &str, announced: &str) -> Result<(), V
 fn base64_to_text(encoded: &str) -> Result<String, VerifyError> {
     let bytes = STANDARD
         .decode(encoded)
-        .map_err(|error| VerifyError::Malformed(format!("not base64: {error}")))?;
-    String::from_utf8(bytes).map_err(|_| VerifyError::Malformed("not UTF-8 text".into()))
+        .map_err(|error| VerifyError::Malformed {
+            what: "not base64",
+            source: Box::new(error),
+        })?;
+    String::from_utf8(bytes).map_err(|error| VerifyError::Malformed {
+        what: "not UTF-8 text",
+        source: Box::new(error),
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::find_source;
     use crate::updates::testkit::{REAL_FEED_0_16_0, TestKey};
 
     const DATA: &[u8] = b"pretend this is Torchsnap.app.tar.gz";
@@ -120,10 +130,8 @@ mod tests {
     fn accepts_a_valid_signature_for_the_announced_version() {
         let key = TestKey::generate();
         let signature = key.sign_for_version(DATA, "0.17.0");
-        assert_eq!(
-            verify_archive(DATA, &signature, &key.public_key_b64(), "0.17.0"),
-            Ok(())
-        );
+        verify_archive(DATA, &signature, &key.public_key_b64(), "0.17.0")
+            .expect("a valid signature for the announced version verifies");
     }
 
     #[test]
@@ -160,11 +168,11 @@ mod tests {
         let signature = signer.sign_for_version(DATA, "0.17.0");
         let error = verify_archive(DATA, &signature, &trusted.public_key_b64(), "0.17.0")
             .expect_err("another key's signature must not verify");
+        assert!(matches!(error, VerifyError::Invalid(_)), "{error:?}");
         assert_eq!(
-            error,
-            VerifyError::Invalid(
-                "The signature was created with a different key than the one provided".into()
-            )
+            crate::error::Chain(&error).to_string(),
+            "signature check failed: \
+             The signature was created with a different key than the one provided"
         );
     }
 
@@ -172,22 +180,25 @@ mod tests {
     fn rejects_a_signature_without_a_signed_version() {
         let key = TestKey::generate();
         let signature = key.sign(DATA, "timestamp:1793973459\tfile:Torchsnap.app.tar.gz");
-        assert_eq!(
+        assert!(matches!(
             verify_archive(DATA, &signature, &key.public_key_b64(), "0.17.0"),
             Err(VerifyError::MissingSignedVersion)
-        );
+        ));
     }
 
     #[test]
     fn rejects_a_signed_version_that_differs_from_the_feed() {
         let key = TestKey::generate();
         let signature = key.sign_for_version(DATA, "0.16.0");
-        assert_eq!(
-            verify_archive(DATA, &signature, &key.public_key_b64(), "0.17.0"),
-            Err(VerifyError::SignedVersionMismatch {
-                signed: "0.16.0".into(),
-                announced: "0.17.0".into(),
-            })
+        let error = verify_archive(DATA, &signature, &key.public_key_b64(), "0.17.0")
+            .expect_err("the signed version differs");
+        assert!(
+            matches!(
+                &error,
+                VerifyError::SignedVersionMismatch { signed, announced }
+                    if signed == "0.16.0" && announced == "0.17.0"
+            ),
+            "{error:?}"
         );
     }
 
@@ -195,25 +206,19 @@ mod tests {
     fn treats_a_leading_v_as_the_same_version() {
         let key = TestKey::generate();
         let signature = key.sign_for_version(DATA, "v0.17.0");
-        assert_eq!(
-            verify_archive(DATA, &signature, &key.public_key_b64(), "0.17.0"),
-            Ok(())
-        );
+        verify_archive(DATA, &signature, &key.public_key_b64(), "0.17.0")
+            .expect("a leading v on the signed version is ignored");
         let signature = key.sign_for_version(DATA, "0.17.0");
-        assert_eq!(
-            verify_archive(DATA, &signature, &key.public_key_b64(), "v0.17.0"),
-            Ok(())
-        );
+        verify_archive(DATA, &signature, &key.public_key_b64(), "v0.17.0")
+            .expect("a leading v on the announced version is ignored");
     }
 
     #[test]
     fn compares_non_semver_versions_literally() {
         let key = TestKey::generate();
         let signature = key.sign_for_version(DATA, "nightly");
-        assert_eq!(
-            verify_archive(DATA, &signature, &key.public_key_b64(), "nightly"),
-            Ok(())
-        );
+        verify_archive(DATA, &signature, &key.public_key_b64(), "nightly")
+            .expect("equal non-semver versions match");
         assert!(matches!(
             verify_archive(DATA, &signature, &key.public_key_b64(), "0.17.0"),
             Err(VerifyError::SignedVersionMismatch { .. })
@@ -227,10 +232,8 @@ mod tests {
             DATA,
             "timestamp:1\tversion:0.17.0\tfile:Torchsnap.app.tar.gz\textra:yes",
         );
-        assert_eq!(
-            verify_archive(DATA, &signature, &key.public_key_b64(), "0.17.0"),
-            Ok(())
-        );
+        verify_archive(DATA, &signature, &key.public_key_b64(), "0.17.0")
+            .expect("the version is found among the other fields");
     }
 
     #[test]
@@ -250,20 +253,20 @@ mod tests {
     #[test]
     fn rejects_a_signature_that_is_not_base64() {
         let key = TestKey::generate();
-        assert!(matches!(
-            verify_archive(DATA, "not base64!", &key.public_key_b64(), "0.17.0"),
-            Err(VerifyError::Malformed(_))
-        ));
+        let error = verify_archive(DATA, "not base64!", &key.public_key_b64(), "0.17.0")
+            .expect_err("the signature is no base64");
+        assert!(matches!(error, VerifyError::Malformed { .. }), "{error:?}");
+        assert!(find_source::<base64::DecodeError>(&error).is_some());
     }
 
     #[test]
     fn rejects_a_signature_that_is_not_utf8() {
         let key = TestKey::generate();
         let signature = STANDARD.encode([0xff, 0xfe, 0x00]);
-        assert!(matches!(
-            verify_archive(DATA, &signature, &key.public_key_b64(), "0.17.0"),
-            Err(VerifyError::Malformed(_))
-        ));
+        let error = verify_archive(DATA, &signature, &key.public_key_b64(), "0.17.0")
+            .expect_err("the signature is no UTF-8");
+        assert!(matches!(error, VerifyError::Malformed { .. }), "{error:?}");
+        assert!(find_source::<std::string::FromUtf8Error>(&error).is_some());
     }
 
     #[test]
@@ -271,10 +274,19 @@ mod tests {
         let key = TestKey::generate();
         let signature = key.sign_for_version(DATA, "0.17.0");
         let bogus_key = STANDARD.encode("untrusted comment: nothing\nAAAA\n");
-        assert!(matches!(
-            verify_archive(DATA, &signature, &bogus_key, "0.17.0"),
-            Err(VerifyError::Malformed(_))
-        ));
+        let error = verify_archive(DATA, &signature, &bogus_key, "0.17.0")
+            .expect_err("the key is no minisign key");
+        assert!(
+            matches!(
+                error,
+                VerifyError::Malformed {
+                    what: "public key",
+                    ..
+                }
+            ),
+            "{error:?}"
+        );
+        assert!(find_source::<minisign_verify::Error>(&error).is_some());
     }
 
     // =========================================================
@@ -303,9 +315,10 @@ mod tests {
             "0.16.0",
         )
         .expect_err("empty data cannot match the real archive");
+        assert!(matches!(error, VerifyError::Invalid(_)), "{error:?}");
         assert_eq!(
-            error,
-            VerifyError::Invalid("The signature verification failed".into())
+            crate::error::Chain(&error).to_string(),
+            "signature check failed: The signature verification failed"
         );
     }
 
@@ -333,14 +346,12 @@ mod tests {
         let path = std::env::var("TORCHSNAP_REAL_UPDATE_ARCHIVE")
             .expect("TORCHSNAP_REAL_UPDATE_ARCHIVE names the archive");
         let data = std::fs::read(path).unwrap();
-        assert_eq!(
-            verify_archive(
-                &data,
-                &real_signature(),
-                crate::updates::engine::RELEASE_PUBLIC_KEY,
-                "0.16.0"
-            ),
-            Ok(())
-        );
+        verify_archive(
+            &data,
+            &real_signature(),
+            crate::updates::engine::RELEASE_PUBLIC_KEY,
+            "0.16.0",
+        )
+        .expect("the real archive verifies");
     }
 }

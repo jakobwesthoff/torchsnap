@@ -22,7 +22,7 @@
 //! reports a kept backup inside it, when the app is missing from its
 //! place, or when `<staged>.previous` exists.
 
-use std::fmt;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use url::Url;
@@ -63,17 +63,38 @@ pub const ARCHIVE_LIMIT: u64 = 512 * 1024 * 1024;
 #[cfg(feature = "test-update-trust")]
 const PUBKEY_OVERRIDE_VAR: &str = "TORCHSNAP_UPDATE_PUBKEY";
 
-/// The environment asked for a feed the engine refuses.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SetupError(pub String);
-
-impl fmt::Display for SetupError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
+/// The environment asked for a feed the engine refuses. It is `Clone`
+/// because the app answers every call of its stand-in backend with one.
+#[derive(Debug, Clone, thiserror::Error)]
+pub enum SetupError {
+    #[error("{} {text:?} is no URL", FEED_OVERRIDE_VAR)]
+    NotAUrl {
+        text: String,
+        #[source]
+        source: url::ParseError,
+    },
+    #[error("{} {text:?} is not an https URL", FEED_OVERRIDE_VAR)]
+    NotHttps { text: String },
 }
 
-impl std::error::Error for SetupError {}
+/// The archive URL the feed names is not https.
+#[derive(Debug, thiserror::Error)]
+#[error("the archive URL {0} is not https")]
+struct InsecureArchiveUrl(Url);
+
+/// The offer an install got was made by another backend.
+#[derive(Debug, thiserror::Error)]
+#[error("the offer was not made by the feed backend")]
+struct ForeignOffer;
+
+/// The staging directory could not be created inside the staging root.
+#[derive(Debug, thiserror::Error)]
+#[error("create a staging directory in {}", root.display())]
+struct StagingDirectory {
+    root: PathBuf,
+    #[source]
+    source: std::io::Error,
+}
 
 pub struct FeedBackend {
     feed_url: Url,
@@ -132,12 +153,12 @@ fn feed_url(override_url: Option<String>, allow_local_http: bool) -> Result<Url,
         Some(text) if !text.is_empty() => text,
         _ => FEED_URL.to_string(),
     };
-    let url = Url::parse(&text)
-        .map_err(|error| SetupError(format!("{FEED_OVERRIDE_VAR} {text:?} is no URL: {error}")))?;
+    let url = Url::parse(&text).map_err(|source| SetupError::NotAUrl {
+        text: text.clone(),
+        source,
+    })?;
     if !url_allowed(&url, allow_local_http) {
-        return Err(SetupError(format!(
-            "{FEED_OVERRIDE_VAR} {text:?} is not an https URL"
-        )));
+        return Err(SetupError::NotHttps { text });
     }
     Ok(url)
 }
@@ -206,20 +227,14 @@ impl UpdateBackend for FeedBackend {
                 &mut |_, _| {},
             )
             .map_err(|error| match error {
-                DownloadError::TooLarge { .. } => CheckError::InvalidFeed {
-                    detail: error.to_string(),
-                },
-                _ => CheckError::Unreachable {
-                    detail: error.to_string(),
-                },
+                DownloadError::TooLarge { .. } => CheckError::InvalidFeed(Box::new(error)),
+                _ => CheckError::Unreachable(error),
             })?;
         if response.status == 204 {
             return Ok(CheckOutcome::UpToDate);
         }
 
-        let invalid = |error: feed::FeedError| CheckError::InvalidFeed {
-            detail: error.to_string(),
-        };
+        let invalid = |error: feed::FeedError| CheckError::InvalidFeed(Box::new(error));
         let feed = feed::parse(&response.body).map_err(invalid)?;
         let target = match feed
             .decide(&context.installed, context.os_version, self.arch)
@@ -235,9 +250,9 @@ impl UpdateBackend for FeedBackend {
             Decision::Available(target) => target.clone(),
         };
         if !url_allowed(&target.url, self.allow_local_http) {
-            return Err(CheckError::InvalidFeed {
-                detail: format!("the archive URL {} is not https", target.url),
-            });
+            return Err(CheckError::InvalidFeed(Box::new(InsecureArchiveUrl(
+                target.url.clone(),
+            ))));
         }
 
         Ok(CheckOutcome::Available(Offer::new(
@@ -253,9 +268,7 @@ impl UpdateBackend for FeedBackend {
     fn install(&self, offer: &Offer, progress: &dyn Fn(Progress)) -> Result<(), InstallError> {
         let token = offer
             .token::<FeedToken>()
-            .ok_or_else(|| InstallError::Staging {
-                detail: "the offer was not made by the feed backend".into(),
-            })?;
+            .ok_or_else(|| InstallError::Staging(Box::new(ForeignOffer)))?;
         let target = &token.target;
         let version = offer.version.to_string();
 
@@ -267,9 +280,9 @@ impl UpdateBackend for FeedBackend {
             return Err(InstallError::Location(problem));
         }
         if !url_allowed(&target.url, self.allow_local_http) {
-            return Err(InstallError::Verification {
-                detail: format!("the archive URL {} is not https", target.url),
-            });
+            return Err(InstallError::Verification(Box::new(InsecureArchiveUrl(
+                target.url.clone(),
+            ))));
         }
 
         // Download and verify. Nothing on disk changes up to here.
@@ -286,45 +299,39 @@ impl UpdateBackend for FeedBackend {
                 &mut |downloaded, total| progress(Progress::Downloading { downloaded, total }),
             )
             .map_err(|error| match error {
-                DownloadError::TooLarge { .. } => InstallError::Verification {
-                    detail: error.to_string(),
-                },
+                DownloadError::TooLarge { .. } => InstallError::Verification(Box::new(error)),
                 _ => InstallError::Download {
                     host: target.url.host_str().map(str::to_string),
-                    detail: error.to_string(),
+                    source: error,
                 },
             })?
             .body;
         progress(Progress::Verifying);
-        verify::verify_archive(&archive, &target.signature, &self.public_key, &version).map_err(
-            |error| InstallError::Verification {
-                detail: error.to_string(),
-            },
-        )?;
+        verify::verify_archive(&archive, &target.signature, &self.public_key, &version)
+            .map_err(|error| InstallError::Verification(Box::new(error)))?;
 
         // Stage on the app's volume and let the platform check it.
         let staging_root = self.swap.staging_root(&bundle).map_err(staging_error)?;
         let staging = tempfile::Builder::new()
             .prefix("torchsnap-update-")
             .tempdir_in(&staging_root)
-            .map_err(|error| InstallError::Staging {
-                detail: format!("{}: {error}", staging_root.display()),
+            .map_err(|source| {
+                InstallError::Staging(Box::new(StagingDirectory {
+                    root: staging_root.clone(),
+                    source,
+                }))
             })?;
         let staged =
             extract::extract(&archive, staging.path(), &version).map_err(|error| match error {
-                ExtractError::Io(_) => InstallError::Staging {
-                    detail: error.to_string(),
-                },
-                _ => InstallError::Verification {
-                    detail: error.to_string(),
-                },
+                ExtractError::Io(_) | ExtractError::StagedMode { .. } => {
+                    InstallError::Staging(Box::new(error))
+                }
+                _ => InstallError::Verification(Box::new(error)),
             })?;
         self.swap
             .verify_staged(&staged, self.signature_policy)
             .map_err(|error| match error {
-                SwapError::InvalidCodeSignature(_) => InstallError::Verification {
-                    detail: error.to_string(),
-                },
+                SwapError::InvalidCodeSignature(_) => InstallError::Verification(Box::new(error)),
                 _ => staging_error(error),
             })?;
 
@@ -359,14 +366,14 @@ impl UpdateBackend for FeedBackend {
         Err(match error {
             SwapError::AuthorizationCancelled => InstallError::AuthorizationCancelled,
             SwapError::Replace {
-                detail,
+                source,
                 kept_backup,
             } => InstallError::Replace {
-                detail,
+                source,
                 kept_backup,
             },
             other => InstallError::Replace {
-                detail: other.to_string(),
+                source: Box::new(other),
                 kept_backup: None,
             },
         })
@@ -379,16 +386,12 @@ impl UpdateBackend for FeedBackend {
             .map_err(|_| InstallError::Location(LocationProblem::NotInBundle))?;
         self.swap
             .relaunch(&bundle)
-            .map_err(|error| InstallError::Relaunch {
-                detail: error.to_string(),
-            })
+            .map_err(|error| InstallError::Relaunch(Box::new(error)))
     }
 }
 
 fn staging_error(error: SwapError) -> InstallError {
-    InstallError::Staging {
-        detail: error.to_string(),
-    }
+    InstallError::Staging(Box::new(error))
 }
 
 #[cfg(test)]

@@ -9,6 +9,9 @@
 use std::sync::Arc;
 
 use gpui::{Modifiers, TestAppContext, VisualTestContext, WindowHandle};
+use torchsnap_core::error::SharedError;
+use torchsnap_core::updates::backend::InstallError;
+use torchsnap_core::updates::download::DownloadError;
 use torchsnap_core::updates::location::LocationProblem;
 use torchsnap_core::updates::release_notes::ReleaseNotes;
 use torchsnap_core::updates::state::{Available, FailedStep, InstallOutcome, Phase};
@@ -33,8 +36,7 @@ fn release(version: &str, date: Option<&str>, notes: &str) -> ReleaseNotes {
 fn failed(step: FailedStep, message: &str) -> Phase {
     Phase::Failed {
         step,
-        message: message.into(),
-        detail: format!("{message}\ncause"),
+        error: SharedError::from(anyhow::anyhow!("{message}")),
     }
 }
 
@@ -420,14 +422,24 @@ fn the_notes_copy_button_copies_every_release(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_failure_can_be_copied(cx: &mut TestAppContext) {
     app(
-        failed(FailedStep::Download, "Could not reach github.com."),
+        Phase::Failed {
+            step: FailedStep::Download,
+            error: SharedError::new(InstallError::Download {
+                host: Some("github.com".into()),
+                source: DownloadError::Transport("connection reset".into()),
+            }),
+        },
         cx,
     );
     let (_, mut cx) = open(cx);
     click(&mut cx, "copy-idle");
     assert_eq!(
         clipboard(&mut cx).as_deref(),
-        Some("Could not reach github.com.\ncause"),
+        Some(
+            "Torchsnap could not download the update from github.com. \
+             Check the internet connection and try again later.\n\
+             the transfer failed: connection reset"
+        ),
         "the copy holds the full detail, not only the sentence"
     );
 }

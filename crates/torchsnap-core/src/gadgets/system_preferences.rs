@@ -81,7 +81,11 @@ fn cache_pane_icons(
             "system-preferences",
             &key,
             None, // System icons don't change between OS updates.
-            || discovery.icon(&pane.icon_source),
+            || {
+                discovery
+                    .icon(&pane.icon_source)
+                    .context("draw the icon of a settings pane")
+            },
         ) {
             pane.icon_path = Some(path);
         }
@@ -192,7 +196,7 @@ impl Search for SystemPreferencesGadget {
         let url = self
             .discovery
             .pane_url(&pane_id)
-            .context("find the URL of the settings pane")?;
+            .context("resolve the settings pane")?;
         self.caps
             .opener()
             .open_url(&url)
@@ -205,6 +209,8 @@ impl Search for SystemPreferencesGadget {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::host::HostError;
+    use crate::platform::settings_discovery::SettingsDiscoveryError;
     use std::sync::Mutex;
 
     use crate::caps::OpenerCap;
@@ -230,19 +236,24 @@ mod tests {
     }
 
     impl SettingsDiscovery for FakeDiscovery {
-        fn discover(&self) -> anyhow::Result<Vec<SettingsPane>> {
+        fn discover(&self) -> Result<Vec<SettingsPane>, SettingsDiscoveryError> {
             Ok(Vec::new())
         }
 
-        fn icon(&self, _source: &std::path::Path) -> anyhow::Result<Option<image::DynamicImage>> {
+        fn icon(
+            &self,
+            _source: &std::path::Path,
+        ) -> Result<Option<image::DynamicImage>, SettingsDiscoveryError> {
             Ok(None)
         }
 
-        fn pane_url(&self, pane_id: &str) -> anyhow::Result<String> {
+        fn pane_url(&self, pane_id: &str) -> Result<String, SettingsDiscoveryError> {
             if self.opens {
                 Ok(format!("fake:{pane_id}"))
             } else {
-                anyhow::bail!("cannot open {pane_id}")
+                Err(SettingsDiscoveryError::PaneUrl(
+                    format!("cannot open {pane_id}").into(),
+                ))
             }
         }
     }
@@ -264,8 +275,8 @@ mod tests {
                     .push(url.to_string());
                 Ok(())
             }),
-            Box::new(|_| Err("open_path unused".into())),
-            Box::new(|_| Err("reveal_path unused".into())),
+            Box::new(|_| Err(HostError::OpenPath("open_path unused".into()))),
+            Box::new(|_| Err(HostError::RevealPath("reveal_path unused".into()))),
         );
         let caps = ProvisionedCaps {
             opener: Some(Arc::new(opener)),

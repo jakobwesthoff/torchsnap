@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 use gpui::RenderImage;
 use serde::Deserialize;
+use torchsnap_core::error::Chain;
 use torchsnap_platform::{MascotStore, ResourceName, Resources};
 
 use self::error_context::Context as _;
@@ -87,7 +88,7 @@ pub fn open_store(resources: &dyn Resources) -> Option<Arc<MascotStore>> {
     match MascotStore::open(&path) {
         Ok(store) => Some(Arc::new(store)),
         Err(error) => {
-            log::warn!("the mascot set is unreadable: {error}");
+            log::warn!("the mascot set is unreadable: {}", Chain(&error));
             None
         }
     }
@@ -166,7 +167,9 @@ pub fn image_name(variant: &str, file_size: u32) -> String {
 /// decoder reads the store's bytes in place, so only this one image is
 /// paged in from a pack.
 pub fn decode(store: &MascotStore, name: &str, mirrored: bool) -> Result<Arc<RenderImage>, String> {
-    let bytes = store.read(name).context(|| format!("read {name}"))?;
+    let bytes = store
+        .read(name)
+        .map_err(|error| format!("read {name}: {}", Chain(&error)))?;
     let decoded = image::load_from_memory_with_format(&bytes, image::ImageFormat::WebP)
         .context(|| format!("decode {name}"))?;
     let mut rgba = decoded.into_rgba8();
@@ -336,6 +339,20 @@ mod tests {
     }
 
     #[test]
+    fn an_image_that_cannot_be_read_keeps_the_os_cause_in_the_error() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        std::fs::create_dir(tmp.path().join("snappy-x-96.webp")).expect("a directory, not a file");
+        let store = MascotStore::open(tmp.path()).expect("the directory opens");
+
+        let error = decode(&store, "snappy-x-96.webp", false)
+            .map(|_| ())
+            .expect_err("a directory is no image");
+
+        assert!(error.starts_with("read snappy-x-96.webp: read "), "{error}");
+        assert!(error.contains("Is a directory"), "{error}");
+    }
+
+    #[test]
     fn the_names_follow_the_export() {
         assert_eq!(image_name("original", 192), "snappy-original-192.webp");
     }
@@ -359,5 +376,25 @@ mod tests {
         let fake = torchsnap_platform::fake::Fake::new();
         fake.state().resource_dir = Some(tmp.path().to_owned());
         assert!(open_store(&fake).is_none());
+    }
+
+    #[test]
+    fn an_unreadable_pack_is_logged_with_its_cause() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        std::fs::write(tmp.path().join("mascots.pack"), b"not a zip").expect("write");
+        let fake = torchsnap_platform::fake::Fake::new();
+        fake.state().resource_dir = Some(tmp.path().to_owned());
+
+        let records = crate::test_support::log_capture::logged_during(|| {
+            assert!(open_store(&fake).is_none());
+        });
+
+        assert_eq!(records.len(), 1, "{records:?}");
+        let message = &records[0].message;
+        assert!(message.contains("is no mascot pack: "), "{message}");
+        assert!(
+            !message.trim_end().ends_with("is no mascot pack: "),
+            "the zip error follows the colon: {message}"
+        );
     }
 }
