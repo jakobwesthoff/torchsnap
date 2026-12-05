@@ -95,13 +95,18 @@ value plus the length of its text or blob, and refuses a row before copying
 it. A statement has at most 256 columns. `SQLITE_LIMIT_LENGTH` is 16 MiB for
 a gadget's statements, so a gadget can neither write nor read a single value
 over 16 MiB: a value the host stored above that cannot be read back by the
-gadget. A gadget's migrations run under the same limits with 10 seconds as
+gadget. A gadget's migrations run under the same limits with 5 minutes as
 their deadline, so a database with a table of
 more than 256 columns no longer opens for the gadget. The database opens, and
 the migrations run, when the gadget starts: on the thread that runs its
 start, before the guest's `enable`, and not while the app loads its gadgets.
 A gadget that is off opens no database, and a migration that reaches its
-deadline fails the gadget's start. The host runs the pending migrations of
+deadline fails the gadget's start. A turn-off or a quit stops the migrations,
+so the deadline holds nothing the user cannot end. While the open still runs
+after 2 seconds, and every 30 seconds after, the gadget's console gets a
+record that the migrations run; when an open that got one ends, one record
+says after how long the database opened, the migrations were stopped by a
+turn-off, or the open failed. The host runs the pending migrations of
 an open in one transaction of its own, which takes the write lock first
 (`BEGIN IMMEDIATE`), reads `user_version` again under it, runs the
 migrations past that count and sets `user_version` to the number of

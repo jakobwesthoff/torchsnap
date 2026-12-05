@@ -309,6 +309,8 @@ target is the dotted name in the first column.
 | `gadget.shortcut` | Error | The handler of a gadget's global shortcut failed |
 | `shortcuts.register` | Warn | A global shortcut could not be registered, with the settings `key` |
 | `gadget.cap.command` | Warn | The spawn directory of a command call could not be removed |
+| `gadget.cap.sql` | Info | A gadget's database is still opening, its migrations have run for the seconds it names (after 2 s, then every 30 s); then, only after such a record, the database opened after the time it names, or the migrations were stopped by a turn-off |
+| `gadget.cap.sql` | Warn | Opening a gadget's database that got a "still opening" record failed after the time it names, with the error |
 | `console.enabled` | Info | The console was switched on: "Collecting records from now on" |
 
 Records written by operations (the calls into a gadget: `gadget.enable`,

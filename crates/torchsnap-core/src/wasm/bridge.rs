@@ -120,6 +120,8 @@ pub struct WasmGadgetBridge {
     /// How long a running lane call may last before the host stops
     /// waiting behind it.
     busy_times: BusyTimes,
+    /// When the console hears of migrations that still run.
+    migration_notices: MigrationNotices,
     /// Runs in `enable()` before the instance exists, so a test can make
     /// something happen in the window a cold compile opens.
     #[cfg(test)]
@@ -170,6 +172,124 @@ const TURNED_OFF_RESOLVED: &str = "The gadget stopped running while a call of it
 /// What the record says when a crash takes the note of a slow call; the
 /// crash has a note of its own.
 const CRASHED_RESOLVED: &str = "The gadget crashed while a call of it ran long.";
+
+/// When the console hears that a gadget's database is still opening, which
+/// is its migrations running.
+#[derive(Clone)]
+struct MigrationNotices {
+    /// The first record.
+    first: std::time::Duration,
+    /// Every record after it.
+    every: std::time::Duration,
+    timers: Arc<dyn super::runtime::lane::Timers>,
+}
+
+impl Default for MigrationNotices {
+    fn default() -> Self {
+        Self {
+            first: std::time::Duration::from_secs(2),
+            every: std::time::Duration::from_secs(30),
+            timers: Arc::new(RuntimeTimers),
+        }
+    }
+}
+
+/// The records of one open of a gadget's database. The timer jobs and the
+/// start thread take turns under `state`: a job that fires after the open
+/// ended finds `done` and writes nothing, so no "still running" record can
+/// follow the closing one, and a job that is writing holds the closing
+/// record back until it is written.
+struct MigrationWatch {
+    started: std::time::Instant,
+    every: std::time::Duration,
+    timers: Arc<dyn super::runtime::lane::Timers>,
+    console: Log,
+    gadget_name: String,
+    state: Mutex<MigrationNoticeState>,
+}
+
+#[derive(Default)]
+struct MigrationNoticeState {
+    done: bool,
+    /// Ends the armed timer early, so its task does not sleep out the rest.
+    armed: Option<super::runtime::lane::TimerCancel>,
+    written: bool,
+}
+
+impl MigrationWatch {
+    fn lock(&self) -> std::sync::MutexGuard<'_, MigrationNoticeState> {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Arms the first record `delay` from now.
+    fn arm(self: &Arc<Self>, delay: std::time::Duration) {
+        let mut state = self.lock();
+        self.arm_locked(&mut state, delay);
+    }
+
+    /// Arms the next record. Called with the state held, so the end of the
+    /// open either sees this timer and cancels it, or this job sees `done`.
+    fn arm_locked(self: &Arc<Self>, state: &mut MigrationNoticeState, delay: std::time::Duration) {
+        let watch = Arc::clone(self);
+        state.armed = Some(
+            self.timers
+                .after(delay, Box::new(move || watch.still_running())),
+        );
+    }
+
+    fn still_running(self: &Arc<Self>) {
+        let mut state = self.lock();
+        if state.done {
+            return;
+        }
+        state.written = true;
+        crate::record!(
+            self.console,
+            Info,
+            "gadget.cap.sql";
+            "Opening the database of {}: its migrations have run for {} s",
+            self.gadget_name,
+            self.started.elapsed().as_secs()
+        );
+        self.arm_locked(&mut state, self.every);
+    }
+
+    /// The open returned `opened`; `cut` says the start was cut meanwhile.
+    fn finish(&self, opened: &anyhow::Result<crate::storage::GuestDatabase>, cut: bool) {
+        let mut state = self.lock();
+        state.done = true;
+        if let Some(armed) = state.armed.take() {
+            armed.cancel();
+        }
+        if !state.written {
+            return;
+        }
+        let took = self.started.elapsed().as_secs_f64();
+        let name = &self.gadget_name;
+        match opened {
+            Ok(_) => crate::record!(
+                self.console,
+                Info,
+                "gadget.cap.sql";
+                "The database of {name} opened after {took:.1} s"
+            ),
+            Err(_) if cut => crate::record!(
+                self.console,
+                Info,
+                "gadget.cap.sql";
+                "Stopped the migrations of {name} after {took:.1} s: the gadget was turned off"
+            ),
+            Err(error) => crate::record!(
+                self.console,
+                Warn,
+                "gadget.cap.sql";
+                "Opening the database of {name} failed after {took:.1} s: {error:#}"
+            ),
+        }
+    }
+}
 
 /// What a start answers when the switch went off or the app quit while it
 /// ran.
@@ -719,6 +839,14 @@ impl WasmGadgetBridge {
         self
     }
 
+    /// Replaces the timers of the migration records, so a test fires them by
+    /// hand.
+    #[cfg(test)]
+    fn with_migration_timers(mut self, timers: Arc<dyn super::runtime::lane::Timers>) -> Self {
+        self.migration_notices.timers = timers;
+        self
+    }
+
     /// Replaces both times a busy call is waited behind with `busy`.
     #[cfg(test)]
     fn with_busy_times(mut self, busy: std::time::Duration) -> Self {
@@ -849,6 +977,7 @@ impl WasmGadgetBridge {
             parsed_tasks,
             teardown_times: TeardownTimes::default(),
             busy_times: BusyTimes::default(),
+            migration_notices: MigrationNotices::default(),
             #[cfg(test)]
             before_instance: Mutex::new(None),
             #[cfg(test)]
@@ -1213,7 +1342,7 @@ impl WasmGadgetBridge {
         // closes when the instance ends. A cut of the start ends the
         // migrations as it ends a statement of a call.
         let database = match &self.slot.caps.sql_storage {
-            Some(cap) => match cap.open_cut_by(Some(&self.slot.abort_requested)) {
+            Some(cap) => match self.open_database(cap) {
                 Ok(database) => Some(database),
                 Err(_) if self.slot.abort_requested.load(Ordering::SeqCst) => {
                     anyhow::bail!(TURNED_OFF_WHILE_STARTING);
@@ -1310,6 +1439,28 @@ impl WasmGadgetBridge {
         let aborted = instance.is_aborted();
         self.slot.fail_start(Arc::clone(instance), !aborted);
         anyhow::bail!(TURNED_OFF_WHILE_STARTING)
+    }
+
+    /// Opens the gadget's database and runs its migrations, which can take
+    /// minutes on a large database. While the open still runs, the console
+    /// says so every so often; once it is over, and only if it said so, it
+    /// says how it ended.
+    fn open_database(
+        &self,
+        cap: &crate::caps::SqlStorageCap,
+    ) -> anyhow::Result<crate::storage::GuestDatabase> {
+        let watch = Arc::new(MigrationWatch {
+            started: std::time::Instant::now(),
+            every: self.migration_notices.every,
+            timers: Arc::clone(&self.migration_notices.timers),
+            console: self.console.clone(),
+            gadget_name: self.manifest.gadget.name.clone(),
+            state: Mutex::default(),
+        });
+        watch.arm(self.migration_notices.first);
+        let opened = cap.open_cut_by(Some(&self.slot.abort_requested));
+        watch.finish(&opened, self.slot.abort_requested.load(Ordering::SeqCst));
+        opened
     }
 
     /// What follows the guest's `start`: the gadget describes itself, the
@@ -7317,6 +7468,205 @@ schedule = "*/5 * * * *"
         assert_eq!(bridge.parsed_tasks.len(), 2);
         assert_eq!(bridge.parsed_tasks[0].id, "hourly");
         assert_eq!(bridge.parsed_tasks[1].id, "every-five");
+    }
+
+    // ---- records while the migrations run ------------------
+
+    /// Timers a test fires by hand, oldest first.
+    #[derive(Default)]
+    struct HandTimers {
+        jobs: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
+    }
+
+    impl super::super::runtime::lane::Timers for HandTimers {
+        fn after(
+            &self,
+            _delay: std::time::Duration,
+            job: Box<dyn FnOnce() + Send>,
+        ) -> super::super::runtime::lane::TimerCancel {
+            self.jobs.lock().expect("not poisoned").push(job);
+            super::super::runtime::lane::TimerCancel::none()
+        }
+    }
+
+    impl HandTimers {
+        /// Fires the oldest armed timer. `false` when none is armed.
+        fn fire(&self) -> bool {
+            let job = {
+                let mut jobs = self.jobs.lock().expect("not poisoned");
+                if jobs.is_empty() {
+                    return false;
+                }
+                jobs.remove(0)
+            };
+            job();
+            true
+        }
+    }
+
+    /// A gadget whose database runs `migrations` within `limit` on its start,
+    /// and whose migration records run on hand timers. `during` runs right
+    /// before the migrations, with the timers and the start's cut flag.
+    fn migrating_bridge(
+        tmp: &std::path::Path,
+        migrations: Vec<String>,
+        limit: std::time::Duration,
+        during: impl FnOnce(&HandTimers, &AtomicBool) + Send + 'static,
+    ) -> (WasmGadgetBridge, crate::console::Collector, Arc<HandTimers>) {
+        let storage = Arc::new(crate::caps::SqlStorageCap::new(
+            tmp.join("storage.sqlite3"),
+            migrations,
+            limit,
+        ));
+        let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("lifecycle-only-gadget");
+        let source: Arc<dyn GadgetSource + Send + Sync> =
+            Arc::new(DirectorySource::open(&fixture_path).expect("open the fixture"));
+        let manifest = source.manifest().clone();
+        let (context, collector) = LogContext::test_context_collecting();
+        let timers = Arc::new(HandTimers::default());
+        let bridge = WasmGadgetBridge::new(
+            manifest,
+            test_runtime(),
+            context,
+            source,
+            tmp,
+            test_caps_with_sql(Some(Arc::clone(&storage))),
+        )
+        .expect("bridge construction")
+        .with_migration_timers(Arc::clone(&timers) as _);
+        let hand = Arc::clone(&timers);
+        let cut = Arc::clone(&bridge.slot.abort_requested);
+        storage.set_before_migrations(Box::new(move || during(&hand, &cut)));
+        (bridge, collector, timers)
+    }
+
+    /// The records of the database's open, as level and message.
+    fn migration_records(collector: &crate::console::Collector) -> Vec<(Level, String)> {
+        collector
+            .records()
+            .into_iter()
+            .filter(|record| {
+                record.target == "gadget.cap.sql"
+                    && (record.message.contains("migrations")
+                        || record.message.contains("database"))
+            })
+            .map(|record| (record.level, record.message.clone()))
+            .collect()
+    }
+
+    fn one_table() -> Vec<String> {
+        vec!["CREATE TABLE notes (text TEXT);".to_owned()]
+    }
+
+    #[test]
+    fn migrations_that_run_long_write_a_record_and_one_when_the_database_opened() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector, _timers) = migrating_bridge(
+            tmp.path(),
+            one_table(),
+            std::time::Duration::from_secs(10),
+            |timers, _cut| assert!(timers.fire(), "a record is armed"),
+        );
+
+        Gadget::enable(&bridge).expect("enables");
+
+        let records = migration_records(&collector);
+        assert_eq!(records.len(), 2, "{records:?}");
+        assert_eq!(records[0].0, Level::Info);
+        assert!(
+            records[0].1.contains("migrations have run for"),
+            "{records:?}"
+        );
+        assert_eq!(records[1].0, Level::Info);
+        assert!(records[1].1.contains("opened after"), "{records:?}");
+        bridge.disable();
+    }
+
+    #[test]
+    fn migrations_that_run_on_write_a_record_each_time_and_one_at_the_end() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector, _timers) = migrating_bridge(
+            tmp.path(),
+            one_table(),
+            std::time::Duration::from_secs(10),
+            |timers, _cut| {
+                assert!(timers.fire(), "the first record is armed");
+                assert!(timers.fire(), "the first record armed the next");
+            },
+        );
+
+        Gadget::enable(&bridge).expect("enables");
+
+        let messages: Vec<String> = migration_records(&collector)
+            .into_iter()
+            .map(|(_, message)| message)
+            .collect();
+        assert_eq!(messages.len(), 3, "{messages:?}");
+        assert!(messages[2].contains("opened after"), "{messages:?}");
+        bridge.disable();
+    }
+
+    #[test]
+    fn migrations_that_end_in_time_write_no_record_even_when_a_timer_fires_late() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector, timers) = migrating_bridge(
+            tmp.path(),
+            one_table(),
+            std::time::Duration::from_secs(10),
+            |_timers, _cut| {},
+        );
+
+        Gadget::enable(&bridge).expect("enables");
+        assert!(timers.fire(), "the first record stayed armed");
+
+        assert_eq!(migration_records(&collector), []);
+        bridge.disable();
+    }
+
+    #[test]
+    fn migrations_cut_by_a_turn_off_close_with_an_info_record() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector, _timers) = migrating_bridge(
+            tmp.path(),
+            one_table(),
+            std::time::Duration::from_secs(10),
+            |timers, cut| {
+                assert!(timers.fire(), "a record is armed");
+                cut.store(true, Ordering::SeqCst);
+            },
+        );
+
+        Gadget::enable(&bridge).expect_err("the start was cut");
+
+        let records = migration_records(&collector);
+        assert_eq!(records.len(), 2, "{records:?}");
+        assert_eq!(records[1].0, Level::Info);
+        assert!(
+            records[1].1.contains("Stopped the migrations"),
+            "{records:?}"
+        );
+    }
+
+    #[test]
+    fn migrations_past_their_limit_close_with_a_warning() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector, _timers) = migrating_bridge(
+            tmp.path(),
+            vec![
+                "CREATE TABLE endless AS WITH RECURSIVE c(x) AS \
+                 (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT count(*) AS n FROM c;"
+                    .to_owned(),
+            ],
+            std::time::Duration::from_millis(200),
+            |timers, _cut| assert!(timers.fire(), "a record is armed"),
+        );
+
+        Gadget::enable(&bridge).expect_err("the migration never ends");
+
+        let records = migration_records(&collector);
+        let closing = records.last().expect("a closing record");
+        assert_eq!(closing.0, Level::Warn, "{records:?}");
+        assert!(closing.1.contains("failed after"), "{records:?}");
     }
 
     /// The bounds fixture under `limits`, enabled, whose host notes go to

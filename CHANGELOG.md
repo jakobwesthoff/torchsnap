@@ -460,6 +460,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A gadget's database migrations may run for 5 minutes instead of 10
+  seconds, and the gadget's console says when they run for more than 2
+  seconds and how they ended. Turning the gadget off still stops them.
 - A gadget call that runs long no longer turns the gadget off at 2
   seconds (a search or a view call) or 10 seconds (the others): the
   gadget's card in Settings shows a note while the call runs and its

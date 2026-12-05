@@ -1030,8 +1030,11 @@ thread_local! {
         const { std::cell::Cell::new(None) };
 }
 
-/// How long a gadget's database migrations may run.
-const MIGRATION_TIME_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
+/// How long a gadget's database migrations may run. A turn-off or a quit
+/// cuts them between statements and inside a statement that loops, so this
+/// holds nothing the user cannot stop, and a rebuild of a large database
+/// gets its time.
+const MIGRATION_TIME_LIMIT: std::time::Duration = std::time::Duration::from_secs(300);
 
 /// How long a gadget's database migrations may run, or a test's own limit.
 fn migration_time_limit() -> std::time::Duration {
@@ -6527,6 +6530,16 @@ mod host_services_tests {
         assert_eq!(cap.db_path(), database);
         cap.open().expect("the database opens");
         assert!(database.exists(), "{}", database.display());
+    }
+
+    /// A turn-off or a quit cuts the migrations, so a long limit holds
+    /// nothing the user cannot stop, and a large database gets its rebuild.
+    #[test]
+    fn the_migrations_of_a_gadget_get_five_minutes() {
+        assert_eq!(
+            super::MIGRATION_TIME_LIMIT,
+            std::time::Duration::from_secs(300)
+        );
     }
 
     #[test]
