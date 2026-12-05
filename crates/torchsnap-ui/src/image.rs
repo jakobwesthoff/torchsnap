@@ -86,18 +86,8 @@ pub fn decode_trusted_square(
 }
 
 fn decode_raster(format: ImageFormat, bytes: &[u8], pixel_size: u32) -> Option<RenderImage> {
-    let format = match format {
-        ImageFormat::Svg => return None,
-        ImageFormat::Png => image::ImageFormat::Png,
-        ImageFormat::Webp => image::ImageFormat::WebP,
-        ImageFormat::Ico => image::ImageFormat::Ico,
-        ImageFormat::Jpeg => image::ImageFormat::Jpeg,
-        ImageFormat::Gif => image::ImageFormat::Gif,
-        ImageFormat::Bmp | ImageFormat::Tiff | ImageFormat::Pnm => return None,
-    };
-    let decoded = image::load_from_memory_with_format(bytes, format)
-        .inspect_err(|error| log::debug!("an image did not decode: {error}"))
-        .ok()?;
+    let format = raster_format(format)?;
+    let decoded = decode_bounded(format, bytes).ok()?;
     let rgba = if decoded.width() == pixel_size && decoded.height() == pixel_size {
         decoded.into_rgba8()
     } else {
@@ -109,6 +99,193 @@ fn decode_raster(format: ImageFormat, bytes: &[u8], pixel_size: u32) -> Option<R
         )
     };
     Some(render_image_from_rgba(rgba))
+}
+
+// =========================================================
+// Bounded raster decodes
+// =========================================================
+//
+// A few KB of compressed data can declare any size, and the `image`
+// crate's default limits cap only the allocation, at 512 MiB, not the
+// dimensions. Every raster picture from outside the app is therefore read
+// through an `ImageReader` with limits the header is checked against
+// before a pixel is allocated.
+
+/// The widest and tallest raster picture from outside the app that is
+/// decoded at all.
+pub const MAX_DECODE_SIDE: u32 = 4096;
+
+/// The most the decoder may allocate for one picture: a picture at the
+/// side limit in RGBA. The RGBA copy made afterwards for drawing is at most
+/// as large again.
+pub const MAX_DECODE_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Why a picture was not decoded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DecodeRefusal {
+    /// No decoder for the format is enabled (BMP, TIFF, PNM).
+    Unsupported,
+    /// The header declares a picture beyond [`MAX_DECODE_SIDE`] or one
+    /// whose decoding would allocate more than [`MAX_DECODE_BYTES`].
+    TooLarge,
+    /// The bytes are not a picture of the format, or an SVG the policy
+    /// refuses.
+    Undecodable,
+}
+
+/// How a picture is fitted into its box.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fit {
+    /// The whole picture, inside the box, aspect kept.
+    Contain,
+    /// The box filled, aspect kept, the overflow cut off around the centre.
+    Cover,
+}
+
+fn raster_format(format: ImageFormat) -> Option<image::ImageFormat> {
+    match format {
+        ImageFormat::Png => Some(image::ImageFormat::Png),
+        ImageFormat::Webp => Some(image::ImageFormat::WebP),
+        ImageFormat::Ico => Some(image::ImageFormat::Ico),
+        ImageFormat::Jpeg => Some(image::ImageFormat::Jpeg),
+        ImageFormat::Gif => Some(image::ImageFormat::Gif),
+        ImageFormat::Svg | ImageFormat::Bmp | ImageFormat::Tiff | ImageFormat::Pnm => None,
+    }
+}
+
+fn decode_bounded(
+    format: image::ImageFormat,
+    bytes: &[u8],
+) -> Result<image::DynamicImage, DecodeRefusal> {
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_DECODE_SIDE);
+    limits.max_image_height = Some(MAX_DECODE_SIDE);
+    limits.max_alloc = Some(MAX_DECODE_BYTES);
+    let mut reader = image::ImageReader::with_format(std::io::Cursor::new(bytes), format);
+    reader.limits(limits);
+    reader.decode().map_err(|error| {
+        log::debug!("an image did not decode: {error}");
+        match error {
+            image::ImageError::Limits(_) => DecodeRefusal::TooLarge,
+            _ => DecodeRefusal::Undecodable,
+        }
+    })
+}
+
+/// Decodes a picture from outside the app to fit a box of `box_px`
+/// pixels, for content drawn in a box (an image in a pane, a grid cell). A
+/// picture smaller than the box keeps its size; the element scales it.
+/// Runs on a background thread.
+///
+/// A downscale by more than half uses the Triangle filter.
+pub fn decode_box(
+    format: ImageFormat,
+    bytes: &[u8],
+    box_px: (u32, u32),
+    fit: Fit,
+) -> Result<RenderImage, DecodeRefusal> {
+    let box_px = (
+        box_px.0.clamp(1, MAX_DECODE_SIDE),
+        box_px.1.clamp(1, MAX_DECODE_SIDE),
+    );
+    let rgba = match format {
+        ImageFormat::Svg => {
+            let tree = parse_untrusted_svg(bytes).map_err(|refusal| {
+                log::warn!("an SVG image is not drawn: {refusal}");
+                DecodeRefusal::Undecodable
+            })?;
+            let size = tree.size();
+            // A drawing scales without loss, so it is rendered at the box's
+            // size even when its own size is smaller.
+            let (width, height) = fitted_size(
+                (size.width().ceil() as u32, size.height().ceil() as u32),
+                box_px,
+                fit,
+                Scaling::Any,
+                MAX_UNTRUSTED_RASTER_SIDE,
+            );
+            let rendered =
+                render_tree_rgba(&tree, width, height).ok_or(DecodeRefusal::Undecodable)?;
+            crop_to_box(rendered, box_px, fit)
+        }
+        other => {
+            let format = raster_format(other).ok_or(DecodeRefusal::Unsupported)?;
+            let decoded = decode_bounded(format, bytes)?.into_rgba8();
+            let (width, height) = fitted_size(
+                decoded.dimensions(),
+                box_px,
+                fit,
+                Scaling::DownOnly,
+                MAX_DECODE_SIDE,
+            );
+            let scaled = if (width, height) == decoded.dimensions() {
+                decoded
+            } else {
+                let filter = downscale_filter(decoded.dimensions(), (width, height));
+                image::imageops::resize(&decoded, width, height, filter)
+            };
+            crop_to_box(scaled, box_px, fit)
+        }
+    };
+    Ok(render_image_from_rgba(rgba))
+}
+
+/// Whether a picture may be scaled above its own size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Scaling {
+    /// A raster picture: scaling it up adds pixels and no detail.
+    DownOnly,
+    /// A drawing.
+    Any,
+}
+
+/// The size a picture of `source` pixels is scaled to for `fit` in a box
+/// of `box_px`: at least 1 by 1, at most `max_side` on either side.
+fn fitted_size(
+    source: (u32, u32),
+    box_px: (u32, u32),
+    fit: Fit,
+    scaling: Scaling,
+    max_side: u32,
+) -> (u32, u32) {
+    let (source_width, source_height) = (source.0.max(1) as f64, source.1.max(1) as f64);
+    let width_scale = box_px.0 as f64 / source_width;
+    let height_scale = box_px.1 as f64 / source_height;
+    let mut scale = match fit {
+        Fit::Contain => width_scale.min(height_scale),
+        Fit::Cover => width_scale.max(height_scale),
+    };
+    if scaling == Scaling::DownOnly {
+        scale = scale.min(1.0);
+    }
+    let scale = scale.min(max_side as f64 / source_width.max(source_height));
+    (
+        ((source_width * scale).round() as u32).max(1),
+        ((source_height * scale).round() as u32).max(1),
+    )
+}
+
+/// Triangle for a downscale by more than half on either side, Lanczos3
+/// otherwise.
+fn downscale_filter(from: (u32, u32), to: (u32, u32)) -> image::imageops::FilterType {
+    if from.0 > to.0.saturating_mul(2) || from.1 > to.1.saturating_mul(2) {
+        image::imageops::FilterType::Triangle
+    } else {
+        image::imageops::FilterType::Lanczos3
+    }
+}
+
+/// For [`Fit::Cover`], the centre of `image` at most `box_px` large; for
+/// [`Fit::Contain`], `image` as it is.
+fn crop_to_box(image: RgbaImage, box_px: (u32, u32), fit: Fit) -> RgbaImage {
+    if fit == Fit::Contain || (image.width() <= box_px.0 && image.height() <= box_px.1) {
+        return image;
+    }
+    let width = image.width().min(box_px.0);
+    let height = image.height().min(box_px.1);
+    let left = (image.width() - width) / 2;
+    let top = (image.height() - height) / 2;
+    image::imageops::crop_imm(&image, left, top, width, height).to_image()
 }
 
 // =========================================================
@@ -201,13 +378,18 @@ fn rasterise_trusted_svg(bytes: &'static [u8], pixel_size: u32) -> Option<Render
 /// picture looks like any other SVG the app draws.
 fn render_tree(tree: &resvg::usvg::Tree, pixel_size: u32, max_side: u32) -> Option<RenderImage> {
     let side = clamped_side(pixel_size, max_side);
-    let mut pixmap = resvg::tiny_skia::Pixmap::new(side, side)?;
+    render_tree_rgba(tree, side, side).map(render_image_from_rgba)
+}
+
+/// Rasterises `tree` stretched to `width` by `height` pixels.
+fn render_tree_rgba(tree: &resvg::usvg::Tree, width: u32, height: u32) -> Option<RgbaImage> {
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height)?;
     let tree_size = tree.size();
     resvg::render(
         tree,
         resvg::tiny_skia::Transform::from_scale(
-            side as f32 / tree_size.width(),
-            side as f32 / tree_size.height(),
+            width as f32 / tree_size.width(),
+            height as f32 / tree_size.height(),
         ),
         &mut pixmap.as_mut(),
     );
@@ -224,9 +406,7 @@ fn render_tree(tree: &resvg::usvg::Tree, pixel_size: u32, max_side: u32) -> Opti
             }
         }
     }
-    Some(render_image_from_rgba(RgbaImage::from_raw(
-        side, side, rgba,
-    )?))
+    RgbaImage::from_raw(width, height, rgba)
 }
 
 // =========================================================
@@ -397,6 +577,144 @@ mod tests {
     fn undecodable_bytes_give_none() {
         assert!(decode_square(ImageFormat::Webp, &[1, 2, 3], 72).is_none());
         assert!(decode_square(ImageFormat::Png, &[], 72).is_none());
+    }
+
+    // =========================================================
+    // Decode bounds
+    // =========================================================
+
+    /// The bytes of `png` with the width and height in its header
+    /// replaced, the header's checksum written again. The pixel data stays
+    /// that of the original, so only a decoder that reads the header before
+    /// allocating gets the size right.
+    fn png_declaring(png: &[u8], width: u32, height: u32) -> Vec<u8> {
+        // Signature (8 bytes), then the IHDR chunk: length (4), type (4),
+        // width (4), height (4), five more bytes of data, CRC (4).
+        let mut bytes = png.to_vec();
+        bytes[16..20].copy_from_slice(&width.to_be_bytes());
+        bytes[20..24].copy_from_slice(&height.to_be_bytes());
+        let crc = crc32(&bytes[12..29]);
+        bytes[29..33].copy_from_slice(&crc.to_be_bytes());
+        bytes
+    }
+
+    /// The CRC-32 a PNG chunk carries over its type and data.
+    fn crc32(bytes: &[u8]) -> u32 {
+        let mut crc = !0u32;
+        for byte in bytes {
+            crc ^= u32::from(*byte);
+            for _ in 0..8 {
+                crc = if crc & 1 == 1 {
+                    (crc >> 1) ^ 0xEDB8_8320
+                } else {
+                    crc >> 1
+                };
+            }
+        }
+        !crc
+    }
+
+    #[test]
+    fn the_crc_helper_reproduces_the_encoders_header() {
+        let original = png(3, 2);
+        assert_eq!(png_declaring(&original, 3, 2), original);
+    }
+
+    #[test]
+    fn an_image_wider_or_taller_than_the_limit_is_refused() {
+        assert!(decode_square(ImageFormat::Png, &png(MAX_DECODE_SIDE + 1, 1), 8).is_none());
+        assert!(decode_square(ImageFormat::Png, &png(1, MAX_DECODE_SIDE + 1), 8).is_none());
+    }
+
+    #[test]
+    fn an_image_at_the_side_limit_decodes() {
+        assert!(decode_square(ImageFormat::Png, &png(MAX_DECODE_SIDE, 1), 8).is_some());
+    }
+
+    #[test]
+    fn a_small_png_declaring_huge_dimensions_is_refused_from_its_header() {
+        let bytes = png_declaring(&png(4, 4), 30_000, 30_000);
+        assert!(bytes.len() < 20 * 1024);
+        assert!(decode_square(ImageFormat::Png, &bytes, 8).is_none());
+    }
+
+    fn box_size(result: Result<RenderImage, DecodeRefusal>) -> (i32, i32) {
+        let image = result.expect("the picture decodes");
+        let size = image.size(0);
+        (size.width.0, size.height.0)
+    }
+
+    #[test]
+    fn a_box_decode_refuses_a_header_beyond_the_limit() {
+        let huge = png_declaring(&png(4, 4), 30_000, 30_000);
+        assert_eq!(
+            decode_box(ImageFormat::Png, &huge, (64, 64), Fit::Contain).err(),
+            Some(DecodeRefusal::TooLarge)
+        );
+        assert_eq!(
+            decode_box(
+                ImageFormat::Png,
+                &png(MAX_DECODE_SIDE + 1, 1),
+                (64, 64),
+                Fit::Contain
+            )
+            .err(),
+            Some(DecodeRefusal::TooLarge)
+        );
+    }
+
+    #[test]
+    fn contain_fits_the_whole_picture_inside_the_box() {
+        let result = decode_box(ImageFormat::Png, &png(400, 200), (100, 100), Fit::Contain);
+        assert_eq!(box_size(result), (100, 50));
+    }
+
+    #[test]
+    fn cover_fills_the_box_and_cuts_the_overflow() {
+        let result = decode_box(ImageFormat::Png, &png(400, 200), (100, 100), Fit::Cover);
+        assert_eq!(box_size(result), (100, 100));
+    }
+
+    #[test]
+    fn a_raster_picture_smaller_than_the_box_keeps_its_size() {
+        for fit in [Fit::Contain, Fit::Cover] {
+            let result = decode_box(ImageFormat::Png, &png(10, 20), (100, 100), fit);
+            assert_eq!(box_size(result), (10, 20), "{fit:?}");
+        }
+    }
+
+    #[test]
+    fn a_drawing_is_rendered_at_the_box_size() {
+        let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="2"><rect width="4" height="2" fill="#102030"/></svg>"##;
+        let result = decode_box(ImageFormat::Svg, svg, (64, 64), Fit::Contain);
+        assert_eq!(box_size(result), (64, 32));
+    }
+
+    #[test]
+    fn a_box_decode_names_why_it_refused() {
+        assert_eq!(
+            decode_box(ImageFormat::Bmp, &png(4, 4), (8, 8), Fit::Contain).err(),
+            Some(DecodeRefusal::Unsupported)
+        );
+        assert_eq!(
+            decode_box(ImageFormat::Png, &[1, 2, 3], (8, 8), Fit::Contain).err(),
+            Some(DecodeRefusal::Undecodable)
+        );
+        assert_eq!(
+            decode_box(ImageFormat::Svg, b"<svg", (8, 8), Fit::Contain).err(),
+            Some(DecodeRefusal::Undecodable)
+        );
+    }
+
+    #[test]
+    fn a_large_downscale_uses_the_triangle_filter() {
+        use image::imageops::FilterType;
+        assert_eq!(downscale_filter((401, 10), (200, 10)), FilterType::Triangle);
+        assert_eq!(downscale_filter((10, 401), (10, 200)), FilterType::Triangle);
+        assert_eq!(
+            downscale_filter((400, 400), (200, 200)),
+            FilterType::Lanczos3
+        );
     }
 
     #[test]

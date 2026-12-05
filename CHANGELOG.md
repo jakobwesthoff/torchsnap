@@ -580,6 +580,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A gadget icon or website icon whose file declares a huge picture is no
+  longer decoded: a raster picture wider or taller than 4096 pixels, or one
+  whose decoding would take more than 64 MiB, is refused from its header
+  before memory is allocated for it, and the icon falls back as for any
+  picture that does not decode. Before, a file of a few KB could make the
+  app allocate hundreds of MiB.
 - The SDK's test fakes hold a gadget's tests to the host's size limits. A
   file read over 16 MiB fails with the host's `io` error, an HTTP body
   over the request's `max_body_size` or 16 MiB reaches the gadget as the
