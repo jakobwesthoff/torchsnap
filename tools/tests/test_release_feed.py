@@ -6,9 +6,13 @@
 # loaded by path.
 
 import base64
+import contextlib
 import importlib.machinery
 import importlib.util
+import io
+import json
 import pathlib
+import tempfile
 import unittest
 
 _path = pathlib.Path(__file__).resolve().parent.parent / "release-feed"
@@ -66,6 +70,9 @@ PUBKEY = minisign_text(KEY)
 
 def signature(version, key=KEY):
     return minisign_text(key, f"timestamp:1\tfile:Torchsnap.app.tar.gz\tversion:{version}")
+
+
+FIXTURES = pathlib.Path(__file__).resolve().parent / "fixtures"
 
 
 class ChangelogSections(unittest.TestCase):
@@ -139,6 +146,132 @@ class CheckSignature(unittest.TestCase):
     def test_other_key_fails(self):
         with self.assertRaisesRegex(release_feed.FeedError, "another key"):
             release_feed.check_signature(signature("0.12.0", key=b"\x02" * 8), PUBKEY, "0.12.0")
+
+
+class MinMacos(unittest.TestCase):
+    def feed(self, **kwargs):
+        return release_feed.build_feed(
+            CHANGELOG,
+            "0.12.0",
+            "2026-10-02T14:03:00Z",
+            "abc123",
+            "f00d",
+            signature("0.12.0"),
+            "owner/repo",
+            **kwargs,
+        )
+
+    def test_the_feed_carries_min_macos_at_the_top_level(self):
+        self.assertEqual(self.feed(min_macos="14.0")["min_macos"], "14.0")
+
+    def test_no_release_entry_carries_min_macos(self):
+        for release in self.feed(min_macos="14.0")["releases"]:
+            self.assertNotIn("min_macos", release)
+
+    def test_the_platform_entry_does_not_carry_it_either(self):
+        self.assertNotIn("min_macos", self.feed(min_macos="14.0")["platforms"]["darwin-aarch64"])
+
+    def test_without_the_value_the_field_is_left_out(self):
+        self.assertNotIn("min_macos", self.feed())
+
+    def test_dotted_numeric_values_pass(self):
+        for value in ["11", "11.0", "14.2.1"]:
+            self.assertEqual(self.feed(min_macos=value)["min_macos"], value)
+
+    def test_anything_else_is_an_error(self):
+        for value in ["", "sonoma", "14.", ".14", "14.0.0.1", "14.0-beta", "v14"]:
+            with self.assertRaisesRegex(release_feed.FeedError, "not a dotted"):
+                self.feed(min_macos=value)
+
+
+class GoldenFeed(unittest.TestCase):
+    """The feed for fixed inputs equals `fixtures/release.json`.
+
+    The Rust feed parser of the launcher parses the same file in its own
+    tests, so a change to the feed shape fails on both sides.
+    """
+
+    def generated(self):
+        return release_feed.build_feed(
+            CHANGELOG,
+            "0.12.0",
+            "2026-10-02T14:03:00Z",
+            "0123456789abcdef0123456789abcdef01234567",
+            "d" * 64,
+            signature("0.12.0"),
+            "jakobwesthoff/torchsnap",
+            min_macos="14.0",
+        )
+
+    def test_matches_the_golden_file(self):
+        golden = json.loads((FIXTURES / "release.json").read_text(encoding="utf-8"))
+        self.assertEqual(self.generated(), golden)
+
+    def test_serialisation_matches_byte_for_byte(self):
+        text = json.dumps(self.generated(), indent=2, ensure_ascii=False) + "\n"
+        self.assertEqual(text, (FIXTURES / "release.json").read_text(encoding="utf-8"))
+
+
+class CommandLine(unittest.TestCase):
+    def run_tool(self, extra):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            (tmp / "CHANGELOG.md").write_text(CHANGELOG, encoding="utf-8")
+            (tmp / "a.sig").write_text(signature("0.12.0"), encoding="utf-8")
+            (tmp / "pubkey.txt").write_text(PUBKEY + "\n", encoding="utf-8")
+            argv = [
+                "--changelog", str(tmp / "CHANGELOG.md"),
+                "--version", "0.12.0",
+                "--pub-date", "2026-10-02T14:03:00Z",
+                "--commit", "abc",
+                "--dmg-sha256", "f00d",
+                "--signature", str(tmp / "a.sig"),
+                "--repo", "owner/repo",
+            ]  # fmt: skip
+            argv += [a.replace("{tmp}", str(tmp)) for a in extra]
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                try:
+                    code = release_feed.main(argv)
+                except SystemExit as exit_:
+                    code = exit_.code
+            return code, out.getvalue(), err.getvalue()
+
+    def test_pubkey_file_is_read_and_min_macos_lands_in_the_feed(self):
+        code, out, _ = self.run_tool(["--pubkey-file", "{tmp}/pubkey.txt", "--min-macos", "14.0"])
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["min_macos"], "14.0")
+
+    def test_inline_pubkey_still_works(self):
+        code, _, _ = self.run_tool(["--pubkey", PUBKEY])
+        self.assertEqual(code, 0)
+
+    def test_a_pubkey_from_another_key_is_refused_through_the_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            other = pathlib.Path(tmp) / "other.txt"
+            other.write_text(minisign_text(b"\x02" * 8), encoding="utf-8")
+            code, out, err = self.run_tool(["--pubkey-file", str(other)])
+        self.assertEqual(code, 1)
+        self.assertEqual(out, "")
+        self.assertIn("another key", err)
+
+    def test_one_of_the_two_pubkey_flags_is_required(self):
+        code, _, _ = self.run_tool([])
+        self.assertEqual(code, 2)
+
+    def test_both_pubkey_flags_together_are_refused(self):
+        code, _, _ = self.run_tool(["--pubkey", PUBKEY, "--pubkey-file", "{tmp}/pubkey.txt"])
+        self.assertEqual(code, 2)
+
+    def test_a_bad_min_macos_is_a_feed_error(self):
+        code, out, err = self.run_tool(["--pubkey", PUBKEY, "--min-macos", "sonoma"])
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("not a dotted", err)
+
+    def test_a_missing_pubkey_file_is_a_feed_error(self):
+        code, _, err = self.run_tool(["--pubkey-file", "{tmp}/absent.txt"])
+        self.assertEqual(code, 1)
+        self.assertIn("absent.txt", err)
 
 
 if __name__ == "__main__":
