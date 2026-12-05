@@ -84,19 +84,7 @@ impl LauncherPort for CoreLauncher {
             .host
             .execute(source, entry_id, core_slot(slot), self.services.as_ref())
             .map_err(|error| format!("{error:#}"))?;
-        Ok(match post_action {
-            CorePostAction::Dismiss => PostAction::Dismiss,
-            // Quit and the settings windows already ran through the host
-            // services; a custom view has no GPUI rendering, so its entry
-            // stays as a plain row.
-            CorePostAction::Nothing
-            | CorePostAction::KeepOpen
-            | CorePostAction::ShowCustomUI { .. }
-            | CorePostAction::Quit
-            | CorePostAction::ShowSettings
-            | CorePostAction::OpenSettings
-            | CorePostAction::ShowDevtools => PostAction::KeepOpen,
-        })
+        Ok(convert_post_action(post_action))
     }
 
     fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes> {
@@ -157,6 +145,22 @@ fn ui_slot(slot: Slot) -> ActionSlot {
         Slot::Reveal => ActionSlot::Reveal,
         Slot::Delete => ActionSlot::Delete,
         Slot::OpenSettings => ActionSlot::OpenSettings,
+    }
+}
+
+/// Quit and the settings windows already ran through the host services
+/// when the core hands the action over.
+fn convert_post_action(post_action: CorePostAction) -> PostAction {
+    match post_action {
+        CorePostAction::Dismiss => PostAction::Dismiss,
+        // The launcher has no custom views yet; it tells the user.
+        CorePostAction::ShowCustomUI { .. } => PostAction::ViewUnavailable,
+        CorePostAction::Nothing
+        | CorePostAction::KeepOpen
+        | CorePostAction::Quit
+        | CorePostAction::ShowSettings
+        | CorePostAction::OpenSettings
+        | CorePostAction::ShowDevtools => PostAction::KeepOpen,
     }
 }
 
@@ -247,6 +251,34 @@ mod tests {
         // Unsorted input, and an offset inside a surrogate pair is dropped.
         assert_eq!(utf16_to_char_indices("a🙂b", &[3, 2, 0]), [0, 2]);
         assert_eq!(utf16_to_char_indices("ab", &[7]), Vec::<usize>::new());
+    }
+
+    #[test]
+    fn post_actions_fold_into_what_the_launcher_acts_on() {
+        let view = CorePostAction::ShowCustomUI {
+            view: "history".into(),
+            data: None,
+        };
+        let folded: Vec<PostAction> = [
+            CorePostAction::Dismiss,
+            CorePostAction::Nothing,
+            CorePostAction::KeepOpen,
+            view,
+            CorePostAction::ShowSettings,
+        ]
+        .into_iter()
+        .map(convert_post_action)
+        .collect();
+        assert_eq!(
+            folded,
+            [
+                PostAction::Dismiss,
+                PostAction::KeepOpen,
+                PostAction::KeepOpen,
+                PostAction::ViewUnavailable,
+                PostAction::KeepOpen,
+            ]
+        );
     }
 
     #[test]

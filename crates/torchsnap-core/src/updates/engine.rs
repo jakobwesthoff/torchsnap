@@ -17,8 +17,10 @@
 //! 5. Let the platform check the staged code signature, then swap.
 //!
 //! The staging directory is deleted when the install returns, with
-//! whatever the swap left in it (after an atomic swap, the old app),
-//! unless the swap reports a kept backup inside it.
+//! whatever the swap left in it (after an atomic swap, the old app). A
+//! failed swap keeps it when it may hold the previous app: when the swap
+//! reports a kept backup inside it, when the app is missing from its
+//! place, or when `<staged>.previous` exists.
 
 use std::fmt;
 use std::sync::Arc;
@@ -26,10 +28,10 @@ use std::sync::Arc;
 use url::Url;
 
 use super::backend::{
-    BundleSwap, CheckContext, CheckError, CheckOutcome, InstallError, Offer, Progress, SwapError,
-    UpdateBackend,
+    BundleSwap, CheckContext, CheckError, CheckOutcome, InstallError, Offer, Progress,
+    SignaturePolicy, SwapError, UpdateBackend,
 };
-use super::download::{DownloadError, Downloader, HttpDownloader};
+use super::download::{DownloadError, Downloader, HttpDownloader, url_allowed};
 use super::extract::{self, ExtractError};
 use super::feed::{self, Decision, Target};
 use super::location::{self, LocationProblem};
@@ -77,6 +79,7 @@ pub struct FeedBackend {
     feed_url: Url,
     public_key: String,
     allow_local_http: bool,
+    signature_policy: SignaturePolicy,
     /// `std::env::consts::ARCH` in production; the feed's platform keys
     /// are `darwin-<arch>`.
     arch: &'static str,
@@ -98,6 +101,7 @@ struct FeedToken {
 struct Trust {
     public_key: String,
     allow_local_http: bool,
+    signature_policy: SignaturePolicy,
 }
 
 #[cfg(not(feature = "test-update-trust"))]
@@ -105,11 +109,13 @@ fn trust(_pubkey_override: Option<String>) -> Trust {
     Trust {
         public_key: RELEASE_PUBLIC_KEY.to_string(),
         allow_local_http: false,
+        signature_policy: SignaturePolicy::MatchRunningApp,
     }
 }
 
 /// With the feature, the rehearsal's throwaway key replaces the release
-/// key, and a feed on 127.0.0.1 over plain http is accepted.
+/// key, a feed on 127.0.0.1 over plain http is accepted, and the
+/// rehearsal's ad-hoc signed builds pass the code signature check.
 #[cfg(feature = "test-update-trust")]
 fn trust(pubkey_override: Option<String>) -> Trust {
     Trust {
@@ -117,14 +123,7 @@ fn trust(pubkey_override: Option<String>) -> Trust {
             .filter(|key| !key.is_empty())
             .unwrap_or_else(|| RELEASE_PUBLIC_KEY.to_string()),
         allow_local_http: true,
-    }
-}
-
-fn url_allowed(url: &Url, allow_local_http: bool) -> bool {
-    match url.scheme() {
-        "https" => true,
-        "http" => allow_local_http && url.host_str() == Some("127.0.0.1"),
-        _ => false,
+        signature_policy: SignaturePolicy::AnyValid,
     }
 }
 
@@ -156,7 +155,7 @@ impl FeedBackend {
             std::env::var(FEED_OVERRIDE_VAR).ok(),
             trust.allow_local_http,
         )?;
-        let downloader = Arc::new(HttpDownloader::new(!trust.allow_local_http));
+        let downloader = Arc::new(HttpDownloader::new(trust.allow_local_http));
         Ok(Self::from_parts(
             feed_url,
             trust,
@@ -177,6 +176,7 @@ impl FeedBackend {
             feed_url,
             public_key: trust.public_key,
             allow_local_http: trust.allow_local_http,
+            signature_policy: trust.signature_policy,
             arch,
             downloader,
             swap,
@@ -320,7 +320,7 @@ impl UpdateBackend for FeedBackend {
                 },
             })?;
         self.swap
-            .verify_staged(&staged)
+            .verify_staged(&staged, self.signature_policy)
             .map_err(|error| match error {
                 SwapError::InvalidCodeSignature(_) => InstallError::Verification {
                     detail: error.to_string(),
@@ -330,31 +330,43 @@ impl UpdateBackend for FeedBackend {
 
         // The swap.
         progress(Progress::Installing);
-        match self.swap.install(&staged, &bundle) {
-            Ok(()) => Ok(()),
-            Err(SwapError::AuthorizationCancelled) => Err(InstallError::AuthorizationCancelled),
-            Err(SwapError::Replace {
+        let error = match self.swap.install(&staged, &bundle, self.signature_policy) {
+            Ok(()) => return Ok(()),
+            Err(error) => error,
+        };
+
+        // Deleting the staging directory must not delete the previous app:
+        // not when the swap names a backup inside it, nor when the app is
+        // gone from its place or sits at `<staged>.previous`, where the
+        // swap moves it before the new one goes in, whatever the error
+        // says.
+        let mut previous = staged.as_os_str().to_owned();
+        previous.push(".previous");
+        let backup_inside = matches!(
+            &error,
+            SwapError::Replace { kept_backup: Some(backup), .. }
+                if backup.starts_with(staging.path())
+        );
+        if backup_inside
+            || std::fs::symlink_metadata(&bundle).is_err()
+            || std::fs::symlink_metadata(&previous).is_ok()
+        {
+            let _ = staging.keep();
+        }
+        Err(match error {
+            SwapError::AuthorizationCancelled => InstallError::AuthorizationCancelled,
+            SwapError::Replace {
                 detail,
                 kept_backup,
-            }) => {
-                if kept_backup
-                    .as_deref()
-                    .is_some_and(|backup| backup.starts_with(staging.path()))
-                {
-                    // Deleting the staging directory would delete the
-                    // previous app.
-                    let _ = staging.keep();
-                }
-                Err(InstallError::Replace {
-                    detail,
-                    kept_backup,
-                })
-            }
-            Err(error) => Err(InstallError::Replace {
-                detail: error.to_string(),
+            } => InstallError::Replace {
+                detail,
+                kept_backup,
+            },
+            other => InstallError::Replace {
+                detail: other.to_string(),
                 kept_backup: None,
-            }),
-        }
+            },
+        })
     }
 
     fn relaunch(&self) -> Result<(), InstallError> {

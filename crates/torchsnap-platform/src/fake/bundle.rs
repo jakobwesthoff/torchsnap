@@ -10,7 +10,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::{BundleInstaller, PlatformError, PlatformResult};
+use crate::{BundleInstaller, PlatformError, PlatformResult, SignaturePolicy};
 
 use super::Fake;
 
@@ -46,14 +46,17 @@ impl BundleInstaller for Fake {
         })
     }
 
-    fn verify_staged(&self, staged: &Path) -> PlatformResult<()> {
-        self.bundle_call("BundleInstaller::verify_staged", staged.display())
+    fn verify_staged(&self, staged: &Path, policy: SignaturePolicy) -> PlatformResult<()> {
+        self.bundle_call(
+            "BundleInstaller::verify_staged",
+            format!("{} {policy:?}", staged.display()),
+        )
     }
 
-    fn install(&self, staged: &Path, bundle: &Path) -> PlatformResult<()> {
+    fn install(&self, staged: &Path, bundle: &Path, policy: SignaturePolicy) -> PlatformResult<()> {
         self.bundle_call(
             "BundleInstaller::install",
-            format!("{} -> {}", staged.display(), bundle.display()),
+            format!("{} -> {} {policy:?}", staged.display(), bundle.display()),
         )
     }
 
@@ -75,9 +78,11 @@ mod tests {
         let located = bundle.locate().expect("the fake has a bundle");
         let root = bundle.staging_root(&located).expect("the fake has a root");
         let staged = root.join("stage/Torchsnap.app");
-        bundle.verify_staged(&staged).expect("the fake verifies");
         bundle
-            .install(&staged, &located)
+            .verify_staged(&staged, SignaturePolicy::MatchRunningApp)
+            .expect("the fake verifies");
+        bundle
+            .install(&staged, &located, SignaturePolicy::AnyValid)
             .expect("the fake installs");
         bundle.relaunch(&located).expect("the fake relaunches");
 
@@ -87,8 +92,8 @@ mod tests {
             [
                 "BundleInstaller::locate",
                 "BundleInstaller::staging_root /Applications/Torchsnap.app",
-                "BundleInstaller::verify_staged /Applications/stage/Torchsnap.app",
-                "BundleInstaller::install /Applications/stage/Torchsnap.app -> /Applications/Torchsnap.app",
+                "BundleInstaller::verify_staged /Applications/stage/Torchsnap.app MatchRunningApp",
+                "BundleInstaller::install /Applications/stage/Torchsnap.app -> /Applications/Torchsnap.app AnyValid",
                 "BundleInstaller::relaunch /Applications/Torchsnap.app",
             ]
         );
@@ -128,8 +133,13 @@ mod tests {
         );
         let bundle = fake.platform().bundle;
 
-        let installed = bundle.install(Path::new("/s/T.app"), Path::new("/a/T.app"));
-        let verified = bundle.verify_staged(Path::new("/s/T.app"));
+        let installed = bundle.install(
+            Path::new("/s/T.app"),
+            Path::new("/a/T.app"),
+            SignaturePolicy::MatchRunningApp,
+        );
+        let verified =
+            bundle.verify_staged(Path::new("/s/T.app"), SignaturePolicy::MatchRunningApp);
         let relaunched = bundle.relaunch(Path::new("/a/T.app"));
 
         assert_eq!(installed, Err(kept));

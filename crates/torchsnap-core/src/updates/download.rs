@@ -13,10 +13,10 @@
 //! A body is read into memory, as the Tauri updater does, and the read
 //! stops at a caller-given limit: an announced `Content-Length` above it
 //! fails before anything is read, a longer stream fails once it passes
-//! it.
+//! it. A body that arrives slower than a minimum throughput fails too.
 
 use std::fmt;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use reqwest::header::ACCEPT;
 use reqwest::redirect;
@@ -29,6 +29,12 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 /// download fails while a slow one keeps going.
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_REDIRECTS: usize = 10;
+/// A server that sends a byte now and then never trips [`READ_TIMEOUT`],
+/// so past this grace period a download must average at least
+/// [`MIN_THROUGHPUT`] bytes per second. At that floor the 0.16.0 archive
+/// takes about four hours.
+const THROUGHPUT_GRACE: Duration = Duration::from_secs(120);
+const MIN_THROUGHPUT: u64 = 4 * 1024;
 
 /// A successful (2xx) response. 204 arrives here with an empty body.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,19 +80,39 @@ pub trait Downloader: Send + Sync {
     ) -> Result<Response, DownloadError>;
 }
 
+/// The URLs the updater fetches from: https anywhere, and plain http only
+/// on 127.0.0.1 when `allow_local_http` is set for the local rehearsal.
+pub fn url_allowed(url: &Url, allow_local_http: bool) -> bool {
+    match url.scheme() {
+        "https" => true,
+        "http" => allow_local_http && url.host_str() == Some("127.0.0.1"),
+        _ => false,
+    }
+}
+
 pub struct HttpDownloader {
     client: reqwest::Client,
+    allow_local_http: bool,
 }
 
 impl HttpDownloader {
-    /// With `https_only`, every request and every redirect target must
-    /// be https.
-    pub fn new(https_only: bool) -> Self {
+    /// Every request and every redirect target must pass [`url_allowed`].
+    pub fn new(allow_local_http: bool) -> Self {
+        let policy = redirect::Policy::custom(move |attempt| {
+            if attempt.previous().len() >= MAX_REDIRECTS {
+                attempt.error("too many redirects")
+            } else if !url_allowed(attempt.url(), allow_local_http) {
+                let refused = format!("refused a redirect to {}", attempt.url());
+                attempt.error(refused)
+            } else {
+                attempt.follow()
+            }
+        });
         // Without transparent decompression the body is the exact bytes
         // the server sent, which is what the signature covers.
         let client = reqwest::Client::builder()
-            .https_only(https_only)
-            .redirect(redirect::Policy::limited(MAX_REDIRECTS))
+            .https_only(!allow_local_http)
+            .redirect(policy)
             .connect_timeout(CONNECT_TIMEOUT)
             .read_timeout(READ_TIMEOUT)
             .no_gzip()
@@ -96,7 +122,10 @@ impl HttpDownloader {
             .user_agent("Torchsnap updater")
             .build()
             .expect("a client with these settings always builds");
-        Self { client }
+        Self {
+            client,
+            allow_local_http,
+        }
     }
 }
 
@@ -109,6 +138,9 @@ impl Downloader for HttpDownloader {
         progress: &mut dyn FnMut(u64, Option<u64>),
     ) -> Result<Response, DownloadError> {
         let transport = |error: reqwest::Error| DownloadError::Transport(error.to_string());
+        if !url_allowed(url, self.allow_local_http) {
+            return Err(DownloadError::Transport(format!("refused to fetch {url}")));
+        }
         runtime::block_on(async {
             let mut response = self
                 .client
@@ -121,9 +153,10 @@ impl Downloader for HttpDownloader {
             if !(200..300).contains(&status) {
                 return Err(DownloadError::Status(status));
             }
+            let started = Instant::now();
             let mut body = CappedBody::new(response.content_length(), limit)?;
             while let Some(chunk) = response.chunk().await.map_err(transport)? {
-                body.push(&chunk, progress)?;
+                body.push(&chunk, started.elapsed(), progress)?;
             }
             Ok(Response {
                 status,
@@ -155,12 +188,20 @@ impl CappedBody {
     fn push(
         &mut self,
         chunk: &[u8],
+        elapsed: Duration,
         progress: &mut dyn FnMut(u64, Option<u64>),
     ) -> Result<(), DownloadError> {
         if self.body.len() as u64 + chunk.len() as u64 > self.limit {
             return Err(DownloadError::TooLarge { limit: self.limit });
         }
         self.body.extend_from_slice(chunk);
+        if elapsed > THROUGHPUT_GRACE
+            && (self.body.len() as u64) < MIN_THROUGHPUT.saturating_mul(elapsed.as_secs())
+        {
+            return Err(DownloadError::Transport(format!(
+                "the download is slower than {MIN_THROUGHPUT} bytes per second"
+            )));
+        }
         progress(self.body.len() as u64, self.content_length);
         Ok(())
     }
@@ -202,7 +243,7 @@ mod tests {
             if read == 0 {
                 return body.finish();
             }
-            body.push(&chunk[..read], progress)?;
+            body.push(&chunk[..read], Duration::ZERO, progress)?;
         }
     }
 
@@ -270,6 +311,36 @@ mod tests {
     }
 
     #[test]
+    fn a_download_below_the_minimum_throughput_fails_after_the_grace_period() {
+        let mut body = CappedBody::new(None, 1024 * 1024).unwrap();
+        let chunk = [0_u8; 1024];
+        assert_eq!(
+            body.push(&chunk, THROUGHPUT_GRACE, &mut |_, _| {}),
+            Ok(()),
+            "slow, but within the grace period"
+        );
+        let late = THROUGHPUT_GRACE + Duration::from_secs(1);
+        assert!(
+            matches!(
+                body.push(&chunk, late, &mut |_, _| {}),
+                Err(DownloadError::Transport(_))
+            ),
+            "2 KiB in over two minutes is below the floor"
+        );
+    }
+
+    #[test]
+    fn a_download_at_the_minimum_throughput_goes_on() {
+        let seconds = THROUGHPUT_GRACE.as_secs() * 2;
+        let mut body = CappedBody::new(None, u64::MAX).unwrap();
+        let chunk = vec![0_u8; (MIN_THROUGHPUT * seconds) as usize];
+        assert_eq!(
+            body.push(&chunk, Duration::from_secs(seconds), &mut |_, _| {}),
+            Ok(())
+        );
+    }
+
+    #[test]
     fn a_body_shorter_than_announced_fails() {
         let data = vec![1_u8; 10];
         assert!(matches!(
@@ -292,7 +363,7 @@ mod tests {
             then.status(200).body("{\"version\":\"0.17.0\"}");
         });
         let (result, seen) = get(
-            &HttpDownloader::new(false),
+            &HttpDownloader::new(true),
             &server.url("/feed"),
             "application/json",
             1024,
@@ -312,7 +383,7 @@ mod tests {
             then.status(204);
         });
         let (result, _) = get(
-            &HttpDownloader::new(false),
+            &HttpDownloader::new(true),
             &server.url("/feed"),
             "*/*",
             1024,
@@ -334,7 +405,7 @@ mod tests {
             then.status(404).body("not here");
         });
         let (result, _) = get(
-            &HttpDownloader::new(false),
+            &HttpDownloader::new(true),
             &server.url("/feed"),
             "*/*",
             1024,
@@ -355,12 +426,39 @@ mod tests {
             then.status(200).body("archive");
         });
         let (result, _) = get(
-            &HttpDownloader::new(false),
+            &HttpDownloader::new(true),
             &server.url("/download"),
             "application/octet-stream",
             1024,
         );
         assert_eq!(result.unwrap().body, b"archive");
+    }
+
+    /// With local http allowed, a local feed may still not send the
+    /// client on to plain http anywhere else.
+    #[test]
+    fn a_redirect_from_local_http_to_another_http_host_is_refused() {
+        let server = MockServer::start();
+        let elsewhere = server.url("/cdn/archive").replace("127.0.0.1", "localhost");
+        server.mock(|when, then| {
+            when.method(GET).path("/download");
+            then.status(302).header("location", &elsewhere);
+        });
+        let cdn = server.mock(|when, then| {
+            when.method(GET).path("/cdn/archive");
+            then.status(200).body("archive");
+        });
+        let (result, _) = get(
+            &HttpDownloader::new(true),
+            &server.url("/download"),
+            "application/octet-stream",
+            1024,
+        );
+        assert!(
+            matches!(result, Err(DownloadError::Transport(_))),
+            "{result:?}"
+        );
+        cdn.assert_calls(0);
     }
 
     #[test]
@@ -371,7 +469,7 @@ mod tests {
             then.status(200).body(vec![0_u8; 2048]);
         });
         let (result, _) = get(
-            &HttpDownloader::new(false),
+            &HttpDownloader::new(true),
             &server.url("/archive"),
             "*/*",
             1024,
@@ -387,8 +485,28 @@ mod tests {
             then.status(200).body("{}");
         });
         let (result, _) = get(
-            &HttpDownloader::new(true),
+            &HttpDownloader::new(false),
             &server.url("/feed"),
+            "*/*",
+            1024,
+        );
+        assert!(
+            matches!(result, Err(DownloadError::Transport(_))),
+            "{result:?}"
+        );
+        mock.assert_calls(0);
+    }
+
+    #[test]
+    fn local_http_allows_only_127_0_0_1() {
+        let server = MockServer::start();
+        let mock = server.mock(|when, then| {
+            when.method(GET).path("/feed");
+            then.status(200).body("{}");
+        });
+        let (result, _) = get(
+            &HttpDownloader::new(true),
+            &server.url("/feed").replace("127.0.0.1", "localhost"),
             "*/*",
             1024,
         );

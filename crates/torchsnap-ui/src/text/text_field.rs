@@ -153,6 +153,8 @@ pub struct TextField {
     aria_label: SharedString,
     placeholder: SharedString,
     disabled: bool,
+    /// Whether keyboard focus draws the ring around the field.
+    focus_ring: bool,
     focus_handle: FocusHandle,
     state: EditorState,
     /// Layout and bounds of the last paint, for mouse hit testing and the
@@ -203,6 +205,7 @@ impl TextField {
             aria_label: aria_label.into(),
             placeholder: SharedString::default(),
             disabled: false,
+            focus_ring: true,
             focus_handle,
             state: EditorState::new(),
             last_layout: None,
@@ -243,6 +246,15 @@ impl TextField {
     pub fn set_disabled(&mut self, disabled: bool, cx: &mut Context<Self>) {
         self.disabled = disabled;
         self.focus_handle = self.focus_handle.clone().tab_stop(!disabled);
+        cx.notify();
+    }
+
+    /// Turns the focus ring around the field on or off. An owner whose own
+    /// frame already marks the field as the place keys go (the launcher's
+    /// search row, which always holds focus) turns it off, as the ring would
+    /// otherwise stay painted after the first key press.
+    pub fn set_focus_ring(&mut self, shown: bool, cx: &mut Context<Self>) {
+        self.focus_ring = shown;
         cx.notify();
     }
 
@@ -894,7 +906,9 @@ impl Render for TextField {
                 .id(self.id.clone())
                 .key_context(context)
                 .track_focus(&self.focus_handle)
-                .focus_visible(|style| focus_ring(style, cx))
+                .when(self.focus_ring, |root| {
+                    root.focus_visible(|style| focus_ring(style, cx))
+                })
                 .w_full(),
         );
         let root = if self.disabled {
@@ -937,6 +951,22 @@ mod tests {
             after > before,
             "{before} ring pixels before Tab, {after} after"
         );
+    }
+
+    #[test]
+    fn a_field_without_a_ring_shows_none_after_keyboard_input() {
+        let (before, after) = crate::controls::testing::ring_pixels_of_view(
+            |window, cx| {
+                cx.new(|cx| {
+                    let mut field = TextField::new("query", "Search", window, cx);
+                    field.set_focus_ring(false, cx);
+                    field
+                })
+                .into()
+            },
+            1,
+        );
+        assert_eq!(before, after, "the ring was painted");
     }
 
     actions!(text_field_test, [HostCopy, HostConfirm, HostUp]);
