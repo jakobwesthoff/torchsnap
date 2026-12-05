@@ -19,7 +19,7 @@
 // =========================================================
 
 use crate::error::{Cause, Chain};
-use crate::host::HostError;
+use crate::host::{HostError, OpenLimit};
 
 /// Error type for opener operations.
 #[derive(Debug, thiserror::Error)]
@@ -70,10 +70,11 @@ pub struct OpenerPermissions {
     pub reveal_path: bool,
 }
 
-/// Platform opener backend: takes the URL or path to act on,
-/// returns the host's error on failure. Shared shape for
-/// `open_url_fn`, `open_path_fn`, and `reveal_path_fn`.
-type OpenerBackendFn = Box<dyn Fn(&str) -> Result<(), HostError> + Send + Sync>;
+/// Platform opener backend: takes the URL or path to act on and the
+/// limit of the wait for the system, returns the host's error on
+/// failure. Shared shape for `open_url_fn`, `open_path_fn`, and
+/// `reveal_path_fn`.
+type OpenerBackendFn = Box<dyn Fn(&str, &OpenLimit) -> Result<(), HostError> + Send + Sync>;
 
 pub struct OpenerCap {
     schemes: Vec<String>,
@@ -97,9 +98,9 @@ impl OpenerCap {
 
         Self::from_closures(
             permissions,
-            Box::new(move |url: &str| url_services.open_url(url)),
-            Box::new(move |path: &str| path_services.open_path(path)),
-            Box::new(move |path: &str| reveal_services.reveal_path(path)),
+            Box::new(move |url: &str, limit: &OpenLimit| url_services.open_url(url, limit)),
+            Box::new(move |path: &str, limit: &OpenLimit| path_services.open_path(path, limit)),
+            Box::new(move |path: &str, limit: &OpenLimit| reveal_services.reveal_path(path, limit)),
         )
     }
 
@@ -120,29 +121,29 @@ impl OpenerCap {
         }
     }
 
-    pub fn open_url(&self, url: &str) -> Result<(), OpenerError> {
+    pub fn open_url(&self, url: &str, limit: &OpenLimit) -> Result<(), OpenerError> {
         check_scheme(&self.schemes, url)?;
-        (self.open_url_fn)(url).map_err(OpenerError::from)
+        (self.open_url_fn)(url, limit).map_err(OpenerError::from)
     }
 
-    pub fn open_path(&self, path: &str) -> Result<(), OpenerError> {
+    pub fn open_path(&self, path: &str, limit: &OpenLimit) -> Result<(), OpenerError> {
         if !self.allow_open_path {
             return Err(OpenerError::PermissionDenied(
                 "open-path not granted".into(),
             ));
         }
         check_absolute(path)?;
-        (self.open_path_fn)(path).map_err(OpenerError::from)
+        (self.open_path_fn)(path, limit).map_err(OpenerError::from)
     }
 
-    pub fn reveal_path(&self, path: &str) -> Result<(), OpenerError> {
+    pub fn reveal_path(&self, path: &str, limit: &OpenLimit) -> Result<(), OpenerError> {
         if !self.allow_reveal_path {
             return Err(OpenerError::PermissionDenied(
                 "reveal-path not granted".into(),
             ));
         }
         check_absolute(path)?;
-        (self.reveal_path_fn)(path).map_err(OpenerError::from)
+        (self.reveal_path_fn)(path, limit).map_err(OpenerError::from)
     }
 }
 
@@ -186,9 +187,9 @@ mod tests {
 
     fn noop_closures() -> (OpenerBackendFn, OpenerBackendFn, OpenerBackendFn) {
         (
-            Box::new(|_| Ok(())),
-            Box::new(|_| Ok(())),
-            Box::new(|_| Ok(())),
+            Box::new(|_, _| Ok(())),
+            Box::new(|_, _| Ok(())),
+            Box::new(|_, _| Ok(())),
         )
     }
 
@@ -226,7 +227,7 @@ mod tests {
     fn open_url_permitted_scheme_passes() {
         assert!(
             cap_with_schemes(&["https"])
-                .open_url("https://example.com")
+                .open_url("https://example.com", &OpenLimit::none())
                 .is_ok()
         );
     }
@@ -234,7 +235,7 @@ mod tests {
     #[test]
     fn open_url_forbidden_scheme_blocked() {
         let err = cap_with_schemes(&["https"])
-            .open_url("ftp://example.com")
+            .open_url("ftp://example.com", &OpenLimit::none())
             .unwrap_err();
         assert!(matches!(err, OpenerError::PermissionDenied(_)));
     }
@@ -243,7 +244,7 @@ mod tests {
     fn open_url_empty_allowlist_denies_everything() {
         assert!(
             cap_with_schemes(&[])
-                .open_url("https://example.com")
+                .open_url("https://example.com", &OpenLimit::none())
                 .is_err()
         );
     }
@@ -253,7 +254,7 @@ mod tests {
     #[test]
     fn an_unparsable_url_is_not_quoted_in_the_error_text() {
         let err = cap_with_schemes(&["https"])
-            .open_url("not a url SECRET")
+            .open_url("not a url SECRET", &OpenLimit::none())
             .unwrap_err();
 
         assert!(!err.to_string().contains("SECRET"), "{err}");
@@ -264,7 +265,7 @@ mod tests {
     #[test]
     fn open_url_unparseable_url_returns_error() {
         let err = cap_with_schemes(&["https"])
-            .open_url("not-a-url")
+            .open_url("not-a-url", &OpenLimit::none())
             .unwrap_err();
         assert!(matches!(err, OpenerError::InvalidUrl { .. }));
     }
@@ -273,7 +274,7 @@ mod tests {
     fn open_url_scheme_check_is_case_insensitive() {
         assert!(
             cap_with_schemes(&["https"])
-                .open_url("HTTPS://example.com")
+                .open_url("HTTPS://example.com", &OpenLimit::none())
                 .is_ok()
         );
     }
@@ -282,7 +283,7 @@ mod tests {
     fn open_url_multiple_schemes_second_matches() {
         assert!(
             cap_with_schemes(&["https", "mailto"])
-                .open_url("mailto:user@x.com")
+                .open_url("mailto:user@x.com", &OpenLimit::none())
                 .is_ok()
         );
     }
@@ -290,22 +291,38 @@ mod tests {
     #[test]
     fn open_url_wildcard_allows_any_scheme() {
         let cap = cap_with_schemes(&["*"]);
-        assert!(cap.open_url("https://example.com").is_ok());
-        assert!(cap.open_url("ftp://example.com").is_ok());
-        assert!(cap.open_url("mailto:user@x.com").is_ok());
-        assert!(cap.open_url("custom://anything").is_ok());
+        assert!(
+            cap.open_url("https://example.com", &OpenLimit::none())
+                .is_ok()
+        );
+        assert!(
+            cap.open_url("ftp://example.com", &OpenLimit::none())
+                .is_ok()
+        );
+        assert!(
+            cap.open_url("mailto:user@x.com", &OpenLimit::none())
+                .is_ok()
+        );
+        assert!(
+            cap.open_url("custom://anything", &OpenLimit::none())
+                .is_ok()
+        );
     }
 
     #[test]
     fn open_url_wildcard_short_circuits_before_url_parse() {
-        assert!(cap_with_schemes(&["*"]).open_url("not-a-url").is_ok());
+        assert!(
+            cap_with_schemes(&["*"])
+                .open_url("not-a-url", &OpenLimit::none())
+                .is_ok()
+        );
     }
 
     #[test]
     fn open_url_wildcard_among_other_schemes() {
         assert!(
             cap_with_schemes(&["https", "*"])
-                .open_url("ftp://example.com")
+                .open_url("ftp://example.com", &OpenLimit::none())
                 .is_ok()
         );
     }
@@ -315,7 +332,7 @@ mod tests {
     #[test]
     fn open_path_denied_when_not_granted() {
         let err = cap_with_path_permissions(false, true)
-            .open_path("/some/path")
+            .open_path("/some/path", &OpenLimit::none())
             .unwrap_err();
         assert!(matches!(err, OpenerError::PermissionDenied(_)));
     }
@@ -324,7 +341,7 @@ mod tests {
     fn open_path_succeeds_when_granted() {
         assert!(
             cap_with_path_permissions(true, true)
-                .open_path("/some/path")
+                .open_path("/some/path", &OpenLimit::none())
                 .is_ok()
         );
     }
@@ -334,7 +351,7 @@ mod tests {
     #[test]
     fn reveal_path_denied_when_not_granted() {
         let err = cap_with_path_permissions(true, false)
-            .reveal_path("/some/path")
+            .reveal_path("/some/path", &OpenLimit::none())
             .unwrap_err();
         assert!(matches!(err, OpenerError::PermissionDenied(_)));
     }
@@ -343,7 +360,7 @@ mod tests {
     fn reveal_path_succeeds_when_granted() {
         assert!(
             cap_with_path_permissions(true, true)
-                .reveal_path("/some/path")
+                .reveal_path("/some/path", &OpenLimit::none())
                 .is_ok()
         );
     }
@@ -360,15 +377,16 @@ mod tests {
                 open_path: false,
                 reveal_path: false,
             },
-            Box::new(move |url| {
+            Box::new(move |url, _| {
                 counter.fetch_add(1, Ordering::Relaxed);
                 assert_eq!(url, "https://example.com");
                 Ok(())
             }),
-            Box::new(|_| Ok(())),
-            Box::new(|_| Ok(())),
+            Box::new(|_, _| Ok(())),
+            Box::new(|_, _| Ok(())),
         );
-        cap.open_url("https://example.com").expect("should succeed");
+        cap.open_url("https://example.com", &OpenLimit::none())
+            .expect("should succeed");
         assert_eq!(call_count.load(Ordering::Relaxed), 1);
     }
 
@@ -380,11 +398,13 @@ mod tests {
                 open_path: false,
                 reveal_path: false,
             },
-            Box::new(|_| Err(HostError::OpenUrl("simulated failure".into()))),
-            Box::new(|_| Ok(())),
-            Box::new(|_| Ok(())),
+            Box::new(|_, _| Err(HostError::OpenUrl("simulated failure".into()))),
+            Box::new(|_, _| Ok(())),
+            Box::new(|_, _| Ok(())),
         );
-        let err = cap.open_url("https://example.com").unwrap_err();
+        let err = cap
+            .open_url("https://example.com", &OpenLimit::none())
+            .unwrap_err();
         assert!(matches!(err, OpenerError::BackendFailure(_)));
     }
 
@@ -399,27 +419,31 @@ mod tests {
                 open_path: true,
                 reveal_path: true,
             },
-            Box::new(|_| {
+            Box::new(|_, _| {
                 Err(HostError::OpenUrl(Box::new(NoHandler(
                     std::io::Error::other("lookup failed"),
                 ))))
             }),
-            Box::new(|_| Err(HostError::OpenPath("path refused".into()))),
-            Box::new(|_| Err(HostError::RevealPath("reveal refused".into()))),
+            Box::new(|_, _| Err(HostError::OpenPath("path refused".into()))),
+            Box::new(|_, _| Err(HostError::RevealPath("reveal refused".into()))),
         );
 
         assert_eq!(
-            cap.open_url("https://example.com")
+            cap.open_url("https://example.com", &OpenLimit::none())
                 .expect_err("fails")
                 .guest_message(),
             "no handler for the URL: lookup failed"
         );
         assert_eq!(
-            cap.open_path("/x").expect_err("fails").guest_message(),
+            cap.open_path("/x", &OpenLimit::none())
+                .expect_err("fails")
+                .guest_message(),
             "path refused"
         );
         assert_eq!(
-            cap.reveal_path("/x").expect_err("fails").guest_message(),
+            cap.reveal_path("/x", &OpenLimit::none())
+                .expect_err("fails")
+                .guest_message(),
             "reveal refused"
         );
     }
@@ -434,15 +458,16 @@ mod tests {
                 open_path: true,
                 reveal_path: false,
             },
-            Box::new(|_| Ok(())),
-            Box::new(move |path| {
+            Box::new(|_, _| Ok(())),
+            Box::new(move |path, _| {
                 counter.fetch_add(1, Ordering::Relaxed);
                 assert_eq!(path, "/test/path");
                 Ok(())
             }),
-            Box::new(|_| Ok(())),
+            Box::new(|_, _| Ok(())),
         );
-        cap.open_path("/test/path").expect("should succeed");
+        cap.open_path("/test/path", &OpenLimit::none())
+            .expect("should succeed");
         assert_eq!(call_count.load(Ordering::Relaxed), 1);
     }
 
@@ -456,16 +481,56 @@ mod tests {
                 open_path: false,
                 reveal_path: true,
             },
-            Box::new(|_| Ok(())),
-            Box::new(|_| Ok(())),
-            Box::new(move |path| {
+            Box::new(|_, _| Ok(())),
+            Box::new(|_, _| Ok(())),
+            Box::new(move |path, _| {
                 counter.fetch_add(1, Ordering::Relaxed);
                 assert_eq!(path, "/test/path");
                 Ok(())
             }),
         );
-        cap.reveal_path("/test/path").expect("should succeed");
+        cap.reveal_path("/test/path", &OpenLimit::none())
+            .expect("should succeed");
         assert_eq!(call_count.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn every_call_hands_its_limit_to_the_backend() {
+        let deadlines = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let recorder = || -> OpenerBackendFn {
+            let deadlines = Arc::clone(&deadlines);
+            Box::new(move |_, limit| {
+                deadlines
+                    .lock()
+                    .expect("a test thread never panics holding the lock")
+                    .push(limit.deadline);
+                Ok(())
+            })
+        };
+        let cap = OpenerCap::from_closures(
+            OpenerPermissions {
+                schemes: vec!["*".to_string()],
+                open_path: true,
+                reveal_path: true,
+            },
+            recorder(),
+            recorder(),
+            recorder(),
+        );
+        let deadline = std::time::Instant::now();
+        let limit = OpenLimit {
+            deadline: Some(deadline),
+            cancel: None,
+        };
+
+        cap.open_url("https://example.com", &limit).expect("opens");
+        cap.open_path("/x", &limit).expect("opens");
+        cap.reveal_path("/x", &limit).expect("reveals");
+
+        assert_eq!(
+            *deadlines.lock().expect("the backends have returned"),
+            [Some(deadline); 3]
+        );
     }
 
     // ─── Relative paths ──────────────────────────────────────
@@ -479,7 +544,7 @@ mod tests {
         let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
         let recorder = |kind: &'static str| -> OpenerBackendFn {
             let calls = Arc::clone(&calls);
-            Box::new(move |argument| {
+            Box::new(move |argument, _| {
                 calls
                     .lock()
                     .expect("a test thread never panics holding the lock")
@@ -518,7 +583,9 @@ mod tests {
                 fn open_path_refuses_it() {
                     let (cap, calls) = recording_cap(true, true);
 
-                    let err = cap.open_path($path).expect_err("not absolute");
+                    let err = cap
+                        .open_path($path, &OpenLimit::none())
+                        .expect_err("not absolute");
 
                     assert!(matches!(err, OpenerError::RelativePath), "{err:?}");
                     assert_eq!(recorded(&calls), Vec::<String>::new());
@@ -528,7 +595,9 @@ mod tests {
                 fn reveal_path_refuses_it() {
                     let (cap, calls) = recording_cap(true, true);
 
-                    let err = cap.reveal_path($path).expect_err("not absolute");
+                    let err = cap
+                        .reveal_path($path, &OpenLimit::none())
+                        .expect_err("not absolute");
 
                     assert!(matches!(err, OpenerError::RelativePath), "{err:?}");
                     assert_eq!(recorded(&calls), Vec::<String>::new());
@@ -551,8 +620,10 @@ mod tests {
     fn an_absolute_path_reaches_the_backend_as_given() {
         let (cap, calls) = recording_cap(true, true);
 
-        cap.open_path("/tmp/../x").expect("absolute");
-        cap.reveal_path("/tmp/../x").expect("absolute");
+        cap.open_path("/tmp/../x", &OpenLimit::none())
+            .expect("absolute");
+        cap.reveal_path("/tmp/../x", &OpenLimit::none())
+            .expect("absolute");
 
         assert_eq!(
             recorded(&calls),
@@ -564,8 +635,12 @@ mod tests {
     fn a_missing_grant_is_reported_before_the_path_is_judged() {
         let (cap, calls) = recording_cap(false, false);
 
-        let open = cap.open_path("rel").expect_err("not granted");
-        let reveal = cap.reveal_path("rel").expect_err("not granted");
+        let open = cap
+            .open_path("rel", &OpenLimit::none())
+            .expect_err("not granted");
+        let reveal = cap
+            .reveal_path("rel", &OpenLimit::none())
+            .expect_err("not granted");
 
         assert!(matches!(open, OpenerError::PermissionDenied(_)), "{open:?}");
         assert!(
@@ -581,7 +656,9 @@ mod tests {
     fn a_relative_path_is_kept_out_of_the_error_text() {
         let (cap, _calls) = recording_cap(true, true);
 
-        let err = cap.open_path("SECRET/x").expect_err("not absolute");
+        let err = cap
+            .open_path("SECRET/x", &OpenLimit::none())
+            .expect_err("not absolute");
 
         assert_eq!(err.to_string(), "relative path");
         assert_eq!(Chain(&err).to_string(), "relative path");
@@ -614,9 +691,9 @@ mod tests {
                 open_path: true,
                 reveal_path: true,
             },
-            Box::new(move |_| Err(backend())),
-            Box::new(|_| Ok(())),
-            Box::new(|_| Ok(())),
+            Box::new(move |_, _| Err(backend())),
+            Box::new(|_, _| Ok(())),
+            Box::new(|_, _| Ok(())),
         )
     }
 
@@ -628,7 +705,9 @@ mod tests {
             HostError::OpenUrl(Box::new(std::io::Error::other("no handler for the URL")))
         });
 
-        let error = cap.open_url("https://example.com").expect_err("fails");
+        let error = cap
+            .open_url("https://example.com", &OpenLimit::none())
+            .expect_err("fails");
 
         assert!(
             matches!(Wit::from(error), Wit::BackendFailure(message) if message == "no handler for the URL")
@@ -641,7 +720,9 @@ mod tests {
             HostError::OpenUrl(Box::new(std::io::Error::other("no handler for the URL")))
         });
 
-        let error = cap.open_url("https://example.com").expect_err("fails");
+        let error = cap
+            .open_url("https://example.com", &OpenLimit::none())
+            .expect_err("fails");
 
         assert!(
             crate::error::find_source::<std::io::Error>(&error).is_some(),
@@ -660,7 +741,9 @@ mod tests {
 
         let cap = opener_with(|| HostError::OpenUrl("unused".into()));
 
-        let error = cap.open_url("not a url").expect_err("is not a URL");
+        let error = cap
+            .open_url("not a url", &OpenLimit::none())
+            .expect_err("is not a URL");
 
         assert!(
             crate::error::find_source::<url::ParseError>(&error).is_some(),

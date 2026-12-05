@@ -134,17 +134,17 @@ mod tests {
                     open_path: false,
                     reveal_path: false,
                 },
-                Box::new(|_| {
+                Box::new(|_, _| {
                     Err(crate::host::HostError::OpenUrl(
                         "opener not initialized".into(),
                     ))
                 }),
-                Box::new(|_| {
+                Box::new(|_, _| {
                     Err(crate::host::HostError::OpenPath(
                         "opener not initialized".into(),
                     ))
                 }),
-                Box::new(|_| {
+                Box::new(|_, _| {
                     Err(crate::host::HostError::RevealPath(
                         "opener not initialized".into(),
                     ))

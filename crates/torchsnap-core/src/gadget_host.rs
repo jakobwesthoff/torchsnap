@@ -5445,10 +5445,22 @@ mod host_services_tests {
         .expect("caps");
         let opener = caps.opener.as_ref().expect("opener cap");
 
-        opener.open_url("https://torchsnap.app").expect("opens");
-        opener.reveal_path("/tmp/file").expect("reveals");
-        assert!(opener.open_path("/tmp/file").is_err());
-        assert!(opener.open_url("ftp://example.test").is_err());
+        opener
+            .open_url("https://torchsnap.app", &crate::host::OpenLimit::none())
+            .expect("opens");
+        opener
+            .reveal_path("/tmp/file", &crate::host::OpenLimit::none())
+            .expect("reveals");
+        assert!(
+            opener
+                .open_path("/tmp/file", &crate::host::OpenLimit::none())
+                .is_err()
+        );
+        assert!(
+            opener
+                .open_url("ftp://example.test", &crate::host::OpenLimit::none())
+                .is_err()
+        );
 
         assert_eq!(
             fixture.services.calls(),
@@ -5475,9 +5487,15 @@ mod host_services_tests {
         .expect("caps");
         let opener = caps.opener.as_ref().expect("opener cap");
 
-        opener.open_path("rel").expect_err("relative");
-        opener.reveal_path("rel").expect_err("relative");
-        opener.reveal_path("/tmp/file").expect("absolute");
+        opener
+            .open_path("rel", &crate::host::OpenLimit::none())
+            .expect_err("relative");
+        opener
+            .reveal_path("rel", &crate::host::OpenLimit::none())
+            .expect_err("relative");
+        opener
+            .reveal_path("/tmp/file", &crate::host::OpenLimit::none())
+            .expect("absolute");
 
         assert_eq!(fixture.services.calls(), vec!["reveal_path /tmp/file"]);
     }

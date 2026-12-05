@@ -430,12 +430,12 @@ mod tests {
                         open_path: false,
                         reveal_path: false,
                     },
-                    Box::new(move |url: &str| {
+                    Box::new(move |url: &str, _: &crate::host::OpenLimit| {
                         *called_url_clone.lock().expect("not poisoned") = Some(url.to_string());
                         Ok(())
                     }),
-                    Box::new(|_| Ok(())),
-                    Box::new(|_| Ok(())),
+                    Box::new(|_, _| Ok(())),
+                    Box::new(|_, _| Ok(())),
                 ))),
                 ..test_caps_inner()
             }));
@@ -464,9 +464,9 @@ mod tests {
                         open_path: false,
                         reveal_path: false,
                     },
-                    Box::new(|_: &str| Ok(())),
-                    Box::new(|_| Ok(())),
-                    Box::new(|_| Ok(())),
+                    Box::new(|_: &str, _: &crate::host::OpenLimit| Ok(())),
+                    Box::new(|_, _| Ok(())),
+                    Box::new(|_, _| Ok(())),
                 ))),
                 ..test_caps_inner()
             }));
@@ -501,12 +501,12 @@ mod tests {
                     open_path: false,
                     reveal_path: false,
                 },
-                Box::new(move |_: &str| {
+                Box::new(move |_: &str, _: &crate::host::OpenLimit| {
                     std::thread::sleep(wait);
                     Ok(())
                 }),
-                Box::new(|_| Ok(())),
-                Box::new(|_| Ok(())),
+                Box::new(|_, _| Ok(())),
+                Box::new(|_, _| Ok(())),
             ))),
             ..test_caps_inner()
         });
@@ -759,9 +759,9 @@ mod tests {
                     open_path: false,
                     reveal_path: false,
                 },
-                Box::new(|_| Ok(())),
-                Box::new(|_| Ok(())),
-                Box::new(|_| Ok(())),
+                Box::new(|_, _| Ok(())),
+                Box::new(|_, _| Ok(())),
+                Box::new(|_, _| Ok(())),
             ))),
             http: Some(Arc::new(HttpCap::new(vec![]))),
             filesystem: None,

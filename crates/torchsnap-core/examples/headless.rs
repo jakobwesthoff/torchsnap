@@ -36,7 +36,7 @@ use torchsnap_core::control::snapshot::{LauncherSnapshot, SnapshotEntry};
 use torchsnap_core::error::SharedError;
 use torchsnap_core::frecency::FrecencyStore;
 use torchsnap_core::gadget_host::{GadgetHost, ProvisioningContext};
-use torchsnap_core::host::{HostError, HostEvent, HostServices, ShortcutRegistration};
+use torchsnap_core::host::{HostError, HostEvent, HostServices, OpenLimit, ShortcutRegistration};
 use torchsnap_core::icons::IconCache;
 use torchsnap_core::network::website_metadata::WebsiteMetadataService;
 use torchsnap_core::platform::app_discovery::{AppDiscovery, AppDiscoveryError, DiscoveredApp};
@@ -107,17 +107,17 @@ impl HostServices for HeadlessServices {
     fn resource_dir(&self) -> Option<PathBuf> {
         None
     }
-    fn open_url(&self, _url: &str) -> Result<(), HostError> {
+    fn open_url(&self, _url: &str, _limit: &OpenLimit) -> Result<(), HostError> {
         Err(HostError::OpenUrl(
             "a headless launcher opens nothing".into(),
         ))
     }
-    fn open_path(&self, _path: &str) -> Result<(), HostError> {
+    fn open_path(&self, _path: &str, _limit: &OpenLimit) -> Result<(), HostError> {
         Err(HostError::OpenPath(
             "a headless launcher opens nothing".into(),
         ))
     }
-    fn reveal_path(&self, _path: &str) -> Result<(), HostError> {
+    fn reveal_path(&self, _path: &str, _limit: &OpenLimit) -> Result<(), HostError> {
         Err(HostError::RevealPath(
             "a headless launcher reveals nothing".into(),
         ))

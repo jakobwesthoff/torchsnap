@@ -28,6 +28,7 @@ use torchsnap_core::gadgets::UserStamp;
 use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
 use torchsnap_core::app_dirs::AppDirs;
+use torchsnap_core::host::OpenLimit as HostOpenLimit;
 use torchsnap_core::host::{HostError, HostEvent, HostServices, ShortcutRegistration};
 use torchsnap_platform::{
     HotkeyBinding, HotkeyId, MainThreadPlatform, OpenLimit, Platform, PlatformError,
@@ -143,6 +144,15 @@ fn refusal(error: PlatformError) -> SharedError {
     }
 }
 
+/// Core's open limit in the platform's terms: the same deadline and the
+/// same cancel flag.
+fn platform_limit(limit: &HostOpenLimit) -> OpenLimit {
+    OpenLimit {
+        deadline: limit.deadline,
+        cancel: limit.cancel.clone(),
+    }
+}
+
 impl HostServices for GpuiHostServices {
     fn home_dir(&self) -> Result<PathBuf, HostError> {
         Ok(self.dirs.home_dir.clone())
@@ -163,22 +173,22 @@ impl HostServices for GpuiHostServices {
         self.resource_dir.clone()
     }
 
-    fn open_url(&self, url: &str) -> Result<(), HostError> {
+    fn open_url(&self, url: &str, limit: &HostOpenLimit) -> Result<(), HostError> {
         self.platform
             .opener
-            .open_url(url, &OpenLimit::none())
+            .open_url(url, &platform_limit(limit))
             .map_err(|error| HostError::OpenUrl(error.into()))
     }
-    fn open_path(&self, path: &str) -> Result<(), HostError> {
+    fn open_path(&self, path: &str, limit: &HostOpenLimit) -> Result<(), HostError> {
         self.platform
             .opener
-            .open_path(Path::new(path), &OpenLimit::none())
+            .open_path(Path::new(path), &platform_limit(limit))
             .map_err(|error| HostError::OpenPath(error.into()))
     }
-    fn reveal_path(&self, path: &str) -> Result<(), HostError> {
+    fn reveal_path(&self, path: &str, limit: &HostOpenLimit) -> Result<(), HostError> {
         self.platform
             .opener
-            .reveal_path(Path::new(path), &OpenLimit::none())
+            .reveal_path(Path::new(path), &platform_limit(limit))
             .map_err(|error| HostError::RevealPath(error.into()))
     }
 
@@ -319,6 +329,77 @@ mod tests {
             InteractionCounter::default(),
         ));
         (services, received)
+    }
+
+    /// An opener that records the limit of each call.
+    #[derive(Default)]
+    struct LimitRecorder {
+        limits: Mutex<Vec<OpenLimit>>,
+    }
+
+    impl LimitRecorder {
+        fn record(&self, limit: &OpenLimit) -> torchsnap_platform::PlatformResult<()> {
+            self.limits
+                .lock()
+                .expect("a test thread never panics holding the lock")
+                .push(limit.clone());
+            Ok(())
+        }
+    }
+
+    impl torchsnap_platform::Opener for LimitRecorder {
+        fn open_url(&self, _: &str, limit: &OpenLimit) -> torchsnap_platform::PlatformResult<()> {
+            self.record(limit)
+        }
+        fn open_path(&self, _: &Path, limit: &OpenLimit) -> torchsnap_platform::PlatformResult<()> {
+            self.record(limit)
+        }
+        fn reveal_path(
+            &self,
+            _: &Path,
+            limit: &OpenLimit,
+        ) -> torchsnap_platform::PlatformResult<()> {
+            self.record(limit)
+        }
+    }
+
+    #[test]
+    fn every_open_hands_its_deadline_and_cancel_flag_to_the_platform() {
+        let fake = Fake::new();
+        let recorder = Arc::new(LimitRecorder::default());
+        let mut platform = fake.platform();
+        platform.opener = Arc::clone(&recorder) as Arc<dyn torchsnap_platform::Opener>;
+        let (main_thread, _main) = MainThread::recording();
+        let (events, _received) = broadcast::channel(8);
+        let services = GpuiHostServices::new(
+            dirs(),
+            None,
+            main_thread,
+            platform,
+            Arc::new(HotkeyHandlers::default()),
+            events,
+            InteractionCounter::default(),
+        );
+        let deadline = std::time::Instant::now();
+        let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let limit = HostOpenLimit {
+            deadline: Some(deadline),
+            cancel: Some(Arc::clone(&cancel)),
+        };
+
+        services
+            .open_url("https://torchsnap.app", &limit)
+            .expect("opens");
+        services.open_path("/tmp/file", &limit).expect("opens");
+        services.reveal_path("/tmp/file", &limit).expect("reveals");
+
+        let limits = recorder.limits.lock().expect("the calls have returned");
+        assert_eq!(limits.len(), 3);
+        for seen in limits.iter() {
+            assert_eq!(seen.deadline, Some(deadline));
+            let seen_cancel = seen.cancel.as_ref().expect("the open can be cancelled");
+            assert!(Arc::ptr_eq(seen_cancel, &cancel));
+        }
     }
 
     #[test]
@@ -584,10 +665,14 @@ mod tests {
 
         let errors = [
             services
-                .open_url("https://torchsnap.app")
+                .open_url("https://torchsnap.app", &HostOpenLimit::none())
                 .expect_err("fails"),
-            services.open_path("/tmp/file").expect_err("fails"),
-            services.reveal_path("/tmp/file").expect_err("fails"),
+            services
+                .open_path("/tmp/file", &HostOpenLimit::none())
+                .expect_err("fails"),
+            services
+                .reveal_path("/tmp/file", &HostOpenLimit::none())
+                .expect_err("fails"),
             services.write_clipboard("text").expect_err("fails"),
         ];
 

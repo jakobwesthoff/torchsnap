@@ -35,6 +35,7 @@ use anyhow::Context;
 
 use crate::caps::{CapRequest, OpenerPermissions, ProvisionedCaps};
 use crate::commands::types::{CatalogEntry, EntryActions, EntryIcon, NativeOutcome};
+use crate::host::OpenLimit;
 use crate::icons::IconCache;
 use crate::platform::app_discovery::{AppDiscovery, DiscoveredApp};
 use crate::storage::StorageKey;
@@ -381,11 +382,13 @@ impl Search for AppLauncherGadget {
 
         match command {
             Command::Open(id) => {
-                opener.open_path(&id).context("open application")?;
+                opener
+                    .open_path(&id, &OpenLimit::none())
+                    .context("open application")?;
             }
             Command::Reveal(id) => {
                 opener
-                    .reveal_path(&id)
+                    .reveal_path(&id, &OpenLimit::none())
                     .context("reveal application in file manager")?;
             }
         }
@@ -566,9 +569,9 @@ mod tests {
                 open_path: true,
                 reveal_path: true,
             },
-            Box::new(|_| Ok(())),
-            Box::new(|_| Err(HostError::OpenPath("no such bundle".into()))),
-            Box::new(|_| Err(HostError::RevealPath("no such bundle".into()))),
+            Box::new(|_, _| Ok(())),
+            Box::new(|_, _| Err(HostError::OpenPath("no such bundle".into()))),
+            Box::new(|_, _| Err(HostError::RevealPath("no such bundle".into()))),
         );
         let caps = Arc::new(ProvisionedCaps {
             opener: Some(Arc::new(opener)),
@@ -608,7 +611,7 @@ mod tests {
         let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let backend = |calls: &Arc<std::sync::atomic::AtomicUsize>| -> Box<_> {
             let calls = Arc::clone(calls);
-            Box::new(move |_: &str| {
+            Box::new(move |_: &str, _: &crate::host::OpenLimit| {
                 calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 Ok(())
             })

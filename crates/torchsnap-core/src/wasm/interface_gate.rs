@@ -269,9 +269,9 @@ mod tests {
                     open_path: false,
                     reveal_path: false,
                 },
-                Box::new(|_| Ok(())),
-                Box::new(|_| Ok(())),
-                Box::new(|_| Ok(())),
+                Box::new(|_, _| Ok(())),
+                Box::new(|_, _| Ok(())),
+                Box::new(|_, _| Ok(())),
             ))),
             http: Some(Arc::new(HttpCap::new(vec![]))),
             filesystem: Some(Arc::new(

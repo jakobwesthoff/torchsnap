@@ -29,7 +29,7 @@ use torchsnap_core::caps::{
     SqlStorageCap, WebsiteMetadataCap,
 };
 use torchsnap_core::gadgets::{Gadget, SettingsActionReply, StatLine};
-use torchsnap_core::host::HostError;
+use torchsnap_core::host::{HostError, OpenLimit};
 use torchsnap_core::network::website_metadata::WebsiteMetadataService;
 use torchsnap_core::settings::notifier::SettingsNotifier;
 use torchsnap_core::settings::page::SettingsPage;
@@ -114,7 +114,7 @@ fn with_enabled_gadget(id: &str, body: impl FnOnce(&WasmGadgetBridge)) {
 // Bridge construction
 // =========================================================
 
-type RefusingBackend = Box<dyn Fn(&str) -> Result<(), HostError> + Send + Sync>;
+type RefusingBackend = Box<dyn Fn(&str, &OpenLimit) -> Result<(), HostError> + Send + Sync>;
 
 /// Provisions what the manifest asks for the way the host does, except
 /// that the clipboard and the opener go nowhere. The HTTP cap is built
@@ -163,7 +163,7 @@ fn provision(
             }
             CapRequest::Opener { permissions } => {
                 let refuse = || -> RefusingBackend {
-                    Box::new(|_| Err(HostError::OpenUrl("no opener in this test".into())))
+                    Box::new(|_, _| Err(HostError::OpenUrl("no opener in this test".into())))
                 };
                 caps.opener = Some(Arc::new(OpenerCap::from_closures(
                     OpenerPermissions {

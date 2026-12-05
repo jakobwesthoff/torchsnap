@@ -15,6 +15,8 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::time::Instant;
 
 use crate::error::{Cause, Chain, SharedError};
 use crate::gadgets::UserStamp;
@@ -95,6 +97,23 @@ pub struct ShortcutRegistration {
     pub on_press: Arc<dyn Fn() + Send + Sync>,
 }
 
+/// How long an open waits for the system: until `deadline`, or until
+/// `cancel` is set, whichever comes first. The default waits as long as
+/// the open takes. A gadget's open gets the ceiling of its call and the
+/// call's abort flag.
+#[derive(Clone, Debug, Default)]
+pub struct OpenLimit {
+    pub deadline: Option<Instant>,
+    pub cancel: Option<Arc<AtomicBool>>,
+}
+
+impl OpenLimit {
+    /// No limit: the open waits as long as the system takes.
+    pub fn none() -> Self {
+        Self::default()
+    }
+}
+
 pub trait HostServices: Send + Sync + 'static {
     // -------------------------------------------------------
     // Directories
@@ -115,9 +134,11 @@ pub trait HostServices: Send + Sync + 'static {
     // Opening things and the clipboard
     // -------------------------------------------------------
 
-    fn open_url(&self, url: &str) -> Result<(), HostError>;
-    fn open_path(&self, path: &str) -> Result<(), HostError>;
-    fn reveal_path(&self, path: &str) -> Result<(), HostError>;
+    /// The opens wait for the system until `limit` is reached, then stop
+    /// waiting and fail.
+    fn open_url(&self, url: &str, limit: &OpenLimit) -> Result<(), HostError>;
+    fn open_path(&self, path: &str, limit: &OpenLimit) -> Result<(), HostError>;
+    fn reveal_path(&self, path: &str, limit: &OpenLimit) -> Result<(), HostError>;
     fn write_clipboard(&self, text: &str) -> Result<(), HostError>;
 
     // -------------------------------------------------------
@@ -362,15 +383,15 @@ pub(crate) mod testing {
         fn resource_dir(&self) -> Option<PathBuf> {
             None
         }
-        fn open_url(&self, url: &str) -> Result<(), HostError> {
+        fn open_url(&self, url: &str, _limit: &OpenLimit) -> Result<(), HostError> {
             self.record(format!("open_url {url}"));
             Ok(())
         }
-        fn open_path(&self, path: &str) -> Result<(), HostError> {
+        fn open_path(&self, path: &str, _limit: &OpenLimit) -> Result<(), HostError> {
             self.record(format!("open_path {path}"));
             Ok(())
         }
-        fn reveal_path(&self, path: &str) -> Result<(), HostError> {
+        fn reveal_path(&self, path: &str, _limit: &OpenLimit) -> Result<(), HostError> {
             self.record(format!("reveal_path {path}"));
             Ok(())
         }

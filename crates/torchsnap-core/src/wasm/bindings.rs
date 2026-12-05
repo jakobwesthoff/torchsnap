@@ -34,8 +34,11 @@ wasmtime::component::bindgen!({
     // Opening a handle can fail when the gadget holds more than the
     // resource table takes. The WIT function has no error case, so the
     // failure traps the gadget's call instead of panicking the host.
+    // An opener call that reaches the call's ceiling or is cut when the
+    // gadget is turned off traps the call too.
     imports: {
         "torchsnap:host/sql-storage.connection": trappable,
+        "torchsnap:host/opener": trappable,
     },
 });
 

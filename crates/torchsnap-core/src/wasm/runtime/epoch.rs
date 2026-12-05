@@ -248,6 +248,13 @@ impl CallBudget {
         Some(self.limit.saturating_sub(guest))
     }
 
+    /// The instant the running call reaches its ceiling. `None` before the
+    /// first call; after a call ends, the ceiling of that call, since host
+    /// imports run only inside a call.
+    pub(crate) fn ceiling_deadline(&self) -> Option<Instant> {
+        self.started.map(|started| started + self.ceiling)
+    }
+
     /// How long the running call may still take in all, host time included.
     /// `None` when no call runs.
     pub(crate) fn remaining_ceiling(&self, now: Instant) -> Option<Duration> {
@@ -729,6 +736,20 @@ mod tests {
         );
         assert_eq!(
             CallBudget::new(Duration::from_millis(5)).remaining_ceiling(t0),
+            None
+        );
+    }
+
+    #[test]
+    fn the_ceiling_deadline_is_the_start_plus_the_ceiling_and_outlasts_the_call() {
+        let (mut budget, t0) = budget();
+        let deadline = Some(t0 + LIMIT + ALLOWANCE);
+
+        assert_eq!(budget.ceiling_deadline(), deadline);
+        assert_eq!(budget.verdict(after(t0, 5_000)), Verdict::Stop);
+        assert_eq!(budget.ceiling_deadline(), deadline);
+        assert_eq!(
+            CallBudget::new(Duration::from_millis(5)).ceiling_deadline(),
             None
         );
     }

@@ -29,6 +29,7 @@ use anyhow::Context;
 
 use crate::caps::{CapRequest, OpenerPermissions, ProvisionedCaps};
 use crate::commands::types::{CatalogEntry, EntryActions, EntryIcon, NativeOutcome};
+use crate::host::OpenLimit;
 use crate::icons::IconCache;
 use crate::platform::settings_discovery::{SettingsDiscovery, SettingsPane};
 use crate::storage::StorageKey;
@@ -205,7 +206,7 @@ impl Search for SystemPreferencesGadget {
             .context("resolve the settings pane")?;
         self.caps
             .opener()
-            .open_url(&url)
+            .open_url(&url, &OpenLimit::none())
             .context("open settings pane")?;
         Ok(NativeOutcome::dismiss())
     }
@@ -273,15 +274,15 @@ mod tests {
                 open_path: false,
                 reveal_path: false,
             },
-            Box::new(move |url: &str| {
+            Box::new(move |url: &str, _: &crate::host::OpenLimit| {
                 recorder
                     .lock()
                     .expect("recorder not poisoned")
                     .push(url.to_string());
                 Ok(())
             }),
-            Box::new(|_| Err(HostError::OpenPath("open_path unused".into()))),
-            Box::new(|_| Err(HostError::RevealPath("reveal_path unused".into()))),
+            Box::new(|_, _| Err(HostError::OpenPath("open_path unused".into()))),
+            Box::new(|_, _| Err(HostError::RevealPath("reveal_path unused".into()))),
         );
         let caps = ProvisionedCaps {
             opener: Some(Arc::new(opener)),
@@ -337,9 +338,9 @@ mod tests {
                 open_path: false,
                 reveal_path: false,
             },
-            Box::new(|_| Err(HostError::OpenUrl("no handler".into()))),
-            Box::new(|_| Ok(())),
-            Box::new(|_| Ok(())),
+            Box::new(|_, _| Err(HostError::OpenUrl("no handler".into()))),
+            Box::new(|_, _| Ok(())),
+            Box::new(|_, _| Ok(())),
         );
         let caps = ProvisionedCaps {
             opener: Some(Arc::new(opener)),
