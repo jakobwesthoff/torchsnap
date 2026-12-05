@@ -607,6 +607,8 @@ mod tests {
             "https://example.com:65536/",
             "https://[zz::1]/",
             "https://[2001:db8::1",
+            "https://[::1]x/",
+            "https://[::1]80",
         ] {
             assert!(!is_safe_link(url), "{url}");
         }

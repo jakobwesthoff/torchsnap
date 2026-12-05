@@ -1162,6 +1162,19 @@ mod tests {
     }
 
     #[gpui::test]
+    fn is_empty_follows_the_entries(cx: &mut gpui::TestAppContext) {
+        let window = cx.add_empty_window();
+        window.update(|window, cx| {
+            let mut cache = ImageCache::new(2);
+            assert!(cache.is_empty());
+            cache.mark_loading(key("a", 4));
+            assert!(!cache.is_empty());
+            cache.retain(|_: &String| false, window, cx);
+            assert!(cache.is_empty());
+        });
+    }
+
+    #[gpui::test]
     fn a_result_nobody_asked_for_is_dropped(cx: &mut gpui::TestAppContext) {
         let window = cx.add_empty_window();
         window.update(|window, cx| {

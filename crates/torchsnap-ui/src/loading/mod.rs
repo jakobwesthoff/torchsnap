@@ -266,6 +266,7 @@ mod tests {
         arrived: bool,
         ghost: bool,
         elapsed: Duration,
+        after: Duration,
         renders: Rc<Cell<usize>>,
     }
 
@@ -283,7 +284,7 @@ mod tests {
                     .w(px(360.))
                     .h(px(220.))
                     .when_some((!self.arrived).then_some(wait), |parent, wait| {
-                        parent.child(wait.elapsed(self.elapsed))
+                        parent.child(wait.after(self.after).elapsed(self.elapsed))
                     }),
             )
         }
@@ -296,6 +297,15 @@ mod tests {
         ghost: bool,
         elapsed: Duration,
     ) -> (Entity<Host>, Rc<Cell<usize>>, &mut VisualTestContext) {
+        open_after(cx, ghost, elapsed, LOADING_AFTER)
+    }
+
+    fn open_after(
+        cx: &mut TestAppContext,
+        ghost: bool,
+        elapsed: Duration,
+        after: Duration,
+    ) -> (Entity<Host>, Rc<Cell<usize>>, &mut VisualTestContext) {
         cx.update(|cx| theme::Theme::force(WindowAppearance::Light, cx));
         let renders = Rc::new(Cell::new(0));
         let counter = renders.clone();
@@ -303,6 +313,7 @@ mod tests {
             arrived: false,
             ghost,
             elapsed,
+            after,
             renders: counter,
         });
         draw(cx);
@@ -415,6 +426,23 @@ mod tests {
         assert_eq!(tinted(cx), 0);
         pass(cx, SLICE);
         assert!(tinted(cx) > 0);
+    }
+
+    #[gpui::test]
+    fn a_custom_debounce_replaces_the_default_one(cx: &mut TestAppContext) {
+        let longer = LOADING_AFTER * 4;
+        let (_, _, cx) = open_after(cx, false, Duration::ZERO, longer);
+        pass(cx, LOADING_AFTER);
+        assert_eq!(tinted(cx), 0, "the default debounce applied");
+        pass(cx, longer - LOADING_AFTER - SLICE);
+        assert_eq!(tinted(cx), 0, "drawn 1 ms before the custom debounce ended");
+        pass(cx, SLICE);
+        assert!(tinted(cx) > 0, "nothing drawn after the custom debounce");
+
+        let shorter = LOADING_AFTER / 3;
+        let (_, _, cx) = open_after(cx, false, Duration::ZERO, shorter);
+        pass(cx, shorter);
+        assert!(tinted(cx) > 0, "the default debounce applied");
     }
 
     #[gpui::test]
