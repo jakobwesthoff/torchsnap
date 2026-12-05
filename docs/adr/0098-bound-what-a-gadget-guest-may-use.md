@@ -88,11 +88,12 @@ process group gets a terminate signal and, after up to 250 ms, a kill signal,
 and the pipe readers and the stdin writer are abandoned, so a process that
 left the group and keeps the pipes open cannot hold the call. That kill
 sequence adds up to 500 ms beyond the timeout. After the command exits, the
-stdin write and the pipe drain each get 500 ms more, inside the timeout. A
-command that exits while another process still holds its pipes open ends the
-call after that grace with the command's exit status and the output read so
-far, and the host logs a warning on `gadget.cap.command`, since the output may
-be incomplete. The result carries no marker for it. The call's timeout is
+stdin write gets 500 ms more and the pipe drain 600 ms (500 ms of grace and
+100 ms for readers the runtime polls late after a stall), inside the
+timeout. A command that exits while another process still holds its pipes
+open ends the call after that grace with the command's exit status and the
+output read so far, marked `output_incomplete`, and the host logs a warning
+on `gadget.cap.command`. The call's timeout is
 the only thing that ends a call with `Timeout`. A command does not
 outlive its call: the process group is killed whenever the call ends, so a
 background process that stays in the command's process group ends with it.

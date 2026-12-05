@@ -1356,14 +1356,9 @@ async fn run_child_with_caps(
         }
 
         // The child is gone, so only a process that inherited the
-        // pipes can keep them open. It gets a short grace to let go.
-        let drained = tokio::time::timeout(PIPE_DRAIN_GRACE, async {
-            let stdout = (&mut stdout_task).await;
-            let stderr = (&mut stderr_task).await;
-            (stdout, stderr)
-        })
-        .await;
-        Ok((status, drained.ok()))
+        // pipes can keep them open.
+        let drained = drain_pipes(&mut stdout_task, &mut stderr_task).await;
+        Ok((status, drained))
     }) => Some(finished),
         () = kill_requested(&mut killed) => None,
     };
@@ -1492,6 +1487,30 @@ fn finished_call(
 /// How long the pipes of a child that has exited may stay open for
 /// a process the child started.
 const PIPE_DRAIN_GRACE: tokio::time::Duration = tokio::time::Duration::from_millis(500);
+
+/// What the readers get on top of the grace to be polled. A machine that
+/// stalls the whole runtime for the grace, or a worker that serves the
+/// timer before the reader that is already at the end of its pipe, ends
+/// the grace with output still unread in a pipe nobody holds.
+const READER_CATCH_UP: tokio::time::Duration = tokio::time::Duration::from_millis(100);
+
+/// Waits for both readers to reach the end of their pipes after the child
+/// has exited, and gives `None` when a process the child started holds a
+/// pipe open past the grace and the catch-up.
+async fn drain_pipes(
+    stdout_task: &mut tokio::task::JoinHandle<std::io::Result<()>>,
+    stderr_task: &mut tokio::task::JoinHandle<std::io::Result<()>>,
+) -> Option<(ReaderEnd, ReaderEnd)> {
+    let mut drain = std::pin::pin!(async {
+        let stdout = stdout_task.await;
+        let stderr = stderr_task.await;
+        (stdout, stderr)
+    });
+    if let Ok(drained) = tokio::time::timeout(PIPE_DRAIN_GRACE, &mut drain).await {
+        return Some(drained);
+    }
+    tokio::time::timeout(READER_CATCH_UP, drain).await.ok()
+}
 
 /// What a pipe reader has read so far. The reader fills it while it runs,
 /// so output read before the call gave up on the pipe is still there.

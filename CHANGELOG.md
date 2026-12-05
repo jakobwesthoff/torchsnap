@@ -1295,6 +1295,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A command that exits with its output still unread no longer reports
+  `output-incomplete` with a short or empty output when the machine
+  stalls for about the half second the app waits for the pipes to close.
+  The readers get another tenth of a second to be polled before the app
+  gives up on them. A background process that holds a pipe still ends the
+  wait, now after 0.6 seconds instead of 0.5.
+
 - Reduce Motion now also reaches GPUI's own flag, so animations the app
   does not check by hand stand still when the system setting is on.
 

@@ -2592,6 +2592,59 @@ async fn a_detached_process_does_not_outlive_a_normal_exit() {
     );
 }
 
+// ─── the drain of the pipes ───────────────────────────
+
+/// A reader task that reaches the end of its pipe after `after`, or never.
+fn reader_ending_after(
+    after: Option<tokio::time::Duration>,
+) -> tokio::task::JoinHandle<std::io::Result<()>> {
+    tokio::spawn(async move {
+        match after {
+            Some(after) => tokio::time::sleep(after).await,
+            None => std::future::pending().await,
+        }
+        Ok(())
+    })
+}
+
+#[tokio::test(start_paused = true)]
+async fn readers_at_the_end_of_their_pipes_end_the_drain_at_once() {
+    let started = tokio::time::Instant::now();
+    let mut stdout = reader_ending_after(Some(tokio::time::Duration::ZERO));
+    let mut stderr = reader_ending_after(Some(tokio::time::Duration::ZERO));
+
+    let drained = drain_pipes(&mut stdout, &mut stderr).await;
+
+    assert!(drained.is_some());
+    assert_eq!(started.elapsed(), tokio::time::Duration::ZERO);
+}
+
+/// A reader the runtime had not polled yet when the grace ended is not a
+/// process that holds its pipe: a stalled machine ends the grace's timer
+/// and the reader's wake-up in the same turn, in either order.
+#[tokio::test(start_paused = true)]
+async fn a_reader_the_runtime_polls_just_after_the_grace_still_counts() {
+    let just_after = PIPE_DRAIN_GRACE + tokio::time::Duration::from_millis(10);
+    let mut stdout = reader_ending_after(Some(just_after));
+    let mut stderr = reader_ending_after(Some(tokio::time::Duration::ZERO));
+
+    let drained = drain_pipes(&mut stdout, &mut stderr).await;
+
+    assert!(drained.is_some(), "the reader ended 10 ms after the grace");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_pipe_that_stays_open_ends_the_drain_with_nothing() {
+    let started = tokio::time::Instant::now();
+    let mut stdout = reader_ending_after(Some(tokio::time::Duration::ZERO));
+    let mut stderr = reader_ending_after(None);
+
+    let drained = drain_pipes(&mut stdout, &mut stderr).await;
+
+    assert!(drained.is_none());
+    assert_eq!(started.elapsed(), PIPE_DRAIN_GRACE + READER_CATCH_UP);
+}
+
 // ─── what a pipe reader keeps ─────────────────────────
 
 /// A reader that yields `bytes`, then fails.

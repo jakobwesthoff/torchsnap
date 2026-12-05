@@ -3288,7 +3288,7 @@ rule's `max-stdin-bytes` is refused as `StartError::PermissionDenied`.
 
 Writing the command's stdin, waiting for it and reading its output
 share the command's timeout. A process that outlives the command and
-holds its output pipes does not hold the request: 500 ms after the
+holds its output pipes does not hold the request: 600 ms after the
 command exits, the request ends with the command's exit status and the
 output read so far, and the host logs a warning. The result has
 `output_incomplete` set to `true`. When the request ends, and when it is cancelled, the
