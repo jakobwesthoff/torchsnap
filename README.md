@@ -99,10 +99,12 @@ Common recipes (run `just --list` for the full set):
   `gadgets/<name>/` and repackage it as `<name>.torchsnap`.
 - `just check-gadgets` / `just check-wit` — fast workspace and WIT
   validation.
-- `just coverage`: runs the `src-tauri/` and frontend test suites with
-  coverage and writes HTML and `lcov.info` reports to
-  `target/coverage/crates/` and `target/coverage/frontend/`
-  (`just coverage-crates` and `just coverage-frontend` run one each).
+- `just coverage`: runs the root workspace (core, platform, ui, app),
+  `src-tauri/` and frontend test suites with coverage and writes HTML
+  and `lcov.info` reports to `target/coverage/crates/`,
+  `target/coverage/tauri/` and `target/coverage/frontend/`
+  (`just coverage-crates`, `just coverage-tauri` and
+  `just coverage-frontend` run one each).
   The Rust side needs cargo-llvm-cov and rustup's `llvm-tools`;
   `just doctor` checks for both.
 
