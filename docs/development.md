@@ -124,7 +124,8 @@ ADR 0095 sets the structure. These points belong to it.
 - The launcher footer shows the trap reason of a gadget that crashes
   during an action, in one line: ``call the gadget's execute(): wasm trap:
   wasm `unreachable` instruction executed``. The wasm backtrace is the
-  `trap` field of the call's console record. The `trapping-execute-gadget`
+  `trap` field of the call's record, in the console and in the log file.
+  The `trapping-execute-gadget`
   fixture pins both.
 - Settings shows only the OS reason for a shortcut the system refused. The
   chain goes to logs and copied details.
@@ -141,6 +142,29 @@ ADR 0095 sets the structure. These points belong to it.
   and `osascript` are tested through `run_tool` with a program that does
   not exist, since the three callers hard-code `/usr/bin/codesign` and
   `/usr/bin/osascript`.
+
+## The log file
+
+ADR 0091 and ADR 0101 set what reaches `torchsnap.log`. Code that
+writes records follows these points.
+
+- Core builds a `FileRecord` for every `warn` and `error` record of the
+  host and of gadgets and hands it to the app's file mirror, also with
+  the console off. Write through `Log::write`, `record!` or an
+  `Operation`; the `log` crate reaches the file too, through the same
+  text rule.
+- Every variable part of a line goes through `console::file_text`, which
+  redacts URLs, escapes control characters and cuts to a cap. A new
+  place that writes to the file takes its text from there.
+- A field reaches the file only when `LOGGED_FIELDS` in `record.rs` lists
+  it. Add a key there only when its value holds no user data (`query`,
+  `command` and `key` do).
+- A gadget's lines and the host records of its capability calls
+  (`gadget.cap.*` targets) are limited to 30 lines and 16 KiB per 60 s
+  and gadget. Other host records are not. Give a record that a gadget
+  can provoke at will a `gadget.cap.` target.
+- A test that needs the mirror calls `Collector::set_file_mirror` on its
+  own collector; the app's tests leak a `Logger` and call `mirror_into`.
 
 ## Environment variables
 

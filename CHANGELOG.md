@@ -317,6 +317,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (Tab, Shift+Tab, the window losing focus) instead of staying drawn over
   the page. A control that gets disabled while its list is open stays
   closed when it is enabled again.
+- The log file of a release build now holds the warnings and errors the
+  app itself records about gadgets (a trap with its backtrace, a failed
+  capability call, a compile or enable failure), also with the developer
+  console off. They were lost before.
+- Every line of the log file is one line. A gadget's message, a field and
+  a `log` record are cut to 4 KiB (1 KiB for a gadget's own lines), URL
+  credentials and queries are removed, and control characters are
+  escaped. A gadget can write 30 lines and 16 KiB per minute to the
+  file, and the file says when it dropped more.
+- The failure texts of a gadget's search and command no longer carry the
+  query or the command line in the log.
 - The website metadata cache no longer deletes its favicon files when
   its database cannot be queried for the keys still in use. The cleanup
   waits for the next round.

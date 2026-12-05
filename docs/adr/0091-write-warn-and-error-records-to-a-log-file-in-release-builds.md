@@ -8,6 +8,8 @@ Accepted
 
 Amends [84. Collect flat log records only while the dev console is enabled](0084-collect-flat-log-records-only-while-the-dev-console-is-enabled.md)
 
+Amended by [101. Keep host records, cap and escape every line of the log file](0101-keep-host-records-cap-and-escape-every-line-of-the-log-file.md)
+
 ## Context
 
 ADR 0084 makes the developer console opt-in and states that nothing is

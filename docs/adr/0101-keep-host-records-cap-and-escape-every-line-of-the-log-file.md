@@ -1,0 +1,91 @@
+# 101. Keep host records, cap and escape every line of the log file
+
+Date: 2026-11-17
+
+## Status
+
+Accepted
+
+Amends [91. Write warn and error records to a log file in release builds](0091-write-warn-and-error-records-to-a-log-file-in-release-builds.md)
+
+## Context
+
+ADR 0091 sends the `warn` and `error` records of the `log` crate and of
+gadgets to the log file. Three gaps stayed open.
+
+- Host records of the gadget runtime go through core's `console::Log`
+  and its operations, not through the `log` crate. With the console off,
+  which is the default, `Log::write` and the end of an operation did
+  nothing, so a trap, a compile failure or a failed capability call left
+  no trace in the file.
+- A line of a gadget, or a `log`-crate record, went into the file as it
+  came. One message could hold a line break and forge a second record,
+  a terminal escape sequence, or megabytes of text that rotate the
+  file.
+- A gadget can write, or provoke a warning of the host, in a loop and
+  push the host's own records out of the two files.
+
+## Decision
+
+Core builds one file copy of each record and the app formats it.
+
+- Every `warn` and `error` record of the host and of gadgets reaches the
+  file, also with the console off. With the console off, an operation
+  writes its end only when it fails, ends at `warn` or above, or is
+  dropped without a result. A finished or discarded operation at `info`
+  and below writes nothing. The `record!` macro formats from `warn` up
+  when only the file wants the record.
+- The console's ring is unchanged and is never limited.
+- A line is `<RFC 3339 time> <LEVEL> <source>: <message>[ key=value]`.
+  The source is `gadget:<id>` for a gadget's own record, the target for a
+  host record, and `<target> [gadget:<id>]` for a host record about a
+  gadget.
+- Text rule for every variable part of a line (message, field values,
+  target, gadget id and the `log`-crate line): the text is cut to 64 KiB
+  first, then URLs lose their userinfo, query and fragment, then control
+  and invisible formatting characters (C0, DEL, C1, soft hyphen, zero
+  width and bidirectional controls, line and paragraph separators, BOM)
+  and the backslash are escaped, then the text is cut in the middle to
+  its cap with a marker. Redaction runs before any cut so a cut cannot
+  leave half a URL.
+- Caps: a message of the host is cut to 4 KiB, a message of a gadget to
+  1 KiB.
+- Only allow-listed fields reach the file. The list is `LOGGED_FIELDS` in
+  `record.rs`, today `trap` with 4 KiB. Fields a gadget sends never
+  reach it. The `query` of a search and the `command` of a command stay
+  console fields, and the fail messages of search, execute and the
+  command audit carry neither.
+- A per-gadget limit of 30 lines and 16 KiB per fixed window of 60 s,
+  counted apart for two classes: what the gadget writes (guest), and the
+  host records of its capability calls (target starting with
+  `gadget.cap.`). The first line over the limit writes one note, the
+  first line of the next window writes how many lines were dropped. Host
+  records of every other kind (traps, enable and compile failures,
+  API mismatch, operation ends, stuck operations) are not limited. The
+  numbers bound what one gadget takes of the 2 MiB: with the window edge
+  about 64 KiB per minute, so about half an hour replaces both files.
+- The writer counts the lines a full queue dropped and writes one line
+  with the count once the queue has room. The panic hook flushes the
+  queue with a bounded wait, so a stalled disk cannot hang a crash.
+- A hung gadget call with the console off leaves no trace, because the
+  watchdog tracks only operations of a live console. That stays open in
+  `01M7MVVCB5WG9G8VGPDDJYFQEB-a-hung-gadget-call-leaves-no-trace-while-the-console-is-off.md`.
+
+Amendment to ADR 0091: its consequence "Records of gadgets bypass the
+`log` crate ... Fields and durations stay with the console" now reads
+that host records also reach the file through the same mirror, and that
+allow-listed fields reach it.
+
+## Consequences
+
+- A trap, a compile failure or a failed capability call leaves a line in
+  the file of a release build with the console off.
+- One log record is one line. A gadget cannot forge a second record or
+  send a terminal sequence into the file, and one record cannot exceed
+  its cap.
+- A gadget that logs in a loop loses lines after the first 30 of a
+  minute, and the file says so. The console still shows every record.
+- The collector's file mirror takes a `FileRecord`, so the app no longer
+  sees a raw message.
+- Messages of `warn` and `error` still must not carry secrets. The text
+  rule removes URL credentials and queries, not other secrets.
