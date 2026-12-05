@@ -55,6 +55,10 @@ Must be answered before the first real GPUI release; its outcome goes into an AD
 - 2026-11-17, Jakob (asqr 01M7MNTJ7JJGAFGSMY1KR35S8R): work out proposals now, with opus and fable agents in the adversarial style, and write them up as a research document. When the decision is taken is open; the other open work of the rewrite comes first.
 - 2026-11-17, Jakob (asqr 01M7MQ56X70H2BPZ45TT9ZN1ED): no release before gadgets can show their own UI again in some form. Until then the calculator stays as it is: math typed without `=` shows nothing, because heuristic mode answers with an inline view (`gadgets/calculator/src/lib.rs` around lines 218 to 236) and inline views fall back to their (empty) rows, and the "Detect math expressions without prefix" switch has no effect. The design must cover that case.
 
+## Research (2026-11-17)
+
+The research document is in the rewrite logbook: `/Users/jakob/playground/2026_11_15_torchsnap-gpui-launcher-experiment/plans/gadget-ui-research.md` (candidates and review ledger beside it as `gadget-ui-candidates.md` and `gadget-ui-ledger.md`). Two independent drafts (opus, fable) reached the same three designs: A, view kinds the host owns (answer card, list, list with detail, grid) filled with typed WIT data; B, a flat element tree of host components with an update loop; C, the gadget paints a display list. Recommendation: A, with its item and block types shaped so they can become leaves of a B tree later. An adversarial review (opus, fable) raised 36 findings, all fixed in the document, none changed the comparison. Section 12 lists 17 questions for Jakob. The relative entry icon line above is out of date (fixed by 0af57c6f).
+
 ## Relations
 
 - Part of: [Rewrite every UI in GPUI and remove Tauri](01M7G95CQ6PBYQ202RZGBAPNKK-rewrite-every-ui-in-gpui-and-remove-tauri.md)

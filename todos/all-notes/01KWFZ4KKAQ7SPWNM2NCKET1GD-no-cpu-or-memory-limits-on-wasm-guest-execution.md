@@ -23,3 +23,7 @@ Enable `epoch_interruption`. Set a per-call epoch deadline around every guest in
 ## Relations
 - Relates to: [Add host-side cancellation to blocking host imports](01KQF7H3R969ZKC9G2QMK7FBSR-add-host-side-cancellation-to-blocking-host-imports.md), covers blocking host imports, not guest compute loops.
 - Relates to: [Tune wasmtime `Config` for lower per-instance memory](01KQZJDCAK7WZ8CPZSDSZN6C68-tune-wasmtime-config-for-lower-per-instance-memory.md), targets idle RSS, not a hard memory cap.
+
+## Update 2026-11-17
+
+The gadget UI research (rewrite logbook `plans/gadget-ui-research.md`, section 10 item 3) confirms that guests still run with no epoch interruption, fuel or memory limit at gpui-rewrite, and notes that the Winch compiler of wasmtime 49, which the host uses, supports epoch interruption, so a CPU limit does not need a compiler switch. Whether to add epoch interruption and a memory limit now or with the gadget UI work is one of the research document's open questions (section 12).

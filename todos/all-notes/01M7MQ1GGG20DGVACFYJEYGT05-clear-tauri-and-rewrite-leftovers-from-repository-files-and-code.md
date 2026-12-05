@@ -22,3 +22,8 @@ Found in the adversarial review of the GPUI rewrite, 2026-11-17 (findings S3-11 
 ## Done when
 
 The items above are fixed; the `import?` lines are plain `import` (or the comment says why they stay optional). Optional guards: a tools/tests check that no `import?` target is missing and that every path named in `.gitignore` comments exists.
+
+## Added 2026-11-17 from the gadget UI research
+
+- `crates/torchsnap-core/src/wasm/bindings.rs` around lines 212-217 still says `torchsnap-app` has no handler for gadget asset URLs and shows the fallback icon; commit 0af57c6f made relative entry icons resolve.
+- The WIT comment on favicons (around line 680 of the gadget world in `gadgets/gadget-sdk/`) is out of date the same way (research section 10 item 4).
