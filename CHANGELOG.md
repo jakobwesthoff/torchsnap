@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Gadgets can ask for the `inline-view` permission, which lets a gadget
+  answer a search with a view above the results without being named. The
+  install review and the gadget's card list it under "Shows content in
+  the launcher".
 - A gadget call that computes for longer than its limit is stopped, and
   the gadget is turned off like one that crashed. A search, a command, a
   shortcut or a settings change gets about 2 seconds, starting the gadget

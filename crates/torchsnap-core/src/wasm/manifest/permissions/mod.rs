@@ -90,6 +90,10 @@ pub struct PermissionsDef {
     /// resolution via the `paths::resolve` WIT import.
     #[serde(default, rename = "path-resolver")]
     pub path_resolver: bool,
+    /// `permissions.inline-view` — the gadget may answer a search with
+    /// an inline view above the results, without the user naming it.
+    #[serde(default, rename = "inline-view")]
+    pub inline_view: bool,
 }
 
 // =========================================================
@@ -133,6 +137,7 @@ pub(super) fn validate_permissions(
         clipboard: permissions.clipboard,
         icon_cache: permissions.icon_cache,
         path_resolver: permissions.path_resolver,
+        inline_view: permissions.inline_view,
     })
 }
 
@@ -149,6 +154,33 @@ mod tests {
     fn accept_manifest_without_permissions_section() {
         let m = Manifest::parse(&minimal("")).expect("should parse");
         assert!(m.permissions.is_none());
+    }
+
+    #[test]
+    fn the_inline_view_permission_is_a_flag_that_defaults_to_off() {
+        let off = Manifest::parse(&minimal("[permissions]")).expect("should parse");
+        assert!(!off.permissions.expect("permissions").inline_view);
+        let on = Manifest::parse(&minimal(
+            r#"[permissions]
+               inline-view = true"#,
+        ))
+        .expect("should parse");
+        assert!(on.permissions.expect("permissions").inline_view);
+        let explicit_off = Manifest::parse(&minimal(
+            r#"[permissions]
+               inline-view = false"#,
+        ))
+        .expect("should parse");
+        assert!(!explicit_off.permissions.expect("permissions").inline_view);
+    }
+
+    #[test]
+    fn the_inline_view_permission_takes_a_boolean_only() {
+        let result = Manifest::parse(&minimal(
+            r#"[permissions]
+               inline-view = "yes""#,
+        ));
+        assert!(result.is_err(), "a text value is not a flag");
     }
 
     #[test]

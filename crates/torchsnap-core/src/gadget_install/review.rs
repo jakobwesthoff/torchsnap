@@ -62,6 +62,7 @@ pub enum Permission {
     SqlStorage,
     IconCache,
     PathResolver,
+    InlineView,
 }
 
 /// An environment variable a command rule lets a call set, with the
@@ -199,6 +200,7 @@ fn declared_permissions(declared: Option<&PermissionsDef>) -> Vec<Permission> {
         (declared.sql_storage, Permission::SqlStorage),
         (declared.icon_cache, Permission::IconCache),
         (declared.path_resolver, Permission::PathResolver),
+        (declared.inline_view, Permission::InlineView),
     ];
     permissions.extend(
         flags
@@ -221,7 +223,9 @@ pub fn severity(permission: &Permission) -> Severity {
         | Permission::OpenerRevealPath
         | Permission::FilesystemRead { .. }
         | Permission::Clipboard
-        | Permission::WebsiteMetadata => Severity::Notice,
+        | Permission::WebsiteMetadata
+        // It draws above the results without the user naming the gadget.
+        | Permission::InlineView => Severity::Notice,
         Permission::Settings
         | Permission::Frecency
         | Permission::SqlStorage
@@ -421,6 +425,7 @@ mod tests {
         clipboard = true
         icon-cache = true
         path-resolver = true
+        inline-view = true
 
         [permissions.opener]
         schemes = ["https", "mailto"]
@@ -492,6 +497,7 @@ mod tests {
                 &Permission::SqlStorage,
                 &Permission::IconCache,
                 &Permission::PathResolver,
+                &Permission::InlineView,
             ]
         );
     }
@@ -670,6 +676,7 @@ mod tests {
             (Permission::SqlStorage, Severity::Info),
             (Permission::IconCache, Severity::Info),
             (Permission::PathResolver, Severity::Info),
+            (Permission::InlineView, Severity::Notice),
         ];
         for (permission, expected) in cases {
             assert_eq!(severity(&permission), expected, "{permission:?}");
@@ -685,6 +692,30 @@ mod tests {
         let (items, removed) = permission_items(&manifest("1.0.0", EVERYTHING), None);
 
         assert!(items.iter().all(|item| item.change == Change::Added));
+        assert!(removed.is_empty());
+    }
+
+    #[test]
+    fn a_version_that_adds_the_inline_view_permission_shows_it_as_added() {
+        let previous = manifest("1.0.0", "[permissions]\nclipboard = true");
+        let incoming = manifest(
+            "2.0.0",
+            "[permissions]\nclipboard = true\ninline-view = true",
+        );
+
+        let (items, removed) = permission_items(&incoming, Some(&previous));
+
+        let changes: Vec<_> = items
+            .iter()
+            .map(|item| (&item.permission, item.change))
+            .collect();
+        assert_eq!(
+            changes,
+            vec![
+                (&Permission::Clipboard, Change::Unchanged),
+                (&Permission::InlineView, Change::Added),
+            ]
+        );
         assert!(removed.is_empty());
     }
 

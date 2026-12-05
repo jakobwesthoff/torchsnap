@@ -54,6 +54,7 @@ pub enum GroupId {
     Links,
     Clipboard,
     OwnData,
+    Interface,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,7 +100,7 @@ pub struct PermissionGroup {
 /// describes every command grant the same way and names no programs:
 /// what a program does with its arguments and configuration is not
 /// something the review can judge.
-const GROUPS: [(GroupId, &str, &str, Option<&str>); 6] = [
+const GROUPS: [(GroupId, &str, &str, Option<&str>); 7] = [
     (
         GroupId::Programs,
         "Runs programs",
@@ -111,6 +112,12 @@ const GROUPS: [(GroupId, &str, &str, Option<&str>); 6] = [
     (GroupId::Links, "Opens links", "heroicons:link", None),
     (GroupId::Clipboard, "Clipboard", "heroicons:clipboard", None),
     (GroupId::OwnData, "Own data", "heroicons:circle-stack", None),
+    (
+        GroupId::Interface,
+        "Shows content in the launcher",
+        "heroicons:rectangle-stack",
+        None,
+    ),
 ];
 
 /// Group `items` and the grants a new version `removed`, for `platform`.
@@ -274,6 +281,14 @@ fn describe(item: &PermissionItem) -> Described<'_> {
         Permission::PathResolver => (
             GroupId::OwnData,
             plain(item, "standard folder locations"),
+            None,
+        ),
+        Permission::InlineView => (
+            GroupId::Interface,
+            plain(
+                item,
+                "an answer above the results, without you asking for the gadget",
+            ),
             None,
         ),
     };
@@ -553,6 +568,39 @@ mod tests {
         assert_eq!(
             by_group(GroupId::OwnData),
             vec![("which results you pick most often".to_string(), None)]
+        );
+    }
+
+    #[test]
+    fn describes_the_inline_view_in_its_own_group_after_the_others() {
+        let groups = group_permissions(
+            &[
+                info(Permission::Settings),
+                notice(Permission::InlineView),
+                notice(Permission::Clipboard),
+            ],
+            &[],
+            Platform::MacOs,
+        );
+
+        let ids: Vec<GroupId> = groups.iter().map(|group| group.id).collect();
+        assert_eq!(
+            ids,
+            vec![GroupId::Clipboard, GroupId::OwnData, GroupId::Interface]
+        );
+        let interface = groups.last().expect("the interface group");
+        assert_eq!(interface.title, "Shows content in the launcher");
+        assert_eq!(interface.icon, "heroicons:rectangle-stack");
+        assert_eq!(interface.note, None);
+        assert!(!interface.broad);
+        let entries: Vec<&str> = interface
+            .entries
+            .iter()
+            .map(|entry| entry.text.as_str())
+            .collect();
+        assert_eq!(
+            entries,
+            vec!["an answer above the results, without you asking for the gadget"]
         );
     }
 
