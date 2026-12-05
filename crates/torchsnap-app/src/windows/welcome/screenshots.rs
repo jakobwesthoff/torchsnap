@@ -15,6 +15,8 @@ use gpui::{
 };
 use image::RgbaImage;
 use serde_json::json;
+use torchsnap_core::error::SharedError;
+use torchsnap_core::shortcuts::ShortcutProblem;
 use torchsnap_platform::fake::Fake;
 use torchsnap_ui::test_support::screenshot::{Scene, Tolerance, assert_matches_reference, capture};
 use torchsnap_ui::theme::Theme;
@@ -37,6 +39,8 @@ enum Variant {
     Plain,
     /// macOS refuses the change of launch at login the scene makes.
     LoginRefused,
+    /// The system refused to register the launcher shortcut.
+    ShortcutRejected,
 }
 
 fn install_fixture(variant: Variant, cx: &mut App) {
@@ -57,7 +61,16 @@ fn install_fixture(variant: Variant, cx: &mut App) {
         launcher_session,
     });
     cx.set_global(state);
-    crate::shortcuts::init(FakeShortcuts::new([]), cx);
+    let problems = match variant {
+        Variant::ShortcutRejected => vec![(
+            "globalShortcut",
+            ShortcutProblem::Rejected {
+                error: SharedError::msg("HotKey already registered"),
+            },
+        )],
+        Variant::Plain | Variant::LoginRefused => Vec::new(),
+    };
+    crate::shortcuts::init(FakeShortcuts::new(problems), cx);
     crate::welcome::init(FakeWelcome::new() as Arc<_>, cx);
     cx.set_global(crate::models::login_item::PoolOverride::test_executor());
 }
@@ -130,4 +143,9 @@ fn welcome_done_page() {
 #[test]
 fn welcome_choices_page_with_a_refused_login_change() {
     check("choices-login-error", 2, Variant::LoginRefused);
+}
+
+#[test]
+fn welcome_done_page_with_a_launcher_shortcut_that_does_not_work() {
+    check("done-problem", 3, Variant::ShortcutRejected);
 }

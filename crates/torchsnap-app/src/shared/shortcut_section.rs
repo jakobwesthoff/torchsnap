@@ -14,8 +14,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, AppContext as _, Context, Div, ElementId, Entity, IntoElement, ParentElement as _, Render,
-    SharedString, Stateful, Styled as _, Subscription, Window, div, px,
+    App, AppContext as _, Context, Div, ElementId, Entity, FocusHandle, IntoElement,
+    ParentElement as _, Render, SharedString, Stateful, Styled as _, Subscription, Window, div, px,
 };
 use serde_json::Value;
 use torchsnap_core::shortcuts::ShortcutProblem;
@@ -170,6 +170,12 @@ impl ShortcutSection {
             .read(cx)
             .problem(&self.settings_key)
             .map(problem_sentence)
+    }
+
+    /// The handle of the recorder's Change button, for a window that moves
+    /// focus to it.
+    pub fn change_focus(&self, cx: &App) -> FocusHandle {
+        self.recorder.read(cx).change_focus()
     }
 
     /// Why the last save that carried this row's combo failed, until the
@@ -452,6 +458,23 @@ mod tests {
     // =========================================================
     // Showing and writing the combo
     // =========================================================
+
+    #[gpui::test]
+    fn the_section_hands_out_the_focus_handle_of_its_change_button(cx: &mut TestAppContext) {
+        let (rig, cx) = rig(&[(KEY, json!("Control+Alt+Space"))], &[], cx);
+        let (handle, recorders) = cx.update(|_, cx| {
+            let section = rig.section.read(cx);
+            (
+                section.change_focus(cx),
+                section.recorder.read(cx).change_focus(),
+            )
+        });
+        assert_eq!(handle, recorders);
+
+        cx.update(|window, cx| window.focus(&handle, cx));
+        cx.run_until_parked();
+        assert!(cx.update(|window, _| handle.is_focused(window)));
+    }
 
     #[gpui::test]
     fn the_change_button_names_the_shortcut_of_its_row(cx: &mut TestAppContext) {

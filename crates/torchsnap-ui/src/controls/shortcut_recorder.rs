@@ -115,6 +115,8 @@ pub struct ShortcutRecorder {
     key_source: Rc<dyn KeySource>,
     recorder: Recorder,
     focus: FocusHandle,
+    /// The Change button's handle, for a window that moves focus to it.
+    change_focus: FocusHandle,
     interceptor: Option<Subscription>,
     /// The key that committed the last recording and is still down.
     swallowed: Option<String>,
@@ -160,10 +162,17 @@ impl ShortcutRecorder {
             key_source,
             recorder: Recorder::new(),
             focus,
+            change_focus: cx.focus_handle(),
             interceptor: None,
             swallowed: None,
             _blur: blur,
         }
+    }
+
+    /// The handle of the Change button. Focusing it puts keyboard focus on
+    /// the button while the recorder is not recording.
+    pub fn change_focus(&self) -> FocusHandle {
+        self.change_focus.clone()
     }
 
     /// A recorder in a state a story shows, without a recording's side
@@ -409,6 +418,7 @@ impl Render for ShortcutRecorder {
                 self.text.change_button.clone(),
             )
             .aria_label(self.change_button_name())
+            .track_focus(&self.change_focus)
             .small()
             .disabled(self.disabled)
             .on_click(move |window, cx| {
@@ -934,6 +944,22 @@ mod tests {
     fn the_change_button_starts_a_recording(cx: &mut TestAppContext) {
         let (harness, cx) = harness(cx, "Control+Space");
         click_selector(cx, "launcher-change");
+        assert!(recording(cx, &harness));
+    }
+
+    #[gpui::test]
+    fn the_change_focus_handle_is_the_change_buttons(cx: &mut TestAppContext) {
+        let (harness, cx) = harness(cx, "Control+Space");
+        let handle = cx.update(|_, cx| harness.recorder.read(cx).change_focus());
+
+        cx.update(|window, cx| window.focus(&handle, cx));
+        cx.run_until_parked();
+        assert!(cx.update(|window, _| handle.is_focused(window)));
+        assert!(!recording(cx, &harness));
+
+        // The key press reaches the button that holds the handle, which
+        // starts the recording.
+        crate::controls::testing::press(cx, "enter");
         assert!(recording(cx, &harness));
     }
 

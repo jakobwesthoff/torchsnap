@@ -37,6 +37,7 @@ struct Rig {
     settings: Arc<FakeSettings>,
     port: Arc<FakeWelcome>,
     platform: Fake,
+    shortcuts: Arc<FakeShortcuts>,
 }
 
 /// The app over fakes: models, the shortcuts model, the fake platform
@@ -54,7 +55,8 @@ fn app(
     let port = FakeWelcome::new();
     let shared_settings = settings.clone();
     let shared_port: Arc<dyn crate::ports::welcome::WelcomePort> = port.clone();
-    let shortcuts_port = FakeShortcuts::new(problems.iter().cloned());
+    let shortcuts = FakeShortcuts::new(problems.iter().cloned());
+    let shortcuts_port = shortcuts.clone();
     let fake = platform.clone();
     cx.update(move |cx| {
         cx.set_global(crate::models::login_item::PoolOverride::test_executor());
@@ -88,6 +90,7 @@ fn app(
         settings,
         port,
         platform,
+        shortcuts,
     }
 }
 
@@ -258,6 +261,192 @@ fn the_last_page_has_no_forward_button_and_shows_the_shortcut(cx: &mut TestAppCo
         .read_with(&cx, |welcome, cx| welcome.shortcut_caps(cx))
         .expect("the window is open");
     assert_eq!(caps.len(), 3, "{caps:?}");
+}
+
+// =========================================================
+// The last page and a shortcut that does not work
+// =========================================================
+
+const STORED: (&str, fn() -> Value) = ("globalShortcut", || json!("Super+Shift+Space"));
+
+/// The last page of a window whose launcher shortcut is stored and has
+/// `problem`.
+fn done_with_problem(
+    problem: ShortcutProblem,
+    cx: &mut TestAppContext,
+) -> (Rig, WindowHandle<Welcome>, VisualTestContext) {
+    let rig = app(
+        &[(STORED.0, STORED.1())],
+        &[("globalShortcut", problem)],
+        cx,
+    );
+    let (handle, mut visual) = open(cx);
+    go_to(4, handle, &mut visual);
+    (rig, handle, visual)
+}
+
+fn assert_problem_instead_of_instruction(visual: &mut VisualTestContext) {
+    assert!(
+        exists(visual, "welcome-done-problem"),
+        "the problem is named on the last page"
+    );
+    assert!(
+        !exists(visual, "welcome-keys"),
+        "no instruction to press a shortcut that does not work"
+    );
+    assert!(exists(visual, "welcome-go-back-to-shortcut"));
+    assert!(exists(visual, "welcome-open-launcher"), "the way out stays");
+}
+
+#[gpui::test]
+fn a_rejected_launcher_shortcut_is_named_on_the_last_page_instead_of_the_instruction(
+    cx: &mut TestAppContext,
+) {
+    let (_rig, _handle, mut visual) = done_with_problem(
+        ShortcutProblem::Rejected {
+            error: torchsnap_core::error::SharedError::msg("taken"),
+        },
+        cx,
+    );
+    assert_problem_instead_of_instruction(&mut visual);
+}
+
+#[gpui::test]
+fn a_launcher_shortcut_taken_by_a_gadget_is_named_on_the_last_page(cx: &mut TestAppContext) {
+    let (_rig, _handle, mut visual) = done_with_problem(
+        ShortcutProblem::TakenBy {
+            label: "Clipboard".to_owned(),
+        },
+        cx,
+    );
+    assert_problem_instead_of_instruction(&mut visual);
+}
+
+#[gpui::test]
+fn an_invalid_launcher_shortcut_is_named_on_the_last_page(cx: &mut TestAppContext) {
+    let (_rig, _handle, mut visual) = done_with_problem(
+        ShortcutProblem::Invalid {
+            combo: "Super+".to_owned(),
+        },
+        cx,
+    );
+    assert_problem_instead_of_instruction(&mut visual);
+}
+
+#[gpui::test]
+fn without_a_launcher_shortcut_the_last_page_asks_for_none_and_says_so(cx: &mut TestAppContext) {
+    app(&[], &[], cx);
+    let (handle, mut visual) = open(cx);
+    go_to(4, handle, &mut visual);
+    assert_problem_instead_of_instruction(&mut visual);
+}
+
+#[gpui::test]
+fn a_working_launcher_shortcut_keeps_the_instruction(cx: &mut TestAppContext) {
+    app(&[(STORED.0, STORED.1())], &[], cx);
+    let (handle, mut visual) = open(cx);
+    go_to(4, handle, &mut visual);
+    assert!(exists(&mut visual, "welcome-keys"));
+    assert!(!exists(&mut visual, "welcome-done-problem"));
+    assert!(!exists(&mut visual, "welcome-go-back-to-shortcut"));
+}
+
+#[gpui::test]
+fn a_problem_that_arrives_on_the_last_page_replaces_the_instruction(cx: &mut TestAppContext) {
+    let rig = app(&[(STORED.0, STORED.1())], &[], cx);
+    let (handle, mut visual) = open(cx);
+    go_to(4, handle, &mut visual);
+    assert!(exists(&mut visual, "welcome-keys"));
+
+    rig.shortcuts.replace([(
+        "globalShortcut",
+        ShortcutProblem::Rejected {
+            error: torchsnap_core::error::SharedError::msg("taken"),
+        },
+    )]);
+    visual.run_until_parked();
+
+    assert_problem_instead_of_instruction(&mut visual);
+}
+
+#[gpui::test]
+fn a_problem_that_goes_brings_the_instruction_back(cx: &mut TestAppContext) {
+    let (rig, _handle, mut visual) = done_with_problem(
+        ShortcutProblem::Rejected {
+            error: torchsnap_core::error::SharedError::msg("taken"),
+        },
+        cx,
+    );
+    assert!(exists(&mut visual, "welcome-done-problem"));
+
+    rig.shortcuts.replace([]);
+    visual.run_until_parked();
+
+    assert!(exists(&mut visual, "welcome-keys"));
+    assert!(!exists(&mut visual, "welcome-done-problem"));
+}
+
+#[gpui::test]
+fn the_way_back_leads_to_the_shortcut_page_and_withdraws_the_answer(cx: &mut TestAppContext) {
+    let (rig, handle, mut visual) = done_with_problem(
+        ShortcutProblem::Rejected {
+            error: torchsnap_core::error::SharedError::msg("taken"),
+        },
+        cx,
+    );
+
+    click(&mut visual, "welcome-go-back-to-shortcut");
+
+    assert_eq!(page(handle, &mut visual), 2);
+    assert_eq!(
+        rig.port.calls(),
+        [Call::ReadyToFinish(true), Call::NotReady]
+    );
+}
+
+#[gpui::test]
+fn the_way_back_puts_focus_on_the_change_button_of_the_recorder(cx: &mut TestAppContext) {
+    let (_rig, handle, mut visual) = done_with_problem(
+        ShortcutProblem::Rejected {
+            error: torchsnap_core::error::SharedError::msg("taken"),
+        },
+        cx,
+    );
+
+    click(&mut visual, "welcome-go-back-to-shortcut");
+
+    let change = handle
+        .read_with(&visual, |welcome, cx| {
+            welcome.shortcut.read(cx).change_focus(cx)
+        })
+        .expect("the window is open");
+    assert!(
+        visual.update(|window, _| change.is_focused(window)),
+        "the Change button of the recorder holds focus"
+    );
+}
+
+#[gpui::test]
+fn any_other_way_to_the_shortcut_page_keeps_focus_on_the_forward_button(cx: &mut TestAppContext) {
+    app(&[(STORED.0, STORED.1())], &[], cx);
+    let (handle, mut visual) = open(cx);
+    go_to(2, handle, &mut visual);
+    let (forward, change) = handle
+        .read_with(&visual, |welcome, cx| {
+            (
+                welcome.forward_focus.clone(),
+                welcome.shortcut.read(cx).change_focus(cx),
+            )
+        })
+        .expect("the window is open");
+    assert!(visual.update(|window, _| forward.is_focused(window)));
+    assert!(!visual.update(|window, _| change.is_focused(window)));
+
+    go_to(3, handle, &mut visual);
+    click(&mut visual, "welcome-back");
+
+    assert_eq!(page(handle, &mut visual), 2);
+    assert!(visual.update(|window, _| forward.is_focused(window)));
 }
 
 #[gpui::test]
@@ -672,7 +861,7 @@ fn snappy_stands_on_the_last_page_when_the_export_is_there(cx: &mut TestAppConte
 
 #[gpui::test]
 fn the_last_page_has_no_mascot_without_the_export(cx: &mut TestAppContext) {
-    app(&[], &[], cx);
+    app(&[("globalShortcut", json!("Super+Shift+Space"))], &[], cx);
     let (handle, mut visual) = open(cx);
     go_to(4, handle, &mut visual);
     assert!(!exists(&mut visual, "welcome-mascot"));

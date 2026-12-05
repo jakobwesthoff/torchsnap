@@ -345,6 +345,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The last page of the welcome window no longer asks you to press a
+  shortcut that does not work. When the launcher shortcut has a problem
+  or none is set, the page says why and offers "Go back to choose another
+  shortcut", which leads to the shortcut page with the Change button
+  focused. "Open the launcher" stays.
 - The welcome window shows why launch at login did not change when macOS
   refuses it, as the General settings page does: "Launch at login could
   not be changed: ..." below the switch. The line goes with the next

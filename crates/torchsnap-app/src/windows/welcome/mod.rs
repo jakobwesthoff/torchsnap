@@ -22,6 +22,7 @@ use gpui::{
     prelude::FluentBuilder as _, px,
 };
 use torchsnap_core::settings::keys::UpdatesAutomaticChecks;
+use torchsnap_core::shortcuts::ShortcutProblem;
 use torchsnap_platform::MainThreadPlatform;
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::a11y_text;
@@ -38,8 +39,9 @@ use self::model::{Page, WelcomeModel};
 use self::pages::{FADE, fade_step};
 use crate::app_state::{self, AppState};
 use crate::models::settings::SettingsModel;
+use crate::models::shortcuts::ShortcutsModel;
 use crate::shared::launcher_parts::mascot;
-use crate::shared::shortcut_section::{ShortcutSection, ShortcutSpec};
+use crate::shared::shortcut_section::{ShortcutSection, ShortcutSpec, problem_sentence};
 use crate::shell::key_source::PlatformKeySource;
 use crate::shell::registry;
 use crate::shortcuts;
@@ -85,6 +87,7 @@ pub struct Welcome {
     model: Entity<WelcomeModel>,
     settings: Entity<SettingsModel>,
     shortcut: Entity<ShortcutSection>,
+    shortcuts: Entity<ShortcutsModel>,
     focus: FocusHandle,
     /// The forward button, which holds focus so Return advances.
     forward_focus: FocusHandle,
@@ -119,20 +122,31 @@ impl Welcome {
             settings_key: SHORTCUT_KEY.to_owned(),
         };
         let section = settings.clone();
-        let shortcut = cx
-            .new(|cx| ShortcutSection::new(spec, key_source, section, shortcuts_model, window, cx));
+        let section_shortcuts = shortcuts_model.clone();
+        let shortcut = cx.new(|cx| {
+            ShortcutSection::new(spec, key_source, section, section_shortcuts, window, cx)
+        });
 
         let subscriptions = vec![
             cx.observe_in(&model, window, |this, model, window, cx| {
                 let page = model.read(cx).page();
                 if page != this.shown_page {
                     this.shown_page = page;
-                    this.focus_forward(window, cx);
+                    let choose_another =
+                        model.update(cx, |model, _| model.take_change_shortcut_request());
+                    if choose_another && page == Page::Shortcut {
+                        let change = this.shortcut.read(cx).change_focus(cx);
+                        window.focus(&change, cx);
+                    } else {
+                        this.focus_forward(window, cx);
+                    }
                 }
                 cx.notify();
             }),
-            // The last page shows the shortcut as stored.
+            // The last page shows the shortcut as stored and whether it
+            // works.
             cx.observe(&settings, |_, _, cx| cx.notify()),
+            cx.observe(&shortcuts_model, |_, _, cx| cx.notify()),
             cx.observe_window_appearance(window, |_, window, cx| {
                 theme::set_appearance(window.appearance(), cx);
             }),
@@ -150,6 +164,7 @@ impl Welcome {
             model,
             settings,
             shortcut,
+            shortcuts: shortcuts_model,
             focus,
             forward_focus,
             shown_page,
@@ -166,6 +181,18 @@ impl Welcome {
             .and_then(|value| value.as_str())
             .map(caps_of_accelerator)
             .unwrap_or_default()
+    }
+
+    /// Why the launcher shortcut does not work, as the sentence the
+    /// shortcut page shows for it. A missing shortcut counts as a problem.
+    fn launcher_problem(&self, cx: &App) -> Option<String> {
+        match self.shortcuts.read(cx).problem(SHORTCUT_KEY) {
+            Some(problem) => Some(problem_sentence(problem)),
+            None if self.shortcut_caps(cx).is_empty() => {
+                Some(problem_sentence(&ShortcutProblem::Missing))
+            }
+            None => None,
+        }
     }
 
     /// Moves focus to the forward button, so Return goes to the next
@@ -426,13 +453,15 @@ impl Welcome {
     }
 
     fn done_page(&self, cx: &App) -> impl IntoElement {
-        let palette = theme::palette(cx);
-        let caps = self.shortcut_caps(cx);
         let mascot = self.mascot.clone().map(|image| {
             gpui::img(gpui::ImageSource::Render(image))
                 .size(px(DONE_MASCOT_SIZE))
                 .flex_none()
         });
+        let instruction = match self.launcher_problem(cx) {
+            None => self.press_instruction(cx).into_any_element(),
+            Some(problem) => self.shortcut_problem(problem, cx).into_any_element(),
+        };
         div()
             .flex()
             .flex_col()
@@ -443,26 +472,7 @@ impl Welcome {
                     .child(image)
             }))
             .child(heading(Page::Done).mt(px(8.)))
-            .child(
-                div()
-                    .mt(px(12.))
-                    .text_size(px(14.))
-                    .text_color(palette.text_secondary)
-                    .child(prose("done-before-keys", pages::DONE_BEFORE_KEYS)),
-            )
-            .child(
-                div()
-                    .debug_selector(|| "welcome-keys".into())
-                    .mt(px(8.))
-                    .child(ShortcutKeys::new(caps).spoken("welcome-keys-spoken")),
-            )
-            .child(
-                div()
-                    .mt(px(16.))
-                    .text_size(px(14.))
-                    .text_color(palette.text_secondary)
-                    .child(prose("done-after-keys", pages::DONE_AFTER_KEYS)),
-            )
+            .child(instruction)
             .child(
                 div()
                     .debug_selector(|| "welcome-open-launcher".into())
@@ -476,6 +486,65 @@ impl Welcome {
                                 cx.defer(|cx| {
                                     crate::welcome::finish_from_link(cx);
                                 });
+                            }),
+                    ),
+            )
+    }
+
+    /// "Press <keys> now to open the launcher.", for a shortcut that works.
+    fn press_instruction(&self, cx: &App) -> impl IntoElement {
+        let palette = theme::palette(cx);
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .child(
+                div()
+                    .mt(px(12.))
+                    .text_size(px(14.))
+                    .text_color(palette.text_secondary)
+                    .child(prose("done-before-keys", pages::DONE_BEFORE_KEYS)),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "welcome-keys".into())
+                    .mt(px(8.))
+                    .child(ShortcutKeys::new(self.shortcut_caps(cx)).spoken("welcome-keys-spoken")),
+            )
+            .child(
+                div()
+                    .mt(px(16.))
+                    .text_size(px(14.))
+                    .text_color(palette.text_secondary)
+                    .child(prose("done-after-keys", pages::DONE_AFTER_KEYS)),
+            )
+    }
+
+    /// Why the launcher shortcut does not work, with the way back to the
+    /// shortcut page, in place of the instruction to press it.
+    fn shortcut_problem(&self, problem: String, cx: &App) -> impl IntoElement {
+        let model = self.model.clone();
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .child(
+                a11y_text::alert("welcome-done-problem", problem)
+                    .debug_selector(|| "welcome-done-problem".into())
+                    .mt(px(12.))
+                    .max_w(px(448.))
+                    .text_size(px(14.))
+                    .text_color(theme::palette(cx).error),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "welcome-go-back-to-shortcut".into())
+                    .mt(px(16.))
+                    .child(
+                        Button::new("welcome-go-back-button", pages::GO_BACK_TO_SHORTCUT)
+                            .variant(ButtonVariant::Primary)
+                            .on_click(move |_, cx| {
+                                model.update(cx, |model, cx| model.back_to_shortcut(cx));
                             }),
                     ),
             )

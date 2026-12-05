@@ -53,6 +53,7 @@ pub const CHOICES_NOTE: &str = "Both can be changed later in Settings.";
 pub const DONE_BEFORE_KEYS: &str = "Press";
 pub const DONE_AFTER_KEYS: &str = "now to open the launcher.";
 pub const OPEN_LAUNCHER: &str = "Open the launcher";
+pub const GO_BACK_TO_SHORTCUT: &str = "Go back to choose another shortcut";
 
 /// How long a page takes to fade in.
 pub const FADE: Duration = Duration::from_millis(280);
@@ -94,6 +95,11 @@ mod tests {
         );
         assert_eq!(Page::Choices.forward_label(), Some("Next: Try it"));
         assert_eq!(Page::Done.forward_label(), None);
+    }
+
+    #[test]
+    fn the_way_back_to_the_shortcut_is_named() {
+        assert_eq!(GO_BACK_TO_SHORTCUT, "Go back to choose another shortcut");
     }
 
     #[test]

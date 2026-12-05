@@ -58,6 +58,9 @@ pub struct WelcomeModel {
     login: Entity<LoginItemModel>,
     page: Page,
     automatic_checks: bool,
+    /// Set when the shortcut page was entered to choose another shortcut,
+    /// until the window has moved focus there.
+    change_shortcut_requested: bool,
     _login_changes: Subscription,
 }
 
@@ -77,6 +80,7 @@ impl WelcomeModel {
             login,
             page: Page::Welcome,
             automatic_checks: stored_checks.unwrap_or(true),
+            change_shortcut_requested: false,
             _login_changes: login_changes,
         }
     }
@@ -111,6 +115,20 @@ impl WelcomeModel {
         if let Some(previous) = self.page.previous() {
             self.show(previous, cx);
         }
+    }
+
+    /// Leaves the last page for the shortcut page, because the launcher
+    /// shortcut does not work. The window puts focus on the recorder's
+    /// Change button then, see [`Self::take_change_shortcut_request`].
+    pub fn back_to_shortcut(&mut self, cx: &mut Context<Self>) {
+        self.change_shortcut_requested = true;
+        self.show(Page::Shortcut, cx);
+    }
+
+    /// Whether the shortcut page was entered by [`Self::back_to_shortcut`]
+    /// and focus has not moved there yet. Reading it clears it.
+    pub fn take_change_shortcut_request(&mut self) -> bool {
+        std::mem::take(&mut self.change_shortcut_requested)
     }
 
     /// Moves to `page`. The port knows whether the last page shows: it
