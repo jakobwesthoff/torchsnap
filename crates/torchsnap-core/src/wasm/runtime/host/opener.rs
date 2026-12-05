@@ -6,9 +6,10 @@
 // Opener host import
 //
 // Thin bridge layer converting between WIT types and the
-// native `OpenerCap` capability. Permission checking
-// happens inside `OpenerCap` — this module only handles
-// type conversion and the enable-lifetime guard.
+// native `OpenerCap` capability, which checks the permissions.
+// Each call blocks until the platform opener exits. The guest
+// computes nothing meanwhile, so the wait is credited to the
+// call's budget as time in the host.
 // =========================================================
 
 use crate::caps::OpenerError;
@@ -35,7 +36,10 @@ impl bindings::torchsnap::host::opener::Host for GadgetState {
         &mut self,
         url: String,
     ) -> Result<(), bindings::torchsnap::host::opener::OpenerError> {
-        let opened = self.caps().opener().open_url(&url);
+        let opened = {
+            let _wait = self.budget.host_wait();
+            self.caps().opener().open_url(&url)
+        };
         self.logged("gadget.cap.opener", "open_url", opened)
             .map_err(Into::into)
     }
@@ -44,7 +48,10 @@ impl bindings::torchsnap::host::opener::Host for GadgetState {
         &mut self,
         path: String,
     ) -> Result<(), bindings::torchsnap::host::opener::OpenerError> {
-        let opened = self.caps().opener().open_path(&path);
+        let opened = {
+            let _wait = self.budget.host_wait();
+            self.caps().opener().open_path(&path)
+        };
         self.logged("gadget.cap.opener", "open_path", opened)
             .map_err(Into::into)
     }
@@ -53,7 +60,10 @@ impl bindings::torchsnap::host::opener::Host for GadgetState {
         &mut self,
         path: String,
     ) -> Result<(), bindings::torchsnap::host::opener::OpenerError> {
-        let opened = self.caps().opener().reveal_path(&path);
+        let opened = {
+            let _wait = self.budget.host_wait();
+            self.caps().opener().reveal_path(&path)
+        };
         self.logged("gadget.cap.opener", "reveal_path", opened)
             .map_err(Into::into)
     }
@@ -61,6 +71,8 @@ impl bindings::torchsnap::host::opener::Host for GadgetState {
 
 #[cfg(test)]
 mod tests {
+    use std::time::{Duration, Instant};
+
     use bindings::torchsnap::host::opener::{Host, OpenerError as Wit};
 
     use super::super::test_support::{OP, edit_caps, failures, state_with_console};
@@ -84,6 +96,107 @@ mod tests {
             )));
         });
         state
+    }
+
+    // =========================================================
+    // Time spent waiting on the opener
+    // =========================================================
+
+    const LIMIT: Duration = Duration::from_secs(10);
+    /// How long the fake opener waits. The wait itself is what the tests
+    /// measure, so it is a real sleep.
+    const OPENER_WAIT: Duration = Duration::from_millis(30);
+
+    /// A state whose opener allows everything and whose every backend call
+    /// waits `OPENER_WAIT` and then answers `outcome`.
+    fn state_with_slow_opener(
+        collector: &Collector,
+        outcome: fn() -> Result<(), HostError>,
+    ) -> GadgetState {
+        let mut state = state_with_console(collector);
+        let slow = move |_: &str| {
+            std::thread::sleep(OPENER_WAIT);
+            outcome()
+        };
+        edit_caps(&mut state, |caps| {
+            caps.opener = Some(std::sync::Arc::new(OpenerCap::from_closures(
+                OpenerPermissions {
+                    schemes: vec!["*".to_owned()],
+                    open_path: true,
+                    reveal_path: true,
+                },
+                Box::new(slow),
+                Box::new(slow),
+                Box::new(slow),
+            )));
+        });
+        state
+    }
+
+    /// Runs `call` in a started budget and checks that the opener's wait
+    /// was not charged to the guest: the guest has at least `OPENER_WAIT`
+    /// more left than if the whole call had counted as guest time.
+    fn assert_the_wait_is_credited(mut state: GadgetState, call: impl FnOnce(&mut GadgetState)) {
+        let started = Instant::now();
+        state.budget.start(started, LIMIT, LIMIT);
+
+        call(&mut state);
+
+        let ended = Instant::now();
+        let left = state
+            .budget
+            .guest_time_left(ended)
+            .expect("the call's budget is started");
+        let left_if_charged = LIMIT - ended.duration_since(started);
+        assert!(
+            left >= left_if_charged + OPENER_WAIT,
+            "{left:?} of guest time left: the {OPENER_WAIT:?} wait on the opener was charged"
+        );
+    }
+
+    #[test]
+    fn the_wait_of_open_url_is_not_charged_to_the_guest() {
+        let collector = Collector::new(true);
+        let state = state_with_slow_opener(&collector, || Ok(()));
+
+        assert_the_wait_is_credited(state, |state| {
+            state
+                .open_url("https://example.com".into())
+                .expect("the fake opens");
+        });
+    }
+
+    #[test]
+    fn the_wait_of_open_path_is_not_charged_to_the_guest() {
+        let collector = Collector::new(true);
+        let state = state_with_slow_opener(&collector, || Ok(()));
+
+        assert_the_wait_is_credited(state, |state| {
+            state.open_path("/x".into()).expect("the fake opens");
+        });
+    }
+
+    #[test]
+    fn the_wait_of_reveal_path_is_not_charged_to_the_guest() {
+        let collector = Collector::new(true);
+        let state = state_with_slow_opener(&collector, || Ok(()));
+
+        assert_the_wait_is_credited(state, |state| {
+            state.reveal_path("/x".into()).expect("the fake reveals");
+        });
+    }
+
+    #[test]
+    fn the_wait_of_an_opener_that_fails_is_not_charged_to_the_guest() {
+        let collector = Collector::new(true);
+        let state =
+            state_with_slow_opener(&collector, || Err(HostError::OpenUrl("no handler".into())));
+
+        assert_the_wait_is_credited(state, |state| {
+            state
+                .open_url("https://example.com".into())
+                .expect_err("the fake fails");
+        });
     }
 
     #[test]

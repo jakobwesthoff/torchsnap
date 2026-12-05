@@ -28,8 +28,8 @@ use super::state::GadgetState;
 // The budget of one call
 //
 // The time limit counts guest compute. A call that waits in a
-// host import (a request, a command, a WASI poll, a website
-// lookup) is not computing, so the import credits that wait with
+// host import (a WASI poll, an opener call waiting for open(1))
+// is not computing, so the import credits that wait with
 // a `HostWait` guard. The time is not charged against the limit,
 // but it is charged against a ceiling of limit plus a fixed
 // allowance, or a guest that calls the host in a loop would never

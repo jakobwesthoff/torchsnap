@@ -42,8 +42,10 @@ Instantiating a component also gets 10 seconds. A call that has had its limit
 stops, and the gadget is turned off like one that crashed.
 
 **Time in the host.** The limit counts the guest's own compute. The WASI
-`poll` and `pollable.block` calls wait without charging their time to the
-limit, since the guest is not computing. Every other host call counts as
+`poll` and `pollable.block` calls, and the `opener` calls `open-url`,
+`open-path` and `reveal-path`, which wait for `/usr/bin/open` to exit, wait
+without charging their time to the limit, since the guest is not computing.
+Every other host call counts as
 guest compute: a copy of a large argument, and a SQL statement, which runs on
 the host's CPU for the guest. The waiting time is charged to a ceiling of the
 limit plus 30 seconds, and a call that reaches the ceiling stops. The WASI
@@ -110,9 +112,11 @@ A disable or quit that meets a stuck call cuts it, as [119. Run a gadget's
 calls on a lane and cut a call when the user turns the gadget off](0119-run-a-gadgets-calls-on-a-lane-and-cut-a-call-when-the-user-turns-the-gadget-off.md)
 says. A call blocked where no abort reaches it waits at most until its
 ceiling: 32 seconds for a call with the 2 second limit and 40 seconds for one
-with the 10 second limit. Two things this decision does not shorten to the
+with the 10 second limit. Three things this decision does not shorten to the
 ceiling:
 
+- an `opener` call: `/usr/bin/open` runs until it exits, and a call past its
+  ceiling stops only once the opener call has returned;
 - a write to a full stdout or stderr pipe;
 - one call of a built-in SQLite function (`instr`, `replace`, `like`, `glob`)
   over values up to 16 MiB, which is a single instruction of SQLite's virtual

@@ -13,7 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the gadget is turned off like one that crashed. A search, a command, a
   shortcut or a settings change gets about 2 seconds, starting the gadget
   and its scheduled tasks and messages about 10 seconds. Time a gadget
-  spends waiting for Torchsnap (a web request, a command) does not count
+  spends waiting for Torchsnap (a web request, a command, opening a link or
+  file) does not count
   against that limit, but a call that has waited 30 seconds more than its
   limit is stopped too, and a request or command is cut short at that point.
   A command's input, its wait and its output share the command's timeout,
