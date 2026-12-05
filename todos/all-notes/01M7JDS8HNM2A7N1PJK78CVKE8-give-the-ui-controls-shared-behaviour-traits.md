@@ -39,7 +39,3 @@ Read in the code (2026-11-16):
 - Keep inherent methods as well (no import needed at call sites) or require `use torchsnap_ui::prelude::*`?
 - Is `Sizable` worth it with two sizes, or only once a third size exists?
 - `Collapsible` for `Disclosure` and `Section`, and `FocusableExt` for the focus ring, now or later?
-
-## Relations
-
-- Relates to: [Harden torchsnap-ui as Torchsnap's component crate](01M7JDS8G0EMZVGW9N4DAK1DW3-harden-torchsnap-ui-as-torchsnaps-component-crate.md), whose scope left these traits out
