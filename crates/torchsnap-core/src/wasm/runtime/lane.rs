@@ -1,0 +1,1230 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// =========================================================
+// The gadget lane
+//
+// Everything that reaches a running gadget goes through its lane:
+// actions, shortcuts, setting changes, timer ticks, scheduled
+// tasks and the completions of requests. The lane queues events,
+// merges the ones that may be merged, and feeds them to the guest
+// one call at a time from a single drain thread, so the guest sees
+// its events in order and no caller waits on the store lock.
+//
+// Direct events (an action, a settings action, a shortcut, a
+// scheduled task) run alone in their own call. The host judges
+// the effects of a call by one entry class and one stamp, and a
+// guest cannot be trusted to judge a merged call for it. Ticks,
+// setting changes and completions between them batch.
+// =========================================================
+
+#![cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the bridge wires the lane in with the host imports"
+    )
+)]
+
+use std::collections::VecDeque;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+use super::clock::Clock;
+use super::requests::{RequestId, Stamp};
+
+/// What reaches the guest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Event {
+    /// The `command` of an action on one of the gadget's results.
+    Action(String),
+    /// The `message` value of a settings page action item.
+    SettingsAction(String),
+    /// A setting of the gadget changed.
+    Setting { key: String, value: String },
+    /// A shortcut id from `[[shortcuts]]`.
+    Shortcut(String),
+    /// A task id from `[[tasks]]` is due.
+    Scheduled(String),
+    /// A request the gadget started has finished.
+    Completed(RequestId),
+    /// A timer of the gadget fired.
+    Tick(String),
+}
+
+/// An event with the stamp of the user interaction behind it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Queued {
+    pub(crate) event: Event,
+    pub(crate) stamp: Option<Stamp>,
+}
+
+/// The newest stamp among the events: the one a request started in their
+/// call inherits.
+pub(crate) fn call_stamp(events: &[Queued]) -> Option<Stamp> {
+    events
+        .iter()
+        .filter_map(|queued| queued.stamp)
+        .max_by_key(|stamp| stamp.value)
+}
+
+/// What the lane drives. The bridge implements it over the guest.
+pub(crate) trait LaneTarget: Send + Sync + 'static {
+    type Update: Send + 'static;
+    type Stats: Send + 'static;
+
+    /// One guest call with these events, oldest first, or none.
+    fn update(&self, events: &[Queued]) -> Result<Self::Update, String>;
+
+    /// A stats call for a settings page item.
+    fn stats(&self, item: &str) -> Result<Self::Stats, String>;
+
+    /// Whether the update asks to be called again because tasks are still
+    /// ready.
+    fn wants_wake(update: &Self::Update) -> bool;
+
+    /// Applies what every call brings: the subscriptions, the effects of a
+    /// background call. Runs before the result goes to a waiting caller.
+    fn settle(&self, events: &[Queued], result: &Result<Self::Update, String>);
+
+    /// Marks the outcome of a request as handed to the coming call.
+    /// `false` when the request is gone, so its completion is dropped.
+    fn deliver(&self, id: RequestId) -> bool;
+
+    /// A guest call is over.
+    fn end_call(&self);
+
+    fn warn(&self, message: &str);
+    fn debug(&self, message: &str);
+}
+
+/// Runs a closure after a delay. The host's runtime in production, a test's
+/// hand in tests.
+pub(crate) trait Timers: Send + Sync {
+    fn after(&self, delay: Duration, job: Box<dyn FnOnce() + Send>);
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum LaneError {
+    /// The gadget was turned off.
+    Closed,
+    /// The job did not start in time and was removed.
+    NotStarted,
+    /// The call started and did not answer in time.
+    NoAnswer,
+    /// The guest or the host code panicked.
+    Panicked,
+    /// The guest call returned an error.
+    Failed(String),
+}
+
+pub(crate) struct LaneConfig {
+    /// How long an awaiting caller waits for its job to start.
+    pub(crate) start_wait: Duration,
+    /// Added to a call's limit before a caller gives up on its answer.
+    pub(crate) answer_margin: Duration,
+    /// The delay before a self-wake call.
+    pub(crate) wake_floor: Duration,
+}
+
+impl Default for LaneConfig {
+    fn default() -> Self {
+        Self {
+            start_wait: Duration::from_secs(3),
+            answer_margin: Duration::from_secs(2),
+            wake_floor: Duration::from_millis(50),
+        }
+    }
+}
+
+/// How many self-wakes in a row are a gadget that never settles.
+const RUNAWAY_WAKES: u32 = 200;
+
+pub(crate) struct GadgetLane<T: LaneTarget> {
+    shared: Arc<Shared<T>>,
+}
+
+struct Shared<T: LaneTarget> {
+    target: Arc<T>,
+    clock: Arc<dyn Clock>,
+    timers: Arc<dyn Timers>,
+    config: LaneConfig,
+    state: Mutex<State<T>>,
+    /// Signalled on every change of the state that a waiter may look for.
+    changed: Condvar,
+}
+
+struct State<T: LaneTarget> {
+    pending: VecDeque<Job<T>>,
+    draining: bool,
+    closed: bool,
+    busy_since: Option<Instant>,
+    /// A `Wake` job is queued.
+    wake_queued: bool,
+    /// A timer will queue a `Wake` job.
+    wake_timed: bool,
+    consecutive_wakes: u32,
+}
+
+/// A caller that waits for its job.
+struct Awaiter<R> {
+    /// `PENDING` until the drain picks the job or the caller gives up.
+    state: Arc<AtomicU8>,
+    started: Sender<()>,
+    reply: Sender<Result<R, LaneError>>,
+}
+
+const PENDING: u8 = 0;
+const STARTED: u8 = 1;
+const ABANDONED: u8 = 2;
+
+enum Job<T: LaneTarget> {
+    Batch(Vec<Queued>),
+    Direct(Queued, Option<Awaiter<T::Update>>),
+    Stats(String, Awaiter<T::Stats>),
+    Wake,
+}
+
+impl<T: LaneTarget> GadgetLane<T> {
+    pub(crate) fn new(
+        target: Arc<T>,
+        clock: Arc<dyn Clock>,
+        timers: Arc<dyn Timers>,
+        config: LaneConfig,
+    ) -> Self {
+        Self {
+            shared: Arc::new(Shared {
+                target,
+                clock,
+                timers,
+                config,
+                state: Mutex::new(State {
+                    pending: VecDeque::new(),
+                    draining: false,
+                    closed: false,
+                    busy_since: None,
+                    wake_queued: false,
+                    wake_timed: false,
+                    consecutive_wakes: 0,
+                }),
+                changed: Condvar::new(),
+            }),
+        }
+    }
+
+    /// Queues an event and returns at once. Never waits for the guest.
+    pub(crate) fn enqueue(&self, queued: Queued) {
+        self.shared.push(|state| match queued.event {
+            Event::Action(_)
+            | Event::SettingsAction(_)
+            | Event::Shortcut(_)
+            | Event::Scheduled(_) => state.pending.push_back(Job::Direct(queued, None)),
+            Event::Setting { .. } | Event::Tick(_) | Event::Completed(_) => {
+                state.merge(queued);
+            }
+        });
+    }
+
+    /// Queues a direct event and waits for the answer of its own call.
+    /// `limit` is the longest the guest call may take.
+    pub(crate) fn run_awaited(
+        &self,
+        queued: Queued,
+        limit: Duration,
+    ) -> Result<T::Update, LaneError> {
+        let (awaiter, waiting) = awaiter();
+        if !self.shared.push(|state| {
+            state.pending.push_back(Job::Direct(queued, Some(awaiter)));
+        }) {
+            return Err(LaneError::Closed);
+        }
+        waiting.wait(&self.shared.config, limit)
+    }
+
+    /// Queues a stats call and waits for it.
+    pub(crate) fn run_stats(&self, item: &str, limit: Duration) -> Result<T::Stats, LaneError> {
+        let (awaiter, waiting) = awaiter();
+        if !self.shared.push(|state| {
+            state
+                .pending
+                .push_back(Job::Stats(item.to_owned(), awaiter));
+        }) {
+            return Err(LaneError::Closed);
+        }
+        waiting.wait(&self.shared.config, limit)
+    }
+
+    /// Asks for one call with no events, coalesced with one already asked.
+    pub(crate) fn request_wake(&self) {
+        self.shared.push(State::push_wake);
+    }
+
+    /// How long the running call has run, `None` when none runs.
+    pub(crate) fn busy_for(&self) -> Option<Duration> {
+        let busy_since = self.shared.lock().busy_since?;
+        Some(
+            self.shared
+                .clock
+                .now()
+                .saturating_duration_since(busy_since),
+        )
+    }
+
+    /// Drops the queue, answers waiting callers with `Closed` and refuses
+    /// everything from now on. A call that runs is not stopped.
+    pub(crate) fn close(&self) {
+        let mut state = self.shared.lock();
+        state.closed = true;
+        for job in state.pending.drain(..) {
+            match job {
+                Job::Direct(_, Some(awaiter)) => {
+                    awaiter.answer(Err(LaneError::Closed));
+                }
+                Job::Stats(_, awaiter) => {
+                    awaiter.answer(Err(LaneError::Closed));
+                }
+                Job::Direct(_, None) | Job::Batch(_) | Job::Wake => {}
+            }
+        }
+        state.wake_queued = false;
+        self.shared.changed.notify_all();
+    }
+
+    /// How many jobs wait in the queue.
+    #[cfg(test)]
+    fn wait_pending(&self, count: usize) {
+        let mut state = self.shared.lock();
+        while state.pending.len() < count {
+            state = self
+                .shared
+                .changed
+                .wait(state)
+                .expect("the lane lock is never poisoned");
+        }
+    }
+
+    /// Waits until no call runs. `false` when `timeout` passed first.
+    pub(crate) fn wait_idle(&self, timeout: Duration) -> bool {
+        let deadline = Instant::now() + timeout;
+        let mut state = self.shared.lock();
+        while state.draining {
+            let Some(left) = deadline.checked_duration_since(Instant::now()) else {
+                return false;
+            };
+            state = self
+                .shared
+                .changed
+                .wait_timeout(state, left)
+                .expect("the lane lock is never poisoned")
+                .0;
+        }
+        true
+    }
+}
+
+impl<T: LaneTarget> State<T> {
+    /// Queues an event that may share a call with its neighbours.
+    fn merge(&mut self, queued: Queued) {
+        if let Some(Job::Batch(events)) = self.pending.back_mut() {
+            merge_into(events, queued);
+        } else {
+            self.pending.push_back(Job::Batch(vec![queued]));
+        }
+    }
+
+    fn push_wake(&mut self) {
+        if !self.wake_queued {
+            self.wake_queued = true;
+            self.pending.push_back(Job::Wake);
+        }
+    }
+}
+
+/// Adds `queued` to a batch. A tick or a setting change replaces an earlier
+/// one with the same key in place, unless a completion sits between them:
+/// what the gadget did on that completion may depend on the earlier value.
+fn merge_into(events: &mut Vec<Queued>, queued: Queued) {
+    let same_key = |existing: &Event| match (&queued.event, existing) {
+        (Event::Tick(new), Event::Tick(old)) => new == old,
+        (Event::Setting { key: new, .. }, Event::Setting { key: old, .. }) => new == old,
+        _ => false,
+    };
+    if matches!(queued.event, Event::Tick(_) | Event::Setting { .. }) {
+        for existing in events.iter_mut().rev() {
+            if matches!(existing.event, Event::Completed(_)) {
+                break;
+            }
+            if same_key(&existing.event) {
+                *existing = queued;
+                return;
+            }
+        }
+    }
+    events.push(queued);
+}
+
+/// The two halves of a call that is waited for.
+fn awaiter<R>() -> (Awaiter<R>, Waiting<R>) {
+    let state = Arc::new(AtomicU8::new(PENDING));
+    let (started, started_rx) = channel();
+    let (reply, reply_rx) = channel();
+    (
+        Awaiter {
+            state: Arc::clone(&state),
+            started,
+            reply,
+        },
+        Waiting {
+            state,
+            started: started_rx,
+            reply: reply_rx,
+        },
+    )
+}
+
+impl<R> Awaiter<R> {
+    /// Claims the job. `false` when the caller gave up before it started.
+    fn start(&self) -> bool {
+        let claimed = self
+            .state
+            .compare_exchange(PENDING, STARTED, Ordering::SeqCst, Ordering::SeqCst)
+            .is_ok();
+        if claimed {
+            crate::best_effort::discard(self.started.send(()), "the caller may have given up");
+        }
+        claimed
+    }
+
+    /// Hands the answer over. `false` when nobody waits for it any more.
+    fn answer(self, result: Result<R, LaneError>) -> bool {
+        self.reply.send(result).is_ok()
+    }
+}
+
+struct Waiting<R> {
+    state: Arc<AtomicU8>,
+    started: std::sync::mpsc::Receiver<()>,
+    reply: std::sync::mpsc::Receiver<Result<R, LaneError>>,
+}
+
+impl<R> Waiting<R> {
+    fn wait(self, config: &LaneConfig, limit: Duration) -> Result<R, LaneError> {
+        // A disconnected channel means the job was answered without
+        // starting (`close`), and the answer is waiting.
+        if self.started.recv_timeout(config.start_wait) == Err(RecvTimeoutError::Timeout)
+            && self
+                .state
+                .compare_exchange(PENDING, ABANDONED, Ordering::SeqCst, Ordering::SeqCst)
+                .is_ok()
+        {
+            return Err(LaneError::NotStarted);
+        }
+        // Started, or turned away by `close`, which answers at once.
+        match self.reply.recv_timeout(limit + config.answer_margin) {
+            Ok(result) => result,
+            Err(_) => {
+                self.state.store(ABANDONED, Ordering::SeqCst);
+                Err(LaneError::NoAnswer)
+            }
+        }
+    }
+}
+
+impl<T: LaneTarget> Shared<T> {
+    /// What follows a call: a run of self-wakes ends, or goes on after the
+    /// floor.
+    fn after(self: &Arc<Self>, wake: bool) {
+        let runaway = {
+            let mut state = self.lock();
+            if !wake {
+                state.consecutive_wakes = 0;
+                return;
+            }
+            state.consecutive_wakes += 1;
+            let runaway = state.consecutive_wakes == RUNAWAY_WAKES;
+            if !state.wake_timed && !state.closed {
+                state.wake_timed = true;
+                let shared = Arc::clone(self);
+                self.timers.after(
+                    self.config.wake_floor,
+                    Box::new(move || {
+                        shared.lock().wake_timed = false;
+                        shared.push(State::push_wake);
+                    }),
+                );
+            }
+            runaway
+        };
+        if runaway {
+            self.target.warn(&format!(
+                "the gadget asked to be called again {RUNAWAY_WAKES} times in a row"
+            ));
+        }
+    }
+
+    /// The state lock. Nothing panics while it is held, so it is never
+    /// poisoned.
+    fn lock(&self) -> std::sync::MutexGuard<'_, State<T>> {
+        self.state.lock().expect("the lane lock is never poisoned")
+    }
+
+    /// Applies `queue` to the state and makes sure a drain runs. `false`
+    /// when the lane is closed and nothing was queued.
+    fn push(self: &Arc<Self>, queue: impl FnOnce(&mut State<T>)) -> bool {
+        let mut state = self.lock();
+        if state.closed {
+            return false;
+        }
+        queue(&mut state);
+        self.changed.notify_all();
+        if !state.draining {
+            state.draining = true;
+            let shared = Arc::clone(self);
+            crate::runtime::spawn_blocking(move || shared.drain());
+        }
+        true
+    }
+
+    /// Runs the queue to its end. One thread at a time.
+    fn drain(self: &Arc<Self>) {
+        loop {
+            let job = {
+                let mut state = self.lock();
+                let next = if state.closed {
+                    None
+                } else {
+                    state.pending.pop_front()
+                };
+                let Some(job) = next else {
+                    state.draining = false;
+                    state.busy_since = None;
+                    self.changed.notify_all();
+                    return;
+                };
+                state.busy_since = Some(self.clock.now());
+                if matches!(job, Job::Wake) {
+                    state.wake_queued = false;
+                }
+                job
+            };
+            if catch_unwind(AssertUnwindSafe(|| self.run(job))).is_err() {
+                self.target
+                    .warn("a lane job of the gadget panicked in host code");
+            }
+            self.lock().busy_since = None;
+        }
+    }
+
+    fn run(self: &Arc<Self>, job: Job<T>) {
+        match job {
+            Job::Batch(events) => {
+                self.call(events, None, false);
+            }
+            Job::Wake => {
+                self.call(Vec::new(), None, true);
+            }
+            Job::Direct(queued, awaiter) => {
+                if awaiter.as_ref().is_some_and(|awaiter| !awaiter.start()) {
+                    return;
+                }
+                self.call(vec![queued], awaiter, false);
+            }
+            Job::Stats(item, awaiter) => {
+                if !awaiter.start() {
+                    return;
+                }
+                let outcome = catch_unwind(AssertUnwindSafe(|| {
+                    crate::panics::recovering(|| self.target.stats(&item))
+                }));
+                self.target.end_call();
+                let result = match outcome {
+                    Ok(Ok(stats)) => Ok(stats),
+                    Ok(Err(message)) => Err(LaneError::Failed(message)),
+                    Err(_) => Err(LaneError::Panicked),
+                };
+                if !awaiter.answer(result) {
+                    self.target
+                        .debug("a stats caller gave up before the answer");
+                }
+            }
+        }
+    }
+
+    /// One guest call, its settling, the wake it may ask for and the answer
+    /// to a waiting caller.
+    fn call(
+        self: &Arc<Self>,
+        events: Vec<Queued>,
+        awaiter: Option<Awaiter<T::Update>>,
+        without_events: bool,
+    ) {
+        // A completion whose request was cancelled meanwhile is not told.
+        let events: Vec<Queued> = events
+            .into_iter()
+            .filter(|queued| match queued.event {
+                Event::Completed(id) => self.target.deliver(id),
+                _ => true,
+            })
+            .collect();
+        if events.is_empty() && !without_events {
+            return;
+        }
+
+        let outcome = catch_unwind(AssertUnwindSafe(|| {
+            crate::panics::recovering(|| self.target.update(&events))
+        }));
+        self.target.end_call();
+
+        let result = match outcome {
+            Ok(result) => result,
+            Err(_) => {
+                if let Some(awaiter) = awaiter {
+                    awaiter.answer(Err(LaneError::Panicked));
+                }
+                return;
+            }
+        };
+        self.target.settle(&events, &result);
+        self.after(result.as_ref().is_ok_and(T::wants_wake));
+
+        if let Some(awaiter) = awaiter {
+            let answer = result.map_err(LaneError::Failed);
+            if !awaiter.answer(answer) {
+                self.target
+                    .debug("a caller gave up before the answer; its effects are dropped");
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::mpsc;
+    use std::thread;
+    use std::time::Instant;
+
+    use super::super::clock::FakeClock;
+    use super::*;
+
+    const WAIT: Duration = Duration::from_secs(10);
+
+    /// What the fake target answers every call with: the events it got.
+    #[derive(Debug, PartialEq)]
+    struct Echo {
+        events: Vec<Event>,
+        wake: bool,
+    }
+
+    /// A call the test holds inside the target until it lets it go.
+    struct Hold {
+        entered: mpsc::Sender<()>,
+        release: mpsc::Receiver<()>,
+    }
+
+    #[derive(Default)]
+    struct Fake {
+        calls: Mutex<Vec<Vec<Event>>>,
+        calls_changed: Condvar,
+        ends: AtomicUsize,
+        settled: Mutex<Vec<Vec<Event>>>,
+        gone: Mutex<HashSet<RequestId>>,
+        hold: Mutex<Option<Hold>>,
+        panic_on: Mutex<Option<Event>>,
+        wakes_to_ask: AtomicUsize,
+        warns: Mutex<Vec<String>>,
+        debugs: Mutex<Vec<String>>,
+    }
+
+    impl Fake {
+        /// The next call blocks inside the target. Returns the signal that
+        /// it is inside and the key that lets it go.
+        fn hold_next_call(&self) -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
+            let (entered, entered_rx) = mpsc::channel();
+            let (release_tx, release) = mpsc::channel();
+            *self.hold.lock().unwrap() = Some(Hold { entered, release });
+            (entered_rx, release_tx)
+        }
+
+        fn wait_for_calls(&self, count: usize) -> Vec<Vec<Event>> {
+            let mut calls = self.calls.lock().unwrap();
+            let deadline = Instant::now() + WAIT;
+            while calls.len() < count {
+                let left = deadline
+                    .checked_duration_since(Instant::now())
+                    .expect("the calls should have happened");
+                calls = self.calls_changed.wait_timeout(calls, left).unwrap().0;
+            }
+            calls.clone()
+        }
+
+        fn calls_so_far(&self) -> Vec<Vec<Event>> {
+            self.calls.lock().unwrap().clone()
+        }
+    }
+
+    impl LaneTarget for Fake {
+        type Update = Echo;
+        type Stats = String;
+
+        fn update(&self, events: &[Queued]) -> Result<Echo, String> {
+            let events: Vec<Event> = events.iter().map(|q| q.event.clone()).collect();
+            if let Some(hold) = self.hold.lock().unwrap().take() {
+                hold.entered.send(()).unwrap();
+                hold.release.recv_timeout(WAIT).expect("the test lets go");
+            }
+            let trigger = self.panic_on.lock().unwrap().clone();
+            if let Some(trigger) = trigger
+                && events.contains(&trigger)
+            {
+                panic!("the target panics on {trigger:?}");
+            }
+            let wake = self
+                .wakes_to_ask
+                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+                .is_ok();
+            let mut calls = self.calls.lock().unwrap();
+            calls.push(events.clone());
+            self.calls_changed.notify_all();
+            Ok(Echo { events, wake })
+        }
+
+        fn stats(&self, item: &str) -> Result<String, String> {
+            Ok(format!("stats of {item}"))
+        }
+
+        fn wants_wake(update: &Echo) -> bool {
+            update.wake
+        }
+
+        fn settle(&self, events: &[Queued], _result: &Result<Echo, String>) {
+            self.settled
+                .lock()
+                .unwrap()
+                .push(events.iter().map(|q| q.event.clone()).collect());
+        }
+
+        fn deliver(&self, id: RequestId) -> bool {
+            !self.gone.lock().unwrap().contains(&id)
+        }
+
+        fn end_call(&self) {
+            self.ends.fetch_add(1, Ordering::SeqCst);
+        }
+
+        fn warn(&self, message: &str) {
+            self.warns.lock().unwrap().push(message.to_owned());
+        }
+
+        fn debug(&self, message: &str) {
+            self.debugs.lock().unwrap().push(message.to_owned());
+        }
+    }
+
+    type TimerJob = Box<dyn FnOnce() + Send>;
+
+    /// Timers the test fires by hand.
+    #[derive(Default)]
+    struct ManualTimers {
+        jobs: Mutex<Vec<(Duration, TimerJob)>>,
+    }
+
+    impl Timers for ManualTimers {
+        fn after(&self, delay: Duration, job: Box<dyn FnOnce() + Send>) {
+            self.jobs.lock().unwrap().push((delay, job));
+        }
+    }
+
+    impl ManualTimers {
+        fn delays(&self) -> Vec<Duration> {
+            self.jobs.lock().unwrap().iter().map(|(d, _)| *d).collect()
+        }
+
+        fn fire_all(&self) {
+            let jobs: Vec<_> = self.jobs.lock().unwrap().drain(..).collect();
+            for (_, job) in jobs {
+                job();
+            }
+        }
+    }
+
+    struct Rig {
+        lane: Arc<GadgetLane<Fake>>,
+        fake: Arc<Fake>,
+        clock: Arc<FakeClock>,
+        timers: Arc<ManualTimers>,
+    }
+
+    fn rig() -> Rig {
+        rig_with(LaneConfig {
+            start_wait: Duration::from_secs(5),
+            answer_margin: Duration::from_secs(5),
+            wake_floor: Duration::from_millis(50),
+        })
+    }
+
+    fn rig_with(config: LaneConfig) -> Rig {
+        let fake = Arc::new(Fake::default());
+        let clock = FakeClock::new();
+        let timers = Arc::new(ManualTimers::default());
+        let lane = Arc::new(GadgetLane::new(
+            Arc::clone(&fake),
+            clock.clone(),
+            timers.clone(),
+            config,
+        ));
+        Rig {
+            lane,
+            fake,
+            clock,
+            timers,
+        }
+    }
+
+    fn queued(event: Event) -> Queued {
+        Queued { event, stamp: None }
+    }
+
+    fn tick(key: &str) -> Event {
+        Event::Tick(key.into())
+    }
+
+    fn setting(key: &str, value: &str) -> Event {
+        Event::Setting {
+            key: key.into(),
+            value: value.into(),
+        }
+    }
+
+    fn action(command: &str) -> Event {
+        Event::Action(command.into())
+    }
+
+    /// Holds the lane inside a first call so everything queued next is
+    /// queued behind it. Returns the key that lets that call go.
+    fn hold_lane(rig: &Rig) -> mpsc::Sender<()> {
+        let (entered, release) = rig.fake.hold_next_call();
+        rig.lane.enqueue(queued(Event::Shortcut("hold".into())));
+        entered.recv_timeout(WAIT).expect("the call is inside");
+        release
+    }
+
+    fn stamp(clock: &FakeClock, value: u64) -> Stamp {
+        Stamp {
+            value,
+            user_event_at: clock.now(),
+        }
+    }
+
+    fn after_hold(calls: Vec<Vec<Event>>) -> Vec<Vec<Event>> {
+        calls[1..].to_vec()
+    }
+
+    // ─── stamps of a call ────────────────────────────────
+
+    #[test]
+    fn the_stamp_of_a_call_is_the_newest_among_its_events() {
+        let clock = FakeClock::new();
+        let events = vec![
+            Queued {
+                event: tick("a"),
+                stamp: None,
+            },
+            Queued {
+                event: Event::Completed(1),
+                stamp: Some(stamp(&clock, 3)),
+            },
+            Queued {
+                event: Event::Completed(2),
+                stamp: Some(stamp(&clock, 5)),
+            },
+            Queued {
+                event: Event::Completed(3),
+                stamp: Some(stamp(&clock, 4)),
+            },
+        ];
+
+        assert_eq!(call_stamp(&events).map(|s| s.value), Some(5));
+        assert_eq!(call_stamp(&events[..1]), None);
+        assert_eq!(call_stamp(&[]), None);
+    }
+
+    // ─── coalescing ──────────────────────────────────────
+
+    #[test]
+    fn ticks_of_one_key_coalesce_in_place() {
+        let rig = rig();
+        let release = hold_lane(&rig);
+
+        for key in ["x", "y", "x"] {
+            rig.lane.enqueue(queued(tick(key)));
+        }
+        release.send(()).unwrap();
+
+        let calls = after_hold(rig.fake.wait_for_calls(2));
+        assert_eq!(calls, vec![vec![tick("x"), tick("y")]]);
+    }
+
+    #[test]
+    fn a_tick_before_a_barrier_is_not_replaced_by_one_after() {
+        let rig = rig();
+        let release = hold_lane(&rig);
+
+        rig.lane.enqueue(queued(tick("x")));
+        rig.lane.enqueue(queued(Event::Completed(1)));
+        rig.lane.enqueue(queued(tick("x")));
+        release.send(()).unwrap();
+
+        let calls = after_hold(rig.fake.wait_for_calls(2));
+        assert_eq!(calls, vec![vec![tick("x"), Event::Completed(1), tick("x")]]);
+    }
+
+    #[test]
+    fn a_tick_after_a_direct_event_starts_a_new_batch() {
+        let rig = rig();
+        let release = hold_lane(&rig);
+
+        rig.lane.enqueue(queued(tick("x")));
+        rig.lane.enqueue(queued(action("a")));
+        rig.lane.enqueue(queued(tick("x")));
+        release.send(()).unwrap();
+
+        let calls = after_hold(rig.fake.wait_for_calls(4));
+        assert_eq!(
+            calls,
+            vec![vec![tick("x")], vec![action("a")], vec![tick("x")]]
+        );
+    }
+
+    #[test]
+    fn setting_changes_coalesce_per_key_keeping_the_newest_value() {
+        let rig = rig();
+        let release = hold_lane(&rig);
+
+        rig.lane.enqueue(queued(setting("k", "1")));
+        rig.lane.enqueue(queued(setting("j", "2")));
+        rig.lane.enqueue(queued(setting("k", "3")));
+        release.send(()).unwrap();
+
+        let calls = after_hold(rig.fake.wait_for_calls(2));
+        assert_eq!(calls, vec![vec![setting("k", "3"), setting("j", "2")]]);
+    }
+
+    // ─── batching ────────────────────────────────────────
+
+    #[test]
+    fn direct_events_run_alone_and_the_others_batch_between_them() {
+        let rig = rig();
+        let release = hold_lane(&rig);
+
+        rig.lane.enqueue(queued(action("one")));
+        rig.lane.enqueue(queued(tick("a")));
+        rig.lane.enqueue(queued(setting("k", "v")));
+        rig.lane.enqueue(queued(Event::Completed(5)));
+        rig.lane
+            .enqueue(queued(Event::SettingsAction("item".into())));
+        rig.lane.enqueue(queued(Event::Shortcut("s".into())));
+        rig.lane.enqueue(queued(Event::Scheduled("t".into())));
+        release.send(()).unwrap();
+
+        let calls = after_hold(rig.fake.wait_for_calls(6));
+        assert_eq!(
+            calls,
+            vec![
+                vec![action("one")],
+                vec![tick("a"), setting("k", "v"), Event::Completed(5)],
+                vec![Event::SettingsAction("item".into())],
+                vec![Event::Shortcut("s".into())],
+                vec![Event::Scheduled("t".into())],
+            ]
+        );
+    }
+
+    #[test]
+    fn events_inside_a_batch_keep_their_arrival_order() {
+        let rig = rig();
+        let release = hold_lane(&rig);
+
+        rig.lane.enqueue(queued(Event::Completed(2)));
+        rig.lane.enqueue(queued(tick("b")));
+        rig.lane.enqueue(queued(setting("k", "v")));
+        rig.lane.enqueue(queued(Event::Completed(1)));
+        release.send(()).unwrap();
+
+        let calls = after_hold(rig.fake.wait_for_calls(2));
+        assert_eq!(
+            calls,
+            vec![vec![
+                Event::Completed(2),
+                tick("b"),
+                setting("k", "v"),
+                Event::Completed(1)
+            ]]
+        );
+    }
+
+    #[test]
+    fn a_completion_whose_request_is_gone_is_dropped() {
+        let rig = rig();
+        rig.fake.gone.lock().unwrap().insert(7);
+        let release = hold_lane(&rig);
+
+        rig.lane.enqueue(queued(Event::Completed(7)));
+        rig.lane.enqueue(queued(Event::Completed(8)));
+        release.send(()).unwrap();
+
+        let calls = after_hold(rig.fake.wait_for_calls(2));
+        assert_eq!(calls, vec![vec![Event::Completed(8)]]);
+    }
+
+    #[test]
+    fn a_batch_of_only_gone_completions_makes_no_call() {
+        let rig = rig();
+        rig.fake.gone.lock().unwrap().insert(7);
+        let release = hold_lane(&rig);
+        rig.lane.enqueue(queued(Event::Completed(7)));
+        rig.lane.enqueue(queued(action("after")));
+        release.send(()).unwrap();
+
+        let calls = after_hold(rig.fake.wait_for_calls(2));
+
+        assert_eq!(calls, vec![vec![action("after")]]);
+    }
+
+    // ─── awaiting ────────────────────────────────────────
+
+    #[test]
+    fn an_awaited_event_returns_the_result_of_its_own_call() {
+        let rig = rig();
+        let release = hold_lane(&rig);
+        rig.lane.enqueue(queued(tick("noise")));
+        let lane = Arc::clone(&rig.lane);
+        let waiter = thread::spawn(move || lane.run_awaited(queued(action("mine")), WAIT));
+        // The waiter's job queues behind the held call and the tick.
+        release.send(()).unwrap();
+
+        let echo = waiter.join().unwrap().expect("the call answers");
+
+        assert_eq!(echo.events, vec![action("mine")]);
+    }
+
+    #[test]
+    fn the_target_settles_an_awaited_call_before_the_caller_gets_its_result() {
+        let rig = rig();
+
+        rig.lane
+            .run_awaited(queued(action("mine")), WAIT)
+            .expect("the call answers");
+
+        assert_eq!(
+            rig.fake.settled.lock().unwrap().clone(),
+            vec![vec![action("mine")]]
+        );
+    }
+
+    #[test]
+    fn stats_serialise_with_updates_and_return_their_own_answer() {
+        let rig = rig();
+
+        let stats = rig.lane.run_stats("item", WAIT).expect("stats answer");
+
+        assert_eq!(stats, "stats of item");
+    }
+
+    #[test]
+    fn an_awaiting_caller_gives_up_when_its_job_does_not_start_and_the_job_never_runs() {
+        let rig = rig_with(LaneConfig {
+            start_wait: Duration::from_millis(50),
+            answer_margin: Duration::from_secs(5),
+            wake_floor: Duration::from_millis(50),
+        });
+        let release = hold_lane(&rig);
+
+        let result = rig.lane.run_awaited(queued(action("late")), WAIT);
+        release.send(()).unwrap();
+        rig.lane.enqueue(queued(action("marker")));
+
+        assert_eq!(result.unwrap_err(), LaneError::NotStarted);
+        let calls = after_hold(rig.fake.wait_for_calls(2));
+        assert_eq!(calls, vec![vec![action("marker")]], "the abandoned job ran");
+    }
+
+    #[test]
+    fn an_awaiting_caller_gives_up_on_a_call_that_does_not_answer_in_time() {
+        let rig = rig_with(LaneConfig {
+            start_wait: Duration::from_secs(5),
+            answer_margin: Duration::from_millis(50),
+            wake_floor: Duration::from_millis(50),
+        });
+        let (entered, release) = rig.fake.hold_next_call();
+        let lane = Arc::clone(&rig.lane);
+
+        let waiter = thread::spawn(move || {
+            lane.run_awaited(queued(action("slow")), Duration::from_millis(10))
+        });
+        entered.recv_timeout(WAIT).expect("the call is inside");
+        let result = waiter.join().unwrap();
+        release.send(()).unwrap();
+
+        assert_eq!(result.unwrap_err(), LaneError::NoAnswer);
+        rig.fake.wait_for_calls(1);
+        assert!(
+            rig.fake
+                .debugs
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|m| m.contains("gave up")),
+            "the dropped result is noted"
+        );
+    }
+
+    // ─── busy, panic, close ──────────────────────────────
+
+    #[test]
+    fn busy_for_counts_a_running_call_and_is_none_otherwise() {
+        let rig = rig();
+        assert_eq!(rig.lane.busy_for(), None);
+        let release = hold_lane(&rig);
+
+        rig.clock.advance(Duration::from_secs(3));
+        let busy = rig.lane.busy_for().expect("a call runs");
+        release.send(()).unwrap();
+        rig.fake.wait_for_calls(1);
+        assert!(rig.lane.wait_idle(WAIT));
+
+        assert!(busy >= Duration::from_secs(3), "{busy:?}");
+        assert_eq!(rig.lane.busy_for(), None);
+    }
+
+    #[test]
+    fn a_panic_in_the_target_answers_the_caller_and_the_next_job_still_runs() {
+        let rig = rig();
+        *rig.fake.panic_on.lock().unwrap() = Some(action("boom"));
+
+        let result = rig.lane.run_awaited(queued(action("boom")), WAIT);
+        rig.lane.enqueue(queued(action("fine")));
+
+        assert_eq!(result.unwrap_err(), LaneError::Panicked);
+        assert_eq!(rig.fake.wait_for_calls(1), vec![vec![action("fine")]]);
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(rig.lane.busy_for(), None);
+        assert_eq!(rig.fake.ends.load(Ordering::SeqCst), 2, "end_call per call");
+    }
+
+    #[test]
+    fn close_answers_waiting_callers_and_the_target_is_not_called_again() {
+        let rig = rig();
+        let release = hold_lane(&rig);
+        let lane = Arc::clone(&rig.lane);
+        let waiter = thread::spawn(move || lane.run_awaited(queued(action("queued")), WAIT));
+        // The waiter's job is pending behind the held call.
+        rig.lane.wait_pending(1);
+
+        rig.lane.close();
+        release.send(()).unwrap();
+
+        assert_eq!(waiter.join().unwrap().unwrap_err(), LaneError::Closed);
+        assert!(rig.lane.wait_idle(WAIT));
+        rig.lane.enqueue(queued(action("after close")));
+        assert_eq!(
+            rig.lane
+                .run_awaited(queued(action("later")), WAIT)
+                .unwrap_err(),
+            LaneError::Closed
+        );
+        assert_eq!(
+            rig.fake.calls_so_far(),
+            vec![vec![Event::Shortcut("hold".into())]]
+        );
+    }
+
+    #[test]
+    fn wait_idle_returns_when_the_call_ends_and_times_out_while_it_runs() {
+        let rig = rig();
+        let release = hold_lane(&rig);
+
+        assert!(!rig.lane.wait_idle(Duration::from_millis(30)));
+        release.send(()).unwrap();
+
+        assert!(rig.lane.wait_idle(WAIT));
+    }
+
+    // ─── wakes ───────────────────────────────────────────
+
+    #[test]
+    fn two_wake_requests_make_one_call_with_no_events() {
+        let rig = rig();
+        let release = hold_lane(&rig);
+
+        rig.lane.request_wake();
+        rig.lane.request_wake();
+        release.send(()).unwrap();
+
+        let calls = after_hold(rig.fake.wait_for_calls(2));
+        assert_eq!(calls, vec![Vec::<Event>::new()]);
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(rig.fake.calls_so_far().len(), 2);
+    }
+
+    #[test]
+    fn a_pending_event_runs_before_the_wake_call() {
+        let rig = rig();
+        let release = hold_lane(&rig);
+
+        rig.lane.enqueue(queued(tick("a")));
+        rig.lane.request_wake();
+        release.send(()).unwrap();
+
+        let calls = after_hold(rig.fake.wait_for_calls(3));
+        assert_eq!(calls, vec![vec![tick("a")], vec![]]);
+    }
+
+    #[test]
+    fn a_call_that_asks_to_be_called_again_is_woken_no_sooner_than_the_floor() {
+        let rig = rig();
+        rig.fake.wakes_to_ask.store(1, Ordering::SeqCst);
+
+        rig.lane.run_awaited(queued(action("a")), WAIT).unwrap();
+
+        assert_eq!(rig.timers.delays(), vec![Duration::from_millis(50)]);
+        assert_eq!(rig.fake.calls_so_far().len(), 1, "no call before the timer");
+        rig.timers.fire_all();
+        let calls = rig.fake.wait_for_calls(2);
+        assert_eq!(calls[1], Vec::<Event>::new());
+    }
+
+    #[test]
+    fn two_hundred_consecutive_self_wakes_write_one_warning() {
+        let rig = rig();
+        rig.fake.wakes_to_ask.store(250, Ordering::SeqCst);
+        rig.lane.run_awaited(queued(action("a")), WAIT).unwrap();
+
+        for round in 1..=210 {
+            rig.timers.fire_all();
+            rig.fake.wait_for_calls(round + 1);
+            assert!(rig.lane.wait_idle(WAIT));
+        }
+
+        let warns = rig.fake.warns.lock().unwrap().clone();
+        assert_eq!(warns.len(), 1, "{warns:?}");
+        assert!(warns[0].contains("200"), "{warns:?}");
+    }
+
+    #[test]
+    fn a_call_that_does_not_ask_for_a_wake_ends_the_run_of_self_wakes() {
+        let rig = rig();
+        rig.fake.wakes_to_ask.store(1, Ordering::SeqCst);
+        rig.lane.run_awaited(queued(action("a")), WAIT).unwrap();
+        rig.timers.fire_all();
+        rig.fake.wait_for_calls(2);
+        assert!(rig.lane.wait_idle(WAIT));
+
+        assert!(rig.timers.delays().is_empty(), "no further wake is due");
+    }
+}

@@ -56,6 +56,7 @@ pub(crate) mod epoch;
 pub mod exports;
 pub mod host;
 pub mod instance;
+pub(crate) mod lane;
 pub mod limits;
 pub(crate) mod requests;
 pub mod state;
