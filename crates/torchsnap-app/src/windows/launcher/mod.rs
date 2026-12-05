@@ -319,6 +319,9 @@ pub struct Launcher {
     /// A confirmation opened: the next render gives focus to the field,
     /// whose Return and Escape answer it.
     refocus_field: bool,
+    /// The focus of a confirmation's Cancel and action buttons, which Tab
+    /// walks with the field while the question waits.
+    confirm_focus: (FocusHandle, FocusHandle),
     input: Entity<TextField>,
     /// The text the current search runs for.
     query: String,
@@ -555,6 +558,10 @@ impl Launcher {
             focus_handle: cx.focus_handle(),
             trap: torchsnap_ui::overlay::focus_trap::FocusTrap::new(cx),
             refocus_field: false,
+            confirm_focus: (
+                cx.focus_handle().tab_stop(true),
+                cx.focus_handle().tab_stop(true),
+            ),
             input,
             query: String::new(),
             results: ResultSet::default(),
@@ -1414,12 +1421,14 @@ impl Launcher {
             && !self.input.focus_handle(cx).is_focused(window)
     }
 
-    fn key_context(&self, window: &Window, cx: &App) -> KeyContext {
+    /// What the search row's Escape hint says: what Escape does now.
+    pub(super) fn search_row_escape(&self, window: &Window, cx: &App) -> &'static str {
+        escape::hint(self.escape_outcome(self.content_focused(window, cx)))
+    }
+
+    fn key_context(&self) -> KeyContext {
         let mut context = KeyContext::default();
         context.add(LAUNCHER_CONTEXT);
-        if self.content_focused(window, cx) {
-            context.add(CONTENT_FOCUS);
-        }
         if let Some(open) = &self.view {
             // A view's stop binds the keys of the slots it fills; a waiting
             // confirmation leaves only Return and Escape.
@@ -1474,17 +1483,10 @@ impl Render for Launcher {
         if std::mem::take(&mut self.refocus_field) {
             window.focus(&self.input.focus_handle(cx), cx);
         }
-        let in_content = self.content_focused(window, cx);
         let search_row = search_row(
             self.input.clone(),
             mascot_placement.and_then(|p| p.anchor_from_right),
-            // Escape first takes focus back to the field from a control
-            // in the card.
-            if in_content {
-                escape::hint(escape::EscapeOutcome::FocusQuery)
-            } else {
-                escape::hint(escape::EscapeOutcome::Dismiss)
-            },
+            self.search_row_escape(window, cx),
         );
         let content = if self.view.is_some() {
             Some(self.render_view(&palette, window, cx).into_any_element())
@@ -1501,7 +1503,12 @@ impl Render for Launcher {
             // Clicks inside the card never reach the dismiss handler.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(search_row)
-            .children(self.render_notice(cx))
+            // Focus on a notice's button takes the arrows and Return from
+            // the launcher's bindings, through the dispatch path.
+            .children(
+                self.render_notice(cx)
+                    .map(|notice| div().key_context(CONTENT_FOCUS).child(notice)),
+            )
             .children(content)
             // Last, so it paints over the rest of the card.
             .child(self.mascot_info.clone());
@@ -1537,7 +1544,7 @@ impl Render for Launcher {
 
         let root = theme::window_root(cx)
             .id("launcher-window")
-            .key_context(self.key_context(window, cx))
+            .key_context(self.key_context())
             .track_focus(&self.focus_handle)
             .map(|root| Self::on_actions(root, cx))
             // A click on the transparent area around the card dismisses.
@@ -1793,9 +1800,10 @@ impl Launcher {
                 .markdown(Arc::clone(&open.markdown))
                 .on_link({
                     let launcher = cx.weak_entity();
+                    let session = open.session.id;
                     move |path, _, cx| {
                         torchsnap_ui::released::ignore_released(
-                            launcher.update(cx, |this, cx| this.open_view_link(path, cx)),
+                            launcher.update(cx, |this, cx| this.open_view_link(path, session, cx)),
                         );
                     }
                 })
@@ -1849,8 +1857,8 @@ impl Launcher {
             let cancel = cx.weak_entity();
             confirm::overlay(
                 waiting,
-                palette,
-                &theme::Theme::of(cx).metrics,
+                (palette, &theme::Theme::of(cx).metrics),
+                (&self.confirm_focus.0, &self.confirm_focus.1),
                 move |_, cx| {
                     torchsnap_ui::released::ignore_released(
                         confirm.update(cx, |this, cx| this.click_confirm(cx)),
@@ -1897,6 +1905,10 @@ impl Launcher {
                 div()
                     .id("gadget-view-room")
                     .debug_selector(|| "gadget-view-room".into())
+                    // Focus on a control of the view takes the arrows and
+                    // Return from the launcher's bindings, in the very key
+                    // that follows a Tab.
+                    .key_context(CONTENT_FOCUS)
                     .relative()
                     .h(px(room))
                     .overflow_hidden()

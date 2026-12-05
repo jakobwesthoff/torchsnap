@@ -71,9 +71,17 @@ pub struct LinkFocusState {
 
 pub type LinkFocus = Rc<std::cell::RefCell<LinkFocusState>>;
 
-/// The scroll of the detail a surface last drew with content, which its
-/// owner reads to scroll the detail while focus stays in the field.
-pub type DetailScroll = Rc<std::cell::RefCell<Option<gpui::ScrollHandle>>>;
+/// The scroll of the detail a surface last drew with content (`handle`),
+/// which its owner reads to scroll the detail while focus stays in the
+/// field, and whether it overflowed when last laid out. A change of the
+/// overflow draws the window again, so its owner's keys follow.
+#[derive(Default)]
+pub struct DetailScrollState {
+    pub handle: Option<gpui::ScrollHandle>,
+    overflowed: bool,
+}
+
+pub type DetailScroll = Rc<std::cell::RefCell<DetailScrollState>>;
 
 /// What a row shows for an item whose gadget sent no usable title.
 pub const UNTITLED: &str = "Untitled";
@@ -503,7 +511,7 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
         let theme = Theme::of(cx);
         // A detail drawn below puts its scroll back.
         if let Some(detail_scroll) = &self.detail_scroll {
-            detail_scroll.borrow_mut().take();
+            detail_scroll.borrow_mut().handle.take();
         }
         // A focused link drawn below names its host again.
         if let Some(link_focus) = &self.link_focus {
@@ -651,9 +659,23 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
         let on_measure = self.on_measure.clone();
         let on_images = self.on_images.clone();
         let link_focus = self.link_focus.clone();
+        let detail_scroll = self.detail_scroll.clone();
         let (asked, parts) = (Rc::clone(&requests), Rc::clone(&measured));
         let report = canvas(
             move |bounds, window, cx| {
+                // The detail now overflows or no longer does: the owner's
+                // keys for it change with the next frame.
+                if let Some(detail_scroll) = &detail_scroll {
+                    let mut state = detail_scroll.borrow_mut();
+                    let overflows = state
+                        .handle
+                        .as_ref()
+                        .is_some_and(torchsnap_ui::layout::detail_pane::overflows);
+                    if overflows != state.overflowed {
+                        state.overflowed = overflows;
+                        window.refresh();
+                    }
+                }
                 // Focus moved to another link's host or off the links: the
                 // owner, drawn before this frame's links, draws again.
                 if let Some(link_focus) = &link_focus {

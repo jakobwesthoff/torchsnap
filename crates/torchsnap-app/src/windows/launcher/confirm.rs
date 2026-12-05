@@ -13,8 +13,8 @@
 //! pointer and for a reader that walks the window.
 
 use gpui::{
-    AnyElement, App, FontWeight, InteractiveElement, IntoElement, ParentElement, Styled, Window,
-    div,
+    AnyElement, App, FocusHandle, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    Styled, Window, div,
 };
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::controls::button::{Button, ButtonVariant};
@@ -60,8 +60,8 @@ impl Confirmation {
 /// for the buttons.
 pub(super) fn overlay(
     confirmation: &Confirmation,
-    palette: &Palette,
-    metrics: &Metrics,
+    (palette, metrics): (&Palette, &Metrics),
+    (cancel_focus, confirm_focus): (&FocusHandle, &FocusHandle),
     on_confirm: impl Fn(&mut Window, &mut App) + 'static,
     on_cancel: impl Fn(&mut Window, &mut App) + 'static,
 ) -> AnyElement {
@@ -88,10 +88,15 @@ pub(super) fn overlay(
                 .flex()
                 .justify_end()
                 .gap(Metrics::space(2.))
-                .child(Button::new("view-confirm-cancel", "Cancel").on_click(on_cancel))
+                .child(
+                    Button::new("view-confirm-cancel", "Cancel")
+                        .track_focus(cancel_focus)
+                        .on_click(on_cancel),
+                )
                 .child(
                     Button::new("view-confirm", confirmation.label.clone())
                         .variant(ButtonVariant::Destructive)
+                        .track_focus(confirm_focus)
                         .on_click(on_confirm),
                 ),
         );
@@ -108,6 +113,8 @@ pub(super) fn overlay(
                 .items_center()
                 .justify_center()
                 .bg(palette.surface.opacity(0.85))
+                // The view below takes no click while the question waits.
+                .occlude()
                 .child(card),
         )
         .into_any_element()

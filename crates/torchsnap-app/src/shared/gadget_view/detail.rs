@@ -144,7 +144,7 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
         if content.is_some()
             && let Some(detail_scroll) = &self.detail_scroll
         {
-            *detail_scroll.borrow_mut() = Some(scroll.clone());
+            detail_scroll.borrow_mut().handle = Some(scroll.clone());
         }
         match content {
             Some(node) => {

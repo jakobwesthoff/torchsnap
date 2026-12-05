@@ -401,13 +401,14 @@ impl OpenedView {
     pub(super) fn detail_overflows(&self) -> bool {
         self.detail_scroll
             .borrow()
+            .handle
             .as_ref()
             .is_some_and(torchsnap_ui::layout::detail_pane::overflows)
     }
 
     /// Scrolls the shown detail half its height, down for `down`.
     pub(super) fn scroll_detail(&self, down: bool) {
-        if let Some(handle) = self.detail_scroll.borrow().as_ref() {
+        if let Some(handle) = self.detail_scroll.borrow().handle.as_ref() {
             let step = torchsnap_ui::layout::detail_pane::half_page(handle);
             torchsnap_ui::layout::detail_pane::scroll_by(handle, if down { step } else { -step });
         }
@@ -1794,9 +1795,15 @@ impl Launcher {
     /// A click or key press on the markdown link at `path` of the painted
     /// tree: the host opens it if the gadget may open its scheme. A tree
     /// that changed under the user holds it back as it holds the slots.
-    pub(super) fn open_view_link(&mut self, path: String, cx: &mut Context<Self>) {
+    pub(super) fn open_view_link(&mut self, path: String, session: u64, cx: &mut Context<Self>) {
         let now = cx.background_executor().now();
-        let Some(open) = self.view.as_mut().filter(|open| !open.closed) else {
+        // A click drawn by a view that is no longer shown, or one a
+        // pending confirmation covers, opens nothing.
+        let Some(open) = self
+            .view
+            .as_mut()
+            .filter(|open| !open.closed && open.session.id == session && open.confirm.is_none())
+        else {
             return;
         };
         let Some((version, _)) = open.painted.clone() else {

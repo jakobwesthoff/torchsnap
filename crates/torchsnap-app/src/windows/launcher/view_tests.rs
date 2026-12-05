@@ -3947,7 +3947,7 @@ fn a_page_key_in_a_grid_keeps_the_column(cx: &mut TestAppContext) {
 fn a_grid_of_columns_takes_left_and_right_from_the_field(cx: &mut TestAppContext) {
     let port = calc();
     let (launcher, cx) = on_grid(&port, 30, false, cx);
-    let context = launcher.update_in(cx, |launcher, window, cx| launcher.key_context(window, cx));
+    let context = launcher.read_with(cx, |launcher, _| launcher.key_context());
     assert!(context.contains(GRID_COLUMNS));
 }
 
@@ -3955,7 +3955,7 @@ fn a_grid_of_columns_takes_left_and_right_from_the_field(cx: &mut TestAppContext
 fn a_list_leaves_left_and_right_to_the_field(cx: &mut TestAppContext) {
     let port = calc();
     let (launcher, cx) = on_letters(&port, None, cx);
-    let context = launcher.update_in(cx, |launcher, window, cx| launcher.key_context(window, cx));
+    let context = launcher.read_with(cx, |launcher, _| launcher.key_context());
     assert!(!context.contains(GRID_COLUMNS), "a list has one column");
 
     cx.simulate_keystrokes("right");
@@ -4791,7 +4791,7 @@ fn detail_scrolled(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> f
         launcher
             .view
             .as_ref()
-            .and_then(|open| open.detail_scroll.borrow().clone())
+            .and_then(|open| open.detail_scroll.borrow().handle.clone())
             .map_or(0.0, |handle| {
                 torchsnap_ui::layout::detail_pane::scrolled(&handle)
             })
@@ -5044,4 +5044,129 @@ fn the_views_inline_links_come_first_in_the_tab_walk_and_open_with_return(cx: &m
         Some("Opens example.com"),
         "then the view's markdown below it"
     );
+}
+
+// =========================================================
+// Final review fixes
+// =========================================================
+
+#[gpui::test]
+fn the_search_rows_escape_label_says_what_escape_does_with_a_confirmation_button_focused(
+    cx: &mut TestAppContext,
+) {
+    let port = calc();
+    let (launcher, cx) = on_trash(&port, cx);
+    press(cx, "cmd-backspace");
+    cx.simulate_keystrokes("tab");
+    assert!(in_content(&launcher, cx));
+
+    let label = launcher.update_in(cx, |launcher, window, cx| {
+        launcher.search_row_escape(window, cx)
+    });
+
+    assert_eq!(label, "Cancel");
+}
+
+#[gpui::test]
+fn a_link_click_of_a_session_that_is_no_longer_shown_opens_nothing(cx: &mut TestAppContext) {
+    let (port, launcher, cx) = on_link_view(cx);
+    port.calls();
+    let shown = launcher.read_with(cx, |launcher, _| {
+        launcher.view.as_ref().expect("a view").session.id
+    });
+
+    launcher.update(cx, |launcher, cx| {
+        launcher.open_view_link("/notes#link1".to_owned(), shown + 1, cx)
+    });
+    assert!(
+        opened_links(&port.calls()).is_empty(),
+        "an older session's click ran"
+    );
+
+    launcher.update(cx, |launcher, cx| {
+        launcher.open_view_link("/notes#link1".to_owned(), shown, cx)
+    });
+    assert_eq!(opened_links(&port.calls()).len(), 1);
+}
+
+/// The link view with a delete on its item, a confirmation waiting.
+fn link_view_asking(
+    cx: &mut TestAppContext,
+) -> (Arc<ViewPort>, Entity<Launcher>, &mut VisualTestContext) {
+    let (port, launcher, cx) = on_link_view(cx);
+    launcher.update(cx, |launcher, cx| {
+        if let Some(open) = launcher.view.as_mut() {
+            open.confirm = Some(super::super::confirm::Confirmation {
+                version: 1,
+                fingerprint: None,
+                path: "/c/i0".into(),
+                slot: ActionSlot::Delete,
+                stop: item_stop("apple"),
+                label: "Delete".into(),
+                title: "apple".into(),
+            });
+        }
+        cx.notify();
+    });
+    cx.run_until_parked();
+    port.calls();
+    (port, launcher, cx)
+}
+
+#[gpui::test]
+fn tab_and_return_under_a_waiting_confirmation_open_no_link(cx: &mut TestAppContext) {
+    let (port, launcher, cx) = link_view_asking(cx);
+
+    for _ in 0..3 {
+        tab(cx);
+        press_and_release(cx, "enter");
+        // Return on Cancel ends the question; ask again for the next lap.
+        if launcher.read_with(cx, |launcher, _| {
+            launcher
+                .view
+                .as_ref()
+                .is_some_and(|open| open.confirm.is_none())
+        }) {
+            break;
+        }
+    }
+
+    assert!(
+        opened_links(&port.calls()).is_empty(),
+        "a link below the confirmation opened"
+    );
+}
+
+#[gpui::test]
+fn a_click_through_the_scrim_on_a_link_opens_nothing(cx: &mut TestAppContext) {
+    let (port, _launcher, cx) = link_view_asking(cx);
+    click_second_link(cx);
+    assert!(opened_links(&port.calls()).is_empty());
+}
+
+#[gpui::test]
+fn tab_then_return_in_one_frame_runs_no_row(cx: &mut TestAppContext) {
+    let (port, launcher, cx) = on_link_view(cx);
+    port.calls();
+    // Tab and Return before any frame is drawn between them.
+    cx.simulate_keystrokes("tab enter");
+    assert!(in_content(&launcher, cx));
+    assert!(
+        activations(&port.calls()).is_empty(),
+        "Return ran the selected stop"
+    );
+}
+
+#[gpui::test]
+fn ctrl_u_scrolls_a_long_detail_in_its_first_frame(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(1, update(1, 1, Some(split_tree(false, 60)), None, None, 0));
+    cx.run_until_parked();
+
+    press(cx, "ctrl-d");
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+
+    assert!(detail_scrolled(&launcher, cx) > 0.0);
 }
