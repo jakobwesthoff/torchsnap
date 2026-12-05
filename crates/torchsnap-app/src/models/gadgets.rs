@@ -251,7 +251,7 @@ impl GadgetsModel {
 /// What the launcher notice and the Gadgets page say about a gadget the
 /// loader skipped.
 pub fn load_failure_text(failure: &LoadFailure) -> String {
-    format!("{} could not be loaded: {}", failure.name, failure.reason)
+    format!("{} could not be loaded: {}", failure.name, failure.reason())
 }
 
 fn enabled_key(id: &str) -> String {
@@ -397,11 +397,14 @@ mod tests {
             .set_load_failures(vec![load_failure("Weather", "no such file")]);
         rig.gadgets.announce(GadgetsChange::Resync);
         cx.run_until_parked();
-        assert_eq!(
-            rig.model
-                .read_with(cx, |model, _| model.load_failures().to_vec()),
-            [load_failure("Weather", "no such file")]
-        );
+        let skipped: Vec<(String, String)> = rig.model.read_with(cx, |model, _| {
+            model
+                .load_failures()
+                .iter()
+                .map(|failure| (failure.name.clone(), failure.reason()))
+                .collect()
+        });
+        assert_eq!(skipped, [("Weather".to_owned(), "no such file".to_owned())]);
     }
 
     #[test]
@@ -409,6 +412,20 @@ mod tests {
         assert_eq!(
             load_failure_text(&load_failure("Weather", "no such file")),
             "Weather could not be loaded: no such file"
+        );
+    }
+
+    #[test]
+    fn a_skipped_gadget_reads_the_root_cause_not_the_loader_steps() {
+        let failure = LoadFailure::new(
+            "Weather".to_owned(),
+            None,
+            anyhow::anyhow!("manifest.toml is not valid").context("build the bridge"),
+        );
+
+        assert_eq!(
+            load_failure_text(&failure),
+            "Weather could not be loaded: manifest.toml is not valid"
         );
     }
 
