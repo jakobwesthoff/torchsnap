@@ -5715,7 +5715,10 @@ fn a_statement_past_its_call_s_limit_ends_the_call_near_the_limit() {
     let instance = bridge.current_instance().expect("the gadget runs");
     let started = std::time::Instant::now();
 
-    let answer = bridge.guest_result(&instance, instance.probe("run", &loop_free_statement(400)));
+    // The call is given up at its 300 ms limit plus the grace, and the
+    // statement runs on after that, unwaited for. 120 terms take about
+    // 1.2 s on an M4 Pro, twice the moment of the give-up.
+    let answer = bridge.guest_result(&instance, instance.probe("run", &loop_free_statement(120)));
 
     let elapsed = started.elapsed();
     let error = answer.expect_err("the call traps");
