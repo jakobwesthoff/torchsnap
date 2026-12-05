@@ -22,10 +22,12 @@
 //! reports a kept backup inside it, when the app is missing from its
 //! place, or when `<staged>.previous` exists.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use url::Url;
+
+use crate::error::Chain;
 
 use super::backend::{
     BundleSwap, CheckContext, CheckError, CheckOutcome, InstallError, Offer, Progress,
@@ -208,9 +210,28 @@ impl FeedBackend {
 
     fn location_problem(&self) -> Option<LocationProblem> {
         match self.swap.locate() {
-            Ok(bundle) => location::install_location_problem(&bundle),
+            Ok(bundle) => self.problem_of(&bundle),
             Err(_) => Some(LocationProblem::NotInBundle),
         }
+    }
+
+    /// Why `bundle` cannot replace itself, asking the platform about its
+    /// volume only when the path alone does not settle it. A volume that
+    /// cannot be read counts as writable: the install then runs and fails
+    /// with its own error if the volume is read-only after all.
+    fn problem_of(&self, bundle: &Path) -> Option<LocationProblem> {
+        location::install_location_problem(bundle, || {
+            self.swap
+                .volume_is_read_only(bundle)
+                .unwrap_or_else(|error| {
+                    log::warn!(
+                        "the volume of {} cannot be read, so it counts as writable: {}",
+                        bundle.display(),
+                        Chain(&error)
+                    );
+                    false
+                })
+        })
     }
 }
 
@@ -281,7 +302,7 @@ impl UpdateBackend for FeedBackend {
             .swap
             .locate()
             .map_err(|_| InstallError::Location(LocationProblem::NotInBundle))?;
-        if let Some(problem) = location::install_location_problem(&bundle) {
+        if let Some(problem) = self.problem_of(&bundle) {
             return Err(InstallError::Location(problem));
         }
         if !url_allowed(&target.url, self.allow_local_http) {

@@ -105,6 +105,8 @@ struct FakeSwap {
     /// When set, `install` leaves the previous app at `<staged>.previous`
     /// before it answers, as a move that could not be undone does.
     leave_previous: bool,
+    /// The answer of `volume_is_read_only`; `Err` makes it fail.
+    read_only: Result<bool, ()>,
     calls: Mutex<Vec<String>>,
 }
 
@@ -119,8 +121,16 @@ impl FakeSwap {
             relaunch_error: None,
             keep_backup: false,
             leave_previous: false,
+            read_only: Ok(false),
             calls: Mutex::new(Vec::new()),
         }
+    }
+
+    /// A swap whose bundle sits on a volume mounted read-only.
+    fn on_read_only_volume(bundle: &str) -> Self {
+        let mut swap = Self::at(bundle);
+        swap.read_only = Ok(true);
+        swap
     }
 
     /// A swap whose installed bundle exists on disk, inside `apps`.
@@ -158,6 +168,12 @@ impl BundleSwap for FakeSwap {
             Some(error) => Err(error()),
             None => Ok(self.staging_root.path().to_path_buf()),
         }
+    }
+
+    fn volume_is_read_only(&self, bundle: &Path) -> Result<bool, SwapError> {
+        self.record(format!("volume_is_read_only {}", bundle.display()));
+        self.read_only
+            .map_err(|()| SwapError::Volume("statfs failed".into()))
     }
 
     fn verify_staged(&self, staged: &Path, policy: SignaturePolicy) -> Result<(), SwapError> {
@@ -565,11 +581,61 @@ fn check_reports_a_newer_feed_without_this_platform() {
 
 #[test]
 fn check_names_the_location_problem_of_a_disk_image_copy() {
-    let harness = Harness::with_swap(FakeSwap::at("/Volumes/Torchsnap/Torchsnap.app"));
+    let harness = Harness::with_swap(FakeSwap::on_read_only_volume(
+        "/Volumes/Torchsnap/Torchsnap.app",
+    ));
     harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
     assert_eq!(
         harness.offer().location_problem,
         Some(LocationProblem::DiskImage)
+    );
+}
+
+#[test]
+fn check_does_not_name_a_disk_image_for_an_app_on_a_writable_external_volume() {
+    let harness = Harness::with_swap(FakeSwap::at("/Volumes/SSD/Applications/Torchsnap.app"));
+    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
+    assert_eq!(harness.offer().location_problem, None);
+}
+
+#[test]
+fn check_asks_no_volume_for_an_app_outside_volumes() {
+    let harness = Harness::new();
+    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
+    harness.offer();
+    assert!(
+        !harness
+            .swap
+            .calls()
+            .iter()
+            .any(|call| call.starts_with("volume_is_read_only")),
+        "{:?}",
+        harness.swap.calls()
+    );
+}
+
+#[test]
+fn a_volume_that_cannot_be_read_counts_as_writable_and_the_check_logs_why() {
+    let mut swap = FakeSwap::at("/Volumes/SSD/Applications/Torchsnap.app");
+    swap.read_only = Err(());
+    let harness = Harness::with_swap(swap);
+    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
+
+    let mut problem = Some(LocationProblem::DiskImage);
+    let records = crate::log_capture::capture(|| problem = harness.offer().location_problem);
+
+    assert_eq!(problem, None);
+    let warnings: Vec<_> = records
+        .iter()
+        .filter(|record| record.level == log::Level::Warn)
+        .map(|record| record.message.as_str())
+        .collect();
+    assert_eq!(
+        warnings,
+        [
+            "the volume of /Volumes/SSD/Applications/Torchsnap.app cannot be read, \
+             so it counts as writable: the volume of the app cannot be read: statfs failed"
+        ]
     );
 }
 
@@ -651,7 +717,9 @@ fn install_hands_the_rehearsal_policy_to_the_swap() {
 
 #[test]
 fn install_refuses_a_copy_on_a_disk_image_before_downloading() {
-    let harness = Harness::with_swap(FakeSwap::at("/Volumes/Torchsnap/Torchsnap.app"));
+    let harness = Harness::with_swap(FakeSwap::on_read_only_volume(
+        "/Volumes/Torchsnap/Torchsnap.app",
+    ));
     harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
     let offer = harness.offer();
     let (result, _) = harness.install(&offer);
@@ -663,6 +731,44 @@ fn install_refuses_a_copy_on_a_disk_image_before_downloading() {
         "{result:?}"
     );
     assert_eq!(harness.network.requested().len(), 1, "only the feed");
+}
+
+#[test]
+fn install_runs_for_an_app_on_a_writable_external_volume() {
+    let harness = Harness::with_swap(FakeSwap::at("/Volumes/SSD/Applications/Torchsnap.app"));
+    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
+    let offer = harness.offer();
+    let (result, _) = harness.install(&offer);
+    result.expect("the install succeeds");
+    assert!(
+        harness
+            .swap
+            .calls()
+            .contains(&"install Torchsnap.app -> /Volumes/SSD/Applications/Torchsnap.app 0.17.0 MatchRunningApp".to_string()),
+        "{:?}",
+        harness.swap.calls()
+    );
+}
+
+#[test]
+fn install_goes_on_when_the_volume_cannot_be_read_and_logs_why() {
+    let mut swap = FakeSwap::at("/Volumes/SSD/Applications/Torchsnap.app");
+    swap.read_only = Err(());
+    let harness = Harness::with_swap(swap);
+    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
+    let offer = harness.offer();
+
+    let mut result = None;
+    let records = crate::log_capture::capture(|| result = Some(harness.install(&offer).0));
+
+    result
+        .expect("the install ran")
+        .expect("the install succeeds");
+    assert!(
+        records.iter().any(|record| record.level == log::Level::Warn
+            && record.message.contains("counts as writable")),
+        "{records:?}"
+    );
 }
 
 #[test]
@@ -1042,7 +1148,9 @@ fn an_archive_url_that_is_not_https_shows_the_url() {
 
 #[test]
 fn a_copy_on_a_disk_image_shows_the_location_sentence_alone() {
-    let harness = Harness::with_swap(FakeSwap::at("/Volumes/Torchsnap/Torchsnap.app"));
+    let harness = Harness::with_swap(FakeSwap::on_read_only_volume(
+        "/Volumes/Torchsnap/Torchsnap.app",
+    ));
     harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
     let offer = harness.offer();
     let (result, _) = harness.install(&offer);

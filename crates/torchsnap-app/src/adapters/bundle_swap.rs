@@ -79,6 +79,12 @@ impl BundleSwap for PlatformBundleSwap {
             .map_err(|error| SwapError::NoStagingRoot(Box::new(error)))
     }
 
+    fn volume_is_read_only(&self, bundle: &Path) -> Result<bool, SwapError> {
+        self.installer
+            .volume_is_read_only(bundle)
+            .map_err(|error| SwapError::Volume(Box::new(error)))
+    }
+
     fn verify_staged(&self, staged: &Path, policy: CorePolicy) -> Result<(), SwapError> {
         self.installer
             .verify_staged(staged, platform_policy(policy))
@@ -214,6 +220,48 @@ mod tests {
             Chain(&error).to_string(),
             "no directory on the app's volume can hold the update: \
              BundleInstaller::staging_root failed: no volume match"
+        );
+        assert!(
+            find_source::<PlatformError>(&error).is_some(),
+            "the platform error stays typed in the chain"
+        );
+    }
+
+    #[test]
+    fn the_volume_question_reaches_the_platform_with_the_bundle_path() {
+        let fake = Fake::new();
+        fake.state().read_only_volumes = vec![PathBuf::from("/Volumes/Torchsnap")];
+        let swap = swap_over(&fake);
+
+        let image = swap.volume_is_read_only(Path::new("/Volumes/Torchsnap/Torchsnap.app"));
+        let drive = swap.volume_is_read_only(Path::new("/Volumes/SSD/Torchsnap.app"));
+
+        assert!(image.expect("answers"));
+        assert!(!drive.expect("answers"));
+        assert_eq!(
+            fake.calls(),
+            [
+                "BundleInstaller::volume_is_read_only /Volumes/Torchsnap/Torchsnap.app",
+                "BundleInstaller::volume_is_read_only /Volumes/SSD/Torchsnap.app",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_volume_that_cannot_be_read_is_a_volume_error_with_the_platform_cause() {
+        let fake = Fake::new();
+        let swap = swap_over(&fake);
+        fail(&fake, "BundleInstaller::volume_is_read_only", || {
+            PlatformError::failed("BundleInstaller::volume_is_read_only", "/x: No such file")
+        });
+        let error = swap
+            .volume_is_read_only(Path::new("/Volumes/SSD/Torchsnap.app"))
+            .expect_err("fails");
+        assert!(matches!(error, SwapError::Volume(_)), "{error:?}");
+        assert_eq!(
+            Chain(&error).to_string(),
+            "the volume of the app cannot be read: \
+             BundleInstaller::volume_is_read_only failed: /x: No such file"
         );
         assert!(
             find_source::<PlatformError>(&error).is_some(),

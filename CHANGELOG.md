@@ -577,6 +577,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that could replace it. A second Install press, or a check that ends
   during a download, no longer starts a second install or puts the window
   back on the Install button.
+- Torchsnap installed on an external or second internal drive (a folder
+  under `/Volumes`) updates itself. Only a copy that runs from a
+  read-only volume, such as the mounted disk image, is told to move to
+  the Applications folder or to download the new version.
 
 ## [0.16.0] - 2026-11-06
 

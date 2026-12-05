@@ -49,6 +49,15 @@ Replacing the running `.app` and starting it again sit behind the
   inside an `.app`, a mounted disk image, App Translocation) is decided
   in core.
 - `staging_root(bundle)` names a directory on the bundle's volume.
+- `volume_is_read_only(bundle)` says whether the volume that holds the
+  bundle is mounted read-only. A bundle under `/Volumes` counts as
+  running from a disk image only when it is; an app on a second drive,
+  which is mounted under `/Volumes` too, updates itself. A writable
+  disk image is not recognised. A volume that cannot be read counts as
+  writable and logs a warning. The window then offers the install, which
+  downloads and verifies the archive and, if the volume is read-only
+  after all, ends with "Torchsnap could not prepare the update" naming
+  the folder it tried to stage in and the OS error.
 - `verify_staged(staged, policy)` checks the staged bundle's code
   signature. With `SignaturePolicy::MatchRunningApp` the signature must
   satisfy the running app's designated requirement, so an update comes

@@ -14,6 +14,11 @@
 //! read-only, and a copy macOS runs from a randomized App Translocation
 //! path because it was opened from where it was downloaded; replacing
 //! that copy would leave the one the user sees untouched.
+//!
+//! Every mounted volume, a second drive included, sits under `/Volumes`.
+//! A bundle there counts as running from the disk image only when its
+//! volume is read-only, so an app installed on an external drive updates
+//! itself.
 
 use std::path::Path;
 
@@ -22,7 +27,8 @@ use std::path::Path;
 pub enum LocationProblem {
     /// The executable is not inside an `.app` bundle.
     NotInBundle,
-    /// Running from a mounted disk image under `/Volumes/`.
+    /// Running from a read-only volume under `/Volumes/`, which is what a
+    /// mounted disk image is. A writable image is not recognised.
     DiskImage,
     /// Running from an App Translocation path.
     Translocated,
@@ -51,8 +57,12 @@ impl LocationProblem {
 }
 
 /// Why the bundle at `bundle` cannot replace itself, if it cannot.
-/// `bundle` is the path `BundleSwap::locate` returned.
-pub fn install_location_problem(bundle: &Path) -> Option<LocationProblem> {
+/// `bundle` is the path `BundleSwap::locate` returned. The volume is asked
+/// through `volume_is_read_only`, and only for a path under `/Volumes`.
+pub fn install_location_problem(
+    bundle: &Path,
+    volume_is_read_only: impl FnOnce() -> bool,
+) -> Option<LocationProblem> {
     if bundle
         .extension()
         .is_none_or(|extension| extension != "app")
@@ -65,7 +75,10 @@ pub fn install_location_problem(bundle: &Path) -> Option<LocationProblem> {
     {
         return Some(LocationProblem::Translocated);
     }
-    if bundle.starts_with("/Volumes") {
+    // The prefix keeps the common case, an app in an Applications folder,
+    // from asking the system anything. A second drive is mounted under
+    // /Volumes too, and an app there can update itself.
+    if bundle.starts_with("/Volumes") && volume_is_read_only() {
         return Some(LocationProblem::DiskImage);
     }
     None
@@ -73,27 +86,56 @@ pub fn install_location_problem(bundle: &Path) -> Option<LocationProblem> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
     use super::*;
+
+    /// The answer of a volume that is mounted writable.
+    fn writable() -> bool {
+        false
+    }
+
+    /// A probe that must stay unused: the path alone settles the case.
+    fn never_asked() -> bool {
+        panic!("the volume was asked although the path settles the case");
+    }
 
     #[test]
     fn applications_folder_is_fine() {
         let bundle = Path::new("/Applications/Torchsnap.app");
-        assert_eq!(install_location_problem(bundle), None);
+        assert_eq!(install_location_problem(bundle, never_asked), None);
     }
 
     #[test]
     fn user_applications_folder_is_fine() {
         let bundle = Path::new("/Users/someone/Applications/Torchsnap.app");
-        assert_eq!(install_location_problem(bundle), None);
+        assert_eq!(install_location_problem(bundle, never_asked), None);
     }
 
     #[test]
-    fn mounted_dmg_is_a_disk_image() {
+    fn a_read_only_volume_under_volumes_is_a_disk_image() {
         let bundle = Path::new("/Volumes/Torchsnap/Torchsnap.app");
         assert_eq!(
-            install_location_problem(bundle),
+            install_location_problem(bundle, || true),
             Some(LocationProblem::DiskImage)
         );
+    }
+
+    #[test]
+    fn an_app_on_a_writable_external_volume_is_fine() {
+        let bundle = Path::new("/Volumes/SSD/Applications/Torchsnap.app");
+        assert_eq!(install_location_problem(bundle, writable), None);
+    }
+
+    #[test]
+    fn the_volume_is_asked_once_and_only_under_volumes() {
+        let asked = Cell::new(0);
+        let probe = || {
+            asked.set(asked.get() + 1);
+            false
+        };
+        install_location_problem(Path::new("/Volumes/SSD/Torchsnap.app"), probe);
+        assert_eq!(asked.get(), 1);
     }
 
     #[test]
@@ -101,7 +143,7 @@ mod tests {
         let bundle =
             Path::new("/private/var/folders/xy/abc/T/AppTranslocation/1234-ABCD/d/Torchsnap.app");
         assert_eq!(
-            install_location_problem(bundle),
+            install_location_problem(bundle, never_asked),
             Some(LocationProblem::Translocated)
         );
     }
@@ -109,7 +151,7 @@ mod tests {
     #[test]
     fn a_folder_merely_named_like_volumes_is_fine() {
         let bundle = Path::new("/Users/someone/Volumes/Torchsnap.app");
-        assert_eq!(install_location_problem(bundle), None);
+        assert_eq!(install_location_problem(bundle, never_asked), None);
     }
 
     #[test]
@@ -118,9 +160,10 @@ mod tests {
             "/Users/someone/torchsnap/target/debug",
             "/Applications/Torchsnap",
             "/Applications/Torchsnap.app/Contents/MacOS",
+            "/Volumes/SSD/Torchsnap",
         ] {
             assert_eq!(
-                install_location_problem(Path::new(path)),
+                install_location_problem(Path::new(path), never_asked),
                 Some(LocationProblem::NotInBundle),
                 "{path}"
             );
