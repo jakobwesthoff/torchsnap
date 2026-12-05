@@ -6,13 +6,15 @@
 //!
 //! TODO: R8m fills every function here.
 
+pub mod verify_mode;
+
 use gpui::App;
 
 /// The hidden `--verify-update` mode of `release-build`: verifies an
 /// archive with the compiled-in key. Returns the exit code when this run
 /// is that mode, before any other start step.
 pub fn verify_mode() -> Option<i32> {
-    None
+    verify_mode::run()
 }
 
 /// Builds the update model.

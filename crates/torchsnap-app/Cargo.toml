@@ -44,6 +44,10 @@ gpui_platform = { workspace = true, features = ["test-support"] }
 gpui_apple.workspace = true
 torchsnap-ui = { path = "../torchsnap-ui", features = ["test-support"] }
 tempfile = "3"
+minisign = "0.10.0"
+flate2 = "1.1.11"
+tar = { version = "0.4.46", default-features = false }
+base64 = "0.23"
 
 [lints.clippy]
 unwrap_used = "deny"
