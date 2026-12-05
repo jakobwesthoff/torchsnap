@@ -196,7 +196,11 @@ mod tests {
                read = ["${nope}/foo"]"#,
         ))
         .unwrap_err();
-        assert!(format!("{err:#}").contains("unknown variable"));
+        assert!(
+            crate::error::Chain(&err)
+                .to_string()
+                .contains("unknown variable")
+        );
     }
 
     #[test]

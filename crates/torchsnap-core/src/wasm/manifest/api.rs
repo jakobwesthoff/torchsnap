@@ -20,8 +20,10 @@ use std::fmt;
 pub const HOST_GADGET_API: &str = "0.3";
 
 /// A declared `api` is `major.minor`, such as `0.3`.
-pub fn parse(declared: &str) -> Result<(u32, u32), String> {
-    let invalid = || format!("`api` must look like `0.3` (major.minor), found `{declared}`");
+pub fn parse(declared: &str) -> Result<(u32, u32), ApiParseError> {
+    let invalid = || ApiParseError {
+        declared: declared.to_string(),
+    };
     let (major, minor) = declared.split_once('.').ok_or_else(invalid)?;
     let number = |part: &str| {
         (!part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
@@ -30,6 +32,13 @@ pub fn parse(declared: &str) -> Result<(u32, u32), String> {
             .ok_or_else(invalid)
     };
     Ok((number(major)?, number(minor)?))
+}
+
+/// A declared `api` that is not `major.minor`.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("`api` must look like `0.3` (major.minor), found `{declared}`")]
+pub struct ApiParseError {
+    pub declared: String,
 }
 
 /// Why a gadget cannot run on this host.
@@ -132,7 +141,7 @@ mod tests {
         for bad in [
             "", "0", "0.", ".3", "0.3.0", "v0.3", "0.x", "0.-3", " 0.3", "0.3 ",
         ] {
-            let error = parse(bad).expect_err(bad);
+            let error = parse(bad).expect_err(bad).to_string();
             assert!(error.contains("major.minor"), "{bad}: {error}");
             assert!(error.contains(&format!("`{bad}`")), "{bad}: {error}");
         }

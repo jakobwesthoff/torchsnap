@@ -20,7 +20,9 @@ pub mod api;
 
 mod error;
 pub(crate) use error::located;
-pub use error::{ConstraintSite, ManifestError, PermissionError, ValueSpot};
+pub use error::{
+    ConstraintSite, GadgetIdError, ManifestError, ManifestPath, PermissionError, ValueSpot,
+};
 
 pub(crate) mod permissions;
 pub use permissions::{ArgvConstraint, CommandPermissionDef, PermissionsDef};
@@ -205,23 +207,21 @@ impl<'de> Deserialize<'de> for GadgetId {
     }
 }
 
-pub fn validate_gadget_id(id: &str) -> Result<(), String> {
+pub fn validate_gadget_id(id: &str) -> Result<(), GadgetIdError> {
     if id.is_empty() {
-        return Err("gadget id must not be empty".into());
+        return Err(GadgetIdError::Empty);
     }
     if id.starts_with('-') || id.ends_with('-') {
-        return Err(format!(
-            "gadget id `{id}` must not start or end with a hyphen"
-        ));
+        return Err(GadgetIdError::HyphenAtEdge { id: id.to_string() });
     }
-    if let Some(ch) = id
+    if let Some(character) = id
         .chars()
         .find(|c| !c.is_ascii_lowercase() && !c.is_ascii_digit() && *c != '-')
     {
-        return Err(format!(
-            "gadget id `{id}` contains invalid character `{ch}` — \
-             only lowercase alphanumeric and hyphens are allowed"
-        ));
+        return Err(GadgetIdError::InvalidCharacter {
+            id: id.to_string(),
+            character,
+        });
     }
     Ok(())
 }
@@ -306,9 +306,9 @@ impl Manifest {
     }
 
     /// Parse a manifest from TOML source text.
-    pub fn parse(toml_source: &str) -> anyhow::Result<Self> {
+    pub fn parse(toml_source: &str) -> Result<Self, ManifestError> {
         let manifest: Manifest =
-            toml::from_str(toml_source).map_err(|e| anyhow::anyhow!("invalid manifest: {e}"))?;
+            toml::from_str(toml_source).map_err(|source| ManifestError::NotToml { source })?;
 
         // Validate `[[tasks]]` entries early so a malformed
         // cron expression or a duplicate id fails gadget
@@ -320,7 +320,7 @@ impl Manifest {
         // install review, which can show it. A value that is no
         // `major.minor` fails the load here.
         if let Some(api) = &manifest.gadget.api {
-            api::parse(api).map_err(|e| anyhow::anyhow!("invalid manifest: {e}"))?;
+            api::parse(api).map_err(|source| ManifestError::InvalidApi { source })?;
         }
 
         // Validate and normalize `[permissions]` entries.
@@ -349,16 +349,10 @@ impl Manifest {
         let wants_sql_storage = manifest.permissions.as_ref().is_some_and(|p| p.sql_storage);
         let has_storage_sql = manifest.storage.as_ref().is_some_and(|s| s.sql.is_some());
         if wants_sql_storage && !has_storage_sql {
-            anyhow::bail!(
-                "manifest sets `permissions.sql-storage = true` but declares no `[storage.sql]` \
-                 table; add `[storage.sql]` with its migrations or remove the permission"
-            );
+            return Err(ManifestError::SqlStorageWithoutTable);
         }
         if has_storage_sql && !wants_sql_storage {
-            anyhow::bail!(
-                "manifest declares a `[storage.sql]` table but does not set \
-                 `permissions.sql-storage = true`; add the permission or remove the table"
-            );
+            return Err(ManifestError::SqlTableWithoutPermission);
         }
 
         let settings_page = settings_page::parse_settings_page(
@@ -464,7 +458,10 @@ mod tests {
     fn api_that_is_no_major_dot_minor_is_rejected_at_parse() {
         for api in ["\"0.3.0\"", "\"three\"", "\"\"", "3"] {
             let err = Manifest::parse(&minimal(&format!("api = {api}"))).expect_err(api);
-            assert!(format!("{err:#}").contains("api"), "{api}: {err:#}");
+            assert!(
+                crate::error::Chain(&err).to_string().contains("api"),
+                "{api}: {err:#}"
+            );
         }
     }
 
@@ -559,49 +556,49 @@ mod tests {
 
     #[test]
     fn reject_empty_gadget_id() {
-        let err = validate_gadget_id("").unwrap_err();
+        let err = validate_gadget_id("").unwrap_err().to_string();
         assert!(err.contains("empty"), "error: {err}");
     }
 
     #[test]
     fn reject_leading_hyphen() {
-        let err = validate_gadget_id("-leading").unwrap_err();
+        let err = validate_gadget_id("-leading").unwrap_err().to_string();
         assert!(err.contains("start or end with a hyphen"), "error: {err}");
     }
 
     #[test]
     fn reject_trailing_hyphen() {
-        let err = validate_gadget_id("trailing-").unwrap_err();
+        let err = validate_gadget_id("trailing-").unwrap_err().to_string();
         assert!(err.contains("start or end with a hyphen"), "error: {err}");
     }
 
     #[test]
     fn reject_uppercase_in_gadget_id() {
-        let err = validate_gadget_id("Upper").unwrap_err();
+        let err = validate_gadget_id("Upper").unwrap_err().to_string();
         assert!(err.contains("invalid character"), "error: {err}");
     }
 
     #[test]
     fn reject_underscore_in_gadget_id() {
-        let err = validate_gadget_id("under_score").unwrap_err();
+        let err = validate_gadget_id("under_score").unwrap_err().to_string();
         assert!(err.contains("invalid character"), "error: {err}");
     }
 
     #[test]
     fn reject_spaces_in_gadget_id() {
-        let err = validate_gadget_id("has space").unwrap_err();
+        let err = validate_gadget_id("has space").unwrap_err().to_string();
         assert!(err.contains("invalid character"), "error: {err}");
     }
 
     #[test]
     fn reject_dots_in_gadget_id() {
-        let err = validate_gadget_id("my.gadget").unwrap_err();
+        let err = validate_gadget_id("my.gadget").unwrap_err().to_string();
         assert!(err.contains("invalid character"), "error: {err}");
     }
 
     #[test]
     fn reject_unicode_in_gadget_id() {
-        let err = validate_gadget_id("plügin").unwrap_err();
+        let err = validate_gadget_id("plügin").unwrap_err().to_string();
         assert!(err.contains("invalid character"), "error: {err}");
     }
 
@@ -681,7 +678,7 @@ mod tests {
         "#;
         let err = Manifest::parse(toml).unwrap_err();
         assert!(
-            err.to_string().contains("icon name"),
+            crate::error::Chain(&err).to_string().contains("icon name"),
             "error should mention missing icon name: {err}"
         );
     }

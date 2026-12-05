@@ -316,7 +316,7 @@ mod tests {
         .unwrap_err();
         // Confirm parsing fails on a type mismatch rather than
         // silently coercing the string to a bool.
-        let msg = err.to_string();
+        let msg = crate::error::Chain(&err).to_string();
         assert!(
             msg.contains("website-metadata") || msg.contains("bool") || msg.contains("type"),
             "expected type error for non-bool flag, got: {msg}"

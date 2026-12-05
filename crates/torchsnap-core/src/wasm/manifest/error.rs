@@ -13,7 +13,10 @@
 
 use std::fmt;
 
-use crate::paths::VariableError;
+use super::api::ApiParseError;
+use super::tasks::ScheduleError;
+use crate::error::Cause;
+use crate::paths::{ResolveError, VariableError};
 use crate::settings::page::SettingsPageError;
 
 /// Why a manifest is rejected. Each variant words only its own part;
@@ -21,11 +24,79 @@ use crate::settings::page::SettingsPageError;
 /// `located` finds the whole of it for a reader.
 #[derive(Debug, thiserror::Error)]
 pub enum ManifestError {
+    #[error("invalid manifest")]
+    NotToml {
+        #[source]
+        source: toml::de::Error,
+    },
+    #[error("invalid manifest")]
+    InvalidApi {
+        #[source]
+        source: ApiParseError,
+    },
+    #[error(transparent)]
+    Permission(#[from] PermissionError),
+    #[error("duplicate scheduled task id `{id}`")]
+    DuplicateTaskId { id: String },
+    #[error("invalid schedule for task `{id}`")]
+    InvalidSchedule {
+        id: String,
+        #[source]
+        source: ScheduleError,
+    },
+    #[error("invalid {field}")]
+    InvalidPath {
+        field: ManifestPath,
+        #[source]
+        source: Cause,
+    },
+    #[error(
+        "manifest sets `permissions.sql-storage = true` but declares no `[storage.sql]` table; \
+         add `[storage.sql]` with its migrations or remove the permission"
+    )]
+    SqlStorageWithoutTable,
+    #[error(
+        "manifest declares a `[storage.sql]` table but does not set \
+         `permissions.sql-storage = true`; add the permission or remove the table"
+    )]
+    SqlTableWithoutPermission,
     #[error("invalid settings page")]
     InvalidSettingsPage {
         #[source]
         source: SettingsPageError,
     },
+}
+
+/// A path field of the manifest that the path guard rejects.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ManifestPath {
+    GadgetWasm,
+    GadgetIcon,
+    SqlMigration(String),
+}
+
+impl fmt::Display for ManifestPath {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::GadgetWasm => f.write_str("`gadget.wasm`"),
+            Self::GadgetIcon => f.write_str("`gadget.icon`"),
+            Self::SqlMigration(path) => write!(f, "`storage.sql.migrations` entry `{path}`"),
+        }
+    }
+}
+
+/// A gadget id the manifest cannot use.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum GadgetIdError {
+    #[error("gadget id must not be empty")]
+    Empty,
+    #[error("gadget id `{id}` must not start or end with a hyphen")]
+    HyphenAtEdge { id: String },
+    #[error(
+        "gadget id `{id}` contains invalid character `{character}` \u{2014} only lowercase \
+         alphanumeric and hyphens are allowed"
+    )]
+    InvalidCharacter { id: String, character: char },
 }
 
 /// A `[permissions]` entry that fails validation. Every variant names
@@ -196,6 +267,29 @@ pub enum PermissionError {
         index: usize,
         #[source]
         source: VariableError,
+    },
+
+    // ----- `[permissions.filesystem]`, compiled when the gadget loads -
+    #[error("`[permissions.filesystem]` pattern `{pattern}` substitution failed")]
+    PatternSubstitutionFailed {
+        pattern: String,
+        #[source]
+        source: ResolveError,
+    },
+    #[error(
+        "`[permissions.filesystem]` pattern `{pattern}` uses unsupported glob metacharacter \
+         `{character}`; only `*` (single segment) and `**` (multi-segment) are accepted"
+    )]
+    UnsupportedGlobCharacter { pattern: String, character: char },
+    #[error(
+        "`[permissions.filesystem]` pattern `{pattern}` (resolved to `{resolved}`) is not a \
+         valid glob"
+    )]
+    PatternNotAGlob {
+        pattern: String,
+        resolved: String,
+        #[source]
+        source: globset::Error,
     },
 
     // ----- `[permissions.http]` ---------------------------------------

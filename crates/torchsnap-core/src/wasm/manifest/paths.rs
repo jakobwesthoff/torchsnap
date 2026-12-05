@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use super::error::{ManifestError, ManifestPath};
 use super::{GadgetIcon, Manifest};
 use crate::wasm::source::validate_gadget_path;
 
@@ -21,21 +22,25 @@ use crate::wasm::source::validate_gadget_path;
 ///
 /// `[frontend]` tables are not read (ADR 78), so the paths they
 /// name are not checked either.
-pub(super) fn validate_manifest_paths(manifest: &Manifest) -> anyhow::Result<()> {
-    validate_gadget_path(&manifest.gadget.wasm)
-        .map_err(|e| anyhow::anyhow!("invalid `gadget.wasm`: {e}"))?;
+pub(super) fn validate_manifest_paths(manifest: &Manifest) -> Result<(), ManifestError> {
+    let invalid = |field: ManifestPath| {
+        move |source: anyhow::Error| ManifestError::InvalidPath {
+            field,
+            source: source.into(),
+        }
+    };
+    validate_gadget_path(&manifest.gadget.wasm).map_err(invalid(ManifestPath::GadgetWasm))?;
 
     if let GadgetIcon::Asset(ref path) = manifest.gadget.icon {
-        validate_gadget_path(path).map_err(|e| anyhow::anyhow!("invalid `gadget.icon`: {e}"))?;
+        validate_gadget_path(path).map_err(invalid(ManifestPath::GadgetIcon))?;
     }
 
     if let Some(ref storage) = manifest.storage
         && let Some(ref sql) = storage.sql
     {
         for path in &sql.migrations {
-            validate_gadget_path(path).map_err(|e| {
-                anyhow::anyhow!("invalid `storage.sql.migrations` entry `{path}`: {e}")
-            })?;
+            validate_gadget_path(path)
+                .map_err(invalid(ManifestPath::SqlMigration(path.clone())))?;
         }
     }
 
@@ -73,8 +78,16 @@ mod tests {
             icon = "heroicons:beaker"
         "#;
         let err = Manifest::parse(toml).unwrap_err();
-        assert!(err.to_string().contains("gadget.wasm"), "{err}");
-        assert!(err.to_string().contains("escapes"), "{err}");
+        assert!(
+            crate::error::Chain(&err)
+                .to_string()
+                .contains("gadget.wasm"),
+            "{err}"
+        );
+        assert!(
+            crate::error::Chain(&err).to_string().contains("escapes"),
+            "{err}"
+        );
     }
 
     /// Absolute paths in `gadget.wasm` are equally dangerous
@@ -91,7 +104,12 @@ mod tests {
             icon = "heroicons:beaker"
         "#;
         let err = Manifest::parse(toml).unwrap_err();
-        assert!(err.to_string().contains("gadget.wasm"), "{err}");
+        assert!(
+            crate::error::Chain(&err)
+                .to_string()
+                .contains("gadget.wasm"),
+            "{err}"
+        );
     }
 
     /// The asset-icon path is also user-controlled and reaches
@@ -108,7 +126,12 @@ mod tests {
             icon = "../../.ssh/id_rsa"
         "#;
         let err = Manifest::parse(toml).unwrap_err();
-        assert!(err.to_string().contains("gadget.icon"), "{err}");
+        assert!(
+            crate::error::Chain(&err)
+                .to_string()
+                .contains("gadget.icon"),
+            "{err}"
+        );
     }
 
     /// `heroicons:beaker` is not a path — the guard must
@@ -143,8 +166,14 @@ mod tests {
             migrations = ["migrations/001_init.sql", "../secret.sql"]
         "#;
         let err = Manifest::parse(toml).unwrap_err();
-        assert!(err.to_string().contains("migrations"), "{err}");
-        assert!(err.to_string().contains("secret.sql"), "{err}");
+        assert!(
+            crate::error::Chain(&err).to_string().contains("migrations"),
+            "{err}"
+        );
+        assert!(
+            crate::error::Chain(&err).to_string().contains("secret.sql"),
+            "{err}"
+        );
     }
 
     /// Happy-path sanity: every path-looking field at once

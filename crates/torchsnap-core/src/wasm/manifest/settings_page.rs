@@ -529,10 +529,8 @@ mod tests {
     }
 
     fn rejection(extra: &str) -> String {
-        format!(
-            "{:#}",
-            Manifest::parse(&minimal(extra)).expect_err("page breaks a rule")
-        )
+        let error = Manifest::parse(&minimal(extra)).expect_err("page breaks a rule");
+        crate::error::Chain(&error).to_string()
     }
 
     /// The only item of a one-section page whose item table body is

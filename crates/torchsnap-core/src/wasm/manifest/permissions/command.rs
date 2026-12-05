@@ -986,9 +986,9 @@ mod tests {
     // ─── declared environment ───────────────────────────────
 
     fn parse_env(declaration: &str) -> anyhow::Result<Manifest> {
-        Manifest::parse(&minimal(&format!(
+        Ok(Manifest::parse(&minimal(&format!(
             "[[permissions.command]]\nbinary = \"git\"\n[permissions.command.env]\n{declaration}\n"
-        )))
+        )))?)
     }
 
     /// Every key of `keys` that the parser accepts as a declaration.
@@ -1149,9 +1149,9 @@ mod tests {
     // ─── nothing in the gadget's writable areas ─────────────
 
     fn parse_rule(body: &str) -> anyhow::Result<Manifest> {
-        Manifest::parse(&minimal(&format!(
+        Ok(Manifest::parse(&minimal(&format!(
             "[[permissions.command]]\nbinary = \"git\"\n{body}\n"
-        )))
+        )))?)
     }
 
     /// Every rule body of `bodies` that the parser accepts.
@@ -1336,7 +1336,11 @@ mod tests {
                argv = [{ kind = "literal", value = "${gadget-typo}" }]"#,
         ))
         .unwrap_err();
-        assert!(format!("{err:#}").contains("unknown variable"));
+        assert!(
+            crate::error::Chain(&err)
+                .to_string()
+                .contains("unknown variable")
+        );
     }
 
     #[test]

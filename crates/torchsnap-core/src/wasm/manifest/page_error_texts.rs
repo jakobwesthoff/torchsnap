@@ -25,7 +25,9 @@ fn item(body: &str) -> String {
 }
 
 fn rejected(manifest: &str) -> String {
-    let error = Manifest::parse(&minimal(manifest)).expect_err(manifest);
+    let error: anyhow::Error = Manifest::parse(&minimal(manifest))
+        .expect_err(manifest)
+        .into();
     format!("{error:#}")
 }
 
@@ -35,7 +37,9 @@ fn rejects_item(body: &str) -> String {
 }
 
 fn reason(manifest: &str) -> String {
-    let error = Manifest::parse(&minimal(manifest)).expect_err(manifest);
+    let error: anyhow::Error = Manifest::parse(&minimal(manifest))
+        .expect_err(manifest)
+        .into();
     LoadFailure::new("test".into(), None, error).reason()
 }
 
@@ -648,7 +652,9 @@ mod typed {
     use crate::wasm::manifest::ManifestError;
 
     fn page_error(manifest: &str) -> SettingsPageError {
-        let error = Manifest::parse(&minimal(manifest)).expect_err(manifest);
+        let error: anyhow::Error = Manifest::parse(&minimal(manifest))
+            .expect_err(manifest)
+            .into();
         match find_source::<ManifestError>(&*error) {
             Some(ManifestError::InvalidSettingsPage { source }) => source.clone(),
             other => panic!("expected a settings page error, found {other:?}"),
@@ -712,7 +718,7 @@ mod typed {
     fn the_page_error_sits_under_the_wrapper_that_words_the_manifest() {
         let error = Manifest::parse(&minimal(&page(&item("type = \"chart\"")))).unwrap_err();
 
-        let wrapper = find_source::<ManifestError>(&*error).expect("a manifest error");
-        assert_eq!(wrapper.to_string(), "invalid settings page");
+        assert!(matches!(error, ManifestError::InvalidSettingsPage { .. }));
+        assert_eq!(error.to_string(), "invalid settings page");
     }
 }

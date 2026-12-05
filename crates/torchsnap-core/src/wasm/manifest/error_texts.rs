@@ -16,13 +16,13 @@ use crate::gadget_host::LoadFailure;
 /// The text the install review shows for a manifest that fails to
 /// parse: the whole chain on one line.
 fn rejected(extra: &str) -> String {
-    let error = Manifest::parse(&minimal(extra)).expect_err(extra);
+    let error: anyhow::Error = Manifest::parse(&minimal(extra)).expect_err(extra).into();
     format!("{error:#}")
 }
 
 /// The text the Gadgets page shows for the same manifest.
 fn reason(extra: &str) -> String {
-    let error = Manifest::parse(&minimal(extra)).expect_err(extra);
+    let error: anyhow::Error = Manifest::parse(&minimal(extra)).expect_err(extra).into();
     LoadFailure::new("test".into(), None, error).reason()
 }
 
@@ -607,17 +607,25 @@ mod typed {
     use super::*;
     use crate::error::find_source;
     use crate::paths::VariableError;
-    use crate::wasm::manifest::{ConstraintSite, PermissionError, ValueSpot};
+    use crate::wasm::manifest::{ConstraintSite, ManifestError, PermissionError, ValueSpot};
+
+    /// The permission error at the root of a rejected manifest.
+    fn permission(error: &anyhow::Error) -> &PermissionError {
+        match find_source::<ManifestError>(&**error) {
+            Some(ManifestError::Permission(permission)) => permission,
+            other => panic!("expected a permission error, found {other:?}"),
+        }
+    }
 
     fn error_of(extra: &str) -> anyhow::Error {
-        Manifest::parse(&minimal(extra)).expect_err(extra)
+        Manifest::parse(&minimal(extra)).expect_err(extra).into()
     }
 
     #[test]
     fn a_pattern_that_does_not_compile_holds_the_foreign_error_as_its_source() {
         let error = error_of(&argv("{ kind = \"glob\", pattern = \"[\" }"));
 
-        let located = find_source::<PermissionError>(&*error).expect("a permission error");
+        let located = permission(&error);
         assert!(matches!(
             located,
             PermissionError::GlobDoesNotCompile {
@@ -639,7 +647,7 @@ mod typed {
         let error = error_of("[permissions.http]\norigins = [\"not a url\"]");
 
         assert!(matches!(
-            find_source::<PermissionError>(&*error),
+            Some(permission(&error)),
             Some(PermissionError::OriginNotAUrl { origin, .. }) if origin == "not a url"
         ));
         assert!(find_source::<url::ParseError>(&*error).is_some());
@@ -650,7 +658,7 @@ mod typed {
         let error = error_of(&cwd("${nope}/x"));
 
         assert!(matches!(
-            find_source::<PermissionError>(&*error),
+            Some(permission(&error)),
             Some(PermissionError::UnknownVariableInRoot {
                 rule: 0,
                 spot: ValueSpot::WorkingDirectory,
@@ -671,7 +679,7 @@ mod typed {
         let error = error_of(&env("PATH = { kind = \"any-string\" }"));
 
         assert!(matches!(
-            find_source::<PermissionError>(&*error),
+            Some(permission(&error)),
             Some(PermissionError::EnvKeyRejected { rule: 0, key }) if key == "PATH"
         ));
     }
@@ -680,8 +688,198 @@ mod typed {
     fn a_problem_without_a_foreign_cause_has_no_source() {
         let error = error_of(&fs(""));
 
-        let located = find_source::<PermissionError>(&*error).expect("a permission error");
+        let located = permission(&error);
         assert!(matches!(located, PermissionError::EmptyReadList));
         assert!(std::error::Error::source(located).is_none());
+    }
+}
+
+// =========================================================
+// The manifest itself
+// =========================================================
+
+/// The text for a complete manifest, not one built from `minimal`.
+fn rejected_manifest(source: &str) -> String {
+    let error = Manifest::parse(source).expect_err(source);
+    crate::error::Chain(&error).to_string()
+}
+
+#[test]
+fn a_manifest_that_is_not_toml() {
+    assert_eq!(
+        rejected_manifest("[gadget"),
+        "invalid manifest: TOML parse error at line 1, column 8\n  |\n1 | [gadget\n  |        ^\n\
+         unclosed table, expected `]`\n"
+    );
+}
+
+#[test]
+fn a_gadget_api_that_is_no_major_minor() {
+    assert_eq!(
+        rejected("api = \"x\""),
+        "invalid manifest: `api` must look like `0.3` (major.minor), found `x`"
+    );
+}
+
+#[test]
+fn a_gadget_id_with_an_invalid_character() {
+    assert_eq!(
+        rejected_manifest(&minimal("").replace("test-gadget", "Bad")),
+        "invalid manifest: TOML parse error at line 3, column 14\n  |\n3 |         id = \"Bad\"\n  |              ^^^^^\n\
+         gadget id `Bad` contains invalid character `B` \u{2014} only lowercase alphanumeric \
+         and hyphens are allowed\n"
+    );
+}
+
+#[test]
+fn gadget_ids_that_break_a_rule() {
+    use super::validate_gadget_id;
+    for (id, text) in [
+        ("", "gadget id must not be empty"),
+        ("-a", "gadget id `-a` must not start or end with a hyphen"),
+        ("a-", "gadget id `a-` must not start or end with a hyphen"),
+        (
+            "aB",
+            "gadget id `aB` contains invalid character `B` \u{2014} only lowercase alphanumeric \
+             and hyphens are allowed",
+        ),
+    ] {
+        assert_eq!(validate_gadget_id(id).unwrap_err().to_string(), text);
+    }
+}
+
+#[test]
+fn two_tasks_with_one_id() {
+    assert_eq!(
+        rejected(
+            "[[tasks]]\nid = \"a\"\nschedule = \"* * * * *\"\n[[tasks]]\nid = \"a\"\nschedule = \"* * * * *\""
+        ),
+        "duplicate scheduled task id `a`"
+    );
+}
+
+#[test]
+fn a_schedule_with_the_wrong_number_of_fields() {
+    assert_eq!(
+        rejected("[[tasks]]\nid = \"a\"\nschedule = \"* * * *\""),
+        "invalid schedule for task `a`: expected 5-field POSIX cron `minute hour day month \
+         weekday`, got 4 field(s) \u{2014} sub-minute scheduling and 6/7-field Quartz syntax \
+         are not supported"
+    );
+}
+
+#[test]
+fn a_schedule_the_cron_parser_rejects() {
+    assert_eq!(
+        rejected("[[tasks]]\nid = \"a\"\nschedule = \"99 * * * *\""),
+        "invalid schedule for task `a`: 0 99 * * * * *\n  ^\nMinutes must be less than 59. ('99' \
+         specified.)"
+    );
+}
+
+#[test]
+fn a_wasm_path_that_escapes_the_gadget() {
+    assert_eq!(
+        rejected_manifest(&minimal("").replace("test.wasm", "/abs.wasm")),
+        "invalid `gadget.wasm`: gadget file path `/abs.wasm` must be relative (no leading `/`)"
+    );
+}
+
+#[test]
+fn an_icon_path_that_escapes_the_gadget() {
+    assert_eq!(
+        rejected_manifest(&minimal("").replace("heroicons:beaker", "../icon.webp")),
+        "invalid `gadget.icon`: gadget file path `../icon.webp` escapes the gadget root"
+    );
+}
+
+#[test]
+fn a_migration_path_that_escapes_the_gadget() {
+    assert_eq!(
+        rejected("[permissions]\nsql-storage = true\n[storage.sql]\nmigrations = [\"../x.sql\"]"),
+        "invalid `storage.sql.migrations` entry `../x.sql`: gadget file path `../x.sql` escapes \
+         the gadget root"
+    );
+}
+
+#[test]
+fn sql_storage_permission_without_a_table() {
+    assert_eq!(
+        rejected("[permissions]\nsql-storage = true"),
+        "manifest sets `permissions.sql-storage = true` but declares no `[storage.sql]` table; \
+         add `[storage.sql]` with its migrations or remove the permission"
+    );
+}
+
+#[test]
+fn sql_table_without_the_permission() {
+    assert_eq!(
+        rejected("[storage.sql]\nmigrations = []"),
+        "manifest declares a `[storage.sql]` table but does not set \
+         `permissions.sql-storage = true`; add the permission or remove the table"
+    );
+}
+
+mod typed_manifest {
+    use super::*;
+    use crate::wasm::manifest::tasks::ScheduleError;
+    use crate::wasm::manifest::{GadgetIdError, ManifestError, ManifestPath, validate_gadget_id};
+
+    fn error_of(source: &str) -> ManifestError {
+        Manifest::parse(source).expect_err(source)
+    }
+
+    #[test]
+    fn a_schedule_problem_keeps_its_task_and_its_cause() {
+        let error = error_of(&minimal("[[tasks]]\nid = \"a\"\nschedule = \"* * * *\""));
+
+        assert!(matches!(
+            &error,
+            ManifestError::InvalidSchedule { id, source: ScheduleError::FieldCount { found: 4 } }
+                if id == "a"
+        ));
+    }
+
+    #[test]
+    fn a_duplicate_task_names_the_id() {
+        let error = error_of(&minimal(
+            "[[tasks]]\nid = \"a\"\nschedule = \"* * * * *\"\n[[tasks]]\nid = \"a\"\nschedule = \"* * * * *\"",
+        ));
+
+        assert!(matches!(&error, ManifestError::DuplicateTaskId { id } if id == "a"));
+    }
+
+    #[test]
+    fn a_path_problem_names_the_field_and_keeps_the_guard_message() {
+        let error = error_of(&minimal("").replace("test.wasm", "/abs.wasm"));
+
+        let ManifestError::InvalidPath { field, source } = &error else {
+            panic!("expected a path error, found {error:?}");
+        };
+        assert_eq!(*field, ManifestPath::GadgetWasm);
+        assert_eq!(
+            source.to_string(),
+            "gadget file path `/abs.wasm` must be relative (no leading `/`)"
+        );
+    }
+
+    #[test]
+    fn a_toml_error_is_the_source_of_a_manifest_that_does_not_parse() {
+        let error = error_of("[gadget");
+
+        assert!(matches!(&error, ManifestError::NotToml { .. }));
+        assert!(std::error::Error::source(&error).is_some());
+    }
+
+    #[test]
+    fn gadget_id_problems_carry_the_id() {
+        assert_eq!(validate_gadget_id(""), Err(GadgetIdError::Empty));
+        assert_eq!(
+            validate_gadget_id("aB"),
+            Err(GadgetIdError::InvalidCharacter {
+                id: "aB".into(),
+                character: 'B'
+            })
+        );
     }
 }

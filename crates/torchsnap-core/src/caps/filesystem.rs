@@ -33,6 +33,7 @@ use anyhow::Context as _;
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 
 use crate::paths::PathResolver;
+use crate::wasm::manifest::PermissionError;
 
 // =========================================================
 // Error type
@@ -191,10 +192,11 @@ fn compile_fs_patterns(
     let mut canonical_patterns = Vec::with_capacity(patterns.len());
 
     for pattern in patterns {
-        let substituted = resolver.substitute_variables(pattern).map_err(|e| {
-            anyhow::anyhow!(
-                "`[permissions.filesystem]` pattern `{pattern}` substitution failed: {e}"
-            )
+        let substituted = resolver.substitute_variables(pattern).map_err(|source| {
+            PermissionError::PatternSubstitutionFailed {
+                pattern: pattern.clone(),
+                source,
+            }
         })?;
 
         // Reject unsupported glob shapes against the
@@ -205,22 +207,21 @@ fn compile_fs_patterns(
             .chars()
             .find(|c| matches!(c, '?' | '[' | ']' | '{' | '}'))
         {
-            anyhow::bail!(
-                "`[permissions.filesystem]` pattern `{pattern}` uses unsupported glob \
-                 metacharacter `{ch}`; only `*` (single segment) and `**` \
-                 (multi-segment) are accepted"
-            );
+            return Err(PermissionError::UnsupportedGlobCharacter {
+                pattern: pattern.clone(),
+                character: ch,
+            }
+            .into());
         }
 
         let canonical = canonicalize_pattern(&substituted);
         let glob = GlobBuilder::new(&canonical)
             .literal_separator(true)
             .build()
-            .map_err(|e| {
-                anyhow::anyhow!(
-                    "`[permissions.filesystem]` pattern `{pattern}` (resolved to `{canonical}`) \
-                     is not a valid glob: {e}"
-                )
+            .map_err(|source| PermissionError::PatternNotAGlob {
+                pattern: pattern.clone(),
+                resolved: canonical.clone(),
+                source,
             })?;
         builder.add(glob);
         canonical_patterns.push(canonical);
@@ -561,6 +562,50 @@ mod tests {
                 "pattern `{pattern}`: {err}"
             );
         }
+    }
+
+    #[test]
+    fn the_messages_of_a_rejected_pattern_in_full() {
+        let tmp = TempDir::new().expect("tempdir");
+        let ctx = ctx_for(&tmp);
+        let text = |pattern: &str| {
+            let err = compile_fs_patterns(&[pattern.into()], &ctx).expect_err(pattern);
+            format!("{err:#}")
+        };
+
+        assert_eq!(
+            text("${nope}/x"),
+            "`[permissions.filesystem]` pattern `${nope}/x` substitution failed: unknown \
+             variable `${nope}`"
+        );
+        assert_eq!(
+            text("/etc/h?st"),
+            "`[permissions.filesystem]` pattern `/etc/h?st` uses unsupported glob \
+             metacharacter `?`; only `*` (single segment) and `**` (multi-segment) are accepted"
+        );
+        let root = std::fs::canonicalize(tmp.path()).expect("canonicalize");
+        let root = root.display();
+        assert_eq!(
+            text(&format!("{root}/a\\")),
+            format!(
+                "`[permissions.filesystem]` pattern `{root}/a\\` (resolved to `{root}/a\\`) is \
+                 not a valid glob: error parsing glob '{root}/a\\': dangling '\\'"
+            )
+        );
+    }
+
+    #[test]
+    fn a_rejected_pattern_is_a_permission_error_with_the_pattern() {
+        let tmp = TempDir::new().expect("tempdir");
+        let ctx = ctx_for(&tmp);
+
+        let err = compile_fs_patterns(&["/etc/h?st".into()], &ctx).expect_err("rejected");
+
+        assert!(matches!(
+            crate::error::find_source::<PermissionError>(&*err),
+            Some(PermissionError::UnsupportedGlobCharacter { pattern, character: '?' })
+                if pattern == "/etc/h?st"
+        ));
     }
 
     #[test]
