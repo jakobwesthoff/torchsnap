@@ -21,7 +21,7 @@ use std::time::Duration;
 
 use gpui::{
     App, Bounds, ClipboardItem, ContentMask, Context, CursorStyle, ElementId, ElementInputHandler,
-    Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId,
+    Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId, Hsla,
     InspectorElementId, KeyBinding, KeyContext, LayoutId, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point, ShapedLine, SharedString, Style,
     Subscription, Task, TextRun, UTF16Selection, UnderlineStyle, Window, actions, div, fill, point,
@@ -507,6 +507,60 @@ impl TextField {
         line.closest_index_for_x(position.x - bounds.left() + self.scroll_x)
     }
 
+    // =========================================================
+    // What gets painted
+    // =========================================================
+
+    /// The string the field paints and its colour: the placeholder while
+    /// the field is empty, the text muted while disabled, otherwise the
+    /// text in the surrounding text colour.
+    fn display(&self, palette: &theme::Palette, text_color: Hsla) -> (SharedString, Hsla) {
+        let text = self.state.text();
+        if text.is_empty() {
+            (self.placeholder.clone(), palette.placeholder)
+        } else if self.disabled {
+            (SharedString::from(text.to_string()), palette.text_muted)
+        } else {
+            (SharedString::from(text.to_string()), text_color)
+        }
+    }
+
+    /// `run` covers the whole painted string. Splits it around the open
+    /// composition so only that is underlined.
+    fn runs(&self, run: TextRun) -> Vec<TextRun> {
+        let marked = self
+            .state
+            .marked_range()
+            .filter(|_| !self.state.text().is_empty());
+        let Some(marked) = marked else {
+            return vec![run];
+        };
+        let total = run.len;
+        let underlined = TextRun {
+            len: marked.len(),
+            underline: Some(UnderlineStyle {
+                color: Some(run.color),
+                thickness: px(1.),
+                wavy: false,
+            }),
+            ..run.clone()
+        };
+        vec![
+            TextRun {
+                len: marked.start,
+                ..run.clone()
+            },
+            underlined,
+            TextRun {
+                len: total - marked.end,
+                ..run
+            },
+        ]
+        .into_iter()
+        .filter(|run| run.len > 0)
+        .collect()
+    }
+
     /// The painted layout, if it shows the current text. Until the next
     /// paint catches up after an edit it describes stale offsets.
     fn current_layout(&self) -> Option<&ShapedLine> {
@@ -698,51 +752,15 @@ impl gpui::Element for TextElement {
         let style = window.text_style();
         let is_placeholder = state.text().is_empty();
 
-        let (display_text, color) = if is_placeholder {
-            (field.placeholder.clone(), palette.placeholder)
-        } else if field.disabled {
-            (
-                SharedString::from(state.text().to_string()),
-                palette.text_muted,
-            )
-        } else {
-            (SharedString::from(state.text().to_string()), style.color)
-        };
-
-        let run = TextRun {
+        let (display_text, color) = field.display(&palette, style.color);
+        let runs = field.runs(TextRun {
             len: display_text.len(),
             font: style.font(),
             color,
             background_color: None,
             underline: None,
             strikethrough: None,
-        };
-        // Split into runs around the composition so only it is underlined.
-        let runs: Vec<TextRun> = match state.marked_range().filter(|_| !is_placeholder) {
-            Some(marked) => vec![
-                TextRun {
-                    len: marked.start,
-                    ..run.clone()
-                },
-                TextRun {
-                    len: marked.end - marked.start,
-                    underline: Some(UnderlineStyle {
-                        color: Some(run.color),
-                        thickness: px(1.),
-                        wavy: false,
-                    }),
-                    ..run.clone()
-                },
-                TextRun {
-                    len: display_text.len() - marked.end,
-                    ..run
-                },
-            ]
-            .into_iter()
-            .filter(|run| run.len > 0)
-            .collect(),
-            None => vec![run],
-        };
+        });
 
         let font_size = style.font_size.to_pixels(window.rem_size());
         let line = window
@@ -1280,8 +1298,10 @@ mod tests {
         cx.simulate_mouse_up(at_4, MouseButton::Left, Modifiers::none());
         assert_eq!(read(&field, cx).1, 0..4);
 
+        // Double click selects the word, triple click everything.
         let at_8 = position_of(&field, 8, cx);
-        for click_count in [1, 2] {
+        let expected = [8..8, 6..11, 0..11];
+        for (click_count, expected) in (1..).zip(expected) {
             cx.simulate_event(MouseDownEvent {
                 position: at_8,
                 modifiers: Modifiers::none(),
@@ -1295,8 +1315,60 @@ mod tests {
                 button: MouseButton::Left,
                 click_count,
             });
+            assert_eq!(read(&field, cx).1, expected, "{click_count} clicks");
         }
-        assert_eq!(read(&field, cx).1, 6..11);
+    }
+
+    #[gpui::test]
+    fn the_painted_colour_follows_placeholder_disabled_and_theme(cx: &mut TestAppContext) {
+        let (_, field, cx) = host(cx);
+        let palette = cx.update(|_, cx| theme::palette(cx));
+        let text_color = palette.text_primary;
+        field.update_in(cx, |field, window, cx| {
+            field.set_placeholder("Name", cx);
+            assert_eq!(
+                field.display(&palette, text_color),
+                ("Name".into(), palette.placeholder)
+            );
+            field.set_text("Ada", window, cx);
+            assert_eq!(
+                field.display(&palette, text_color),
+                ("Ada".into(), text_color)
+            );
+            field.set_disabled(true, cx);
+            assert_eq!(
+                field.display(&palette, text_color),
+                ("Ada".into(), palette.text_muted)
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn only_the_composition_is_underlined(cx: &mut TestAppContext) {
+        let (_, field, cx) = host(cx);
+        let summary = |field: &TextField| -> Vec<(usize, bool)> {
+            let run = TextRun {
+                len: field.text().len(),
+                font: gpui::font("Inter"),
+                color: theme::Palette::light().text_primary,
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            field
+                .runs(run)
+                .iter()
+                .map(|run| (run.len, run.underline.is_some()))
+                .collect()
+        };
+        field.update_in(cx, |field, window, cx| {
+            field.set_text("ab", window, cx);
+            assert_eq!(summary(field), [(2, false)]);
+            field.replace_and_mark_text_in_range(Some(1..1), "かん", None, window, cx);
+            assert_eq!(summary(field), [(1, false), (6, true), (1, false)]);
+            field.replace_and_mark_text_in_range(Some(0..4), "x", None, window, cx);
+            assert_eq!(summary(field), [(1, true)]);
+        });
     }
 
     #[gpui::test]
