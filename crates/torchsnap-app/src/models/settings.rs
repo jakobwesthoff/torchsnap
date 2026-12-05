@@ -353,6 +353,8 @@ mod tests {
     use torchsnap_core::settings::keys::{FrecencyEnabled, UpdatesSkippedVersion};
 
     use super::*;
+    use crate::shell::registry;
+    use crate::shell::spec::{OpenRequest, Presentation, WindowId, WindowSpec};
     use crate::test_support::settings::FakeSettings;
 
     /// The model over `fake`, its writes on the test executor, and every
@@ -752,7 +754,8 @@ mod tests {
         assert_eq!(fake.stored("controlChannel.enabled"), Some(json!(true)));
     }
 
-    /// The view of an empty test window.
+    /// An empty window the registry can open and close, as the settings
+    /// window is.
     struct Blank;
 
     impl gpui::Render for Blank {
@@ -765,18 +768,37 @@ mod tests {
         }
     }
 
+    impl WindowSpec for Blank {
+        const ID: WindowId = WindowId::Settings;
+        const PRESENTATION: Presentation = Presentation::Activate;
+        type Params = ();
+
+        fn params(request: OpenRequest) -> Option<Self::Params> {
+            matches!(request, OpenRequest::Settings { .. }).then_some(())
+        }
+        fn options(_: &Self::Params, _: &gpui::App) -> gpui::WindowOptions {
+            gpui::WindowOptions::default()
+        }
+        fn build(_: Self::Params, _: &mut gpui::Window, _: &mut Context<Self>) -> Self {
+            Self
+        }
+        fn reopen(&mut self, _: Self::Params, _: &mut gpui::Window, _: &mut Context<Self>) {}
+        fn snapshot(&self, _: &gpui::App) -> serde_json::Value {
+            serde_json::Value::Null
+        }
+    }
+
     #[gpui::test]
     fn a_closing_window_writes_without_waiting_for_the_quiet_period(cx: &mut TestAppContext) {
         let fake = FakeSettings::new([]);
         let rig = rig(&fake, cx);
-        let window = cx.add_window(|_, _| Blank);
+        cx.update(|cx| {
+            registry::register::<Blank>(cx);
+            registry::open(OpenRequest::Settings { section: None }, cx).expect("the window opens");
+        });
         rig.set_raw("gadgets.calculator.historyEnabled", json!(false), cx);
 
-        window
-            .update(cx, |_, window, _| {
-                crate::shell::registry::remove_window(window)
-            })
-            .expect("the window is open");
+        cx.update(|cx| registry::force_close(WindowId::Settings, cx));
         cx.run_until_parked();
 
         assert_eq!(

@@ -144,7 +144,8 @@ pub fn register<W: WindowSpec>(cx: &mut App) {
 }
 
 /// Registers a window that opens itself through `open` rather than as a
-/// [`WindowSpec`]: the launcher, until it becomes one.
+/// [`WindowSpec`], for tests that need no window of their own.
+#[cfg(test)]
 pub fn register_opener(
     id: WindowId,
     open: impl Fn(OpenRequest, &mut App) -> Result<(), ShellError> + 'static,
@@ -540,9 +541,9 @@ fn finish_close(id: WindowId, end: End, cx: &mut App) {
 }
 
 /// Removes `window`. Every window leaves through here (the architecture
-/// test allows `remove_window` nowhere else), so the registry's view of
-/// what is open stays true.
-pub fn remove_window(window: &mut Window) {
+/// test allows GPUI's `remove_window` nowhere else), so the registry's
+/// view of what is open stays true.
+fn remove_window(window: &mut Window) {
     window.remove_window();
 }
 
