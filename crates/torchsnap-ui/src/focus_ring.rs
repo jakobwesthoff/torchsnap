@@ -580,4 +580,55 @@ mod tests {
         let panel = fill_order(cx, "inner").expect("the panel is painted");
         assert!(ring > panel, "ring at {ring}, panel at {panel}");
     }
+
+    /// A modal whose body opens a popover over a control below its trigger.
+    struct PopoverInModal {
+        under: FocusHandle,
+    }
+
+    impl Render for PopoverInModal {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            Modal::new("dialog", "Pick").child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .child(
+                        Popover::new("menu")
+                            .open(true)
+                            .content_height(60.)
+                            .trigger(Button::new("trigger", "Open"))
+                            .child(
+                                div()
+                                    .debug_selector(|| "inner".into())
+                                    .w(px(120.))
+                                    .h(px(60.))
+                                    .bg(gpui::white()),
+                            ),
+                    )
+                    .child(Button::new("under", "Under").track_focus(&self.under)),
+            )
+        }
+    }
+
+    #[gpui::test]
+    fn a_popover_in_a_modal_covers_the_ring_of_a_control_under_its_panel(cx: &mut TestAppContext) {
+        let (view, cx) = cx.add_window_view(|_, cx| PopoverInModal {
+            under: cx.focus_handle(),
+        });
+        cx.run_until_parked();
+        let under = view.read_with(cx, |view, _| view.under.clone());
+        keyboard_input(cx);
+        cx.update(|window, cx| window.focus(&under, cx));
+        cx.run_until_parked();
+        let (ring, _) = ring_quad(cx).expect("the control under the panel has a ring");
+        let panel = cx.debug_bounds("inner").expect("the panel is laid out");
+        assert!(
+            ring.intersects(&panel),
+            "the ring {ring:?} does not reach the panel {panel:?}"
+        );
+        let ring_at = ring_order(cx).expect("a ring");
+        let panel_at = fill_order(cx, "inner").expect("the panel is painted");
+        assert!(ring_at < panel_at, "ring at {ring_at}, panel at {panel_at}");
+    }
 }
