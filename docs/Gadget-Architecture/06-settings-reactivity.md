@@ -29,6 +29,35 @@ The enabled toggle lives at top level (`enabled.<id>`), *outside*
 the `gadgets.<id>.*` namespace. Gadgets never observe their own
 enabled-state writes. Only the host acts on that key.
 
+### Typed host keys
+
+The host's own top-level keys are declared once in
+`crates/torchsnap-core/src/settings/keys.rs`, each with its type and the
+value it has while unset. Gadget keys (`gadgets.<id>.*`, `enabled.<id>`)
+are not in that table. The host reads and writes them as raw JSON.
+
+| Key | Type | Default | Meaning |
+| --- | ---- | ------- | ------- |
+| `globalShortcut` | string | `CmdOrCtrl+Shift+Space` | The launcher's global shortcut, an accelerator |
+| `controlChannel.enabled` | bool | `false` | Whether the control socket listens |
+| `mascotMode` | string | `center` | `center`, `sidekick` or `off` |
+| `randomMascots` | bool | `true` | Whether each show draws a random mascot instead of the original |
+| `showNsfwMascots` | bool | `true` | Whether the mascot selection may draw mascots flagged NSFW |
+| `frecency.enabled` | bool | `true` | Whether frecency is used |
+| `websiteMetadata.cacheTtlDays` | integer | `30` | Days a fetched website title or favicon is kept, 1 to 90 |
+| `updates.automaticChecks` | bool or unset | unset | The answer to "check for updates automatically". Unset until the user answered, which counts as no |
+| `updates.lastCheck` | integer or unset | unset | Unix seconds of the last successful update check |
+| `updates.skippedVersion` | string or unset | unset | The version the user chose to skip |
+| `devConsole.enabled` | bool | `false` | Whether the developer console collects logs and is offered in the tray and the launcher |
+
+A key missing from `settings.json` reads as its default. So does a value
+of the wrong type, which `read` reports so the caller can log it. For the
+keys that can be unset, `null` and a missing key mean the same, which is
+how `SettingsStore::notify` announces a removed key. At start-up the host
+writes the defaults of the first seven keys into the file when they are
+missing (`ensure_start_defaults`). The three update keys and
+`devConsole.enabled` stay unset until the user sets them.
+
 ## Writing settings (ADR 0006)
 
 `SettingsModel` (`crates/torchsnap-app/src/models/settings.rs`) is the
