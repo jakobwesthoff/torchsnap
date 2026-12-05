@@ -570,6 +570,11 @@ impl Gadget for WasmGadgetBridge {
     }
 
     fn enable(&self) -> anyhow::Result<()> {
+        // Settings show this text under the gadget's switch (ADR 63). It
+        // replaces the linker message that a component for another API
+        // would produce.
+        self.manifest.check_gadget_api()?;
+
         // `gadget.compile` writes the error when preparing fails.
         let instance = self.ensure_instance()?;
 
@@ -971,6 +976,58 @@ mod tests {
             test_caps(),
         )
         .expect("bridge construction")
+    }
+
+    /// A bridge over the minimal fixture's component whose manifest
+    /// declares `api`.
+    fn bridge_declaring_api(api: &str, app_data_dir: &std::path::Path) -> WasmGadgetBridge {
+        let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("minimal-gadget");
+        let fixture_manifest = std::fs::read_to_string(fixture_path.join("manifest.toml"))
+            .expect("fixture manifest is readable");
+        let manifest = crate::wasm::manifest::Manifest::parse(&fixture_manifest.replacen(
+            "[gadget]\n",
+            &format!("[gadget]\napi = \"{api}\"\n"),
+            1,
+        ))
+        .expect("manifest with an api parses");
+        let source: Arc<dyn GadgetSource + Send + Sync> =
+            Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
+        WasmGadgetBridge::new(
+            manifest,
+            test_runtime(),
+            LogContext::test_context(),
+            source,
+            app_data_dir,
+            test_caps(),
+        )
+        .expect("bridge construction")
+    }
+
+    #[test]
+    fn enabling_a_gadget_built_for_another_api_fails_with_the_mismatch() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = bridge_declaring_api("0.2", tmp.path());
+
+        let error = Gadget::enable(&bridge).expect_err("0.2 is not the host's API");
+
+        assert_eq!(
+            format!("{error:#}"),
+            "built for gadget API 0.2, this Torchsnap needs 0.3, rebuild the gadget"
+        );
+        assert!(
+            bridge.current_instance().is_none(),
+            "the component is not instantiated"
+        );
+    }
+
+    #[test]
+    fn a_gadget_built_for_the_hosts_api_enables() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = bridge_declaring_api("0.3", tmp.path());
+
+        Gadget::enable(&bridge).expect("the API matches");
+
+        assert!(bridge.current_instance().is_some());
     }
 
     const TWO_SHORTCUTS: &str = "[shortcuts]\n\

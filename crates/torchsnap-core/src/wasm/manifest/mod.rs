@@ -16,6 +16,8 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
+pub mod api;
+
 pub(crate) mod permissions;
 pub use permissions::{ArgvConstraint, CommandPermissionDef, PermissionsDef};
 
@@ -135,6 +137,14 @@ pub struct GadgetMeta {
     /// - Any other string — treated as a path to a WebP image
     ///   within the gadget archive/directory
     pub icon: GadgetIcon,
+
+    /// The gadget API the component was built for, as `major.minor` of
+    /// the WIT package (e.g., `"0.3"`). The host compares it with its own
+    /// when it enables the gadget and when it reviews an install, and
+    /// names the mismatch. `just build-gadget` writes it. Omit it and a
+    /// component for another API fails with a linker message instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api: Option<String>,
 
     /// Optional search prefixes for exclusive query routing
     /// (e.g., `[":"]` for the emoji picker). Omit for catalog
@@ -280,6 +290,11 @@ pub struct ShortcutDef {
 // =========================================================
 
 impl Manifest {
+    /// Whether the gadget API the manifest declares is the host's.
+    pub fn check_gadget_api(&self) -> Result<(), api::ApiMismatch> {
+        api::check(self.gadget.api.as_deref())
+    }
+
     /// Parse a manifest from TOML source text.
     pub fn parse(toml_source: &str) -> anyhow::Result<Self> {
         let manifest: Manifest =
@@ -290,6 +305,13 @@ impl Manifest {
         // load instead of waiting for the scheduler to
         // crash at runtime.
         tasks::validate_task_definitions(&manifest.tasks)?;
+
+        // The comparison with the host's API waits for `enable` and the
+        // install review, which can show it. A value that is no
+        // `major.minor` fails the load here.
+        if let Some(api) = &manifest.gadget.api {
+            api::parse(api).map_err(|e| anyhow::anyhow!("invalid manifest: {e}"))?;
+        }
 
         // Validate and normalize `[permissions]` entries.
         // `validate_permissions` consumes the raw value and returns a
@@ -398,6 +420,52 @@ mod tests {
         .expect("should parse");
         assert!(m.permissions.expect("permissions").sql_storage);
         assert!(m.storage.and_then(|s| s.sql).is_some());
+    }
+
+    // =====================================================
+    // `[gadget] api`
+    // =====================================================
+
+    #[test]
+    fn api_is_optional() {
+        let m = Manifest::parse(&minimal("")).expect("should parse");
+        assert_eq!(m.gadget.api, None);
+        assert_eq!(m.check_gadget_api(), Ok(()));
+    }
+
+    #[test]
+    fn api_of_the_host_passes_the_check() {
+        let m = Manifest::parse(&minimal("api = \"0.3\"")).expect("should parse");
+        assert_eq!(m.gadget.api.as_deref(), Some("0.3"));
+        assert_eq!(m.check_gadget_api(), Ok(()));
+    }
+
+    #[test]
+    fn another_api_parses_and_fails_the_check_with_a_readable_message() {
+        let m = Manifest::parse(&minimal("api = \"0.2\"")).expect("should parse");
+        let mismatch = m.check_gadget_api().expect_err("0.2 is not 0.3");
+        assert_eq!(
+            mismatch.to_string(),
+            "built for gadget API 0.2, this Torchsnap needs 0.3, rebuild the gadget"
+        );
+    }
+
+    #[test]
+    fn api_that_is_no_major_dot_minor_is_rejected_at_parse() {
+        for api in ["\"0.3.0\"", "\"three\"", "\"\"", "3"] {
+            let err = Manifest::parse(&minimal(&format!("api = {api}"))).expect_err(api);
+            assert!(format!("{err:#}").contains("api"), "{api}: {err:#}");
+        }
+    }
+
+    #[test]
+    fn api_is_not_written_into_the_json_without_a_value() {
+        let m = Manifest::parse(&minimal("")).expect("should parse");
+        let json = serde_json::to_value(&m.gadget).expect("serializes");
+        assert!(json.get("api").is_none(), "{json}");
+        let m = Manifest::parse(&minimal("api = \"0.3\"")).expect("should parse");
+        let json = serde_json::to_value(&m.gadget).expect("serializes");
+        assert_eq!(json["api"], "0.3");
     }
 
     // =====================================================

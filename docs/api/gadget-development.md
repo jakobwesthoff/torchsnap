@@ -197,7 +197,9 @@ The `wasm32-wasip2` target is inherited from
 debug-build loader picks it up directly from your source
 directory (see [Discovery](#discovery-bundling-and-distribution));
 for shipping, the `just build-gadget` / `just package-gadget`
-recipes assemble the `.torchsnap` archive.
+recipes assemble the `.torchsnap` archive. `just build-gadget` first
+writes the gadget API of the WIT package into `manifest.toml` as `api`
+(see [`[gadget]`](#gadget-required)).
 
 ---
 
@@ -804,7 +806,21 @@ version     = "0.1.0"
 wasm        = "mygadget_gadget.wasm" # gadget-relative path to the component
 icon        = "heroicons:bolt"       # or a gadget-relative path to a WebP image
 prefixes    = ["="]                  # optional — exclusive query routing
+api         = "0.3"                  # optional — written by `just build-gadget`
 ```
+
+`api` is the gadget API the component was built for: `major.minor` of
+the WIT package `torchsnap:gadget`. The host compares it with its own
+when the gadget is enabled and when an install is reviewed. A gadget
+built for another API does not start. Settings show the gadget as failed
+to start with "built for gadget API 0.2, this Torchsnap needs 0.3,
+rebuild the gadget", and the install review refuses it with the same
+sentence. A gadget built for a newer API than the host's reads "this
+Torchsnap supports up to 0.3, update Torchsnap". Without `api` the host
+cannot tell, and a component for another API fails to load with a linker
+message. `just build-gadget` writes the value of the WIT package into
+`manifest.toml` before it packs the archive. A value that is not
+`major.minor` fails the manifest load.
 
 An `icon` that is a path shows that image in the settings sidebar and on
 the Gadgets page. The path is relative to the gadget root and names a file

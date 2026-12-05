@@ -1,0 +1,165 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The gadget API version a manifest declares in `[gadget] api`.
+//!
+//! A WIT package at `0.x` breaks with every minor version, and a
+//! component built for another one fails to instantiate with a message
+//! about a missing linker instance. A gadget that declares the API it
+//! was built for gets a readable error instead. The field is optional,
+//! so a manifest without it loads as before and still gets the linker
+//! message.
+
+use std::cmp::Ordering;
+use std::fmt;
+
+/// The gadget API of this host: `major.minor` of the WIT package
+/// `torchsnap:gadget`. A test pins it to the package line of the WIT
+/// file, so a version bump there fails until this follows.
+pub const HOST_GADGET_API: &str = "0.3";
+
+/// A declared `api` is `major.minor`, such as `0.3`.
+pub fn parse(declared: &str) -> Result<(u32, u32), String> {
+    let invalid = || format!("`api` must look like `0.3` (major.minor), found `{declared}`");
+    let (major, minor) = declared.split_once('.').ok_or_else(invalid)?;
+    let number = |part: &str| {
+        (!part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| part.parse::<u32>().ok())
+            .flatten()
+            .ok_or_else(invalid)
+    };
+    Ok((number(major)?, number(minor)?))
+}
+
+/// Why a gadget cannot run on this host.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApiMismatch {
+    declared: String,
+    newer: bool,
+}
+
+impl fmt::Display for ApiMismatch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let declared = &self.declared;
+        if self.newer {
+            write!(
+                f,
+                "built for gadget API {declared}, this Torchsnap supports up to \
+                 {HOST_GADGET_API}, update Torchsnap"
+            )
+        } else {
+            write!(
+                f,
+                "built for gadget API {declared}, this Torchsnap needs \
+                 {HOST_GADGET_API}, rebuild the gadget"
+            )
+        }
+    }
+}
+
+impl std::error::Error for ApiMismatch {}
+
+/// Whether a gadget that declares `declared` can run on this host. A
+/// gadget that declares nothing passes: the host cannot tell.
+/// A value that does not parse counts as an older API, since the
+/// manifest parser rejects those before a gadget gets here.
+pub fn check(declared: Option<&str>) -> Result<(), ApiMismatch> {
+    let Some(declared) = declared else {
+        return Ok(());
+    };
+    let host = parse(HOST_GADGET_API).expect("the host constant has the declared shape");
+    match parse(declared).map(|version| version.cmp(&host)) {
+        Ok(Ordering::Equal) => Ok(()),
+        Ok(Ordering::Greater) => Err(ApiMismatch {
+            declared: declared.to_owned(),
+            newer: true,
+        }),
+        Ok(Ordering::Less) | Err(_) => Err(ApiMismatch {
+            declared: declared.to_owned(),
+            newer: false,
+        }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn major_dot_minor_parses() {
+        assert_eq!(parse("0.3"), Ok((0, 3)));
+        assert_eq!(parse("12.034"), Ok((12, 34)));
+    }
+
+    #[test]
+    fn anything_else_is_rejected_with_the_expected_shape() {
+        for bad in [
+            "", "0", "0.", ".3", "0.3.0", "v0.3", "0.x", "0.-3", " 0.3", "0.3 ",
+        ] {
+            let error = parse(bad).expect_err(bad);
+            assert!(error.contains("major.minor"), "{bad}: {error}");
+            assert!(error.contains(&format!("`{bad}`")), "{bad}: {error}");
+        }
+    }
+
+    #[test]
+    fn a_number_too_large_for_u32_is_rejected() {
+        parse("0.99999999999").expect_err("overflows");
+    }
+
+    #[test]
+    fn the_api_of_this_host_is_the_wit_package_version() {
+        let wit = include_str!("../../../../../gadgets/gadget-sdk/wit/torchsnap-gadget.wit");
+        let package = wit
+            .lines()
+            .find_map(|line| line.strip_prefix("package torchsnap:gadget@"))
+            .expect("the WIT file names its package")
+            .trim_end_matches(';');
+        let (major, minor, _patch) = {
+            let mut parts = package.split('.');
+            (
+                parts.next().expect("major"),
+                parts.next().expect("minor"),
+                parts.next().expect("patch"),
+            )
+        };
+        assert_eq!(HOST_GADGET_API, format!("{major}.{minor}"));
+        parse(HOST_GADGET_API).expect("the constant has the declared shape");
+    }
+
+    #[test]
+    fn a_gadget_without_api_passes() {
+        assert_eq!(check(None), Ok(()));
+    }
+
+    #[test]
+    fn the_api_of_the_host_passes() {
+        assert_eq!(check(Some(HOST_GADGET_API)), Ok(()));
+    }
+
+    #[test]
+    fn an_older_api_says_to_rebuild_the_gadget() {
+        let mismatch = check(Some("0.2")).expect_err("older");
+        assert_eq!(
+            mismatch.to_string(),
+            "built for gadget API 0.2, this Torchsnap needs 0.3, rebuild the gadget"
+        );
+    }
+
+    #[test]
+    fn a_newer_api_says_to_update_torchsnap() {
+        let mismatch = check(Some("0.4")).expect_err("newer");
+        assert_eq!(
+            mismatch.to_string(),
+            "built for gadget API 0.4, this Torchsnap supports up to 0.3, update Torchsnap"
+        );
+        let mismatch = check(Some("1.0")).expect_err("newer major");
+        assert!(mismatch.to_string().ends_with("update Torchsnap"));
+    }
+
+    #[test]
+    fn the_same_version_written_with_leading_zeros_passes() {
+        assert_eq!(check(Some("00.03")), Ok(()));
+    }
+}

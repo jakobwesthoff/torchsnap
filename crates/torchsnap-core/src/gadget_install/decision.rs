@@ -54,6 +54,15 @@ pub fn decide_install(
 ) -> InstallDecision {
     let gadget_id = incoming.gadget.id.as_str();
 
+    // A component for another gadget API would not load, so no
+    // replacement or fresh install is worth reviewing.
+    if let Err(mismatch) = incoming.check_gadget_api() {
+        return InstallDecision::Reject {
+            reason: format!("This gadget cannot be installed: {mismatch}."),
+            detail: None,
+        };
+    }
+
     // Built-in, system and dev ids are never installable, whatever
     // happened in this session.
     let registered_user = match registered {
@@ -203,6 +212,46 @@ mod tests {
             "#
         ))
         .expect("test manifest parses")
+    }
+
+    #[test]
+    fn a_gadget_built_for_another_api_is_rejected_with_the_mismatch() {
+        let incoming = manifest("1.0.0", "api = \"0.2\"");
+
+        let InstallDecision::Reject { reason, detail } = decide_install(None, None, &incoming)
+        else {
+            panic!("a gadget for another API is refused");
+        };
+
+        assert_eq!(
+            reason,
+            "This gadget cannot be installed: built for gadget API 0.2, this Torchsnap needs 0.3, rebuild the gadget."
+        );
+        assert_eq!(detail, None);
+    }
+
+    #[test]
+    fn a_gadget_for_another_api_is_refused_even_when_it_would_replace_one() {
+        let previous = manifest("1.0.0", "");
+        let incoming = manifest("2.0.0", "api = \"0.4\"");
+        let registered = Registration::User {
+            manifest: Box::new(previous),
+            is_directory: false,
+        };
+
+        let decision = decide_install(Some(&registered), None, &incoming);
+
+        assert!(matches!(decision, InstallDecision::Reject { .. }));
+    }
+
+    #[test]
+    fn a_gadget_for_the_hosts_api_is_decided_as_before() {
+        let incoming = manifest("1.0.0", "api = \"0.3\"");
+
+        assert!(matches!(
+            decide_install(None, None, &incoming),
+            InstallDecision::Fresh
+        ));
     }
 
     fn with_migrations(version: &str, count: usize) -> Manifest {
