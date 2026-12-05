@@ -34,4 +34,9 @@ the picture once.
 
 ## Decisions
 
-- Jakob, 2026-11-29 (asqr round 81): file it.
+- Jakob, 2026-11-29 (asqr round 81): file it. Round 82: asked whether
+  the cache is needed at all. It is: it keeps decoded pictures between
+  frames and enforces the per-gadget limits (64 MiB, 32 Mpx/s). Round 83
+  ("test"): write the test of the first check now, right after step 5a;
+  if it fails, change the key to the content; if it holds, close this
+  todo.
