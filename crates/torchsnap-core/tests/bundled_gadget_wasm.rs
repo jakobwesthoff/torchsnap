@@ -28,6 +28,7 @@ use torchsnap_core::caps::{
     CapRequest, ClipboardCap, HttpCap, OpenerCap, OpenerPermissions, ProvisionedCaps,
     SqlStorageCap, WebsiteMetadataCap,
 };
+use torchsnap_core::frecency::{FrecencyStore, GadgetFrecency};
 use torchsnap_core::gadgets::{Gadget, SettingsActionReply, StatLine};
 use torchsnap_core::host::{HostError, OpenLimit};
 use torchsnap_core::network::website_metadata::WebsiteMetadataService;
@@ -193,6 +194,11 @@ fn provision(
             }
             CapRequest::Settings => {
                 caps.settings = Some(Arc::new(GadgetSettings::new(Arc::clone(store), id)));
+            }
+            CapRequest::Frecency => {
+                let frecency = FrecencyStore::open(data, &SettingsNotifier::new(), store.as_ref())
+                    .expect("the frecency store opens");
+                caps.frecency = Some(Arc::new(GadgetFrecency::new(Arc::new(frecency), id)));
             }
             // The two gadgets never exercise these on the paths under test.
             _ => {}
@@ -484,5 +490,77 @@ fn the_calculator_prefix_answers_the_history_rows_that_match() {
         );
         let filtered = answered_rows(bridge, "6*", Some("=")).expect("a batch");
         assert_eq!(filtered.len(), 1, "{filtered:?}");
+    });
+}
+
+// ---------------------------------------------------------
+// Emoji picker
+// ---------------------------------------------------------
+
+/// Records a use of each `(item, age_ms)` for `gadget` in the host's
+/// frecency store, as if the user had picked it `age_ms` ago. Distinct
+/// ages keep the events apart: the store's key is gadget, item and
+/// timestamp, so two uses in one millisecond would be one.
+fn seed_frecency(data: &Path, gadget: &str, uses: &[(&str, i64)]) {
+    let now_ms = i64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("the clock is after 1970")
+            .as_millis(),
+    )
+    .expect("the time fits in i64");
+    let db = rusqlite::Connection::open(data.join("frecency.sqlite3"))
+        .expect("the frecency database opens");
+    for (item, age_ms) in uses {
+        db.execute(
+            "INSERT INTO frecency_events (gadget_id, item_id, timestamp) VALUES (?1, ?2, ?3)",
+            (gadget, item, now_ms - age_ms),
+        )
+        .expect("a frecency event inserts");
+    }
+}
+
+#[test]
+fn emoji_search_behind_the_prefix_answers_the_matching_emoji() {
+    with_enabled_gadget("emoji-picker", |bridge| {
+        // The gadget collects its matches in a `HashMap`, so only the
+        // set of rows is fixed, not their order. Besides 🍕 the fuzzy
+        // matcher finds four looser hits in shortcodes and labels; their
+        // scores and positions travel the same way and are pinned too.
+        let mut rows = answered_rows(bridge, "pizza", Some(":")).expect("a batch");
+        rows.sort();
+        assert_eq!(
+            rows,
+            vec![
+                "🍄\u{200d}🟫 | :brown_mushroom: | Some(\"brown mushroom\") | Some(Emoji(\"🍄\\u{200d}🟫\")) | 140 | Utf16Positions([]) Utf16Positions([]) | EntryActions { primary: None, secondary: None, copy: Some(Action { label: Some(\"Copy to Clipboard\"), command: \"{\\\"Copy\\\":\\\"🍄\\u{200d}🟫\\\"}\" }), reveal: None, delete: None, open_settings: None }".to_owned(),
+                "🍕 | :pizza: | Some(\"pizza\") | Some(Emoji(\"🍕\")) | 248 | Utf16Positions([1, 2, 3, 4, 5]) Utf16Positions([]) | EntryActions { primary: None, secondary: None, copy: Some(Action { label: Some(\"Copy to Clipboard\"), command: \"{\\\"Copy\\\":\\\"🍕\\\"}\" }), reveal: None, delete: None, open_settings: None }".to_owned(),
+                "😵\u{200d}💫 | :face_with_spiral_eyes: | Some(\"face with spiral eyes\") | Some(Emoji(\"😵\\u{200d}💫\")) | 62 | Utf16Positions([]) Utf16Positions([11]) | EntryActions { primary: None, secondary: None, copy: Some(Action { label: Some(\"Copy to Clipboard\"), command: \"{\\\"Copy\\\":\\\"😵\\u{200d}💫\\\"}\" }), reveal: None, delete: None, open_settings: None }".to_owned(),
+                "🧑\u{200d}🦼 | :person_in_motorized_wheelchair: | Some(\"person in motorized wheelchair\") | Some(Emoji(\"🧑\\u{200d}🦼\")) | 45 | Utf16Positions([]) Utf16Positions([0, 7, 16]) | EntryActions { primary: None, secondary: None, copy: Some(Action { label: Some(\"Copy to Clipboard\"), command: \"{\\\"Copy\\\":\\\"🧑\\u{200d}🦼\\\"}\" }), reveal: None, delete: None, open_settings: None }".to_owned(),
+                "🧑\u{200d}🦼\u{200d}➡\u{fe0f} | :person_in_motorized_wheelchair_right: | Some(\"person in motorized wheelchair: facing right\") | Some(Emoji(\"🧑\\u{200d}🦼\\u{200d}➡\\u{fe0f}\")) | 18 | Utf16Positions([]) Utf16Positions([0, 7, 16]) | EntryActions { primary: None, secondary: None, copy: Some(Action { label: Some(\"Copy to Clipboard\"), command: \"{\\\"Copy\\\":\\\"🧑\\u{200d}🦼\\u{200d}➡\\u{fe0f}\\\"}\" }), reveal: None, delete: None, open_settings: None }".to_owned(),
+            ]
+        );
+    });
+}
+
+#[test]
+fn emoji_empty_query_lists_the_recent_emoji_in_frecency_order() {
+    with_enabled_gadget_in("emoji-picker", |bridge, data| {
+        // Every use is younger than four hours and weighs 100, so 🍕
+        // scores 200 against 😀's 100. The two uses of 🍕 set the
+        // order; the ages only keep the events distinct.
+        seed_frecency(
+            data,
+            "emoji-picker",
+            &[("🍕", 1_000), ("🍕", 2_000), ("😀", 3_000)],
+        );
+
+        let rows = answered_rows(bridge, "", Some(":")).expect("a batch");
+        assert_eq!(
+            rows,
+            vec![
+                "🍕 | :pizza: | Some(\"pizza\") | Some(Emoji(\"🍕\")) | 0 | Utf16Positions([]) Utf16Positions([]) | EntryActions { primary: None, secondary: None, copy: Some(Action { label: Some(\"Copy to Clipboard\"), command: \"{\\\"Copy\\\":\\\"🍕\\\"}\" }), reveal: None, delete: None, open_settings: None }".to_owned(),
+                "😀 | :grinning: | Some(\"grinning face\") | Some(Emoji(\"😀\")) | 0 | Utf16Positions([]) Utf16Positions([]) | EntryActions { primary: None, secondary: None, copy: Some(Action { label: Some(\"Copy to Clipboard\"), command: \"{\\\"Copy\\\":\\\"😀\\\"}\" }), reveal: None, delete: None, open_settings: None }".to_owned(),
+            ]
+        );
     });
 }
