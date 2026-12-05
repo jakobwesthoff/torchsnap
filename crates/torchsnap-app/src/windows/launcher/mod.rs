@@ -57,8 +57,8 @@ use crate::shell::registry::{self, LauncherControl};
 use crate::shell::spec::WindowId;
 use mascot_lifecycle::PreparedMascot;
 use results::{HoverGate, ListState, PAGE_SIZE, ResultSet};
-use torchsnap_ui::controls::time_label::{SystemClock, TimeSource};
 use torchsnap_ui::text::text_field::{TextField, TextFieldEvent};
+use torchsnap_ui::text::time_format::{SystemClock, TimeSource};
 use torchsnap_ui::theme;
 use torchsnap_ui_kit::components::MAX_CARD_HEIGHT;
 

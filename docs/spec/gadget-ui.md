@@ -671,7 +671,7 @@ points.
   long one like any other list. Wrapped code takes the room each line needs, which equal rows
   cannot, so it is one `text` in a `div` as tall as its lines, which scrolls with what holds
   it, such as the scroll area of a detail. For 5 000 lines in a 600 by 400 point pane,
-  one `text` element took 6.4 ms a frame, the virtualized code view 0.3 ms.
+  one `text` element took 6.4 ms a frame, a virtualized list of lines 0.3 ms.
 - **Long text** is the same list of lines in either font: a `LongText` has
   a key, its `lines` and a `family`, the normal font unless set. It has no
   label and does not wrap, as a list has rows of one height. Each line is

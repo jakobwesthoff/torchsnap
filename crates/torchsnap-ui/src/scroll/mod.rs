@@ -10,6 +10,7 @@ use std::sync::Arc;
 use gpui::ElementId;
 
 pub mod columns;
+pub mod handle_steps;
 pub mod row_steps;
 pub mod scroll_view;
 pub mod scrollbar;

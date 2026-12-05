@@ -320,11 +320,6 @@ const ALLOWED_SIZE_CONSTANTS: &[(&str, &str, &str)] = &[
         "a sidebar group title's height, which no control step states",
     ),
     (
-        "torchsnap-ui/src/layout/stat_row.rs",
-        "HEIGHT",
-        "a statistics row's height, which no control step states",
-    ),
-    (
         "torchsnap-ui/src/layout/window_chrome.rs",
         "TITLE_HEIGHT",
         "the title bar's height, which no control step states",

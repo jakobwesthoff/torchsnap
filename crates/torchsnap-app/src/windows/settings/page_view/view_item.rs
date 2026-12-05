@@ -27,10 +27,10 @@ use gpui::{
 };
 use torchsnap_core::wasm::manifest::GadgetId;
 use torchsnap_gadget_ui::Effect;
-use torchsnap_ui::controls::time_label::SystemClock;
 use torchsnap_ui::primitive::report::FocusedStop;
 use torchsnap_ui::primitive::stops::TabStop;
 use torchsnap_ui::primitive::{TreeElement, TreeOwner};
+use torchsnap_ui::text::time_format::SystemClock;
 use torchsnap_ui::theme;
 
 use super::{Message, PageView, Pos, note_under, selected_as};

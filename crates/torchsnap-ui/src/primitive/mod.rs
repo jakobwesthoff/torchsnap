@@ -58,7 +58,7 @@ use torchsnap_ui_kit::tokens::Tracks;
 use torchsnap_ui_kit::{Action, Icon, Primitive, Slot, path};
 
 use self::report::FrameReport;
-use crate::controls::time_label::Now;
+use crate::text::time_format::Now;
 
 // =========================================================
 // The owner's side

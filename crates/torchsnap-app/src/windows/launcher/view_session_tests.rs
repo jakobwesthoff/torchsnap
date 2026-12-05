@@ -5509,7 +5509,7 @@ fn detail_scrolled(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> f
             .report
             .scroll_handle(&path)
             .map_or(0.0, |handle| {
-                torchsnap_ui::layout::detail_pane::scrolled(&handle)
+                torchsnap_ui::scroll::handle_steps::scrolled(&handle)
             })
     })
 }
@@ -5647,11 +5647,11 @@ fn the_arrows_and_page_keys_scroll_a_focused_detail_pane(cx: &mut TestAppContext
     cx.run_until_parked();
     assert_eq!(
         detail_scrolled(&launcher, cx),
-        torchsnap_ui::layout::detail_pane::LINE_STEP
+        torchsnap_ui::scroll::handle_steps::LINE_STEP
     );
     cx.simulate_keystrokes("pagedown");
     cx.run_until_parked();
-    assert!(detail_scrolled(&launcher, cx) > 2.0 * torchsnap_ui::layout::detail_pane::LINE_STEP);
+    assert!(detail_scrolled(&launcher, cx) > 2.0 * torchsnap_ui::scroll::handle_steps::LINE_STEP);
     cx.simulate_keystrokes("up");
     cx.run_until_parked();
     assert_eq!(
@@ -7447,7 +7447,7 @@ fn under_a_views_overlay_the_field_scrolls_nothing_behind_it(cx: &mut TestAppCon
                 .report
                 .scroll_handle(&pane)
                 .map_or(0.0, |handle| {
-                    torchsnap_ui::layout::detail_pane::scrolled(&handle)
+                    torchsnap_ui::scroll::handle_steps::scrolled(&handle)
                 })
         })
     };
@@ -7793,15 +7793,15 @@ struct SharingClock {
     holders: Mutex<Vec<usize>>,
 }
 
-impl torchsnap_ui::controls::time_label::TimeSource for SharingClock {
-    fn now(&self) -> torchsnap_ui::controls::time_label::Now {
+impl torchsnap_ui::text::time_format::TimeSource for SharingClock {
+    fn now(&self) -> torchsnap_ui::text::time_format::Now {
         if let Some(tree) = &*self.tree.lock().expect("not poisoned") {
             self.holders
                 .lock()
                 .expect("not poisoned")
                 .push(Arc::strong_count(tree));
         }
-        torchsnap_ui::controls::time_label::Now {
+        torchsnap_ui::text::time_format::Now {
             unix_seconds: 1_764_201_600,
             utc_offset_seconds: 0,
         }

@@ -123,7 +123,7 @@ fn owner(view: &InlineView, selected: bool) -> Rc<dyn torchsnap_ui::primitive::T
         icons: Default::default(),
         content_prefix: content_prefix(view).into(),
         selected,
-        time_source: Arc::new(torchsnap_ui::controls::time_label::SystemClock),
+        time_source: Arc::new(torchsnap_ui::text::time_format::SystemClock),
     })
 }
 

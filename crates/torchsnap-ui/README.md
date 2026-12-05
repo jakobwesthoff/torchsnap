@@ -17,10 +17,10 @@ component reads `Theme::of` inside `render`. Fonts are registered once by
 `assets::init`.
 
 The modules group the components by kind: `controls` (button, switch,
-select, slider and the like), `layout` (card, sidebar, split pane),
-`text` (the text field and code view), `overlay` (tooltip, popover,
-modal) and `scroll`; `loading` holds the wait every placeholder keeps
-before it shows.
+select, slider and the like), `layout` (card, sidebar, hint bar),
+`text` (the text field, the label and the time format), `overlay`
+(tooltip, popover, modal) and `scroll`; `loading` holds the wait every
+placeholder keeps before it shows.
 The visual tests in `tests/visual/` render one story per component state.
 
 ## The pieces windows are built from

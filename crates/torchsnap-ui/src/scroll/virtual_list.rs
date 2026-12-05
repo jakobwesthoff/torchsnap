@@ -2,14 +2,14 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! `VirtualList` over GPUI's `list` and `uniform_list`.
+//! `VirtualList` over GPUI's `list`.
 
 use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, Context, ElementId, EventEmitter, FollowMode, InteractiveElement, IntoElement,
-    ListAlignment, ListState, ParentElement, Pixels, Render, ScrollStrategy, SharedString, Styled,
-    UniformListScrollHandle, Window, canvas, div, list, prelude::FluentBuilder, px, uniform_list,
+    ListAlignment, ListState, ParentElement, Pixels, Render, SharedString, Styled, Window, canvas,
+    div, list, prelude::FluentBuilder, px,
 };
 
 use super::child_id;
@@ -83,21 +83,14 @@ fn row_accessible(ix: usize, count: usize) -> Accessible {
 /// Draws the row at an index.
 type RenderRow = Rc<dyn Fn(usize, &mut Window, &mut App) -> AnyElement>;
 
-/// How the rows' heights are known.
-enum Rows {
-    /// Rows of any height, measured lazily as they come near the viewport.
-    Variable(ListState),
-    /// Rows of one height, taken from the first row.
-    Uniform(UniformListScrollHandle),
-}
-
 /// A scrolling list of many rows that renders only the ones near the
 /// viewport, with a scrollbar and optional tail following for logs. The
 /// caller keeps it as an entity, feeds it row counts and renders rows
 /// through the callback. It does not hold the rows themselves.
 pub struct VirtualList {
     id: ElementId,
-    rows: Rows,
+    /// Rows of any height, measured lazily as they come near the viewport.
+    state: ListState,
     count: usize,
     /// The name of the list for assistive technology. Set, the list and
     /// its rows are exposed as nodes.
@@ -145,39 +138,13 @@ impl VirtualList {
         // scrolling does not pop them in.
         let state = ListState::new(count, ListAlignment::Top, px(200.))
             .with_uniform_item_height(estimated_row_height);
-        let mut list = Self::new(id, Rows::Variable(state), count, render_row);
-        list.estimated_row_height = estimated_row_height;
-        list
-    }
-
-    /// Rows of one height, which makes the scroll range exact from the
-    /// first frame.
-    pub fn uniform(
-        id: impl Into<ElementId>,
-        count: usize,
-        render_row: impl Fn(usize, &mut Window, &mut App) -> AnyElement + 'static,
-    ) -> Self {
-        Self::new(
-            id,
-            Rows::Uniform(UniformListScrollHandle::new()),
-            count,
-            render_row,
-        )
-    }
-
-    fn new(
-        id: impl Into<ElementId>,
-        rows: Rows,
-        count: usize,
-        render_row: impl Fn(usize, &mut Window, &mut App) -> AnyElement + 'static,
-    ) -> Self {
         Self {
             id: id.into(),
-            rows,
+            state,
             count,
             label: None,
             render_row: Rc::new(render_row),
-            estimated_row_height: px(0.),
+            estimated_row_height,
             hinted_width: px(0.),
             follow_tail: false,
             tail: TailTracker::default(),
@@ -198,19 +165,13 @@ impl VirtualList {
     #[must_use]
     pub fn follow_tail(mut self) -> Self {
         self.follow_tail = true;
-        match &self.rows {
-            Rows::Variable(state) => state.set_follow_mode(FollowMode::Tail),
-            Rows::Uniform(handle) => handle.scroll_to_bottom(),
-        }
+        self.state.set_follow_mode(FollowMode::Tail);
         self
     }
 
     /// Content height, viewport height and offset as the scrollbar sees them.
     pub fn metrics(&self) -> Metrics {
-        match &self.rows {
-            Rows::Variable(state) => state.metrics(),
-            Rows::Uniform(handle) => handle.metrics(),
-        }
+        self.state.metrics()
     }
 
     pub fn row_count(&self) -> usize {
@@ -224,10 +185,7 @@ impl VirtualList {
 
     /// Whether new rows scroll into view by themselves.
     pub fn is_following_tail(&self) -> bool {
-        match &self.rows {
-            Rows::Variable(state) => state.is_following_tail(),
-            Rows::Uniform(handle) => handle.is_scrolled_to_end().unwrap_or(true),
-        }
+        self.state.is_following_tail()
     }
 
     /// `count` rows were added at the end.
@@ -237,14 +195,7 @@ impl VirtualList {
         let following = self.is_following_tail();
         let old = self.count;
         self.count += count;
-        match &self.rows {
-            Rows::Variable(state) => {
-                state.splice(old..old, count);
-            }
-            // Only the variable list follows by itself.
-            Rows::Uniform(handle) if self.follow_tail && following => handle.scroll_to_bottom(),
-            Rows::Uniform(_) => {}
-        }
+        self.state.splice(old..old, count);
         if self.follow_tail
             && let Some(pending) = self.tail.rows_appended(count, following)
         {
@@ -258,9 +209,7 @@ impl VirtualList {
     pub fn rows_removed_from_start(&mut self, count: usize, cx: &mut Context<Self>) {
         let count = count.min(self.count);
         self.count -= count;
-        if let Rows::Variable(state) = &self.rows {
-            state.splice(0..count, 0);
-        }
+        self.state.splice(0..count, 0);
         cx.notify();
     }
 
@@ -268,15 +217,10 @@ impl VirtualList {
     /// heights are dropped and, when following, the view goes to the tail.
     pub fn reset(&mut self, count: usize, cx: &mut Context<Self>) {
         self.count = count;
-        match &self.rows {
-            Rows::Variable(state) => {
-                state.reset_with_uniform_height(count, self.estimated_row_height);
-                if self.follow_tail {
-                    state.set_follow_mode(FollowMode::Tail);
-                }
-            }
-            Rows::Uniform(handle) if self.follow_tail => handle.scroll_to_bottom(),
-            Rows::Uniform(handle) => handle.scroll_to_item(0, ScrollStrategy::Top),
+        self.state
+            .reset_with_uniform_height(count, self.estimated_row_height);
+        if self.follow_tail {
+            self.state.set_follow_mode(FollowMode::Tail);
         }
         if self.tail.reached_tail() {
             cx.emit(VirtualListEvent::TailReached);
@@ -286,10 +230,10 @@ impl VirtualList {
 
     /// Scrolls to the newest row and resumes following.
     pub fn jump_to_tail(&mut self, cx: &mut Context<Self>) {
-        match &self.rows {
-            Rows::Variable(state) if self.follow_tail => state.set_follow_mode(FollowMode::Tail),
-            Rows::Variable(state) => state.scroll_to_end(),
-            Rows::Uniform(handle) => handle.scroll_to_bottom(),
+        if self.follow_tail {
+            self.state.set_follow_mode(FollowMode::Tail);
+        } else {
+            self.state.scroll_to_end();
         }
         if self.tail.reached_tail() {
             cx.emit(VirtualListEvent::TailReached);
@@ -302,16 +246,11 @@ impl VirtualList {
     /// following when `ix` is above the tail, and the rows that arrive
     /// next are counted as pending.
     pub fn scroll_to_row(&mut self, ix: usize, cx: &mut Context<Self>) {
-        match &self.rows {
-            Rows::Variable(state) => {
-                // A following list snaps back to its end on each layout.
-                // Pausing keeps the revealed row in place, and the list
-                // resumes by itself if the row is at the end.
-                state.pause_following_tail();
-                state.scroll_to_reveal_item(ix);
-            }
-            Rows::Uniform(handle) => handle.scroll_to_item(ix, ScrollStrategy::Nearest),
-        }
+        // A following list snaps back to its end on each layout. Pausing
+        // keeps the revealed row in place, and the list resumes by itself
+        // if the row is at the end.
+        self.state.pause_following_tail();
+        self.state.scroll_to_reveal_item(ix);
         cx.notify();
     }
 
@@ -320,10 +259,7 @@ impl VirtualList {
     pub fn scroll_by(&mut self, distance: f32, cx: &mut Context<Self>) {
         let metrics = self.metrics();
         let target = (metrics.offset + distance).clamp(0.0, metrics.max_offset());
-        match &self.rows {
-            Rows::Variable(state) => state.set_offset(target, cx),
-            Rows::Uniform(handle) => handle.set_offset(target, cx),
-        }
+        self.state.set_offset(target, cx);
         cx.notify();
     }
 
@@ -331,9 +267,7 @@ impl VirtualList {
     /// layout such as a column that got wider. Heights are measured again
     /// as rows are laid out, and the scroll position stays.
     pub fn rows_changed(&mut self, cx: &mut Context<Self>) {
-        if let Rows::Variable(state) = &self.rows {
-            state.remeasure();
-        }
+        self.state.remeasure();
         cx.notify();
     }
 
@@ -343,11 +277,9 @@ impl VirtualList {
     /// of it: such a row can never lie inside. A row that was not measured
     /// at or after the scroll top counts as outside, since the list measures
     /// every row it lays out in the viewport. `None` while the list has not
-    /// been laid out, and for a uniform list.
+    /// been laid out.
     pub fn row_is_in_view(&self, ix: usize) -> Option<bool> {
-        let Rows::Variable(state) = &self.rows else {
-            return None;
-        };
+        let state = &self.state;
         let viewport = state.viewport_bounds();
         if viewport.size.height <= px(0.) {
             return None;
@@ -367,9 +299,7 @@ impl VirtualList {
     /// How many rows touch the viewport, from the first that does. `None`
     /// under the conditions of [`row_is_in_view`](Self::row_is_in_view).
     pub fn rows_in_view(&self) -> Option<usize> {
-        let Rows::Variable(state) = &self.rows else {
-            return None;
-        };
+        let state = &self.state;
         let viewport = state.viewport_bounds();
         if viewport.size.height <= px(0.) {
             return None;
@@ -398,15 +328,12 @@ impl VirtualList {
     /// at the moment keep their size as their hint and are measured again
     /// on the next frame.
     fn restore_estimates(&mut self, cx: &mut Context<Self>) {
-        let Rows::Variable(state) = &self.rows else {
-            return;
-        };
-        let width = state.viewport_bounds().size.width;
+        let width = self.state.viewport_bounds().size.width;
         if width == self.hinted_width {
             return;
         }
         self.hinted_width = width;
-        state
+        self.state
             .clone()
             .with_uniform_item_height(self.estimated_row_height);
         cx.notify();
@@ -439,29 +366,11 @@ impl Render for VirtualList {
                 .child(row)
                 .into_any_element()
         });
-        let content = match &self.rows {
-            Rows::Variable(state) => list(state.clone(), move |ix, window, cx| {
-                render_row(ix, window, cx)
-            })
-            .size_full()
-            .into_any_element(),
-            Rows::Uniform(handle) => {
-                uniform_list(self.id.clone(), self.count, move |range, window, cx| {
-                    range
-                        .map(|ix| render_row(ix, window, cx))
-                        .collect::<Vec<_>>()
-                })
-                .track_scroll(handle)
-                .size_full()
-                .into_any_element()
-            }
-        };
-        let scrollbar = match &self.rows {
-            Rows::Variable(state) => Scrollbar::new(child_id(&self.id, "scrollbar"), state.clone()),
-            Rows::Uniform(handle) => {
-                Scrollbar::new(child_id(&self.id, "scrollbar"), handle.clone())
-            }
-        };
+        let content = list(self.state.clone(), move |ix, window, cx| {
+            render_row(ix, window, cx)
+        })
+        .size_full();
+        let scrollbar = Scrollbar::new(child_id(&self.id, "scrollbar"), self.state.clone());
         let this = cx.weak_entity();
         let host = div().id(self.id.clone());
         let host = match &self.label {

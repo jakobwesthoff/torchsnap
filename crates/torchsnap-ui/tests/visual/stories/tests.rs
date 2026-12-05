@@ -45,7 +45,6 @@ fn the_registry_lists_every_component_group() {
         "Banner",
         "Section",
         "Row",
-        "Stat row",
         "Sidebar",
         "Window chrome",
         "Disclosure",

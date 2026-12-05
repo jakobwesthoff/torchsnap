@@ -5,7 +5,6 @@
 //! Stories of the base controls: one plain function per state. The sample
 //! texts are demo content, not strings of the product.
 
-use std::sync::Arc;
 use torchsnap_ui_kit::components::ButtonKind;
 
 use gpui::{AnyElement, App, IntoElement, Window};
@@ -23,11 +22,10 @@ use torchsnap_ui::controls::progress_bar::ProgressBar;
 use torchsnap_ui::controls::segmented_control::{SegmentOption, SegmentedControl};
 use torchsnap_ui::controls::shortcut_keys::ShortcutKeys;
 use torchsnap_ui::controls::switch::Switch;
-use torchsnap_ui::controls::time_label::{Now, TimeLabel, TimeSource};
 use torchsnap_ui::icon::Icon;
 use torchsnap_ui::prelude::*;
 use torchsnap_ui::theme::IconStep;
-use torchsnap_ui_kit::tokens::{Scale, TimeStyle};
+use torchsnap_ui_kit::tokens::Scale;
 
 fn button_primary(_: &mut Window, _: &mut App) -> AnyElement {
     content_sized(
@@ -171,66 +169,6 @@ fn badge_warning(_: &mut Window, _: &mut App) -> AnyElement {
     content_sized(Badge::new("gallery-badge-stale", "Stale").scale(Scale::Warning))
 }
 
-/// A clock that stands still, so a story and its reference never change
-/// with the time of day.
-struct StoryClock;
-
-impl TimeSource for StoryClock {
-    fn now(&self) -> Now {
-        Now {
-            unix_seconds: STORY_NOW,
-            utc_offset_seconds: 0,
-        }
-    }
-}
-
-/// 2023-11-14 22:13:20 UTC.
-const STORY_NOW: i64 = 1_700_000_000;
-
-fn time_label(
-    id: &'static str,
-    then: i64,
-    style: TimeStyle,
-    window: &mut Window,
-    cx: &mut App,
-) -> AnyElement {
-    window
-        .use_keyed_state(id, cx, |_, cx| {
-            TimeLabel::new(id, then, style, Arc::new(StoryClock), cx)
-        })
-        .into_any_element()
-}
-
-fn time_label_relative(window: &mut Window, cx: &mut App) -> AnyElement {
-    time_label(
-        "story-time-relative",
-        STORY_NOW - 5 * 60,
-        TimeStyle::Relative,
-        window,
-        cx,
-    )
-}
-
-fn time_label_date(window: &mut Window, cx: &mut App) -> AnyElement {
-    time_label(
-        "story-time-date",
-        STORY_NOW - 5 * 86_400,
-        TimeStyle::Date,
-        window,
-        cx,
-    )
-}
-
-fn time_label_date_time(window: &mut Window, cx: &mut App) -> AnyElement {
-    time_label(
-        "story-time-date-time",
-        STORY_NOW - 5 * 86_400,
-        TimeStyle::DateTime,
-        window,
-        cx,
-    )
-}
-
 fn badge_outlined_neutral(_: &mut Window, _: &mut App) -> AnyElement {
     content_sized(Badge::new("gallery-tag-network", "Network").outlined())
 }
@@ -302,9 +240,6 @@ pub const STORIES: &[Story] = &[
     Story::new("Badge", "error", badge_error),
     Story::new("Badge", "success", badge_success),
     Story::new("Badge", "warning", badge_warning),
-    Story::new("Time label", "relative", time_label_relative),
-    Story::new("Time label", "date", time_label_date),
-    Story::new("Time label", "date and time", time_label_date_time),
     Story::new("Badge", "outlined neutral", badge_outlined_neutral),
     Story::new("Badge", "outlined accent", badge_outlined_accent),
     Story::new("Badge", "compact", badge_compact),

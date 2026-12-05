@@ -55,17 +55,18 @@ const VIEWPORT: f32 = 100.0;
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
     Variable,
-    Uniform,
+    /// Variable rows that all happen to have the same height.
+    Even,
     /// Variable rows that are each taller than the viewport.
     Tall,
 }
 
-const MODES: [Mode; 2] = [Mode::Variable, Mode::Uniform];
+const MODES: [Mode; 2] = [Mode::Variable, Mode::Even];
 
 /// Row heights: 20 px, or 20 to 40 px in the variable list.
 fn row_height(mode: Mode, ix: usize) -> f32 {
     match mode {
-        Mode::Uniform => 20.0,
+        Mode::Even => 20.0,
         Mode::Variable => 20.0 + (ix % 3) as f32 * 10.0,
         Mode::Tall => 150.0,
     }
@@ -96,10 +97,7 @@ fn mount(
             .into_any_element()
     };
     let list = cx.new(|_| {
-        let list = match mode {
-            Mode::Variable | Mode::Tall => VirtualList::variable("log", count, px(30.), render_row),
-            Mode::Uniform => VirtualList::uniform("log", count, render_row),
-        };
+        let list = VirtualList::variable("log", count, px(30.), render_row);
         if follow { list.follow_tail() } else { list }
     });
     let events = Events::default();
@@ -281,12 +279,7 @@ fn naming_the_list_changes_nothing_about_its_layout(cx: &mut TestAppContext) {
                     .into_any_element()
             };
             let list = cx.new(|_| {
-                let list = match mode {
-                    Mode::Variable | Mode::Tall => {
-                        VirtualList::variable("log", 50, px(30.), render_row)
-                    }
-                    Mode::Uniform => VirtualList::uniform("log", 50, render_row),
-                };
+                let list = VirtualList::variable("log", 50, px(30.), render_row);
                 if labelled {
                     list.aria_label("Log")
                 } else {
@@ -343,12 +336,6 @@ fn a_list_that_has_not_been_laid_out_does_not_know(cx: &mut TestAppContext) {
         cx.new(|_| VirtualList::variable("log", 50, px(30.), |_, _, _| div().into_any_element()));
     assert_eq!(list.read_with(cx, |list, _| list.row_is_in_view(0)), None);
     assert_eq!(list.read_with(cx, |list, _| list.rows_in_view()), None);
-}
-
-#[gpui::test]
-fn a_uniform_list_does_not_know(cx: &mut TestAppContext) {
-    let (list, _, cx) = mount(cx, Mode::Uniform, 50, false);
-    assert_eq!(in_view(&list, 0, cx), None);
 }
 
 #[gpui::test]
@@ -550,10 +537,8 @@ impl Stress {
     }
 
     fn top_row(&self, cx: &mut VisualTestContext) -> usize {
-        self.list.read_with(cx, |list, _| match &list.rows {
-            Rows::Variable(state) => state.logical_scroll_top().item_ix,
-            Rows::Uniform(_) => unreachable!("the stress list has variable rows"),
-        })
+        self.list
+            .read_with(cx, |list, _| list.state.logical_scroll_top().item_ix)
     }
 
     fn set_width(&self, width: f32, cx: &mut VisualTestContext) {
@@ -610,10 +595,8 @@ fn stress_scrolling_away_from_the_tail_and_back(cx: &mut TestAppContext) {
 
     // Back: the scrollbar jumps to the end, which resumes following.
     stress.list.update(cx, |l, cx| {
-        if let Rows::Variable(state) = &l.rows {
-            let m = state.metrics();
-            state.set_offset(m.max_offset(), cx);
-        }
+        let m = l.state.metrics();
+        l.state.set_offset(m.max_offset(), cx);
         cx.notify();
     });
     settle(cx);
@@ -644,9 +627,7 @@ fn stress_a_width_change_keeps_the_position(cx: &mut TestAppContext) {
 
     // In the middle: the row at the top stays the row at the top.
     stress.list.update(cx, |l, cx| {
-        if let Rows::Variable(state) = &l.rows {
-            state.set_offset(state.metrics().content / 2.0, cx);
-        }
+        l.state.set_offset(l.state.metrics().content / 2.0, cx);
     });
     settle(cx);
     let top = stress.top_row(cx);
@@ -687,9 +668,7 @@ fn stress_filtering_with_reset(cx: &mut TestAppContext) {
 fn stress_a_reset_of_a_list_that_does_not_follow_goes_to_the_top(cx: &mut TestAppContext) {
     let (stress, cx) = mount_stress(cx, false);
     stress.list.update(cx, |l, cx| {
-        if let Rows::Variable(state) = &l.rows {
-            state.set_offset(state.metrics().content / 2.0, cx);
-        }
+        l.state.set_offset(l.state.metrics().content / 2.0, cx);
     });
     settle(cx);
     assert!(stress.top_row(cx) > 1_000);
@@ -718,9 +697,9 @@ fn the_count_sees_the_rows_a_list_builds_near_its_viewport(cx: &mut TestAppConte
     assert!(variable > 0, "the wheel turn built no row");
     assert!(variable < 100, "{variable} rows for a 100 px viewport");
 
-    let uniform = rows_built_by_a_wheel_turn(Mode::Uniform, cx);
-    assert!(uniform > 0, "the wheel turn built no row");
-    assert!(uniform < 100, "{uniform} rows for a 100 px viewport");
+    let even = rows_built_by_a_wheel_turn(Mode::Even, cx);
+    assert!(even > 0, "the wheel turn built no row");
+    assert!(even < 100, "{even} rows for a 100 px viewport");
 }
 
 // ---- the strip of an always shown bar ----
@@ -736,10 +715,7 @@ fn row_width(cx: &mut TestAppContext, mode: Mode, count: usize, hides: bool) -> 
             .debug_selector(move || format!("row-{ix}"))
             .into_any_element()
     };
-    let list = cx.new(|_| match mode {
-        Mode::Uniform => VirtualList::uniform("log", count, render_row),
-        _ => VirtualList::variable("log", count, px(30.), render_row),
-    });
+    let list = cx.new(|_| VirtualList::variable("log", count, px(30.), render_row));
     let (_, cx) = cx.add_window_view(move |_, _| Root { list });
     settle(cx);
     f32::from(cx.debug_bounds("row-0").expect("the first row").size.width)

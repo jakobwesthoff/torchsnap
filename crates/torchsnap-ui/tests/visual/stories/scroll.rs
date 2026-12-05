@@ -12,10 +12,7 @@ use torchsnap_ui::theme;
 
 pub const STORIES: &[Story] = &[
     Story::new("Scroll view", "overflowing", scroll_view).sized(320.0, 160.0),
-    Story::new("Virtual list", "uniform rows", virtual_list).sized(320.0, 160.0),
     Story::new("Virtual list", "variable rows", virtual_list_variable).sized(320.0, 160.0),
-    Story::new("Code view", "unwrapped", code_view_unwrapped).sized(320.0, 160.0),
-    Story::new("Code view", "wrapped", code_view_wrapped).sized(320.0, 160.0),
 ];
 
 fn row_label(index: usize, cx: &App) -> AnyElement {
@@ -42,15 +39,6 @@ fn scroll_view(_: &mut Window, cx: &mut App) -> AnyElement {
                 .children(rows),
         )
         .into_any_element()
-}
-
-fn virtual_list(window: &mut Window, cx: &mut App) -> AnyElement {
-    let list = window.use_keyed_state("story-virtual-list", cx, |_, _| {
-        VirtualList::uniform("story-virtual-list-rows", 1000, |index, _, cx| {
-            row_label(index, cx)
-        })
-    });
-    div().h(px(128.)).child(list).into_any_element()
 }
 
 /// A row of 24, 40 or 56 points, with a rule under it so the heights show.
@@ -82,27 +70,4 @@ fn virtual_list_variable(window: &mut Window, cx: &mut App) -> AnyElement {
         )
     });
     div().h(px(128.)).child(list).into_any_element()
-}
-
-/// A snippet with one line wider than the pane.
-const CODE_SAMPLE: &str = "fn main() {\n    let greeting = \"a line that is longer than the pane is wide, to show the cut\";\n    show(greeting);\n}";
-
-fn code_view_unwrapped(window: &mut Window, cx: &mut App) -> AnyElement {
-    let list = window.use_keyed_state("story-code-unwrapped", cx, |_, _| {
-        torchsnap_ui::text::code_view::code_list("story-code-unwrapped-rows", CODE_SAMPLE, false)
-    });
-    div()
-        .h(px(128.))
-        .child(torchsnap_ui::text::code_view::CodeView::new(list, cx))
-        .into_any_element()
-}
-
-fn code_view_wrapped(window: &mut Window, cx: &mut App) -> AnyElement {
-    let list = window.use_keyed_state("story-code-wrapped", cx, |_, _| {
-        torchsnap_ui::text::code_view::code_list("story-code-wrapped-rows", CODE_SAMPLE, true)
-    });
-    div()
-        .h(px(128.))
-        .child(torchsnap_ui::text::code_view::CodeView::new(list, cx))
-        .into_any_element()
 }

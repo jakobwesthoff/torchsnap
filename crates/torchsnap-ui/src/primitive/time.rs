@@ -12,7 +12,7 @@ use torchsnap_ui_kit::primitives::TimeProps;
 use torchsnap_ui_kit::tokens::TimeStyle;
 
 use super::{Context, TreeOwner, look, style};
-use crate::controls::time_label::{self, Now, REDRAW_INTERVAL};
+use crate::text::time_format::{self, Now, REDRAW_INTERVAL};
 use crate::theme::Theme;
 
 pub(super) fn render<A: Clone + 'static>(
@@ -34,7 +34,7 @@ pub(super) fn render<A: Clone + 'static>(
         &theme,
     );
     if props.style != TimeStyle::Relative {
-        let written = time_label::format_time(props.style, props.unix_seconds, owner.now());
+        let written = time_format::format_time(props.style, props.unix_seconds, owner.now());
         return look::with_pointer_colours(frame.child(written), &props.color_in, context, &theme);
     }
     // A relative time ages, so it is a view of its own that redraws every
@@ -79,7 +79,7 @@ impl LiveTime {
     }
 
     pub(super) fn text(&self) -> String {
-        time_label::format_time(TimeStyle::Relative, self.unix_seconds, (self.now)())
+        time_format::format_time(TimeStyle::Relative, self.unix_seconds, (self.now)())
     }
 }
 

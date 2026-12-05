@@ -6,7 +6,7 @@ impact: low
 ---
 # Add syntax highlighting to the clipboard text preview
 
-The clipboard history's detail pane shows text as plain monospace. For entries holding code, JSON, XML or other structured data, syntax highlighting would make them easier to read. Polish, not a fix. In the GPUI rewrite the detail pane shows text through the `code` node, drawn by `CodeView`, which has the properties `text` and `wrap` only.
+The clipboard history's detail pane shows text as plain monospace. For entries holding code, JSON, XML or other structured data, syntax highlighting would make them easier to read. Polish, not a fix. In the GPUI rewrite the detail pane shows text through the kit's `code` component (`gadgets/ui-kit/src/components/code.rs`), which has the properties `text` and `wrap` only.
 
 ## Design considerations
 

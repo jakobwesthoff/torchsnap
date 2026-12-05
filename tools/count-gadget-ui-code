@@ -51,7 +51,6 @@ DEFAULT_PLACES = [
     "crates/torchsnap-ui/src/overlay/modal.rs",
     "crates/torchsnap-ui/src/loading",
     "crates/torchsnap-ui/src/scroll/scroll_view.rs",
-    "crates/torchsnap-ui/src/text/code_view.rs",
 ]
 
 TEST_FILES = {"tests.rs", "test_support.rs"}

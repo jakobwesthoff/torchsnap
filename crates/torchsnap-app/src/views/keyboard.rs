@@ -14,10 +14,10 @@
 //! remembered for the way back.
 
 use gpui::{App, SharedString, Window};
-use torchsnap_ui::layout::detail_pane;
 use torchsnap_ui::primitive::keyboard::{Current, Keyboard};
 use torchsnap_ui::primitive::report::{FocusedStop, FrameReport};
 use torchsnap_ui::primitive::stops::{self, Arrow, Arrows, TabStop};
+use torchsnap_ui::scroll::handle_steps;
 
 use crate::ports::launcher::{RememberedItem, ViewTree};
 
@@ -159,7 +159,7 @@ impl ViewKeyboard {
         self.scroll_from_field
             .as_ref()
             .and_then(|path| self.report.scroll_handle(path))
-            .is_some_and(|handle| detail_pane::overflows(&handle))
+            .is_some_and(|handle| handle_steps::overflows(&handle))
     }
 
     /// Scrolls it by half a page, down for `down`: a list of lines by half
@@ -197,9 +197,9 @@ impl ViewKeyboard {
         let step = if page {
             f32::from(handle.bounds().size.height)
         } else {
-            detail_pane::LINE_STEP
+            handle_steps::LINE_STEP
         };
-        detail_pane::scroll_by(&handle, if down { step } else { -step });
+        handle_steps::scroll_by(&handle, if down { step } else { -step });
         true
     }
 

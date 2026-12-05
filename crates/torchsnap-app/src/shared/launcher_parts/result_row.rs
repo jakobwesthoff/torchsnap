@@ -20,8 +20,8 @@ use gpui::{
 };
 use torchsnap_markdown::Document;
 use torchsnap_ui::a11y::{Accessible, Role};
-use torchsnap_ui::controls::time_label::{Now, SystemClock, TimeSource};
 use torchsnap_ui::primitive::{ActionableState, Picture, TreeElement, TreeOwner};
+use torchsnap_ui::text::time_format::{Now, SystemClock, TimeSource};
 use torchsnap_ui::traits::Selectable as _;
 use torchsnap_ui_kit::components::{EntrySize, ListEntry, Subtitle, list_entry};
 use torchsnap_ui_kit::primitives::ImageSource;

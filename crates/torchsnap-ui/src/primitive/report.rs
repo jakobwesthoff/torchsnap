@@ -27,7 +27,7 @@ use torchsnap_ui_kit::primitives::ImageSource;
 use torchsnap_ui_kit::tokens::ImageFit;
 
 use super::collection::RowScroll;
-use crate::layout::detail_pane;
+use crate::scroll::handle_steps;
 
 /// How a virtual list or grid was laid out in the last frame.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -138,8 +138,8 @@ impl FrameReport {
         if let Some(rows) = rows {
             rows.half_page(down, cx);
         } else if let Some(handle) = handle {
-            let half = detail_pane::half_page(&handle);
-            detail_pane::scroll_by(&handle, if down { half } else { -half });
+            let half = handle_steps::half_page(&handle);
+            handle_steps::scroll_by(&handle, if down { half } else { -half });
         }
     }
 

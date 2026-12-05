@@ -11,8 +11,8 @@ use std::sync::Arc;
 
 use gpui::{App, Pixels, Point, SharedString, Window};
 use torchsnap_markdown::Document;
-use torchsnap_ui::controls::time_label::{Now, TimeSource};
 use torchsnap_ui::primitive::{ActionableState, Picture, TreeOwner};
+use torchsnap_ui::text::time_format::{Now, TimeSource};
 use torchsnap_ui_kit::primitives::ImageSource;
 use torchsnap_ui_kit::text::Block;
 use torchsnap_ui_kit::{Action, Icon, Slot};

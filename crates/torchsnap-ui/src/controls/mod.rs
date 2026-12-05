@@ -28,7 +28,6 @@ pub mod slider;
 pub mod switch;
 #[cfg(test)]
 pub(crate) mod testing;
-pub mod time_label;
 
 pub use badge::Badge;
 pub use button::Button;

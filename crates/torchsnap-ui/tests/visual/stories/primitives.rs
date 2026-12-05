@@ -10,8 +10,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{AnyElement, App, IntoElement, Window};
-use torchsnap_ui::controls::time_label::Now;
 use torchsnap_ui::primitive::{ActionableState, Picture, TreeElement, TreeOwner};
+use torchsnap_ui::text::time_format::Now;
 use torchsnap_ui_kit::primitives::{
     ActionableProps, Alt, DivProps, IconProps, ImageProps, ImageSource, Layout, Section, Sizing,
     TextProps, TimeProps, VirtualGridProps, VirtualListProps,

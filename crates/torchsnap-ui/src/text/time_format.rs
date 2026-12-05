@@ -2,19 +2,15 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The `TimeLabel`: a point in time written as text. A relative label
-//! ("5 min ago") redraws once a minute while it is shown; a date or
-//! date-time label never changes on its own.
+//! A point in time written as text. A relative time ("5 min ago") changes
+//! with the clock, so whatever shows one redraws it every
+//! [`REDRAW_INTERVAL`]; a date or date-time never changes on its own.
 //!
 //! The clock is a [`TimeSource`], so tests move it by hand.
 
-use std::sync::Arc;
 use std::time::Duration;
 
-use gpui::{Context, ElementId, IntoElement, Render, SharedString, Task, Window};
 use torchsnap_ui_kit::tokens::TimeStyle;
-
-use crate::a11y_text;
 
 /// The present, with the offset from UTC that decides which calendar day
 /// it is. One offset serves both ends of a comparison, so a time across a
@@ -25,7 +21,7 @@ pub struct Now {
     pub utc_offset_seconds: i32,
 }
 
-/// Where a label reads the time from.
+/// Where the time comes from.
 pub trait TimeSource: Send + Sync {
     fn now(&self) -> Now;
 }
@@ -127,59 +123,6 @@ pub fn format_time(style: TimeStyle, unix_seconds: i64, now: Now) -> String {
 /// minute.
 pub(crate) const REDRAW_INTERVAL: Duration = Duration::from_secs(60);
 
-/// A time as text. Create it as an entity, so its timer lives as long as
-/// it is shown.
-pub struct TimeLabel {
-    id: ElementId,
-    unix_seconds: i64,
-    style: TimeStyle,
-    source: Arc<dyn TimeSource>,
-    /// Redraws a relative label every [`REDRAW_INTERVAL`]. Dropping the label drops
-    /// the task and with it the timer.
-    _tick: Option<Task<()>>,
-}
-
-impl TimeLabel {
-    /// `id` must differ from the id of every other label in the window.
-    pub fn new(
-        id: impl Into<ElementId>,
-        unix_seconds: i64,
-        style: TimeStyle,
-        source: Arc<dyn TimeSource>,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        let tick = (style == TimeStyle::Relative).then(|| {
-            cx.spawn(async move |this, cx| {
-                loop {
-                    cx.background_executor().timer(REDRAW_INTERVAL).await;
-                    let alive = this.update(cx, |_, cx| cx.notify());
-                    if alive.is_err() {
-                        break;
-                    }
-                }
-            })
-        });
-        Self {
-            id: id.into(),
-            unix_seconds,
-            style,
-            source,
-            _tick: tick,
-        }
-    }
-
-    /// The text as of the source's present.
-    pub fn text(&self) -> SharedString {
-        format_time(self.style, self.unix_seconds, self.source.now()).into()
-    }
-}
-
-impl Render for TimeLabel {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        a11y_text::text(&self.id, "text", self.text())
-    }
-}
-
 #[cfg(test)]
-#[path = "time_label_tests.rs"]
+#[path = "time_format_tests.rs"]
 mod tests;

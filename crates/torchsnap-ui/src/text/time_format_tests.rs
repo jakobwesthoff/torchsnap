@@ -2,12 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicI64, Ordering};
-use std::time::Duration;
-
-use gpui::TestAppContext;
-
 use super::*;
 
 /// 2023-11-14 22:13:20 UTC.
@@ -120,87 +114,6 @@ fn extreme_times_do_not_overflow() {
         format_time(TimeStyle::Date, i64::MAX, at(NOW, 0)),
         "unknown date"
     );
-}
-
-/// A clock the test moves by hand.
-struct Manual(AtomicI64);
-
-impl TimeSource for Manual {
-    fn now(&self) -> Now {
-        at(self.0.load(Ordering::SeqCst), 0)
-    }
-}
-
-fn label(
-    cx: &mut TestAppContext,
-    clock: &Arc<Manual>,
-    style: TimeStyle,
-    then: i64,
-) -> gpui::Entity<TimeLabel> {
-    let source: Arc<dyn TimeSource> = clock.clone();
-    let (label, _) = cx.add_window_view(|_, cx| TimeLabel::new("label", then, style, source, cx));
-    label
-}
-
-#[gpui::test]
-fn a_relative_label_redraws_once_a_minute_and_shows_the_new_text(cx: &mut TestAppContext) {
-    let clock = Arc::new(Manual(AtomicI64::new(NOW)));
-    let label = label(cx, &clock, TimeStyle::Relative, NOW);
-    assert_eq!(label.read_with(cx, |label, _| label.text()), "just now");
-
-    let redraws = Arc::new(AtomicI64::new(0));
-    let counter = redraws.clone();
-    let _subscription = cx.update(|cx| {
-        cx.observe(&label, move |_, _| {
-            counter.fetch_add(1, Ordering::SeqCst);
-        })
-    });
-
-    clock.0.store(NOW + 5 * 60, Ordering::SeqCst);
-    cx.executor().advance_clock(Duration::from_secs(59));
-    cx.run_until_parked();
-    assert_eq!(redraws.load(Ordering::SeqCst), 0, "not before the minute");
-
-    cx.executor().advance_clock(Duration::from_secs(1));
-    cx.run_until_parked();
-    assert_eq!(redraws.load(Ordering::SeqCst), 1);
-    assert_eq!(label.read_with(cx, |label, _| label.text()), "5 min ago");
-
-    cx.executor().advance_clock(Duration::from_secs(60));
-    cx.run_until_parked();
-    assert_eq!(redraws.load(Ordering::SeqCst), 2);
-}
-
-#[gpui::test]
-fn a_date_label_never_redraws_on_its_own(cx: &mut TestAppContext) {
-    for style in [TimeStyle::Date, TimeStyle::DateTime] {
-        let clock = Arc::new(Manual(AtomicI64::new(NOW)));
-        let label = label(cx, &clock, style, NOW);
-        let redraws = Arc::new(AtomicI64::new(0));
-        let counter = redraws.clone();
-        let _subscription = cx.update(|cx| {
-            cx.observe(&label, move |_, _| {
-                counter.fetch_add(1, Ordering::SeqCst);
-            })
-        });
-        cx.executor().advance_clock(Duration::from_secs(600));
-        cx.run_until_parked();
-        assert_eq!(redraws.load(Ordering::SeqCst), 0, "{style:?}");
-    }
-}
-
-#[gpui::test]
-fn dropping_the_label_stops_its_timer(cx: &mut TestAppContext) {
-    let clock = Arc::new(Manual(AtomicI64::new(NOW)));
-    let label = label(cx, &clock, TimeStyle::Relative, NOW);
-    let weak = label.downgrade();
-    drop(label);
-    cx.update(|cx| cx.refresh_windows());
-    cx.executor().advance_clock(Duration::from_secs(300));
-    cx.run_until_parked();
-    // Nothing panics and the clock still runs: the task held no strong
-    // reference to the label.
-    let _ = weak;
 }
 
 #[test]

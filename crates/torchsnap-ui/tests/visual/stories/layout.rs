@@ -12,13 +12,10 @@ use torchsnap_ui::controls::switch::Switch;
 use torchsnap_ui::icon::Icon;
 use torchsnap_ui::layout::banner::{Banner, BannerKind};
 use torchsnap_ui::layout::card::Card;
-use torchsnap_ui::layout::detail_pane::DetailPane;
 use torchsnap_ui::layout::row::Row;
 use torchsnap_ui::layout::row_note::RowNote;
 use torchsnap_ui::layout::section::Section;
 use torchsnap_ui::layout::sidebar::{Sidebar, SidebarGroup, SidebarItem};
-use torchsnap_ui::layout::split_pane::{SplitPane, SplitShare};
-use torchsnap_ui::layout::stat_row::StatRow;
 use torchsnap_ui::layout::window_chrome::WindowChrome;
 use torchsnap_ui::prelude::*;
 use torchsnap_ui::theme::IconStep;
@@ -34,12 +31,9 @@ pub const STORIES: &[Story] = &[
     Story::new("Row", "with description", row).sized(480.0, 120.0),
     Story::new("Row", "wrapping description", row_wrapping).sized(480.0, 140.0),
     Story::new("Row", "disabled", row_disabled).sized(480.0, 120.0),
-    Story::new("Stat row", "default", stat_row).sized(360.0, 100.0),
     Story::new("Sidebar", "groups", sidebar).sized(240.0, 320.0),
     Story::new("Sidebar", "short window", sidebar_short).sized(240.0, 240.0),
     Story::new("Sidebar", "long names", sidebar_long_names).sized(240.0, 200.0),
-    Story::new("Split pane", "two fifths", split_two_fifths).sized(680.0, 200.0),
-    Story::new("Detail pane", "text", detail_pane_text).sized(420.0, 160.0),
     Story::new("Window chrome", "titled", window_chrome).sized(420.0, 200.0),
     Story::new("Window chrome", "untitled", window_chrome_untitled).sized(420.0, 200.0),
 ];
@@ -160,15 +154,6 @@ fn row_disabled(_: &mut Window, _: &mut App) -> AnyElement {
         .into_any_element()
 }
 
-fn stat_row(_: &mut Window, _: &mut App) -> AnyElement {
-    div()
-        .flex()
-        .flex_col()
-        .child(StatRow::new("gallery-stat-gadgets", "Gadgets", "14"))
-        .child(StatRow::new("gallery-stat-memory", "Memory", "182.4 MB"))
-        .into_any_element()
-}
-
 fn sidebar(_: &mut Window, _: &mut App) -> AnyElement {
     div()
         .h(px(280.))
@@ -270,46 +255,5 @@ fn window_chrome_untitled(_: &mut Window, cx: &mut App) -> AnyElement {
     div()
         .h(px(168.))
         .child(WindowChrome::new().child(sample_text("Window content", cx).p(px(16.))))
-        .into_any_element()
-}
-
-fn split_two_fifths(_: &mut Window, cx: &mut App) -> AnyElement {
-    let list = div()
-        .flex()
-        .flex_col()
-        .gap(px(8.))
-        .p(px(12.))
-        .child(sample_text("Meeting notes", cx))
-        .child(sample_text("https://example.com", cx))
-        .child(sample_text("Screenshot", cx));
-    let detail = div()
-        .p(px(12.))
-        .child(sample_text("The detail of the selected entry.", cx));
-    div()
-        .h(px(160.))
-        .child(SplitPane::new(
-            "story-split",
-            SplitShare::TwoFifths,
-            list,
-            detail,
-        ))
-        .into_any_element()
-}
-
-fn detail_pane_text(window: &mut Window, cx: &mut App) -> AnyElement {
-    let scroll = window
-        .use_keyed_state("story-detail-scroll", cx, |_, _| gpui::ScrollHandle::new())
-        .read(cx)
-        .clone();
-    let focus = window
-        .use_keyed_state("story-detail-focus", cx, |_, cx| cx.focus_handle())
-        .read(cx)
-        .clone();
-    let content = div()
-        .p(px(12.))
-        .child(sample_text("Copied an hour ago from the notes app.", cx));
-    div()
-        .h(px(128.))
-        .child(DetailPane::new("story-detail", "Detail", &focus, &scroll).child(content))
         .into_any_element()
 }

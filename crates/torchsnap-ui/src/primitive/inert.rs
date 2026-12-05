@@ -13,7 +13,7 @@ use torchsnap_ui_kit::text::Block;
 use torchsnap_ui_kit::{Action, Icon, Slot};
 
 use super::{ActionableState, Picture, TreeOwner};
-use crate::controls::time_label::{Now, SystemClock, TimeSource as _};
+use crate::text::time_format::{Now, SystemClock, TimeSource as _};
 
 /// A tree owner that runs, selects, loads and opens nothing.
 pub(super) struct Inert;

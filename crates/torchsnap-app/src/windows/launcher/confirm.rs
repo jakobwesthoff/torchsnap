@@ -23,13 +23,13 @@ use gpui::{
 };
 use torchsnap_markdown::Document;
 use torchsnap_ui::actions::{FocusNext, FocusPrev};
-use torchsnap_ui::controls::time_label::{Now, TimeSource};
 use torchsnap_ui::layout::Card;
 use torchsnap_ui::primitive::keyboard::Keyboard;
 use torchsnap_ui::primitive::report::FrameReport;
 use torchsnap_ui::primitive::stops::TabStop;
 use torchsnap_ui::primitive::{ActionableState, ModalArea, Picture, TreeElement, TreeOwner};
 use torchsnap_ui::released::ignore_released;
+use torchsnap_ui::text::time_format::{Now, TimeSource};
 use torchsnap_ui_kit::components::{Dialog, DialogAction, dialog};
 use torchsnap_ui_kit::primitives::{DivProps, ImageSource};
 use torchsnap_ui_kit::text::{Block, Line};

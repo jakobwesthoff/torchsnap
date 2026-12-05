@@ -4,7 +4,7 @@
 
 //! `ScrollSource` over `ScrollHandle` and `ListState`.
 
-use gpui::{App, ListState, Point, ScrollHandle, UniformListScrollHandle, px};
+use gpui::{App, ListState, Point, ScrollHandle, px};
 
 use super::scrollbar::Metrics;
 
@@ -62,16 +62,6 @@ impl ScrollSource for Horizontal {
     fn set_offset(&self, offset: f32, _: &mut App) {
         let current = self.0.offset();
         self.0.set_offset(Point::new(px(-offset), current.y));
-    }
-}
-
-impl ScrollSource for UniformListScrollHandle {
-    fn metrics(&self) -> Metrics {
-        ScrollSource::metrics(&self.0.borrow().base_handle)
-    }
-
-    fn set_offset(&self, offset: f32, cx: &mut App) {
-        ScrollSource::set_offset(&self.0.borrow().base_handle, offset, cx);
     }
 }
 
