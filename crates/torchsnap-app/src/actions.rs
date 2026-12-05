@@ -355,6 +355,88 @@ mod tests {
         CLOSABLE.set(true);
     }
 
+    /// A launcher stand-in that is a plain activating window, so the test
+    /// platform reports it active without a panel.
+    struct LauncherProbe;
+
+    impl Render for LauncherProbe {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+        }
+    }
+
+    impl WindowSpec for LauncherProbe {
+        const ID: WindowId = WindowId::Launcher;
+        const PRESENTATION: Presentation = Presentation::Activate;
+        type Params = ();
+
+        fn params(request: OpenRequest) -> Option<Self::Params> {
+            matches!(request, OpenRequest::Launcher).then_some(())
+        }
+        fn options(_: &Self::Params, _: &App) -> WindowOptions {
+            WindowOptions::default()
+        }
+        fn build(_: Self::Params, _: &mut Window, _: &mut Context<Self>) -> Self {
+            Self
+        }
+        fn reopen(&mut self, _: Self::Params, _: &mut Window, _: &mut Context<Self>) {}
+        fn snapshot(&self, _: &App) -> serde_json::Value {
+            serde_json::Value::Null
+        }
+    }
+
+    thread_local! {
+        static LAUNCHER_DISMISSES: Cell<usize> = const { Cell::new(0) };
+    }
+
+    fn open_active_launcher(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            registry::register::<LauncherProbe>(cx);
+            registry::open(OpenRequest::Launcher, cx).expect("opens");
+        });
+        cx.run_until_parked();
+        cx.update(|cx| {
+            assert_eq!(registry::active_window(cx), Some(WindowId::Launcher));
+        });
+    }
+
+    #[gpui::test]
+    fn close_window_dismisses_the_launcher_instead_of_closing_it(cx: &mut TestAppContext) {
+        LAUNCHER_DISMISSES.set(0);
+        open_active_launcher(cx);
+        cx.update(|cx| {
+            fn nothing(_: &mut App) {}
+            registry::register_launcher_control(
+                registry::LauncherControl {
+                    show: nothing,
+                    hide: nothing,
+                    toggle: nothing,
+                    dismiss: |_| LAUNCHER_DISMISSES.set(LAUNCHER_DISMISSES.get() + 1),
+                    set_query: |_, _| {},
+                    status: |_| unreachable!("closing reads no status"),
+                    snapshot: |_| unreachable!("closing takes no snapshot"),
+                },
+                cx,
+            );
+            close_active_window(cx);
+            assert!(
+                registry::is_open(WindowId::Launcher, cx),
+                "the registry close was not taken"
+            );
+        });
+        assert_eq!(LAUNCHER_DISMISSES.get(), 1);
+    }
+
+    #[gpui::test]
+    fn close_window_on_a_launcher_without_a_control_does_nothing(cx: &mut TestAppContext) {
+        open_active_launcher(cx);
+        cx.update(|cx| {
+            assert!(registry::launcher_control(cx).is_none());
+            close_active_window(cx);
+            assert!(registry::is_open(WindowId::Launcher, cx));
+        });
+    }
+
     #[gpui::test]
     fn close_and_minimize_without_a_registry_window_do_nothing(cx: &mut TestAppContext) {
         cx.update(|cx| {
