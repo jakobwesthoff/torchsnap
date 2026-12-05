@@ -1,107 +1,79 @@
-#!/usr/bin/env bun
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+#!/usr/bin/env python3
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//
-// Parse the IANA zone.tab file and emit a JSON mapping of timezone
-// names to [latitude, longitude] coordinate pairs.
-//
-// Coordinates in zone.tab use the ISO 6709 format:
-//
-//   ±DDMM±DDDMM        (degrees and minutes)
-//   ±DDMMSS±DDDMMSS     (degrees, minutes, and seconds)
-//
-// Latitude has 2-digit degrees, longitude has 3-digit degrees.
-// The sign prefix indicates N/S and E/W respectively.
-//
-// Usage:
-//   tools/generate-timezone-coords /usr/share/zoneinfo/zone.tab > output.json
-//
+#
+# Parse the IANA zone.tab file and emit a JSON mapping of timezone
+# names to [latitude, longitude] coordinate pairs.
+#
+# Coordinates in zone.tab use the ISO 6709 format:
+#
+#   +-DDMM+-DDDMM        (degrees and minutes)
+#   +-DDMMSS+-DDDMMSS    (degrees, minutes, and seconds)
+#
+# Latitude has 2-digit degrees, longitude has 3-digit degrees.
+# The sign prefix indicates N/S and E/W respectively.
+#
+# Usage:
+#   tools/generate-timezone-coords /usr/share/zoneinfo/zone.tab > output.json
+#
 
-import { readFileSync } from "fs";
+import json
+import math
+import sys
 
-const src = process.argv[2];
-if (!src) {
-  console.error("Usage: generate-timezone-coords <zone.tab path>");
-  process.exit(1);
-}
 
-// =========================================================
-// ISO 6709 Coordinate Parsing
-// =========================================================
+def parse_dms(raw, deg_width):
+    """Signed degrees, minutes and optional seconds as decimal degrees."""
+    sign = -1 if raw[0] == "-" else 1
+    digits = raw[1:]
+    deg = int(digits[:deg_width])
+    minutes = int(digits[deg_width:deg_width + 2])
+    seconds = int(digits[deg_width + 2:]) if len(digits) > deg_width + 2 else 0
+    return sign * (deg + minutes / 60 + seconds / 3600)
 
-/**
- * Parse a signed degree/minute(/second) string into decimal degrees.
- *
- * The `degWidth` parameter distinguishes latitude (2-digit degrees)
- * from longitude (3-digit degrees).
- */
-function parseDMS(raw: string, degWidth: 2 | 3): number {
-  const sign = raw[0] === "-" ? -1 : 1;
-  const digits = raw.slice(1);
 
-  const deg = parseInt(digits.slice(0, degWidth), 10);
-  const min = parseInt(digits.slice(degWidth, degWidth + 2), 10);
-  const sec =
-    digits.length > degWidth + 2
-      ? parseInt(digits.slice(degWidth + 2), 10)
-      : 0;
+def parse_iso6709(coords):
+    """Latitude and longitude; the longitude starts at the second sign."""
+    signs = [i for i in (coords.find("+", 1), coords.find("-", 1)) if i != -1]
+    split = min(signs)
+    return parse_dms(coords[:split], 2), parse_dms(coords[split:], 3)
 
-  return sign * (deg + min / 60 + sec / 3600);
-}
 
-/**
- * Split an ISO 6709 coordinate string into its latitude and longitude
- * parts. The longitude always starts at the second sign character.
- */
-function parseISO6709(coords: string): [lat: number, lon: number] {
-  // Find the start of the longitude part — the second +/- sign.
-  const lonStart = coords.indexOf("+", 1);
-  const lonStartNeg = coords.indexOf("-", 1);
-  const lonIdx =
-    lonStart === -1
-      ? lonStartNeg
-      : lonStartNeg === -1
-        ? lonStart
-        : Math.min(lonStart, lonStartNeg);
+def round_milli(value):
+    """Three decimals, halves rounded up, whole numbers as integers.
 
-  const latRaw = coords.slice(0, lonIdx);
-  const lonRaw = coords.slice(lonIdx);
+    About 111 m, far more than sunset and sunrise need. Python's `round`
+    rounds halves to even, which would change the committed data against
+    the JavaScript tool that made it, so the half is added by hand.
+    """
+    rounded = math.floor(value * 1000 + 0.5) / 1000
+    return int(rounded) if rounded.is_integer() else rounded
 
-  return [parseDMS(latRaw, 2), parseDMS(lonRaw, 3)];
-}
 
-// =========================================================
-// Parse zone.tab
-// =========================================================
+def main(argv):
+    if len(argv) != 1:
+        print("Usage: generate-timezone-coords <zone.tab path>", file=sys.stderr)
+        return 1
 
-const lines = readFileSync(src, "utf8").split("\n");
-const result: Record<string, [number, number]> = {};
+    with open(argv[0], encoding="utf-8") as handle:
+        lines = handle.read().split("\n")
 
-for (const line of lines) {
-  if (line.startsWith("#") || !line.trim()) continue;
+    result = {}
+    for line in lines:
+        if line.startswith("#") or not line.strip():
+            continue
+        fields = line.split("\t")
+        if len(fields) < 3 or not fields[1] or not fields[2]:
+            continue
+        lat, lon = parse_iso6709(fields[1])
+        result[fields[2]] = [round_milli(lat), round_milli(lon)]
 
-  const fields = line.split("\t");
-  const coords = fields[1];
-  const tz = fields[2];
+    # Sorted by name for stable, reviewable diffs.
+    print(json.dumps(dict(sorted(result.items())), indent=2))
+    return 0
 
-  if (!coords || !tz) continue;
 
-  const [lat, lon] = parseISO6709(coords);
-
-  // Round to 3 decimal places (~111 m precision) — far more than
-  // needed for sunset/sunrise calculations.
-  result[tz] = [
-    Math.round(lat * 1000) / 1000,
-    Math.round(lon * 1000) / 1000,
-  ];
-}
-
-// Sort by timezone name for stable, reviewable diffs.
-const sorted: Record<string, [number, number]> = {};
-for (const key of Object.keys(result).sort()) {
-  sorted[key] = result[key];
-}
-
-console.log(JSON.stringify(sorted, null, 2));
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,80 +1,66 @@
-#!/usr/bin/env bun
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+#!/usr/bin/env python3
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//
-// Extract a single string value from a TOML file by dotted key path and
-// print it to stdout (no trailing newline so callers can safely pipe or
-// assign without stripping).
-//
-// Exit codes:
-//   0  — value found and printed
-//   1  — file not found, path not found, or value is not a string
-//
-// Usage:
-//   tools/toml-get <file> <dotted.key.path>
-//
-// Examples:
-//   tools/toml-get gadgets/calculator/manifest.toml gadget.wasm
-//   tools/toml-get gadgets/calculator/Cargo.toml    package.name
-//
+#
+# Extract a single string value from a TOML file by dotted key path and
+# print it to stdout (no trailing newline so callers can safely pipe or
+# assign without stripping).
+#
+# Exit codes:
+#   0  value found and printed
+#   1  file not found, not TOML, path not found, or value is not a string
+#
+# Usage:
+#   tools/toml-get <file> <dotted.key.path>
+#
+# Examples:
+#   tools/toml-get gadgets/calculator/manifest.toml gadget.wasm
+#   tools/toml-get gadgets/calculator/Cargo.toml    package.name
+#
 
-import { readFileSync } from "fs";
-import { parse } from "smol-toml";
+import sys
 
-const [file, keyPath] = process.argv.slice(2);
+try:
+    import tomllib
+except ImportError:
+    sys.exit("Error: toml-get needs Python 3.11 or newer for tomllib")
 
-if (!file || !keyPath) {
-  console.error("Usage: toml-get <file> <dotted.key.path>");
-  process.exit(1);
-}
 
-// =========================================================
-// Parse
-// =========================================================
+def main(argv):
+    if len(argv) != 2:
+        print("Usage: toml-get <file> <dotted.key.path>", file=sys.stderr)
+        return 1
+    path, key_path = argv
 
-let raw: string;
-try {
-  raw = readFileSync(file, "utf8");
-} catch {
-  console.error(`Error: cannot read ${file}`);
-  process.exit(1);
-}
+    try:
+        with open(path, "rb") as handle:
+            node = tomllib.load(handle)
+    except OSError:
+        print(f"Error: cannot read {path}", file=sys.stderr)
+        return 1
+    except tomllib.TOMLDecodeError as err:
+        print(f"Error: {path} is not valid TOML: {err}", file=sys.stderr)
+        return 1
 
-const config = parse(raw);
+    # Each segment indexes one level deeper. The walk stops at the first
+    # missing key so the caller gets a precise message rather than an
+    # empty result.
+    for segment in key_path.split("."):
+        if not isinstance(node, dict) or segment not in node:
+            print(f"Error: key '{key_path}' not found in {path}", file=sys.stderr)
+            return 1
+        node = node[segment]
 
-// =========================================================
-// Walk the dotted path
-// =========================================================
+    if not isinstance(node, str):
+        print(f"Error: value at '{key_path}' in {path} is not a string "
+              f"(got {type(node).__name__})", file=sys.stderr)
+        return 1
 
-// Each segment of the path indexes one level deeper into the
-// parsed document. We stop and error on the first missing key
-// so the caller gets a precise message rather than a silent
-// empty result.
-const segments = keyPath.split(".");
-let node: unknown = config;
+    sys.stdout.write(node)
+    return 0
 
-for (const segment of segments) {
-  if (
-    typeof node !== "object" ||
-    node === null ||
-    !(segment in (node as Record<string, unknown>))
-  ) {
-    console.error(`Error: key '${keyPath}' not found in ${file}`);
-    process.exit(1);
-  }
-  node = (node as Record<string, unknown>)[segment];
-}
 
-if (typeof node !== "string") {
-  console.error(
-    `Error: value at '${keyPath}' in ${file} is not a string (got ${typeof node})`,
-  );
-  process.exit(1);
-}
-
-// No trailing newline — this is a value emission, not a line printer.
-// Shell variable assignments strip trailing newlines anyway, but being
-// explicit avoids surprises when the output is used in other contexts.
-process.stdout.write(node);
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
