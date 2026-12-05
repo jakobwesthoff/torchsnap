@@ -4209,6 +4209,8 @@ migrations = ["migrations/001_init.sql"]
         bridge.disable();
     }
 
+    /// Pins that of 100 publishes in one call the last is the list the host
+    /// keeps.
     #[test]
     fn a_flood_of_publishes_ends_with_the_last_list() {
         let tmp = tempfile::tempdir().expect("tempdir");

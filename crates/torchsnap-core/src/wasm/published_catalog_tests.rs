@@ -533,10 +533,17 @@ fn a_list_taken_before_a_publish_stays_as_it_was() {
     assert_eq!(before[0].id, "a");
 }
 
+/// The import publishes through the store's clone of the catalog and the
+/// host reads through the instance's, so both must be one store.
 #[test]
-fn a_publish_into_an_old_store_does_not_reach_a_new_one() {
-    let old = Rig::new();
-    let new = Rig::new();
-    old.publish(&tree(&[titled("a")]));
-    assert!(new.ids().is_empty());
+fn a_publish_through_one_handle_is_read_through_the_other() {
+    let rig = Rig::new();
+    let catalog = Arc::new(rig.catalog);
+    let in_the_store = Arc::clone(&catalog);
+
+    in_the_store.replace(&tree(&[titled("a")]), None);
+
+    let read = catalog.snapshot(|_| Vec::new());
+    assert_eq!(read.len(), 1);
+    assert_eq!(read[0].id, "a");
 }
