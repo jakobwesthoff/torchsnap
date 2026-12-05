@@ -573,6 +573,43 @@ fn a_function_the_host_refuses_is_refused() {
 }
 
 #[test]
+fn alter_table_adds_a_check_and_sets_not_null() {
+    fakes();
+    let db = sql_storage::connection();
+    db.execute("CREATE TABLE h (a, b)", &[]).expect("creates");
+    db.execute("INSERT INTO h VALUES ('short', 1)", &[])
+        .expect("inserts");
+
+    db.execute("ALTER TABLE h ADD CHECK (length(a) < 10)", &[])
+        .expect("adds the check");
+    db.execute("ALTER TABLE h ALTER COLUMN b SET NOT NULL", &[])
+        .expect("sets NOT NULL");
+
+    let error = db
+        .execute("INSERT INTO h VALUES ('far too long', 2)", &[])
+        .expect_err("the check holds");
+    assert!(error.contains("CHECK constraint failed"), "{error}");
+}
+
+/// The host refuses a gadget's SQL that names SQLite's internal functions
+/// for `ALTER TABLE`, which an added CHECK would otherwise run.
+#[test]
+fn a_statement_that_names_an_alter_function_is_refused() {
+    fakes();
+    for sql in [
+        "SELECT sqlite_fail('x', 1)",
+        "SELECT sqlite_add_constraint(NULL, NULL, NULL)",
+        "SELECT sqlite_find_constraint(NULL, NULL)",
+    ] {
+        let error = refused(sql_storage::query_all(&sql_storage::connection(), sql, &[]));
+        assert!(
+            error.contains("a gadget's SQL may not name SQLite's internal function"),
+            "{sql}: {error}"
+        );
+    }
+}
+
+#[test]
 fn the_dbstat_table_is_refused() {
     fakes();
     assert_not_authorized("SELECT count(*) FROM dbstat");

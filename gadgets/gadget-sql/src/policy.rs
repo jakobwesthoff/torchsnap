@@ -250,21 +250,23 @@ const ALLOWED_FUNCTIONS: &[&str] = &[
     "fts5_locale",
     "fts5_get_locale",
     "fts5_insttoken",
-    // SQLite's own functions for rewriting the schema in `ALTER TABLE`.
-    // SQLite asks for them while it runs a gadget's `ALTER TABLE` and calls
-    // its own there; anywhere else the gadget's connection replaces them by
-    // functions that refuse (`overrides.rs`). They do not show in
-    // `pragma_function_list`. `sqlite_fail`, `sqlite_add_constraint` and
-    // `sqlite_find_constraint` stay out: SQLite asks for `sqlite_fail` when
-    // `ALTER TABLE` adds a constraint or sets NOT NULL, and checks the
-    // existing rows in a nested parse that runs SQLite's own `instr`,
-    // `replace` and trim functions, which no deadline stops.
+    // SQLite's own functions for rewriting the schema in `ALTER TABLE`,
+    // `sqlite_fail` among them, with which `ALTER TABLE` checks the
+    // existing rows when it adds a constraint or sets NOT NULL. SQLite asks
+    // for them while it runs a gadget's `ALTER TABLE` and calls its own
+    // there; anywhere else the gadget's connection replaces them by
+    // functions that refuse (`overrides.rs`), and a gadget's SQL may not
+    // name them (`statement.rs`). They do not show in
+    // `pragma_function_list`.
     "sqlite_rename_table",
     "sqlite_rename_test",
     "sqlite_rename_quotefix",
     "sqlite_rename_column",
     "sqlite_drop_column",
     "sqlite_drop_constraint",
+    "sqlite_fail",
+    "sqlite_add_constraint",
+    "sqlite_find_constraint",
 ];
 
 /// Functions a gadget may not call, and why. The authorizer refuses every

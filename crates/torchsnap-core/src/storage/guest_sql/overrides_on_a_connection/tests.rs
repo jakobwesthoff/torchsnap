@@ -68,6 +68,19 @@ fn insert_with_default(database: &GuestDatabase, call: &str) -> Result<usize, Gu
     execute(database, "INSERT INTO defaults (a) VALUES (1)")
 }
 
+/// [`insert_with_default`] on a table an older host wrote, for a call the
+/// gadget's own SQL may not name.
+fn insert_with_default_written_before(
+    dir: &tempfile::TempDir,
+    call: &str,
+) -> Result<usize, GuestSqlError> {
+    written_before(
+        dir,
+        &format!("CREATE TABLE defaults (a, b DEFAULT ({call}));"),
+    );
+    execute(&open_in(dir), "INSERT INTO defaults (a) VALUES (1)")
+}
+
 // =========================================================
 // Defaults, constraints and triggers
 // =========================================================
@@ -176,14 +189,30 @@ fn every_listed_function_the_allowlist_omits_is_replaced() {
 //
 // SQLite refuses these in ordinary SQL only while it resolves an
 // expression, and a default is never resolved. `sqlite_drop_column` reads
-// the schema at an index it does not check.
+// the schema at an index it does not check. A gadget's SQL may not name
+// them, so these defaults come from a database an older host wrote.
 // =========================================================
+
+#[test]
+fn a_gadget_cannot_write_a_default_that_names_an_alter_function() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+
+    let created = execute(
+        &open_in(&dir),
+        "CREATE TABLE defaults (a, b DEFAULT (sqlite_fail(NULL, NULL)))",
+    );
+
+    assert_failed_with(
+        created,
+        "a gadget's SQL may not name SQLite's internal function sqlite_fail",
+    );
+}
 
 #[test]
 fn a_default_cannot_reach_sqlite_rename_column() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let inserted = insert_with_default(
-        &open_in(&dir),
+    let inserted = insert_with_default_written_before(
+        &dir,
         "sqlite_rename_column(NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL)",
     );
     assert_not_allowed(inserted, "sqlite_rename_column");
@@ -192,8 +221,8 @@ fn a_default_cannot_reach_sqlite_rename_column() {
 #[test]
 fn a_default_cannot_reach_sqlite_rename_table() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let inserted = insert_with_default(
-        &open_in(&dir),
+    let inserted = insert_with_default_written_before(
+        &dir,
         "sqlite_rename_table(NULL, NULL, NULL, NULL, NULL, NULL, NULL)",
     );
     assert_not_allowed(inserted, "sqlite_rename_table");
@@ -202,8 +231,8 @@ fn a_default_cannot_reach_sqlite_rename_table() {
 #[test]
 fn a_default_cannot_reach_sqlite_rename_test() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let inserted = insert_with_default(
-        &open_in(&dir),
+    let inserted = insert_with_default_written_before(
+        &dir,
         "sqlite_rename_test(NULL, NULL, NULL, NULL, NULL, NULL, NULL)",
     );
     assert_not_allowed(inserted, "sqlite_rename_test");
@@ -212,8 +241,8 @@ fn a_default_cannot_reach_sqlite_rename_test() {
 #[test]
 fn a_default_cannot_reach_sqlite_drop_column() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let inserted = insert_with_default(
-        &open_in(&dir),
+    let inserted = insert_with_default_written_before(
+        &dir,
         "sqlite_drop_column(0, 'CREATE TABLE x(p, q)', 1)",
     );
     assert_not_allowed(inserted, "sqlite_drop_column");
@@ -224,8 +253,8 @@ fn a_default_cannot_reach_sqlite_drop_column() {
 #[test]
 fn a_default_cannot_make_sqlite_drop_column_read_past_the_schemas() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let inserted = insert_with_default(
-        &open_in(&dir),
+    let inserted = insert_with_default_written_before(
+        &dir,
         "sqlite_drop_column(2, 'CREATE TABLE x(p, q)', 0)",
     );
     assert_not_allowed(inserted, "sqlite_drop_column");
@@ -234,35 +263,36 @@ fn a_default_cannot_make_sqlite_drop_column_read_past_the_schemas() {
 #[test]
 fn a_default_cannot_reach_sqlite_rename_quotefix() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let inserted = insert_with_default(&open_in(&dir), "sqlite_rename_quotefix(NULL, NULL)");
+    let inserted = insert_with_default_written_before(&dir, "sqlite_rename_quotefix(NULL, NULL)");
     assert_not_allowed(inserted, "sqlite_rename_quotefix");
 }
 
 #[test]
 fn a_default_cannot_reach_sqlite_drop_constraint() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let inserted = insert_with_default(&open_in(&dir), "sqlite_drop_constraint(NULL, NULL)");
+    let inserted = insert_with_default_written_before(&dir, "sqlite_drop_constraint(NULL, NULL)");
     assert_not_allowed(inserted, "sqlite_drop_constraint");
 }
 
 #[test]
 fn a_default_cannot_reach_sqlite_fail() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let inserted = insert_with_default(&open_in(&dir), "sqlite_fail(NULL, NULL)");
+    let inserted = insert_with_default_written_before(&dir, "sqlite_fail(NULL, NULL)");
     assert_not_allowed(inserted, "sqlite_fail");
 }
 
 #[test]
 fn a_default_cannot_reach_sqlite_add_constraint() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let inserted = insert_with_default(&open_in(&dir), "sqlite_add_constraint(NULL, NULL, NULL)");
+    let inserted =
+        insert_with_default_written_before(&dir, "sqlite_add_constraint(NULL, NULL, NULL)");
     assert_not_allowed(inserted, "sqlite_add_constraint");
 }
 
 #[test]
 fn a_default_cannot_reach_sqlite_find_constraint() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let inserted = insert_with_default(&open_in(&dir), "sqlite_find_constraint(NULL, NULL)");
+    let inserted = insert_with_default_written_before(&dir, "sqlite_find_constraint(NULL, NULL)");
     assert_not_allowed(inserted, "sqlite_find_constraint");
 }
 
@@ -305,63 +335,185 @@ fn a_default_cannot_reach_affinity() {
 // ALTER TABLE
 //
 // SQLite checks the existing rows against a constraint that `ALTER TABLE`
-// adds in a nested parse, where its own functions win over the
-// connection's, so `instr` and the other replaced functions in the check
-// would run as SQLite's built-ins, which no deadline stops. A gadget may
-// drop constraints but not add them.
+// adds, or against `SET NOT NULL`, in a nested parse that calls its own
+// `sqlite_fail` for a row that breaks it.
 // =========================================================
 
-#[track_caller]
-fn assert_alter_refused(database: &GuestDatabase, sql: &str) {
-    let refused = database.execute(
-        sql.to_owned(),
-        vec![],
-        StatementBounds {
-            abort: Some(Arc::new(std::sync::atomic::AtomicBool::new(true))),
-            ..bounds()
-        },
-    );
-    match refused {
-        Err(GuestSqlError::Failed(error)) => assert!(
-            format!("{error:#}").contains("not authorized to use function: sqlite_fail"),
-            "{sql}: {error:#}"
-        ),
-        other => panic!("{sql}: {other:?}"),
+fn table_with_rows(database: &GuestDatabase, rows: &[&str]) {
+    execute(database, "CREATE TABLE h (a, b)").expect("create");
+    for row in rows {
+        execute(database, &format!("INSERT INTO h VALUES ({row})")).expect("insert");
     }
 }
 
-/// A gadget turned off at once still gets the refusal: SQLite refuses the
-/// statement while it prepares it, before any check runs. The values are
-/// small, since SQLite's own `instr` over a 16 MB haystack runs for hours.
-#[test]
-fn a_gadget_cannot_add_a_check_to_a_table() {
-    let dir = tempfile::tempdir().expect("create temp dir");
-    let database = open_in(&dir);
-    execute(&database, "CREATE TABLE h (a, b)").expect("create");
-    execute(&database, "INSERT INTO h VALUES ('aaaa', 'aab')").expect("insert");
-
-    assert_alter_refused(&database, "ALTER TABLE h ADD CHECK (instr(a, b) >= 0)");
+#[track_caller]
+fn assert_failed_with(result: Result<usize, GuestSqlError>, text: &str) {
+    match result {
+        Err(GuestSqlError::Failed(error)) => {
+            assert!(format!("{error:#}").contains(text), "{text}: {error:#}")
+        }
+        other => panic!("{text}: {other:?}"),
+    }
 }
 
 #[test]
-fn a_gadget_cannot_add_a_named_constraint_to_a_table() {
+fn a_gadget_adds_a_check_to_a_table() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let database = open_in(&dir);
-    execute(&database, "CREATE TABLE h (a, b)").expect("create");
+    table_with_rows(&database, &["'short', 1"]);
 
-    assert_alter_refused(
-        &database,
-        "ALTER TABLE h ADD CONSTRAINT short CHECK (length(a) < 10)",
+    execute(&database, "ALTER TABLE h ADD CHECK (length(a) < 10)").expect("the check is added");
+
+    assert_failed_with(
+        execute(&database, "INSERT INTO h VALUES ('far too long', 2)"),
+        "CHECK constraint failed",
     );
 }
 
 #[test]
-fn a_gadget_cannot_set_not_null_on_a_column() {
+fn a_check_that_existing_rows_break_is_refused() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let database = open_in(&dir);
-    execute(&database, "CREATE TABLE h (a, b)").expect("create");
+    table_with_rows(&database, &["'far too long', 1"]);
 
-    assert_alter_refused(&database, "ALTER TABLE h ALTER COLUMN a SET NOT NULL");
+    assert_failed_with(
+        execute(&database, "ALTER TABLE h ADD CHECK (length(a) < 10)"),
+        "constraint failed",
+    );
+    execute(&database, "INSERT INTO h VALUES ('also far too long', 2)")
+        .expect("the table took no check");
+}
+
+/// SQLite looks for a constraint of the same name with its own
+/// `sqlite_find_constraint`.
+#[test]
+fn a_gadget_adds_a_named_constraint_and_a_second_of_that_name_is_refused() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+    table_with_rows(&database, &["'short', 1"]);
+
+    execute(
+        &database,
+        "ALTER TABLE h ADD CONSTRAINT short CHECK (length(a) < 10)",
+    )
+    .expect("the constraint is added");
+
+    assert_failed_with(
+        execute(
+            &database,
+            "ALTER TABLE h ADD CONSTRAINT short CHECK (b > 0)",
+        ),
+        "constraint short already exists",
+    );
+}
+
+#[test]
+fn a_gadget_sets_not_null_on_a_column() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+    table_with_rows(&database, &["'set', NULL"]);
+
+    execute(&database, "ALTER TABLE h ALTER COLUMN a SET NOT NULL").expect("a holds no NULL");
+
+    assert_failed_with(
+        execute(&database, "INSERT INTO h VALUES (NULL, 2)"),
+        "NOT NULL constraint failed",
+    );
+    assert_failed_with(
+        execute(&database, "ALTER TABLE h ALTER COLUMN b SET NOT NULL"),
+        "constraint failed",
+    );
+}
+
+/// The allowlist holds for the expression of an added CHECK as for any
+/// other.
+#[test]
+fn a_check_added_by_alter_cannot_call_a_denied_function() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+    table_with_rows(&database, &["'short', 1"]);
+
+    assert_failed_with(
+        execute(
+            &database,
+            "ALTER TABLE h ADD CHECK (sqlite_compileoption_used('x') = 0)",
+        ),
+        "not authorized to use function: sqlite_compileoption_used",
+    );
+}
+
+/// The expression of an added CHECK is resolved first in the gadget's own
+/// statement, where the connection's replacement of an internal function
+/// passes SQLite's check for internal functions, and then pasted into the
+/// nested parse, where SQLite's own internal function runs with the
+/// gadget's arguments. So a gadget's SQL may not name one. The arguments
+/// here are ones SQLite's functions take without harm.
+#[test]
+fn alter_cannot_reach_sqlites_internal_functions() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+    table_with_rows(&database, &["'short', 1"]);
+
+    for (sql, function) in [
+        (
+            "ALTER TABLE h ADD CHECK (sqlite_rename_quotefix('main', 'x') IS NOT NULL)",
+            "sqlite_rename_quotefix",
+        ),
+        (
+            "ALTER TABLE h ADD CHECK \
+             (sqlite_drop_column(0, 'CREATE TABLE x(a, b)', 1) IS NOT NULL)",
+            "sqlite_drop_column",
+        ),
+        (
+            "ALTER TABLE h ADD CHECK \
+             (\"SQLITE_DROP_COLUMN\"(0, 'CREATE TABLE x(a, b)', 1) IS NOT NULL)",
+            "sqlite_drop_column",
+        ),
+    ] {
+        assert_failed_with(
+            execute(&database, sql),
+            &format!("a gadget's SQL may not name SQLite's internal function {function}"),
+        );
+    }
+
+    let error = GuestDatabase::open(
+        &dir.path().join("migrated.sqlite3"),
+        vec![
+            "CREATE TABLE h (a); INSERT INTO h VALUES (1);".to_owned(),
+            "ALTER TABLE h ADD CHECK (sqlite_rename_quotefix('main', 'x') IS NOT NULL);".to_owned(),
+        ],
+        bounds(),
+        Arc::default(),
+        DatabaseLimits::GADGET,
+    )
+    .map(|_| ())
+    .map_err(GuestSqlError::into_anyhow)
+    .expect_err("the migration names an internal function");
+    assert!(
+        format!("{error:#}")
+            .contains("migration 2 names SQLite's internal function sqlite_rename_quotefix"),
+        "{error:#}"
+    );
+}
+
+#[test]
+fn a_gadget_cannot_call_the_alter_functions_itself() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+
+    for sql in [
+        "SELECT sqlite_fail('x', 1)",
+        "SELECT sqlite_add_constraint(NULL, NULL, NULL)",
+        "SELECT sqlite_find_constraint(NULL, NULL)",
+    ] {
+        match database.query(sql.to_owned(), vec![], bounds()) {
+            Err(GuestSqlError::Failed(error)) => assert!(
+                format!("{error:#}").contains("may not name SQLite's internal function"),
+                "{sql}: {error:#}"
+            ),
+            other => panic!("{sql} ran: {other:?}"),
+        }
+    }
 }
 
 /// SQLite runs its own `sqlite_drop_constraint` for these in a nested

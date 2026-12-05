@@ -172,17 +172,25 @@ refuses elsewhere: the nine of `ALTER TABLE`, one of which reads the
 schema at an index it does not check, and the four that test SQLite's
 expression code. SQLite runs its own `ALTER TABLE` functions in the nested
 parse of `ALTER TABLE`, which prefers built-in functions, so renaming,
-adding and dropping columns and dropping constraints keep working. A
+adding and dropping columns, adding and dropping constraints, and setting
+and dropping NOT NULL work. A
 column added with a CHECK constraint, a generated column added NOT NULL,
 and any column added to a STRICT table make SQLite check the existing
 rows in a nested query of `pragma_quick_check` over the table, which the
-authorizer allows. A gadget cannot add a CHECK constraint to a table with
-`ADD CHECK` or `ADD CONSTRAINT`: SQLite checks the
-existing rows against it in that nested parse, where its own `instr`,
-`replace` and trim functions run, which no deadline stops. The
-authorizer refuses the `sqlite_fail` that check asks for, which also
-refuses `ALTER COLUMN ... SET NOT NULL`. The open fails if a replacement
-cannot be registered.
+authorizer allows. `ADD CHECK`, `ADD CONSTRAINT` and `ALTER COLUMN ... SET
+NOT NULL` check the existing rows in the nested parse with SQLite's own
+`sqlite_fail`. SQLite resolves the expression of an added CHECK first in
+the gadget's statement, where the replacement of an internal function
+passes SQLite's check for internal functions, and then pastes the
+expression's text into the nested parse, where SQLite's own internal
+function runs with the gadget's arguments; `sqlite_drop_column` indexes
+the connection's schemas with its first argument unchecked. So a gadget's
+statement, or migration file, that names one of the nine `ALTER TABLE`
+functions is refused before SQLite sees it, with "a gadget's SQL may not
+name SQLite's internal function <name>". A name counts in any ASCII case
+and wherever no identifier character of SQLite stands next to it, in a
+string or a comment as well. The open fails if a replacement cannot be
+registered.
 
 Triggers may fire each other 16 levels deep, foreign key actions included,
 and a trigger cannot fire itself. `instr`, `replace`, `trim`, `ltrim`

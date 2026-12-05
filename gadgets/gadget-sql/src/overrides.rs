@@ -34,11 +34,10 @@ use rusqlite::{Connection, ffi};
 
 use super::policy;
 
-/// SQLite's internal functions, which `pragma_function_list` does not
-/// list: those for rewriting the schema in `ALTER TABLE`, and those for
-/// testing its expression code, which it computes while it compiles a
-/// statement.
-const INTERNAL_FUNCTIONS: &[&str] = &[
+/// SQLite's internal functions for rewriting the schema in `ALTER TABLE`,
+/// which `pragma_function_list` does not list. A gadget's SQL may not name
+/// them at all (`statement::refuse_alter_functions`).
+pub const ALTER_FUNCTIONS: &[&str] = &[
     "sqlite_rename_column",
     "sqlite_rename_table",
     "sqlite_rename_test",
@@ -48,6 +47,12 @@ const INTERNAL_FUNCTIONS: &[&str] = &[
     "sqlite_fail",
     "sqlite_add_constraint",
     "sqlite_find_constraint",
+];
+
+/// SQLite's internal functions for testing its expression code, which it
+/// computes while it compiles a statement and which `pragma_function_list`
+/// does not list either.
+const EXPRESSION_TEST_FUNCTIONS: &[&str] = &[
     "implies_nonnull_row",
     "expr_compare",
     "expr_implies_expr",
@@ -89,7 +94,12 @@ pub(super) fn denials(listed: &[Listed]) -> Vec<Denial> {
         arguments: -1,
         encoding: ffi::SQLITE_UTF8,
     };
-    let mut denials: BTreeSet<Denial> = INTERNAL_FUNCTIONS.iter().copied().map(any_arity).collect();
+    let mut denials: BTreeSet<Denial> = ALTER_FUNCTIONS
+        .iter()
+        .chain(EXPRESSION_TEST_FUNCTIONS)
+        .copied()
+        .map(any_arity)
+        .collect();
     for function in listed {
         if policy::function_allowed(&function.name) {
             continue;

@@ -49,6 +49,14 @@ pub fn run(
         if let Some(at) = sql.find('\0') {
             anyhow::bail!("migration {name} holds a NUL byte at byte {at}");
         }
+        // A migration's `ALTER TABLE ... ADD CHECK` reaches these as a
+        // call's would (`statement.rs`).
+        if let Some(function) = crate::statement::alter_function_named(sql) {
+            anyhow::bail!(
+                "migration {name} names SQLite's internal function {function}, \
+                 which a gadget's SQL may not name"
+            );
+        }
     }
     let previous = set_limits(conn, &MIGRATION_SIZE_LIMITS)?;
     let migrated = migrate(conn, migrations, stop);

@@ -82,3 +82,74 @@ fn a_text_with_a_nul_byte_is_refused() {
         "{refused:?}"
     );
 }
+
+#[track_caller]
+fn assert_names_an_internal_function(sql: &str, function: &str) {
+    let refused = prepare_one(&conn(), sql).map(|_| ());
+    let Err(error) = refused else {
+        panic!("{sql}: prepared");
+    };
+    assert_eq!(
+        error.to_string(),
+        format!("a gadget's SQL may not name SQLite's internal function {function}"),
+        "{sql}"
+    );
+}
+
+/// SQLite's internal functions for `ALTER TABLE` run with the gadget's
+/// arguments when a gadget's `ADD CHECK` names them, so no spelling of the
+/// name passes: SQLite reads a function's name without escapes and folds
+/// only ASCII case.
+#[test]
+fn a_statement_that_names_an_alter_function_is_refused() {
+    for (sql, function) in [
+        ("SELECT sqlite_fail('x', 1)", "sqlite_fail"),
+        ("SELECT SQLITE_Fail('x', 1)", "sqlite_fail"),
+        ("select SQLITE_DROP_COLUMN(0, 'x', 1)", "sqlite_drop_column"),
+        ("SELECT \"sqlite_fail\"('x', 1)", "sqlite_fail"),
+        ("SELECT [sqlite_fail]('x', 1)", "sqlite_fail"),
+        ("SELECT `sqlite_fail`('x', 1)", "sqlite_fail"),
+        ("SELECT 'sqlite_fail'('x', 1)", "sqlite_fail"),
+        ("SELECT sqlite_fail ('x', 1)", "sqlite_fail"),
+        ("SELECT sqlite_fail\n\t('x', 1)", "sqlite_fail"),
+        ("SELECT sqlite_fail/* call */('x', 1)", "sqlite_fail"),
+        ("SELECT sqlite_fail-- call\n('x', 1)", "sqlite_fail"),
+        (
+            "ALTER TABLE h ADD CHECK (\"Sqlite_Rename_QuoteFix\"('main', 'x'))",
+            "sqlite_rename_quotefix",
+        ),
+        (
+            "SELECT [sqlite_add_constraint](1, 2, 3)",
+            "sqlite_add_constraint",
+        ),
+        ("SELECT 'sqlite_find_constraint'", "sqlite_find_constraint"),
+        (
+            "UPDATE t SET a = 1 -- sqlite_rename_table\n",
+            "sqlite_rename_table",
+        ),
+    ] {
+        assert_names_an_internal_function(sql, function);
+    }
+}
+
+/// Only the nine functions of `ALTER TABLE` are refused, and only a name
+/// that stands alone: no identifier character of SQLite (ASCII letters and
+/// digits, `_`, `$`, any byte past ASCII) next to it, since a function's
+/// name could not continue there. SQLite's other functions, and its test
+/// functions such as `affinity`, which it computes while it compiles and
+/// which read no data, pass.
+#[test]
+fn a_statement_that_names_other_functions_prepares() {
+    let conn = conn();
+    for sql in [
+        "SELECT sqlite_version()",
+        "SELECT 'affinity', 'sqlite_', 'sqlite_drop'",
+        "SELECT 1 AS sqlite_failure_count",
+        "SELECT 1 AS x_sqlite_fail",
+        "SELECT 1 AS \"$sqlite_fail\"",
+        "SELECT 1 AS sqlite_fail$",
+        "SELECT 1 AS \"übersqlite_fail\"",
+    ] {
+        prepare_one(&conn, sql).unwrap_or_else(|e| panic!("{sql}: {e}"));
+    }
+}

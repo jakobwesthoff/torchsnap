@@ -530,3 +530,31 @@ fn a_migration_with_a_nul_byte_is_refused_before_it_runs() {
     assert_eq!(user_version(&conn), 0);
     assert_gadget_rules_are_back(&conn);
 }
+
+/// A migration's `ADD CHECK` would reach SQLite's internal functions as a
+/// call's would, so a file that names one stops the open before any
+/// pending migration runs.
+#[test]
+fn a_migration_that_names_an_alter_function_is_refused() {
+    let conn = gadget_connection();
+
+    let error = run(
+        &conn,
+        &[
+            ("a.sql", "CREATE TABLE a (x);"),
+            (
+                "b.sql",
+                "ALTER TABLE a ADD CHECK (Sqlite_Drop_Column(0, 'x', 1) IS NOT NULL);",
+            ),
+        ],
+    )
+    .expect_err("b.sql names sqlite_drop_column");
+
+    assert_eq!(
+        format!("{error:#}"),
+        "migration b.sql names SQLite's internal function sqlite_drop_column, \
+         which a gadget's SQL may not name"
+    );
+    assert!(tables(&conn).is_empty(), "{:?}", tables(&conn));
+    assert_eq!(user_version(&conn), 0);
+}

@@ -189,10 +189,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reading `dbstat`; `rtreecheck` works and stops at the time limit.
   Called from a column's default, or from a constraint of a database
   written before, such a function fails with "<name>() is not allowed in a
-  gadget's SQL". `ALTER TABLE` can drop a constraint or a NOT NULL, and
-  add a column with a CHECK constraint, a generated NOT NULL column or a
-  column of a STRICT table, but not add a CHECK constraint to a table or
-  set NOT NULL. Triggers may fire each other at
+  gadget's SQL". `ALTER TABLE` can add and drop a constraint, set and
+  drop NOT NULL, and add a column with a CHECK constraint, a generated NOT
+  NULL column or a column of a STRICT table. A statement or migration
+  that names one of SQLite's internal functions for `ALTER TABLE`
+  (`sqlite_fail`, `sqlite_drop_column` and the like) fails with "a
+  gadget's SQL may not name SQLite's internal function <name>", since an
+  added CHECK would run it with the gadget's arguments. Triggers may fire each other at
   most 16 levels deep, and a trigger cannot fire itself. A function takes
   at most 127 arguments, and a statement at most 1 MiB of SQL that
   compiles to at most 16 384 instructions; a statement past that fails

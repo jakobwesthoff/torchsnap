@@ -2433,17 +2433,23 @@ keeps working.
   column's default, or from a CHECK constraint, index or generated
   column of a database written before, such a function fails with
   `<name>() is not allowed in a gadget's SQL`.
-- `ALTER TABLE` renames tables and columns, adds and drops columns, and
-  drops constraints (`DROP CONSTRAINT`, `ALTER COLUMN ... DROP NOT NULL`).
-  A column added with a CHECK constraint, a generated column added NOT
-  NULL and a column added to a STRICT table work too: SQLite checks the
-  existing rows with `quick_check` over the table.
-  Adding a constraint (`ADD CHECK`, `ADD CONSTRAINT`) and `ALTER COLUMN
-  ... SET NOT NULL` fail with `not authorized to use function:
-  sqlite_fail`. SQLite checks the existing rows against an added
-  constraint with its own `instr`, `replace` and similar functions, which
-  the time limit cannot stop, and `SET NOT NULL` needs the same function.
-  Create the table anew with the constraint instead.
+- `ALTER TABLE` renames tables and columns, adds and drops columns, adds
+  and drops constraints (`ADD CHECK`, `ADD CONSTRAINT`, `DROP
+  CONSTRAINT`) and sets and drops NOT NULL (`ALTER COLUMN ... SET NOT
+  NULL`, `... DROP NOT NULL`). Adding a constraint or setting NOT NULL
+  fails with "constraint failed" when an existing row breaks it. A column
+  added with a CHECK constraint, a generated column added NOT NULL and a
+  column added to a STRICT table work too: SQLite checks the existing
+  rows with `quick_check` over the table.
+- A statement or migration file that names one of SQLite's internal
+  functions for `ALTER TABLE` (`sqlite_rename_column`,
+  `sqlite_rename_table`, `sqlite_rename_test`, `sqlite_rename_quotefix`,
+  `sqlite_drop_column`, `sqlite_drop_constraint`, `sqlite_fail`,
+  `sqlite_add_constraint`, `sqlite_find_constraint`) fails with "a
+  gadget's SQL may not name SQLite's internal function <name>", in any
+  case, quoted or not, and also in a string or a comment. A CHECK that
+  `ALTER TABLE` adds would run them with the gadget's arguments. A
+  longer name such as `sqlite_failure_count` is fine.
 - Triggers, foreign key actions included, may fire each other at most 16
   levels deep; past that the statement fails with "too many levels of
   trigger recursion". A trigger does not fire itself.

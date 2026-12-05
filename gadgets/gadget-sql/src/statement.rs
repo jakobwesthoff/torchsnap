@@ -12,17 +12,29 @@
 // `SELECT(1);` fit the 1 MiB limit of a call's SQL and overflow a thread's
 // stack, which aborts the process. Here the first statement and at most
 // the one after it are prepared, one after the other.
+//
+// A gadget's SQL may not name SQLite's internal functions for `ALTER
+// TABLE`. SQLite resolves the expression of `ALTER TABLE ... ADD CHECK`
+// in the gadget's own statement, where the connection's replacement of
+// such a function (`overrides.rs`) passes SQLite's check for internal
+// functions, and then pastes the expression's text into the nested parse
+// that checks the existing rows, where SQLite's own function runs with the
+// gadget's arguments; `sqlite_drop_column` indexes the connection's
+// schemas with its first argument unchecked.
 // =========================================================
 
 use std::ffi::CString;
 
 use rusqlite::fallible_iterator::FallibleIterator as _;
-use rusqlite::{Batch, Connection, Statement};
+use rusqlite::{Batch, Connection, Statement, ffi};
+
+use crate::overrides::ALTER_FUNCTIONS;
 
 /// Prepares `sql` as one statement on `conn`, or fails with rusqlite's
-/// `MultipleStatement` when a second statement follows it, and with its
+/// `MultipleStatement` when a second statement follows it, with its
 /// `NulError` when `sql` holds a NUL byte, where SQLite would end the text
-/// and drop the rest unseen.
+/// and drop the rest unseen, and with an authorization failure when `sql`
+/// names one of SQLite's internal functions for `ALTER TABLE`.
 pub fn prepare_one<'conn>(
     conn: &'conn Connection,
     sql: &str,
@@ -31,6 +43,14 @@ pub fn prepare_one<'conn>(
         // Only the text up to the NUL is copied to name its position.
         let nul = CString::new(&sql[..=at]).expect_err("the text ends in a NUL byte");
         return Err(rusqlite::Error::NulError(nul));
+    }
+    if let Some(function) = alter_function_named(sql) {
+        return Err(rusqlite::Error::SqliteFailure(
+            ffi::Error::new(ffi::SQLITE_AUTH),
+            Some(format!(
+                "a gadget's SQL may not name SQLite's internal function {function}"
+            )),
+        ));
     }
     let mut batch = Batch::new(conn, sql);
     let Some(first) = batch.next()? else {
@@ -42,6 +62,41 @@ pub fn prepare_one<'conn>(
         return Err(rusqlite::Error::MultipleStatement);
     }
     Ok(first)
+}
+
+/// The first of SQLite's internal functions for `ALTER TABLE` that `sql`
+/// names. A name counts where it stands alone, with no identifier
+/// character of SQLite next to it: a function's name cannot continue into
+/// one, and quotes, brackets, whitespace and comments cannot be part of
+/// it. SQLite reads a name without escapes and folds only ASCII case, so
+/// a call spelled any way it accepts is found, and so is the name in a
+/// string or a comment, which costs a gadget nothing.
+pub fn alter_function_named(sql: &str) -> Option<&'static str> {
+    const PREFIX: &[u8] = b"sqlite_";
+    let bytes = sql.as_bytes();
+    (0..bytes.len())
+        .filter(|&at| {
+            bytes[at..].len() >= PREFIX.len()
+                && bytes[at..at + PREFIX.len()].eq_ignore_ascii_case(PREFIX)
+                && !at
+                    .checked_sub(1)
+                    .is_some_and(|before| is_identifier_byte(bytes[before]))
+        })
+        .find_map(|at| {
+            ALTER_FUNCTIONS.iter().copied().find(|name| {
+                let end = at + name.len();
+                bytes
+                    .get(at..end)
+                    .is_some_and(|word| word.eq_ignore_ascii_case(name.as_bytes()))
+                    && !bytes.get(end).copied().is_some_and(is_identifier_byte)
+            })
+        })
+}
+
+/// SQLite's identifier characters: ASCII letters and digits, `_`, `$` and
+/// every byte of a character past ASCII (`IdChar` in its tokenizer).
+fn is_identifier_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'$' || byte >= 0x80
 }
 
 #[cfg(test)]
