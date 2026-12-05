@@ -31,6 +31,7 @@ use std::collections::HashMap;
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 use serde::{Deserialize, Serialize};
+use torchsnap_gadget_sdk::limits::LIST_ITEMS;
 use torchsnap_gadget_sdk::prelude::*;
 
 /// The parsed catalogue the picker searches. It is parsed again at every
@@ -47,14 +48,15 @@ define_gadget!(EmojiPickerPlugin);
 // =========================================================
 
 /// Upper bound on entries returned for an empty query (just
-/// ":" typed). Acts as a browse-preview ceiling.
-const EMPTY_QUERY_LIMIT: usize = 10_000;
+/// ":" typed). The host lists at most `LIST_ITEMS` rows of one
+/// answer and cuts the rest, so the browse view sends no more.
+const EMPTY_QUERY_LIMIT: usize = LIST_ITEMS;
 
 /// Minimum frecency history before the empty-query grid
 /// prefers the frecency ordering over the default emojibase
 /// browse order. Below this threshold the frecency list
-/// feels awkwardly sparse, so we fall back to showing
-/// everything instead.
+/// feels awkwardly sparse, so we fall back to the browse
+/// order instead.
 const FRECENCY_MIN_ITEMS: usize = 2;
 
 /// Score bonus added to shortcode-match hits so they rank
@@ -242,7 +244,8 @@ fn char_positions_to_utf16(s: &str, char_positions: &[u32]) -> Vec<u32> {
 //
 // When the user has at least FRECENCY_MIN_ITEMS recorded
 // selections, show those in frecency order. Otherwise fall
-// back to the full emojibase browse order. Entries without
+// back to the first EMPTY_QUERY_LIMIT entries of the
+// emojibase browse order. Entries without
 // shortcodes are filtered out — they have no displayable
 // title.
 //
@@ -397,10 +400,18 @@ fn search_entries(query: &str, entries: &[EmojiData]) -> Vec<Scored<Command>> {
         }
     }
 
-    // Build the outgoing WIT records. Entries without a
-    // shortcode can't render a meaningful title, so they're
-    // dropped. Host-side code sorts by score after apply_scores.
-    matched
+    // The host keeps the first `LIST_ITEMS` rows of an answer in
+    // the gadget's order and sorts only what it kept, so the best
+    // matches go first and the rest stay here. The catalogue index
+    // breaks ties, which keeps the order the same on every search
+    // (`matched` is a `HashMap`).
+    let mut ranked: Vec<(usize, EmojiMatch)> = matched.into_iter().collect();
+    ranked.sort_by(|(a_idx, a), (b_idx, b)| b.score.cmp(&a.score).then(a_idx.cmp(b_idx)));
+
+    // Build the outgoing rows. Entries without a shortcode can't
+    // render a meaningful title, so they're dropped before the
+    // limit counts them.
+    ranked
         .into_iter()
         .filter_map(|(idx, m)| {
             let entry = &entries[idx];
@@ -422,6 +433,7 @@ fn search_entries(query: &str, entries: &[EmojiData]) -> Vec<Scored<Command>> {
                 &m.subtitle_positions,
             ))
         })
+        .take(LIST_ITEMS)
         .collect()
 }
 
@@ -590,7 +602,7 @@ mod tests {
         let gadget = started();
         Fakes::current().set_frecency(true, vec![used("🚀", 9)]);
         let (response, _) = testing::search_with_prefix(&gadget, ":", "");
-        assert!(response.rows().len() > 1_000);
+        assert_eq!(response.rows().len(), LIST_ITEMS);
         assert_ne!(keys(&response), ["🚀"]);
     }
 
@@ -599,7 +611,39 @@ mod tests {
         let gadget = started();
         Fakes::current().set_frecency(false, vec![used("🚀", 9), used("🦀", 5)]);
         let (response, _) = testing::search_with_prefix(&gadget, ":", "");
-        assert!(response.rows().len() > 1_000);
+        assert_eq!(response.rows().len(), LIST_ITEMS);
+    }
+
+    #[test]
+    fn a_one_letter_query_keeps_its_best_matches_within_the_list_limit() {
+        let mut gadget = started();
+        // A one-character pattern matches every shortcode that holds the
+        // character, so this counts the matches without the scorer.
+        let holding_a = testing::with_gadget(&mut gadget, |picker| {
+            picker
+                .entries
+                .iter()
+                .filter(|entry| entry.shortcodes.iter().any(|code| code.contains('a')))
+                .count()
+        });
+        assert!(holding_a > LIST_ITEMS, "{holding_a} entries hold an `a`");
+
+        let (response, _) = testing::search_with_prefix(&gadget, ":", "a");
+
+        assert_eq!(
+            response.rows().len(),
+            LIST_ITEMS,
+            "the host lists no more rows of one answer"
+        );
+        let scores: Vec<u32> = response.rows().iter().map(|row| row.score).collect();
+        assert!(
+            scores.windows(2).all(|pair| pair[0] >= pair[1]),
+            "the rows come best first"
+        );
+        assert!(
+            keys(&response).contains(&"\u{1F170}\u{FE0F}".to_owned()),
+            "the exact shortcode `a` is among the best"
+        );
     }
 
     #[test]
