@@ -1158,7 +1158,7 @@ class RecipeTextTest(unittest.TestCase):
         filter_name = "real_0_16_0_archive"
         self.assertIn(f"{filter_name} -- --ignored", recipe_body(REAL_RECIPE))
         found = []
-        for source in ("verify.rs", "extract.rs"):
+        for source in ("verify_tests.rs", "extract_tests.rs"):
             text = (REPO / "crates/torchsnap-core/src/updates" / source).read_text()
             found += re.findall(rf"#\[ignore[^\n]*\]\n\s*fn ({filter_name}\w*)\(", text)
         self.assertEqual(len(found), 2, found)
