@@ -280,7 +280,7 @@ impl Select {
     }
 
     /// Whether the list is open before the person has opened or closed
-    /// it. Gallery stories use it to show the open state.
+    /// it. Stories use it to show the open state.
     #[must_use]
     pub fn default_open(mut self, open: bool) -> Self {
         self.default_open = open;

@@ -185,8 +185,12 @@ impl ShortcutRecorder {
     }
 
     /// A recorder in a state a story shows, without a recording's side
-    /// effects: `inputs` go straight to the state machine.
-    pub(crate) fn staged(mut self, inputs: impl IntoIterator<Item = Input>) -> Self {
+    /// effects: `inputs` go straight to the state machine. A recording
+    /// reaches those states only through a click and key events, which a
+    /// story's render function cannot send.
+    #[cfg(feature = "test-support")]
+    #[must_use]
+    pub fn staged(mut self, inputs: impl IntoIterator<Item = Input>) -> Self {
         for input in inputs {
             self.recorder.handle(input);
         }
@@ -244,11 +248,6 @@ impl ShortcutRecorder {
     /// one starts.
     fn announcement(&self) -> Option<&SharedString> {
         self.announcement.as_ref()
-    }
-
-    pub(crate) fn disabled(mut self) -> Self {
-        self.disabled = true;
-        self
     }
 
     /// A disabled recorder cannot start a recording. One in progress ends.

@@ -11,7 +11,7 @@ use gpui::{AnyElement, App, IntoElement, Window};
 use torchsnap_markdown::parse;
 
 use super::Story;
-use crate::markdown::view::MarkdownView;
+use torchsnap_ui::markdown::view::MarkdownView;
 
 pub const STORIES: &[Story] = &[
     Story::new("MarkdownView", "release notes", release_notes).sized(480.0, 280.0),
@@ -20,7 +20,7 @@ pub const STORIES: &[Story] = &[
     Story::new("MarkdownView", "dropped content", dropped_content).sized(480.0, 280.0),
 ];
 
-/// A view whose links go nowhere: the gallery has no opener.
+/// A view whose links go nowhere: the stories have no opener.
 fn view(id: &'static str, markdown: &str) -> AnyElement {
     MarkdownView::new(id, Arc::new(parse(markdown)), |_, _, _, _| {}).into_any_element()
 }
@@ -56,6 +56,5 @@ fn dropped_content(_: &mut Window, _: &mut App) -> AnyElement {
     )
 }
 
-#[cfg(test)]
 #[path = "markdown_tests.rs"]
 mod tests;

@@ -36,7 +36,7 @@ and `cargo torchsnap pack`).
 | `torchsnap-test-support` | Helpers shared by the tests of the crates: a capturing logger and a read-only directory guard. Dev-dependency only. |
 | `torchsnap-platform` | One trait per operating system service, a recording fake, an `Unsupported` implementation and the macOS implementation. |
 | `torchsnap-markdown` | The Markdown subset parsed into blocks, with the link rule. No UI toolkit. |
-| `torchsnap-ui` | GPUI components, theme, text editing, the Markdown view and the gallery of stories. |
+| `torchsnap-ui` | GPUI components, theme, text editing and the Markdown view. |
 | `torchsnap-app` | The windows, their models, the ports and adapters that connect models to core, the main-thread bridge and the `torchsnap` binary. |
 
 Each crate has a README for a first look: what it is, how it works and
@@ -117,7 +117,7 @@ Other rules the test checks:
   `crate::bridge`. `windows/mod.rs` re-exports nothing, because the check
   reads the segments a path is written with and a re-export would hide a
   path from it.
-- Outside `gallery/`, `test_support/`, `theme/`, `lib.rs`, `assets.rs` and
+- Outside `test_support/`, `theme/`, `lib.rs`, `assets.rs` and
   the test module of each file, `torchsnap-ui` names none of the words
   Torchsnap, gadget, launcher, React and Tailwind, except in the names of
   the crates it may use (`torchsnap_markdown`). Components take their
@@ -462,12 +462,13 @@ registry. `src/shell/testing.rs` holds the checks every window's tests
 share: its key bindings have handlers, a closed window leaves nothing
 behind, and Tab walks the controls in order.
 
-## Visual tests and the gallery
+## Visual tests
 
-`cargo run -p torchsnap-ui --example gallery` shows every story in one
-window. A story is one state of one component, a `Story` in a `STORIES`
-slice of a module under `crates/torchsnap-ui/src/gallery/`, listed in
-`SOURCES` in `gallery/mod.rs` (its module documentation has the steps).
+A story is one state of one component, a `Story` in a `STORIES` slice of
+a module under `crates/torchsnap-ui/tests/visual/stories/`, listed in
+`SOURCES` in `stories/mod.rs` (its module documentation has the steps).
+The harness that renders a story is `tests/visual/harness.rs`. The
+library holds no stories.
 
 `just test-visual` renders every story in light and dark and the
 screenshot tests of the windows of `torchsnap-app`

@@ -9,10 +9,10 @@
 use gpui::{AnyElement, App, IntoElement, ParentElement, Styled, Window, div, px};
 
 use super::Story;
-use crate::controls::{Button, ButtonVariant, Select, SelectOption};
-use crate::overlay::popover::Popover;
-use crate::prelude::*;
-use crate::theme;
+use torchsnap_ui::controls::{Button, ButtonVariant, Select, SelectOption};
+use torchsnap_ui::overlay::popover::Popover;
+use torchsnap_ui::prelude::*;
+use torchsnap_ui::theme;
 
 pub const STORIES: &[Story] = &[
     Story::new("Select", "placeholder", placeholder),
@@ -129,6 +129,5 @@ fn popover_open(_: &mut Window, cx: &mut App) -> AnyElement {
         .into_any_element()
 }
 
-#[cfg(test)]
 #[path = "select_tests.rs"]
 mod tests;

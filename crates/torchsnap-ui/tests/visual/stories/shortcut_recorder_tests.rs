@@ -5,7 +5,7 @@
 use gpui::TestAppContext;
 
 use super::*;
-use crate::gallery::Gallery;
+use crate::harness::{open_story, story_bounds};
 
 const SELECTORS: [&str; 5] = [
     "story-ShortcutRecorder-idle",
@@ -15,8 +15,14 @@ const SELECTORS: [&str; 5] = [
     "story-ShortcutRecorder-recording rejected",
 ];
 
-fn height(cx: &mut gpui::VisualTestContext, selector: &'static str) -> f32 {
-    let bounds = cx.debug_bounds(selector).expect("the story is drawn");
+/// The height of the story called `selector`, drawn in a window of its own.
+fn height(cx: &mut TestAppContext, selector: &str) -> f32 {
+    let story = STORIES
+        .iter()
+        .find(|story| format!("story-{}-{}", story.group, story.name) == selector)
+        .expect("the selector names a story");
+    let cx = open_story(cx, *story);
+    let bounds = story_bounds(cx, story).expect("the story is drawn");
     f32::from(bounds.size.height)
 }
 
@@ -31,7 +37,6 @@ fn the_selectors_name_the_stories() {
 
 #[gpui::test]
 fn every_recorder_story_is_drawn(cx: &mut TestAppContext) {
-    let (_, cx) = cx.add_window_view(|window, cx| Gallery::new(STORIES.to_vec(), window, cx));
     for selector in SELECTORS {
         assert!(height(cx, selector) > 0.0, "{selector}");
     }
@@ -39,7 +44,6 @@ fn every_recorder_story_is_drawn(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_recording_story_has_a_hint_line_below_the_row(cx: &mut TestAppContext) {
-    let (_, cx) = cx.add_window_view(|window, cx| Gallery::new(STORIES.to_vec(), window, cx));
     let idle = height(cx, SELECTORS[0]);
     let waiting = height(cx, SELECTORS[2]);
     let rejected = height(cx, SELECTORS[4]);

@@ -9,10 +9,10 @@
 use gpui::{AnyElement, App, IntoElement, ParentElement, Styled, Window, div, px};
 
 use super::Story;
-use crate::controls::{Badge, Tone};
-use crate::layout::EmptyState;
-use crate::list::{ListIcon, ListRow, SectionHeader};
-use crate::prelude::*;
+use torchsnap_ui::controls::{Badge, Tone};
+use torchsnap_ui::layout::EmptyState;
+use torchsnap_ui::list::{ListIcon, ListRow, SectionHeader};
+use torchsnap_ui::prelude::*;
 
 pub const STORIES: &[Story] = &[
     Story::new("List row", "accessories", row_accessories).sized(420.0, 80.0),

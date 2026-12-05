@@ -7,10 +7,10 @@
 use gpui::{AnyElement, App, IntoElement, ParentElement, Styled, Window, px};
 
 use super::{Story, sample_text};
-use crate::controls::disclosure::Disclosure;
-use crate::controls::drop_zone::DropZone;
-use crate::overlay::tooltip::Tooltip;
-use crate::prelude::*;
+use torchsnap_ui::controls::disclosure::Disclosure;
+use torchsnap_ui::controls::drop_zone::DropZone;
+use torchsnap_ui::overlay::tooltip::Tooltip;
+use torchsnap_ui::prelude::*;
 
 pub const STORIES: &[Story] = &[
     Story::new("Disclosure", "closed", disclosure_closed).sized(360.0, 80.0),

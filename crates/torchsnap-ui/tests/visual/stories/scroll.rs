@@ -7,8 +7,8 @@
 use gpui::{AnyElement, App, IntoElement, ParentElement, Styled, Window, div, px};
 
 use super::Story;
-use crate::scroll::{ScrollView, VirtualList};
-use crate::theme;
+use torchsnap_ui::scroll::{ScrollView, VirtualList};
+use torchsnap_ui::theme;
 
 pub const STORIES: &[Story] = &[
     Story::new("Scroll view", "overflowing", scroll_view).sized(320.0, 160.0),
@@ -85,20 +85,20 @@ const CODE_SAMPLE: &str = "fn main() {\n    let greeting = \"a line that is long
 
 fn code_view_unwrapped(window: &mut Window, cx: &mut App) -> AnyElement {
     let list = window.use_keyed_state("story-code-unwrapped", cx, |_, _| {
-        crate::text::code_view::code_list("story-code-unwrapped-rows", CODE_SAMPLE, false)
+        torchsnap_ui::text::code_view::code_list("story-code-unwrapped-rows", CODE_SAMPLE, false)
     });
     div()
         .h(px(128.))
-        .child(crate::text::code_view::CodeView::new(list, cx))
+        .child(torchsnap_ui::text::code_view::CodeView::new(list, cx))
         .into_any_element()
 }
 
 fn code_view_wrapped(window: &mut Window, cx: &mut App) -> AnyElement {
     let list = window.use_keyed_state("story-code-wrapped", cx, |_, _| {
-        crate::text::code_view::code_list("story-code-wrapped-rows", CODE_SAMPLE, true)
+        torchsnap_ui::text::code_view::code_list("story-code-wrapped-rows", CODE_SAMPLE, true)
     });
     div()
         .h(px(128.))
-        .child(crate::text::code_view::CodeView::new(list, cx))
+        .child(torchsnap_ui::text::code_view::CodeView::new(list, cx))
         .into_any_element()
 }

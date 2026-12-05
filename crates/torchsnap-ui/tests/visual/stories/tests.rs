@@ -5,6 +5,7 @@
 use gpui::{TestAppContext, px};
 
 use super::*;
+use crate::harness::{open_story, story_bounds};
 
 fn story(group: &'static str, name: &'static str) -> Story {
     Story {
@@ -69,40 +70,13 @@ fn the_registry_lists_every_component_group() {
 
 #[gpui::test]
 fn every_registered_story_is_drawn_with_a_height(cx: &mut TestAppContext) {
-    let list = stories();
-    let (_, cx) = cx.add_window_view(|window, cx| Gallery::new(list.clone(), window, cx));
-    for story in list {
-        // `debug_bounds` wants a `'static` selector. A test run may leak it.
-        let selector: &'static str =
-            Box::leak(format!("story-{}-{}", story.group, story.name).into_boxed_str());
-        let bounds = cx
-            .debug_bounds(selector)
-            .unwrap_or_else(|| panic!("{selector} is not drawn"));
-        assert!(f32::from(bounds.size.height) > 0.0, "{selector} is empty");
+    for story in stories() {
+        let (group, name) = (story.group, story.name);
+        let bounds = story_bounds(open_story(cx, story), &story)
+            .unwrap_or_else(|| panic!("{group} / {name} is not drawn"));
+        assert!(
+            f32::from(bounds.size.height) > 0.0,
+            "{group} / {name} is empty"
+        );
     }
-}
-
-#[gpui::test]
-fn every_story_is_drawn_under_its_name(cx: &mut TestAppContext) {
-    let list = vec![story("Button", "default"), story("Switch", "on")];
-    let (_, cx) = cx.add_window_view(|window, cx| Gallery::new(list, window, cx));
-    for selector in ["story-Button-default", "story-Switch-on"] {
-        let bounds = cx
-            .debug_bounds(selector)
-            .unwrap_or_else(|| panic!("{selector} is not drawn"));
-        assert_eq!(f32::from(bounds.size.height), 40.0);
-    }
-}
-
-#[gpui::test]
-fn an_empty_gallery_draws_nothing(cx: &mut TestAppContext) {
-    let (_, cx) = cx.add_window_view(|window, cx| Gallery::new(Vec::new(), window, cx));
-    assert!(cx.debug_bounds("gallery").is_some());
-    assert!(cx.debug_bounds("story-Button-default").is_none());
-}
-
-#[gpui::test]
-fn the_gallery_installs_the_window_appearance(cx: &mut TestAppContext) {
-    let (_, cx) = cx.add_window_view(|window, cx| Gallery::new(Vec::new(), window, cx));
-    cx.update(|_, cx| assert_eq!(Theme::of(cx).appearance, crate::theme::Appearance::Light));
 }

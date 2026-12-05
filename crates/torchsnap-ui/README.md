@@ -20,12 +20,11 @@ The modules group the components by kind: `controls` (button, switch,
 select, slider and the like), `layout` (card, sidebar, split pane),
 `list` (rows and grids of results), `text` (the text field and code
 view), `overlay` (tooltip, popover, modal), `scroll` and `loading`.
-The `gallery` module shows one story per component state.
+The visual tests in `tests/visual/` render one story per component state.
 
 ## Getting started
 
-1. At start-up, register the fonts and install the theme, as the gallery
-   example does.
+1. At start-up, register the fonts and install the theme.
 
    ```rust
    torchsnap_ui::assets::init(cx);
@@ -48,21 +47,21 @@ The `gallery` module shows one story per component state.
        })
    ```
 
-4. Add a story for a new component or state, so the gallery and the
-   visual tests cover it. The steps are in the documentation of
-   `src/gallery/mod.rs`.
+4. Add a story for a new component or state, so the visual tests cover
+   it. The steps are in the documentation of
+   `tests/visual/stories/mod.rs`.
 
    ```sh
-   cargo run -p torchsnap-ui --example gallery
    just test-visual
    ```
 
 ## Where to look next
 
 - `src/theme/`: the colours, metrics and fonts of light and dark.
-- `src/controls/` and `src/gallery/base_controls.rs`: the controls and
-  their stories, a real call for each.
+- `src/controls/` and `tests/visual/stories/base_controls.rs`: the
+  controls and their stories, a real call for each.
 - `src/test_support/` (feature `test-support`): the layout probe and the
-  screenshot harness.
-- `docs/development.md`, "Visual tests and the gallery".
+  screenshot harness. The render harness of the visual tests is
+  `tests/visual/harness.rs`.
+- `docs/development.md`, "Visual tests".
 - ADR 0073: which crates this one may depend on.

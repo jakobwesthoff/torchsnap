@@ -10,7 +10,7 @@ use std::time::Duration;
 use gpui::{AnyElement, App, IntoElement, ParentElement, Styled, Window, div, px};
 
 use super::Story;
-use crate::loading::Loading;
+use torchsnap_ui::loading::Loading;
 
 pub const STORIES: &[Story] = &[
     Story::new("Loading", "block before the debounce", block_waiting).sized(240.0, 160.0),

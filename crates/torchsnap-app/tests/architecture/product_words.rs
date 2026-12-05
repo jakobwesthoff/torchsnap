@@ -23,13 +23,12 @@ const PRODUCT_WORDS: &[&str] = &[
     "tailwind",
 ];
 
-/// Where the ui crate may name the product: the gallery and the test
-/// support are demo and test content, `lib.rs` states the crate's
+/// Where the ui crate may name the product: the test support is test
+/// content, `lib.rs` states the crate's
 /// contract, `assets.rs` names the decision about the embedded fonts and
 /// icons, the standard theme is Torchsnap's palette and the doctest of
 /// `released.rs` has to name the crate it imports.
 const UI_WORD_EXEMPT: &[&str] = &[
-    "src/gallery/",
     "src/test_support/",
     "src/theme/",
     "src/lib.rs",

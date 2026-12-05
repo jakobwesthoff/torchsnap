@@ -8,7 +8,7 @@ use gpui::{Entity, KeyDownEvent, TestAppContext, VisualTestContext, actions};
 
 use super::*;
 use crate::controls::testing::click_selector;
-use crate::gallery::shortcut_recorder::sample_text;
+use crate::test_support::sample_recorder_text as sample_text;
 
 #[derive(Default)]
 struct FakeKeys {

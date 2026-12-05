@@ -2,7 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use gpui::div;
+use gpui::TestAppContext;
+use torchsnap_ui::controls::button::Button;
 
 use super::*;
 
@@ -26,7 +27,7 @@ fn references_with(files: &[&str]) -> tempfile::TempDir {
 #[test]
 fn a_story_with_a_tab_stop_shows_the_focus_ring_of_its_control() {
     let button = Story::new("Button", "ring", |_: &mut Window, _: &mut App| {
-        crate::controls::button::Button::new("story-ring", "Install").into_any_element()
+        Button::new("story-ring", "Install").into_any_element()
     });
     let (_, appearance) = APPEARANCES[0];
 
@@ -40,7 +41,7 @@ fn a_story_with_a_tab_stop_shows_the_focus_ring_of_its_control() {
 #[test]
 fn a_story_without_tab_stops_renders_the_same_twice() {
     let button = Story::new("Button", "ring", |_: &mut Window, _: &mut App| {
-        crate::controls::button::Button::new("story-ring", "Install").into_any_element()
+        Button::new("story-ring", "Install").into_any_element()
     });
     let (_, appearance) = APPEARANCES[0];
 
@@ -112,4 +113,37 @@ fn stories_that_collapse_to_one_stem_are_found() {
     ];
     assert_eq!(duplicate_stem(&list), Some("button-primary".to_owned()));
     assert_eq!(duplicate_stem(&list[..2]), None);
+}
+
+fn forty_points_high(group: &'static str, name: &'static str) -> Story {
+    Story::new(group, name, |_: &mut Window, _: &mut App| {
+        div().h(px(40.)).into_any_element()
+    })
+}
+
+#[gpui::test]
+fn an_opened_story_is_drawn_under_its_group_and_name(cx: &mut TestAppContext) {
+    let story = forty_points_high("Button", "default");
+    let cx = open_story(cx, story);
+    let bounds = story_bounds(cx, &story).expect("the story is drawn");
+    assert_eq!(f32::from(bounds.size.height), 40.0);
+}
+
+#[gpui::test]
+fn a_story_that_was_not_opened_has_no_bounds(cx: &mut TestAppContext) {
+    let opened = forty_points_high("Button", "default");
+    let other = forty_points_high("Switch", "on");
+    let cx = open_story(cx, opened);
+    assert!(story_bounds(cx, &other).is_none());
+}
+
+#[gpui::test]
+fn an_opened_story_installs_the_window_appearance(cx: &mut TestAppContext) {
+    let cx = open_story(cx, forty_points_high("Button", "default"));
+    cx.update(|_, cx| {
+        assert_eq!(
+            Theme::of(cx).appearance,
+            torchsnap_ui::theme::Appearance::Light
+        );
+    });
 }

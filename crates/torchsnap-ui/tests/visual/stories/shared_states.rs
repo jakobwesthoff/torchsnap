@@ -12,15 +12,15 @@
 use gpui::{AnyElement, App, Div, IntoElement, ParentElement, Styled, Window, div, px};
 
 use super::{Story, sample_text};
-use crate::controls::drop_zone::DropZone;
-use crate::controls::{
+use torchsnap_ui::controls::drop_zone::DropZone;
+use torchsnap_ui::controls::{
     Button, Checkbox, ConfirmButton, CopyButton, FilterPill, SegmentOption, SegmentedControl,
     Select, SelectOption, Slider, Switch,
 };
-use crate::layout::row::Row;
-use crate::layout::sidebar::SidebarItem;
-use crate::list::list_row::ListRow;
-use crate::prelude::*;
+use torchsnap_ui::layout::row::Row;
+use torchsnap_ui::layout::sidebar::SidebarItem;
+use torchsnap_ui::list::list_row::ListRow;
+use torchsnap_ui::prelude::*;
 
 pub const STORIES: &[Story] = &[
     Story::new("Shared states", "disabled", disabled).sized(560.0, 500.0),

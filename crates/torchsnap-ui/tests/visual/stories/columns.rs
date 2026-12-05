@@ -7,9 +7,9 @@
 use gpui::{AnyElement, App, Entity, IntoElement, ParentElement, Styled, Window, div, px};
 
 use super::Story;
-use crate::assets::MONO_FONT_FAMILY;
-use crate::scroll::{ColumnHeader, ColumnInsets, ColumnLayout, ColumnSpec, Resize};
-use crate::theme;
+use torchsnap_ui::assets::MONO_FONT_FAMILY;
+use torchsnap_ui::scroll::{ColumnHeader, ColumnInsets, ColumnLayout, ColumnSpec, Resize};
+use torchsnap_ui::theme;
 
 pub const STORIES: &[Story] = &[
     Story::new("Column header", "console columns", header).sized(480.0, 32.0),

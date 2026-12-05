@@ -11,9 +11,9 @@ use gpui::{
 };
 
 use super::Story;
-use crate::focus_ring::{Placement, focus_ring};
-use crate::text::text_field::TextField;
-use crate::theme;
+use torchsnap_ui::focus_ring::{Placement, focus_ring};
+use torchsnap_ui::text::text_field::TextField;
+use torchsnap_ui::theme;
 
 /// The frame a text field sits in, as on a settings page.
 const FRAME_WIDTH: f32 = 220.0;

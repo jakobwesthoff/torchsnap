@@ -8,10 +8,10 @@
 use gpui::{AnyElement, App, IntoElement, ParentElement, Styled, Window, div, px};
 
 use super::Story;
-use crate::controls::button::{Button, ButtonVariant};
-use crate::overlay::modal::Modal;
-use crate::prelude::*;
-use crate::theme;
+use torchsnap_ui::controls::button::{Button, ButtonVariant};
+use torchsnap_ui::overlay::modal::Modal;
+use torchsnap_ui::prelude::*;
+use torchsnap_ui::theme;
 
 /// A stand-in for the window a modal covers: the modal fills its
 /// nearest parent, so the story gives it a box of its own with some
@@ -75,6 +75,5 @@ pub const STORIES: &[Story] = &[
     Story::new("Modal", "primary disabled", primary_disabled).sized(480.0, 300.0),
 ];
 
-#[cfg(test)]
 #[path = "modal_tests.rs"]
 mod tests;

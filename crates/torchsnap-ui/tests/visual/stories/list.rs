@@ -8,14 +8,14 @@
 use gpui::{AnyElement, App, IntoElement, ParentElement, Styled, Window, div, px};
 
 use super::Story;
-use crate::controls::ShortcutKeys;
-use crate::keys::{Combo, Modifiers};
-use crate::layout::{HintBar, HintItem, SearchRow};
-use crate::list::{
+use torchsnap_ui::controls::ShortcutKeys;
+use torchsnap_ui::keys::{Combo, Modifiers};
+use torchsnap_ui::layout::{HintBar, HintItem, SearchRow};
+use torchsnap_ui::list::{
     GridCaption, GridCell, GridRow, ItemGrid, ListIcon, ListRow, PlaceholderCell, PlaceholderRow,
     RowHeight, SectionHeader,
 };
-use crate::prelude::*;
+use torchsnap_ui::prelude::*;
 
 pub const STORIES: &[Story] = &[
     Story::new("List row", "title only", row_title).sized(420.0, 80.0),

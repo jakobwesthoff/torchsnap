@@ -8,7 +8,6 @@
 pub mod contrast;
 pub mod ring;
 pub mod screenshot;
-pub mod visual;
 
 use gpui::{
     AnyElement, Bounds, Context, Pixels, TestAppContext, VisualTestContext, Window, div,
@@ -54,4 +53,24 @@ pub fn probe(
 /// metrics do not change it.
 pub fn laid_out_height(cx: &mut TestAppContext, build: impl Fn() -> AnyElement + 'static) -> f32 {
     f32::from(probe(cx, build).0.size.height)
+}
+
+/// English sample wording of the recorder's strings, for the recorder's
+/// tests and the visual tests of its stories.
+pub fn sample_recorder_text() -> crate::controls::shortcut_recorder::RecorderText {
+    crate::controls::shortcut_recorder::RecorderText {
+        hint_idle: "Hold ⌃, ⌥ or ⌘ and press a key. F-keys work on their own. Esc cancels.".into(),
+        hint_rejected: "Add ⌃, ⌥ or ⌘. Without one, the key would stop working in every other app."
+            .into(),
+        cancel: "Cancel shortcut recording".into(),
+        change_button: "Change".into(),
+        waiting: "waiting…".into(),
+        group: "Shortcut".into(),
+        not_set: "not set".into(),
+        change_name: |label, combo| match label {
+            Some(label) => format!("Change shortcut: {label}, now {combo}"),
+            None => format!("Change shortcut, now {combo}"),
+        },
+        committed: |combo| format!("Shortcut set to {combo}"),
+    }
 }

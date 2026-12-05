@@ -16,7 +16,7 @@ test-support = [
     "dep:gpui_apple",
 ]
 
-# The visual tests of `tests/visual.rs`, run by `just test-visual`. A
+# The visual tests of `tests/visual/main.rs`, run by `just test-visual`. A
 # feature of their own keeps them out of `cargo test --workspace`, which
 # turns `test-support` on for the app crate's tests.
 visual-tests = ["test-support"]

@@ -2,10 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Visual tests of the gallery stories: each registered story is rendered
-//! in the light and the dark appearance and compared with tracked
-//! references. The gallery example shows the same stories, so what the
-//! references pin is what a developer sees there.
+//! The render harness of the visual tests: each registered story is
+//! rendered in the light and the dark appearance and compared with
+//! tracked references.
 //!
 //! [`check_stories`] takes the directory of the references. The story
 //! "Filter pill" / "on" leaves `filter-pill-on-light.png` and
@@ -15,14 +14,16 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use gpui::{
-    App, Context, IntoElement, Pixels, Render, Window, WindowAppearance, prelude::*, px, size,
+    App, Bounds, Context, IntoElement, Pixels, Render, TestAppContext, VisualTestContext, Window,
+    WindowAppearance, div, prelude::*, px, size,
 };
 
-use super::screenshot::{
+use torchsnap_ui::test_support::screenshot::{
     Scene, Tolerance, capture, compare_to_reference, reference_names, screenshots_dir,
 };
-use crate::gallery::Story;
-use crate::theme;
+use torchsnap_ui::theme::{self, Theme};
+
+use crate::stories::Story;
 
 /// The two appearances every story is rendered in, with the suffix their
 /// reference carries.
@@ -33,7 +34,8 @@ pub const APPEARANCES: [(&str, WindowAppearance); 2] = [
 
 /// The window around a story: the theme's card colour behind it, as the
 /// components sit on cards, and some room so shadows and focus rings are
-/// not cut off at the window's edge.
+/// not cut off at the window's edge. The story sits under a debug
+/// selector, so a test can measure where it was drawn.
 struct StoryWindow {
     story: Story,
 }
@@ -44,8 +46,36 @@ impl Render for StoryWindow {
         theme::window_root(cx)
             .p(px(PADDING))
             .bg(palette.surface)
-            .child((self.story.render)(window, cx))
+            .child(
+                div()
+                    .debug_selector({
+                        let selector = selector(&self.story);
+                        move || selector
+                    })
+                    .child((self.story.render)(window, cx)),
+            )
     }
+}
+
+fn selector(story: &Story) -> String {
+    format!("story-{}-{}", story.group, story.name)
+}
+
+/// Opens `story` in a test window, in the light appearance. Its bounds
+/// are read with [`story_bounds`].
+pub fn open_story(cx: &mut TestAppContext, story: Story) -> &mut VisualTestContext {
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        Theme::sync(window.appearance(), cx);
+        StoryWindow { story }
+    });
+    cx
+}
+
+/// Where `story` was drawn in a window of [`open_story`], `None` when it
+/// was not drawn at all.
+pub fn story_bounds(cx: &mut VisualTestContext, story: &Story) -> Option<Bounds<Pixels>> {
+    // `debug_bounds` takes a `'static` selector. A test run may leak it.
+    cx.debug_bounds(Box::leak(selector(story).into_boxed_str()))
 }
 
 const PADDING: f32 = 16.0;
@@ -183,6 +213,5 @@ pub fn check_stories(references: &Path, stories: &[Story], tolerance: Tolerance)
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-#[cfg(test)]
-#[path = "visual_tests.rs"]
+#[path = "harness_tests.rs"]
 mod tests;

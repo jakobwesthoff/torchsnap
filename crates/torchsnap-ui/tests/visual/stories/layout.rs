@@ -10,20 +10,20 @@ use std::time::Duration;
 use gpui::{AnyElement, App, IntoElement, ParentElement, Styled, Window, div, px};
 
 use super::{Story, sample_text};
-use crate::controls::switch::Switch;
-use crate::icon::Icon;
-use crate::layout::banner::{Banner, BannerKind};
-use crate::layout::card::Card;
-use crate::layout::detail_pane::DetailPane;
-use crate::layout::row::Row;
-use crate::layout::row_note::RowNote;
-use crate::layout::section::Section;
-use crate::layout::sidebar::{Sidebar, SidebarGroup, SidebarItem};
-use crate::layout::split_pane::{SplitPane, SplitShare};
-use crate::layout::stat_row::StatRow;
-use crate::layout::window_chrome::WindowChrome;
-use crate::loading::Loading;
-use crate::prelude::*;
+use torchsnap_ui::controls::switch::Switch;
+use torchsnap_ui::icon::Icon;
+use torchsnap_ui::layout::banner::{Banner, BannerKind};
+use torchsnap_ui::layout::card::Card;
+use torchsnap_ui::layout::detail_pane::DetailPane;
+use torchsnap_ui::layout::row::Row;
+use torchsnap_ui::layout::row_note::RowNote;
+use torchsnap_ui::layout::section::Section;
+use torchsnap_ui::layout::sidebar::{Sidebar, SidebarGroup, SidebarItem};
+use torchsnap_ui::layout::split_pane::{SplitPane, SplitShare};
+use torchsnap_ui::layout::stat_row::StatRow;
+use torchsnap_ui::layout::window_chrome::WindowChrome;
+use torchsnap_ui::loading::Loading;
+use torchsnap_ui::prelude::*;
 
 pub const STORIES: &[Story] = &[
     Story::new("Banner", "error", banner_error).sized(480.0, 96.0),
@@ -92,7 +92,7 @@ fn card_rows(_: &mut Window, cx: &mut App) -> AnyElement {
 }
 
 fn row_note(_: &mut Window, cx: &mut App) -> AnyElement {
-    let error = crate::theme::palette(cx).error;
+    let error = torchsnap_ui::theme::palette(cx).error;
     RowNote::new(
         "story-row-note",
         "The shortcut is taken by another app.",

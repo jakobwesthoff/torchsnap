@@ -8,8 +8,8 @@
 use gpui::{AnyElement, App, IntoElement, ParentElement, Styled, Window, div, px};
 
 use super::Story;
-use crate::controls::slider::Slider;
-use crate::prelude::*;
+use torchsnap_ui::controls::slider::Slider;
+use torchsnap_ui::prelude::*;
 
 pub const STORIES: &[Story] = &[
     Story::new("Slider", "default", default),

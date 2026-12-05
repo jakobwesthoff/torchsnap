@@ -498,7 +498,7 @@ impl TextField {
     }
 
     /// Selects the whole text from the owner's side, as Cmd+A does.
-    pub(crate) fn select_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn select_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.state.select_all();
         self.selection_changed(window, cx);
     }

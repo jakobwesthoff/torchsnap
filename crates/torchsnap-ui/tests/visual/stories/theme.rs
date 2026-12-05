@@ -7,7 +7,7 @@
 use gpui::{AnyElement, App, IntoElement, ParentElement, Styled, Window, div, px};
 
 use super::Story;
-use crate::theme::{self, Theme};
+use torchsnap_ui::theme::{self, Theme};
 
 pub const STORIES: &[Story] = &[
     Story::new("Theme", "palette", palette).sized(320.0, 140.0),

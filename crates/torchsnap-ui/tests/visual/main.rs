@@ -7,11 +7,12 @@
 
 use std::path::{Path, PathBuf};
 
-use torchsnap_ui::gallery;
 use torchsnap_ui::test_support::screenshot::Tolerance;
-use torchsnap_ui::test_support::visual::{
-    APPEARANCES, check_stories, reference_name, render_story, stale_references,
-};
+
+mod harness;
+mod stories;
+
+use harness::{APPEARANCES, check_stories, reference_name, render_story, stale_references};
 
 fn references() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/references")
@@ -19,7 +20,7 @@ fn references() -> PathBuf {
 
 #[test]
 fn every_story_matches_its_references() {
-    check_stories(&references(), &gallery::stories(), Tolerance::EXACT);
+    check_stories(&references(), &stories::stories(), Tolerance::EXACT);
 }
 
 /// The acceptance check of the runner: a colour that changed in one pixel
@@ -27,7 +28,7 @@ fn every_story_matches_its_references() {
 #[test]
 #[should_panic(expected = "theme-palette-light: 0.00")]
 fn a_planted_colour_change_fails() {
-    let story = gallery::stories()
+    let story = stories::stories()
         .into_iter()
         .find(|story| (story.group, story.name) == ("Theme", "palette"))
         .expect("the theme palette story is registered");
@@ -53,7 +54,7 @@ fn a_planted_colour_change_fails() {
 /// shows up here and not as a flaky reference.
 #[test]
 fn rendering_twice_gives_the_same_pixels() {
-    for story in gallery::stories() {
+    for story in stories::stories() {
         for (_, appearance) in APPEARANCES {
             assert_eq!(
                 render_story(story, appearance),
@@ -69,7 +70,7 @@ fn rendering_twice_gives_the_same_pixels() {
 #[test]
 fn no_reference_is_left_without_a_story() {
     assert_eq!(
-        stale_references(&references(), &gallery::stories()),
+        stale_references(&references(), &stories::stories()),
         Vec::<String>::new()
     );
 }

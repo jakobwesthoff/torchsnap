@@ -3,8 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use crate::stories::first_duplicate;
 
 #[test]
 fn story_names_are_unique() {
-    assert_eq!(crate::gallery::first_duplicate(STORIES), None);
+    assert_eq!(first_duplicate(STORIES), None);
 }

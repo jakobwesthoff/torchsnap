@@ -2,12 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Gallery stories of every component.
+//! Stories of every component.
 //!
 //! A story is a plain function that returns one state of a component as
-//! an element. `examples/gallery.rs` shows all of them in a window, and
-//! the visual tests (`tests/visual.rs`) render every registered story in
-//! light and dark, so the gallery and the references cannot drift apart.
+//! an element. The visual tests (`tests/visual/main.rs`) render every
+//! registered story in light and dark and compare it with
+//! `tests/references/`.
 //!
 //! # Adding stories
 //!
@@ -16,19 +16,17 @@
 //!    `pub const STORIES: &[Story] = &[Story::new("Button", "primary",
 //!    primary)]`. `group` names the component, `name` the state. Both
 //!    stay stable, since the references are named after them.
-//! 2. Name the module's slice in [`SOURCES`], in the order the gallery
-//!    shows it.
+//! 2. Name the module's slice in [`SOURCES`].
 //! 3. Run `just test-visual-update`, look at the new PNGs in
 //!    `tests/references/` and commit them with the story.
 //!
-//! A story is built each time the gallery redraws, so state that must
+//! A story is built each time its window redraws, so state that must
 //! survive a frame (an entity, a scroll position) lives in keyed window
 //! state, not in the story function. The visual window leaves
 //! [`DEFAULT_SIZE`] points for the story, plus 16 points of padding on
 //! each side. A story that needs more room gives its size with
 //! [`Story::sized`]. A story that shows keyboard focus on a control gives
-//! the tab stop with [`Story::focus_tab`]; only the visual window moves
-//! focus, so the gallery example shows that story unfocused.
+//! the tab stop with [`Story::focus_tab`].
 
 pub mod base_controls;
 pub mod columns;
@@ -47,9 +45,7 @@ pub mod slider;
 pub mod text_field;
 pub mod theme;
 
-use gpui::{AnyElement, App, Context, Render, Subscription, Window, div, prelude::*};
-
-use crate::theme::{Metrics, Theme};
+use gpui::{AnyElement, App, Window, div, prelude::*};
 
 /// One state of one component. `group` is the component, `name` the state.
 #[derive(Clone, Copy)]
@@ -61,8 +57,6 @@ pub struct Story {
     pub size: Option<(f32, f32)>,
     /// How many tab stops the visual window moves focus along, by keyboard,
     /// before it captures the story. Zero leaves the story unfocused.
-    /// The gallery example does not move focus, so it shows the story
-    /// unfocused.
     pub tab_stops: usize,
     pub render: fn(&mut Window, &mut App) -> AnyElement,
 }
@@ -75,7 +69,7 @@ pub const DEFAULT_SIZE: (f32, f32) = (360.0, 96.0);
 /// would paint black, which vanishes on the dark card.
 pub fn sample_text(text: &'static str, cx: &App) -> gpui::Div {
     div()
-        .text_color(crate::theme::palette(cx).text_primary)
+        .text_color(torchsnap_ui::theme::palette(cx).text_primary)
         .child(text)
 }
 
@@ -116,8 +110,7 @@ impl Story {
     }
 }
 
-/// The story slices of all components, in the order the gallery shows
-/// them.
+/// The story slices of all components.
 pub const SOURCES: &[&[Story]] = &[
     theme::STORIES,
     base_controls::STORIES,
@@ -156,68 +149,4 @@ pub fn first_duplicate(stories: &[Story]) -> Option<(&'static str, &'static str)
     })
 }
 
-/// The window content of the gallery example: every story under its
-/// group and name. It follows the OS appearance like the app's windows.
-pub struct Gallery {
-    stories: Vec<Story>,
-    _appearance: Subscription,
-}
-
-impl Gallery {
-    pub fn new(stories: Vec<Story>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Theme::sync(window.appearance(), cx);
-        let appearance = window.observe_window_appearance(|window, cx| {
-            Theme::sync(window.appearance(), cx);
-        });
-        Self {
-            stories,
-            _appearance: appearance,
-        }
-    }
-}
-
-impl Render for Gallery {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = Theme::of(cx);
-        let colors = theme.colors;
-        let caption = theme.metrics.text_xs;
-
-        let mut page = crate::theme::window_root(cx)
-            .id("gallery")
-            .debug_selector(|| "gallery".into())
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .gap(Metrics::space(6.0))
-            .p(Metrics::space(6.0))
-            .bg(colors.surface);
-
-        // `stories` is copied out first: rendering a story needs the
-        // window and the app, which `self` is borrowed from.
-        for story in self.stories.clone() {
-            let selector = format!("story-{}-{}", story.group, story.name);
-            page = page.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(Metrics::space(2.0))
-                    .child(
-                        div()
-                            .text_size(caption.size)
-                            .line_height(caption.line_height)
-                            .text_color(colors.text_secondary)
-                            .child(format!("{} / {}", story.group, story.name)),
-                    )
-                    .child(
-                        div()
-                            .debug_selector(move || selector)
-                            .child((story.render)(window, cx)),
-                    ),
-            );
-        }
-        page
-    }
-}
-
-#[cfg(test)]
 mod tests;
