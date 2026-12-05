@@ -57,6 +57,19 @@ pub const OPEN_LAUNCHER: &str = "Open the launcher";
 /// How long a page takes to fade in.
 pub const FADE: Duration = Duration::from_millis(280);
 
+/// What a screen reader is told when `page` appears.
+///
+/// The window is not rebuilt between pages, so nothing else tells a
+/// reader that the content changed.
+pub fn announcement(page: Page) -> String {
+    format!(
+        "Page {} of {}: {}",
+        page.number(),
+        Page::COUNT,
+        page.heading()
+    )
+}
+
 /// How far below its place a page starts.
 pub const FADE_OFFSET: f32 = 6.0;
 
@@ -81,6 +94,12 @@ mod tests {
         );
         assert_eq!(Page::Choices.forward_label(), Some("Next: Try it"));
         assert_eq!(Page::Done.forward_label(), None);
+    }
+
+    #[test]
+    fn a_page_is_announced_with_its_number_and_heading() {
+        assert_eq!(announcement(Page::Shortcut), "Page 2 of 4: Your shortcut");
+        assert_eq!(announcement(Page::Done), "Page 4 of 4: You're set");
     }
 
     #[test]
