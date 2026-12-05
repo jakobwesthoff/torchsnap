@@ -177,25 +177,31 @@ pub enum GuestExport {
     GadgetEventsDescribe,
     GadgetEventsUpdate,
     GadgetEventsStats,
+    UiDescribe,
 }
 
 impl GuestExport {
     /// Every export, so a test can check that each has a class.
     #[cfg(test)]
-    const ALL: [GuestExport; 6] = [
+    const ALL: [GuestExport; 7] = [
         GuestExport::Enable,
         GuestExport::Disable,
         GuestExport::Search,
         GuestExport::GadgetEventsDescribe,
         GuestExport::GadgetEventsUpdate,
         GuestExport::GadgetEventsStats,
+        GuestExport::UiDescribe,
     ];
 
     /// How long a call of this export may run. The exact match makes a new
     /// export fail to compile until it has a class.
     pub fn class(self) -> CallClass {
         match self {
-            GuestExport::Search | GuestExport::Disable => CallClass::Quick,
+            // Every call of the `ui` export serves a person in the
+            // launcher.
+            GuestExport::Search | GuestExport::Disable | GuestExport::UiDescribe => {
+                CallClass::Quick
+            }
             GuestExport::Enable
             | GuestExport::GadgetEventsDescribe
             | GuestExport::GadgetEventsUpdate
@@ -256,6 +262,7 @@ mod tests {
             (GuestExport::GadgetEventsDescribe, Long),
             (GuestExport::GadgetEventsUpdate, Long),
             (GuestExport::GadgetEventsStats, Long),
+            (GuestExport::UiDescribe, Quick),
         ];
         assert_eq!(expected.len(), GuestExport::ALL.len());
         for (export, class) in expected {

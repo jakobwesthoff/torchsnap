@@ -16,7 +16,7 @@ use anyhow::Context as _;
 use wasmtime::Store;
 use wasmtime::component::{Component, Instance, InstancePre};
 
-use crate::wasm::bindings::exports::torchsnap::gadget::{gadget_events, lifecycle, search};
+use crate::wasm::bindings::exports::torchsnap::gadget::{gadget_events, lifecycle, search, ui};
 
 use crate::settings::page::Item;
 use crate::wasm::manifest::{Manifest, api};
@@ -34,6 +34,7 @@ pub(crate) struct GadgetExports {
     pub(crate) lifecycle: lifecycle::Guest,
     pub(crate) gadget_events: Option<gadget_events::Guest>,
     pub(crate) search: Option<search::Guest>,
+    pub(crate) ui: Option<ui::Guest>,
 }
 
 /// The full name of an export interface of the gadget package.
@@ -116,6 +117,7 @@ impl GadgetExports {
             lifecycle,
             gadget_events: optional!(gadget_events, "gadget-events"),
             search: optional!(search, "search"),
+            ui: optional!(ui, "ui"),
         })
     }
 }

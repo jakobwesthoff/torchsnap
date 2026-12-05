@@ -1843,7 +1843,17 @@ impl GadgetHost {
         // the matched gadget runs, no catalogs, no fan-out.
         // =======================================================
 
-        if let Some((gadget, prefix)) = self.find_prefix_match(query) {
+        // A query behind a view prefix belongs to the view the launcher
+        // shows; no gadget searches it.
+        if matches!(route_of(&self.slots, query), Route::View { .. }) {
+            crate::best_effort::discard(
+                on_results.send(SearchMessage::Done),
+                "the receiver may be gone",
+            );
+            return;
+        }
+
+        if let Some((gadget, prefix)) = find_prefix_match(&self.slots, query) {
             // Note: prefix match already checked is_active() internally
             let stripped = query[prefix.len()..].to_string();
             let source = gadget.id().to_string();
@@ -2016,9 +2026,10 @@ impl GadgetHost {
         }
     }
 
-    /// Delegate to the standalone function for testability.
-    fn find_prefix_match<'a>(&'a self, query: &str) -> Option<(&'a Arc<dyn Gadget>, String)> {
-        find_prefix_match(&self.slots, query)
+    /// Where `query` goes: plain, behind a gadget's search prefix, or
+    /// behind a view prefix. In memory, no gadget is called.
+    pub fn route(&self, query: &str) -> Route {
+        route_of(&self.slots, query)
     }
 
     /// Catalog search as a static method so it can run on
@@ -2456,30 +2467,91 @@ fn process_gadget_response(response: GadgetResponse, source: &str) -> Vec<Source
     .collect()
 }
 
-/// Find the gadget whose registered prefix is the longest
-/// match for `query`. Returns `None` when no prefix matches.
-/// Disabled gadgets are skipped.
+/// Where a query goes: to every gadget, or behind a prefix to one gadget's
+/// `search` or to one of its views.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Route {
+    /// No prefix matched: every active gadget is asked.
+    Plain,
+    /// Behind `prefix`, the gadget's `search` answers alone.
+    Search { gadget: String, prefix: String },
+    /// Behind `prefix`, the launcher shows the gadget's view `view`, and
+    /// no gadget's `search` runs.
+    View {
+        gadget: String,
+        view: String,
+        prefix: String,
+    },
+}
+
+/// What a claimed prefix leads to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum PrefixTarget {
+    Search,
+    View(String),
+}
+
+/// The slot whose prefix is the longest match for `query`, the prefix and
+/// what it leads to. Disabled gadgets are skipped.
+fn best_prefix(slots: &[GadgetSlot], query: &str) -> Option<(usize, String, PrefixTarget)> {
+    prefix_owners(slots)
+        .into_iter()
+        .filter(|(prefix, _)| query.starts_with(prefix.as_str()))
+        .max_by_key(|(prefix, _)| prefix.len())
+        .map(|(prefix, (owner, target))| (owner, prefix, target))
+}
+
+/// Find the gadget whose prefix is the longest match for `query`, whether
+/// the prefix leads to its `search` or to one of its views. Returns `None`
+/// when no prefix matches.
 fn find_prefix_match<'a>(
     slots: &'a [GadgetSlot],
     query: &str,
 ) -> Option<(&'a Arc<dyn Gadget>, String)> {
-    let mut best: Option<(&Arc<dyn Gadget>, String)> = None;
-    let mut best_len = 0;
-
-    for (prefix, owner) in prefix_owners(slots) {
-        if prefix.len() > best_len && query.starts_with(prefix.as_str()) {
-            best_len = prefix.len();
-            best = Some((&slots[owner].gadget, prefix));
-        }
-    }
-
-    best
+    best_prefix(slots, query).map(|(owner, prefix, _)| (&slots[owner].gadget, prefix))
 }
 
-/// The slot that owns each prefix some active gadget claims. Two gadgets
-/// can claim the same prefix: a gadget that ships with the app wins, else
-/// the one that started first. The loser keeps its other prefixes.
-fn prefix_owners(slots: &[GadgetSlot]) -> std::collections::BTreeMap<String, usize> {
+/// Where `query` goes.
+fn route_of(slots: &[GadgetSlot], query: &str) -> Route {
+    match best_prefix(slots, query) {
+        None => Route::Plain,
+        Some((owner, prefix, PrefixTarget::Search)) => Route::Search {
+            gadget: slots[owner].gadget.id().to_owned(),
+            prefix,
+        },
+        Some((owner, prefix, PrefixTarget::View(view))) => Route::View {
+            gadget: slots[owner].gadget.id().to_owned(),
+            view,
+            prefix,
+        },
+    }
+}
+
+/// Every prefix a gadget claims, its search prefixes first, with what each
+/// leads to.
+fn claimed_prefixes(gadget: &dyn Gadget) -> Vec<(String, PrefixTarget)> {
+    let search = gadget
+        .search_prefixes()
+        .iter()
+        .map(|prefix| (prefix.clone(), PrefixTarget::Search))
+        .collect::<Vec<_>>();
+    let views = gadget.views();
+    let views = views.iter().filter_map(|view| {
+        view.prefix
+            .clone()
+            .map(|prefix| (prefix, PrefixTarget::View(view.name.clone())))
+    });
+    search.into_iter().chain(views).collect()
+}
+
+/// The slot that owns each prefix some active gadget claims, and what the
+/// prefix leads to there. Two gadgets can claim the same prefix, as a
+/// search prefix or a view prefix alike: a gadget that ships with the app
+/// wins, else the one that started first. The loser keeps its other
+/// prefixes.
+fn prefix_owners(
+    slots: &[GadgetSlot],
+) -> std::collections::BTreeMap<String, (usize, PrefixTarget)> {
     // Smaller wins: bundled before user, then earlier start, then slot
     // order. A slot whose start has not been noted yet counts as the
     // latest one.
@@ -2496,16 +2568,17 @@ fn prefix_owners(slots: &[GadgetSlot]) -> std::collections::BTreeMap<String, usi
         (!bundled, order, index)
     };
 
-    let mut owners: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    let mut owners: std::collections::BTreeMap<String, (usize, PrefixTarget)> =
+        std::collections::BTreeMap::new();
     for (index, slot) in slots.iter().enumerate() {
         if !slot.is_active() {
             continue;
         }
-        for prefix in slot.gadget.search_prefixes().iter() {
-            match owners.get(prefix) {
-                Some(&owner) if rank(owner) <= rank(index) => {}
+        for (prefix, target) in claimed_prefixes(&*slot.gadget) {
+            match owners.get(&prefix) {
+                Some(&(owner, _)) if rank(owner) <= rank(index) => {}
                 _ => {
-                    owners.insert(prefix.clone(), index);
+                    owners.insert(prefix, (index, target));
                 }
             }
         }
@@ -2513,8 +2586,8 @@ fn prefix_owners(slots: &[GadgetSlot]) -> std::collections::BTreeMap<String, usi
     owners
 }
 
-/// The prefixes the gadget `id` claims while it runs, each with the gadget
-/// that owns it instead when this one lost it.
+/// The prefixes the gadget `id` claims while it runs, its search prefixes
+/// first, each with the gadget that owns it instead when this one lost it.
 fn prefix_claims(slots: &[GadgetSlot], id: &str) -> Vec<PrefixClaim> {
     let Some(own) = slots.iter().position(|slot| slot.gadget.id() == id) else {
         return Vec::new();
@@ -2523,16 +2596,18 @@ fn prefix_claims(slots: &[GadgetSlot], id: &str) -> Vec<PrefixClaim> {
         return Vec::new();
     }
     let owners = prefix_owners(slots);
-    slots[own]
-        .gadget
-        .search_prefixes()
-        .iter()
-        .map(|prefix| PrefixClaim {
-            prefix: prefix.clone(),
+    claimed_prefixes(&*slots[own].gadget)
+        .into_iter()
+        .map(|(prefix, target)| PrefixClaim {
             lost_to: owners
-                .get(prefix)
-                .filter(|&&owner| owner != own)
-                .map(|&owner| slots[owner].gadget.id().to_owned()),
+                .get(&prefix)
+                .filter(|&&(owner, _)| owner != own)
+                .map(|&(owner, _)| slots[owner].gadget.id().to_owned()),
+            prefix,
+            view: match target {
+                PrefixTarget::Search => None,
+                PrefixTarget::View(view) => Some(view),
+            },
         })
         .collect()
 }
@@ -2632,6 +2707,8 @@ pub(super) mod tests {
         id: String,
         enabled: bool,
         prefixes: Vec<String>,
+        views: Vec<torchsnap_gadget_ui::ViewInfo>,
+        searches: std::sync::atomic::AtomicUsize,
         catalog_entries: Vec<CatalogEntry>,
         search_response: Option<GadgetResponse>,
         execute_response: NativeOutcome,
@@ -2644,6 +2721,8 @@ pub(super) mod tests {
                 id: id.to_string(),
                 enabled: true,
                 prefixes: vec![],
+                views: vec![],
+                searches: std::sync::atomic::AtomicUsize::new(0),
                 catalog_entries: vec![],
                 search_response: None,
                 execute_response: NativeOutcome::none(),
@@ -2656,9 +2735,25 @@ pub(super) mod tests {
             self
         }
 
-        fn with_prefixes(mut self, prefixes: &[&str]) -> Self {
+        pub(super) fn with_prefixes(mut self, prefixes: &[&str]) -> Self {
             self.prefixes = prefixes.iter().map(|s| s.to_string()).collect();
             self
+        }
+
+        /// Views by name and prefix, as the gadget would describe them.
+        pub(super) fn with_views(mut self, views: &[(&str, Option<&str>)]) -> Self {
+            self.views = views
+                .iter()
+                .map(|(name, prefix)| {
+                    torchsnap_gadget_ui::ViewInfo::new(*name, prefix.map(str::to_owned), false)
+                })
+                .collect();
+            self
+        }
+
+        /// How many times `search` ran.
+        pub(super) fn searches(&self) -> usize {
+            self.searches.load(Ordering::SeqCst)
         }
 
         fn with_enabled(mut self, enabled: bool) -> Self {
@@ -2686,6 +2781,10 @@ pub(super) mod tests {
             Arc::from(self.prefixes.as_slice())
         }
 
+        fn views(&self) -> Arc<[torchsnap_gadget_ui::ViewInfo]> {
+            Arc::from(self.views.as_slice())
+        }
+
         fn settings_page(&self) -> Option<crate::settings::page::SettingsPage> {
             self.settings_page.clone()
         }
@@ -2697,6 +2796,7 @@ pub(super) mod tests {
         }
 
         fn search(&self, _query: &str, _matched_prefix: Option<&str>) -> Option<GadgetResponse> {
+            self.searches.fetch_add(1, Ordering::SeqCst);
             self.search_response.clone()
         }
 
@@ -3108,6 +3208,148 @@ pub(super) mod tests {
             .into_iter()
             .map(|claim| (claim.prefix, claim.lost_to))
             .collect()
+    }
+
+    // =======================================================
+    // Routing over search and view prefixes
+    // =======================================================
+
+    fn view_slot(
+        id: &str,
+        prefixes: &[&str],
+        views: &[(&str, Option<&str>)],
+        kind: GadgetSourceKind,
+    ) -> GadgetSlot {
+        test_slot(
+            Arc::new(
+                MockGadget::new(id)
+                    .with_prefixes(prefixes)
+                    .with_views(views),
+            ),
+            kind,
+        )
+    }
+
+    fn view_route(gadget: &str, view: &str, prefix: &str) -> Route {
+        Route::View {
+            gadget: gadget.to_owned(),
+            view: view.to_owned(),
+            prefix: prefix.to_owned(),
+        }
+    }
+
+    fn search_route(gadget: &str, prefix: &str) -> Route {
+        Route::Search {
+            gadget: gadget.to_owned(),
+            prefix: prefix.to_owned(),
+        }
+    }
+
+    #[test]
+    fn route_picks_the_longest_prefix_across_search_and_view_prefixes() {
+        let slots = vec![
+            view_slot(
+                "notes",
+                &["n:"],
+                &[("list", Some("n:l ")), ("plain", None)],
+                GadgetSourceKind::User,
+            ),
+            kind_slot("calc", &["="], GadgetSourceKind::System),
+        ];
+
+        assert_eq!(
+            route_of(&slots, "n:l milk"),
+            view_route("notes", "list", "n:l ")
+        );
+        assert_eq!(route_of(&slots, "n:l"), search_route("notes", "n:"));
+        assert_eq!(route_of(&slots, "n:x"), search_route("notes", "n:"));
+        assert_eq!(route_of(&slots, "=2+2"), search_route("calc", "="));
+        assert_eq!(route_of(&slots, "milk"), Route::Plain);
+        assert_eq!(route_of(&slots, ""), Route::Plain);
+    }
+
+    #[test]
+    fn a_disabled_gadget_routes_no_view() {
+        let slots = vec![view_slot(
+            "notes",
+            &[],
+            &[("list", Some("v "))],
+            GadgetSourceKind::User,
+        )];
+        slots[0].enabled.store(false, Ordering::SeqCst);
+
+        assert_eq!(route_of(&slots, "v milk"), Route::Plain);
+    }
+
+    #[test]
+    fn two_gadgets_with_one_view_prefix_route_to_the_bundled_one() {
+        let slots = vec![
+            view_slot("user", &[], &[("mine", Some("="))], GadgetSourceKind::User),
+            view_slot(
+                "calc",
+                &[],
+                &[("calc", Some("="))],
+                GadgetSourceKind::System,
+            ),
+        ];
+
+        assert_eq!(route_of(&slots, "=2"), view_route("calc", "calc", "="));
+        let user = prefix_claims(&slots, "user");
+        assert_eq!(
+            user,
+            [PrefixClaim {
+                prefix: "=".into(),
+                lost_to: Some("calc".into()),
+                view: Some("mine".into()),
+            }]
+        );
+        assert_eq!(prefix_claims(&slots, "calc")[0].lost_to, None);
+    }
+
+    #[test]
+    fn two_gadgets_with_one_view_prefix_route_to_the_one_enabled_first() {
+        let slots = vec![
+            view_slot("later", &[], &[("a", Some("!"))], GadgetSourceKind::User),
+            view_slot("earlier", &[], &[("b", Some("!"))], GadgetSourceKind::User),
+        ];
+        slots[1].start_order.store(1, Ordering::SeqCst);
+        slots[0].start_order.store(2, Ordering::SeqCst);
+
+        assert_eq!(route_of(&slots, "!x"), view_route("earlier", "b", "!"));
+        assert_eq!(
+            claims(&slots, "later"),
+            [("!".into(), Some("earlier".into()))]
+        );
+    }
+
+    #[test]
+    fn a_view_prefix_competes_with_another_gadgets_search_prefix() {
+        let slots = vec![
+            view_slot("user", &[], &[("mine", Some(":"))], GadgetSourceKind::User),
+            kind_slot("emoji", &[":"], GadgetSourceKind::System),
+        ];
+
+        assert_eq!(route_of(&slots, ":smile"), search_route("emoji", ":"));
+        assert_eq!(claims(&slots, "user"), [(":".into(), Some("emoji".into()))]);
+    }
+
+    #[test]
+    fn a_gadget_lists_its_search_prefixes_before_its_view_prefixes() {
+        let slots = vec![view_slot(
+            "notes",
+            &["n:"],
+            &[("list", Some("v ")), ("plain", None)],
+            GadgetSourceKind::User,
+        )];
+
+        let listed: Vec<(String, Option<String>)> = prefix_claims(&slots, "notes")
+            .into_iter()
+            .map(|claim| (claim.prefix, claim.view))
+            .collect();
+        assert_eq!(
+            listed,
+            [("n:".into(), None), ("v ".into(), Some("list".into()))]
+        );
     }
 
     #[test]
@@ -6393,6 +6635,39 @@ mod host_services_tests {
         let (sink, received, arrived) = collecting_sink();
         crate::runtime::block_on(host.search(query, Arc::clone(&sink)));
         (host, gadget, sink_slot, sink, received, arrived, services)
+    }
+
+    #[test]
+    fn a_query_routed_to_a_view_calls_no_search() {
+        let mut fixture = fixture();
+        let gadget = Arc::new(
+            MockGadget::new("notes")
+                .with_prefixes(&["vs "])
+                .with_views(&[("list", Some("v "))])
+                .with_search_response(GadgetResponse::Results(vec![scored_entry("row", 100)])),
+        );
+        fixture.add_gadget(Arc::clone(&gadget) as Arc<dyn Gadget>);
+        let context = fixture.context();
+        fixture.host.initialize_and_start(context);
+        fixture.host.slots[0].running.store(true, Ordering::SeqCst);
+
+        assert_eq!(
+            fixture.host.route("v milk"),
+            Route::View {
+                gadget: "notes".into(),
+                view: "list".into(),
+                prefix: "v ".into(),
+            }
+        );
+        let (sink, received, _arrived) = collecting_sink();
+        crate::runtime::block_on(fixture.host.search("v milk", Arc::clone(&sink)));
+        assert_eq!(gadget.searches(), 0);
+        assert_eq!(titles(&received), ["done"]);
+
+        let (sink, received, _arrived) = collecting_sink();
+        crate::runtime::block_on(fixture.host.search("vs milk", sink));
+        assert_eq!(gadget.searches(), 1);
+        assert_eq!(titles(&received), ["results row", "done"]);
     }
 
     #[test]

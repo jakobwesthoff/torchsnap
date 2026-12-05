@@ -1,0 +1,10 @@
+# views-gadget
+
+Test fixture built on the gadget SDK, with views that each exercise one
+path of the host's view sessions:
+
+- `list` (prefix `v `): a list of the notes the gadget holds.
+- `plain`: a view without a prefix, reachable by action only.
+
+The gadget answers the search prefix `vs ` with no rows, so a test can
+tell a query routed to a view from one routed to `search`.

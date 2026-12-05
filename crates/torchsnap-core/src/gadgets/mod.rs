@@ -272,6 +272,12 @@ pub trait Gadget: ErasedSearch {
         std::sync::Arc::from([])
     }
 
+    /// The views the gadget runs while it runs, each with the prefix that
+    /// opens it. A WASM gadget describes them when it starts.
+    fn views(&self) -> std::sync::Arc<[torchsnap_gadget_ui::ViewInfo]> {
+        std::sync::Arc::from([])
+    }
+
     /// The rows of the stats item `item` of the gadget's settings page. A
     /// gadget that answers the page through `handle_message` (the native
     /// ones) gets `{"kind":"stats"}` there and answers `{"rows":[...]}`.
@@ -319,6 +325,9 @@ pub struct PrefixClaim {
     /// gadget lost it: a bundled gadget wins over another, and between
     /// equals the one that started first.
     pub lost_to: Option<String>,
+    /// The view the prefix opens; `None` for a prefix behind which the
+    /// gadget's `search` answers.
+    pub view: Option<String>,
 }
 
 /// One row of a stats item on a gadget's settings page.

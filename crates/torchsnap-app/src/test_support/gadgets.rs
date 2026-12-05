@@ -141,8 +141,9 @@ impl FakeGadgets {
         self.announce(GadgetsChange::StatusChanged);
     }
 
-    /// Sets the prefixes the gadget `id` claims, each with the gadget that
-    /// owns it instead when it lost it, and announces the change.
+    /// Sets the search prefixes the gadget `id` claims, each with the
+    /// gadget that owns it instead when it lost it, and announces the
+    /// change.
     pub fn set_prefixes(&self, id: &str, claims: &[(&str, Option<&str>)]) {
         self.lock().prefixes.insert(
             id.to_owned(),
@@ -151,6 +152,7 @@ impl FakeGadgets {
                 .map(|(prefix, lost_to)| PrefixClaim {
                     prefix: (*prefix).to_owned(),
                     lost_to: lost_to.map(str::to_owned),
+                    view: None,
                 })
                 .collect(),
         );

@@ -127,11 +127,13 @@ impl RequestAccess {
                 take: true,
                 cancel: true,
             },
-            GuestExport::GadgetEventsDescribe | GuestExport::Disable => Self {
-                start: false,
-                take: false,
-                cancel: true,
-            },
+            GuestExport::GadgetEventsDescribe | GuestExport::Disable | GuestExport::UiDescribe => {
+                Self {
+                    start: false,
+                    take: false,
+                    cancel: true,
+                }
+            }
         }
     }
 }
@@ -1269,6 +1271,7 @@ mod tests {
             GuestExport::GadgetEventsDescribe,
             GuestExport::GadgetEventsUpdate,
             GuestExport::GadgetEventsStats,
+            GuestExport::UiDescribe,
         ]
         .into_iter()
         .filter(|export| RequestAccess::of(*export).start)
@@ -1294,7 +1297,11 @@ mod tests {
                 cancel: true
             }
         );
-        for export in [GuestExport::GadgetEventsDescribe, GuestExport::Disable] {
+        for export in [
+            GuestExport::GadgetEventsDescribe,
+            GuestExport::Disable,
+            GuestExport::UiDescribe,
+        ] {
             assert_eq!(
                 RequestAccess::of(export),
                 RequestAccess {

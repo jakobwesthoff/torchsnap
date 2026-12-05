@@ -24,6 +24,7 @@ use anyhow::Context;
 use chrono::Utc;
 use cron::Schedule;
 use tokio::task::JoinHandle;
+use torchsnap_gadget_ui::ViewInfo;
 
 use crate::commands::types::{CatalogEntry, GadgetResponse, NativeOutcome};
 use crate::gadgets::{ErasedSearch, Gadget, GadgetShortcut};
@@ -224,6 +225,9 @@ struct InstanceSlot {
     /// The prefixes the running gadget described. Empty while it does not
     /// run, so the host routes nothing to it.
     prefixes: std::sync::RwLock<Arc<[String]>>,
+    /// The views the running gadget described, kept and cleared with its
+    /// prefixes.
+    views: std::sync::RwLock<Arc<[ViewInfo]>>,
     /// The catalog of the instance in the slot, set and cleared with it.
     /// The catalog search reads it here and not through `instance`, whose
     /// lock a start holds while it compiles and instantiates the component.
@@ -335,6 +339,7 @@ impl InstanceSlot {
             lane.target().shutdown();
         }
         *self.prefixes.write().expect("prefixes not poisoned") = Arc::from([]);
+        *self.views.write().expect("views not poisoned") = Arc::from([]);
         *self.published.write().expect("catalog slot not poisoned") = None;
     }
 
@@ -705,6 +710,7 @@ impl WasmGadgetBridge {
             request_ids: Arc::new(AtomicU64::new(0)),
             lane: Mutex::new(None),
             prefixes: std::sync::RwLock::new(Arc::from([])),
+            views: std::sync::RwLock::new(Arc::from([])),
             published: std::sync::RwLock::new(None),
             starting: AtomicBool::new(false),
             abort_requested: Arc::new(AtomicBool::new(false)),
@@ -1154,7 +1160,21 @@ impl WasmGadgetBridge {
             return Err(super::runtime::exports::missing_export("search"))
                 .context("the gadget describes prefixes");
         }
+        // A component without `ui` has no views.
+        let views: Vec<ViewInfo> = if instance.exports.ui.is_some() {
+            instance
+                .ui_describe()
+                .context("ask the gadget to describe its views")?
+                .into_iter()
+                .map(|info| ViewInfo::new(info.name, info.prefix, info.record_frecency))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        prefix_rules::check_views(&described, &views, self.prefix_context.as_ref())
+            .context("check the views the gadget describes")?;
         *self.slot.prefixes.write().expect("prefixes not poisoned") = Arc::from(described);
+        *self.slot.views.write().expect("views not poisoned") = Arc::from(views);
 
         let mut wake = false;
         let lane = self.slot.lane();
@@ -1471,6 +1491,10 @@ impl Gadget for WasmGadgetBridge {
 
     fn search_prefixes(&self) -> Arc<[String]> {
         Arc::clone(&self.slot.prefixes.read().expect("prefixes not poisoned"))
+    }
+
+    fn views(&self) -> Arc<[ViewInfo]> {
+        Arc::clone(&self.slot.views.read().expect("views not poisoned"))
     }
 }
 
@@ -2630,6 +2654,66 @@ mod tests {
         Gadget::disable(&bridge);
 
         assert!(Gadget::search_prefixes(&bridge).is_empty());
+    }
+
+    // ----- views the gadget describes --------------------------------
+
+    fn view_names(bridge: &WasmGadgetBridge) -> Vec<(String, Option<String>)> {
+        Gadget::views(bridge)
+            .iter()
+            .map(|info| (info.name.clone(), info.prefix.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn describe_is_read_once_after_enable_and_forgotten_on_disable() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = test_bridge("views-gadget", tmp.path()).expect("bridge");
+        assert!(view_names(&bridge).is_empty(), "nothing before the start");
+
+        Gadget::enable(&bridge).expect("enables");
+
+        assert_eq!(
+            view_names(&bridge),
+            [
+                ("list".to_owned(), Some("v ".to_owned())),
+                ("plain".to_owned(), None)
+            ]
+        );
+        assert!(Gadget::views(&bridge)[0].record_frecency);
+        assert_eq!(&*Gadget::search_prefixes(&bridge), ["vs "]);
+
+        Gadget::disable(&bridge);
+
+        assert!(view_names(&bridge).is_empty());
+        assert!(Gadget::search_prefixes(&bridge).is_empty());
+    }
+
+    #[test]
+    fn a_gadget_without_views_describes_none() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _receiver) = async_bridge(tmp.path());
+        assert!(view_names(&bridge).is_empty(), "the SDK answers no views");
+    }
+
+    #[test]
+    fn a_gadget_whose_describe_names_a_view_twice_fails_the_enable_with_the_reason() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = test_bridge("bad-views-gadget", tmp.path()).expect("bridge");
+
+        let error = Gadget::enable(&bridge).expect_err("the name is used twice");
+
+        let chain = format!("{error:#}");
+        assert!(
+            chain.contains("check the views the gadget describes"),
+            "{chain}"
+        );
+        assert!(
+            chain.contains("the view name `twin` is used twice"),
+            "{chain}"
+        );
+        assert!(view_names(&bridge).is_empty());
+        assert_start_undone(&bridge);
     }
 
     /// Runs the fixture's action `mode` and waits for its answer.

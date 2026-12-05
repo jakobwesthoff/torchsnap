@@ -12,6 +12,7 @@
 //! gadget each is used once, and a gadget that does not ship with the
 //! app may not take a prefix that starts with a bundled gadget's.
 
+use torchsnap_gadget_ui::ViewInfo;
 use torchsnap_gadget_ui::ui::{clean_text, is_blank};
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -142,6 +143,53 @@ pub fn check_against_bundled(prefixes: &[String], bundled: &[String]) -> Result<
                 bundled: bundled.clone(),
             });
         }
+    }
+    Ok(())
+}
+
+/// Why the views a gadget describes are refused.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ViewProblem {
+    #[error("a view's name `{name}` is blank")]
+    BlankName { name: String },
+    #[error("the view name `{name}` is used twice")]
+    DuplicateName { name: String },
+    #[error(transparent)]
+    Prefix(#[from] PrefixProblem),
+}
+
+/// Check the views a gadget describes beside its search prefixes `search`:
+/// every name shows something and is used once, and the view prefixes
+/// follow the prefix rules together with the search prefixes, so a view
+/// prefix equal to a search prefix or to another view's is a duplicate.
+pub fn check_views(
+    search: &[String],
+    views: &[ViewInfo],
+    context: Option<&PrefixContext>,
+) -> Result<(), ViewProblem> {
+    for (index, view) in views.iter().enumerate() {
+        if view.name.is_empty() || is_blank(&clean_text(&view.name)) {
+            return Err(ViewProblem::BlankName {
+                name: view.name.clone(),
+            });
+        }
+        if views[..index]
+            .iter()
+            .any(|earlier| earlier.name == view.name)
+        {
+            return Err(ViewProblem::DuplicateName {
+                name: view.name.clone(),
+            });
+        }
+    }
+    let union: Vec<String> = search
+        .iter()
+        .cloned()
+        .chain(views.iter().filter_map(|view| view.prefix.clone()))
+        .collect();
+    check_shape(&union)?;
+    if let Some(PrefixContext::Other(bundled)) = context {
+        check_against_bundled(&union, bundled)?;
     }
     Ok(())
 }
@@ -299,5 +347,137 @@ mod tests {
         }
         .to_string();
         assert!(text.contains("`:s`") && text.contains("`:`"), "{text}");
+    }
+
+    // ----- views ---------------------------------------------------
+
+    fn view(name: &str, prefix: Option<&str>) -> ViewInfo {
+        ViewInfo::new(name, prefix.map(str::to_owned), false)
+    }
+
+    #[test]
+    fn each_view_rule_refuses_with_its_reason() {
+        let other = PrefixContext::Other(std::sync::Arc::from([":".to_owned()]));
+        let cases: Vec<(&str, Vec<String>, Vec<ViewInfo>, ViewProblem)> = vec![
+            (
+                "empty name",
+                vec![],
+                vec![view("", None)],
+                ViewProblem::BlankName {
+                    name: String::new(),
+                },
+            ),
+            (
+                "blank name",
+                vec![],
+                vec![view(" \u{200b}", None)],
+                ViewProblem::BlankName {
+                    name: " \u{200b}".into(),
+                },
+            ),
+            (
+                "duplicate name",
+                vec![],
+                vec![view("calc", None), view("calc", Some("="))],
+                ViewProblem::DuplicateName {
+                    name: "calc".into(),
+                },
+            ),
+            (
+                "plain typing",
+                vec![],
+                vec![view("calc", Some("g"))],
+                ViewProblem::Prefix(PrefixProblem::PlainTyping { prefix: "g".into() }),
+            ),
+            (
+                "plain word",
+                vec![],
+                vec![view("calc", Some("pass"))],
+                ViewProblem::Prefix(PrefixProblem::PlainTyping {
+                    prefix: "pass".into(),
+                }),
+            ),
+            (
+                "digit",
+                vec![],
+                vec![view("calc", Some("1"))],
+                ViewProblem::Prefix(PrefixProblem::PlainTyping { prefix: "1".into() }),
+            ),
+            (
+                "nine characters",
+                vec![],
+                vec![view("calc", Some("123456789="))],
+                ViewProblem::Prefix(PrefixProblem::TooManyChars {
+                    prefix: "123456789=".into(),
+                }),
+            ),
+            (
+                "seventeen bytes",
+                vec![],
+                vec![view("calc", Some("😀😀😀😀="))],
+                ViewProblem::Prefix(PrefixProblem::TooManyBytes {
+                    prefix: "😀😀😀😀=".into(),
+                }),
+            ),
+            (
+                "equal to an own search prefix",
+                vec!["=".into()],
+                vec![view("calc", Some("="))],
+                ViewProblem::Prefix(PrefixProblem::Duplicate { prefix: "=".into() }),
+            ),
+            (
+                "two views with one prefix",
+                vec![],
+                vec![view("calc", Some("=")), view("entry", Some("="))],
+                ViewProblem::Prefix(PrefixProblem::Duplicate { prefix: "=".into() }),
+            ),
+            (
+                "under a bundled prefix",
+                vec![],
+                vec![view("calc", Some(":s"))],
+                ViewProblem::Prefix(PrefixProblem::UnderBundled {
+                    prefix: ":s".into(),
+                    bundled: ":".into(),
+                }),
+            ),
+        ];
+        for (case, search, views, problem) in cases {
+            assert_eq!(
+                check_views(&search, &views, Some(&other)),
+                Err(problem),
+                "{case}"
+            );
+        }
+    }
+
+    #[test]
+    fn good_view_prefixes_pass() {
+        let other = PrefixContext::Other(std::sync::Arc::from(["=".to_owned()]));
+        let views = [
+            view("colon", Some(":")),
+            view("bang", Some("!")),
+            view("github", Some("gh ")),
+            view("template", Some("tpl:")),
+            view("plain", None),
+        ];
+        check_views(&[], &views, Some(&other)).expect("every rule holds");
+        check_views(
+            &["x:".to_owned()],
+            &[view("calc", Some("="))],
+            Some(&PrefixContext::Bundled),
+        )
+        .expect("a bundled gadget's prefix is the reference");
+        check_views(&[], &[view("calc", Some("="))], Some(&other))
+            .expect("equal to a bundled prefix is the tie rule");
+        check_views(&[], &[], None).expect("no views");
+    }
+
+    #[test]
+    fn a_view_problem_names_the_view() {
+        let text = ViewProblem::DuplicateName {
+            name: "calc".into(),
+        }
+        .to_string();
+        assert!(text.contains("`calc`"), "{text}");
     }
 }

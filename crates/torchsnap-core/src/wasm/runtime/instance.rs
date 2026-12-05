@@ -547,6 +547,34 @@ impl WasmGadgetInstance {
         result
     }
 
+    /// Call the guest's `ui.describe` export: the views the gadget has.
+    pub(crate) fn ui_describe(
+        &self,
+    ) -> anyhow::Result<Vec<crate::wasm::bindings::torchsnap::gadget::ui_types::ViewInfo>> {
+        let guest = self
+            .exports
+            .ui
+            .as_ref()
+            .ok_or_else(|| missing_export("ui"))?;
+        let op = self.console.op("gadget.ui.describe");
+        let mut call = self.begin_call(&op, GuestExport::UiDescribe);
+        let result = guest
+            .call_describe(&mut *call)
+            .map_err(|trap| call.trapped(&op, "call the gadget's ui.describe()", trap));
+        drop(call);
+        match &result {
+            Ok(views) => op.finish_at(
+                Level::Debug,
+                format!("{} described {} views", self.gadget_name(), views.len()),
+            ),
+            Err(error) => op.fail(
+                format!("{} could not describe its views", self.gadget_name()),
+                error,
+            ),
+        }
+        result
+    }
+
     fn gadget_events(&self) -> anyhow::Result<&wit_events::Guest> {
         self.exports
             .gadget_events
