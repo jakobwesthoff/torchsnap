@@ -21,9 +21,20 @@ Found in the picture review of the macOS references on 2026-12-01 (one agent loo
 - The `div` renderer applies the clip with `overflow_hidden()` / `overflow_x_hidden()` in `crates/torchsnap-ui/src/primitive/div.rs`. GPUI's content mask is a rectangle, which is why the mascot overlay rounds its own corners ("The card's corners; its clip is a rectangle", `crates/torchsnap-app/src/shared/launcher_parts/mascot_info_overlay.rs`). A child that reaches the corner is therefore cut square at the box, not at the curve.
 - The story is `group_story` in `crates/torchsnap-ui/tests/visual/stories/components.rs`.
 
-## What Jakob wants
+## What the effort study found (2026-12-01, read-only, checked by the lead)
 
-The content should be clipped at the rounding, as he writes. But before it is built he wants an asqr session on how much work that is: whether GPUI can clip to a rounded rectangle at all (a corner-radius content mask), the cost of the alternatives (the child rows take the group's radius at the first and last position, an inner radius of `radius - border`, drawing the bar as part of the group's border), and what each costs per box and in how many places. Prepare that estimate with pictures, then decide. Check the corner fringe todo's findings together with it.
+- GPUI cannot clip to a rounded rectangle. `ContentMask` holds only `bounds` and its doc comment says "only rectangular content masks are supported" (`gpui/src/window.rs`, Zed rev `faf8f0b`); every shader clips against that rectangle. Zed says so in its own code ("GPUI can't clip children to rounded corners", `agent_ui/src/entry_view_state.rs`) and gives children per-corner radii in its lists instead.
+- `Style::overflow_mask` already insets the mask by the border widths, so the clip is the padding box: square corners where the inner border curve has radius `outer - border`.
+- Options weighed: a GPUI fork with a rounded mask (about 400-700 lines over three shader backends, rebased at every GPUI bump); a rule in our `div` renderer (about 300-450 lines with tests); the group drawing the bar (fixes only the bar); rows inset by 2-3 pt (changes the look, helps only `group`).
+- Reach today: the kit `group` (gadget content) for certain; the bottom corners of the launcher `Card` when its last row is selected probably (inferred, not checked in the app).
+- The corner fringe (todo below) has another cause: GPUI paints fill and border as two quads that both antialias the same curve. None of the options fixes it, and the renderer rule adds rounded corners with fill and border where it can show.
+- Full findings with file:line evidence: logbook `design/clip-corners/findings.md` (2026-12-01).
+
+## Decided (Jakob, asqr round 125, 2026-12-01)
+
+- Build the rule in the `div` renderer (`crates/torchsnap-ui/src/primitive/div.rs`): the first and last child that reach a rounded box's corner (stretch alignment, no padding, no wrap) get the inner radius `outer - border` on their outer corners, through the render `Context`. That covers the selection bar, the selected and hover fill, the focus ring, images (with a small hook in `image.rs`) and gadget content; no GPUI fork, no change to the gadget interface. An ADR.
+- First a probe with pictures: set the top-left and bottom-left radius of the group story's rows by hand (about 5 lines, throwaway), render on Linux light and dark, and show Jakob how the 2 px bar runs out along the curve. Then the build plan goes to him as a structured asqr round, step by step.
+- The corner fringe stays its own todo, for later (not right after this one).
 
 ## Evidence
 
@@ -36,3 +47,4 @@ The content should be clipped at the rounding, as he writes. But before it is bu
 ## Decisions
 
 - 2026-12-01, Jakob, asqr round 106: file it (Todo anlegen). His note: "ja sollte eigentlich abgeschnitten sein, aber ich hätte gerne eine asqr session dazu wie aufwendig es wird das umzusetzen"
+- 2026-12-01, Jakob, asqr round 125: the renderer rule, probe pictures first, the fringe separate and later.
