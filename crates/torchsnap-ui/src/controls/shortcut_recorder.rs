@@ -55,6 +55,7 @@ use gpui::{
     Window, div, px,
 };
 
+use super::key_cap::spoken_combo;
 use super::shortcut_combo::{Effect, Input, Modifiers, Recorder, caps_of_accelerator};
 use super::{Button, ButtonSize, ShortcutKeys};
 use crate::a11y::{Accessible, Role};
@@ -303,7 +304,9 @@ impl Render for ShortcutRecorder {
                     .child("waiting…")
                     .into_any_element()
             } else {
-                ShortcutKeys::new(caps).into_any_element()
+                ShortcutKeys::new(caps)
+                    .spoken(element_id(&self.id, "preview"))
+                    .into_any_element()
             };
             let cancel = Button::icon(
                 element_id(&self.id, "cancel-button"),
@@ -386,37 +389,6 @@ impl Render for ShortcutRecorder {
             .children(hint)
             .children(announcement)
     }
-}
-
-/// How a key cap is said: the glyphs of the modifiers and arrows have
-/// names a reader would otherwise skip or mangle.
-fn spoken_cap(cap: &str) -> &str {
-    match cap {
-        "⌃" => "Control",
-        "⌥" => "Option",
-        "⇧" => "Shift",
-        "⌘" => "Command",
-        "↑" => "Up Arrow",
-        "↓" => "Down Arrow",
-        "←" => "Left Arrow",
-        "→" => "Right Arrow",
-        "↵" => "Return",
-        "⇥" => "Tab",
-        "⌫" => "Delete",
-        "⌦" => "Forward Delete",
-        other => other,
-    }
-}
-
-/// The combination as words, `not set` for none.
-fn spoken_combo(caps: &[String]) -> String {
-    if caps.is_empty() {
-        return "not set".to_owned();
-    }
-    caps.iter()
-        .map(|cap| spoken_cap(cap))
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 /// The name of the button that starts a recording. Several recorders can
@@ -541,7 +513,7 @@ mod tests {
             "Command Space"
         );
         assert_eq!(spoken_combo(&caps_of_accelerator("Super+V")), "Command V");
-        assert_eq!(spoken_combo(&[]), "not set");
+        assert_eq!(spoken_combo::<String>(&[]), "not set");
     }
 
     #[test]

@@ -10,6 +10,7 @@ use gpui::{
 };
 
 use crate::a11y::{Accessible, Role};
+use crate::a11y_text;
 use crate::theme::{self, Palette};
 
 /// The colour a badge or tag is drawn in.
@@ -35,20 +36,23 @@ impl Tone {
 
 #[derive(IntoElement)]
 pub struct Badge {
+    id: ElementId,
     text: SharedString,
     tone: Tone,
-    /// The id and the explanation of a badge that is a node of its own.
-    described: Option<(ElementId, SharedString)>,
+    /// The explanation a sighted person gets as a tooltip.
+    description: Option<SharedString>,
 }
 
 impl Badge {
     pub const HEIGHT: f32 = 20.0;
 
-    pub fn new(text: impl Into<SharedString>) -> Self {
+    /// `id` must differ from the id of every other badge in the window.
+    pub fn new(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Self {
         Self {
+            id: id.into(),
             text: text.into(),
             tone: Tone::default(),
-            described: None,
+            description: None,
         }
     }
 
@@ -57,21 +61,17 @@ impl Badge {
         self
     }
 
-    /// Makes the badge a labelled node for assistive technology with
-    /// `description` as its explanation, the text a sighted person gets as
-    /// a tooltip. Without it the badge's text is drawn but not exposed.
-    pub fn described(
-        mut self,
-        id: impl Into<ElementId>,
-        description: impl Into<SharedString>,
-    ) -> Self {
-        self.described = Some((id.into(), description.into()));
+    /// Adds `description` as the explanation a reader says after the
+    /// badge's text, the text a sighted person gets as a tooltip.
+    pub fn described(mut self, description: impl Into<SharedString>) -> Self {
+        self.description = Some(description.into());
         self
     }
 
-    /// What the badge tells assistive technology, if it is a node.
+    /// What a described badge tells assistive technology. An undescribed
+    /// badge is a text node instead, see `render`.
     fn accessible(&self) -> Option<Accessible> {
-        let (_, description) = self.described.as_ref()?;
+        let description = self.description.as_ref()?;
         Some(Accessible::labelled(Role::Label, self.text.clone()).described(description.clone()))
     }
 }
@@ -92,11 +92,17 @@ impl RenderOnce for Badge {
             .text_size(px(11.))
             .line_height(px(16.))
             .font_weight(FontWeight::MEDIUM)
-            .whitespace_nowrap()
-            .child(self.text);
-        match (accessible, self.described) {
-            (Some(accessible), Some((id, _))) => accessible.apply(badge.id(id)).into_any_element(),
-            _ => badge.into_any_element(),
+            .whitespace_nowrap();
+        // A described badge is one node named by its text, so the text
+        // inside stays a plain string. Without a description the text is a
+        // node of its own.
+        match accessible {
+            Some(accessible) => accessible
+                .apply(badge.id(self.id).child(self.text))
+                .into_any_element(),
+            None => badge
+                .child(a11y_text::text(&self.id, "text", self.text))
+                .into_any_element(),
         }
     }
 }
@@ -111,28 +117,41 @@ mod tests {
 
     #[gpui::test]
     fn the_badge_takes_its_fixed_height_and_hugs_its_text(cx: &mut TestAppContext) {
-        let height = laid_out_height(cx, || Badge::new("Bundled").into_any_element());
+        let height = laid_out_height(cx, || Badge::new("badge", "Bundled").into_any_element());
         assert_eq!(height, Badge::HEIGHT);
-        let short = laid_out_width(cx, || Badge::new("Local"));
-        let long = laid_out_width(cx, || Badge::new("Installed from a file"));
+        let short = laid_out_width(cx, || Badge::new("badge", "Local"));
+        let long = laid_out_width(cx, || Badge::new("badge", "Installed from a file"));
         assert!(short < long && long < 680.0);
     }
 
     #[test]
     fn a_described_badge_is_a_label_with_the_explanation_as_description() {
-        let badge = Badge::new("Bundled").described("badge", "Ships with the app.");
+        let badge = Badge::new("badge", "Bundled").described("Ships with the app.");
         assert_eq!(
             badge.accessible(),
             Some(Accessible::labelled(Role::Label, "Bundled").described("Ships with the app."))
         );
-        assert_eq!(Badge::new("Bundled").accessible(), None);
+        assert_eq!(Badge::new("badge", "Bundled").accessible(), None);
+    }
+
+    #[test]
+    fn an_undescribed_badge_is_a_text_node_below_its_id() {
+        let badge = Badge::new("badge-a", "Bundled");
+        let other = Badge::new("badge-b", "Bundled");
+        assert_ne!(badge.id, other.id);
+        let node = a11y_text::text(&badge.id, "text", badge.text.clone());
+        assert_eq!(
+            node.id(),
+            Some(&ElementId::from((ElementId::from("badge-a"), "text")))
+        );
+        assert_eq!(node.text().as_ref(), "Bundled");
     }
 
     #[gpui::test]
     fn each_tone_tints_the_badge_in_its_own_colour(cx: &mut TestAppContext) {
         for tone in [Tone::Neutral, Tone::Accent, Tone::Error] {
             let (_, cx) = probe(cx, move || {
-                Badge::new("Bundled").tone(tone).into_any_element()
+                Badge::new("badge", "Bundled").tone(tone).into_any_element()
             });
             let palette = cx.update(|_, cx| theme::palette(cx));
             let (_, tint) = tone.colours(&palette);

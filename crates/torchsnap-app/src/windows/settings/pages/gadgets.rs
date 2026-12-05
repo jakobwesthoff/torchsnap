@@ -549,12 +549,12 @@ fn trailing_control(row: &GadgetRow, installs: Option<&Entity<InstallModel>>) ->
                 .id(SharedString::from(format!("badge-{id}")))
                 .tooltip(Tooltip::text(tooltip))
                 .child(
-                    Badge::new(label)
+                    Badge::new(SharedString::from(format!("badge-label-{id}")), label)
                         .tone(match kind {
                             GadgetSourceKind::User => Tone::Accent,
                             _ => Tone::Neutral,
                         })
-                        .described(SharedString::from(format!("badge-label-{id}")), tooltip),
+                        .described(tooltip),
                 )
                 .into_any_element()
         }

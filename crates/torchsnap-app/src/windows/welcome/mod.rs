@@ -449,7 +449,7 @@ impl Welcome {
                 div()
                     .debug_selector(|| "welcome-keys".into())
                     .mt(px(8.))
-                    .child(ShortcutKeys::new(caps)),
+                    .child(ShortcutKeys::new(caps).spoken("welcome-keys-spoken")),
             )
             .child(
                 div()
