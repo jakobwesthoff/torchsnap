@@ -16,7 +16,7 @@ entire error chain, which embeds the request URL, and substring-
 matching `"tls"`, `"dns"`, `"ssl"`, `"handshake"`, `"certificate"`,
 and similar. A URL like `https://tls.example.com/` can force an unrelated
 failure into `TlsFailed` or `DnsFailed`. Since R3 the gadget reads the
-error with `requests.take-http`; the mapping to the WIT `http-error`
+error with `http.take`; the mapping to the WIT `http-error`
 (`From<HttpCapError>` in `crates/torchsnap-core/src/wasm/runtime/host/http.rs`)
 is the same.
 

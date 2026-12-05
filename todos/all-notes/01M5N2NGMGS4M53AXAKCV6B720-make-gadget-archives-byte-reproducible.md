@@ -11,7 +11,9 @@ Two builds of an unchanged gadget give `.torchsnap` archives with different byte
 
 ## Problem
 
-Read in the code again on 2026-11-20. `package-gadget` in `just/gadgets.just` packs with `zip -r`, which stores each entry's mtime and extra fields (uid/gid, extended timestamps). `build-gadget` copies the freshly built `.wasm` into the gadget directory, so that entry gets a new mtime on every build; the other files keep the mtime of the checkout. The entry order follows the directory walk. The gadget frontends that were rebuilt with Vite in 2026-10 are gone with Tauri, so the `.wasm` is now the main source of the difference.
+The cause found on 2026-10-23 is fixed in the packer. `package-gadget` (`just/gadgets.just`, lines 59-63) now runs `cargo torchsnap pack`, and `tools/gadget-tool/src/pack.rs` (lines 48-49) sorts the members and writes fixed timestamps, so the same files pack to the same bytes. The test `the_same_files_pack_to_the_same_bytes` in `tools/gadget-tool/tests/pack.rs` (line 89) covers this for the packer.
+
+What remains is to make sure every bundled gadget goes through this tool and to check the result per gadget.
 
 Staging works around it: `tools/stage-bundled-archives` compares entry names and decompressed bytes and keeps an unchanged staged archive (ADR 0068).
 
@@ -21,4 +23,4 @@ Archive hashes cannot identify a gadget build, a release cannot be rebuilt bit f
 
 ## Suggested fix
 
-The mascot pack already does this (ADR 0092): `tools/build-mascot-pack` writes its zip with Python's `zipfile`, sorted entries, the zip epoch as every entry's date and one fixed set of attributes, and `tools/tests/test_build_mascot_pack.py` builds it twice from sources with different file times and compares the bytes. Pack gadget archives the same way (a small tool in place of `zip -r`, or `zip -X` with a fixed mtime on a staging copy and a sorted file list), and add the same two-build test for each bundled gadget.
+Check that every gadget in `gadgets/bundled.toml` is packed through `cargo torchsnap pack` and through no other path. Then add a two-build byte check for each of them: build the gadget twice and compare the bytes of the two `.torchsnap` archives.

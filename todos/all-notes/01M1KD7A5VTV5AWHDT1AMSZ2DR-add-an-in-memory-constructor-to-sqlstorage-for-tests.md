@@ -59,10 +59,12 @@ different build:
 
 - `configure_connection` (`crates/torchsnap-core/src/storage/sql_storage.rs`) ran **unchanged**
   against an in-memory connection and returned `Ok(())`. No branch was
-  needed for the pragma block. This was probed before ADR 0065; `open` now
-  also calls `confine_connection` (denied `ATTACH`/`DETACH`/`VACUUM`,
-  process-wide pragmas, defensive mode, `set_limit`), which the new
-  constructor has to call too. Re-probe both against `:memory:` first.
+  needed for the pragma block. This was probed before ADR 0065; the
+  file-backed `open` now also calls `open_confined(&db_path)`, which
+  applies the confinement rules of `torchsnap_gadget_sql::confine`
+  (denied `ATTACH`/`DETACH`/`VACUUM`, process-wide pragmas, defensive
+  mode, `set_limit`), which the new constructor has to apply too.
+  Re-probe both against `:memory:` first.
 - `journal_mode = wal` is not an error on an in-memory database; it
   resolves to `memory`. This matters because a naive expectation would
   be that WAL is rejected and the constructor needs a separate pragma
@@ -84,7 +86,8 @@ pub fn open_in_memory(migrations: &[&str]) -> Result<Self>
 
 Implementation is `open_with` with `Connection::open_in_memory()`
 substituted for `Connection::open(&db_path)` and the `create_dir_all`
-step skipped; `configure_connection`, `confine_connection` and the
+step skipped; `configure_connection`, the `torchsnap_gadget_sql::confine`
+rules (as applied by `open_confined`) and the
 `rusqlite_migration` run are identical. `open_with` is already the one
 shared helper of the file-backed constructors; give it the connection
 (or a source for it) rather than duplicating its body, so the
