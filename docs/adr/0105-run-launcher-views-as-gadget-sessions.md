@@ -8,6 +8,8 @@ Accepted
 
 Amended by [106. Draw large collections, grids, details and images in launcher views](0106-draw-large-collections-grids-details-and-images-in-launcher-views.md)
 
+Amended by [117. Match the launcher's slot keys in a key listener that drops repeats](0117-match-the-launcher-s-slot-keys-in-a-key-listener-that-drops-repeats.md)
+
 Amends [78. Build gadget UI from layout primitives shared by host and SDK and show one inline view above the results](0078-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk-and-show-one-inline-view-above-the-results.md)
 
 Amends [101. Run a gadget's calls on a lane and its async work in tasks](0101-run-a-gadget-s-calls-on-a-lane-and-its-async-work-in-tasks.md)

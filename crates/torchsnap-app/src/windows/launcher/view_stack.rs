@@ -116,7 +116,7 @@ impl Launcher {
 
     /// Whether an overlay takes Escape: the host's confirmation, or the
     /// overlay of the view's tree.
-    fn overlay_open(&self) -> bool {
+    pub(super) fn overlay_open(&self) -> bool {
         self.confirm.is_some()
             || self
                 .view

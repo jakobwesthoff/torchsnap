@@ -7,9 +7,15 @@
 //! at `548d921b`).
 //!
 //! The slot keys come from the same table as the footer's key caps
-//! (`slots::slot_key`), so a key shown in the footer is the key bound.
+//! (`slots::slot_key`), so a key shown in the footer is the key that runs.
+//!
+//! The slot keys are not in the keymap: `Launcher::key_rule` matches them
+//! on the window's root. GPUI runs a keystroke's bindings before any key
+//! listener, and only a key listener sees whether the platform repeats a
+//! key that stays down (`KeyDownEvent::is_held`), so a slot key with a
+//! binding would run on every repeat.
 
-use gpui::{Context, InteractiveElement, KeyBinding, Window, actions};
+use gpui::{Context, InteractiveElement, KeyBinding, KeyDownEvent, Keystroke, Window, actions};
 use torchsnap_ui::actions::{FocusNext, FocusPrev};
 
 use super::results::{self, PageTarget};
@@ -72,7 +78,8 @@ pub(crate) const SCROLLER_FOCUS: &str = "scroller_focus";
 #[action(namespace = launcher, no_json)]
 pub struct MoveSelection(pub Step);
 
-/// Runs one slot of the selected entry.
+/// Runs one slot of the selected entry. Its keys are `slot_keys`, which
+/// the launcher's key rule matches.
 #[derive(Clone, Copy, Debug, PartialEq, gpui::Action)]
 #[action(namespace = launcher, no_json)]
 pub struct RunSlot(pub ActionSlot);
@@ -92,7 +99,7 @@ pub(super) const CONFIRM_CONTEXT: &str = "LauncherConfirm";
 /// field leaves them alone, its bindings require the key's absence.
 pub(crate) const LEFT_RIGHT_TAKEN: &str = torchsnap_ui::text::text_field::LEFT_RIGHT_TAKEN;
 
-/// The key context a slot's binding requires. Enter always belongs to the
+/// The key context a slot's key requires. Enter always belongs to the
 /// launcher, so it never reaches the search input; every other slot key
 /// requires the selected entry to fill the slot, so an empty slot leaves
 /// its key to the input.
@@ -145,28 +152,85 @@ pub fn bindings() -> Vec<KeyBinding> {
     // Tab and Shift+Tab walk the card's controls; its focus trap keeps
     // them inside.
     bindings.extend(torchsnap_ui::actions::focus_bindings(LAUNCHER_CONTEXT));
-    bindings.extend(ALL_SLOTS.map(|slot| {
-        KeyBinding::new(
-            &slots::slot_key(slot)
-                .keystroke()
-                .expect("every slot key has a GPUI name"),
-            RunSlot(slot),
-            Some(&slot_binding_context(slot)),
-        )
-    }));
     bindings
 }
 
+/// The slot keys with the key context each requires, in GPUI's binding
+/// form so they match a keystroke and a focus path as the keymap would.
+/// They stay out of `bindings`: the launcher's key rule matches them.
+fn slot_keys() -> Vec<KeyBinding> {
+    ALL_SLOTS
+        .map(|slot| {
+            KeyBinding::new(
+                &slots::slot_key(slot)
+                    .keystroke()
+                    .expect("every slot key has a GPUI name"),
+                RunSlot(slot),
+                Some(&slot_binding_context(slot)),
+            )
+        })
+        .into()
+}
+
+/// The slot whose key `keystroke` is, if the key context on the focus
+/// path, `contexts` from the root down, holds for it.
+fn slot_of(keystroke: &Keystroke, contexts: &[gpui::KeyContext]) -> Option<ActionSlot> {
+    slot_keys().iter().find_map(|key| {
+        let typed = key.match_keystrokes(std::slice::from_ref(keystroke)) == Some(false);
+        let enabled = key
+            .predicate()
+            .is_none_or(|predicate| predicate.depth_of(contexts).is_some());
+        let slot = key.action().as_any().downcast_ref::<RunSlot>()?.0;
+        (typed && enabled).then_some(slot)
+    })
+}
+
 impl Launcher {
-    /// Registers the handler of every launcher action on `element`, the
-    /// view's root.
+    /// Registers the handler of every launcher action and the key rule on
+    /// `element`, the view's root.
     pub(super) fn on_actions<E: InteractiveElement>(element: E, cx: &mut Context<Self>) -> E {
         element
             .on_action(cx.listener(Self::move_selection_action))
             .on_action(cx.listener(Self::cancel))
             .on_action(cx.listener(Self::scroll_detail_action))
             .on_action(cx.listener(Self::scroll_stop_action))
-            .on_action(cx.listener(Self::run_slot_action))
+            .capture_key_down(cx.listener(Self::key_rule))
+    }
+
+    /// The launcher's rule for Return, Space and the slot keys, in the
+    /// capture phase of the window's root: after the keystroke's bindings,
+    /// which GPUI runs first, and before any other key listener. A
+    /// key that stays down repeats on the platform; the press acts, its
+    /// repeats do nothing:
+    ///
+    /// - Under an overlay, the host's confirmation or a view's, a repeat
+    ///   of Return or Space presses no button, wherever the focus is and
+    ///   whatever modifiers are down. GPUI clicks a focused button on the
+    ///   key up after a Return or Space went down, and a stopped repeat
+    ///   does not ask for that click.
+    /// - A slot key runs its slot once per press, in the result list and
+    ///   in a view.
+    ///
+    /// Every other key, a held letter in the field among them, goes on.
+    fn key_rule(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let presses_a_button = matches!(event.keystroke.key.as_str(), "enter" | "space");
+        if event.is_held && presses_a_button && self.overlay_open() {
+            cx.stop_propagation();
+            return;
+        }
+        let Some(slot) = slot_of(&event.keystroke, &window.context_stack()) else {
+            return;
+        };
+        cx.stop_propagation();
+        if event.is_held {
+            return;
+        }
+        // Any key ends the footer line, through a keystroke observer
+        // (`Launcher::new`), and GPUI observes no key a listener stopped.
+        if self.footer_line.take().is_some() {
+            cx.notify();
+        }
+        self.run_slot_key(slot, window, cx);
     }
 
     fn move_selection_action(
@@ -277,7 +341,7 @@ impl Launcher {
         }
     }
 
-    fn run_slot_action(&mut self, action: &RunSlot, window: &mut Window, cx: &mut Context<Self>) {
+    fn run_slot_key(&mut self, slot: ActionSlot, window: &mut Window, cx: &mut Context<Self>) {
         if self.view.is_some() {
             // The key press is the user's input that runs the view's action.
             let stamp = session::interaction(cx).bump();
@@ -286,10 +350,10 @@ impl Launcher {
                 reason = "the key press is the user's input that runs the view's action"
             )]
             let activation = UserActivation::from_user_input(stamp);
-            self.run_view_slot(action.0, activation, Some(window), cx);
+            self.run_view_slot(slot, activation, Some(window), cx);
             return;
         }
-        self.run_slot(action.0, window, cx);
+        self.run_slot(slot, window, cx);
     }
 }
 

@@ -1143,6 +1143,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A key held down in the launcher runs its action once. A held Return
+  whose press opened a gadget's dialog no longer confirms the dialog,
+  and with "Confirm destructive actions" off a held Cmd+Backspace no
+  longer deletes again on every key repeat. Under a dialog, the host's
+  confirmation or a gadget's, a held Return or Space presses no button,
+  and the slot keys (Return, Cmd+Return, Cmd+C, Cmd+Shift+R,
+  Cmd+Backspace, Cmd+,) run once per press. Letters and Backspace in
+  the search field still repeat.
 - The icons of applications that gadgets show are sharp and in the colours
   Finder shows them. They were scaled up from 64 pixels and drawn more
   saturated.

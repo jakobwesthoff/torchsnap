@@ -6066,6 +6066,206 @@ fn return_under_a_gadgets_kit_dialog_runs_its_confirm_button(cx: &mut TestAppCon
     assert_eq!(ran[0].2, ActionSlot::Primary);
 }
 
+// =========================================================
+// Held keys (S4)
+// =========================================================
+
+/// `key` staying down after its press: the platform repeats it `count`
+/// times with `is_held` set, then it comes up.
+fn repeat_and_release(cx: &mut VisualTestContext, key: &str, count: usize) {
+    let keystroke = gpui::Keystroke::parse(key).expect("the test names a valid key");
+    for _ in 0..count {
+        cx.simulate_event(gpui::KeyDownEvent {
+            keystroke: keystroke.clone(),
+            is_held: true,
+            prefer_character_input: false,
+        });
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+    cx.simulate_event(gpui::KeyUpEvent { keystroke });
+    cx.run_until_parked();
+}
+
+/// A launcher on `=` showing the gadget's kit dialog that asks before a
+/// note is deleted, its confirm button selected.
+fn on_kit_dialog<'a>(
+    port: &Arc<ViewPort>,
+    cx: &'a mut TestAppContext,
+) -> (Entity<Launcher>, &'a mut VisualTestContext) {
+    let (launcher, cx) = launcher(port, cx);
+    type_query(&launcher, "=", cx);
+    let tree = checked(column(vec![
+        text("Notes"),
+        delete_note_dialog(Some("Cancel")),
+    ]));
+    port.deliver(1, update(1, 1, Some(tree), None, None, 0));
+    settle(cx);
+    port.calls();
+    (launcher, cx)
+}
+
+/// The Return that opened the dialog is still down: its repeats reach the
+/// dialog, whose confirm button is selected, and press nothing. The next
+/// press does.
+#[gpui::test]
+fn a_held_return_under_a_gadgets_kit_dialog_presses_nothing(cx: &mut TestAppContext) {
+    let port = calc();
+    let (_launcher, cx) = on_kit_dialog(&port, cx);
+
+    repeat_and_release(cx, "enter", 3);
+    assert!(
+        activations(&port.calls()).is_empty(),
+        "a repeat pressed the dialog's button"
+    );
+
+    press_and_release(cx, "enter");
+    let ran = activations(&port.calls());
+    assert_eq!(ran.len(), 1, "a fresh press runs one button: {ran:?}");
+    assert!(ran[0].1.ends_with("/confirm"), "Return ran {:?}", ran[0].1);
+}
+
+#[gpui::test]
+fn a_held_space_under_a_gadgets_kit_dialog_presses_nothing(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_kit_dialog(&port, cx);
+
+    repeat_and_release(cx, "space", 3);
+
+    assert!(activations(&port.calls()).is_empty());
+    assert_eq!(field(&launcher, cx), "=");
+}
+
+/// The focus is on the search field, not on the overlay: Return still
+/// reaches the dialog's selected button, and a repeat still presses
+/// nothing.
+#[gpui::test]
+fn a_held_return_under_a_kit_dialog_with_focus_on_the_field_presses_nothing(
+    cx: &mut TestAppContext,
+) {
+    let port = calc();
+    let (launcher, cx) = on_kit_dialog(&port, cx);
+    launcher.update_in(cx, |launcher, window, cx| {
+        window.focus(&launcher.input.focus_handle(cx), cx);
+    });
+    settle(cx);
+    assert!(field_focused(&launcher, cx));
+
+    for key in ["enter", "space"] {
+        repeat_and_release(cx, key, 3);
+        assert!(
+            activations(&port.calls()).is_empty(),
+            "a repeat of {key} pressed the dialog's button"
+        );
+    }
+    assert_eq!(field(&launcher, cx), "=", "a repeat typed into the field");
+
+    press_and_release(cx, "enter");
+    let ran = activations(&port.calls());
+    assert_eq!(ran.len(), 1, "a fresh press runs one button: {ran:?}");
+    assert!(ran[0].1.ends_with("/confirm"), "Return ran {:?}", ran[0].1);
+}
+
+/// Tab put the focus on the dialog's buttons: a repeat presses nothing
+/// there either.
+#[gpui::test]
+fn a_held_return_or_space_on_a_kit_dialogs_buttons_presses_nothing(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_kit_dialog(&port, cx);
+    tab(cx);
+    assert!(
+        focused_stop(&launcher, cx).is_some(),
+        "Tab reached the dialog's buttons"
+    );
+
+    for key in ["enter", "space"] {
+        repeat_and_release(cx, key, 3);
+        assert!(
+            activations(&port.calls()).is_empty(),
+            "a repeat of {key} pressed the dialog's button"
+        );
+    }
+
+    press_and_release(cx, "enter");
+    let ran = activations(&port.calls());
+    assert_eq!(ran.len(), 1, "a fresh press runs one button: {ran:?}");
+    assert!(ran[0].1.ends_with("/confirm"), "Return ran {:?}", ran[0].1);
+}
+
+/// The press runs the selected row's action once; its repeats run nothing.
+#[gpui::test]
+fn a_held_return_runs_the_selected_actionable_once(cx: &mut TestAppContext) {
+    let port = calc();
+    let (_launcher, cx) = on_trash(&port, cx);
+
+    press(cx, "enter");
+    repeat_and_release(cx, "enter", 3);
+
+    assert_eq!(
+        activations(&port.calls()),
+        [(1, book_row("dune"), ActionSlot::Primary)]
+    );
+
+    press_and_release(cx, "enter");
+    assert_eq!(
+        activations(&port.calls()),
+        [(1, book_row("dune"), ActionSlot::Primary)],
+        "the next press runs it again"
+    );
+}
+
+/// The case of finding S4: with confirmations off, a held Cmd+Backspace
+/// deleted book after book.
+#[gpui::test]
+fn with_confirmations_off_a_held_cmd_backspace_deletes_one_book(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_trash(&port, cx);
+    set_confirm_destructive(&launcher, false, cx);
+
+    press(cx, "cmd-backspace");
+    repeat_and_release(cx, "cmd-backspace", 3);
+
+    assert_eq!(
+        activations(&port.calls()),
+        [(1, book_row("dune"), ActionSlot::Delete)]
+    );
+    assert!(!waiting(&launcher, cx));
+
+    press_and_release(cx, "cmd-backspace");
+    assert_eq!(
+        activations(&port.calls()),
+        [(1, book_row("dune"), ActionSlot::Delete)],
+        "the next press deletes again"
+    );
+}
+
+/// A held letter is no slot key and no Return or Space: it still reaches
+/// the platform's text input, under an overlay too.
+#[gpui::test]
+fn a_held_letter_under_a_gadgets_kit_dialog_still_goes_on_to_the_text_input(
+    cx: &mut TestAppContext,
+) {
+    let port = calc();
+    let (launcher, cx) = on_kit_dialog(&port, cx);
+    launcher.update_in(cx, |launcher, window, cx| {
+        window.focus(&launcher.input.focus_handle(cx), cx);
+    });
+    settle(cx);
+
+    let typed = cx.update(|window, cx| {
+        window.dispatch_event(
+            gpui::PlatformInput::KeyDown(gpui::KeyDownEvent {
+                keystroke: gpui::Keystroke::parse("a").expect("a valid key"),
+                is_held: true,
+                prefer_character_input: false,
+            }),
+            cx,
+        )
+    });
+
+    assert!(typed.propagate, "the repeat stopped before the text input");
+}
+
 #[gpui::test]
 fn a_views_overlay_darkens_the_whole_card(cx: &mut TestAppContext) {
     let overlay = Tree::from(OverlayProps {

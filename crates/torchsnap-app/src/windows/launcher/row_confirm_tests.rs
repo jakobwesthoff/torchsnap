@@ -201,6 +201,105 @@ fn a_held_return_that_asked_does_not_also_answer(cx: &mut TestAppContext) {
     );
 }
 
+/// `key` staying down after its press: the platform repeats it `count`
+/// times with `is_held` set, then it comes up.
+fn repeat_and_release(cx: &mut VisualTestContext, key: &str, count: usize) {
+    let keystroke = gpui::Keystroke::parse(key).expect("the test names a valid key");
+    for _ in 0..count {
+        cx.simulate_event(gpui::KeyDownEvent {
+            keystroke: keystroke.clone(),
+            is_held: true,
+            prefer_character_input: false,
+        });
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+    cx.simulate_event(gpui::KeyUpEvent { keystroke });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_held_space_presses_neither_button_and_a_fresh_space_does(cx: &mut TestAppContext) {
+    let backend = backend(vec![empty_trash()]);
+    let (launcher, cx) = asking_launcher(&backend, "Empty", cx);
+    press(cx, "enter");
+    assert!(action_focused(&launcher, cx));
+
+    repeat_and_release(cx, "space", 3);
+    assert!(waiting(&launcher, cx), "a repeat answered the question");
+    assert!(executed(&backend).is_empty());
+
+    press_and_release(cx, "space");
+    assert_eq!(
+        executed(&backend),
+        [("Empty Trash".to_owned(), ActionSlot::Primary)]
+    );
+}
+
+/// The case of finding S4: with confirmations off, a held Cmd+Backspace
+/// deleted on every repeat.
+#[gpui::test]
+fn with_confirmations_off_a_held_cmd_backspace_deletes_one_row(cx: &mut TestAppContext) {
+    let backend = backend(vec![note(0, "alpha"), note(1, "alpine")]);
+    let (launcher, cx) = launcher(backend.clone(), cx);
+    type_query(&launcher, "alp", cx);
+
+    press(cx, "cmd-backspace");
+    repeat_and_release(cx, "cmd-backspace", 3);
+
+    assert_eq!(
+        executed(&backend),
+        [("alpha".to_owned(), ActionSlot::Delete)]
+    );
+    assert!(!waiting(&launcher, cx));
+    assert_eq!(
+        launcher.read_with(cx, |launcher, _| launcher.query.clone()),
+        "alp",
+        "a repeat went to the field"
+    );
+
+    press_and_release(cx, "cmd-backspace");
+    assert_eq!(
+        executed(&backend),
+        [("alpha".to_owned(), ActionSlot::Delete)],
+        "the next press deletes again"
+    );
+}
+
+/// The question's buttons take Return with any modifier, so a held
+/// Cmd+Return that asked must not answer either.
+#[gpui::test]
+fn a_held_cmd_return_that_asked_does_not_also_answer(cx: &mut TestAppContext) {
+    let mut shredder = entry(0, "Shredder", &[ActionSlot::Primary]);
+    shredder
+        .actions
+        .push(Action::labeled(ActionSlot::Secondary, "Shred").destructive());
+    let backend = backend(vec![shredder]);
+    let (launcher, cx) = asking_launcher(&backend, "Shred", cx);
+
+    press(cx, "cmd-enter");
+    assert_eq!(question(&launcher, cx).as_deref(), Some("Shred: Shredder?"));
+    repeat_and_release(cx, "cmd-enter", 3);
+
+    assert!(waiting(&launcher, cx), "a repeat answered the question");
+    assert!(executed(&backend).is_empty());
+}
+
+/// With confirmations on, the held Cmd+Backspace asks once; its repeats
+/// neither answer nor ask again.
+#[gpui::test]
+fn a_held_cmd_backspace_asks_once(cx: &mut TestAppContext) {
+    let backend = backend(vec![note(0, "alpha")]);
+    let (launcher, cx) = asking_launcher(&backend, "alpha", cx);
+
+    press(cx, "cmd-backspace");
+    repeat_and_release(cx, "cmd-backspace", 3);
+
+    assert!(waiting(&launcher, cx));
+    assert!(executed(&backend).is_empty());
+    assert_eq!(question(&launcher, cx).as_deref(), Some("Delete: alpha?"));
+}
+
 #[gpui::test]
 fn while_a_rows_question_waits_the_footer_names_only_escapes_cancel(cx: &mut TestAppContext) {
     let backend = backend(vec![note(0, "alpha")]);

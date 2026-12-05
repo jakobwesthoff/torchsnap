@@ -10,9 +10,9 @@
 //! or shapes it, and draws it through the renderer as a view's own dialog
 //! is drawn, with [`Answer`] as its messages. Focus opens on the action's
 //! button: Return or Space presses the selected button, Tab and the arrows
-//! move between the two, and Escape cancels. A held key that repeats onto
-//! the button presses nothing, so the Return that asked does not also
-//! answer.
+//! move between the two, and Escape cancels. The launcher's key rule
+//! (`Launcher::key_rule`) drops a repeat of Return or Space before it
+//! reaches the buttons, so the Return that asked does not also answer.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -381,11 +381,6 @@ impl Launcher {
                             return;
                         }
                         cx.stop_propagation();
-                        // The platform repeats a key that stays down; a
-                        // repeat presses nothing.
-                        if event.is_held {
-                            return;
-                        }
                         ignore_released(pressed.update(cx, |this, cx| {
                             if let Some(answer) = this.confirm_keys.selected() {
                                 this.answer(answer, window, cx);

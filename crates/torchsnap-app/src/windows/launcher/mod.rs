@@ -1523,13 +1523,13 @@ impl Launcher {
     fn key_context(&self) -> KeyContext {
         let mut context = KeyContext::default();
         context.add(LAUNCHER_CONTEXT);
-        // A waiting confirmation binds no slot key; its buttons take the
+        // A waiting confirmation enables no slot key; its buttons take the
         // keys.
         if self.confirm.is_some() {
             return context;
         }
         if let Some(open) = &self.view {
-            // A view's stop binds the keys of the slots it fills.
+            // A view's stop enables the keys of the slots it fills.
             if open.detail_overflows() {
                 context.add(DETAIL_OVERFLOW);
             }

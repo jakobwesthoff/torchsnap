@@ -301,6 +301,98 @@ fn each_slot_key_runs_its_slot_when_filled(cx: &mut TestAppContext) {
     }
 }
 
+/// `keystroke` going down, as the platform reports it: `is_held` for a
+/// repeat of a key that stays down. Returns whether the key goes on to the
+/// platform's text input.
+fn key_down(cx: &mut VisualTestContext, keystroke: &str, is_held: bool) -> bool {
+    let keystroke = gpui::Keystroke::parse(keystroke).expect("the test names a valid key");
+    let result = cx.update(|window, cx| {
+        window.dispatch_event(
+            gpui::PlatformInput::KeyDown(gpui::KeyDownEvent {
+                keystroke,
+                is_held,
+                prefer_character_input: false,
+            }),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    result.propagate
+}
+
+fn key_up(cx: &mut VisualTestContext, keystroke: &str) {
+    let keystroke = gpui::Keystroke::parse(keystroke).expect("the test names a valid key");
+    cx.simulate_event(gpui::KeyUpEvent { keystroke });
+}
+
+#[gpui::test]
+fn a_held_slot_key_runs_its_slot_once_per_press(cx: &mut TestAppContext) {
+    let backend = backend(entries(&[("app", &ALL_SLOTS)]));
+    let (launcher, cx) = launcher(backend.clone(), cx);
+    type_query(&launcher, "app", cx);
+
+    let keys = [
+        ("enter", ActionSlot::Primary),
+        ("cmd-enter", ActionSlot::Secondary),
+        ("cmd-c", ActionSlot::Copy),
+        ("cmd-shift-r", ActionSlot::Reveal),
+        ("cmd-backspace", ActionSlot::Delete),
+        ("cmd-,", ActionSlot::OpenSettings),
+    ];
+    for (key, slot) in keys {
+        for press in 0..2 {
+            key_down(cx, key, false);
+            for _ in 0..3 {
+                assert!(!key_down(cx, key, true), "a repeat of {key} went on");
+            }
+            key_up(cx, key);
+            assert_eq!(
+                executed(&backend),
+                [("app".to_owned(), slot)],
+                "{key}, press {press}"
+            );
+        }
+    }
+    launcher.read_with(cx, |launcher, _| assert_eq!(launcher.query, "app"));
+}
+
+/// The search field's keys repeat as before: a held letter, and a held
+/// Backspace while the selected entry has no delete slot.
+#[gpui::test]
+fn a_held_key_of_the_field_still_repeats(cx: &mut TestAppContext) {
+    let backend = backend(entries(&[("app", &[ActionSlot::Primary])]));
+    let (launcher, cx) = launcher(backend.clone(), cx);
+    type_query(&launcher, "app", cx);
+
+    assert!(
+        key_down(cx, "a", true),
+        "a held letter stopped short of the text input"
+    );
+
+    for _ in 0..2 {
+        key_down(cx, "backspace", true);
+    }
+    launcher.read_with(cx, |launcher, _| assert_eq!(launcher.query, "a"));
+    assert!(executed(&backend).is_empty());
+}
+
+/// A slot key clears the footer line before its action runs, as every
+/// other key does.
+#[gpui::test]
+fn a_slot_key_clears_the_footer_line(cx: &mut TestAppContext) {
+    let backend = backend(entries(&[("app", &[ActionSlot::Copy])]));
+    let (launcher, cx) = launcher(backend.clone(), cx);
+    type_query(&launcher, "app", cx);
+    launcher.update(cx, |launcher, _| {
+        launcher.footer_line = Some(FooterLine::error("app failed: boom"));
+    });
+
+    cx.simulate_keystrokes("cmd-c");
+
+    assert_eq!(executed(&backend), [("app".to_owned(), ActionSlot::Copy)]);
+    launcher.read_with(cx, |launcher, _| assert_eq!(launcher.footer_line, None));
+}
+
 #[gpui::test]
 fn slot_keys_do_nothing_for_empty_slots(cx: &mut TestAppContext) {
     let backend = backend(entries(&[("app", &[ActionSlot::Primary])]));

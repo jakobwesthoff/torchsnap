@@ -45,9 +45,10 @@ pub fn app_bindings() -> Vec<KeyBinding> {
 /// Ctrl+K, Ctrl+W) are among them.
 ///
 /// Cmd+Backspace belongs to the field only while no context on the focus
-/// path carries the launcher's `slot_delete` key. The field's context is
-/// deeper than the launcher's, so a plain binding would win over the
-/// slot's. `!slot_delete` holds in every window without that key.
+/// path carries the launcher's `slot_delete` key. GPUI runs bindings before
+/// key listeners, so a plain binding would take the key before the
+/// launcher's key rule could run the slot. `!slot_delete` holds in every
+/// window without that key.
 pub fn text_field_bindings() -> Vec<KeyBinding> {
     let without_delete_slot = format!(
         "{} && !{}",

@@ -6,6 +6,8 @@ Date: 2026-11-17
 
 Accepted
 
+Amended by [117. Match the launcher's slot keys in a key listener that drops repeats](0117-match-the-launcher-s-slot-keys-in-a-key-listener-that-drops-repeats.md)
+
 Amends [55. Dispatch entry actions through gadget commands in fixed slots](0055-dispatch-entry-actions-through-gadget-commands-in-fixed-slots.md)
 
 Amends [10. Use keyboard-first interaction model with frecency ranking](0010-use-keyboard-first-interaction-model-with-frecency-ranking.md)

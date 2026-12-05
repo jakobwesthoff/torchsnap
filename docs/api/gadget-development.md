@@ -766,7 +766,8 @@ The SDK handles two failures itself:
 
 A row's actions sit in fixed slots, one optional action per slot. The
 slot alone decides the key that runs the action. An empty slot has no
-key and no footer hint.
+key and no footer hint. A slot's key runs the action once per press: the
+repeats of a key held down run nothing.
 
 | Slot            | Key                          | Label when `None`   |
 |-----------------|------------------------------|---------------------|
@@ -1494,7 +1495,9 @@ A tabgroup without actionables, a tabgroup inside a tabgroup and an
 optional icon, a title, an optional message, a `confirm` action and an
 optional `cancel` action, each a label and a message. Return runs
 confirm; Escape sends the cancel message, or the confirm message for a
-dialog without cancel, which only informs. A view shows the dialog by
+dialog without cancel, which only informs. A Return or Space held down
+presses no button of the dialog, so the Return that ran the action
+that showed it does not also confirm it. A view shows the dialog by
 putting it in its tree, and a tree holds one at a time:
 
 ```rust
