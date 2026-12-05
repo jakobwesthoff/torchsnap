@@ -12,13 +12,9 @@
 // WIT ↔ native type conversion and post-call audit logging.
 // =========================================================
 
-use std::sync::Arc;
-
 use crate::caps::{CommandCapError, CommandOptions, CommandResult};
 use crate::console::{Level, Log, Value};
 use crate::wasm::bindings;
-
-use super::super::GadgetState;
 
 // =========================================================
 // From impls: WIT → Cap (inputs)
@@ -67,76 +63,13 @@ impl From<CommandCapError> for bindings::torchsnap::host::command_types::Command
 }
 
 // =========================================================
-// Host trait impl
+// What the requests import and the audit record share
 // =========================================================
-
-/// The timeout the host applies to a command that names none.
-const DEFAULT_COMMAND_TIMEOUT_MS: u32 = 10_000;
 
 pub(super) const TARGET: &str = "gadget.cap.command";
 
 /// What the gadget and the record say when the gadget has no command rules.
 pub(super) const NO_RULES: &str = "no `[[permissions.command]]` rules declared";
-
-impl bindings::torchsnap::host::command::Host for GadgetState {
-    fn run(
-        &mut self,
-        binary: String,
-        options: bindings::torchsnap::host::command_types::CommandOptions,
-    ) -> Result<
-        bindings::torchsnap::host::command_types::CommandResult,
-        bindings::torchsnap::host::command_types::CommandError,
-    > {
-        use bindings::torchsnap::host::command_types::CommandError as WitErr;
-
-        // Clone the command cap Arc before accessing other self fields.
-        // `self.caps()` borrows self, so we clone the Arc first to release
-        // the borrow before accessing `self.gadget_id` and `self.console`.
-        let Some(command_cap) = self.caps.command.as_ref().map(Arc::clone) else {
-            self.log_cap_error(TARGET, "run", &NO_RULES);
-            return Err(WitErr::PermissionDenied(NO_RULES.into()));
-        };
-
-        let argv_clone = options.args.clone();
-        let mut native_options: CommandOptions = options.into();
-        native_options.timeout_ms =
-            self.timeout_within_ceiling(native_options.timeout_ms, DEFAULT_COMMAND_TIMEOUT_MS);
-
-        let console = self.console.with_op(self.current_op);
-        let started = std::time::Instant::now();
-
-        let wait = self.budget.host_wait();
-        let outcome = command_cap.run(&binary, native_options);
-        drop(wait);
-
-        // Convert to WIT types for audit logging, which
-        // operates on WIT-level result types.
-        let wit_outcome = match &outcome {
-            Ok(r) => Ok(bindings::torchsnap::host::command_types::CommandResult {
-                exit_code: r.exit_code,
-                signal: r.signal.clone(),
-                timed_out: r.timed_out,
-                stdout: r.stdout.clone(),
-                stderr: r.stderr.clone(),
-            }),
-            Err(e) => Err(match e {
-                CommandCapError::PermissionDenied { .. } => {
-                    WitErr::PermissionDenied(e.guest_message())
-                }
-                CommandCapError::SpawnFailed { .. } => WitErr::SpawnFailed(e.guest_message()),
-                CommandCapError::Timeout => WitErr::Timeout,
-                CommandCapError::OutputTooLarge(stdout, stderr) => {
-                    WitErr::OutputTooLarge((stdout.clone(), stderr.clone()))
-                }
-            }),
-        };
-
-        let chain = outcome.as_ref().err().map(CommandCapError::log_text);
-        emit_command_audit(&console, &binary, &argv_clone, &wit_outcome, chain, started);
-
-        outcome.map(|r| r.into()).map_err(|e| e.into())
-    }
-}
 
 // =========================================================
 // Audit logging
@@ -221,124 +154,15 @@ pub(super) fn emit_command_audit(
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-    use std::sync::Arc;
-
-    use bindings::torchsnap::host::command::Host;
     use bindings::torchsnap::host::command_types::{
-        CommandError as Wit, CommandOptions as WitOptions,
+        CommandError as Wit, CommandResult as WitResult,
     };
 
-    use super::super::test_support::{OP, edit_caps, failures, state_with_console};
+    use super::super::test_support::OP;
     use super::*;
-    use crate::caps::CommandCap;
     use crate::console::{Collector, Record};
-    use crate::wasm::argv_matcher::CompiledCommandRule;
 
-    const TARGET: &str = "gadget.cap.command";
-
-    fn no_options() -> WitOptions {
-        WitOptions {
-            args: Vec::new(),
-            cwd: None,
-            env: Vec::new(),
-            stdin: None,
-            timeout_ms: None,
-            max_output_bytes: None,
-        }
-    }
-
-    /// A state that may run `/bin/pwd` with no arguments and nothing else.
-    fn state_allowing_pwd(collector: &Collector, root: &Path) -> GadgetState {
-        let spawn_base = root.join("spawn");
-        std::fs::create_dir_all(&spawn_base).expect("spawn base");
-        let cap = CommandCap::from_compiled_rules(
-            vec![CompiledCommandRule {
-                binary: "/bin/pwd".into(),
-                argv: vec![],
-                cwd: None,
-                env: vec![],
-            }],
-            root.join("data"),
-        )
-        .with_spawn_base(spawn_base);
-        let mut state = state_with_console(collector);
-        edit_caps(&mut state, |caps| caps.command = Some(Arc::new(cap)));
-        state
-    }
-
-    /// A state that may run `/bin/sleep 20` and nothing else.
-    fn state_allowing_a_long_sleep(collector: &Collector, root: &Path) -> GadgetState {
-        use crate::wasm::argv_matcher::CompiledArgvConstraint;
-
-        let spawn_base = root.join("spawn");
-        std::fs::create_dir_all(&spawn_base).expect("spawn base");
-        let cap = CommandCap::from_compiled_rules(
-            vec![CompiledCommandRule {
-                binary: "/bin/sleep".into(),
-                argv: vec![CompiledArgvConstraint::Literal("20".into())],
-                cwd: None,
-                env: vec![],
-            }],
-            root.join("data"),
-        )
-        .with_spawn_base(spawn_base);
-        let mut state = state_with_console(collector);
-        edit_caps(&mut state, |caps| caps.command = Some(Arc::new(cap)));
-        state
-    }
-
-    /// A state that may run `/bin/sleep 0.3` and nothing else.
-    fn state_allowing_a_short_sleep(collector: &Collector, root: &Path) -> GadgetState {
-        use crate::wasm::argv_matcher::CompiledArgvConstraint;
-
-        let spawn_base = root.join("spawn");
-        std::fs::create_dir_all(&spawn_base).expect("spawn base");
-        let cap = CommandCap::from_compiled_rules(
-            vec![CompiledCommandRule {
-                binary: "/bin/sleep".into(),
-                argv: vec![CompiledArgvConstraint::Literal("0.3".into())],
-                cwd: None,
-                env: vec![],
-            }],
-            root.join("data"),
-        )
-        .with_spawn_base(spawn_base);
-        let mut state = state_with_console(collector);
-        edit_caps(&mut state, |caps| caps.command = Some(Arc::new(cap)));
-        state
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_command_is_stopped_at_what_the_call_has_left_of_its_ceiling() {
-        let root = tempfile::tempdir().expect("tempdir");
-        let collector = Collector::new(true);
-        let mut state = state_allowing_a_long_sleep(&collector, root.path());
-        let half_second = std::time::Duration::from_millis(250);
-        state
-            .budget
-            .start(std::time::Instant::now(), half_second, half_second);
-        let started = std::time::Instant::now();
-
-        let error = state
-            .run(
-                "/bin/sleep".into(),
-                WitOptions {
-                    args: vec!["20".into()],
-                    ..no_options()
-                },
-            )
-            .expect_err("20 s of sleep is past the call's ceiling");
-
-        assert!(matches!(error, Wit::Timeout), "{error:?}");
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_secs(5),
-            "ran {elapsed:?}, the command's own default of 10 s and not the call's ceiling"
-        );
-    }
-
-    fn audit(collector: &Collector) -> Vec<Arc<Record>> {
+    fn audit(collector: &Collector) -> Vec<std::sync::Arc<Record>> {
         collector
             .records()
             .into_iter()
@@ -358,15 +182,31 @@ mod tests {
             .unwrap_or_else(|| panic!("no field {key} in {:?}", record.fields))
     }
 
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_call_that_works_writes_a_trace_audit_record() {
-        let root = tempfile::tempdir().expect("tempdir");
-        let collector = Collector::new(true);
-        let mut state = state_allowing_pwd(&collector, root.path());
+    fn denied() -> Result<WitResult, Wit> {
+        Err(Wit::PermissionDenied(
+            "no `[[permissions.command]]` rule accepts `/bin/ls` with the given argv".into(),
+        ))
+    }
 
-        state
-            .run("/bin/pwd".into(), no_options())
-            .expect("pwd runs");
+    #[test]
+    fn a_command_that_ran_writes_a_trace_record() {
+        let collector = Collector::new(true);
+        let outcome = Ok(WitResult {
+            exit_code: Some(0),
+            signal: None,
+            timed_out: false,
+            stdout: b"/tmp\n".to_vec(),
+            stderr: Vec::new(),
+        });
+
+        emit_command_audit(
+            &collector.log().for_gadget("test-gadget"),
+            "/bin/pwd",
+            &[],
+            &outcome,
+            None,
+            std::time::Instant::now(),
+        );
 
         let records = audit(&collector);
         assert_eq!(records.len(), 1);
@@ -378,27 +218,23 @@ mod tests {
         assert_eq!(field(&records[0], "argv"), "[]");
         assert_eq!(field(&records[0], "status"), "ok");
         assert_eq!(field(&records[0], "exit"), "0");
-        assert!(field(&records[0], "output").starts_with("stdout="));
+        assert_eq!(field(&records[0], "output"), "stdout=5b stderr=0b");
         assert!(!records[0].fields.iter().any(|(name, _)| name == "error"));
     }
 
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_denied_call_writes_a_warn_audit_record_and_the_gadget_gets_the_old_text() {
-        let root = tempfile::tempdir().expect("tempdir");
+    #[test]
+    fn a_denied_command_writes_a_warn_record_with_the_chain_and_the_running_operation() {
         let collector = Collector::new(true);
-        let mut state = state_allowing_pwd(&collector, root.path());
 
-        let error = state
-            .run("/bin/ls".into(), no_options())
-            .expect_err("no rule accepts ls");
-
-        let Wit::PermissionDenied(message) = error else {
-            panic!("expected PermissionDenied, got {error:?}");
-        };
-        assert_eq!(
-            message,
-            "no `[[permissions.command]]` rule accepts `/bin/ls` with the given argv"
+        emit_command_audit(
+            &collector.log().for_gadget("test-gadget").with_op(Some(OP)),
+            "/bin/ls",
+            &[],
+            &denied(),
+            Some("permission denied: no `[[permissions.command]]` rule accepts `/bin/ls` with the given argv".into()),
+            std::time::Instant::now(),
         );
+
         let records = audit(&collector);
         assert_eq!(records.len(), 1);
         assert_eq!(records[0].level, Level::Warn);
@@ -407,19 +243,6 @@ mod tests {
             "/bin/ls permission-denied: permission denied: no `[[permissions.command]]` rule accepts `/bin/ls` with the given argv"
         );
         assert_eq!(field(&records[0], "status"), "permission-denied");
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_failed_call_has_its_chain_and_the_running_operation_in_its_audit_record() {
-        let root = tempfile::tempdir().expect("tempdir");
-        let collector = Collector::new(true);
-        let mut state = state_allowing_pwd(&collector, root.path());
-
-        state
-            .run("/bin/ls".into(), no_options())
-            .expect_err("no rule accepts ls");
-
-        let records = audit(&collector);
         assert_eq!(
             field(&records[0], "error"),
             "permission denied: no `[[permissions.command]]` rule accepts `/bin/ls` with the given argv"
@@ -428,48 +251,23 @@ mod tests {
     }
 
     #[test]
-    fn a_gadget_without_command_rules_is_denied_as_before_and_it_is_recorded() {
-        let collector = Collector::new(true);
-        let mut state = state_with_console(&collector);
-
-        let error = state
-            .run("/bin/pwd".into(), no_options())
-            .expect_err("no rules at all");
-
-        assert!(
-            matches!(
-                &error,
-                Wit::PermissionDenied(message)
-                    if message == "no `[[permissions.command]]` rules declared"
-            ),
-            "{error:?}"
-        );
-        let records = failures(&collector, TARGET);
-        assert_eq!(records.len(), 1);
-        assert_eq!(
-            records[0].message,
-            "run failed: no `[[permissions.command]]` rules declared"
-        );
-        assert_eq!(records[0].op, Some(OP));
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_denied_command_with_the_console_off_reaches_the_file_with_its_reason_and_a_hidden_argv()
-     {
-        let root = tempfile::tempdir().expect("tempdir");
+    fn with_the_console_off_the_file_shows_the_reason_and_hides_the_arguments() {
         let collector = Collector::new(false);
-        let seen: Arc<std::sync::Mutex<Vec<crate::console::FileRecord>>> = Arc::default();
-        let sink = Arc::clone(&seen);
+        let seen: std::sync::Arc<std::sync::Mutex<Vec<crate::console::FileRecord>>> =
+            std::sync::Arc::default();
+        let sink = std::sync::Arc::clone(&seen);
         assert!(collector.set_file_mirror(move |record| {
             sink.lock().expect("never poisoned").push(record.clone());
         }));
-        let mut state = state_allowing_pwd(&collector, root.path());
-        let mut options = no_options();
-        options.args = vec!["--secret-argument".to_owned()];
 
-        state
-            .run("/bin/ls".into(), options)
-            .expect_err("no rule accepts ls");
+        emit_command_audit(
+            &collector.log().for_gadget("test-gadget"),
+            "/bin/ls",
+            &["--secret-argument".to_owned()],
+            &denied(),
+            Some("permission denied".into()),
+            std::time::Instant::now(),
+        );
 
         let records = seen.lock().expect("never poisoned").clone();
         assert_eq!(records.len(), 1);
@@ -490,37 +288,6 @@ mod tests {
         assert!(
             !format!("{records:?}").contains("--secret-argument"),
             "{records:?}"
-        );
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_command_is_credited_as_waiting() {
-        let root = tempfile::tempdir().expect("tempdir");
-        let collector = Collector::new(true);
-        let mut state = state_allowing_a_short_sleep(&collector, root.path());
-        state.budget.start(
-            std::time::Instant::now(),
-            std::time::Duration::from_secs(1),
-            std::time::Duration::from_secs(5),
-        );
-
-        state
-            .run(
-                "/bin/sleep".into(),
-                WitOptions {
-                    args: vec!["0.3".into()],
-                    ..no_options()
-                },
-            )
-            .expect("sleep runs");
-
-        let left = state
-            .budget
-            .guest_time_left(std::time::Instant::now())
-            .expect("a call runs");
-        assert!(
-            left > std::time::Duration::from_millis(900),
-            "{left:?} of 1 s are left: the 300 ms wait was charged as guest time"
         );
     }
 }

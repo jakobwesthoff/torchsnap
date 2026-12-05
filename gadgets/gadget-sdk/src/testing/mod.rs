@@ -161,13 +161,6 @@ impl Fakes {
 
     // ---- http ---------------------------------------------
 
-    /// Answer a request whose URL starts with `url_prefix` with
-    /// `response`. An answer registered for the exact URL wins over a
-    /// prefix answer, and among prefix answers the first one wins.
-    pub fn respond_http(&self, url_prefix: &str, response: HttpResponse) {
-        state::with(|s| s.http_responses.push((url_prefix.to_owned(), response)));
-    }
-
     /// The requests the gadget sent, whole, oldest first.
     pub fn http_requests(&self) -> Vec<HttpRequest> {
         state::with(|s| s.http_requests.clone())

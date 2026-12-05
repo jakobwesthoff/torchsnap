@@ -121,7 +121,6 @@ use super::bindings;
 #[cfg(test)]
 use super::logging::channel::LogContext;
 #[cfg(test)]
-use crate::caps::HttpCap;
 #[cfg(test)]
 use wasmtime::component::Component;
 
@@ -391,177 +390,12 @@ mod tests {
     const ASSETS_GADGET_WASM: &[u8] =
         include_bytes!("../../../tests/fixtures/assets-gadget/assets_gadget.wasm");
 
-    /// Bytes of the committed `command-gadget` fixture.
-    /// Exercises the `command` host interface via
-    /// `messaging::handle-message` dispatch.
-    #[cfg(unix)]
-    const COMMAND_GADGET_WASM: &[u8] =
-        include_bytes!("../../../tests/fixtures/command-gadget/command_gadget.wasm");
-
-    // ---- httpmock integration tests for http::fetch ---------
-    //
-    // These tests exercise the full `Http` builder pipeline in
-    // `http::Host::fetch` — specifically that headers, body,
-    // status, and response headers are forwarded correctly.
-    // They don't need a live WASM instance; they call the
-    // private pieces directly.
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn fetch_forwards_request_headers() {
-        use httpmock::MockServer;
-        use httpmock::prelude::*;
-
-        let server = MockServer::start();
-        let mock = server.mock(|when, then| {
-            when.method(GET)
-                .path("/test")
-                .header("x-custom", "value123");
-            then.status(200).body("ok");
-        });
-
-        let client = crate::network::Http::new();
-        let request = bindings::torchsnap::host::http_types::HttpRequest {
-            url: server.url("/test"),
-            method: bindings::torchsnap::host::http_types::HttpMethod::Get,
-            headers: vec![("x-custom".into(), "value123".into())],
-            body: None,
-            timeout_ms: None,
-            max_body_size: None,
-            insecure_tls: false,
-        };
-
-        let mut state = GadgetState {
-            caps: test_caps_with_http(Arc::new(HttpCap::with_client(
-                vec!["*".into()],
-                Arc::new(client),
-            ))),
-            ..GadgetState::default_for_test()
-        };
-
-        use bindings::torchsnap::host::http::Host;
-        let resp = state.fetch(request).expect("fetch should succeed");
-        assert_eq!(resp.status, 200);
-        mock.assert();
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn fetch_forwards_request_body() {
-        use httpmock::MockServer;
-        use httpmock::prelude::*;
-
-        let server = MockServer::start();
-        let mock = server.mock(|when, then| {
-            when.method(POST).path("/data").body("hello");
-            then.status(201);
-        });
-
-        let client = crate::network::Http::new();
-        let request = bindings::torchsnap::host::http_types::HttpRequest {
-            url: server.url("/data"),
-            method: bindings::torchsnap::host::http_types::HttpMethod::Post,
-            headers: vec![],
-            body: Some(b"hello".to_vec()),
-            timeout_ms: None,
-            max_body_size: None,
-            insecure_tls: false,
-        };
-
-        let mut state = GadgetState {
-            caps: test_caps_with_http(Arc::new(HttpCap::with_client(
-                vec!["*".into()],
-                Arc::new(client),
-            ))),
-            ..GadgetState::default_for_test()
-        };
-
-        use bindings::torchsnap::host::http::Host;
-        let resp = state.fetch(request).expect("fetch should succeed");
-        assert_eq!(resp.status, 201);
-        mock.assert();
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn fetch_returns_response_status_and_headers() {
-        use httpmock::MockServer;
-        use httpmock::prelude::*;
-
-        let server = MockServer::start();
-        server.mock(|when, then| {
-            when.method(GET).path("/head-test");
-            then.status(404).header("x-resp-header", "present");
-        });
-
-        let client = crate::network::Http::new();
-        let request = bindings::torchsnap::host::http_types::HttpRequest {
-            url: server.url("/head-test"),
-            method: bindings::torchsnap::host::http_types::HttpMethod::Get,
-            headers: vec![],
-            body: None,
-            timeout_ms: None,
-            max_body_size: None,
-            insecure_tls: false,
-        };
-
-        let mut state = GadgetState {
-            caps: test_caps_with_http(Arc::new(HttpCap::with_client(
-                vec!["*".into()],
-                Arc::new(client),
-            ))),
-            ..GadgetState::default_for_test()
-        };
-
-        use bindings::torchsnap::host::http::Host;
-        let resp = state.fetch(request).expect("fetch should succeed");
-        assert_eq!(resp.status, 404);
-        let has_header = resp
-            .headers
-            .iter()
-            .any(|(k, v)| k.eq_ignore_ascii_case("x-resp-header") && v == "present");
-        assert!(has_header, "expected x-resp-header in response headers");
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn fetch_returns_response_body() {
-        use httpmock::MockServer;
-        use httpmock::prelude::*;
-
-        let server = MockServer::start();
-        server.mock(|when, then| {
-            when.method(GET).path("/body");
-            then.status(200).body(b"hello body".as_slice());
-        });
-
-        let client = crate::network::Http::new();
-        let request = bindings::torchsnap::host::http_types::HttpRequest {
-            url: server.url("/body"),
-            method: bindings::torchsnap::host::http_types::HttpMethod::Get,
-            headers: vec![],
-            body: None,
-            timeout_ms: None,
-            max_body_size: None,
-            insecure_tls: false,
-        };
-
-        let mut state = GadgetState {
-            caps: test_caps_with_http(Arc::new(HttpCap::with_client(
-                vec!["*".into()],
-                Arc::new(client),
-            ))),
-            ..GadgetState::default_for_test()
-        };
-
-        use bindings::torchsnap::host::http::Host;
-        let resp = state.fetch(request).expect("fetch should succeed");
-        assert_eq!(resp.body, b"hello body");
-    }
-
     // =========================================================
     // WASM integration tests for opener/http via fixture gadget
     //
     // These tests run the actual `opener-http-gadget` fixture
-    // WASM and exercise `opener::open-url` and `http::fetch`
-    // end-to-end through `handle_message` dispatch, with a mock
-    // opener closure and a `httpmock` HTTP server respectively.
+    // WASM and exercise `opener::open-url` end-to-end through
+    // `handle_message` dispatch, with a mock opener closure.
     // =========================================================
 
     fn compile_opener_http_fixture(
@@ -650,36 +484,11 @@ mod tests {
         );
     }
 
-    #[tokio::test(flavor = "multi_thread")]
-    async fn http_permitted_origin_proceeds() {
-        use httpmock::MockServer;
-        use httpmock::prelude::*;
-
-        let server = MockServer::start();
-        server.mock(|when, then| {
-            when.method(GET).path("/ping");
-            then.status(200).body("pong");
-        });
-
-        let (_runtime, instance) = compile_opener_http_fixture(test_caps_with_http(Arc::new(
-            crate::caps::HttpCap::new(vec!["*".into()]),
-        )));
-
-        instance.enable().expect("enable");
-
-        let result = instance
-            .handle_message("http.get", &server.url("/ping"))
-            .expect("handle_message call succeeded")
-            .expect("guest returned Ok");
-
-        assert_eq!(result, "status:200");
-    }
-
     // =========================================================
     // WASM integration tests for the website-metadata host import
     //
-    // The committed `website-metadata-gadget` fixture exposes
-    // `lookup-blocking` and `lookup-cached` messaging methods.
+    // The committed `website-metadata-gadget` fixture exposes a
+    // `lookup` messaging method.
     // Tests below stand up a real `WebsiteMetadataService`
     // pointed at an httpmock server, inject it via caps at
     // construction, and verify the WIT boundary round-trip
@@ -727,7 +536,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn website_metadata_blocking_lookup_returns_hit() {
+    async fn website_metadata_lookup_returns_a_hit_once_the_cache_is_filled() {
         use httpmock::MockServer;
         use httpmock::prelude::*;
 
@@ -758,15 +567,20 @@ mod tests {
         });
 
         let (svc, _tmp, _notifier) = build_test_metadata_service(&server);
+        let cap = Arc::new(crate::caps::WebsiteMetadataCap::new(svc));
+        cap.fetch_async(domain)
+            .expect("a valid domain")
+            .await
+            .expect("an answer");
         let (_runtime, instance) =
             compile_website_metadata_fixture(Arc::new(crate::caps::ProvisionedCaps {
-                website_metadata: Some(Arc::new(crate::caps::WebsiteMetadataCap::new(svc))),
+                website_metadata: Some(cap),
                 ..test_caps_inner()
             }));
         instance.enable().expect("enable");
 
         let result = instance
-            .handle_message("lookup-blocking", domain)
+            .handle_message("lookup", domain)
             .expect("handle_message call succeeded")
             .expect("guest returned Ok");
 
@@ -774,13 +588,13 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn website_metadata_cached_lookup_returns_pending_on_cold_miss() {
+    async fn website_metadata_lookup_returns_pending_on_a_cold_miss_and_fetches_nothing() {
         use httpmock::MockServer;
         use httpmock::prelude::*;
 
         let server = MockServer::start();
         let domain = "wait.test";
-        let _page = server.mock(|when, then| {
+        let page = server.mock(|when, then| {
             when.method(GET).path(format!("/{domain}/"));
             then.status(200)
                 .header("content-type", "text/html")
@@ -796,11 +610,12 @@ mod tests {
         instance.enable().expect("enable");
 
         let result = instance
-            .handle_message("lookup-cached", domain)
+            .handle_message("lookup", domain)
             .expect("handle_message call succeeded")
             .expect("guest returned Ok");
 
         assert_eq!(result, "pending");
+        page.assert_calls(0);
     }
 
     #[test]
@@ -809,7 +624,7 @@ mod tests {
         instance.enable().expect("enable");
 
         let result = instance
-            .handle_message("lookup-blocking", "any.test")
+            .handle_message("lookup", "any.test")
             .expect("handle_message call succeeded");
 
         let err = result.expect_err("guest should see PermissionDenied");
@@ -828,27 +643,11 @@ mod tests {
         instance.enable().expect("enable");
 
         let result = instance
-            .handle_message("lookup-blocking", "https://example.com")
+            .handle_message("lookup", "https://example.com")
             .expect("handle_message call succeeded");
 
         let err = result.expect_err("guest should see InvalidDomain");
         assert!(err.contains("InvalidDomain"), "unexpected error: {err}");
-    }
-
-    #[test]
-    fn http_blocked_origin_returns_permission_denied() {
-        let (_runtime, instance) = compile_opener_http_fixture(test_caps_with_http(Arc::new(
-            crate::caps::HttpCap::new(vec![]),
-        )));
-
-        instance.enable().expect("enable");
-
-        let result = instance
-            .handle_message("http.get", "https://example.com/test")
-            .expect("handle_message call succeeded");
-
-        let err = result.expect_err("guest should return Err for blocked origin");
-        assert!(err.contains("PermissionDenied"), "unexpected error: {err}");
     }
 
     // =========================================================
@@ -904,15 +703,6 @@ mod tests {
 
     fn test_caps() -> Arc<crate::caps::ProvisionedCaps> {
         Arc::new(test_caps_inner())
-    }
-
-    /// Build a `ProvisionedCaps` bundle with a custom `http` cap (e.g. an
-    /// injected client for httpmock tests) and defaults for all other fields.
-    fn test_caps_with_http(http: Arc<crate::caps::HttpCap>) -> Arc<crate::caps::ProvisionedCaps> {
-        Arc::new(crate::caps::ProvisionedCaps {
-            http: Some(http),
-            ..test_caps_inner()
-        })
     }
 
     fn make_gadget_source_dir() -> (
@@ -1405,162 +1195,5 @@ icon = "heroicons:beaker"
             .expect("dispatch succeeded");
         let err = result.expect_err("uninit must error");
         assert!(err.contains("IoError"), "expected IoError, got: {err}");
-    }
-
-    // =========================================================
-    // Command host import — integration tests
-    //
-    // These drive the full `command::run` impl through the
-    // `command-gadget` fixture, which dispatches the test
-    // scenarios from its `messaging::handle-message` impl.
-    // Unix-only: the fixture's manifest grants `/bin/echo` and
-    // `/bin/sh -c <script>` rules, both of which require Unix
-    // utilities. A Windows port would need its own fixture
-    // with rules over `cmd.exe` / PowerShell.
-    // =========================================================
-
-    #[cfg(unix)]
-    fn compile_command_fixture() -> (Arc<WasmRuntime>, WasmGadgetInstance, tempfile::TempDir) {
-        use super::super::argv_matcher::{CompiledArgvConstraint, CompiledCommandRule};
-        use crate::caps::CommandCap;
-        use crate::paths::{GadgetPaths, PlatformPaths};
-
-        let runtime = test_runtime();
-        let component = runtime
-            .compile(COMMAND_GADGET_WASM)
-            .expect("compile command fixture");
-        // Real directories for the path context the fixture's
-        // `path-resolver` import resolves against.
-        let scratch = tempfile::TempDir::new().expect("scratch tempdir");
-
-        let instance = runtime
-            .instantiate(
-                "command-gadget",
-                &component,
-                &LogContext::test_context(),
-                Arc::new(crate::caps::ProvisionedCaps {
-                    // Compile rules matching the fixture's manifest:
-                    //   /bin/echo with [{any-string}]
-                    //   /bin/sh   with [{literal:"-c"}, {any-string}]
-                    // The fixture's `handle-message` dispatches into
-                    // these via the four test methods.
-                    command: Some(Arc::new(CommandCap::from_compiled_rules(
-                        vec![
-                            CompiledCommandRule {
-                                binary: "/bin/echo".to_string(),
-                                argv: vec![CompiledArgvConstraint::AnyString],
-                                cwd: None,
-                                env: vec![],
-                            },
-                            CompiledCommandRule {
-                                binary: "/bin/sh".to_string(),
-                                argv: vec![
-                                    CompiledArgvConstraint::Literal("-c".to_string()),
-                                    CompiledArgvConstraint::AnyString,
-                                ],
-                                cwd: None,
-                                env: vec![],
-                            },
-                        ],
-                        scratch.path().to_path_buf(),
-                    ))),
-                    path_resolver: Some(Arc::new(crate::caps::PathResolverCap::new(Arc::new(
-                        GadgetPaths {
-                            platform: std::sync::Arc::new(PlatformPaths {
-                                home: scratch.path().to_path_buf(),
-                                xdg_config: scratch.path().to_path_buf(),
-                                xdg_data: scratch.path().to_path_buf(),
-                            }),
-                            gadget_data: scratch.path().to_path_buf(),
-                            gadget_archive: scratch.path().to_path_buf(),
-                        },
-                    )))),
-                    ..test_caps_inner()
-                }),
-            )
-            .expect("instantiate command fixture");
-
-        (runtime, instance, scratch)
-    }
-
-    #[cfg(unix)]
-    #[tokio::test(flavor = "multi_thread")]
-    async fn command_allowed_call_returns_stdout() {
-        let (_runtime, instance, _scratch) = compile_command_fixture();
-        instance.enable().expect("enable");
-
-        let result = instance
-            .handle_message("echo", "hello")
-            .expect("handle_message call succeeded")
-            .expect("guest returned Ok");
-
-        // /bin/echo emits the argument plus a trailing newline.
-        assert_eq!(result.trim(), "hello");
-    }
-
-    #[cfg(unix)]
-    #[tokio::test(flavor = "multi_thread")]
-    async fn command_denied_binary_returns_permission_denied() {
-        let (_runtime, instance, _scratch) = compile_command_fixture();
-        instance.enable().expect("enable");
-
-        let result = instance
-            .handle_message("deny:/bin/cat", "")
-            .expect("handle_message call succeeded");
-
-        let err = result.expect_err("guest should return Err for unlisted binary");
-        assert!(
-            err.contains("PermissionDenied"),
-            "expected permission-denied, got: {err}"
-        );
-    }
-
-    #[cfg(unix)]
-    #[tokio::test(flavor = "multi_thread")]
-    async fn command_timeout_returns_timeout_variant() {
-        let (_runtime, instance, _scratch) = compile_command_fixture();
-        instance.enable().expect("enable");
-
-        // Fixture sends `/bin/sh -c "sleep 5"` with a 150ms
-        // timeout. The host should kill the child via
-        // SIGTERM/SIGKILL on the process group and surface
-        // `Timeout`. Anything longer than ~1s would mean the
-        // grace period failed.
-        let started = std::time::Instant::now();
-        let result = instance
-            .handle_message("sleep:5", "")
-            .expect("handle_message call succeeded");
-        let elapsed = started.elapsed();
-
-        let err = result.expect_err("guest should return Err on timeout");
-        assert!(
-            err.contains("Timeout"),
-            "expected Timeout variant, got: {err}"
-        );
-        assert!(
-            elapsed < std::time::Duration::from_secs(2),
-            "kill grace took too long: {elapsed:?}"
-        );
-    }
-
-    #[cfg(unix)]
-    #[tokio::test(flavor = "multi_thread")]
-    async fn command_output_overflow_returns_too_large() {
-        let (_runtime, instance, _scratch) = compile_command_fixture();
-        instance.enable().expect("enable");
-
-        // Fixture sends `/bin/sh -c "head -c 1024 /dev/zero"`
-        // with a 64-byte output cap. The host should kill the
-        // child and surface `OutputTooLarge` carrying the
-        // bytes captured up to the cap.
-        let result = instance
-            .handle_message("flood:1024", "")
-            .expect("handle_message call succeeded");
-
-        let err = result.expect_err("guest should return Err on output overflow");
-        assert!(
-            err.contains("OutputTooLarge"),
-            "expected OutputTooLarge variant, got: {err}"
-        );
     }
 }

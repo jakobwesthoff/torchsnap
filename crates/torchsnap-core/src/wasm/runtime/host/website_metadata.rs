@@ -15,7 +15,7 @@
 
 use crate::caps::WebsiteMetadataCapError;
 use crate::commands::types::EntryIcon;
-use crate::network::website_metadata::{LookupMode, LookupResult};
+use crate::network::website_metadata::LookupResult;
 use crate::wasm::bindings;
 
 use super::super::GadgetState;
@@ -31,7 +31,6 @@ impl bindings::torchsnap::host::website_metadata::Host for GadgetState {
     fn lookup(
         &mut self,
         domain: String,
-        mode: bindings::torchsnap::host::website_metadata::LookupMode,
     ) -> Result<
         bindings::torchsnap::host::website_metadata::LookupResult,
         bindings::torchsnap::host::website_metadata::WebsiteMetadataError,
@@ -43,10 +42,7 @@ impl bindings::torchsnap::host::website_metadata::Host for GadgetState {
             return Err(WitError::PermissionDenied(NOT_DECLARED.into()));
         };
 
-        let wait = self.budget.host_wait();
-        let looked_up = cap.lookup(&domain, LookupMode::from(mode));
-        drop(wait);
-        self.logged(TARGET, "lookup", looked_up)
+        self.logged(TARGET, "lookup", cap.lookup_cached(&domain))
             .map(bindings::torchsnap::host::website_metadata::LookupResult::from)
             .map_err(WitError::from)
     }
@@ -55,16 +51,6 @@ impl bindings::torchsnap::host::website_metadata::Host for GadgetState {
 // =========================================================
 // Type conversions
 // =========================================================
-
-impl From<bindings::torchsnap::host::website_metadata::LookupMode> for LookupMode {
-    fn from(mode: bindings::torchsnap::host::website_metadata::LookupMode) -> Self {
-        use bindings::torchsnap::host::website_metadata::LookupMode as WitMode;
-        match mode {
-            WitMode::Cached => LookupMode::Cached,
-            WitMode::Blocking => LookupMode::Blocking,
-        }
-    }
-}
 
 impl From<LookupResult> for bindings::torchsnap::host::website_metadata::LookupResult {
     fn from(result: LookupResult) -> Self {
@@ -232,11 +218,22 @@ mod tests {
     fn lookup_sync(
         state: &mut GadgetState,
         domain: &str,
-        mode: wit::LookupMode,
     ) -> Result<wit::LookupResult, wit::WebsiteMetadataError> {
-        tokio::task::block_in_place(|| {
-            <GadgetState as wit::Host>::lookup(state, domain.to_string(), mode)
-        })
+        <GadgetState as wit::Host>::lookup(state, domain.to_string())
+    }
+
+    /// Fills the cache for `domain` the way a gadget's `start-metadata`
+    /// does, then lets a test read it with `lookup`.
+    async fn fill_cache(state: &GadgetState, domain: &str) {
+        state
+            .caps
+            .website_metadata
+            .as_ref()
+            .expect("the cap is on")
+            .fetch_async(domain)
+            .expect("the domain is valid")
+            .await
+            .expect("an answer");
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -250,7 +247,7 @@ mod tests {
                 .body("ok");
         });
 
-        let err = lookup_sync(&mut env.state, "x.test", wit::LookupMode::Blocking).unwrap_err();
+        let err = lookup_sync(&mut env.state, "x.test").unwrap_err();
         match err {
             wit::WebsiteMetadataError::PermissionDenied(_) => {}
             other => panic!("expected PermissionDenied, got {other:?}"),
@@ -262,12 +259,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn shim_rejects_invalid_domain() {
         let mut env = make_env(true);
-        let err = lookup_sync(
-            &mut env.state,
-            "https://example.com",
-            wit::LookupMode::Blocking,
-        )
-        .unwrap_err();
+        let err = lookup_sync(&mut env.state, "https://example.com").unwrap_err();
         match err {
             wit::WebsiteMetadataError::InvalidDomain(_) => {}
             other => panic!("expected InvalidDomain, got {other:?}"),
@@ -275,7 +267,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn shim_returns_hit_in_blocking_mode() {
+    async fn shim_returns_a_hit_once_the_cache_is_filled() {
         let mut env = make_env(true);
         let domain = "happy.test";
 
@@ -292,7 +284,8 @@ mod tests {
                 .body(png_bytes());
         });
 
-        let result = lookup_sync(&mut env.state, domain, wit::LookupMode::Blocking).expect("ok");
+        fill_cache(&env.state, domain).await;
+        let result = lookup_sync(&mut env.state, domain).expect("ok");
         match result {
             wit::LookupResult::Hit(entry) => {
                 assert_eq!(entry.title.as_deref(), Some("My Title"));
@@ -308,25 +301,23 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn shim_returns_pending_in_cached_mode_on_cold_miss() {
+    async fn shim_returns_pending_on_a_cold_miss_and_starts_no_fetch() {
         let mut env = make_env(true);
         let domain = "wait.test";
 
-        let _page = env.server.mock(|when, then| {
+        let page = env.server.mock(|when, then| {
             when.method(GET).path(format!("/{domain}/"));
             then.status(200)
                 .header("content-type", "text/html")
                 .body(html_with_icon("T", "D", "/i.png"));
         });
-        let _icon = env.server.mock(|when, then| {
-            when.method(GET).path(format!("/{domain}/i.png"));
-            then.status(200)
-                .header("content-type", "image/png")
-                .body(png_bytes());
-        });
 
-        let first = lookup_sync(&mut env.state, domain, wit::LookupMode::Cached).unwrap();
+        let first = lookup_sync(&mut env.state, domain).unwrap();
+        let second = lookup_sync(&mut env.state, domain).unwrap();
+
         assert!(matches!(first, wit::LookupResult::Pending));
+        assert!(matches!(second, wit::LookupResult::Pending));
+        page.assert_calls(0);
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -341,7 +332,8 @@ mod tests {
                 .body("nope");
         });
 
-        let result = lookup_sync(&mut env.state, domain, wit::LookupMode::Blocking).unwrap();
+        fill_cache(&env.state, domain).await;
+        let result = lookup_sync(&mut env.state, domain).unwrap();
         assert!(matches!(result, wit::LookupResult::ReachableNoData));
     }
 
@@ -357,7 +349,8 @@ mod tests {
                 .body("<html><head><title>OnlyTitle</title></head></html>");
         });
 
-        let result = lookup_sync(&mut env.state, domain, wit::LookupMode::Blocking).unwrap();
+        fill_cache(&env.state, domain).await;
+        let result = lookup_sync(&mut env.state, domain).unwrap();
         match result {
             wit::LookupResult::Hit(entry) => {
                 assert_eq!(entry.title.as_deref(), Some("OnlyTitle"));
@@ -377,7 +370,7 @@ mod tests {
         let collector = crate::console::Collector::new(true);
         env.state.console = collector.log().for_gadget("test-gadget");
         env.state.current_op = Some(OP);
-        lookup_sync(&mut env.state, domain, wit::LookupMode::Blocking).unwrap_err();
+        lookup_sync(&mut env.state, domain).unwrap_err();
         failures(&collector, "gadget.cap.website-metadata")
     }
 
@@ -406,35 +399,6 @@ mod tests {
         assert_eq!(
             records[0].message,
             "lookup failed: invalid domain: https://example.com"
-        );
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_blocking_lookup_is_credited_as_waiting() {
-        let mut env = make_env(true);
-        let _slow = env.server.mock(|when, then| {
-            when.method(GET).path("/x.test/");
-            then.status(200)
-                .header("content-type", "text/html")
-                .body(html_with_icon("X", "A page", "/icon.png"))
-                .delay(std::time::Duration::from_millis(300));
-        });
-        env.state.budget.start(
-            std::time::Instant::now(),
-            std::time::Duration::from_secs(1),
-            std::time::Duration::from_secs(5),
-        );
-
-        lookup_sync(&mut env.state, "x.test", wit::LookupMode::Blocking).expect("an answer");
-
-        let left = env
-            .state
-            .budget
-            .guest_time_left(std::time::Instant::now())
-            .expect("a call runs");
-        assert!(
-            left > std::time::Duration::from_millis(900),
-            "{left:?} of 1 s are left: the 300 ms wait was charged as guest time"
         );
     }
 }

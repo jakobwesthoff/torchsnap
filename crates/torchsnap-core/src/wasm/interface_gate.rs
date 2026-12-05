@@ -57,10 +57,8 @@ const UNGATED_GADGET: &[&str] = &["types", "tree", "ui-types"];
 /// has an arm in `is_provisioned`.
 const GATED: &[&str] = &[
     "clipboard",
-    "command",
     "filesystem",
     "frecency",
-    "http",
     "opener",
     "path-resolver",
     "settings",
@@ -202,10 +200,8 @@ fn split_import(import: &str) -> Option<(&str, &str)> {
 fn is_provisioned(interface: &str, caps: &ProvisionedCaps) -> bool {
     match interface {
         "clipboard" => caps.clipboard.is_some(),
-        "command" => caps.command.is_some(),
         "filesystem" => caps.filesystem.is_some(),
         "frecency" => caps.frecency.is_some(),
-        "http" => caps.http.is_some(),
         "opener" => caps.opener.is_some(),
         "path-resolver" => caps.path_resolver.is_some(),
         "settings" => caps.settings.is_some(),
@@ -230,7 +226,7 @@ mod tests {
     const MINIMAL_GADGET_WASM: &[u8] =
         include_bytes!("../../tests/fixtures/minimal-gadget/minimal_gadget.wasm");
 
-    /// The opener-http fixture imports `opener` and `http`
+    /// The opener-http fixture imports `opener` and `path-resolver`
     /// (gated interfaces), making it suitable for testing
     /// validation rejections.
     const OPENER_HTTP_GADGET_WASM: &[u8] =
@@ -358,9 +354,7 @@ mod tests {
             "clipboard",
             "sql-storage",
             "filesystem",
-            "http",
             "opener",
-            "command",
             "path-resolver",
         ] {
             assert!(
@@ -390,9 +384,7 @@ mod tests {
             "clipboard",
             "sql-storage",
             "filesystem",
-            "http",
             "opener",
-            "command",
             "path-resolver",
             "settings",
             "frecency",
@@ -432,7 +424,7 @@ mod tests {
             .expect("minimal gadget should pass with no caps");
     }
 
-    /// The opener-http fixture imports `opener` and `http`.
+    /// The opener-http fixture imports `opener` and `path-resolver`.
     /// With full caps (which includes both), it passes.
     #[test]
     fn validate_passes_when_gated_imports_are_provisioned() {
@@ -440,10 +432,10 @@ mod tests {
         let component = runtime.compile(OPENER_HTTP_GADGET_WASM).expect("compile");
         let (caps, _dir) = full_caps();
         validate(&component, runtime.engine(), &caps, "opener-http")
-            .expect("should pass when opener+http are provisioned");
+            .expect("should pass when opener+path-resolver are provisioned");
     }
 
-    /// The opener-http fixture imports `opener` and `http`.
+    /// The opener-http fixture imports `opener` and `path-resolver`.
     /// With empty caps, both should be reported as missing.
     #[test]
     fn validate_rejects_missing_gated_imports() {
@@ -461,7 +453,10 @@ mod tests {
             "error should describe the problem: {msg}",
         );
         assert!(msg.contains("opener"), "should list opener: {msg}");
-        assert!(msg.contains("http"), "should list http: {msg}");
+        assert!(
+            msg.contains("path-resolver"),
+            "should list path-resolver: {msg}"
+        );
     }
 
     /// Removing only one cap should list only that one.
@@ -476,8 +471,8 @@ mod tests {
         let msg = format!("{err}");
         assert!(msg.contains("opener"), "should list opener: {msg}");
         assert!(
-            !msg.contains("http"),
-            "should NOT list provisioned http: {msg}"
+            !msg.contains("path-resolver"),
+            "should NOT list provisioned path-resolver: {msg}"
         );
     }
 
@@ -632,7 +627,7 @@ mod tests {
                 imports.push((key.clone(), name));
             }
         }
-        assert!(imports.len() >= 18, "{imports:?}");
+        assert!(imports.len() >= 17, "{imports:?}");
         let mut gated = Vec::new();
         for (_, name) in &imports {
             match classify(name) {
@@ -728,6 +723,85 @@ mod tests {
             checked += 1;
         }
         assert!(checked >= 14, "only {checked} fixtures found");
+    }
+
+    /// The blocking interfaces are gone from the host's package, so the
+    /// gate knows no name for them and refuses a component that imports one.
+    #[test]
+    fn the_blocking_interfaces_are_unknown_to_the_gate() {
+        for interface in ["http", "command"] {
+            let import = format!("torchsnap:host/{interface}@0.5.0");
+            assert_eq!(classify(&import), Import::Unknown(import.clone()));
+        }
+    }
+
+    #[test]
+    fn the_wit_declares_no_blocking_call_and_no_lookup_mode() {
+        let wit = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../gadgets/gadget-sdk/wit/deps/host/host.wit"),
+        )
+        .expect("the host WIT exists");
+        for removed in ["interface http {", "interface command {", "lookup-mode"] {
+            assert!(!wit.contains(removed), "host.wit still has `{removed}`");
+        }
+        let world = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../gadgets/gadget-sdk/wit/torchsnap-gadget.wit"),
+        )
+        .expect("the gadget WIT exists");
+        for removed in ["torchsnap:host/http@", "torchsnap:host/command@"] {
+            assert!(
+                !world.contains(removed),
+                "the world still imports `{removed}`"
+            );
+        }
+    }
+
+    /// Every component of a fixture or a built gadget imports none of the
+    /// blocking interfaces.
+    #[test]
+    fn no_fixture_and_no_built_gadget_imports_a_blocking_interface() {
+        let runtime = test_runtime();
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut wasms = Vec::new();
+        for (dir, built) in [
+            (root.join("tests/fixtures"), false),
+            (root.join("../../gadgets"), true),
+        ] {
+            for entry in std::fs::read_dir(&dir).expect("the directory exists") {
+                let gadget = entry.expect("a directory entry").path();
+                if gadget.ends_with("old-api-gadget") {
+                    continue;
+                }
+                let Some(wasm) = wasm_of(&gadget) else {
+                    continue;
+                };
+                let wasm = if built {
+                    let Some(name) = wasm.file_name() else {
+                        continue;
+                    };
+                    root.join("../../gadgets/target/wasm32-wasip2/release")
+                        .join(name)
+                } else {
+                    wasm
+                };
+                if wasm.exists() {
+                    wasms.push(wasm);
+                }
+            }
+        }
+        assert!(wasms.len() >= 14, "only {} components found", wasms.len());
+        for wasm in wasms {
+            for import in api_imports(&runtime, &wasm) {
+                assert!(
+                    !import.starts_with("torchsnap:host/http@")
+                        && !import.starts_with("torchsnap:host/command@"),
+                    "{}: {import}",
+                    wasm.display()
+                );
+            }
+        }
     }
 
     #[test]

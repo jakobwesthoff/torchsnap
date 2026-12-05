@@ -301,27 +301,6 @@ impl HttpCap {
         builder = builder.max_size(effective_max_body(request.max_body_size));
         Ok(builder)
     }
-
-    pub fn fetch(&self, request: HttpRequest) -> Result<HttpResponse, HttpCapError> {
-        let builder = self.prepare(request, |guest_ms| {
-            guest_ms.map(|ms| Duration::from_millis(u64::from(ms)))
-        })?;
-
-        let (status, headers, body) =
-            tokio::task::block_in_place(|| -> Result<_, HttpCapError> {
-                let mut response = builder.send().map_err(HttpCapError::from_request_error)?;
-                let status = response.status();
-                let headers = response.headers().to_vec();
-                let body = response.bytes().map_err(HttpCapError::from_request_error)?;
-                Ok((status, headers, body))
-            })?;
-
-        Ok(HttpResponse {
-            status,
-            headers,
-            body,
-        })
-    }
 }
 
 fn check_origin(allowed: &[String], url: &str) -> Result<(), HttpCapError> {
@@ -357,6 +336,18 @@ fn to_reqwest_method(method: HttpMethod) -> Result<reqwest::Method, HttpCapError
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A test's blocking view of `start`: runs the request to its end.
+    trait FetchForTests {
+        fn fetch(&self, request: HttpRequest) -> Result<HttpResponse, HttpCapError>;
+    }
+
+    impl FetchForTests for HttpCap {
+        fn fetch(&self, request: HttpRequest) -> Result<HttpResponse, HttpCapError> {
+            let future = self.start(request)?;
+            tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(future))
+        }
+    }
 
     fn cap_with_origins(origins: &[&str]) -> HttpCap {
         HttpCap::new(origins.iter().map(|s| s.to_string()).collect())

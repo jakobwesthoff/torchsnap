@@ -31,7 +31,7 @@ use exports::torchsnap::gadget::setting_events::Guest as SettingEventsGuest;
 use exports::torchsnap::gadget::shortcuts::Guest as ShortcutsGuest;
 use torchsnap::gadget::ui_types::Effect;
 use exports::torchsnap::gadget::tasks::Guest as TasksGuest;
-use torchsnap::host::website_metadata::{lookup, LookupMode, LookupResult};
+use torchsnap::host::website_metadata::{lookup, LookupResult};
 
 struct WebsiteMetadataPlugin;
 
@@ -69,26 +69,22 @@ impl SearchGuest for WebsiteMetadataPlugin {
 impl MessagingGuest for WebsiteMetadataPlugin {
     /// Dispatch table for test commands:
     ///
-    /// - `"lookup-blocking"` — blocking-mode lookup of `payload`.
-    ///   Returns a compact stringified form of the result so the
-    ///   host test can assert against it without parsing JSON:
+    /// - `"lookup"` — cache-only lookup of `payload`. Returns a
+    ///   compact stringified form of the result so the host test can
+    ///   assert against it without parsing JSON:
     ///     - `"hit:<title>:<description>:<favicon-tag>"`
     ///     - `"reachable-no-data"`
     ///     - `"unreachable"`
-    ///     - `"pending"` (only ever produced by `lookup-cached`)
+    ///     - `"pending"` (a cold cache)
     ///   Errors propagate the WIT error variant.
-    ///
-    /// - `"lookup-cached"` — cached-mode lookup. Same response
-    ///   shape; on cold miss the gadget sees `pending`.
     fn handle_message(method: String, payload: String) -> Result<String, String> {
-        let mode = match method.as_str() {
-            "lookup-blocking" => LookupMode::Blocking,
-            "lookup-cached" => LookupMode::Cached,
-            other => return Err(format!("unknown method: {other}")),
-        };
-
-        let result = lookup(&payload, mode).map_err(|e| format!("{e:?}"))?;
-        Ok(format_result(result))
+        match method.as_str() {
+            "lookup" => {
+                let result = lookup(&payload).map_err(|e| format!("{e:?}"))?;
+                Ok(format_result(result))
+            }
+            other => Err(format!("unknown method: {other}")),
+        }
     }
 }
 

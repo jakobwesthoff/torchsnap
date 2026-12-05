@@ -12,13 +12,12 @@
 //
 // - `LookupMode::Blocking` — waits until the host has an
 //   answer (cache hit, fresh fetch, or coalesced in-flight
-//   request). Used where the result gates result existence
-//   or rendering decisions for the current cycle.
+//   request). A gadget's `start-metadata` runs it on the
+//   blocking pool.
 //
-// - `LookupMode::Cached` — returns cached data instantly,
-//   or `Pending` after scheduling a background fetch. Used
-//   on hot paths like per-keystroke search where a network
-//   round-trip is unacceptable.
+// - `LookupMode::CacheOnly` — returns cached data instantly,
+//   or `Pending` and fetches nothing. A gadget's `lookup` is
+//   this mode, safe on hot paths like per-keystroke search.
 //
 // Favicon images are stored as files via `FaviconStore` (rasters
 // converted to WebP, SVGs stored as-is). Page metadata is cached
@@ -95,14 +94,10 @@ enum MetadataResult {
     Unreachable,
 }
 
-/// Selects whether `lookup` blocks on the network or returns
-/// immediately on cache miss.
+/// Selects whether `lookup` blocks on the network or answers from the
+/// cache only.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LookupMode {
-    /// Cache-first; never blocks. On cold miss returns `Pending` and
-    /// schedules a background fetch — the next call sees `Hit` (or
-    /// the appropriate other variant). Use in latency-sensitive paths.
-    Cached,
     /// Cache-first; on cold miss blocks until the fetch completes
     /// or coalesces with any in-flight request for the same domain.
     /// Decoding the favicon waits at most ten seconds. A favicon that
@@ -118,17 +113,13 @@ pub enum LookupMode {
 /// Public result of a `lookup` call.
 ///
 /// Identical to `MetadataResult` plus a `Pending` variant returned
-/// only by `LookupMode::Cached` and `LookupMode::CacheOnly` on cold
-/// misses.
+/// only by `LookupMode::CacheOnly` on cold misses.
 #[derive(Clone)]
 pub enum LookupResult {
     Hit(WebsiteMetadata),
     ReachableNoData,
     Unreachable,
-    /// Only ever returned in `Cached` and `CacheOnly` mode. In `Cached`
-    /// mode a background fetch has been scheduled (or coalesced with an
-    /// existing in-flight one); callers should retry on the next
-    /// user-input cycle. `CacheOnly` fetches nothing.
+    /// Only ever returned in `CacheOnly` mode, which fetches nothing.
     Pending,
 }
 
@@ -400,10 +391,6 @@ impl WebsiteMetadataService {
     /// 3. SQLite cache hit → `Hit` / `ReachableNoData`.
     /// 4. Cache miss: branch on `mode`.
     ///    - `Blocking` → `fetch_coalesced` (waits or coalesces).
-    ///    - `Cached` → spawn a background fetch via `spawn_blocking`
-    ///      and return `Pending` immediately. Coalescing inside
-    ///      `fetch_coalesced` deduplicates concurrent background
-    ///      fetches and any in-flight blocking fetch.
     ///    - `CacheOnly` → return `Pending` and fetch nothing.
     pub fn lookup(
         self: &Arc<Self>,
@@ -428,17 +415,6 @@ impl WebsiteMetadataService {
         match mode {
             LookupMode::Blocking => Ok(metadata_to_lookup(self.fetch_coalesced(domain))),
             LookupMode::CacheOnly => Ok(LookupResult::Pending),
-            LookupMode::Cached => {
-                // Schedule the fetch on the blocking pool; coalescing
-                // makes this a no-op if a leader is already running
-                // for the same domain.
-                let svc = Arc::clone(self);
-                let d = domain.to_string();
-                crate::runtime::spawn_blocking(move || {
-                    let _ = svc.fetch_coalesced(&d);
-                });
-                Ok(LookupResult::Pending)
-            }
         }
     }
 

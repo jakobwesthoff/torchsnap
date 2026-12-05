@@ -5,17 +5,18 @@
 use std::path::{Path, PathBuf};
 
 use super::*;
+use crate::imports::requests;
 use crate::torchsnap::host::assets::AssetsError;
 use crate::torchsnap::host::clipboard::ClipboardError;
-use crate::torchsnap::host::command_types::CommandError;
+use crate::torchsnap::host::command_types::CommandOptions;
 use crate::torchsnap::host::filesystem::FsError;
-use crate::torchsnap::host::http_types::{HttpError, HttpMethod, HttpRequest};
+use crate::torchsnap::host::http_types::{HttpMethod, HttpRequest};
 use crate::torchsnap::host::opener::OpenerError;
 use crate::torchsnap::host::path_resolver::ResolveError;
 use crate::torchsnap::host::website_metadata::{CacheEntry, WebsiteMetadataError};
 use crate::{
-    assets, clipboard, command, filesystem, frecency, http, opener, path_resolver, platform,
-    settings, sql_storage, website_metadata_host,
+    assets, clipboard, filesystem, frecency, opener, path_resolver, platform, settings,
+    sql_storage, website_metadata_host,
 };
 
 fn fixture(name: &str) -> PathBuf {
@@ -36,11 +37,14 @@ fn request(url: &str) -> HttpRequest {
     }
 }
 
-fn response(status: u16, body: &str) -> HttpResponse {
-    HttpResponse {
-        status,
-        headers: Vec::new(),
-        body: body.as_bytes().to_vec(),
+fn command_options() -> CommandOptions {
+    CommandOptions {
+        args: Vec::new(),
+        cwd: None,
+        env: Vec::new(),
+        stdin: None,
+        timeout_ms: None,
+        max_output_bytes: None,
     }
 }
 
@@ -215,51 +219,13 @@ fn an_unknown_or_unterminated_variable_is_an_error_naming_it() {
 // ---- the services nobody can answer natively --------------
 
 #[test]
-fn an_http_request_without_a_canned_answer_is_not_faked() {
+fn a_started_http_request_is_recorded_whole() {
     let fakes = fakes();
-    match http::fetch(&request("https://example.com/a")) {
-        Err(HttpError::Other(text)) => {
-            assert!(text.starts_with("not faked in this test"), "{text}");
-        }
-        other => panic!("expected the not-faked error, got {other:?}"),
-    }
-    assert_eq!(fakes.http_urls(), ["https://example.com/a"]);
-}
-
-#[test]
-fn the_first_canned_http_answer_that_matches_the_url_wins() {
-    let fakes = fakes();
-    fakes.respond_http("http://localhost:9993/status", response(200, "ok"));
-    fakes.respond_http("http://localhost:9993/", response(500, "later"));
-    let first = http::fetch(&request("http://localhost:9993/status")).expect("canned");
-    assert_eq!(
-        (first.status, first.body.as_slice()),
-        (200, b"ok".as_slice())
-    );
-    let second = http::fetch(&request("http://localhost:9993/network")).expect("canned");
-    assert_eq!(second.status, 500);
-}
-
-#[test]
-fn an_exact_http_answer_beats_an_earlier_prefix_answer() {
-    let fakes = fakes();
-    fakes.respond_http("http://localhost:9993/network", response(200, "list"));
-    fakes.respond_http("http://localhost:9993/network/abc", response(200, "one"));
-    let one = http::fetch(&request("http://localhost:9993/network/abc")).expect("canned");
-    assert_eq!(one.body, b"one");
-    let list = http::fetch(&request("http://localhost:9993/network")).expect("canned");
-    assert_eq!(list.body, b"list");
-}
-
-#[test]
-fn a_fetched_request_is_recorded_whole() {
-    let fakes = fakes();
-    fakes.respond_http("http://localhost:9993/", response(200, "ok"));
     let mut sent = request("http://localhost:9993/network/abc");
     sent.method = HttpMethod::Delete;
     sent.headers = vec![("X-ZT1-Auth".to_owned(), "secret".to_owned())];
     sent.body = Some(b"{}".to_vec());
-    http::fetch(&sent).expect("canned");
+    requests::start_http(&sent).expect("started");
     let [seen] = fakes.http_requests().try_into().expect("one request");
     assert!(matches!(seen.method, HttpMethod::Delete));
     assert_eq!(seen.headers, sent.headers);
@@ -267,21 +233,9 @@ fn a_fetched_request_is_recorded_whole() {
 }
 
 #[test]
-fn a_command_is_never_faked() {
-    fakes();
-    match command::run("osascript").invoke() {
-        Err(CommandError::SpawnFailed(text)) => {
-            assert!(text.starts_with("not faked in this test"), "{text}");
-        }
-        other => panic!("expected the not-faked error, got {other:?}"),
-    }
-}
-
-#[test]
 fn a_website_lookup_answers_what_the_test_set_and_is_not_faked_otherwise() {
     let fakes = fakes();
-    match website_metadata_host::lookup("example.com", website_metadata_host::LookupMode::Blocking)
-    {
+    match website_metadata_host::lookup("example.com") {
         Err(WebsiteMetadataError::PermissionDenied(text)) => {
             assert!(text.starts_with("not faked in this test"), "{text}");
         }
@@ -296,13 +250,9 @@ fn a_website_lookup_answers_what_the_test_set_and_is_not_faked_otherwise() {
         }),
     );
     fakes.set_website("quiet.example", LookupResult::ReachableNoData);
-    let hit =
-        website_metadata_host::lookup("example.com", website_metadata_host::LookupMode::Cached)
-            .expect("set by the test");
+    let hit = website_metadata_host::lookup("example.com").expect("set by the test");
     assert!(matches!(hit, LookupResult::Hit(e) if e.title.as_deref() == Some("Example")));
-    let none =
-        website_metadata_host::lookup("quiet.example", website_metadata_host::LookupMode::Cached)
-            .expect("set by the test");
+    let none = website_metadata_host::lookup("quiet.example").expect("set by the test");
     assert!(matches!(none, LookupResult::ReachableNoData));
 }
 
@@ -570,20 +520,22 @@ fn the_opener_path_calls_need_their_own_grant_and_an_absolute_path() {
 #[test]
 fn http_reaches_only_the_origins_the_manifest_lists() {
     let fakes = narrow();
-    fakes.respond_http("https://", response(200, "ok"));
-    http::fetch(&request("https://duckduckgo.com/bang.js")).expect("the origin is granted");
-    match http::fetch(&request("https://example.com/x")) {
-        Err(HttpError::PermissionDenied(origin)) => assert_eq!(origin, "https://example.com"),
-        other => panic!("expected the origin refusal, got {other:?}"),
-    }
-    match http::fetch(&request("http://duckduckgo.com/")) {
-        Err(HttpError::PermissionDenied(origin)) => assert_eq!(origin, "http://duckduckgo.com"),
-        other => panic!("another scheme is another origin, got {other:?}"),
-    }
-    assert!(matches!(
-        http::fetch(&request("::")),
-        Err(HttpError::InvalidUrl(_))
-    ));
+    requests::start_http(&request("https://duckduckgo.com/bang.js"))
+        .expect("the origin is granted");
+    let refused = requests::start_http(&request("https://example.com/x"))
+        .expect_err("the origin is not listed");
+    assert_eq!(
+        refused,
+        r#"HttpError::PermissionDenied("https://example.com")"#
+    );
+    let other_scheme = requests::start_http(&request("http://duckduckgo.com/"))
+        .expect_err("another scheme is another origin");
+    assert_eq!(
+        other_scheme,
+        r#"HttpError::PermissionDenied("http://duckduckgo.com")"#
+    );
+    let invalid = requests::start_http(&request("::")).expect_err("not a URL");
+    assert!(invalid.starts_with("HttpError::InvalidUrl("), "{invalid}");
     assert_eq!(
         fakes.http_urls(),
         ["https://duckduckgo.com/bang.js"],
@@ -670,24 +622,25 @@ fn a_manifest_without_permissions_denies_every_service() {
         opener::open_url("https://example.com"),
         Err(OpenerError::PermissionDenied(_))
     ));
-    assert!(matches!(
-        http::fetch(&request("https://example.com")),
-        Err(HttpError::PermissionDenied(_))
-    ));
+    assert!(
+        requests::start_http(&request("https://example.com"))
+            .expect_err("no grant")
+            .starts_with("HttpError::PermissionDenied(")
+    );
     assert!(matches!(
         filesystem::read_file("/tree/a"),
         Err(FsError::PermissionDenied(_))
     ));
     assert!(!filesystem::file_exists("/tree/a"));
-    assert!(matches!(
-        command::run("osascript").invoke(),
-        Err(CommandError::PermissionDenied(text)) if text == "no `[[permissions.command]]` rules declared"
-    ));
+    assert_eq!(
+        requests::start_command("osascript", &command_options()).expect_err("no rules"),
+        "gadget manifest does not declare permissions.command"
+    );
     assert!(settings::get::<String>("k").is_none());
     assert!(!frecency::is_enabled());
     assert!(frecency::top_items(5).is_empty());
     assert!(matches!(
-        website_metadata_host::lookup("example.com", website_metadata_host::LookupMode::Blocking),
+        website_metadata_host::lookup("example.com"),
         Err(WebsiteMetadataError::PermissionDenied(text))
             if text == "gadget manifest does not declare permissions.website-metadata = true"
     ));

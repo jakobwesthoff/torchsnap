@@ -341,25 +341,6 @@ impl CommandCap {
         Ok((prepared.execute(killed), kill))
     }
 
-    /// Execute a command if the `(binary, argv)` pair matches
-    /// a compiled permission rule, blocking the calling thread until it
-    /// ends. Handles cwd resolution, environment filtering, process
-    /// spawn, timeout enforcement, and output capping.
-    pub fn run(
-        &self,
-        binary: &str,
-        options: CommandOptions,
-    ) -> Result<CommandResult, CommandCapError> {
-        let prepared = self.prepare(binary, options)?;
-        // The sender is dropped at once: nothing can ask a blocking run to
-        // stop, and a dropped sender never fires the receiver.
-        let (_, never_killed) = tokio::sync::oneshot::channel();
-        tokio::task::block_in_place(|| {
-            let runtime_handle = tokio::runtime::Handle::current();
-            runtime_handle.block_on(prepared.execute(never_killed))
-        })
-    }
-
     /// Every check of a call and the spawn directories, before anything
     /// runs.
     fn prepare(
@@ -1447,6 +1428,31 @@ fn signal_name(signal: i32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A test's blocking view of `start`: runs the command to its end.
+    trait RunForTests {
+        fn run(
+            &self,
+            binary: &str,
+            options: CommandOptions,
+        ) -> Result<CommandResult, CommandCapError>;
+    }
+
+    impl RunForTests for CommandCap {
+        fn run(
+            &self,
+            binary: &str,
+            options: CommandOptions,
+        ) -> Result<CommandResult, CommandCapError> {
+            let prepared = self.prepare(binary, options)?;
+            // The sender is dropped at once: nothing can ask a blocking run
+            // to stop, and a dropped sender never fires the receiver.
+            let (_, never_killed) = tokio::sync::oneshot::channel();
+            tokio::task::block_in_place(|| {
+                tokio::runtime::Handle::current().block_on(prepared.execute(never_killed))
+            })
+        }
+    }
 
     // ─── CommandPermissions ───────────────────────────────
 

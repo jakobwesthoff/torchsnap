@@ -340,7 +340,7 @@ async fn cached_lookup_during_in_flight_blocking_coalesces() {
     // `fetch_coalesced` joins the in-flight leader as a subscriber and
     // exits without a second network call. The caller still gets
     // `Pending` immediately (no SQLite row exists yet).
-    let cached_result = svc2.lookup(domain, LookupMode::Cached).expect("valid");
+    let cached_result = svc2.lookup(domain, LookupMode::CacheOnly).expect("valid");
     assert!(matches!(cached_result, LookupResult::Pending));
 
     let _ = leader.await.expect("leader panicked");
@@ -469,53 +469,9 @@ async fn coalescing_clears_in_flight_after_completion() {
 // =========================================================
 
 #[tokio::test(flavor = "multi_thread")]
-async fn cached_lookup_returns_pending_on_cold_miss_then_hit() {
-    let env = new_test_env();
-    let domain = "warm.test";
-
-    let _page_mock = env.server.mock(|when, then| {
-        when.method(GET).path(format!("/{domain}/"));
-        then.status(200)
-            .header("content-type", "text/html")
-            .body(html_with_metadata("Title", "Desc", "/i.png"));
-    });
-    let _icon_mock = env.server.mock(|when, then| {
-        when.method(GET).path(format!("/{domain}/i.png"));
-        then.status(200)
-            .header("content-type", "image/png")
-            .body(make_png_bytes());
-    });
-
-    // Cold miss → Pending; the background fetch is now in flight.
-    let first = env
-        .service
-        .lookup(domain, LookupMode::Cached)
-        .expect("valid");
-    assert!(matches!(first, LookupResult::Pending));
-
-    // Wait for the background fetch to populate the SQLite cache.
-    // 500 ms is generous for a localhost mock; tighten if flaky.
-    let svc = Arc::clone(&env.service);
-    let domain_owned = domain.to_string();
-    tokio::time::timeout(std::time::Duration::from_secs(2), async {
-        loop {
-            let r = svc
-                .lookup(&domain_owned, LookupMode::Cached)
-                .expect("valid");
-            if matches!(r, LookupResult::Hit(_)) {
-                return r;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
-    })
-    .await
-    .expect("Cached lookup never resolved to Hit");
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn cached_lookup_returns_hit_immediately_when_cached() {
-    // Pre-populate the cache via a Blocking lookup, then a Cached
-    // lookup must short-circuit to Hit without spawning anything.
+async fn a_cache_only_lookup_returns_hit_when_cached() {
+    // Pre-populate the cache via a Blocking lookup, then a CacheOnly
+    // lookup must answer Hit without any network round-trip.
     let env = new_test_env();
     let domain = "preheated.test";
 
@@ -535,7 +491,7 @@ async fn cached_lookup_returns_hit_immediately_when_cached() {
     let _ = blocking_lookup(&env.service, domain).await;
     let cached = env
         .service
-        .lookup(domain, LookupMode::Cached)
+        .lookup(domain, LookupMode::CacheOnly)
         .expect("valid");
     assert!(matches!(cached, LookupResult::Hit(_)));
 

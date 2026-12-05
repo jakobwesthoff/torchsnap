@@ -5,7 +5,7 @@
 //! Ergonomic wrappers around the host's `website-metadata` interface.
 //!
 //! The raw WIT exposes
-//! `lookup(domain, mode) -> Result<LookupResult, WebsiteMetadataError>`
+//! `lookup(domain) -> Result<LookupResult, WebsiteMetadataError>`
 //! where the error type carries two variants that are programmer
 //! bugs rather than recoverable runtime conditions
 //! (`PermissionDenied` is a missing manifest grant, `InvalidDomain`
@@ -16,7 +16,7 @@
 //! - A flat [`Metadata`] enum that mirrors the WIT's `LookupResult`
 //!   variants 1:1 (`Found` / `NoData` / `Unreachable` / `Pending`)
 //!   minus the outer `Result` layer.
-//! - [`lookup_cached`] / [`lookup_blocking`] returning [`Metadata`],
+//! - [`lookup_cached`] returning [`Metadata`],
 //!   with the WIT's two error variants logged via the host's
 //!   `logging` interface and folded into `Unreachable` (errors
 //!   are not "the host reached the domain," so `Unreachable` is
@@ -43,7 +43,7 @@
 use crate::EntryIcon;
 use crate::executor::{RequestError, awaited, settled};
 use crate::imports::requests;
-use crate::website_metadata_host::{self, LookupMode, LookupResult, WebsiteMetadataError};
+use crate::website_metadata_host::{self, LookupResult, WebsiteMetadataError};
 
 pub use crate::website_metadata_host::CacheEntry;
 
@@ -69,11 +69,9 @@ pub enum Metadata {
     /// `InvalidDomain` errors here after logging, since they are
     /// programmer bugs that won't resolve by retrying.
     Unreachable,
-    /// Cold cache, background fetch scheduled. Only ever returned
-    /// from [`lookup_cached`]; [`lookup_blocking`] waits for the
-    /// fetch and never returns this. The next call after the
-    /// fetch completes will return `Found`, `NoData`, or
-    /// `Unreachable`.
+    /// Cold cache, no fetch started. Only ever returned from
+    /// [`lookup_cached`]; [`lookup_async`] fetches and never returns
+    /// this.
     Pending,
 }
 
@@ -81,25 +79,13 @@ pub enum Metadata {
 // Lookup helpers
 // =========================================================
 
-/// Cache-first lookup that never blocks the calling thread.
+/// Cache-only lookup that never blocks the calling thread.
 ///
-/// On a cold cache the host schedules a background fetch and
-/// returns [`Metadata::Pending`]; subsequent calls will see the
-/// populated cache. Use this on hot paths like per-keystroke
-/// `search()` where a network round-trip is unacceptable.
+/// On a cold cache the host answers [`Metadata::Pending`] and starts no
+/// fetch; [`lookup_async`] fetches. Use this on hot paths like
+/// per-keystroke `search()`, where a network round-trip is unacceptable.
 pub fn lookup_cached(domain: &str) -> Metadata {
-    dispatch(domain, LookupMode::Cached)
-}
-
-/// Cache-first lookup that blocks until the host has an answer.
-///
-/// On a cold cache the host fetches synchronously (or coalesces
-/// with any in-flight request for the same domain) before
-/// returning. Never returns [`Metadata::Pending`]. Use only when
-/// the result is load-bearing for the current render — `search()`
-/// callers should prefer [`lookup_cached`].
-pub fn lookup_blocking(domain: &str) -> Metadata {
-    dispatch(domain, LookupMode::Blocking)
+    dispatch(domain)
 }
 
 /// Look `domain` up on the host and wait for the answer inside a task.
@@ -116,7 +102,7 @@ pub async fn lookup_async(domain: &str) -> Result<Metadata, RequestError<Website
 
 /// Cache-first favicon lookup with caller-supplied fallback.
 ///
-/// Implicitly uses [`LookupMode::Cached`] — never blocks. Returns
+/// Reads the cache only, so it never blocks. Returns
 /// the cached favicon on a hit, or `fallback` for any other
 /// outcome (cold cache, no data, unreachable, error). The
 /// canonical idiom for gadgets that just want a favicon-or-
@@ -157,8 +143,8 @@ fn metadata_of(result: LookupResult) -> Metadata {
     }
 }
 
-fn dispatch(domain: &str, mode: LookupMode) -> Metadata {
-    match website_metadata_host::lookup(domain, mode) {
+fn dispatch(domain: &str) -> Metadata {
+    match website_metadata_host::lookup(domain) {
         Ok(result) => metadata_of(result),
         Err(WebsiteMetadataError::PermissionDenied(reason)) => {
             crate::error!(

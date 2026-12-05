@@ -510,6 +510,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   item and stays until the next run.
 - For gadget authors: a gadget's website lookup of a domain that is not
   cached answers `pending` and starts no fetch; `lookup_async` fetches.
+- Open-url shows a row for a bare domain whose site the host does not know
+  yet once the lookup has answered, without another key press. A URL typed
+  with a scheme shows its row at once with the domain as title, and the
+  page title follows.
+- Bangs answers from the bundled list at the first start and replaces it
+  with the DuckDuckGo list when the download succeeds. A failed "Refresh
+  bang database" is no longer shown on the settings page; it is a warn
+  record named `refresh` in the log file and the developer console.
+- Awake and ZeroTier no longer wait for the host inside a search; they
+  answer from their last status or network list and refresh it in the
+  background.
+- A failing Awake start or stop and a failing ZeroTier join, leave or
+  forget no longer show the error text on the action: the launcher closes
+  first and the failure goes to the developer console and the log file.
+  Without an auth client, ZeroTier still shows "ZeroTier auth not
+  configured".
 
 ### Removed
 
@@ -530,6 +546,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are ignored. The messages `stats`, `clear_history` and `refresh` are
   gone; settings pages send `settings_stats`, `settings_clear_history`
   and `settings_refresh`.
+- For gadget authors: the blocking `http::fetch`, `command::run(..).invoke()`
+  and `website_metadata::lookup_blocking` are gone, with the `http` and
+  `command` host interfaces and the `lookup-mode` argument of
+  `website-metadata.lookup`. A gadget starts a task and awaits
+  `http::fetch_async`, `command::run(..).invoke_async()` or
+  `website_metadata::lookup_async`. A gadget that imports one of the
+  removed interfaces does not load.
+- ZeroTier's settings-panel message `forget`; the Forget row action covers
+  it.
 
 ### Fixed
 

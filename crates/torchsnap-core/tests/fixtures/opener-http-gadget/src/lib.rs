@@ -32,9 +32,8 @@ use exports::torchsnap::gadget::setting_events::Guest as SettingEventsGuest;
 use exports::torchsnap::gadget::shortcuts::Guest as ShortcutsGuest;
 use torchsnap::gadget::ui_types::Effect;
 use exports::torchsnap::gadget::tasks::Guest as TasksGuest;
-use torchsnap::host::http::fetch;
-use torchsnap::host::http_types::{HttpMethod, HttpRequest};
 use torchsnap::host::opener::open_url;
+use torchsnap::host::path_resolver::resolve;
 
 struct OpenerHttpPlugin;
 
@@ -75,28 +74,16 @@ impl MessagingGuest for OpenerHttpPlugin {
     /// - `"opener.open-url"` — opens `payload` as a URL via the
     ///   `opener` host interface. Returns `"ok"` on success.
     ///
-    /// - `"http.get"` — issues a GET request to `payload` via the
-    ///   `http` host interface. Returns `"status:<N>"` on success,
-    ///   propagates the `http-error` message on failure.
+    /// - `"paths.resolve"` — resolves the template `payload` via the
+    ///   `path-resolver` host interface. Returns the resolved path,
+    ///   or the `resolve-error` as text.
     fn handle_message(method: String, payload: String) -> Result<String, String> {
         match method.as_str() {
             "opener.open-url" => {
                 open_url(&payload).map_err(|e| format!("{e:?}"))?;
                 Ok("ok".to_string())
             }
-            "http.get" => {
-                let request = HttpRequest {
-                    url: payload,
-                    method: HttpMethod::Get,
-                    headers: vec![],
-                    body: None,
-                    timeout_ms: None,
-                    max_body_size: None,
-                    insecure_tls: false,
-                };
-                let resp = fetch(&request).map_err(|e| format!("{e:?}"))?;
-                Ok(format!("status:{}", resp.status))
-            }
+            "paths.resolve" => resolve(&payload).map_err(|e| format!("{e:?}")),
             _ => Err(format!("unknown method: {method}")),
         }
     }

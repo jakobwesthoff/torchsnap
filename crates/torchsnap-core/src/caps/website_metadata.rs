@@ -78,15 +78,6 @@ impl WebsiteMetadataCap {
             }
         })
     }
-
-    pub fn lookup(
-        &self,
-        domain: &str,
-        mode: LookupMode,
-    ) -> Result<LookupResult, WebsiteMetadataCapError> {
-        let result = tokio::task::block_in_place(|| self.service.lookup(domain, mode));
-        result.map_err(WebsiteMetadataCapError::from)
-    }
 }
 
 #[cfg(test)]
@@ -106,9 +97,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn rejects_invalid_domain() {
         let (cap, _tmp, _notifier) = make_cap();
-        let err = cap
-            .lookup("https://example.com", LookupMode::Blocking)
-            .unwrap_err();
+        let err = cap.lookup_cached("https://example.com").unwrap_err();
         assert!(matches!(err, WebsiteMetadataCapError::InvalidDomain(_)));
     }
 

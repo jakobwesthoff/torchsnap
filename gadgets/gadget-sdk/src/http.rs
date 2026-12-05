@@ -9,7 +9,7 @@
 //! manifest's `[permissions.http]` origins when the request starts, so a
 //! refused origin is a [`RequestError::Rejected`].
 
-pub use crate::imports::http::*;
+pub use crate::http_types::{HttpError, HttpRequest, HttpResponse};
 
 use crate::executor::{RequestError, awaited, settled};
 use crate::imports::requests;
@@ -21,3 +21,11 @@ pub async fn fetch_async(request: HttpRequest) -> Result<HttpResponse, RequestEr
     let started = requests::start_http(&request);
     settled(awaited::<Result<HttpResponse, HttpError>>(started).await)
 }
+
+impl std::fmt::Display for HttpError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{self:?}")
+    }
+}
+
+impl std::error::Error for HttpError {}

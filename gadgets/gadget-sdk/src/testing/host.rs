@@ -276,9 +276,9 @@ pub mod opener {
 }
 
 pub mod http {
-    pub use crate::torchsnap::host::http_types::{HttpError, HttpRequest, HttpResponse};
+    pub use crate::torchsnap::host::http_types::HttpError;
 
-    use super::{not_declared, not_faked, state};
+    use super::not_declared;
 
     /// The host's origin check: a request goes out only to an origin of
     /// `[permissions.http] origins`, or to any with `*`.
@@ -299,27 +299,6 @@ pub mod http {
         } else {
             Err(HttpError::PermissionDenied(origin))
         }
-    }
-
-    /// Answers with the canned response registered for exactly this URL,
-    /// else with the first one whose URL prefix matches, so `/network/{id}`
-    /// is not answered with the body prepared for `/network`. A request
-    /// nobody prepared an answer for is an `other` error.
-    pub fn fetch(request: &HttpRequest) -> Result<HttpResponse, HttpError> {
-        permitted(&request.url)?;
-        state::with(|s| {
-            s.http_requests.push(request.clone());
-            let exact = s.http_responses.iter().find(|(url, _)| *url == request.url);
-            let by_prefix = || {
-                s.http_responses
-                    .iter()
-                    .find(|(prefix, _)| request.url.starts_with(prefix.as_str()))
-            };
-            exact
-                .or_else(by_prefix)
-                .map(|(_, response)| response.clone())
-                .ok_or_else(|| HttpError::Other(not_faked(&format!("http.fetch {}", request.url))))
-        })
     }
 }
 
@@ -511,25 +490,6 @@ pub mod assets {
     }
 }
 
-pub mod command {
-    pub use crate::torchsnap::host::command_types::{CommandError, CommandOptions, CommandResult};
-
-    use super::not_faked;
-
-    /// Running a program is never faked: what it prints depends on a
-    /// machine the test does not have.
-    pub fn run(binary: &str, _options: &CommandOptions) -> Result<CommandResult, CommandError> {
-        if super::limited(|p| !p.command) == Some(true) {
-            return Err(CommandError::PermissionDenied(
-                "no `[[permissions.command]]` rules declared".to_owned(),
-            ));
-        }
-        Err(CommandError::SpawnFailed(not_faked(&format!(
-            "command.run {binary}"
-        ))))
-    }
-}
-
 pub mod platform {
     pub use crate::torchsnap::host::platform::*;
 
@@ -572,7 +532,7 @@ pub mod website_metadata {
     /// The result the test set for the domain. The error type has no
     /// free-form case, so a domain nobody set is `permission-denied`
     /// with the not-faked text.
-    pub fn lookup(domain: &str, _mode: LookupMode) -> Result<LookupResult, WebsiteMetadataError> {
+    pub fn lookup(domain: &str) -> Result<LookupResult, WebsiteMetadataError> {
         if super::limited(|p| !p.website_metadata) == Some(true) {
             return Err(WebsiteMetadataError::PermissionDenied(super::not_enabled(
                 "website-metadata",

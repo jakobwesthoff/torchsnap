@@ -387,11 +387,9 @@ world gadget {
   import torchsnap:host/settings@0.5.0;
   import torchsnap:host/opener@0.5.0;
   import torchsnap:host/http-types@0.5.0;
-  import torchsnap:host/http@0.5.0;
   import torchsnap:host/filesystem@0.5.0;
   import torchsnap:host/assets@0.5.0;
   import torchsnap:host/command-types@0.5.0;
-  import torchsnap:host/command@0.5.0;
   import torchsnap:host/platform@0.5.0;
   import torchsnap:host/path-resolver@0.5.0;
   import torchsnap:host/website-metadata@0.5.0;

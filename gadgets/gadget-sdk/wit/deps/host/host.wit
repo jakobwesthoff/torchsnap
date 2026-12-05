@@ -260,7 +260,7 @@ interface opener {
   reveal-path: func(path: string) -> result<_, opener-error>;
 }
 
-/// The records of `http`. Type-only: importing it grants nothing.
+/// The records of `start-http`. Type-only: importing it grants nothing.
 interface http-types {
   /// HTTP method. The six common methods are named variants; `other(string)`
   /// covers non-standard methods (WebDAV, etc.) without exposing the common
@@ -303,7 +303,7 @@ interface http-types {
     body: list<u8>,
   }
 
-  /// Transport-level errors for `fetch`. Each variant covers a single
+  /// Transport-level errors of an HTTP request. Each variant covers a single
   /// category so gadgets can produce precise UX (e.g. distinguishing
   /// "daemon not running" from "auth failure" without string-matching).
   variant http-error {
@@ -329,28 +329,6 @@ interface http-types {
     /// above. Message captures the underlying diagnostic.
     other(string),
   }
-}
-
-/// Minimal synchronous HTTP client for WASM gadgets.
-///
-/// WASM gadgets have no async runtime, so `fetch` is a blocking host call
-/// executed on the host's thread pool. Gadgets declare allowed origins under
-/// `[permissions.http]` in `manifest.toml`. The host enforces this at call
-/// time. The special origin `"*"` opts the gadget into trust-all mode.
-///
-/// ```toml
-/// [permissions.http]
-/// origins = ["https://api.duckduckgo.com"]
-///
-/// # or trust-all:
-/// origins = ["*"]
-/// ```
-interface http {
-  use http-types.{http-request, http-response, http-error};
-
-  /// Execute an HTTP request and return the full response. The call blocks
-  /// until the response body is fully received or an error occurs.
-  fetch: func(request: http-request) -> result<http-response, http-error>;
 }
 
 /// Read-only access to host filesystem paths declared in the gadget's
@@ -491,7 +469,7 @@ interface assets {
   exists: func(path: string) -> result<bool, assets-error>;
 }
 
-/// The records of `command`. Type-only: importing it grants nothing.
+/// The records of `start-command`. Type-only: importing it grants nothing.
 interface command-types {
   /// Per-call options. All fields except `args` are optional; omitted
   /// fields fall back to the rule's `[[permissions.command]]` defaults
@@ -542,7 +520,7 @@ interface command-types {
     stderr: list<u8>,
   }
 
-  /// Error variants for `run`.
+  /// Error variants for `start-command`.
   variant command-error {
     /// No `[[permissions.command]]` rule accepted this `(binary, argv)`.
     /// The string carries diagnostic context.
@@ -557,55 +535,6 @@ interface command-types {
     /// debugging.
     output-too-large(tuple<list<u8>, list<u8>>),
   }
-}
-
-/// Run a system process and capture its output.
-///
-/// Gadgets declare repeated `[[permissions.command]]` rules in
-/// `manifest.toml`. Each rule names a `binary` plus per-position argv
-/// constraints; a `command::run` call must match exactly one rule or
-/// the host returns `permission-denied(string)`. The matcher is
-/// pure and the manifest validator rejects any pair of rules whose
-/// argv shapes could both accept the same call, so a permission
-/// decision can never silently depend on rule ordering.
-///
-/// Constraints are defense-in-depth: they restrict the *shape* of
-/// invocations, not the consequences of running a binary. A gadget
-/// granted `git` will inherit whatever `git` reads from
-/// `~/.gitconfig` and `/etc/gitconfig`. Argv constraints meaningfully
-/// defend against unintentional misuse and against compositional
-/// attacks where a gadget with `http::fetch` would otherwise pull
-/// arbitrary paths from a remote response. They do not make a
-/// determined malicious gadget author safe; that is a
-/// distribution-time problem (see ADR 0036).
-///
-/// No shell. Argv goes directly to `Command::new(binary).args(args)`;
-/// there is no shell tokenization step and no `/bin/sh -c` wrapping.
-/// No streaming, no PTY, no persistent process handles. The host's
-/// store lock means at most one `run` call is in flight per gadget
-/// at a time.
-///
-/// ```toml
-/// [[permissions.command]]
-/// binary = "mdfind"
-/// argv   = [
-///   { kind = "literal", value = "kMDItemContentType == 'com.apple.application-bundle'" },
-/// ]
-///
-/// [[permissions.command]]
-/// binary = "git"
-/// argv   = [
-///   { kind = "literal", value = "log" },
-///   { kind = "rest", constraint = { kind = "any-string" } },
-/// ]
-/// ```
-interface command {
-  use command-types.{command-options, command-result, command-error};
-
-  /// Spawn `binary` with `options.args`, wait for completion (or
-  /// timeout), and return the captured result. See the interface-level
-  /// docs for the trust model and the manifest declaration syntax.
-  run: func(binary: string, options: command-options) -> result<command-result, command-error>;
 }
 
 /// Runtime OS and CPU architecture detection.
@@ -653,7 +582,7 @@ interface platform {
 ///
 /// ```ignore
 /// let helper = paths::resolve("${gadget-archive}/bin/helper")?;
-/// command::run(&helper, opts)?;
+/// command::run_async(&helper, opts).await?;
 /// ```
 interface path-resolver {
   variant resolve-error {
@@ -683,19 +612,6 @@ interface path-resolver {
 /// Gated by `[permissions]\nwebsite-metadata = true` in the manifest.
 /// Without that flag every `lookup` returns `permission-denied`.
 interface website-metadata {
-  /// Selects whether `lookup` blocks on the network or returns
-  /// immediately on cache miss.
-  variant lookup-mode {
-    /// Cache-first; never blocks. On cold miss returns `pending`
-    /// and schedules a background fetch — the next call will see
-    /// the populated cache. Use in latency-sensitive paths.
-    cached,
-    /// Cache-first; on cold miss blocks until the fetch completes
-    /// or coalesces with any in-flight request for the same domain.
-    /// Use when the result is load-bearing for the current render.
-    blocking,
-  }
-
   /// Cached metadata payload.
   record cache-entry {
     title: option<string>,
@@ -706,8 +622,8 @@ interface website-metadata {
     favicon: option<string>,
   }
 
-  /// Result of a lookup. `pending` is only ever returned in
-  /// `cached` mode — `blocking` always resolves to one of the
+  /// Result of a lookup. `pending` is only ever returned by `lookup`
+  /// on a cold cache. The outcome of `start-metadata` is one of the
   /// other three variants (or an error).
   variant lookup-result {
     hit(cache-entry),
@@ -726,14 +642,64 @@ interface website-metadata {
     invalid-domain(string),
   }
 
-  /// Look up metadata for a registrable domain. `domain` must be
-  /// a bare host string — no scheme, path, port, or query.
-  lookup: func(domain: string, mode: lookup-mode) -> result<lookup-result, website-metadata-error>;
+  /// Look up metadata for a registrable domain in the cache. `domain` must
+  /// be a bare host string — no scheme, path, port, or query. A cold cache
+  /// answers `pending` and starts no fetch; `start-metadata` fetches.
+  lookup: func(domain: string) -> result<lookup-result, website-metadata-error>;
 }
 
 /// Start a capability call without waiting for it. Each start checks the
-/// same manifest grant as the capability's blocking import. Ungated: the
-/// check happens when a request starts.
+/// manifest grant of the capability it uses. Ungated: the check happens
+/// when a request starts.
+///
+/// `start-http` needs allowed origins under `[permissions.http]` in
+/// `manifest.toml`; the origin `"*"` opts the gadget into trust-all mode.
+///
+/// ```toml
+/// [permissions.http]
+/// origins = ["https://api.duckduckgo.com"]
+///
+/// # or trust-all:
+/// origins = ["*"]
+/// ```
+///
+/// `start-command` runs a system process and captures its output.
+/// Gadgets declare repeated `[[permissions.command]]` rules in
+/// `manifest.toml`. Each rule names a `binary` plus per-position argv
+/// constraints; a start must match exactly one rule or the host
+/// answers `permission-denied(string)`. The matcher is pure and the
+/// manifest validator rejects any pair of rules whose argv shapes could
+/// both accept the same call, so a permission decision can never silently
+/// depend on rule ordering.
+///
+/// Constraints are defense-in-depth: they restrict the *shape* of
+/// invocations, not the consequences of running a binary. A gadget
+/// granted `git` will inherit whatever `git` reads from
+/// `~/.gitconfig` and `/etc/gitconfig`. Argv constraints meaningfully
+/// defend against unintentional misuse and against compositional
+/// attacks where a gadget with `start-http` would otherwise pull
+/// arbitrary paths from a remote response. They do not make a
+/// determined malicious gadget author safe; that is a
+/// distribution-time problem (see ADR 0036).
+///
+/// No shell. Argv goes directly to `Command::new(binary).args(args)`;
+/// there is no shell tokenization step and no `/bin/sh -c` wrapping.
+/// No streaming, no PTY, no persistent process handles.
+///
+/// ```toml
+/// [[permissions.command]]
+/// binary = "mdfind"
+/// argv   = [
+///   { kind = "literal", value = "kMDItemContentType == 'com.apple.application-bundle'" },
+/// ]
+///
+/// [[permissions.command]]
+/// binary = "git"
+/// argv   = [
+///   { kind = "literal", value = "log" },
+///   { kind = "rest", constraint = { kind = "any-string" } },
+/// ]
+/// ```
 interface requests {
   use http-types.{http-request, http-response, http-error};
   use command-types.{command-options, command-result, command-error};

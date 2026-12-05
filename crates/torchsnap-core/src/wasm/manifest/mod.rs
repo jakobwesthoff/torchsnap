@@ -996,6 +996,29 @@ mod tests {
     /// The gadgets under `gadgets/` and the command test fixture are
     /// what real manifests look like, so a parser rule that rejects one
     /// of them breaks a shipped or a template gadget.
+    /// A gadget that runs `/bin/echo` with one argument and `/bin/sh -c
+    /// <script>`.
+    const COMMAND_RULES_MANIFEST: &str = r#"
+[gadget]
+id = "command-rules"
+name = "Command Rules"
+description = "Test-only manifest with two command rules"
+version = "0.0.0"
+wasm = "command_rules.wasm"
+icon = "heroicons:beaker"
+
+[[permissions.command]]
+binary = "/bin/echo"
+argv = [{ kind = "any-string" }]
+
+[[permissions.command]]
+binary = "/bin/sh"
+argv = [
+    { kind = "literal", value = "-c" },
+    { kind = "any-string" },
+]
+"#;
+
     #[test]
     fn every_gadget_manifest_parses() {
         let manifests = [
@@ -1031,10 +1054,7 @@ mod tests {
                 "zerotier",
                 include_str!("../../../../../gadgets/zerotier/manifest.toml"),
             ),
-            (
-                "command-gadget fixture",
-                include_str!("../../../tests/fixtures/command-gadget/manifest.toml"),
-            ),
+            ("command rules", COMMAND_RULES_MANIFEST),
         ];
         for (name, source) in manifests {
             if let Err(e) = Manifest::parse(source) {

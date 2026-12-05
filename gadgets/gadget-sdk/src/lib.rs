@@ -127,7 +127,6 @@ use crate::testing::host as imports;
 #[cfg(not(feature = "testing"))]
 use crate::torchsnap::host as imports;
 
-pub use imports::command as command_host;
 pub use imports::logging as logging_host;
 pub use imports::settings as settings_host;
 pub use imports::website_metadata as website_metadata_host;

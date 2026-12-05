@@ -18,7 +18,5 @@
 mod http;
 pub mod website_metadata;
 
-#[cfg(test)]
-pub(crate) use http::DEFAULT_TIMEOUT;
 pub use http::Http;
 pub(crate) use http::RequestBuilder;

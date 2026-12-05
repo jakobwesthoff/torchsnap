@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Ergonomic builder for the `command::run` host import.
+//! Ergonomic builder for starting a command through the `requests` import.
 //!
 //! Gadget code typically looks like:
 //!
@@ -13,49 +13,31 @@
 //! let result = command::run("mdfind")
 //!     .arg("kMDItemContentType == 'com.apple.application-bundle'")
 //!     .timeout(Duration::from_secs(5))
-//!     .invoke()?;
+//!     .invoke_async()
+//!     .await?;
 //!
 //! let stdout = String::from_utf8_lossy(&result.stdout);
 //! ```
 //!
-//! Every call to [`run`] must match exactly one
+//! Every command must match exactly one
 //! `[[permissions.command]]` rule in the gadget's
-//! `manifest.toml`. Mismatches surface as
-//! [`CommandError::PermissionDenied`]; see ADR 0040 for the
-//! trust model and constraint vocabulary.
-//!
-//! The raw host import lives at
-//! [`crate::command_host`](crate::command_host) for gadget
-//! code that wants to call into the WIT surface directly
-//! without the builder.
+//! `manifest.toml`. A refused start is a [`RequestError::Rejected`];
+//! see ADR 0040 for the trust model and constraint vocabulary.
 
 use std::time::Duration;
 
-use crate::command_host::{self, CommandOptions as RawOptions};
+use crate::command_types::CommandOptions as RawOptions;
 use crate::executor::{RequestError, awaited, settled};
 use crate::imports::requests;
 
-pub use crate::command_host::{CommandError, CommandResult};
+pub use crate::command_types::{CommandError, CommandResult};
 
-/// Start building a `command::run` invocation against
-/// `binary`. The returned [`CommandBuilder`] owns its
-/// argv/cwd/env/stdin/timeout state until [`invoke`] is
-/// called; the builder methods consume `self` and return
+/// Start building a command invocation against `binary`. The returned
+/// [`CommandBuilder`] owns its argv/cwd/env/stdin/timeout state until
+/// [`invoke_async`] is called; the builder methods consume `self` and return
 /// `Self` so calls chain.
 ///
-/// [`invoke`]: CommandBuilder::invoke
-/// Run `binary` with `options` and wait for the result inside a task.
-/// The host checks the manifest's command rules when the command starts,
-/// so a refused call is a [`RequestError::Rejected`]. Dropping the future
-/// first stops the process.
-pub async fn run_async(
-    binary: &str,
-    options: RawOptions,
-) -> Result<CommandResult, RequestError<CommandError>> {
-    let started = requests::start_command(binary, &options);
-    settled(awaited::<Result<CommandResult, CommandError>>(started).await)
-}
-
+/// [`invoke_async`]: CommandBuilder::invoke_async
 pub fn run(binary: impl Into<String>) -> CommandBuilder {
     CommandBuilder {
         binary: binary.into(),
@@ -68,7 +50,19 @@ pub fn run(binary: impl Into<String>) -> CommandBuilder {
     }
 }
 
-/// Builder for a single `command::run` invocation. Matches
+/// Run `binary` with `options` and wait for the result inside a task.
+/// The host checks the manifest's command rules when the command starts,
+/// so a refused call is a [`RequestError::Rejected`]. Dropping the future
+/// first stops the process.
+pub async fn run_async(
+    binary: &str,
+    options: RawOptions,
+) -> Result<CommandResult, RequestError<CommandError>> {
+    let started = requests::start_command(binary, &options);
+    settled(awaited::<Result<CommandResult, CommandError>>(started).await)
+}
+
+/// Builder for a single command invocation. Matches
 /// the WIT `command-options` record one-for-one, with
 /// argument-style ergonomics so callers don't have to
 /// hand-construct the raw record.
@@ -127,8 +121,7 @@ impl CommandBuilder {
 
     /// Provide stdin bytes for the child. The handle is
     /// closed after the bytes are written so the child sees
-    /// EOF; for streaming stdin, drop down to the raw
-    /// [`crate::command_host::run`] entry point.
+    /// EOF; a command has no streaming stdin.
     pub fn stdin(mut self, bytes: impl Into<Vec<u8>>) -> Self {
         self.stdin = Some(bytes.into());
         self
@@ -153,14 +146,6 @@ impl CommandBuilder {
         self
     }
 
-    /// Spawn the binary, drain output, and return the
-    /// captured result. Synchronous from the gadget's
-    /// perspective; runs to completion before returning.
-    pub fn invoke(self) -> Result<CommandResult, CommandError> {
-        let (binary, options) = self.into_parts();
-        command_host::run(&binary, &options)
-    }
-
     /// Run the command inside a task, see [`run_async`].
     pub async fn invoke_async(self) -> Result<CommandResult, RequestError<CommandError>> {
         let (binary, options) = self.into_parts();
@@ -179,3 +164,11 @@ impl CommandBuilder {
         (self.binary, options)
     }
 }
+
+impl std::fmt::Display for CommandError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{self:?}")
+    }
+}
+
+impl std::error::Error for CommandError {}
