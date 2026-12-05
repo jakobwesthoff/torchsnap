@@ -89,6 +89,7 @@ impl Button {
     /// Names the button for assistive technology in place of its visible
     /// text, for a label such as "Uninstall" that repeats on a page and
     /// needs the thing it acts on.
+    #[must_use]
     pub fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
         self.accessible.label = Some(label.into());
         self
@@ -96,6 +97,7 @@ impl Button {
 
     /// Adds text that assistive technology reads after the name, such as
     /// what a tooltip says.
+    #[must_use]
     pub fn aria_description(mut self, description: impl Into<SharedString>) -> Self {
         self.accessible.description = Some(description.into());
         self
@@ -113,6 +115,7 @@ impl Button {
         }
     }
 
+    #[must_use]
     pub fn variant(mut self, variant: ButtonVariant) -> Self {
         self.variant = variant;
         self
@@ -120,12 +123,14 @@ impl Button {
 
     /// Focuses the button through `handle`, so its owner can move focus to
     /// it from code (a modal focuses its primary button when it opens).
+    #[must_use]
     pub fn track_focus(mut self, handle: &FocusHandle) -> Self {
         self.focus_handle = Some(handle.clone());
         self
     }
 
     /// Runs on a click, and on Enter or Space while focused.
+    #[must_use]
     pub fn on_click(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_click = Some(Rc::new(handler));
         self

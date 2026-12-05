@@ -46,6 +46,7 @@ impl Tag {
         }
     }
 
+    #[must_use]
     pub fn tone(mut self, tone: Tone) -> Self {
         self.tone = tone;
         self

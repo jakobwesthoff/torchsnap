@@ -45,12 +45,14 @@ impl ScrollView {
     /// Makes the area a named scroll view for assistive technology, such
     /// as "Settings page". Without a label the area is not exposed, which
     /// suits a scroll area inside a control that is a node of its own.
+    #[must_use]
     pub fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
         self.label = Some(label.into());
         self
     }
 
     /// Scrolls with `handle` instead of the keyed one.
+    #[must_use]
     pub fn track(mut self, handle: &ScrollHandle) -> Self {
         self.handle = Some(handle.clone());
         self

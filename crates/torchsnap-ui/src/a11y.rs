@@ -81,18 +81,21 @@ impl Accessible {
 
     /// Adds the text the control holds, such as the chosen option of a
     /// select or what a field contains.
+    #[must_use]
     pub fn valued(mut self, value: impl Into<SharedString>) -> Self {
         self.value = Some(value.into());
         self
     }
 
     /// Adds supporting text that is read after the name.
+    #[must_use]
     pub fn described(mut self, description: impl Into<SharedString>) -> Self {
         self.description = Some(description.into());
         self
     }
 
     /// Places the item at `position` (counted from 1) of `size` items.
+    #[must_use]
     pub fn in_set(mut self, position: usize, size: usize) -> Self {
         self.in_set = Some((position, size));
         self
@@ -100,6 +103,7 @@ impl Accessible {
 
     /// Marks a dialog as modal. GPUI has no `aria_modal`, so the flag goes
     /// onto the AccessKit node itself.
+    #[must_use]
     pub fn modal(mut self) -> Self {
         self.modal = true;
         self
@@ -107,6 +111,7 @@ impl Accessible {
 
     /// Leaves the element and its children out of the tree for assistive
     /// technology, as `aria-hidden` does. They stay on screen.
+    #[must_use]
     pub fn hidden(mut self) -> Self {
         self.hidden = true;
         self
@@ -131,12 +136,14 @@ impl Accessible {
     }
 
     /// Marks a radio button, checkbox or switch as on or off.
+    #[must_use]
     pub fn toggled(mut self, toggled: bool) -> Self {
         self.toggled = Some(toggled);
         self
     }
 
     /// Adds the hint a text input shows while it is empty.
+    #[must_use]
     pub fn placeholdered(mut self, placeholder: impl Into<SharedString>) -> Self {
         self.placeholder = Some(placeholder.into());
         self

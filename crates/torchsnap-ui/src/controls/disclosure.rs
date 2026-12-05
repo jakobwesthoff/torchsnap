@@ -49,12 +49,14 @@ impl Disclosure {
     }
 
     /// Whether the content shows before the user has toggled it.
+    #[must_use]
     pub fn default_open(mut self, open: bool) -> Self {
         self.default_open = open;
         self
     }
 
     /// Runs after each toggle with the new state.
+    #[must_use]
     pub fn on_toggle(mut self, handler: impl Fn(bool, &mut Window, &mut App) + 'static) -> Self {
         self.on_toggle = Some(Rc::new(handler));
         self

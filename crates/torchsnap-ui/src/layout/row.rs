@@ -49,12 +49,14 @@ impl Row {
         }
     }
 
+    #[must_use]
     pub fn description(mut self, description: impl Into<SharedString>) -> Self {
         self.description = Some(description.into());
         self
     }
 
     /// The control on the right.
+    #[must_use]
     pub fn control(mut self, control: impl IntoElement) -> Self {
         self.control = Some(control.into_any_element());
         self
@@ -63,6 +65,7 @@ impl Row {
     /// Runs when the label or description is clicked. The caller passes
     /// the toggle of its control, so the label acts as the control's
     /// click target.
+    #[must_use]
     pub fn on_label_click(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_label_click = Some(Rc::new(handler));
         self

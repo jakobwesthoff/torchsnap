@@ -54,11 +54,13 @@ impl Sidebar {
 
     /// Leaves room above the first group for the native traffic lights
     /// and makes that room a drag area.
+    #[must_use]
     pub fn under_traffic_lights(mut self, under: bool) -> Self {
         self.under_traffic_lights = under;
         self
     }
 
+    #[must_use]
     pub fn group(mut self, group: SidebarGroup) -> Self {
         self.groups.push(group);
         self
@@ -89,11 +91,13 @@ impl SidebarGroup {
         }
     }
 
+    #[must_use]
     pub fn title(mut self, title: impl Into<SharedString>) -> Self {
         self.title = Some(title.into());
         self
     }
 
+    #[must_use]
     pub fn item(mut self, item: SidebarItem) -> Self {
         self.items.push(item);
         self
@@ -162,6 +166,7 @@ impl SidebarItem {
         }
     }
 
+    #[must_use]
     pub fn icon(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
         self
@@ -169,6 +174,7 @@ impl SidebarItem {
 
     /// Runs on a click, Enter or Space. The item does not select itself:
     /// the caller moves the selection.
+    #[must_use]
     pub fn on_click(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_click = Some(Rc::new(handler));
         self

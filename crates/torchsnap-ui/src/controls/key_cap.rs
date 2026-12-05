@@ -38,6 +38,7 @@ impl KeyCap {
     /// ("Command" for `⌘`) instead of the glyph. A cap inside a group
     /// that already names the whole combination stays silent, so the
     /// glyphs are not read twice.
+    #[must_use]
     pub fn spoken(mut self, id: impl Into<ElementId>) -> Self {
         self.spoken = Some(id.into());
         self

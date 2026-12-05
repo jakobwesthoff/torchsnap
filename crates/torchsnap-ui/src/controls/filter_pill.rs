@@ -100,12 +100,14 @@ impl FilterPill {
     /// Draws the pill in `tint` while it is active and puts a dot of that
     /// colour before the label, so the pill carries the colour of what it
     /// filters.
+    #[must_use]
     pub fn tint(mut self, tint: Hsla) -> Self {
         self.tint = Some(tint);
         self
     }
 
     /// Shows how many items the filter matches.
+    #[must_use]
     pub fn count(mut self, count: usize) -> Self {
         self.count = Some(count);
         self.accessible = self.accessible.valued(count.to_string());
@@ -114,6 +116,7 @@ impl FilterPill {
 
     /// Receives the value the pill asks for, the opposite of the one it
     /// shows.
+    #[must_use]
     pub fn on_change(mut self, handler: impl Fn(&bool, &mut Window, &mut App) + 'static) -> Self {
         self.on_change = Some(Rc::new(handler));
         self

@@ -74,6 +74,7 @@ impl Switch {
 
     /// Receives the value the switch asks for, the opposite of the one
     /// it shows. The caller decides whether to show it.
+    #[must_use]
     pub fn on_change(mut self, handler: impl Fn(&bool, &mut Window, &mut App) + 'static) -> Self {
         self.on_change = Some(Rc::new(handler));
         self

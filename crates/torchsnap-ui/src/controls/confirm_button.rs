@@ -69,6 +69,7 @@ impl ConfirmButton {
     }
 
     /// Runs when the person confirms, never on the first press.
+    #[must_use]
     pub fn on_confirm(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_confirm = Some(Rc::new(handler));
         self

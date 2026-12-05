@@ -54,12 +54,14 @@ impl ProgressBar {
     }
 
     /// Fills the bar to `fraction` (0 to 1).
+    #[must_use]
     pub fn fraction(mut self, fraction: f32) -> Self {
         self.progress = Progress::Fraction(clamp_fraction(fraction));
         self
     }
 
     /// Shows work whose length is unknown.
+    #[must_use]
     pub fn pulsing(mut self) -> Self {
         self.progress = Progress::Pulsing;
         self

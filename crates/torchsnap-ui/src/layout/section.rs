@@ -37,6 +37,7 @@ impl Section {
         }
     }
 
+    #[must_use]
     pub fn title(mut self, title: impl Into<SharedString>) -> Self {
         self.title = Some(title.into());
         self

@@ -171,12 +171,14 @@ impl VirtualList {
     /// and each row as an item that knows its place ("3 of 120"). The rows
     /// stay the caller's: a row that is a node of its own sits inside its
     /// item.
+    #[must_use]
     pub fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
         self.label = Some(label.into());
         self
     }
 
     /// Keeps the newest row in view while the user has not scrolled up.
+    #[must_use]
     pub fn follow_tail(mut self) -> Self {
         self.follow_tail = true;
         match &self.rows {

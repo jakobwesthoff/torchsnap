@@ -47,6 +47,7 @@ impl DropZone {
         }
     }
 
+    #[must_use]
     pub fn on_drop(
         mut self,
         handler: impl Fn(&[PathBuf], &mut Window, &mut App) + 'static,

@@ -75,11 +75,13 @@ impl Icon {
     }
 
     /// The side of the square box in points.
+    #[must_use]
     pub fn size(mut self, size: f32) -> Self {
         self.size = size;
         self
     }
 
+    #[must_use]
     pub fn tone(mut self, tone: IconTone) -> Self {
         self.tone = tone;
         self

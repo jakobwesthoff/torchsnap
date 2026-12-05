@@ -33,6 +33,7 @@ impl SearchRow {
     }
 
     /// An element after the input, which keeps its own size.
+    #[must_use]
     pub fn trailing(mut self, element: impl IntoElement) -> Self {
         self.trailing = Some(element.into_any_element());
         self
@@ -40,6 +41,7 @@ impl SearchRow {
 
     /// Moves the trailing element left by `margin` points from its place
     /// at the row's padding, for a caller that stands something on it.
+    #[must_use]
     pub fn trailing_margin_right(mut self, margin: f32) -> Self {
         self.trailing_margin_right = margin;
         self

@@ -36,6 +36,7 @@ impl ShortcutKeys {
     /// Makes the row one group a reader says as the combination in words
     /// ("Command Shift R"), with the caps inside silent. A row inside a
     /// group that already names the combination stays silent as it is.
+    #[must_use]
     pub fn spoken(mut self, id: impl Into<ElementId>) -> Self {
         self.spoken = Some(id.into());
         self

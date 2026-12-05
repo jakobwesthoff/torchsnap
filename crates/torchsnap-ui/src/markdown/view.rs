@@ -122,6 +122,7 @@ impl MarkdownView {
 
     /// Makes the text a document named `label` for assistive technology,
     /// such as the version the notes are for.
+    #[must_use]
     pub fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
         self.label = Some(label.into());
         self
@@ -129,6 +130,7 @@ impl MarkdownView {
 
     /// The scroll handle of the `ScrollView` the text sits in. A link that
     /// takes keyboard focus scrolls itself into view through it.
+    #[must_use]
     pub fn scroll(mut self, handle: &ScrollHandle) -> Self {
         self.scroll = Some(handle.clone());
         self

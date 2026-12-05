@@ -84,6 +84,7 @@ impl Story {
     }
 
     /// The story in a visual window of `width` by `height` points.
+    #[must_use]
     pub const fn sized(mut self, width: f32, height: f32) -> Self {
         self.size = Some((width, height));
         self

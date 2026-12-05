@@ -55,26 +55,31 @@ impl ListRow {
         }
     }
 
+    #[must_use]
     pub fn title_matches(mut self, char_positions: Vec<usize>) -> Self {
         self.title_matches = char_positions;
         self
     }
 
+    #[must_use]
     pub fn subtitle(mut self, subtitle: impl Into<SharedString>) -> Self {
         self.subtitle = Some(subtitle.into());
         self
     }
 
+    #[must_use]
     pub fn subtitle_matches(mut self, char_positions: Vec<usize>) -> Self {
         self.subtitle_matches = char_positions;
         self
     }
 
+    #[must_use]
     pub fn icon(mut self, icon: impl IntoElement) -> Self {
         self.icon = Some(icon.into_any_element());
         self
     }
 
+    #[must_use]
     pub fn on_click(
         mut self,
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -86,6 +91,7 @@ impl ListRow {
     /// Runs for every mouse move over the row. GPUI reports no hover
     /// change between a key press and the next mouse move, so a view that
     /// selects rows under the pointer listens here.
+    #[must_use]
     pub fn on_mouse_move(
         mut self,
         handler: impl Fn(&MouseMoveEvent, &mut Window, &mut App) + 'static,

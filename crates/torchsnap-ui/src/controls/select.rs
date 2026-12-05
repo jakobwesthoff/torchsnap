@@ -51,6 +51,7 @@ impl SelectOption {
         }
     }
 
+    #[must_use]
     pub fn dot(mut self, color: gpui::Hsla) -> Self {
         self.dot = Some(color);
         self
@@ -256,6 +257,7 @@ impl Select {
     }
 
     /// The text of the closed control while nothing is selected.
+    #[must_use]
     pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
         self.placeholder = placeholder.into();
         self
@@ -265,11 +267,13 @@ impl Select {
     /// place of the one label or the count. A caller that knows what the
     /// selection means (every source, say) names it better than "5
     /// selected".
+    #[must_use]
     pub fn summary(mut self, summary: impl Into<SharedString>) -> Self {
         self.summary = Some(summary.into());
         self
     }
 
+    #[must_use]
     pub fn width(mut self, width: f32) -> Self {
         self.width = width;
         self
@@ -277,6 +281,7 @@ impl Select {
 
     /// Whether the list is open before the person has opened or closed
     /// it. Gallery stories use it to show the open state.
+    #[must_use]
     pub fn default_open(mut self, open: bool) -> Self {
         self.default_open = open;
         self
@@ -285,6 +290,7 @@ impl Select {
     /// Receives the value of the option the person chose. Choosing the
     /// shown option reports nothing. For a multi select use
     /// [`Select::on_change_multi`].
+    #[must_use]
     pub fn on_change(
         mut self,
         handler: impl Fn(&SharedString, &mut Window, &mut App) + 'static,
@@ -298,6 +304,7 @@ impl Select {
     }
 
     /// Receives the selected values after each toggle, in option order.
+    #[must_use]
     pub fn on_change_multi(
         mut self,
         handler: impl Fn(&[SharedString], &mut Window, &mut App) + 'static,

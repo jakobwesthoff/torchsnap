@@ -70,6 +70,7 @@ impl CopyButton {
     /// Shows a clipboard icon in place of the label, a check mark while the
     /// copy is confirmed. The labels stay the button's accessible name and
     /// its tooltip.
+    #[must_use]
     pub fn icon(mut self) -> Self {
         self.icon = true;
         self

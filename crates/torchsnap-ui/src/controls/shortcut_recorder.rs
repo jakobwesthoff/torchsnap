@@ -184,6 +184,7 @@ impl ShortcutRecorder {
     /// Names the shortcut for assistive technology, such as "Global
     /// Shortcut". Without it a page of recorders has several buttons
     /// that sound alike.
+    #[must_use]
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         self.label = Some(label.into());
         self

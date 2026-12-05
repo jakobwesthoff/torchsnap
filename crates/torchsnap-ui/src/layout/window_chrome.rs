@@ -35,6 +35,7 @@ impl WindowChrome {
     /// A centred title in the strip. Without one the window has no strip,
     /// as in the settings window where the traffic lights sit in the
     /// sidebar.
+    #[must_use]
     pub fn title(mut self, title: impl Into<SharedString>) -> Self {
         self.title = Some(title.into());
         self

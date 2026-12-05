@@ -56,6 +56,7 @@ impl Badge {
         }
     }
 
+    #[must_use]
     pub fn tone(mut self, tone: Tone) -> Self {
         self.tone = tone;
         self
@@ -63,6 +64,7 @@ impl Badge {
 
     /// Adds `description` as the explanation a reader says after the
     /// badge's text, the text a sighted person gets as a tooltip.
+    #[must_use]
     pub fn described(mut self, description: impl Into<SharedString>) -> Self {
         self.description = Some(description.into());
         self

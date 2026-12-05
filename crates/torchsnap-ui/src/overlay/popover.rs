@@ -109,11 +109,13 @@ impl Popover {
 
     /// The element the content opens next to. A click on it is the
     /// caller's to handle: it never counts as an outside click.
+    #[must_use]
     pub fn trigger(mut self, trigger: impl IntoElement) -> Self {
         self.trigger = Some(trigger.into_any_element());
         self
     }
 
+    #[must_use]
     pub fn open(mut self, open: bool) -> Self {
         self.open = open;
         self
@@ -123,12 +125,14 @@ impl Popover {
     /// the side the content opens on, and the content is given this
     /// height, or less where the window has no more room, so a scrolling
     /// child can fill it.
+    #[must_use]
     pub fn content_height(mut self, height: f32) -> Self {
         self.content_height = Some(height);
         self
     }
 
     /// Makes the content at least as wide as the trigger.
+    #[must_use]
     pub fn match_trigger_width(mut self, match_width: bool) -> Self {
         self.match_trigger_width = match_width;
         self
@@ -136,6 +140,7 @@ impl Popover {
 
     /// Runs on a click outside the content and the trigger, and on
     /// Escape while focus is inside the popover's tree.
+    #[must_use]
     pub fn on_dismiss(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_dismiss = Some(Rc::new(handler));
         self

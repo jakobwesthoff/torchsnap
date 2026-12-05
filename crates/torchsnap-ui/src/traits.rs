@@ -14,12 +14,14 @@
 /// A control that can be disabled. A disabled control takes no focus and
 /// runs no handler, and tells assistive technology so.
 pub trait Disableable: Sized {
+    #[must_use]
     fn disabled(self, disabled: bool) -> Self;
 }
 
 /// An item that is the current choice of its list: the open page of a
 /// sidebar, the highlighted row of a result list.
 pub trait Selectable: Sized {
+    #[must_use]
     fn selected(self, selected: bool) -> Self;
 
     fn is_selected(&self) -> bool;
@@ -36,12 +38,15 @@ pub enum ControlSize {
 
 /// A control that comes in the sizes of [`ControlSize`].
 pub trait Sizable: Sized {
+    #[must_use]
     fn with_size(self, size: ControlSize) -> Self;
 
+    #[must_use]
     fn regular(self) -> Self {
         self.with_size(ControlSize::Regular)
     }
 
+    #[must_use]
     fn small(self) -> Self {
         self.with_size(ControlSize::Small)
     }

@@ -62,6 +62,7 @@ impl Banner {
     }
 
     /// A text button after the message, such as "Restart".
+    #[must_use]
     pub fn action(
         mut self,
         label: impl Into<SharedString>,
@@ -73,6 +74,7 @@ impl Banner {
 
     /// An icon button that closes the banner. A button with no text needs
     /// `label` for assistive technology.
+    #[must_use]
     pub fn dismiss(
         mut self,
         label: impl Into<SharedString>,

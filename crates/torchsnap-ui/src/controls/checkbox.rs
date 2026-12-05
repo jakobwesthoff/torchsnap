@@ -51,6 +51,7 @@ impl Checkbox {
 
     /// Receives the value the checkbox asks for, the opposite of the one
     /// it shows.
+    #[must_use]
     pub fn on_change(mut self, handler: impl Fn(&bool, &mut Window, &mut App) + 'static) -> Self {
         self.on_change = Some(Rc::new(handler));
         self

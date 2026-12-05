@@ -118,6 +118,7 @@ impl Modal {
     /// that follow each other without a frame in between and use the same
     /// key return to the element that had focus before the first one.
     /// Without a key, the modal's own `id` is the key.
+    #[must_use]
     pub fn focus_return(mut self, key: impl Into<ElementId>) -> Self {
         self.focus_return = Some(key.into());
         self
@@ -125,18 +126,21 @@ impl Modal {
 
     /// The main button of the modal. It has focus on open and sits last
     /// in the row, so Tab ends on it.
+    #[must_use]
     pub fn primary(mut self, button: Button) -> Self {
         self.primary = Some(button);
         self
     }
 
     /// A further button, shown left of the primary one.
+    #[must_use]
     pub fn secondary(mut self, button: Button) -> Self {
         self.secondary.push(button);
         self
     }
 
     /// Runs when the user presses Escape.
+    #[must_use]
     pub fn on_cancel(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_cancel = Some(Rc::new(handler));
         self

@@ -70,6 +70,7 @@ impl SegmentedControl {
 
     /// Receives the value of a segment the person chose. Choosing the
     /// shown segment reports nothing.
+    #[must_use]
     pub fn on_change(
         mut self,
         handler: impl Fn(&SharedString, &mut Window, &mut App) + 'static,
