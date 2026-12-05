@@ -101,6 +101,14 @@ config.
   source of `assets/mascot/timezone-coordinates.json`: `just
   asset-timezone-data` generates it locally from the system's
   `zone.tab`.
+- The bundle holds the set as one stored zip, `mascots.pack`, built by
+  `just stage-mascot-pack` (`tools/build-mascot-pack`) from
+  `assets/mascot/`; it is a build output and is not tracked (ADR 92).
+  The app reads mascot files through `torchsnap_platform::MascotStore`,
+  which opens the pack or, in debug builds outside a bundle, the
+  `assets/mascot/` directory. A new mascot file type that the app reads
+  must be added to `tools/build-mascot-pack` and to the pack check in
+  `tools/verify-bundle`.
 - `crates/torchsnap-core/src/mascot/pools.rs` builds the pools from each
   mascot's `group` and `occasions`, the groups' `seasonal` flag and
   `assets/mascot/occasions.json` (order, condition name and share per

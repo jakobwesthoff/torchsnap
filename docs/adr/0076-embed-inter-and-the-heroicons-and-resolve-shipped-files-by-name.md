@@ -6,6 +6,8 @@ Date: 2026-11-15
 
 Accepted
 
+Amended by [92. Ship the mascots as one stored zip archive](0092-ship-the-mascots-as-one-stored-zip-archive.md)
+
 ## Context
 
 The GPUI build read its fonts and icons from `crates/torchsnap-ui/assets/`

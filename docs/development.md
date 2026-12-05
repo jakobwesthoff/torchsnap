@@ -143,6 +143,18 @@ in three places:
    in a checkout (`checkout_path`), and a test checks that every name has
    a manifest destination and a required path.
 
+The mascot set is the exception to the one-file-per-line rule: the
+bundle holds it as the single file `mascots.pack` (ADR 92). `just
+stage-mascot-pack` builds it from `assets/mascot/` with
+`tools/build-mascot-pack` into `target/mascot/mascots.pack`, and `just
+bundle` and `just bundle-smoke` run that recipe first. The pack holds
+the `snappy-*.webp` images, `mascots.json`, `mascot-groups.json` and
+`timezone-coordinates.json`, all stored uncompressed.
+`tools/verify-bundle` fails when an image `mascots.json` implies is
+missing or one it does not list is present. A debug build outside a
+bundle reads `assets/mascot/` directly, so changing a mascot file needs
+no pack build there.
+
 ## Bundle and release files
 
 `packaging/macos/` holds what `tools/bundle-app` and `tools/verify-bundle`
