@@ -295,6 +295,9 @@ fn gadget_file_error(label: &str, error: FileReadError) -> anyhow::Error {
         FileReadError::TooLarge(cap) => {
             anyhow::anyhow!("gadget file `{label}` exceeds the {cap}-byte decompressed size limit")
         }
+        FileReadError::Dataless => {
+            anyhow::anyhow!("gadget file `{label}` is not downloaded")
+        }
         FileReadError::Io(io) => anyhow::Error::new(io),
     }
 }

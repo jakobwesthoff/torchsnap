@@ -30,9 +30,9 @@ impl From<FilesystemError> for bindings::torchsnap::host::filesystem::FsError {
             FilesystemError::Io(source) => FsError::Io(source.to_string()),
             // The WIT has no variant of its own for these, and the text
             // names no path.
-            refusal @ (FilesystemError::NotRegularFile | FilesystemError::TooLarge(_)) => {
-                FsError::Io(refusal.to_string())
-            }
+            refusal @ (FilesystemError::NotRegularFile
+            | FilesystemError::TooLarge(_)
+            | FilesystemError::Dataless) => FsError::Io(refusal.to_string()),
         }
     }
 }
@@ -55,6 +55,13 @@ impl From<FileMetadata> for bindings::torchsnap::host::filesystem::FileMetadata 
 /// filesystem capability.
 const NO_PERMISSION: &str = "the gadget has no filesystem permission";
 
+/// A view's call refuses a file that is not downloaded: the launcher waits
+/// for the call, and the download may take minutes. Every other call reads
+/// it, waiting as long as it takes.
+fn refuses_dataless(export: Option<super::super::limits::GuestExport>) -> bool {
+    export.is_some_and(super::super::limits::GuestExport::is_ui)
+}
+
 impl bindings::torchsnap::host::filesystem::Host for GadgetState {
     fn read_file(
         &mut self,
@@ -65,7 +72,7 @@ impl bindings::torchsnap::host::filesystem::Host for GadgetState {
             return Err(bindings::torchsnap::host::filesystem::FsError::PermissionDenied(path));
         };
 
-        let read = filesystem.read_file(&path);
+        let read = filesystem.read_file(&path, refuses_dataless(self.current_export));
         self.logged("gadget.cap.filesystem", "read_file", read)
             .map_err(bindings::torchsnap::host::filesystem::FsError::from)
     }
@@ -198,5 +205,66 @@ mod tests {
         assert!(matches!(error, Wit::NotFound), "{error:?}");
         let records = failures(&collector, "gadget.cap.filesystem");
         assert_eq!(records[0].message, "metadata failed: not found");
+    }
+
+    use super::super::super::limits::GuestExport;
+
+    #[test]
+    fn only_a_view_call_refuses_dataless_files() {
+        assert!(!refuses_dataless(None));
+        for export in [
+            GuestExport::UiDescribe,
+            GuestExport::UiOpen,
+            GuestExport::UiUpdate,
+            GuestExport::UiClose,
+        ] {
+            assert!(refuses_dataless(Some(export)), "{export:?}");
+        }
+        for export in [
+            GuestExport::Enable,
+            GuestExport::Disable,
+            GuestExport::Search,
+            GuestExport::GadgetEventsDescribe,
+            GuestExport::GadgetEventsUpdate,
+            GuestExport::GadgetEventsStats,
+        ] {
+            assert!(!refuses_dataless(Some(export)), "{export:?}");
+        }
+    }
+
+    #[test]
+    fn a_dataless_refusal_tells_the_gadget_to_read_it_through_to_gadget() {
+        let Wit::Io(message) = Wit::from(FilesystemError::Dataless) else {
+            panic!("an io error");
+        };
+        assert_eq!(
+            message,
+            "the file is in iCloud and not downloaded; read it in the gadget, which a view reaches through to_gadget"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_same_file_reads_in_gadget_events_update_and_in_a_view_call() {
+        let collector = Collector::new(true);
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let file = tmp
+            .path()
+            .canonicalize()
+            .expect("canonical")
+            .join("notes.txt");
+        std::fs::write(&file, b"milk").expect("write");
+        let mut state = state_with_console(&collector);
+        let pattern = file.to_str().expect("utf-8 path").to_owned();
+        edit_caps(&mut state, |caps| {
+            caps.filesystem = Some(std::sync::Arc::new(
+                FilesystemCap::new(&[pattern], &ParseTimeResolver).expect("compiles"),
+            ));
+        });
+
+        for export in [GuestExport::GadgetEventsUpdate, GuestExport::UiUpdate] {
+            state.current_export = Some(export);
+            let read = state.read_file(file.to_str().expect("utf-8 path").into());
+            assert_eq!(read.expect("reads"), b"milk", "{export:?}");
+        }
     }
 }

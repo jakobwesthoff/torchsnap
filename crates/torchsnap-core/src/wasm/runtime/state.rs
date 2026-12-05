@@ -66,6 +66,8 @@ pub struct GadgetState {
     pub(crate) requests: Option<Arc<RequestTable>>,
     /// What the running call may do with requests.
     pub(crate) request_access: RequestAccess,
+    /// The export the running call entered by.
+    pub(crate) current_export: Option<super::limits::GuestExport>,
     /// The stamp requests started in the running call inherit.
     pub(crate) call_stamp: Option<Stamp>,
     /// The entries this instance published, which `catalog.publish`
@@ -105,6 +107,7 @@ impl GadgetState {
             budget: CallBudget::new(limits.tick),
             requests: None,
             request_access: RequestAccess::NONE,
+            current_export: None,
             call_stamp: None,
             published: None,
             notify: None,

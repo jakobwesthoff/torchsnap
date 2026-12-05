@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reaches every open session of a view, and `testing::open` drives a view
   in a test, failing it when Torchsnap would refuse the tree or drop an
   effect.
+  A view's own call that reads a file still in iCloud and not downloaded
+  gets an error at once instead of holding the launcher; the gadget reads
+  such a file through `to_gadget`.
 - The calculator answers math typed without a prefix again: `2+2` shows
   `4` over the expression in a frame of its own above the results, the
   first thing selected. Enter or Cmd+C copies the value and records it in

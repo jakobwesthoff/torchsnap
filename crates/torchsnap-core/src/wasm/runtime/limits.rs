@@ -184,6 +184,22 @@ pub enum GuestExport {
 }
 
 impl GuestExport {
+    /// A call for a view, which the launcher waits for.
+    pub(crate) fn is_ui(self) -> bool {
+        match self {
+            GuestExport::UiDescribe
+            | GuestExport::UiOpen
+            | GuestExport::UiUpdate
+            | GuestExport::UiClose => true,
+            GuestExport::Enable
+            | GuestExport::Disable
+            | GuestExport::Search
+            | GuestExport::GadgetEventsDescribe
+            | GuestExport::GadgetEventsUpdate
+            | GuestExport::GadgetEventsStats => false,
+        }
+    }
+
     /// Every export, so a test can check that each has a class.
     #[cfg(test)]
     const ALL: [GuestExport; 10] = [

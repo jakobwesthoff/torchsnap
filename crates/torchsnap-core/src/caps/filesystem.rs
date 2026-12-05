@@ -61,6 +61,12 @@ pub enum FilesystemError {
     /// The file is longer than the read cap.
     #[error("the file is longer than the {0}-byte read limit")]
     TooLarge(u64),
+    /// A view's call read a file that is not downloaded; reading it would
+    /// hold the launcher until the download ends.
+    #[error(
+        "the file is in iCloud and not downloaded; read it in the gadget, which a view reaches through to_gadget"
+    )]
+    Dataless,
 }
 
 /// The longest file a gadget may read.
@@ -185,17 +191,21 @@ impl FilesystemCap {
     }
 
     /// Read the contents of `path` if it passes validation
-    /// and the allowlist gate.
-    pub fn read_file(&self, path: &str) -> Result<Vec<u8>, FilesystemError> {
+    /// and the allowlist gate. `refuse_dataless` refuses a file that is
+    /// not downloaded instead of waiting for it.
+    pub fn read_file(&self, path: &str, refuse_dataless: bool) -> Result<Vec<u8>, FilesystemError> {
         tokio::task::block_in_place(|| {
             let canonical = resolve_request(&self.allowlist, path)?;
-            fs_read::read_regular_file(&canonical, READ_CAP).map_err(|error| match error {
-                FileReadError::NotRegular => FilesystemError::NotRegularFile,
-                FileReadError::TooLarge(limit) => FilesystemError::TooLarge(limit),
-                FileReadError::Io(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                    FilesystemError::NotFound
+            fs_read::read_regular_file(&canonical, READ_CAP, refuse_dataless).map_err(|error| {
+                match error {
+                    FileReadError::NotRegular => FilesystemError::NotRegularFile,
+                    FileReadError::TooLarge(limit) => FilesystemError::TooLarge(limit),
+                    FileReadError::Dataless => FilesystemError::Dataless,
+                    FileReadError::Io(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                        FilesystemError::NotFound
+                    }
+                    FileReadError::Io(e) => FilesystemError::Io(e),
                 }
-                FileReadError::Io(e) => FilesystemError::Io(e),
             })
         })
     }
@@ -1153,7 +1163,7 @@ mod tests {
         }
 
         let error = cap
-            .read_file(file.to_str().expect("utf-8 path"))
+            .read_file(file.to_str().expect("utf-8 path"), false)
             .expect_err("the file is not readable");
 
         match Wit::from(error) {
@@ -1172,7 +1182,7 @@ mod tests {
         }
 
         let error = cap
-            .read_file(file.to_str().expect("utf-8 path"))
+            .read_file(file.to_str().expect("utf-8 path"), false)
             .expect_err("the file is not readable");
 
         let io = crate::error::find_source::<std::io::Error>(&error)
@@ -1192,7 +1202,7 @@ mod tests {
     }
 
     fn read(cap: &FilesystemCap, path: &Path) -> Result<Vec<u8>, FilesystemError> {
-        cap.read_file(path.to_str().expect("utf-8 path"))
+        cap.read_file(path.to_str().expect("utf-8 path"), false)
     }
 
     /// Runs `work` on its own thread and gives it ten seconds. A read that

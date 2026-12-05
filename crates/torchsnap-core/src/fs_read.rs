@@ -25,6 +25,10 @@ pub(crate) enum FileReadError {
     /// The content is longer than the cap.
     #[error("longer than the {0}-byte limit")]
     TooLarge(u64),
+    /// The file is a placeholder of a file provider such as iCloud Drive,
+    /// and reading it would wait for the download.
+    #[error("not downloaded")]
+    Dataless,
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }
@@ -70,9 +74,21 @@ pub(crate) fn read_capped(
 /// file swapped for a FIFO in between. `canonical` holds no symlink, so one
 /// anywhere in the path is a swap after resolution and is not followed.
 pub(crate) fn open_regular_file(canonical: &Path) -> Result<(std::fs::File, u64), FileReadError> {
+    open_checked(canonical, false)
+}
+
+/// [`open_regular_file`], refusing a dataless file before the open when
+/// `refuse_dataless`, since opening one starts its download.
+fn open_checked(
+    canonical: &Path,
+    refuse_dataless: bool,
+) -> Result<(std::fs::File, u64), FileReadError> {
     let kind = std::fs::metadata(canonical)?;
     if !kind.is_file() {
         return Err(FileReadError::NotRegular);
+    }
+    if refuse_dataless && is_dataless_file(&kind) {
+        return Err(FileReadError::Dataless);
     }
 
     let file = open_without_symlinks(canonical)?;
@@ -165,15 +181,72 @@ pub(crate) fn regular_length(file: &std::fs::File) -> Result<u64, FileReadError>
 }
 
 /// Read the regular file at the canonical path `canonical`, refusing more
-/// than `cap` bytes. The file's length only sizes the buffer.
-pub(crate) fn read_regular_file(canonical: &Path, cap: u64) -> Result<Vec<u8>, FileReadError> {
-    let (mut file, declared) = open_regular_file(canonical)?;
+/// than `cap` bytes, and a dataless file when `refuse_dataless`. The
+/// file's length only sizes the buffer.
+pub(crate) fn read_regular_file(
+    canonical: &Path,
+    cap: u64,
+    refuse_dataless: bool,
+) -> Result<Vec<u8>, FileReadError> {
+    let (mut file, declared) = open_checked(canonical, refuse_dataless)?;
     read_capped(&mut file, cap, declared)
+}
+
+/// `SF_DATALESS` of `<sys/stat.h>`: the file's content lives with a file
+/// provider. The `libc` crate the workspace locks does not define it for
+/// Apple targets.
+#[cfg(any(target_os = "macos", test))]
+const SF_DATALESS: u32 = 0x4000_0000;
+
+/// Whether the `st_flags` of a file mark it dataless.
+#[cfg(any(target_os = "macos", test))]
+fn is_dataless(flags: u32) -> bool {
+    flags & SF_DATALESS != 0
+}
+
+#[cfg(target_os = "macos")]
+fn is_dataless_file(metadata: &std::fs::Metadata) -> bool {
+    use std::os::macos::fs::MetadataExt as _;
+    is_dataless(metadata.st_flags())
+}
+
+/// Other systems have no dataless files.
+#[cfg(not(target_os = "macos"))]
+fn is_dataless_file(_metadata: &std::fs::Metadata) -> bool {
+    false
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_dataless_flag_marks_a_file_dataless() {
+        assert!(is_dataless(SF_DATALESS));
+        // `UF_HIDDEN` beside it.
+        assert!(is_dataless(SF_DATALESS | 0x8000));
+        assert!(!is_dataless(0));
+        assert!(!is_dataless(0x8000));
+        // `SF_ARCHIVED`, a neighbour in the super-user half.
+        assert!(!is_dataless(0x0001_0000));
+    }
+
+    #[test]
+    fn a_file_with_its_content_reads_when_dataless_files_are_refused() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let file = tmp.path().join("notes.txt");
+        std::fs::write(&file, b"milk").expect("write");
+        let canonical = file.canonicalize().expect("canonical");
+
+        assert_eq!(
+            read_regular_file(&canonical, 100, true).expect("reads"),
+            b"milk"
+        );
+        assert_eq!(
+            read_regular_file(&canonical, 100, false).expect("reads"),
+            b"milk"
+        );
+    }
 
     #[test]
     fn the_initial_capacity_never_trusts_a_declared_size_past_the_cap() {

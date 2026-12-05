@@ -360,6 +360,7 @@ impl Drop for GuestCall<'_> {
         let state = self.store.data_mut();
         state.current_op = None;
         state.request_access = RequestAccess::NONE;
+        state.current_export = None;
         state.call_stamp = None;
         // The outcomes this call was told of and did not take go.
         if let Some(requests) = &state.requests {
@@ -387,6 +388,7 @@ impl WasmGadgetInstance {
         store.data_mut().current_op = op.id();
         store.data_mut().limiter.reset_denied();
         store.data_mut().request_access = RequestAccess::of(export);
+        store.data_mut().current_export = Some(export);
         store.data_mut().call_stamp = None;
         let running = self.timing.begin(&mut store, export.class());
         let counted = CountedCall::new(&self.calls);
