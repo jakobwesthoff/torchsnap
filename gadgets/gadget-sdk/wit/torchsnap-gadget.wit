@@ -259,7 +259,7 @@ interface gadget-events {
 /// Optional. The host does not call this export: a setting change arrives
 /// as the `setting-changed` event of `gadget-events.update`.
 interface setting-events {
-  /// Not called by the host since 0.6.0; see `gadget-events`. `key` is
+  /// Not called by the host since 0.5.0; see `gadget-events`. `key` is
   /// relative (matching the `settings::get` argument); `value` is the new
   /// JSON-encoded value, same encoding as `settings::get`.
   ///
@@ -274,7 +274,7 @@ interface setting-events {
 interface shortcuts {
   use ui-types.{effect};
 
-  /// Not called by the host since 0.6.0; see `gadget-events`. A global
+  /// Not called by the host since 0.5.0; see `gadget-events`. A global
   /// shortcut the gadget declared in `[shortcuts]` arrives there as the
   /// `shortcut` event with the shortcut's id from the manifest. No launcher
   /// is open, so the host honours only the effects that make sense without
@@ -382,7 +382,7 @@ interface messaging {
 /// when the manifest declares no tasks, so the cost is zero
 /// for gadgets that don't use the API.
 interface tasks {
-  /// Not called by the host since 0.6.0; see `gadget-events`. The
+  /// Not called by the host since 0.5.0; see `gadget-events`. The
   /// `scheduled` event names the task by its manifest-declared `task-id`,
   /// and the gadget dispatches by name.
   run-task: func(task-id: string) -> result<_, string>;
