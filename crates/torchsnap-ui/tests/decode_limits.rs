@@ -105,18 +105,29 @@ fn a_20_kb_png_declaring_30_000_square_pixels_is_refused_before_allocation() {
 }
 
 /// A real PNG of `side` square pixels in RGBA, encoded before the
-/// measurement starts.
+/// measurement starts. Stored without compression or filters: the decoder
+/// allocates by the dimensions, and compressing 64 MiB of pixels in a test
+/// build costs more than all the decoding the test measures.
 fn png_of_side(side: u32) -> Vec<u8> {
+    use image::ImageEncoder as _;
+    use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+
     let picture = image::RgbaImage::from_fn(side, side, |x, y| {
         image::Rgba([(x % 256) as u8, (y % 256) as u8, ((x + y) % 256) as u8, 255])
     });
     let mut bytes = Vec::new();
-    image::DynamicImage::ImageRgba8(picture)
-        .write_to(
-            &mut std::io::Cursor::new(&mut bytes),
-            image::ImageFormat::Png,
-        )
-        .expect("encoding to memory cannot fail");
+    PngEncoder::new_with_quality(
+        &mut bytes,
+        CompressionType::Uncompressed,
+        FilterType::NoFilter,
+    )
+    .write_image(
+        picture.as_raw(),
+        side,
+        side,
+        image::ExtendedColorType::Rgba8,
+    )
+    .expect("encoding to memory cannot fail");
     bytes
 }
 
