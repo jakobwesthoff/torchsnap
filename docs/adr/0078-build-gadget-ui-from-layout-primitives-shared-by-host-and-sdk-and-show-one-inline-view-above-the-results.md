@@ -28,6 +28,8 @@ Amends [106. Draw large collections, grids, details and images in launcher views
 
 Amends [113. Send the gadget UI tree as strict JSON](0113-send-the-gadget-ui-tree-as-strict-json.md) (a node is `{"<primitive>": {…}}`; unknown fields are refused)
 
+Amends [77. Settings pages are data; gadget settings are declared in the manifest](0077-settings-pages-are-data-gadget-settings-are-declared-in-the-manifest.md) (the stats item shows a tree of primitives)
+
 ## Context
 
 Gadget views used to be React components in a gadget's `frontend/`
@@ -54,9 +56,9 @@ rules become settings a component chooses.
 This is gadget API 0.12.
 
 **A gadget describes its UI as a tree of primitives that the host
-draws.** The primitives are `box`, `text`, `time`, `icon`, `image`,
-`markdown`, `list`, `grid`, `actionable`, `tabgroup`, `overlay` and
-`animate`. The host draws the tree with `torchsnap-ui` and owns every key,
+draws.** The primitives are `div`, `text`, `time`, `icon`, `image`,
+`markdown`, `virtual_list`, `virtual_grid`, `actionable`, `tabgroup`,
+`overlay` and `animate`. The host draws the tree with `torchsnap-ui` and owns every key,
 focus, Escape, selection, scroll, the footer and the accessibility tree. A
 gadget never sees a key. The host renders a gadget's tree through one
 match arm per primitive. The props of the primitives are the wire types.
@@ -64,20 +66,21 @@ match arm per primitive. The props of the primitives are the wire types.
 **Components are shared.** Everything above the primitives, such as the
 list entry, `card`, facts, badge, group, empty state, status line, split
 with detail, button, code, progress and placeholders, is a component
-written once as a generic function over a trait `Ui` in a GPUI-free
-crate. `torchsnap-ui` implements `Ui` with GPUI elements, the SDK with
+written once as a generic function over a trait `Ui` in the GPUI-free
+crate `torchsnap-ui-kit` (`gadgets/ui-kit`). `torchsnap-ui` implements `Ui` with GPUI elements, the SDK with
 wire nodes, so the host's own UI and the gadgets draw the same components
 with the same code.
 
 **Layout is CSS flexbox without host rules.** taffy's defaults apply
 through GPUI, with no rules of the host's own. A gadget names sizes in
-points, as fractions of the parent or as auto. A box lays out as flex or
+points, as fractions of the parent or as auto, gap and padding included.
+A `div` lays out as flex or
 as a grid of equal columns, and sets overflow per axis. A view is as high
 as its content, at most the area.
 
-**The look is tokens.** Text size is one of seven steps with `base` at
-14 px, plus weight, family and tone. Boxes take fill, border per side and
-radius. A deviation per state (hover, selected, focused, pressed,
+**The look is tokens.** Text size is one of nine steps with `base` at
+14 px, plus weight, family and tone. A `div` takes fill, border per side
+and radius. A deviation per state (hover, selected, focused, pressed,
 disabled) is set by the gadget for every state, focus included. A gadget
 has no raw colours or fonts, and content has no key caps.
 
@@ -91,16 +94,20 @@ active group takes go to the group, and the field keeps the rest. A modal
 `overlay` holds focus until Escape; the host draws its own confirmation of
 destructive actions with the same component.
 
-**Collections and roots.** A `list` names `row_height` and
+**Collections and roots.** A `virtual_list` names `row_height` and
 `section_height` in points; a row is any tree, cut to that height, and a
-`placeholder` tree stands for rows not sent yet. A `grid` names a minimum
-cell width and an aspect ratio. Result and catalog rows stay data records
-drawn with the shared list entry, and stats rows stay label and value
-pairs. A view has no inline block.
+`placeholder` tree stands for rows not sent yet. A `virtual_grid` names a
+minimum cell width and an aspect ratio and also takes a `placeholder`. Result and catalog rows stay data records
+drawn with the shared list entry. The stats item of a gadget's settings
+page shows a tree of primitives, for display only. A view has no inline
+block.
 
-**Launcher only.** Gadget UI appears in the launcher window and nowhere
-else. Panels and forms are a later option. Settings stay data that the
-host draws from the manifest (ADR 77) and show no gadget views.
+**Launcher and settings.** Gadget UI appears in the launcher window and
+in the stats item of a gadget's settings page. Panels and forms are a
+later option. Settings pages stay data that the host draws from the
+manifest (ADR 77). After this change, a settings page gets an item type
+`view` that shows a tree of primitives at any place on it, with
+actionables for buttons.
 
 **No frontend folder.** Gadgets have no `frontend/` folder, and the
 repository has no TypeScript SDK. The manifest parser accepts `[frontend]`

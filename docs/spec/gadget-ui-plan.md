@@ -8,12 +8,14 @@ the old kinds go. Each step is one task: its tests while it is built,
 the changed crates' tests and clippy per commit, the full gates once
 before it lands.
 
-## Phase 0: decide what phase 1 needs
+## Phase 0: before the new layer
 
-Phase 1 starts once the points the specification lists as not yet
-decided are settled: the name of the new crate, the names of the trait
-methods, props and fields, a `2xs` spacing step, and the text sizes of
-the list entry.
+All points of the specification are decided. One cleanup comes first:
+`gadgets/gadget-ui-host/vocabulary.json`, the `contract_tests` that keep
+it equal to the types, its copy and the tree corpus in
+`gadgets/released-api/`, and the rules V1 to V4 of the released-API check
+are removed. The check keeps the WIT (R1 to R6) and the manifest schema
+(M1 to M4). The ADRs that describe the vocabulary are updated with it.
 
 ## Phase 1: the new layer beside the old kinds
 
@@ -31,24 +33,25 @@ the list entry.
   `loading/`, `scroll/scroll_view.rs`, `text/code_view.rs`). The counting
   script goes into `tools/` so phase 3 runs the same one.
 - Measure a long text, 128 000 characters in several thousand lines, in
-  one GPUI text element inside a scrolling box, against the windowed
+  one GPUI text element inside a scrolling `div`, against the windowed
   code view. The numbers go to Jakob, who decides whether `text` needs
   windowing for the code component.
 
-### 1.2 The GPUI-free crate
+### 1.2 The crate `torchsnap-ui-kit`
 
 - The props types of every primitive, each implementing `Primitive`:
   serde, schemars, `Default`, `deny_unknown_fields`, the wire name, the
   key and `check`.
 - The `Ui` trait and the SDK backend, whose `Node` is the wire node.
 - Tests: every primitive round-trips through JSON in the
-  `{"box": {…}}` format; an unknown field and an unknown primitive are
+  `{"div": {…}}` format; an unknown field and an unknown primitive are
   refused; `check` reports values outside their bounds.
 
 ### 1.3 The GPUI backend in `torchsnap-ui`
 
 - One function per primitive that returns a styled `div()`, and
-  `RenderOnce` elements for list, grid, overlay and the scrolling box.
+  `RenderOnce` elements for `VirtualList`, `VirtualGrid`, overlay and the
+  scrolling `div`.
 - The state variants (hover, selected, focused, pressed, disabled) from
   the nearest actionable ancestor.
 - `animate` with `pulse`, `slide` and `spin`.
@@ -66,7 +69,6 @@ the list entry.
   strict decode, the limits of `Caps::HOST`, `check` of each type, the
   `tabgroup` rules (an empty one is a diagnostic, a nested one is
   refused) and `spin` only around an icon.
-- `vocabulary.json` generated from the new types.
 - The bridge `render_node` in the launcher, one match arm per primitive.
 - Tests: the placement rules, the diagnostics, and one rendered tree per
   primitive through the bridge.
@@ -75,7 +77,7 @@ the list entry.
 
 - Scroll and focus handles through `use_keyed_state`, keyed by the view
   session and the node's key path.
-- Tests: a scrolling box keeps its offset across a new tree with the
+- Tests: a scrolling `div` keeps its offset across a new tree with the
   same key and starts at 0 under a new key.
 
 ### 1.6 Tab stops and keys
@@ -89,7 +91,7 @@ the list entry.
   its geometry. This replaces the grid rule of `GRID_COLUMNS`
   (`launcher/actions.rs`).
 - Tests: the walk on trees with lone actionables, tabgroups, virtual
-  lists, scrolling boxes and markdown links; the neighbour search on
+  lists, scrolling `div`s and markdown links; the neighbour search on
   rows, columns and grids; which keys the field gives up.
 
 ### 1.7 The shared components
@@ -114,8 +116,8 @@ the list entry.
 ### 2.2 The clipboard
 
 - `crates/torchsnap-builtin-gadgets/src/clipboard/view.rs` builds its
-  view from primitives and shared components, the list with smaller
-  titles than today. Todo
+  view from primitives and shared components; its list entries have the
+  title in `sm` (12 px) and the subtitle in `xs` (11 px). Todo
   `01M854WZA8CM6QVBKXR93ABYKC-let-a-list-row-show-more-of-its-entry-up-to-a-row-the-gadget-lays-out.md`
   is closed with it.
 
@@ -133,13 +135,17 @@ the list entry.
 2. Gadget API 0.12: both WIT packages, the SDK, `api = "0.12"` in the
    manifests, the released copy in `gadgets/released-api/` reset to the
    live 0.12 contract with an empty `accepted-breaks.toml` and the release
-   check's fallback in `just/release.just` moved to that commit, and the
-   generated
-   vocabulary.
+   check's fallback in `just/release.just` moved to that commit.
 3. The docs: `docs/Gadget-Architecture/`, `docs/api/gadget-development.md`
    and the gadget pages of `../torchsnap-docs`.
 4. Count the code again with the script of step 1.1 and report the
    difference per place.
+
+## After the conversion
+
+- A settings page item of the type `view` that shows a tree of
+  primitives with actionables (specification, "Planned after the
+  conversion"), with `input` and `slider` and the select component.
 
 ## After the plan is reviewed
 
