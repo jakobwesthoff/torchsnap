@@ -52,3 +52,4 @@ The step's plan, `plans/rw-r4catalog-plan.md` in the GPUI rewrite logbook (revie
 - Part of: [Rebuild the gadget API and gadget UI on one declarative model](01M7V7NPYBDJYBJDA0HGQHS6R5-rebuild-the-gadget-api-and-gadget-ui-on-one-declarative-model.md)
 - Depends on: [Show a gadget-drawn inline view above the results and give the calculator its answer back](01M7V7W0VK9W001NX91FQWVQM6-show-a-gadget-drawn-inline-view-above-the-results-and-give-the.md), the `tree` records, the model crate's validator and the `ts.item` encoding
 - Depends on: [Carry search result rows as nodes of the open tree](01M7V7WTDKKR2X0YS0087QTB0Y-carry-search-result-rows-as-nodes-of-the-open-tree.md), the `ts.results` and `ts.item` kinds a catalog is published in
+- Relates to: [Make catalog entries() calls concurrent or isolated](01KRXS5QBZPR4VFQ2DFYWQC56R-make-catalog-entries-calls-concurrent-or-isolated.md), this step removes its problem for WASM gadgets
