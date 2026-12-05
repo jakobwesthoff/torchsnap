@@ -14,7 +14,7 @@ The HTTP capability checks the origin allowlist only on the first URL. Redirects
 `HttpCap` is per-gadget. The gadget author fully controls every
 request field (`url`, `method`, `headers`, `body`, `timeout_ms`,
 `max_body_size`, `insecure_tls`), passed straight through WIT to
-`HttpRequest` and then `HttpCap::fetch` with no host mediation
+`HttpRequest` and then `HttpCap::start` with no host mediation
 (`crates/torchsnap-core/src/wasm/runtime/host/http.rs:37-49`). The manifest grants only
 `origins` (`crates/torchsnap-core/src/wasm/manifest/permissions/http.rs:24-29`). The origin
 allowlist is therefore the *entire* security control on the capability. The attacker controls both endpoints of any exchange: their gadget code,

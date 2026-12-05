@@ -27,11 +27,11 @@ built-in gadget:
   host actions that touch the service (`website_metadata_stats` and
   `clear_website_metadata` in `crates/torchsnap-app/src/models/maintenance.rs`)
   never call `lookup`. The benign consumers are themselves gadgets (`open-url` calls
-  `lookup_blocking(&detected.domain)`, and `bangs` calls `favicon_or(...)`).
+  `lookup_async(&detected.domain)`, and `bangs` calls `favicon_or(...)`).
 
 So any installed gadget granted `website-metadata` invokes `lookup`
-with a `domain` **of its choosing**, and `Blocking` mode runs the
-fetch synchronously on demand. The one constraint is `validate_domain`
+with a `domain` **of its choosing**, and `start-metadata` fetches it
+on demand. The one constraint is `validate_domain`
 (`mod.rs:739-765`), which rejects `://`, `/`, `:`, whitespace, and
 leading or trailing dots. That rules out full URLs, ports, and IPv6 literals. But a
 **bare IPv4 literal or internal hostname passes** (`169.254.169.254`,

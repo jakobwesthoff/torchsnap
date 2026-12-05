@@ -63,7 +63,7 @@ Every capability audited:
 - **icon_cache / website_metadata / settings / frecency / clipboard /
   http / opener**: none write attacker-controlled bytes to a
   gadget-chosen path under gadget-home.
-- **command** is the gadget-reachable write vector. `CommandCap::run`
+- **command** is the gadget-reachable write vector. `CommandCap::start`
   spawns a native subprocess as the user, outside the sandbox
   (`run_child_with_caps` in `caps/command.rs`), gated only by the
   `[[permissions.command]]` matcher. Since ADR 0066 the host keeps the

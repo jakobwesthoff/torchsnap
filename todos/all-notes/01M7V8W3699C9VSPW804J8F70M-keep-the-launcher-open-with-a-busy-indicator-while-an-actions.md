@@ -39,7 +39,3 @@ point O4 and section 6.6, until it becomes an ADR.
 
 The gadget-scope async step (R3) has landed and the closing at Enter
 feels wrong in use.
-
-## Relations
-
-- Relates to: [Add async work and subscriptions at gadget scope and remove the blocking imports](01M7V7SY82HR2026EYVXNQ19X6-add-async-work-and-subscriptions-at-gadget-scope-and-remove-the.md), where the simpler behaviour lands

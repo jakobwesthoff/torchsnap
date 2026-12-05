@@ -46,6 +46,5 @@ None in the architecture for R6. The order of the steps (O3) is the plan's open 
 ## Relations
 
 - Part of: [Rebuild the gadget API and gadget UI on one declarative model](01M7V7NPYBDJYBJDA0HGQHS6R5-rebuild-the-gadget-api-and-gadget-ui-on-one-declarative-model.md)
-- Depends on: [Add async work and subscriptions at gadget scope and remove the blocking imports](01M7V7SY82HR2026EYVXNQ19X6-add-async-work-and-subscriptions-at-gadget-scope-and-remove-the.md)
 - Depends on: [Let gadgets publish their catalog entries instead of the host asking per keystroke](01M7V7XKJW422MMF75WCVQEPK5-let-gadgets-publish-their-catalog-entries-instead-of-the-host-asking.md)
 - Depends on: [Show a gadget-drawn inline view above the results and give the calculator its answer back](01M7V7W0VK9W001NX91FQWVQM6-show-a-gadget-drawn-inline-view-above-the-results-and-give-the.md)

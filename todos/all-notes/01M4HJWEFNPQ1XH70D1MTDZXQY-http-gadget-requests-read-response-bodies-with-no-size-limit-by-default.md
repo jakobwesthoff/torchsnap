@@ -11,8 +11,8 @@ When a gadget omits `max_body_size`, the HTTP capability buffers the whole respo
 ## Problem
 `DEFAULT_MAX_SIZE = u64::MAX` (`crates/torchsnap-core/src/network/http.rs`). `send` resolves
 `max_size = self.max_size.unwrap_or(self.default_max_size)` (in `send`),
-and `HttpCap::fetch` forwards the guest's `max_body_size` only when
-it is `Some` (`HttpCap::fetch` in `crates/torchsnap-core/src/caps/http.rs`). When the guest omits it, the effective
+and `HttpCap::start` forwards the guest's `max_body_size` only when
+it is `Some` (`HttpCap::start` in `crates/torchsnap-core/src/caps/http.rs`). When the guest omits it, the effective
 limit is `u64::MAX`. The Content-Length early reject (in `send` in `network/http.rs`)
 and the streaming total check (in `send`) never fire, and `bytes()`
 buffers the full response into host memory. This contradicts the WIT

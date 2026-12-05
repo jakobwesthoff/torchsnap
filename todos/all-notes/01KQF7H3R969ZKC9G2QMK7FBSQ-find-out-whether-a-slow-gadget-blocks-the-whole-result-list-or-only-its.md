@@ -14,6 +14,12 @@ searches stay empty too, even after the query is cleared and changed.
 Two earlier explanations disagree on whether other gadgets are held back.
 The answer decides whether a per-gadget queue fix (option A') is enough.
 
+No host import blocks a gadget's call on the network any more: the
+blocking lookup, `http.fetch` and `command.run` are gone, and open-url
+waits for its lookup in a task. The stall this todo started from cannot
+happen that way; the questions below stay open for a gadget whose own
+`search` computes for long.
+
 ## Context
 
 The open-url WASM port (commits `72615b6`, `286f724`) introduced

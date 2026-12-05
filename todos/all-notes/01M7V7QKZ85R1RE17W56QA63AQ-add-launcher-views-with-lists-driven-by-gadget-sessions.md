@@ -108,6 +108,5 @@ Verify during the work (section 17):
 - Depends on: [Remove the legacy gadget interfaces the new API replaced](01M7V7YAY63XWGVA9142ACMHD9-remove-the-legacy-gadget-interfaces-the-new-api-replaced.md); it needs the model crate, the validator and the tree interface of step U3 and the guest bounds of step U2, both reached through R6
 - Relates to: [Restore the launcher state after an execute-triggered custom UI closes](01KMPDCMJ1W94GTCNK8VWN8T4S-restore-the-launcher-state-after-an-execute-triggered-custom-ui-closes.md), the view stack's return point replaces it
 - Relates to: ADR 0114, the decision for gadget UI
-- Relates to: [Add host-side cancellation to blocking host imports](01KQF7H3R969ZKC9G2QMK7FBSR-add-host-side-cancellation-to-blocking-host-imports.md), the refusal of blocking imports inside UI calls
 - Relates to: [Make Torchsnap's GPUI windows accessible](01KMH2C7PEM81PX3TWGQHSZ4TJ-make-torchsnaps-gpui-windows-accessible.md), the accessibility mapping of 9.10
 - Relates to: [Decide whether gadget views get a host-drawn name label](01M7V5SDASBTPK8KSTXSETVT79-decide-whether-gadget-views-get-a-host-drawn-name-label.md), the chip is out of this step

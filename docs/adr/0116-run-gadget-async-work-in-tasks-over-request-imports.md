@@ -75,12 +75,10 @@ tasks in that step. An action that waited for its work and then dismissed
 now answers at once with `dismiss` and lets a task do the work. The
 launcher closes at Enter, and a failure goes to the gadget's console.
 
-Gadget-scope tasks come with that step, and session-owned tasks with the
-step that lets views run tasks. The steps are
-`01M7V7SY82HR2026EYVXNQ19X6-add-async-work-and-subscriptions-at-gadget-scope-and-remove-the.md`
-and
-`01M7V7T5YE2ZN2QP09TPMVEACC-let-launcher-views-run-async-tasks-owned-by-their-session.md`,
-tracked from
+Gadget-scope tasks came with the first of these steps, and session-owned
+tasks come with the step that lets views run tasks,
+`01M7V7T5YE2ZN2QP09TPMVEACC-let-launcher-views-run-async-tasks-owned-by-their-session.md`.
+The step is tracked from
 `01M7V7NPYBDJYBJDA0HGQHS6R5-rebuild-the-gadget-api-and-gadget-ui-on-one-declarative-model.md`.
 
 ## Consequences
