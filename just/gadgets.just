@@ -197,12 +197,9 @@ stage-bundled-gadgets:
 # `gadgets/.cargo/config.toml` supplies the wasm32-wasip2 target by
 # default, so no explicit `--target` flag is needed here.
 
-# `torchsnap-gadget-sql` builds natively only (its bundled SQLite needs a
-# WASI C sysroot for wasm32-wasip2); the host-target recipes cover it.
-
 # Check every WASM gadget in the gadgets/ workspace (including gadget-sdk)
 check-gadgets:
-    cd gadgets && cargo check --workspace --exclude torchsnap-gadget-sql
+    cd gadgets && cargo check --workspace
 
 # The `name` argument matches the gadget's *directory* name (e.g.
 # `hello-world`), which differs from the crate name

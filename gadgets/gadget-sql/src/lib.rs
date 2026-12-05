@@ -9,6 +9,10 @@
 //! limits of its statements and the size bound of its database. Both sides
 //! call these functions on their own connection, so a gadget's tests meet
 //! the rules the host keeps.
+//!
+//! The crate is empty on WebAssembly: no gadget links SQLite, and its
+//! dependencies are for native targets only (`Cargo.toml`).
+#![cfg(not(target_family = "wasm"))]
 
 pub mod confine;
 pub mod limits;

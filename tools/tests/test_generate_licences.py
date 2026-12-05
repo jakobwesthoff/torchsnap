@@ -181,6 +181,18 @@ class GenerateTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
 
+    def test_the_app_part_lists_sqlite(self):
+        """The app links SQLite through `torchsnap-core` and
+        `torchsnap-gadget-sql`, whose dependencies are for native targets
+        only, so the app's part must name both crates of it."""
+        out = self.scratch / "out/rust-crates.txt"
+        result = subprocess.run([str(TOOL), "--out", str(out)], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        app = out.read_text().split("Part 2 of 2", 1)[0]
+        for name in ("rusqlite", "libsqlite3-sys", "torchsnap-gadget-sql"):
+            listed = re.compile(r"^  %s \d" % re.escape(name), re.MULTILINE)
+            self.assertIsNotNone(listed.search(app), name + " in the app part")
+
 class ToolArgumentsTest(unittest.TestCase):
     def test_a_missing_cargo_about_is_reported_with_the_install_command(self):
         result = subprocess.run(
