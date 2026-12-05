@@ -39,6 +39,7 @@ use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::badge::{Badge, Tone as BadgeTone};
 use torchsnap_ui::controls::time_label::{self, TimeLabel, TimeSource};
 use torchsnap_ui::layout::section::Section;
+use torchsnap_ui::loading::Loading;
 use torchsnap_ui::markdown::view::MarkdownView;
 use torchsnap_ui::scroll::{ScrollView, VirtualList};
 use torchsnap_ui::text::code_view::{CODE_LINE_HEIGHT, CodeView, code_list};
@@ -745,12 +746,13 @@ impl<I: Eq + Hash> Drawer<'_, I> {
     }
 
     /// An image: a box across the width at 4:3, at most the room high,
-    /// with the decoded picture fitted into it, or a tinted placeholder
-    /// while the picture is on its way, missing or refused.
+    /// with the decoded picture fitted into it. While the picture is on its
+    /// way the box is the loading state, which shows after the debounce; a
+    /// picture that is missing or refused leaves a tinted placeholder.
     ///
     /// The decode needs the box in device pixels, which only the layout
     /// knows. The box measured in the last frame is kept for the node, so
-    /// the first frame draws the placeholder and asks for nothing, and the
+    /// the first frame draws the loading state and asks for nothing, and the
     /// frame the box is known in asks for the decode.
     fn image(
         &self,
@@ -795,6 +797,20 @@ impl<I: Eq + Hash> Drawer<'_, I> {
                     .debug_selector(move || format!("view-image-picture:{path}"))
                     .into_any_element()
             }
+            // The picture is on its way: the box shimmers once the wait has
+            // lasted the debounce, so a quick decode shows no flash.
+            None if source.is_some() => {
+                let path = path.clone();
+                div()
+                    .size_full()
+                    .debug_selector(move || format!("view-image-loading:{path}"))
+                    .child(Loading::block(ElementId::from(
+                        self.state_id("image-loading", node),
+                    )))
+                    .into_any_element()
+            }
+            // Refused by the decode, or never in the tree: there is nothing
+            // to wait for, so the tinted box stands still at once.
             Some(ShownImage::Failed) | None => {
                 let path = path.clone();
                 div()

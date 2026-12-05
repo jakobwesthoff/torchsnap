@@ -496,6 +496,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   outline of the coming detail, text lines above and facts below, with a
   shimmer that stands still under Reduce Motion.
 
+- An image in a view that is still being decoded shows a tinted box with
+  the same shimmer, after 150 ms; a quick decode shows no flash. An image
+  the decode refused keeps a still tinted box.
+
 - The result of a gadget's request that a key press started may show its
   line in the launcher's footer, or dismiss the launcher, up to 30 minutes
   after the key press instead of 10 seconds, as long as the launcher is

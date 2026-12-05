@@ -916,7 +916,7 @@ fn next_frame(cx: &mut gpui::VisualTestContext) {
 }
 
 #[gpui::test]
-fn an_image_takes_a_box_of_four_by_three_at_the_full_width_and_waits_as_a_placeholder(
+fn an_image_takes_a_box_of_four_by_three_at_the_full_width_and_waits_as_a_loading_box(
     cx: &mut TestAppContext,
 ) {
     let cx = photo_surface(cx, 600.0, std::rc::Rc::default(), std::rc::Rc::default());
@@ -926,7 +926,7 @@ fn an_image_takes_a_box_of_four_by_three_at_the_full_width_and_waits_as_a_placeh
     // The probe is 680 wide and display nodes stand 16 in from each side.
     assert_eq!(f32::from(image.size.width), 648.0);
     assert_eq!(f32::from(image.size.height), 648.0 * 3.0 / 4.0);
-    assert!(cx.debug_bounds("view-image-placeholder:/photo").is_some());
+    assert!(cx.debug_bounds("view-image-loading:/photo").is_some());
     assert!(cx.debug_bounds("view-image-picture:/photo").is_none());
 }
 
@@ -970,7 +970,76 @@ fn a_measured_image_asks_for_its_decode_and_draws_it_once_decoded(cx: &mut TestA
     cx.update(|window, _| window.refresh());
     next_frame(cx);
     assert!(cx.debug_bounds("view-image-picture:/photo").is_some());
+    assert!(cx.debug_bounds("view-image-loading:/photo").is_none());
     assert!(cx.debug_bounds("view-image-placeholder:/photo").is_none());
+}
+
+/// The request the photo view makes for its picture at the probe's width.
+fn photo_request(cx: &mut gpui::VisualTestContext) -> ImageRequest {
+    let scale = cx.update(|window, _| window.scale_factor());
+    ImageRequest {
+        source: ui::ImageSource::Key("photo".into()),
+        box_px: ((648.0 * scale).ceil() as u32, (486.0 * scale).ceil() as u32),
+        fit: torchsnap_ui::image::Fit::Cover,
+    }
+}
+
+#[gpui::test]
+fn a_pending_image_shows_its_loading_box_only_after_150_ms(cx: &mut TestAppContext) {
+    let cx = photo_surface(cx, 600.0, std::rc::Rc::default(), std::rc::Rc::default());
+    assert!(cx.debug_bounds("loading-block").is_none(), "drawn at once");
+    pass(cx, BEFORE_DEBOUNCE);
+    assert!(
+        cx.debug_bounds("loading-block").is_none(),
+        "drawn before 150 ms"
+    );
+    pass(cx, ONE_MS);
+    let image = cx.debug_bounds("view-image:/photo").expect("the image");
+    let block = cx
+        .debug_bounds("loading-block")
+        .expect("drawn after 150 ms");
+    assert_eq!(block, image, "the loading box fills the image's box");
+    assert!(cx.debug_bounds("view-image-placeholder:/photo").is_none());
+}
+
+#[gpui::test]
+fn a_picture_that_arrives_in_time_never_shows_the_loading_box(cx: &mut TestAppContext) {
+    let shown: std::rc::Rc<std::cell::RefCell<HashMap<ImageRequest, ShownImage>>> =
+        std::rc::Rc::default();
+    let cx = photo_surface(
+        cx,
+        600.0,
+        std::rc::Rc::clone(&shown),
+        std::rc::Rc::default(),
+    );
+    pass(cx, std::time::Duration::from_millis(100));
+    let wanted = photo_request(cx);
+    shown.borrow_mut().insert(wanted, decoded());
+    pass(cx, ONE_MS);
+    assert!(cx.debug_bounds("view-image-picture:/photo").is_some());
+    pass(cx, std::time::Duration::from_millis(500));
+    assert!(cx.debug_bounds("loading-block").is_none());
+}
+
+#[gpui::test]
+fn a_refused_image_keeps_its_static_box_at_once_and_never_shimmers(cx: &mut TestAppContext) {
+    let shown: std::rc::Rc<std::cell::RefCell<HashMap<ImageRequest, ShownImage>>> =
+        std::rc::Rc::default();
+    let cx = photo_surface(
+        cx,
+        600.0,
+        std::rc::Rc::clone(&shown),
+        std::rc::Rc::default(),
+    );
+    let wanted = photo_request(cx);
+    shown.borrow_mut().insert(wanted, ShownImage::Failed);
+    cx.update(|window, _| window.refresh());
+    next_frame(cx);
+    assert!(cx.debug_bounds("view-image-placeholder:/photo").is_some());
+    pass(cx, std::time::Duration::from_millis(500));
+    assert!(cx.debug_bounds("view-image-placeholder:/photo").is_some());
+    assert!(cx.debug_bounds("loading-block").is_none());
+    assert!(cx.debug_bounds("view-image-loading:/photo").is_none());
 }
 
 // ----- inline frames ------------------------------------------------------------
@@ -1046,7 +1115,7 @@ fn an_inline_frame_draws_the_hosts_markdown_and_its_decoded_pictures(cx: &mut Te
     next_frame(cx);
     assert!(cx.debug_bounds("markdown-paragraph").is_some());
     let wanted = asked_picture(&asked).expect("the frame asks for its picture");
-    assert!(cx.debug_bounds("view-image-placeholder:/pic").is_some());
+    assert!(cx.debug_bounds("view-image-loading:/pic").is_some());
 
     shown.borrow_mut().insert(wanted, decoded());
     cx.update(|window, _| window.refresh());
