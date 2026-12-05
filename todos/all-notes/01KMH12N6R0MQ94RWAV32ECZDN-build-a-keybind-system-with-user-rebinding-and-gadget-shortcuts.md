@@ -43,15 +43,26 @@ What remains is user overrides for the in-app keys, the conflict rules for gadge
   action model? ADR 0055 fixes them per action slot (`primary` Enter,
   `secondary` Cmd+Enter, `copy` Cmd+C, `reveal` Cmd+Shift+R, `delete`
   Cmd+Backspace, `open-settings` Cmd+,), in one table of the launcher
-  window. User rebinding would change that table.
+  window (`bindings()` in `crates/torchsnap-app/src/windows/launcher/actions.rs`,
+  one `slot_*` key context per slot, with the keys in
+  `crates/torchsnap-app/src/shared/launcher_parts/slots.rs`). User
+  rebinding would change that table.
 
 ## Gadget-defined actions with their own bindings
 
-ADR 0055 defers these. Points raised so far, none decided:
+ADR 0055 defers these. The gadget UI design decided one part for
+gadget views: shortcuts on a view's gadget actions come only from an
+allowlist (Cmd, Ctrl or Alt held, not a host key, at most 16 per
+surface; Q18 in `plans/gadget-ui2/architecture.md` of the GPUI rewrite
+logbook, section 9.8), built in step U4 (the todo "Add launcher views
+with lists driven by gadget sessions"). A rule for user rebinding of
+those keys should match it. Points raised so far for result rows, none
+decided:
 
-- They would sit next to the fixed slots in `entry-actions`, for
-  example as a `custom` list whose items carry a label, a command and
-  a requested binding.
+- They would sit next to the fixed slots of a row, which since the new
+  gadget interface are `Actions` with one optional field per `Slot`
+  (`gadgets/gadget-ui/src/actions.rs`), for example as a `custom` list
+  whose items carry a label, a command and a requested binding.
 - A requested binding can collide with the slot keys, with launcher
   keys (Esc, arrows, Tab, Cmd+K) and with other custom actions. ADR 0009
   makes the host responsible for shortcut assignment, so a gadget can

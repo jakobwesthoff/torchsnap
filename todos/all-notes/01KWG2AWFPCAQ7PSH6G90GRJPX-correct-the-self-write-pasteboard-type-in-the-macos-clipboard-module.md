@@ -14,7 +14,7 @@ it.
 ## Problem
 
 The module header comment says the self-write marker type is
-`com.torchsnap.clipboard-self-write` (line 12):
+`com.torchsnap.clipboard-self-write` (line 13, still wrong on 2026-11-20):
 
 ```
 // - Self-write marker (`com.torchsnap.clipboard-self-write`):

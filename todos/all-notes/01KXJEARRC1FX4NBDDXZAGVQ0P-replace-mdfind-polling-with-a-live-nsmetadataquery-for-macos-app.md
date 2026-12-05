@@ -63,9 +63,9 @@ entirely.
 (`crates/torchsnap-platform/Cargo.toml`, `objc2-foundation = "0.3"` with
 default features). Those default features already include `NSMetadata`,
 `NSMetadataAttributes`, `NSPredicate`, `NSArray`, `NSNotification`,
-`NSOperation` and `block2`, so no feature change is needed. Calling `block2`
-directly means adding the crate with `cargo add` after its licence check, as
-it is only in `Cargo.lock` transitively today.
+`NSOperation` and `block2`, so no feature change is needed. `block2` 0.6 is
+already a direct macOS dependency of `torchsnap-platform` (read 2026-11-20),
+so the block-based observers need no new crate.
 
 Verified present in the 0.3.2 bindings
 (`src/generated/NSMetadata.rs`, `src/generated/NSMetadataAttributes.rs`):
@@ -96,9 +96,11 @@ Two `AppDiscovery` traits are pull-based. The platform crate's
 (`crates/torchsnap-platform/src/lib.rs`) has `fn applications(&self) ->
 PlatformResult<Vec<DiscoveredApp>>`. Core's
 (`crates/torchsnap-core/src/platform/app_discovery.rs`) has `fn
-discover(&self) -> anyhow::Result<Vec<DiscoveredApp>>` plus `fn icon(...)`,
-and the app adapter in `crates/torchsnap-app/src/adapters/discovery.rs` maps
-the first onto the second. A live query is push-based, so the platform API
+discover(&self) -> Result<Vec<DiscoveredApp>, AppDiscoveryError>` plus `fn
+icon(...) -> Result<Option<DynamicImage>, AppDiscoveryError>`, and the app
+adapter in `crates/torchsnap-app/src/adapters/discovery.rs` maps the first
+onto the second and draws icons through the platform's
+`Icons::file_icon_png`. A live query is push-based, so the platform API
 has to change shape rather than being worked around, and core's trait and
 the adapter follow.
 
@@ -123,9 +125,9 @@ pub trait AppDiscovery: Send + Sync {
     /// Start the backend and deliver events to `listener` for the
     /// lifetime of the discovery object.
     fn start(&self, listener: Box<dyn Fn(AppDiscoveryEvent) + Send + Sync>)
-        -> anyhow::Result<()>;
+        -> Result<(), AppDiscoveryError>;
 
-    fn icon(&self, app: &DiscoveredApp) -> anyhow::Result<Option<DynamicImage>>;
+    fn icon(&self, app: &DiscoveredApp) -> Result<Option<DynamicImage>, AppDiscoveryError>;
 }
 ```
 
@@ -140,8 +142,8 @@ Open for discussion.
 
 ### 1. Dependencies
 
-No feature change (see above). Add `block2` as a direct dependency of
-`torchsnap-platform` with `cargo add` once its licence is checked.
+None: the `objc2-foundation` features and `block2` are in place (see
+above).
 
 ### 2. `MetadataQueryDiscovery` (new macOS backend)
 
@@ -192,7 +194,14 @@ New file replacing the mdfind backend in
 - If `startQuery` returns `false`, return an error from `start()` so the
   gadget can log it. Open question: fall back to a one-shot mdfind in that
   case?
-- The `icon()` implementation is unchanged (`nsworkspace_icon_for_file`).
+- Icons are unchanged: `Icons::file_icon_png`
+  (`crates/torchsnap-platform/src/macos/icons.rs`) through the app adapter.
+- An empty snapshot is refused as today: since 0.16.0 `discover_from` in
+  `crates/torchsnap-platform/src/macos/app_discovery.rs` returns an error
+  for a list without a single app, because the gadget replaces its list
+  and deletes its cached icons on success. A `SnapshotComplete` with no
+  apps needs the same treatment, or a finished gathering on a cold index
+  wipes the launcher.
 
 ### 3. Gadget integration (`crates/torchsnap-core/src/gadgets/app_launcher.rs`)
 

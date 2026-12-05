@@ -5,7 +5,7 @@ component: platform
 ---
 # Make the launcher display work on Windows
 
-The GPUI app runs on macOS only. `crates/torchsnap-platform/src/unsupported/` answers every window, tray and hotkey call with `PlatformError::Unsupported`, so there is no Windows launcher yet. The launcher is a transparent, non-activating overlay on macOS (an `NSPanel` behind `NativeWindow` in `crates/torchsnap-platform/src/macos/window.rs`); Windows needs its own implementation of the `NativeWindow` trait and of the tray and hotkey traits, and GPUI's Windows backend has to be tried first.
+The GPUI app runs on macOS only. `crates/torchsnap-platform/src/unsupported/` answers every window, tray and hotkey call with `PlatformError::Unsupported`, so there is no Windows launcher yet. The launcher is a transparent, non-activating overlay on macOS (an `NSPanel` behind `NativeWindow` in `crates/torchsnap-platform/src/macos/window.rs`); Windows needs its own implementation of the `NativeWindow` trait and of the tray and hotkey traits, and GPUI's Windows backend has to be tried first. Only `torchsnap-core` and `torchsnap-platform` are checked on Windows today (CI's `portable` job, `cargo check`); no todo covers building the app there yet, as the Linux build todo does for Linux.
 
 ## Proposal
 
@@ -16,8 +16,8 @@ The GPUI app runs on macOS only. `crates/torchsnap-platform/src/unsupported/` an
   - `WS_EX_NOACTIVATE` extended window style, which prevents the window from becoming the foreground window when clicked.
   - `WS_EX_TOOLWINDOW`, which hides the window from the taskbar and Alt+Tab.
   - May need raw Win32 API calls similar to the NSPanel approach.
-- System tray: the `tray-icon` crate of `torchsnap-platform` has Windows support; it needs a Windows implementation of the tray trait.
-- Global shortcut: `RegisterHotKey` through the `global-hotkey` crate of `torchsnap-platform`. Test with common conflicts (Win+Space is already taken by the input method).
+- System tray: the `tray-icon` crate supports Windows, but `torchsnap-platform` lists it (with `muda`) in its macOS-only dependency table (`crates/torchsnap-platform/Cargo.toml`, read 2026-11-20). It moves into a Windows table, and the `Tray` trait gets a Windows implementation.
+- Global shortcut: `RegisterHotKey` through the `global-hotkey` crate, a dependency of `torchsnap-platform` on every target, behind a Windows implementation of the `Hotkeys` trait. Test with common conflicts (Win+Space is already taken by the input method).
 - Consider `WS_EX_TOPMOST` for always-on-top behavior.
 - Test with Windows high-contrast themes.
 

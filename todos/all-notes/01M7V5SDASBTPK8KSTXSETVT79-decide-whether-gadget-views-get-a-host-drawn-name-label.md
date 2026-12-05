@@ -38,6 +38,6 @@ trust section) until it becomes an ADR.
 
 ## Revisit when
 
-Third-party gadgets may draw their own views (the third-party readiness
-step of the gadget UI plan), or a spoofing problem with gadget views is
-reported.
+Third-party gadgets may draw their own views (step U7 of the gadget UI
+plan, the todo "Make both gadget packages 1.0.0 with the additive-only
+promise"), or a spoofing problem with gadget views is reported.

@@ -7,11 +7,12 @@ origin: incident
 
 # Add a directory-scan fallback when Spotlight results are implausible
 
-`MacAppDiscovery::discover()` relies exclusively on
+macOS app discovery relies exclusively on
 `mdfind "kMDItemContentType == 'com.apple.application-bundle'"`
-(`MacAppDiscovery::discover` in `crates/torchsnap-platform/src/macos/app_discovery.rs`). There is no
-filesystem fallback. If Spotlight's metadata store is missing entries,
-`mdfind` still exits 0, and `discover()` returns a successful but
+(`MacAppDiscovery::applications` and `discover_from` in
+`crates/torchsnap-platform/src/macos/app_discovery.rs`, read 2026-11-20).
+There is no filesystem fallback. If Spotlight's metadata store is missing
+entries, `mdfind` still exits 0, and discovery returns a successful but
 incomplete result.
 
 ## Incident (2026-07-15)
@@ -24,7 +25,8 @@ Ghostty.app (installed 2026-03-15). `mdls /Applications/Ghostty.app`
 returned no metadata at all, while `mdutil -s /` reported
 "Indexing enabled." The Data-volume Spotlight store was missing
 user-installed apps without any error surfacing. Every 5-minute background
-refresh (`crates/torchsnap-core/src/gadgets/app_launcher.rs:82-123`) re-ran the same
+refresh (`maybe_trigger_background_refresh` in
+`crates/torchsnap-core/src/gadgets/app_launcher.rs`) re-ran the same
 query, got the same incomplete answer, and replaced the cache, so the
 launcher stayed broken indefinitely.
 
@@ -35,8 +37,11 @@ Add a guard against silently incomplete Spotlight results:
 - Plausibility check: compare the discovery result against a plain
   `read_dir` of `/Applications` (one directory listing, which is cheap).
   If bundles present on disk are absent from the `mdfind` result, merge
-  them in via the existing `try_discover_app` Info.plist path and log a
-  warning.
+  them in via the existing `try_discover_app` Info.plist path (same file)
+  and log a warning. The merge belongs before the path filters of
+  `apps_from_bundle_paths` (`is_in_applications_dir`,
+  `is_embedded_helper`), so scanned and indexed bundles are filtered
+  alike.
 - Alternatively, drop `mdfind` for the standard directories entirely.
   Scan `/Applications`, `~/Applications` and `/System/Applications`
   directly, and keep `mdfind` only for apps in non-standard locations.
@@ -47,7 +52,13 @@ for that switch, not just a performance one.
 
 ## Update (2026-11-06)
 
-A wholly empty result no longer does harm: `discover_from` returns `Err` and the launcher keeps its list and icons (0.16.0). Partial results that are not empty still replace the list, as in the incident above, so the fallback is still needed.
+A wholly empty result no longer does harm: `discover_from` returns `Err` when no app is left after the filters, and the launcher keeps its list and icons (0.16.0). Partial results that are not empty still replace the list, as in the incident above, so the fallback is still needed.
+
+## Test idea
+
+`discover_from` takes the query as a closure, so a unit test can answer
+it with a partial list while a temporary directory stands in for
+`/Applications`; the scan root then has to be a parameter as well.
 
 ## Relations
 

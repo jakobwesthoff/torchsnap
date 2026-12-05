@@ -6,22 +6,21 @@ status: blocked
 ---
 # Restore the launcher state after an execute-triggered custom UI closes
 
-When a catalog-mode gadget entry's `execute()` returns `PostAction::ShowCustomUI`, the launcher should snapshot its current state (query, results, selected index) before showing the gadget's custom view. When the user presses Escape or `goBack()`, the snapshot is restored so the user returns to exactly where they were.
+When a result's action opens a gadget view (the `open-view` effect, which replaced `PostAction::ShowCustomUI`), the launcher should keep its state (query, results, selected row) as the level below the view. When the user presses Escape on an empty query, or the view closes itself, that state comes back, so the user returns to exactly where they were.
 
 ## Current behavior
 
-The GPUI launcher shows no custom views: `ShowCustomUI` becomes `PostAction::ViewUnavailable` (`crates/torchsnap-app/src/adapters/launcher.rs`) and the footer says the view is not available yet (ADR 0078). Nothing is snapshot or restored. Without a snapshot, Escape from an execute-triggered custom UI would return to an empty query state. That is acceptable for the clipboard manager, whose entry is always findable, but loses context for drill-in flows where the user was mid-search.
+The GPUI launcher shows no gadget views: `convert_effects` in `crates/torchsnap-app/src/adapters/launcher.rs` turns `Effect::OpenView` into `PostAction::ViewUnavailable`, and the footer says the view is not available yet (ADR 0078). Nothing is kept or restored.
 
-## Future implementation
+## Where the work happens
 
-- On entering a custom view: keep the query, the results and the selected index in the launcher view (`crates/torchsnap-app/src/windows/launcher/mod.rs`).
-- On leaving it: restore from the snapshot instead of clearing the query.
-- Stack-based if nested drill-ins are ever needed (unlikely near-term).
+Step U4 of the gadget rebuild builds it, in the todo it depends on: the view stack of at most 4 levels with its return point (architecture `plans/gadget-ui2/architecture.md` in the GPUI rewrite logbook, section 3.3 and the Escape table of 9.9, decision Q39). The action path there: the launcher keeps the result list with its query as the stack's first level, clears the field and opens the session; Escape on an empty query closes the view and restores the result list and its query. A view opened by a shortcut dismisses instead, and a view with a prefix is treated as typed and keeps no return point. Close this todo with U4.
 
-## Dependencies
+## What to check when U4 lands
 
-- Related to ADR 0013 topic 1 (execute-triggered activation path); ADR 0078 supersedes ADR 0013.
+- The architecture names the result list and its query. The selected row has to come back too: the row the action ran on is selected after Escape, not the first row. If U4 rebuilds the list by searching again, the selection is kept by the entry's key, as the launcher keeps it across result batches today (`keep_entry_after_merge` in `crates/torchsnap-app/src/windows/launcher/results.rs`).
+- A test: run an action that opens a view from the third row of a query, press Escape, and find the query, the rows and the third row selected.
 
 ## Relations
 
-- Blocked by: the view stack of ADR 0114, not yet built
+- Depends on: [Add launcher views with lists driven by gadget sessions](01M7V7QKZ85R1RE17W56QA63AQ-add-launcher-views-with-lists-driven-by-gadget-sessions.md)

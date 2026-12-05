@@ -2,6 +2,7 @@
 title: "Discover and open system settings panes on Linux"
 kind: feature
 component: platform
+status: blocked
 origin: implementation
 tags: [linux]
 ---
@@ -21,3 +22,7 @@ The seam is in place. `SettingsDiscovery::panes()` returns `SettingsPane` values
 
 - Which `.desktop` files GNOME 48 ships for its panels and how they launch (`gnome-control-center <panel>`, `gio launch`, or the opener capability). Not checked on the testbed.
 - KDE's counterpart (`systemsettings`, `kcmshell6`) when KDE support starts.
+
+## Relations
+
+- Depends on: [Build the GPUI app on Linux](01M7H1W2BGH7N08DN985Q25S4Y-build-the-gpui-app-on-linux.md); the platform module compiles off macOS today (`just check-portable`), but it cannot be tried before the app runs on Linux

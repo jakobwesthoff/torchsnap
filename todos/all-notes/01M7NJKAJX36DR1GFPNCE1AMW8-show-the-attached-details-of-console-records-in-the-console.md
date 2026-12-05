@@ -16,7 +16,7 @@ The diagnostics work (merged as e39aa3f0, ADR 0109) gives console records a gene
 
 ## Goal
 
-A way to look at a record's details inside the console, for any kind of detail, without copying them out. Options named when he chose the marker (not decided): a row that expands on click or Enter (needs variable row heights in the virtual list), or a details pane under the list for the selected record (one more focus stop).
+A way to look at a record's details inside the console, for any kind of detail, without copying them out. Options named when he chose the marker (not decided): a row that expands on click or Enter, or a details pane under the list for the selected record (one more focus stop). The expanding row was thought to need variable row heights in the virtual list; the console's list already is `VirtualList::variable` with an estimated row height and rows measured once laid out (`crates/torchsnap-app/src/windows/console/mod.rs`, `crates/torchsnap-ui/src/scroll/virtual_list.rs`, read 2026-11-20), so that cost is gone. A record's details are resolved off the main thread by the console port and copied once ready (`copy_record` in `console/mod.rs`), which an expanded row would have to wait for the same way.
 
 ## Open
 
