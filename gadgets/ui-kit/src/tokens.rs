@@ -458,10 +458,11 @@ pub struct Look {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub disabled: Option<Style>,
     /// While the actionable above is focused and not disabled, the host
-    /// draws its focus ring round the `div`: 4 points beyond its border,
-    /// with its corners grown by as much. The ring takes no room, so
-    /// nothing moves when it shows, and a clipping ancestor closer than
-    /// that cuts it. A `div` that clips or scrolls cannot carry it.
+    /// draws its focus ring round the `div`: 2 points wide, 2 points
+    /// outside its border, with its corners grown by as much. The ring
+    /// takes no room, so nothing moves when it shows, and a clipping
+    /// ancestor closer than 4 points cuts it. A `div` that clips or
+    /// scrolls cannot carry it.
     #[serde(default, skip_serializing_if = "crate::is_default")]
     pub focus_ring: bool,
 }
