@@ -16,6 +16,8 @@ use gpui::{App, ImageFormat, RenderImage, Window};
 use image::{Frame, RgbaImage};
 use smallvec::SmallVec;
 
+use crate::svg_policy::{self, Refusal};
+
 /// The format a file extension names, if [`decode_square`] can decode it.
 pub fn format_from_extension(extension: &str) -> Option<ImageFormat> {
     match extension.to_ascii_lowercase().as_str() {
@@ -56,9 +58,33 @@ pub fn rgba_from_render_image(image: &RenderImage) -> Option<RgbaImage> {
 /// for bytes that do not decode and for the formats the enabled decoders
 /// lack (BMP, TIFF, PNM). Only the first frame of a GIF is drawn. Runs on a
 /// background thread.
+///
+/// For pictures from outside the app: an SVG is rendered at most
+/// [`MAX_UNTRUSTED_RASTER_SIDE`] pixels square. See [`decode_trusted_square`]
+/// for a picture the app ships.
 pub fn decode_square(format: ImageFormat, bytes: &[u8], pixel_size: u32) -> Option<RenderImage> {
+    decode(format, bytes, pixel_size, MAX_UNTRUSTED_RASTER_SIDE)
+}
+
+/// [`decode_square`] for a picture the app ships: an SVG may be rendered up
+/// to [`MAX_RASTER_SIDE`] pixels square. The SVG still passes every check
+/// of an SVG from outside the app.
+pub fn decode_trusted_square(
+    format: ImageFormat,
+    bytes: &[u8],
+    pixel_size: u32,
+) -> Option<RenderImage> {
+    decode(format, bytes, pixel_size, MAX_RASTER_SIDE)
+}
+
+fn decode(
+    format: ImageFormat,
+    bytes: &[u8],
+    pixel_size: u32,
+    max_svg_side: u32,
+) -> Option<RenderImage> {
     let format = match format {
-        ImageFormat::Svg => return rasterise_svg(bytes, pixel_size),
+        ImageFormat::Svg => return rasterise_svg(bytes, pixel_size, max_svg_side),
         ImageFormat::Png => image::ImageFormat::Png,
         ImageFormat::Webp => image::ImageFormat::WebP,
         ImageFormat::Ico => image::ImageFormat::Ico,
@@ -101,12 +127,17 @@ const MAX_EMBEDDED_EDGE: u32 = 1024;
 const MAX_SVG_NODES: u32 = 100_000;
 
 /// The longest side of a pixmap, the clamp GPUI's renderer applies to
-/// protect the texture allocation.
+/// protect the texture allocation. It holds for SVG the app ships.
 const MAX_RASTER_SIDE: u32 = 8192;
 
-/// The side a square of `pixel_size` is rendered at.
-fn clamped_side(pixel_size: u32) -> u32 {
-    pixel_size.min(MAX_RASTER_SIDE)
+/// The longest side an SVG from outside the app is rendered at. Layers
+/// of a drawing grow with the square of the side, and icons are drawn at
+/// a fraction of this.
+const MAX_UNTRUSTED_RASTER_SIDE: u32 = 512;
+
+/// The side a square of `pixel_size` is rendered at, at most `max_side`.
+fn clamped_side(pixel_size: u32, max_side: u32) -> u32 {
+    pixel_size.min(max_side)
 }
 
 /// Resolves the data URL of an `<image>`: a PNG, JPEG or WebP of at
@@ -186,26 +217,25 @@ fn svg_options() -> resvg::usvg::Options<'static> {
 /// Parses an SVG from outside the app, refusing what costs more than
 /// the picture is worth:
 ///
-/// - gzip data, which usvg expands without a limit;
+/// - gzip data, which usvg expands without a limit (the UTF-8 check
+///   would refuse it too, but names no reason);
 /// - a declared entity, which roxmltree expands without a limit at the
 ///   top level of the document (a plain `<!DOCTYPE>` still parses);
-/// - more than [`MAX_SVG_NODES`] nodes;
-/// - a pattern anywhere, because resvg allocates a pattern's tile at
-///   the pattern's own size times the scale, with no clamp, so a tiny
-///   document can ask for gigabytes.
-fn parse_svg(bytes: &[u8]) -> Option<resvg::usvg::Tree> {
+/// - more than [`MAX_SVG_NODES`] nodes, and whatever [`svg_policy`]
+///   refuses: styles with combinators, markers, and documents that
+///   expand to too much once `<use>` and references are followed;
+/// - a pattern or a filter anywhere, because resvg allocates a
+///   pattern's tile and a filter's region at their own size times the
+///   scale, with no clamp, so a tiny document can ask for gigabytes.
+fn parse_svg(bytes: &[u8]) -> Result<resvg::usvg::Tree, Refusal> {
     use resvg::usvg;
 
     if bytes.starts_with(&[0x1f, 0x8b]) {
-        log::warn!("a compressed SVG image is not drawn");
-        return None;
+        return Err(Refusal::Compressed);
     }
-    let text = std::str::from_utf8(bytes)
-        .inspect_err(|error| log::warn!("an SVG image is no UTF-8 text: {error}"))
-        .ok()?;
+    let text = std::str::from_utf8(bytes).map_err(|_not_utf8| Refusal::NotUtf8)?;
     if text.contains("<!ENTITY") {
-        log::warn!("an SVG image declares an entity and is not drawn");
-        return None;
+        return Err(Refusal::Entity);
     }
     let document = usvg::roxmltree::Document::parse_with_options(
         text,
@@ -215,24 +245,27 @@ fn parse_svg(bytes: &[u8]) -> Option<resvg::usvg::Tree> {
             ..Default::default()
         },
     )
-    .inspect_err(|error| log::warn!("an SVG image does not parse: {error}"))
-    .ok()?;
+    .map_err(|error| Refusal::Unparsable(error.to_string()))?;
+    svg_policy::check(&document)?;
     let tree = usvg::Tree::from_xmltree(&document, &svg_options())
-        .inspect_err(|error| log::warn!("an SVG image does not convert: {error}"))
-        .ok()?;
+        .map_err(|error| Refusal::Unparsable(error.to_string()))?;
     if !tree.patterns().is_empty() {
-        log::warn!("an SVG image uses a pattern and is not drawn");
-        return None;
+        return Err(Refusal::Pattern);
     }
-    Some(tree)
+    if !tree.filters().is_empty() {
+        return Err(Refusal::Filter);
+    }
+    Ok(tree)
 }
 
 /// Rasterises an SVG from outside the app to `pixel_size` square. The
 /// scaling and the colour conversion are those of GPUI's renderer, so a
 /// picture looks like any other SVG the app draws.
-fn rasterise_svg(bytes: &[u8], pixel_size: u32) -> Option<RenderImage> {
-    let tree = parse_svg(bytes)?;
-    let side = clamped_side(pixel_size);
+fn rasterise_svg(bytes: &[u8], pixel_size: u32, max_side: u32) -> Option<RenderImage> {
+    let tree = parse_svg(bytes)
+        .inspect_err(|refusal| log::warn!("an SVG image is not drawn: {refusal}"))
+        .ok()?;
+    let side = clamped_side(pixel_size, max_side);
     let mut pixmap = resvg::tiny_skia::Pixmap::new(side, side)?;
     let tree_size = tree.size();
     resvg::render(
@@ -607,6 +640,8 @@ mod tests {
         );
     }
 
+    /// A filter is refused as a whole, so the file is never asked for. The
+    /// resolver alone refuses it too (`the_resolver_for_strings_resolves_nothing`).
     #[test]
     fn a_feimage_href_naming_a_local_png_draws_nothing_of_it() {
         let dir = tempfile::tempdir().expect("a temp dir");
@@ -616,10 +651,6 @@ mod tests {
                 r#"<svg {SVG_HEAD} width="16" height="16"><filter id="f" x="0" y="0" width="1" height="1"><feImage href="{href}" x="0" y="0" width="16" height="16"/></filter><rect width="16" height="16" filter="url(#f)"/></svg>"#
             )
         };
-        assert!(
-            draws(&svg(&data_url("image/png", &png(8, 8)))),
-            "the control does not draw"
-        );
         assert!(!draws(&svg(&path)), "the file was drawn");
     }
 
@@ -658,6 +689,8 @@ mod tests {
         assert!(!draws(&image_svg(&nested)), "the nested SVG was drawn");
     }
 
+    /// Documents the behaviour: usvg cannot size SVG bytes labelled as a
+    /// PNG and drops the image, with or without the host's resolver.
     #[test]
     fn a_data_url_with_a_lying_mime_draws_nothing() {
         let lying = data_url("image/png", SQUARE.as_bytes());
@@ -757,9 +790,16 @@ mod tests {
 
     #[test]
     fn an_svg_with_pattern_filled_text_is_refused() {
-        let text =
-            r#"<text x="0" y="14" font-size="16" font-family="Helvetica" fill="url(#p)">M</text>"#;
-        assert!(!draws(&pattern_svg(text)));
+        let text = |fill: &str| {
+            format!(
+                r#"<text x="0" y="14" font-size="16" font-family="Helvetica" fill="{fill}">M</text>"#
+            )
+        };
+        assert!(
+            draws(&pattern_svg(&text("#000"))),
+            "the control does not draw"
+        );
+        assert!(!draws(&pattern_svg(&text("url(#p)"))));
     }
 
     #[test]
@@ -821,8 +861,284 @@ mod tests {
 
     #[test]
     fn the_side_is_clamped_to_the_largest_pixmap() {
-        assert_eq!(clamped_side(16), 16);
-        assert_eq!(clamped_side(MAX_RASTER_SIDE), MAX_RASTER_SIDE);
-        assert_eq!(clamped_side(20_000), MAX_RASTER_SIDE);
+        assert_eq!(clamped_side(16, MAX_RASTER_SIDE), 16);
+        assert_eq!(
+            clamped_side(MAX_RASTER_SIDE, MAX_RASTER_SIDE),
+            MAX_RASTER_SIDE
+        );
+        assert_eq!(clamped_side(20_000, MAX_RASTER_SIDE), MAX_RASTER_SIDE);
+        assert_eq!(clamped_side(20_000, MAX_UNTRUSTED_RASTER_SIDE), 512);
+    }
+
+    // =========================================================
+    // Budgets of an SVG from outside the app
+    // =========================================================
+
+    const BLACK_RECT: &str = r##"<rect width="16" height="16" fill="#000"/>"##;
+
+    fn svg16(body: &str) -> String {
+        format!(r#"<svg {SVG_HEAD} width="16" height="16">{body}</svg>"#)
+    }
+
+    fn nested_groups(depth: usize, inner: &str) -> String {
+        format!("{}{inner}{}", "<g>".repeat(depth), "</g>".repeat(depth))
+    }
+
+    #[test]
+    fn a_style_with_a_descendant_combinator_is_refused() {
+        let body = format!(
+            "<style>g g g{{fill:#000}}</style>{}",
+            nested_groups(8, BLACK_RECT)
+        );
+        assert!(!draws(&svg16(&body)));
+    }
+
+    #[test]
+    fn a_style_with_a_child_combinator_is_refused() {
+        let body = format!(
+            "<style>g>rect{{fill:#000}}</style>{}",
+            nested_groups(2, BLACK_RECT)
+        );
+        assert!(!draws(&svg16(&body)));
+    }
+
+    #[test]
+    fn a_style_with_an_adjacent_combinator_is_refused() {
+        let body = format!("<style>rect+rect{{fill:#000}}</style>{BLACK_RECT}{BLACK_RECT}");
+        assert!(!draws(&svg16(&body)));
+    }
+
+    #[test]
+    fn a_style_in_a_foreign_namespace_is_checked_too() {
+        let body = format!(
+            r#"<x:style xmlns:x="http://example.org/x">g g{{fill:#000}}</x:style>{}"#,
+            nested_groups(3, BLACK_RECT)
+        );
+        assert!(!draws(&svg16(&body)));
+    }
+
+    #[test]
+    fn a_style_with_an_at_rule_is_refused() {
+        let body = format!("<style>@media screen{{.a{{fill:#000}}}}</style>{BLACK_RECT}");
+        assert!(!draws(&svg16(&body)));
+    }
+
+    fn class_rules(count: usize) -> String {
+        (0..count)
+            .map(|index| format!(".c{index}{{fill:#000}}"))
+            .collect()
+    }
+
+    #[test]
+    fn a_style_of_plain_class_rules_still_draws() {
+        let body = format!(
+            r##"<style>{}</style><rect class="c0" width="16" height="16"/>"##,
+            class_rules(256)
+        );
+        assert!(draws(&svg16(&body)));
+    }
+
+    #[test]
+    fn a_style_of_more_than_256_rules_is_refused() {
+        let body = format!(
+            r##"<style>{}</style><rect class="c0" width="16" height="16"/>"##,
+            class_rules(257)
+        );
+        assert!(!draws(&svg16(&body)));
+    }
+
+    #[test]
+    fn an_svg_with_a_filter_is_refused() {
+        let flood = r##"<filter id="f"><feFlood/></filter><rect width="16" height="16" filter="url(#f)"/>"##;
+        let plain = r##"<rect width="16" height="16"/>"##;
+        assert!(draws(&svg16(plain)), "the control does not draw");
+        assert!(!draws(&svg16(flood)));
+    }
+
+    #[test]
+    fn an_svg_with_a_filter_function_is_refused() {
+        let blurred = r##"<rect width="16" height="16" filter="blur(1)"/>"##;
+        assert!(!draws(&svg16(blurred)));
+    }
+
+    #[test]
+    fn an_svg_with_a_marker_is_refused() {
+        let marked = r##"<defs><marker id="m" markerWidth="2" markerHeight="2"><rect width="2" height="2"/></marker></defs><path d="M2 2 L14 2 L14 14" stroke="#000" fill="none" marker-end="url(#m)"/>"##;
+        assert!(!draws(&svg16(marked)));
+    }
+
+    #[test]
+    fn a_use_of_a_symbol_still_draws() {
+        let used = r##"<defs><g id="a"><rect width="16" height="16"/></g></defs><use href="#a"/>"##;
+        assert!(draws(&svg16(used)));
+    }
+
+    #[test]
+    fn a_use_that_references_its_own_ancestor_does_not_hang_and_still_draws() {
+        let cycle = r##"<g id="a"><rect width="16" height="16"/><use href="#a"/></g>"##;
+        assert!(draws(&svg16(cycle)));
+    }
+
+    /// 100 copies of a path with a `d` of about 100 KB: 10 MB once the
+    /// `use` elements are expanded.
+    #[test]
+    fn a_use_chain_that_multiplies_bytes_past_the_budget_is_refused() {
+        let data = format!("M1 1 {}", "L2 2 L1 1 ".repeat(10_000));
+        let mut body =
+            format!(r##"<defs><path id="l0" d="{data}" fill="none" stroke="#000"/></defs>"##);
+        body.push_str(r##"<defs><g id="l1">"##);
+        body.push_str(&r##"<use href="#l0"/>"##.repeat(10));
+        body.push_str(r##"</g><g id="l2">"##);
+        body.push_str(&r##"<use href="#l1"/>"##.repeat(10));
+        body.push_str(r##"</g></defs><use href="#l2"/>"##);
+        assert!(!draws(&svg16(&body)));
+    }
+
+    /// About 400000 elements once expanded: over the budget and under
+    /// usvg's own limit of a million.
+    #[test]
+    fn a_use_chain_that_multiplies_elements_past_the_budget_is_refused() {
+        let mut body = format!(
+            r##"<defs><g id="l0">{}</g>"##,
+            r##"<rect width="1" height="1"/>"##.repeat(10)
+        );
+        for level in 1..=5 {
+            body.push_str(&format!(
+                r##"<g id="l{level}">{}</g>"##,
+                format!(r##"<use href="#l{}"/>"##, level - 1).repeat(8)
+            ));
+        }
+        body.push_str(r##"</defs><use href="#l5"/>"##);
+        assert!(!draws(&svg16(&body)));
+    }
+
+    fn text_elements(count: usize) -> String {
+        r##"<text x="0" y="12" font-size="12" font-family="Helvetica" fill="#000">M</text>"##
+            .repeat(count)
+    }
+
+    #[test]
+    fn sixty_four_text_elements_still_draw() {
+        assert!(draws(&svg16(&text_elements(64))));
+    }
+
+    #[test]
+    fn more_than_sixty_four_text_elements_are_refused() {
+        assert!(!draws(&svg16(&text_elements(65))));
+    }
+
+    #[test]
+    fn more_than_2048_characters_of_text_are_refused() {
+        let body = format!(
+            r##"<text x="0" y="12" font-size="1" font-family="Helvetica" fill="#000">{}</text>"##,
+            "M".repeat(2049)
+        );
+        assert!(!draws(&svg16(&body)));
+    }
+
+    #[test]
+    fn nesting_still_draws_at_a_modest_depth_and_is_refused_far_beyond_it() {
+        assert!(draws(&svg16(&nested_groups(40, BLACK_RECT))));
+        assert!(!draws(&svg16(&nested_groups(70, BLACK_RECT))));
+    }
+
+    #[test]
+    fn an_svg_from_outside_is_rendered_at_most_512_pixels_square() {
+        let image = decode_square(ImageFormat::Svg, SQUARE.as_bytes(), 4096).expect("renders");
+        assert_eq!(image.size(0).width.0, 512);
+        assert_eq!(image.size(0).height.0, 512);
+    }
+
+    fn percent_encoded(svg: &str) -> String {
+        svg.replace('<', "%3C")
+            .replace('>', "%3E")
+            .replace('"', "%22")
+            .replace('#', "%23")
+    }
+
+    #[test]
+    fn a_data_url_without_a_mime_draws_nothing() {
+        let svg = image_svg(&format!("data:,{}", percent_encoded(SQUARE)));
+        assert!(!draws(&svg));
+    }
+
+    #[test]
+    fn an_xlink_href_naming_a_local_png_draws_nothing_of_it() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = png_file(dir.path(), "foreign.png");
+        let svg = format!(
+            r#"<svg {SVG_HEAD} width="16" height="16"><image x="0" y="0" width="16" height="16" preserveAspectRatio="none" xlink:href="{path}"/></svg>"#
+        );
+        assert!(!draws(&svg));
+    }
+
+    #[test]
+    fn a_feimage_with_an_svg_data_url_draws_nothing() {
+        let nested = data_url("image/svg+xml", SQUARE.as_bytes());
+        let svg = svg16(&format!(
+            r##"<filter id="f" x="0" y="0" width="1" height="1"><feImage href="{nested}" x="0" y="0" width="16" height="16"/></filter><rect width="16" height="16" filter="url(#f)"/>"##
+        ));
+        assert!(!draws(&svg));
+    }
+
+    #[test]
+    fn an_http_and_a_file_url_href_draw_nothing() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = png_file(dir.path(), "foreign.png");
+        for href in [
+            "http://127.0.0.1:9/a.png".to_owned(),
+            format!("file://{path}"),
+        ] {
+            assert!(!draws(&image_svg(&href)), "{href}");
+        }
+    }
+
+    #[test]
+    fn a_pattern_on_a_stroke_or_in_a_mask_is_refused() {
+        let stroke =
+            r#"<rect width="16" height="16" fill="none" stroke="url(#p)" stroke-width="4"/>"#;
+        let mask = r##"<mask id="m"><rect width="16" height="16" fill="url(#p)"/></mask><rect width="16" height="16" mask="url(#m)"/>"##;
+        for body in [stroke, mask] {
+            assert!(!draws(&pattern_svg(body)), "{body}");
+        }
+    }
+
+    #[test]
+    fn a_refusal_names_its_reason() {
+        use std::io::Write as _;
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder
+            .write_all(SQUARE.as_bytes())
+            .expect("writing to memory cannot fail");
+        let gzipped = encoder.finish().expect("finishing in memory cannot fail");
+
+        let reason = |bytes: &[u8]| parse_svg(bytes).err();
+        assert_eq!(reason(&gzipped), Some(Refusal::Compressed));
+        assert_eq!(reason(&[0xff, 0xfe, 0x3c]), Some(Refusal::NotUtf8));
+        let entity = format!(r#"<!DOCTYPE svg [<!ENTITY a "x">]>{SQUARE}"#);
+        assert_eq!(reason(entity.as_bytes()), Some(Refusal::Entity));
+        assert!(matches!(reason(b"<svg"), Some(Refusal::Unparsable(_))));
+        let pattern = pattern_svg(r#"<rect width="16" height="16" fill="url(#p)"/>"#);
+        assert_eq!(reason(pattern.as_bytes()), Some(Refusal::Pattern));
+        let filter = svg16(
+            r#"<filter id="f"><feFlood/></filter><rect width="16" height="16" filter="url(#f)"/>"#,
+        );
+        assert_eq!(reason(filter.as_bytes()), Some(Refusal::Filter));
+        assert_eq!(reason(SQUARE.as_bytes()), None);
+    }
+
+    #[test]
+    fn the_system_fonts_load_only_for_a_document_with_text() {
+        let plain = parse_svg(SQUARE.as_bytes()).expect("parses");
+        assert!(plain.fontdb().is_empty());
+        let texted = parse_svg(svg16(&text_elements(1)).as_bytes()).expect("parses");
+        assert!(!texted.fontdb().is_empty());
+    }
+
+    #[test]
+    fn a_trusted_svg_may_be_rendered_larger_than_an_untrusted_one() {
+        let image =
+            decode_trusted_square(ImageFormat::Svg, SQUARE.as_bytes(), 1024).expect("renders");
+        assert_eq!(image.size(0).width.0, 1024);
     }
 }

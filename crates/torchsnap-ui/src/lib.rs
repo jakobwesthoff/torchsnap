@@ -24,6 +24,7 @@ pub mod prelude;
 pub mod released;
 pub(crate) mod roving;
 pub mod scroll;
+mod svg_policy;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 pub mod text;

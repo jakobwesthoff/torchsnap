@@ -7587,6 +7587,7 @@ dependencies = [
  "image",
  "log",
  "resvg",
+ "simplecss",
  "smallvec",
  "tempfile",
  "unicode-segmentation",

@@ -39,6 +39,7 @@ anyhow = "1.0.104"
 image = { version = "0.25", default-features = false, features = ["png", "webp", "ico", "jpeg", "gif"] }
 smallvec = "1"
 resvg = { version = "0.46", default-features = false, features = ["text", "system-fonts", "memmap-fonts", "raster-images"] }
+simplecss = "0.2"
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }

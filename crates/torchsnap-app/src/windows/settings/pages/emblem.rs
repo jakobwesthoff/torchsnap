@@ -24,7 +24,8 @@ use image::RgbaImage;
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::actions::focus_ring;
 use torchsnap_ui::image::{
-    ImageCache, ImageKey, ImageState, decode_square, render_image_from_rgba, rgba_from_render_image,
+    ImageCache, ImageKey, ImageState, decode_trusted_square, render_image_from_rgba,
+    rgba_from_render_image,
 };
 use torchsnap_ui::motion::{Curve, Tween};
 use torchsnap_ui::released::ignore_released;
@@ -158,7 +159,7 @@ fn with_rim(image: RgbaImage, rim: Hsla, sigma: f32) -> RgbaImage {
 /// The emblem as a picture `side` pixels square, with the rim of `rim`
 /// when it is visible. Runs on a background thread.
 fn rasterise(rim: Hsla, side: u32, scale_factor: f32) -> Option<RenderImage> {
-    let rendered = decode_square(ImageFormat::Svg, SOURCE, side)?;
+    let rendered = decode_trusted_square(ImageFormat::Svg, SOURCE, side)?;
     let rgba = rgba_from_render_image(&rendered)?;
     let rgba = if rim.a > 0.0 {
         with_rim(rgba, rim, RIM_BLUR * scale_factor)
