@@ -5,6 +5,8 @@
 //! Screenshots of the launcher in both appearances, compared with the
 //! references in `tests/references/`.
 
+mod docs_gallery;
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -394,8 +396,9 @@ fn launcher_inline(
 // =========================================================
 
 /// Opens the view a scene's query names, the calculator's behind `=`, an
-/// emoji picker's behind `:` and a notes list behind `notes `, and keeps its
-/// sink for the scene to deliver the view's messages.
+/// emoji picker's behind `:`, a notes list behind `notes `, and the docs
+/// gallery's clipboard history and weather behind `clip ` and `weather `.
+/// It keeps its sink for the scene to deliver the view's messages.
 #[derive(Default)]
 struct ViewFixtureBackend {
     sink: std::sync::Mutex<Option<crate::ports::launcher::ViewSink>>,
@@ -445,6 +448,10 @@ impl LauncherPort for ViewFixtureBackend {
             ("emoji-picker", "picker", ":")
         } else if query.starts_with("notes ") {
             ("notes", "list", "notes ")
+        } else if query.starts_with("clip ") {
+            ("clipboard", "history", "clip ")
+        } else if query.starts_with("weather ") {
+            ("weather", "now", "weather ")
         } else {
             return crate::ports::launcher::Route::Plain;
         };
@@ -797,6 +804,28 @@ fn emoji_caption(
     })
 }
 
+/// The picker's grid in a pane that grows into the room the caption
+/// leaves, and gets shorter than the grid's content so the grid scrolls.
+fn grid_pane(grid: Tree) -> Tree {
+    Tree::from(DivProps {
+        layout: Layout {
+            axis: Axis::Vertical,
+            align: Align::Stretch,
+            ..Layout::default()
+        },
+        sizing: Sizing {
+            grow: 1.0,
+            min: Dimensions {
+                width: Size::Auto,
+                height: Size::Points(0.0),
+            },
+            ..Sizing::default()
+        },
+        children: vec![grid],
+        ..DivProps::default()
+    })
+}
+
 /// The tree of `scene`, as the host passes it.
 fn scene_tree(scene: ViewScene) -> Arc<ViewTree> {
     let tree = match scene {
@@ -1028,25 +1057,7 @@ fn scene_tree(scene: ViewScene) -> Arc<ViewTree> {
                     .map(|(glyph, name)| emoji_cell(glyph, name))
                     .collect::<Vec<_>>(),
             ));
-            // The picker stands its grid in a pane that grows into the
-            // room the caption leaves.
-            let pane = Tree::from(DivProps {
-                layout: Layout {
-                    axis: Axis::Vertical,
-                    align: Align::Stretch,
-                    ..Layout::default()
-                },
-                sizing: Sizing {
-                    grow: 1.0,
-                    min: Dimensions {
-                        width: Size::Auto,
-                        height: Size::Points(0.0),
-                    },
-                    ..Sizing::default()
-                },
-                children: vec![grid],
-                ..DivProps::default()
-            });
+            let pane = grid_pane(grid);
             // `sea` matches the seal's shortcode, so its letters are marked
             // after the colon; a shortcode match leaves the name unmarked.
             let caption = emoji_caption(":seal:", vec![1, 2, 3], "seal", Vec::new());

@@ -197,6 +197,17 @@ test-visual:
 test-visual-update:
     TORCHSNAP_UPDATE_REFERENCES=1 tools/nextest run --workspace --no-fail-fast -E '(binary(visual) & test(every_story_matches_its_references)) | ((test(screenshots) | test(under_a_parent)) - test(a_changed_rendering) - test(the_tolerance))'
 
+# The docs gallery renders the pictures of the UI kit reference with the
+# visual tests' renderer. Its tests are ignored, so `just test` and
+# `just test-visual` leave them out, and they compare nothing: the
+# pictures go to `TORCHSNAP_DOCS_GALLERY_DIR` (default
+# `target/docs-gallery/`). The directory must be absolute, since the
+# tests run in the app crate's directory.
+
+# Render the docs gallery's pictures, light and dark, into TORCHSNAP_DOCS_GALLERY_DIR
+docs-gallery:
+    tools/nextest run -p torchsnap-app --run-ignored only -E 'test(docs_gallery)'
+
 # The control channel against the built binary, on a throw-away profile.
 # The binary runs with `window-screenshot`, GPUI's `test-support` renderer,
 # so `window.screenshot` works. It starts real GPUI processes and the tests

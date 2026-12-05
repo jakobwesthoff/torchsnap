@@ -439,6 +439,7 @@ writes records follows these points.
 | `TORCHSNAP_UPDATE_INTERVAL` | Seconds between two automatic update checks, instead of 24 hours. |
 | `TORCHSNAP_UPDATE_PUBKEY` | Only in a build with the `test-update-trust` feature: the public key the updater trusts instead of the release key. A feed on `http://127.0.0.1` is accepted in that build as well. |
 | `TORCHSNAP_UPDATE_REFERENCES` | Any value. The visual tests store what they render as the new references instead of comparing. `just test-visual-update` sets it. |
+| `TORCHSNAP_DOCS_GALLERY_DIR` | The directory `just docs-gallery` writes its pictures to. Default `target/docs-gallery/`. Give an absolute path: the tests run in `crates/torchsnap-app/`. |
 
 `TORCHSNAP_GIT_HASH` is not for you to set: `crates/torchsnap-app/build.rs`
 writes it at build time from `git rev-parse --short HEAD`, and `info.git_hash`
@@ -756,6 +757,28 @@ references of the app crate's windows have no such check, so remove those
 of a deleted window test by hand. The recipe skips the app crate's
 tests that plant a changed pixel, since an update would store the planted
 pixel as the reference.
+
+## The docs gallery
+
+The UI kit reference of the docs site shows each building block in a
+picture of the launcher with a view that uses it: a clipboard history for
+`list_with_detail`, an emoji picker for `grid` and a weather view for
+`facts`. `just docs-gallery` renders them with the renderer of the
+visual tests, in light and dark, and writes `<name>-light.png` and
+`<name>-dark.png` into `TORCHSNAP_DOCS_GALLERY_DIR` (default
+`target/docs-gallery/`). A picture is the launcher card without the mascot
+and with transparent corners.
+
+The gallery compares nothing and has no references, so a change of a
+scene's text fails no test. Its tests are `#[ignore]`d, which keeps them
+out of `just test` and `just test-visual`; the recipe runs them with
+`--run-ignored only`. The scenes are in
+`crates/torchsnap-app/src/windows/launcher/screenshots/docs_gallery.rs`.
+They build their trees with the kit's public builders, as a gadget author
+would, so a scene's code can stand as the example on the page. To add a
+picture, add a `GalleryScene` and an ignored test that calls `write`. The
+docs use pictures rendered on macOS, since Linux draws other glyphs and
+emoji.
 
 ## Test executables and kache
 
