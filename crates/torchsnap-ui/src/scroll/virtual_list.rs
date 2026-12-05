@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, Context, ElementId, EventEmitter, FollowMode, InteractiveElement, IntoElement,
-    ListAlignment, ListState, ParentElement, Render, ScrollStrategy, Styled,
+    ListAlignment, ListState, ParentElement, Pixels, Render, ScrollStrategy, Styled,
     UniformListScrollHandle, Window, canvas, div, list, px, uniform_list,
 };
 
@@ -89,6 +89,10 @@ pub struct VirtualList {
     rows: Rows,
     count: usize,
     render_row: RenderRow,
+    /// The height assumed for variable rows that were not laid out yet.
+    estimated_row_height: Pixels,
+    /// The list width the estimate was last applied for.
+    hinted_width: Pixels,
     follow_tail: bool,
     tail: TailTracker,
 }
@@ -96,16 +100,23 @@ pub struct VirtualList {
 impl EventEmitter<VirtualListEvent> for VirtualList {}
 
 impl VirtualList {
-    /// Rows of varying height.
+    /// Rows of varying height. A row's height is known only once it was
+    /// laid out, so `estimated_row_height` stands in for every other row:
+    /// without it the scroll range covers just the rows measured so far and
+    /// the scrollbar thumb is far too large on a long list.
     pub fn variable(
         id: impl Into<ElementId>,
         count: usize,
+        estimated_row_height: Pixels,
         render_row: impl Fn(usize, &mut Window, &mut App) -> AnyElement + 'static,
     ) -> Self {
         // Rows within 200 px of the viewport are laid out ahead of time so
         // scrolling does not pop them in.
-        let state = ListState::new(count, ListAlignment::Top, px(200.));
-        Self::new(id, Rows::Variable(state), count, render_row)
+        let state = ListState::new(count, ListAlignment::Top, px(200.))
+            .with_uniform_item_height(estimated_row_height);
+        let mut list = Self::new(id, Rows::Variable(state), count, render_row);
+        list.estimated_row_height = estimated_row_height;
+        list
     }
 
     /// Rows of one height, which makes the scroll range exact from the
@@ -134,6 +145,8 @@ impl VirtualList {
             rows,
             count,
             render_row: Rc::new(render_row),
+            estimated_row_height: px(0.),
+            hinted_width: px(0.),
             follow_tail: false,
             tail: TailTracker::default(),
         }
@@ -182,7 +195,9 @@ impl VirtualList {
         let old = self.count;
         self.count += count;
         match &self.rows {
-            Rows::Variable(state) => state.splice(old..old, count),
+            Rows::Variable(state) => {
+                state.splice(old..old, count);
+            }
             // Only the variable list follows by itself.
             Rows::Uniform(handle) if self.follow_tail && following => handle.scroll_to_bottom(),
             Rows::Uniform(_) => {}
@@ -212,7 +227,7 @@ impl VirtualList {
         self.count = count;
         match &self.rows {
             Rows::Variable(state) => {
-                state.reset(count);
+                state.reset_with_uniform_height(count, self.estimated_row_height);
                 if self.follow_tail {
                     state.set_follow_mode(FollowMode::Tail);
                 }
@@ -242,6 +257,32 @@ impl VirtualList {
     /// Called after each layout: when the user scrolled back to the end,
     /// the hint about rows below goes. The list resumes following inside
     /// its own layout, so a scroll handler would see it one frame late.
+    fn after_layout(&mut self, cx: &mut Context<Self>) {
+        self.restore_estimates(cx);
+        self.sync_tail(cx);
+    }
+
+    /// GPUI drops every height hint when a list is laid out for the first
+    /// time and again whenever its width changes, because wrapped rows change
+    /// height with the width. The scroll range would then shrink to the rows
+    /// measured so far, so the estimate goes back in. Rows that are laid out
+    /// at the moment keep their size as their hint and are measured again
+    /// on the next frame.
+    fn restore_estimates(&mut self, cx: &mut Context<Self>) {
+        let Rows::Variable(state) = &self.rows else {
+            return;
+        };
+        let width = state.viewport_bounds().size.width;
+        if width == self.hinted_width {
+            return;
+        }
+        self.hinted_width = width;
+        state
+            .clone()
+            .with_uniform_item_height(self.estimated_row_height);
+        cx.notify();
+    }
+
     fn sync_tail(&mut self, cx: &mut Context<Self>) {
         if self.tail.pending() > 0 && self.is_following_tail() && self.tail.reached_tail() {
             cx.emit(VirtualListEvent::TailReached);
@@ -286,7 +327,7 @@ impl Render for VirtualList {
             .child(
                 canvas(
                     move |_, _, cx| {
-                        this.update(cx, |list, cx| list.sync_tail(cx)).ok();
+                        this.update(cx, |list, cx| list.after_layout(cx)).ok();
                     },
                     |_, _, _, _| {},
                 )
@@ -391,7 +432,7 @@ mod tests {
         };
         let list = cx.new(|_| {
             let list = match mode {
-                Mode::Variable => VirtualList::variable("log", count, render_row),
+                Mode::Variable => VirtualList::variable("log", count, px(30.), render_row),
                 Mode::Uniform => VirtualList::uniform("log", count, render_row),
             };
             if follow { list.follow_tail() } else { list }
@@ -549,5 +590,241 @@ mod tests {
             list.update(cx, |l, cx| l.rows_removed_from_start(500, cx));
             assert_eq!(list.read_with(cx, |l, _| l.row_count()), 0);
         }
+    }
+
+    // ---- stress: what the probe left out ----
+    //
+    // 10,000 rows of wrapped text at varying heights, the shape of the
+    // console's log. The tests pin the behaviour the console relies on and
+    // bound how many rows a step builds, counted through the row callback.
+
+    use std::cell::Cell;
+
+    const ROWS: usize = 10_000;
+
+    /// A window whose width the test can change, as a resized window would.
+    struct Resizable {
+        list: Entity<VirtualList>,
+        width: f32,
+    }
+
+    impl Render for Resizable {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .w(px(self.width))
+                .h(px(VIEWPORT))
+                .child(self.list.clone())
+        }
+    }
+
+    /// A log row: its text is 30 to 210 characters, so it wraps onto one to
+    /// several lines depending on the width.
+    fn log_row(ix: usize) -> AnyElement {
+        div()
+            .child("x".repeat(30 * (ix % 7 + 1)))
+            .into_any_element()
+    }
+
+    struct Stress {
+        list: Entity<VirtualList>,
+        window: Entity<Resizable>,
+        built: Rc<Cell<usize>>,
+        events: Events,
+    }
+
+    fn mount_stress(cx: &mut TestAppContext, follow: bool) -> (Stress, &mut VisualTestContext) {
+        let built = Rc::new(Cell::new(0));
+        let counter = built.clone();
+        let list = cx.new(|_| {
+            let list = VirtualList::variable("log", ROWS, px(60.), move |ix, _, _| {
+                counter.set(counter.get() + 1);
+                log_row(ix)
+            });
+            if follow { list.follow_tail() } else { list }
+        });
+        let events = Events::default();
+        let sink = events.clone();
+        let shared = list.clone();
+        let (window, cx) = cx.add_window_view(move |_, _| Resizable {
+            list: shared,
+            width: 200.0,
+        });
+        cx.update(|_, cx| {
+            cx.subscribe(&list, move |_, event: &VirtualListEvent, _| {
+                sink.borrow_mut().push(*event);
+            })
+            .detach();
+        });
+        settle(cx);
+        (
+            Stress {
+                list,
+                window,
+                built,
+                events,
+            },
+            cx,
+        )
+    }
+
+    impl Stress {
+        /// Rows `f` made the list build.
+        fn measure(
+            &self,
+            cx: &mut VisualTestContext,
+            f: impl FnOnce(&mut VisualTestContext),
+        ) -> usize {
+            let before = self.built.get();
+            f(cx);
+            self.built.get() - before
+        }
+
+        fn top_row(&self, cx: &mut VisualTestContext) -> usize {
+            self.list.read_with(cx, |list, _| match &list.rows {
+                Rows::Variable(state) => state.logical_scroll_top().item_ix,
+                Rows::Uniform(_) => unreachable!("the stress list has variable rows"),
+            })
+        }
+
+        fn set_width(&self, width: f32, cx: &mut VisualTestContext) {
+            self.window.update(cx, |root, cx| {
+                root.width = width;
+                cx.notify();
+            });
+            settle(cx);
+        }
+    }
+
+    #[gpui::test]
+    fn stress_the_first_layout_builds_only_rows_near_the_viewport(cx: &mut TestAppContext) {
+        let (stress, cx) = mount_stress(cx, true);
+        // GPUI drops the height estimate on the first layout; the list puts it
+        // back, so the scroll range covers all rows and not the few measured.
+        assert!(metrics(&stress.list, cx).content > 500_000.0);
+        assert!(
+            stress.built.get() < 200,
+            "lazy measuring built {} rows",
+            stress.built.get()
+        );
+    }
+
+    #[gpui::test]
+    fn stress_scrolling_away_from_the_tail_and_back(cx: &mut TestAppContext) {
+        let (stress, cx) = mount_stress(cx, true);
+        assert!(at_end(&stress.list, cx));
+        let total = metrics(&stress.list, cx);
+
+        // Away: a long upward scroll, one wheel notch at a time.
+        let built = stress.measure(cx, |cx| {
+            for _ in 0..200 {
+                wheel(cx, 50.0);
+            }
+        });
+        let scrolled = metrics(&stress.list, cx);
+        assert!(!stress.list.read_with(cx, |l, _| l.is_following_tail()));
+        // The offset counts unmeasured rows at the estimate, and the rows are
+        // taller than that, so 10,000 px of wheel moves the offset less.
+        assert!(scrolled.offset < total.offset - 3_000.0);
+        assert!(built < 200 * 60, "{built} rows built while scrolling");
+
+        // Rows keep arriving: the view stays and they are counted.
+        let before = scrolled.offset;
+        for _ in 0..4 {
+            append(&stress.list, 25, cx);
+        }
+        assert_eq!(metrics(&stress.list, cx).offset, before);
+        assert_eq!(
+            stress.events.borrow().last(),
+            Some(&VirtualListEvent::RowsBelow { pending: 100 })
+        );
+
+        // Back: the scrollbar jumps to the end, which resumes following.
+        stress.list.update(cx, |l, cx| {
+            if let Rows::Variable(state) = &l.rows {
+                let m = state.metrics();
+                state.set_offset(m.max_offset());
+            }
+            cx.notify();
+        });
+        settle(cx);
+        assert!(at_end(&stress.list, cx), "back at the end");
+        assert!(stress.list.read_with(cx, |l, _| l.is_following_tail()));
+        assert_eq!(
+            stress.events.borrow().last(),
+            Some(&VirtualListEvent::TailReached)
+        );
+
+        // And the next rows follow again.
+        append(&stress.list, 25, cx);
+        assert!(at_end(&stress.list, cx));
+    }
+
+    #[gpui::test]
+    fn stress_a_width_change_keeps_the_position(cx: &mut TestAppContext) {
+        // At the tail.
+        let (stress, cx) = mount_stress(cx, true);
+        let built = stress.measure(cx, |cx| stress.set_width(260.0, cx));
+        assert!(at_end(&stress.list, cx));
+        assert!(stress.list.read_with(cx, |l, _| l.is_following_tail()));
+        assert!(built < 200, "{built} rows re-measured");
+        assert!(
+            metrics(&stress.list, cx).content > 500_000.0,
+            "the estimate survives the width change"
+        );
+
+        // In the middle: the row at the top stays the row at the top.
+        stress.list.update(cx, |l, _| {
+            if let Rows::Variable(state) = &l.rows {
+                state.set_offset(state.metrics().content / 2.0);
+            }
+        });
+        settle(cx);
+        let top = stress.top_row(cx);
+        let built = stress.measure(cx, |cx| stress.set_width(180.0, cx));
+        assert_eq!(stress.top_row(cx), top);
+        assert!(built < 200, "{built} rows re-measured");
+    }
+
+    #[gpui::test]
+    fn stress_filtering_with_reset(cx: &mut TestAppContext) {
+        let (stress, cx) = mount_stress(cx, true);
+        wheel(cx, 5_000.0);
+        assert!(!stress.list.read_with(cx, |l, _| l.is_following_tail()));
+
+        // A filter that keeps 300 rows.
+        let built = stress.measure(cx, |cx| {
+            stress.list.update(cx, |l, cx| l.reset(300, cx));
+            settle(cx);
+        });
+        assert_eq!(stress.list.read_with(cx, |l, _| l.row_count()), 300);
+        assert!(at_end(&stress.list, cx), "a reset goes to the tail");
+        assert!(built < 200);
+
+        // Clearing the filter brings all rows back, still at the tail.
+        let built = stress.measure(cx, |cx| {
+            stress.list.update(cx, |l, cx| l.reset(ROWS, cx));
+            settle(cx);
+        });
+        assert!(at_end(&stress.list, cx));
+        assert!(built < 200);
+
+        // Rows appended after a reset still follow.
+        append(&stress.list, 10, cx);
+        assert!(at_end(&stress.list, cx));
+    }
+
+    #[gpui::test]
+    fn stress_a_reset_of_a_list_that_does_not_follow_goes_to_the_top(cx: &mut TestAppContext) {
+        let (stress, cx) = mount_stress(cx, false);
+        stress.list.update(cx, |l, _| {
+            if let Rows::Variable(state) = &l.rows {
+                state.set_offset(state.metrics().content / 2.0);
+            }
+        });
+        settle(cx);
+        assert!(stress.top_row(cx) > 1_000);
+        stress.list.update(cx, |l, cx| l.reset(300, cx));
+        settle(cx);
+        assert_eq!(stress.top_row(cx), 0);
     }
 }
