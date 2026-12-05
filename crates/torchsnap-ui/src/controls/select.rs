@@ -65,7 +65,7 @@ impl SelectOption {
 
 /// A key that moves the highlight of the open list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Step {
+pub(crate) enum HighlightMove {
     Previous,
     Next,
     First,
@@ -74,16 +74,16 @@ pub(crate) enum Step {
 
 /// The highlighted row after `step`, in a list of `len` rows. The
 /// highlight stops at both ends instead of wrapping, like a native menu.
-pub(crate) fn step(current: usize, len: usize, step: Step) -> usize {
+pub(crate) fn step(current: usize, len: usize, step: HighlightMove) -> usize {
     let Some(last) = len.checked_sub(1) else {
         return 0;
     };
     let current = current.min(last);
     match step {
-        Step::Previous => current.saturating_sub(1),
-        Step::Next => (current + 1).min(last),
-        Step::First => 0,
-        Step::Last => last,
+        HighlightMove::Previous => current.saturating_sub(1),
+        HighlightMove::Next => (current + 1).min(last),
+        HighlightMove::First => 0,
+        HighlightMove::Last => last,
     }
 }
 
@@ -431,10 +431,10 @@ impl Shared {
                 cx.stop_propagation();
                 return;
             }
-            ("down", true) => Step::Next,
-            ("up", true) => Step::Previous,
-            ("home", true) => Step::First,
-            ("end", true) => Step::Last,
+            ("down", true) => HighlightMove::Next,
+            ("up", true) => HighlightMove::Previous,
+            ("home", true) => HighlightMove::First,
+            ("end", true) => HighlightMove::Last,
             _ => return,
         };
         cx.stop_propagation();

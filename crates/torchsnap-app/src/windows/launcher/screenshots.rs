@@ -379,7 +379,7 @@ fn launcher_inline(
             for _ in 0..rows {
                 handle
                     .update(cx, |launcher, _, cx| {
-                        launcher.move_selection(super::actions::Step::Next);
+                        launcher.move_selection(super::actions::ViewSelectionMove::Next);
                         cx.notify();
                     })
                     .expect("the window is open");
@@ -1246,7 +1246,7 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
                             .update(cx, |_, window, cx| {
                                 window.dispatch_action(
                                     Box::new(super::actions::MoveSelection(
-                                        super::actions::Step::PageDown,
+                                        super::actions::ViewSelectionMove::PageDown,
                                     )),
                                     cx,
                                 );
@@ -1349,7 +1349,7 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
                             .update(cx, |_, window, cx| {
                                 window.dispatch_action(
                                     Box::new(super::actions::MoveSelection(
-                                        super::actions::Step::Right,
+                                        super::actions::ViewSelectionMove::Right,
                                     )),
                                     cx,
                                 );

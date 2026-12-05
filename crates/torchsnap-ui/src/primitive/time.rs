@@ -6,14 +6,13 @@
 //! relative one current, in its colour per state like a `text`'s.
 
 use std::rc::Rc;
-use std::time::Duration;
 
 use gpui::{AnyElement, App, IntoElement, ParentElement, Window, div};
 use torchsnap_ui_kit::primitives::TimeProps;
 use torchsnap_ui_kit::tokens::TimeStyle;
 
 use super::{Context, TreeOwner, look, style};
-use crate::controls::time_label::{self, Now};
+use crate::controls::time_label::{self, Now, REDRAW_INTERVAL};
 use crate::theme::Theme;
 
 pub(super) fn render<A: Clone + 'static>(
@@ -34,13 +33,8 @@ pub(super) fn render<A: Clone + 'static>(
         colour,
         &theme,
     );
-    let written_style = match props.style {
-        TimeStyle::Relative => time_label::TimeStyle::Relative,
-        TimeStyle::Date => time_label::TimeStyle::Date,
-        TimeStyle::DateTime => time_label::TimeStyle::DateTime,
-    };
-    if written_style != time_label::TimeStyle::Relative {
-        let written = time_label::format_time(written_style, props.unix_seconds, owner.now());
+    if props.style != TimeStyle::Relative {
+        let written = time_label::format_time(props.style, props.unix_seconds, owner.now());
         return look::with_pointer_colours(frame.child(written), &props.color_in, context, &theme);
     }
     // A relative time ages, so it is a view of its own that redraws every
@@ -67,10 +61,6 @@ pub(super) struct LiveTime {
     _tick: gpui::Task<()>,
 }
 
-/// How often a relative time redraws: the finest step it writes is a
-/// minute.
-const REDRAW_INTERVAL: Duration = Duration::from_secs(60);
-
 impl LiveTime {
     pub(super) fn new(now: Rc<dyn Fn() -> Now>, cx: &mut gpui::Context<Self>) -> Self {
         let tick = cx.spawn(async move |this, cx| {
@@ -89,11 +79,7 @@ impl LiveTime {
     }
 
     pub(super) fn text(&self) -> String {
-        time_label::format_time(
-            time_label::TimeStyle::Relative,
-            self.unix_seconds,
-            (self.now)(),
-        )
+        time_label::format_time(TimeStyle::Relative, self.unix_seconds, (self.now)())
     }
 }
 

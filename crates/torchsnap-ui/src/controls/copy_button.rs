@@ -22,7 +22,8 @@ use crate::focus_ring::RingGroup;
 use crate::icon::{Icon, IconTone};
 use crate::overlay::tooltip::Tooltip;
 use crate::scroll::child_id;
-use crate::traits::{ControlSize, Disableable, Sizable};
+use crate::traits::{Disableable, Sizable};
+use torchsnap_ui_kit::components::ButtonSize;
 
 /// How long "copied" shows.
 pub const COPIED_DURATION: Duration = Duration::from_millis(1500);
@@ -40,7 +41,7 @@ pub struct CopyButton {
     text: SharedString,
     label: SharedString,
     copied_label: SharedString,
-    size: ControlSize,
+    size: ButtonSize,
     disabled: bool,
     icon: bool,
     ring_group: Option<(RingGroup, usize)>,
@@ -63,7 +64,7 @@ impl CopyButton {
             text: text.into(),
             label: label.into(),
             copied_label: copied_label.into(),
-            size: ControlSize::Small,
+            size: ButtonSize::Small,
             disabled: false,
             icon: false,
             ring_group: None,
@@ -161,7 +162,7 @@ impl Disableable for CopyButton {
 }
 
 impl Sizable for CopyButton {
-    fn with_size(mut self, size: ControlSize) -> Self {
+    fn with_size(mut self, size: ButtonSize) -> Self {
         self.size = size;
         self
     }

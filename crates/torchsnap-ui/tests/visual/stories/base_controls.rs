@@ -22,9 +22,10 @@ use torchsnap_ui::controls::progress_bar::ProgressBar;
 use torchsnap_ui::controls::segmented_control::{SegmentOption, SegmentedControl};
 use torchsnap_ui::controls::shortcut_keys::ShortcutKeys;
 use torchsnap_ui::controls::switch::Switch;
-use torchsnap_ui::controls::time_label::{Now, TimeLabel, TimeSource, TimeStyle};
+use torchsnap_ui::controls::time_label::{Now, TimeLabel, TimeSource};
 use torchsnap_ui::icon::Icon;
 use torchsnap_ui::prelude::*;
+use torchsnap_ui_kit::tokens::TimeStyle;
 
 fn button_primary(_: &mut Window, _: &mut App) -> AnyElement {
     Button::new("story-button-primary", "Install")

@@ -6,4 +6,5 @@
 //! `use <this crate>::prelude::*;`. Without it `.disabled(..)`,
 //! `.selected(..)` and `.small()` do not resolve.
 
-pub use crate::traits::{ControlSize, Disableable, Selectable, Sizable};
+pub use crate::traits::{Disableable, Selectable, Sizable};
+pub use torchsnap_ui_kit::components::ButtonSize;

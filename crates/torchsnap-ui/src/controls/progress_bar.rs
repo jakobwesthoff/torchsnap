@@ -113,8 +113,9 @@ impl RenderOnce for ProgressBar {
     }
 }
 
-/// One full dim-and-brighten of a pulsing bar.
-const PULSE_PERIOD: Duration = Duration::from_millis(1400);
+/// One full dim-and-brighten of a pulsing bar, and one cycle of an
+/// `animate` pulse or slide.
+pub(crate) const PULSE_PERIOD: Duration = Duration::from_millis(1400);
 
 #[cfg(test)]
 #[path = "progress_bar_tests.rs"]

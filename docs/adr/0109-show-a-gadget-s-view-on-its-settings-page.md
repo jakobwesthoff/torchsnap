@@ -37,7 +37,7 @@ pictures (ADR 101).
   reach the view as `Event::Msg`. The settings actions of ADR 77 stay for the
   fixed `action` items.
 - **One renderer and one owner.** The settings page draws the tree with the
-  renderer, owner, keyboard state and `Step` of the launcher, which live in
+  renderer, owner, keyboard state and `ViewSelectionMove` of the launcher, which live in
   `views/` of the app and reach their window through the `ViewHandler`
   trait. A view's tab stops are tab stops of the page: Tab moves through them
   among the page's own controls, the arrows move the selection of the

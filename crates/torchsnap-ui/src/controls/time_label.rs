@@ -12,19 +12,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{Context, ElementId, IntoElement, Render, SharedString, Task, Window};
+use torchsnap_ui_kit::tokens::TimeStyle;
 
 use crate::a11y_text;
-
-/// How a time is written.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TimeStyle {
-    /// "just now", "5 min ago", "2 h ago", "yesterday", then the date.
-    Relative,
-    /// "2023-11-14".
-    Date,
-    /// "2023-11-14 22:13".
-    DateTime,
-}
 
 /// The present, with the offset from UTC that decides which calendar day
 /// it is. One offset serves both ends of a comparison, so a time across a
@@ -133,8 +123,9 @@ pub fn format_time(style: TimeStyle, unix_seconds: i64, now: Now) -> String {
     }
 }
 
-/// How often a relative label redraws.
-const REDRAW_INTERVAL: Duration = Duration::from_secs(60);
+/// How often a relative time redraws: the finest step it writes is a
+/// minute.
+pub(crate) const REDRAW_INTERVAL: Duration = Duration::from_secs(60);
 
 /// A time as text. Create it as an entity, so its timer lives as long as
 /// it is shown.

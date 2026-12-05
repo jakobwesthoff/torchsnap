@@ -4519,7 +4519,7 @@ fn the_page_and_cell_keys_before_the_first_tree_leave_the_selection_unset(cx: &m
     press(cx, "pagedown");
     press(cx, "pageup");
     let stamp = stamp_of(&launcher, 0, cx);
-    for step in [Step::Left, Step::Right] {
+    for step in [ViewSelectionMove::Left, ViewSelectionMove::Right] {
         launcher.update(cx, |launcher, cx| {
             launcher.move_view_selection(step, stamp, None, cx)
         });

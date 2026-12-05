@@ -17,7 +17,6 @@
 //! draws no element of its own.
 
 use std::rc::Rc;
-use std::time::Duration;
 
 use gpui::{
     AnimationExt, AnyElement, App, IntoElement, ParentElement, Styled, Window, div,
@@ -28,10 +27,8 @@ use torchsnap_ui_kit::primitives::AnimateProps;
 use torchsnap_ui_kit::tokens::Animation;
 
 use super::{Context, TreeOwner, only_child, style};
+use crate::controls::progress_bar::PULSE_PERIOD;
 use crate::theme::Theme;
-
-/// One cycle of a `pulse` and of a `slide`.
-const PULSE_PERIOD: Duration = Duration::from_millis(1400);
 
 /// The part of its parent's width a sliding child starts left of the
 /// parent at, so it enters from outside.

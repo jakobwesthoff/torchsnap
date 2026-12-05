@@ -26,17 +26,17 @@ use super::{Launcher, Stop};
 use crate::ports::launcher::ActionSlot;
 use crate::shared::launcher_parts::slots::{self, ALL_SLOTS};
 use crate::views::activation::UserActivation;
-pub use crate::views::keyboard::Step;
+pub use crate::views::keyboard::ViewSelectionMove;
 
 actions!(launcher, [Cancel]);
 
-impl Step {
+impl ViewSelectionMove {
     /// The keys that move the selection, in the launcher's context.
-    const BINDINGS: [(&str, Step); 4] = [
-        ("down", Step::Next),
-        ("up", Step::Previous),
-        ("pagedown", Step::PageDown),
-        ("pageup", Step::PageUp),
+    const BINDINGS: [(&str, ViewSelectionMove); 4] = [
+        ("down", ViewSelectionMove::Next),
+        ("up", ViewSelectionMove::Previous),
+        ("pagedown", ViewSelectionMove::PageDown),
+        ("pageup", ViewSelectionMove::PageUp),
     ];
 }
 
@@ -68,7 +68,7 @@ pub(crate) const SCROLLER_FOCUS: &str = "scroller_focus";
 /// Moves the selection by one step.
 #[derive(Clone, Copy, Debug, PartialEq, gpui::Action)]
 #[action(namespace = launcher, no_json)]
-pub struct MoveSelection(pub Step);
+pub struct MoveSelection(pub ViewSelectionMove);
 
 /// Runs one slot of the selected entry. Its keys are `slot_keys`, which
 /// the launcher's key rule matches.
@@ -107,7 +107,7 @@ fn slot_binding_context(slot: ActionSlot) -> String {
 pub fn bindings() -> Vec<KeyBinding> {
     let ctx = Some(LAUNCHER_CONTEXT);
     let selection = format!("{LAUNCHER_CONTEXT} && !{CONTENT_FOCUS}");
-    let mut bindings: Vec<KeyBinding> = Step::BINDINGS
+    let mut bindings: Vec<KeyBinding> = ViewSelectionMove::BINDINGS
         .map(|(keystroke, step)| KeyBinding::new(keystroke, MoveSelection(step), Some(&selection)))
         .into();
     let grid = format!("{LAUNCHER_CONTEXT} && {LEFT_RIGHT_TAKEN} && !{CONTENT_FOCUS}");
@@ -127,8 +127,12 @@ pub fn bindings() -> Vec<KeyBinding> {
     );
     let detail = format!("{LAUNCHER_CONTEXT} && {DETAIL_OVERFLOW}");
     bindings.extend([
-        KeyBinding::new("left", MoveSelection(Step::Left), Some(&grid)),
-        KeyBinding::new("right", MoveSelection(Step::Right), Some(&grid)),
+        KeyBinding::new("left", MoveSelection(ViewSelectionMove::Left), Some(&grid)),
+        KeyBinding::new(
+            "right",
+            MoveSelection(ViewSelectionMove::Right),
+            Some(&grid),
+        ),
         KeyBinding::new("escape", Cancel, ctx),
         KeyBinding::new("ctrl-d", ScrollDetail(true), Some(&detail)),
         KeyBinding::new("ctrl-u", ScrollDetail(false), Some(&detail)),
@@ -273,18 +277,21 @@ impl Launcher {
 
     /// Moves the selection one step through the inline view, which sits
     /// above the first row, and the rows.
-    pub(super) fn move_selection(&mut self, step: Step) {
+    pub(super) fn move_selection(&mut self, step: ViewSelectionMove) {
         // The result list is no grid; Left and Right only reach a view's.
-        if matches!(step, Step::Left | Step::Right) {
+        if matches!(step, ViewSelectionMove::Left | ViewSelectionMove::Right) {
             return;
         }
         self.user_moved = true;
         let count = self.results.len();
-        if matches!(step, Step::PageDown | Step::PageUp) {
-            self.page_selection(step == Step::PageDown, count);
+        if matches!(
+            step,
+            ViewSelectionMove::PageDown | ViewSelectionMove::PageUp
+        ) {
+            self.page_selection(step == ViewSelectionMove::PageDown, count);
             return;
         }
-        let up = step == Step::Previous;
+        let up = step == ViewSelectionMove::Previous;
         match self.stop {
             Stop::Inline if !up && count > 0 => {
                 self.stop = Stop::Row;

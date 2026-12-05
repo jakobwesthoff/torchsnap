@@ -52,7 +52,7 @@ pub const PAGE_ROWS: usize = 10;
 
 /// Where a key moves the selection to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Step {
+pub enum RecordSelectionMove {
     Previous,
     Next,
     PagePrevious,
@@ -305,7 +305,12 @@ impl ConsoleModel {
     /// With nothing selected, forward steps start at the first record and
     /// backward steps at the last. The answer is `None` when no record is
     /// visible. The page steps move by `page` records.
-    pub fn select(&mut self, step: Step, page: usize, cx: &mut Context<Self>) -> Option<usize> {
+    pub fn select(
+        &mut self,
+        step: RecordSelectionMove,
+        page: usize,
+        cx: &mut Context<Self>,
+    ) -> Option<usize> {
         let records: Vec<(usize, u64)> = self
             .visible
             .iter()
@@ -320,14 +325,14 @@ impl ConsoleModel {
             .selected
             .and_then(|seq| records.iter().position(|&(_, other)| other == seq));
         let target = match (step, current) {
-            (Step::First, _) => 0,
-            (Step::Last, _) => last,
-            (Step::Next | Step::PageNext, None) => 0,
-            (Step::Previous | Step::PagePrevious, None) => last,
-            (Step::Next, Some(at)) => (at + 1).min(last),
-            (Step::Previous, Some(at)) => at.saturating_sub(1),
-            (Step::PageNext, Some(at)) => (at + page).min(last),
-            (Step::PagePrevious, Some(at)) => at.saturating_sub(page),
+            (RecordSelectionMove::First, _) => 0,
+            (RecordSelectionMove::Last, _) => last,
+            (RecordSelectionMove::Next | RecordSelectionMove::PageNext, None) => 0,
+            (RecordSelectionMove::Previous | RecordSelectionMove::PagePrevious, None) => last,
+            (RecordSelectionMove::Next, Some(at)) => (at + 1).min(last),
+            (RecordSelectionMove::Previous, Some(at)) => at.saturating_sub(1),
+            (RecordSelectionMove::PageNext, Some(at)) => (at + page).min(last),
+            (RecordSelectionMove::PagePrevious, Some(at)) => at.saturating_sub(page),
         };
         let (ix, seq) = records[target];
         self.selected = Some(seq);

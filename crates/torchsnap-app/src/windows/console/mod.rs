@@ -38,7 +38,7 @@ use torchsnap_ui::text::text_field::{TextField, TextFieldEvent};
 use torchsnap_ui::theme;
 
 pub use self::keys::bindings;
-use self::model::{ConsoleEvent, ConsoleModel, Step};
+use self::model::{ConsoleEvent, ConsoleModel, RecordSelectionMove};
 pub use self::rows::ClockZone;
 use crate::app_state;
 use crate::models::gadgets::GadgetsModel;
@@ -301,8 +301,9 @@ impl ConsoleWindow {
     /// otherwise select a neighbour the user cannot see. Home and End name
     /// their target and always jump. A page is as many rows as are in
     /// view, at least one.
-    fn select(&mut self, step: Step, cx: &mut Context<Self>) {
-        let steps_from_the_selection = !matches!(step, Step::First | Step::Last);
+    fn select(&mut self, step: RecordSelectionMove, cx: &mut Context<Self>) {
+        let steps_from_the_selection =
+            !matches!(step, RecordSelectionMove::First | RecordSelectionMove::Last);
         if steps_from_the_selection
             && let Some(selected) = self.model.read(cx).selected_index()
             && self.list.read(cx).row_is_in_view(selected) == Some(false)
@@ -767,22 +768,22 @@ impl Render for ConsoleWindow {
                             .key_context(LIST_CONTEXT)
                             .track_focus(&self.list_focus)
                             .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| {
-                                this.select(Step::Previous, cx);
+                                this.select(RecordSelectionMove::Previous, cx);
                             }))
                             .on_action(cx.listener(|this, _: &SelectNext, _, cx| {
-                                this.select(Step::Next, cx);
+                                this.select(RecordSelectionMove::Next, cx);
                             }))
                             .on_action(cx.listener(|this, _: &SelectPagePrevious, _, cx| {
-                                this.select(Step::PagePrevious, cx);
+                                this.select(RecordSelectionMove::PagePrevious, cx);
                             }))
                             .on_action(cx.listener(|this, _: &SelectPageNext, _, cx| {
-                                this.select(Step::PageNext, cx);
+                                this.select(RecordSelectionMove::PageNext, cx);
                             }))
                             .on_action(cx.listener(|this, _: &SelectFirst, _, cx| {
-                                this.select(Step::First, cx);
+                                this.select(RecordSelectionMove::First, cx);
                             }))
                             .on_action(cx.listener(|this, _: &SelectLast, _, cx| {
-                                this.select(Step::Last, cx);
+                                this.select(RecordSelectionMove::Last, cx);
                             }))
                             .on_action(cx.listener(|this, _: &FilterBySource, _, cx| {
                                 this.filter_by_selection(

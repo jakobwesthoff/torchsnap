@@ -382,7 +382,11 @@ fn numbered(seqs: std::ops::RangeInclusive<u64>) -> Vec<Arc<torchsnap_core::cons
     .collect()
 }
 
-fn select(model: &Entity<ConsoleModel>, step: Step, cx: &mut TestAppContext) -> Option<usize> {
+fn select(
+    model: &Entity<ConsoleModel>,
+    step: RecordSelectionMove,
+    cx: &mut TestAppContext,
+) -> Option<usize> {
     model.update(cx, |model, cx| model.select(step, PAGE_ROWS, cx))
 }
 
@@ -397,7 +401,7 @@ fn nothing_is_selected_until_a_key_selects(cx: &mut TestAppContext) {
     fake.send(numbered(1..=3), 0);
     cx.run_until_parked();
     assert_eq!(selected(&model, cx), None);
-    assert_eq!(select(&model, Step::First, cx), Some(0));
+    assert_eq!(select(&model, RecordSelectionMove::First, cx), Some(0));
     assert_eq!(selected(&model, cx), Some(1));
 }
 
@@ -407,13 +411,16 @@ fn the_first_step_from_nothing_enters_the_list_at_the_end_it_points_to(cx: &mut 
     let model = model(&fake, cx);
     fake.send(numbered(1..=3), 0);
     cx.run_until_parked();
-    assert_eq!(select(&model, Step::Previous, cx), Some(2));
+    assert_eq!(select(&model, RecordSelectionMove::Previous, cx), Some(2));
     model.update(cx, |model, cx| model.clear_selection(cx));
-    assert_eq!(select(&model, Step::Next, cx), Some(0));
+    assert_eq!(select(&model, RecordSelectionMove::Next, cx), Some(0));
     model.update(cx, |model, cx| model.clear_selection(cx));
-    assert_eq!(select(&model, Step::PagePrevious, cx), Some(2));
+    assert_eq!(
+        select(&model, RecordSelectionMove::PagePrevious, cx),
+        Some(2)
+    );
     model.update(cx, |model, cx| model.clear_selection(cx));
-    assert_eq!(select(&model, Step::PageNext, cx), Some(0));
+    assert_eq!(select(&model, RecordSelectionMove::PageNext, cx), Some(0));
 }
 
 #[gpui::test]
@@ -422,10 +429,10 @@ fn steps_stop_at_both_ends(cx: &mut TestAppContext) {
     let model = model(&fake, cx);
     fake.send(numbered(1..=3), 0);
     cx.run_until_parked();
-    select(&model, Step::First, cx);
-    assert_eq!(select(&model, Step::Previous, cx), Some(0));
-    select(&model, Step::Last, cx);
-    assert_eq!(select(&model, Step::Next, cx), Some(2));
+    select(&model, RecordSelectionMove::First, cx);
+    assert_eq!(select(&model, RecordSelectionMove::Previous, cx), Some(0));
+    select(&model, RecordSelectionMove::Last, cx);
+    assert_eq!(select(&model, RecordSelectionMove::Next, cx), Some(2));
     assert_eq!(selected(&model, cx), Some(3));
 }
 
@@ -437,10 +444,10 @@ fn steps_skip_gap_markers_and_report_the_row_index(cx: &mut TestAppContext) {
     fake.send(numbered(2..=2), 4);
     cx.run_until_parked();
     // Rows: record 1, gap, record 2.
-    select(&model, Step::First, cx);
-    assert_eq!(select(&model, Step::Next, cx), Some(2));
+    select(&model, RecordSelectionMove::First, cx);
+    assert_eq!(select(&model, RecordSelectionMove::Next, cx), Some(2));
     assert_eq!(selected(&model, cx), Some(2));
-    assert_eq!(select(&model, Step::Previous, cx), Some(0));
+    assert_eq!(select(&model, RecordSelectionMove::Previous, cx), Some(0));
 }
 
 #[gpui::test]
@@ -449,11 +456,17 @@ fn a_page_moves_by_a_page_of_records_and_stops_at_the_end(cx: &mut TestAppContex
     let model = model(&fake, cx);
     fake.send(numbered(1..=25), 0);
     cx.run_until_parked();
-    select(&model, Step::First, cx);
-    assert_eq!(select(&model, Step::PageNext, cx), Some(PAGE_ROWS));
-    select(&model, Step::PageNext, cx);
-    assert_eq!(select(&model, Step::PageNext, cx), Some(24));
-    assert_eq!(select(&model, Step::PagePrevious, cx), Some(14));
+    select(&model, RecordSelectionMove::First, cx);
+    assert_eq!(
+        select(&model, RecordSelectionMove::PageNext, cx),
+        Some(PAGE_ROWS)
+    );
+    select(&model, RecordSelectionMove::PageNext, cx);
+    assert_eq!(select(&model, RecordSelectionMove::PageNext, cx), Some(24));
+    assert_eq!(
+        select(&model, RecordSelectionMove::PagePrevious, cx),
+        Some(14)
+    );
 }
 
 #[gpui::test]
@@ -461,7 +474,7 @@ fn an_empty_list_has_nothing_to_select(cx: &mut TestAppContext) {
     let fake = FakeConsole::new();
     let model = model(&fake, cx);
     cx.run_until_parked();
-    assert_eq!(select(&model, Step::Next, cx), None);
+    assert_eq!(select(&model, RecordSelectionMove::Next, cx), None);
     assert_eq!(selected(&model, cx), None);
 }
 
@@ -471,8 +484,8 @@ fn the_selection_stays_on_its_record_while_records_arrive(cx: &mut TestAppContex
     let model = model(&fake, cx);
     fake.send(numbered(1..=3), 0);
     cx.run_until_parked();
-    select(&model, Step::Previous, cx);
-    select(&model, Step::Previous, cx);
+    select(&model, RecordSelectionMove::Previous, cx);
+    select(&model, RecordSelectionMove::Previous, cx);
     assert_eq!(selected(&model, cx), Some(2));
 
     fake.send(numbered(4..=6), 0);
@@ -491,7 +504,7 @@ fn the_selection_ends_when_its_record_is_evicted(cx: &mut TestAppContext) {
     let model = model(&fake, cx);
     fake.send(numbered(1..=3), 0);
     cx.run_until_parked();
-    select(&model, Step::First, cx);
+    select(&model, RecordSelectionMove::First, cx);
 
     let max = torchsnap_core::console::MAX_ROWS as u64;
     fake.send(numbered(4..=3 + max), 0);
@@ -506,7 +519,7 @@ fn the_selection_survives_a_filter_that_keeps_its_record(cx: &mut TestAppContext
     let model = model(&fake, cx);
     fake.send(numbered(1..=3), 0);
     cx.run_until_parked();
-    select(&model, Step::Last, cx);
+    select(&model, RecordSelectionMove::Last, cx);
 
     model.update(cx, |model, cx| model.set_text("record 3", cx));
 
@@ -523,7 +536,7 @@ fn the_selection_ends_when_a_filter_hides_its_record(cx: &mut TestAppContext) {
     let model = model(&fake, cx);
     fake.send(numbered(1..=3), 0);
     cx.run_until_parked();
-    select(&model, Step::First, cx);
+    select(&model, RecordSelectionMove::First, cx);
 
     model.update(cx, |model, cx| model.set_text("record 3", cx));
 
@@ -536,7 +549,7 @@ fn clearing_the_buffer_ends_the_selection(cx: &mut TestAppContext) {
     let model = model(&fake, cx);
     fake.send(numbered(1..=3), 0);
     cx.run_until_parked();
-    select(&model, Step::First, cx);
+    select(&model, RecordSelectionMove::First, cx);
 
     model.update(cx, |model, cx| model.clear(cx));
 
@@ -550,7 +563,7 @@ fn the_selected_record_is_there_to_copy_and_filter_by(cx: &mut TestAppContext) {
     fake.send(numbered(1..=3), 0);
     cx.run_until_parked();
     assert!(model.read_with(cx, |model, _| model.selected_record().is_none()));
-    select(&model, Step::Last, cx);
+    select(&model, RecordSelectionMove::Last, cx);
     let message = model.read_with(cx, |model, _| {
         model.selected_record().map(|record| record.message.clone())
     });

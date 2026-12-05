@@ -23,7 +23,7 @@ use crate::ports::launcher::{RememberedItem, ViewTree};
 
 /// How far a selection move goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Step {
+pub enum ViewSelectionMove {
     Next,
     Previous,
     PageDown,
@@ -138,17 +138,17 @@ impl ViewKeyboard {
     }
 
     /// Moves the selection that counts one step. Returns whether it moved.
-    pub(crate) fn step(&mut self, step: Step, window: Option<&Window>) -> bool {
+    pub(crate) fn step(&mut self, step: ViewSelectionMove, window: Option<&Window>) -> bool {
         let Some(stop) = self.current_stop(window) else {
             return false;
         };
         match step {
-            Step::Next => self.keyboard.move_in(stop, Arrow::Down, &self.report),
-            Step::Previous => self.keyboard.move_in(stop, Arrow::Up, &self.report),
-            Step::Left => self.keyboard.move_in(stop, Arrow::Left, &self.report),
-            Step::Right => self.keyboard.move_in(stop, Arrow::Right, &self.report),
-            Step::PageDown => self.keyboard.page(stop, true, &self.report),
-            Step::PageUp => self.keyboard.page(stop, false, &self.report),
+            ViewSelectionMove::Next => self.keyboard.move_in(stop, Arrow::Down, &self.report),
+            ViewSelectionMove::Previous => self.keyboard.move_in(stop, Arrow::Up, &self.report),
+            ViewSelectionMove::Left => self.keyboard.move_in(stop, Arrow::Left, &self.report),
+            ViewSelectionMove::Right => self.keyboard.move_in(stop, Arrow::Right, &self.report),
+            ViewSelectionMove::PageDown => self.keyboard.page(stop, true, &self.report),
+            ViewSelectionMove::PageUp => self.keyboard.page(stop, false, &self.report),
         }
     }
 

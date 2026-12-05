@@ -19,33 +19,38 @@ fn values(list: &[&'static str]) -> Vec<SharedString> {
 
 #[test]
 fn next_and_previous_move_one_row() {
-    assert_eq!(step(1, 4, Step::Next), 2);
-    assert_eq!(step(2, 4, Step::Previous), 1);
+    assert_eq!(step(1, 4, HighlightMove::Next), 2);
+    assert_eq!(step(2, 4, HighlightMove::Previous), 1);
 }
 
 #[test]
 fn the_highlight_stops_at_both_ends() {
-    assert_eq!(step(3, 4, Step::Next), 3);
-    assert_eq!(step(0, 4, Step::Previous), 0);
+    assert_eq!(step(3, 4, HighlightMove::Next), 3);
+    assert_eq!(step(0, 4, HighlightMove::Previous), 0);
 }
 
 #[test]
 fn first_and_last_jump_to_the_ends() {
-    assert_eq!(step(2, 4, Step::First), 0);
-    assert_eq!(step(1, 4, Step::Last), 3);
+    assert_eq!(step(2, 4, HighlightMove::First), 0);
+    assert_eq!(step(1, 4, HighlightMove::Last), 3);
 }
 
 #[test]
 fn an_empty_list_keeps_the_highlight_at_zero() {
-    for key in [Step::Previous, Step::Next, Step::First, Step::Last] {
+    for key in [
+        HighlightMove::Previous,
+        HighlightMove::Next,
+        HighlightMove::First,
+        HighlightMove::Last,
+    ] {
         assert_eq!(step(0, 0, key), 0, "{key:?}");
     }
 }
 
 #[test]
 fn a_highlight_past_a_shrunk_list_comes_back_inside() {
-    assert_eq!(step(9, 4, Step::Next), 3);
-    assert_eq!(step(9, 4, Step::Previous), 2);
+    assert_eq!(step(9, 4, HighlightMove::Next), 3);
+    assert_eq!(step(9, 4, HighlightMove::Previous), 2);
 }
 
 #[test]

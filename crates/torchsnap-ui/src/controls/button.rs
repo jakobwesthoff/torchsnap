@@ -15,7 +15,8 @@ use crate::a11y::{Accessible, Role};
 use crate::focus_ring::RingGroup;
 use crate::icon::Icon;
 use crate::theme;
-use crate::traits::{ControlSize, Disableable, Sizable};
+use crate::traits::{Disableable, Sizable};
+use torchsnap_ui_kit::components::ButtonSize;
 
 use super::interaction::{Handler, Ring, interactive};
 
@@ -47,7 +48,7 @@ pub struct Button {
     content: Content,
     accessible: Accessible,
     variant: ButtonVariant,
-    size: ControlSize,
+    size: ButtonSize,
     focus_handle: Option<FocusHandle>,
     on_click: Option<Handler>,
     ring_group: Option<(RingGroup, usize)>,
@@ -60,10 +61,10 @@ impl Button {
     pub const SMALL_HEIGHT: f32 = 24.0;
 
     /// The height a button of `size` has.
-    pub fn height(size: ControlSize) -> f32 {
+    pub fn height(size: ButtonSize) -> f32 {
         match size {
-            ControlSize::Regular => Self::HEIGHT,
-            ControlSize::Small => Self::SMALL_HEIGHT,
+            ButtonSize::Regular => Self::HEIGHT,
+            ButtonSize::Small => Self::SMALL_HEIGHT,
         }
     }
 
@@ -114,7 +115,7 @@ impl Button {
             content,
             accessible,
             variant: ButtonVariant::default(),
-            size: ControlSize::default(),
+            size: ButtonSize::default(),
             focus_handle: None,
             on_click: None,
             ring_group: None,
@@ -162,8 +163,8 @@ impl RenderOnce for Button {
         let palette = theme::palette(cx);
         let height = Button::height(self.size);
         let (text_size, line_height, padding) = match self.size {
-            ControlSize::Regular => (14., 20., 12.),
-            ControlSize::Small => (12., 16., 10.),
+            ButtonSize::Regular => (14., 20., 12.),
+            ButtonSize::Small => (12., 16., 10.),
         };
 
         // Colours at rest, hovered and pressed. An accent or error fill
@@ -257,7 +258,7 @@ impl Disableable for Button {
 }
 
 impl Sizable for Button {
-    fn with_size(mut self, size: ControlSize) -> Self {
+    fn with_size(mut self, size: ButtonSize) -> Self {
         self.size = size;
         self
     }

@@ -747,7 +747,7 @@ does today.
 - The states that several controls share have one spelling, a trait of
   `torchsnap_ui::prelude` that a caller imports with
   `use torchsnap_ui::prelude::*;`: `Disableable::disabled`,
-  `Selectable::selected` and `Sizable::small` (`ControlSize`). A control
+  `Selectable::selected` and `Sizable::small` (`ButtonSize`). A control
   has no inherent method of that name. A control that holds an
   `Accessible` keeps its disabled state in it, and `interactive`
   (`controls/interaction.rs`) reads it from there to drop focus and

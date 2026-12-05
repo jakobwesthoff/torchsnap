@@ -11,11 +11,11 @@ use crate::layout::sidebar::SidebarItem;
 
 #[derive(Debug, Default, PartialEq)]
 struct Probe {
-    size: ControlSize,
+    size: ButtonSize,
 }
 
 impl Sizable for Probe {
-    fn with_size(mut self, size: ControlSize) -> Self {
+    fn with_size(mut self, size: ButtonSize) -> Self {
         self.size = size;
         self
     }
@@ -23,18 +23,15 @@ impl Sizable for Probe {
 
 #[test]
 fn the_default_size_is_regular() {
-    assert_eq!(ControlSize::default(), ControlSize::Regular);
+    assert_eq!(ButtonSize::default(), ButtonSize::Regular);
 }
 
 #[test]
 fn the_shortcuts_set_their_size() {
-    assert_eq!(Probe::default().small().size, ControlSize::Small);
+    assert_eq!(Probe::default().small().size, ButtonSize::Small);
+    assert_eq!(Probe::default().small().regular().size, ButtonSize::Regular);
     assert_eq!(
-        Probe::default().small().regular().size,
-        ControlSize::Regular
-    );
-    assert_eq!(
-        Probe::default().with_size(ControlSize::Small),
+        Probe::default().with_size(ButtonSize::Small),
         Probe::default().small()
     );
 }

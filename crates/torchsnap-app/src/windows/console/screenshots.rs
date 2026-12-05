@@ -22,7 +22,7 @@ use torchsnap_core::console::{Level, Origin, Record, Value};
 use torchsnap_ui::test_support::screenshot::{Scene, Tolerance, assert_matches_reference, capture};
 use torchsnap_ui::theme::Theme;
 
-use super::model::Step;
+use super::model::RecordSelectionMove;
 use super::{ClockZone, ConsoleWindow};
 use crate::ports::console::ConsolePort;
 use crate::test_support::console::FakeConsole;
@@ -155,7 +155,7 @@ fn console_image(appearance: WindowAppearance) -> RgbaImage {
                     // The third record: the warning with an operation.
                     console.model.update(cx, |model, cx| {
                         for _ in 0..3 {
-                            model.select(Step::Next, 10, cx);
+                            model.select(RecordSelectionMove::Next, 10, cx);
                         }
                         // The fourth record, under the pointer.
                         model.set_hovered(4, true, cx);
@@ -240,8 +240,8 @@ fn details_image(appearance: WindowAppearance) -> RgbaImage {
                 .update(cx, |console, _, cx| {
                     console.model.update(cx, |model, cx| {
                         // The error, selected, and the warning under the pointer.
-                        model.select(Step::Next, 10, cx);
-                        model.select(Step::Next, 10, cx);
+                        model.select(RecordSelectionMove::Next, 10, cx);
+                        model.select(RecordSelectionMove::Next, 10, cx);
                         model.set_hovered(3, true, cx);
                     });
                 })
@@ -302,7 +302,7 @@ fn midnight_image(appearance: WindowAppearance) -> RgbaImage {
                 .update(cx, |console, _, cx| {
                     console.model.update(cx, |model, cx| {
                         for _ in 0..3 {
-                            model.select(Step::Next, 10, cx);
+                            model.select(RecordSelectionMove::Next, 10, cx);
                         }
                     });
                 })
@@ -350,7 +350,7 @@ fn narrowed_image(appearance: WindowAppearance) -> RgbaImage {
                         // The warning with operation 5 is the first record
                         // the filter leaves, and it is the selected one.
                         model.set_operation(Some(5), cx);
-                        model.select(Step::Next, 10, cx);
+                        model.select(RecordSelectionMove::Next, 10, cx);
                     });
                 })
                 .expect("the window is open");

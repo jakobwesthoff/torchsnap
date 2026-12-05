@@ -27,7 +27,7 @@ fn redraw(cx: &mut VisualTestContext) {
 
 #[gpui::test]
 fn both_steps_take_the_height_of_their_buttons(cx: &mut TestAppContext) {
-    for size in [ControlSize::Regular, ControlSize::Small] {
+    for size in [ButtonSize::Regular, ButtonSize::Small] {
         let (_, cx) = probe(cx, move || {
             target(ConfirmButton::new("c", "Clear", "Confirm", "Cancel").with_size(size))
         });

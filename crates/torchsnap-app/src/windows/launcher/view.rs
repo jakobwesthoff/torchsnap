@@ -30,7 +30,7 @@ use torchsnap_ui::primitive::stops::TabStop;
 use torchsnap_ui::text::text_field::ActiveOption;
 use torchsnap_ui_kit::{Primitive, path};
 
-use super::actions::Step;
+use super::actions::ViewSelectionMove;
 use super::confirm::{ConfirmTarget, Confirmation};
 use super::escape::{self, Activation, EscapeOutcome, EscapeState};
 use super::results::HoverGate;
@@ -846,7 +846,7 @@ impl Launcher {
     /// the focus, else in the active stop.
     pub(super) fn move_view_selection(
         &mut self,
-        step: Step,
+        step: ViewSelectionMove,
         stamp: UserStamp,
         window: Option<&Window>,
         cx: &mut Context<Self>,

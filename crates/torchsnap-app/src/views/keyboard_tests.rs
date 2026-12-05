@@ -91,7 +91,7 @@ fn a_step_moves_the_active_stop_by_the_last_frame_s_layout() {
         keyboard.takes(None).left_right,
         "a row of two takes left and right"
     );
-    assert!(keyboard.step(Step::Right, None));
+    assert!(keyboard.step(ViewSelectionMove::Right, None));
     assert_eq!(
         keyboard
             .current(None)

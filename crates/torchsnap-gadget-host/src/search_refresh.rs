@@ -73,13 +73,13 @@ impl RefreshGate {
 
     /// The gadget asked for a refresh.
     pub(crate) fn ask(self: &Arc<Self>, gadget: &GadgetId) {
-        let step = {
+        let decision = {
             let mut gadgets = self.lock();
             let state = gadgets.entry(gadget.clone()).or_default();
             state.held = true;
             self.decide(state)
         };
-        self.carry_out(gadget, step);
+        self.carry_out(gadget, decision);
     }
 
     /// The gadget starts to answer a keystroke. The guard says when it is
@@ -99,33 +99,33 @@ impl RefreshGate {
     }
 
     /// What the held ask of a gadget does now. Runs under the lock; the
-    /// caller carries the step out after it let go.
-    fn decide(&self, state: &mut GadgetState) -> Step {
+    /// caller carries the decision out after it let go.
+    fn decide(&self, state: &mut GadgetState) -> GateDecision {
         if !state.held || state.searching > 0 {
-            return Step::Nothing;
+            return GateDecision::Nothing;
         }
         let now = self.clock.now();
         match state.last_run {
             Some(last) if now.saturating_duration_since(last) < REFRESH_WINDOW => {
                 if state.timer_pending {
-                    return Step::Nothing;
+                    return GateDecision::Nothing;
                 }
                 state.timer_pending = true;
-                Step::Wait(REFRESH_WINDOW - now.saturating_duration_since(last))
+                GateDecision::Wait(REFRESH_WINDOW - now.saturating_duration_since(last))
             }
             _ => {
                 state.held = false;
                 state.last_run = Some(now);
-                Step::Run
+                GateDecision::Run
             }
         }
     }
 
-    fn carry_out(self: &Arc<Self>, gadget: &GadgetId, step: Step) {
-        match step {
-            Step::Nothing => {}
-            Step::Run => (self.run)(gadget.clone()),
-            Step::Wait(delay) => {
+    fn carry_out(self: &Arc<Self>, gadget: &GadgetId, decision: GateDecision) {
+        match decision {
+            GateDecision::Nothing => {}
+            GateDecision::Run => (self.run)(gadget.clone()),
+            GateDecision::Wait(delay) => {
                 let gate = Arc::clone(self);
                 let gadget = gadget.clone();
                 self.timers
@@ -135,7 +135,7 @@ impl RefreshGate {
     }
 
     fn window_ended(self: &Arc<Self>, gadget: &GadgetId) {
-        let step = {
+        let decision = {
             let mut gadgets = self.lock();
             let Some(state) = gadgets.get_mut(gadget) else {
                 return;
@@ -143,7 +143,7 @@ impl RefreshGate {
             state.timer_pending = false;
             self.decide(state)
         };
-        self.carry_out(gadget, step);
+        self.carry_out(gadget, decision);
     }
 }
 
@@ -288,7 +288,7 @@ impl RefreshHub {
 }
 
 /// What the gate does after it looked at a gadget.
-enum Step {
+enum GateDecision {
     Nothing,
     Run,
     Wait(Duration),
@@ -296,7 +296,7 @@ enum Step {
 
 impl Drop for KeystrokeSearch {
     fn drop(&mut self) {
-        let step = {
+        let decision = {
             let mut gadgets = self.gate.lock();
             let Some(state) = gadgets.get_mut(&self.gadget) else {
                 return;
@@ -304,7 +304,7 @@ impl Drop for KeystrokeSearch {
             state.searching -= 1;
             self.gate.decide(state)
         };
-        self.gate.carry_out(&self.gadget, step);
+        self.gate.carry_out(&self.gadget, decision);
     }
 }
 

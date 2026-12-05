@@ -11,6 +11,8 @@
 //! `THIRD-PARTY-NOTICES`). The documentation text and the type set are
 //! original.
 
+use torchsnap_ui_kit::components::ButtonSize;
+
 /// A control that can be disabled. A disabled control takes no focus and
 /// runs no handler, and tells assistive technology so.
 pub trait Disableable: Sized {
@@ -27,28 +29,20 @@ pub trait Selectable: Sized {
     fn is_selected(&self) -> bool;
 }
 
-/// The size classes of a control. A control draws each class at a fixed
-/// size of its own.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum ControlSize {
-    #[default]
-    Regular,
-    Small,
-}
-
-/// A control that comes in the sizes of [`ControlSize`].
+/// A control that comes in the sizes of [`ButtonSize`]. A control draws
+/// each size at a fixed size of its own.
 pub trait Sizable: Sized {
     #[must_use]
-    fn with_size(self, size: ControlSize) -> Self;
+    fn with_size(self, size: ButtonSize) -> Self;
 
     #[must_use]
     fn regular(self) -> Self {
-        self.with_size(ControlSize::Regular)
+        self.with_size(ButtonSize::Regular)
     }
 
     #[must_use]
     fn small(self) -> Self {
-        self.with_size(ControlSize::Small)
+        self.with_size(ButtonSize::Small)
     }
 }
 

@@ -39,7 +39,7 @@ use crate::ports::launcher::{
     ActionSlot, EndReason, OpenRefused, ViewMessage, ViewSession, ViewTree,
 };
 use crate::views::activation::UserActivation;
-use crate::views::keyboard::{Step, ViewKeyboard};
+use crate::views::keyboard::{ViewKeyboard, ViewSelectionMove};
 use crate::views::owner::{FramePictures, IconPictures, Selection, ViewHandler, ViewOwner};
 
 /// The key context of a view item: its keys apply while the focus is in it.
@@ -48,7 +48,7 @@ pub(crate) const VIEW_ITEM: &str = "SettingsViewItem";
 /// Moves the selection of the focused stop of a view item.
 #[derive(Clone, Copy, Debug, PartialEq, gpui::Action)]
 #[action(namespace = settings_view, no_json)]
-pub struct MoveViewSelection(pub Step);
+pub struct MoveViewSelection(pub ViewSelectionMove);
 
 /// Runs the primary action of what the focused stop has selected, or opens
 /// the focused link.
@@ -60,12 +60,12 @@ pub struct RunViewSelection;
 pub fn bindings() -> Vec<KeyBinding> {
     let context = Some(VIEW_ITEM);
     let mut bindings: Vec<KeyBinding> = [
-        ("down", Step::Next),
-        ("up", Step::Previous),
-        ("left", Step::Left),
-        ("right", Step::Right),
-        ("pagedown", Step::PageDown),
-        ("pageup", Step::PageUp),
+        ("down", ViewSelectionMove::Next),
+        ("up", ViewSelectionMove::Previous),
+        ("left", ViewSelectionMove::Left),
+        ("right", ViewSelectionMove::Right),
+        ("pagedown", ViewSelectionMove::PageDown),
+        ("pageup", ViewSelectionMove::PageUp),
     ]
     .into_iter()
     .map(|(keystroke, step)| KeyBinding::new(keystroke, MoveViewSelection(step), context))
@@ -337,7 +337,7 @@ impl PageView {
     fn move_view_selection(
         &mut self,
         pos: Pos,
-        step: Step,
+        step: ViewSelectionMove,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {

@@ -16,7 +16,8 @@ use gpui::{
 use super::button::{Button, ButtonVariant};
 use super::interaction::Handler;
 use crate::a11y::{Accessible, Role};
-use crate::traits::{ControlSize, Disableable, Sizable};
+use crate::traits::{Disableable, Sizable};
+use torchsnap_ui_kit::components::ButtonSize;
 
 /// Which button of the other step takes focus when it appears.
 #[derive(Clone, Copy)]
@@ -43,7 +44,7 @@ pub struct ConfirmButton {
     label: SharedString,
     confirm_label: SharedString,
     cancel_label: SharedString,
-    size: ControlSize,
+    size: ButtonSize,
     disabled: bool,
     on_confirm: Option<Handler>,
 }
@@ -63,7 +64,7 @@ impl ConfirmButton {
             label: label.into(),
             confirm_label: confirm_label.into(),
             cancel_label: cancel_label.into(),
-            size: ControlSize::default(),
+            size: ButtonSize::default(),
             disabled: false,
             on_confirm: None,
         }
@@ -189,7 +190,7 @@ impl Disableable for ConfirmButton {
 }
 
 impl Sizable for ConfirmButton {
-    fn with_size(mut self, size: ControlSize) -> Self {
+    fn with_size(mut self, size: ButtonSize) -> Self {
         self.size = size;
         self
     }
