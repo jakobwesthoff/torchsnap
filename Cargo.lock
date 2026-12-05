@@ -7600,6 +7600,7 @@ version = "0.0.0"
 dependencies = [
  "auto-launch",
  "global-hotkey",
+ "image",
  "log",
  "muda",
  "objc2 0.6.5",

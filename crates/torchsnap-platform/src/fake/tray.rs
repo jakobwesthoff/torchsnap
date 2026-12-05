@@ -6,10 +6,15 @@ use crate::{PlatformResult, Tray, TrayMenuItem};
 
 use super::Fake;
 
+/// The id the fake status item has once shown.
+const FAKE_TRAY_ID: &str = "fake-tray";
+
 impl Tray for Fake {
     fn show(&self, _icon_png: &[u8], menu: Vec<TrayMenuItem>) -> PlatformResult<()> {
         self.record("Tray::show", menu.len())?;
-        self.state().tray_menu = menu;
+        let mut state = self.state();
+        state.tray_menu = menu;
+        state.tray_id = Some(FAKE_TRAY_ID.to_owned());
         Ok(())
     }
     fn set_label(&self, id: &str, label: &str) -> PlatformResult<()> {
@@ -18,6 +23,7 @@ impl Tray for Fake {
             if let TrayMenuItem::Item {
                 id: item_id,
                 label: item_label,
+                ..
             } = item
                 && item_id == id
             {
@@ -35,5 +41,8 @@ impl Tray for Fake {
             state.hidden_tray_items.insert(id.to_owned());
         }
         Ok(())
+    }
+    fn id(&self) -> Option<String> {
+        self.state().tray_id.clone()
     }
 }

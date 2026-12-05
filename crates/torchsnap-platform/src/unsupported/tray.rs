@@ -22,4 +22,7 @@ impl Tray for Unsupported {
             operation: "Tray::set_visible",
         })
     }
+    fn id(&self) -> Option<String> {
+        None
+    }
 }

@@ -61,12 +61,10 @@ pub fn main_thread(sinks: &PlatformSinks) -> PlatformResult<MainThreadPlatform> 
     let mtm = MainThreadMarker::new().ok_or(PlatformError::NotMainThread {
         operation: "macos::main_thread",
     })?;
-    let unsupported = Rc::new(Unsupported);
     Ok(MainThreadPlatform {
         window: Rc::new(window::MacWindow::new(mtm)),
         hotkeys: Rc::new(hotkeys::MacHotkeys::new(sinks.on_hotkey.clone())),
-        // TODO: the status item (F8c), reporting to `sinks.on_tray`.
-        tray: unsupported,
+        tray: Rc::new(tray::MacTray::new(mtm, sinks.on_tray.clone())),
         key_capture: Rc::new(key_capture::MacKeyCapture::new(mtm)),
     })
 }
