@@ -12,6 +12,7 @@
 //! under the same names.
 
 use std::rc::Rc;
+use std::time::Duration;
 
 use gpui::{Action, App, Entity, Global, Menu, MenuItem, OsAction, SystemMenuType};
 use torchsnap_core::settings::keys::{DevConsoleEnabled, ShowInDock};
@@ -241,6 +242,9 @@ pub fn menu_actions_enabled(cx: &App) -> bool {
 // Following the setting
 // =========================================================
 
+/// How long [`reactivate`] keeps the app deactivated: one timer tick.
+const REACTIVATE_AFTER: Duration = Duration::from_millis(1);
+
 /// Sets "Show in Dock" the way the General page does: a switch the user
 /// turns on also activates the app (see [`follow`]).
 pub fn choose_show_in_dock(settings: &Entity<SettingsModel>, on: bool, cx: &mut App) {
@@ -282,6 +286,12 @@ pub(crate) fn start(window: Rc<dyn NativeWindow>, settings: Entity<SettingsModel
         window.set_regular_activation(true);
     }
     sync_menus(&settings, cx);
+    // A start that finds the app active (opened from Finder, say) needs the
+    // same nudge as a switch turned on, to get its menu bar. A start that
+    // finds it inactive must not take the focus.
+    if wanted && window.app_is_active() {
+        reactivate(&*window, cx);
+    }
     cx.observe(&settings, {
         let settings = settings.clone();
         move |_, cx| follow(&*window, &settings, cx)
@@ -307,16 +317,37 @@ fn follow(window: &dyn NativeWindow, settings: &Entity<SettingsModel>, cx: &mut 
     // A flag that no change used up (the switch was on already) must not
     // reach a later one.
     let chosen = std::mem::take(&mut cx.global_mut::<DockState>().user_turned_on);
-    if cx.global::<DockState>().shown != wanted {
+    let changed = cx.global::<DockState>().shown != wanted;
+    if changed {
         cx.global_mut::<DockState>().shown = wanted;
         window.set_regular_activation(wanted);
-        // An app that becomes Regular while it is active gets no menu bar
-        // until it is activated again.
-        if wanted && chosen {
-            present::activate_app(cx);
-        }
     }
+    // The menu bar goes in between: the policy first, so there is a menu
+    // bar to fill, and the activation last, so the system shows it.
     sync_menus(settings, cx);
+    if changed && wanted && chosen {
+        reactivate(window, cx);
+    }
+}
+
+/// Gives an app that became Regular its menu bar. GPUI documents that such
+/// an app needs an activation before its menu bar appears, and activating
+/// an app that is active already may do nothing. So an active app gives up
+/// its active state and takes it again one timer tick later, in another
+/// turn of the run loop. That the menu bar then appears is a manual check:
+/// the test platform has no system menu bar.
+fn reactivate(window: &dyn NativeWindow, cx: &mut App) {
+    if window.app_is_active() {
+        window.deactivate_app();
+    }
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(REACTIVATE_AFTER).await;
+        cx.update(|cx| {
+            note(cx, "activate");
+            present::activate_app(cx);
+        });
+    })
+    .detach();
 }
 
 /// The facts the menus show, read from the models themselves so they are
@@ -347,6 +378,7 @@ fn sync_menus(settings: &Entity<SettingsModel>, cx: &mut App) {
     let dock_changed = wanted_dock != state.dock_menu;
     if bar_changed {
         cx.set_menus(menus(&wanted_bar));
+        note(cx, "set_menus");
     }
     if dock_changed {
         set_dock_menu(menu_items(&wanted_dock), cx);
@@ -355,6 +387,24 @@ fn sync_menus(settings: &Entity<SettingsModel>, cx: &mut App) {
     state.menu_bar = wanted_bar;
     state.dock_menu = wanted_dock;
 }
+
+/// The order in which a test saw the app's calls, as far as `dock.rs`
+/// makes them itself.
+#[cfg(test)]
+pub(crate) struct DockEvents(pub Rc<std::cell::RefCell<Vec<String>>>);
+
+#[cfg(test)]
+impl Global for DockEvents {}
+
+#[cfg(test)]
+fn note(cx: &App, event: &str) {
+    if let Some(events) = cx.try_global::<DockEvents>() {
+        events.0.borrow_mut().push(event.to_owned());
+    }
+}
+
+#[cfg(not(test))]
+fn note(_: &App, _: &str) {}
 
 #[cfg(not(test))]
 fn set_dock_menu(items: Vec<MenuItem>, cx: &App) {
@@ -386,6 +436,7 @@ mod tests {
     use serde_json::json;
     use torchsnap_core::updates::state::{Available, Phase};
     use torchsnap_platform::fake::Fake;
+    use torchsnap_platform::{PlatformResult, RawWindowHandle, Rect, Screen};
 
     use super::*;
     use crate::bridge::call::BlockingPool;
@@ -491,6 +542,80 @@ mod tests {
             .collect()
     }
 
+    /// A window that logs the calls the app makes on it in the order they
+    /// happen, next to the `dock.rs` events (`set_menus`, `activate`).
+    struct Ordered {
+        inner: Rc<dyn NativeWindow>,
+        events: Rc<RefCell<Vec<String>>>,
+    }
+
+    impl NativeWindow for Ordered {
+        fn prepare_panel(&self, w: RawWindowHandle) -> PlatformResult<()> {
+            self.inner.prepare_panel(w)
+        }
+        fn set_frame(&self, w: RawWindowHandle, frame: Rect) -> PlatformResult<()> {
+            self.inner.set_frame(w, frame)
+        }
+        fn show_without_activation(&self, w: RawWindowHandle) -> PlatformResult<()> {
+            self.inner.show_without_activation(w)
+        }
+        fn set_collection_behavior(&self, w: RawWindowHandle) -> PlatformResult<()> {
+            self.inner.set_collection_behavior(w)
+        }
+        fn set_close_enabled(&self, w: RawWindowHandle, enabled: bool) -> PlatformResult<()> {
+            self.inner.set_close_enabled(w, enabled)
+        }
+        fn screens(&self) -> Vec<Screen> {
+            self.inner.screens()
+        }
+        fn cursor(&self) -> (f64, f64) {
+            self.inner.cursor()
+        }
+        fn main_screen_scale(&self) -> f64 {
+            self.inner.main_screen_scale()
+        }
+        fn deactivate_app(&self) {
+            self.events.borrow_mut().push("deactivate".to_owned());
+            self.inner.deactivate_app();
+        }
+        fn app_is_active(&self) -> bool {
+            self.inner.app_is_active()
+        }
+        fn set_regular_activation(&self, regular: bool) {
+            self.events.borrow_mut().push(format!("regular {regular}"));
+            self.inner.set_regular_activation(regular);
+        }
+    }
+
+    /// The follower started over an [`Ordered`] window, with the app active
+    /// or not. Returns the events as they will be logged.
+    fn started_ordered(
+        stored: &[(&'static str, serde_json::Value)],
+        app_active: bool,
+        cx: &mut TestAppContext,
+    ) -> (Entity<SettingsModel>, Rc<RefCell<Vec<String>>>) {
+        let fake = Fake::new();
+        fake.state().app_active = app_active;
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let window = Rc::new(Ordered {
+            inner: fake.main_thread().window,
+            events: events.clone(),
+        });
+        let stored = stored.to_vec();
+        let log = events.clone();
+        let settings = cx.update(|cx| {
+            cx.set_global(DockEvents(log));
+            let settings = settings_model(FakeSettings::new(stored), cx);
+            start(window, settings.clone(), cx);
+            settings
+        });
+        (settings, events)
+    }
+
+    fn logged(events: &Rc<RefCell<Vec<String>>>) -> Vec<String> {
+        events.borrow().clone()
+    }
+
     fn offer(version: &str) -> Phase {
         Phase::Available(Available {
             installed: "0.16.0".into(),
@@ -547,6 +672,7 @@ mod tests {
         let before = present::activations();
 
         choose_in_dock(&settings, true, cx);
+        cx.executor().advance_clock(REACTIVATE_AFTER);
 
         assert_eq!(fake.calls(), [REGULAR]);
         assert!(cx.update(|cx| shown(cx)));
@@ -555,6 +681,76 @@ mod tests {
             before + 1,
             "a Regular app needs an activation for its menu bar to appear"
         );
+    }
+
+    #[gpui::test]
+    fn an_active_app_that_becomes_regular_is_bounced_after_its_menu_bar_is_set(
+        cx: &mut TestAppContext,
+    ) {
+        let (settings, events) = started_ordered(&[], true, cx);
+
+        choose_in_dock(&settings, true, cx);
+        assert_eq!(
+            logged(&events),
+            ["regular true", "set_menus", "deactivate"],
+            "the activation waits for a later turn of the run loop"
+        );
+
+        cx.executor().advance_clock(REACTIVATE_AFTER);
+        assert_eq!(
+            logged(&events),
+            ["regular true", "set_menus", "deactivate", "activate"]
+        );
+    }
+
+    #[gpui::test]
+    fn an_inactive_app_is_activated_without_a_deactivation(cx: &mut TestAppContext) {
+        let (settings, events) = started_ordered(&[], false, cx);
+
+        choose_in_dock(&settings, true, cx);
+        cx.executor().advance_clock(REACTIVATE_AFTER);
+
+        assert_eq!(logged(&events), ["regular true", "set_menus", "activate"]);
+    }
+
+    #[gpui::test]
+    fn a_reloaded_switch_sets_the_menu_bar_and_nothing_more(cx: &mut TestAppContext) {
+        let (settings, events) = started_ordered(&[], true, cx);
+
+        reload_show_in_dock(&settings, true, cx);
+        cx.executor().advance_clock(REACTIVATE_AFTER);
+
+        assert_eq!(logged(&events), ["regular true", "set_menus"]);
+    }
+
+    #[gpui::test]
+    fn a_start_with_the_switch_on_bounces_an_active_app(cx: &mut TestAppContext) {
+        let (_, events) = started_ordered(&[("showInDock", json!(true))], true, cx);
+        assert_eq!(logged(&events), ["regular true", "set_menus", "deactivate"]);
+
+        cx.executor().advance_clock(REACTIVATE_AFTER);
+        assert_eq!(
+            logged(&events),
+            ["regular true", "set_menus", "deactivate", "activate"]
+        );
+    }
+
+    #[gpui::test]
+    fn a_start_with_the_switch_on_leaves_an_inactive_app_alone(cx: &mut TestAppContext) {
+        let (_, events) = started_ordered(&[("showInDock", json!(true))], false, cx);
+        cx.executor().advance_clock(REACTIVATE_AFTER);
+        assert_eq!(logged(&events), ["regular true", "set_menus"]);
+    }
+
+    #[gpui::test]
+    fn turning_the_switch_off_drops_the_menu_bar_after_the_policy(cx: &mut TestAppContext) {
+        let (settings, events) = started_ordered(&[("showInDock", json!(true))], false, cx);
+        events.borrow_mut().clear();
+
+        choose_in_dock(&settings, false, cx);
+
+        assert_eq!(logged(&events), ["regular false", "set_menus"]);
+        assert!(bar(cx).is_empty());
     }
 
     #[gpui::test]
