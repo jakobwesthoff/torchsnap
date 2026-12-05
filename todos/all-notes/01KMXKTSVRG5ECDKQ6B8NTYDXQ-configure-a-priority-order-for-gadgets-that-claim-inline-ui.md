@@ -11,7 +11,7 @@ Several query gadgets can claim the single inline slot, and the host resolved a 
 
 ## What the rebuild decides
 
-- **Inline conflicts (step U3, "Show a gadget-drawn inline view above the results and give the calculator its answer back").** At most one inline per result list; the inline with the highest score wins (0 to 1 000), ties go to gadgets listed in `gadgets/bundled.toml` first, then by gadget id; a gadget without the `inline-view` permission is dropped. The "first gadget to finish" rule in `gadget_host.rs` goes away with U3. Decided by the lead on 2026-11-20 (architecture L2, review change F13). On the base and on R3's branch `rw-r3async`, no WASM gadget can send an inline at all (the `InlineUI` variant stays in core, `crates/torchsnap-core/src/commands/types.rs`, but nothing produces it since `bf37f157`).
+- **Inline conflicts (step U3, "Show a gadget-drawn inline view above the results and give the calculator its answer back").** At most one inline per result list; the inline with the highest score wins (0 to 1 000), ties go to gadgets listed in `gadgets/bundled.toml` first, then by gadget id; a gadget without the `inline-view` permission is dropped. Decided by the lead on 2026-11-20 (architecture L2, review change F13). The inline content is `ValidInline` in `gadgets/gadget-ui/src/validate.rs` (line 23, inline mode at line 424).
 - **Prefix conflicts (step R3, branch `rw-r3async`, 2026-11-20).** `prefix_owners` in `crates/torchsnap-core/src/gadget_host.rs` gives a prefix that two gadgets claim to the bundled gadget, else to the one that started first, else by slot order.
 
 ## Direction (Jakob, 2026-11-21)
