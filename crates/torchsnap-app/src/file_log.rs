@@ -22,6 +22,7 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, SyncSender, TrySendError};
 use std::thread::JoinHandle;
 
@@ -131,6 +132,11 @@ pub fn stderr_report() -> ErrorReport {
     })
 }
 
+/// The time of a line, RFC 3339 to the second.
+pub fn timestamp() -> String {
+    chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false)
+}
+
 /// What the writer thread takes from its queue.
 enum Message {
     Line(String),
@@ -143,6 +149,8 @@ pub struct FileSink {
     /// `None` only while dropping, to close the queue before the join.
     queue: Option<SyncSender<Message>>,
     writer: Option<JoinHandle<()>>,
+    /// Lines a full queue refused since the last note.
+    dropped: AtomicU64,
 }
 
 impl FileSink {
@@ -173,15 +181,53 @@ impl FileSink {
         Ok(Self {
             queue: Some(queue),
             writer: Some(writer),
+            dropped: AtomicU64::new(0),
         })
     }
 
-    /// Queues `line`. A full queue or a dead writer drops it.
+    /// Like [`flush`](Self::flush) for a panic hook: it neither blocks on a
+    /// full queue nor waits longer than `limit` for a stalled disk. Says
+    /// whether the lines were written.
+    pub fn flush_bounded(&self, limit: std::time::Duration) -> bool {
+        let Some(queue) = &self.queue else {
+            return false;
+        };
+        self.queue_drop_note(queue);
+        let (done, written) = mpsc::channel();
+        if queue.try_send(Message::Flush(done)).is_err() {
+            return false;
+        }
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "a bounded flush waits for the writer, for at most `limit`"
+        )]
+        written.recv_timeout(limit).is_ok()
+    }
+
+    /// Queues `line`. A full queue or a dead writer drops it; the lines a
+    /// full queue refused are reported by one note ahead of the next line
+    /// that finds room.
     pub fn write(&self, line: String) {
-        if let Some(queue) = &self.queue {
-            match queue.try_send(Message::Line(line)) {
-                Ok(()) | Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) => {}
-            }
+        let Some(queue) = &self.queue else { return };
+        self.queue_drop_note(queue);
+        if let Err(TrySendError::Full(_)) = queue.try_send(Message::Line(line)) {
+            self.dropped.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// Queues the note about refused lines, if there are any and the
+    /// queue has room for it; otherwise they stay counted.
+    fn queue_drop_note(&self, queue: &SyncSender<Message>) {
+        let missed = self.dropped.swap(0, Ordering::Relaxed);
+        if missed == 0 {
+            return;
+        }
+        let note = format!(
+            "{} WARN torchsnap_app::file_log: {missed} log lines were dropped, the queue was full",
+            timestamp()
+        );
+        if queue.try_send(Message::Line(note)).is_err() {
+            self.dropped.fetch_add(missed, Ordering::Relaxed);
         }
     }
 
@@ -190,6 +236,7 @@ impl FileSink {
     pub fn flush(&self) {
         let Some(queue) = &self.queue else { return };
         let (done, written) = mpsc::channel();
+        self.queue_drop_note(queue);
         // A blocking send: a flush that was dropped under a full queue
         // would return before the lines it covers are written.
         if queue.send(Message::Flush(done)).is_ok() {
@@ -418,6 +465,7 @@ mod tests {
         let sink = FileSink {
             queue: Some(queue),
             writer: None,
+            dropped: AtomicU64::new(0),
         };
 
         for n in 0..10 {
@@ -431,5 +479,96 @@ mod tests {
             rotated_path(Path::new("/l/torchsnap.log")),
             Path::new("/l/torchsnap.log.1")
         );
+    }
+
+    // ---- a queue that is full, a flush that is bounded ------------
+
+    /// A sink whose writer thread keeps its lines in memory and starts only
+    /// when `gate` is released, so a test fills the queue without a disk.
+    fn gated_sink() -> (FileSink, mpsc::Sender<()>, Arc<Mutex<Vec<String>>>) {
+        let (queue, messages) = mpsc::sync_channel::<Message>(QUEUE_LINES);
+        let (gate, gated) = mpsc::channel::<()>();
+        let lines: Arc<Mutex<Vec<String>>> = Arc::default();
+        let kept = Arc::clone(&lines);
+        let writer = std::thread::spawn(move || {
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "the test writer waits for its gate"
+            )]
+            gated
+                .recv()
+                .expect("the test releases the gate before it ends");
+            #[expect(clippy::disallowed_methods, reason = "the test writer waits for lines")]
+            while let Ok(message) = messages.recv() {
+                match message {
+                    Message::Line(line) => kept.lock().expect("never poisoned").push(line),
+                    Message::Flush(done) => {
+                        torchsnap_core::best_effort::discard(
+                            done.send(()),
+                            "the asker may be gone",
+                        );
+                    }
+                }
+            }
+        });
+        let sink = FileSink {
+            queue: Some(queue),
+            writer: Some(writer),
+            dropped: AtomicU64::new(0),
+        };
+        (sink, gate, lines)
+    }
+
+    #[test]
+    fn lines_dropped_by_a_full_queue_are_counted_in_a_note() {
+        let (sink, gate, lines) = gated_sink();
+        for n in 0..QUEUE_LINES + 40 {
+            sink.write(format!("line {n}"));
+        }
+        gate.send(()).expect("the writer waits");
+        sink.flush();
+        sink.write("after".to_owned());
+        sink.flush();
+
+        let lines = lines.lock().expect("never poisoned").clone();
+        assert!(lines.len() <= QUEUE_LINES + 2, "{}", lines.len());
+        let note = lines
+            .iter()
+            .find(|line| line.contains("log lines were dropped"))
+            .expect("a note names the loss");
+        assert!(
+            note.contains("40 log lines were dropped, the queue was full"),
+            "{note}"
+        );
+        assert!(note.contains(" WARN "), "{note}");
+        let note_at = lines.iter().position(|l| l == note).expect("listed");
+        let after_at = lines.iter().position(|l| l == "after").expect("listed");
+        assert!(
+            note_at < after_at,
+            "the note comes before the line that found room"
+        );
+    }
+
+    #[test]
+    fn a_bounded_flush_gives_up_on_a_stalled_writer_and_succeeds_on_a_healthy_one() {
+        let (sink, gate, _lines) = gated_sink();
+        sink.write("one".to_owned());
+
+        let stalled = sink.flush_bounded(std::time::Duration::from_millis(50));
+
+        assert!(!stalled, "the writer has not started");
+        gate.send(()).expect("the writer waits");
+        assert!(sink.flush_bounded(std::time::Duration::from_secs(5)));
+    }
+
+    #[test]
+    fn a_bounded_flush_does_not_block_on_a_full_queue() {
+        let (sink, gate, _lines) = gated_sink();
+        for n in 0..QUEUE_LINES + 5 {
+            sink.write(format!("line {n}"));
+        }
+
+        assert!(!sink.flush_bounded(std::time::Duration::from_millis(50)));
+        drop(gate);
     }
 }

@@ -33,7 +33,7 @@ use std::sync::{Arc, OnceLock};
 
 use log::{Level, LevelFilter, Log, Metadata, Record};
 
-use torchsnap_core::console::{FileRecord, Origin};
+use torchsnap_core::console::{FileRecord, MAX_MESSAGE_BYTES, Origin, file_text};
 
 use crate::file_log::{FILE_NAME, FileSink, LogFile, MAX_BYTES, stderr_report};
 
@@ -84,10 +84,13 @@ fn file_line(time: &str, record: &Record) -> String {
     format!(
         "{time} {} {}: {}",
         record.level(),
-        record.target(),
-        record.args()
+        file_text(record.target(), FILE_TARGET_BYTES),
+        file_text(&record.args().to_string(), MAX_MESSAGE_BYTES)
     )
 }
+
+/// The longest target on a file line.
+const FILE_TARGET_BYTES: usize = 128;
 
 /// One file line of a record the collector handed over: the source is
 /// `gadget:<id>` for what a gadget logged, the target for what the host
@@ -196,7 +199,7 @@ impl Log for Logger {
         if self.feeds_file(record.metadata())
             && let Some(file) = self.file.get()
         {
-            let time = chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false);
+            let time = crate::file_log::timestamp();
             file.write(file_line(&time, record));
         }
     }
@@ -250,6 +253,14 @@ pub fn set_collecting(on: bool) {
     ));
 }
 
+/// Writes what is queued for the log file before a panic ends the process,
+/// waiting for a stalled disk for at most half a second.
+pub fn flush_for_crash() {
+    if let Some(file) = LOGGER.file.get() {
+        file.flush_bounded(std::time::Duration::from_millis(500));
+    }
+}
+
 /// Starts the log file `<dir>/torchsnap.log`: nothing is created until
 /// the first `warn` or `error`. A writer thread that cannot start is
 /// logged and leaves the process without a file.
@@ -283,7 +294,7 @@ fn mirror_into(logger: &'static Logger, collector: &torchsnap_core::console::Col
         return;
     }
     collector.set_file_mirror(|record| {
-        let time = chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false);
+        let time = crate::file_log::timestamp();
         logger.write_record(&time, record);
     });
 }
@@ -557,6 +568,126 @@ mod tests {
             flushed_file(&logger, &path),
             "2026-11-16T01:02:03+01:00 ERROR gadget:hello-world: the request failed\n"
         );
+    }
+
+    #[test]
+    fn a_log_crate_record_is_one_line_without_a_forged_second_line_or_a_secret() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join("torchsnap.log");
+        let logger = Logger::new(false);
+        logger.attach_file(file_sink(&path));
+
+        write(
+            &logger,
+            Level::Warn,
+            "torchsnap_core::gadget_host",
+            "fetch failed (https://h.invalid/?key=SECRET)\n2026-11-17T10:00:00+01:00 ERROR forged: boom",
+        );
+
+        let text = flushed_file(&logger, &path);
+        assert_eq!(text.lines().count(), 1, "{text}");
+        assert!(!text.contains("SECRET"), "{text}");
+        assert!(
+            text.contains("\\n2026-11-17T10:00:00+01:00 ERROR forged"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_log_crate_message_of_a_megabyte_stays_within_the_cap() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join("torchsnap.log");
+        let logger = Logger::new(false);
+        logger.attach_file(file_sink(&path));
+
+        write(
+            &logger,
+            Level::Error,
+            "torchsnap_app",
+            &"x".repeat(1024 * 1024),
+        );
+
+        let text = flushed_file(&logger, &path);
+        assert!(text.len() < 5 * 1024, "{}", text.len());
+        assert!(text.contains("bytes left out"));
+    }
+
+    #[test]
+    fn host_and_guest_records_of_the_collector_reach_the_file_as_one_line_each() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join("torchsnap.log");
+        let logger: &'static Logger = Box::leak(Box::new(Logger::new(false)));
+        logger.attach_file(file_sink(&path));
+        let collector = torchsnap_core::console::Collector::new(false);
+        mirror_into(logger, &collector);
+
+        collector.log().for_gadget("zerotier").write(
+            ConsoleLevel::Error,
+            "gadget.execute",
+            "zerotier could not run a command",
+            vec![(
+                "trap".to_owned(),
+                torchsnap_core::console::Value::Text("wasm backtrace:\n  0: frame".to_owned()),
+            )],
+            None,
+        );
+        collector.record_guest(
+            "zerotier",
+            None,
+            ConsoleLevel::Warn,
+            "slow\nreply".into(),
+            vec![],
+            None,
+        );
+
+        let text = flushed_file(logger, &path);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 2, "{text}");
+        assert!(
+            lines[0].contains(" ERROR gadget.execute [gadget:zerotier]: zerotier could not run a command trap=wasm backtrace:\\n  0: frame"),
+            "{}",
+            lines[0]
+        );
+        assert!(
+            lines[1].contains(" WARN gadget:zerotier: slow\\nreply"),
+            "{}",
+            lines[1]
+        );
+    }
+
+    #[test]
+    fn a_burst_of_long_lines_rotates_the_file_and_keeps_every_line_whole() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join("torchsnap.log");
+        let file = LogFile::new(path.clone(), 16 * 1024, Box::new(|_| {}));
+        let logger = Logger::new(false);
+        logger.attach_file(FileSink::start(file).expect("the writer starts"));
+
+        for n in 0..40 {
+            write(
+                &logger,
+                Level::Warn,
+                "torchsnap_app",
+                &format!("burst {n:02} {}", "x".repeat(4000)),
+            );
+        }
+
+        let current = flushed_file(&logger, &path);
+        let older = std::fs::read_to_string(dir.path().join("torchsnap.log.1"))
+            .expect("one older generation");
+        for line in current.lines().chain(older.lines()) {
+            assert!(
+                line.contains(" WARN torchsnap_app: burst "),
+                "{}",
+                &line[..60]
+            );
+            assert!(line.ends_with('x'), "a line is never cut by the rotation");
+        }
+        assert!(
+            current.contains("burst 39 "),
+            "the newest line is in the file"
+        );
+        assert!(current.len() <= 16 * 1024 + 4200 && older.len() <= 16 * 1024 + 4200);
     }
 
     #[test]

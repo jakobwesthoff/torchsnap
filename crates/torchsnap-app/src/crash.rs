@@ -111,6 +111,7 @@ pub fn install(dir: PathBuf) {
             info.location()
                 .map_or_else(|| "unknown".to_owned(), |at| at.to_string())
         );
+        crate::log::flush_for_crash();
     }));
 }
 
