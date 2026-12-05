@@ -5,8 +5,8 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use gpui::{
-    Element, Entity, Hsla, IntoElement, KeyDownEvent, Keystroke, Modifiers, Render, TestAppContext,
-    VisualTestContext, WindowAppearance, accesskit::Node, point, px,
+    AppContext as _, Element, Entity, Hsla, IntoElement, KeyDownEvent, Keystroke, Modifiers,
+    Render, TestAppContext, VisualTestContext, WindowAppearance, accesskit::Node, point, px,
 };
 use image::{Rgba as Pixel, RgbaImage};
 use torchsnap_platform::Opener;
@@ -31,6 +31,37 @@ static FAILED_ATTEMPTS: AtomicUsize = AtomicUsize::new(0);
 fn broken(_: Hsla, _: u32, _: f32) -> Option<RenderImage> {
     FAILED_ATTEMPTS.fetch_add(1, Ordering::SeqCst);
     None
+}
+
+static COUNTED_LOADS: AtomicUsize = AtomicUsize::new(0);
+
+fn counted(rim: Hsla, side: u32, scale_factor: f32) -> Option<RenderImage> {
+    COUNTED_LOADS.fetch_add(1, Ordering::SeqCst);
+    solid(rim, side, scale_factor)
+}
+
+static NOTED_RIMS: std::sync::Mutex<Vec<Hsla>> = std::sync::Mutex::new(Vec::new());
+
+/// A picture that is cheap to make and notes which rim it was made for.
+fn noting(rim: Hsla, side: u32, scale_factor: f32) -> Option<RenderImage> {
+    NOTED_RIMS.lock().expect("no test thread panics").push(rim);
+    solid(rim, side, scale_factor)
+}
+
+/// Two links in one window, as two settings windows would hold.
+struct PairHost {
+    first: Entity<EmblemLink>,
+    second: Entity<EmblemLink>,
+}
+
+impl Render for PairHost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .flex()
+            .flex_col()
+            .child(self.first.clone())
+            .child(self.second.clone())
+    }
 }
 
 /// The window root: the link at the right edge, as on the General page.
@@ -155,8 +186,13 @@ fn focus_link(rig: &Rig, cx: &mut VisualTestContext) {
     draw(cx);
 }
 
-fn settle(cx: &mut VisualTestContext, time: Duration) {
-    cx.executor().advance_clock(time);
+/// Brings the spring to its target and draws. A spring reads the wall
+/// clock, which the test executor's clock does not move, and the app's
+/// lint bans waiting on it. GPUI's Reduce Motion flag makes a spring jump
+/// to its target, so the tests check where the owl arrives; how it gets
+/// there is the spring's own math, checked on its own above.
+fn arrive(cx: &mut VisualTestContext) {
+    cx.update(|_, cx| cx.set_reduce_motion(true));
     draw(cx);
 }
 
@@ -174,12 +210,35 @@ fn the_picture_is_rasterised_at_the_size_it_is_drawn() {
 #[test]
 fn the_owl_stays_inside_its_headroom_at_the_peak_of_the_rise() {
     let travel = lift_points();
-    let (_, bezier) = RISE;
+    let at_rest = gpui::SpringState {
+        position: 0.0,
+        velocity: 0.0,
+    };
     let peak = (0..=1000)
-        .map(|step| bezier.at(step as f32 / 1000.0) * travel)
+        .map(|millisecond| {
+            RISE.step(at_rest, 1.0, millisecond as f32 / 1000.0)
+                .position
+                * travel
+        })
         .fold(f32::MIN, f32::max);
     let headroom = HEADROOM * OWL.3 * scale();
     assert!(peak > travel && peak < headroom, "{peak} of {headroom}");
+}
+
+#[test]
+fn the_settling_spring_never_goes_below_the_resting_place() {
+    let at_top = gpui::SpringState {
+        position: 1.0,
+        velocity: 0.0,
+    };
+    let lowest = (0..=1000)
+        .map(|millisecond| {
+            SETTLE
+                .step(at_top, 0.0, millisecond as f32 / 1000.0)
+                .position
+        })
+        .fold(f32::MAX, f32::min);
+    assert!(lowest >= -SPRING_EPSILON, "the owl sinks to {lowest}");
 }
 
 // =========================================================
@@ -198,41 +257,22 @@ fn hovering_lifts_the_owl_and_shows_the_address_and_leaving_settles_it(cx: &mut 
     let (_, cx) = rig(cx);
     hover_emblem(cx);
     draw(cx);
-    settle(cx, RISE.0);
+    arrive(cx);
     assert!(near(picture_offset(cx), resting_offset() - lift_points()));
     assert!(cx.debug_bounds("general-emblem-address").is_some());
 
     move_pointer(cx, point(px(1.), px(1.)));
     draw(cx);
-    settle(cx, SETTLE.0);
+    arrive(cx);
     assert!(near(picture_offset(cx), resting_offset()));
     assert!(cx.debug_bounds("general-emblem-address").is_none());
 }
 
 #[gpui::test]
-fn the_owl_overshoots_its_lift_on_the_way_up_but_stays_inside_the_headroom(
-    cx: &mut TestAppContext,
-) {
+fn the_address_shows_at_once_without_waiting_for_the_owl(cx: &mut TestAppContext) {
     let (_, cx) = rig(cx);
     hover_emblem(cx);
     draw(cx);
-    // The curve peaks at 57 % of the rise, 103 ms in.
-    settle(cx, Duration::from_millis(103));
-    let risen = resting_offset() - picture_offset(cx);
-    let headroom = HEADROOM * OWL.3 * scale();
-    assert!(risen > lift_points(), "{risen} has not overshot");
-    assert!(risen < headroom, "{risen} leaves the headroom {headroom}");
-}
-
-#[gpui::test]
-fn the_rise_starts_at_the_first_frame_and_not_before(cx: &mut TestAppContext) {
-    let (_, cx) = rig(cx);
-    hover_emblem(cx);
-    draw(cx);
-    assert!(
-        near(picture_offset(cx), resting_offset()),
-        "the owl has not moved yet"
-    );
     assert!(
         cx.debug_bounds("general-emblem-address").is_some(),
         "the address shows at once"
@@ -245,7 +285,7 @@ fn under_reduce_motion_the_owl_stays_down_and_the_address_still_shows(cx: &mut T
     cx.update(|_, cx| Theme::set_reduce_motion(true, cx));
     hover_emblem(cx);
     draw(cx);
-    settle(cx, RISE.0);
+    arrive(cx);
     assert!(near(picture_offset(cx), resting_offset()));
     assert!(cx.debug_bounds("general-emblem-address").is_some());
 }
@@ -392,7 +432,7 @@ fn keyboard_focus_lifts_the_owl_and_shows_the_address(cx: &mut TestAppContext) {
     focus_link(&rig, cx);
     press_key(cx, "shift");
     draw(cx);
-    settle(cx, RISE.0);
+    arrive(cx);
     assert!(near(picture_offset(cx), resting_offset() - lift_points()));
     assert!(cx.debug_bounds("general-emblem-address").is_some());
 }
@@ -404,7 +444,7 @@ fn a_click_alone_does_not_keep_the_owl_up_once_the_pointer_leaves(cx: &mut TestA
     draw(cx);
     move_pointer(cx, point(px(1.), px(1.)));
     draw(cx);
-    settle(cx, SETTLE.0);
+    arrive(cx);
     assert!(near(picture_offset(cx), resting_offset()));
     assert!(cx.debug_bounds("general-emblem-address").is_none());
 }
@@ -555,9 +595,19 @@ fn the_emblem_has_a_cream_rim_above_its_ears_in_dark_and_none_in_light() {
     );
 }
 
+/// The picture the asset cache holds for `rim` at the window's size.
+fn cached_picture(cx: &mut VisualTestContext, rim: Hsla) -> Option<Arc<RenderImage>> {
+    cx.update(|window, cx| {
+        let scale_factor = window.scale_factor();
+        let key = PictureKey::new(rim, raster_side(scale_factor), scale_factor, noting);
+        window.get_asset::<EmblemPicture>(&key, cx).flatten()
+    })
+}
+
 #[gpui::test]
 fn the_picture_arrives_once_and_a_change_of_appearance_makes_a_new_one(cx: &mut TestAppContext) {
-    let (rig, cx) = rig(cx);
+    NOTED_RIMS.lock().expect("no test thread panics").clear();
+    let (rig, cx) = rig_with(Fake::new(), noting, cx);
     let first = cx.update(|_, cx| rig.emblem.read(cx).shown.clone());
     assert!(first.is_some(), "the picture was made off the main thread");
 
@@ -565,33 +615,61 @@ fn the_picture_arrives_once_and_a_change_of_appearance_makes_a_new_one(cx: &mut 
     draw(cx);
     cx.run_until_parked();
     draw(cx);
-    let (second, key) = cx.update(|_, cx| {
-        let view = rig.emblem.read(cx);
-        (view.shown.clone(), view.wanted.clone())
-    });
-    let second = second.expect("a picture for the dark appearance");
+    let second = cx
+        .update(|_, cx| rig.emblem.read(cx).shown.clone())
+        .expect("a picture for the dark appearance");
     assert!(!Arc::ptr_eq(&first.expect("shown before"), &second));
     assert_eq!(
-        key.expect("a wanted picture").source,
-        rim_key(AppColors::dark().emblem_rim)
+        *NOTED_RIMS.lock().expect("no test thread panics"),
+        [AppColors::light().emblem_rim, AppColors::dark().emblem_rim],
+        "one rasterisation per appearance, however often it drew"
     );
 }
 
 #[gpui::test]
 fn two_changes_before_the_pictures_arrive_keep_the_latest(cx: &mut TestAppContext) {
-    let (rig, cx) = rig(cx);
+    let (rig, cx) = rig_with(Fake::new(), noting, cx);
     cx.update(|_, cx| Theme::force(WindowAppearance::Dark, cx));
     draw(cx);
     cx.update(|_, cx| Theme::force(WindowAppearance::Light, cx));
     draw(cx);
     cx.run_until_parked();
     draw(cx);
-    let (wanted, ready) = cx.update(|_, cx| {
-        let view = rig.emblem.read(cx);
-        (view.wanted.clone().expect("wanted"), view.shown.clone())
+    let shown = cx
+        .update(|_, cx| rig.emblem.read(cx).shown.clone())
+        .expect("a picture is shown");
+    let light = cached_picture(cx, AppColors::light().emblem_rim).expect("the light picture");
+    let dark = cached_picture(cx, AppColors::dark().emblem_rim).expect("the dark picture");
+    assert!(Arc::ptr_eq(&shown, &light), "the latest appearance shows");
+    assert!(!Arc::ptr_eq(&shown, &dark));
+}
+
+#[gpui::test]
+fn two_links_share_one_rasterisation(cx: &mut TestAppContext) {
+    COUNTED_LOADS.store(0, Ordering::SeqCst);
+    let (host, cx) = cx.add_window_view(|_, cx| {
+        let opener = OpenerJobs::on_test_executor(Fake::new().platform().opener);
+        PairHost {
+            first: cx.new(|cx| EmblemLink::with_rasteriser(opener.clone(), counted, cx)),
+            second: cx.new(|cx| EmblemLink::with_rasteriser(opener, counted, cx)),
+        }
     });
-    assert_eq!(wanted.source, rim_key(AppColors::light().emblem_rim));
-    assert!(ready.is_some());
+    draw(cx);
+    cx.run_until_parked();
+    draw(cx);
+    let (first, second) = cx.update(|_, cx| {
+        let host = host.read(cx);
+        (
+            host.first.read(cx).shown.clone(),
+            host.second.read(cx).shown.clone(),
+        )
+    });
+    let (first, second) = (
+        first.expect("the first link shows a picture"),
+        second.expect("the second link shows a picture"),
+    );
+    assert!(Arc::ptr_eq(&first, &second), "both draw the one picture");
+    assert_eq!(COUNTED_LOADS.load(Ordering::SeqCst), 1);
 }
 
 #[gpui::test]

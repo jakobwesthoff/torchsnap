@@ -60,6 +60,5 @@ Found by a search on 2026-11-24, not yet read:
 A list of places with a verdict each; a refactor todo for each place
 that should move.
 
-## Relations
-
-- Relates to: [Load the settings emblem's picture through GPUI's use_asset](01M86QP2J3AW11TYPVZKGD2WBS-load-the-settings-emblems-picture-through-gpuis-use-asset.md)
+The settings emblem already loads its picture through `use_asset` (`EmblemPicture` in
+`crates/torchsnap-app/src/windows/settings/pages/emblem.rs`), which shows the form.

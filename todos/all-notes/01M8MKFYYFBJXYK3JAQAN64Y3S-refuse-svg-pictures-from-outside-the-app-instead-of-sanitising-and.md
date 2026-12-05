@@ -52,4 +52,4 @@ Found by Fable in the review of 2026-11-29 (rendering).
 
 - Verdict: decide. Holds (the `Refusal` enum has 18 variants, not 24; the rest as written).
 - Question for Jakob: refuse SVG from outside the app (gadget icons, favicons) with a clear record, or rasterise gadget SVG icons at packaging time and refuse only SVG favicons, or keep the policy? I lean to refusing outside SVG and rasterising at packaging for authors who ship SVG: the policy's safety depends on resvg internals at a pinned version.
-- Relates to the queued emblem todos (`01M86QNMCX`, `01M86QP2J3`): with pre-rendered emblems, resvg could leave the app entirely.
+- Relates to the queued emblem todo `01M86QP2J3`: with pre-rendered emblems, resvg could leave the app entirely.

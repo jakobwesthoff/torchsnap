@@ -70,18 +70,11 @@ fn every_screenshot_module_of_the_app_sits_behind_the_visual_tests_feature() {
 /// The rule cannot be a clippy `disallowed-methods` entry: `models/` and
 /// `bridge/` call the same methods, and clippy cannot scope a ban to a
 /// directory.
-const BACKGROUND_ALLOWLIST: &[(&str, usize, &str)] = &[
-    (
-        "settings/pages/host_pages.rs",
-        2,
-        "`stats` and `run` await futures that model tasks already run on core's pool",
-    ),
-    (
-        "settings/pages/emblem.rs",
-        1,
-        "rasterises the bundled emblem, which no gadget supplies",
-    ),
-];
+const BACKGROUND_ALLOWLIST: &[(&str, usize, &str)] = &[(
+    "settings/pages/host_pages.rs",
+    2,
+    "`stats` and `run` await futures that model tasks already run on core's pool",
+)];
 
 /// Counts the ways a window starts a task on GPUI's background executor:
 /// `background_spawn(..)` as a method or a function, and

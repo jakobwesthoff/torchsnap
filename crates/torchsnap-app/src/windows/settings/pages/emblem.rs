@@ -12,23 +12,18 @@
 //! drawn round the owl, since its near black outline vanishes on the dark
 //! surface.
 
+use std::future::Future;
 use std::sync::Arc;
-use std::time::Duration;
 
 use gpui::{
-    AppContext as _, Context, FocusHandle, Hsla, ImageFormat, ImageSource, InteractiveElement as _,
-    ParentElement as _, Render, RenderImage, Rgba, StatefulInteractiveElement as _, Styled as _,
-    Window, div, img, px,
+    AnimationExt as _, App, Asset, Context, FocusHandle, Hsla, ImageFormat, ImageSource,
+    InteractiveElement as _, ParentElement as _, Render, RenderImage, Rgba, SpringAnimation,
+    SpringConfig, StatefulInteractiveElement as _, Styled as _, Window, div, hsla, img, px,
 };
 use image::RgbaImage;
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::focus_ring::{Placement, focus_ring};
-use torchsnap_ui::image::{
-    ImageCache, ImageKey, ImageState, decode_trusted_square, render_image_from_rgba,
-    rgba_from_render_image,
-};
-use torchsnap_ui::motion::{Curve, Tween};
-use torchsnap_ui::released::ignore_released;
+use torchsnap_ui::image::{decode_trusted_square, render_image_from_rgba, rgba_from_render_image};
 use torchsnap_ui::theme::{self, Theme};
 
 use crate::models::opener_jobs::OpenerJobs;
@@ -125,17 +120,14 @@ fn raster_side(scale_factor: f32) -> u32 {
 // Motion
 // =========================================================
 
-/// The owl rises with an overshoot, as the Tauri build's
-/// `cubic-bezier(0.34, 1.56, 0.64, 1)`.
-const RISE: (Duration, Curve) = (
-    Duration::from_millis(180),
-    Curve::CubicBezier(0.34, 1.56, 0.64, 1.0),
-);
-/// It settles back in CSS `ease-out`.
-const SETTLE: (Duration, Curve) = (
-    Duration::from_millis(260),
-    Curve::CubicBezier(0.0, 0.0, 0.58, 1.0),
-);
+/// The owl rises past its lift by about a tenth, peaking near 100 ms.
+const RISE: SpringConfig = SpringConfig::new(1568.0, 48.2, 1.0);
+/// It settles back without going below its resting place, within 1 % after
+/// 260 ms.
+const SETTLE: SpringConfig = SpringConfig::new(625.0, 50.0, 1.0);
+/// How close to its target, as a share of the lift, the spring counts as
+/// arrived. GPUI's default, named so the tests wait for the same bound.
+const SPRING_EPSILON: f32 = 0.001;
 
 // =========================================================
 // The picture
@@ -197,15 +189,53 @@ fn rasterise(rim: Hsla, side: u32, scale_factor: f32) -> Option<RenderImage> {
 
 type Rasteriser = fn(Hsla, u32, f32) -> Option<RenderImage>;
 
-/// What the cache keys a picture by besides its size: the rim, which is
-/// what differs between the appearances.
-fn rim_key(rim: Hsla) -> u32 {
-    let rgba = Rgba::from(rim);
-    [rgba.r, rgba.g, rgba.b, rgba.a]
-        .into_iter()
-        .fold(0, |packed, value| {
-            (packed << 8) | u32::from((value.clamp(0.0, 1.0) * 255.0).round() as u8)
-        })
+/// What makes one picture of the emblem: the rim, the side in pixels and
+/// the screen's scale, which only the blur of the rim reads. The rim and
+/// the scale are kept as their bits so the key hashes and the rasteriser
+/// gets back exactly the values it was asked for. The rasteriser is part of
+/// the key, so a test that hands in its own gets pictures of its own.
+#[derive(Clone, Hash)]
+struct PictureKey {
+    rim: [u32; 4],
+    side: u32,
+    scale_factor: u32,
+    rasterise: Rasteriser,
+}
+
+impl PictureKey {
+    fn new(rim: Hsla, side: u32, scale_factor: f32, rasterise: Rasteriser) -> Self {
+        Self {
+            rim: [rim.h, rim.s, rim.l, rim.a].map(f32::to_bits),
+            side,
+            scale_factor: scale_factor.to_bits(),
+            rasterise,
+        }
+    }
+
+    fn rim(&self) -> Hsla {
+        let [h, s, l, a] = self.rim.map(f32::from_bits);
+        hsla(h, s, l, a)
+    }
+}
+
+/// The emblem as a picture for one [`PictureKey`], made once for the whole
+/// app on a background thread and shared by every settings window. `None`
+/// is a picture that could not be made, which is kept as well so a frame
+/// does not try again. GPUI keeps what it loaded for the life of the
+/// process: a handful of pictures, one per appearance and screen scale.
+enum EmblemPicture {}
+
+impl Asset for EmblemPicture {
+    type Source = PictureKey;
+    type Output = Option<Arc<RenderImage>>;
+
+    fn load(key: PictureKey, _: &mut App) -> impl Future<Output = Self::Output> + Send + 'static {
+        make_picture(key)
+    }
+}
+
+async fn make_picture(key: PictureKey) -> Option<Arc<RenderImage>> {
+    (key.rasterise)(key.rim(), key.side, f32::from_bits(key.scale_factor)).map(Arc::new)
 }
 
 // =========================================================
@@ -223,13 +253,6 @@ pub struct EmblemLink {
     rasterise: Rasteriser,
     focus: FocusHandle,
     hovered: bool,
-    /// How far the owl has risen, from 0 to 1.
-    rise: Tween,
-    /// Pictures by rim and size. It keeps one: a result for a size or
-    /// appearance the window has left is dropped, and a picture that is
-    /// replaced goes from the window's atlas.
-    pictures: ImageCache<u32>,
-    wanted: Option<ImageKey<u32>>,
     /// The picture drawn: the last one that was ready, so a change of
     /// appearance or screen does not blank the emblem while the next one
     /// is made.
@@ -242,22 +265,11 @@ impl EmblemLink {
     }
 
     fn with_rasteriser(opener: OpenerJobs, rasterise: Rasteriser, cx: &mut Context<Self>) -> Self {
-        // The window's atlas drops a closed window's pictures itself; the
-        // release only has to forget the one that is shown.
-        cx.on_release(|this, cx| {
-            if let Some(shown) = this.shown.take() {
-                cx.drop_image(shown, None);
-            }
-        })
-        .detach();
         Self {
             opener,
             rasterise,
             focus: cx.focus_handle().tab_stop(true),
             hovered: false,
-            rise: Tween::new(0.0),
-            pictures: ImageCache::new(1),
-            wanted: None,
             shown: None,
         }
     }
@@ -279,62 +291,20 @@ impl EmblemLink {
         self.hovered || (self.focus.is_focused(window) && window.last_input_was_keyboard())
     }
 
-    /// Starts the move toward the lifted or the resting position, and
-    /// returns how far the owl has risen at the frame being drawn. Under
-    /// Reduce motion the owl stays down: a jump is motion too.
-    fn rise_now(&mut self, lifted: bool, window: &mut Window, cx: &mut Context<Self>) -> f32 {
-        let reduce_motion = Theme::of(cx).reduce_motion;
-        let (to, (duration, curve)) = if lifted && !reduce_motion {
-            (1.0, RISE)
-        } else {
-            (0.0, SETTLE)
-        };
-        self.rise.retarget_with(to, duration, curve);
-        let progress = self.rise.sample(cx.background_executor().now());
-        if self.rise.is_running() {
-            window.request_animation_frame();
-        }
-        progress
-    }
-
     /// Shows the picture for the window's pixel size and the theme's rim
-    /// once it is ready, and starts making it if nobody did yet.
+    /// once it is ready. Until then the last one stays, so a change of
+    /// appearance or screen does not blank the emblem while the next one is
+    /// made.
     fn ensure_picture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let rim = AppColors::of(cx).emblem_rim;
         let scale_factor = window.scale_factor();
-        let key = ImageKey::new(rim_key(rim), raster_side(scale_factor));
-        match self.pictures.get(&key) {
-            Some(ImageState::Ready(picture)) => {
-                self.shown = Some(picture.clone());
-                self.wanted = Some(key);
-            }
-            Some(ImageState::Loading | ImageState::Failed) => self.wanted = Some(key),
-            None => {
-                self.pictures.mark_loading(key.clone());
-                self.wanted = Some(key.clone());
-                let rasterise = self.rasterise;
-                cx.spawn_in(window, async move |this, cx| {
-                    let side = key.pixel_size;
-                    let picture = cx
-                        .background_spawn(async move {
-                            rasterise(rim, side, scale_factor).map(Arc::new)
-                        })
-                        .await;
-                    ignore_released(this.update_in(cx, |this, window, cx| {
-                        this.pictures.finish(key.clone(), picture, window, cx);
-                        // Replacing the picture that is shown in the same
-                        // step as its eviction keeps a frame from drawing a
-                        // texture the atlas just dropped.
-                        if this.wanted.as_ref() == Some(&key)
-                            && let Some(ImageState::Ready(picture)) = this.pictures.peek(&key)
-                        {
-                            this.shown = Some(picture.clone());
-                        }
-                        cx.notify();
-                    }));
-                })
-                .detach();
-            }
+        let key = PictureKey::new(
+            AppColors::of(cx).emblem_rim,
+            raster_side(scale_factor),
+            scale_factor,
+            self.rasterise,
+        );
+        if let Some(picture) = window.use_asset::<EmblemPicture>(&key, cx).flatten() {
+            self.shown = Some(picture);
         }
     }
 }
@@ -344,16 +314,23 @@ impl Render for EmblemLink {
         let palette = theme::palette(cx);
         self.ensure_picture(window, cx);
         let lifted = self.lifted(window);
-        let rise = self.rise_now(lifted, window, cx);
+        // Under Reduce motion the owl stays down: a jump is motion too.
+        let rising = lifted && !Theme::of(cx).reduce_motion;
 
         let picture = self.shown.clone().map(|picture| {
             img(ImageSource::Render(picture))
                 .absolute()
                 .left(px(0.))
-                .top(px(-rise * lift_points()))
                 .w(px(EMBLEM_WIDTH))
                 .h(px(picture_height()))
                 .debug_selector(|| "general-emblem-image".to_owned())
+                .with_spring(
+                    "general-emblem-rise",
+                    SpringAnimation::new(if rising { RISE } else { SETTLE })
+                        .to(rising)
+                        .with_epsilon(SPRING_EPSILON),
+                    |picture, phase| picture.top(px(-phase.0 * lift_points())),
+                )
         });
         let emblem = div()
             .relative()
