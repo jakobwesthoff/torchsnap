@@ -5,12 +5,12 @@ component: backend
 ---
 # SettingsWatch::get panics on type-mismatched or deleted setting values
 
-`SettingsWatch<T>::get` in `src-tauri/src/settings/notifier.rs` panics when the value in its channel does not deserialize into `T`. Wrong-typed or deleted setting values reach that channel, so long-lived background subscribers can stop reacting to settings or stop working altogether. Read in the code, not reproduced.
+`SettingsWatch<T>::get` in `crates/torchsnap-core/src/settings/notifier.rs` panics when the value in its channel does not deserialize into `T`. Wrong-typed or deleted setting values reach that channel, so long-lived background subscribers can stop reacting to settings or stop working altogether. Read in the code, not reproduced.
 
 ## Problem
 `SettingsWatch<T>::get` unconditionally expects the stored JSON
 value to deserialize into `T`
-(`src-tauri/src/settings/notifier.rs:49-52`):
+(`crates/torchsnap-core/src/settings/notifier.rs:49-52`):
 
 ```rust
 pub fn get(&self) -> T {
@@ -23,7 +23,7 @@ The docstring argues this "should not happen if defaults were
 initialized correctly via `SettingsInit`", but `SettingsInit`
 only fills *missing* keys once at startup. The values that flow
 into the watch channels afterwards come from the
-`settings-changed` listener registered in `src-tauri/src/lib.rs` (`app.listen("settings-changed", ...)` in the setup closure),
+settings dispatch thread started by `spawn_settings_dispatch` (`crates/torchsnap-core/src/settings/dispatch.rs`, called from `crates/torchsnap-app/src/adapters/core.rs`),
 which re-reads whatever is currently in the store and explicitly
 substitutes `Value::Null` when the key is absent:
 
@@ -63,6 +63,6 @@ the deserialized `T` in the channel instead of raw
 invalid updates with a warning log). Validating at the
 `lib.rs` listener boundary (one place) is cheaper than trusting
 every subscriber. Related: `GadgetSettings::get`
-(`src-tauri/src/settings/mod.rs:161-166`) takes the opposite approach and
+(`crates/torchsnap-core/src/settings/mod.rs:161-166`) takes the opposite approach and
 silently returns `None` on the same condition. The two read
 paths should agree on a failure philosophy.

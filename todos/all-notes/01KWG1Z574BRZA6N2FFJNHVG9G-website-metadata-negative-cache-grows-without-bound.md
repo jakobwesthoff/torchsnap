@@ -6,7 +6,7 @@ impact: low
 ---
 # Website-metadata negative cache grows without bound
 
-The `negative_cache` in the website-metadata service (`src-tauri/src/network/website_metadata/mod.rs`) gains an entry for every failed fetch and never drops expired ones, so it grows for the length of a session. The only removal path is the manual "clear cache" settings action, and the only real bound is an app restart.
+The `negative_cache` in the website-metadata service (`crates/torchsnap-core/src/network/website_metadata/mod.rs`) gains an entry for every failed fetch and never drops expired ones, so it grows for the length of a session. The only removal path is the manual "clear cache" settings action, and the only real bound is an app restart.
 
 ## Problem
 

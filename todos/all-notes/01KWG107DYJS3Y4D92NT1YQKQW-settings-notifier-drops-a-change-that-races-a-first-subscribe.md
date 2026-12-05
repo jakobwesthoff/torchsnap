@@ -6,11 +6,11 @@ impact: low
 ---
 # Settings notifier drops a change that races a first subscribe
 
-`SettingsNotifier::notify` in `src-tauri/src/settings/notifier.rs` drops an update for a key that has no channel yet. A settings change that lands between a subscriber's store read and its channel creation is then lost, and the subscriber stays on its pre-change value until the setting changes again. Read in the code, not reproduced.
+`SettingsNotifier::notify` in `crates/torchsnap-core/src/settings/notifier.rs` drops an update for a key that has no channel yet. A settings change that lands between a subscriber's store read and its channel creation is then lost, and the subscriber stays on its pre-change value until the setting changes again. Read in the code, not reproduced.
 
 ## Problem
 `SettingsNotifier::notify` ignores keys that have no channel yet
-(`src-tauri/src/settings/notifier.rs:140-149`):
+(`crates/torchsnap-core/src/settings/notifier.rs:140-149`):
 
 ```rust
 pub fn notify(&self, key: &str, value: Value) {
@@ -23,7 +23,7 @@ pub fn notify(&self, key: &str, value: Value) {
 
 Subscribers create the channel via `watch_with_initial(key,
 initial)` where `initial` is a value the *caller* read from the
-store beforehand (`src-tauri/src/settings/notifier.rs:116-135`). Between that store read
+store beforehand (`crates/torchsnap-core/src/settings/notifier.rs:116-135`). Between that store read
 and the channel insertion under the lock, a concurrent
 `settings-changed` event can fire `notify()`, which finds no
 channel and drops the update. The subscriber then starts with the

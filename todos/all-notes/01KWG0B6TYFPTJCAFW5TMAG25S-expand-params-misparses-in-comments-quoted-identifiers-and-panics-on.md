@@ -6,12 +6,12 @@ impact: low
 ---
 # expand_params misparses ? in comments/quoted identifiers and panics on mismatch
 
-`expand_params` in `src-tauri/src/storage/sql_storage.rs` walks the SQL text to substitute list parameters. It skips single-quoted literals only, so a `?` inside a comment or a double-quoted identifier desynchronizes placeholders from parameters, and a mismatch panics while the connection mutex is held. Only host-internal callers can reach it today, since the WIT `sql-value` has no list variant. Read in the code, not reproduced.
+`expand_params` in `crates/torchsnap-core/src/storage/sql_storage.rs` walks the SQL text to substitute list parameters. It skips single-quoted literals only, so a `?` inside a comment or a double-quoted identifier desynchronizes placeholders from parameters, and a mismatch panics while the connection mutex is held. Only host-internal callers can reach it today, since the WIT `sql-value` has no list variant. Read in the code, not reproduced.
 
 ## Problem
 `expand_params` walks the SQL string to substitute
 `SqlValue::List` placeholders
-(`src-tauri/src/storage/sql_storage.rs:428-488`). It skips
+(`crates/torchsnap-core/src/storage/sql_storage.rs:428-488`). It skips
 single-quoted string literals but nothing else. A `?` occurring
 inside a double-quoted identifier (`"weird?col"`), a line
 comment (`-- what?`), or a block comment (`/* ? */`) is treated

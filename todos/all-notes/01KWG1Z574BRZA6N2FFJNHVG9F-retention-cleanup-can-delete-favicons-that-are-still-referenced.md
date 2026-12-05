@@ -9,7 +9,7 @@ The website-metadata retention pass can delete favicon files that cached metadat
 
 ## Problem
 
-Read in the code; not confirmed at runtime. The retention thread in `src-tauri/src/network/website_metadata/mod.rs` runs periodically:
+Read in the code; not confirmed at runtime. The retention thread in `crates/torchsnap-core/src/network/website_metadata/mod.rs` runs periodically:
 
 ```rust
 let valid_keys = cache::evict_expired(&service.db, ttl_days);

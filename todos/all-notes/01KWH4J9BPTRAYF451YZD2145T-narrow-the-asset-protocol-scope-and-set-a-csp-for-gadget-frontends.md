@@ -111,7 +111,7 @@ Interim versus target: ship the tightened two-entry scope now (removes the DB an
 
 ## Key files
 
-`tauri.conf.json:16-22`; `capabilities/default.json`; `src/components/Icon.tsx:70,80`; `src/gadgets/clipboard/detail/ImagePreview.tsx:38`, `FileListPreview.tsx:65`; `src/lib/gadgetCss.ts:24-41`; `src/gadgets/wasmPluginLoader.ts:40-92`; `src-tauri/src/gadgets/clipboard/mod.rs:300-304` + `schema.rs:20`; `src-tauri/src/storage/file_storage.rs:110-112`; `src-tauri/src/icons/icon_cache.rs:55-84` + `lib.rs:678-683`; `src-tauri/src/frecency/mod.rs:142`; `src-tauri/src/wasm/bindings.rs:336-363`; `src-tauri/src/gadget_host.rs:251`.
+`tauri.conf.json:16-22`; `capabilities/default.json`; `src/components/Icon.tsx:70,80`; `src/gadgets/clipboard/detail/ImagePreview.tsx:38`, `FileListPreview.tsx:65`; `src/lib/gadgetCss.ts:24-41`; `src/gadgets/wasmPluginLoader.ts:40-92`; `crates/torchsnap-core/src/gadgets/clipboard/mod.rs:300-304` + `schema.rs:20`; `crates/torchsnap-core/src/storage/file_storage.rs:110-112`; `crates/torchsnap-core/src/icons/icon_cache.rs:55-84` + `lib.rs:678-683`; `crates/torchsnap-core/src/frecency/mod.rs:142`; `crates/torchsnap-core/src/wasm/bindings.rs:336-363`; `crates/torchsnap-core/src/gadget_host.rs:251`.
 
 ## State (2026-11-16)
 

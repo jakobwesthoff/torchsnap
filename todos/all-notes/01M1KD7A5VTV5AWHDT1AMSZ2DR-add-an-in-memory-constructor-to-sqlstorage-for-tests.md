@@ -8,16 +8,16 @@ tags: [testing]
 ---
 # Add an in-memory constructor to SqlStorage for tests
 
-`SqlStorage` in `src-tauri/src/storage/sql_storage.rs` has only a file-backed constructor, so every test that needs a throwaway database has to manage a file path and its lifetime. This was found during the interface-gate flake fix (commit `db485ed`), where the wrong pattern was the easy one. The design below is sketched but not yet decided.
+`SqlStorage` in `crates/torchsnap-core/src/storage/sql_storage.rs` has only a file-backed constructor, so every test that needs a throwaway database has to manage a file path and its lifetime. This was found during the interface-gate flake fix (commit `db485ed`), where the wrong pattern was the easy one. The design below is sketched but not yet decided.
 
-Scope: `src-tauri/src/storage/sql_storage.rs`, plus optional migration
+Scope: `crates/torchsnap-core/src/storage/sql_storage.rs`, plus optional migration
 of test helpers across the crate. This is a test-ergonomics and
 test-speed change; no production behaviour changes.
 
 ## Background
 
 `SqlStorage` exposes exactly one constructor
-(`SqlStorage::open` in `src-tauri/src/storage/sql_storage.rs`):
+(`SqlStorage::open` in `crates/torchsnap-core/src/storage/sql_storage.rs`):
 
 ```rust
 pub fn open(db_path: PathBuf, migrations: &[&str]) -> Result<Self>
@@ -25,11 +25,11 @@ pub fn open(db_path: PathBuf, migrations: &[&str]) -> Result<Self>
 
 Every test that needs storage must therefore create a real file. The
 established pattern is a `tempfile::tempdir()` whose `TempDir` the test
-keeps alive, as in `src-tauri/src/frecency/mod.rs:463` and
-`src-tauri/src/gadgets/clipboard/storage.rs`. There are 20 `SqlStorage::open` call
-sites in `src-tauri/src`, the majority in test modules.
+keeps alive, as in `crates/torchsnap-core/src/frecency/mod.rs:463` and
+`crates/torchsnap-core/src/gadgets/clipboard/storage.rs`. There are 20 `SqlStorage::open` call
+sites in `crates/torchsnap-core/src`, the majority in test modules.
 
-This surfaced while fixing a flaky test. `src-tauri/src/wasm/interface_gate.rs`
+This surfaced while fixing a flaky test. `crates/torchsnap-core/src/wasm/interface_gate.rs`
 `full_caps()` skipped the tempdir pattern and hardcoded one shared path
 in the system temp dir, so five parallel tests raced to create the same
 file and intermittently failed with "database is locked". Fixed in
@@ -47,11 +47,11 @@ For a test that only needs a schema and a few rows, SQLite's
 possibility of two tests colliding on a path, and faster.
 
 Verified against the SQLite this project actually ships (rusqlite 0.40
-with `bundled`, `src-tauri/Cargo.toml:42`, SQLite 3.53.2), by probing
+with `bundled`, `crates/torchsnap-core/Cargo.toml`, SQLite 3.53.2), by probing
 through the real code rather than the system `sqlite3` CLI, which is a
 different build:
 
-- `configure_connection` (`src-tauri/src/storage/sql_storage.rs`) ran **unchanged**
+- `configure_connection` (`crates/torchsnap-core/src/storage/sql_storage.rs`) ran **unchanged**
   against an in-memory connection and returned `Ok(())`. No branch was
   needed for the pragma block. This was probed before ADR 0065; `open` now
   also calls `confine_connection` (denied `ATTACH`/`DETACH`/`VACUUM`,
@@ -111,15 +111,15 @@ migrated on day one.
 
 Candidates, in rough order of benefit:
 
-- `src-tauri/src/wasm/interface_gate.rs` `full_caps()`: the motivating case. Would
+- `crates/torchsnap-core/src/wasm/interface_gate.rs` `full_caps()`: the motivating case. Would
   drop the `TempDir` from the return type entirely and revert the
   signature back to `fn full_caps() -> ProvisionedCaps`, removing the
   `let (caps, _dir) = ...` noise from five call sites.
-- `src-tauri/src/caps/sql_storage.rs` tests: three call sites, all throwaway
+- `crates/torchsnap-core/src/caps/sql_storage.rs` tests: three call sites, all throwaway
   schemas.
-- `src-tauri/src/storage/sql_storage.rs` own tests: eight call sites.
-- `src-tauri/src/frecency/mod.rs`, `src-tauri/src/network/website_metadata/cache.rs`,
-  `src-tauri/src/wasm/bridge.rs`: check each; some may deliberately test on-disk
+- `crates/torchsnap-core/src/storage/sql_storage.rs` own tests: eight call sites.
+- `crates/torchsnap-core/src/frecency/mod.rs`, `crates/torchsnap-core/src/network/website_metadata/cache.rs`,
+  `crates/torchsnap-core/src/wasm/bridge.rs`: check each; some may deliberately test on-disk
   behaviour.
 
 **Do not migrate blindly.** Any test that asserts something about
@@ -127,7 +127,7 @@ persistence, file layout, WAL files, or reopening a database must keep
 using a real file. Grep for tests that call `open()` twice on the same
 path before converting anything.
 
-`src-tauri/src/gadgets/clipboard/storage.rs` is a deliberate keep-on-disk case: its
+`crates/torchsnap-core/src/gadgets/clipboard/storage.rs` is a deliberate keep-on-disk case: its
 18 integration tests exercise FTS5 triggers and `ON DELETE CASCADE`
 against the production schema, and while those would work in memory,
 the suite is also the closest thing to a regression harness for real
@@ -135,7 +135,7 @@ database behaviour. Converting it buys little and removes fidelity.
 
 ## Test coverage
 
-For the constructor itself, in `src-tauri/src/storage/sql_storage.rs` tests:
+For the constructor itself, in `crates/torchsnap-core/src/storage/sql_storage.rs` tests:
 
 - Migrations run: a table created by a migration exists afterwards.
 - Multiple migrations apply in order and each runs once.
@@ -160,6 +160,6 @@ proves nothing.
 - Rustdoc on the new constructor stating it is for tests and that the
   database is per-connection and non-persistent.
 - If the tempdir-vs-memory choice is worth guidance for future tests,
-  a short note in the module header of `src-tauri/src/storage/sql_storage.rs`
+  a short note in the module header of `crates/torchsnap-core/src/storage/sql_storage.rs`
   is enough. No ADR: this is an additive test helper, not an
   architectural commitment.

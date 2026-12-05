@@ -16,7 +16,7 @@ one.
 
 ## Scope
 
-Move `rusqlite` in `src-tauri/Cargo.toml` to 0.41 as soon as a
+Move `rusqlite` in `crates/torchsnap-core/Cargo.toml` to 0.41 as soon as a
 `rusqlite_migration` release allows it. Checked on crates.io on
 2026-11-06: its last release is from 2026-05-28.
 

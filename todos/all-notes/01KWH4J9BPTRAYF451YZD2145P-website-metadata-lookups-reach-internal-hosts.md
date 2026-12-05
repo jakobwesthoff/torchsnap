@@ -17,16 +17,16 @@ built-in gadget:
   `gadget` world (`gadgets/gadget-sdk/wit/torchsnap-gadget.wit:858-904,921`). It is gated by
   manifest `[permissions] website-metadata = true` (`:856-857`).
 - The host shim `GadgetState::lookup`
-  (`src-tauri/src/wasm/runtime/host/website_metadata.rs:22-45`) reads
+  (`crates/torchsnap-core/src/wasm/runtime/host/website_metadata.rs:22-45`) reads
   `self.caps.website_metadata` (present if and only if granted) and forwards
   `domain` and `mode` to `WebsiteMetadataCap::lookup`
-  (`src-tauri/src/caps/website_metadata.rs:36-48`), then to
-  `WebsiteMetadataService::lookup` (`src-tauri/src/network/website_metadata/mod.rs:372-402`),
+  (`crates/torchsnap-core/src/caps/website_metadata.rs:36-48`), then to
+  `WebsiteMetadataService::lookup` (`crates/torchsnap-core/src/network/website_metadata/mod.rs:372-402`),
   then to `fetch_and_cache_inner` (`:588`) and the fetch functions.
 - The only callers of `lookup` are the WIT shim and tests. The two
-  Tauri commands that touch the service (`src-tauri/src/lib.rs:524-540`) are
-  `website_metadata_stats` and `website_metadata_clear_cache`, never
-  `lookup`. The benign consumers are themselves gadgets (`open-url` calls
+  host actions that touch the service (`website_metadata_stats` and
+  `clear_website_metadata` in `crates/torchsnap-app/src/models/maintenance.rs`)
+  never call `lookup`. The benign consumers are themselves gadgets (`open-url` calls
   `lookup_blocking(&detected.domain)`, and `bangs` calls `favicon_or(...)`).
 
 So any installed gadget granted `website-metadata` invokes `lookup`
@@ -45,13 +45,13 @@ scheme restriction. It is the same wrapper type as the HTTP capability, with
 no IP filtering on either.
 
 - **(a) Page fetch: the gadget picks the host, giving a reachability oracle and a partial read.**
-  `fetch_page_metadata` (`src-tauri/src/network/website_metadata/fetch.rs:80-88`) GETs
+  `fetch_page_metadata` (`crates/torchsnap-core/src/network/website_metadata/fetch.rs:80-88`) GETs
   `https://{domain}/`. Two signals flow back to the gadget via
   `LookupResult`. A **reachability oracle** (`Unreachable`, `ReachableNoData`, or `Hit`,
   `mod.rs:620-651`) lets a gadget port-scan or host-scan internal **HTTPS**
   services by iterating bare hosts, with no victim and no attacker page. There is also a **partial read**: an internal
   HTML endpoint's `<title>`, `<meta description>`, and OG tags are
-  extracted (`src-tauri/src/network/website_metadata/metadata.rs:65-77`) and returned to the gadget in
+  extracted (`crates/torchsnap-core/src/network/website_metadata/metadata.rs:65-77`) and returned to the gadget in
   `CacheEntry.title` and `CacheEntry.description` (`host/website_metadata.rs:65-69`). That is a narrow internal-content read.
 - **(b) Redirect amplification: an https-forced page fetch becomes arbitrary http SSRF.**
   No redirect policy is set, so reqwest's default applies

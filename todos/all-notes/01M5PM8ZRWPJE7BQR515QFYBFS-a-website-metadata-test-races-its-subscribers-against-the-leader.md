@@ -12,7 +12,7 @@ tags: [testing, concurrency]
 
 ## Problem
 
-Read in the code, not reproduced. The test (`src-tauri/src/network/website_metadata/service_tests.rs`, around line 356) starts the leader's blocking lookup, which panics 100 ms in through `set_test_panic_after`, then sleeps 20 ms and starts two subscriber lookups (line 371):
+Read in the code, not reproduced. The test (`crates/torchsnap-core/src/network/website_metadata/service_tests.rs`, around line 356) starts the leader's blocking lookup, which panics 100 ms in through `set_test_panic_after`, then sleeps 20 ms and starts two subscriber lookups (line 371):
 
 ```rust
 // Wait for the leader to register before launching subscribers.

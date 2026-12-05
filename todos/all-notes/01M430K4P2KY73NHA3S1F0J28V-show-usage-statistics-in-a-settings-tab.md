@@ -17,12 +17,12 @@ nothing is decided yet.
 
 - The frecency store records one row per executed item:
   `frecency_events (gadget_id, item_id, timestamp)`
-  (`src-tauri/src/frecency/schema.rs`). `FrecencyStore::stats`
-  (`src-tauri/src/frecency/mod.rs:327`) already returns totals, unique
+  (`crates/torchsnap-core/src/frecency/schema.rs`). `FrecencyStore::stats`
+  (`crates/torchsnap-core/src/frecency/mod.rs:327`) already returns totals, unique
   items, events per gadget and the oldest event, and
   `src/settings/sections/FrecencySection.tsx` shows them.
 - Frecency events are deleted after 90 days (`MAX_AGE_MS`,
-  `src-tauri/src/frecency/mod.rs:46`) and only exist while frecency is
+  `crates/torchsnap-core/src/frecency/mod.rs:46`) and only exist while frecency is
   enabled. Statistics over a longer time, or with frecency switched off,
   need storage of their own.
 - Nothing records that the launcher window was opened. Calls per day
