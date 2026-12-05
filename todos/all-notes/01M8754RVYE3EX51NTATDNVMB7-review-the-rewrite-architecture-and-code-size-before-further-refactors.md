@@ -12,6 +12,24 @@ whether its architecture is unfavourable. This plan holds the review and
 the decisions it leads to; each question is a step todo that points here.
 Nothing is refactored before the review steps report and Jakob decides.
 
+## Principle (Jakob, 2026-11-24, binding for every step and agent)
+
+The aim is not fewer lines. Find and remove what bad architecture,
+missing software design, duplication, grown code or ill-considered
+decisions cost, for example core and app working against each other
+where they could work together, without losing structure,
+understandability or cleanliness. Concretely:
+
+- A change is worth making when it removes a design flaw, a duplicate or
+  a workaround, or makes the structure clearer. Lines saved are a result,
+  never the goal.
+- Do not compress code, merge unrelated things or remove helpful
+  structure just to save lines.
+- Where a surrounding component or structure has to change so that the
+  parts fall into place cleanly, change it; do not work around it.
+- A step's result is judged by structure, understandability and
+  cleanliness first, then by size.
+
 ## Numbers (2026-11-24, corrected the same day)
 
 Production code only: no tests, comments, blank lines, docs, todos,
