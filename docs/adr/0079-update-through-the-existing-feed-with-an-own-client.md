@@ -64,7 +64,8 @@ release. While `src-tauri/tauri.conf.json` exists, a tool test keeps its
 
 The engine checks, in this order, and stops at the first failure:
 
-1. Feed and archive URLs are https.
+1. Feed and archive URLs are https, also when `TORCHSNAP_UPDATE_FEED`
+   replaces the feed URL.
 2. The feed parses as the plugin parses it: `version` (alias `name`,
    leading `v` dropped) is semver, `pub_date` is RFC 3339 when present,
    the static `platforms` form or the dynamic top-level `url` and
@@ -102,5 +103,5 @@ client. The feed, the key, the archive and the release steps of ADR
 
 - Archives the plugin accepts but that hold symlinks, hard links or
   more than one top directory fail in the GPUI client.
-- The key cannot be replaced at run time. A test-only trust override is
-  not part of this decision.
+- A build without the `test-update-trust` feature (ADR 0089) cannot
+  trust another key at run time.
