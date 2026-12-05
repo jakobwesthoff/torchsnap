@@ -2,7 +2,7 @@
 id = "awake"
 name = "Awake"
 description = "Keep the system awake. Currently macOS only, via Amphetamine."
-version = "0.1.0"
+version = "0.2.0"
 wasm = "awake_gadget.wasm"
 icon = "heroicons:bolt"
 api = "0.12"

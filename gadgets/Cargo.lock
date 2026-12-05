@@ -35,7 +35,7 @@ checksum = "d3fb67a6e08acf24fdeccbac2cb6ac4305825bd1f117462e0e6f2f193345ad56"
 
 [[package]]
 name = "awake-gadget"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "regex",
  "serde",
@@ -46,7 +46,7 @@ dependencies = [
 
 [[package]]
 name = "bangs-gadget"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -91,7 +91,7 @@ checksum = "72f5acc6cb2ba439de613abc23857ec3d78374d8ed5ac84e9d11336e87da8649"
 
 [[package]]
 name = "calculator-gadget"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "blake3",
  "evalexpr",
@@ -157,7 +157,7 @@ dependencies = [
 
 [[package]]
 name = "emoji-picker-gadget"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -514,7 +514,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "open-url-gadget"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "addr",
  "serde",
@@ -890,7 +890,7 @@ checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 
 [[package]]
 name = "torchsnap-gadget-manifest"
-version = "0.1.0"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "globset",
@@ -925,7 +925,7 @@ dependencies = [
 
 [[package]]
 name = "torchsnap-gadget-sql"
-version = "0.1.0"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "rusqlite",
@@ -1293,7 +1293,7 @@ dependencies = [
 
 [[package]]
 name = "zerotier-gadget"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",

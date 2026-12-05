@@ -265,7 +265,9 @@ impl ControlHost for HeadlessControl {
     fn info(&self) -> Result<HostInfo, ControlError> {
         Ok(HostInfo {
             build: BuildInfo {
-                version: env!("CARGO_PKG_VERSION"),
+                // This host is no release build. It has no app version to
+                // report, so it names none.
+                version: "none",
                 git_hash: "headless",
             },
             data_dir: self.socket.parent().map(PathBuf::from).unwrap_or_default(),

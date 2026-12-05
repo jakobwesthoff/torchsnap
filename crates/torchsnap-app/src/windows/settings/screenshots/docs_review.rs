@@ -4,7 +4,7 @@
 
 //! The install review of the docs site's pictures: ZeroTier, from the
 //! repository's own manifest, once as a fresh install and once as the
-//! replacement of the installed 0.1.0 by an invented 0.2.0. The new version
+//! replacement of the installed 0.2.0 by an invented 0.3.0. The new version
 //! reads one more file, ZeroTier's `local.conf`, which the review marks as
 //! new. The file lies under the config folder, which every system has, so
 //! the mark shows on the system that renders the picture.
@@ -23,7 +23,7 @@ use crate::test_support::repository_gadgets::manifest_of;
 /// Where the gadget file lies: the Downloads folder of a neutral user.
 const FILE: &str = "/Users/example/Downloads/zerotier.torchsnap";
 
-/// The file the invented 0.2.0 reads in addition to the manifest's.
+/// The file the invented 0.3.0 reads in addition to the manifest's.
 const ADDED_FILE: &str = "${xdg-config}/ZeroTier/One/local.conf";
 
 /// `source` with the one occurrence of `old` replaced by `new`. An edit
@@ -56,7 +56,7 @@ pub(super) fn fresh_install() -> InstallRequestView {
     ))
 }
 
-/// The review of version 0.2.0, which replaces the installed manifest's
+/// The review of version 0.3.0, which replaces the installed manifest's
 /// version.
 pub(super) fn replacing_install() -> InstallRequestView {
     let installed = manifest_of("zerotier");
@@ -67,7 +67,7 @@ pub(super) fn replacing_install() -> InstallRequestView {
     let source = replace_once(
         &source,
         &format!("version = \"{}\"", installed.gadget.version),
-        "version = \"0.2.0\"",
+        "version = \"0.3.0\"",
     );
     let source = replace_once(
         &source,

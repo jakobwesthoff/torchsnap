@@ -53,10 +53,10 @@ fn the_fresh_review_asks_for_what_the_manifest_declares() {
 }
 
 #[test]
-fn the_replacing_review_upgrades_zerotier_from_the_manifest_s_version_to_0_2_0() {
+fn the_replacing_review_upgrades_zerotier_from_the_manifest_s_version_to_0_3_0() {
     let review = review_of(replacing_install());
 
-    assert_eq!(review.gadget.version, "0.2.0");
+    assert_eq!(review.gadget.version, "0.3.0");
     assert_eq!(
         review.action,
         ReviewAction::Replace {

@@ -1,6 +1,6 @@
 [package]
 name = "torchsnap-sign-update"
-version = "0.1.0"
+version = "0.0.0"
 description = "Signs the update archive of a Torchsnap release the way `tauri signer sign` does"
 authors = ["Jakob Westhoff <jakob@westhoffswelt.de> (https://westhoffswelt.de)"]
 edition = "2024"

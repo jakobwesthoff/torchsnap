@@ -22,8 +22,8 @@ torchsnap-network = { path = "../torchsnap-network" }
 torchsnap-settings = { path = "../torchsnap-settings" }
 torchsnap-storage = { path = "../torchsnap-storage" }
 torchsnap-gadget-source = { path = "../torchsnap-gadget-source" }
-torchsnap-gadget-manifest = { version = "0.1.0", path = "../../gadgets/gadget-manifest" }
-torchsnap-gadget-sql = { version = "0.1.0", path = "../../gadgets/gadget-sql" }
+torchsnap-gadget-manifest = { version = "0.12.0", path = "../../gadgets/gadget-manifest" }
+torchsnap-gadget-sql = { version = "0.12.0", path = "../../gadgets/gadget-sql" }
 torchsnap-gadget-ui = { version = "0.12.0", path = "../../gadgets/gadget-ui", features = ["send-tasks"] }
 anyhow = "1"
 globset = "0.4.18"
@@ -37,7 +37,7 @@ url = "2"
 libc = "0.2.186"
 
 [dev-dependencies]
-torchsnap-gadget-manifest = { version = "0.1.0", path = "../../gadgets/gadget-manifest", features = ["test-support"] }
+torchsnap-gadget-manifest = { version = "0.12.0", path = "../../gadgets/gadget-manifest", features = ["test-support"] }
 torchsnap-storage = { path = "../torchsnap-storage", features = ["test-support"] }
 torchsnap-network = { path = "../torchsnap-network", features = ["test-support"] }
 tokio = { version = "1.50.0", features = ["macros", "rt", "test-util"] }
