@@ -327,11 +327,18 @@ Returns a `SearchResponse<Self::Command>` variant (the WIT's
 |-------------------------|----------------------------------------------------------------|
 | `Nothing`               | Gadget contributes nothing this keystroke.                     |
 | `Results(Vec<ScoredEntry<C>>)` | Pre-scored entries merged into the host's list.         |
-| `CustomUi(ViewResponse<C>)`| Reserved for a gadget view that replaces the result list. The launcher shows the `results` as rows and draws no view. |
-| `InlineUi(ViewResponse<C>)`| Reserved for a gadget view above the result list. The launcher shows the `results` as rows and draws no view. |
+| `CustomUi(ViewResponse<C>)`| Placeholder for a gadget view that replaces the result list. The launcher shows the `results` as rows and draws no view. |
+| `InlineUi(ViewResponse<C>)`| Placeholder for a gadget view above the result list. The launcher shows the `results` as rows and draws no view. |
 
-Custom gadget views are out of scope until their UI is designed
-(ADR 0078), so return `Results`. `ViewResponse { view, data, results }`:
+#### Placeholders the host ignores
+
+`custom-ui`, `inline-ui`, `view` and `data` (`CustomUi`, `InlineUi` and
+the `view` and `data` fields of `ViewResponse` in the SDK) are
+placeholders. The host has no gadget views and ignores `view` and
+`data` (ADR 0078). They may change when the gadget UI system is
+designed, so a gadget should not depend on them. Return `Results`.
+
+`ViewResponse { view, data, results }`:
 
 - `view` and `data` are unused by the launcher. `data` is
   `Option<String>` carrying a JSON-encoded payload (the WIT has no
