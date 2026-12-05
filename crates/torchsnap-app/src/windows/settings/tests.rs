@@ -807,7 +807,13 @@ fn a_retry_that_fails_again_shows_while_it_runs_and_alerts_again(cx: &mut TestAp
     assert_eq!(again.message, failed.message);
     assert_eq!(again.kind, BannerKind::Error);
     assert!(cx.debug_bounds("save-failure-action").is_some());
-    assert_ne!(again.id, failed.id, "a new alert, which is announced");
+    // Only the message is a new node, which is announced; the bar and its
+    // Retry button stay the nodes they were.
+    assert_eq!(again.id, failed.id);
+    assert_ne!(
+        again.announcement, failed.announcement,
+        "a new alert, which is announced"
+    );
 }
 
 #[gpui::test]

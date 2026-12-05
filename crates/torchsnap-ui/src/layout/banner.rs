@@ -6,6 +6,7 @@
 //! and the restart prompt, with an optional action and a dismiss button.
 
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui::{
     App, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement, RenderOnce,
@@ -44,6 +45,8 @@ pub struct Banner {
     selector: &'static str,
     /// How much of the icon and the message shows.
     dim: f32,
+    /// Part of the message node's id, see [`Banner::announcement`].
+    announcement: Option<u64>,
 }
 
 impl Banner {
@@ -65,7 +68,17 @@ impl Banner {
             dismiss: None,
             selector: "banner",
             dim: 1.0,
+            announcement: None,
         }
+    }
+
+    /// Makes the message a new node for each `count`, so assistive
+    /// technology announces the same message again. The buttons keep their
+    /// nodes and their focus.
+    #[must_use]
+    pub fn announcement(mut self, count: u64) -> Self {
+        self.announcement = Some(count);
+        self
     }
 
     /// Shows the icon and the message at `opacity`, for a banner under a
@@ -121,6 +134,21 @@ fn accessible(kind: BannerKind, message: &SharedString) -> Accessible {
     Accessible::labelled(role, message.clone())
 }
 
+/// The ids of the row and of the message node in it. Only the message node
+/// changes with `announcement`; the buttons are its siblings under the
+/// row, so they keep their element ids, and with them their nodes for
+/// assistive technology.
+fn ids(id: &ElementId, announcement: Option<u64>) -> (ElementId, ElementId) {
+    let name: SharedString = match announcement {
+        None => "message".into(),
+        Some(count) => format!("message-{count}").into(),
+    };
+    (
+        id.clone(),
+        ElementId::NamedChild(Arc::new(id.clone()), name),
+    )
+}
+
 impl RenderOnce for Banner {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
@@ -170,29 +198,15 @@ impl RenderOnce for Banner {
             )
         });
 
-        accessible(self.kind, &self.message).apply(
+        let (row_id, message_id) = ids(&self.id, self.announcement);
+        let message = accessible(self.kind, &self.message).apply(
             div()
-                .id(self.id)
+                .id(message_id)
                 .flex()
-                .flex_none()
+                .flex_1()
+                .min_w_0()
                 .items_center()
                 .gap(px(8.))
-                .px(px(12.))
-                .py(px(7.))
-                .min_h(px(Self::HEIGHT))
-                .rounded(px(8.))
-                .border(px(1.))
-                .border_color(match self.kind {
-                    BannerKind::Notice => palette.border,
-                    _ => tint.opacity(0.3),
-                })
-                .bg(match self.kind {
-                    BannerKind::Notice => palette.surface_inset,
-                    _ => tint.opacity(0.1),
-                })
-                .text_size(px(14.))
-                .line_height(px(20.))
-                .text_color(palette.text_primary)
                 .child(
                     svg()
                         .path(icon)
@@ -207,10 +221,33 @@ impl RenderOnce for Banner {
                         .min_w_0()
                         .opacity(self.dim)
                         .child(self.message),
-                )
-                .children(action)
-                .children(dismiss),
-        )
+                ),
+        );
+        div()
+            .id(row_id)
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(8.))
+            .px(px(12.))
+            .py(px(7.))
+            .min_h(px(Self::HEIGHT))
+            .rounded(px(8.))
+            .border(px(1.))
+            .border_color(match self.kind {
+                BannerKind::Notice => palette.border,
+                _ => tint.opacity(0.3),
+            })
+            .bg(match self.kind {
+                BannerKind::Notice => palette.surface_inset,
+                _ => tint.opacity(0.1),
+            })
+            .text_size(px(14.))
+            .line_height(px(20.))
+            .text_color(palette.text_primary)
+            .child(message)
+            .children(action)
+            .children(dismiss)
     }
 }
 
@@ -377,5 +414,55 @@ mod tests {
         });
         assert!(cx.debug_bounds("banner-action").is_none());
         assert!(cx.debug_bounds("banner-dismiss").is_none());
+    }
+
+    #[test]
+    fn each_announcement_is_a_node_of_its_own() {
+        let id: ElementId = "b".into();
+        let (_, plain) = ids(&id, None);
+        let (_, first) = ids(&id, Some(0));
+        let (_, again) = ids(&id, Some(1));
+        assert_ne!(first, again);
+        assert_ne!(plain, first);
+        assert_ne!(plain, again);
+    }
+
+    /// The buttons are children of the row, so a row that kept its id
+    /// keeps their nodes for assistive technology.
+    #[test]
+    fn a_new_announcement_keeps_the_row_and_so_the_nodes_of_the_buttons() {
+        let id: ElementId = "b".into();
+        for announcement in [None, Some(0), Some(1)] {
+            let (row, message) = ids(&id, announcement);
+            assert_eq!(row, id, "{announcement:?}");
+            assert_ne!(message, row, "{announcement:?}");
+        }
+    }
+
+    #[gpui::test]
+    fn a_new_announcement_keeps_the_focus_on_the_action(cx: &mut TestAppContext) {
+        use crate::controls::testing::focus_first_tab_stop;
+
+        let action = Rc::new(Cell::new(0));
+        let count = Rc::new(Cell::new(0_u64));
+        let (_, cx) = probe(cx, {
+            let action = action.clone();
+            let count = count.clone();
+            move || {
+                let action = action.clone();
+                Banner::new("b", BannerKind::Error, "Could not save")
+                    .announcement(count.get())
+                    .action("Retry", move |_, _| action.set(action.get() + 1))
+                    .into_any_element()
+            }
+        });
+        focus_first_tab_stop(cx);
+
+        count.set(1);
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        press(cx, "enter");
+
+        assert_eq!(action.get(), 1, "the focus stayed on the action");
     }
 }

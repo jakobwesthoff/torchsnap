@@ -83,6 +83,8 @@ struct SaveBar {
     message: SharedString,
     /// The bar offers Retry; not while one runs.
     retry: bool,
+    /// See [`Banner::announcement`].
+    announcement: Option<u64>,
 }
 
 pub struct Settings {
@@ -244,15 +246,18 @@ impl Settings {
                 kind: BannerKind::Notice,
                 message: RETRYING_SAVE.into(),
                 retry: false,
+                announcement: None,
             });
         }
         Some(SaveBar {
-            // A failed Retry brings back the same message. A new id makes
-            // it a new alert node, which assistive technology announces.
-            id: ElementId::NamedInteger("save-failure".into(), self.save.alerts),
+            id: "save-failure".into(),
             kind: BannerKind::Error,
             message: error.to_string().into(),
             retry: true,
+            // A failed Retry brings back the same message. A new
+            // announcement makes it a new alert node, which assistive
+            // technology announces.
+            announcement: Some(self.save.alerts),
         })
     }
 
@@ -260,7 +265,10 @@ impl Settings {
     /// the scrolling page so it stays in view on a long page.
     fn save_failure_banner(&self) -> Option<Banner> {
         let bar = self.save_bar()?;
-        let banner = Banner::new(bar.id, bar.kind, bar.message).selector("save-failure");
+        let mut banner = Banner::new(bar.id, bar.kind, bar.message).selector("save-failure");
+        if let Some(count) = bar.announcement {
+            banner = banner.announcement(count);
+        }
         if !bar.retry {
             return Some(banner);
         }
