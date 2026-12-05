@@ -217,6 +217,35 @@ fn extract_icons(
     valid_keys
 }
 
+/// How Settings presents this gadget.
+pub fn metadata() -> super::GadgetMetadata {
+    super::GadgetMetadata {
+        id: "app-launcher",
+        label: "App Launcher",
+        description: "Search and launch installed applications",
+        icon: "heroicons:magnifying-glass",
+    }
+}
+
+#[cfg(test)]
+mod metadata_tests {
+    use super::metadata;
+    use crate::gadgets::GadgetMetadata;
+
+    #[test]
+    fn strings_are_the_ones_settings_lists() {
+        assert_eq!(
+            metadata(),
+            GadgetMetadata {
+                id: "app-launcher",
+                label: "App Launcher",
+                description: "Search and launch installed applications",
+                icon: "heroicons:magnifying-glass",
+            }
+        );
+    }
+}
+
 impl Gadget for AppLauncherGadget {
     fn id(&self) -> &str {
         "app-launcher"

@@ -91,6 +91,35 @@ fn cache_pane_icons(
     valid_keys
 }
 
+/// How Settings presents this gadget.
+pub fn metadata() -> super::GadgetMetadata {
+    super::GadgetMetadata {
+        id: "system-preferences",
+        label: "System Settings",
+        description: "Search and open macOS System Settings panes",
+        icon: "heroicons:cog-8-tooth",
+    }
+}
+
+#[cfg(test)]
+mod metadata_tests {
+    use super::metadata;
+    use crate::gadgets::GadgetMetadata;
+
+    #[test]
+    fn strings_are_the_ones_settings_lists() {
+        assert_eq!(
+            metadata(),
+            GadgetMetadata {
+                id: "system-preferences",
+                label: "System Settings",
+                description: "Search and open macOS System Settings panes",
+                icon: "heroicons:cog-8-tooth",
+            }
+        );
+    }
+}
+
 impl Gadget for SystemPreferencesGadget {
     fn id(&self) -> &str {
         "system-preferences"
