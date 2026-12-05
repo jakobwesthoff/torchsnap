@@ -661,9 +661,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `scroll_from_field`), set with the builder method
   `.scrolled_by_search_field()`. The host refuses a second marked `div` in
   one layer, and a view may now mark one in its base layer and one inside
-  an overlay; while the overlay shows, its mark counts. `ui::list_with_detail`
-  marks a detail that is a vertically scrolling `div`. A gadget that
-  relied on the scroll area's own mark adds `.scrolled_by_search_field()`.
+  an overlay; while the overlay shows, its mark counts. No component marks:
+  `ui::list_with_detail` leaves a scrolling detail unmarked too, so a gadget
+  that relied on the scroll area's own mark or the detail's adds
+  `.scrolled_by_search_field()`. A view with no marked `div` scrolls its
+  first list marked `reading` from the field, and nothing when it has none.
 - A gadget has 10 seconds to save and clean up when it is turned off,
   uninstalled, updated or the app quits, where `stop` had 2 seconds and the
   quit waited 3. A turn-off waits up to 10 seconds for a call that is

@@ -1176,27 +1176,33 @@ fn a_list_with_detail_puts_its_list_at_its_share_of_the_width() {
     assert!(checks_clean(&tree));
 }
 
+/// The detail as the pane holds it.
+fn shown_detail(tree: &Tree) -> &crate::primitives::DivProps<Tree> {
+    let (_, pane) = panes(tree);
+    let [Primitive::Div(shown)] = &pane.children[..] else {
+        panic!("the detail pane holds the detail");
+    };
+    shown
+}
+
 #[test]
-fn a_list_with_detail_marks_a_scrolling_detail_for_the_search_field() {
+fn a_list_with_detail_leaves_a_scrolling_detail_unmarked_for_the_search_field() {
     let detail = scroll_area("clip-1", vec![text_node("The whole clip")]);
     let tree = list_with_detail_of(Some(detail));
-    let (_, pane) = panes(&tree);
-    let [Primitive::Div(shown)] = &pane.children[..] else {
-        panic!("the detail pane holds the detail");
-    };
-    assert!(shown.scrolled_by_search_field);
-    assert!(checks_clean(&tree));
-
-    let still: Tree = column(Column::new(vec![text_node("not scrolling")]));
-    let tree = list_with_detail_of(Some(still));
-    let (_, pane) = panes(&tree);
-    let [Primitive::Div(shown)] = &pane.children[..] else {
-        panic!("the detail pane holds the detail");
-    };
     assert!(
-        !shown.scrolled_by_search_field,
-        "nothing to scroll, nothing to mark"
+        !shown_detail(&tree).scrolled_by_search_field,
+        "only the gadget's author marks the area the search field scrolls"
     );
+    assert!(checks_clean(&tree));
+}
+
+#[test]
+fn a_list_with_detail_keeps_the_mark_the_author_set_on_the_detail() {
+    let detail =
+        scroll_area("clip-1", vec![text_node("The whole clip")]).scrolled_by_search_field();
+    let tree = list_with_detail_of(Some(detail));
+    assert!(shown_detail(&tree).scrolled_by_search_field);
+    assert!(checks_clean(&tree));
 }
 
 #[test]

@@ -62,6 +62,12 @@ impl<A> ListWithDetail<A> {
 /// own `grow` and `min.height`, so a detail that fills the pane's height
 /// sets `grow` 1, and `min.height` 0 for a scroll area inside it to get
 /// the overflow instead of the pane cutting it.
+///
+/// The pane does not mark the detail for the search field. The author
+/// marks the detail's scrolling `div` with
+/// [`scrolled_by_search_field`](Primitive::scrolled_by_search_field),
+/// which has an example. Without a mark the search field scrolls nothing
+/// here, unless the list is marked `reading`.
 pub fn list_with_detail<A>(view: ListWithDetail<A>) -> Primitive<A> {
     let list_pane = Primitive::from(DivProps {
         sizing: Sizing {
@@ -102,16 +108,7 @@ fn hidden() -> Overflow {
 /// placeholder without one, with the divider to the list as its left
 /// border.
 fn detail_pane<A>(detail: Option<Primitive<A>>) -> Primitive<A> {
-    // A detail that scrolls is the part of the view the search field's
-    // Ctrl+D and Ctrl+U scroll. One that does not has nothing to mark, and
-    // a gadget that nests its scrolling area deeper marks that area itself.
-    let shown = match detail {
-        Some(Primitive::Div(props)) if props.overflow.y.scrolls() => {
-            Primitive::Div(props).scrolled_by_search_field()
-        }
-        Some(other) => other,
-        None => placeholder_detail(),
-    };
+    let shown = detail.unwrap_or_else(placeholder_detail);
     // A column whose children stretch across it, so the detail gets the
     // full width.
     let mut pane = flex(Axis::Vertical, 0.0, vec![shown]);

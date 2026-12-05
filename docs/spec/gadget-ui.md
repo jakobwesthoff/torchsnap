@@ -629,17 +629,15 @@ control) and keys typed under an overlay stay where they are. The host
 puts that first character into the field itself, so it cannot start a
 dead-key or IME composition; the composition starts with the next key.
 
-A vertically scrolling `div` can be marked `scrolled_by_search_field`. The
-mark is set on purpose, by a component or the view's author, and no
-primitive carries it by itself: the kit's scroll area is not marked, so
-a view may hold several scroll areas. At most one `div` per layer is
+A vertically scrolling `div` can be marked `scrolled_by_search_field`. Only
+the view's author sets the mark. No component and no primitive carries it,
+the kit's scroll area and `list_with_detail` included, so a view may hold
+several scroll areas. At most one `div` per layer is
 marked, one in the view's base layer and one inside each overlay, and the
 host refuses a second in the same layer. While the search field has focus,
-Ctrl+D and Ctrl+U scroll the marked `div` by half its height. The kit's
-`list_with_detail` marks its detail when that is a vertically scrolling
-`div`, and the clipboard history marks the scroll area of its detail. A
-view without a marked `div`
-scrolls its first list marked `reading` from the field instead, such as
+Ctrl+D and Ctrl+U scroll the marked `div` by half its height. The
+clipboard history marks the scroll area of its detail. A view without a
+marked `div` scrolls its first list marked `reading` from the field instead, such as
 code that does not wrap. Such a list moves by half its height in
 points, as a scrolling `div` does. A scroll area nobody marks gets no
 Ctrl+D or Ctrl+U. While the tree shows an overlay, only the marked

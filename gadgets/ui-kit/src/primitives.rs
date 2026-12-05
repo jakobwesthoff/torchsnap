@@ -108,6 +108,36 @@ impl<A> crate::Primitive<A> {
     /// This `div` marked as the one Ctrl+D and Ctrl+U scroll while the
     /// search field has focus (`scrolled_by_search_field`). Any other
     /// primitive comes back unchanged: only a `div` takes the mark.
+    ///
+    /// No component sets the mark. The view's author marks the one
+    /// scrolling `div` per layer, the base view or an overlay, and the
+    /// host refuses a second marked `div` in a layer. A view with no mark
+    /// scrolls its first list marked `reading` instead, and nothing when it
+    /// has none.
+    ///
+    /// # Example
+    ///
+    /// The detail of a [`list_with_detail`](crate::components::list_with_detail)
+    /// is a [`scroll_area`](crate::components::scroll_area), and the search
+    /// field scrolls it:
+    ///
+    /// ```
+    /// use torchsnap_ui_kit::Primitive;
+    /// use torchsnap_ui_kit::components::{
+    ///     List, ListEntry, ListWithDetail, list_entry, list_with_detail, scroll_area,
+    /// };
+    /// use torchsnap_ui_kit::primitives::TextProps;
+    /// use torchsnap_ui_kit::text::{Block, Line};
+    ///
+    /// let clip = Primitive::<String>::from(TextProps {
+    ///     text: Block::sanitized("The whole clip, line after line"),
+    ///     ..TextProps::default()
+    /// });
+    /// let detail = scroll_area("clip-1", vec![clip]).scrolled_by_search_field();
+    /// let entries = vec![list_entry(ListEntry::new("clip-1", Line::sanitized("A clip")))];
+    /// let list = List::new("history", Line::sanitized("History"), entries);
+    /// let _view = list_with_detail(ListWithDetail::new(list, Some(detail)));
+    /// ```
     #[must_use]
     pub fn scrolled_by_search_field(mut self) -> Self {
         if let crate::Primitive::Div(props) = &mut self {

@@ -1377,9 +1377,11 @@ and `min.height` as the view set them. A detail that fills the pane's
 height sets `grow` to 1, and `min.height` to 0 so that a scroll area
 inside it scrolls instead of the pane cutting it. While `detail` is
 `None` the pane shows the detail placeholder, an outline of lines and
-facts. A detail that is itself a vertically scrolling `div` is marked
-`scrolled_by_search_field` by the component. A detail that nests its
-scroll area, as the one below does, marks that area itself.
+facts. The component marks nothing for the search field. A detail that
+scrolls is marked by its author with `.scrolled_by_search_field()`, on
+the detail's root when that is the scrolling `div`, or on the scroll area
+a detail nests, as the one below does. Without a mark the field scrolls
+nothing here, unless the list is marked `reading`.
 
 A view loads its detail by subscribing to the selection:
 

@@ -5482,12 +5482,15 @@ fn notes_beside(detail: Tree) -> Tree {
 /// The notes beside the detail of `note 0`, a scroll area keyed `detail`
 /// of `lines` lines of text.
 fn detail_of_lines(lines: usize) -> Arc<ViewTree> {
-    notes_with_detail(scroll_area(
-        "detail",
-        (0..lines)
-            .map(|line| text(&format!("line {line}")))
-            .collect(),
-    ))
+    notes_with_detail(
+        scroll_area(
+            "detail",
+            (0..lines)
+                .map(|line| text(&format!("line {line}")))
+                .collect(),
+        )
+        .scrolled_by_search_field(),
+    )
 }
 
 /// The launcher on the list with detail after its first tree, laid out.
@@ -5555,18 +5558,21 @@ fn long_wrapped_code_in_the_detail_lets_the_detail_scroll_from_the_field(cx: &mu
     let source: String = (0..80)
         .map(|line| format!("line {line} of the copied text\n"))
         .collect();
-    let tree = notes_with_detail(scroll_area(
-        "detail",
-        vec![torchsnap_ui_kit::components::code(
-            torchsnap_ui_kit::components::Code {
-                wrap: true,
-                ..torchsnap_ui_kit::components::Code::new(
-                    "text",
-                    torchsnap_ui_kit::text::Block::sanitized(&source),
-                )
-            },
-        )],
-    ));
+    let tree = notes_with_detail(
+        scroll_area(
+            "detail",
+            vec![torchsnap_ui_kit::components::code(
+                torchsnap_ui_kit::components::Code {
+                    wrap: true,
+                    ..torchsnap_ui_kit::components::Code::new(
+                        "text",
+                        torchsnap_ui_kit::text::Block::sanitized(&source),
+                    )
+                },
+            )],
+        )
+        .scrolled_by_search_field(),
+    );
     port.deliver(1, update(1, 1, Some(tree), None, None, 0));
     settle(cx);
     settle(cx);
@@ -6701,10 +6707,13 @@ fn the_detail_of_another_item_starts_at_its_top(cx: &mut TestAppContext) {
     );
 
     // The gadget keys each item's detail by the item.
-    let tree = notes_with_detail(scroll_area(
-        "note 1",
-        (0..60).map(|line| text(&format!("b {line}"))).collect(),
-    ));
+    let tree = notes_with_detail(
+        scroll_area(
+            "note 1",
+            (0..60).map(|line| text(&format!("b {line}"))).collect(),
+        )
+        .scrolled_by_search_field(),
+    );
     port.deliver(1, update(1, 2, Some(tree), None, None, 0));
     settle(cx);
 
@@ -7729,6 +7738,7 @@ fn under_a_views_overlay_the_field_scrolls_nothing_behind_it(cx: &mut TestAppCon
             "detail",
             (0..60).map(|line| text(&format!("line {line}"))).collect(),
         )
+        .scrolled_by_search_field()
     };
     let port = calc();
     let (launcher, cx) = launcher(&port, cx);
