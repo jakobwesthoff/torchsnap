@@ -698,10 +698,12 @@ fn announced_held_decode() -> (
 fn an_image_entry_shows_its_preview_once_the_pool_made_it() {
     let (release, runs, decode) = held_decode();
     let rig = rig_with(decode, never());
+    // Below the preview size: the view shows what the pool made, and
+    // `preview_tests` covers the scaling.
     rig.store(
         "img",
-        "Image (2400×1350)",
-        &[("image", &png(2400, 1350))],
+        "Image (800×450)",
+        &[("image", &png(800, 450))],
         "2026-11-01T10:00:00.000Z",
     );
     rig.open("");
@@ -727,13 +729,13 @@ fn an_image_entry_shows_its_preview_once_the_pool_made_it() {
             "divider".into(),
             "fact Type: Image".into(),
             "fact Copied: <time>".into(),
-            "fact Size: 2400 × 1350".into(),
+            "fact Size: 800 × 450".into(),
         ]
     );
     let (key, bytes) = &ready.images[0];
     assert_eq!(key, "clip-img");
     let preview = image::load_from_memory(bytes).expect("a PNG");
-    assert_eq!((preview.width(), preview.height()), (2048, 1152));
+    assert_eq!((preview.width(), preview.height()), (800, 450));
     assert_eq!(runs.load(Ordering::SeqCst), 1);
 }
 

@@ -114,15 +114,17 @@ fn a_header_claiming_a_huge_image_is_refused_before_its_pixels_are_read() {
 #[test]
 fn a_preview_over_the_cap_steps_down_to_1448_then_1024() {
     let dir = tempfile::tempdir().expect("tempdir");
-    // Larger than the 1448 step, so every step encodes a size of its own.
-    // A preview is never scaled up, so the 2048 step keeps the 1600
-    // pixels; `a_large_image_is_scaled_to_2048_on_its_long_side` covers
-    // the scale to 2048. Noise of this size costs a few seconds to encode
-    // eleven times, where the 2400 a side it was cost three times that.
-    let image = noise(1600, 1600);
+    // Longer than the 1448 step, so every step encodes a size of its own.
+    // The steps go by the long side alone, so a flat strip takes the same
+    // path as a square at a fraction of the pixels to encode. A preview is
+    // never scaled up, so the 2048 step keeps the 1600 pixels;
+    // `a_large_image_is_scaled_to_2048_on_its_long_side` covers the scale
+    // to 2048. Noise does not compress, so each smaller step is a smaller
+    // file.
+    let image = noise(1600, 200);
     let path = save_png(dir.path(), "noise.png", &image);
     let size_at = |side| {
-        let (width, height) = preview_size(1600, 1600, side);
+        let (width, height) = preview_size(1600, 200, side);
         encode_preview(&image, width, height)
             .expect("encodes")
             .len() as u64
@@ -134,9 +136,9 @@ fn a_preview_over_the_cap_steps_down_to_1448_then_1024() {
     );
 
     let between = read_preview_within(&path, at_1448).expect("a preview");
-    assert_eq!(decoded_size(&between.png), (1448, 1448));
+    assert_eq!(decoded_size(&between.png), (1448, 181));
     let smallest = read_preview_within(&path, at_1024).expect("a preview");
-    assert_eq!(decoded_size(&smallest.png), (1024, 1024));
+    assert_eq!(decoded_size(&smallest.png), (1024, 128));
     let error = read_preview_within(&path, at_1024 - 1)
         .err()
         .expect("too large at every size");
