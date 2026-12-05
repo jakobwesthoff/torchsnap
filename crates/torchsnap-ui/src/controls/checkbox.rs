@@ -77,6 +77,7 @@ impl RenderOnce for Checkbox {
         });
 
         let mut check_box = div()
+            .debug_selector(|| "checkbox-box".into())
             .size(px(Self::BOX))
             .flex_none()
             .flex()
@@ -122,7 +123,7 @@ mod tests {
 
     use super::*;
     use crate::controls::testing::{
-        Count, click, focus_first_tab_stop, paints_border, press, target,
+        Count, bounds_around_focus, click, focus_first_tab_stop, press, ring_pixels, target,
     };
     use crate::test_support::{laid_out_height, probe};
 
@@ -187,17 +188,36 @@ mod tests {
         press(cx, "enter");
         press(cx, "space");
         assert_eq!(count.get(), 0);
-        let ring = cx.update(|_, cx| theme::palette(cx).focus_ring);
-        assert!(!paints_border(cx, ring));
+        let (before, after) = ring_pixels(
+            || {
+                Checkbox::new("c", false, "Warnings")
+                    .disabled(true)
+                    .into_any_element()
+            },
+            1,
+        );
+        assert_eq!(before, after, "a disabled control takes no focus ring");
+    }
+
+    #[test]
+    fn the_checkbox_is_a_tab_stop_and_shows_the_focus_ring() {
+        let (before, after) = ring_pixels(
+            || Checkbox::new("c", false, "Warnings").into_any_element(),
+            1,
+        );
+        assert!(
+            after > before,
+            "{before} ring pixels before Tab, {after} after"
+        );
     }
 
     #[gpui::test]
-    fn the_checkbox_is_a_tab_stop_and_shows_the_focus_ring(cx: &mut TestAppContext) {
+    fn the_focus_ring_leaves_the_row_and_its_box_where_and_as_big_as_they_were(
+        cx: &mut TestAppContext,
+    ) {
         let (_, cx) = probe(cx, || target(Checkbox::new("c", false, "Warnings")));
-        let ring = cx.update(|_, cx| theme::palette(cx).focus_ring);
-        assert!(!paints_border(cx, ring));
-        focus_first_tab_stop(cx);
-        assert!(paints_border(cx, ring));
+        let (before, after) = bounds_around_focus(cx, &["target", "checkbox-box"]);
+        assert_eq!(before, after);
     }
 
     #[test]

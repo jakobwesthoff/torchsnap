@@ -16,7 +16,7 @@ use std::rc::Rc;
 
 use gpui::{
     App, Div, ElementId, InteractiveElement, KeyDownEvent, Stateful, StatefulInteractiveElement,
-    Styled, Window, div, px, transparent_black,
+    Styled, Window, div,
 };
 
 use crate::actions::focus_ring;
@@ -35,9 +35,6 @@ pub(crate) fn is_activation(event: &KeyDownEvent) -> bool {
 /// A clickable element that is a tab stop, shows the focus ring when
 /// focused from the keyboard and runs `handler` on a click, Enter or
 /// Space.
-///
-/// The 2 px border is always there, transparent until the ring paints it,
-/// so focusing never moves the content.
 pub(crate) fn tab_stop_button(
     id: impl Into<ElementId>,
     handler: Handler,
@@ -49,8 +46,6 @@ pub(crate) fn tab_stop_button(
         .tab_stop(true)
         .focusable()
         .cursor_pointer()
-        .border(px(2.))
-        .border_color(transparent_black())
         .focus_visible(|style| focus_ring(style, cx))
         .on_click(move |_, window, cx| handler(window, cx))
         .on_key_down(move |event, window, cx| {
