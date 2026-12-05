@@ -491,6 +491,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   height. A scrollbar shows only for content taller than its area; a
   one-line text or an emoji no longer shows one.
 
+- The detail pane shows its loading state only when the detail has not
+  arrived after 150 ms, so a quick one never flashes it. The state is an
+  outline of the coming detail, text lines above and facts below, with a
+  shimmer that stands still under Reduce Motion.
+
 - The result of a gadget's request that a key press started may show its
   line in the launcher's footer, or dismiss the launcher, up to 30 minutes
   after the key press instead of 10 seconds, as long as the launcher is

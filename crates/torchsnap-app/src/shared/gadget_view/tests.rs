@@ -1550,3 +1550,69 @@ fn a_long_text_scrolls_inside_the_body_and_the_facts_stay_in_view(cx: &mut TestA
     assert!(scroll.borrow().overflows(), "the owner sees no overflow");
     assert!(scroll.borrow().code.is_some(), "the code's list is unknown");
 }
+
+// ----- the loading state of the detail pane ----------------------------------------
+
+/// Lets the clock pass by `by` and draws what the timers due ask for.
+fn pass(cx: &mut gpui::VisualTestContext, by: std::time::Duration) {
+    cx.executor().advance_clock(by);
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+}
+
+const BEFORE_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(149);
+const ONE_MS: std::time::Duration = std::time::Duration::from_millis(1);
+
+#[gpui::test]
+fn the_detail_pane_shows_its_loading_state_only_after_150_ms(cx: &mut TestAppContext) {
+    let shown = shared((notes_split(Some("b"), 0, false), Some(SurfaceStop::Item(0))));
+    let cx = split_surface(cx, shown, 6.0 * ROW_HEIGHT);
+    let pane = cx
+        .debug_bounds("view-detail-loading")
+        .expect("the pane's place");
+    assert!(cx.debug_bounds("loading-ghost").is_none(), "drawn at once");
+    pass(cx, BEFORE_DEBOUNCE);
+    assert!(
+        cx.debug_bounds("loading-ghost").is_none(),
+        "drawn before 150 ms"
+    );
+    pass(cx, ONE_MS);
+    let ghost = cx
+        .debug_bounds("loading-ghost")
+        .expect("drawn after 150 ms");
+    assert!(pane.contains(&ghost.center()), "{ghost:?} in {pane:?}");
+}
+
+#[gpui::test]
+fn a_detail_that_arrives_in_time_never_shows_the_loading_state(cx: &mut TestAppContext) {
+    let shown = shared((notes_split(Some("b"), 0, false), Some(SurfaceStop::Item(0))));
+    let cx = split_surface(cx, std::rc::Rc::clone(&shown), 6.0 * ROW_HEIGHT);
+    pass(cx, std::time::Duration::from_millis(100));
+    *shown.borrow_mut() = (notes_split(Some("a"), 0, false), Some(SurfaceStop::Item(0)));
+    pass(cx, ONE_MS);
+    assert!(cx.debug_bounds("view-detail-content").is_some());
+    pass(cx, std::time::Duration::from_millis(500));
+    assert!(cx.debug_bounds("loading-ghost").is_none());
+}
+
+#[gpui::test]
+fn moving_the_selection_restarts_the_wait_also_while_the_view_sends_no_detail(
+    cx: &mut TestAppContext,
+) {
+    // `with_detail(list, None)` holds no key of its own, so the wait follows
+    // the selection.
+    let shown = shared((notes_split(None, 0, false), Some(SurfaceStop::Item(0))));
+    let cx = split_surface(cx, std::rc::Rc::clone(&shown), 6.0 * ROW_HEIGHT);
+    pass(cx, std::time::Duration::from_millis(100));
+    shown.borrow_mut().1 = Some(SurfaceStop::Item(1));
+    pass(cx, ONE_MS);
+    // 101 ms after the first wait began and 1 ms after the second.
+    pass(cx, std::time::Duration::from_millis(100));
+    assert!(
+        cx.debug_bounds("loading-ghost").is_none(),
+        "the second wait inherited the first one's age"
+    );
+    pass(cx, std::time::Duration::from_millis(50));
+    assert!(cx.debug_bounds("loading-ghost").is_some());
+}

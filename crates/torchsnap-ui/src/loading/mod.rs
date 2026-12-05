@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use gpui::{
     App, Context, ElementId, InteractiveElement, IntoElement, ParentElement, Render, RenderOnce,
-    SharedString, Styled, Task, Window, div, px,
+    Styled, Task, Window, div, px, relative,
 };
 
 use crate::a11y::{Accessible, Role};
@@ -35,8 +35,8 @@ pub const SKELETON_OPACITY: f32 = 0.15;
 enum Shape {
     /// A tinted box that fills its parent.
     Block,
-    /// A line of text centred in its parent.
-    Message(SharedString),
+    /// The outline of a detail: text lines above, facts below.
+    Ghost,
 }
 
 /// The loading state of something that has not arrived. Draw it in place of
@@ -56,10 +56,10 @@ impl Loading {
         Self::new(id, Shape::Block)
     }
 
-    /// `text` centred in the parent, the place of a pane's content on its
-    /// way.
-    pub fn message(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Self {
-        Self::new(id, Shape::Message(text.into()))
+    /// The outline of a pane's content on its way, filling the parent:
+    /// bars where its text and its facts will stand.
+    pub fn ghost(id: impl Into<ElementId>) -> Self {
+        Self::new(id, Shape::Ghost)
     }
 
     fn new(id: impl Into<ElementId>, shape: Shape) -> Self {
@@ -165,35 +165,59 @@ impl Render for Wait {
         let tint = palette.text_muted.opacity(SKELETON_OPACITY);
         // The debounce is not motion, so it applies under reduced motion
         // too; only the shimmer is left out.
-        let shimmer = (!Theme::of(cx).reduce_motion).then(|| {
+        let phase = (!Theme::of(cx).reduce_motion).then(|| {
             window.request_animation_frame();
-            shimmer::band(shimmer::phase(waited), palette.text_primary.opacity(0.06))
+            shimmer::phase(waited)
         });
+        let highlight = palette.text_primary.opacity(shimmer::HIGHLIGHT_OPACITY);
+        // A shape of the loading state: a tinted box that carries its own
+        // band, so the shimmer never crosses the plain space between the
+        // shapes.
+        let shape = |width: f32, height: f32| {
+            div()
+                .relative()
+                .overflow_hidden()
+                .w(relative(width))
+                .h(px(height))
+                .rounded(px(3.))
+                .bg(tint)
+                .children(phase.map(|phase| shimmer::band(phase, highlight)))
+        };
         match &self.shape {
             Shape::Block => Accessible::new(Role::Group).hidden().apply(
                 root.debug_selector(|| "loading-block".into())
                     .rounded(px(6.))
                     .bg(tint)
-                    .children(shimmer),
+                    .children(phase.map(|phase| shimmer::band(phase, highlight))),
             ),
-            Shape::Message(text) => Accessible::announcement(text.clone()).apply(
-                root.flex().items_center().justify_center().child(
-                    div()
-                        .debug_selector(|| "loading-message".into())
-                        .relative()
-                        .overflow_hidden()
-                        .px(px(12.))
-                        .h(px(28.))
+            Shape::Ghost => {
+                // The outline of a detail: lines of text, and the facts at
+                // the bottom as a label over a value.
+                let lines = [1.0, 0.92, 0.78, 0.86, 0.4];
+                let facts = [(0.12, 0.28), (0.15, 0.4), (0.1, 0.3)];
+                Accessible::announcement("Loading").apply(
+                    root.debug_selector(|| "loading-ghost".into())
                         .flex()
-                        .items_center()
-                        .rounded_full()
-                        .bg(tint)
-                        .text_size(px(12.))
-                        .text_color(palette.text_secondary)
-                        .child(text.clone())
-                        .children(shimmer),
-                ),
-            ),
+                        .flex_col()
+                        .child(
+                            div()
+                                .flex_1()
+                                .flex()
+                                .flex_col()
+                                .gap(px(10.))
+                                .children(lines.map(|width| shape(width, 12.))),
+                        )
+                        .child(div().flex().flex_col().gap(px(10.)).children(facts.map(
+                            |(label, value)| {
+                                div()
+                                    .flex()
+                                    .gap(px(12.))
+                                    .child(shape(label, 10.))
+                                    .child(shape(value, 10.))
+                            },
+                        ))),
+                )
+            }
         }
     }
 }
@@ -210,7 +234,7 @@ mod tests {
     /// Draws a [`Loading`] until `arrived`, counting its own renders.
     struct Host {
         arrived: bool,
-        message: bool,
+        ghost: bool,
         elapsed: Duration,
         renders: Rc<Cell<usize>>,
     }
@@ -218,8 +242,8 @@ mod tests {
     impl Render for Host {
         fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             self.renders.set(self.renders.get() + 1);
-            let wait = if self.message {
-                Loading::message("wait", "Loading")
+            let wait = if self.ghost {
+                Loading::ghost("wait")
             } else {
                 Loading::block("wait")
             };
@@ -227,7 +251,7 @@ mod tests {
                 div()
                     .debug_selector(|| "parent".into())
                     .w(px(200.))
-                    .h(px(100.))
+                    .h(px(220.))
                     .when_some((!self.arrived).then_some(wait), |parent, wait| {
                         parent.child(wait.elapsed(self.elapsed))
                     }),
@@ -239,7 +263,7 @@ mod tests {
 
     fn open(
         cx: &mut TestAppContext,
-        message: bool,
+        ghost: bool,
         elapsed: Duration,
     ) -> (Entity<Host>, Rc<Cell<usize>>, &mut VisualTestContext) {
         cx.update(|cx| theme::Theme::force(WindowAppearance::Light, cx));
@@ -247,7 +271,7 @@ mod tests {
         let counter = renders.clone();
         let (host, cx) = cx.add_window_view(move |_, _| Host {
             arrived: false,
-            message,
+            ghost,
             elapsed,
             renders: counter,
         });
@@ -302,8 +326,8 @@ mod tests {
 
     #[gpui::test]
     fn nothing_is_drawn_before_the_debounce(cx: &mut TestAppContext) {
-        for message in [false, true] {
-            let (_, _, cx) = open(cx, message, Duration::ZERO);
+        for ghost in [false, true] {
+            let (_, _, cx) = open(cx, ghost, Duration::ZERO);
             assert_eq!(tinted(cx), 0, "drawn at once");
             pass(cx, LOADING_AFTER - SLICE);
             assert_eq!(tinted(cx), 0, "drawn 1 ms before the debounce ended");
@@ -312,8 +336,8 @@ mod tests {
 
     #[gpui::test]
     fn the_state_is_drawn_once_the_debounce_has_passed(cx: &mut TestAppContext) {
-        for message in [false, true] {
-            let (_, _, cx) = open(cx, message, Duration::ZERO);
+        for ghost in [false, true] {
+            let (_, _, cx) = open(cx, ghost, Duration::ZERO);
             pass(cx, LOADING_AFTER);
             assert!(tinted(cx) > 0, "nothing drawn after the debounce");
             pass(cx, LOADING_AFTER * 4);
@@ -400,22 +424,82 @@ mod tests {
         );
     }
 
+    /// The bounds of every quad of the last frame, with whether it is a
+    /// shimmer's (a gradient) or a shape's (a solid tint).
+    fn quads(cx: &mut VisualTestContext) -> Vec<(gpui::Bounds<gpui::Pixels>, bool)> {
+        cx.update(|window, _| {
+            let scale = window.scale_factor();
+            window
+                .painted_quads()
+                .iter()
+                .map(|quad| {
+                    let b = quad.bounds;
+                    (
+                        gpui::Bounds::new(
+                            gpui::point(px(b.origin.x.0 / scale), px(b.origin.y.0 / scale)),
+                            gpui::size(px(b.size.width.0 / scale), px(b.size.height.0 / scale)),
+                        ),
+                        quad.background.as_solid().is_none(),
+                    )
+                })
+                .collect()
+        })
+    }
+
     #[gpui::test]
-    fn a_block_fills_its_parent_and_a_message_is_centred_in_it(cx: &mut TestAppContext) {
+    fn a_block_fills_its_parent(cx: &mut TestAppContext) {
         let (_, _, cx) = open(cx, false, LOADING_AFTER);
         let parent = cx.debug_bounds("parent").expect("the parent is laid out");
         let block = cx
             .debug_bounds("loading-block")
             .expect("the block is laid out");
         assert_eq!(block, parent);
+    }
 
+    #[gpui::test]
+    fn a_ghost_fills_its_parent_with_several_bars_and_no_tint_between_them(
+        cx: &mut TestAppContext,
+    ) {
         let (_, _, cx) = open(cx, true, LOADING_AFTER);
         let parent = cx.debug_bounds("parent").expect("the parent is laid out");
-        let message = cx
-            .debug_bounds("loading-message")
-            .expect("the message is laid out");
-        let (parent_centre, message_centre) = (parent.center(), message.center());
-        assert!((f32::from(parent_centre.x) - f32::from(message_centre.x)).abs() < 1.0);
-        assert!((f32::from(parent_centre.y) - f32::from(message_centre.y)).abs() < 1.0);
+        let ghost = cx
+            .debug_bounds("loading-ghost")
+            .expect("the ghost is laid out");
+        assert_eq!(ghost, parent);
+        let bars: Vec<_> = quads(cx)
+            .into_iter()
+            .filter(|(_, gradient)| !gradient)
+            .map(|(bounds, _)| bounds)
+            .collect();
+        assert!(bars.len() >= 6, "{} bars", bars.len());
+        assert!(
+            bars.iter()
+                .all(|bar| bar.size.height < parent.size.height / 2.0),
+            "a shape is as big as the ghost: {bars:?}"
+        );
     }
+
+    #[gpui::test]
+    fn the_ghosts_shimmer_stays_inside_its_bars(cx: &mut TestAppContext) {
+        let (_, _, cx) = open(cx, true, MID_SWEEP);
+        let all = quads(cx);
+        let bars: Vec<_> = all.iter().filter(|(_, g)| !g).map(|(b, _)| *b).collect();
+        let bands: Vec<_> = all.iter().filter(|(_, g)| *g).map(|(b, _)| *b).collect();
+        assert!(!bands.is_empty(), "no shimmer at mid sweep");
+        for band in bands {
+            assert!(
+                bars.iter().any(|bar| {
+                    let slack = px(0.01);
+                    bar.origin.x <= band.origin.x + slack
+                        && bar.origin.y <= band.origin.y + slack
+                        && band.bottom_right().x <= bar.bottom_right().x + slack
+                        && band.bottom_right().y <= bar.bottom_right().y + slack
+                }),
+                "{band:?} lies outside every bar of {bars:?}"
+            );
+        }
+    }
+
+    /// 600 ms into the shimmer.
+    const MID_SWEEP: Duration = Duration::from_millis(750);
 }

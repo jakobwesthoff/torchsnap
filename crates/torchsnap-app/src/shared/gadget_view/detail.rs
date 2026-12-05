@@ -7,9 +7,9 @@
 //!
 //! A detail belongs to one item, the one its `for` key names. It shows
 //! only while that item is selected; while the selection rests elsewhere,
-//! on an item the tree does not hold or an inert one, the pane says it is
-//! loading, as the view answers the selection with the detail it asks
-//! for. An empty list stands as its empty state in this pane. The state
+//! on an item the tree does not hold or an inert one, the pane draws its
+//! loading state once the wait has lasted as long as the debounce, as the
+//! view answers the selection with the detail it asks for. An empty list stands as its empty state in this pane. The state
 //! the detail's nodes keep, such as a scroll area's offset, belongs to its
 //! item, so another item's detail starts at its top.
 
@@ -23,6 +23,7 @@ use torchsnap_gadget_ui::ui::{
 };
 use torchsnap_ui::layout::detail_pane::DetailPane;
 use torchsnap_ui::layout::split_pane::SplitShare;
+use torchsnap_ui::loading::Loading;
 
 use super::collection::{held, shown};
 use super::content::Drawer;
@@ -279,10 +280,21 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
                 }
                 pane.into_any_element()
             }
+            // The wait is counted per selected item, so a move of the
+            // selection starts it again even while the view sends no detail
+            // with a key of its own.
             None => div()
                 .debug_selector(|| "view-detail-loading".into())
                 .size_full()
-                .child(pane.loading(true))
+                .child(
+                    pane.child(div().size_full().p(px(PANE_PADDING)).child(Loading::ghost(
+                        ElementId::from(SharedString::from(format!(
+                            "view-detail-loading:{}:{}",
+                            self.state,
+                            selected_key.unwrap_or("-")
+                        ))),
+                    ))),
+                )
                 .into_any_element(),
         }
     }

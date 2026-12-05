@@ -15,8 +15,8 @@ use crate::loading::Loading;
 pub const STORIES: &[Story] = &[
     Story::new("Loading", "block before the debounce", block_waiting).sized(240.0, 160.0),
     Story::new("Loading", "block shimmering", block_shimmering).sized(240.0, 160.0),
-    Story::new("Loading", "message before the debounce", message_waiting).sized(320.0, 160.0),
-    Story::new("Loading", "message", message_shown).sized(320.0, 160.0),
+    Story::new("Loading", "ghost before the debounce", ghost_waiting).sized(320.0, 260.0),
+    Story::new("Loading", "ghost shimmering", ghost_shimmering).sized(320.0, 260.0),
 ];
 
 /// 600 ms into the shimmer, past the debounce, so the band shows inside
@@ -39,10 +39,20 @@ fn block_shimmering(_: &mut Window, _: &mut App) -> AnyElement {
     framed(Loading::block("story-block-shimmering").elapsed(MID_SWEEP))
 }
 
-fn message_waiting(_: &mut Window, _: &mut App) -> AnyElement {
-    framed(Loading::message("story-message-waiting", "Loading"))
+fn ghost_waiting(_: &mut Window, _: &mut App) -> AnyElement {
+    ghost_frame(Loading::ghost("story-ghost-waiting"))
 }
 
-fn message_shown(_: &mut Window, _: &mut App) -> AnyElement {
-    framed(Loading::message("story-message-shown", "Loading").elapsed(MID_SWEEP))
+fn ghost_shimmering(_: &mut Window, _: &mut App) -> AnyElement {
+    ghost_frame(Loading::ghost("story-ghost-shimmering").elapsed(MID_SWEEP))
+}
+
+/// The ghost as a pane has it, inside the pane's padding.
+fn ghost_frame(content: Loading) -> AnyElement {
+    div()
+        .w(px(280.))
+        .h(px(220.))
+        .p(px(16.))
+        .child(content)
+        .into_any_element()
 }

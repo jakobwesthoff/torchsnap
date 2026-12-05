@@ -49,7 +49,6 @@ pub struct DetailPane {
     label: SharedString,
     focus: FocusHandle,
     scroll: ScrollHandle,
-    loading: bool,
     footer: Option<AnyElement>,
     children: Vec<AnyElement>,
 }
@@ -73,7 +72,6 @@ impl DetailPane {
             label: label.into(),
             focus: focus.clone(),
             scroll: scroll.clone(),
-            loading: false,
             footer: None,
             children: Vec::new(),
         }
@@ -84,14 +82,6 @@ impl DetailPane {
     #[must_use]
     pub fn footer(mut self, footer: impl IntoElement) -> Self {
         self.footer = Some(footer.into_any_element());
-        self
-    }
-
-    /// Shows that the selected item's detail is on its way in place of the
-    /// children.
-    #[must_use]
-    pub fn loading(mut self, loading: bool) -> Self {
-        self.loading = loading;
         self
     }
 }
@@ -107,19 +97,7 @@ impl RenderOnce for DetailPane {
         let palette = theme::palette(cx);
         let focused = self.focus.is_focused(window);
         let scroll = self.scroll.clone();
-        let content: Vec<AnyElement> = if self.loading {
-            vec![
-                div()
-                    .p(px(16.))
-                    .text_size(px(12.))
-                    .line_height(px(16.))
-                    .text_color(palette.text_muted)
-                    .child("Loading")
-                    .into_any_element(),
-            ]
-        } else {
-            self.children
-        };
+        let content = self.children;
         let pane = div()
             .id(self.id.clone())
             .track_focus(&self.focus)
@@ -176,14 +154,12 @@ mod tests {
         focus: FocusHandle,
         scroll: ScrollHandle,
         content_height: f32,
-        loading: bool,
         footer: Option<f32>,
     }
 
     impl Render for Pane {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
             let pane = DetailPane::new("detail", "Detail", &self.focus, &self.scroll)
-                .loading(self.loading)
                 .child(div().h(px(self.content_height)));
             let pane = match self.footer {
                 Some(height) => pane.footer(div().debug_selector(|| "footer".into()).h(px(height))),
@@ -205,7 +181,6 @@ mod tests {
             focus: cx.focus_handle(),
             scroll: ScrollHandle::new(),
             content_height,
-            loading: false,
             footer: None,
         });
         cx.run_until_parked();
@@ -270,7 +245,6 @@ mod tests {
             focus: cx.focus_handle(),
             scroll: ScrollHandle::new(),
             content_height,
-            loading: false,
             footer: Some(footer),
         });
         cx.run_until_parked();

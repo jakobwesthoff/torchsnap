@@ -15,6 +15,9 @@ use gpui::{Div, Hsla, ParentElement, Styled, div, linear_color_stop, linear_grad
 /// leaving on the right.
 pub const PERIOD: Duration = Duration::from_millis(1400);
 
+/// How strongly the band's middle shows against the box it crosses.
+pub const HIGHLIGHT_OPACITY: f32 = 0.10;
+
 /// The band's width as a share of the box's width.
 const BAND_WIDTH: f32 = 0.4;
 
