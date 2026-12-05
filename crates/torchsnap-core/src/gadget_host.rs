@@ -328,6 +328,20 @@ fn route_setting_key(key: &str) -> Option<(&str, SlotChange)> {
 // GadgetHost
 // =========================================================
 
+/// A gadget the loader skipped: its source could not be opened or its
+/// bridge could not be built. Such a gadget never reaches `enable()`, so
+/// nothing else reports it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoadFailure {
+    /// The manifest's gadget name when the manifest was read, else the
+    /// name of the file or folder that failed.
+    pub name: String,
+    /// The archive or folder the gadget came from.
+    pub path: std::path::PathBuf,
+    /// One line on what went wrong.
+    pub reason: String,
+}
+
 pub struct GadgetHost {
     slots: Vec<GadgetSlot>,
     store: Arc<dyn SettingsStore>,
@@ -339,6 +353,7 @@ pub struct GadgetHost {
     shortcut_signal_rx: std::sync::Mutex<Option<mpsc::Receiver<()>>>,
     shortcut_problems: ShortcutProblems,
     enable_failures: Arc<EnableFailures>,
+    load_failures: Vec<LoadFailure>,
     /// Where the host's own records go. Off until the app hands in
     /// the collector's handle with `set_console`.
     console: Log,
@@ -357,6 +372,7 @@ impl GadgetHost {
             shortcut_signal_rx: std::sync::Mutex::new(Some(rx)),
             shortcut_problems: ShortcutProblems::default(),
             enable_failures: Arc::new(EnableFailures::default()),
+            load_failures: Vec::new(),
             console: Collector::new(false).log(),
         }
     }
@@ -730,6 +746,17 @@ impl GadgetHost {
     /// keyed by settings key. Read by the Settings shortcut rows.
     pub fn shortcut_problems(&self) -> std::collections::BTreeMap<String, ShortcutProblem> {
         self.shortcut_problems.snapshot()
+    }
+
+    /// Remember a gadget the loader skipped. The loader runs before the
+    /// host is shared, so the list is final once the host starts.
+    pub fn record_load_failure(&mut self, failure: LoadFailure) {
+        self.load_failures.push(failure);
+    }
+
+    /// The gadgets the loader skipped, in scan order.
+    pub fn load_failures(&self) -> &[LoadFailure] {
+        &self.load_failures
     }
 
     /// Why gadgets that are turned on failed to start, keyed by gadget

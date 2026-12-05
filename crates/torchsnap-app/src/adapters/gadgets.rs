@@ -11,7 +11,7 @@ use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 use futures::{FutureExt as _, StreamExt as _};
 use tokio::sync::broadcast;
-use torchsnap_core::gadget_host::GadgetHost;
+use torchsnap_core::gadget_host::{GadgetHost, LoadFailure};
 use torchsnap_core::gadgets::{self, GadgetMetadata};
 use torchsnap_core::host::HostEvent;
 use torchsnap_core::settings::page::SettingsPage;
@@ -165,6 +165,10 @@ impl GadgetsPort for CoreGadgets {
 
     fn enable_failures(&self) -> BTreeMap<String, String> {
         self.host.enable_failures()
+    }
+
+    fn load_failures(&self) -> Vec<LoadFailure> {
+        self.host.load_failures().to_vec()
     }
 
     fn retry_enable(&self, id: &str) -> Result<(), PortError> {

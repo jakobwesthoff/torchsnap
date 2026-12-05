@@ -16,6 +16,7 @@ use std::time::Duration;
 
 use futures::future;
 use gpui::{App, AppContext as _, Context, Entity, RenderImage, Subscription, Task};
+use torchsnap_core::gadget_host::LoadFailure;
 
 use crate::bridge::call::BlockingPool;
 use crate::bridge::pump;
@@ -45,6 +46,7 @@ pub struct GadgetsModel {
     settings: Entity<SettingsModel>,
     gadgets: Vec<GadgetDescription>,
     failures: BTreeMap<String, String>,
+    load_failures: Vec<LoadFailure>,
     retrying: HashMap<String, Task<()>>,
     pool: BlockingPool,
     /// Decoded icon files by gadget and pixel size. A gadget list is
@@ -79,6 +81,7 @@ impl GadgetsModel {
         Self {
             gadgets: port.list(),
             failures: port.enable_failures(),
+            load_failures: port.load_failures(),
             port,
             settings,
             retrying: HashMap::new(),
@@ -182,6 +185,11 @@ impl GadgetsModel {
             .collect()
     }
 
+    /// The gadgets the loader skipped.
+    pub fn load_failures(&self) -> &[LoadFailure] {
+        &self.load_failures
+    }
+
     pub fn is_retrying(&self, id: &str) -> bool {
         self.retrying.contains_key(id)
     }
@@ -233,10 +241,17 @@ impl GadgetsModel {
     fn apply(&mut self, change: GadgetsChange, cx: &mut Context<Self>) {
         if change == GadgetsChange::Resync {
             self.gadgets = self.port.list();
+            self.load_failures = self.port.load_failures();
         }
         self.failures = self.port.enable_failures();
         cx.notify();
     }
+}
+
+/// What the launcher notice and the Gadgets page say about a gadget the
+/// loader skipped.
+pub fn load_failure_text(failure: &LoadFailure) -> String {
+    format!("{} could not be loaded: {}", failure.name, failure.reason)
 }
 
 fn enabled_key(id: &str) -> String {
@@ -262,7 +277,7 @@ mod tests {
 
     use super::*;
     use crate::ports::settings::SettingsPort;
-    use crate::test_support::gadgets::{FakeGadgets, native};
+    use crate::test_support::gadgets::{FakeGadgets, load_failure, native};
     use crate::test_support::settings::FakeSettings;
 
     struct Rig {
@@ -370,6 +385,30 @@ mod tests {
                 ("clipboard-manager".to_owned(), "Clipboard".to_owned()),
                 ("ghost".to_owned(), "ghost".to_owned()),
             ]
+        );
+    }
+
+    #[gpui::test]
+    fn the_gadgets_the_loader_skipped_come_from_the_port_and_a_resync_reads_them_again(
+        cx: &mut TestAppContext,
+    ) {
+        let rig = rig(&[], cx);
+        rig.gadgets
+            .set_load_failures(vec![load_failure("Weather", "no such file")]);
+        rig.gadgets.announce(GadgetsChange::Resync);
+        cx.run_until_parked();
+        assert_eq!(
+            rig.model
+                .read_with(cx, |model, _| model.load_failures().to_vec()),
+            [load_failure("Weather", "no such file")]
+        );
+    }
+
+    #[test]
+    fn a_skipped_gadget_reads_name_could_not_be_loaded_reason() {
+        assert_eq!(
+            load_failure_text(&load_failure("Weather", "no such file")),
+            "Weather could not be loaded: no such file"
         );
     }
 

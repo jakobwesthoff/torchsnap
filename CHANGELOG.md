@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The GPUI launcher shows a notice under the search row when gadgets
   that are turned on failed to start, with buttons to open the Gadgets
   settings page or dismiss it until another gadget fails.
+- Gadgets the loader skips (an archive or folder that cannot be opened,
+  or a gadget the host cannot register) are named in the launcher notice
+  and on the Gadgets settings page with the reason, as "<name> could not
+  be loaded: <reason>", in the GPUI build.
 - The control API's `snapshot` lists each result's `icon` and filled
   `actions` in the GPUI build.
 
