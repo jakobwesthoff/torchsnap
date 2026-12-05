@@ -12,6 +12,8 @@ use std::marker::PhantomData;
 use std::ops::Range;
 use std::sync::Arc;
 
+#[cfg(test)]
+use crate::filter::MatcherFn;
 use crate::filter::{MatchText, MatcherFilter};
 use crate::geometry::{Aspect, CellSize, CollectionLayout, RowSize};
 use crate::inline::Inline;
@@ -229,6 +231,13 @@ impl<'a, M, L> Collection<'a, M, L> {
     /// in its `update`.
     pub fn filter_matcher(mut self) -> Self {
         self.node.matcher = Some(MatcherFilter::new());
+        self
+    }
+
+    /// [`Collection::filter_matcher`] with `matcher` in the host's place.
+    #[cfg(test)]
+    pub(crate) fn filter_matcher_with(mut self, matcher: MatcherFn) -> Self {
+        self.node.matcher = Some(MatcherFilter::with(matcher));
         self
     }
 

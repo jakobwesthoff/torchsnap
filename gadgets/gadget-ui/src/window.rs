@@ -223,19 +223,20 @@ pub fn built_outside_scope<M>(node: &Node<M>) -> bool {
 /// The longest key the host accepts, in bytes after cleaning.
 const KEY_BYTES: usize = 128;
 
-/// `raw` as the host compares it: the key after cleaning, or `None` for a
+/// `raw` as the host compares it: the key after `clean`, or `None` for a
 /// key the validator would refuse. A key of printable ASCII cleans to
-/// itself, so it is compared as it is and the cleaner never runs for the
+/// itself, so it is compared as it is and `clean` never runs for the
 /// usual list of plain ids.
-pub(crate) fn comparable_key(raw: &str) -> Option<std::borrow::Cow<'_, str>> {
+fn comparable_key<'a>(
+    raw: &'a str,
+    clean: &impl Fn(&str) -> String,
+) -> Option<std::borrow::Cow<'a, str>> {
     if raw.bytes().all(|byte| (0x20..=0x7e).contains(&byte)) {
         // The only blank printable ASCII character is the space.
         let usable = raw.len() <= KEY_BYTES && raw.bytes().any(|byte| byte != b' ');
         return usable.then_some(std::borrow::Cow::Borrowed(raw));
     }
-    #[cfg(test)]
-    CLEANED.with(|count| count.set(count.get() + 1));
-    let key = crate::text::clean_text(raw);
+    let key = clean(raw);
     let usable = !key.is_empty() && key.len() <= KEY_BYTES && !crate::text::is_blank(&key);
     usable.then_some(std::borrow::Cow::Owned(key))
 }
@@ -247,17 +248,18 @@ pub(crate) fn find_key<'k>(
     count: u32,
     key_at: impl Fn(u32) -> std::borrow::Cow<'k, str>,
 ) -> Option<u32> {
-    let wanted = comparable_key(wanted)?;
-    (0..count).find(|&index| comparable_key(&key_at(index)).is_some_and(|key| key == wanted))
+    find_key_with(wanted, count, key_at, crate::text::clean_text)
 }
 
-#[cfg(test)]
-thread_local! {
-    static CLEANED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-}
-
-/// How many keys the scans of this thread passed through the cleaner.
-#[cfg(test)]
-pub(crate) fn cleaned_keys() -> u64 {
-    CLEANED.with(std::cell::Cell::get)
+/// [`find_key`] with the cleaner given, so a test can count the keys that
+/// reach it.
+pub(crate) fn find_key_with<'k>(
+    wanted: &str,
+    count: u32,
+    key_at: impl Fn(u32) -> std::borrow::Cow<'k, str>,
+    clean: impl Fn(&str) -> String,
+) -> Option<u32> {
+    let wanted = comparable_key(wanted, &clean)?;
+    (0..count)
+        .find(|&index| comparable_key(&key_at(index), &clean).is_some_and(|key| key == wanted))
 }

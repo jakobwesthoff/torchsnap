@@ -27,11 +27,17 @@ use crate::item::{Item, Scored};
 #[derive(Clone, Copy)]
 pub struct MatcherFilter(MatcherFn);
 
-type MatcherFn = fn(&[Range<usize>], &[MatchText], &str) -> Filtered;
+pub(crate) type MatcherFn = fn(&[Range<usize>], &[MatchText], &str) -> Filtered;
 
 impl MatcherFilter {
     pub(crate) fn new() -> Self {
         Self(filter_items::<MatchText>)
+    }
+
+    /// A matcher that is `matcher`, for a test that counts or steers its runs.
+    #[cfg(test)]
+    pub(crate) fn with(matcher: MatcherFn) -> Self {
+        Self(matcher)
     }
 
     /// Run the matcher over the cleaned text of a list's items, as
@@ -154,8 +160,6 @@ pub fn filter_items<T: MatchFields>(
     items: &[T],
     query: &str,
 ) -> Filtered {
-    #[cfg(test)]
-    MATCHER_RUNS.with(|runs| runs.set(runs.get() + 1));
     let pattern = Pattern::parse(query, CaseMatching::Smart, Normalization::Smart);
     if pattern.atoms.is_empty() {
         return Filtered {
@@ -252,17 +256,6 @@ pub fn rank<M>(query: &str, rows: impl IntoIterator<Item = Item<M>>) -> Vec<Scor
     // A stable sort, so rows of equal score keep the gadget's order.
     ranked.sort_by_key(|row| std::cmp::Reverse(row.score));
     ranked
-}
-
-#[cfg(test)]
-thread_local! {
-    static MATCHER_RUNS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-}
-
-/// How many lists the matcher ran over on this thread.
-#[cfg(test)]
-pub(crate) fn matcher_runs() -> u64 {
-    MATCHER_RUNS.with(std::cell::Cell::get)
 }
 
 fn unhighlighted(index: usize) -> FilteredItem {
