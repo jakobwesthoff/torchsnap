@@ -1,0 +1,80 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The flat table a tree travels in between a gadget and the host. It
+//! has the shape of the WIT's `tree` record without depending on the
+//! generated types: the SDK and the host each convert to and from their
+//! own bindings.
+
+use crate::Prop;
+use crate::node::{Align, Axis, Gap, IconSize, TextStyle, TimeStyle, Tone};
+
+/// One node of the table.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WireNode {
+    pub kind: String,
+    pub key: Option<String>,
+    pub props: Vec<Prop>,
+    /// Indexes into [`WireTree::nodes`].
+    pub children: Vec<u32>,
+}
+
+/// A tree as a table. Children are referenced by index, and every
+/// reference must point to a higher index than its referrer.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WireTree {
+    pub root: u32,
+    pub nodes: Vec<WireNode>,
+    /// Properties of the tree itself.
+    pub props: Vec<Prop>,
+}
+
+// The wire names of a closed set of values.
+macro_rules! wire_names {
+    ($type:ty { $($variant:ident => $name:literal),+ $(,)? }) => {
+        impl $type {
+            pub(crate) fn wire_name(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $name),+
+                }
+            }
+        }
+    };
+}
+
+wire_names!(Gap { None => "none", Small => "small", Medium => "medium", Large => "large" });
+wire_names!(Align { Start => "start", Center => "center", End => "end" });
+wire_names!(Axis { Vertical => "vertical", Horizontal => "horizontal" });
+wire_names!(TextStyle {
+    Body => "body",
+    Caption => "caption",
+    Title => "title",
+    Display => "display",
+    Mono => "mono",
+});
+wire_names!(Tone {
+    Normal => "normal",
+    Muted => "muted",
+    Accent => "accent",
+    Success => "success",
+    Warning => "warning",
+    Danger => "danger",
+});
+wire_names!(TimeStyle { Relative => "relative", Date => "date", DateTime => "date-time" });
+wire_names!(IconSize { Small => "small", Regular => "regular" });
+
+impl crate::Slot {
+    /// The name the slot has inside property names, as in
+    /// `action.open-settings.command`.
+    pub(crate) fn wire_name(self) -> &'static str {
+        match self {
+            crate::Slot::Primary => "primary",
+            crate::Slot::Secondary => "secondary",
+            crate::Slot::Copy => "copy",
+            crate::Slot::Reveal => "reveal",
+            crate::Slot::Delete => "delete",
+            crate::Slot::OpenSettings => "open-settings",
+        }
+    }
+}

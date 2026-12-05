@@ -17,6 +17,10 @@ pub mod limits;
 mod actions;
 mod build;
 mod cmd;
+mod dump;
+mod encode;
+#[cfg(test)]
+mod encode_tests;
 mod inline;
 mod item;
 pub mod layout;
@@ -26,9 +30,12 @@ mod sub;
 mod text;
 #[cfg(test)]
 mod tree_tests;
+pub mod wire;
 
 pub use actions::{Action, Actions, Slot};
 pub use cmd::{Cmd, Effect, Never, TaskKind, TaskSpec, TaskWork, ViewRequest};
+pub use dump::dump;
+pub use encode::EncodeError;
 pub use inline::{Inline, InlineParts, ScoredInline};
 pub use item::{Icon, ItemParts, Scored, SearchResponse};
 pub use prop::{Prop, Value};
@@ -42,6 +49,8 @@ pub mod ui {
         Badge, Divider, Facts, IconBuilder, Progress, Spacer, Stack, Text, Time, badge, divider,
         facts, hstack, icon, progress, spacer, text, time, vstack,
     };
+    pub use crate::dump;
+    pub use crate::encode::EncodeError;
     pub use crate::inline::{Inline, InlineParts, ScoredInline, content, inline};
     pub use crate::item::{Item, item};
     pub use crate::layout;
