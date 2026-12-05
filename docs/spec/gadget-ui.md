@@ -333,6 +333,15 @@ carries a key, an accessibility label and actions in the slots `Primary`,
 handles click, Return and focus. List rows and buttons are actionables.
 Moving the pointer over an actionable in a group selects it.
 
+A `disabled` actionable runs nothing: the host's tables keep it, but no
+click, Return, slot key or activation runs one of its actions, and the
+footer names none. The stop walk passes it: it is no stop of its own and
+no member of a tabgroup, so Tab and the arrows skip it, and a tabgroup
+whose actionables are all disabled is no stop. The rules that refuse a
+tree count it as any actionable, so a tree stays valid while its buttons
+turn disabled. A disabled row of a list or grid stays selectable, as the
+arrows walk the rows by index, and runs nothing.
+
 ### Tab stops
 
 The tree is not changed for the keyboard. One walk, the kit's
@@ -367,8 +376,13 @@ list:
   arrows scroll it by a line and PageUp and PageDown by its height;
 - every markdown link outside a leaf is a stop.
 
-While the tree shows an overlay, the walk returns only the overlay's
-stops.
+While the tree shows an overlay, Tab and the search field reach only the
+overlay's stops. The stops behind it stay known, hidden: they keep their
+selections through the trees the overlay shows in, so once the overlay
+goes the view is where it was. An excerpt asked for meanwhile and the
+item remembered for the way back go by those hidden selections, the
+latter by the hidden stop that takes the field's keys once the overlay
+goes.
 
 The renderer gives every stop a focus handle that Tab stops at, so Tab
 and Shift+Tab move between the stops in the order GPUI keeps for them,
@@ -380,15 +394,19 @@ A selection lives under its stop's key path, the keys of the stop's keyed
 ancestors and its own, so it survives a new tree that moves unkeyed nodes
 around the stop. Inside the stop it follows its member's key; when that
 key is gone it keeps its place, clamped to the members left. While Tab
-has put the focus on a tabgroup, list or grid, the arrows, Return and the
-footer go by that stop's selection, and else by the active stop's.
+has put the focus on a tabgroup, list or grid, everything that reads the
+selection goes by that stop's, and else by the active stop's: the
+arrows, Return, the slot keys and which of them are enabled, Left and
+Right of a grid, the footer, the view's `selection-changed`, the dwell
+and the item remembered for the way back. A focus move between stops
+tells the view the selection that counts now.
 
 Rules for `tabgroup`:
 
 - A tabgroup has no kind. Which arrows move its selection follows from
   where its members are: members in one column take up and down, members
   in one row take left and right, all others take all four arrows.
-- A tabgroup without actionables is refused.
+- A tabgroup without actionables is refused; disabled ones count.
 - A tabgroup holds actionables and the `div`s, `animate`s and markdown
   around them. A tabgroup, a list, a grid or an overlay inside it is
   refused: each keeps stops of its own, so the group would hold none of
@@ -433,8 +451,10 @@ view. While the search field has focus, Ctrl+D and Ctrl+U scroll that
 `div` by half its height. The kit's scroll area is such a `div`, and the
 clipboard history's detail scrolls in one. A view without such a `div`
 scrolls its first list marked `reading` from the field instead, such as
-code that does not wrap. The footer names Ctrl+D and Ctrl+U while what
-they scroll holds more than it shows.
+code that does not wrap. While the tree shows an overlay, only such a
+`div` or list inside the overlay counts, as the scrim covers the rest.
+The footer names Ctrl+D and Ctrl+U while what they scroll holds more than
+it shows.
 
 ### Overlay
 
@@ -444,8 +464,13 @@ the stop walk does not take the overlay's stops from there, so nothing
 would keep Tab inside it. The host draws the
 scrim and the frame and keeps focus inside. The scrim darkens the
 launcher's whole card, search row and footer included, wherever the
-overlay sits in the tree, and the dialog stands centred on it. Escape
-closes it and sends its `dismiss` command. Its content is built from
+overlay sits in the tree, and the dialog stands centred on it. While an
+overlay is open, the host's confirmation or a view's, the card is hidden
+from assistive technology and only the dialog is reachable; the dialog
+stands beside the card in the accessibility tree. Escape closes it and
+sends its `dismiss` command wherever the focus is, also on the search
+field or after the focused button left the tree; the search field then
+takes the focus. Its content is built from
 primitives, its buttons are actionables. Under an overlay the footer's
 Escape hint names the label of the overlay's first button whose primary
 command is the `dismiss` command, and else says "Cancel". The host draws

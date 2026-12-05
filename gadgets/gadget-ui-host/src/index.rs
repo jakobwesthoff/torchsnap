@@ -25,6 +25,9 @@ pub struct Indexed<'t, A> {
     /// Whether it stands in a row or cell of a list or grid, so its key
     /// names an item for frecency.
     pub item: bool,
+    /// Whether it is disabled: it stays in the tables, so its row can be
+    /// selected and named, but none of its actions runs.
+    pub disabled: bool,
 }
 
 /// A list or grid of the tree.
@@ -148,6 +151,7 @@ fn node<'t, A>(primitive: &'t Primitive<A>, at: &Place<'_>, found: &mut TreeInde
                     label: &actionable.label,
                     actions: &actionable.actions,
                     item: at.item,
+                    disabled: actionable.disabled,
                 });
             }
             node(&actionable.child, &below, found);

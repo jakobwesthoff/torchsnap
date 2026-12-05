@@ -1399,7 +1399,8 @@ is shown, and another note's detail starts at its top.
   of its parent and scrolls vertically. It is the area Ctrl+D and Ctrl+U
   scroll by half its height while the search field has focus, so a view
   holds at most one, and the footer names the keys while it holds more
-  than it shows. Tab reaches it, and with focus on it the arrows scroll it
+  than it shows. While a dialog shows, only a scroll area inside the
+  dialog scrolls from the field. Tab reaches it, and with focus on it the arrows scroll it
   by a line and PageUp and PageDown by its height. `key` keeps its offset
   from tree to tree; a new key starts at the top.
 - What does not fit the view's area and is not in a scroll area, a list or
@@ -1455,7 +1456,11 @@ actionable inside an actionable is refused, as a click would run both.
 `ui::button(ui::Button { .. })` is an actionable around a label:
 `ui::Button::new(key, label, actions)` is an outline button of the
 regular size, and `kind` (`Primary`, `Destructive`, `Quiet`, `Outline`,
-`Filled(scale)`), `size`, `icon` and `disabled` change it.
+`Filled(scale)`), `size`, `icon` and `disabled` change it. A disabled
+actionable runs none of its actions, by click, Return or slot key, and
+the footer names none; Tab and the arrows pass a disabled button, and a
+tabgroup whose buttons are all disabled is no stop until one is enabled
+again. A disabled row of a list stays selectable.
 
 Tab moves between the view's stops in tree order: a lone actionable, a
 tabgroup, a list or grid, a scrolling `div` and each markdown link. A
@@ -1465,7 +1470,9 @@ column take Up and Down, members in one row Left and Right, others all
 four. `initial` names the member it selects first and after a query
 change; `active` marks the group that takes the search field's arrows.
 Without `active`, the first tabgroup, list or grid in tree order takes
-them; a lone actionable and code never do.
+them; a lone actionable and code never do. Once Tab has put the focus on
+another tabgroup, list or grid, the keys, the footer and
+`Event::Selected` go by that stop's selection.
 
 ```rust
 fn toolbar() -> ui::Primitive<Msg> {
@@ -1488,16 +1495,19 @@ fn toolbar() -> ui::Primitive<Msg> {
 ```
 
 A tabgroup without actionables, a tabgroup inside a tabgroup and an
-`initial` that names no member are refused.
+`initial` that names no member are refused; disabled buttons count, so a
+tree stays valid while its buttons turn disabled.
 
 `ui::dialog(ui::Dialog { .. })` is a modal dialog over the view, an
 `overlay` whose frame the host draws: a `tone` (a colour scale), an
 optional icon, a title, an optional message, a `confirm` action and an
 optional `cancel` action, each a label and a message. Return runs
 confirm; Escape sends the cancel message, or the confirm message for a
-dialog without cancel, which only informs. A Return or Space held down
-presses no button of the dialog, so the Return that ran the action
-that showed it does not also confirm it. A view shows the dialog by
+dialog without cancel, which only informs, wherever the focus is. The
+selections behind the dialog stay, so after Cancel the list is where it
+was, and VoiceOver reads only the dialog while it shows. A Return or
+Space held down presses no button of the dialog, so the Return that ran
+the action that showed it does not also confirm it. A view shows the dialog by
 putting it in its tree, and a tree holds one at a time:
 
 ```rust

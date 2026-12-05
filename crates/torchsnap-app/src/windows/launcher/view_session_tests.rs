@@ -1741,7 +1741,7 @@ fn the_pointer_during_a_rebuild_overrides_the_remembered_item(cx: &mut TestAppCo
     let (port, launcher, cx) = rebuilding_with_banana_remembered(cx);
 
     launcher.update(cx, |launcher, cx| {
-        launcher.point_view(3, "view:3/fruit/apple", gpui::Point::default(), cx);
+        launcher.point_view(3, "view:3/fruit/apple", gpui::Point::default(), None, cx);
     });
     port.deliver(
         3,
@@ -2238,7 +2238,7 @@ fn the_pointer_before_the_answer_keeps_the_pointed_row(cx: &mut TestAppContext) 
     cx.run_until_parked();
     type_query(&launcher, "=2", cx);
     launcher.update(cx, |launcher, cx| {
-        launcher.point_view(1, "view:1/fruit/banana", gpui::Point::default(), cx);
+        launcher.point_view(1, "view:1/fruit/banana", gpui::Point::default(), None, cx);
     });
     let covered = port.state().next_seq;
 
@@ -4111,6 +4111,11 @@ fn the_snapshot_names_the_view_that_shows(cx: &mut TestAppContext) {
 /// The letters `l0` to `l9999` in a list keyed `letters`, of which the
 /// tree holds `start..start + count`, each pasting itself.
 fn letters_tree(start: u32, count: u32) -> (Arc<ViewTree>, bool) {
+    (checked(letters_list(start, count)), true)
+}
+
+/// The list of [`letters_tree`] before the host takes it.
+fn letters_list(start: u32, count: u32) -> Tree {
     let rows = (start..start + count)
         .map(|n| {
             let key = format!("l{n}");
@@ -4126,7 +4131,7 @@ fn letters_tree(start: u32, count: u32) -> (Arc<ViewTree>, bool) {
         props.offset = start;
         props.total = Some(10_000);
     }
-    (checked(letters), true)
+    letters
 }
 
 /// The excerpts the launcher asked for since the last look.
@@ -4515,7 +4520,7 @@ fn a_page_key_in_a_grid_keeps_the_column(cx: &mut TestAppContext) {
 fn a_grid_of_columns_takes_left_and_right_from_the_field(cx: &mut TestAppContext) {
     let port = calc();
     let (launcher, cx, _) = on_grid(&port, 30, cx);
-    let context = launcher.read_with(cx, |launcher, _| launcher.key_context());
+    let context = launcher.update_in(cx, |launcher, window, _| launcher.key_context(window));
     assert!(context.contains(LEFT_RIGHT_TAKEN));
 }
 
@@ -4523,7 +4528,7 @@ fn a_grid_of_columns_takes_left_and_right_from_the_field(cx: &mut TestAppContext
 fn a_list_leaves_left_and_right_to_the_field(cx: &mut TestAppContext) {
     let port = calc();
     let (launcher, cx) = on_letters(&port, cx);
-    let context = launcher.read_with(cx, |launcher, _| launcher.key_context());
+    let context = launcher.update_in(cx, |launcher, window, _| launcher.key_context(window));
     assert!(!context.contains(LEFT_RIGHT_TAKEN), "a list has one column");
 
     press(cx, "right");
@@ -5098,7 +5103,7 @@ fn a_link_click_of_a_session_that_is_no_longer_shown_opens_nothing(cx: &mut Test
     });
 
     launcher.update(cx, |launcher, cx| {
-        launcher.open_view_link(shown + 1, 1, NOTES, 1, cx)
+        launcher.open_view_link(shown + 1, 1, NOTES, 1, None, cx)
     });
     assert!(
         opened_links(&port.calls()).is_empty(),
@@ -5106,7 +5111,7 @@ fn a_link_click_of_a_session_that_is_no_longer_shown_opens_nothing(cx: &mut Test
     );
 
     launcher.update(cx, |launcher, cx| {
-        launcher.open_view_link(shown, 1, NOTES, 1, cx)
+        launcher.open_view_link(shown, 1, NOTES, 1, None, cx)
     });
     assert_eq!(opened_links(&port.calls()).len(), 1);
 }
@@ -5327,13 +5332,18 @@ use torchsnap_ui_kit::components::{ListWithDetail, Share, list_with_detail, scro
 /// A list keyed `notes` of 30 notes, each keyed and titled by its name,
 /// beside `detail`.
 fn notes_with_detail(detail: Tree) -> Arc<ViewTree> {
+    checked(notes_beside(detail))
+}
+
+/// The tree of [`notes_with_detail`] before the host takes it.
+fn notes_beside(detail: Tree) -> Tree {
     let notes = (0..30)
         .map(|note| {
             let key = format!("note {note}");
             row(&key, &key, Actions::new())
         })
         .collect();
-    checked(list_with_detail(ListWithDetail {
+    list_with_detail(ListWithDetail {
         key: "notes".into(),
         label: Line::sanitized("notes"),
         size: EntrySize::Single,
@@ -5341,7 +5351,7 @@ fn notes_with_detail(detail: Tree) -> Arc<ViewTree> {
         sections: Vec::new(),
         share: Share::TwoFifths,
         detail: Some(detail),
-    }))
+    })
 }
 
 /// The notes beside the detail of `note 0`, a scroll area keyed `detail`
@@ -6745,4 +6755,527 @@ fn ctrl_d_and_ctrl_u_scroll_unwrapped_code_from_the_field(cx: &mut TestAppContex
         detail_scrolled(&launcher, cx) < down,
         "Ctrl+U scrolled it back"
     );
+}
+
+// =========================================================
+// The selection that counts (S1, O9)
+// =========================================================
+
+use super::super::actions::DETAIL_OVERFLOW;
+
+/// Whether a key context on the focus path, as the last frame left them,
+/// holds `key`. The bindings and the launcher's slot keys go by them.
+fn context_has(cx: &mut VisualTestContext, key: &str) -> bool {
+    cx.update(|window, _| {
+        window
+            .context_stack()
+            .iter()
+            .any(|context| context.contains(key))
+    })
+}
+
+/// A row keyed `key` that opens itself and, with `delete`, deletes itself.
+fn opening_row(key: &str, delete: bool) -> Tree {
+    let actions = Actions::new().primary("Open", format!("open {key}"));
+    let actions = if delete {
+        actions.delete(format!("delete {key}"))
+    } else {
+        actions
+    };
+    row(key, key, actions)
+}
+
+/// Two lists side by side: `left` of `l0` to `l4`, which only open, and
+/// `right` of `r0` to `r4`, which also delete. The left one is active.
+fn two_lists() -> Arc<ViewTree> {
+    let list_of = |key: &str, prefix: &str, delete: bool| {
+        let rows = (0..5)
+            .map(|n| opening_row(&format!("{prefix}{n}"), delete))
+            .collect();
+        pane(rows_list(key, rows))
+    };
+    let mut side_by_side = DivProps {
+        children: vec![list_of("left", "l", false), list_of("right", "r", true)],
+        ..DivProps::default()
+    };
+    side_by_side.layout.align = torchsnap_ui_kit::tokens::Align::Stretch;
+    side_by_side.sizing.grow = 1.0;
+    side_by_side.sizing.min.height = torchsnap_ui_kit::Size::Points(0.0);
+    checked(Tree::from(side_by_side))
+}
+
+/// The renderer's path of the right list of [`two_lists`].
+const RIGHT: &str = "view:1/#0/#1/right";
+
+/// A launcher on `=` showing [`two_lists`], laid out and past any dwell,
+/// with the selection told to a view that asks for it.
+fn on_two_lists<'a>(
+    port: &Arc<ViewPort>,
+    subscribes: bool,
+    cx: &'a mut TestAppContext,
+) -> (Entity<Launcher>, &'a mut VisualTestContext) {
+    let (launcher, cx) = launcher(port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(1, tree_update(1, 1, (two_lists(), subscribes), 0));
+    settle(cx);
+    cx.executor().advance_clock(CHANGE_DWELL);
+    cx.run_until_parked();
+    port.calls();
+    port.state().stamps.clear();
+    (launcher, cx)
+}
+
+#[gpui::test]
+fn the_view_hears_the_selection_of_the_second_list_tab_put_the_focus_on(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_two_lists(&port, true, cx);
+    tab(cx);
+    tab(cx);
+    assert_eq!(focused_stop(&launcher, cx).as_deref(), Some(RIGHT));
+    cx.executor().advance_clock(SELECTION_REST);
+    cx.run_until_parked();
+    assert_eq!(
+        selections(&port),
+        [(Some("r0".to_owned()), None)],
+        "the focus move put the selection that counts on the right list"
+    );
+
+    press(cx, "down");
+    cx.executor().advance_clock(SELECTION_REST);
+    cx.run_until_parked();
+    let sent = selections(&port);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(sent[0].0.as_deref(), Some("r1"));
+}
+
+#[gpui::test]
+fn the_delete_key_runs_on_the_row_of_the_focused_second_list(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_two_lists(&port, false, cx);
+    tab(cx);
+    tab(cx);
+    press(cx, "down");
+    assert!(
+        context_has(cx, slots::slot_context_key(ActionSlot::Delete)),
+        "the focused row fills Delete, the active one does not"
+    );
+
+    press(cx, "cmd-backspace");
+
+    assert_eq!(
+        activations(&port.calls()),
+        [(1, "/#0/#1/right/r1".to_owned(), ActionSlot::Delete)]
+    );
+    assert_eq!(selected_in(&launcher, RIGHT, cx).as_deref(), Some("r1"));
+}
+
+#[gpui::test]
+fn a_focus_move_between_the_views_stops_draws_the_launcher_again(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_two_lists(&port, false, cx);
+    tab(cx);
+    let notified = std::rc::Rc::new(std::cell::Cell::new(0));
+    let subscription = cx.update(|_, cx| {
+        let notified = notified.clone();
+        cx.observe(&launcher, move |_, _| notified.set(notified.get() + 1))
+    });
+
+    tab(cx);
+
+    assert_eq!(focused_stop(&launcher, cx).as_deref(), Some(RIGHT));
+    assert!(
+        notified.get() > 0,
+        "the key context the next key finds is drawn for the right list"
+    );
+    drop(subscription);
+}
+
+/// A list keyed `rows` of three rows above a grid keyed `emoji` of 30
+/// cells; the list is the active stop.
+fn list_above_grid() -> Arc<ViewTree> {
+    let rows = (0..3)
+        .map(|n| opening_row(&format!("r{n}"), false))
+        .collect();
+    let cells: Vec<_> = (0..30)
+        .map(|n| opening_row(&format!("e{n}"), false))
+        .collect();
+    let grid = torchsnap_ui_kit::components::grid(
+        "emoji",
+        Line::sanitized("Emoji"),
+        60.0,
+        1.0,
+        cells,
+        Vec::new(),
+    );
+    checked(column(vec![pane(rows_list("rows", rows)), pane(grid)]))
+}
+
+#[gpui::test]
+fn a_focused_grid_that_is_not_the_active_stop_takes_left_and_right(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(1, tree_update(1, 1, (list_above_grid(), false), 0));
+    settle(cx);
+    const GRID: &str = "view:1/#0/#1/emoji";
+    tab(cx);
+    tab(cx);
+    assert_eq!(focused_stop(&launcher, cx).as_deref(), Some(GRID));
+    assert!(context_has(cx, LEFT_RIGHT_TAKEN));
+
+    press(cx, "right");
+
+    assert_eq!(selected_in(&launcher, GRID, cx).as_deref(), Some("e1"));
+    assert_eq!(
+        selected(&launcher, cx).as_deref(),
+        Some("r0"),
+        "the active list stayed"
+    );
+}
+
+// =========================================================
+// A view's overlay (S2, S3, S5, O13)
+// =========================================================
+
+use torchsnap_ui::overlay::modal::BEHIND_MODAL_HIDDEN_SELECTOR;
+
+/// A list keyed `notes` of `n0` to `n4` in a pane, with `over` after it.
+fn notes_under(over: Option<Tree>) -> Arc<ViewTree> {
+    let rows = (0..5)
+        .map(|n| opening_row(&format!("n{n}"), false))
+        .collect();
+    let mut children = vec![pane(rows_list("notes", rows))];
+    children.extend(over);
+    checked(column(children))
+}
+
+/// The host path of the overlay `tree` shows.
+fn overlay_path(tree: &ViewTree) -> String {
+    tree.actions
+        .overlay
+        .as_ref()
+        .expect("the tree shows an overlay")
+        .path
+        .clone()
+}
+
+fn dismisses(calls: &[ViewCall]) -> Vec<(u64, String)> {
+    calls
+        .iter()
+        .filter_map(|call| match call {
+            ViewCall::Dismiss { version, path, .. } => Some((*version, path.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+fn overlay_shows(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> bool {
+    launcher.read_with(cx, |launcher, _| launcher.overlay_open())
+}
+
+/// The dialog went with the gadget's answer to its dismiss: the field has
+/// the focus and its keys reach the view again.
+fn assert_back_in_the_view(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) {
+    assert!(!overlay_shows(launcher, cx));
+    assert!(field_focused(launcher, cx), "the field took the focus back");
+    let before = selected(launcher, cx);
+    press(cx, "down");
+    assert_ne!(selected(launcher, cx), before, "the arrows reach the list");
+}
+
+#[gpui::test]
+fn escape_with_the_focus_on_the_field_dismisses_a_views_overlay(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    let asking = notes_under(Some(delete_note_dialog(Some("Keep Note"))));
+    port.deliver(1, update(1, 1, Some(asking.clone()), None, None, 0));
+    settle(cx);
+    launcher.update_in(cx, |launcher, window, cx| {
+        window.focus(&launcher.input.focus_handle(cx), cx);
+    });
+    settle(cx);
+    port.calls();
+
+    escape(cx);
+
+    assert_eq!(dismisses(&port.calls()), [(1, overlay_path(&asking))]);
+    port.deliver(1, update(1, 2, Some(notes_under(None)), None, None, 0));
+    settle(cx);
+    assert_back_in_the_view(&launcher, cx);
+}
+
+/// The hypothesis of finding S2: the dialog's buttons had the focus and
+/// the next tree took them away, the dialog still showing.
+#[gpui::test]
+fn escape_after_the_focused_buttons_of_a_views_overlay_went_dismisses_it(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(
+        1,
+        update(
+            1,
+            1,
+            Some(notes_under(Some(delete_note_dialog(Some("Keep Note"))))),
+            None,
+            None,
+            0,
+        ),
+    );
+    settle(cx);
+    tab(cx);
+    assert!(
+        focused_stop(&launcher, cx).is_some(),
+        "Tab reached the dialog's buttons"
+    );
+    let working = notes_under(Some(Tree::from(OverlayProps {
+        label: Line::sanitized("Deleting"),
+        dismiss: Some("keep".to_owned()),
+        child: text("Deleting the note…"),
+    })));
+    port.deliver(1, update(1, 2, Some(working.clone()), None, None, 0));
+    settle(cx);
+    port.calls();
+
+    escape(cx);
+
+    assert_eq!(dismisses(&port.calls()), [(2, overlay_path(&working))]);
+    port.deliver(1, update(1, 3, Some(notes_under(None)), None, None, 0));
+    settle(cx);
+    assert_back_in_the_view(&launcher, cx);
+}
+
+/// GPUI's test platform builds no accessibility tree; the card's wrapper
+/// says what it hides. The overlay's dialog is drawn deferred, so it sits
+/// beside the card for assistive technology, outside what is hidden.
+#[gpui::test]
+fn a_views_overlay_hides_the_rest_of_the_card_from_assistive_technology(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(1, update(1, 1, Some(notes_under(None)), None, None, 0));
+    settle(cx);
+    assert!(cx.debug_bounds(BEHIND_MODAL_HIDDEN_SELECTOR).is_none());
+    let card = cx.debug_bounds("launcher-card");
+
+    port.deliver(
+        1,
+        update(
+            1,
+            2,
+            Some(notes_under(Some(delete_note_dialog(Some("Keep Note"))))),
+            None,
+            None,
+            0,
+        ),
+    );
+    settle(cx);
+    assert!(overlay_shows(&launcher, cx));
+    assert!(
+        cx.debug_bounds(BEHIND_MODAL_HIDDEN_SELECTOR).is_some(),
+        "the card is hidden while the overlay shows"
+    );
+    assert!(
+        cx.debug_bounds(torchsnap_ui::primitive::OVERLAY_DIALOG_SELECTOR)
+            .is_some()
+    );
+    assert_eq!(cx.debug_bounds("launcher-card"), card, "and did not move");
+
+    port.deliver(1, update(1, 3, Some(notes_under(None)), None, None, 0));
+    settle(cx);
+    assert!(cx.debug_bounds(BEHIND_MODAL_HIDDEN_SELECTOR).is_none());
+}
+
+#[gpui::test]
+fn the_hosts_confirmation_hides_the_card_by_the_same_rule(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_trash(&port, cx);
+    press(cx, "cmd-backspace");
+    settle(cx);
+    assert!(waiting(&launcher, cx));
+    assert!(cx.debug_bounds(BEHIND_MODAL_HIDDEN_SELECTOR).is_some());
+}
+
+#[gpui::test]
+fn under_a_views_overlay_the_field_scrolls_nothing_behind_it(cx: &mut TestAppContext) {
+    let detail = || {
+        scroll_area(
+            "detail",
+            (0..60).map(|line| text(&format!("line {line}"))).collect(),
+        )
+    };
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    let plain = checked(column(vec![notes_beside(detail())]));
+    port.deliver(1, update(1, 1, Some(plain.clone()), None, None, 0));
+    settle(cx);
+    settle(cx);
+    assert!(has_scroll_hint(&launcher, cx), "the detail overflows");
+    assert!(context_has(cx, DETAIL_OVERFLOW));
+    let pane = torchsnap_ui::primitive::stops::scroll_from_field(&plain.tree, "view:1")
+        .expect("the detail scrolls from the field");
+    let scrolled = |launcher: &Entity<Launcher>, cx: &mut VisualTestContext| {
+        launcher.read_with(cx, |launcher, _| {
+            let open = launcher.view.as_ref().expect("a view");
+            open.keyboard
+                .report
+                .scroll_handle(&pane)
+                .map_or(0.0, |handle| {
+                    torchsnap_ui::layout::detail_pane::scrolled(&handle)
+                })
+        })
+    };
+
+    let asking = column(vec![
+        notes_beside(detail()),
+        delete_note_dialog(Some("Keep Note")),
+    ]);
+    port.deliver(1, update(1, 2, Some(checked(asking)), None, None, 0));
+    settle(cx);
+    settle(cx);
+    assert!(
+        !has_scroll_hint(&launcher, cx),
+        "the footer names no Scroll"
+    );
+    assert!(!context_has(cx, DETAIL_OVERFLOW));
+
+    press(cx, "ctrl-d");
+    settle(cx);
+    assert_eq!(
+        scrolled(&launcher, cx),
+        0.0,
+        "Ctrl+D moved the detail behind"
+    );
+}
+
+/// The letters list of [`letters_list`] in a pane, under `over`.
+fn letters_under(over: Option<Tree>) -> Arc<ViewTree> {
+    let mut children = vec![pane(letters_list(0, 50))];
+    children.extend(over);
+    checked(column(children))
+}
+
+#[gpui::test]
+fn the_row_selected_behind_a_views_overlay_stays_once_the_overlay_goes(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(1, update(1, 1, Some(letters_under(None)), None, None, 0));
+    settle(cx);
+    arrow_down_to(40, &launcher, cx);
+    let selected_key_in = |launcher: &Entity<Launcher>, cx: &mut VisualTestContext| {
+        launcher.read_with(cx, |launcher, _| {
+            launcher.view.as_ref()?.keyboard.selected_key_in("letters")
+        })
+    };
+
+    let dialog = delete_note_dialog(Some("Keep Note"));
+    port.deliver(
+        1,
+        update(1, 2, Some(letters_under(Some(dialog))), None, None, 0),
+    );
+    settle(cx);
+    assert_eq!(
+        selected_key_in(&launcher, cx).as_deref(),
+        Some("l40"),
+        "an excerpt asked for under the dialog centres on the row"
+    );
+
+    port.deliver(1, update(1, 3, Some(letters_under(None)), None, None, 0));
+    settle(cx);
+    assert_eq!(selected_index(&launcher, cx), Some(40));
+    assert_eq!(selected_key_in(&launcher, cx).as_deref(), Some("l40"));
+    let remembered = launcher.update_in(cx, |launcher, window, _| {
+        launcher.view.as_ref()?.keyboard.remembered(Some(window))
+    });
+    assert_eq!(
+        remembered,
+        Some(RememberedItem {
+            key_path: "letters".into(),
+            key: "l40".into(),
+        })
+    );
+}
+
+#[gpui::test]
+fn a_view_opened_under_a_views_overlay_remembers_the_row_behind_it(cx: &mut TestAppContext) {
+    let port = stack_port();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(1, update(1, 1, Some(letters_under(None)), None, None, 0));
+    settle(cx);
+    press(cx, "down down down");
+    let dialog = delete_note_dialog(Some("Keep Note"));
+    port.deliver(
+        1,
+        update(1, 2, Some(letters_under(Some(dialog))), None, None, 0),
+    );
+    settle(cx);
+
+    open_from(&launcher, request("entry", ""), OpenOrigin::View, cx);
+
+    let remembered = launcher.read_with(cx, |launcher, _| match launcher.stack.last() {
+        Some(StackLevel::View { selected, .. }) => selected.clone(),
+        other => panic!("the view is on the stack: {other:?}"),
+    });
+    assert_eq!(
+        remembered,
+        Some(RememberedItem {
+            key_path: "letters".into(),
+            key: "l3".into(),
+        }),
+        "the way back returns to the row, not to the dialog's button"
+    );
+}
+
+// =========================================================
+// Disabled actionables (F21)
+// =========================================================
+
+#[gpui::test]
+fn return_and_a_slot_key_on_a_disabled_row_run_nothing(cx: &mut TestAppContext) {
+    let mut off = opening_row("off", true);
+    if let Primitive::Actionable(props) = &mut off {
+        props.disabled = true;
+    }
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    let tree = checked(rows_list("notes", vec![off, opening_row("on", true)]));
+    port.deliver(1, update(1, 1, Some(tree), None, None, 0));
+    settle(cx);
+    cx.executor().advance_clock(CHANGE_DWELL);
+    cx.run_until_parked();
+    port.calls();
+    assert_eq!(
+        selected(&launcher, cx).as_deref(),
+        Some("off"),
+        "the arrows walk the rows by index, the disabled one too"
+    );
+    let footer = launcher.read_with(cx, |launcher, _| {
+        launcher
+            .view
+            .as_ref()
+            .map(|open| open.footer_state(None))
+            .expect("a view")
+    });
+    assert!(footer.primary.is_none(), "the footer offers nothing to run");
+    assert!(
+        !context_has(cx, slots::slot_context_key(ActionSlot::Delete)),
+        "Cmd+Backspace stays with the field"
+    );
+
+    press(cx, "enter");
+    assert!(activations(&port.calls()).is_empty());
+    press(cx, "down enter");
+    assert_eq!(
+        activations(&port.calls()),
+        [(1, "/notes/on".to_owned(), ActionSlot::Primary)]
+    );
+
+    // The key goes on to the field, which deletes the prefix.
+    press(cx, "up cmd-backspace");
+    assert!(activations(&port.calls()).is_empty());
 }

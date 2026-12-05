@@ -14,6 +14,11 @@
 //! clamped to the members left. The moves read the last frame's layout
 //! from a [`FrameReport`]: where the members of a group stand, how many
 //! columns a grid has and how many rows are in view.
+//!
+//! While the tree shows an overlay, Tab and the field's keys reach only
+//! the overlay's stops. The stops behind it stay known, hidden: they keep
+//! their selections through the trees the overlay shows in, so the view is
+//! where it was once the overlay goes.
 
 use std::collections::{HashMap, HashSet};
 
@@ -86,7 +91,13 @@ pub struct Current {
 #[derive(Debug, Clone)]
 pub struct Keyboard {
     root: SharedString,
+    /// The stops of the tree on screen: first the ones Tab reaches, then,
+    /// while the tree shows an overlay, the hidden ones behind it.
     stops: Vec<TabStop>,
+    /// How many of `stops` Tab reaches.
+    reachable: usize,
+    /// Whether the tree on screen shows an overlay.
+    overlay: bool,
     active: Option<usize>,
     groups: HashMap<String, Member>,
     rows: HashMap<String, Row>,
@@ -100,6 +111,8 @@ impl Keyboard {
         Self {
             root: root.into(),
             stops: Vec::new(),
+            reachable: 0,
+            overlay: false,
             active: None,
             groups: HashMap::new(),
             rows: HashMap::new(),
@@ -115,11 +128,15 @@ impl Keyboard {
     /// on the tabgroup's `initial` one.
     pub fn settle<A>(&mut self, tree: &Primitive<A>, documents: Documents<'_>, reset: bool) {
         let walked = Stops::of(tree, &self.root);
-        self.stops = stops::tab_stops_of(&walked, documents);
+        self.stops = stops::tab_stops_of(walked.reachable(), documents);
+        self.reachable = self.stops.len();
+        self.overlay = walked.overlay.is_some();
         self.active = active_stop(&self.stops);
+        self.stops
+            .extend(stops::tab_stops_of(walked.behind_overlay(), documents));
         self.keys.clear();
         self.collections.clear();
-        for stop in walked.reachable() {
+        for stop in walked.reachable().iter().chain(walked.behind_overlay()) {
             match stop {
                 Stop::Group(group) => {
                     for member in &group.members {
@@ -208,9 +225,10 @@ impl Keyboard {
         })
     }
 
-    /// The tab stops of the tree on screen, in tree order.
+    /// The tab stops of the tree on screen that Tab reaches, in tree order:
+    /// while it shows an overlay, the overlay's.
     pub fn stops(&self) -> &[TabStop] {
-        &self.stops
+        &self.stops[..self.reachable]
     }
 
     /// The stop that takes the search field's keys.
@@ -218,12 +236,30 @@ impl Keyboard {
         self.active
     }
 
-    /// The stop at `path`.
+    /// The stop at `path` that Tab reaches.
     pub fn stop_at(&self, path: &str) -> Option<usize> {
-        self.stops.iter().position(|stop| stop_path(stop) == path)
+        self.stops().iter().position(|stop| stop_path(stop) == path)
+    }
+
+    /// While the tree shows an overlay, what the stop behind it that takes
+    /// the field's keys once the overlay goes has selected; `None` without
+    /// an overlay.
+    pub fn behind_overlay(&self) -> Option<Current> {
+        if !self.overlay {
+            return None;
+        }
+        let behind = active_stop(&self.stops[self.reachable..])?;
+        self.current(self.reachable + behind)
+    }
+
+    /// Whether the tree on screen shows an overlay.
+    pub fn overlay_shows(&self) -> bool {
+        self.overlay
     }
 
     /// What stop `stop` has selected: a group's member or a list's row.
+    /// The stops past [`Keyboard::stops`] are the hidden ones behind an
+    /// overlay.
     pub fn current(&self, stop: usize) -> Option<Current> {
         match self.stops.get(stop)? {
             TabStop::Group { path, members, .. } => {
@@ -250,8 +286,18 @@ impl Keyboard {
         }
     }
 
-    /// The paths of the selected members of every group, which draw
-    /// selected.
+    /// The key selected in the list or grid at `key_path`, also one hidden
+    /// behind an overlay, such as the item an excerpt asked for centres on.
+    pub fn selected_key_in(&self, key_path: &str) -> Option<String> {
+        let stop = self.stops.iter().position(|stop| match stop {
+            TabStop::Collection { path, .. } => stops::key_path_of(path, &self.root) == key_path,
+            _ => false,
+        })?;
+        self.current(stop)?.key
+    }
+
+    /// The paths of the selected members of every group, the hidden ones
+    /// too, which draw selected.
     pub fn selected_members(&self) -> HashSet<SharedString> {
         (0..self.stops.len())
             .filter(|&stop| matches!(self.stops[stop], TabStop::Group { .. }))
@@ -259,7 +305,8 @@ impl Keyboard {
             .collect()
     }
 
-    /// The selected row of every list and grid, by the collection's path.
+    /// The selected row of every list and grid, the hidden ones too, by
+    /// the collection's path.
     pub fn selected_rows(&self) -> HashMap<SharedString, u32> {
         self.stops
             .iter()
@@ -354,7 +401,7 @@ impl Keyboard {
     /// order that holds it, as a `select` effect asks. The active stop
     /// stays. Returns whether a stop held the key.
     pub fn select_key(&mut self, key: &str) -> bool {
-        for stop in self.stops.clone() {
+        for stop in self.stops().to_vec() {
             match stop {
                 TabStop::Group { path, members, .. } => {
                     if let Some(to) = members
@@ -394,7 +441,7 @@ impl Keyboard {
     /// as the one a click or the pointer reports. Returns whether it moved
     /// the selection.
     pub fn select_path(&mut self, path: &str) -> bool {
-        for stop in self.stops.clone() {
+        for stop in self.stops().to_vec() {
             match stop {
                 TabStop::Group {
                     path: stop_path,
@@ -452,7 +499,7 @@ impl Keyboard {
     /// the key.
     pub fn restore(&mut self, key_path: &str, key: &str) -> bool {
         let Some(stop) = self
-            .stops
+            .stops()
             .iter()
             .position(|stop| stops::key_path_of(stop_path(stop), &self.root) == key_path)
         else {

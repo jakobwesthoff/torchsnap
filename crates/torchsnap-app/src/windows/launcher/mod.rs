@@ -1520,7 +1520,9 @@ impl Launcher {
         self.escape_hint(self.content_focused(window, cx), cx)
     }
 
-    fn key_context(&self) -> KeyContext {
+    /// The launcher's key context in `window`. In a view it goes by the
+    /// selection that counts: the focused stop's, else the active stop's.
+    fn key_context(&self, window: &Window) -> KeyContext {
         let mut context = KeyContext::default();
         context.add(LAUNCHER_CONTEXT);
         // A waiting confirmation enables no slot key; its buttons take the
@@ -1533,10 +1535,10 @@ impl Launcher {
             if open.detail_overflows() {
                 context.add(DETAIL_OVERFLOW);
             }
-            if open.keyboard.field_takes().left_right {
+            if open.keyboard.takes(Some(window)).left_right {
                 context.add(LEFT_RIGHT_TAKEN);
             }
-            for action in open.selected_actions(None).0 {
+            for action in open.selected_actions(Some(window)).0 {
                 context.add(slots::slot_context_key(action.slot));
             }
             return context;
@@ -1573,7 +1575,7 @@ impl Render for Launcher {
 
         // Painting first: a newly painted tree can end a waiting question,
         // and nothing below may draw one that ended.
-        self.paint_view(cx);
+        self.paint_view(window, cx);
         let confirmation = self
             .confirm
             .is_some()
@@ -1643,13 +1645,14 @@ impl Render for Launcher {
 
         let root = theme::window_root(cx)
             .id("launcher-window")
-            .key_context(self.key_context())
+            .key_context(self.key_context(window))
             .track_focus(&self.focus_handle)
             .map(|root| Self::on_actions(root, cx))
             // A click on the transparent area around the card dismisses.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.defer(session::dismiss));
         LauncherRoot {
             root,
+            behind_overlay: self.overlay_open(),
             trap: self.trap.clone(),
             card,
             confirmation,

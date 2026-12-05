@@ -14,7 +14,10 @@
 //! overlay. An actionable's child and the rows, cells and placeholder of a
 //! list or grid are leaves: what stands there belongs to the actionable or
 //! the collection, and nothing in a leaf is a stop. The walk still looks
-//! into leaves, to refuse what only works as a stop there.
+//! into leaves, to refuse what only works as a stop there. A disabled
+//! actionable runs nothing, so it is no stop and no member of a group; the
+//! rules a tree is refused by still count it, so a tree stays valid while
+//! its buttons turn disabled.
 //!
 //! Paths are the kit's ([`crate::path`]) below `root`, the start the
 //! caller names: the empty start for the host, the renderer's root segment
@@ -23,6 +26,7 @@
 use std::fmt;
 
 use crate::path::{self, key_of};
+use crate::primitives::TabgroupProps;
 use crate::{Primitive, text};
 
 // =========================================================
@@ -39,7 +43,8 @@ pub struct Stops<'t, A> {
     pub overlay: Option<Vec<Stop<'t, A>>>,
     /// The path of what Ctrl+D and Ctrl+U scroll from the search field: the
     /// `div` marked `scroll_from_field`, else the first list marked
-    /// `reading`.
+    /// `reading`. While the tree shows an overlay, only what stands inside
+    /// it counts: the scrim covers the rest.
     pub scroll_from_field: Option<String>,
     /// The placements the keyboard cannot serve, in the order the walk
     /// met them; a tabgroup's own come after those inside it. A checked
@@ -68,7 +73,8 @@ pub enum Stop<'t, A> {
 #[derive(Debug)]
 pub struct Group<'t> {
     pub path: String,
-    /// The actionables, in tree order; a lone actionable is its own one.
+    /// The actionables that are not disabled, in tree order; a lone
+    /// actionable is its own one. A group has at least one.
     pub members: Vec<Member<'t>>,
     /// Whether the stop is a tabgroup rather than a lone actionable.
     pub tabgroup: bool,
@@ -115,20 +121,17 @@ impl<A> Stop<'_, A> {
 impl<'t, A> Stops<'t, A> {
     /// Walks `tree`, its root a child of `root`.
     pub fn of(tree: &'t Primitive<A>, root: &str) -> Self {
-        let mut walk = Walk {
-            stops: Vec::new(),
-            overlay: None,
-            overlays: 0,
-            marked: None,
-            first_reading: None,
-            refusals: Vec::new(),
-        };
+        let mut walk = Walk::new();
         let at = path::child(root, key_of(tree), 0);
         walk.node(tree, at, &mut Within::Free, false);
+        let scrolled = match walk.overlay {
+            Some(_) => walk.in_overlay_field,
+            None => walk.field,
+        };
         Stops {
             stops: walk.stops,
             overlay: walk.overlay,
-            scroll_from_field: walk.marked.or(walk.first_reading),
+            scroll_from_field: scrolled.marked.or(scrolled.first_reading),
             refusals: walk.refusals,
         }
     }
@@ -138,6 +141,25 @@ impl<'t, A> Stops<'t, A> {
     pub fn reachable(&self) -> &[Stop<'t, A>] {
         self.overlay.as_deref().unwrap_or(&self.stops)
     }
+
+    /// The stops behind the overlay while the tree shows one, and none
+    /// otherwise. Tab does not reach them, but their selections stay for
+    /// when the overlay goes.
+    pub fn behind_overlay(&self) -> &[Stop<'t, A>] {
+        match self.overlay {
+            Some(_) => &self.stops,
+            None => &[],
+        }
+    }
+}
+
+/// Whether the tabgroup `props` is a stop: it holds an actionable that is
+/// not disabled. The renderer gives the group a focus handle by this, as
+/// the walk makes it a stop.
+pub fn tabgroup_is_stop<A>(props: &TabgroupProps<Primitive<A>>) -> bool {
+    let mut gathered = Gathered::default();
+    Walk::new().only_child(&props.child, "", &mut Within::Group(&mut gathered), true);
+    !gathered.members.is_empty()
 }
 
 // =========================================================
@@ -163,9 +185,10 @@ pub enum Placement {
     /// What only works as a stop, inside a leaf the walk does not take
     /// stops from; and an actionable inside an actionable.
     InLeaf { kind: Kind, leaf: Leaf },
-    /// A tabgroup without a member.
+    /// A tabgroup without an actionable, disabled ones counted.
     EmptyTabgroup,
-    /// A tabgroup's `initial` names none of its members.
+    /// A tabgroup's `initial` names none of its actionables, disabled ones
+    /// counted.
     UnknownInitial(String),
     /// A second overlay: one is open at a time.
     SecondOverlay,
@@ -256,9 +279,29 @@ enum Within<'m, 't> {
     /// Outside every tabgroup and leaf: an actionable is a stop of its own.
     Free,
     /// Inside a tabgroup, whose members the walk gathers.
-    Group(&'m mut Vec<Member<'t>>),
+    Group(&'m mut Gathered<'t>),
     /// Inside a leaf: nothing is a stop.
     Leaf(Leaf),
+}
+
+/// What the walk gathers inside a tabgroup.
+#[derive(Default)]
+struct Gathered<'t> {
+    /// The actionables that are not disabled: the group's members.
+    members: Vec<Member<'t>>,
+    /// The key of every actionable, the disabled ones too, which the
+    /// refusals of a tabgroup go by.
+    keys: Vec<&'t str>,
+}
+
+/// What the search field may scroll in one part of the tree.
+#[derive(Default)]
+struct FieldScroll {
+    /// The first `div` marked `scroll_from_field`.
+    marked: Option<String>,
+    /// The first list marked `reading`, which the field scrolls without a
+    /// marked `div`.
+    first_reading: Option<String>,
 }
 
 struct Walk<'t, A> {
@@ -266,15 +309,36 @@ struct Walk<'t, A> {
     overlay: Option<Vec<Stop<'t, A>>>,
     /// The overlays met so far.
     overlays: usize,
-    /// The first `div` marked `scroll_from_field`.
-    marked: Option<String>,
-    /// The first list marked `reading`, which the field scrolls without a
-    /// marked `div`.
-    first_reading: Option<String>,
+    /// Set while the walk is inside the overlay.
+    in_overlay: bool,
+    /// What the field may scroll outside the overlay, and inside it.
+    field: FieldScroll,
+    in_overlay_field: FieldScroll,
     refusals: Vec<Misplaced>,
 }
 
 impl<'t, A> Walk<'t, A> {
+    fn new() -> Self {
+        Self {
+            stops: Vec::new(),
+            overlay: None,
+            overlays: 0,
+            in_overlay: false,
+            field: FieldScroll::default(),
+            in_overlay_field: FieldScroll::default(),
+            refusals: Vec::new(),
+        }
+    }
+
+    /// What the field may scroll in the part of the tree the walk is in.
+    fn field_here(&mut self) -> &mut FieldScroll {
+        if self.in_overlay {
+            &mut self.in_overlay_field
+        } else {
+            &mut self.field
+        }
+    }
+
     fn refuse(&mut self, path: &str, placement: Placement) {
         self.refusals.push(Misplaced {
             path: path.to_owned(),
@@ -301,21 +365,26 @@ impl<'t, A> Walk<'t, A> {
         }
         match node {
             Primitive::Actionable(props) => {
+                let member = (!props.disabled).then(|| Member {
+                    path: path.clone(),
+                    key: &props.key,
+                });
                 match within {
-                    Within::Free => self.stops.push(Stop::Group(Group {
-                        members: vec![Member {
-                            path: path.clone(),
-                            key: &props.key,
-                        }],
-                        path: path.clone(),
-                        tabgroup: false,
-                        active: false,
-                        initial: None,
-                    })),
-                    Within::Group(members) => members.push(Member {
-                        path: path.clone(),
-                        key: &props.key,
-                    }),
+                    Within::Free => {
+                        if let Some(member) = member {
+                            self.stops.push(Stop::Group(Group {
+                                members: vec![member],
+                                path: path.clone(),
+                                tabgroup: false,
+                                active: false,
+                                initial: None,
+                            }));
+                        }
+                    }
+                    Within::Group(gathered) => {
+                        gathered.keys.push(&props.key);
+                        gathered.members.extend(member);
+                    }
                     Within::Leaf(_) => {}
                 }
                 self.only_child(
@@ -343,10 +412,11 @@ impl<'t, A> Walk<'t, A> {
                         self.stops.push(Stop::Scroller { path: path.clone() });
                     }
                     if props.scroll_from_field {
-                        if self.marked.is_some() {
+                        // One per tree, the overlay's included.
+                        if self.field.marked.is_some() || self.in_overlay_field.marked.is_some() {
                             self.refuse(&path, Placement::SecondScrollFromField);
                         } else {
-                            self.marked = Some(path.clone());
+                            self.field_here().marked = Some(path.clone());
                         }
                     }
                 }
@@ -357,10 +427,10 @@ impl<'t, A> Walk<'t, A> {
             }
             Primitive::VirtualList(props) => {
                 if props.reading
-                    && self.first_reading.is_none()
                     && !matches!(within, Within::Leaf(_))
+                    && self.field_here().first_reading.is_none()
                 {
-                    self.first_reading = Some(path.clone());
+                    self.field_here().first_reading = Some(path.clone());
                 }
                 let collection = Collection {
                     path: path.clone(),
@@ -405,7 +475,9 @@ impl<'t, A> Walk<'t, A> {
                 // The overlay's stops are gathered on their own: Tab stays
                 // inside while it shows.
                 let outside = std::mem::take(&mut self.stops);
+                self.in_overlay = true;
                 self.only_child(&props.child, &path, &mut Within::Free, false);
+                self.in_overlay = false;
                 self.overlay = Some(std::mem::replace(&mut self.stops, outside));
             }
             Primitive::Animate(props) => self.only_child(&props.child, &path, within, group_child),
@@ -438,27 +510,27 @@ impl<'t, A> Walk<'t, A> {
 
     /// A tabgroup outside every other: one stop for the actionables below
     /// it, which goes in before the stops found inside it, such as a link,
-    /// to keep tree order.
-    fn tabgroup(
-        &mut self,
-        props: &'t crate::primitives::TabgroupProps<Primitive<A>>,
-        path: String,
-    ) {
+    /// to keep tree order. A group whose actionables are all disabled is no
+    /// stop, as nothing in it runs.
+    fn tabgroup(&mut self, props: &'t TabgroupProps<Primitive<A>>, path: String) {
         let at = self.stops.len();
-        let mut members = Vec::new();
-        self.only_child(&props.child, &path, &mut Within::Group(&mut members), true);
-        if members.is_empty() {
+        let mut gathered = Gathered::default();
+        self.only_child(&props.child, &path, &mut Within::Group(&mut gathered), true);
+        if gathered.keys.is_empty() {
             self.refuse(&path, Placement::EmptyTabgroup);
         } else if let Some(initial) = &props.initial
-            && !members.iter().any(|member| member.key == initial)
+            && !gathered.keys.contains(&initial.as_str())
         {
             self.refuse(&path, Placement::UnknownInitial(initial.clone()));
+        }
+        if gathered.members.is_empty() {
+            return;
         }
         self.stops.insert(
             at,
             Stop::Group(Group {
                 path,
-                members,
+                members: gathered.members,
                 tabgroup: true,
                 active: props.active,
                 initial: props.initial.as_deref(),

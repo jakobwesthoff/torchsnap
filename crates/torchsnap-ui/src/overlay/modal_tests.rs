@@ -471,3 +471,15 @@ fn escape_is_bound_to_cancel_in_the_modal_context() {
     assert_eq!(bindings.len(), 1);
     assert!(bindings[0].action().partial_eq(&Cancel));
 }
+
+#[gpui::test]
+fn what_is_behind_carries_the_hidden_selector_only_while_open(cx: &mut TestAppContext) {
+    for open in [false, true] {
+        let (_, cx) = cx.add_window_view(move |_, _| Behind { open });
+        cx.run_until_parked();
+        assert_eq!(
+            cx.debug_bounds(BEHIND_MODAL_HIDDEN_SELECTOR).is_some(),
+            open
+        );
+    }
+}

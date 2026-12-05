@@ -210,18 +210,18 @@ impl TreeOwner<String> for ViewOwner {
         self.tree.markdown.get(self.host_path(path)).cloned()
     }
 
-    fn open_link(&self, path: &str, index: usize, _: &str, _: &mut Window, cx: &mut App) {
+    fn open_link(&self, path: &str, index: usize, _: &str, window: &mut Window, cx: &mut App) {
         let (session, version, path) =
             (self.session, self.version, self.host_path(path).to_owned());
         torchsnap_ui::released::ignore_released(self.launcher.update(cx, |this, cx| {
-            this.open_view_link(session, version, &path, index, cx);
+            this.open_view_link(session, version, &path, index, Some(window), cx);
         }));
     }
 
-    fn pointed(&self, path: &str, position: Point<Pixels>, _: &mut Window, cx: &mut App) {
+    fn pointed(&self, path: &str, position: Point<Pixels>, window: &mut Window, cx: &mut App) {
         let (session, path) = (self.session, path.to_owned());
         torchsnap_ui::released::ignore_released(self.launcher.update(cx, |this, cx| {
-            this.point_view(session, &path, position, cx);
+            this.point_view(session, &path, position, Some(window), cx);
         }));
     }
 

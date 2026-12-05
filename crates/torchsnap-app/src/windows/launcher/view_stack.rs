@@ -207,12 +207,37 @@ impl Launcher {
             }
             EscapeOutcome::Dismiss => cx.defer(session::dismiss),
             EscapeOutcome::Back => self.go_back(window, cx),
-            EscapeOutcome::CloseOverlay => self.cancel_confirmation(cx),
+            EscapeOutcome::CloseOverlay if self.confirm.is_some() => self.cancel_confirmation(cx),
+            EscapeOutcome::CloseOverlay => self.dismiss_painted_overlay(window, cx),
             EscapeOutcome::FocusQuery => {
                 window.focus(&self.input.focus_handle(cx), cx);
                 cx.notify();
             }
         }
+    }
+
+    /// Escape under the view's overlay with the focus outside its dialog,
+    /// on the field or nowhere after the focused button left the tree: the
+    /// overlay's dismiss command runs as the dialog's own Escape would run
+    /// it, and the field takes the focus, so the keys that follow reach the
+    /// view whether the gadget's next tree still shows the overlay or not.
+    fn dismiss_painted_overlay(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The dialog on screen is the painted tree's; one without a
+        // dismiss command sends nothing, as its own Escape does.
+        let dismissed = self.view.as_ref().and_then(|open| {
+            let (version, tree) = open.painted.as_ref()?;
+            let overlay = tree
+                .actions
+                .overlay
+                .as_ref()
+                .filter(|overlay| overlay.dismiss.is_some())?;
+            Some((open.session.id, *version, overlay.path.clone()))
+        });
+        if let Some((session, version, path)) = dismissed {
+            self.dismiss_view_overlay(session, version, &path, cx);
+        }
+        window.focus(&self.input.focus_handle(cx), cx);
+        cx.notify();
     }
 
     /// One level down the stack: the view that shows closes, and the level
@@ -364,7 +389,7 @@ impl Launcher {
                 Activation::Action
             }
             OpenOrigin::View => {
-                if let Some(level) = self.view_level() {
+                if let Some(level) = self.view_level(window) {
                     if self.stack.len() >= MAX_STACK {
                         self.stack.pop();
                     }
@@ -410,8 +435,8 @@ impl Launcher {
         }
     }
 
-    /// The level the view that shows leaves on the stack.
-    fn view_level(&self) -> Option<StackLevel> {
+    /// The level the view that shows in `window` leaves on the stack.
+    fn view_level(&self, window: &Window) -> Option<StackLevel> {
         let open = self.view.as_ref()?;
         Some(StackLevel::View {
             gadget: open.session.gadget.clone(),
@@ -419,7 +444,7 @@ impl Launcher {
             argument: open.argument.clone(),
             text: self.query.clone(),
             query: open.query.clone(),
-            selected: open.keyboard.remembered(None),
+            selected: open.keyboard.remembered(Some(window)),
             activation: open.activation.clone(),
         })
     }

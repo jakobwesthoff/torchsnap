@@ -86,6 +86,7 @@ impl ViewTree {
                         label: actionable.label.clone(),
                         actions: actionable.actions.clone(),
                         item: actionable.item,
+                        disabled: actionable.disabled,
                     },
                 )
             })
@@ -163,9 +164,9 @@ pub struct ViewActions {
 
 impl ViewActions {
     /// The action in `slot` of the actionable at `path`, with the
-    /// actionable.
+    /// actionable; none for a disabled actionable.
     pub fn action(&self, path: &str, slot: Slot) -> Option<(&Action<String>, &ActionableEntry)> {
-        let entry = self.actionables.get(path)?;
+        let entry = self.actionables.get(path).filter(|entry| !entry.disabled)?;
         let action = entry
             .actions
             .iter()
@@ -213,6 +214,9 @@ pub struct ActionableEntry {
     /// It stands in a row or cell of a list or grid, so its key names an
     /// item for frecency.
     pub item: bool,
+    /// It is disabled: [`ViewActions::action`] finds none of its actions,
+    /// so neither a key nor a click nor the host runs one.
+    pub disabled: bool,
 }
 
 /// A list or grid of the tree and the excerpt of its items it holds.

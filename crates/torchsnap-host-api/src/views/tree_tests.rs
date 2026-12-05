@@ -13,6 +13,7 @@ fn actions() -> ViewActions {
             label: torchsnap_ui_kit::text::Line::sanitized("Row"),
             actions: Actions::new().primary("Open", "open:row".to_owned()),
             item: true,
+            disabled: false,
         },
     );
     ViewActions {
@@ -186,4 +187,42 @@ fn an_overlay_whose_buttons_run_other_commands_has_no_escape_label() {
     };
     assert_eq!(overlay_of(rename(Some("close"))).escape_label, None);
     assert_eq!(overlay_of(rename(None)).escape_label, None);
+}
+
+/// A disabled button stays in the table, so the footer can name it, but
+/// nothing of it runs: not Return, not a slot key, not an activation the
+/// host is asked for (F21).
+#[test]
+fn a_disabled_actionable_runs_none_of_its_actions() {
+    use torchsnap_ui_kit::components::{Button, button};
+    use torchsnap_ui_kit::primitives::DivProps;
+    use torchsnap_ui_kit::text::Line;
+    let save = |key: &str, disabled: bool| {
+        let mut save = button(Button::new(
+            key,
+            Line::sanitized("Save"),
+            Actions::new()
+                .primary("Save", format!("save {key}"))
+                .copy(format!("copy {key}")),
+        ));
+        if let Primitive::Actionable(props) = &mut save {
+            props.disabled = disabled;
+        }
+        save
+    };
+    let tree = Primitive::from(DivProps {
+        children: vec![save("on", false), save("off", true)],
+        ..DivProps::default()
+    });
+    let view = ViewTree::from_checked(tree, |_| ParsedMarkdown::default(), |_| HashMap::new());
+
+    assert!(view.actions.action("/#0/on", Slot::Primary).is_some());
+    let off = view
+        .actions
+        .actionables
+        .get("/#0/off")
+        .expect("the disabled button is in the table");
+    assert!(off.disabled);
+    assert!(view.actions.action("/#0/off", Slot::Primary).is_none());
+    assert!(view.actions.action("/#0/off", Slot::Copy).is_none());
 }

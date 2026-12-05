@@ -90,7 +90,7 @@ fn a_step_moves_the_active_stop_by_the_last_frame_s_layout() {
         .report
         .record_bounds("view:7/#0/tools/#0/b", laid_out(50.0));
     assert!(
-        keyboard.field_takes().left_right,
+        keyboard.takes(None).left_right,
         "a row of two takes left and right"
     );
     assert!(keyboard.step(Step::Right, None));

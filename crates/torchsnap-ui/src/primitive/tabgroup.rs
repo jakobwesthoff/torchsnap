@@ -5,6 +5,8 @@
 //! A `tabgroup`: its actionables as one tab stop. The group draws as its
 //! child, whose element tracks the group's focus handle, and the handle
 //! goes to the frame report so the owner can move the focus to the group.
+//! A group whose actionables are all disabled is no stop of the kit's walk
+//! and takes no handle.
 
 use std::rc::Rc;
 
@@ -23,6 +25,8 @@ pub(super) fn render<A: Clone + 'static>(
 ) -> AnyElement {
     let mut inner = context.child(path::key_of(&props.child), 0);
     inner.in_tabgroup = true;
-    inner.stop_focus = context.stop_handle(window, cx);
+    inner.stop_focus = torchsnap_ui_kit::stops::tabgroup_is_stop(props)
+        .then(|| context.stop_handle(window, cx))
+        .flatten();
     draw(&props.child, &inner, owner, window, cx)
 }

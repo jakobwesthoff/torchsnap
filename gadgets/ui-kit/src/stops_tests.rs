@@ -148,6 +148,71 @@ fn the_stops_behind_an_overlay_stay_apart_from_its_own() {
     let walked = Stops::of(&tree, "");
     assert_eq!(paths(&walked.stops), ["/root/behind"]);
     assert_eq!(paths(walked.reachable()), ["/root/#1/ok"]);
+    assert_eq!(
+        paths(walked.behind_overlay()),
+        ["/root/behind"],
+        "the stops behind stay known, so their selections can stay (O13)"
+    );
+    let without = self::tree(json!({ "div": { "key": "root", "children": [entry("behind")] } }));
+    assert!(Stops::of(&without, "").behind_overlay().is_empty());
+}
+
+// =========================================================
+// Disabled actionables (F21)
+// =========================================================
+
+fn disabled(key: &str) -> Value {
+    let mut entry = entry(key);
+    entry["actionable"]["disabled"] = json!(true);
+    entry
+}
+
+#[test]
+fn a_disabled_actionable_is_no_member_and_no_stop() {
+    let tree = tree(json!({ "div": { "key": "r", "children": [
+        { "tabgroup": { "key": "g", "child": { "div": { "children": [entry("a"), disabled("b")] } } } },
+        { "tabgroup": { "key": "off", "child": { "div": { "children": [disabled("c"), disabled("d")] } } } },
+        disabled("lone"),
+        entry("on")
+    ] } }));
+    let walked = Stops::of(&tree, "");
+    assert_eq!(walked.refusals, []);
+    assert_eq!(paths(walked.reachable()), ["/r/g", "/r/on"]);
+    let Stop::Group(group) = &walked.reachable()[0] else {
+        panic!("the tabgroup is a group: {walked:?}");
+    };
+    let members: Vec<&str> = group.members.iter().map(|member| member.key).collect();
+    assert_eq!(members, ["a"], "the arrows pass the disabled one");
+}
+
+/// The check counts disabled actionables, so a tree stays valid when its
+/// last button turns disabled.
+#[test]
+fn a_tabgroup_of_disabled_actionables_is_still_a_valid_tabgroup() {
+    let only_disabled = tree(json!({ "tabgroup": {
+        "key": "g", "initial": "save",
+        "child": { "div": { "children": [disabled("save"), disabled("cancel")] } }
+    } }));
+    let walked = Stops::of(&only_disabled, "");
+    assert_eq!(walked.refusals, []);
+    assert!(walked.reachable().is_empty(), "no stop: {walked:?}");
+}
+
+#[test]
+fn the_renderer_gives_a_tabgroup_a_focus_handle_only_while_it_has_an_enabled_member() {
+    let group = |children: Vec<Value>| {
+        let Primitive::Tabgroup(props) = tree(json!({ "tabgroup": {
+            "key": "g", "child": { "div": { "children": children } }
+        } })) else {
+            unreachable!("built as a tabgroup");
+        };
+        props
+    };
+    assert!(tabgroup_is_stop(&group(vec![disabled("a"), entry("b")])));
+    assert!(!tabgroup_is_stop(&group(vec![
+        disabled("a"),
+        disabled("b")
+    ])));
 }
 
 // =========================================================
@@ -171,6 +236,46 @@ fn the_field_scrolls_the_marked_div_else_the_first_list_to_read() {
         Some("/root/code")
     );
     assert_eq!(Stops::of(&tree(entry("a")), "").scroll_from_field, None);
+}
+
+/// Behind the scrim the field scrolls nothing, so Ctrl+D and Ctrl+U and
+/// the footer's Scroll go by what the overlay holds (S5).
+#[test]
+fn while_an_overlay_shows_the_field_scrolls_only_what_is_inside_it() {
+    let marked = |key: &str| json!({ "div": { "key": key, "overflow": { "y": "auto" }, "scroll_from_field": true } });
+    let overlay = |child: Value| json!({ "overlay": { "label": "Dialog", "child": child } });
+    let mut code = list("code", vec![json!({ "text": { "text": "fn main() {}" } })]);
+    code["virtual_list"]["reading"] = json!(true);
+
+    let nothing_inside = tree(json!({ "div": { "key": "root", "children": [
+        marked("detail"), overlay(json!({ "text": { "text": "Sure?" } }))
+    ] } }));
+    assert_eq!(Stops::of(&nothing_inside, "").scroll_from_field, None);
+
+    let code_inside = tree(json!({ "div": { "key": "root", "children": [
+        marked("detail"), overlay(code.clone())
+    ] } }));
+    assert_eq!(
+        Stops::of(&code_inside, "").scroll_from_field.as_deref(),
+        Some("/root/#1/code")
+    );
+
+    let marked_inside = tree(json!({ "div": { "key": "root", "children": [
+        code, overlay(marked("inner"))
+    ] } }));
+    assert_eq!(
+        Stops::of(&marked_inside, "").scroll_from_field.as_deref(),
+        Some("/root/#1/inner")
+    );
+
+    // One marked div per tree, the overlay's included.
+    let two = first_refusal(json!({ "div": { "key": "root", "children": [
+        marked("detail"), overlay(marked("inner"))
+    ] } }));
+    assert_eq!(
+        (two.path.as_str(), two.placement),
+        ("/root/#1/inner", Placement::SecondScrollFromField)
+    );
 }
 
 // =========================================================

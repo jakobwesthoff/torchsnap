@@ -1156,6 +1156,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- In a gadget's view with two lists, or a list and a grid, the one Tab put
+  the focus on is the one everything goes by: the gadget hears its
+  selection, its row's slot keys run (Cmd+Backspace on a row of the second
+  list deleted nothing), a grid takes Left and Right, and the way back
+  returns to its row.
+- Escape under a gadget's dialog closes it wherever the focus is, also on
+  the search field or after the button that had the focus went away; it
+  did nothing there. While a dialog shows, VoiceOver reads only the
+  dialog, as under the launcher's own confirmation, Ctrl+D and Ctrl+U no
+  longer scroll the detail behind it and the footer no longer offers
+  Scroll for it.
+- A gadget's dialog over a list no longer loses the list's selection:
+  after Cancel the row it was asked about is selected again, and the
+  gadget's next excerpt and the way back keep it.
+- A disabled button or row of a gadget's view runs nothing: Return, the
+  slot keys and the footer leave it alone. Tab and the arrows pass a
+  disabled button, and a group of disabled buttons is no tab stop. A
+  disabled row can still be selected.
 - A key held down in the launcher runs its action once. A held Return
   whose press opened a gadget's dialog no longer confirms the dialog,
   and with "Confirm destructive actions" off a held Cmd+Backspace no

@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{Context, Pixels, Point, Task, Window};
 use torchsnap_core::gadgets::UserStamp;
+use torchsnap_ui::primitive::report::FocusedStop;
 use torchsnap_ui::primitive::stops::TabStop;
 use torchsnap_ui::text::text_field::ActiveOption;
 use torchsnap_ui_kit::{Primitive, path};
@@ -177,6 +178,10 @@ pub(super) struct OpenedView {
     /// before it, so a change redraws once, and the Return that follows a
     /// Tab onto a link finds the link's context.
     content_focused: bool,
+    /// The stop of the view that had the focus in the last frame. A move
+    /// between two of them changes the selection that counts, so it redraws
+    /// for the key context and tells the view where the selection is.
+    focused_stop: Option<FocusedStop>,
     /// The input of the newest query, by its sequence number: the tree that
     /// answers it selects the first member of every stop, unless the user
     /// moved first.
@@ -190,7 +195,7 @@ pub(super) struct OpenedView {
     /// Sends the held selection once it rested for [`SELECTION_REST`].
     rest: Option<Task<()>>,
     /// The tree the launcher painted last, by its version.
-    painted: Option<(u64, Arc<ViewTree>)>,
+    pub(super) painted: Option<(u64, Arc<ViewTree>)>,
     /// The selected actionable, by its host path, when it showed or ran
     /// otherwise in a painted tree the gadget made on its own, and when
     /// that tree arrived. A later tree that leaves it as it is does not end
@@ -287,9 +292,11 @@ impl OpenedView {
     }
 
     /// The filled slots of the selected actionable and the title the footer
-    /// names them by; none without a selected actionable that has actions.
+    /// names them by; none without a selected actionable that has actions,
+    /// and none for a disabled one, whose actions do not run.
     pub(super) fn selected_actions(&self, window: Option<&Window>) -> (Vec<Action>, String) {
         self.selected_entry(window)
+            .filter(|(_, entry)| !entry.disabled)
             .map(|(_, entry)| {
                 (
                     port_actions(&entry.actions),
@@ -373,9 +380,9 @@ impl OpenedView {
         self.host_moved = false;
     }
 
-    /// The launcher paints the shown tree. Returns its version when the
-    /// tree is one it did not paint before.
-    fn paint(&mut self) -> Option<u64> {
+    /// The launcher paints the shown tree in `window`. Returns its version
+    /// when the tree is one it did not paint before.
+    fn paint(&mut self, window: &Window) -> Option<u64> {
         // A tree refused for a newer query shows nothing to paint.
         self.shown_tree()?;
         let (version, tree) = self.tree.as_ref()?;
@@ -392,7 +399,7 @@ impl OpenedView {
         // before: a change counts from the update that brought it, when the
         // gadget made it on its own.
         if let (Some(host), Some((_, before)), Some((at, true))) =
-            (self.selected_host(None), before, self.last_change)
+            (self.selected_host(Some(window)), before, self.last_change)
             && node_at(&before.tree, &host) != node_at(&tree.tree, &host)
         {
             self.selected_changed = Some((host, at));
@@ -408,7 +415,7 @@ impl OpenedView {
     /// otherwise than before such an update, also through later trees that
     /// leave it as it is, or when something other than the user moved the
     /// selection. The first tree of a session has nothing to compare with.
-    pub(super) fn in_dwell(&self, now: Instant) -> bool {
+    pub(super) fn in_dwell(&self, now: Instant, window: Option<&Window>) -> bool {
         let recent = |at: Instant| {
             now.saturating_duration_since(at) < CHANGE_DWELL
                 && !self.input_at.is_some_and(|input| input >= at)
@@ -418,7 +425,7 @@ impl OpenedView {
                 .last_change
                 .is_some_and(|(at, gadget)| gadget && recent(at));
         let changed = self.selected_changed.as_ref().is_some_and(|(host, at)| {
-            self.selected_host(None).as_ref() == Some(host) && recent(*at)
+            self.selected_host(window).as_ref() == Some(host) && recent(*at)
         });
         moved || changed
     }
@@ -536,7 +543,7 @@ impl Launcher {
             .is_some_and(|open| !matches!(open.activation, Activation::Prefix { .. }))
         {
             self.query.clone_from(&text);
-            self.send_view_query(text, cx);
+            self.send_view_query(text, window, cx);
             return;
         }
         let route = session::session(cx).port.route(&text);
@@ -553,7 +560,7 @@ impl Launcher {
                     .is_some_and(|open| open.session.gadget == gadget && open.view == view);
                 self.query = text;
                 if same {
-                    self.send_view_query(after, cx);
+                    self.send_view_query(after, window, cx);
                 } else {
                     // Typing the prefix is an interaction, as typing a
                     // query is.
@@ -697,6 +704,7 @@ impl Launcher {
             excerpts: CollectionAsks::default(),
             detail_overflowed: false,
             content_focused: false,
+            focused_stop: None,
             initial_for: None,
             subscribes_selection: false,
             told_selection: None,
@@ -723,7 +731,7 @@ impl Launcher {
         })
     }
 
-    fn send_view_query(&mut self, query: String, cx: &mut Context<Self>) {
+    fn send_view_query(&mut self, query: String, window: &Window, cx: &mut Context<Self>) {
         let stamp = session::interaction(cx).bump();
         let now = cx.background_executor().now();
         let Some(open) = self.view.as_mut().filter(|open| !open.closed) else {
@@ -757,21 +765,27 @@ impl Launcher {
                 }
             }
         }
-        self.tell_view_selection(None, cx);
+        self.tell_view_selection(None, Some(window), cx);
         cx.notify();
     }
 
-    /// Tells the view where the selection rests, once it rested for
-    /// [`SELECTION_REST`] and only when the view asks for it and the key
-    /// changed. `stamp` is the user's move, `None` for a move of the host.
-    pub(super) fn tell_view_selection(&mut self, stamp: Option<UserStamp>, cx: &mut Context<Self>) {
+    /// Tells the view where the selection that counts in `window` rests,
+    /// once it rested for [`SELECTION_REST`] and only when the view asks
+    /// for it and the key changed. `stamp` is the user's move, `None` for a
+    /// move of the host.
+    pub(super) fn tell_view_selection(
+        &mut self,
+        stamp: Option<UserStamp>,
+        window: Option<&Window>,
+        cx: &mut Context<Self>,
+    ) {
         let Some(open) = &mut self.view else {
             return;
         };
         if !open.subscribes_selection {
             return;
         }
-        let selection = match open.keyboard.current(None) {
+        let selection = match open.keyboard.current(window) {
             // A row the window does not hold is told once it holds an item.
             Some(current) if current.key.is_none() => return,
             Some(current) => current.key,
@@ -838,18 +852,19 @@ impl Launcher {
         open.remembered = None;
         open.initial_for = None;
         if open.keyboard.step(step, window) {
-            self.tell_view_selection(Some(stamp), cx);
+            self.tell_view_selection(Some(stamp), window, cx);
             cx.notify();
         }
     }
 
     /// The pointer moved over the actionable at `path` of session
-    /// `session`'s tree: it takes the selection.
+    /// `session`'s tree in `window`: it takes the selection.
     pub(super) fn point_view(
         &mut self,
         session: u64,
         path: &str,
         _position: Point<Pixels>,
+        window: Option<&Window>,
         cx: &mut Context<Self>,
     ) {
         let now = cx.background_executor().now();
@@ -871,7 +886,7 @@ impl Launcher {
         open.user_input(now);
         open.initial_for = None;
         let stamp = session::interaction(cx).bump();
-        self.tell_view_selection(Some(stamp), cx);
+        self.tell_view_selection(Some(stamp), window, cx);
         cx.notify();
     }
 
@@ -884,7 +899,7 @@ impl Launcher {
         version: u64,
         path: &str,
         slot: ActionSlot,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         // While a confirmation waits only its buttons answer the pointer.
@@ -893,7 +908,7 @@ impl Launcher {
         }
         // Taking the selection is an interaction of its own: the click's
         // number comes after it, so the action runs as the latest one.
-        self.point_view(session, path, Point::default(), cx);
+        self.point_view(session, path, Point::default(), Some(&*window), cx);
         let Some(open) = self
             .view
             .as_ref()
@@ -914,7 +929,14 @@ impl Launcher {
             reason = "the click is the user's input that runs the view's action"
         )]
         let activation = UserActivation::from_user_input(session::interaction(cx).bump());
-        self.run_view_action(version, &tree, &host, slot, activation, cx);
+        self.run_view_action(
+            (version, &tree),
+            &host,
+            slot,
+            activation,
+            Some(&*window),
+            cx,
+        );
     }
 
     /// The user closed the overlay at `path` of session `session`'s tree
@@ -954,7 +976,8 @@ impl Launcher {
     /// A frame of the view was laid out: asks the excerpts of its long lists
     /// and grids that the items in view need, decodes the pictures it drew
     /// for their boxes, and redraws once when the detail's overflow or the
-    /// focus on a link or scrolling `div`, which the keys go by, changed.
+    /// stop that has the focus, which the keys go by, changed. A focus move
+    /// between stops moves the selection that counts, which the view hears.
     pub(super) fn view_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(open) = self.view.as_mut().filter(|open| !open.closed) else {
             return;
@@ -982,7 +1005,11 @@ impl Launcher {
         let overflow_changed =
             std::mem::replace(&mut open.detail_overflowed, overflows) != overflows;
         let in_content = open.keyboard.content_stop_focused(window);
-        let focus_changed = std::mem::replace(&mut open.content_focused, in_content) != in_content;
+        let content_changed =
+            std::mem::replace(&mut open.content_focused, in_content) != in_content;
+        let focused = open.keyboard.report.focused_stop(window);
+        let stop_changed = std::mem::replace(&mut open.focused_stop, focused.clone()) != focused;
+        let focus_changed = content_changed || stop_changed;
         self.content_images.update(cx, |images, cx| {
             images.want(
                 &owner,
@@ -992,6 +1019,9 @@ impl Launcher {
                 cx,
             );
         });
+        if stop_changed {
+            self.tell_view_selection(None, Some(&*window), cx);
+        }
         // The frame is still being drawn, and GPUI drops a notify made
         // during a draw; the deferred one redraws once it is over.
         if overflow_changed || focus_changed {
@@ -1088,7 +1118,7 @@ impl Launcher {
                 // images of a tree arrive even with an update that brings
                 // no new tree.
                 open.images = images;
-                let before = open.selected_host(None);
+                let before = open.selected_host(Some(&*window));
                 let line = open.apply_update(version, tree, refused, failed, covered, &name);
                 if let Some(line) = line {
                     self.footer_line = Some(FooterLine::error(line));
@@ -1104,7 +1134,7 @@ impl Launcher {
                 }
                 // A tree the gadget made on its own that took the selected
                 // key away moved the selection under the user.
-                if !first_tree && gadget_initiated && open.selected_host(None) != before {
+                if !first_tree && gadget_initiated && open.selected_host(Some(&*window)) != before {
                     open.host_moved = true;
                 }
                 // A tree that took the actionable away or changed what it
@@ -1143,7 +1173,7 @@ impl Launcher {
                     open.told_selection = None;
                 }
                 open.subscribes_selection = subscribes_selection;
-                self.tell_view_selection(None, cx);
+                self.tell_view_selection(None, Some(&*window), cx);
                 if tree_arrived {
                     // A new tree asks the pictures the pool refused again.
                     self.content_images
@@ -1217,7 +1247,7 @@ impl Launcher {
                 Effect::CloseView => self.close_asked(current, window, cx),
                 Effect::SetQuery(text) if current => self.set_view_query(text, window, cx),
                 Effect::Select(key) if current => {
-                    self.select_asked(&key, gadget_initiated, cx);
+                    self.select_asked(&key, gadget_initiated, window, cx);
                 }
                 Effect::Dismiss if current => cx.defer(session::dismiss),
                 Effect::OpenSettings if current => {
@@ -1310,14 +1340,20 @@ impl Launcher {
             open.initial_for = Some(seq);
         }
         self.write_field(&field, window, cx);
-        self.tell_view_selection(None, cx);
+        self.tell_view_selection(None, Some(&*window), cx);
         cx.notify();
     }
 
     /// A view's `select`: the selection moves to the actionable keyed `key`
     /// in the first stop that holds it. The move holds the dwell when the
     /// gadget's call was its own change, not the answer to the user's input.
-    fn select_asked(&mut self, key: &str, gadget_initiated: bool, cx: &mut Context<Self>) {
+    fn select_asked(
+        &mut self,
+        key: &str,
+        gadget_initiated: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
         let now = cx.background_executor().now();
         let Some(open) = &mut self.view else {
             return;
@@ -1329,7 +1365,7 @@ impl Launcher {
         open.remembered = None;
         open.host_moved = true;
         open.last_change = Some((now, gadget_initiated));
-        self.tell_view_selection(None, cx);
+        self.tell_view_selection(None, Some(window), cx);
         cx.notify();
     }
 
@@ -1357,19 +1393,20 @@ impl Launcher {
         let Some(host) = open.selected_host(window) else {
             return;
         };
-        self.run_view_action(version, &tree, &host, slot, activation, cx);
+        self.run_view_action((version, &tree), &host, slot, activation, window, cx);
     }
 
-    /// Runs `slot` of the actionable at `host` of the tree `version`, or
-    /// asks first for a destructive action, or holds it back while the
-    /// tree may have changed under the user.
+    /// Runs `slot` of the actionable at `host` of `tree`, the tree of its
+    /// version, or asks first for a destructive action, or holds it back
+    /// while the tree may have changed under the user. `window` decides the
+    /// selection the dwell goes by.
     fn run_view_action(
         &mut self,
-        version: u64,
-        tree: &ViewTree,
+        (version, tree): (u64, &ViewTree),
         host: &str,
         slot: ActionSlot,
         activation: UserActivation,
+        window: Option<&Window>,
         cx: &mut Context<Self>,
     ) {
         let now = cx.background_executor().now();
@@ -1379,7 +1416,7 @@ impl Launcher {
         let Some(open) = &mut self.view else {
             return;
         };
-        if open.in_dwell(now) {
+        if open.in_dwell(now, window) {
             // The footer clears itself on a key press, after the action of
             // the key ran, so the line is set once that is over.
             cx.spawn(async move |this, cx| {
@@ -1481,15 +1518,16 @@ impl Launcher {
     }
 
     /// A click or key press on link `index` of the markdown at `path` of
-    /// session `session`'s tree `version`: the host opens it if the gadget
-    /// may open its scheme. A tree that changed under the user holds it
-    /// back as it holds the slots.
+    /// session `session`'s tree `version` in `window`: the host opens it if
+    /// the gadget may open its scheme. A tree that changed under the user
+    /// holds it back as it holds the slots.
     pub(super) fn open_view_link(
         &mut self,
         session: u64,
         version: u64,
         path: &str,
         index: usize,
+        window: Option<&Window>,
         cx: &mut Context<Self>,
     ) {
         let now = cx.background_executor().now();
@@ -1505,7 +1543,7 @@ impl Launcher {
         else {
             return;
         };
-        if open.in_dwell(now) {
+        if open.in_dwell(now, window) {
             // The footer clears itself on input, after the input ran, so
             // the line is set once that is over.
             cx.spawn(async move |this, cx| {
@@ -1584,13 +1622,14 @@ impl Launcher {
         }
     }
 
-    /// The launcher paints the open view: a tree it did not paint before
-    /// is reported, so the host drops the action tables of older ones.
-    pub(super) fn paint_view(&mut self, cx: &mut Context<Self>) {
+    /// The launcher paints the open view in `window`: a tree it did not
+    /// paint before is reported, so the host drops the action tables of
+    /// older ones.
+    pub(super) fn paint_view(&mut self, window: &Window, cx: &mut Context<Self>) {
         let Some(open) = &mut self.view else {
             return;
         };
-        let Some(version) = open.paint() else {
+        let Some(version) = open.paint(window) else {
             return;
         };
         // A question asked on the tree painted before ends unanswered when

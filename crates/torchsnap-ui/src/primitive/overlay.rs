@@ -14,8 +14,9 @@
 //! is [`Cancel`] and runs its `dismiss` command. An overlay without one
 //! still takes Escape, so the window behind does not close under it. The
 //! overlay binds no other key: Tab and the arrows go on to the owner, whose
-//! keyboard holds only the overlay's stops while it shows
-//! (`stops::tab_stops`).
+//! keyboard reaches only the overlay's stops while it shows
+//! (`keyboard::Keyboard::stops`). The owner takes Escape with the focus
+//! outside the dialog.
 
 use std::rc::Rc;
 

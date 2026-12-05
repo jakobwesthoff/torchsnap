@@ -7,8 +7,8 @@
 //! looks below it through the context, and its bounds go to the frame
 //! report for the neighbour search. Outside a tabgroup and the rows and
 //! cells of a list or grid, whose stops hold it, it is a tab stop of its
-//! own. Its child is a leaf, which holds no stop. The pointer moving over
-//! it goes to the owner.
+//! own unless it is disabled. Its child is a leaf, which holds no stop.
+//! The pointer moving over it goes to the owner.
 
 use std::rc::Rc;
 
@@ -60,11 +60,12 @@ pub(super) fn render<A: Clone + 'static>(
         });
     }
     // The element is the tab stop: of the tabgroup it is the child of, or,
-    // outside every tabgroup and collection, of its own.
+    // outside every tabgroup and collection, of its own. The kit's walk
+    // makes a disabled actionable no stop of its own.
     let focus = match (&context.stop_focus, context.in_tabgroup) {
         (Some(focus), _) => Some(focus.clone()),
-        (None, false) => context.stop_handle(window, cx),
-        (None, true) => None,
+        (None, false) if !props.disabled => context.stop_handle(window, cx),
+        (None, _) => None,
     };
     if let Some(focus) = &focus {
         element = element.track_focus(focus);

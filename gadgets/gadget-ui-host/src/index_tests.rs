@@ -92,3 +92,17 @@ fn a_placeholder_adds_its_images_only() {
     assert!(found.actionables.is_empty());
     assert_eq!(found.collections.len(), 1);
 }
+
+#[test]
+fn a_disabled_actionable_is_indexed_as_disabled() {
+    let mut off = entry("off");
+    off["actionable"]["disabled"] = json!(true);
+    let tree = tree(json!({ "div": { "children": [entry("on"), off] } }));
+    let found = index(&tree);
+    let disabled: Vec<(&str, bool)> = found
+        .actionables
+        .iter()
+        .map(|actionable| (actionable.key, actionable.disabled))
+        .collect();
+    assert_eq!(disabled, [("on", false), ("off", true)]);
+}

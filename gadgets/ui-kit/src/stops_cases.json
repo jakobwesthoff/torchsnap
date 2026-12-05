@@ -50,6 +50,12 @@
       "stops": ["/r/lone", "/r/p/cells"]
     },
     {
+      "name": "disabled actionables",
+      "about": "a disabled actionable is no member and no stop, and a tabgroup of only disabled members is no stop; the check still counts them (F21)",
+      "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"tabgroup": {"key": "g", "child": {"div": {"children": [{"actionable": {"key": "a", "label": "a", "child": {"text": {"text": "a"}}}}, {"actionable": {"key": "b", "label": "b", "disabled": true, "child": {"text": {"text": "b"}}}}]}}}}, {"tabgroup": {"key": "off", "child": {"div": {"children": [{"actionable": {"key": "c", "label": "c", "disabled": true, "child": {"text": {"text": "c"}}}}]}}}}, {"actionable": {"key": "lone", "label": "lone", "disabled": true, "child": {"text": {"text": "lone"}}}}, {"actionable": {"key": "on", "label": "on", "child": {"text": {"text": "on"}}}}]}},
+      "stops": ["/r/g", "/r/on"]
+    },
+    {
       "name": "an overlay keeps the stops",
       "about": "while the tree shows an overlay, only the overlay's stops count",
       "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"div": {"key": "p", "sizing": {"size": {"width": {"points": 200.0}, "height": {"points": 100.0}}}, "children": [{"virtual_list": {"key": "history", "label": "Rows", "row_height": 20.0, "rows": [{"actionable": {"key": "a", "label": "a", "child": {"text": {"text": "a"}}}}], "placeholder": {"text": {"text": ""}}}}]}}, {"overlay": {"label": "Dialog", "child": {"tabgroup": {"key": "buttons", "child": {"div": {"children": [{"actionable": {"key": "cancel", "label": "cancel", "child": {"text": {"text": "cancel"}}}}, {"actionable": {"key": "ok", "label": "ok", "child": {"text": {"text": "ok"}}}}]}}}}}}]}},

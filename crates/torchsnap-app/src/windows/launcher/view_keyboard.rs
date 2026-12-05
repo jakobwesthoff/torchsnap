@@ -8,9 +8,10 @@
 //!
 //! The selection that counts is the focused stop's while Tab put the focus
 //! on a tabgroup, a list or a grid, and else the active stop's, the one that
-//! takes the search field's keys. The arrows, Return and the footer go by
-//! it; the view's `selection-changed` and the dwell ask without a window
-//! and so go by the active stop's.
+//! takes the search field's keys. Everything that reads the selection goes
+//! by it: the arrows, Return, the slot keys and the key context that enables
+//! them, the footer, the view's `selection-changed`, the dwell and the item
+//! remembered for the way back.
 
 use gpui::{SharedString, Window};
 use torchsnap_ui::layout::detail_pane;
@@ -95,27 +96,30 @@ impl ViewKeyboard {
         self.keyboard.current(self.current_stop(window)?)
     }
 
-    /// The key selected in the list or grid at `key_path`, which an excerpt
-    /// asked for it centres on when the view opens again.
+    /// The key selected in the list or grid at `key_path`, also one behind
+    /// an overlay, which an excerpt asked for centres on.
     pub(super) fn selected_key_in(&self, key_path: &str) -> Option<String> {
-        let stop = self.keyboard.stops().iter().position(|stop| match stop {
-            TabStop::Collection { path, .. } => stops::key_path_of(path, &self.root) == key_path,
-            _ => false,
-        })?;
-        self.keyboard.current(stop)?.key
+        self.keyboard.selected_key_in(key_path)
     }
 
-    /// The arrows the active stop takes from the search field.
-    pub(super) fn field_takes(&self) -> Arrows {
-        self.keyboard.active().map_or_else(Arrows::default, |stop| {
-            self.keyboard.takes(stop, &self.report)
-        })
+    /// The arrows the stop of the selection that counts takes.
+    pub(super) fn takes(&self, window: Option<&Window>) -> Arrows {
+        self.current_stop(window)
+            .map_or_else(Arrows::default, |stop| {
+                self.keyboard.takes(stop, &self.report)
+            })
     }
 
     /// The selection to remember when the view stack leaves the view: the
-    /// key of the selection that counts and the stop it lives in.
+    /// key of the selection that counts and the stop it lives in. Under an
+    /// overlay it is the selection behind it, which the view shows again
+    /// once the overlay goes, not a button of the overlay.
     pub(super) fn remembered(&self, window: Option<&Window>) -> Option<RememberedItem> {
-        let current = self.current(window)?;
+        let current = if self.keyboard.overlay_shows() {
+            self.keyboard.behind_overlay()?
+        } else {
+            self.current(window)?
+        };
         Some(RememberedItem {
             key_path: current.stop_key_path,
             key: current.key?,

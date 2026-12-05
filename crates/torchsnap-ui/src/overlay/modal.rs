@@ -176,6 +176,11 @@ fn behind_accessible(modal_open: bool) -> Option<Accessible> {
     modal_open.then(|| Accessible::new(Role::Group).hidden())
 }
 
+/// The debug selector a [`BehindModal`] carries while it hides what it
+/// holds, for tests: GPUI's test platform builds no accessibility tree, so
+/// a test finds out what is hidden by this.
+pub const BEHIND_MODAL_HIDDEN_SELECTOR: &str = "behind-modal-hidden";
+
 /// Wraps the content a modal covers. While `open`, assistive technology
 /// cannot reach it, as a native dialog's parent window is out of reach.
 /// GPUI at the pinned revision has no `aria_modal`, so this is how the
@@ -219,7 +224,9 @@ impl RenderOnce for BehindModal {
         let mut wrapper = div().id(self.id);
         wrapper.style().refine(&self.style);
         let wrapper = match behind_accessible(self.open) {
-            Some(accessible) => accessible.apply(wrapper),
+            Some(accessible) => accessible
+                .apply(wrapper)
+                .debug_selector(|| BEHIND_MODAL_HIDDEN_SELECTOR.into()),
             None => wrapper,
         };
         wrapper.children(self.content)

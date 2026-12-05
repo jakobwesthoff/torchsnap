@@ -67,13 +67,13 @@ pub enum TabStop {
 /// `documents` gives. While the tree shows an overlay, the overlay keeps
 /// the focus inside, so only its stops count.
 pub fn tab_stops<A>(tree: &Primitive<A>, root: &str, documents: Documents<'_>) -> Vec<TabStop> {
-    tab_stops_of(&Stops::of(tree, root), documents)
+    tab_stops_of(Stops::of(tree, root).reachable(), documents)
 }
 
-/// The tab stops the kit's walk found, in the renderer's shape.
-pub fn tab_stops_of<A>(walked: &Stops<'_, A>, documents: Documents<'_>) -> Vec<TabStop> {
+/// Stops the kit's walk found, in the renderer's shape.
+pub fn tab_stops_of<A>(walked: &[Stop<'_, A>], documents: Documents<'_>) -> Vec<TabStop> {
     let mut stops = Vec::new();
-    for stop in walked.reachable() {
+    for stop in walked {
         match stop {
             Stop::Group(group) => stops.push(TabStop::Group {
                 path: group.path.clone().into(),

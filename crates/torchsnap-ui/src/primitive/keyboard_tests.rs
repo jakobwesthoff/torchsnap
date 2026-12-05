@@ -466,3 +466,81 @@ fn select_path_selects_a_member_or_a_row_by_its_path() {
     );
     assert!(!keyboard.select_path("view/root/elsewhere"));
 }
+
+// ---- behind an overlay (O13) ----------------------------------------------
+
+/// `behind` with a dialog of two buttons over it.
+fn under_a_dialog(behind: Tree) -> Tree {
+    div(
+        Some("root"),
+        vec![
+            behind,
+            Tree::from(OverlayProps {
+                label: line("Delete?"),
+                dismiss: Some("keep".into()),
+                child: tabgroup("buttons", &["keep", "delete"]),
+            }),
+        ],
+    )
+}
+
+#[test]
+fn the_selections_behind_an_overlay_stay_while_it_shows() {
+    let rows: Vec<String> = (30..50).map(|n| format!("r{n}")).collect();
+    let keys: Vec<&str> = rows.iter().map(String::as_str).collect();
+    let behind = list("rows", 100, 30, &keys);
+    let mut keyboard = settled(&div(Some("root"), vec![behind.clone()]));
+    assert!(keyboard.select_key("r40"));
+
+    keyboard.settle(&under_a_dialog(behind.clone()), &parsed, false);
+    assert_eq!(
+        keyboard.stops().len(),
+        1,
+        "Tab reaches the dialog's buttons only"
+    );
+    assert_eq!(
+        keyboard.active(),
+        Some(0),
+        "the dialog takes the field's keys"
+    );
+    assert_eq!(key_of_current(&keyboard, 0).as_deref(), Some("keep"));
+    assert_eq!(
+        keyboard.selected_rows().get("view/root/rows").copied(),
+        Some(40),
+        "the row behind the scrim draws selected"
+    );
+    assert_eq!(
+        keyboard.selected_key_in("root/rows").as_deref(),
+        Some("r40"),
+        "an excerpt asked for meanwhile centres on it"
+    );
+
+    keyboard.settle(&div(Some("root"), vec![behind]), &parsed, false);
+    assert_eq!(key_of_current(&keyboard, 0).as_deref(), Some("r40"));
+}
+
+#[test]
+fn a_selection_behind_an_overlay_follows_its_key_into_a_new_tree() {
+    let mut keyboard = settled(&div(
+        Some("root"),
+        vec![tabgroup("tools", &["a", "b", "c"])],
+    ));
+    assert!(keyboard.select_key("c"));
+    keyboard.settle(
+        &under_a_dialog(tabgroup("tools", &["a", "b", "c"])),
+        &parsed,
+        false,
+    );
+    // The gadget dropped "a" while the dialog showed.
+    keyboard.settle(
+        &under_a_dialog(tabgroup("tools", &["b", "c"])),
+        &parsed,
+        false,
+    );
+    keyboard.settle(
+        &div(Some("root"), vec![tabgroup("tools", &["b", "c"])]),
+        &parsed,
+        false,
+    );
+    assert_eq!(key_of_current(&keyboard, 0).as_deref(), Some("c"));
+}
