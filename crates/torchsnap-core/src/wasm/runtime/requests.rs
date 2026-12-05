@@ -127,13 +127,18 @@ impl RequestAccess {
                 take: true,
                 cancel: true,
             },
-            GuestExport::GadgetEventsDescribe | GuestExport::Disable | GuestExport::UiDescribe => {
-                Self {
-                    start: false,
-                    take: false,
-                    cancel: true,
-                }
-            }
+            // A view call starts no request (sessions own none yet), but a
+            // `to_gadget` in it may cancel a gadget-scope task's.
+            GuestExport::GadgetEventsDescribe
+            | GuestExport::Disable
+            | GuestExport::UiDescribe
+            | GuestExport::UiOpen
+            | GuestExport::UiUpdate
+            | GuestExport::UiClose => Self {
+                start: false,
+                take: false,
+                cancel: true,
+            },
         }
     }
 }
@@ -1272,6 +1277,9 @@ mod tests {
             GuestExport::GadgetEventsUpdate,
             GuestExport::GadgetEventsStats,
             GuestExport::UiDescribe,
+            GuestExport::UiOpen,
+            GuestExport::UiUpdate,
+            GuestExport::UiClose,
         ]
         .into_iter()
         .filter(|export| RequestAccess::of(*export).start)
@@ -1301,6 +1309,9 @@ mod tests {
             GuestExport::GadgetEventsDescribe,
             GuestExport::Disable,
             GuestExport::UiDescribe,
+            GuestExport::UiOpen,
+            GuestExport::UiUpdate,
+            GuestExport::UiClose,
         ] {
             assert_eq!(
                 RequestAccess::of(export),

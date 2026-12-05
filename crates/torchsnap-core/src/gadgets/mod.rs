@@ -278,6 +278,12 @@ pub trait Gadget: ErasedSearch {
         std::sync::Arc::from([])
     }
 
+    /// Where the launcher opens and drives the gadget's views while it
+    /// runs; `None` for a gadget without views or one that does not run.
+    fn view_sessions(&self) -> Option<std::sync::Arc<dyn crate::views::ViewSessions>> {
+        None
+    }
+
     /// The rows of the stats item `item` of the gadget's settings page. A
     /// gadget that answers the page through `handle_message` (the native
     /// ones) gets `{"kind":"stats"}` there and answers `{"rows":[...]}`.

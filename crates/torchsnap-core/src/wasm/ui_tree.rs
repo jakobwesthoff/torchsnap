@@ -19,7 +19,9 @@
 
 use std::time::{Duration, Instant};
 
-use torchsnap_gadget_ui::ui::{Caps, Checked, Diagnostic, validate_inline, validate_results};
+use torchsnap_gadget_ui::ui::{
+    Caps, Checked, Diagnostic, validate_inline, validate_results, validate_view,
+};
 use torchsnap_gadget_ui::wire::WireTree;
 use torchsnap_gadget_ui::{Actions, Icon};
 
@@ -229,6 +231,45 @@ pub(crate) fn convert_answer(
 
     Converted {
         response,
+        warnings,
+        ui_records,
+    }
+}
+
+/// What the host makes of a view's tree.
+pub(crate) struct ConvertedView {
+    pub(crate) tree: crate::views::TreeReply,
+    /// Icons that failed the gate.
+    pub(crate) warnings: Vec<String>,
+    /// What the validator refused or repaired, one line each.
+    pub(crate) ui_records: Vec<String>,
+}
+
+/// Validate a view's tree with the host's caps and pass its icons through
+/// the gate every icon of `gadget_id` passes.
+pub(crate) fn convert_view(
+    tree: &WireTree,
+    gadget_id: &str,
+    app_icons: Option<&dyn ResolveAppIcon>,
+) -> ConvertedView {
+    use crate::views::TreeReply;
+    let mut warnings = Vec::new();
+    let mut ui_records = Vec::new();
+    let tree = match validate_view(tree, &Caps::HOST) {
+        Ok(checked) => {
+            ui_records.extend(repair_record("view", &checked));
+            let view = checked
+                .value
+                .map_icons(&mut |icon| gate_icon(icon, gadget_id, app_icons, &mut warnings));
+            TreeReply::Valid(std::sync::Arc::new(view))
+        }
+        Err(refusal) => {
+            ui_records.push(format!("refused the view's tree: {refusal}"));
+            TreeReply::Refused(refusal.detail)
+        }
+    };
+    ConvertedView {
+        tree,
         warnings,
         ui_records,
     }

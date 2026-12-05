@@ -25,6 +25,7 @@ use super::IconCache;
 
 /// Resolves application identifiers to cached icon paths on
 /// behalf of WASM gadgets holding the `icon-cache` capability.
+#[derive(Clone)]
 pub struct AppIconResolver {
     cache: Arc<IconCache>,
 }

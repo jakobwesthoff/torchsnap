@@ -2032,6 +2032,60 @@ impl GadgetHost {
         route_of(&self.slots, query)
     }
 
+    /// The sessions of the running gadget `gadget`.
+    fn sessions_of(&self, gadget: &str) -> Option<Arc<dyn crate::views::ViewSessions>> {
+        let slot = self
+            .slots
+            .iter()
+            .find(|slot| slot.gadget.id() == gadget && slot.is_active())?;
+        slot.gadget.view_sessions()
+    }
+
+    /// Open the view `request.view` of `gadget`. Its messages go to `sink`.
+    /// In memory: the gadget's lane runs the guest call.
+    pub fn open_view(
+        &self,
+        gadget: &str,
+        request: crate::views::OpenView,
+        sink: crate::views::ViewSink,
+    ) -> Result<crate::views::SessionId, crate::views::OpenRefused> {
+        use crate::views::OpenRefused;
+        let slot = self
+            .slots
+            .iter()
+            .find(|slot| slot.gadget.id() == gadget && slot.is_active())
+            .ok_or(OpenRefused::Closed)?;
+        if !slot
+            .gadget
+            .views()
+            .iter()
+            .any(|view| view.name == request.view)
+        {
+            return Err(OpenRefused::NoSuchView(request.view));
+        }
+        let sessions = slot.gadget.view_sessions().ok_or(OpenRefused::Closed)?;
+        sessions.open(request, sink)
+    }
+
+    /// Queue `event` for `gadget`'s session. Returns its `seq`, `None` when
+    /// the session is not open.
+    pub fn send_view(
+        &self,
+        gadget: &str,
+        session: crate::views::SessionId,
+        event: crate::views::UiEvent,
+        stamp: Option<UserStamp>,
+    ) -> Option<u64> {
+        self.sessions_of(gadget)?.send(session, event, stamp)
+    }
+
+    /// End `gadget`'s session.
+    pub fn close_view(&self, gadget: &str, session: crate::views::SessionId) {
+        if let Some(sessions) = self.sessions_of(gadget) {
+            sessions.close(session);
+        }
+    }
+
     /// Catalog search as a static method so it can run on
     /// `spawn_blocking` without borrowing `&self`.
     ///
@@ -6635,6 +6689,49 @@ mod host_services_tests {
         let (sink, received, arrived) = collecting_sink();
         crate::runtime::block_on(host.search(query, Arc::clone(&sink)));
         (host, gadget, sink_slot, sink, received, arrived, services)
+    }
+
+    #[test]
+    fn a_view_opens_only_on_a_running_gadget_that_has_it() {
+        let mut fixture = fixture();
+        let gadget = Arc::new(MockGadget::new("notes").with_views(&[("list", Some("v "))]));
+        fixture.add_gadget(Arc::clone(&gadget) as Arc<dyn Gadget>);
+        let context = fixture.context();
+        fixture.host.initialize_and_start(context);
+        let request = |view: &str| crate::views::OpenView {
+            view: view.into(),
+            argument: None,
+            query: String::new(),
+            stamp: None,
+            rebuild: false,
+        };
+        let sink = || tokio::sync::mpsc::unbounded_channel().0;
+        let host = &fixture.host;
+
+        assert_eq!(
+            host.open_view("notes", request("nope"), sink()),
+            Err(crate::views::OpenRefused::NoSuchView("nope".into()))
+        );
+        assert_eq!(
+            host.open_view("notes", request("list"), sink()),
+            Err(crate::views::OpenRefused::Closed),
+            "the mock runs no sessions"
+        );
+        assert_eq!(
+            host.open_view("ghost", request("list"), sink()),
+            Err(crate::views::OpenRefused::Closed)
+        );
+        let session = crate::views::SessionId(1);
+        assert_eq!(
+            host.send_view(
+                "notes",
+                session,
+                crate::views::UiEvent::Query("x".into()),
+                None
+            ),
+            None
+        );
+        host.close_view("notes", session);
     }
 
     #[test]

@@ -17,17 +17,32 @@
 // the effects of a call by one entry class and one stamp, and a
 // guest cannot be trusted to judge a merged call for it. Ticks,
 // setting changes and completions between them batch.
+//
+// The lane also runs the gadget's view sessions (`lane_sessions.rs`),
+// taking turns with the gadget scope. Locks are taken in one order:
+// the bridge's instance mutex, then its lane slot, then this lane's
+// state, then the push into a session's channel. A session's message
+// is pushed under the state lock, and a push never blocks.
 // =========================================================
 
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use super::clock::Clock;
 use super::requests::{RequestId, Stamp};
+use crate::views::{
+    EndReason, OpenRefused, OpenView, SessionId, SessionOutcome, UiEvent, UiQueued, ViewSessions,
+    ViewSink,
+};
+
+#[path = "lane_sessions.rs"]
+mod sessions;
+
+use sessions::{SessionWork, Sessions};
 
 /// What reaches the guest.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -89,6 +104,17 @@ pub(crate) trait LaneTarget: Send + Sync + 'static {
 
     /// A guest call is over.
     fn end_call(&self);
+
+    /// The open of a view session: the guest call and what the host makes
+    /// of its answer, validated.
+    fn open_session(&self, id: SessionId, request: &OpenView) -> SessionOutcome;
+
+    /// A call of an open session with its events, oldest first. `resend`
+    /// says the host refused the last tree.
+    fn update_session(&self, id: SessionId, events: &[UiQueued], resend: bool) -> SessionOutcome;
+
+    /// The view of a session hears that the session ended.
+    fn close_session(&self, id: SessionId);
 
     fn warn(&self, message: &str);
     fn debug(&self, message: &str);
@@ -165,6 +191,9 @@ pub(crate) struct GadgetLane<T: LaneTarget> {
 
 struct Shared<T: LaneTarget> {
     target: Arc<T>,
+    /// Mints session ids. It belongs to the gadget's slot, so the lane of a
+    /// later instance goes on counting where this one stopped.
+    session_ids: Arc<AtomicU64>,
     clock: Arc<dyn Clock>,
     timers: Arc<dyn Timers>,
     config: LaneConfig,
@@ -185,6 +214,11 @@ struct State<T: LaneTarget> {
     consecutive_wakes: u32,
     /// A held lane queues without draining until `open`.
     opened: bool,
+    sessions: Sessions,
+    /// The session whose call ran last, so the sessions take turns.
+    last_session: Option<SessionId>,
+    /// The last call was the gadget scope's.
+    last_was_gadget: bool,
 }
 
 /// A caller that waits for its job.
@@ -214,7 +248,7 @@ impl<T: LaneTarget> GadgetLane<T> {
         timers: Arc<dyn Timers>,
         config: LaneConfig,
     ) -> Self {
-        Self::build(target, clock, timers, config, true)
+        Self::build(target, clock, timers, config, true, Arc::default())
     }
 
     fn build(
@@ -223,10 +257,12 @@ impl<T: LaneTarget> GadgetLane<T> {
         timers: Arc<dyn Timers>,
         config: LaneConfig,
         opened: bool,
+        session_ids: Arc<AtomicU64>,
     ) -> Self {
         Self {
             shared: Arc::new(Shared {
                 target,
+                session_ids,
                 clock,
                 timers,
                 config,
@@ -239,6 +275,9 @@ impl<T: LaneTarget> GadgetLane<T> {
                     wake_timed: false,
                     consecutive_wakes: 0,
                     opened,
+                    sessions: Sessions::default(),
+                    last_session: None,
+                    last_was_gadget: false,
                 }),
                 changed: Condvar::new(),
             }),
@@ -254,8 +293,9 @@ impl<T: LaneTarget> GadgetLane<T> {
         clock: Arc<dyn Clock>,
         timers: Arc<dyn Timers>,
         config: LaneConfig,
+        session_ids: Arc<AtomicU64>,
     ) -> Self {
-        Self::build(target, clock, timers, config, false)
+        Self::build(target, clock, timers, config, false, session_ids)
     }
 
     /// Lets a held lane run what it has queued.
@@ -331,9 +371,20 @@ impl<T: LaneTarget> GadgetLane<T> {
     }
 
     /// Drops the queue, answers waiting callers with `Closed` and refuses
-    /// everything from now on. A call that runs is not stopped.
+    /// everything from now on. A call that runs is not stopped. The sessions
+    /// end as the gadget was turned off.
+    #[cfg(test)]
     pub(crate) fn close(&self) {
+        self.close_with(EndReason::Disabled);
+    }
+
+    /// [`GadgetLane::close`], with the reason every open view hears in its
+    /// `Ended`. It takes the lock the end of a session call takes, so no
+    /// `Update` of a session follows its `Ended`. A second call finds no
+    /// session left.
+    pub(crate) fn close_with(&self, reason: EndReason) {
         let mut state = self.shared.lock();
+        state.sessions.close_all(reason);
         state.closed = true;
         for job in state.pending.drain(..) {
             match job {
@@ -348,6 +399,14 @@ impl<T: LaneTarget> GadgetLane<T> {
         }
         state.wake_queued = false;
         self.shared.changed.notify_all();
+    }
+
+    /// The sessions whose view heard `open` and not `close` when the lane
+    /// closed, including an open that returned `Ok` after it closed. Read
+    /// once no call runs any more, so a running open or close has settled.
+    #[cfg(test)]
+    pub(crate) fn take_owed_closes(&self) -> Vec<SessionId> {
+        self.shared.lock().sessions.take_owed_closes()
     }
 
     /// What the lane drives.
@@ -397,7 +456,71 @@ impl<T: LaneTarget> GadgetLane<T> {
     }
 }
 
+/// One turn of the drain: a job of the gadget scope or a session's work.
+enum Turn<T: LaneTarget> {
+    Gadget(Job<T>),
+    Session(SessionId, SessionWork),
+}
+
+/// The launcher reaches the gadget's sessions through its lane. Each call
+/// changes the session table and returns; the drain runs the guest calls.
+impl<T: LaneTarget> ViewSessions for GadgetLane<T> {
+    fn open(&self, request: OpenView, sink: ViewSink) -> Result<SessionId, OpenRefused> {
+        let mut state = self.shared.lock();
+        if state.closed {
+            return Err(OpenRefused::Closed);
+        }
+        let id = SessionId(self.shared.session_ids.fetch_add(1, Ordering::SeqCst) + 1);
+        state.sessions.open(id, request, sink)?;
+        self.shared.changed.notify_all();
+        self.shared.start_drain(&mut state);
+        Ok(id)
+    }
+
+    fn send(&self, session: SessionId, event: UiEvent, stamp: Option<Stamp>) -> Option<u64> {
+        let mut state = self.shared.lock();
+        if state.closed {
+            return None;
+        }
+        let seq = state.sessions.send(session, event, stamp)?;
+        self.shared.changed.notify_all();
+        self.shared.start_drain(&mut state);
+        Some(seq)
+    }
+
+    fn close(&self, session: SessionId) {
+        let mut state = self.shared.lock();
+        state.sessions.close(session);
+        self.shared.changed.notify_all();
+        self.shared.start_drain(&mut state);
+    }
+}
+
 impl<T: LaneTarget> State<T> {
+    /// Whose call runs next. The gadget scope and the sessions alternate,
+    /// and the sessions take turns among themselves in id order, so a busy
+    /// session can starve neither the gadget scope nor another session.
+    fn next_turn(&mut self) -> Option<Turn<T>> {
+        let gadget_has_work = !self.pending.is_empty();
+        let session = if gadget_has_work && !self.last_was_gadget {
+            None
+        } else {
+            self.sessions.next_with_work(self.last_session).or_else(|| {
+                self.last_session
+                    .and_then(|last| self.sessions.first_with_work_upto(last))
+            })
+        };
+        if let Some(id) = session {
+            let work = self.sessions.take_work(id)?;
+            self.last_session = Some(id);
+            self.last_was_gadget = false;
+            return Some(Turn::Session(id, work));
+        }
+        let job = self.pending.pop_front()?;
+        self.last_was_gadget = true;
+        Some(Turn::Gadget(job))
+    }
+
     /// Queues an event that may share a call with its neighbours.
     fn merge(&mut self, queued: Queued) {
         if let Some(Job::Batch(events)) = self.pending.back_mut() {
@@ -562,7 +685,8 @@ impl<T: LaneTarget> Shared<T> {
     /// Starts the drain thread when there is work, none runs and the lane
     /// is open for business.
     fn start_drain(self: &Arc<Self>, state: &mut State<T>) {
-        if state.draining || !state.opened || state.closed || state.pending.is_empty() {
+        let idle = state.pending.is_empty() && state.sessions.next_with_work(None).is_none();
+        if state.draining || !state.opened || state.closed || idle {
             return;
         }
         state.draining = true;
@@ -573,31 +697,70 @@ impl<T: LaneTarget> Shared<T> {
     /// Runs the queue to its end. One thread at a time.
     fn drain(self: &Arc<Self>) {
         loop {
-            let job = {
+            let turn = {
                 let mut state = self.lock();
                 let next = if state.closed {
                     None
                 } else {
-                    state.pending.pop_front()
+                    state.next_turn()
                 };
-                let Some(job) = next else {
+                let Some(turn) = next else {
                     state.draining = false;
                     state.busy_since = None;
                     self.changed.notify_all();
                     return;
                 };
                 state.busy_since = Some(self.clock.now());
-                if matches!(job, Job::Wake) {
+                if matches!(turn, Turn::Gadget(Job::Wake)) {
                     state.wake_queued = false;
                 }
-                job
+                turn
             };
-            if catch_unwind(AssertUnwindSafe(|| self.run(job))).is_err() {
+            let ran = match turn {
+                Turn::Gadget(job) => catch_unwind(AssertUnwindSafe(|| self.run(job))),
+                Turn::Session(id, work) => {
+                    catch_unwind(AssertUnwindSafe(|| self.run_session(id, work)))
+                }
+            };
+            if ran.is_err() {
                 self.target
                     .warn("a lane job of the gadget panicked in host code");
             }
             self.lock().busy_since = None;
         }
+    }
+
+    /// One call of a view session, and what its answer becomes. The guest
+    /// call runs without the lock; the decision about its answer and the
+    /// message to the launcher happen under it.
+    fn run_session(self: &Arc<Self>, id: SessionId, work: SessionWork) {
+        let outcome = catch_unwind(AssertUnwindSafe(|| {
+            crate::panics::recovering(|| match &work {
+                SessionWork::Open(request) => Some(self.target.open_session(id, request)),
+                SessionWork::Update { events, resend } => {
+                    Some(self.target.update_session(id, events, *resend))
+                }
+                SessionWork::Close => {
+                    self.target.close_session(id);
+                    None
+                }
+            })
+        }))
+        .map_err(|_panic| ());
+        self.target.end_call();
+        let mut state = self.lock();
+        let closed = state.closed;
+        let finished = state.sessions.finish(id, &work, outcome, closed);
+        if finished.wake && !closed {
+            state.push_wake();
+        }
+        if let Some((sink, message)) = finished.message {
+            crate::best_effort::discard(
+                sink.send(message),
+                "the launcher may have dropped its receiver",
+            );
+        }
+        self.changed.notify_all();
     }
 
     fn run(self: &Arc<Self>, job: Job<T>) {
@@ -695,13 +858,14 @@ impl<T: LaneTarget> Shared<T> {
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::mpsc;
     use std::thread;
     use std::time::Instant;
 
     use super::super::clock::FakeClock;
     use super::*;
+    use crate::views::{SessionReply, TreeReply, ViewMessage};
 
     const WAIT: Duration = Duration::from_secs(10);
 
@@ -733,6 +897,16 @@ mod tests {
         wakes_to_ask: AtomicUsize,
         warns: Mutex<Vec<String>>,
         debugs: Mutex<Vec<String>>,
+        /// Every call of the gadget scope and the sessions, in the order
+        /// they ran: `gadget`, `open:<id>`, `update:<id>`, `close:<id>`.
+        order: Mutex<Vec<String>>,
+        order_changed: Condvar,
+        /// The events and resend flag of each session update, in order.
+        session_updates: Mutex<Vec<(SessionId, Vec<UiEvent>, bool)>>,
+        /// What the next session calls answer, oldest first; an empty
+        /// queue answers an unchanged tree.
+        session_replies: Mutex<VecDeque<SessionOutcome>>,
+        panic_on_session: AtomicBool,
     }
 
     impl Fake {
@@ -760,6 +934,59 @@ mod tests {
         fn calls_so_far(&self) -> Vec<Vec<Event>> {
             self.calls.lock().unwrap().clone()
         }
+
+        fn note(&self, call: String) {
+            self.order.lock().unwrap().push(call);
+            self.order_changed.notify_all();
+        }
+
+        fn wait_order(&self, count: usize) -> Vec<String> {
+            let mut order = self.order.lock().unwrap();
+            let deadline = Instant::now() + WAIT;
+            while order.len() < count {
+                let left = deadline
+                    .checked_duration_since(Instant::now())
+                    .unwrap_or_else(|| panic!("{count} calls should have run: {order:?}"));
+                order = self.order_changed.wait_timeout(order, left).unwrap().0;
+            }
+            order.clone()
+        }
+
+        fn order_so_far(&self) -> Vec<String> {
+            self.order.lock().unwrap().clone()
+        }
+
+        fn answer_sessions_with(&self, outcome: SessionOutcome) {
+            self.session_replies.lock().unwrap().push_back(outcome);
+        }
+
+        /// A session call: held when the test asked, then answered.
+        fn session_call(&self, call: String) -> SessionOutcome {
+            if let Some(hold) = self.hold.lock().unwrap().take() {
+                hold.entered.send(()).unwrap();
+                hold.release.recv_timeout(WAIT).expect("the test lets go");
+            }
+            if self.panic_on_session.swap(false, Ordering::SeqCst) {
+                panic!("the target panics in {call}");
+            }
+            self.note(call);
+            self.session_replies
+                .lock()
+                .unwrap()
+                .pop_front()
+                .unwrap_or_else(same)
+        }
+    }
+
+    /// An answer with an unchanged tree.
+    fn same() -> SessionOutcome {
+        SessionOutcome {
+            reply: Ok(SessionReply {
+                tree: TreeReply::Same,
+                effects: Vec::new(),
+            }),
+            wake_gadget: false,
+        }
     }
 
     impl LaneTarget for Fake {
@@ -785,7 +1012,34 @@ mod tests {
             let mut calls = self.calls.lock().unwrap();
             calls.push(events.clone());
             self.calls_changed.notify_all();
+            drop(calls);
+            self.note(match events.as_slice() {
+                [Event::Action(command)] => format!("gadget:{command}"),
+                _ => "gadget".to_owned(),
+            });
             Ok(Echo { events, wake })
+        }
+
+        fn open_session(&self, id: SessionId, _request: &OpenView) -> SessionOutcome {
+            self.session_call(format!("open:{}", id.0))
+        }
+
+        fn update_session(
+            &self,
+            id: SessionId,
+            events: &[UiQueued],
+            resend: bool,
+        ) -> SessionOutcome {
+            self.session_updates.lock().unwrap().push((
+                id,
+                events.iter().map(|queued| queued.event.clone()).collect(),
+                resend,
+            ));
+            self.session_call(format!("update:{}", id.0))
+        }
+
+        fn close_session(&self, id: SessionId) {
+            let _ = self.session_call(format!("close:{}", id.0));
         }
 
         fn stats(&self, item: &str) -> Result<String, String> {
@@ -902,6 +1156,7 @@ mod tests {
             clock.clone(),
             timers.clone(),
             LaneConfig::default(),
+            Arc::default(),
         ));
         Rig {
             lane,
@@ -1461,5 +1716,559 @@ mod tests {
         rig.lane.enqueue(queued(tick("a")));
 
         assert_eq!(rig.fake.wait_for_calls(1), vec![vec![tick("a")]]);
+    }
+
+    // ─── view sessions ───────────────────────────────────
+
+    /// What a session's channel received. A thread moves each message from
+    /// the channel into a queue the test waits on with a deadline.
+    struct Received {
+        arrived: Mutex<mpsc::Receiver<ViewMessage>>,
+        seen: Mutex<Vec<String>>,
+    }
+
+    impl Received {
+        fn wait(&self, count: usize) -> Vec<String> {
+            let deadline = Instant::now() + WAIT;
+            let arrived = self.arrived.lock().unwrap();
+            let mut seen = self.seen.lock().unwrap();
+            while seen.len() < count {
+                let left = deadline
+                    .checked_duration_since(Instant::now())
+                    .unwrap_or_else(|| panic!("{count} messages should have come: {seen:?}"));
+                let message = arrived
+                    .recv_timeout(left)
+                    .unwrap_or_else(|_| panic!("{count} messages should have come: {seen:?}"));
+                seen.push(describe(&message));
+            }
+            seen.clone()
+        }
+
+        fn so_far(&self) -> Vec<String> {
+            let arrived = self.arrived.lock().unwrap();
+            let mut seen = self.seen.lock().unwrap();
+            while let Ok(message) = arrived.try_recv() {
+                seen.push(describe(&message));
+            }
+            seen.clone()
+        }
+    }
+
+    fn describe(message: &ViewMessage) -> String {
+        match message {
+            ViewMessage::Update {
+                session,
+                version,
+                refused,
+                failed,
+                covered,
+                entry,
+                ..
+            } => format!(
+                "update {} v{version} c{covered} {entry:?}{}{}",
+                session.0,
+                refused
+                    .as_ref()
+                    .map(|r| format!(" refused:{r}"))
+                    .unwrap_or_default(),
+                failed
+                    .as_ref()
+                    .map(|f| format!(" failed:{f}"))
+                    .unwrap_or_default(),
+            ),
+            ViewMessage::Failed { session, reason } => format!("failed {} {reason}", session.0),
+            ViewMessage::Ended { session, reason } => format!("ended {} {reason:?}", session.0),
+        }
+    }
+
+    fn view_sink() -> (ViewSink, Arc<Received>) {
+        let (sink, mut receiver) = tokio::sync::mpsc::unbounded_channel();
+        let (forward, arrived) = mpsc::channel();
+        thread::spawn(move || {
+            while let Some(message) = receiver.blocking_recv() {
+                if forward.send(message).is_err() {
+                    return;
+                }
+            }
+        });
+        let received = Arc::new(Received {
+            arrived: Mutex::new(arrived),
+            seen: Mutex::new(Vec::new()),
+        });
+        (sink, received)
+    }
+
+    fn request(view: &str) -> OpenView {
+        OpenView {
+            view: view.into(),
+            argument: None,
+            query: String::new(),
+            stamp: None,
+            rebuild: false,
+        }
+    }
+
+    fn query(text: &str) -> UiEvent {
+        UiEvent::Query(text.into())
+    }
+
+    /// A lane with one open session, its sink and the session's id.
+    fn open_session(rig: &Rig) -> (SessionId, Arc<Received>) {
+        let (sink, received) = view_sink();
+        let id = ViewSessions::open(&*rig.lane, request("list"), sink).expect("opens");
+        received.wait(1);
+        (id, received)
+    }
+
+    #[test]
+    fn open_then_update_then_close_reach_the_target_in_order() {
+        let rig = rig();
+        let (id, received) = open_session(&rig);
+        assert_eq!(received.so_far(), ["update 1 v0 c0 OpenUser"]);
+
+        let seq = ViewSessions::send(&*rig.lane, id, query("mi"), None).expect("open");
+        assert_eq!(seq, 1);
+        received.wait(2);
+        ViewSessions::close(&*rig.lane, id);
+
+        assert_eq!(rig.fake.wait_order(3), ["open:1", "update:1", "close:1"]);
+        assert_eq!(received.so_far()[1], "update 1 v0 c1 Update");
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(rig.lane.shared.lock().sessions.count(), 0);
+    }
+
+    #[test]
+    fn a_close_while_opening_calls_nothing() {
+        let rig = held_rig();
+        let (sink, received) = view_sink();
+        let id = ViewSessions::open(&*rig.lane, request("list"), sink).expect("opens");
+        ViewSessions::close(&*rig.lane, id);
+        rig.lane.open();
+
+        assert!(rig.lane.wait_idle(WAIT));
+        assert!(rig.fake.order_so_far().is_empty());
+        assert!(received.so_far().is_empty());
+        assert_eq!(rig.lane.shared.lock().sessions.count(), 0);
+    }
+
+    #[test]
+    fn a_close_during_a_running_open_calls_close_after_it() {
+        let rig = rig();
+        let (entered, release) = rig.fake.hold_next_call();
+        let (sink, received) = view_sink();
+        let id = ViewSessions::open(&*rig.lane, request("list"), sink).expect("opens");
+        entered.recv_timeout(WAIT).expect("the open runs");
+        ViewSessions::close(&*rig.lane, id);
+        release.send(()).unwrap();
+
+        assert_eq!(rig.fake.wait_order(2), ["open:1", "close:1"]);
+        assert!(rig.lane.wait_idle(WAIT));
+        assert!(
+            received.so_far().is_empty(),
+            "a closed session hears nothing"
+        );
+        assert_eq!(rig.lane.shared.lock().sessions.count(), 0);
+    }
+
+    #[test]
+    fn a_close_during_an_open_that_fails_calls_nothing_after_it() {
+        let rig = rig();
+        rig.fake.answer_sessions_with(SessionOutcome {
+            reply: Err("cannot open".into()),
+            wake_gadget: false,
+        });
+        let (entered, release) = rig.fake.hold_next_call();
+        let (sink, received) = view_sink();
+        let id = ViewSessions::open(&*rig.lane, request("list"), sink).expect("opens");
+        entered.recv_timeout(WAIT).expect("the open runs");
+        ViewSessions::close(&*rig.lane, id);
+        release.send(()).unwrap();
+
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(rig.fake.order_so_far(), ["open:1"]);
+        assert!(received.so_far().is_empty());
+        assert_eq!(rig.lane.shared.lock().sessions.count(), 0);
+    }
+
+    #[test]
+    fn an_open_that_fails_reports_the_reason_and_leaves_no_session() {
+        let rig = rig();
+        rig.fake.answer_sessions_with(SessionOutcome {
+            reply: Err("cannot open".into()),
+            wake_gadget: false,
+        });
+        let (sink, received) = view_sink();
+        let id = ViewSessions::open(&*rig.lane, request("list"), sink).expect("opens");
+
+        assert_eq!(received.wait(1), ["failed 1 cannot open"]);
+        assert_eq!(ViewSessions::send(&*rig.lane, id, query("x"), None), None);
+        ViewSessions::close(&*rig.lane, id);
+        let (sink, again) = view_sink();
+        ViewSessions::open(&*rig.lane, request("list"), sink).expect("the failed one is gone");
+        assert_eq!(again.wait(1), ["update 2 v0 c0 OpenUser"]);
+    }
+
+    #[test]
+    fn an_update_returning_err_keeps_the_session_and_its_tree() {
+        let rig = rig();
+        let (id, received) = open_session(&rig);
+        rig.fake.answer_sessions_with(SessionOutcome {
+            reply: Err("no such entry".into()),
+            wake_gadget: false,
+        });
+        ViewSessions::send(&*rig.lane, id, query("a"), None);
+        assert_eq!(
+            received.wait(2)[1],
+            "update 1 v0 c1 Update failed:no such entry"
+        );
+
+        ViewSessions::send(&*rig.lane, id, query("b"), None);
+        received.wait(3);
+        let updates = rig.fake.session_updates.lock().unwrap().clone();
+        assert_eq!(
+            updates
+                .iter()
+                .map(|(_, _, resend)| *resend)
+                .collect::<Vec<_>>(),
+            [false, false],
+            "a failed call refused no tree"
+        );
+    }
+
+    #[test]
+    fn a_refused_tree_asks_the_next_call_to_send_it_again() {
+        let rig = rig();
+        let (id, received) = open_session(&rig);
+        rig.fake.answer_sessions_with(SessionOutcome {
+            reply: Ok(SessionReply {
+                tree: TreeReply::Refused("two status lines".into()),
+                effects: Vec::new(),
+            }),
+            wake_gadget: false,
+        });
+        ViewSessions::send(&*rig.lane, id, query("a"), None);
+        assert_eq!(
+            received.wait(2)[1],
+            "update 1 v0 c1 Update refused:two status lines"
+        );
+
+        rig.fake.answer_sessions_with(SessionOutcome {
+            reply: Err("busy".into()),
+            wake_gadget: false,
+        });
+        ViewSessions::send(&*rig.lane, id, query("b"), None);
+        received.wait(3);
+        ViewSessions::send(&*rig.lane, id, query("c"), None);
+        received.wait(4);
+        let resends: Vec<bool> = rig
+            .fake
+            .session_updates
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, _, resend)| *resend)
+            .collect();
+        assert_eq!(
+            resends,
+            [false, true, true],
+            "an error answers nothing, so the next call asks again"
+        );
+        ViewSessions::send(&*rig.lane, id, query("d"), None);
+        received.wait(5);
+        let last = rig.fake.session_updates.lock().unwrap().last().cloned();
+        assert_eq!(
+            last.map(|(_, _, resend)| resend),
+            Some(false),
+            "a good reply ends it"
+        );
+    }
+
+    #[test]
+    fn a_result_of_a_session_closed_meanwhile_is_discarded_but_its_wake_runs() {
+        let rig = rig();
+        let (id, received) = open_session(&rig);
+        rig.fake.answer_sessions_with(SessionOutcome {
+            reply: Ok(SessionReply {
+                tree: TreeReply::Same,
+                effects: vec![torchsnap_gadget_ui::Effect::Dismiss],
+            }),
+            wake_gadget: true,
+        });
+        let (entered, release) = rig.fake.hold_next_call();
+        ViewSessions::send(&*rig.lane, id, query("a"), None);
+        entered.recv_timeout(WAIT).expect("the update runs");
+        ViewSessions::close(&*rig.lane, id);
+        release.send(()).unwrap();
+
+        let order = rig.fake.wait_order(4);
+        assert_eq!(order[..2], ["open:1", "update:1"]);
+        assert!(order[2..].contains(&"close:1".to_owned()), "{order:?}");
+        assert!(
+            order[2..].contains(&"gadget".to_owned()),
+            "the wake ran: {order:?}"
+        );
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(received.so_far(), ["update 1 v0 c0 OpenUser"]);
+    }
+
+    #[test]
+    fn open_then_close_in_one_frame_leaves_no_session() {
+        let rig = rig();
+        let (sink, received) = view_sink();
+        let id = ViewSessions::open(&*rig.lane, request("list"), sink).expect("opens");
+        ViewSessions::close(&*rig.lane, id);
+
+        assert!(rig.lane.wait_idle(WAIT));
+        let order = rig.fake.order_so_far();
+        // The open either never reached the guest or was closed after it.
+        assert!(
+            order.is_empty() || order == ["open:1", "close:1"],
+            "{order:?}"
+        );
+        assert_eq!(rig.lane.shared.lock().sessions.count(), 0);
+        assert!(received.so_far().is_empty() || received.so_far().len() == 1);
+    }
+
+    #[test]
+    fn a_new_open_right_after_closing_the_old_one_is_never_refused() {
+        let rig = rig();
+        let (first, _received) = open_session(&rig);
+        let release = hold_lane(&rig);
+
+        ViewSessions::close(&*rig.lane, first);
+        let (sink, second_received) = view_sink();
+        let second = ViewSessions::open(&*rig.lane, request("entry"), sink)
+            .expect("the old session is closing");
+        release.send(()).unwrap();
+
+        assert_eq!(second, SessionId(2));
+        second_received.wait(1);
+        let mut order = rig.fake.wait_order(4)[2..].to_vec();
+        order.sort();
+        assert_eq!(order, ["close:1", "open:2"]);
+    }
+
+    #[test]
+    fn a_second_live_session_of_one_gadget_is_refused() {
+        let rig = rig();
+        let (_first, _received) = open_session(&rig);
+        let (sink, _second) = view_sink();
+        assert_eq!(
+            ViewSessions::open(&*rig.lane, request("entry"), sink),
+            Err(OpenRefused::AlreadyOpen)
+        );
+    }
+
+    #[test]
+    fn sessions_and_the_gadget_scope_take_turns_on_the_lane() {
+        let rig = rig();
+        let (a, received_a) = open_session(&rig);
+        let (sink, received_b) = view_sink();
+        // The launcher shows one view at a time, but the lane takes turns
+        // with any number of sessions; the second one is put in place
+        // past the launcher's guard.
+        rig.lane
+            .shared
+            .lock()
+            .sessions
+            .force_open_for_test(SessionId(2), sink);
+        let b = SessionId(2);
+
+        let (entered, release) = rig.fake.hold_next_call();
+        ViewSessions::send(&*rig.lane, a, query("a1"), None);
+        entered.recv_timeout(WAIT).expect("a's call runs");
+        // While a's call runs: more for a, one for b, one for the gadget.
+        ViewSessions::send(&*rig.lane, a, query("a2"), None);
+        ViewSessions::send(&*rig.lane, b, query("b1"), None);
+        rig.lane.enqueue(queued(action("g")));
+        release.send(()).unwrap();
+
+        let order = rig.fake.wait_order(5);
+        assert_eq!(
+            order,
+            ["open:1", "update:1", "gadget:g", "update:2", "update:1"]
+        );
+        received_a.wait(3);
+        received_b.wait(1);
+    }
+
+    #[test]
+    fn session_ids_grow_per_gadget_and_are_never_reused() {
+        let ids = Arc::new(AtomicU64::new(0));
+        let lane_of = || {
+            GadgetLane::build(
+                Arc::new(Fake::default()),
+                FakeClock::new(),
+                Arc::new(ManualTimers::default()),
+                LaneConfig::default(),
+                true,
+                Arc::clone(&ids),
+            )
+        };
+        let first = lane_of();
+        let (sink, _r) = view_sink();
+        let one = ViewSessions::open(&first, request("list"), sink.clone()).expect("opens");
+        ViewSessions::close(&first, one);
+        assert!(first.wait_idle(WAIT));
+        first.close_with(EndReason::Disabled);
+
+        // The next instance's lane counts on.
+        let second = lane_of();
+        let two = ViewSessions::open(&second, request("list"), sink).expect("opens");
+        assert_eq!((one, two), (SessionId(1), SessionId(2)));
+    }
+
+    #[test]
+    fn closing_the_lane_ends_every_session_and_names_the_ones_owed_a_close() {
+        let rig = rig();
+        let (open, received) = open_session(&rig);
+        let release = hold_lane(&rig);
+        let (sink, waiting) = view_sink();
+        rig.lane
+            .shared
+            .lock()
+            .sessions
+            .force_open_for_test(SessionId(7), sink);
+
+        rig.lane.close_with(EndReason::Crashed);
+        release.send(()).unwrap();
+        assert!(rig.lane.wait_idle(WAIT));
+
+        assert_eq!(rig.lane.take_owed_closes(), [open, SessionId(7)]);
+        assert_eq!(received.wait(2)[1], "ended 1 Crashed");
+        assert_eq!(waiting.wait(1), ["ended 7 Crashed"]);
+        assert_eq!(ViewSessions::send(&*rig.lane, open, query("x"), None), None);
+        let (sink, _r) = view_sink();
+        assert_eq!(
+            ViewSessions::open(&*rig.lane, request("list"), sink),
+            Err(OpenRefused::Closed)
+        );
+    }
+
+    #[test]
+    fn no_update_follows_the_end_of_a_session() {
+        let rig = rig();
+        let (id, received) = open_session(&rig);
+        let (entered, release) = rig.fake.hold_next_call();
+        ViewSessions::send(&*rig.lane, id, query("a"), None);
+        entered.recv_timeout(WAIT).expect("the update runs");
+        rig.lane.close_with(EndReason::Disabled);
+        release.send(()).unwrap();
+
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(
+            received.wait(2),
+            ["update 1 v0 c0 OpenUser", "ended 1 Disabled"]
+        );
+        assert_eq!(received.so_far().len(), 2, "no update after the end");
+    }
+
+    #[test]
+    fn a_panic_in_a_session_call_ends_that_session() {
+        let rig = rig();
+        let (id, received) = open_session(&rig);
+        rig.fake.panic_on_session.store(true, Ordering::SeqCst);
+        ViewSessions::send(&*rig.lane, id, query("a"), None);
+
+        assert_eq!(received.wait(2)[1], "ended 1 Failed");
+        assert_eq!(
+            rig.fake.wait_order(2),
+            ["open:1", "close:1"],
+            "the view hears its close"
+        );
+        assert_eq!(ViewSessions::send(&*rig.lane, id, query("b"), None), None);
+        ViewSessions::close(&*rig.lane, id);
+        rig.lane.enqueue(queued(tick("still")));
+        assert_eq!(rig.fake.wait_for_calls(1), vec![vec![tick("still")]]);
+    }
+
+    #[test]
+    fn a_valid_tree_raises_the_version() {
+        let rig = rig();
+        let (id, received) = open_session(&rig);
+        let view = torchsnap_gadget_ui::ui::Node::<torchsnap_gadget_ui::Never>::from(
+            torchsnap_gadget_ui::ui::text("x"),
+        )
+        .validate_view_with(|never| match *never {})
+        .expect("a view")
+        .value
+        .map_icons(&mut |_| None);
+        rig.fake.answer_sessions_with(SessionOutcome {
+            reply: Ok(SessionReply {
+                tree: TreeReply::Valid(Arc::new(view)),
+                effects: Vec::new(),
+            }),
+            wake_gadget: false,
+        });
+        ViewSessions::send(&*rig.lane, id, query("a"), None);
+        assert_eq!(received.wait(2)[1], "update 1 v1 c1 Update");
+    }
+
+    #[test]
+    fn an_open_running_when_the_lane_closes_is_owed_a_close_once_it_returns() {
+        let rig = rig();
+        let (entered, release) = rig.fake.hold_next_call();
+        let (sink, received) = view_sink();
+        let id = ViewSessions::open(&*rig.lane, request("list"), sink).expect("opens");
+        entered.recv_timeout(WAIT).expect("the open runs");
+        rig.lane.close_with(EndReason::Disabled);
+        assert!(
+            rig.lane.take_owed_closes().is_empty(),
+            "the open has not returned"
+        );
+        release.send(()).unwrap();
+
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(rig.lane.take_owed_closes(), [id]);
+        assert_eq!(received.wait(1), ["ended 1 Disabled"]);
+        assert!(rig.lane.take_owed_closes().is_empty(), "taken once");
+    }
+
+    #[test]
+    fn an_open_that_fails_after_the_lane_closed_is_owed_nothing() {
+        let rig = rig();
+        rig.fake.answer_sessions_with(SessionOutcome {
+            reply: Err("cannot open".into()),
+            wake_gadget: false,
+        });
+        let (entered, release) = rig.fake.hold_next_call();
+        let (sink, _received) = view_sink();
+        ViewSessions::open(&*rig.lane, request("list"), sink).expect("opens");
+        entered.recv_timeout(WAIT).expect("the open runs");
+        rig.lane.close_with(EndReason::Disabled);
+        release.send(()).unwrap();
+
+        assert!(rig.lane.wait_idle(WAIT));
+        assert!(rig.lane.take_owed_closes().is_empty());
+    }
+
+    #[test]
+    fn a_close_running_when_the_lane_closes_is_not_owed_again() {
+        let rig = rig();
+        let (id, _received) = open_session(&rig);
+        let (entered, release) = rig.fake.hold_next_call();
+        ViewSessions::close(&*rig.lane, id);
+        entered.recv_timeout(WAIT).expect("the close runs");
+        rig.lane.close_with(EndReason::Disabled);
+        release.send(()).unwrap();
+
+        assert!(rig.lane.wait_idle(WAIT));
+        assert!(rig.lane.take_owed_closes().is_empty());
+        assert_eq!(rig.fake.order_so_far(), ["open:1", "close:1"]);
+    }
+
+    #[test]
+    fn a_second_close_of_the_lane_sends_no_second_end() {
+        let rig = rig();
+        let (_id, received) = open_session(&rig);
+        rig.lane.close_with(EndReason::Disabled);
+        rig.lane.close_with(EndReason::Disabled);
+
+        assert_eq!(
+            received.wait(2),
+            ["update 1 v0 c0 OpenUser", "ended 1 Disabled"]
+        );
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(received.so_far().len(), 2, "no second end");
     }
 }

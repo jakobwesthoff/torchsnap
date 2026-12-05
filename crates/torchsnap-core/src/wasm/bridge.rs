@@ -38,7 +38,7 @@ use crate::console::{Level, Log};
 
 use super::bindings::exports::torchsnap::gadget::gadget_events::GadgetUpdate;
 use super::bindings::outcome_of;
-use super::guest_lane::{GuestLane, GuestTarget, LaneLink, RuntimeTimers, SlotLinks};
+use super::guest_lane::{GuestLane, GuestTarget, LaneLink, RuntimeTimers, SlotLinks, ViewTrees};
 use super::judge::judge_settings_action;
 use super::published_catalog::PublishedCatalog;
 use super::runtime::clock::SystemClock;
@@ -47,6 +47,7 @@ use super::runtime::lane::{Event, GadgetLane, LaneConfig, LaneError, LaneTarget,
 use super::runtime::requests::RequestTable;
 use super::runtime::{CachedComponent, SqlConfig, WasmGadgetInstance, WasmRuntime};
 use super::source::GadgetSource;
+use crate::views::{EndReason, ViewSessions};
 
 // =========================================================
 // WasmGadgetBridge
@@ -100,7 +101,8 @@ pub struct WasmGadgetBridge {
     app_icon_resolver: Option<crate::icons::AppIconResolver>,
     /// Keeps the repair records of a gadget's search answers to one per
     /// window.
-    ui_repairs: Mutex<super::ui_tree::UiRecordLimiter>,
+    /// One limit on repair records for the gadget's searches and views.
+    ui_repairs: Arc<Mutex<super::ui_tree::UiRecordLimiter>>,
     /// The live guest instance and what tears it down. Shared with the
     /// scheduler task, which must be able to report a crash.
     slot: Arc<InstanceSlot>,
@@ -176,6 +178,12 @@ impl Default for TeardownTimes {
 /// teardown as one a search sees.
 struct InstanceSlot {
     gadget_id: String,
+    /// Mints the ids of the gadget's view sessions across its instances.
+    session_ids: Arc<AtomicU64>,
+    /// Resolves the app icons of the gadget's views.
+    view_icons: Option<crate::icons::AppIconResolver>,
+    /// The bridge's limit on repair records, shared with the views.
+    ui_repairs: Arc<Mutex<super::ui_tree::UiRecordLimiter>>,
     gadget_name: String,
     /// Disk-cached compiled component with lazy acquire/release.
     /// Owns the `Arc<WasmRuntime>` reference internally.
@@ -296,19 +304,26 @@ impl InstanceSlot {
         let links: Arc<dyn SlotLinks> = Arc::clone(self) as Arc<dyn SlotLinks>;
         // Held until the gadget has started and answered its first update,
         // so nothing reaches it half-started.
+        let target = GuestTarget::new(
+            Arc::clone(&arc),
+            table,
+            Arc::downgrade(&links),
+            Arc::clone(&clock),
+            self.console.clone(),
+            Arc::new(RuntimeTimers),
+            Arc::clone(&link),
+        )
+        .with_views(ViewTrees {
+            gadget_id: self.gadget_id.clone(),
+            app_icons: self.view_icons.clone(),
+            repairs: Arc::clone(&self.ui_repairs),
+        });
         let lane = Arc::new(GadgetLane::new_held(
-            Arc::new(GuestTarget::new(
-                Arc::clone(&arc),
-                table,
-                Arc::downgrade(&links),
-                Arc::clone(&clock),
-                self.console.clone(),
-                Arc::new(RuntimeTimers),
-                Arc::clone(&link),
-            )),
+            Arc::new(target),
             clock,
             Arc::new(RuntimeTimers),
             LaneConfig::default(),
+            Arc::clone(&self.session_ids),
         ));
         link.bind(&lane);
         *self.lane.lock().expect("lane slot not poisoned") = Some(lane);
@@ -321,7 +336,7 @@ impl InstanceSlot {
     }
 
     fn take_instance(&self) -> Option<Arc<WasmGadgetInstance>> {
-        self.drop_lane();
+        self.drop_lane(EndReason::Disabled);
         self.instance
             .lock()
             .expect("instance slot not poisoned")
@@ -331,16 +346,18 @@ impl InstanceSlot {
     /// Ends everything that belongs to the instance that leaves: queued
     /// jobs are dropped and nothing new is accepted, the timers stop, the
     /// requests the gadget started are cancelled and its prefixes no longer
-    /// route. A call that runs finishes.
-    fn drop_lane(&self) {
+    /// route. The open views hear `Ended` for `reason`. A call that runs
+    /// finishes. Returns the lane it took, which a disable waits for.
+    fn drop_lane(&self, reason: EndReason) -> Option<Arc<GuestLane>> {
         let lane = self.lane.lock().expect("lane slot not poisoned").take();
-        if let Some(lane) = lane {
-            lane.close();
+        if let Some(lane) = &lane {
+            lane.close_with(reason);
             lane.target().shutdown();
         }
         *self.prefixes.write().expect("prefixes not poisoned") = Arc::from([]);
         *self.views.write().expect("views not poisoned") = Arc::from([]);
         *self.published.write().expect("catalog slot not poisoned") = None;
+        lane
     }
 
     /// Tears down an instance whose start failed after the slot built it.
@@ -413,7 +430,7 @@ impl InstanceSlot {
                 return false;
             }
             *stored = None;
-            self.drop_lane();
+            self.drop_lane(EndReason::Crashed);
             self.crashed.store(true, Ordering::Relaxed);
 
             // Stopped while the instance lock is held, so a new scheduler
@@ -695,8 +712,15 @@ impl WasmGadgetBridge {
             .as_ref()
             .map(|cache| crate::icons::AppIconResolver::new(Arc::clone(cache)));
 
+        let ui_repairs = Arc::new(Mutex::default());
         let slot = Arc::new(InstanceSlot {
             gadget_id: gadget_id.clone(),
+            session_ids: Arc::new(AtomicU64::new(0)),
+            view_icons: caps
+                .icon_cache
+                .as_ref()
+                .map(|cache| crate::icons::AppIconResolver::new(Arc::clone(cache))),
+            ui_repairs: Arc::clone(&ui_repairs),
             gadget_name: manifest.gadget.name.clone(),
             cached: Mutex::new(cached),
             instance: Mutex::new(None),
@@ -728,7 +752,7 @@ impl WasmGadgetBridge {
             sql_config,
             gadget_source: source,
             app_icon_resolver,
-            ui_repairs: Mutex::default(),
+            ui_repairs,
             console,
             parsed_tasks,
             teardown_times: TeardownTimes::default(),
@@ -1293,7 +1317,7 @@ impl Gadget for WasmGadgetBridge {
         self.abort_start();
         self.stop_scheduler();
         if let Some(lane) = self.slot.lane() {
-            lane.close();
+            lane.close_with(EndReason::Disabled);
         }
     }
 
@@ -1495,6 +1519,10 @@ impl Gadget for WasmGadgetBridge {
 
     fn views(&self) -> Arc<[ViewInfo]> {
         Arc::clone(&self.slot.views.read().expect("views not poisoned"))
+    }
+
+    fn view_sessions(&self) -> Option<Arc<dyn ViewSessions>> {
+        self.slot.lane().map(|lane| lane as Arc<dyn ViewSessions>)
     }
 }
 
@@ -2694,6 +2722,156 @@ mod tests {
         let tmp = tempfile::tempdir().expect("tempdir");
         let (bridge, _receiver) = async_bridge(tmp.path());
         assert!(view_names(&bridge).is_empty(), "the SDK answers no views");
+    }
+
+    // ----- view sessions through the lane --------------------------
+
+    type Views = tokio::sync::mpsc::UnboundedReceiver<crate::views::ViewMessage>;
+
+    /// The next message of a session, waited for on the lane's thread.
+    fn next_view_message(received: &mut Views) -> crate::views::ViewMessage {
+        crate::runtime::block_on(async {
+            tokio::time::timeout(std::time::Duration::from_secs(10), received.recv())
+                .await
+                .expect("a message comes")
+                .expect("the lane keeps the channel open")
+        })
+    }
+
+    fn item_keys(message: &crate::views::ViewMessage) -> Vec<String> {
+        let crate::views::ViewMessage::Update {
+            tree: Some(tree), ..
+        } = message
+        else {
+            panic!("an update with a tree, got {message:?}");
+        };
+        tree.collection()
+            .expect("a list")
+            .items()
+            .iter()
+            .filter_map(|slot| slot.item())
+            .map(|item| item.key().to_owned())
+            .collect()
+    }
+
+    fn open_list(bridge: &WasmGadgetBridge) -> (crate::views::SessionId, Views) {
+        let (sink, mut received) = tokio::sync::mpsc::unbounded_channel();
+        let id = Gadget::view_sessions(bridge)
+            .expect("an enabled gadget has sessions")
+            .open(
+                crate::views::OpenView {
+                    view: "list".into(),
+                    argument: None,
+                    query: String::new(),
+                    stamp: None,
+                    rebuild: false,
+                },
+                sink,
+            )
+            .expect("opens");
+        let first = next_view_message(&mut received);
+        assert_eq!(item_keys(&first), ["milk", "bread"]);
+        (id, received)
+    }
+
+    fn enabled_views_bridge(tmp: &std::path::Path) -> WasmGadgetBridge {
+        let bridge = test_bridge("views-gadget", tmp).expect("bridge");
+        Gadget::enable(&bridge).expect("enables");
+        bridge
+    }
+
+    #[test]
+    fn open_then_update_then_close_reach_the_gadget_in_order() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = enabled_views_bridge(tmp.path());
+        let (id, mut received) = open_list(&bridge);
+        let sessions = Gadget::view_sessions(&bridge).expect("sessions");
+
+        sessions.send(id, crate::views::UiEvent::Query("mi".into()), None);
+        assert_eq!(item_keys(&next_view_message(&mut received)), ["milk"]);
+
+        sessions.close(id);
+        let lane = bridge.lane().expect("lane");
+        assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
+        // The SDK forgot the session, so a further event reaches no view.
+        assert_eq!(
+            sessions.send(id, crate::views::UiEvent::Query("x".into()), None),
+            None
+        );
+    }
+
+    #[test]
+    fn a_trapping_view_call_crashes_the_gadget_and_ends_the_session_once() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = enabled_views_bridge(tmp.path());
+        let (id, mut received) = open_list(&bridge);
+
+        Gadget::view_sessions(&bridge).expect("sessions").send(
+            id,
+            crate::views::UiEvent::Action("\"Panic\"".into()),
+            None,
+        );
+
+        let ended = next_view_message(&mut received);
+        assert!(
+            matches!(
+                ended,
+                crate::views::ViewMessage::Ended {
+                    reason: crate::views::EndReason::Crashed,
+                    ..
+                }
+            ),
+            "{ended:?}"
+        );
+        assert!(received.try_recv().is_err(), "nothing follows the end");
+        assert!(bridge.lane().is_none(), "the crash took the lane");
+    }
+
+    #[test]
+    fn disable_ends_every_session_once_and_owes_its_view_a_close() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = enabled_views_bridge(tmp.path());
+        let (id, mut received) = open_list(&bridge);
+        let lane = bridge.lane().expect("lane");
+
+        Gadget::disable(&bridge);
+
+        let ended = next_view_message(&mut received);
+        assert!(
+            matches!(
+                ended,
+                crate::views::ViewMessage::Ended {
+                    reason: crate::views::EndReason::Disabled,
+                    ..
+                }
+            ),
+            "{ended:?}"
+        );
+        assert!(received.try_recv().is_err(), "one end only");
+        assert_eq!(lane.take_owed_closes(), [id]);
+    }
+
+    #[test]
+    fn quit_after_shutdown_began_still_ends_the_sessions_once() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = enabled_views_bridge(tmp.path());
+        let (_id, mut received) = open_list(&bridge);
+
+        Gadget::begin_shutdown(&bridge);
+        Gadget::disable(&bridge);
+
+        let ended = next_view_message(&mut received);
+        assert!(
+            matches!(
+                ended,
+                crate::views::ViewMessage::Ended {
+                    reason: crate::views::EndReason::Disabled,
+                    ..
+                }
+            ),
+            "{ended:?}"
+        );
+        assert!(received.try_recv().is_err(), "one end only");
     }
 
     #[test]

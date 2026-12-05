@@ -178,12 +178,15 @@ pub enum GuestExport {
     GadgetEventsUpdate,
     GadgetEventsStats,
     UiDescribe,
+    UiOpen,
+    UiUpdate,
+    UiClose,
 }
 
 impl GuestExport {
     /// Every export, so a test can check that each has a class.
     #[cfg(test)]
-    const ALL: [GuestExport; 7] = [
+    const ALL: [GuestExport; 10] = [
         GuestExport::Enable,
         GuestExport::Disable,
         GuestExport::Search,
@@ -191,6 +194,9 @@ impl GuestExport {
         GuestExport::GadgetEventsUpdate,
         GuestExport::GadgetEventsStats,
         GuestExport::UiDescribe,
+        GuestExport::UiOpen,
+        GuestExport::UiUpdate,
+        GuestExport::UiClose,
     ];
 
     /// How long a call of this export may run. The exact match makes a new
@@ -199,9 +205,12 @@ impl GuestExport {
         match self {
             // Every call of the `ui` export serves a person in the
             // launcher.
-            GuestExport::Search | GuestExport::Disable | GuestExport::UiDescribe => {
-                CallClass::Quick
-            }
+            GuestExport::Search
+            | GuestExport::Disable
+            | GuestExport::UiDescribe
+            | GuestExport::UiOpen
+            | GuestExport::UiUpdate
+            | GuestExport::UiClose => CallClass::Quick,
             GuestExport::Enable
             | GuestExport::GadgetEventsDescribe
             | GuestExport::GadgetEventsUpdate
@@ -263,6 +272,9 @@ mod tests {
             (GuestExport::GadgetEventsUpdate, Long),
             (GuestExport::GadgetEventsStats, Long),
             (GuestExport::UiDescribe, Quick),
+            (GuestExport::UiOpen, Quick),
+            (GuestExport::UiUpdate, Quick),
+            (GuestExport::UiClose, Quick),
         ];
         assert_eq!(expected.len(), GuestExport::ALL.len());
         for (export, class) in expected {

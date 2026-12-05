@@ -30,7 +30,10 @@ use super::runtime::lane::{
 };
 use super::runtime::requests::{Completion, RequestId, RequestTable};
 use super::timer_set::{Fire, TimerSet};
+use super::ui_tree::{UiRecordLimiter, convert_view};
 use crate::gadgets::UserStamp;
+use crate::views::{OpenView, SessionId, SessionOutcome, SessionReply, TreeReply, UiQueued};
+use torchsnap_gadget_ui::wire::WireTree;
 
 pub(crate) type GuestLane = GadgetLane<GuestTarget>;
 
@@ -44,8 +47,19 @@ pub(crate) trait SlotLinks: Send + Sync {
     fn honour(&self, stamp: Option<UserStamp>, effects: Vec<Effect>);
 }
 
+/// What the target needs to take a view's tree: the gadget whose icons
+/// it gates, the resolver of app icons, and the limit on repair records,
+/// shared with the gadget's searches.
+#[derive(Default)]
+pub(crate) struct ViewTrees {
+    pub(crate) gadget_id: String,
+    pub(crate) app_icons: Option<crate::icons::AppIconResolver>,
+    pub(crate) repairs: Arc<std::sync::Mutex<UiRecordLimiter>>,
+}
+
 pub(crate) struct GuestTarget {
     instance: Arc<WasmGadgetInstance>,
+    views: ViewTrees,
     table: Arc<RequestTable>,
     links: Weak<dyn SlotLinks>,
     clock: Arc<dyn Clock>,
@@ -68,6 +82,7 @@ impl GuestTarget {
     ) -> Self {
         Self {
             instance,
+            views: ViewTrees::default(),
             table,
             links,
             clock,
@@ -75,6 +90,12 @@ impl GuestTarget {
             timers: TimerSet::new(timers),
             tick: Arc::new(move |key| link.tick(key)),
         }
+    }
+
+    /// The same target, taking its views' trees for `views`' gadget.
+    pub(crate) fn with_views(mut self, views: ViewTrees) -> Self {
+        self.views = views;
+        self
     }
 
     #[cfg(test)]
@@ -137,6 +158,76 @@ impl GuestTarget {
             return error.to_string();
         }
         format!("{error:#}")
+    }
+}
+
+impl GuestTarget {
+    /// What a view call answered, as the lane takes it. A call that trapped
+    /// has crashed the gadget by the time this returns, which ends its
+    /// sessions; the text it leaves is not read.
+    fn session_outcome(
+        &self,
+        result: anyhow::Result<
+            Result<crate::wasm::bindings::torchsnap::gadget::ui_types::ViewUpdate, String>,
+        >,
+    ) -> SessionOutcome {
+        let update = match result {
+            Ok(Ok(update)) => update,
+            Ok(Err(text)) => {
+                return SessionOutcome {
+                    reply: Err(text),
+                    wake_gadget: false,
+                };
+            }
+            Err(error) => {
+                return SessionOutcome {
+                    reply: Err(self.failure(error)),
+                    wake_gadget: false,
+                };
+            }
+        };
+        let tree = match &update.render {
+            None => TreeReply::Same,
+            Some(tree) => self.view_tree(&WireTree::from(tree.clone())),
+        };
+        SessionOutcome {
+            reply: Ok(SessionReply {
+                tree,
+                effects: outcome_of(update.effects, &self.console).effects,
+            }),
+            wake_gadget: update.wake_gadget,
+        }
+    }
+
+    /// Validate a view's tree and write what the validator noticed.
+    fn view_tree(&self, tree: &WireTree) -> TreeReply {
+        let converted = convert_view(
+            tree,
+            &self.views.gadget_id,
+            self.views
+                .app_icons
+                .as_ref()
+                .map(|resolver| resolver as &dyn super::bindings::ResolveAppIcon),
+        );
+        for warning in converted.warnings {
+            self.warn(&warning);
+        }
+        for record in converted.ui_records {
+            let is_repair = record.starts_with(super::ui_tree::REPAIR_RECORD_PREFIX);
+            if is_repair
+                && !self
+                    .views
+                    .repairs
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .allow(self.clock.now())
+            {
+                continue;
+            }
+            self.console
+                .write(Level::Warn, "gadget.ui", record, Vec::new(), None);
+        }
+        converted.tree
     }
 }
 
@@ -253,6 +344,21 @@ impl LaneTarget for GuestTarget {
     }
 
     fn end_call(&self) {}
+
+    fn open_session(&self, id: SessionId, request: &OpenView) -> SessionOutcome {
+        self.session_outcome(self.instance.ui_open(id, request))
+    }
+
+    fn update_session(&self, id: SessionId, events: &[UiQueued], resend: bool) -> SessionOutcome {
+        self.session_outcome(self.instance.ui_update(id, events, resend))
+    }
+
+    fn close_session(&self, id: SessionId) {
+        if let Err(error) = self.instance.ui_close(id) {
+            // A close has no caller to tell; a trap crashed the gadget.
+            let _ = self.failure(error);
+        }
+    }
 
     fn warn(&self, message: &str) {
         self.console.write(

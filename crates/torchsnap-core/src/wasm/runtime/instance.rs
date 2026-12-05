@@ -32,7 +32,10 @@ use super::lane::{Event, Queued, call_stamp};
 use super::limits::GuestExport;
 use super::requests::{RequestAccess, RequestTable};
 use super::state::GadgetState;
+use crate::views::{OpenView, SessionId, UiEvent, UiQueued};
 use crate::wasm::bindings::exports::torchsnap::gadget::gadget_events as wit_events;
+use crate::wasm::bindings::exports::torchsnap::gadget::ui as wit_ui;
+use crate::wasm::bindings::torchsnap::gadget::ui_types;
 
 /// A loaded WASM gadget instance.
 ///
@@ -573,6 +576,106 @@ impl WasmGadgetInstance {
             ),
         }
         result
+    }
+
+    fn ui(&self) -> anyhow::Result<&wit_ui::Guest> {
+        self.exports.ui.as_ref().ok_or_else(|| missing_export("ui"))
+    }
+
+    /// Call the guest's `ui.open` for session `id`. The outer `Result` is
+    /// for traps; the inner one is the view's own answer.
+    pub(crate) fn ui_open(
+        &self,
+        id: SessionId,
+        request: &OpenView,
+    ) -> anyhow::Result<Result<ui_types::ViewUpdate, String>> {
+        let guest = self.ui()?;
+        let op = self.console.op("gadget.ui.open");
+        op.field("view", request.view.as_str());
+        let wit = ui_types::OpenRequest {
+            view: request.view.clone(),
+            argument: request.argument.clone(),
+            query: request.query.clone(),
+            props: Vec::new(),
+        };
+        let mut call = self.begin_call(&op, GuestExport::UiOpen);
+        let result = guest
+            .call_open(&mut *call, id.0, &wit)
+            .map_err(|trap| call.trapped(&op, "call the gadget's ui.open()", trap));
+        drop(call);
+        self.finish_ui_op(op, "open a view", &result);
+        result
+    }
+
+    /// Call the guest's `ui.update` for session `id` with its events.
+    pub(crate) fn ui_update(
+        &self,
+        id: SessionId,
+        events: &[UiQueued],
+        resend: bool,
+    ) -> anyhow::Result<Result<ui_types::ViewUpdate, String>> {
+        let guest = self.ui()?;
+        let op = self.console.op("gadget.ui.update");
+        op.field("events", events.len());
+        let wit: Vec<ui_types::Event> = events
+            .iter()
+            .map(|queued| match &queued.event {
+                UiEvent::Query(text) => ui_types::Event::QueryChanged(text.clone()),
+                UiEvent::Selected(key) => ui_types::Event::SelectionChanged(key.clone()),
+                UiEvent::Action(command) => ui_types::Event::Action(command.clone()),
+                UiEvent::Tick(key) => ui_types::Event::Tick(key.clone()),
+                UiEvent::Setting { key, value } => {
+                    ui_types::Event::SettingChanged(ui_types::SettingChange {
+                        key: key.clone(),
+                        value: value.clone(),
+                    })
+                }
+                UiEvent::Message(text) => ui_types::Event::Message(text.clone()),
+            })
+            .collect();
+        let state = ui_types::HostState {
+            resend,
+            collection: None,
+            props: Vec::new(),
+        };
+        let mut call = self.begin_call(&op, GuestExport::UiUpdate);
+        let result = guest
+            .call_update(&mut *call, id.0, &wit, &state)
+            .map_err(|trap| call.trapped(&op, "call the gadget's ui.update()", trap));
+        drop(call);
+        self.finish_ui_op(op, "update a view", &result);
+        result
+    }
+
+    /// Call the guest's `ui.close` for session `id`.
+    pub(crate) fn ui_close(&self, id: SessionId) -> anyhow::Result<()> {
+        let guest = self.ui()?;
+        let op = self.console.op("gadget.ui.close");
+        let mut call = self.begin_call(&op, GuestExport::UiClose);
+        let result = guest
+            .call_close(&mut *call, id.0)
+            .map_err(|trap| call.trapped(&op, "call the gadget's ui.close()", trap));
+        drop(call);
+        let name = self.gadget_name();
+        match &result {
+            Ok(()) => op.finish_at(Level::Debug, format!("{name} closed a view")),
+            Err(error) => op.fail(format!("{name} could not close a view"), error),
+        }
+        result
+    }
+
+    fn finish_ui_op(
+        &self,
+        op: Operation,
+        what: &str,
+        result: &anyhow::Result<Result<ui_types::ViewUpdate, String>>,
+    ) {
+        let name = self.gadget_name();
+        match result {
+            Ok(Ok(_)) => op.finish_at(Level::Debug, format!("{name} answered: {what}")),
+            Ok(Err(message)) => op.fail(format!("{name} could not {what}"), message),
+            Err(error) => op.fail(format!("{name} could not {what}"), error),
+        }
     }
 
     fn gadget_events(&self) -> anyhow::Result<&wit_events::Guest> {

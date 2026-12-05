@@ -60,6 +60,8 @@ struct ListView {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 enum ListMsg {
     Copy(String),
+    /// Panics in the view's update, which traps the guest call.
+    Panic,
 }
 
 impl View for ListView {
@@ -86,6 +88,7 @@ impl View for ListView {
                 Cmd::none()
             }
             Event::Msg(ListMsg::Copy(_)) => Cmd::dismiss(),
+            Event::Msg(ListMsg::Panic) => panic!("the list view panics on purpose"),
             _ => Cmd::none(),
         }
     }

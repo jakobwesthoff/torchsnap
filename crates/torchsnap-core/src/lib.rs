@@ -47,5 +47,6 @@ pub mod storage;
 mod test_support;
 pub mod unicode;
 pub mod updates;
+pub mod views;
 pub mod wasm;
 pub mod welcome;

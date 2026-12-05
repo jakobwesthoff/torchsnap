@@ -3,7 +3,9 @@
 Test fixture built on the gadget SDK, with views that each exercise one
 path of the host's view sessions:
 
-- `list` (prefix `v `): a list of the notes the gadget holds.
+- `list` (prefix `v `): a list of the notes the gadget holds, filtered
+  by the query. The action `"Panic"` panics in the view's update, which
+  traps the call.
 - `plain`: a view without a prefix, reachable by action only.
 
 The gadget answers the search prefix `vs ` with no rows, so a test can
