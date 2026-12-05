@@ -401,7 +401,11 @@ pub enum EntryIcon {
 WebP, ICO, JPEG, GIF or SVG image of at most 1 MiB, and at most 1024
 pixels a side for the pixel formats. Anything else,
 a missing file and an `AssetIcon` path that is absolute or leaves the
-gadget archive show the default icon, and the app logs why. The favicon
+gadget archive show the default icon, and the app logs why.
+An SVG image is drawn on its own: an `<image>` or `<feImage>` that names a
+path or a URL, a nested SVG and a GIF inside the SVG are left out, and so
+is a PNG, JPEG or WebP data URL of more than 1024 pixels a side. A
+compressed `.svgz` file, an SVG that declares an entity (`<!ENTITY>`) and an SVG that uses a `<pattern>` show the default icon. `<text>` is drawn in the installed system fonts. The favicon
 URLs `website-metadata` returns (`torchsnap-favicon://localhost/...`)
 are valid as an `AssetIcon` only as returned: a URL with that scheme
 that the host did not issue loses its icon.
@@ -844,7 +848,7 @@ inside the gadget archive. The app decodes PNG, WebP, ICO, JPEG, GIF (first fram
 WebP is the format the manifest names. It scales the picture to a
 square, so a picture that is not square is stretched. A file larger than 1 MiB, a
 picture with a side longer than 1024 pixels, a missing file and a file
-that is none of these formats keep the default icon. The image is
+that is none of these formats keep the default icon. An SVG is drawn on its own, with the rules listed at `EntryIcon`. The image is
 read and decoded off the main thread, and the default icon shows until it
 is ready.
 
