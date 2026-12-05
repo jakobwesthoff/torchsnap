@@ -32,7 +32,7 @@ use crate::models::settings::SettingsModel;
 use crate::ports::launcher::{
     ActionSlot, EntryIcon, LauncherPort, PostAction, SearchHandle, SearchMessage, SourcedEntry,
 };
-use crate::shared::launcher_parts::icons::{self, IconCache, IconState};
+use crate::shared::launcher_parts::icons::{self, IconCache, IconKey, IconState};
 use crate::shared::launcher_parts::mascot::{self, MascotDirs};
 use crate::shared::launcher_parts::slots::{self, FooterState};
 use crate::shared::launcher_parts::{
@@ -446,9 +446,15 @@ impl Launcher {
 // Rendering
 // =========================================================
 
+/// The size icons are decoded at: the row's icon size in device pixels.
+fn icon_pixel_size(window: &Window) -> u32 {
+    (ResultIcon::SIZE * window.scale_factor()).round() as u32
+}
+
 impl Render for Launcher {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = theme::palette(cx);
+        let icon_pixels = icon_pixel_size(window);
 
         let mascot = session::prepared_mascot(cx);
         let mascot_placement = mascot
@@ -457,7 +463,8 @@ impl Render for Launcher {
 
         let search_row = SearchRow::new(self.input.clone())
             .pill_anchor_from_right(mascot_placement.and_then(|p| p.anchor_from_right));
-        let content = (!self.results.is_empty()).then(|| self.render_content(&palette, cx));
+        let content =
+            (!self.results.is_empty()).then(|| self.render_content(&palette, icon_pixels, cx));
 
         let card = Card::new("card")
             .w(px(CARD_WIDTH))
@@ -497,6 +504,7 @@ impl Launcher {
     fn render_content(
         &self,
         palette: &Palette,
+        icon_pixels: u32,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let count = self.results.len();
@@ -511,7 +519,7 @@ impl Launcher {
                     .title_matches(entry.title_positions.clone())
                     .when_some(entry.subtitle.clone(), ResultRow::subtitle)
                     .subtitle_matches(entry.subtitle_positions.clone())
-                    .icon(self.result_icon(entry.icon.as_ref(), cx))
+                    .icon(self.result_icon(entry.icon.as_ref(), icon_pixels, cx))
                     .selected(index == selected)
                     // Hover selects only after the mouse moved (see
                     // `ResultRow::on_mouse_move`).
@@ -550,7 +558,7 @@ impl Launcher {
             .children(footer)
     }
 
-    fn result_icon(&self, icon: Option<&EntryIcon>, cx: &App) -> ResultIcon {
+    fn result_icon(&self, icon: Option<&EntryIcon>, icon_pixels: u32, cx: &App) -> ResultIcon {
         match icon {
             None => ResultIcon::fallback(),
             Some(EntryIcon::HeroIcon(name)) => ResultIcon::hero(
@@ -559,11 +567,13 @@ impl Launcher {
             Some(EntryIcon::Emoji(emoji)) => ResultIcon::emoji(emoji.clone()),
             // An icon nobody asked for yet is requested by the next
             // `request_visible_icons`; until then it shows as loading.
-            Some(asset @ EntryIcon::AssetIcon(_)) => match self.icons.peek(asset) {
-                Some(IconState::Ready(image)) => ResultIcon::image(image.clone()),
-                Some(IconState::Failed) => ResultIcon::fallback(),
-                Some(IconState::Loading) | None => ResultIcon::pending(),
-            },
+            Some(asset @ EntryIcon::AssetIcon(_)) => {
+                match self.icons.peek(&IconKey::new(asset.clone(), icon_pixels)) {
+                    Some(IconState::Ready(image)) => ResultIcon::image(image.clone()),
+                    Some(IconState::Failed) => ResultIcon::fallback(),
+                    Some(IconState::Loading) | None => ResultIcon::pending(),
+                }
+            }
         }
     }
 
@@ -571,7 +581,7 @@ impl Launcher {
     /// cache, and starts a decode for each one not asked for yet, at the
     /// window's pixel size. Starts tasks only and never notifies.
     fn request_visible_icons(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let pixel_size = (ResultIcon::SIZE * window.scale_factor()).round() as u32;
+        let pixel_size = icon_pixel_size(window);
         let visible = self.list.visible(self.results.len());
         let assets: Vec<EntryIcon> = self.results.entries()[visible]
             .iter()
@@ -579,17 +589,19 @@ impl Launcher {
             .filter(|icon| matches!(icon, EntryIcon::AssetIcon(_)))
             .collect();
         for asset in assets {
-            if self.icons.get(&asset).is_none() {
-                self.load_icon(asset, pixel_size, cx);
+            let key = IconKey::new(asset, pixel_size);
+            if self.icons.get(&key).is_none() {
+                self.load_icon(key, cx);
             }
         }
     }
 
-    fn load_icon(&mut self, icon: EntryIcon, pixel_size: u32, cx: &mut Context<Self>) {
-        self.icons.mark_loading(icon.clone());
+    fn load_icon(&mut self, key: IconKey, cx: &mut Context<Self>) {
+        self.icons.mark_loading(key.clone());
         let backend = session::session(cx).port.clone();
         cx.spawn(async move |_, cx| {
-            let request = icon.clone();
+            let request = key.icon.clone();
+            let pixel_size = key.pixel_size;
             let image = cx
                 .background_spawn(async move {
                     backend
@@ -607,7 +619,7 @@ impl Launcher {
                 if let Some(handle) = session::launcher_window(cx) {
                     handle
                         .update(cx, |launcher, window, cx| {
-                            launcher.icons.finish(icon, image, window, cx);
+                            launcher.icons.finish(key, image, window, cx);
                             cx.notify();
                         })
                         .ok();
@@ -1142,6 +1154,7 @@ mod tests {
         let mut with_icon = entry(0, "app", &[]);
         with_icon.icon = Some(icon.clone());
         let (launcher, cx) = launcher(backend(Vec::new()), cx);
+        let key = cx.update(|window, _| IconKey::new(icon, icon_pixel_size(window)));
 
         // A row that arrives without a notify, then a draw: render shows
         // the icon as loading but does not ask for it.
@@ -1151,13 +1164,13 @@ mod tests {
         cx.update(|window, _| window.refresh());
         cx.run_until_parked();
         launcher.read_with(cx, |launcher, _| {
-            assert!(launcher.icons.peek(&icon).is_none())
+            assert!(launcher.icons.peek(&key).is_none())
         });
 
         launcher.update(cx, |_, cx| cx.notify());
         cx.run_until_parked();
         launcher.read_with(cx, |launcher, _| {
-            assert!(launcher.icons.peek(&icon).is_some())
+            assert!(launcher.icons.peek(&key).is_some())
         });
     }
 
