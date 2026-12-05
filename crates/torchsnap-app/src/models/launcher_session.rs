@@ -12,6 +12,8 @@
 //! - A damaged `settings.json` that was moved aside at start is reported
 //!   by the launcher's notice until the user dismisses it; the model
 //!   keeps that across windows.
+//! - The gadget problems the user dismissed the notice for stay dismissed
+//!   in the windows that follow.
 //! - A query set while no window exists (control channel `query`) is kept
 //!   the same way, and the next window starts with it.
 //!
@@ -51,6 +53,10 @@ pub struct LauncherSession {
     /// Where the damaged `settings.json` of this start was moved to, until
     /// the user dismisses the notice that says so.
     settings_recovery: Option<PathBuf>,
+    /// The failed gadgets the user dismissed the launcher's notice for.
+    /// A gadget that starts again leaves the set, so a later failure of it
+    /// shows anew.
+    dismissed_gadgets: Vec<String>,
 }
 
 impl LauncherSession {
@@ -106,6 +112,17 @@ impl LauncherSession {
 
     pub fn dismiss_settings_recovery(&mut self, cx: &mut Context<Self>) {
         if self.settings_recovery.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    pub fn dismissed_gadgets(&self) -> &[String] {
+        &self.dismissed_gadgets
+    }
+
+    pub fn set_dismissed_gadgets(&mut self, keys: Vec<String>, cx: &mut Context<Self>) {
+        if keys != self.dismissed_gadgets {
+            self.dismissed_gadgets = keys;
             cx.notify();
         }
     }
@@ -181,6 +198,21 @@ mod tests {
 
         session.update(cx, |session, cx| session.dismiss_settings_recovery(cx));
         assert_eq!(read(cx), None);
+    }
+
+    #[gpui::test]
+    fn dismissed_gadgets_are_kept(cx: &mut TestAppContext) {
+        let session = session(cx);
+        let keys = vec!["clipboard-manager".to_owned()];
+
+        session.update(cx, |session, cx| {
+            session.set_dismissed_gadgets(keys.clone(), cx)
+        });
+
+        assert_eq!(
+            session.read_with(cx, |session, _| session.dismissed_gadgets().to_vec()),
+            keys
+        );
     }
 
     #[gpui::test]

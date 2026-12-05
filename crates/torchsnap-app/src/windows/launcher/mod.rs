@@ -154,9 +154,6 @@ pub struct Launcher {
     session: Option<Entity<LauncherSession>>,
     /// Where the failed gadgets come from; absent without the model.
     gadgets: Option<Entity<GadgetsModel>>,
-    /// The failed gadgets the user dismissed the notice for. A gadget
-    /// that starts again leaves the set, so a later failure shows anew.
-    dismissed_gadgets: Vec<String>,
     icons: IconCache,
     /// A frame was drawn since the last `prepare_show`. The control
     /// channel's `contentVisible` waits for it.
@@ -253,9 +250,12 @@ impl Launcher {
         let session_model = cx
             .try_global::<session::LauncherWindow>()
             .map(|window| window.session.clone());
-        let session_changed = session_model
-            .as_ref()
-            .map(|model| cx.observe(model, |this, _, cx| this.refresh_recovery(cx)));
+        let session_changed = session_model.as_ref().map(|model| {
+            cx.observe(model, |this, _, cx| {
+                this.refresh_recovery(cx);
+                this.refresh_notice(cx);
+            })
+        });
 
         window.focus(&input.focus_handle(cx), cx);
 
@@ -274,7 +274,6 @@ impl Launcher {
             recovery: None,
             session: session_model,
             gadgets,
-            dismissed_gadgets: Vec::new(),
             icons: IconCache::new(ICON_CACHE_CAPACITY),
             rendered_since_show: false,
             mascot_info: cx.new(|_| MascotInfoOverlay::new()),
@@ -542,11 +541,26 @@ impl Launcher {
             return;
         }
         let problems = self.gadget_problems(cx);
-        self.dismissed_gadgets
-            .retain(|key| problems.iter().any(|problem| &problem.key == key));
+        // A gadget that starts again leaves the dismissed set, so a later
+        // failure of it shows anew.
+        let dismissed: Vec<String> = self.session.as_ref().map_or_else(Vec::new, |session| {
+            session.read(cx).dismissed_gadgets().to_vec()
+        });
+        let still_failing: Vec<String> = dismissed
+            .iter()
+            .filter(|key| problems.iter().any(|problem| &problem.key == *key))
+            .cloned()
+            .collect();
+        if still_failing != dismissed
+            && let Some(session) = &self.session
+        {
+            session.update(cx, |session, cx| {
+                session.set_dismissed_gadgets(still_failing.clone(), cx);
+            });
+        }
         let undismissed: Vec<&GadgetProblem> = problems
             .iter()
-            .filter(|problem| !self.dismissed_gadgets.contains(&problem.key))
+            .filter(|problem| !still_failing.contains(&problem.key))
             .collect();
         let notice = match undismissed.as_slice() {
             [] => None,
@@ -579,11 +593,14 @@ impl Launcher {
     }
 
     fn dismiss_notice(&mut self, cx: &mut Context<Self>) {
-        self.dismissed_gadgets = self
+        let keys = self
             .gadget_problems(cx)
             .into_iter()
             .map(|problem| problem.key)
             .collect();
+        if let Some(session) = &self.session {
+            session.update(cx, |session, cx| session.set_dismissed_gadgets(keys, cx));
+        }
         self.refresh_notice(cx);
     }
 
@@ -1840,6 +1857,27 @@ mod tests {
             Some("Clipboard failed to start")
         );
         assert_height(drawn_card_height(cx), SEARCH + NOTICE);
+    }
+
+    #[gpui::test]
+    fn a_dismissed_gadget_notice_stays_dismissed_when_the_window_is_built_again(
+        cx: &mut TestAppContext,
+    ) {
+        use crate::test_support::gadgets::load_failure;
+        let (launcher, _, cx) = launcher_with_problems(&[], vec![load_failure("Weather", "a")], cx);
+        let dismiss = cx
+            .debug_bounds("gadget-notice-dismiss")
+            .expect("the button is drawn");
+        cx.simulate_click(dismiss.center(), gpui::Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(notice(&launcher, cx), None);
+        drop(launcher);
+
+        // Hiding removes the window and showing builds a new one.
+        let (again, _) = cx.add_window_view(Launcher::new);
+        cx.run_until_parked();
+
+        assert_eq!(notice(&again, cx), None);
     }
 
     #[gpui::test]
