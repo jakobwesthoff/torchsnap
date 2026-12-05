@@ -957,7 +957,7 @@ fn confine_connection(conn: &Connection) -> Result<()> {
 /// SQLite asks this for every action while it prepares a
 /// statement; a denied statement fails to prepare with "not
 /// authorized" and never runs.
-fn authorize(ctx: AuthContext<'_>) -> Authorization {
+pub(super) fn authorize(ctx: AuthContext<'_>) -> Authorization {
     match ctx.action {
         // rusqlite reports an attach or detach whose argument is
         // not a string literal (`ATTACH ? AS x`, `ATTACH 'a' || 'b'

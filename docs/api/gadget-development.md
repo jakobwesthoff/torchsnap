@@ -1607,8 +1607,20 @@ keeps working.
   with `PRAGMA writable_schema = ON`) and to the internal tables
   of FTS and R*Tree indexes (`<name>_segdir`, `<name>_data` and
   the like) fail with `may not be modified`; write to the index
-  table itself instead. `PRAGMA journal_mode = OFF` leaves the
-  journal mode unchanged.
+  table itself instead.
+- Of the pragmas, a gadget may set `user_version`, `application_id`,
+  `foreign_keys`, `defer_foreign_keys`, `recursive_triggers` and
+  `query_only`; set `journal_mode` to `wal`, the mode the host uses; read
+  the schema (`table_info`, `table_xinfo`, `table_list`, `index_list`,
+  `index_info`, `index_xinfo`, `foreign_key_list`, `foreign_key_check`);
+  and read the settings the host chose (`journal_mode`, `synchronous`,
+  `busy_timeout`, `cache_size`, `temp_store`, `page_size`, `page_count`,
+  `freelist_count`, `auto_vacuum`, `encoding`, `schema_version`,
+  `data_version`, `collation_list`). Every other pragma fails with
+  `not authorized`, reading as well as setting: some change how much
+  memory or time the connection takes (`temp_store`, `cache_size`,
+  `mmap_size`, `threads`), some walk the whole database in one step
+  (`integrity_check`).
 
 The host's own stores (frecency, website metadata cache,
 clipboard history) open their databases through the same

@@ -389,3 +389,131 @@ fn a_failure_of_another_kind_is_not_reported_as_out_of_memory() {
         "{failed:?}"
     );
 }
+
+// =========================================================
+// Pragmas
+// =========================================================
+
+fn run(database: &GuestDatabase, sql: &str) -> Result<Vec<Vec<SqlValue>>, GuestSqlError> {
+    database.query(sql.to_owned(), vec![], bounds_in(Duration::from_secs(10)))
+}
+
+/// Refused statements fail as SQLite reports a denial of the authorizer.
+fn assert_refused(database: &GuestDatabase, sql: &str) {
+    match run(database, sql) {
+        Err(GuestSqlError::Failed(error)) => assert!(
+            format!("{error:#}").contains("not authorized"),
+            "{sql}: {error:#}"
+        ),
+        other => panic!("{sql}: {other:?}"),
+    }
+}
+
+#[test]
+fn a_gadget_connection_refuses_pragma_temp_store() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    assert_refused(&open_in(&dir), "PRAGMA temp_store = MEMORY");
+}
+
+#[test]
+fn a_gadget_connection_refuses_setting_cache_size() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    assert_refused(&open_in(&dir), "PRAGMA cache_size = 1000000");
+}
+
+#[test]
+fn a_gadget_connection_refuses_mmap_size() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    assert_refused(&open_in(&dir), "PRAGMA mmap_size = 1000000000");
+}
+
+/// It would bring back SQLite's own `like`, which no deadline stops.
+#[test]
+fn a_gadget_connection_refuses_case_sensitive_like() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    assert_refused(&open_in(&dir), "PRAGMA case_sensitive_like = 1");
+}
+
+#[test]
+fn a_gadget_connection_refuses_a_journal_mode_other_than_wal() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    assert_refused(&open_in(&dir), "PRAGMA journal_mode = MEMORY");
+}
+
+/// One instruction of it walks the whole database.
+#[test]
+fn a_gadget_connection_refuses_integrity_check() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    assert_refused(&open_in(&dir), "PRAGMA integrity_check");
+}
+
+#[test]
+fn a_gadget_connection_refuses_writable_schema() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    assert_refused(&open_in(&dir), "PRAGMA writable_schema = ON");
+}
+
+/// Sort helper threads would allocate without the gadget's owner.
+#[test]
+fn a_gadget_connection_refuses_pragma_threads() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    assert_refused(&open_in(&dir), "PRAGMA threads = 4");
+}
+
+#[test]
+fn a_gadget_connection_sets_and_reads_user_version() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+
+    run(&database, "PRAGMA user_version = 7").expect("set");
+
+    assert_eq!(
+        run(&database, "PRAGMA user_version").expect("read"),
+        [[SqlValue::Integer(7)]]
+    );
+}
+
+#[test]
+fn a_gadget_connection_accepts_journal_mode_wal() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+
+    let mode = run(&open_in(&dir), "PRAGMA journal_mode = WAL").expect("WAL is the host's");
+
+    assert_eq!(mode, [[SqlValue::Text("wal".into())]]);
+}
+
+#[test]
+fn a_gadget_connection_reads_the_schema_and_the_host_s_settings() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+
+    let columns = run(&database, "SELECT name FROM pragma_table_info('items')").expect("read");
+    let cache = run(&database, "PRAGMA cache_size").expect("read");
+
+    assert_eq!(
+        columns,
+        [
+            [SqlValue::Text("id".into())],
+            [SqlValue::Text("name".into())]
+        ]
+    );
+    assert_eq!(cache, [[SqlValue::Integer(-2000)]]);
+}
+
+#[test]
+fn a_migration_that_asks_for_wal_and_foreign_keys_runs() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+
+    let database = GuestDatabase::open(
+        &dir.path().join("storage.sqlite3"),
+        vec![format!(
+            "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; {ITEMS}"
+        )],
+        bounds_in(Duration::from_secs(10)),
+        Arc::default(),
+        GADGET_BUDGET,
+    )
+    .expect("the migration runs");
+
+    assert_eq!(count(&database), [[SqlValue::Integer(0)]]);
+}

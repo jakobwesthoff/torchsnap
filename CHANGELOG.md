@@ -58,7 +58,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   256 columns, and a gadget cannot write or read a single value over 16 MiB.
   A gadget's database may hold at most 128 MiB of SQLite's memory; a
   statement that needs more fails, and the gadget is turned off. Torchsnap's
-  own databases are not counted against it.
+  own databases are not counted against it. A gadget's SQL may use only
+  the pragmas that keep to these bounds: it may set `user_version`,
+  `application_id`, `foreign_keys`, `defer_foreign_keys`,
+  `recursive_triggers` and `query_only`, set `journal_mode` to `wal`, and
+  read the schema and the settings Torchsnap chose; every other pragma fails
+  with "not authorized".
   A gadget's database migrations stop after 10 seconds, and the 16 MiB and
   256-column limits apply to them too.
 - A gadget's memory and tables are limited to 256 MiB together, and the

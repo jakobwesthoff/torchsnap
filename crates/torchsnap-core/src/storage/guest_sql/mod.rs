@@ -32,6 +32,7 @@ use super::sql_storage::{
 };
 
 pub(crate) mod alloc;
+mod policy;
 
 pub use alloc::GADGET_BUDGET;
 
@@ -518,6 +519,8 @@ fn open_and_migrate(
     shared: &Shared,
 ) -> anyhow::Result<Connection> {
     let mut conn = open_confined(path)?;
+    conn.authorizer(Some(policy::authorize_guest))
+        .context("install the gadget's SQL allowlists")?;
     *shared
         .interrupt
         .lock()
