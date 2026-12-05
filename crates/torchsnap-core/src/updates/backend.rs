@@ -287,11 +287,13 @@ pub trait BundleSwap: Send + Sync {
 
     /// Puts `staged` in place of `bundle`, asking for an administrator
     /// password only when the plain swap is not permitted. The privileged
-    /// install checks its own copy under `policy` again.
+    /// install checks its own copy under `policy` again and requires its
+    /// `CFBundleShortVersionString` to be `version`, the signed version.
     fn install(
         &self,
         staged: &Path,
         bundle: &Path,
+        version: &str,
         policy: SignaturePolicy,
     ) -> Result<(), SwapError>;
 

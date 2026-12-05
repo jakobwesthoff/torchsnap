@@ -158,13 +158,14 @@ impl BundleSwap for FakeSwap {
         &self,
         staged: &Path,
         bundle: &Path,
+        version: &str,
         policy: SignaturePolicy,
     ) -> Result<(), SwapError> {
         assert!(staged.starts_with(self.staging_root.path()));
         assert!(staged.join("Contents/Info.plist").is_file());
         assert!(staged.join("Contents/MacOS/torchsnap").is_file());
         self.record(format!(
-            "install {} -> {} {policy:?}",
+            "install {} -> {} {version} {policy:?}",
             staged.file_name().unwrap().to_string_lossy(),
             bundle.display()
         ));
@@ -579,7 +580,7 @@ fn install_downloads_verifies_stages_and_swaps() {
             "locate",
             "staging_root /Applications/Torchsnap.app",
             "verify_staged Torchsnap.app MatchRunningApp",
-            "install Torchsnap.app -> /Applications/Torchsnap.app MatchRunningApp",
+            "install Torchsnap.app -> /Applications/Torchsnap.app 0.17.0 MatchRunningApp",
         ]
     );
     let archive_request = &harness.network.requested()[1];
@@ -620,7 +621,7 @@ fn install_hands_the_rehearsal_policy_to_the_swap() {
         &harness.swap.calls()[3..],
         [
             "verify_staged Torchsnap.app AnyValid",
-            "install Torchsnap.app -> /Applications/Torchsnap.app AnyValid",
+            "install Torchsnap.app -> /Applications/Torchsnap.app 0.17.0 AnyValid",
         ]
     );
 }

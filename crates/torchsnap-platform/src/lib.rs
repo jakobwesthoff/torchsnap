@@ -232,11 +232,18 @@ pub trait BundleInstaller: Send + Sync {
     fn verify_staged(&self, staged: &Path, policy: SignaturePolicy) -> PlatformResult<()>;
     /// Replaces `bundle` with `staged`, asking for administrator rights
     /// when the user cannot write `bundle`'s parent. The privileged install
-    /// checks its own copy of `staged` under `policy` again. A cancelled
+    /// checks its own copy of `staged` under `policy` again and requires
+    /// its `CFBundleShortVersionString` to be `version`. A cancelled
     /// prompt is [`PlatformError::Cancelled`]; any other failure is
     /// [`PlatformError::NotReplaced`], naming the previous version's place
     /// when it did not return to `bundle`.
-    fn install(&self, staged: &Path, bundle: &Path, policy: SignaturePolicy) -> PlatformResult<()>;
+    fn install(
+        &self,
+        staged: &Path,
+        bundle: &Path,
+        version: &str,
+        policy: SignaturePolicy,
+    ) -> PlatformResult<()>;
     /// Starts `bundle` once this process has exited.
     fn relaunch(&self, bundle: &Path) -> PlatformResult<()>;
 }
