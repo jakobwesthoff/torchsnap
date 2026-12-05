@@ -9,8 +9,8 @@
 //! only while that item is selected; while the selection rests elsewhere,
 //! on an item the tree does not hold or an inert one, the pane draws its
 //! loading state once the wait has lasted as long as the debounce, as the
-//! view answers the selection with the detail it asks for. An empty list stands as its empty state in this pane. The state
-//! the detail's nodes keep, such as a scroll area's offset, belongs to its
+//! view answers the selection with the detail it asks for. An empty list
+//! stands as its empty state in this pane. The state the detail's nodes keep, such as a scroll area's offset, belongs to its
 //! item, so another item's detail starts at its top.
 
 use std::cell::RefCell;

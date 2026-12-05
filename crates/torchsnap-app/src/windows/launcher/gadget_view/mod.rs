@@ -557,13 +557,6 @@ pub fn inline_label<I>(title: &str, content: &ValidNode<I>) -> String {
     }
 }
 
-/// How much of a view stands above its list at full width.
-struct AboveList {
-    header: usize,
-    inline: bool,
-    between: usize,
-}
-
 /// The parts of a frame the two shapes of a view share.
 struct Assembly {
     /// The inline's frame with the marker that reports where it stands.
@@ -820,11 +813,6 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
         // header, the inline and the nodes between; the rest stand in the
         // list's pane, which scrolls on its own.
         let above = split.above();
-        let above = AboveList {
-            header: above.header,
-            inline: above.inline,
-            between: above.between,
-        };
         let header_nodes = self.view.header();
         let between_nodes = self.view.between();
         let (header_above, header_rest) =

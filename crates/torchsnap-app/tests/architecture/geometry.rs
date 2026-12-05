@@ -388,7 +388,7 @@ const ALLOWED: &[Allowed] = &[
         rule: "G4",
         file: "torchsnap-ui/src/loading/shimmer.rs",
         what: "band",
-        reason: "paint only: the band's width follows the measured width of the skeleton",
+        reason: "the band's left edge and width follow the animation's phase",
     },
     Allowed {
         rule: "G4",
