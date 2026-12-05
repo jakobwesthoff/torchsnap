@@ -119,7 +119,7 @@ build has function names in a stack and no source positions.
 ## Gadget authors (WASM guest)
 
 Gadgets use the `logging` interface of the WIT package
-`torchsnap:gadget@0.3.0`:
+`torchsnap:host@0.5.0`:
 
 ```wit
 interface logging {
@@ -286,20 +286,28 @@ target is the dotted name in the first column.
 | `gadget.load` | Error | A gadget could not be loaded |
 | `gadget.compile` | Info or Error | The component was compiled or prepared, or that failed. Nothing is written when it was already resident |
 | `gadget.enable`, `gadget.disable` | Info or Error | `enable()` or `disable()` returned or failed |
-| `gadget.setting` | Debug or Error | `on_setting_changed` returned or failed, with the `key`. Error as well when the gadget panicked while handling a settings change |
-| `gadget.task` | Info or Error | A scheduled task ran or failed, with the `task` id |
+| `gadget.describe` | Debug or Error | A WASM gadget described itself after its start, or could not |
+| `gadget.update` | Debug or Error | A WASM gadget took its events in a `gadget-events.update` call, with the `events` count, or answered with an error or trapped. Actions, settings actions, shortcuts, setting changes, scheduled tasks, timers and finished requests reach a WASM gadget this way |
+| `gadget.stats` | Debug or Error | A WASM gadget answered a settings page `stats` item, with the `item`, or could not |
+| `gadget.lane` | Warn | A background call of a WASM gadget (a setting change, a timer, a finished request) failed, and no caller reads the error. Also the lane's own warnings, such as a gadget that asked to be called again 200 times in a row |
+| `gadget.effect` | Warn | An effect a gadget asked for was dropped because its entry point does not honour it, with `effect` (one record per kind, with a `count` for several), or the `props` of a view request were ignored |
+| `gadget.effect` | Debug | A `dismiss` or `show-message` of a background call was dropped because the interaction it answers is over |
+| `gadget.crash` | Error | A gadget crashed and was turned off, with `cause` and `trap` |
+| `gadget.crash` | Warn | The switch of a crashed gadget could not be saved |
+| `gadget.setting` | Error | A setting value could not be encoded for a WASM gadget, or a native gadget panicked while handling a settings change |
+| `gadget.task` | Info or Error | A scheduled task of a WASM gadget ran or failed, with the `task` id |
 | `gadget.message` | Debug or Error | A message was handled or answered with an error, with `method` and `bytes` |
 | `gadget.entries` | Info or Error | The catalog was read, with the `count`, or reading it failed |
 | `gadget.search` | Error | A search failed. A successful search writes no record |
 | `gadget.search` | Warn | The host dropped a `CustomUI` (only prefix mode honours it) or an `InlineUI` (another gadget already holds the inline slot) |
-| `gadget.execute` | Info or Error | An action ran or failed, with the `command`. Error as well when the UI asked for an entry or slot the host does not hold |
+| `gadget.execute` | Error | The UI asked for an entry or slot the host does not hold |
 | `gadget.shortcut` | Error | The handler of a gadget's global shortcut failed |
 | `shortcuts.register` | Warn | A global shortcut could not be registered, with the settings `key` |
 | `gadget.cap.command` | Warn | The spawn directory of a command call could not be removed |
 | `console.enabled` | Info | The console was switched on: "Collecting records from now on" |
 
-Records written by operations (`gadget.enable` to `gadget.execute`) carry
-the operation id of the call. A call into a gadget waits when the gadget
+Records written by operations (the calls into a gadget, `gadget.enable`
+to `gadget.entries`) carry the operation id of the call. A call into a gadget waits when the gadget
 is still busy with an earlier call. When the wait was longer than 1 ms,
 the record has a `wait` field with the duration, so a slow call can be
 told from a gadget that was blocked.
