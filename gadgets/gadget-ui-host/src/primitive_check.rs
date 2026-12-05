@@ -12,8 +12,15 @@
 //!   own `check` puts its values back inside their bounds;
 //! - the rules that need the tree around a node: a tab group inside a tab
 //!   group is refused, a tab group without an actionable draws as its
-//!   child, a spin that turns no icon draws its child still, and a view has
-//!   one overlay and one `div` scrolled from the search field.
+//!   child, a spin that turns no icon draws its child still, a view has
+//!   one overlay and one `div` scrolled from the search field, a key used
+//!   by an earlier sibling drops its node, and an image past the 256th
+//!   keeps an empty box.
+//!
+//! The cap on markdown links is the renderer's: it draws the links past
+//! `Caps::markdown_links` as text.
+
+use std::collections::HashSet;
 
 use torchsnap_gadget_ui::model::{clean_block_text, clean_text, cut_graphemes};
 use torchsnap_gadget_ui::wire::TreeJson;
@@ -39,9 +46,10 @@ pub fn check_primitives(
         nodes: 0,
         overlay: false,
         scroll_from_field: false,
+        images: 0,
     };
     let checked = walk
-        .node(node, None, 0, 0, false)?
+        .node(node, None, 0, 0, false, &mut HashSet::new())?
         .unwrap_or_else(empty_div);
     Ok(walk.diagnostics.finish(checked))
 }
@@ -49,6 +57,23 @@ pub fn check_primitives(
 /// What stands where a node was dropped and something must stand.
 fn empty_div() -> Node<String> {
     Node::Div(torchsnap_ui_kit::primitives::DivProps::default())
+}
+
+/// What stands where an image past [`MAX_IMAGES`] was: a box that fills
+/// its place as the image would.
+fn empty_box() -> Node<String> {
+    use torchsnap_ui_kit::primitives::{DivProps, Sizing};
+    use torchsnap_ui_kit::{Dimensions, Size};
+    Node::Div(DivProps {
+        sizing: Sizing {
+            size: Dimensions {
+                width: Size::Fraction(1.0),
+                height: Size::Fraction(1.0),
+            },
+            ..Sizing::default()
+        },
+        ..DivProps::default()
+    })
 }
 
 fn refuse(kind: RefusalKind, detail: String) -> Refusal {
@@ -63,7 +88,13 @@ struct Walk<'a> {
     overlay: bool,
     /// Whether the walk kept a `div` scrolled from the search field.
     scroll_from_field: bool,
+    /// How many images the walk met.
+    images: usize,
 }
+
+/// The most images one tree shows; each one past it keeps its place as an
+/// empty box. The same cap as API 0.11's image nodes.
+const MAX_IMAGES: usize = 256;
 
 impl Walk<'_> {
     /// Checks `node` at `position` below `parent` and gives back what
@@ -76,6 +107,7 @@ impl Walk<'_> {
         position: usize,
         depth: usize,
         in_tabgroup: bool,
+        siblings: &mut HashSet<String>,
     ) -> Result<Option<Node<String>>, Refusal> {
         self.nodes += 1;
         if self.nodes > self.caps.nodes {
@@ -86,6 +118,16 @@ impl Walk<'_> {
         }
         let key = self.key(&mut node, parent, position)?;
         let path = node_path(parent, key.as_deref(), position);
+        if let Some(key) = &key
+            && !siblings.insert(key.clone())
+        {
+            self.diagnostics.push(
+                DiagnosticKind::DuplicateKey,
+                &path,
+                format!("the key {key:?} is used by an earlier sibling, the node is dropped"),
+            );
+            return Ok(None);
+        }
         if depth > self.caps.depth {
             return Err(too_deep(&path, depth, self.caps));
         }
@@ -186,6 +228,20 @@ impl Walk<'_> {
                 }
                 Node::Animate(animate)
             }
+            Node::Image(_) => {
+                self.images += 1;
+                if self.images > MAX_IMAGES {
+                    if self.images == MAX_IMAGES + 1 {
+                        self.diagnostics.push(
+                            DiagnosticKind::BadPropertyValue,
+                            &path,
+                            format!("a tree shows {MAX_IMAGES} images, the rest keep an empty box"),
+                        );
+                    }
+                    return Ok(Some(empty_box()));
+                }
+                node
+            }
             leaf => leaf,
         };
         Ok(Some(node))
@@ -199,8 +255,11 @@ impl Walk<'_> {
         in_tabgroup: bool,
     ) -> Result<Vec<Node<String>>, Refusal> {
         let mut kept = Vec::with_capacity(children.len());
+        let mut keys = HashSet::new();
         for (position, child) in children.into_iter().enumerate() {
-            if let Some(child) = self.node(child, Some(parent), position, depth, in_tabgroup)? {
+            if let Some(child) =
+                self.node(child, Some(parent), position, depth, in_tabgroup, &mut keys)?
+            {
                 kept.push(child);
             }
         }
@@ -217,7 +276,14 @@ impl Walk<'_> {
         in_tabgroup: bool,
     ) -> Result<Node<String>, Refusal> {
         Ok(self
-            .node(child, Some(parent), 0, depth, in_tabgroup)?
+            .node(
+                child,
+                Some(parent),
+                0,
+                depth,
+                in_tabgroup,
+                &mut HashSet::new(),
+            )?
             .unwrap_or_else(empty_div))
     }
 

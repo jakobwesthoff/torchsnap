@@ -16,16 +16,16 @@ items past the caps are cut, and each primitive's `check` repairs its
 values, each repair a diagnostic at the node's path. A tab group inside a
 tab group is refused, one without an actionable draws as its child, a spin
 around anything but an icon draws its child still, and a view keeps one
-overlay and one `div` scrolled from the search field.
+overlay and one `div` scrolled from the search field. A key used by an
+earlier sibling drops its node, and an image past the 256th keeps an empty
+box.
 
 ## What remains
 
-- Keys that repeat among siblings (ADR 106 keys state by key path), the
-  cap on markdown links and on image sources per tree, as the 0.11
-  validator has them.
 - The bridge in the launcher: a checked tree goes to the GPUI backend
   through `Node::build`, with a `PrimitiveHost` of the launcher (commands
-  to the gadget session, entry states, images, the clock).
+  to the gadget session, entry states, images, the clock). The renderer
+  draws the markdown links past `Caps::markdown_links` as text.
 - One rendered tree per primitive through the bridge.
 
 ## Done when

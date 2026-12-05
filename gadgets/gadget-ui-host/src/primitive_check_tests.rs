@@ -156,3 +156,39 @@ fn a_tree_deeper_than_the_cap_is_refused() {
     let refusal = check(tree).expect_err("too deep");
     assert_eq!(refusal.kind, RefusalKind::TooDeep);
 }
+
+#[test]
+fn a_key_used_by_an_earlier_sibling_drops_its_node() {
+    let checked = accepted(
+        json!({ "div": { "key": "root", "children": [entry("a"), entry("a"), entry("b")] } }),
+    );
+    assert_eq!(
+        kinds(&checked),
+        [(DiagnosticKind::DuplicateKey, "/root/a".to_owned())]
+    );
+    let keys: Vec<Value> = written(&checked.value)["div"]["children"]
+        .as_array()
+        .expect("children")
+        .iter()
+        .map(|child| child["actionable"]["key"].clone())
+        .collect();
+    assert_eq!(keys, [json!("a"), json!("b")]);
+}
+
+#[test]
+fn an_image_past_the_cap_keeps_an_empty_box() {
+    // Rows of 16 images, so no container holds more children than its cap.
+    let image = json!({ "image": { "source": { "asset": "a.png" }, "alt": "decorative" } });
+    let row = json!({ "div": { "children": vec![image; 16] } });
+    let rows = MAX_IMAGES / 16 + 1;
+    let checked = accepted(json!({ "div": { "key": "root", "children": vec![row; rows] } }));
+    assert_eq!(checked.diagnostics.len(), 1, "{:?}", checked.diagnostics);
+    let written = written(&checked.value);
+    let last_row = &written["div"]["children"][rows - 1]["div"]["children"];
+    assert!(
+        last_row[0].get("div").is_some(),
+        "the 257th image is a box: {last_row}"
+    );
+    let full_row = &written["div"]["children"][rows - 2]["div"]["children"];
+    assert!(full_row[15].get("image").is_some(), "the 256th image stays");
+}
