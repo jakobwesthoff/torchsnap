@@ -591,6 +591,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `frecency-item.item-id` is `key`. A command result says when its
   output may be incomplete. `frecency.top-items` reads the result list or
   one view, and the filesystem calls are `read` and `exists`.
+- For gadget authors: in the Rust SDK `assets`, `clipboard`, `filesystem`,
+  `frecency`, `opener`, `path_resolver` and `platform` are modules of the
+  SDK with their own types: `AssetsError`, `ClipboardError`, `FsError`,
+  `FileMetadata`, `FrecencyItem`, `OpenerError`, `ResolveError`, `Os` and
+  `Arch`, all `#[non_exhaustive]`. The generated bindings are hidden from
+  the documentation, `website_metadata` names its own result and error
+  types, and `HttpResponse`, `CommandResult` and `CacheEntry` have `new`
+  for tests. `Fakes::set_frecency` takes the SDK's `FrecencyItem` and
+  `Fakes::set_platform` its `Os` and `Arch`.
 - The install review and the gadget cards in Settings no longer list
   reading a gadget's own settings or usage history.
 - Uninstalling a gadget also deletes the usage history Torchsnap kept

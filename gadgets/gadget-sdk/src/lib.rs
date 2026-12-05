@@ -26,7 +26,7 @@
 //!
 //! - `pub_export_macro: true` — emits `#[macro_export]` and a
 //!   `pub use` re-export so downstream crates can reach the
-//!   macro through `torchsnap_gadget_sdk::export!`.
+//!   macro through `torchsnap_gadget_sdk::bindings::export!`.
 //! - `default_bindings_module: "::torchsnap_gadget_sdk"` — sets
 //!   the absolute path baked into the generated macro's
 //!   recursive self-call. Without this, the recursive call
@@ -37,14 +37,24 @@
 //! default mode assumes the bindings and the `export!` live in
 //! the same crate.
 
-wit_bindgen::generate!({
-    path: "wit",
-    world: "gadget",
-    // The host services live in the dependency package `torchsnap:host`.
-    generate_all,
-    pub_export_macro: true,
-    default_bindings_module: "::torchsnap_gadget_sdk",
-});
+/// The generated bindings. Nothing in here is the API of the crate: the
+/// SDK's own modules wrap it, and the macros reach it through this path.
+#[doc(hidden)]
+pub mod bindings {
+    wit_bindgen::generate!({
+        path: "wit",
+        world: "gadget",
+        // The host services live in the dependency package `torchsnap:host`.
+        generate_all,
+        pub_export_macro: true,
+        default_bindings_module: "::torchsnap_gadget_sdk::bindings",
+    });
+}
+
+#[doc(hidden)]
+pub use bindings::exports;
+#[doc(hidden)]
+pub use bindings::torchsnap;
 
 /// `GadgetViews` without views, for the gadgets the SDK's own tests start
 /// without a wiring.
@@ -63,15 +73,22 @@ macro_rules! without_views {
 
 #[doc(hidden)]
 pub mod adapter;
+pub mod assets;
 pub mod cache;
 mod catalog;
+pub mod clipboard;
 pub mod command;
 mod data;
 mod effects;
 mod executor;
+pub mod filesystem;
+pub mod frecency;
 mod gadget;
 pub mod http;
 pub mod logging;
+pub mod opener;
+pub mod path_resolver;
+pub mod platform;
 mod query;
 pub mod runtime;
 pub mod settings;
@@ -95,11 +112,17 @@ pub mod testing;
 // re-export them flatly so gadgets only need a single
 // `use torchsnap_gadget_sdk::prelude::*;`.
 // =========================================================
+#[doc(hidden)]
 pub use exports::torchsnap::gadget::gadget_events as wit_gadget_events;
+#[doc(hidden)]
 pub use exports::torchsnap::gadget::gadget_events::Guest as GadgetEventsGuest;
+#[doc(hidden)]
 pub use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
+#[doc(hidden)]
 pub use exports::torchsnap::gadget::query::Guest as QueryGuest;
+#[doc(hidden)]
 pub use exports::torchsnap::gadget::ui as wit_ui;
+#[doc(hidden)]
 pub use exports::torchsnap::gadget::ui::Guest as UiGuest;
 
 // =========================================================
@@ -110,11 +133,15 @@ pub use exports::torchsnap::gadget::ui::Guest as UiGuest;
 // shares.
 // =========================================================
 pub use executor::{RequestError, StartError};
+#[doc(hidden)]
 pub use exports::torchsnap::gadget::query as wit_query;
 pub use gadget::{CatalogOutcome, Gadget, GadgetEvent, QueryRequest, StartContext, StatsRequest};
 pub use settings_page::StatsReply;
+#[doc(hidden)]
 pub use torchsnap::gadget::catalog as wit_catalog;
+#[doc(hidden)]
 pub use torchsnap::gadget::tree as wit_tree;
+#[doc(hidden)]
 pub use torchsnap::gadget::ui_types as wit_ui_types;
 pub use torchsnap_gadget_ui::{
     Action, Actions, Cmd, Effect, Event, Icon, Never, OpenRequest, QueryResponse, Scored, Slot,
@@ -153,8 +180,6 @@ use crate::testing::host::ui_host as ui_host_import;
 use crate::torchsnap::gadget::catalog as catalog_import;
 #[cfg(not(feature = "testing"))]
 use crate::torchsnap::gadget::ui_host as ui_host_import;
-
-pub use imports::{assets, clipboard, filesystem, frecency, opener, path_resolver, platform};
 
 pub mod prelude {
     //! Common glob import for gadget authors.
@@ -246,11 +271,11 @@ pub mod prelude {
 macro_rules! define_gadget {
     ($gadget:ident) => {
         $crate::wire_gadget!(__TorchsnapGadgetWiring for $gadget);
-        $crate::export!(__TorchsnapGadgetWiring);
+        $crate::bindings::export!(__TorchsnapGadgetWiring);
     };
     ($gadget:ident, views: [$($view:ty),* $(,)?]) => {
         $crate::wire_gadget!(__TorchsnapGadgetWiring for $gadget, views: [$($view),*]);
-        $crate::export!(__TorchsnapGadgetWiring);
+        $crate::bindings::export!(__TorchsnapGadgetWiring);
     };
 }
 
@@ -391,36 +416,105 @@ macro_rules! wire_gadget {
 
 #[cfg(test)]
 mod prelude_tests {
-    /// The prelude names the SDK's own modules and no generated or raw one,
-    /// so a gadget's imports do not move with the WIT.
-    #[test]
-    fn the_prelude_names_no_raw_module() {
-        let source = include_str!("lib.rs");
-        let start = source
-            .find("pub mod prelude {")
-            .expect("the prelude exists");
-        let prelude = &source[start
-            ..source[start..]
-                .find("\n}\n")
-                .map_or(source.len(), |end| start + end)];
-        for raw in [
-            "website_metadata_host",
-            "logging_host",
-            "settings_host",
-            concat!("http", "_types"),
-            concat!("command", "_types"),
-        ] {
-            assert!(!prelude.contains(raw), "the prelude names `{raw}`");
+    /// The `pub use` and `pub mod` statements of `source` that are not
+    /// marked `#[doc(hidden)]`, each as one string.
+    fn public_statements(source: &str) -> Vec<String> {
+        let mut found = Vec::new();
+        let mut hidden = false;
+        let mut lines = source.lines();
+        while let Some(line) = lines.next() {
+            let line = line.trim();
+            if line.starts_with("#[doc(hidden)]") {
+                hidden = true;
+                continue;
+            }
+            if line.starts_with("#[") || line.starts_with("//") || line.is_empty() {
+                continue;
+            }
+            if line.starts_with("pub use ") || line.starts_with("pub mod ") {
+                let mut statement = line.to_owned();
+                while !statement.ends_with(';') && !statement.ends_with('{') {
+                    let Some(next) = lines.next() else { break };
+                    statement.push(' ');
+                    statement.push_str(next.trim());
+                }
+                if !hidden {
+                    found.push(statement);
+                }
+            }
+            hidden = false;
         }
-        // And the crate root no longer re-exports them.
-        let root = &source[..start];
-        for raw in [
-            "pub use imports::logging as logging_host",
-            "pub use imports::settings as settings_host",
-            "pub use imports::website_metadata as website_metadata_host",
-            concat!("command", "_types, http", "_types"),
-        ] {
-            assert!(!root.contains(raw), "the root still has `{raw}`");
+        found
+    }
+
+    /// What marks a path into the generated bindings or the module the
+    /// `testing` feature swaps for them.
+    const RAW: [&str; 4] = ["imports::", "torchsnap::", "exports::", "wit_"];
+
+    /// Neither the crate root nor the prelude names a generated or raw
+    /// item that is not `#[doc(hidden)]`, so a gadget's imports do not move
+    /// with the WIT.
+    #[test]
+    fn no_public_item_of_the_root_or_the_prelude_is_generated_or_raw() {
+        let source = include_str!("lib.rs");
+        let end = source
+            .find("#[cfg(test)]\nmod prelude_tests")
+            .expect("the tests follow");
+        let raw: Vec<String> = public_statements(&source[..end])
+            .into_iter()
+            .filter(|statement| RAW.iter().any(|marker| statement.contains(marker)))
+            .collect();
+        assert!(raw.is_empty(), "generated or raw public items: {raw:#?}");
+    }
+
+    /// The generated bindings live in a module that is `#[doc(hidden)]`, and
+    /// the paths the SDK uses to reach them are hidden re-exports of it, so
+    /// the documentation of the crate shows no generated item.
+    #[test]
+    fn the_generated_bindings_are_in_a_hidden_module() {
+        let source = include_str!("lib.rs");
+        let generate = source
+            .find("wit_bindgen::generate!({")
+            .expect("the bindings are generated here");
+        let module = source[..generate]
+            .rfind("#[doc(hidden)]\npub mod bindings {")
+            .expect("the invocation is inside a hidden `bindings` module");
+        assert!(
+            source[module..generate].matches('{').count() == 1,
+            "nothing but the module opens before the invocation"
+        );
+        assert!(source.contains("default_bindings_module: \"::torchsnap_gadget_sdk::bindings\""));
+        for hidden in ["pub use bindings::exports;", "pub use bindings::torchsnap;"] {
+            let at = source
+                .find(hidden)
+                .unwrap_or_else(|| panic!("`{hidden}` is there"));
+            assert!(
+                source[..at].trim_end().ends_with("#[doc(hidden)]"),
+                "`{hidden}` is hidden"
+            );
+        }
+    }
+
+    /// The modules that wrap a host service own the types they show: none
+    /// re-exports a generated or raw item.
+    #[test]
+    fn a_wrapper_module_re_exports_no_generated_or_raw_item() {
+        let modules = [
+            ("assets", include_str!("assets.rs")),
+            ("clipboard", include_str!("clipboard.rs")),
+            ("filesystem", include_str!("filesystem.rs")),
+            ("frecency", include_str!("frecency.rs")),
+            ("opener", include_str!("opener.rs")),
+            ("path_resolver", include_str!("path_resolver.rs")),
+            ("platform", include_str!("platform.rs")),
+        ];
+        for (name, source) in modules {
+            let end = source.find("#[cfg(test)]").unwrap_or(source.len());
+            for statement in public_statements(&source[..end]) {
+                let raw = RAW.iter().any(|marker| statement.contains(marker))
+                    || statement.contains("crate::imports");
+                assert!(!raw, "`{name}` re-exports `{statement}`");
+            }
         }
     }
 }

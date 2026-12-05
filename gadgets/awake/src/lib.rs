@@ -487,8 +487,8 @@ mod tests {
 
     // ----- the gadget against the fakes ----------------------
 
+    use torchsnap_gadget_sdk::platform::{Arch, Os};
     use torchsnap_gadget_sdk::testing::{self, Fakes};
-    use torchsnap_gadget_sdk::torchsnap::host::platform::{Arch, Os};
 
     const PLIST: &str = "/Applications/Amphetamine.app/Contents/Info.plist";
 
@@ -544,25 +544,11 @@ mod tests {
     use torchsnap_gadget_sdk::testing::RequestKind;
 
     fn osascript_output(stdout: &str) -> Result<CommandResult, CommandError> {
-        Ok(CommandResult {
-            exit_code: Some(0),
-            signal: None,
-            stdout: stdout.as_bytes().to_vec(),
-            stderr: Vec::new(),
-            output_incomplete: false,
-            props: Vec::new(),
-        })
+        Ok(CommandResult::new(Some(0), stdout, ""))
     }
 
     fn failed_osascript(stderr: &str) -> Result<CommandResult, CommandError> {
-        Ok(CommandResult {
-            exit_code: Some(1),
-            signal: None,
-            stdout: Vec::new(),
-            stderr: stderr.as_bytes().to_vec(),
-            output_incomplete: false,
-            props: Vec::new(),
-        })
+        Ok(CommandResult::new(Some(1), "", stderr))
     }
 
     /// The script of the `index`-th request the gadget started.

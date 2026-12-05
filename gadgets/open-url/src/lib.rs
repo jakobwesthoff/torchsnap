@@ -379,7 +379,7 @@ mod tests {
     use super::*;
 
     use torchsnap_gadget_sdk::testing::{self, Fakes};
-    use torchsnap_gadget_sdk::torchsnap::host::website_metadata::{CacheEntry, LookupResult};
+    use torchsnap_gadget_sdk::website_metadata::{CacheEntry, LookupResult};
 
     fn started() -> testing::TestGadget<OpenUrlPlugin> {
         testing::start::<OpenUrlPlugin>().expect("open-url starts")
@@ -390,12 +390,7 @@ mod tests {
     }
 
     fn hit(title: Option<&str>, favicon: Option<&str>) -> LookupResult {
-        LookupResult::Hit(CacheEntry {
-            title: title.map(str::to_owned),
-            description: None,
-            favicon: favicon.map(str::to_owned),
-            props: Vec::new(),
-        })
+        LookupResult::Hit(CacheEntry::new(title, None, favicon))
     }
 
     fn error_records() -> usize {
@@ -574,7 +569,7 @@ mod tests {
     // ----- lookups that answer later ------------------------
 
     use torchsnap_gadget_sdk::testing::{RequestKind, answer_metadata, pending};
-    use torchsnap_gadget_sdk::torchsnap::host::website_metadata::WebsiteMetadataError;
+    use torchsnap_gadget_sdk::website_metadata::WebsiteMetadataError;
 
     /// The domains the gadget waits on a metadata answer for.
     fn waiting_for() -> Vec<String> {

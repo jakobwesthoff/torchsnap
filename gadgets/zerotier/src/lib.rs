@@ -729,10 +729,10 @@ mod tests {
 
     use std::time::Duration;
 
+    use torchsnap_gadget_sdk::filesystem::FsError;
+    use torchsnap_gadget_sdk::http::{HttpError, HttpMethod, HttpResponse};
     use torchsnap_gadget_sdk::logging::Level;
     use torchsnap_gadget_sdk::testing::{self, Fakes, RequestKind};
-    use torchsnap_gadget_sdk::torchsnap::host::filesystem::FsError;
-    use torchsnap_gadget_sdk::torchsnap::host::http::{HttpError, HttpMethod, HttpResponse};
 
     const STATUS_URL: &str = "http://localhost:9993/status";
     const NETWORK_URL: &str = "http://localhost:9993/network";
@@ -743,12 +743,7 @@ mod tests {
     type Started = testing::TestGadget<ZeroTierPlugin>;
 
     fn answer(status: u16, body: &str) -> Result<HttpResponse, HttpError> {
-        Ok(HttpResponse {
-            status,
-            headers: Vec::new(),
-            body: body.as_bytes().to_vec(),
-            props: Vec::new(),
-        })
+        Ok(HttpResponse::new(status, body))
     }
 
     fn joined_networks() -> String {

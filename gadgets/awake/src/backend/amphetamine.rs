@@ -496,14 +496,9 @@ mod tests {
     // ----- error mapping -------------------------------------
 
     fn result_with(exit_code: Option<i32>, signal: Option<&str>, stderr: &str) -> CommandResult {
-        CommandResult {
-            exit_code,
-            signal: signal.map(str::to_string),
-            stdout: Vec::new(),
-            stderr: stderr.as_bytes().to_vec(),
-            output_incomplete: false,
-            props: Vec::new(),
-        }
+        let mut result = CommandResult::new(exit_code, "", stderr);
+        result.signal = signal.map(str::to_string);
+        result
     }
 
     #[test]

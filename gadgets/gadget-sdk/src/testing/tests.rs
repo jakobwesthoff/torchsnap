@@ -5,13 +5,14 @@
 use std::path::{Path, PathBuf};
 
 use super::*;
-use crate::torchsnap::host::assets::AssetsError;
-use crate::torchsnap::host::clipboard::ClipboardError;
+use crate::assets::AssetsError;
+use crate::clipboard::ClipboardError;
+use crate::filesystem::FsError;
+use crate::opener::OpenerError;
+use crate::path_resolver::ResolveError;
+use crate::platform::{Arch, Os};
 use crate::torchsnap::host::command::CommandOptions;
-use crate::torchsnap::host::filesystem::FsError;
 use crate::torchsnap::host::http::{HttpError, HttpMethod, HttpRequest, HttpResponse};
-use crate::torchsnap::host::opener::OpenerError;
-use crate::torchsnap::host::path_resolver::ResolveError;
 use crate::torchsnap::host::requests::StartError;
 use crate::torchsnap::host::website_metadata::{CacheEntry, WebsiteMetadataError};
 use crate::{
@@ -129,12 +130,8 @@ fn frecency_is_on_and_empty_until_the_test_says_otherwise() {
     assert!(!frecency::is_enabled());
 }
 
-fn frecency_item(id: &str, score: u32) -> FrecencyItem {
-    FrecencyItem {
-        key: id.to_owned(),
-        score,
-        props: Vec::new(),
-    }
+fn frecency_item(id: &str, score: u32) -> crate::frecency::FrecencyItem {
+    crate::frecency::FrecencyItem::new(id, score)
 }
 
 #[test]
@@ -142,9 +139,9 @@ fn the_platform_is_macos_on_apple_silicon_unless_set() {
     let fakes = fakes();
     assert!(matches!(platform::current_os(), Os::Macos));
     assert!(matches!(platform::current_arch(), Arch::Aarch64));
-    fakes.set_platform(Os::Linux, Arch::X8664);
+    fakes.set_platform(Os::Linux, Arch::X86_64);
     assert!(matches!(platform::current_os(), Os::Linux));
-    assert!(matches!(platform::current_arch(), Arch::X8664));
+    assert!(matches!(platform::current_arch(), Arch::X86_64));
 }
 
 // ---- files, assets, path templates ------------------------

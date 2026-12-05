@@ -170,6 +170,26 @@ impl CommandBuilder {
     }
 }
 
+impl CommandResult {
+    /// The result of a command that exited with `exit_code` (`None` for a
+    /// signal) after writing `stdout` and `stderr`, for a test that answers
+    /// a command.
+    pub fn new(
+        exit_code: Option<i32>,
+        stdout: impl Into<Vec<u8>>,
+        stderr: impl Into<Vec<u8>>,
+    ) -> Self {
+        Self {
+            exit_code,
+            signal: None,
+            stdout: stdout.into(),
+            stderr: stderr.into(),
+            output_incomplete: false,
+            props: Vec::new(),
+        }
+    }
+}
+
 impl std::fmt::Display for CommandError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{self:?}")
@@ -177,3 +197,21 @@ impl std::fmt::Display for CommandError {
 }
 
 impl std::error::Error for CommandError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_result_for_a_test_is_built_from_an_exit_code_and_the_output() {
+        let result = CommandResult::new(Some(0), "out", "err");
+        assert_eq!(result.exit_code, Some(0));
+        assert_eq!(
+            (result.stdout.as_slice(), result.stderr.as_slice()),
+            (&b"out"[..], &b"err"[..])
+        );
+        assert_eq!(result.signal, None);
+        assert!(!result.output_incomplete);
+        assert!(result.props.is_empty());
+    }
+}

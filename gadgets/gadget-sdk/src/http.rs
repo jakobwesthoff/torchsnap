@@ -33,6 +33,19 @@ use crate::executor::{RequestError, awaited, settled};
 use crate::imports::http;
 use crate::torchsnap::host::http::HttpRequest;
 
+impl HttpResponse {
+    /// A response with `status` and `body` and no headers, for a test that
+    /// answers a request.
+    pub fn new(status: u16, body: impl Into<Vec<u8>>) -> Self {
+        Self {
+            status,
+            headers: Vec::new(),
+            body: body.into(),
+            props: Vec::new(),
+        }
+    }
+}
+
 /// An HTTP request to send. Each builder method returns the request, so
 /// calls chain.
 #[derive(Debug, Clone)]
@@ -187,5 +200,14 @@ mod tests {
             .timeout(Duration::from_secs(u64::MAX / 1000))
             .into_wit();
         assert_eq!(wit.timeout_ms, Some(u32::MAX));
+    }
+
+    #[test]
+    fn a_response_for_a_test_is_built_from_a_status_and_a_body() {
+        let response = HttpResponse::new(503, "down");
+        assert_eq!(response.status, 503);
+        assert_eq!(response.body, b"down");
+        assert!(response.headers.is_empty());
+        assert!(response.props.is_empty());
     }
 }

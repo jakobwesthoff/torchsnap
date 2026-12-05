@@ -585,10 +585,10 @@ mod tests {
 
     // ----- the gadget against the fakes ----------------------
 
+    use torchsnap_gadget_sdk::http::{HttpError, HttpResponse};
     use torchsnap_gadget_sdk::logging::Level;
     use torchsnap_gadget_sdk::testing::{self, Fakes, Opened, RequestKind, http_ok, pending};
-    use torchsnap_gadget_sdk::torchsnap::host::http::{HttpError, HttpResponse};
-    use torchsnap_gadget_sdk::torchsnap::host::website_metadata::{CacheEntry, LookupResult};
+    use torchsnap_gadget_sdk::website_metadata::{CacheEntry, LookupResult};
 
     /// Two bangs in the shape of DuckDuckGo's `bang.js`. The real file
     /// is downloaded by `just asset-bang-data` and is not in a fresh
@@ -738,12 +738,7 @@ mod tests {
         let cmd = testing::answer_http(
             &mut gadget,
             NETWORK_URL,
-            Ok(HttpResponse {
-                status: 503,
-                headers: Vec::new(),
-                body: Vec::new(),
-                props: Vec::new(),
-            }),
+            Ok(HttpResponse::new(503, Vec::new())),
         );
         assert!(cmd.effects().is_empty(), "{cmd:?}");
         assert_eq!(total_bangs(&gadget).as_deref(), Some("2"));
@@ -866,12 +861,11 @@ mod tests {
         let gadget = started_offline();
         Fakes::current().set_website(
             "www.google.com",
-            LookupResult::Hit(CacheEntry {
-                title: None,
-                description: None,
-                favicon: Some("torchsnap-favicon://localhost/g.png".into()),
-                props: Vec::new(),
-            }),
+            LookupResult::Hit(CacheEntry::new(
+                None,
+                None,
+                Some("torchsnap-favicon://localhost/g.png"),
+            )),
         );
         let (response, _) = testing::query(&gadget, "!g x");
         assert_eq!(
@@ -906,12 +900,11 @@ mod tests {
         // The host's fetch fills its cache, which the fake models by
         // setting the site.
         let hit = || {
-            LookupResult::Hit(CacheEntry {
-                title: None,
-                description: None,
-                favicon: Some("torchsnap-favicon://localhost/g.png".into()),
-                props: Vec::new(),
-            })
+            LookupResult::Hit(CacheEntry::new(
+                None,
+                None,
+                Some("torchsnap-favicon://localhost/g.png"),
+            ))
         };
         Fakes::current().set_website("www.google.com", hit());
         let cmd = answer_metadata(&mut gadget, "www.google.com", Ok(hit()));
@@ -1025,12 +1018,7 @@ mod tests {
         let failed = testing::answer_http(
             &mut gadget,
             NETWORK_URL,
-            Ok(HttpResponse {
-                status: 503,
-                headers: Vec::new(),
-                body: Vec::new(),
-                props: Vec::new(),
-            }),
+            Ok(HttpResponse::new(503, Vec::new())),
         );
         assert!(
             matches!(failed.effects().as_slice(), [Effect::ReportProblem(text)] if text.contains("HTTP 503")),

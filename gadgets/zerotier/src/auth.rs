@@ -65,7 +65,8 @@ pub fn candidate_paths(os: &Os, user_config_dir: &str) -> Vec<String> {
         Os::Windows => {
             vec!["C:\\ProgramData\\ZeroTier\\One\\authtoken.secret".to_string()]
         }
-        Os::Other(_) => vec![],
+        // A system the SDK names later is one this gadget has no path for.
+        _ => vec![],
     }
 }
 

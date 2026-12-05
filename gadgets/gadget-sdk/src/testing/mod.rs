@@ -39,9 +39,7 @@ use std::path::Path;
 use torchsnap_gadget_ui::wire::WireTree;
 
 use crate::torchsnap::host::command::{CommandError, CommandResult};
-use crate::torchsnap::host::frecency::FrecencyItem;
 use crate::torchsnap::host::http::{HttpError, HttpRequest, HttpResponse};
-use crate::torchsnap::host::platform::{Arch, Os};
 use crate::torchsnap::host::requests::StartError;
 use crate::torchsnap::host::website_metadata::{LookupResult, WebsiteMetadataError};
 
@@ -157,11 +155,14 @@ impl Fakes {
 
     // ---- frecency -----------------------------------------
 
-    /// Whether the host records frecency, and the items it would list.
-    pub fn set_frecency(&self, enabled: bool, items: Vec<FrecencyItem>) {
+    /// Whether the host records frecency, and the items it would list. The
+    /// test files each item under the id the host's store keeps it under:
+    /// the key of a result-list item as it is, the key of a view item as
+    /// `view:<view>:<key>`.
+    pub fn set_frecency(&self, enabled: bool, items: Vec<crate::frecency::FrecencyItem>) {
         state::with(|s| {
             s.frecency_enabled = enabled;
-            s.frecency_items = items;
+            s.frecency_items = items.into_iter().map(Into::into).collect();
         });
     }
 
@@ -184,10 +185,10 @@ impl Fakes {
 
     // ---- platform and path resolver -----------------------
 
-    pub fn set_platform(&self, os: Os, arch: Arch) {
+    pub fn set_platform(&self, os: crate::platform::Os, arch: crate::platform::Arch) {
         state::with(|s| {
-            s.os = os;
-            s.arch = arch;
+            s.os = os.into();
+            s.arch = arch.into();
         });
     }
 

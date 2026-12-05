@@ -12,7 +12,7 @@
 
 use thiserror::Error;
 use torchsnap_gadget_sdk::RequestError;
-use torchsnap_gadget_sdk::torchsnap::host::http::HttpError;
+use torchsnap_gadget_sdk::http::HttpError;
 
 #[derive(Debug, Error)]
 pub enum ApiError {

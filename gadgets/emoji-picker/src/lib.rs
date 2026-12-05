@@ -570,9 +570,9 @@ mod tests {
     use super::*;
 
     use torchsnap_gadget_sdk::GadgetViews;
+    use torchsnap_gadget_sdk::frecency::FrecencyItem;
     use torchsnap_gadget_sdk::limits::LIST_ITEMS;
     use torchsnap_gadget_sdk::testing::{self, Fakes, TestSession};
-    use torchsnap_gadget_sdk::torchsnap::host::frecency::FrecencyItem;
     use torchsnap_gadget_sdk::ui::{Aspect, CellSize, CollectionLayout};
 
     fn started() -> testing::TestGadget<EmojiPickerPlugin> {
@@ -600,11 +600,7 @@ mod tests {
     }
 
     fn used(id: &str, score: u32) -> FrecencyItem {
-        FrecencyItem {
-            key: id.to_owned(),
-            score,
-            props: Vec::new(),
-        }
+        FrecencyItem::new(id, score)
     }
 
     /// The emoji of every entry with a shortcode, in the browse order.

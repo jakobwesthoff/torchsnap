@@ -42,9 +42,10 @@
 use crate::Icon;
 use crate::executor::{RequestError, awaited, settled};
 use crate::imports::website_metadata as host;
-use crate::torchsnap::host::website_metadata::{LookupResult, WebsiteMetadataError};
 
-pub use crate::torchsnap::host::website_metadata::CacheEntry;
+pub use crate::torchsnap::host::website_metadata::{
+    CacheEntry, LookupResult, WebsiteMetadataError,
+};
 
 // =========================================================
 // Metadata — flattened lookup result
@@ -133,6 +134,18 @@ fn icon_of(favicon: Option<String>, fallback: Icon) -> Icon {
 // "the host reached the domain successfully and found
 // nothing," they are "the lookup never produced an answer."
 // =========================================================
+impl CacheEntry {
+    /// An entry with the given texts, for a test that answers a lookup.
+    pub fn new(title: Option<&str>, description: Option<&str>, favicon: Option<&str>) -> Self {
+        Self {
+            title: title.map(str::to_owned),
+            description: description.map(str::to_owned),
+            favicon: favicon.map(str::to_owned),
+            props: Vec::new(),
+        }
+    }
+}
+
 fn metadata_of(result: LookupResult) -> Metadata {
     match result {
         LookupResult::Hit(entry) => Metadata::Found(entry),
@@ -202,5 +215,14 @@ mod tests {
     fn a_site_without_a_favicon_gets_the_fallback() {
         let icon = icon_of(None, Icon::Emoji("x".into()));
         assert!(matches!(icon, Icon::Emoji(ref e) if e == "x"));
+    }
+
+    #[test]
+    fn an_entry_for_a_test_is_built_from_its_three_texts() {
+        let entry = CacheEntry::new(Some("T"), None, Some("torchsnap-favicon://x"));
+        assert_eq!(entry.title.as_deref(), Some("T"));
+        assert_eq!(entry.description, None);
+        assert_eq!(entry.favicon.as_deref(), Some("torchsnap-favicon://x"));
+        assert!(entry.props.is_empty());
     }
 }
