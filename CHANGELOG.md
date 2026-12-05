@@ -307,6 +307,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for an icon whose reading or decoding panics: the row shows the
   fallback icon. Actions run on a thread with a Tokio runtime, which the
   gadget host requires.
+- The welcome window's launch-at-login switch ignores a click while the
+  system is still changing the setting, so two quick clicks can no longer
+  leave the system opposite to the switch.
 - A gadget action that finishes after the launcher was hidden no longer
   closes the launcher shown next or clears the query a hide kept.
 - Opening the launcher no longer logs a `RefCell already borrowed`

@@ -358,7 +358,7 @@ impl Welcome {
     fn choices_page(&self, cx: &App) -> impl IntoElement {
         let palette = theme::palette(cx);
         let model = self.model.read(cx);
-        let (login, checks) = (model.launch_at_login(), model.automatic_checks());
+        let (login, checks) = (model.launch_at_login(cx), model.automatic_checks());
         let login_model = self.model.clone();
         let checks_model = self.model.clone();
 

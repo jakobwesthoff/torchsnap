@@ -63,7 +63,7 @@ impl WindowSpec for Welcome {
             "forwardLabel": page.forward_label(),
             "canGoBack": page.previous().is_some(),
             "automaticChecks": model.automatic_checks(),
-            "launchAtLogin": model.launch_at_login(),
+            "launchAtLogin": model.launch_at_login(cx),
         })
     }
 }

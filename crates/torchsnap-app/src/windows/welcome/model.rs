@@ -3,18 +3,18 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! `WelcomeModel`: which page the welcome shows and the two answers of
-//! its third page, over `WelcomePort` and the platform's login item.
+//! its third page, over `WelcomePort` and the platform's login item,
+//! which `LoginItemModel` keeps.
 //!
 //! Every page is prefilled, so going forward through all of them is a
 //! valid way through. The last page hands the update answer to the port,
 //! which stores nothing: the answer is written when the welcome finishes.
 
+use gpui::{App, AppContext as _, Context, Entity, Subscription};
 use std::sync::Arc;
-use torchsnap_core::error::Chain;
-
-use gpui::{AppContext as _, Context, Task};
 use torchsnap_platform::LoginItem;
 
+use crate::models::login_item::LoginItemModel;
 use crate::ports::welcome::WelcomePort;
 
 /// The four pages, in the order the user meets them.
@@ -53,23 +53,12 @@ impl Page {
     }
 }
 
-/// Whether the login item is on. One that cannot be read counts as off,
-/// and the reason is logged.
-fn is_enabled_or_off(login_item: &dyn LoginItem) -> bool {
-    login_item.is_enabled().unwrap_or_else(|error| {
-        log::warn!("launch at login could not be read: {}", Chain(&error));
-        false
-    })
-}
-
 pub struct WelcomeModel {
     port: Arc<dyn WelcomePort>,
-    login_item: Arc<dyn LoginItem>,
+    login: Entity<LoginItemModel>,
     page: Page,
     automatic_checks: bool,
-    /// `None` until the login item has answered.
-    launch_at_login: Option<bool>,
-    login_task: Option<Task<()>>,
+    _login_changes: Subscription,
 }
 
 impl WelcomeModel {
@@ -81,16 +70,15 @@ impl WelcomeModel {
         stored_checks: Option<bool>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let mut model = Self {
+        let login = cx.new(|cx| LoginItemModel::new(login_item, cx));
+        let login_changes = cx.observe(&login, |_, _, cx| cx.notify());
+        Self {
             port,
-            login_item,
+            login,
             page: Page::Welcome,
             automatic_checks: stored_checks.unwrap_or(true),
-            launch_at_login: None,
-            login_task: None,
-        };
-        model.read_login_item(cx);
-        model
+            _login_changes: login_changes,
+        }
     }
 
     pub fn page(&self) -> Page {
@@ -101,8 +89,10 @@ impl WelcomeModel {
         self.automatic_checks
     }
 
-    pub fn launch_at_login(&self) -> Option<bool> {
-        self.launch_at_login
+    /// What the switch shows, `None` until the login item has answered.
+    pub fn launch_at_login(&self, cx: &App) -> Option<bool> {
+        let login = self.login.read(cx);
+        (!login.reading()).then(|| login.shown())
     }
 
     pub fn forward(&mut self, cx: &mut Context<Self>) {
@@ -136,47 +126,11 @@ impl WelcomeModel {
         cx.notify();
     }
 
-    /// Shows the new state at once and asks the login item in the
-    /// background. A refusal puts the switch back to what the login item
-    /// says.
+    /// Shows the new state at once and asks the login item. A change that
+    /// starts while another runs is refused, and a refusal of the system
+    /// puts the switch back.
     pub fn set_launch_at_login(&mut self, enabled: bool, cx: &mut Context<Self>) {
-        self.launch_at_login = Some(enabled);
-        cx.notify();
-
-        // A newer request replaces an older one that has not run yet.
-        // Setting is idempotent, so only the last request matters.
-        let login_item = self.login_item.clone();
-        self.login_task = Some(cx.spawn(async move |this, cx| {
-            let outcome = cx
-                .background_spawn(async move {
-                    login_item.set_enabled(enabled).map_err(|error| {
-                        log::warn!("launch at login did not change: {}", Chain(&error));
-                        is_enabled_or_off(login_item.as_ref())
-                    })
-                })
-                .await;
-            if let Err(actual) = outcome {
-                torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
-                    this.launch_at_login = Some(actual);
-                    cx.notify();
-                }));
-            }
-        }));
-    }
-
-    /// Reads the login item in the background. One that cannot be read
-    /// counts as off.
-    fn read_login_item(&mut self, cx: &mut Context<Self>) {
-        let login_item = self.login_item.clone();
-        self.login_task = Some(cx.spawn(async move |this, cx| {
-            let enabled = cx
-                .background_spawn(async move { is_enabled_or_off(login_item.as_ref()) })
-                .await;
-            torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
-                this.launch_at_login = Some(enabled);
-                cx.notify();
-            }));
-        }));
+        self.login.update(cx, |login, cx| login.set(enabled, cx));
     }
 }
 
@@ -206,6 +160,7 @@ mod tests {
     }
 
     fn rig_on(platform: Fake, stored_checks: Option<bool>, cx: &mut TestAppContext) -> Rig {
+        cx.update(|cx| cx.set_global(crate::models::login_item::PoolOverride::test_executor()));
         let port = FakeWelcome::new();
         let (welcome_port, login_item) = (port.clone(), platform.platform().login_item);
         let model = cx.update(|cx| {
@@ -217,6 +172,121 @@ mod tests {
             port,
             platform,
         }
+    }
+
+    /// A login item whose calls panic. `is_enabled` answers off when
+    /// `panic_on_read` is false.
+    struct Exploding {
+        panic_on_read: bool,
+    }
+
+    impl LoginItem for Exploding {
+        fn is_enabled(&self) -> torchsnap_platform::PlatformResult<bool> {
+            assert!(!self.panic_on_read, "the read exploded");
+            Ok(false)
+        }
+
+        fn set_enabled(&self, _: bool) -> torchsnap_platform::PlatformResult<()> {
+            panic!("the change exploded");
+        }
+    }
+
+    /// A model whose login item calls run on GPUI's test executor.
+    fn built_on_the_test_executor(
+        port: Arc<FakeWelcome>,
+        login_item: Arc<dyn LoginItem>,
+        cx: &mut TestAppContext,
+    ) -> Entity<WelcomeModel> {
+        cx.update(|cx| {
+            cx.set_global(crate::models::login_item::PoolOverride::test_executor());
+            cx.new(|cx| WelcomeModel::new(port, login_item, None, cx))
+        })
+    }
+
+    fn login(model: &Entity<WelcomeModel>, cx: &TestAppContext) -> Option<bool> {
+        model.read_with(cx, |model, cx| model.launch_at_login(cx))
+    }
+
+    /// Waits until `ready` holds for the model, with the executor parked on
+    /// threads that are not its own.
+    async fn until(
+        model: &Entity<WelcomeModel>,
+        ready: impl Fn(&WelcomeModel, &App) -> bool + 'static,
+        cx: &mut TestAppContext,
+    ) {
+        if model.read_with(cx, |model, cx| ready(model, cx)) {
+            return;
+        }
+        let (sender, receiver) = futures::channel::oneshot::channel();
+        let mut sender = Some(sender);
+        let subscription = cx.update(|cx| {
+            cx.observe(model, move |model, cx| {
+                if ready(model.read(cx), cx)
+                    && let Some(sender) = sender.take()
+                {
+                    torchsnap_core::best_effort::discard(sender.send(()), "the test is done");
+                }
+            })
+        });
+        receiver.await.expect("the model got there");
+        drop(subscription);
+    }
+
+    #[gpui::test]
+    async fn a_panicking_login_item_read_counts_as_off(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let login_item = Arc::new(Exploding {
+            panic_on_read: true,
+        });
+        let model = cx
+            .update(|cx| cx.new(|cx| WelcomeModel::new(FakeWelcome::new(), login_item, None, cx)));
+
+        cx.run_until_parked();
+        until(&model, |model, cx| model.launch_at_login(cx).is_some(), cx).await;
+
+        assert_eq!(login(&model, cx), Some(false));
+    }
+
+    #[gpui::test]
+    async fn a_panicking_login_item_change_puts_the_switch_back(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let login_item = Arc::new(Exploding {
+            panic_on_read: false,
+        });
+        let model = cx
+            .update(|cx| cx.new(|cx| WelcomeModel::new(FakeWelcome::new(), login_item, None, cx)));
+        cx.run_until_parked();
+        until(&model, |model, cx| model.launch_at_login(cx).is_some(), cx).await;
+
+        model.update(cx, |model, cx| model.set_launch_at_login(true, cx));
+        cx.run_until_parked();
+        until(
+            &model,
+            |model, cx| model.login.read(cx).error().is_some(),
+            cx,
+        )
+        .await;
+
+        assert_eq!(login(&model, cx), Some(false));
+        let error = model.read_with(cx, |model, cx| model.login.read(cx).error().cloned());
+        assert_eq!(
+            error.expect("the failure is kept").to_string(),
+            "a background task failed"
+        );
+    }
+
+    #[gpui::test]
+    fn a_toggle_while_a_change_runs_is_ignored(cx: &mut TestAppContext) {
+        let rig = rig(None, cx);
+
+        rig.model
+            .update(cx, |model, cx| model.set_launch_at_login(true, cx));
+        rig.model
+            .update(cx, |model, cx| model.set_launch_at_login(false, cx));
+        cx.run_until_parked();
+
+        assert!(rig.platform.state().login_enabled);
+        assert_eq!(login(&rig.model, cx), Some(true));
     }
 
     impl Rig {
@@ -251,19 +321,20 @@ mod tests {
         let rig = rig.expect("the rig was built");
 
         assert_eq!(
-            rig.model.read_with(cx, |model, _| model.launch_at_login),
+            rig.model
+                .read_with(cx, |model, cx| model.launch_at_login(cx)),
             Some(false)
         );
-        let warning = records
+        let error = records
             .iter()
-            .find(|record| record.level == log::Level::Warn)
-            .unwrap_or_else(|| panic!("a warning about the login item: {records:?}"));
+            .find(|record| record.level == log::Level::Error)
+            .unwrap_or_else(|| panic!("an error about the login item: {records:?}"));
         assert!(
-            warning
+            error
                 .message
-                .starts_with("launch at login could not be read: "),
+                .starts_with("reading launch at login failed: "),
             "{}",
-            warning.message
+            error.message
         );
     }
 
@@ -419,14 +490,14 @@ mod tests {
         let port = FakeWelcome::new();
         let platform = Fake::new();
         let login_item = platform.platform().login_item;
-        let model = cx.update(|cx| cx.new(|cx| WelcomeModel::new(port, login_item, None, cx)));
+        let model = built_on_the_test_executor(port, login_item, cx);
         assert_eq!(
-            model.read_with(cx, |model, _| model.launch_at_login()),
+            model.read_with(cx, |model, cx| model.launch_at_login(cx)),
             None
         );
         cx.run_until_parked();
         assert_eq!(
-            model.read_with(cx, |model, _| model.launch_at_login()),
+            model.read_with(cx, |model, cx| model.launch_at_login(cx)),
             Some(false)
         );
     }
@@ -437,10 +508,10 @@ mod tests {
         platform.state().login_enabled = true;
         let port = FakeWelcome::new();
         let login_item = platform.platform().login_item;
-        let model = cx.update(|cx| cx.new(|cx| WelcomeModel::new(port, login_item, None, cx)));
+        let model = built_on_the_test_executor(port, login_item, cx);
         cx.run_until_parked();
         assert_eq!(
-            model.read_with(cx, |model, _| model.launch_at_login()),
+            model.read_with(cx, |model, cx| model.launch_at_login(cx)),
             Some(true)
         );
     }
@@ -451,10 +522,10 @@ mod tests {
         platform.state().failing.insert("LoginItem::is_enabled");
         let port = FakeWelcome::new();
         let login_item = platform.platform().login_item;
-        let model = cx.update(|cx| cx.new(|cx| WelcomeModel::new(port, login_item, None, cx)));
+        let model = built_on_the_test_executor(port, login_item, cx);
         cx.run_until_parked();
         assert_eq!(
-            model.read_with(cx, |model, _| model.launch_at_login()),
+            model.read_with(cx, |model, cx| model.launch_at_login(cx)),
             Some(false)
         );
     }
@@ -465,7 +536,8 @@ mod tests {
         rig.model
             .update(cx, |model, cx| model.set_launch_at_login(true, cx));
         assert_eq!(
-            rig.model.read_with(cx, |model, _| model.launch_at_login()),
+            rig.model
+                .read_with(cx, |model, cx| model.launch_at_login(cx)),
             Some(true),
             "shown before the login item answered"
         );
@@ -479,7 +551,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_login_item_that_refuses_leaves_the_switch_where_it_really_is(cx: &mut TestAppContext) {
+    fn a_refused_change_puts_the_switch_back_to_where_it_was(cx: &mut TestAppContext) {
         let rig = rig(None, cx);
         rig.platform
             .state()
@@ -489,7 +561,8 @@ mod tests {
             .update(cx, |model, cx| model.set_launch_at_login(true, cx));
         cx.run_until_parked();
         assert_eq!(
-            rig.model.read_with(cx, |model, _| model.launch_at_login()),
+            rig.model
+                .read_with(cx, |model, cx| model.launch_at_login(cx)),
             Some(false)
         );
     }

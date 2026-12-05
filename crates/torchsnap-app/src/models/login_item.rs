@@ -82,6 +82,11 @@ impl LoginItemModel {
         matches!(self.state, State::Settled(true) | State::Changing(true))
     }
 
+    /// Whether the system has not answered the first read yet.
+    pub fn reading(&self) -> bool {
+        matches!(self.state, State::Reading)
+    }
+
     /// Whether a change can start: not while the system answers.
     pub fn ready(&self) -> bool {
         matches!(self.state, State::Settled(_))

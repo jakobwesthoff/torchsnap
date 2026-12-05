@@ -56,6 +56,7 @@ fn app(
     let shortcuts_port = FakeShortcuts::new(problems.iter().cloned());
     let fake = platform.clone();
     cx.update(move |cx| {
+        cx.set_global(crate::models::login_item::PoolOverride::test_executor());
         let settings = settings_model(shared_settings, cx);
         let gadgets = gadgets_model(FakeGadgets::new(Vec::new()), settings.clone(), cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
