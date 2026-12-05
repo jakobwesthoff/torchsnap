@@ -27,7 +27,7 @@ use torchsnap_core::settings::{FileSettingsStore, SettingsInit, SettingsStore};
 use torchsnap_core::wasm::logging::channel::LoggingSystem;
 use torchsnap_core::{control, gadget_loader, runtime, wasm};
 
-use torchsnap_platform::Platform;
+use torchsnap_platform::{Platform, ResourceName, Resources};
 
 use super::control_host::GpuiControl;
 use super::host_services::{GpuiHostServices, HotkeyHandlers};
@@ -47,17 +47,14 @@ struct CoreRuntime {
 
 impl Global for CoreRuntime {}
 
-/// Where bundled (System) gadgets come from. An unbundled binary has no
-/// resources of its own, so it reads them from `TORCHSNAP_RESOURCE_DIR`,
-/// by default the Tauri bundle built in the same checkout, so both builds
-/// load the same gadgets.
-fn resource_dir(repo_root: &std::path::Path) -> Option<PathBuf> {
-    let dir = std::env::var_os("TORCHSNAP_RESOURCE_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            repo_root.join("src-tauri/target/release/bundle/macos/Torchsnap.app/Contents/Resources")
-        });
-    dir.join("gadgets").is_dir().then_some(dir)
+/// Where bundled (System) gadgets come from: the resource directory of
+/// the platform, when it holds a `gadgets/` directory. A binary outside a
+/// bundle has none unless `TORCHSNAP_RESOURCE_DIR` names one.
+fn gadget_resource_dir(resources: &dyn Resources) -> Option<PathBuf> {
+    let dir = resources.resource_dir()?;
+    dir.join(ResourceName::Gadgets.bundle_path())
+        .is_dir()
+        .then_some(dir)
 }
 
 /// The started core: the port the launcher searches with, and the host's
@@ -73,7 +70,6 @@ pub struct StartedCore {
 pub fn open_store(_cx: &mut App) {}
 
 pub fn start(
-    repo_root: &std::path::Path,
     main_thread: MainThread,
     platform: Platform,
     hotkeys: Arc<HotkeyHandlers>,
@@ -89,7 +85,7 @@ pub fn start(
     let dirs = AppDirs::resolve(APP_IDENTIFIER)?;
     let app_data_dir = dirs.app_data_dir.clone();
     std::fs::create_dir_all(&app_data_dir).context("create the app data directory")?;
-    let resource_dir = resource_dir(repo_root);
+    let resource_dir = gadget_resource_dir(platform.resources.as_ref());
 
     let services: Arc<dyn HostServices> = Arc::new(GpuiHostServices::new(
         dirs,
@@ -179,4 +175,20 @@ pub fn start(
         launcher,
         shutdown: Box::new(move || host.disable_all()),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_resource_dir_needs_a_gadgets_directory() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let fake = torchsnap_platform::fake::Fake::new();
+        assert_eq!(gadget_resource_dir(&fake), None, "no resource dir");
+        fake.state().resource_dir = Some(tmp.path().to_owned());
+        assert_eq!(gadget_resource_dir(&fake), None, "no gadgets inside");
+        std::fs::create_dir(tmp.path().join("gadgets")).expect("create gadgets");
+        assert_eq!(gadget_resource_dir(&fake), Some(tmp.path().to_owned()));
+    }
 }

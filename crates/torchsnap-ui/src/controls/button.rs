@@ -205,7 +205,7 @@ mod tests {
     use gpui::{IntoElement, TestAppContext};
 
     use super::*;
-    use crate::assets::{HeroIconAssets, assets_dir};
+    use crate::assets::HeroIconAssets;
     use crate::controls::testing::{
         Count, click, focus_first_tab_stop, paints_border, press, target,
     };
@@ -233,7 +233,7 @@ mod tests {
         let (_, cx) = probe(cx, || {
             target(Button::icon(
                 "close",
-                Icon::hero(&HeroIconAssets::new(assets_dir()), "x-mark").size(16.),
+                Icon::hero(&HeroIconAssets::new(), "x-mark").size(16.),
                 "Close",
             ))
         });

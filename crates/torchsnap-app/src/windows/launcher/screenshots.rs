@@ -12,7 +12,8 @@ use gpui::{
     App, AppContext as _, HeadlessAppContext, Window, WindowAppearance, WindowHandle, px, size,
 };
 use image::RgbaImage;
-use torchsnap_ui::assets::{HeroIconAssets, assets_dir};
+use torchsnap_platform::macos::resources::MacResources;
+use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::test_support::screenshot::{Scene, Tolerance, assert_matches_reference, capture};
 
 use super::session::LauncherSession;
@@ -21,6 +22,7 @@ use crate::ports::launcher::{
     Action, ActionSlot, EntryIcon, IconBytes, LauncherPort, SearchHandle, SearchMessage,
     SearchSink, SourcedEntry,
 };
+use crate::shared::launcher_parts::mascot::MascotDirs;
 use crate::shared::launcher_parts::slots::ALL_SLOTS;
 
 /// Answers every query with the same fixed entries.
@@ -82,7 +84,6 @@ fn references() -> PathBuf {
 }
 
 fn launcher_image(appearance: WindowAppearance) -> RgbaImage {
-    let crate_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     capture(Scene {
         size: size(px(WINDOW_WIDTH), px(900.)),
         appearance,
@@ -90,8 +91,8 @@ fn launcher_image(appearance: WindowAppearance) -> RgbaImage {
             bind_keys(cx);
             cx.set_global(LauncherSession::new(
                 Arc::new(FixtureBackend(fixture_entries())),
-                Arc::new(HeroIconAssets::new(assets_dir())),
-                crate_dir.join("../.."),
+                Arc::new(HeroIconAssets::new()),
+                MascotDirs::from_resources(&MacResources::new()),
             ));
         },
         build: |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),

@@ -39,8 +39,7 @@ pub fn platform(sinks: &PlatformSinks) -> Platform {
         clipboard: Arc::new(clipboard::MacClipboard),
         login_item: Arc::new(login_item::MacLoginItem::for_current_process()),
         appearance: Arc::new(appearance::MacAppearance),
-        // TODO: bundle resources (F2b); the app resolves them itself until then.
-        resources: unsupported.clone(),
+        resources: Arc::new(resources::MacResources::new()),
         single_instance: attached_single_instance(sinks, &unsupported),
         bundle: Arc::new(bundle::MacBundleInstaller::new()),
         app_discovery: Arc::new(app_discovery::MacAppDiscovery),
