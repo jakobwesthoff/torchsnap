@@ -13,6 +13,7 @@
 //! app may not take a prefix that starts with a bundled gadget's.
 
 use torchsnap_gadget_ui::ui::{clean_text, is_blank};
+use unicode_segmentation::UnicodeSegmentation;
 
 /// The prefixes of the gadgets that ship with the app, filled by the loader
 /// while it loads them and read when a gadget is enabled.
@@ -86,9 +87,7 @@ pub fn check_shape(prefixes: &[String]) -> Result<(), PrefixProblem> {
         if prefix.len() > MAX_PREFIX_BYTES {
             return Err(problem(|prefix| PrefixProblem::TooManyBytes { prefix }));
         }
-        let first = prefix.chars().next().expect("checked non-empty");
-        let last = prefix.chars().next_back().expect("checked non-empty");
-        if first.is_alphanumeric() && last.is_alphanumeric() {
+        if starts_and_ends_with_a_letter_or_digit(prefix) {
             return Err(problem(|prefix| PrefixProblem::PlainTyping { prefix }));
         }
         if prefixes[..index].contains(prefix) {
@@ -96,6 +95,36 @@ pub fn check_shape(prefixes: &[String]) -> Result<(), PrefixProblem> {
         }
     }
     Ok(())
+}
+
+/// Whether the first and the last grapheme of `prefix` have a letter or
+/// digit as their base character. The user types a grapheme, not a code
+/// point, so `cafe` plus a combining accent is as plain as `cafe`.
+/// Graphemes made only of accents, selectors or joiners show no base and
+/// are left out, so they cannot turn an end into a symbol.
+fn starts_and_ends_with_a_letter_or_digit(prefix: &str) -> bool {
+    let mut bases = prefix
+        .graphemes(true)
+        .filter_map(|grapheme| grapheme.chars().next())
+        .filter(|base| !is_extender(*base));
+    let first = bases.next();
+    let last = bases.next_back().or(first);
+    matches!((first, last), (Some(first), Some(last))
+        if first.is_alphanumeric() && last.is_alphanumeric())
+}
+
+/// A character that only decorates the one before it: a combining accent,
+/// a variation selector 16 or a joiner.
+fn is_extender(c: char) -> bool {
+    matches!(
+        c,
+        '\u{200c}' | '\u{200d}' | '\u{fe0f}'
+            | '\u{300}'..='\u{36f}'
+            | '\u{1ab0}'..='\u{1aff}'
+            | '\u{1dc0}'..='\u{1dff}'
+            | '\u{20d0}'..='\u{20ff}'
+            | '\u{fe20}'..='\u{fe2f}'
+    )
 }
 
 /// Check that none of `prefixes` starts with the prefix of a gadget
@@ -131,6 +160,32 @@ mod tests {
         }
         check_shape(&list(&[":", "=", "!"])).expect("several pass");
         check_shape(&[]).expect("none is fine");
+    }
+
+    #[test]
+    fn an_accent_a_selector_or_a_joiner_does_not_make_an_end_a_symbol() {
+        for prefix in [
+            "cafe\u{301}",
+            "pass\u{fe0f}",
+            "\u{200c}pass",
+            "\u{200d}pass",
+            "\u{301}pass",
+            "pass\u{200c}",
+        ] {
+            assert_eq!(
+                check_shape(&list(&[prefix])),
+                Err(PrefixProblem::PlainTyping {
+                    prefix: prefix.into()
+                }),
+                "{prefix:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_symbol_with_a_selector_still_counts_as_a_symbol() {
+        check_shape(&list(&["=\u{fe0f}"])).expect("the base is `=`");
+        check_shape(&list(&["a=\u{301}"])).expect("the base of the last grapheme is `=`");
     }
 
     #[test]
