@@ -40,6 +40,10 @@ use serde::{Serialize, de::DeserializeOwned};
 use crate::commands::types::{CatalogEntry, GadgetResponse, PostAction, ScoredEntry};
 use crate::settings::SettingsInit;
 
+/// Called by a gadget that tore itself down after a crash, with the
+/// one-line cause. It may run on any thread and must not block.
+pub type CrashHook = std::sync::Arc<dyn Fn(String) + Send + Sync>;
+
 // =========================================================
 // GadgetMetadata: how Settings presents a native gadget
 // =========================================================
@@ -138,6 +142,12 @@ pub trait Gadget: ErasedSearch {
     }
 
     fn disable(&self) {}
+
+    /// Receive the hook the host calls, with a one-line cause, when the
+    /// gadget crashes and tears itself down (a WASM component whose call
+    /// trapped). Only a gadget that can crash on its own keeps the hook;
+    /// the default drops it.
+    fn set_crash_hook(&self, _hook: CrashHook) {}
 
     fn setting_changed(&self, _key: &str, _value: serde_json::Value) {}
 
