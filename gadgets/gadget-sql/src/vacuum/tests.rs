@@ -197,3 +197,35 @@ fn a_vacuum_asks_only_for_its_own_attach() {
         ["attach \"\"".to_owned()]
     );
 }
+
+/// A schema that an older host let a gadget write with one of SQLite's
+/// internal `ALTER TABLE` functions in a generated column: the VACUUM runs
+/// the schema's `CREATE` again outside a nested parse, where SQLite refuses
+/// an internal function, so it fails and runs nothing. The host does not
+/// open such a database at all (`statement::schema_alter_function`); this
+/// pins the VACUUM on its own.
+#[test]
+fn a_vacuum_over_a_schema_that_names_an_alter_function_fails_safely() {
+    let planted = Connection::open_in_memory().expect("an in-memory database opens");
+    planted
+        .execute_batch(
+            "PRAGMA writable_schema = ON;
+             CREATE TABLE h (a, g AS (a + 1));
+             INSERT INTO h (a) VALUES (1);
+             UPDATE sqlite_schema
+             SET sql = 'CREATE TABLE h (a, g AS (sqlite_drop_column(0, ''CREATE TABLE x(a, b)'', 1)))'
+             WHERE name = 'h';
+             PRAGMA writable_schema = OFF;",
+        )
+        .expect("plant the schema");
+    crate::confine::confine_connection(&planted).expect("the confinement installs");
+    crate::restrict(&planted).expect("the gadget's rules install");
+
+    let failed = vacuum(&planted).expect_err("the schema names an internal function");
+
+    assert!(
+        format!("{failed:#}").contains("sqlite_drop_column"),
+        "{failed:#}"
+    );
+    assert_gadget_rules_hold(&planted);
+}
