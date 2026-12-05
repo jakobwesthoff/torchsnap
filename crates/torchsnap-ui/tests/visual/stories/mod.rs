@@ -69,7 +69,7 @@ pub const DEFAULT_SIZE: (f32, f32) = (360.0, 96.0);
 /// would paint black, which vanishes on the dark card.
 pub fn sample_text(text: &'static str, cx: &App) -> gpui::Div {
     div()
-        .text_color(torchsnap_ui::theme::palette(cx).text_primary)
+        .text_color(torchsnap_ui::theme::palette(cx).text)
         .child(text)
 }
 

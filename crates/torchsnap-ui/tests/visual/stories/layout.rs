@@ -88,7 +88,7 @@ fn card_rows(_: &mut Window, cx: &mut App) -> AnyElement {
 }
 
 fn row_note(_: &mut Window, cx: &mut App) -> AnyElement {
-    let error = torchsnap_ui::theme::palette(cx).error_text;
+    let error = torchsnap_ui::theme::palette(cx).danger_text;
     RowNote::new(
         "story-row-note",
         "The shortcut is taken by another app.",

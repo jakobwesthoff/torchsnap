@@ -463,7 +463,7 @@ impl PageView {
                 format!("view-error-{}-{}", pos.0, pos.1),
                 self.element_id(pos, "view-error"),
                 error.clone(),
-                theme::palette(cx).error_text,
+                theme::palette(cx).danger_text,
             ));
         }
         elements

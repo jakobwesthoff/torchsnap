@@ -69,8 +69,8 @@ fn the_cells_name_the_filter_they_set() {
 #[test]
 fn a_gadgets_dot_follows_its_position_and_the_hosts_is_neutral() {
     for (palette, colors) in [
-        (Palette::light(), AppColors::light()),
-        (Palette::dark(), AppColors::dark()),
+        (Colors::light(), AppColors::light()),
+        (Colors::dark(), AppColors::dark()),
     ] {
         let dot = |position| source_dot_color(&palette, &colors, position);
         assert_ne!(dot(Some(0)), dot(Some(1)));
@@ -90,7 +90,7 @@ fn the_gap_marker_counts_its_records() {
 #[test]
 fn field_runs_cover_key_sign_and_value_in_dimmed_tones() {
     let font = gpui::font("Test Mono");
-    for palette in [Palette::light(), Palette::dark()] {
+    for palette in [Colors::light(), Colors::dark()] {
         // A multi-byte key and a value with a space: the lengths are bytes.
         let (key, text) = ("schlüssel", "schlüssel=38.0 ms");
         let runs = field_runs(key.len(), text.len(), &font, &palette);
@@ -104,7 +104,7 @@ fn field_runs_cover_key_sign_and_value_in_dimmed_tones() {
         // The muted tone shares the secondary text's step, so the fields
         // stand apart from the message only.
         for color in colors {
-            assert_ne!(color, palette.text_primary);
+            assert_ne!(color, palette.text);
         }
         assert!(runs.iter().all(|run| run.font == font));
     }
@@ -113,7 +113,7 @@ fn field_runs_cover_key_sign_and_value_in_dimmed_tones() {
 #[test]
 fn an_empty_key_or_value_leaves_no_empty_run() {
     let font = gpui::font("Test Mono");
-    let palette = Palette::dark();
+    let palette = Colors::dark();
     let lens = |key_len, text_len| -> Vec<usize> {
         field_runs(key_len, text_len, &font, &palette)
             .iter()
@@ -132,7 +132,7 @@ fn fields_read_as_key_value_pairs_in_write_order() {
 
 #[test]
 fn durations_change_colour_at_one_ten_and_one_hundred_milliseconds() {
-    let palette = Palette::light();
+    let palette = Colors::light();
     let colors = AppColors::light();
     let at = |ms: u64| duration_color(&palette, &colors, Duration::from_millis(ms));
     assert_eq!(at(0), palette.placeholder);
@@ -144,8 +144,8 @@ fn durations_change_colour_at_one_ten_and_one_hundred_milliseconds() {
 #[test]
 fn under_one_millisecond_reads_fainter_than_one_to_ten() {
     for (palette, colors) in [
-        (Palette::light(), AppColors::light()),
-        (Palette::dark(), AppColors::dark()),
+        (Colors::light(), AppColors::light()),
+        (Colors::dark(), AppColors::dark()),
     ] {
         let at = |micros: u64| duration_color(&palette, &colors, Duration::from_micros(micros));
         assert_eq!(at(999), palette.placeholder);

@@ -18,7 +18,7 @@ use crate::a11y::{Accessible, Role};
 use crate::controls::ShortcutKeys;
 use crate::keys::Combo;
 use crate::overlay::tooltip::Tooltip;
-use crate::theme::{self, Metrics, Palette};
+use crate::theme::{self, Colors, Metrics};
 
 /// Hints stand on at most this many lines; the rest of a longer bar is
 /// clipped.
@@ -207,7 +207,7 @@ fn hints_bar(
     id: &SharedString,
     primary: Option<HintItem>,
     others: Vec<HintItem>,
-    palette: &Palette,
+    palette: &Colors,
     metrics: &Metrics,
 ) -> Stateful<Div> {
     let selector = id.to_string();
@@ -261,7 +261,7 @@ fn hints_bar(
 fn flow_bar(
     id: &SharedString,
     items: Vec<HintItem>,
-    palette: &Palette,
+    palette: &Colors,
     metrics: &Metrics,
 ) -> Stateful<Div> {
     let selector = id.to_string();
@@ -305,7 +305,7 @@ enum Label {
 fn hint(
     id: SharedString,
     item: HintItem,
-    palette: &Palette,
+    palette: &Colors,
     metrics: &Metrics,
     label: Label,
 ) -> impl IntoElement {
@@ -345,10 +345,10 @@ fn line_accessible(level: LineLevel, message: &SharedString) -> Accessible {
 }
 
 /// The colours of the icon and the text of a line.
-fn line_colours(level: LineLevel, palette: &Palette) -> (gpui::Hsla, gpui::Hsla) {
+fn line_colours(level: LineLevel, palette: &Colors) -> (gpui::Hsla, gpui::Hsla) {
     match level {
-        LineLevel::Error => (palette.error_text, palette.error_text),
-        LineLevel::Warning => (palette.warning, palette.text_primary),
+        LineLevel::Error => (palette.danger_text, palette.danger_text),
+        LineLevel::Warning => (palette.warning, palette.text),
     }
 }
 
@@ -357,7 +357,7 @@ fn line_bar(
     id: &SharedString,
     level: LineLevel,
     message: SharedString,
-    palette: &Palette,
+    palette: &Colors,
     metrics: &Metrics,
 ) -> Div {
     let (icon, text) = line_colours(level, palette);

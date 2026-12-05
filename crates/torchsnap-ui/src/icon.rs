@@ -104,7 +104,7 @@ impl RenderOnce for Icon {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
         let color = match self.tone {
-            IconTone::Primary => palette.text_primary,
+            IconTone::Primary => palette.text,
             IconTone::Secondary => palette.text_secondary,
             IconTone::Muted => palette.text_muted,
             IconTone::Accent => palette.accent,

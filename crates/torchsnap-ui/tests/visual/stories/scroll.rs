@@ -25,7 +25,7 @@ fn row_label(index: usize, cx: &App) -> AnyElement {
         .px(px(8.))
         .flex()
         .items_center()
-        .text_color(palette.text_primary)
+        .text_color(palette.text)
         .child(format!("Row {index}"))
         .into_any_element()
 }
@@ -65,7 +65,7 @@ fn variable_row(index: usize, cx: &App) -> AnyElement {
         .items_center()
         .border_b_1()
         .border_color(palette.border)
-        .text_color(palette.text_primary)
+        .text_color(palette.text)
         .child(format!("Row {index}"))
         .into_any_element()
 }

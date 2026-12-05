@@ -83,7 +83,7 @@ fn code_line(line: SharedString, wrap: bool, cx: &App) -> AnyElement {
         .font_family(theme.fonts.mono)
         .text_scale_size(TextSize::Sm, &crate::theme::metrics(cx))
         .line_height(px(CODE_LINE_HEIGHT))
-        .text_color(theme::palette(cx).text_primary);
+        .text_color(theme::palette(cx).text);
     let row = if wrap {
         row.min_h(px(CODE_LINE_HEIGHT))
     } else {

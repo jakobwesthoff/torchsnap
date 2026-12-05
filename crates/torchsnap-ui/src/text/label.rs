@@ -18,7 +18,7 @@ use gpui::{
 
 use torchsnap_ui_kit::tokens::TextSize;
 
-use crate::theme::{Metrics, Palette, Theme};
+use crate::theme::{Colors, Metrics, Theme};
 
 /// The colour a [`Label`] is drawn in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -32,13 +32,13 @@ pub enum LabelTone {
 }
 
 impl LabelTone {
-    pub fn colour(self, palette: &Palette) -> Hsla {
+    pub fn colour(self, palette: &Colors) -> Hsla {
         match self {
-            LabelTone::Primary => palette.text_primary,
+            LabelTone::Primary => palette.text,
             LabelTone::Secondary => palette.text_secondary,
             LabelTone::Muted => palette.text_muted,
             LabelTone::Accent => palette.accent_text,
-            LabelTone::Error => palette.error_text,
+            LabelTone::Error => palette.danger_text,
         }
     }
 }

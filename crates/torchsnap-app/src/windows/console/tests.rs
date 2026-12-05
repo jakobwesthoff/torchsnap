@@ -9,7 +9,7 @@ use super::*;
 use crate::shell::spec::ShellError;
 use crate::test_support::console::FakeConsole;
 use torchsnap_ui::layout::hint_bar::hints_accessible;
-use torchsnap_ui::theme::Palette;
+use torchsnap_ui::theme::Colors;
 
 fn open(fake: &Arc<FakeConsole>, cx: &mut TestAppContext) -> Result<(), ShellError> {
     let port: Arc<dyn ConsolePort> = fake.clone();
@@ -1015,7 +1015,7 @@ fn the_selected_row_brings_its_copy_button_into_the_tab_order(cx: &mut TestAppCo
 
 #[test]
 fn a_row_is_filled_by_its_selection_then_its_hover_and_otherwise_not_at_all() {
-    for palette in [Palette::light(), Palette::dark()] {
+    for palette in [Colors::light(), Colors::dark()] {
         assert_eq!(
             rows::row_background(&palette, true, false),
             Some(palette.selection)

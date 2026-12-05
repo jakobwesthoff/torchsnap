@@ -187,7 +187,7 @@ fn the_standard_set_is_the_two_standard_palettes() {
 fn the_launcher_names_still_work(cx: &mut TestAppContext) {
     cx.update(|cx| {
         set_appearance(WindowAppearance::Dark, cx);
-        assert_eq!(palette(cx), Palette::dark());
+        assert_eq!(palette(cx), Colors::dark());
     });
 }
 
@@ -207,6 +207,6 @@ fn a_window_root_sets_inter_and_the_text_colour(cx: &mut TestAppContext) {
             text.font_family.as_ref().map(|family| family.as_ref()),
             Some("Inter")
         );
-        assert_eq!(text.color, Some(Theme::of(cx).colors.text_primary));
+        assert_eq!(text.color, Some(Theme::of(cx).colors.text));
     });
 }

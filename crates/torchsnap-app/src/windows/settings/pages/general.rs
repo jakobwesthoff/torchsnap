@@ -395,7 +395,7 @@ impl Render for General {
                     .px(px(16.))
                     .pb(px(8.))
                     .text_scale_size(TextSize::Sm, &torchsnap_ui::theme::metrics(cx))
-                    .text_color(palette.error_text)
+                    .text_color(palette.danger_text)
             }));
 
         // =====================================================

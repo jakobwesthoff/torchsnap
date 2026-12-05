@@ -168,7 +168,7 @@ struct Draw {
     id: ElementId,
     namer: Option<Namer>,
     line_selector: Option<String>,
-    palette: theme::Palette,
+    palette: theme::Colors,
     metrics: theme::Metrics,
 }
 

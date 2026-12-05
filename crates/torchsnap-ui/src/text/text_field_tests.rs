@@ -412,7 +412,7 @@ fn the_mouse_places_extends_and_drags_the_selection(cx: &mut TestAppContext) {
 fn the_painted_colour_follows_placeholder_disabled_and_theme(cx: &mut TestAppContext) {
     let (_, field, cx) = host(cx);
     let palette = cx.update(|_, cx| theme::palette(cx));
-    let text_color = palette.text_primary;
+    let text_color = palette.text;
     field.update_in(cx, |field, window, cx| {
         field.set_placeholder("Name", cx);
         assert_eq!(
@@ -439,7 +439,7 @@ fn only_the_composition_is_underlined(cx: &mut TestAppContext) {
         let run = TextRun {
             len: field.text().len(),
             font: gpui::font("Inter"),
-            color: theme::Palette::light().text_primary,
+            color: theme::Colors::light().text,
             background_color: None,
             underline: None,
             strikethrough: None,
@@ -531,7 +531,7 @@ fn shaped(text: &str, cx: &mut VisualTestContext) -> ShapedLine {
             vec![TextRun {
                 len: text.len(),
                 font: gpui::font("Inter"),
-                color: theme::Palette::light().text_primary,
+                color: theme::Colors::light().text,
                 background_color: None,
                 underline: None,
                 strikethrough: None,

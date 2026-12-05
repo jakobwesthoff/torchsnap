@@ -131,7 +131,7 @@ impl RenderOnce for Switch {
             .bg(if checked {
                 palette.accent
             } else {
-                palette.surface_active
+                palette.active
             })
             .child(thumb)
             .aria_toggled(Toggled::from(checked));

@@ -22,8 +22,8 @@ sliding bar.
 | Kit (`gadgets/ui-kit/src/components/`) | Host twin (`crates/torchsnap-ui/src/`) | How they differ |
 |---|---|---|
 | `badge` (`badge.rs`, 45 lines): step 3 of a `Scale`, label colour per scale | `controls/badge.rs` (197 lines, tests, 16 reference pictures per platform): `Tone` with `palette.x.opacity(0.15)` tints, an `Outlined` look and a `Compact` look | other fill rule; `outlined()` has no product caller (only `badge_tests.rs` and the stories) |
-| `progress` (`feedback.rs` lines 46 to 95): 4 pt track in `Border`, accent step 9, indeterminate = `animate` `slide` | `controls/progress_bar.rs` (121 lines): 6 pt track in `surface_active`, indeterminate = opacity pulse with its own `PULSE_PERIOD` | height, track colour and indeterminate motion all differ |
-| `button` (`controls.rs` lines 20 to 176): `ButtonKind`, `ButtonSize`, focus ring from `look.focus_ring` | `controls/button.rs` (268 lines): `ButtonVariant`, `ControlSize`, own hover and pressed fills (`palette.error.opacity(0.9)`) | same four kinds, other colour sources |
+| `progress` (`feedback.rs` lines 46 to 95): 4 pt track in `Border`, accent step 9, indeterminate = `animate` `slide` | `controls/progress_bar.rs` (121 lines): 6 pt track in `active`, indeterminate = opacity pulse with its own `PULSE_PERIOD` | height, track colour and indeterminate motion all differ |
+| `button` (`controls.rs` lines 20 to 176): `ButtonKind`, `ButtonSize`, focus ring from `look.focus_ring` | `controls/button.rs` (268 lines): `ButtonVariant`, `ControlSize` (now the kit's `ButtonSize`), own hover and pressed fills (`palette.danger.opacity(0.9)`) | same four kinds, other colour sources |
 | `dialog` (`controls.rs` lines 253 to 398) drawn by `primitive/overlay.rs` | `overlay/modal.rs` (317 lines) with `FocusTrap` | two dialog frames and two button rows; the overlay already borrows `modal::frame` and `modal::scrim` |
 
 Host users of the twins: `Badge` in `windows/settings/pages/gadgets.rs`

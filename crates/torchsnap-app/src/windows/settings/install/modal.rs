@@ -186,7 +186,7 @@ fn failure(
     let mut block = v_flex().gap(px(8.)).child(
         div()
             .text_scale(TextSize::Base, &torchsnap_ui::theme::metrics(cx))
-            .text_color(palette.error_text)
+            .text_color(palette.danger_text)
             .child(nodes.text(reason.to_owned())),
     );
     let copyable = match detail {
@@ -230,8 +230,7 @@ fn identity_block(identity: &Identity, nodes: &Nodes, cx: &App) -> AnyElement {
             .child(nodes.text(text))
     };
     let mut block = v_flex().gap(px(2.)).child(
-        line(identity.name_and_version.clone(), 14., palette.text_primary)
-            .font_weight(FontWeight::MEDIUM),
+        line(identity.name_and_version.clone(), 14., palette.text).font_weight(FontWeight::MEDIUM),
     );
     block = block.child(line(identity.id.to_string(), 12., palette.text_muted));
     if let Some(description) = &identity.description {

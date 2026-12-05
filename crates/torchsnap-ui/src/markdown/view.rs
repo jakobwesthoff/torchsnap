@@ -463,7 +463,7 @@ impl RenderOnce for MarkdownView {
         let theme = Theme::of(cx);
         let mut base = window.text_style();
         base.font_family = theme.fonts.sans.into();
-        base.color = theme.colors.text_primary;
+        base.color = theme.colors.text;
         let build = Build {
             id: self.id.clone(),
             theme,
@@ -481,7 +481,7 @@ impl RenderOnce for MarkdownView {
             .flex()
             .flex_col()
             .gap(Metrics::space(2.))
-            .text_color(theme.colors.text_primary)
+            .text_color(theme.colors.text)
             .font_family(theme.fonts.sans);
         let document = match &self.label {
             Some(label) => Accessible::labelled(Role::Document, label.clone()).apply(document),

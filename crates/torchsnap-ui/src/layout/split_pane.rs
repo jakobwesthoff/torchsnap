@@ -83,7 +83,7 @@ impl RenderOnce for SplitPane {
                     .flex_none()
                     .w(px(Self::DIVIDER))
                     .h_full()
-                    .bg(palette.border_divider),
+                    .bg(palette.divider),
             )
             .child(
                 div()

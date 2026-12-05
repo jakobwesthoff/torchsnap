@@ -137,11 +137,11 @@ pub(crate) fn trigger_text(
 
 /// The colour of the trigger's text: the placeholder's while it shows, the
 /// primary text's for a choice.
-fn trigger_colour(showing_placeholder: bool, palette: &theme::Palette) -> gpui::Hsla {
+fn trigger_colour(showing_placeholder: bool, palette: &theme::Colors) -> gpui::Hsla {
     if showing_placeholder {
         palette.placeholder
     } else {
-        palette.text_primary
+        palette.text
     }
 }
 
@@ -616,7 +616,7 @@ impl RenderOnce for Select {
                     .px(px(8.))
                     .rounded(px(4.))
                     .text_scale(TextSize::Md, &crate::theme::metrics(cx))
-                    .text_color(palette.text_primary)
+                    .text_color(palette.text)
                     .cursor_pointer()
                     .aria_selected(is_selected)
                     .when(index == highlighted, |row| row.bg(palette.selection))

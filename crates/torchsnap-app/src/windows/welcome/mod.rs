@@ -556,7 +556,7 @@ impl Welcome {
                     .mt(px(12.))
                     .max_w(px(448.))
                     .text_scale_size(TextSize::Base, &torchsnap_ui::theme::metrics(cx))
-                    .text_color(theme::palette(cx).error_text),
+                    .text_color(theme::palette(cx).danger_text),
             )
             .child(
                 div()
@@ -603,7 +603,7 @@ fn login_error_row(error: String, cx: &App) -> impl IntoElement {
         .px(px(16.))
         .py(px(10.))
         .text_scale(TextSize::Sm, &torchsnap_ui::theme::metrics(cx))
-        .text_color(theme::palette(cx).error_text)
+        .text_color(theme::palette(cx).danger_text)
 }
 
 /// The page indicator: one dot per page, the current one in the accent

@@ -18,7 +18,7 @@ use crate::test_support::probe;
 fn the_trigger_shows_its_placeholder_in_the_placeholder_colour() {
     for palette in [theme::Colors::light(), theme::Colors::dark()] {
         assert_eq!(trigger_colour(true, &palette), palette.placeholder);
-        assert_eq!(trigger_colour(false, &palette), palette.text_primary);
+        assert_eq!(trigger_colour(false, &palette), palette.text);
     }
 }
 
@@ -81,7 +81,7 @@ fn row(cx: &mut VisualTestContext, index: usize) {
 
 #[gpui::test]
 fn only_an_option_with_a_dot_draws_one_before_its_label(cx: &mut TestAppContext) {
-    let palette = theme::Palette::light();
+    let palette = theme::Colors::light();
     let (_, cx) = probe(cx, move || {
         let mut options = options(3);
         options[1] = options[1].clone().dot(palette.accent);

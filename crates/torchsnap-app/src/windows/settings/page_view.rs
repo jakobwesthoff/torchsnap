@@ -830,7 +830,7 @@ impl PageView {
                         format!("problem-{}-{}", pos.0, pos.1),
                         self.element_id(pos, "problem"),
                         problem.clone(),
-                        theme::palette(cx).error_text,
+                        theme::palette(cx).danger_text,
                     ));
                 }
                 elements
@@ -935,7 +935,7 @@ impl PageView {
                         format!("action-error-{}-{}", pos.0, pos.1),
                         self.element_id(pos, "action-error"),
                         error,
-                        palette.error_text,
+                        palette.danger_text,
                     ));
                 }
                 if let Some(message) = state.and_then(|state| state.message.as_ref()) {
@@ -987,7 +987,7 @@ impl PageView {
     ) -> AnyElement {
         let palette = theme::palette(cx);
         let border = if field.problem.is_some() {
-            palette.error
+            palette.danger
         } else {
             palette.border_input
         };
@@ -1003,7 +1003,7 @@ impl PageView {
             .border_color(border)
             .bg(palette.surface)
             .text_scale_size(TextSize::Md, &torchsnap_ui::theme::metrics(cx))
-            .text_color(palette.text_primary);
+            .text_color(palette.text);
         if !off {
             frame = frame.on_key_down(move |event, window, cx| {
                 if event.keystroke.key != "escape" {
@@ -1090,7 +1090,7 @@ impl PageView {
                 format!("stats-error-{}-{}", pos.0, pos.1),
                 self.element_id(pos, "stats-error"),
                 error.clone(),
-                theme::palette(cx).error_text,
+                theme::palette(cx).danger_text,
             ));
         }
         elements

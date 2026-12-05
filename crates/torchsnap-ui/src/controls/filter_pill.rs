@@ -15,7 +15,7 @@ use gpui::{
 };
 
 use crate::a11y::{Accessible, Role};
-use crate::theme::{self, Palette};
+use crate::theme::{self, Colors};
 use crate::traits::Disableable;
 
 use super::interaction::{Handler, Ring, interactive};
@@ -50,7 +50,7 @@ pub struct PillColors {
 /// level colours that fit the dark theme are 1.6:1 to 2.6:1 against the
 /// light theme's surface, too faint for 12 px text, so the label keeps the
 /// primary text colour (tested for both themes).
-fn pill_colors(palette: &Palette, tint: Option<Hsla>, active: bool) -> PillColors {
+fn pill_colors(palette: &Colors, tint: Option<Hsla>, active: bool) -> PillColors {
     if active {
         let colour = tint.unwrap_or(palette.accent);
         PillColors {
@@ -58,7 +58,7 @@ fn pill_colors(palette: &Palette, tint: Option<Hsla>, active: bool) -> PillColor
             fill: Some(colour.opacity(0.1)),
             hover: colour.opacity(0.2),
             text: if tint.is_some() {
-                palette.text_primary
+                palette.text
             } else {
                 palette.accent_text
             },
@@ -67,7 +67,7 @@ fn pill_colors(palette: &Palette, tint: Option<Hsla>, active: bool) -> PillColor
         PillColors {
             border: palette.border,
             fill: None,
-            hover: palette.surface_hover,
+            hover: palette.hover,
             text: palette.text_secondary,
         }
     }
@@ -78,7 +78,7 @@ impl FilterPill {
 
     /// The colours a pill with `tint` draws in the given state, so a
     /// caller that picks tints can check them against its theme.
-    pub fn colors(palette: &Palette, tint: Option<Hsla>, active: bool) -> PillColors {
+    pub fn colors(palette: &Colors, tint: Option<Hsla>, active: bool) -> PillColors {
         pill_colors(palette, tint, active)
     }
     /// The side of the dot a tinted pill shows before its label.

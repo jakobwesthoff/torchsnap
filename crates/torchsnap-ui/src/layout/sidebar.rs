@@ -27,7 +27,7 @@ use crate::overlay::tooltip::Tooltip;
 use crate::roving::{self, Arrows};
 use crate::scroll::ScrollView;
 use crate::scroll::scrollbar::{THUMB_WIDTH_ENGAGED, TRACK_WIDTH};
-use crate::theme::{self, Metrics, Palette};
+use crate::theme::{self, Colors, Metrics};
 use crate::traits::Selectable;
 
 /// A column of groups. `Sidebar::WIDTH` wide and as tall as its parent.
@@ -377,7 +377,7 @@ fn slot_margin(first: bool, gap: f32) -> f32 {
 }
 
 /// The heading of a group, as tall as `SidebarGroup::TITLE_HEIGHT`.
-fn title_element(title: Text, palette: &Palette, metrics: &Metrics) -> AnyElement {
+fn title_element(title: Text, palette: &Colors, metrics: &Metrics) -> AnyElement {
     div()
         .h(px(SidebarGroup::TITLE_HEIGHT))
         .px(px(10.))
@@ -393,9 +393,9 @@ fn title_element(title: Text, palette: &Palette, metrics: &Metrics) -> AnyElemen
 /// The weight and colour of an item's label. The selected one is heavier
 /// and darker as well as filled, since a fill alone cannot reach 3:1
 /// against the sidebar (see the colour tests).
-fn label_style(selected: bool, palette: &Palette) -> (FontWeight, gpui::Hsla) {
+fn label_style(selected: bool, palette: &Colors) -> (FontWeight, gpui::Hsla) {
     if selected {
-        (FontWeight::MEDIUM, palette.text_primary)
+        (FontWeight::MEDIUM, palette.text)
     } else {
         (FontWeight::NORMAL, palette.text_secondary)
     }

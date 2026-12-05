@@ -21,9 +21,6 @@ use gpui::{App, Div, Global, Styled, WindowAppearance, div};
 pub use colors::Colors;
 pub use metrics::{Metrics, TextMetrics};
 
-/// The launcher's original name for [`Colors`].
-pub type Palette = Colors;
-
 /// The two looks. GPUI's vibrant window appearances fold into them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Appearance {
@@ -219,7 +216,7 @@ pub fn set_appearance(appearance: WindowAppearance, cx: &mut App) {
 }
 
 /// The colours of the active theme.
-pub fn palette(cx: &App) -> Palette {
+pub fn palette(cx: &App) -> Colors {
     Theme::of(cx).colors
 }
 
@@ -238,7 +235,7 @@ pub fn window_root(cx: &App) -> Div {
     div()
         .size_full()
         .font_family(theme.fonts.sans)
-        .text_color(theme.colors.text_primary)
+        .text_color(theme.colors.text)
 }
 
 #[cfg(test)]

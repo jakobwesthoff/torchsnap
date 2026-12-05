@@ -178,22 +178,12 @@ impl RenderOnce for Button {
             ),
             ButtonVariant::Destructive => (
                 palette.on_accent,
-                Some(palette.error),
-                palette.error.opacity(0.9),
-                palette.error.opacity(0.8),
+                Some(palette.danger),
+                palette.danger.opacity(0.9),
+                palette.danger.opacity(0.8),
             ),
-            ButtonVariant::Quiet => (
-                palette.text_secondary,
-                None,
-                palette.surface_hover,
-                palette.surface_active,
-            ),
-            ButtonVariant::Outline => (
-                palette.text_primary,
-                None,
-                palette.surface_hover,
-                palette.surface_active,
-            ),
+            ButtonVariant::Quiet => (palette.text_secondary, None, palette.hover, palette.active),
+            ButtonVariant::Outline => (palette.text, None, palette.hover, palette.active),
         };
 
         let mut button = div()

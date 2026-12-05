@@ -26,7 +26,7 @@ fn palette(_: &mut Window, cx: &mut App) -> AnyElement {
         .gap(px(8.))
         .child(
             div()
-                .text_color(palette.text_primary)
+                .text_color(palette.text)
                 .child("Primary text on the card"),
         )
         .child(
@@ -42,7 +42,7 @@ fn palette(_: &mut Window, cx: &mut App) -> AnyElement {
                 .child(swatch(palette.border))
                 .child(swatch(palette.accent))
                 .child(swatch(palette.selection))
-                .child(swatch(palette.error)),
+                .child(swatch(palette.danger)),
         )
         .into_any_element()
 }
@@ -60,7 +60,7 @@ fn display_text(_: &mut Window, cx: &mut App) -> AnyElement {
             div()
                 .text_size(metrics.text_3xl.size)
                 .line_height(metrics.text_3xl.line_height)
-                .text_color(palette.text_primary)
+                .text_color(palette.text)
                 .child("4"),
         )
         .child(

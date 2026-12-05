@@ -155,9 +155,9 @@ fn ids(id: &ElementId, announcement: Option<u64>) -> (ElementId, ElementId) {
 /// The colour of a banner's icon and button labels, and the colour its
 /// fill, edge and button hovers are tints of. An error's and an info's
 /// text take the text colour of their hue, their tints the solid colour.
-fn colours(kind: BannerKind, palette: &theme::Palette) -> (gpui::Hsla, gpui::Hsla) {
+fn colours(kind: BannerKind, palette: &theme::Colors) -> (gpui::Hsla, gpui::Hsla) {
     match kind {
-        BannerKind::Error => (palette.error_text, palette.error),
+        BannerKind::Error => (palette.danger_text, palette.danger),
         BannerKind::Info => (palette.accent_text, palette.accent),
         BannerKind::Notice => (palette.text_secondary, palette.text_secondary),
     }
@@ -260,7 +260,7 @@ impl RenderOnce for Banner {
                 _ => tint.opacity(0.1),
             })
             .text_scale(TextSize::Base, &crate::theme::metrics(cx))
-            .text_color(palette.text_primary)
+            .text_color(palette.text)
             .child(message)
             .children(action)
             .children(dismiss)

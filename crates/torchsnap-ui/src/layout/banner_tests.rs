@@ -19,7 +19,7 @@ fn an_error_and_an_info_banner_write_in_their_text_colour_on_tints_of_their_fill
     for palette in [theme::Colors::light(), theme::Colors::dark()] {
         assert_eq!(
             colours(BannerKind::Error, &palette),
-            (palette.error_text, palette.error)
+            (palette.danger_text, palette.danger)
         );
         assert_eq!(
             colours(BannerKind::Info, &palette),

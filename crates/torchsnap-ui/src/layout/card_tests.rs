@@ -38,7 +38,7 @@ fn the_caller_sizes_the_card_and_its_children_fill_it(cx: &mut TestAppContext) {
 
 #[test]
 fn the_bottom_shadow_layer_paints_first() {
-    let layers = card_shadow(&Palette::dark());
+    let layers = card_shadow(&Colors::dark());
     assert_eq!(layers.len(), 4);
     assert_eq!(f32::from(layers[0].blur_radius), 48.);
     assert_eq!(f32::from(layers[3].spread_radius), 1.);

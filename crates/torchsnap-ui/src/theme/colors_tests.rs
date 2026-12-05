@@ -34,7 +34,7 @@ fn extra_tokens_are_visible_in_both_appearances() {
     // pinned against being fully transparent by accident.
     for colors in [Colors::light(), Colors::dark()] {
         for colour in [
-            colors.error,
+            colors.danger,
             colors.warning,
             colors.success,
             colors.focus_ring,
@@ -65,7 +65,7 @@ fn both() -> [(&'static str, Colors); 2] {
 /// The text colours, by token name.
 fn text_tokens(colors: &Colors) -> [(&'static str, Hsla); 3] {
     [
-        ("text_primary", colors.text_primary),
+        ("text", colors.text),
         ("text_secondary", colors.text_secondary),
         ("text_muted", colors.text_muted),
     ]
@@ -75,8 +75,8 @@ fn text_tokens(colors: &Colors) -> [(&'static str, Hsla); 3] {
 fn other_surfaces(colors: &Colors) -> [(&'static str, Hsla); 5] {
     [
         ("surface_subtle", colors.surface_subtle),
-        ("surface_hover", colors.surface_hover),
-        ("surface_active", colors.surface_active),
+        ("hover", colors.hover),
+        ("active", colors.active),
         ("row_hover", colors.row_hover),
         ("selection", colors.selection),
     ]
@@ -118,7 +118,7 @@ fn the_sidebar_labels_keep_their_text_contrast_on_every_state() {
         let selected = Hsla::from(over(colors.sidebar_selection, sidebar));
         let hovered = Hsla::from(over(colors.sidebar_hover, sidebar));
         for (name, fg, bg) in [
-            ("text_primary on selected", colors.text_primary, selected),
+            ("text on selected", colors.text, selected),
             ("text_secondary on hover", colors.text_secondary, hovered),
             (
                 "text_secondary on the sidebar",
@@ -138,8 +138,8 @@ fn the_dark_surfaces_sit_one_step_above_the_light_ones() {
     let (light, dark) = (Colors::light(), Colors::dark());
     assert_eq!(light.surface, NEUTRAL.step(1, false));
     assert_eq!(dark.surface, NEUTRAL.step(2, true));
-    assert_eq!(light.surface_active, NEUTRAL.step(4, false));
-    assert_eq!(dark.surface_active, NEUTRAL.step(5, true));
+    assert_eq!(light.active, NEUTRAL.step(4, false));
+    assert_eq!(dark.active, NEUTRAL.step(5, true));
 }
 
 #[test]
@@ -159,10 +159,10 @@ fn the_muted_placeholder_error_and_focus_roles_take_their_steps() {
     for (dark, colors) in [(false, Colors::light()), (true, Colors::dark())] {
         assert_eq!(colors.text_muted, NEUTRAL.step(11, dark));
         assert_eq!(colors.placeholder, NEUTRAL.step(10, dark));
-        assert_eq!(colors.error_text, DANGER.step(11, dark));
+        assert_eq!(colors.danger_text, DANGER.step(11, dark));
         assert_eq!(colors.accent_text, ACCENT.step(11, dark));
         assert_eq!(colors.accent, ACCENT.step(9, dark));
-        assert_eq!(colors.error, DANGER.step(9, dark));
+        assert_eq!(colors.danger, DANGER.step(9, dark));
         assert_eq!(colors.focus_ring, ACCENT.step(10, dark));
     }
 }
@@ -196,15 +196,15 @@ fn required_pairs(theme: &str, colors: &Colors) -> Vec<(String, Hsla, Hsla, f32)
             4.5,
         ),
         on(
-            "error_text on surface",
-            colors.error_text,
+            "danger_text on surface",
+            colors.danger_text,
             colors.surface,
             4.5,
         ),
         // An error note under a settings field sits on the card.
         on(
-            "error_text on surface_subtle",
-            colors.error_text,
+            "danger_text on surface_subtle",
+            colors.danger_text,
             colors.surface_subtle,
             4.5,
         ),
@@ -226,7 +226,7 @@ fn required_pairs(theme: &str, colors: &Colors) -> Vec<(String, Hsla, Hsla, f32)
             colors.selection,
             4.5,
         ),
-        on("error on surface", colors.error, colors.surface, 3.0),
+        on("danger on surface", colors.danger, colors.surface, 3.0),
         on("warning on surface", colors.warning, colors.surface, 4.5),
         on("success on surface", colors.success, colors.surface, 4.5),
         on(
@@ -241,7 +241,7 @@ fn required_pairs(theme: &str, colors: &Colors) -> Vec<(String, Hsla, Hsla, f32)
             colors.surface_subtle,
             4.5,
         ),
-        on("on_accent on error", colors.on_accent, colors.error, 4.5),
+        on("on_accent on danger", colors.on_accent, colors.danger, 4.5),
         on("on_accent on accent", colors.on_accent, colors.accent, 4.5),
         on(
             "focus_ring on surface",
@@ -297,10 +297,10 @@ const KNOWN_MISSES: &[(&str, f32)] = &[
     ("light accent_text on accent at 0.1", 3.956),
     ("light accent_text on accent at 0.15", 3.750),
     ("light accent_text on accent at 0.2", 3.553),
-    ("light on_accent on error", 3.914),
+    ("light on_accent on danger", 3.914),
     ("light on_accent on accent", 2.971),
     ("dark placeholder on surface", 4.154),
-    ("dark on_accent on error", 3.914),
+    ("dark on_accent on danger", 3.914),
     ("dark on_accent on accent", 2.971),
 ];
 

@@ -435,7 +435,7 @@ impl RenderOnce for ColumnHeader {
 impl ColumnHeader {
     /// The handle on the right edge of column `id`, straddling the gap to
     /// the next column.
-    fn handle(&self, id: &'static str, gap: Pixels, palette: &theme::Palette) -> impl IntoElement {
+    fn handle(&self, id: &'static str, gap: Pixels, palette: &theme::Colors) -> impl IntoElement {
         let layout = self.layout.clone();
         let layout_id = layout.entity_id();
         let hairline = palette.border;

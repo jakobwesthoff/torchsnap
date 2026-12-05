@@ -442,7 +442,7 @@ fn render_row(
         .items_center()
         .justify_center()
         .rounded(px(6.))
-        .bg(palette.surface_hover)
+        .bg(palette.hover)
         .opacity(dim)
         .child(gadget_icon(
             assets, gadgets, &row.id, &row.icon, TILE_ICON, scale, cx,

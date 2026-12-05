@@ -392,7 +392,7 @@ fn one_selected() -> gpui::AnyElement {
         .into_any_element()
 }
 
-fn palette_of(cx: &mut gpui::VisualTestContext) -> Palette {
+fn palette_of(cx: &mut gpui::VisualTestContext) -> Colors {
     cx.update(|_, cx| theme::palette(cx))
 }
 
@@ -445,10 +445,10 @@ fn the_hover_leaves_the_selected_fill_alone(cx: &mut TestAppContext) {
 
 #[test]
 fn a_selected_label_is_medium_and_primary_the_others_regular_and_secondary() {
-    let palette = Palette::light();
+    let palette = Colors::light();
     assert_eq!(
         label_style(true, &palette),
-        (FontWeight::MEDIUM, palette.text_primary)
+        (FontWeight::MEDIUM, palette.text)
     );
     assert_eq!(
         label_style(false, &palette),

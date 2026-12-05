@@ -114,7 +114,7 @@ fn a_drag_that_leaves_without_a_drop_runs_nothing(cx: &mut TestAppContext) {
 
 #[test]
 fn the_highlight_paints_the_accent_border_and_the_selection_tint() {
-    for palette in [Palette::light(), Palette::dark()] {
+    for palette in [Colors::light(), Colors::dark()] {
         let style = highlighted(StyleRefinement::default(), &palette);
         assert_eq!(style.border_color, Some(palette.accent));
         assert_eq!(style.background, Some(palette.selection.into()));

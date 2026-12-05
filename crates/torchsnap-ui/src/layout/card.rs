@@ -14,7 +14,7 @@ use gpui::{
     div, point, prelude::*, px,
 };
 
-use crate::theme::{self, Palette};
+use crate::theme::{self, Colors};
 
 #[derive(IntoElement)]
 pub struct Card {
@@ -62,7 +62,7 @@ impl RenderOnce for Card {
 }
 
 /// The four layers in CSS order, where the first paints on top.
-fn card_shadow(palette: &Palette) -> Vec<BoxShadow> {
+fn card_shadow(palette: &Colors) -> Vec<BoxShadow> {
     let mut layers = vec![
         BoxShadow::new(px(0.), px(0.), palette.border).spread_radius(px(1.)),
         BoxShadow {

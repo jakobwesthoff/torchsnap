@@ -65,9 +65,14 @@ take no step. The step of every role is in `Colors::from_scales`.
 Roles that held the same colour in both appearances are one role:
 `text_muted` (once also `text_tertiary`) and `surface_subtle` (once
 `surface_inset` and `surface_group`). Roles that no code read are gone.
-`row_hover` stays apart from `surface_hover`: in dark it is neutral 3, a
+`row_hover` stays apart from `hover`: in dark it is neutral 3, a
 step below the dark selection, so a row under the pointer does not look
 selected.
+
+A role that the wire's `Color` also names has the wire's name: `text`,
+`hover`, `active`, `divider` and `danger` (the error scale). `danger_text`,
+`border_input`, `row_hover`, `sidebar_selection`, `sidebar_hover` and
+`text_selection` are the host's own roles.
 
 The roles whose step was chosen against their contrast:
 
@@ -75,9 +80,9 @@ The roles whose step was chosen against their contrast:
 | --- | --- |
 | `text_muted` | neutral 11, the step of `text_secondary` |
 | `placeholder`, the placeholder of an empty text field or select | neutral 10 |
-| `error_text`, error text and the icon beside it | danger 11 |
+| `danger_text`, error text and the icon beside it | danger 11 |
 | `accent_text`, accent text and the icon beside it | accent 11 |
-| `error`, the error fills and borders | danger 9 |
+| `danger`, the error fills and borders | danger 9 |
 | `accent`, the accent fills and borders | accent 9 |
 | `focus_ring` | accent 10 |
 | `sidebar_selection` in light | accent 4 |

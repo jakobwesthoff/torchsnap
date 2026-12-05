@@ -15,7 +15,7 @@ use torchsnap_ui_kit::tokens::TextSize;
 
 use crate::a11y::{Accessible, Role};
 use crate::a11y_text;
-use crate::theme::{self, Palette};
+use crate::theme::{self, Colors};
 
 /// The colour a badge or tag is drawn in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -30,11 +30,11 @@ pub enum Tone {
 
 impl Tone {
     /// The text colour and the faint tint of the tone's hue.
-    pub(crate) fn colours(self, palette: &Palette) -> (Hsla, Hsla) {
+    pub(crate) fn colours(self, palette: &Colors) -> (Hsla, Hsla) {
         let text = match self {
             Tone::Neutral => palette.text_secondary,
             Tone::Accent => palette.accent_text,
-            Tone::Error => palette.error_text,
+            Tone::Error => palette.danger_text,
             Tone::Success => palette.success,
             Tone::Warning => palette.warning,
         };
@@ -44,11 +44,11 @@ impl Tone {
     /// The colour the tint and the outline are made of. It is the text
     /// colour, except for an error and an accent, whose text takes the text
     /// colour of the hue and whose fills the solid colour.
-    pub(crate) fn hue(self, palette: &Palette) -> Hsla {
+    pub(crate) fn hue(self, palette: &Colors) -> Hsla {
         match self {
             Tone::Neutral => palette.text_secondary,
             Tone::Accent => palette.accent,
-            Tone::Error => palette.error,
+            Tone::Error => palette.danger,
             Tone::Success => palette.success,
             Tone::Warning => palette.warning,
         }

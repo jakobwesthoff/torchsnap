@@ -93,11 +93,8 @@ fn the_day_divider_stands_out_from_the_rows_around_it_and_from_its_own_border() 
     for (palette, colors) in both() {
         let band = colors.console_day_divider;
         assert_ne!(band, palette.surface, "the band is not the list's surface");
-        assert_ne!(band, palette.surface_hover, "nor a hovered row");
-        assert_ne!(
-            band, palette.border_divider,
-            "nor the border above and below it"
-        );
+        assert_ne!(band, palette.hover, "nor a hovered row");
+        assert_ne!(band, palette.divider, "nor the border above and below it");
     }
 }
 

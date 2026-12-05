@@ -120,7 +120,7 @@ fn bubble(text: &SharedString, window: &Window, cx: &App) -> Div {
         .px(px(8.))
         .py(px(4.))
         .rounded(px(6.))
-        .bg(palette.text_primary)
+        .bg(palette.text)
         .text_color(palette.surface)
         .text_scale(TextSize::Sm, &crate::theme::metrics(cx))
         .child(text.clone())

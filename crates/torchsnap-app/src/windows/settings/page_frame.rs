@@ -61,7 +61,7 @@ fn heading(id: ElementId, title: SharedString, cx: &App) -> Stateful<Div> {
     a11y_text::heading(id, 1, title)
         .text_scale(TextSize::TwoXl, &theme::metrics(cx))
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(theme::palette(cx).text_primary)
+        .text_color(theme::palette(cx).text)
 }
 
 impl RenderOnce for SettingsPage {

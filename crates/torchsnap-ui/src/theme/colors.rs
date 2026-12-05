@@ -14,6 +14,11 @@
 //! surface. The scrim and the layers of a floating surface are
 //! translucent and take no step.
 //!
+//! A role that the wire's `Color` also names (`text`, `hover`, `active`,
+//! `divider`) has the wire's name, and the error scale is `danger` as on
+//! the wire. `danger_text`, `border_input`, `row_hover`, `sidebar_selection`,
+//! `sidebar_hover` and `text_selection` are the host's own.
+//!
 //! The contrast tests in `colors_tests.rs` list which text, error and
 //! focus ring pairs reach WCAG 2.x (4.5:1 for text, 3:1 for the ring) and
 //! name the ones that do not.
@@ -25,7 +30,7 @@ use super::radix::{ACCENT, DANGER, NEUTRAL, SUCCESS, WARNING};
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Colors {
     // Text
-    pub text_primary: Hsla,
+    pub text: Hsla,
     pub text_secondary: Hsla,
     /// Text that steps back, such as a hint or a caption.
     pub text_muted: Hsla,
@@ -39,13 +44,13 @@ pub struct Colors {
     /// A surface set off from the one around it: a key cap, a sidebar, the
     /// card of a modal.
     pub surface_subtle: Hsla,
-    pub surface_hover: Hsla,
-    pub surface_active: Hsla,
+    pub hover: Hsla,
+    pub active: Hsla,
 
     // Borders
     pub border: Hsla,
     pub border_input: Hsla,
-    pub border_divider: Hsla,
+    pub divider: Hsla,
 
     // Accent
     pub accent: Hsla,
@@ -73,9 +78,9 @@ pub struct Colors {
     /// The solid colour of an error: the fill of a destructive button, the
     /// tint and edge of an error banner, the border of a field with a
     /// problem.
-    pub error: Hsla,
-    /// Text in the error colour, and the icon that stands beside it.
-    pub error_text: Hsla,
+    pub danger: Hsla,
+    /// Text in the danger colour, and the icon that stands beside it.
+    pub danger_text: Hsla,
     pub warning: Hsla,
     /// Text and tint of a positive state.
     pub success: Hsla,
@@ -109,19 +114,19 @@ impl Colors {
         // The dark surfaces sit one step above the light ones.
         let surface = |step: u8| neutral(if dark { step + 1 } else { step });
         Self {
-            text_primary: neutral(12),
+            text: neutral(12),
             text_secondary: neutral(11),
             text_muted: neutral(11),
             placeholder: neutral(10),
 
             surface: surface(1),
             surface_subtle: surface(2),
-            surface_hover: surface(3),
-            surface_active: surface(4),
+            hover: surface(3),
+            active: surface(4),
 
             border: neutral(6),
             border_input: neutral(7),
-            border_divider: neutral(5),
+            divider: neutral(5),
 
             accent: accent(9),
             accent_hover: accent(10),
@@ -132,8 +137,8 @@ impl Colors {
             sidebar_selection: if dark { neutral(5) } else { accent(4) },
             sidebar_hover: if dark { neutral(4) } else { neutral(3) },
 
-            error: DANGER.step(9, dark),
-            error_text: DANGER.step(11, dark),
+            danger: DANGER.step(9, dark),
+            danger_text: DANGER.step(11, dark),
             warning: WARNING.step(9, dark),
             success: SUCCESS.step(11, dark),
             text_selection: accent(5),

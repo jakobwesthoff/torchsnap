@@ -99,7 +99,7 @@ fn field(setup: Setup, window: &mut Window, cx: &mut App) -> AnyElement {
         .border_color(palette.border_input)
         .bg(palette.surface)
         .text_size(px(13.))
-        .text_color(palette.text_primary)
+        .text_color(palette.text)
         .child(field)
         .child(focus_ring(
             &handle,

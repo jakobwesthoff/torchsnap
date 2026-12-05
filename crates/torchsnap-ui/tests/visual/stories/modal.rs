@@ -26,7 +26,7 @@ fn window_behind(modal: Modal, cx: &App) -> AnyElement {
         .rounded(px(8.))
         .bg(palette.surface)
         .p(px(16.))
-        .text_color(palette.text_primary)
+        .text_color(palette.text)
         .child("Content of the window behind the modal")
         .child(modal)
         .into_any_element()

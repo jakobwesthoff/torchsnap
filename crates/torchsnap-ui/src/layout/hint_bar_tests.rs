@@ -162,11 +162,11 @@ fn a_warning_has_the_warning_icon_and_text_in_the_body_colour() {
     let palette = crate::theme::Colors::light();
     assert_eq!(
         line_colours(LineLevel::Warning, &palette),
-        (palette.warning, palette.text_primary)
+        (palette.warning, palette.text)
     );
     assert_eq!(
         line_colours(LineLevel::Error, &palette),
-        (palette.error_text, palette.error_text)
+        (palette.danger_text, palette.danger_text)
     );
 }
 

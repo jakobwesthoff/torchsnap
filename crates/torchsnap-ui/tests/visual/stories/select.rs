@@ -122,7 +122,7 @@ fn popover_open(_: &mut Window, cx: &mut App) -> AnyElement {
                         .bg(palette.surface)
                         .shadow_md()
                         .text_size(px(13.))
-                        .text_color(palette.text_primary)
+                        .text_color(palette.text)
                         .child("Anything can float here"),
                 ),
         )

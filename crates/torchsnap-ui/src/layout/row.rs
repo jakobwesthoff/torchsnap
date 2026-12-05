@@ -119,7 +119,7 @@ impl RenderOnce for Row {
             .child(
                 div()
                     .text_scale(TextSize::Base, &crate::theme::metrics(cx))
-                    .text_color(palette.text_primary)
+                    .text_color(palette.text)
                     .child(self.label),
             )
             .children(self.description.map(|description| {

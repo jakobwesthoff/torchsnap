@@ -173,10 +173,10 @@ impl RenderOnce for SegmentedControl {
                 let segment = if is_selected {
                     segment
                         .bg(palette.surface)
-                        .text_color(palette.text_primary)
+                        .text_color(palette.text)
                         .shadow_sm()
                 } else {
-                    let hover = palette.text_primary;
+                    let hover = palette.text;
                     segment
                         .text_color(palette.text_secondary)
                         .hover(move |style| style.text_color(hover))
@@ -220,7 +220,7 @@ impl RenderOnce for SegmentedControl {
             .h(px(Self::HEIGHT))
             .p(px(2.))
             .rounded(px(8.))
-            .bg(palette.surface_active)
+            .bg(palette.active)
             .children(segments)
             .child(ring_group.ring(cx));
         accessible.apply(track)

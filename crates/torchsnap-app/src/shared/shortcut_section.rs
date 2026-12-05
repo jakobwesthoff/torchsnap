@@ -241,7 +241,7 @@ impl Render for ShortcutSection {
         let note = |part: &str, text: String| {
             note_line(&self.id, part, text)
                 .text_scale_size(TextSize::Sm, &torchsnap_ui::theme::metrics(cx))
-                .text_color(palette.error_text)
+                .text_color(palette.danger_text)
         };
         let problem = self.shown_problem(cx).map(|text| note("problem", text));
         let save_error = self
@@ -262,7 +262,7 @@ impl Render for ShortcutSection {
                             "label",
                             div()
                                 .text_scale_size(TextSize::Base, &torchsnap_ui::theme::metrics(cx))
-                                .text_color(palette.text_primary)
+                                .text_color(palette.text)
                                 .child(self.label.clone()),
                         )
                     }))

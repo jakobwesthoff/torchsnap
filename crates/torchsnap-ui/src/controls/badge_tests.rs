@@ -49,7 +49,7 @@ fn success_and_warning_have_their_own_text_colour() {
     let others = [
         palette.text_secondary,
         palette.accent_text,
-        palette.error_text,
+        palette.danger_text,
     ];
     assert!(!others.contains(&palette.success));
 }
@@ -59,10 +59,10 @@ fn success_and_warning_have_their_own_text_colour() {
 #[test]
 fn an_error_badge_writes_in_the_error_text_on_a_tint_of_the_error_fill() {
     for palette in [Colors::light(), Colors::dark()] {
-        assert_eq!(Tone::Error.hue(&palette), palette.error);
+        assert_eq!(Tone::Error.hue(&palette), palette.danger);
         assert_eq!(
             Tone::Error.colours(&palette),
-            (palette.error_text, palette.error.opacity(0.15))
+            (palette.danger_text, palette.danger.opacity(0.15))
         );
     }
 }

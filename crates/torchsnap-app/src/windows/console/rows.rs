@@ -22,7 +22,7 @@ use torchsnap_ui::icon::{Icon, IconTone};
 use torchsnap_ui::prelude::*;
 use torchsnap_ui::scroll::{ColumnInsets, ColumnLayout};
 use torchsnap_ui::text::label::ScaleStyled;
-use torchsnap_ui::theme::{self, Palette};
+use torchsnap_ui::theme::{self, Colors};
 use torchsnap_ui_kit::tokens::TextSize;
 
 use crate::tokens::AppColors;
@@ -101,7 +101,7 @@ pub(super) const SOURCE_DOT_GAP: f32 = 6.0;
 /// of its position among the gadgets seen. The host is not one of them and
 /// gets a neutral dot, so that its name still lines up with the others.
 pub(super) fn source_dot_color(
-    palette: &Palette,
+    palette: &Colors,
     colors: &AppColors,
     position: Option<usize>,
 ) -> gpui::Hsla {
@@ -112,7 +112,7 @@ pub(super) fn source_dot_color(
 /// so it reads as marked in either theme, the hover fill while the pointer
 /// is over it, and none otherwise, which leaves the window's surface.
 pub(super) fn row_background(
-    palette: &Palette,
+    palette: &Colors,
     selected: bool,
     hovered: bool,
 ) -> Option<gpui::Hsla> {
@@ -189,7 +189,7 @@ fn fields_text(record: &Record) -> String {
 /// a step fainter than the secondary text of 1 to 10 ms, then amber from
 /// 10 ms and red from 100 ms.
 fn duration_color(
-    palette: &Palette,
+    palette: &Colors,
     colors: &AppColors,
     duration: std::time::Duration,
 ) -> gpui::Hsla {
@@ -293,7 +293,7 @@ fn gap_text(missed: u64) -> String {
 /// The tones are runs of their own instead of highlights: a highlight
 /// blends its colour over the element's, and the dark palette's text tones
 /// are translucent white, which blends back to the primary tone.
-fn field_runs(key_len: usize, text_len: usize, font: &Font, palette: &Palette) -> Vec<TextRun> {
+fn field_runs(key_len: usize, text_len: usize, font: &Font, palette: &Colors) -> Vec<TextRun> {
     let run = |len, color| TextRun {
         len,
         font: font.clone(),
@@ -322,7 +322,7 @@ fn field_item(
     key: &str,
     value: &Value,
     font: &Font,
-    palette: &Palette,
+    palette: &Colors,
 ) -> impl IntoElement {
     let text = format!("{key}={value}");
     let runs = field_runs(key.len(), text.len(), font, palette);
@@ -343,7 +343,7 @@ const DETAIL_ICON_SIZE: f32 = 12.0;
 /// row shows. It is no field, so it has no `=`; and it is not a control: the
 /// copy button and `c` are the action. The row's label names the details,
 /// so the chip itself is hidden from readers.
-fn detail_chip(seq: u64, name: &str, palette: &Palette) -> impl IntoElement {
+fn detail_chip(seq: u64, name: &str, palette: &Colors) -> impl IntoElement {
     let selector = format!("console-detail-{name}-{seq}");
     div()
         .debug_selector(move || selector.clone())
@@ -384,7 +384,7 @@ fn gap_row(index: usize, missed: u64, cx: &App) -> AnyElement {
         .mx(px(12.))
         .border_t_1()
         .border_b_1()
-        .border_color(palette.border_divider)
+        .border_color(palette.divider)
         .font_family(theme.fonts.mono)
         .text_scale_size(TextSize::Xs, &torchsnap_ui::theme::metrics(cx))
         .text_color(palette.text_muted)
@@ -407,7 +407,7 @@ fn day_divider(seq: u64, day: &str, cx: &App) -> AnyElement {
         .h(px(28.))
         .border_t_1()
         .border_b_1()
-        .border_color(palette.border_divider)
+        .border_color(palette.divider)
         .bg(app_colors.console_day_divider)
         .font_family(theme.fonts.mono)
         .text_scale_size(TextSize::Xs, &torchsnap_ui::theme::metrics(cx))
@@ -468,7 +468,7 @@ fn record_row(
         .overflow_hidden()
         .cursor_pointer()
         .text_color(palette.text_secondary)
-        .hover(|style| style.text_color(palette.text_primary))
+        .hover(|style| style.text_color(palette.text))
         .on_click(move |_, _, cx| {
             source_model.update(cx, |model, cx| model.only_source(&source_target, cx));
         })
@@ -568,7 +568,7 @@ fn record_row(
         .font_family(theme.fonts.mono)
         .text_size(px(ROW_TEXT_SIZE))
         .line_height(px(LINE_HEIGHT))
-        .text_color(palette.text_primary)
+        .text_color(palette.text)
         .on_hover(move |hovered, _, cx| {
             hover_model.update(cx, |model, cx| model.set_hovered(seq, *hovered, cx));
         })
@@ -661,7 +661,7 @@ fn record_row(
         .left_0()
         .right_0()
         .h(px(1.))
-        .bg(palette.border_divider);
+        .bg(palette.divider);
     row = row.child(body).child(rule);
     row.into_any_element()
 }

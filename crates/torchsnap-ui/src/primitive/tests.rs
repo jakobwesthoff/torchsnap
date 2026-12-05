@@ -738,10 +738,7 @@ fn a_role_takes_the_palette_s_colour_and_a_step_the_scale_s(cx: &mut TestAppCont
             style::colour(Color::TextSecondary, &theme),
             palette.text_secondary
         );
-        assert_eq!(
-            style::colour(Color::Divider, &theme),
-            palette.border_divider
-        );
+        assert_eq!(style::colour(Color::Divider, &theme), palette.divider);
         assert_eq!(
             style::colour(Color::Accent(Step::of(9)), &theme),
             ACCENT.step(9, dark)

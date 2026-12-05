@@ -21,12 +21,12 @@ fn recording(active: bool, asked: &Rc<RefCell<Vec<bool>>>) -> FilterPill {
 
 /// A tint that no theme token equals.
 fn red() -> Hsla {
-    Palette::light().error.opacity(0.99)
+    Colors::light().danger.opacity(0.99)
 }
 
 #[test]
 fn an_untinted_active_pill_takes_the_accent_and_writes_in_the_accent_text() {
-    for palette in [Palette::light(), Palette::dark()] {
+    for palette in [Colors::light(), Colors::dark()] {
         assert_eq!(
             pill_colors(&palette, None, true),
             PillColors {
@@ -41,11 +41,11 @@ fn an_untinted_active_pill_takes_the_accent_and_writes_in_the_accent_text() {
 
 #[test]
 fn an_inactive_pill_is_neutral_with_or_without_a_tint() {
-    for palette in [Palette::light(), Palette::dark()] {
+    for palette in [Colors::light(), Colors::dark()] {
         let neutral = PillColors {
             border: palette.border,
             fill: None,
-            hover: palette.surface_hover,
+            hover: palette.hover,
             text: palette.text_secondary,
         };
         assert_eq!(pill_colors(&palette, None, false), neutral);
@@ -55,24 +55,24 @@ fn an_inactive_pill_is_neutral_with_or_without_a_tint() {
 
 #[test]
 fn a_tinted_active_pill_takes_its_border_fill_hover_and_text_from_the_tint() {
-    let palette = Palette::light();
+    let palette = Colors::light();
     assert_eq!(
         pill_colors(&palette, Some(red()), true),
         PillColors {
             border: red().opacity(0.5),
             fill: Some(red().opacity(0.1)),
             hover: red().opacity(0.2),
-            text: palette.text_primary,
+            text: palette.text,
         }
     );
 }
 
 #[test]
 fn the_label_of_a_tinted_pill_reads_on_every_tint_fill_in_both_themes() {
-    for palette in [Palette::light(), Palette::dark()] {
+    for palette in [Colors::light(), Colors::dark()] {
         let surface = gpui::Rgba::from(palette.surface);
         for tint in [
-            palette.error,
+            palette.danger,
             palette.warning,
             palette.accent,
             palette.text_secondary,

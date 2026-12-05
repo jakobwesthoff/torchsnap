@@ -82,7 +82,7 @@ impl RenderOnce for StatRow {
                 div()
                     .debug_selector(|| "stat-row-label".into())
                     .min_w_0()
-                    .text_color(palette.text_primary)
+                    .text_color(palette.text)
                     .child(label),
             )
             .child(

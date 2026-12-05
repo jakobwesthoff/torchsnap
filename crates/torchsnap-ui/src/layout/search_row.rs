@@ -74,7 +74,7 @@ impl RenderOnce for SearchRow {
                     .flex_1()
                     .min_w_0()
                     .text_scale(TextSize::Xl, &crate::theme::metrics(cx))
-                    .text_color(palette.text_primary)
+                    .text_color(palette.text)
                     .child(self.input),
             )
             .children(self.trailing.map(|trailing| {

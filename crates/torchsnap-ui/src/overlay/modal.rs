@@ -271,7 +271,7 @@ impl RenderOnce for Modal {
             .text_size(metrics.text_lg.size)
             .line_height(metrics.text_lg.line_height)
             .font_weight(FontWeight::SEMIBOLD)
-            .text_color(palette.text_primary)
+            .text_color(palette.text)
             .child(self.title.clone());
 
         let primary = self

@@ -120,7 +120,7 @@ impl RenderOnce for LauncherNotice {
         let (tint, icon) = if self.busy {
             (palette.text_secondary, "heroicons/information-circle.svg")
         } else {
-            (palette.error_text, "heroicons/exclamation-triangle.svg")
+            (palette.danger_text, "heroicons/exclamation-triangle.svg")
         };
         let ids = self.ids;
         let mut open = Button::new(format!("{ids}-open"), self.open_label.clone())

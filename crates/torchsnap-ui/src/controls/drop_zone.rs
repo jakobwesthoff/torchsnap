@@ -14,7 +14,7 @@ use gpui::{
 };
 
 use crate::a11y::{Accessible, Role};
-use crate::theme::{self, Palette};
+use crate::theme::{self, Colors};
 use crate::traits::Disableable;
 
 /// Receives the dropped paths in the order Finder lists them.
@@ -64,7 +64,7 @@ impl ParentElement for DropZone {
 }
 
 /// The style while files are dragged over the zone.
-fn highlighted(mut style: StyleRefinement, palette: &Palette) -> StyleRefinement {
+fn highlighted(mut style: StyleRefinement, palette: &Colors) -> StyleRefinement {
     style.border_color = Some(palette.accent);
     style.background = Some(palette.selection.into());
     style

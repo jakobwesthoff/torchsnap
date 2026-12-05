@@ -30,16 +30,16 @@ pub fn colour(color: Color, theme: &Theme) -> Hsla {
     let palette = &theme.colors;
     let dark = theme.appearance == Appearance::Dark;
     match color {
-        Color::Text => palette.text_primary,
+        Color::Text => palette.text,
         Color::TextSecondary => palette.text_secondary,
         Color::TextMuted => palette.text_muted,
         Color::Surface => palette.surface,
         Color::SurfaceSubtle => palette.surface_subtle,
-        Color::Hover => palette.surface_hover,
-        Color::Active => palette.surface_active,
+        Color::Hover => palette.hover,
+        Color::Active => palette.active,
         Color::Selection => palette.selection,
         Color::Border => palette.border,
-        Color::Divider => palette.border_divider,
+        Color::Divider => palette.divider,
         // The skeleton tint of the host's own placeholders, a tint of the
         // placeholder text, which is fainter than the muted text.
         Color::Placeholder => palette

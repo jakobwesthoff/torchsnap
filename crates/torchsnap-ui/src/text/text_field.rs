@@ -857,7 +857,7 @@ impl TextField {
     /// The string the field paints and its colour: the placeholder while
     /// the field is empty, the text muted while disabled, otherwise the
     /// text in the surrounding text colour.
-    fn display(&self, palette: &theme::Palette, text_color: Hsla) -> (SharedString, Hsla) {
+    fn display(&self, palette: &theme::Colors, text_color: Hsla) -> (SharedString, Hsla) {
         if self.state.text().is_empty() {
             (self.placeholder.clone(), palette.placeholder)
         } else if self.disabled {
