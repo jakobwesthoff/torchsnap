@@ -80,3 +80,6 @@ unsafe extern "C" fn wait_for_lock(slot: *mut c_void, count: c_int) -> c_int {
     });
     c_int::from(wait.unwrap_or(false))
 }
+
+#[cfg(test)]
+mod tests;
