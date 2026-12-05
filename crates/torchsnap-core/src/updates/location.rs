@@ -188,6 +188,17 @@ mod tests {
     }
 
     #[test]
+    fn the_not_in_bundle_text_sends_the_user_to_the_download() {
+        let message = LocationProblem::NotInBundle.message();
+        assert_eq!(
+            message,
+            "Torchsnap is not running from an app bundle and cannot update itself. \
+             Download the new version instead."
+        );
+        assert!(!message.contains("disk image"));
+    }
+
+    #[test]
     fn an_app_on_a_writable_external_volume_is_fine() {
         let bundle = Path::new("/Volumes/SSD/Applications/Torchsnap.app");
         assert_eq!(
