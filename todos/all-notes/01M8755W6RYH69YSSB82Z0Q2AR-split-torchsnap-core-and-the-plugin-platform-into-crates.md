@@ -18,6 +18,19 @@ example the per-capability start, take and error code of command, HTTP
 and website metadata). Result: a crate map with dependencies and the
 order of the moves.
 
+## Findings (architecture review, 2026-11-24)
+
+- The 19-module cycle (28 331 lines) is a layering accident: against a sensible level order only 9 production edges point upward, each fixable by moving 20 to 1 100 lines (details in the report).
+- Recommended map: base, console, storage, settings, gadget-source, host-api (commands, views, host, Gadget contract, frecency, status notes), images, network, caps, wasm, builtin-gadgets, gadget-host, install, updates, control; `torchsnap-core` stays as facade and composition root. 14 new crates, or 9 with merges.
+- Heavy dependencies: wasmtime and zip only in wasm (about 12 000 lines, a third of the crate with tests); rusqlite in storage; tar, minisign, flate2 only in updates; clipboard-rs and objc2 in builtin-gadgets.
+- Order: (0) the 9 cuts inside the crate, one commit each, worth doing alone; (1) leaves nothing uses: updates, control, install; (2) base, console, storage, settings; (3) host-api, images, network; (4) gadget-source, caps; (5) wasm, builtin-gadgets, gadget-host. `pub use` re-exports in core keep paths stable.
+- Gain, from the graph: a wasm edit rebuilds only wasm, gadget-host, core and app; wasm tests (about 34 % of all lines) run alone. Edits in base, console, storage, settings and host-api still rebuild nearly everything above. No timings, nothing built.
+- Effort: cuts M in total, each crate move S to M, wasm L; guards (`architecture.rs`, just recipes, ADR 0073) M.
+- Risks: about 35 named `pub(crate)` items become public; shared test helpers (`log_capture`, `ReadOnlyDir`, `RecordingHost`, `views::native::tests`) need a dev crate or features; about 11 caps tests move to wasm; `wasm/manifest/conversions.rs` must move to caps (orphan rule); 58 `record!` sites.
+- Open: crate count (I recommend 14); app imports leaf crates directly (I recommend yes, 116 sites); fold `core::platform` into `torchsnap-platform` later (I recommend a separate todo).
+
+Full report: [Core crates review 2026-11-24](_assets/01M8755W6RYH69YSSB82Z0Q2AR-split-torchsnap-core-and-the-plugin-platform-into-crates/core-crates-review-2026-11-24.md)
+
 ## Relations
 
 - Part of: [Review the rewrite architecture and code size before further refactors](01M8754RVYE3EX51NTATDNVMB7-review-the-rewrite-architecture-and-code-size-before-further-refactors.md)

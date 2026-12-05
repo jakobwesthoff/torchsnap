@@ -12,25 +12,31 @@ whether its architecture is unfavourable. This plan holds the review and
 the decisions it leads to; each question is a step todo that points here.
 Nothing is refactored before the review steps report and Jakob decides.
 
-## Numbers (2026-11-24)
+## Numbers (2026-11-24, corrected the same day)
 
-Production code only (no tests, comments, blank lines, docs, todos,
-assets, lockfiles, generated files), counted per file by a script over
-`git archive` of both commits:
+Production code only: no tests, comments, blank lines, docs, todos,
+assets, lockfiles or generated files. Test code includes modules
+declared under a test cfg, such as the screenshot modules
+(`#[cfg(all(test, feature = "visual-tests"))]`). The first count missed
+those and reported about 7 900 test lines as production code. The
+corrected Rust figures come from `crate_lines.py` in the logbook's
+`plans/archreview-scripts/`. The non-Rust lines are from the first
+count.
 
-- Before the rewrite (merge-base 20fb412a, 2026-11-15): 35 568 lines
-  (Rust 21 696, TypeScript/JS 12 575).
-- `gpui-rewrite` c502661e: 115 283 lines (Rust 113 367), about 3.2 times.
-- torchsnap-core 39 432 (the old `src-tauri` was 17 790), torchsnap-app
-  30 696, torchsnap-ui 14 412, gadget-ui 8 739, gadget-sdk 6 490 (was
-  919), torchsnap-platform 4 353, gadget-manifest 3 538, gadget-sql 1 522.
-- torchsnap-app/windows 16 756: launcher 5 950, settings 4 527, console
-  1 885, welcome 849, update 609. Adapters, models, bridge and ports
-  between app and core about 5 600.
-- torchsnap-ui: controls 3 411, gallery 1 888, text 1 621, layout 1 603,
+- Before the rewrite (merge-base 20fb412a, 2026-11-15): about 35 400
+  lines (Rust 21 549, of it `src-tauri` 17 670; TypeScript/JS 12 575).
+- `gpui-rewrite` 758b2672: about 107 400 lines (Rust 105 499), about
+  3.0 times.
+- torchsnap-core 35 814, torchsnap-app 27 041, torchsnap-ui 14 158,
+  gadget-ui 8 743, gadget-sdk 5 987 (was 641), torchsnap-platform 4 050,
+  gadget-manifest 3 524, gadget-sql 1 522.
+- torchsnap-app windows: launcher 5 947, settings 4 528, console 1 883,
+  welcome 847, update 609; `shared` 3 938 (its `gadget_view` serves the
+  launcher only). Between windows and core: adapters 2 462, models
+  1 956, ports 488, bridge 451.
+- torchsnap-ui: controls 3 223, gallery 1 888, text 1 621, layout 1 603,
   scroll 1 104, svg_policy 874, list 696, overlay 590.
-- torchsnap-core also has about 99 000 test lines; 62 % of its 159 000
-  lines are tests.
+- torchsnap-core has about 161 000 Rust lines in all, tests included.
 
 ## What Jakob said (2026-11-24, paraphrased; verbatim in the logbook)
 
@@ -68,3 +74,47 @@ only structures the tasks, puts the results together and hands writing
 (documents, todos) to sonnet agents again. Opus only where a step needs a
 real architecture judgement, and only with a reason. Scripts do every
 count.
+
+## Review results (2026-11-24)
+
+Each step todo carries a Findings section and its full report as an
+asset. In short:
+
+- Let the layout engine size every view element: 18 violations in three
+  chains (gadget detail, split above cap, launcher card room), plus
+  image and scroll caps and two small sites; all known sites still
+  there. The rule can be enforced by architecture-test patterns with an
+  allowlist.
+- Weigh GPUI Kit: no wholesale adoption. About 3 400 library lines could
+  build on Kit (text field, select, slider, scrollbar, popover, tooltip,
+  modal), estimated net 2 000 to 2 500 lines; nothing in the windows.
+  Costs: Kit's exact weekly gpui-pre pins (416 Zed commits past our
+  pin), a `Root` view per window, memory not measured for 0.11. A small
+  spike (build check, `gpui-base` memory, six render tests) decides it.
+- Split torchsnap-core into crates: the 19-module cycle rests on 9
+  upward edges, each cut by moving code inside the crate; 14 crates (or
+  9) with core as facade; wasmtime, rusqlite and the update stack each
+  end up in one crate.
+- Find a lighter bridge: threading is the small part (about 300 lines);
+  the weight is mirror types, repeated model call code and the settings
+  echo protocol. Core on GPUI's executor saves little because core needs
+  tokio. Keep and trim, estimated 600 to 900 lines.
+- Move the windows state and repeated patterns: repetition is about
+  1 450 lines (640 of them test code); only the launcher needs a model;
+  update and welcome can shrink to about 450 and 650 lines.
+- Reduce the gallery: only the visual tests use it; the example window
+  can go and the stories can move into the tests, about 2 000 lines out
+  of the library's production code.
+
+Lead's assessment: the volume (about 3 times) comes mostly from what the
+rewrite does and from thorough structure; the agents' savings add up to
+about 5 500 to 6 500 production lines (estimates, overlaps not
+removed). The real problems are the layout rule breaks and the core
+cycle, not the line count.
+
+Suggested order, for Jakob to decide: first the cheap and independent
+work (the nine core cuts inside one crate, the layout enforcement with
+the detail and split chains, the gallery move, the screenshot test
+helper); then the bridge and windows trims; the Kit spike before any
+work on torchsnap-ui components; then the core crate extraction from the
+leaves up, and the launcher card chain with the launcher model last.
