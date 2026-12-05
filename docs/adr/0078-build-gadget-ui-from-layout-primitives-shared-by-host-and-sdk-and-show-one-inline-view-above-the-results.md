@@ -60,16 +60,17 @@ draws.** The primitives are `div`, `text`, `time`, `icon`, `image`,
 `markdown`, `virtual_list`, `virtual_grid`, `actionable`, `tabgroup`,
 `overlay` and `animate`. The host draws the tree with `torchsnap-ui` and owns every key,
 focus, Escape, selection, scroll, the footer and the accessibility tree. A
-gadget never sees a key. The host renders a gadget's tree through one
-match arm per primitive. The props of the primitives are the wire types.
+gadget never sees a key. One renderer draws every tree, a gadget's and
+the host's own, from the root down, with one `render` function per
+primitive. The props of the primitives are the wire types.
 
 **Components are shared.** Everything above the primitives, such as the
 list entry, `card`, facts, badge, group, empty state, status line, split
 with detail, button, code, progress and placeholders, is a component
-written once as a generic function over a trait `Ui` in the GPUI-free
-crate `torchsnap-ui-kit` (`gadgets/ui-kit`). `torchsnap-ui` implements `Ui` with GPUI elements, the SDK with
-wire nodes, so the host's own UI and the gadgets draw the same components
-with the same code.
+written once in the GPUI-free crate `torchsnap-ui-kit` (`gadgets/ui-kit`):
+a function that returns a tree of primitives. The host's own UI and the
+gadgets call the same components, so both look the same through the same
+code.
 
 **Layout is CSS flexbox without host rules.** taffy's defaults apply
 through GPUI, with no rules of the host's own. A gadget names sizes in

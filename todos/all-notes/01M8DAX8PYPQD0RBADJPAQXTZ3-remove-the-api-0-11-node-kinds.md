@@ -8,7 +8,7 @@ tags: [gpui-rewrite]
 ---
 # Remove the API 0.11 node kinds
 
-Step 3.1 of `docs/spec/gadget-ui-plan.md`: the old node kinds, their builders, their validator rules and the launcher code that draws them, and the `content` root.
+Steps 4.1 and 4.2 of `docs/spec/gadget-ui-plan.md`: the old node kinds, their builders, their validator rules and the launcher code that drew them, and the `content` root; then the copy in `gadgets/released-api/` becomes the live 0.12 contract with an empty `accepted-breaks.toml`, and the fallback of the release check in `just/release.just` points at the commit of that reset.
 
 ## Done when
 

@@ -8,7 +8,7 @@ tags: [gpui-rewrite]
 ---
 # Move the bundled gadgets to the primitives
 
-Step 2.3 of `docs/spec/gadget-ui-plan.md`. Calculator, emoji picker (its grid takes all four arrows from the search field), hello world, bangs, open URL, awake, ZeroTier and the gadget template, each in a commit of its own. A gadget that only sends result rows changes only for the API version.
+Step 3.3 of `docs/spec/gadget-ui-plan.md`. Calculator, emoji picker (its grid takes all four arrows from the search field), hello world, bangs, open URL, awake, ZeroTier and the gadget template, each in a commit of its own. A gadget that only sends result rows changes only for the API version.
 
 ## Done when
 

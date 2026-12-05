@@ -12,7 +12,8 @@ Step 1.7 of `docs/spec/gadget-ui-plan.md`. List entry, `card`, facts, badge, gro
 
 ## Done when
 
-- Each component's tree is tested through the SDK backend and drawn through the GPUI backend.
+- Each component's tree is tested, and each is drawn by the renderer.
+- The code component is a `virtual_list` with one text line per row (the measurement of step 1.1).
 
 ## Relations
 

@@ -20,19 +20,19 @@ kinds are gone.
 
 ## Steps
 
-Phase 0, the removal of the tree vocabulary from the released-API check,
-was done before the steps were filed, the screenshot harness runs on
-Linux (only its emoji wait for a font), and `torchsnap-ui-kit` holds the
-props of the primitives, the `Ui` trait and the SDK backend, and the GPUI
-backend in `torchsnap-ui` draws them (its macOS references wait in the Mac
-todo). Then, in this order: count the gadget UI code and measure a long
-text;
-decode, check and bridge trees of primitives; keep the state of primitives
-by key path; collect tab stops and route the keys of the search field;
-write the shared components. Phase 2 switches over the host's own UI, the
-clipboard and the bundled gadgets. Phase 3 removes the API 0.11 node
-kinds, ships gadget API 0.12 with the released copy reset, updates the
-gadget docs and counts the code again.
+Done on 2026-11-27: phase 0 (the tree vocabulary out of the released-API
+check), the screenshot harness on Linux (its emoji wait for a font), and
+of phase 1 the count and the long-text measurement (the code component
+is a `virtual_list` of lines), `torchsnap-ui-kit` with the tree type
+`Primitive` and the props, the renderer in `torchsnap-ui` (its macOS
+references wait in the Mac todo), and the strict check of trees on the
+host. Then, in this order: keep the state of primitives by key path with
+the scroll component; collect tab stops and route the keys of the search
+field; write the shared components. Phase 2 switches the launcher to
+trees of primitives at once and ships gadget API 0.12. Phase 3 moves the
+host's own UI, the clipboard and the bundled gadgets over. Phase 4
+removes the API 0.11 node kinds and resets the released copy, updates
+the gadget docs and counts the code again.
 
 ## Code size
 

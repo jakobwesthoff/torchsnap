@@ -8,7 +8,7 @@ tags: [gpui-rewrite]
 ---
 # Build the clipboard view from primitives
 
-Step 2.2 of `docs/spec/gadget-ui-plan.md`. `crates/torchsnap-builtin-gadgets/src/clipboard/view.rs` builds its view from primitives and shared components; its list entries have the title in `sm` (12 px) and the subtitle in `xs` (11 px).
+Step 3.2 of `docs/spec/gadget-ui-plan.md`. `crates/torchsnap-builtin-gadgets/src/clipboard/view.rs` builds its view from primitives and shared components; its list entries have the title in `sm` (12 px) and the subtitle in `xs` (11 px).
 
 ## Done when
 

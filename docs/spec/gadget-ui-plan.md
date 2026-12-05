@@ -1,12 +1,14 @@
 # Gadget UI: plan
 
 The order in which [the gadget UI specification](gadget-ui.md) is built,
-as gadget API 0.12. The three phases and their order are fixed: the new
-layer is built beside the API 0.11 node kinds, then the host's own UI,
-the clipboard and the bundled gadgets switch over one at a time, then
-the old kinds go. Each step is one task: its tests while it is built,
-the changed crates' tests and clippy per commit, the full gates once
-before it lands.
+as gadget API 0.12. The new layer is built first; then the launcher
+switches to it at once, with no time in which trees of API 0.11 and of
+primitives are drawn side by side; then the host's own UI, the clipboard
+and the bundled gadgets move to it one after the other; then the old
+kinds go. Between the switch and the last gadget the app is not fully
+usable. Each step is one task: its tests while it is built, the changed
+crates' tests and clippy per commit, the full gates once before it
+lands.
 
 ## Phase 0: before the new layer
 
@@ -15,7 +17,7 @@ the new layer is done: the tree has no generated vocabulary and the
 released-API check covers only the WIT (R1 to R6) and the manifest schema
 (M1 to M4).
 
-## Phase 1: the new layer beside the old kinds
+## Phase 1: the new layer
 
 ### 1.1 Count and measure
 
@@ -29,26 +31,27 @@ released-API check covers only the WIT (R1 to R6) and the manifest schema
   the `torchsnap-ui` parts the primitives and shared components replace
   (`list/list_row.rs`, `controls/badge.rs`, `overlay/modal.rs`,
   `loading/`, `scroll/scroll_view.rs`, `text/code_view.rs`). The counting
-  script goes into `tools/` so phase 3 runs the same one.
+  script goes into `tools/` so phase 4 runs the same one.
 - Measure a long text, 128 000 characters in several thousand lines, in
   one GPUI text element inside a scrolling `div`, against the windowed
-  code view. The numbers go to Jakob, who decides whether `text` needs
-  windowing for the code component.
+  code view. One text element took 6.4 ms a frame, the windowed view
+  0.3 ms, so the code component is a `virtual_list` with one text line per
+  row, and `text` draws its whole text.
 
 ### 1.2 The crate `torchsnap-ui-kit`
 
-- The props types of every primitive, each implementing `Primitive`:
+- The props types of every primitive, each implementing `PrimitiveProps`:
   serde, `deny_unknown_fields`, the wire name, the key and `check`.
-- The `Ui` trait and the SDK backend, whose `Node` is the wire node.
+- The tree type `Primitive`, generated from the one list of primitives.
 - Tests: every primitive round-trips through JSON in the
   `{"div": {…}}` format; an unknown field and an unknown primitive are
   refused; `check` reports values outside their bounds.
 
-### 1.3 The GPUI backend in `torchsnap-ui`
+### 1.3 The renderer in `torchsnap-ui`
 
-- One function per primitive that returns a styled `div()`, and
-  `RenderOnce` elements for `VirtualList`, `VirtualGrid`, overlay and the
-  scrolling `div`.
+- One module with a `render` function per primitive, the dispatch
+  generated from the kit's list, and a `Context` passed from the root
+  down.
 - The state variants (hover, selected, focused, pressed, disabled) from
   the nearest actionable ancestor.
 - `animate` with `pulse`, `slide` and `spin`.
@@ -65,17 +68,18 @@ released-API check covers only the WIT (R1 to R6) and the manifest schema
   `tabgroup` and `actionable` rules (an empty or a nested tabgroup and a
   nested actionable are refused) and `spin` only around an icon. Every
   broken rule refuses the tree.
-- The bridge in the launcher, which hands a checked tree to the GPUI
-  backend through `Node::build`.
-- Tests: the placement rules, the refusals, and one rendered tree per
-  primitive through the bridge.
+- Tests: the placement rules and the refusals.
 
-### 1.5 Element state
+### 1.5 Element state and scrolling
 
 - Scroll and focus handles through `use_keyed_state`, keyed by the view
   session and the node's key path.
+- `ScrollView` becomes a scroll component with a rule per axis and a bar
+  on each scrolling axis, vertical at the right and horizontal at the
+  bottom; a scrolling `div` draws through it.
 - Tests: a scrolling `div` keeps its offset across a new tree with the
-  same key and starts at 0 under a new key.
+  same key and starts at 0 under a new key; both bars show on a `div`
+  that scrolls both ways.
 
 ### 1.6 Tab stops and keys
 
@@ -95,14 +99,25 @@ released-API check covers only the WIT (R1 to R6) and the manifest schema
 
 - List entry, `card`, facts, badge, group, empty state, status line,
   split with detail, button, divider, spacer, code, progress, spinner,
-  placeholders and dialog frame, each a generic function over `Ui`, with
-  the heights the SDK exposes as constants.
-- Tests: each component's tree through the SDK backend, and each drawn
-  through the GPUI backend.
+  placeholders and dialog frame, each a function that returns a tree,
+  with the heights the SDK exposes as constants.
+- Tests: each component's tree, and each drawn by the renderer.
 
-## Phase 2: switching over, one at a time
+## Phase 2: the switch
 
-### 2.1 The host's own UI
+- The launcher reads only trees of primitives: the host decodes and
+  checks a gadget's tree and the renderer draws it, with the launcher as
+  the tree's owner (commands to the gadget's session, the state of the
+  actionables, images, the clock). `gadget_view` loses its own drawing
+  code.
+- Gadget API 0.12: both WIT packages, the SDK, `api = "0.12"` in the
+  manifests. From here on a gadget that sends a tree of API 0.11 shows
+  nothing until it is moved.
+- Tests: one tree per primitive through the launcher.
+
+## Phase 3: moving over, one after the other
+
+### 3.1 The host's own UI
 
 - The result list draws its rows with the shared list entry.
 - The inline frame is a `card`.
@@ -110,7 +125,7 @@ released-API check covers only the WIT (R1 to R6) and the manifest schema
   dialog frame. Its two buttons are one tabgroup, which keeps the arrows
   between them that the confirmation has today.
 
-### 2.2 The clipboard
+### 3.2 The clipboard
 
 - `crates/torchsnap-builtin-gadgets/src/clipboard/view.rs` builds its
   view from primitives and shared components; its list entries have the
@@ -118,21 +133,20 @@ released-API check covers only the WIT (R1 to R6) and the manifest schema
   `01M854WZA8CM6QVBKXR93ABYKC-let-a-list-row-show-more-of-its-entry-up-to-a-row-the-gadget-lays-out.md`
   is closed with it.
 
-### 2.3 The bundled gadgets
+### 3.3 The bundled gadgets
 
 - Calculator, emoji picker (its grid takes all four arrows from the
   search field), hello world, bangs, open URL, awake, ZeroTier, and the
   gadget template, each in a step of its own. A gadget that only sends
   result rows changes only for the API version.
 
-## Phase 3: the old kinds go
+## Phase 4: the old kinds go
 
 1. Remove the API 0.11 node kinds, their builders, their validator rules
-   and the launcher code that draws them.
-2. Gadget API 0.12: both WIT packages, the SDK, `api = "0.12"` in the
-   manifests, the released copy in `gadgets/released-api/` reset to the
-   live 0.12 contract with an empty `accepted-breaks.toml` and the release
-   check's fallback in `just/release.just` moved to that commit.
+   and the launcher code that drew them.
+2. The released copy in `gadgets/released-api/` reset to the live 0.12
+   contract with an empty `accepted-breaks.toml` and the release check's
+   fallback in `just/release.just` moved to that commit.
 3. The docs: `docs/Gadget-Architecture/`, `docs/api/gadget-development.md`
    and the gadget pages of `../torchsnap-docs`.
 4. Count the code again with the script of step 1.1 and report the

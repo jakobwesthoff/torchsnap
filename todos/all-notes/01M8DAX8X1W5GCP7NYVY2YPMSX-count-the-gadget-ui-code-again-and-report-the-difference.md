@@ -8,7 +8,7 @@ tags: [gpui-rewrite]
 ---
 # Count the gadget UI code again and report the difference
 
-Step 3.4 of `docs/spec/gadget-ui-plan.md`: the script of step 1.1 counts the same places plus `gadgets/ui-kit`, and the difference per place goes to Jakob.
+Step 4.4 of `docs/spec/gadget-ui-plan.md`: the script of step 1.1 counts the same places plus `gadgets/ui-kit`, and the difference per place goes to Jakob.
 
 ## Done when
 

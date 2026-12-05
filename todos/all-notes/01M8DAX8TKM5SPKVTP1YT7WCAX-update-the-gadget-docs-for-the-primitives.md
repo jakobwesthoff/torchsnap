@@ -8,7 +8,7 @@ tags: [gpui-rewrite]
 ---
 # Update the gadget docs for the primitives
 
-Step 3.3 of `docs/spec/gadget-ui-plan.md`: `docs/Gadget-Architecture/`, `docs/api/gadget-development.md` and the gadget pages of `../torchsnap-docs`.
+Step 4.3 of `docs/spec/gadget-ui-plan.md`: `docs/Gadget-Architecture/`, `docs/api/gadget-development.md` and the gadget pages of `../torchsnap-docs`.
 
 ## Done when
 
@@ -17,4 +17,4 @@ Step 3.3 of `docs/spec/gadget-ui-plan.md`: `docs/Gadget-Architecture/`, `docs/ap
 ## Relations
 
 - Part of: [Build the gadget UI from layout primitives shared by host and SDK](01M8DAX86ZNK4KTT792XYBC2R7-build-the-gadget-ui-from-layout-primitives-shared-by-host-and-sdk.md)
-- Depends on: [Ship gadget API 0.12 and reset the released copy](01M8DAX8REGJWSAC5D20R1S1BS-ship-gadget-api-0-12-and-reset-the-released-copy.md)
+- Depends on: [Remove the API 0.11 node kinds](01M8DAX8PYPQD0RBADJPAQXTZ3-remove-the-api-0-11-node-kinds.md)
