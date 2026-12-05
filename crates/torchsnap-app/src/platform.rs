@@ -56,7 +56,11 @@ pub fn init(cx: &mut App) {
     let (platform, mut main_thread) = build(&sinks);
     // A refused flag stops the start in the next step, before anything
     // registers a hotkey.
-    if test_instance_from_env().unwrap_or(false) {
+    let test_instance = test_instance_from_env();
+    if alerts_isolated(&test_instance) {
+        main_thread.alerts = Rc::new(torchsnap_platform::unsupported::Unsupported);
+    }
+    if test_instance.unwrap_or(false) {
         isolate_from_the_desktop(&mut main_thread);
     }
     announce_to_window_managers(main_thread.window.clone(), cx);
@@ -90,6 +94,14 @@ fn announce_to_window_managers(window: Rc<dyn NativeWindow>, cx: &mut App) {
 /// a failed key.
 fn isolate_from_the_desktop(main_thread: &mut MainThreadPlatform) {
     main_thread.hotkeys = Rc::new(torchsnap_platform::unsupported::Unsupported);
+}
+
+/// Whether alerts stay off: for a test instance and also for a refused
+/// one (the flag without a profile), because a refused instance fails to
+/// start, which is when an alert would open and wait for a click nobody
+/// makes.
+fn alerts_isolated(test_instance: &anyhow::Result<bool>) -> bool {
+    test_instance.as_ref().map_or(true, |on| *on)
 }
 
 #[cfg(target_os = "macos")]
@@ -191,6 +203,15 @@ mod tests {
 
         assert_eq!(refused.keys().collect::<Vec<_>>(), ["globalShortcut"]);
         assert!(fake.state().hotkeys.is_empty());
+    }
+
+    #[test]
+    fn alerts_stay_off_for_a_test_instance_and_for_a_refused_one() {
+        assert!(alerts_isolated(&Ok(true)));
+        assert!(alerts_isolated(&Err(anyhow::anyhow!(
+            "the flag is set without a profile"
+        ))));
+        assert!(!alerts_isolated(&Ok(false)));
     }
 
     #[test]

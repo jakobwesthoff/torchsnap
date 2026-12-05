@@ -6,6 +6,7 @@
 //! services share one [`Fake`]: a test scripts its answers through
 //! [`Fake::state`] and reads what the app did from [`Fake::calls`].
 
+mod alerts;
 mod app_discovery;
 mod appearance;
 mod bundle;
@@ -29,7 +30,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::{
-    DiscoveredApp, HotkeyBinding, InstanceRole, KeyCode, MainThreadPlatform, Platform,
+    Alert, DiscoveredApp, HotkeyBinding, InstanceRole, KeyCode, MainThreadPlatform, Platform,
     PlatformError, PlatformResult, Rect, Screen, SettingsPane, TrayMenuItem,
 };
 
@@ -78,6 +79,8 @@ pub struct FakeState {
     pub tray_id: Option<String>,
     pub capturing: bool,
     pub captured_key: Option<KeyCode>,
+    /// Every alert `Alerts::show` was asked to show, in order.
+    pub alerts: Vec<Alert>,
 }
 
 impl Default for FakeState {
@@ -116,6 +119,7 @@ impl Default for FakeState {
             tray_id: None,
             capturing: false,
             captured_key: None,
+            alerts: Vec::new(),
         }
     }
 }
@@ -155,6 +159,7 @@ impl Fake {
             hotkeys: Rc::new(self.clone()),
             tray: Rc::new(self.clone()),
             key_capture: Rc::new(self.clone()),
+            alerts: Rc::new(self.clone()),
         }
     }
 

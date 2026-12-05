@@ -398,6 +398,33 @@ pub trait Tray {
     fn id(&self) -> Option<String>;
 }
 
+/// How severe an [`Alert`] is, which decides the icon the system draws.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AlertLevel {
+    Warning,
+    Error,
+}
+
+/// A message the user has to acknowledge before anything else happens.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Alert {
+    pub level: AlertLevel,
+    pub title: String,
+    pub message: String,
+    /// The label of the one button.
+    pub button: String,
+}
+
+/// A system alert. For a failure that leaves nowhere else to say so,
+/// such as an app that cannot start.
+pub trait Alerts {
+    /// Shows `alert` and returns once the user pressed its button. Blocks
+    /// while the alert is open and runs a nested event loop, so it must
+    /// not be called while the caller holds a borrow that other event
+    /// handlers need.
+    fn show(&self, alert: &Alert) -> PlatformResult<()>;
+}
+
 /// The physical key of a key event, which GPUI's `Keystroke` lacks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct KeyCode(pub u16);
@@ -458,6 +485,7 @@ pub struct MainThreadPlatform {
     pub hotkeys: Rc<dyn Hotkeys>,
     pub tray: Rc<dyn Tray>,
     pub key_capture: Rc<dyn KeyCapture>,
+    pub alerts: Rc<dyn Alerts>,
 }
 
 impl Platform {
@@ -506,7 +534,8 @@ impl MainThreadPlatform {
             window: unsupported.clone(),
             hotkeys: unsupported.clone(),
             tray: unsupported.clone(),
-            key_capture: unsupported,
+            key_capture: unsupported.clone(),
+            alerts: unsupported,
         }
     }
 }

@@ -7,6 +7,7 @@
 //! file per trait. Queries that cannot fail answer as a system without the
 //! service would: no screens, no resources, no reduced motion.
 
+mod alerts;
 mod app_discovery;
 mod appearance;
 mod bundle;

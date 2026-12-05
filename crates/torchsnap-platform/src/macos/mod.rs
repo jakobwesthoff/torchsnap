@@ -6,6 +6,7 @@
 //! [`Unsupported`](crate::unsupported::Unsupported); the TODO next to it
 //! names the package that implements it.
 
+pub mod alerts;
 pub mod app_discovery;
 pub mod appearance;
 pub mod bundle;
@@ -81,5 +82,6 @@ pub fn main_thread(sinks: &PlatformSinks) -> PlatformResult<MainThreadPlatform> 
         hotkeys: Rc::new(hotkeys::MacHotkeys::new(sinks.on_hotkey.clone())),
         tray: Rc::new(tray::MacTray::new(mtm, sinks.on_tray.clone())),
         key_capture: Rc::new(key_capture::MacKeyCapture::new(mtm)),
+        alerts: Rc::new(alerts::MacAlerts::new(mtm)),
     })
 }
