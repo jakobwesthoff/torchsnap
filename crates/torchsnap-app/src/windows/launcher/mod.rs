@@ -46,6 +46,7 @@ use crate::ports::launcher::{
     Action, ActionSlot, EntryIcon, InlineView, LauncherPort, PostAction, SearchHandle,
     SearchMessage, SourcedEntry,
 };
+use crate::shared::gadget_view::{self, ViewSurface};
 use crate::shared::launcher_parts::icons::{IconCache, IconKey, IconState};
 use crate::shared::launcher_parts::mascot;
 use crate::shared::launcher_parts::mascot_info_overlay::MascotInfoOverlay;
@@ -58,6 +59,7 @@ use inline_view::{InlineFrame, InlineIcon};
 use mascot_lifecycle::PreparedMascot;
 use results::{HoverGate, Hovered, ListState, PAGE_SIZE, ResultSet};
 use torchsnap_gadget_ui::ui::layout::INLINE_MAX_HEIGHT;
+use torchsnap_ui::controls::progress_bar::ProgressBar;
 use torchsnap_ui::controls::time_label::{SystemClock, TimeSource};
 use torchsnap_ui::text::text_field::{TextField, TextFieldEvent};
 use torchsnap_ui::theme::{self, Palette};
@@ -77,6 +79,7 @@ pub mod results;
 #[cfg(all(test, feature = "visual-tests"))]
 mod screenshots;
 pub mod session;
+mod view;
 mod window;
 
 use actions::LAUNCHER_CONTEXT;
@@ -304,6 +307,9 @@ pub struct Launcher {
     list: ListState,
     /// The gadget-drawn view above the rows, if a gadget offers one.
     inline: Option<ShownInline>,
+    /// The gadget's view that shows in the result list's place, while the
+    /// field starts with its prefix.
+    view: Option<view::OpenedView>,
     stop: Stop,
     /// The user moved the selection since the query last changed. Until
     /// then the selection follows the best answer: the inline view when
@@ -405,7 +411,7 @@ impl Launcher {
             }
             let text = input.read(cx).text().to_string();
             if text != this.query {
-                this.start_search(text, cx);
+                this.query_changed(text, cx);
             }
         });
 
@@ -483,6 +489,7 @@ impl Launcher {
             results: ResultSet::default(),
             list: ListState::default(),
             inline: None,
+            view: None,
             stop: Stop::Row,
             user_moved: false,
             inline_measure: None,
@@ -1274,8 +1281,14 @@ impl Render for Launcher {
             self.input.clone(),
             mascot_placement.and_then(|p| p.anchor_from_right),
         );
-        let content = (!self.results.is_empty() || self.inline.is_some())
-            .then(|| self.render_content(&palette, icon_pixels, window, cx));
+        let content = if self.view.is_some() {
+            Some(self.render_view(&palette, window, cx).into_any_element())
+        } else {
+            (!self.results.is_empty() || self.inline.is_some()).then(|| {
+                self.render_content(&palette, icon_pixels, window, cx)
+                    .into_any_element()
+            })
+        };
 
         let card = Card::new("card")
             .debug_selector(|| "launcher-card".into())
@@ -1503,6 +1516,86 @@ impl Launcher {
                     .children(rows),
             )
             .children(footer)
+    }
+
+    /// The open view in the result list's place: its tree in the room a
+    /// full page of rows takes, the busy indicator while it works on
+    /// what the user sent, and the footer with what is wrong.
+    fn render_view(
+        &self,
+        palette: &Palette,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let notice = self.notice_height();
+        let room = self.page_rows(notice, 0.0) as f32 * ListRow::HEIGHT;
+        let open = self
+            .view
+            .as_ref()
+            .expect("render_view runs while a view shows");
+        let busy = self
+            .view_busy(cx)
+            .then(|| ProgressBar::new("view-busy", "Working").pulsing());
+        let surface = open.shown_tree().map(|tree| {
+            let icons = gadget_view::view_icons(tree)
+                .into_iter()
+                .map(|(icon, points)| (icon.clone(), self.view_icon(icon, points, window, cx)))
+                .collect();
+            ViewSurface::new(Arc::clone(tree), icons, self.time_source.clone(), room)
+        });
+        let footer = match (&self.footer_line, open.trouble_line()) {
+            (
+                Some(FooterLine {
+                    level: FooterLevel::Warning,
+                    text,
+                }),
+                _,
+            ) => Some(LauncherFooter::warning(text.clone())),
+            (Some(FooterLine { text, .. }), _) => Some(LauncherFooter::error(text.clone())),
+            (None, Some(line)) => Some(LauncherFooter::error(line.to_owned())),
+            (None, None) => None,
+        };
+        div()
+            .flex()
+            .flex_col()
+            .child(div().h(px(1.)).bg(palette.border))
+            .child(
+                div()
+                    .id("gadget-view-room")
+                    .debug_selector(|| "gadget-view-room".into())
+                    .relative()
+                    .h(px(room))
+                    .overflow_hidden()
+                    .children(surface)
+                    .children(busy.map(|bar| {
+                        div()
+                            .absolute()
+                            .top(px(0.))
+                            .left(px(0.))
+                            .w_full()
+                            .child(bar)
+                    })),
+            )
+            .children(footer)
+    }
+
+    /// An icon of the open view as the icon cache has it, at `points`.
+    fn view_icon(&self, icon: &EntryIcon, points: f32, window: &Window, cx: &App) -> InlineIcon {
+        match icon {
+            EntryIcon::HeroIcon(name) => InlineIcon::Hero(torchsnap_ui::assets::hero_icon_path(
+                &session::session(cx).hero_icons,
+                name,
+            )),
+            EntryIcon::Emoji(emoji) => InlineIcon::Emoji(emoji.clone().into()),
+            EntryIcon::AssetIcon(_) | EntryIcon::DataUrl(_) => {
+                let pixels = (points * window.scale_factor()).round() as u32;
+                let key = IconKey::new(icon.clone(), pixels);
+                match self.icons.peek(&key) {
+                    Some(IconState::Ready(image)) => InlineIcon::Image(image.clone()),
+                    _ => InlineIcon::Empty,
+                }
+            }
+        }
     }
 
     /// The inline frame of `shown`, selected when the selection is on it.
