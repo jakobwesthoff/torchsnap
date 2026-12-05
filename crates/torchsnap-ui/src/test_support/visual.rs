@@ -57,12 +57,32 @@ fn story_size(story: &Story) -> gpui::Size<Pixels> {
 
 /// Renders `story` under `appearance` and returns its pixels.
 pub fn render_story(story: Story, appearance: WindowAppearance) -> image::RgbaImage {
+    let tab_stops = story.tab_stops;
     capture(Scene {
         size: story_size(&story),
         appearance,
         setup: |_: &mut App| {},
         build: move |_: &mut Window, cx: &mut App| cx.new(|_| StoryWindow { story }),
-        drive: |_: &mut gpui::HeadlessAppContext, _: &gpui::WindowHandle<StoryWindow>| {},
+        drive: move |cx: &mut gpui::HeadlessAppContext,
+                     handle: &gpui::WindowHandle<StoryWindow>| {
+            if tab_stops == 0 {
+                return;
+            }
+            cx.update_window((*handle).into(), |_, window, cx| {
+                // The Tab key switches the window to keyboard focus, which
+                // is what makes a control draw its focus ring. The key has
+                // no binding in the visual window, so `focus_next` does
+                // the move.
+                window.dispatch_keystroke(
+                    gpui::Keystroke::parse("tab").expect("tab is a valid key"),
+                    cx,
+                );
+                for _ in 0..tab_stops {
+                    window.focus_next(cx);
+                }
+            })
+            .expect("the window is open");
+        },
         view: std::marker::PhantomData,
     })
 }
@@ -182,6 +202,35 @@ mod tests {
             std::fs::write(dir.path().join(file), b"").expect("the scratch file can be written");
         }
         dir
+    }
+
+    /// The pixels that differ between two renderings of one button, one
+    /// with keyboard focus on its tab stop.
+    #[test]
+    fn a_story_with_a_tab_stop_shows_the_focus_ring_of_its_control() {
+        let button = Story::new("Button", "ring", |_: &mut Window, _: &mut App| {
+            crate::controls::button::Button::new("story-ring", "Install").into_any_element()
+        });
+        let (_, appearance) = APPEARANCES[0];
+
+        let unfocused = render_story(button, appearance);
+        let focused = render_story(button.focus_tab(1), appearance);
+
+        assert_eq!(unfocused.dimensions(), focused.dimensions());
+        assert_ne!(unfocused, focused, "the focused button has a ring");
+    }
+
+    #[test]
+    fn a_story_without_tab_stops_renders_the_same_twice() {
+        let button = Story::new("Button", "ring", |_: &mut Window, _: &mut App| {
+            crate::controls::button::Button::new("story-ring", "Install").into_any_element()
+        });
+        let (_, appearance) = APPEARANCES[0];
+
+        assert_eq!(
+            render_story(button, appearance),
+            render_story(button, appearance)
+        );
     }
 
     #[test]

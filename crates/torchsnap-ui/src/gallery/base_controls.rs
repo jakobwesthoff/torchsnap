@@ -85,6 +85,21 @@ fn switch_off(_: &mut Window, _: &mut App) -> AnyElement {
     Switch::new("story-switch-off", false, "Launch at login").into_any_element()
 }
 
+fn button_focused(_: &mut Window, _: &mut App) -> AnyElement {
+    // The ring is the accent colour, so a primary button's own fill would hide it.
+    Button::new("story-button-focused", "Choose file")
+        .variant(ButtonVariant::Outline)
+        .into_any_element()
+}
+
+fn switch_focused(_: &mut Window, _: &mut App) -> AnyElement {
+    Switch::new("story-switch-focused", false, "Launch at login").into_any_element()
+}
+
+fn checkbox_focused(_: &mut Window, _: &mut App) -> AnyElement {
+    Checkbox::new("story-checkbox-focused", true, "Warnings").into_any_element()
+}
+
 fn switch_on(_: &mut Window, _: &mut App) -> AnyElement {
     Switch::new("story-switch-on", true, "Launch at login").into_any_element()
 }
@@ -216,15 +231,18 @@ pub const STORIES: &[Story] = &[
     Story::new("Button", "small", button_small),
     Story::new("Button", "icon", button_icon),
     Story::new("Button", "disabled", button_disabled),
+    Story::new("Button", "keyboard focus", button_focused).focus_tab(1),
     Story::new("Confirm button", "default", confirm_button),
     Story::new("Confirm button", "disabled", confirm_button_disabled),
     Story::new("Copy button", "default", copy_button),
     Story::new("Switch", "off", switch_off),
     Story::new("Switch", "on", switch_on),
     Story::new("Switch", "disabled", switch_disabled),
+    Story::new("Switch", "keyboard focus", switch_focused).focus_tab(1),
     Story::new("Checkbox", "unchecked", checkbox_unchecked),
     Story::new("Checkbox", "checked", checkbox_checked),
     Story::new("Checkbox", "disabled", checkbox_disabled),
+    Story::new("Checkbox", "keyboard focus", checkbox_focused).focus_tab(1),
     Story::new("Segmented control", "default", segmented_control),
     Story::new("Segmented control", "disabled", segmented_control_disabled),
     Story::new("Progress bar", "partial", progress_bar_partial),

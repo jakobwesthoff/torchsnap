@@ -26,7 +26,9 @@
 //! state, not in the story function. The visual window leaves
 //! [`DEFAULT_SIZE`] points for the story, plus 16 points of padding on
 //! each side. A story that needs more room gives its size with
-//! [`Story::sized`].
+//! [`Story::sized`]. A story that shows keyboard focus on a control gives
+//! the tab stop with [`Story::focus_tab`]; only the visual window moves
+//! focus, so the gallery example shows that story unfocused.
 
 pub mod base_controls;
 pub mod columns;
@@ -55,6 +57,11 @@ pub struct Story {
     /// The visual window's width and height in points, around the padding.
     /// `None` takes [`DEFAULT_SIZE`].
     pub size: Option<(f32, f32)>,
+    /// How many tab stops the visual window moves focus along, by keyboard,
+    /// before it captures the story. Zero leaves the story unfocused.
+    /// The gallery example does not move focus, so it shows the story
+    /// unfocused.
+    pub tab_stops: usize,
     pub render: fn(&mut Window, &mut App) -> AnyElement,
 }
 
@@ -80,8 +87,18 @@ impl Story {
             group,
             name,
             size: None,
+            tab_stops: 0,
             render,
         }
+    }
+
+    /// The story with keyboard focus on its `tab_stops`th tab stop, so a
+    /// control shows its focus ring. A ring is drawn only for keyboard
+    /// focus, which a story cannot request from its own render function.
+    #[must_use]
+    pub const fn focus_tab(mut self, tab_stops: usize) -> Self {
+        self.tab_stops = tab_stops;
+        self
     }
 
     /// The story in a visual window of `width` by `height` points.
@@ -209,6 +226,7 @@ mod tests {
             group,
             name,
             size: None,
+            tab_stops: 0,
             render: |_, _| div().h(px(40.)).into_any_element(),
         }
     }
