@@ -1,0 +1,439 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Tests of the split, the detail, scroll, code, markdown and images: how
+//! they are built and encoded, and where the validator lets them stand.
+
+use std::sync::Arc;
+
+use crate::ui::{
+    self, Alt, Caps, DiagnosticKind, ImageFit, ImageRef, ImageSource, RefusalKind, Share,
+    ValidKind, ValidPane,
+};
+use crate::wire::{WireNode, WireTree};
+use crate::{Icon, Prop, Value};
+
+type Msg = &'static str;
+
+fn encode(node: impl Into<ui::Node<Msg>>) -> WireTree {
+    node.into()
+        .encode_with(|message| Ok(message.to_string()))
+        .expect("encodes")
+}
+
+fn prop<'a>(node: &'a WireNode, name: &str) -> Option<&'a Value> {
+    node.props
+        .iter()
+        .find(|prop| prop.name == name)
+        .map(|prop| &prop.value)
+}
+
+fn text(value: &str) -> Value {
+    Value::Text(value.into())
+}
+
+fn ok(wire: &WireTree) -> ui::Checked<ui::ValidView<Icon>> {
+    ui::validate_view(wire, &Caps::HOST).unwrap_or_else(|refusal| panic!("refused: {refusal}"))
+}
+
+fn refusal(wire: &WireTree) -> RefusalKind {
+    match ui::validate_view(wire, &Caps::HOST) {
+        Ok(checked) => panic!("expected a refusal, got {checked:?}"),
+        Err(refusal) => refusal.kind,
+    }
+}
+
+fn kinds<T>(checked: &ui::Checked<T>) -> Vec<DiagnosticKind> {
+    checked.diagnostics.iter().map(|d| d.kind).collect()
+}
+
+fn list() -> ui::Collection<'static, Msg> {
+    ui::list("History")
+        .item(ui::item("a", "First"))
+        .item(ui::item("b", "Second"))
+}
+
+/// The only node of the view's header, as a view of display content.
+fn only(view: &ui::ValidView<Icon>) -> &ui::ValidNode<Icon> {
+    let [node] = view.header() else {
+        panic!("one node: {:?}", view.header());
+    };
+    node
+}
+
+// --- split and detail ---------------------------------------------------------
+
+#[test]
+fn with_detail_splits_the_list_from_the_detail_of_its_selection() {
+    let detail = ui::detail("a", ui::text("All about the first"));
+    let wire = encode(ui::with_detail(list(), Some(detail)));
+    let root = &wire.nodes[0];
+    assert_eq!(root.kind, "ts.split");
+    assert_eq!(prop(root, "share"), Some(&text("two-fifths")));
+    assert_eq!(root.children.len(), 2);
+    let detail = &wire.nodes[root.children[1] as usize];
+    assert_eq!(detail.kind, "ts.detail");
+    assert_eq!(prop(detail, "for"), Some(&text("a")));
+
+    let checked = ok(&wire);
+    assert!(checked.diagnostics.is_empty(), "{:?}", checked.diagnostics);
+    let view = checked.value;
+    assert_eq!(view.collection().expect("a collection").items().len(), 2);
+    let split = view.split().expect("a split");
+    assert_eq!(split.share(), Share::TwoFifths);
+    let ValidPane::Detail(detail) = split.second() else {
+        panic!("a detail");
+    };
+    assert_eq!(detail.for_key(), Some("a"));
+    assert!(matches!(
+        detail.content().expect("content").kind(),
+        ValidKind::Text { content, .. } if content == "All about the first"
+    ));
+}
+
+#[test]
+fn without_a_detail_the_pane_holds_the_host_s_placeholder() {
+    let wire = encode(ui::with_detail(list(), None));
+    let view = ok(&wire).value;
+    let ValidPane::Detail(detail) = view.split().expect("a split").second() else {
+        panic!("a detail");
+    };
+    assert_eq!(detail.for_key(), None);
+    assert!(detail.content().is_none());
+}
+
+#[test]
+fn a_split_may_put_any_display_node_beside_its_first_pane() {
+    let wire = encode(ui::split(
+        Share::Half,
+        ui::vstack().child(ui::text("Left")),
+        ui::markdown("**Right**"),
+    ));
+    let view = ok(&wire).value;
+    let split = view.split().expect("a split");
+    assert_eq!(split.share(), Share::Half);
+    assert!(matches!(split.second(), ValidPane::Content(node)
+        if matches!(node.kind(), ValidKind::Markdown { .. })));
+}
+
+#[test]
+fn split_and_detail_placement_mistakes_refuse_the_tree() {
+    let cases: Vec<(&str, ui::Node<Msg>)> = vec![
+        (
+            "a split that is not the root",
+            ui::vstack()
+                .child(ui::text("above"))
+                .child(ui::with_detail(list(), None))
+                .into(),
+        ),
+        (
+            "a detail beside no collection",
+            ui::split(Share::Third, ui::text("x"), ui::detail("a", ui::text("y"))).into(),
+        ),
+        (
+            "a detail outside a split",
+            ui::vstack()
+                .child(list())
+                .child(ui::detail("a", ui::text("y")))
+                .into(),
+        ),
+        (
+            "a collection in a detail",
+            ui::with_detail(list(), Some(ui::detail("a", ui::list::<Msg>("Inner")))).into(),
+        ),
+        (
+            "a split in a detail",
+            ui::with_detail(
+                list(),
+                Some(ui::detail(
+                    "a",
+                    ui::split(Share::Half, ui::text("p"), ui::text("q")),
+                )),
+            )
+            .into(),
+        ),
+        (
+            "a collection in the second pane",
+            ui::split(Share::Half, ui::text("p"), list()).into(),
+        ),
+    ];
+    for (case, node) in cases {
+        assert_eq!(refusal(&encode(node)), RefusalKind::MisplacedKind, "{case}");
+    }
+}
+
+#[test]
+fn a_split_needs_two_children() {
+    let wire = WireTree {
+        root: 0,
+        nodes: vec![
+            WireNode {
+                kind: "ts.split".into(),
+                key: None,
+                props: Vec::new(),
+                children: vec![1],
+            },
+            WireNode {
+                kind: "ts.text".into(),
+                key: None,
+                props: vec![Prop::new("text", text("x"))],
+                children: Vec::new(),
+            },
+        ],
+        props: Vec::new(),
+    };
+    assert_eq!(refusal(&wire), RefusalKind::MisplacedKind);
+}
+
+// --- scroll --------------------------------------------------------------------
+
+#[test]
+fn a_scroll_holds_one_child_under_its_key() {
+    let wire = encode(ui::scroll("log", ui::code("line 1\nline 2")));
+    assert_eq!(wire.nodes[0].kind, "ts.scroll");
+    assert_eq!(wire.nodes[0].key.as_deref(), Some("log"));
+    let view = ok(&wire).value;
+    let ValidKind::Scroll { child, .. } = only(&view).kind() else {
+        panic!("a scroll");
+    };
+    assert!(matches!(child.kind(), ValidKind::Code { .. }));
+}
+
+#[test]
+fn a_scroll_without_a_key_or_with_two_children_refuses_the_tree() {
+    let mut keyless = encode(ui::scroll("log", ui::text("x")));
+    keyless.nodes[0].key = None;
+    assert_eq!(refusal(&keyless), RefusalKind::MissingKey);
+
+    let mut two = encode(ui::scroll("log", ui::text("x")));
+    two.nodes.push(WireNode {
+        kind: "ts.text".into(),
+        key: None,
+        props: vec![Prop::new("text", text("y"))],
+        children: Vec::new(),
+    });
+    two.nodes[0].children.push(2);
+    assert_eq!(refusal(&two), RefusalKind::MisplacedKind);
+}
+
+// --- code and markdown ---------------------------------------------------------
+
+#[test]
+fn code_keeps_its_lines_and_says_whether_it_wraps() {
+    let wire = encode(ui::code("fn main() {\n\tprintln!()\n}").wrap(true));
+    assert_eq!(prop(&wire.nodes[0], "wrap"), Some(&Value::Flag(true)));
+    let view = ok(&wire).value;
+    let ValidKind::Code { text, wrap, .. } = only(&view).kind() else {
+        panic!("code");
+    };
+    assert_eq!(text, "fn main() {\n\tprintln!()\n}");
+    assert!(wrap);
+
+    let plain = ok(&encode(ui::code("x"))).value;
+    assert!(matches!(
+        only(&plain).kind(),
+        ValidKind::Code { wrap: false, .. }
+    ));
+}
+
+#[test]
+fn code_and_markdown_are_cut_at_128_000_chars() {
+    for node in [
+        ui::Node::<Msg>::from(ui::code("x".repeat(128_100))),
+        ui::markdown("y".repeat(128_100)).into(),
+    ] {
+        let checked = ok(&encode(node));
+        assert_eq!(kinds(&checked), [DiagnosticKind::TextCut]);
+        let kept = match only(&checked.value).kind() {
+            ValidKind::Code { text, .. } => text.clone(),
+            ValidKind::Markdown { source, .. } => source.clone(),
+            other => panic!("{other:?}"),
+        };
+        assert!(
+            kept.ends_with("… 100 more characters"),
+            "{}",
+            &kept[127_990..]
+        );
+        assert_eq!(kept.chars().take_while(|c| *c != '…').count(), 128_000);
+    }
+}
+
+#[test]
+fn markdown_carries_its_source() {
+    let wire = encode(ui::markdown("# Title\n\nSee [docs](https://example.com)."));
+    assert_eq!(
+        prop(&wire.nodes[0], "source"),
+        Some(&text("# Title\n\nSee [docs](https://example.com)."))
+    );
+    let view = ok(&wire).value;
+    assert!(
+        matches!(only(&view).kind(), ValidKind::Markdown { source, .. } if source.starts_with("# Title"))
+    );
+}
+
+// --- images ----------------------------------------------------------------------
+
+#[test]
+fn an_image_names_its_source_alt_and_fit() {
+    let bytes: Arc<[u8]> = Arc::from(&b"png"[..]);
+    let wire = encode(
+        ui::vstack()
+            .child(ui::image(
+                ImageRef::asset("img/logo.png"),
+                Alt::text("Logo"),
+            ))
+            .child(
+                ui::image(ImageRef::bytes("shot-1", bytes.clone()), Alt::decorative())
+                    .fit(ImageFit::Cover),
+            )
+            .child(ui::image(ImageRef::key("shot-1"), Alt::text("Again"))),
+    );
+    let asset = &wire.nodes[1];
+    assert_eq!(prop(asset, "source-kind"), Some(&text("asset")));
+    assert_eq!(prop(asset, "source"), Some(&text("img/logo.png")));
+    assert_eq!(prop(asset, "alt"), Some(&text("Logo")));
+    assert_eq!(prop(asset, "fit"), None, "contain is the default");
+    let shot = &wire.nodes[2];
+    assert_eq!(prop(shot, "source-kind"), Some(&text("key")));
+    assert_eq!(prop(shot, "source"), Some(&text("shot-1")));
+    assert_eq!(prop(shot, "decorative"), Some(&Value::Flag(true)));
+    assert_eq!(prop(shot, "fit"), Some(&text("cover")));
+    assert!(
+        wire.nodes.iter().all(|node| node
+            .props
+            .iter()
+            .all(|prop| !matches!(prop.value, Value::Data(_)))),
+        "bytes never ride in the tree"
+    );
+
+    let checked = ok(&wire);
+    assert!(checked.diagnostics.is_empty(), "{:?}", checked.diagnostics);
+    let ValidKind::Stack { children, .. } = only(&checked.value).kind() else {
+        panic!("a stack");
+    };
+    let images: Vec<_> = children
+        .iter()
+        .map(|child| match child.kind() {
+            ValidKind::Image {
+                source, alt, fit, ..
+            } => (source.clone(), alt.clone(), *fit),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        images,
+        [
+            (
+                Some(ImageSource::Asset("img/logo.png".into())),
+                Some("Logo".to_owned()),
+                ImageFit::Contain
+            ),
+            (
+                Some(ImageSource::Key("shot-1".into())),
+                None,
+                ImageFit::Cover
+            ),
+            (
+                Some(ImageSource::Key("shot-1".into())),
+                Some("Again".to_owned()),
+                ImageFit::Contain
+            ),
+        ]
+    );
+}
+
+#[test]
+fn the_bytes_of_an_image_stay_with_its_node_for_the_sdk() {
+    let bytes: Arc<[u8]> = Arc::from(&b"png"[..]);
+    let node: ui::Node<Msg> =
+        ui::image(ImageRef::bytes("k", bytes.clone()), Alt::decorative()).into();
+    let ui::Kind::Image(image) = node.kind() else {
+        panic!("an image");
+    };
+    assert_eq!(image.source.bytes_ref(), Some(&bytes));
+    assert_eq!(image.source.key_ref(), Some("k"));
+}
+
+#[test]
+fn an_image_without_alt_text_refuses_the_tree() {
+    let mut wire = encode(ui::image(ImageRef::asset("a.png"), Alt::text("A")));
+    wire.nodes[0].props.retain(|prop| prop.name != "alt");
+    assert_eq!(refusal(&wire), RefusalKind::MissingAlt);
+
+    let blank = encode(ui::image(ImageRef::asset("a.png"), Alt::text("  ")));
+    assert_eq!(refusal(&blank), RefusalKind::MissingAlt);
+}
+
+#[test]
+fn a_file_source_is_not_known_yet() {
+    let mut wire = encode(ui::vstack().child(ui::image(ImageRef::asset("a.png"), Alt::text("A"))));
+    for prop in &mut wire.nodes[1].props {
+        if prop.name == "source-kind" {
+            prop.value = text("file");
+        }
+    }
+    let checked = ok(&wire);
+    assert!(kinds(&checked).contains(&DiagnosticKind::BadPropertyValue));
+    let ValidKind::Stack { children, .. } = only(&checked.value).kind() else {
+        panic!("a stack");
+    };
+    assert!(children.is_empty(), "the image is dropped");
+}
+
+#[test]
+fn image_refs_past_256_in_a_tree_show_the_placeholder() {
+    let keys: Vec<String> = (0..260).map(|n| format!("k{n}")).collect();
+    let mut stack = ui::vstack::<Msg>();
+    for chunk in keys.chunks(200) {
+        let mut inner = ui::hstack();
+        for key in chunk {
+            inner = inner.child(ui::image(ImageRef::key(key.as_str()), Alt::decorative()));
+        }
+        stack = stack.child(inner);
+    }
+    let checked = ok(&encode(stack));
+    let mut sources = Vec::new();
+    fn walk(node: &ui::ValidNode<Icon>, sources: &mut Vec<Option<ImageSource>>) {
+        match node.kind() {
+            ValidKind::Stack { children, .. } => children.iter().for_each(|c| walk(c, sources)),
+            ValidKind::Image { source, .. } => sources.push(source.clone()),
+            _ => {}
+        }
+    }
+    walk(only(&checked.value), &mut sources);
+    assert_eq!(sources.len(), 260);
+    assert_eq!(
+        sources.iter().filter(|source| source.is_some()).count(),
+        256
+    );
+    assert!(sources[256..].iter().all(Option::is_none));
+    assert_eq!(kinds(&checked), [DiagnosticKind::ImagesCut]);
+}
+
+#[test]
+fn a_grid_cell_may_show_an_image() {
+    let wire = encode(
+        ui::grid("Shots", ui::CellSize::Large, ui::Aspect::Landscape).item(
+            ui::item("s", "Shot").cell(ui::Cell::image(ImageRef::key("s"), Alt::text("Shot"))),
+        ),
+    );
+    let checked = ok(&wire);
+    assert!(checked.diagnostics.is_empty(), "{:?}", checked.diagnostics);
+}
+
+// --- inline content -----------------------------------------------------------
+
+#[test]
+fn an_inline_refuses_the_new_kinds_until_it_can_draw_them() {
+    let contents: Vec<ui::Content> = vec![
+        ui::code("x").into(),
+        ui::markdown("x").into(),
+        ui::image(ImageRef::asset("a.png"), Alt::text("A")).into(),
+        ui::scroll("s", ui::text("x")).into(),
+    ];
+    for content in contents {
+        let wire = encode(ui::inline("i", "Title", content));
+        assert_eq!(refusal(&wire), RefusalKind::LaterStep);
+    }
+}

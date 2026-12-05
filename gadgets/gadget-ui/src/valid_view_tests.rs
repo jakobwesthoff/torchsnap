@@ -239,23 +239,6 @@ fn a_status_or_a_collection_inside_an_inline_is_refused() {
 }
 
 #[test]
-fn kinds_of_a_later_step_are_refused_with_that_reason() {
-    for kind in [
-        "ts.split",
-        "ts.detail",
-        "ts.image",
-        "ts.markdown",
-        "ts.code",
-    ] {
-        let wire = tree(vec![
-            node("ts.stack", None, vec![], vec![1]),
-            node(kind, None, vec![], vec![]),
-        ]);
-        assert_eq!(refusal(&wire), RefusalKind::LaterStep, "{kind}");
-    }
-}
-
-#[test]
 fn a_grid_is_a_collection_of_a_view() {
     let grid = tree(vec![node(
         "ts.collection",

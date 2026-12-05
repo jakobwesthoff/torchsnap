@@ -24,6 +24,11 @@ pub const SECTION_HEADER_HEIGHT: f32 = 28.0;
 /// The room a grid keeps free on its left and on its right.
 pub const GRID_INSET: f32 = 12.0;
 
+/// The height an image is counted with: the room of the tallest inline
+/// frame. Its real height follows its pixels and its box.
+// TODO: size an image by its box once an inline can hold one.
+const IMAGE_HEIGHT: f32 = INLINE_MAX_HEIGHT - 2.0 * HOST.frame_padding_y;
+
 /// Line heights and fixed sizes in points.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LayoutMetrics {
@@ -115,6 +120,19 @@ pub fn estimate_height<M>(node: &Node<M>, metrics: &LayoutMetrics) -> f32 {
         },
         Kind::Empty(empty) => empty_height(empty, metrics),
         Kind::Status(_) => metrics.text_caption,
+        Kind::Split(split) => {
+            estimate_height(&split.first, metrics).max(estimate_height(&split.second, metrics))
+        }
+        Kind::Detail(detail) => detail
+            .content
+            .as_ref()
+            .map_or(0.0, |content| estimate_height(content, metrics)),
+        Kind::Scroll(scroll) => estimate_height(&scroll.child, metrics),
+        Kind::Code(code) => code.text.lines().count().max(1) as f32 * metrics.text_mono,
+        Kind::Markdown(markdown) => {
+            markdown.source.lines().count().max(1) as f32 * metrics.text_body
+        }
+        Kind::Image(_) => IMAGE_HEIGHT,
     }
 }
 
@@ -202,6 +220,10 @@ pub fn estimate_valid_height<I>(node: &ValidNode<I>, metrics: &LayoutMetrics) ->
             icon + metrics.text_title + description
         }
         ValidKind::Status { .. } => metrics.text_caption,
+        ValidKind::Scroll { child } => estimate_valid_height(child, metrics),
+        ValidKind::Code { text, .. } => text.lines().count().max(1) as f32 * metrics.text_mono,
+        ValidKind::Markdown { source } => source.lines().count().max(1) as f32 * metrics.text_body,
+        ValidKind::Image { .. } => IMAGE_HEIGHT,
     }
 }
 

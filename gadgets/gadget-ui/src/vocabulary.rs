@@ -137,11 +137,13 @@ pub(crate) const PLACEMENT_KINDS: &[&str] = &[
     "ts.collection",
     "ts.empty",
     "ts.status",
+    "ts.split",
+    "ts.detail",
 ];
 
 /// Kinds a later step adds. An inline that uses one is refused with a
 /// reason that names the step, not dropped as unknown.
-pub(crate) const LATER_KINDS: &[&str] = &["ts.markdown", "ts.code", "ts.image"];
+pub(crate) const LATER_KINDS: &[&str] = &["ts.markdown", "ts.code", "ts.image", "ts.scroll"];
 
 /// Kinds that exist in the architecture's vocabulary but cannot sit in
 /// an inline view.
@@ -150,6 +152,7 @@ pub(crate) const NOT_INLINE_KINDS: &[&str] = &[
     "ts.empty",
     "ts.status",
     "ts.detail",
+    "ts.split",
     "ts.form",
     "ts.item",
     "ts.results",
@@ -177,6 +180,9 @@ pub const CELL_SIZES: &[&str] = &["small", "medium", "large"];
 pub const ASPECTS: &[&str] = &["square", "landscape", "portrait"];
 pub const ROW_SIZES: &[&str] = &["single", "double", "triple"];
 pub const FILTERS: &[&str] = &["gadget", "matcher"];
+pub const SHARES: &[&str] = &["third", "two-fifths", "half"];
+pub const IMAGE_SOURCES: &[&str] = &["asset", "key"];
+pub const IMAGE_FITS: &[&str] = &["contain", "cover"];
 
 pub const KINDS: &[KindDef] = &[
     KindDef {
@@ -365,6 +371,48 @@ pub const KINDS: &[KindDef] = &[
         kind: "ts.status",
         since: 1,
         props: &[PropDef::new("text", PropType::Text).required().must()],
+    },
+    KindDef {
+        kind: "ts.split",
+        since: 1,
+        props: &[PropDef::new("share", PropType::Text).one_of("two-fifths", SHARES)],
+    },
+    KindDef {
+        kind: "ts.detail",
+        since: 1,
+        props: &[PropDef::new("for", PropType::Text)],
+    },
+    KindDef {
+        kind: "ts.scroll",
+        since: 1,
+        props: &[],
+    },
+    KindDef {
+        kind: "ts.code",
+        since: 1,
+        props: &[
+            PropDef::new("text", PropType::Text).required().must(),
+            PropDef::new("wrap", PropType::Flag),
+        ],
+    },
+    KindDef {
+        kind: "ts.markdown",
+        since: 1,
+        props: &[PropDef::new("source", PropType::Text).required().must()],
+    },
+    KindDef {
+        kind: "ts.image",
+        since: 1,
+        props: &[
+            PropDef::new("source-kind", PropType::Text)
+                .required()
+                .must()
+                .closed(IMAGE_SOURCES),
+            PropDef::new("source", PropType::Text).required().must(),
+            PropDef::new("alt", PropType::Text),
+            PropDef::new("decorative", PropType::Flag),
+            PropDef::new("fit", PropType::Text).one_of("contain", IMAGE_FITS),
+        ],
     },
 ];
 

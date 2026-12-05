@@ -1053,6 +1053,141 @@
           "since": 1
         }
       ]
+    },
+    {
+      "kind": "ts.split",
+      "since": 1,
+      "props": [
+        {
+          "name": "share",
+          "type": "text",
+          "required": false,
+          "default": "two-fifths",
+          "values": [
+            "third",
+            "two-fifths",
+            "half"
+          ],
+          "class": "decorative",
+          "since": 1
+        }
+      ]
+    },
+    {
+      "kind": "ts.detail",
+      "since": 1,
+      "props": [
+        {
+          "name": "for",
+          "type": "text",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "decorative",
+          "since": 1
+        }
+      ]
+    },
+    {
+      "kind": "ts.scroll",
+      "since": 1,
+      "props": []
+    },
+    {
+      "kind": "ts.code",
+      "since": 1,
+      "props": [
+        {
+          "name": "text",
+          "type": "text",
+          "required": true,
+          "default": null,
+          "values": [],
+          "class": "must-understand",
+          "since": 1
+        },
+        {
+          "name": "wrap",
+          "type": "flag",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "decorative",
+          "since": 1
+        }
+      ]
+    },
+    {
+      "kind": "ts.markdown",
+      "since": 1,
+      "props": [
+        {
+          "name": "source",
+          "type": "text",
+          "required": true,
+          "default": null,
+          "values": [],
+          "class": "must-understand",
+          "since": 1
+        }
+      ]
+    },
+    {
+      "kind": "ts.image",
+      "since": 1,
+      "props": [
+        {
+          "name": "source-kind",
+          "type": "text",
+          "required": true,
+          "default": null,
+          "values": [
+            "asset",
+            "key"
+          ],
+          "class": "must-understand",
+          "since": 1
+        },
+        {
+          "name": "source",
+          "type": "text",
+          "required": true,
+          "default": null,
+          "values": [],
+          "class": "must-understand",
+          "since": 1
+        },
+        {
+          "name": "alt",
+          "type": "text",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "decorative",
+          "since": 1
+        },
+        {
+          "name": "decorative",
+          "type": "flag",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "decorative",
+          "since": 1
+        },
+        {
+          "name": "fit",
+          "type": "text",
+          "required": false,
+          "default": "contain",
+          "values": [
+            "contain",
+            "cover"
+          ],
+          "class": "decorative",
+          "since": 1
+        }
+      ]
     }
   ]
 }

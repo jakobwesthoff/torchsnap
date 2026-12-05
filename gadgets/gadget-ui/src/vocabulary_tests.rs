@@ -195,6 +195,31 @@ fn every_kind_of_the_table_has_a_builder_and_every_encoded_property_is_listed() 
                 .empty_action("Go", "m"),
         )
         .into();
+    // A split with a detail, a grid with a cell, and the content kinds of
+    // panes.
+    let panes: ui::Node<&str> = ui::split(
+        ui::Share::Half,
+        ui::grid("g", ui::CellSize::Small, ui::Aspect::Square)
+            .item(ui::item("c", "C").cell(ui::Cell::icon(Icon::Emoji("x".into())))),
+        ui::detail(
+            "c",
+            ui::vstack()
+                .child(ui::scroll("s", ui::code("x").wrap(true)))
+                .child(ui::markdown("x"))
+                .child(
+                    ui::image(ui::ImageRef::asset("a.png"), ui::Alt::text("a"))
+                        .fit(ui::ImageFit::Cover),
+                )
+                .child(ui::image(ui::ImageRef::key("k"), ui::Alt::decorative())),
+        ),
+    )
+    .into();
+    wire.nodes.extend(
+        panes
+            .encode_with(|message| Ok(message.to_string()))
+            .expect("encodes")
+            .nodes,
+    );
     wire.nodes.extend(
         view.encode_with(|message| Ok(message.to_string()))
             .expect("encodes")

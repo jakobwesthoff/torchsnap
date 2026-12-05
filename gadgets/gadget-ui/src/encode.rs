@@ -9,7 +9,8 @@ use std::fmt;
 use crate::geometry::{CollectionLayout, RowSize};
 use crate::inline::{Inline, ScoredInline};
 use crate::item::{Accessory, Item, Scored};
-use crate::node::{CollectionNode, EmptyNode, FactValue, Kind, Node};
+use crate::node::{CollectionNode, EmptyNode, FactValue, ImageNode, Kind, Node};
+use crate::panes::{Alt, ImageFit, ImageRef};
 use crate::wire::{WireNode, WireTree};
 use crate::{Action, Icon, Never, Prop, Slot, Value};
 
@@ -162,6 +163,37 @@ fn push<M>(
         ),
         Kind::Empty(empty) => ("ts.empty", empty_props(empty)),
         Kind::Status(status) => ("ts.status", vec![text_prop("text", &status.text)]),
+        Kind::Split(split) => {
+            children.push(push(nodes, &split.first, messages)?);
+            children.push(push(nodes, &split.second, messages)?);
+            (
+                "ts.split",
+                vec![text_prop("share", split.share.wire_name())],
+            )
+        }
+        Kind::Detail(detail) => {
+            if let Some(content) = &detail.content {
+                children.push(push(nodes, content, messages)?);
+            }
+            let props = match &detail.for_key {
+                Some(key) => vec![text_prop("for", key)],
+                None => Vec::new(),
+            };
+            ("ts.detail", props)
+        }
+        Kind::Scroll(scroll) => {
+            children.push(push(nodes, &scroll.child, messages)?);
+            ("ts.scroll", Vec::new())
+        }
+        Kind::Code(code) => {
+            let mut props = vec![text_prop("text", &code.text)];
+            if code.wrap {
+                props.push(Prop::new("wrap", Value::Flag(true)));
+            }
+            ("ts.code", props)
+        }
+        Kind::Markdown(markdown) => ("ts.markdown", vec![text_prop("source", &markdown.source)]),
+        Kind::Image(image) => ("ts.image", image_props(image)),
         Kind::Inline(_) | Kind::Collection(_) => unreachable!("pushed above"),
     };
 
@@ -170,6 +202,24 @@ fn push<M>(
     slot.props = props;
     slot.children = children;
     Ok(index)
+}
+
+/// An image names its source; the bytes of a bytes source travel beside
+/// the tree, under the same key.
+fn image_props(image: &ImageNode) -> Vec<Prop> {
+    let (kind, source) = match &image.source {
+        ImageRef::Asset(path) => ("asset", path.as_str()),
+        ImageRef::Bytes { key, .. } | ImageRef::Key(key) => ("key", key.as_str()),
+    };
+    let mut props = vec![text_prop("source-kind", kind), text_prop("source", source)];
+    match &image.alt {
+        Alt::Text(text) => props.push(text_prop("alt", text)),
+        Alt::Decorative => props.push(Prop::new("decorative", Value::Flag(true))),
+    }
+    if image.fit != ImageFit::Contain {
+        props.push(text_prop("fit", image.fit.wire_name()));
+    }
+    props
 }
 
 fn empty_props(empty: &EmptyNode) -> Vec<Prop> {

@@ -16,10 +16,16 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::geometry::{Aspect, CellSize, CollectionLayout, RowSize};
 use crate::node::{Align, Axis, FactValue, Gap, IconSize, TextStyle, TimeStyle, Tone};
+use crate::panes::{ImageFit, Share};
 use crate::report::{Caps, Checked, DiagnosticKind, Diagnostics, Refusal, RefusalKind};
 use crate::text::{clean_block_text, clean_text, is_blank};
-use crate::valid::{ValidAccessory, ValidInline, ValidItem, ValidKind, ValidNode, ValidResults};
-use crate::valid_view::{Filter, SectionRun, ValidCollection, ValidEmpty, ValidSlot, ValidView};
+use crate::valid::{
+    ImageSource, ValidAccessory, ValidInline, ValidItem, ValidKind, ValidNode, ValidResults,
+};
+use crate::valid_view::{
+    Filter, SectionRun, ValidCollection, ValidDetail, ValidEmpty, ValidPane, ValidSlot, ValidSplit,
+    ValidView,
+};
 use crate::vocabulary::{self, HOST_LEVEL, KindDef, PropType};
 use crate::wire::{WireNode, WireTree};
 use crate::{Action, Actions, Icon, Prop, Slot, Value, layout};
@@ -334,15 +340,24 @@ enum Mode {
 }
 
 /// What a grid's cell may hold.
-const CELL_KINDS: &[&str] = &["ts.stack", "ts.text", "ts.icon", "ts.badge", "ts.time"];
+const CELL_KINDS: &[&str] = &[
+    "ts.stack", "ts.text", "ts.icon", "ts.badge", "ts.time", "ts.image",
+];
 
-/// Kinds a later step adds to views, refused with a reason that names the
-/// step.
-const VIEW_LATER_KINDS: &[&str] = &["ts.split", "ts.detail"];
+/// The most image sources one tree names. Each one past it keeps its
+/// place and shows the host's placeholder.
+const MAX_IMAGES: usize = 256;
 
 /// Kinds that only a view's placement pass decodes. Anywhere the walk
 /// meets one, it stands where the placement rules do not allow it.
-const VIEW_PLACED_KINDS: &[&str] = &["ts.inline", "ts.collection", "ts.item", "ts.results"];
+const VIEW_PLACED_KINDS: &[&str] = &[
+    "ts.inline",
+    "ts.collection",
+    "ts.item",
+    "ts.results",
+    "ts.split",
+    "ts.detail",
+];
 
 struct Walker<'a> {
     wire: &'a WireTree,
@@ -353,6 +368,8 @@ struct Walker<'a> {
     refused: Option<Refusal>,
     /// The text of the view's status line, once the walk met it.
     status: Option<String>,
+    /// How many image sources the walk met.
+    images: usize,
 }
 
 fn cut_graphemes(text: &str, limit: usize) -> Option<String> {
@@ -493,23 +510,26 @@ impl<'a> Walker<'a> {
             return Err(too_deep(index, depth, self.caps));
         }
         let wire_node = &self.wire.nodes[index as usize];
-        if self.mode == Mode::ViewContent {
-            let kind = wire_node.kind.as_str();
-            if vocabulary::LATER_KINDS.contains(&kind) || VIEW_LATER_KINDS.contains(&kind) {
-                return Err(refuse(
-                    RefusalKind::LaterStep,
-                    format!("{kind} arrives with a later step and cannot be used in a view yet"),
-                ));
-            }
-            if VIEW_PLACED_KINDS.contains(&kind) {
-                return Err(refuse(
-                    RefusalKind::MisplacedKind,
-                    format!(
-                        "{kind} cannot stand here: a view's inline and collection stand in \
-                         vertical stacks only, items and sections inside the collection"
-                    ),
-                ));
-            }
+        if self.mode == Mode::ViewContent && VIEW_PLACED_KINDS.contains(&wire_node.kind.as_str()) {
+            return Err(refuse(
+                RefusalKind::MisplacedKind,
+                format!(
+                    "{} cannot stand here: a view's inline and collection stand in vertical \
+                     stacks only, items inside the collection, a split at the root and a \
+                     detail as its second pane",
+                    wire_node.kind
+                ),
+            ));
+        }
+        if self.mode == Mode::Content && vocabulary::LATER_KINDS.contains(&wire_node.kind.as_str())
+        {
+            return Err(refuse(
+                RefusalKind::LaterStep,
+                format!(
+                    "{} arrives with a later step and cannot be used in an inline view yet",
+                    wire_node.kind
+                ),
+            ));
         }
         if self.mode == Mode::CellContent && !CELL_KINDS.contains(&wire_node.kind.as_str()) {
             return Err(refuse(
@@ -751,8 +771,115 @@ impl<'a> Walker<'a> {
                 self.status = Some(text.clone());
                 ValidKind::Status { text }
             }
+            "ts.scroll" => {
+                if node.key.is_none() {
+                    self.park(refuse(
+                        RefusalKind::MissingKey,
+                        format!("{path}: a scroll needs a key, so the host can keep its position"),
+                    ));
+                    return None;
+                }
+                let [child] = node.children[..] else {
+                    self.park(refuse(
+                        RefusalKind::MisplacedKind,
+                        format!(
+                            "{path}: a scroll holds exactly one child, this one has {}",
+                            node.children.len()
+                        ),
+                    ));
+                    return None;
+                };
+                match self.node(child, Some(path), 0, depth + 1, &mut HashSet::new()) {
+                    Ok(Some(child)) => ValidKind::Scroll {
+                        child: Box::new(child),
+                    },
+                    Ok(None) => return None,
+                    Err(refusal) => {
+                        self.park(refusal);
+                        return None;
+                    }
+                }
+            }
+            "ts.code" => ValidKind::Code {
+                text: self.block(props.text("text").expect("a required property"), path),
+                wrap: props.values.get("wrap") == Some(&&Value::Flag(true)),
+            },
+            "ts.markdown" => ValidKind::Markdown {
+                source: self.block(props.text("source").expect("a required property"), path),
+            },
+            "ts.image" => self.image(props, path)?,
             other => unreachable!("the vocabulary lists {other:?} without a decoder"),
         })
+    }
+
+    /// Clean block text and cut it at the block limit.
+    fn block(&mut self, raw: &str, path: &str) -> String {
+        let cleaned = clean_block_text(raw);
+        match cut_block(&cleaned, self.caps.block_chars) {
+            Some(cut) => {
+                self.diagnostics.push(
+                    DiagnosticKind::TextCut,
+                    path,
+                    format!("block text is cut at {} characters", self.caps.block_chars),
+                );
+                cut
+            }
+            None => cleaned,
+        }
+    }
+
+    /// An image. Its alt text is structural, so an image without one
+    /// refuses the tree. Past [`MAX_IMAGES`] sources in one tree an image
+    /// keeps its place and draws the host's placeholder.
+    fn image(&mut self, props: &Props<'a>, path: &str) -> Option<ValidKind<Icon>> {
+        let decorative = props.values.get("decorative") == Some(&&Value::Flag(true));
+        let alt = props.text("alt").map(|alt| self.line(alt, path));
+        let alt = match (alt, decorative) {
+            (_, true) => None,
+            (Some(alt), false) if !is_blank(&alt) => Some(alt),
+            _ => {
+                self.park(refuse(
+                    RefusalKind::MissingAlt,
+                    format!("{path}: an image needs an alt text or the decorative flag"),
+                ));
+                return None;
+            }
+        };
+        let fit = props.named("fit", ImageFit::from_wire_name, ImageFit::Contain);
+        let raw = props.text("source").expect("a required property");
+        let source = match props.text("source-kind").expect("a required property") {
+            "asset" => Some(clean_text(raw))
+                .filter(|path| !is_blank(path))
+                .map(ImageSource::Asset),
+            _ => usable_key(raw, self.caps).map(ImageSource::Key),
+        };
+        let Some(source) = source else {
+            self.diagnostics.push(
+                DiagnosticKind::BadPropertyValue,
+                path,
+                "an image's source is blank or its key unusable, it shows the placeholder",
+            );
+            return Some(ValidKind::Image {
+                source: None,
+                alt,
+                fit,
+            });
+        };
+        self.images += 1;
+        let source = match self.images {
+            count if count <= MAX_IMAGES => Some(source),
+            count => {
+                if count == MAX_IMAGES + 1 {
+                    self.diagnostics.push(
+                        DiagnosticKind::ImagesCut,
+                        path,
+                        format!("a tree shows {MAX_IMAGES} images, the rest show the placeholder"),
+                    );
+                }
+                None
+            }
+        };
+        Some(ValidKind::Image { source, alt, fit })
     }
 
     fn children(&mut self, node: &'a WireNode, path: &str, depth: usize) -> Vec<ValidNode<Icon>> {
@@ -796,18 +923,7 @@ impl<'a> Walker<'a> {
     }
 
     fn text(&mut self, props: &Props<'a>, path: &str) -> ValidKind<Icon> {
-        let cleaned = clean_block_text(props.text("text").expect("a required property"));
-        let content = match cut_block(&cleaned, self.caps.block_chars) {
-            Some(cut) => {
-                self.diagnostics.push(
-                    DiagnosticKind::TextCut,
-                    path,
-                    format!("block text is cut at {} characters", self.caps.block_chars),
-                );
-                cut
-            }
-            None => cleaned,
-        };
+        let content = self.block(props.text("text").expect("a required property"), path);
 
         let length = content.encode_utf16().count();
         let offsets = props.ints("highlights").unwrap_or_default();
@@ -962,6 +1078,7 @@ fn walker<'a>(wire: &'a WireTree, caps: &'a Caps, mode: Mode) -> Walker<'a> {
         diagnostics: Diagnostics::default(),
         refused: None,
         status: None,
+        images: 0,
     }
 }
 
@@ -1585,6 +1702,7 @@ struct ViewParts {
     between: Vec<ValidNode<Icon>>,
     collection: Option<ValidCollection<Icon>>,
     footer: Vec<ValidNode<Icon>>,
+    split: Option<ValidSplit<Icon>>,
 }
 
 impl ViewParts {
@@ -1622,11 +1740,13 @@ fn asks_newer_level(node: &WireNode) -> bool {
 /// Whether the inline or the collection stands anywhere below `index`.
 fn holds_placement(wire: &WireTree, index: u32) -> bool {
     let node = &wire.nodes[index as usize];
-    matches!(node.kind.as_str(), "ts.inline" | "ts.collection")
-        || node
-            .children
-            .iter()
-            .any(|&child| holds_placement(wire, child))
+    matches!(
+        node.kind.as_str(),
+        "ts.inline" | "ts.collection" | "ts.split"
+    ) || node
+        .children
+        .iter()
+        .any(|&child| holds_placement(wire, child))
 }
 
 /// A placement node of a newer vocabulary level: its fallback stands in,
@@ -1662,6 +1782,7 @@ impl<'a> Walker<'a> {
             "ts.collection" => {
                 self.place_collection(index, parent, position, depth, siblings, view)?
             }
+            "ts.split" => self.place_split(index, parent, position, depth, siblings, view)?,
             _ if usable_stack && holds_placement(self.wire, index) => {
                 let Some((_, path)) = self.key_and_path(wire_node, parent, position, siblings)
                 else {
@@ -1735,6 +1856,126 @@ impl<'a> Walker<'a> {
             ));
         }
         Ok(Unplaced::Dropped)
+    }
+
+    /// The view's split: at the root only, two panes, the first placed as
+    /// the root is without a split, the second a detail beside the
+    /// collection or display content.
+    fn place_split(
+        &mut self,
+        index: u32,
+        parent: Option<&str>,
+        position: usize,
+        depth: usize,
+        siblings: &mut HashSet<String>,
+        view: &mut ViewParts,
+    ) -> Result<Option<Unplaced>, Refusal> {
+        if parent.is_some() {
+            return Err(refuse(
+                RefusalKind::MisplacedKind,
+                "a view's split stands at the root of its tree",
+            ));
+        }
+        let node = &self.wire.nodes[index as usize];
+        let Some((_, path)) = self.key_and_path(node, parent, position, siblings) else {
+            return Ok(Some(Unplaced::Dropped));
+        };
+        let def = vocabulary::find("ts.split").expect("the vocabulary lists ts.split");
+        let props = self.collect(def, node, &path);
+        if props.needs_newer_level() {
+            return self.unplaced(node, &path).map(Some);
+        }
+        let [first, second] = node.children[..] else {
+            return Err(refuse(
+                RefusalKind::MisplacedKind,
+                format!(
+                    "{path}: a split has two panes, this one has {}",
+                    node.children.len()
+                ),
+            ));
+        };
+        let share = props.named("share", Share::from_wire_name, Share::TwoFifths);
+
+        self.place(first, Some(&path), 0, depth + 1, &mut HashSet::new(), view)?;
+        let second = if self.wire.nodes[second as usize].kind == "ts.detail" {
+            if view.collection.is_none() {
+                return Err(refuse(
+                    RefusalKind::MisplacedKind,
+                    format!("{path}: a detail stands beside the collection whose item it shows"),
+                ));
+            }
+            ValidPane::Detail(self.detail(second, &path, depth + 1)?)
+        } else {
+            let content = self.node(second, Some(&path), 1, depth + 1, &mut HashSet::new())?;
+            if let Some(refusal) = self.refused.take() {
+                return Err(refusal);
+            }
+            // A second pane that cannot be used leaves the first alone.
+            let Some(content) = content else {
+                return Ok(None);
+            };
+            ValidPane::Content(content)
+        };
+        view.split = Some(ValidSplit {
+            path,
+            share,
+            second,
+        });
+        Ok(None)
+    }
+
+    /// The detail pane of a split. A detail that cannot be used shows the
+    /// host's loading placeholder.
+    fn detail(
+        &mut self,
+        index: u32,
+        split: &str,
+        depth: usize,
+    ) -> Result<ValidDetail<Icon>, Refusal> {
+        if depth > self.caps.depth {
+            return Err(too_deep(index, depth, self.caps));
+        }
+        let node = &self.wire.nodes[index as usize];
+        let placeholder = |path: String| ValidDetail {
+            path,
+            for_key: None,
+            content: None,
+        };
+        let Some((_, path)) = self.key_and_path(node, Some(split), 1, &mut HashSet::new()) else {
+            return Ok(placeholder(format!("{split}/#1")));
+        };
+        let def = vocabulary::find("ts.detail").expect("the vocabulary lists ts.detail");
+        let props = self.collect(def, node, &path);
+        if props.needs_newer_level() {
+            self.diagnostics.push(
+                DiagnosticKind::UnusableKind,
+                &path,
+                newer_level_detail(&node.kind),
+            );
+            return Ok(placeholder(path));
+        }
+        let for_key = props.text("for").and_then(|key| usable_key(key, self.caps));
+        let content = match node.children[..] {
+            [] => None,
+            [content] => {
+                let content = self.node(content, Some(&path), 0, depth + 1, &mut HashSet::new())?;
+                if let Some(refusal) = self.refused.take() {
+                    return Err(refusal);
+                }
+                content
+            }
+            _ => {
+                return Err(refuse(
+                    RefusalKind::MisplacedKind,
+                    format!("{path}: a detail holds one content node"),
+                ));
+            }
+        };
+        Ok(ValidDetail {
+            path,
+            for_key,
+            content,
+        })
     }
 
     fn place_inline(
@@ -2234,6 +2475,7 @@ pub fn validate_view(wire: &WireTree, caps: &Caps) -> Result<Checked<ValidView<I
         between,
         collection,
         footer,
+        split,
     } = parts;
     Ok(walker.diagnostics.finish(ValidView {
         header,
@@ -2242,5 +2484,6 @@ pub fn validate_view(wire: &WireTree, caps: &Caps) -> Result<Checked<ValidView<I
         collection,
         footer,
         status,
+        split,
     }))
 }

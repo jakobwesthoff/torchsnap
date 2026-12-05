@@ -41,6 +41,9 @@ pub mod link;
 mod link_tests;
 mod node;
 #[cfg(test)]
+mod pane_tests;
+mod panes;
+#[cfg(test)]
 mod placement_tests;
 mod prop;
 mod report;
@@ -102,18 +105,24 @@ pub mod ui {
     pub use crate::layout::{Fit, fit};
     pub use crate::link;
     pub use crate::node::{
-        Align, Axis, BadgeNode, CollectionNode, Content, EmptyNode, FactValue, FactsNode, Gap,
-        IconNode, IconSize, Kind, Node, ProgressNode, SectionStart, StackNode, StatusNode,
-        TextNode, TextStyle, TimeNode, TimeStyle, Tone,
+        Align, Axis, BadgeNode, CodeNode, CollectionNode, Content, DetailNode, EmptyNode,
+        FactValue, FactsNode, Gap, IconNode, IconSize, ImageNode, Kind, MarkdownNode, Node,
+        ProgressNode, ScrollNode, SectionStart, SplitNode, StackNode, StatusNode, TextNode,
+        TextStyle, TimeNode, TimeStyle, Tone,
+    };
+    pub use crate::panes::{
+        Alt, Code, Detail, Image, ImageFit, ImageRef, Markdown, Scroll, Share, Split, code, detail,
+        image, markdown, scroll, split, with_detail,
     };
     pub use crate::report::{Caps, Checked, Diagnostic, DiagnosticKind, Refusal, RefusalKind};
     pub use crate::text::{clean_block_text, clean_text, is_blank};
     pub use crate::valid::{
-        ValidAccessory, ValidInline, ValidInlineParts, ValidItem, ValidItemParts, ValidKind,
-        ValidNode, ValidResults,
+        ImageSource, ValidAccessory, ValidInline, ValidInlineParts, ValidItem, ValidItemParts,
+        ValidKind, ValidNode, ValidResults,
     };
     pub use crate::valid_view::{
-        Filter, SectionRun, ValidCollection, ValidEmpty, ValidSlot, ValidView,
+        Filter, SectionRun, ValidCollection, ValidDetail, ValidEmpty, ValidPane, ValidSlot,
+        ValidSplit, ValidView,
     };
     pub use crate::validate::{validate_content, validate_inline, validate_results, validate_view};
 

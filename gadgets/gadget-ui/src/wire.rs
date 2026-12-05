@@ -71,6 +71,8 @@ wire_names!(Tone {
 wire_names!(TimeStyle { Relative => "relative", Date => "date", DateTime => "date-time" });
 wire_names!(IconSize { Small => "small", Regular => "regular" });
 wire_names!(crate::geometry::RowSize { Single => "single", Double => "double", Triple => "triple" });
+wire_names!(crate::panes::Share { Third => "third", TwoFifths => "two-fifths", Half => "half" });
+wire_names!(crate::panes::ImageFit { Contain => "contain", Cover => "cover" });
 wire_names!(crate::geometry::CellSize { Small => "small", Medium => "medium", Large => "large" });
 wire_names!(crate::geometry::Aspect {
     Square => "square",

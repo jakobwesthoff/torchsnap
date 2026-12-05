@@ -95,6 +95,8 @@ pub enum RefusalKind {
     /// A collection's window does not fit its list: an offset without a
     /// total, or more items from the offset on than the total holds.
     Window,
+    /// An image has neither an alt text nor the decorative flag.
+    MissingAlt,
 }
 
 /// A tree that is not shown at all.
@@ -143,6 +145,9 @@ pub enum DiagnosticKind {
     ViewOnly,
     /// A section of a view's list holds no item; it is dropped.
     EmptySection,
+    /// The tree names more images than the host takes; the rest show its
+    /// placeholder.
+    ImagesCut,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

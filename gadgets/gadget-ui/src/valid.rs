@@ -8,6 +8,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use crate::Actions;
 use crate::node::{Align, Axis, FactValue, Gap, IconSize, TextStyle, TimeStyle, Tone};
+use crate::panes::ImageFit;
 
 /// A node that passed the validator, with its path from the root. `I`
 /// is the icon type: the validator produces [`crate::Icon`], core swaps
@@ -101,6 +102,33 @@ pub enum ValidKind<I> {
     /// A view's status line; a view has at most one.
     #[non_exhaustive]
     Status { text: String },
+    /// An area that scrolls its child on its own; it has a key.
+    #[non_exhaustive]
+    Scroll { child: Box<ValidNode<I>> },
+    /// Block text in a monospaced face, at most 128 000 chars.
+    #[non_exhaustive]
+    Code { text: String, wrap: bool },
+    /// A markdown source, at most 128 000 chars. Core parses it once.
+    #[non_exhaustive]
+    Markdown { source: String },
+    #[non_exhaustive]
+    Image {
+        /// `None` draws the host's placeholder: the tree named more
+        /// images than the host takes.
+        source: Option<ImageSource>,
+        /// `None` for a decorative image a screen reader skips.
+        alt: Option<String>,
+        fit: ImageFit,
+    },
+}
+
+/// Where a valid image's pixels come from.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum ImageSource {
+    /// A file of the gadget's package, by its cleaned path.
+    Asset(String),
+    /// Bytes the session sent under this key.
+    Key(String),
 }
 
 impl<I> ValidNode<I> {
@@ -178,6 +206,12 @@ impl<I> ValidNode<I> {
                 icon: icon.and_then(&mut *resolve),
             },
             ValidKind::Status { text } => ValidKind::Status { text },
+            ValidKind::Scroll { child } => ValidKind::Scroll {
+                child: Box::new(child.map_icons(resolve)),
+            },
+            ValidKind::Code { text, wrap } => ValidKind::Code { text, wrap },
+            ValidKind::Markdown { source } => ValidKind::Markdown { source },
+            ValidKind::Image { source, alt, fit } => ValidKind::Image { source, alt, fit },
         };
         ValidNode {
             key: self.key,
@@ -207,6 +241,7 @@ impl<I> ValidNode<I> {
                 highlights,
                 ..
             } => *highlights = convert(content, std::mem::take(highlights)),
+            ValidKind::Scroll { child } => child.convert_highlights(convert),
             // No other kind carries text offsets.
             _ => {}
         }
@@ -242,6 +277,10 @@ impl<I> ValidNode<I> {
                 description.hash(hasher);
             }
             ValidKind::Status { text } => text.hash(hasher),
+            ValidKind::Scroll { child } => child.hash_text(hasher),
+            ValidKind::Code { text, .. } => text.hash(hasher),
+            ValidKind::Markdown { source } => source.hash(hasher),
+            ValidKind::Image { alt, .. } => alt.hash(hasher),
             ValidKind::Divider | ValidKind::Spacer | ValidKind::Icon { .. } => {}
         }
     }

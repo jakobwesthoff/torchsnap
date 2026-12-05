@@ -12,6 +12,7 @@ use crate::filter::MatcherFilter;
 use crate::geometry::CollectionLayout;
 use crate::inline::Inline;
 use crate::item::Item;
+use crate::panes::{Alt, ImageFit, ImageRef, Share};
 use crate::ui::Key;
 use crate::{Action, Icon};
 
@@ -212,6 +213,46 @@ pub struct StatusNode {
     pub text: String,
 }
 
+/// Two panes side by side; the first takes `share` of the width.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SplitNode<M> {
+    pub share: Share,
+    pub first: Box<Node<M>>,
+    pub second: Box<Node<M>>,
+}
+
+/// The detail of the collection's item `for_key`. Without a key and
+/// content it stands for the host's loading placeholder.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DetailNode<M> {
+    pub for_key: Option<Key>,
+    pub content: Option<Box<Node<M>>>,
+}
+
+/// An area that scrolls its one child on its own.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ScrollNode<M> {
+    pub child: Box<Node<M>>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CodeNode {
+    pub text: String,
+    pub wrap: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct MarkdownNode {
+    pub source: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ImageNode {
+    pub source: ImageRef,
+    pub alt: Alt,
+    pub fit: ImageFit,
+}
+
 /// What a node is.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -231,6 +272,12 @@ pub enum Kind<M> {
     Collection(CollectionNode<M>),
     Empty(EmptyNode),
     Status(StatusNode),
+    Split(SplitNode<M>),
+    Detail(DetailNode<M>),
+    Scroll(ScrollNode<M>),
+    Code(CodeNode),
+    Markdown(MarkdownNode),
+    Image(ImageNode),
 }
 
 /// One node of the display tree. `M` is the message type of the actions

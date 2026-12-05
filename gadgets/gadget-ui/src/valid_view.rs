@@ -12,6 +12,7 @@ use std::ops::Range;
 use crate::Action;
 use crate::filter::{Fields, Filtered, MatchFields, filter_items};
 use crate::geometry::CollectionLayout;
+use crate::panes::Share;
 use crate::valid::{ValidInline, ValidItem, ValidNode};
 
 /// A view that passed the validator. Only this crate builds one, so the
@@ -29,6 +30,7 @@ use crate::valid::{ValidInline, ValidItem, ValidNode};
 ///     collection: None,
 ///     footer: Vec::new(),
 ///     status: None,
+///     split: None,
 /// };
 /// ```
 #[derive(Debug, Clone, PartialEq)]
@@ -39,9 +41,17 @@ pub struct ValidView<I> {
     pub(crate) collection: Option<ValidCollection<I>>,
     pub(crate) footer: Vec<ValidNode<I>>,
     pub(crate) status: Option<String>,
+    pub(crate) split: Option<ValidSplit<I>>,
 }
 
 impl<I> ValidView<I> {
+    /// The split the view's root is. Its first pane holds the header, the
+    /// inline, the collection and the footer; [`ValidSplit::second`] says
+    /// what stands beside them.
+    pub fn split(&self) -> Option<&ValidSplit<I>> {
+        self.split.as_ref()
+    }
+
     /// The display nodes before the inline and the collection, in tree
     /// order. The vertical stacks that held the inline or the collection
     /// are taken apart; a view with neither is all header.
@@ -92,6 +102,20 @@ impl<I> ValidView<I> {
                 .map(|collection| collection.map_icons(&mut *resolve)),
             footer: nodes(self.footer, &mut *resolve),
             status: self.status,
+            split: self.split.map(|split| ValidSplit {
+                path: split.path,
+                share: split.share,
+                second: match split.second {
+                    ValidPane::Detail(detail) => ValidPane::Detail(ValidDetail {
+                        path: detail.path,
+                        for_key: detail.for_key,
+                        content: detail
+                            .content
+                            .map(|content| content.map_icons(&mut *resolve)),
+                    }),
+                    ValidPane::Content(node) => ValidPane::Content(node.map_icons(&mut *resolve)),
+                },
+            }),
         }
     }
 
@@ -125,7 +149,81 @@ impl<I> ValidView<I> {
             }),
             footer: nodes(self.footer, &mut *convert),
             status: self.status,
+            split: self.split.map(|mut split| {
+                split.second = match split.second {
+                    ValidPane::Detail(mut detail) => {
+                        detail.content = detail
+                            .content
+                            .map(|content| content.map_highlights(&mut *convert));
+                        ValidPane::Detail(detail)
+                    }
+                    ValidPane::Content(node) => {
+                        ValidPane::Content(node.map_highlights(&mut *convert))
+                    }
+                };
+                split
+            }),
         }
+    }
+}
+
+/// A view's root split into two panes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ValidSplit<I> {
+    pub(crate) path: String,
+    pub(crate) share: Share,
+    pub(crate) second: ValidPane<I>,
+}
+
+impl<I> ValidSplit<I> {
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
+    /// How much of the width the first pane takes.
+    pub fn share(&self) -> Share {
+        self.share
+    }
+
+    pub fn second(&self) -> &ValidPane<I> {
+        &self.second
+    }
+}
+
+/// What stands in a split's second pane.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum ValidPane<I> {
+    /// The detail of the collection's selected item.
+    #[non_exhaustive]
+    Detail(ValidDetail<I>),
+    /// Display content of its own.
+    #[non_exhaustive]
+    Content(ValidNode<I>),
+}
+
+/// The detail of one item of the collection.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ValidDetail<I> {
+    pub(crate) path: String,
+    pub(crate) for_key: Option<String>,
+    pub(crate) content: Option<ValidNode<I>>,
+}
+
+impl<I> ValidDetail<I> {
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
+    /// The key of the item the content belongs to. The host shows the
+    /// content only while that item is selected.
+    pub fn for_key(&self) -> Option<&str> {
+        self.for_key.as_deref()
+    }
+
+    /// `None` for the host's loading placeholder.
+    pub fn content(&self) -> Option<&ValidNode<I>> {
+        self.content.as_ref()
     }
 }
 
