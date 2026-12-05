@@ -38,7 +38,7 @@ fn map<A, B, E>(
     }
     let mut child = |node: Primitive<A>| map(node, convert, failed);
     match node {
-        Primitive::Div(props) => Primitive::Div(props.map_nodes(&mut child)),
+        Primitive::Div(props) => Primitive::Div(Box::new(props.map_nodes(&mut child))),
         Primitive::Text(props) => Primitive::Text(props),
         Primitive::Time(props) => Primitive::Time(props),
         Primitive::Icon(props) => Primitive::Icon(props),

@@ -14,11 +14,11 @@
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::check::{ASPECT, CELL_WIDTH, GRID_TRACKS, ROW_HEIGHT, Report};
+use crate::check::{ASPECT, BORDER_WIDTH, CELL_WIDTH, GRID_TRACKS, ROW_HEIGHT, Report};
 use crate::text::{Block, Line};
 use crate::tokens::{
     Align, Animation, Axis, Display, Family, IconSize, ImageFit, Justify, Look, Overflow, States,
-    TextSize, TimeStyle, Tone, Weight,
+    TextAlign, TextSize, TimeStyle, Tone, Weight,
 };
 use crate::{Actions, Dimensions, Edges, Icon, Key, Size, Space, is_default};
 
@@ -233,6 +233,20 @@ impl<N: Serialize + DeserializeOwned + Clone> PrimitiveProps for DivProps<N> {
         if let Some(aspect) = sizing.aspect {
             report.within("sizing.aspect", aspect, &ASPECT);
         }
+        let look = &self.look;
+        let styles = [
+            ("base", Some(look.base)),
+            ("hover", look.hover),
+            ("selected", look.selected),
+            ("focused", look.focused),
+            ("pressed", look.pressed),
+            ("disabled", look.disabled),
+        ];
+        for (state, style) in styles {
+            if let Some(width) = style.and_then(|style| style.border_width) {
+                report.within(&format!("look.{state}.border_width"), width, &BORDER_WIDTH);
+            }
+        }
 
         if self.overflow.scrolls() && self.key.is_none() {
             report.problem("key", "a scrolling div needs a key to keep its offset");
@@ -251,8 +265,8 @@ impl<N: Serialize + DeserializeOwned + Clone> PrimitiveProps for DivProps<N> {
 // Text and other leaves
 // =========================================================
 
-/// A text. It wraps unless `max_lines` limits it.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+/// A text. It wraps unless `max_lines` limits it or `wrap` is off.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TextProps {
     #[serde(default)]
@@ -272,10 +286,43 @@ pub struct TextProps {
     /// ellipsis. `None` lets it wrap as far as its box allows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_lines: Option<u16>,
+    /// Whether the text breaks into lines at its box's width. A text that
+    /// does not keeps each line whole, past the box if need be, for a
+    /// parent that clips or scrolls it, such as a line of code.
+    #[serde(default = "wraps", skip_serializing_if = "is_wrapping")]
+    pub wrap: bool,
+    /// Where the lines stand in the text's box.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub align: TextAlign,
     /// UTF-16 code unit offsets to highlight, such as the matches of the
     /// query.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub highlights: Vec<u32>,
+}
+
+impl Default for TextProps {
+    fn default() -> Self {
+        Self {
+            text: Block::default(),
+            size: TextSize::default(),
+            weight: Weight::default(),
+            family: Family::default(),
+            tone: Tone::default(),
+            tone_in: States::default(),
+            max_lines: None,
+            wrap: true,
+            align: TextAlign::default(),
+            highlights: Vec::new(),
+        }
+    }
+}
+
+fn wraps() -> bool {
+    true
+}
+
+fn is_wrapping(wrap: &bool) -> bool {
+    *wrap
 }
 
 impl PrimitiveProps for TextProps {

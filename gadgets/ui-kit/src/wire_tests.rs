@@ -33,7 +33,7 @@ fn text(text: &str) -> Wire {
 fn every_primitive() -> Wire {
     let icon = Wire::from(IconProps {
         icon: Icon::HeroIcon("clipboard".into()),
-        size: IconSize::Small,
+        size: IconSize::Sm,
         tone: Tone::Muted,
         tone_in: States::default(),
         label: None,
@@ -81,7 +81,7 @@ fn every_primitive() -> Wire {
         look: Look {
             base: Style {
                 fill: Some(Fill::Tint(Tone::Muted)),
-                radius: Some(Radius::Small),
+                radius: Some(Radius::Sm),
                 ..Style::default()
             },
             ..Look::default()
@@ -393,7 +393,7 @@ fn the_sample_tree_has_no_problem() {
 
 #[test]
 fn check_reports_sizes_outside_their_bounds() {
-    let node: Wire = Primitive::Div(DivProps {
+    let node: Wire = Primitive::from(DivProps {
         layout: Layout {
             display: Display::Grid(Grid {
                 tracks: Tracks::Rows,
@@ -438,7 +438,7 @@ fn check_reports_sizes_outside_their_bounds() {
 
 #[test]
 fn a_scrolling_div_needs_a_key_and_only_it_scrolls_from_the_field() {
-    let unkeyed: Wire = Primitive::Div(DivProps {
+    let unkeyed: Wire = Primitive::from(DivProps {
         overflow: Overflow {
             x: OverflowMode::Visible,
             y: OverflowMode::Scroll,
@@ -446,12 +446,12 @@ fn a_scrolling_div_needs_a_key_and_only_it_scrolls_from_the_field() {
         ..DivProps::default()
     });
     assert_eq!(fields(&unkeyed), ["key"]);
-    let still: Wire = Primitive::Div(DivProps {
+    let still: Wire = Primitive::from(DivProps {
         scroll_from_field: true,
         ..DivProps::default()
     });
     assert_eq!(fields(&still), ["scroll_from_field"]);
-    let auto_unkeyed: Wire = Primitive::Div(DivProps {
+    let auto_unkeyed: Wire = Primitive::from(DivProps {
         overflow: Overflow {
             x: OverflowMode::Hidden,
             y: OverflowMode::Auto,
@@ -562,28 +562,28 @@ fn the_look_tokens_have_their_wire_names() {
             left: Some(Border::Clear),
             ..Edges::default()
         },
-        border_width: Some(BorderWidth::Thick),
-        radius: Some(Radius::XLarge),
+        border_width: Some(2.0),
+        radius: Some(Radius::Xl),
     };
     assert_eq!(
         serde_json::to_value(style).expect("a style writes"),
         json!({
             "fill": "accent_hover",
             "border": { "left": "clear" },
-            "border_width": "thick",
-            "radius": "xlarge"
+            "border_width": 2.0,
+            "radius": "xl"
         })
     );
     let placeholder: Fill = serde_json::from_value(json!("placeholder")).expect("a fill reads");
     assert_eq!(placeholder, Fill::Placeholder);
-    let large: IconSize = serde_json::from_value(json!("large")).expect("an icon size reads");
-    assert_eq!(large, IconSize::Large);
+    let large: IconSize = serde_json::from_value(json!("lg")).expect("an icon size reads");
+    assert_eq!(large, IconSize::Lg);
 }
 
 #[test]
 fn check_reports_an_aspect_outside_its_range() {
     let aspect = |aspect| -> Wire {
-        Primitive::Div(DivProps {
+        Primitive::from(DivProps {
             sizing: Sizing {
                 aspect: Some(aspect),
                 ..Sizing::default()
@@ -593,4 +593,38 @@ fn check_reports_an_aspect_outside_its_range() {
     };
     assert!(fields(&aspect(4.0 / 3.0)).is_empty());
     assert_eq!(fields(&aspect(10.0)), ["sizing.aspect"]);
+}
+
+#[test]
+fn check_reports_a_border_wider_than_four_points() {
+    let bordered = |width| -> Wire {
+        Primitive::from(DivProps {
+            look: Look {
+                hover: Some(Style {
+                    border_width: Some(width),
+                    ..Style::default()
+                }),
+                ..Look::default()
+            },
+            ..DivProps::default()
+        })
+    };
+    assert!(fields(&bordered(2.0)).is_empty());
+    assert_eq!(fields(&bordered(6.0)), ["look.hover.border_width"]);
+}
+
+#[test]
+fn a_text_wraps_and_starts_by_default_and_writes_only_what_differs() {
+    let plain: TextProps = serde_json::from_value(json!({ "text": "a" })).expect("a text reads");
+    assert!(plain.wrap);
+    assert_eq!(plain.align, TextAlign::Start);
+    let code = TextProps {
+        wrap: false,
+        align: TextAlign::Center,
+        ..plain
+    };
+    assert_eq!(
+        serde_json::to_value(&code).expect("a text writes"),
+        json!({ "text": "a", "wrap": false, "align": "center" })
+    );
 }

@@ -24,6 +24,9 @@ pub const LIST_ROWS: usize = 512;
 /// The minimum width of a virtual grid's cells, in points.
 pub const CELL_WIDTH: RangeInclusive<f32> = 16.0..=400.0;
 
+/// A border's width in points.
+pub const BORDER_WIDTH: RangeInclusive<f32> = 0.0..=4.0;
+
 /// A width over a height: a virtual grid's cells and a `div`'s aspect.
 pub const ASPECT: RangeInclusive<f32> = 0.25..=4.0;
 

@@ -32,6 +32,7 @@ pub const STORIES: &[Story] = &[
     Story::new("Primitives", "grid div", grid_div).sized(360.0, 120.0),
     Story::new("Primitives", "virtual list with sections", list).sized(360.0, 220.0),
     Story::new("Primitives", "virtual grid", grid).sized(360.0, 180.0),
+    Story::new("Primitives", "text alignment and wrapping", text_layout).sized(360.0, 200.0),
 ];
 
 /// Fixed answers for the stories of primitives and of the components
@@ -117,7 +118,7 @@ fn column(gap: f32, children: Vec<Primitive<String>>) -> Primitive<String> {
 fn entry(key: &str, title: &str, disabled: bool) -> Primitive<String> {
     let icon = Primitive::from(IconProps {
         icon: Icon::HeroIcon("clipboard".into()),
-        size: torchsnap_ui_kit::tokens::IconSize::Regular,
+        size: torchsnap_ui_kit::tokens::IconSize::Md,
         tone: Tone::Muted,
         tone_in: States {
             selected: Some(Tone::Accent),
@@ -169,7 +170,7 @@ fn entry(key: &str, title: &str, disabled: bool) -> Primitive<String> {
         },
         look: Look {
             base: Style {
-                radius: Some(Radius::Medium),
+                radius: Some(Radius::Md),
                 ..Style::default()
             },
             selected: Some(Style {
@@ -289,7 +290,7 @@ fn tones(_: &mut Window, _: &mut App) -> AnyElement {
                     base: Style {
                         fill: Some(fill),
                         border: Edges::all(Some(Border::Subtle)),
-                        radius: Some(Radius::Small),
+                        radius: Some(Radius::Sm),
                         ..Style::default()
                     },
                     ..Look::default()
@@ -352,7 +353,7 @@ fn placeholder_row() -> Primitive<String> {
             look: Look {
                 base: Style {
                     fill: Some(Fill::Tint(Tone::Muted)),
-                    radius: Some(Radius::Small),
+                    radius: Some(Radius::Sm),
                     ..Style::default()
                 },
                 ..Look::default()
@@ -393,7 +394,7 @@ fn placeholder_cell() -> Primitive<String> {
         look: Look {
             base: Style {
                 fill: Some(Fill::Tint(Tone::Muted)),
-                radius: Some(Radius::Small),
+                radius: Some(Radius::Sm),
                 ..Style::default()
             },
             ..Look::default()
@@ -469,7 +470,7 @@ fn grid(_: &mut Window, _: &mut App) -> AnyElement {
         .map(|name| {
             let icon = Primitive::from(IconProps {
                 icon: Icon::HeroIcon(name.into()),
-                size: torchsnap_ui_kit::tokens::IconSize::Regular,
+                size: torchsnap_ui_kit::tokens::IconSize::Md,
                 tone: Tone::Normal,
                 tone_in: States::default(),
                 label: Some(line(name)),
@@ -505,4 +506,60 @@ fn grid(_: &mut Window, _: &mut App) -> AnyElement {
         placeholder: placeholder_cell(),
     });
     drawn(pane(160.0, grid))
+}
+
+/// The same sentence wrapping at the start, the centre and the end of a
+/// box, and once not wrapping, cut by its box.
+fn text_layout(_: &mut Window, _: &mut App) -> AnyElement {
+    use torchsnap_ui_kit::tokens::{OverflowMode, TextAlign};
+    let sentence = "A sentence long enough to wrap onto a second line in this box";
+    let boxed = |align, wrap| {
+        Primitive::from(DivProps {
+            sizing: Sizing {
+                size: Dimensions {
+                    width: Size::Points(240.0),
+                    height: Size::Auto,
+                },
+                ..Sizing::default()
+            },
+            // A column, whose text child takes the box's width and wraps
+            // inside it.
+            layout: Layout {
+                axis: Axis::Vertical,
+                ..Layout::default()
+            },
+            overflow: torchsnap_ui_kit::tokens::Overflow {
+                x: OverflowMode::Hidden,
+                y: OverflowMode::Visible,
+            },
+            look: Look {
+                base: Style {
+                    border: Edges::all(Some(Border::Subtle)),
+                    ..Style::default()
+                },
+                ..Look::default()
+            },
+            children: vec![Primitive::from(TextProps {
+                text: block(sentence),
+                align,
+                wrap,
+                ..TextProps::default()
+            })],
+            ..DivProps::default()
+        })
+    };
+    drawn(Primitive::from(DivProps {
+        layout: Layout {
+            axis: Axis::Vertical,
+            gap: Space::Points(8.0),
+            ..Layout::default()
+        },
+        children: vec![
+            boxed(TextAlign::Start, true),
+            boxed(TextAlign::Center, true),
+            boxed(TextAlign::End, true),
+            boxed(TextAlign::Start, false),
+        ],
+        ..DivProps::default()
+    }))
 }

@@ -11,6 +11,7 @@ use gpui::{
     AnyElement, App, IntoElement, ParentElement, SharedString, Styled, StyledText, Window, div,
 };
 use torchsnap_ui_kit::primitives::TextProps;
+use torchsnap_ui_kit::tokens::TextAlign;
 
 use super::{Context, TreeOwner, look, style};
 use crate::theme::Theme;
@@ -36,6 +37,16 @@ pub(super) fn render<A: Clone + 'static>(
     let element = match props.max_lines {
         Some(lines) => element.line_clamp(usize::from(lines)).text_ellipsis(),
         None => element,
+    };
+    let element = if props.wrap {
+        element
+    } else {
+        element.whitespace_nowrap()
+    };
+    let element = match props.align {
+        TextAlign::Start => element,
+        TextAlign::Center => element.text_center(),
+        TextAlign::End => element.text_right(),
     };
     let text = SharedString::from(props.text.clone().into_string());
     if props.highlights.is_empty() {

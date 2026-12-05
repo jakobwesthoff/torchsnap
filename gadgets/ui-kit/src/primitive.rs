@@ -16,8 +16,9 @@ use crate::check::Report;
 use crate::primitives::*;
 
 /// Every primitive once: its wire name, its variant, its shape and its
-/// props. A `Leaf` holds no primitive, `Nodes` holds some in a list of its
-/// props, and `Boxed` holds one directly, so the tree boxes its props.
+/// props. A `Leaf` holds no primitive and stores its props in the tree; a
+/// `Boxed` one holds primitives in its props, or props too large to stand
+/// in every node, so the tree boxes them.
 ///
 /// Passes the list to the macro `$callback`, as `name => Variant, shape:
 /// Props;` lines. The props types name `Primitive<A>` and `A` as written
@@ -26,7 +27,7 @@ use crate::primitives::*;
 macro_rules! primitive_list {
     ($callback:ident) => {
         $callback! {
-            div => Div, Nodes: DivProps<Primitive<A>>;
+            div => Div, Boxed: DivProps<Primitive<A>>;
             text => Text, Leaf: TextProps;
             time => Time, Leaf: TimeProps;
             icon => Icon, Leaf: IconProps;
@@ -127,7 +128,6 @@ macro_rules! primitives {
 // How each shape stores its props in the tree. The derive of `Primitive`
 // takes no macro in a type, so the shapes are type aliases.
 type Leaf<T> = T;
-type Nodes<T> = T;
 type Boxed<T> = Box<T>;
 
 fn kind_of<P: PrimitiveProps>(_: &P) -> &'static str {

@@ -166,6 +166,16 @@ pub enum TextSize {
     ThreeXl,
 }
 
+/// Where the lines of a text stand in its box.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextAlign {
+    #[default]
+    Start,
+    Center,
+    End,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Weight {
@@ -242,47 +252,37 @@ pub enum Border {
     Clear,
 }
 
-/// How wide the borders of a `div` are.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum BorderWidth {
-    /// 1 px.
-    #[default]
-    Thin,
-    /// 2 px, such as the selection edge of a row.
-    Thick,
-}
-
-/// The corner radii, which are all the radii of the host's theme.
+/// The corner radii, which are all the radii of the host's theme. Like
+/// every step of the theme they take the names of the text scale; a kind
+/// offers only the steps its theme has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Radius {
     /// 4 px.
-    Small,
+    Sm,
     /// 6 px.
-    Medium,
+    Md,
     /// 8 px.
-    Large,
+    Lg,
     /// 12 px.
-    #[serde(rename = "xlarge")]
-    XLarge,
+    Xl,
     /// Half the shorter side: a pill or a circle.
     Full,
 }
 
 /// One look of a `div`: what it fills, which sides get a border, how round
 /// its corners are. A field left out has none.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Style {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fill: Option<Fill>,
     #[serde(default, skip_serializing_if = "crate::is_default")]
     pub border: crate::Edges<Option<Border>>,
-    /// The width of every side that has a border. Left out, a state keeps
-    /// the width of the base look.
+    /// The width in points of every side that has a border, 1 when no
+    /// look sets one; a state that leaves it out keeps the base look's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub border_width: Option<BorderWidth>,
+    pub border_width: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub radius: Option<Radius>,
 }
@@ -290,7 +290,7 @@ pub struct Style {
 /// The look of a `div` in its base state and, per state, what changes. The
 /// state comes from the nearest actionable above the `div`; the host
 /// decides which state applies.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Look {
     #[serde(default, skip_serializing_if = "crate::is_default")]
@@ -344,12 +344,12 @@ pub enum TimeStyle {
 #[serde(rename_all = "snake_case")]
 pub enum IconSize {
     /// 16 px.
-    Small,
+    Sm,
     /// 20 px.
     #[default]
-    Regular,
-    /// 28 px, an emoji 24 px: the icon of a list entry or an empty state.
-    Large,
+    Md,
+    /// 28 px: the icon of a list entry or an empty state.
+    Lg,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

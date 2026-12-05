@@ -140,7 +140,7 @@ pub fn list_entry<A>(entry: ListEntry<A>) -> Primitive<A> {
 fn icon_box<A>(icon: Icon) -> Primitive<A> {
     let glyph = Primitive::from(IconProps {
         icon,
-        size: IconSize::Large,
+        size: IconSize::Lg,
         tone: Tone::Normal,
         tone_in: Default::default(),
         label: None,
@@ -198,7 +198,7 @@ fn accessory<A>(accessory: Accessory) -> Primitive<A> {
         Accessory::Badge { label, tone } => badge(&label, tone),
         Accessory::Icon(icon) => Primitive::from(IconProps {
             icon,
-            size: IconSize::Small,
+            size: IconSize::Sm,
             tone: Tone::Muted,
             tone_in: Default::default(),
             label: None,

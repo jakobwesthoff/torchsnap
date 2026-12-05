@@ -9,8 +9,7 @@ use super::{flex, line_text, padding};
 use crate::primitives::{DivProps, Sizing};
 use crate::text::Line;
 use crate::tokens::{
-    Align, Axis, Border, BorderWidth, Fill, Look, Overflow, OverflowMode, Radius, Style, TextSize,
-    Tone, Weight,
+    Align, Axis, Border, Fill, Look, Overflow, OverflowMode, Radius, Style, TextSize, Tone, Weight,
 };
 use crate::{Dimensions, Edges, Primitive, Size};
 
@@ -64,7 +63,7 @@ pub(super) fn selection_edge() -> Look {
     Look {
         base: Style {
             border: left(Border::Clear),
-            border_width: Some(BorderWidth::Thick),
+            border_width: Some(2.0),
             ..Style::default()
         },
         selected: Some(Style {
@@ -96,7 +95,7 @@ pub fn group<A>(title: Option<&Line>, children: Vec<Primitive<A>>) -> Primitive<
         base: Style {
             fill: Some(Fill::Surface),
             border: Edges::all(Some(Border::Strong)),
-            radius: Some(Radius::Large),
+            radius: Some(Radius::Lg),
             ..Style::default()
         },
         ..Look::default()

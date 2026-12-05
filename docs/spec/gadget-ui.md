@@ -30,12 +30,13 @@ change of the gadget API.
 One `macro_rules!` lists every primitive once, with its wire name, its
 variant, its shape and its props type, and generates the tree type, the
 enum of kinds, the wire names and a `From` for each props type. A `Leaf`
-holds no primitive, `Nodes` holds some in a list of its props, and a
-`Boxed` primitive holds one directly, so the tree boxes its props:
+holds no primitive and stores its props in the tree; a `Boxed` primitive
+holds primitives in its props, or props too large for every node, so the
+tree boxes them:
 
 ```rust
 primitive_list! {
-    div => Div, Nodes: DivProps<Primitive<A>>;
+    div => Div, Boxed: DivProps<Primitive<A>>;
     text => Text, Leaf: TextProps;
     time => Time, Leaf: TimeProps;
     actionable => Actionable, Boxed: ActionableProps<A, Primitive<A>>;
@@ -150,9 +151,12 @@ The steps are all the text sizes of the theme. The text steps of
 |---|---|
 | Fill | `none`, `subtle`, `raised`, `surface`, `line`, `hover`, `active`, `accent`, `accent_hover`, `danger`, `selection`, a muted fill per tone, `placeholder` |
 | Border, per side | `none`, `subtle`, `strong`, `accent`, `clear` (no colour, but the border's room) |
-| Border width | `thin` 1 px (default), `thick` 2 px, for every side that has a border |
-| Radius | `none`, `small` 4 px, `medium` 6 px, `large` 8 px, `xlarge` 12 px, `full` |
+| Border width | points, 0 to 4, for every side that has a border; 1 when no look sets one |
+| Radius | `none`, `sm` 4 px, `md` 6 px, `lg` 8 px, `xl` 12 px, `full` |
 
+Lengths (sizes, gaps, padding, border widths) are points or a fraction.
+The steps of the theme (text sizes, icon sizes, radii) take the names of
+the text scale, `2xs` to `3xl`; each kind offers the steps its theme has.
 The radii are all the radii of the theme. A `clear` border keeps an
 edge's room in the states where it has no colour, so a selection edge
 moves nothing.
@@ -183,7 +187,7 @@ pub struct Look {
 pub struct Style {
     pub fill: Option<Fill>,
     pub border: Edges<Option<Border>>,
-    pub border_width: Option<BorderWidth>,
+    pub border_width: Option<f32>,
     pub radius: Option<Radius>,
 }
 ```
@@ -193,9 +197,9 @@ pub struct Style {
 | Primitive | What it is |
 |---|---|
 | `div` | Flex or grid container with layout, look, state variants and overflow per axis |
-| `text` | Text with size, weight, family, tone, a line limit and highlights |
+| `text` | Text with size, weight, family, tone, a line limit, highlights, an alignment (`start`, `center`, `end`) and whether it wraps; a text that does not wrap keeps each line whole for a parent that clips or scrolls it |
 | `time` | A point in time with a style (relative, date, date and time), which the host formats and keeps current with its clock; it takes the text props size, weight, family and tone |
-| `icon` | An icon, `small` 16 px, `regular` 20 px or `large` 28 px (an emoji at 80 % of that) |
+| `icon` | An icon, `sm` 16 px, `md` 20 px or `lg` 28 px (an emoji at 80 % of that) |
 | `image` | An image |
 | `markdown` | Markdown with links; each link is a tab stop |
 | `virtual_list` | A virtual list, `VirtualList` (see below) |

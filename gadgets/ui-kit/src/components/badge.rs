@@ -26,7 +26,7 @@ pub fn badge<A>(label: &Line, tone: Tone) -> Primitive<A> {
     props.look = Look {
         base: Style {
             fill: Some(Fill::Tint(tone)),
-            radius: Some(Radius::Small),
+            radius: Some(Radius::Sm),
             ..Style::default()
         },
         ..Look::default()

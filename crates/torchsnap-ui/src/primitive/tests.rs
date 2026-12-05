@@ -682,7 +682,7 @@ fn a_clear_thick_border_keeps_its_room(cx: &mut TestAppContext) {
                     left: Some(torchsnap_ui_kit::tokens::Border::Clear),
                     ..torchsnap_ui_kit::Edges::default()
                 },
-                border_width: Some(torchsnap_ui_kit::tokens::BorderWidth::Thick),
+                border_width: Some(2.0),
                 ..Style::default()
             },
             ..Look::default()
@@ -778,7 +778,7 @@ fn a_state_look_keeps_what_it_does_not_set() {
     let look = Look {
         base: Style {
             fill: Some(Fill::Subtle),
-            radius: Some(Radius::Medium),
+            radius: Some(Radius::Md),
             ..Style::default()
         },
         selected: Some(Style {
@@ -801,11 +801,7 @@ fn a_state_look_keeps_what_it_does_not_set() {
     };
     let style = look_in(&look, selected);
     assert_eq!(style.fill, Some(Fill::Selection));
-    assert_eq!(
-        style.radius,
-        Some(Radius::Medium),
-        "the base's radius stays"
-    );
+    assert_eq!(style.radius, Some(Radius::Md), "the base's radius stays");
     assert_eq!(style.border.left, Some(Border::Accent));
     let both = ActionableState {
         disabled: true,

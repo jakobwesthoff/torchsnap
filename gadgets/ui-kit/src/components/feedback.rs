@@ -12,8 +12,8 @@ use super::{fixed, flex, line_text, padding};
 use crate::primitives::{AnimateProps, DivProps, IconProps, Sizing};
 use crate::text::Line;
 use crate::tokens::{
-    Align, Animation, Axis, Border, BorderWidth, Fill, IconSize, Justify, Look, Overflow,
-    OverflowMode, Radius, Style, TextSize, Tone, Weight,
+    Align, Animation, Axis, Border, Fill, IconSize, Justify, Look, Overflow, OverflowMode, Radius,
+    Style, TextSize, Tone, Weight,
 };
 use crate::{Dimensions, Edges, Icon, Primitive, Size};
 
@@ -93,7 +93,7 @@ pub fn spinner<A>() -> Primitive<A> {
         animation: Animation::Spin,
         child: Primitive::from(IconProps {
             icon: Icon::HeroIcon("arrow-path".into()),
-            size: IconSize::Regular,
+            size: IconSize::Md,
             tone: Tone::Muted,
             tone_in: Default::default(),
             label: None,
@@ -117,7 +117,7 @@ fn bar<A>(width: Size, height: f32) -> Primitive<A> {
         width,
         Size::Points(height),
         Fill::Placeholder,
-        Radius::Small,
+        Radius::Sm,
     ))
 }
 
@@ -128,7 +128,7 @@ pub fn placeholder_entry<A>(size: EntrySize) -> Primitive<A> {
         Size::Points(ENTRY_ICON_BOX),
         Size::Points(ENTRY_ICON_BOX),
         Fill::Placeholder,
-        Radius::Large,
+        Radius::Lg,
     ));
     let mut texts = flex(
         Axis::Vertical,
@@ -150,7 +150,7 @@ pub fn placeholder_entry<A>(size: EntrySize) -> Primitive<A> {
                 left: Some(Border::Clear),
                 ..Edges::default()
             },
-            border_width: Some(BorderWidth::Thick),
+            border_width: Some(2.0),
             ..Style::default()
         },
         ..Look::default()
@@ -165,7 +165,7 @@ pub fn placeholder_cell<A>() -> Primitive<A> {
         Size::Fraction(0.5),
         Size::Auto,
         Fill::Placeholder,
-        Radius::Medium,
+        Radius::Md,
     );
     square.sizing.aspect = Some(1.0);
     let mut cell = flex(Axis::Horizontal, 0.0, vec![Primitive::from(square)]);
@@ -187,7 +187,7 @@ pub fn placeholder_block<A>() -> Primitive<A> {
         Size::Fraction(1.0),
         Size::Fraction(1.0),
         Fill::Placeholder,
-        Radius::Medium,
+        Radius::Md,
     )))
 }
 

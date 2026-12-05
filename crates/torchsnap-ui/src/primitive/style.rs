@@ -9,8 +9,8 @@
 use gpui::{AbsoluteLength, DefiniteLength, Div, FontWeight, Hsla, Length, Styled, px, relative};
 use torchsnap_ui_kit::primitives::{Layout, Sizing};
 use torchsnap_ui_kit::tokens::{
-    Align, Axis, Border, BorderWidth, Display, Family, Fill, IconSize, Justify, Radius, Style,
-    TextSize, Tone, TrackMin, Tracks, Weight,
+    Align, Axis, Border, Display, Family, Fill, IconSize, Justify, Radius, Style, TextSize, Tone,
+    TrackMin, Tracks, Weight,
 };
 use torchsnap_ui_kit::{Size, Space};
 
@@ -129,9 +129,9 @@ pub fn text_style(
 /// The side of an icon's box in points.
 pub fn icon_side(size: IconSize) -> f32 {
     match size {
-        IconSize::Small => 16.0,
-        IconSize::Regular => crate::icon::Icon::DEFAULT_SIZE,
-        IconSize::Large => 28.0,
+        IconSize::Sm => 16.0,
+        IconSize::Md => crate::icon::Icon::DEFAULT_SIZE,
+        IconSize::Lg => 28.0,
     }
 }
 
@@ -248,10 +248,8 @@ pub fn apply_style<E: Styled>(
         element = element.bg(fill_colour(fill, palette));
     }
     let border = style.border;
-    let width = match style.border_width.unwrap_or_default() {
-        BorderWidth::Thin => px(1.0),
-        BorderWidth::Thick => px(2.0),
-    };
+    // `check` holds a width within 0 to 4 points.
+    let width = px(style.border_width.unwrap_or(1.0));
     if border.top.is_some() {
         element = element.border_t(width);
     }
@@ -273,10 +271,10 @@ pub fn apply_style<E: Styled>(
     }
     match style.radius {
         None => element,
-        Some(Radius::Small) => element.rounded(metrics.radius_sm),
-        Some(Radius::Medium) => element.rounded(metrics.radius_md),
-        Some(Radius::Large) => element.rounded(metrics.radius_lg),
-        Some(Radius::XLarge) => element.rounded(metrics.radius_xl),
+        Some(Radius::Sm) => element.rounded(metrics.radius_sm),
+        Some(Radius::Md) => element.rounded(metrics.radius_md),
+        Some(Radius::Lg) => element.rounded(metrics.radius_lg),
+        Some(Radius::Xl) => element.rounded(metrics.radius_xl),
         Some(Radius::Full) => element.rounded_full(),
     }
 }

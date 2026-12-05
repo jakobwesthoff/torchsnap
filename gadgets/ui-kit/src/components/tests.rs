@@ -118,7 +118,7 @@ fn a_list_entry_shows_its_icon_texts_and_accessories_in_order() {
     );
     let large_icons = nodes(&tree)
         .into_iter()
-        .filter(|node| matches!(node, Primitive::Icon(icon) if icon.size == IconSize::Large))
+        .filter(|node| matches!(node, Primitive::Icon(icon) if icon.size == IconSize::Lg))
         .count();
     assert_eq!(large_icons, 1, "the entry's own icon is large");
 }

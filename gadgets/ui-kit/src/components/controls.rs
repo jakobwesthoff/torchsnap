@@ -11,7 +11,8 @@ use super::{fixed, flex, line_text, padding};
 use crate::primitives::{ActionableProps, IconProps, OverlayProps, TabgroupProps, TextProps};
 use crate::text::{Block, Line};
 use crate::tokens::{
-    Align, Axis, Border, Fill, IconSize, Justify, Look, Radius, Style, TextSize, Tone, Weight,
+    Align, Axis, Border, Fill, IconSize, Justify, Look, Radius, Style, TextAlign, TextSize, Tone,
+    Weight,
 };
 use crate::{Actions, Edges, Icon, Key, Primitive, Size};
 
@@ -105,7 +106,7 @@ pub fn button<A>(button: Button<A>) -> Primitive<A> {
     if let Some(icon) = button.icon {
         children.push(Primitive::from(IconProps {
             icon,
-            size: IconSize::Small,
+            size: IconSize::Sm,
             tone,
             tone_in: Default::default(),
             label: None,
@@ -121,7 +122,7 @@ pub fn button<A>(button: Button<A>) -> Primitive<A> {
     let base = Style {
         fill,
         border: edges(border),
-        radius: Some(Radius::Medium),
+        radius: Some(Radius::Md),
         ..Style::default()
     };
     let in_state = |fill| {
@@ -179,7 +180,7 @@ pub fn empty_state<A>(empty: EmptyState<A>) -> Primitive<A> {
     if let Some(icon) = empty.icon {
         let glyph = Primitive::from(IconProps {
             icon,
-            size: IconSize::Large,
+            size: IconSize::Lg,
             tone: Tone::Normal,
             tone_in: Default::default(),
             label: None,
@@ -196,12 +197,11 @@ pub fn empty_state<A>(empty: EmptyState<A>) -> Primitive<A> {
         Tone::Normal,
     ));
     if let Some(description) = &empty.description {
-        // TODO: centre the lines of a wrapped description, as the host's
-        // empty state does, once `text` has an alignment.
         children.push(Primitive::from(TextProps {
             text: Block::from(description.clone()),
             size: TextSize::Sm,
             tone: Tone::Muted,
+            align: TextAlign::Center,
             ..TextProps::default()
         }));
     }
