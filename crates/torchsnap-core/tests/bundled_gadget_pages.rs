@@ -64,12 +64,12 @@ fn the_calculator_page_has_the_controls_of_its_react_panel() {
 
     assert!(items.iter().any(|item| matches!(
         item,
-        Item::Stats { source, refresh: true, .. } if source == "settings_stats"
+        Item::Stats { source, refresh: true, .. } if source == "stats"
     )));
     assert!(items.iter().any(|item| matches!(
         item,
         Item::Action { action, style: ActionStyle::Destructive, confirm: Some(_), button, .. }
-            if action == "settings_clear_history" && button.as_deref() == Some("Clear")
+            if action == "clear-history" && button.as_deref() == Some("Clear")
     )));
 }
 
@@ -80,12 +80,12 @@ fn the_bangs_page_has_the_controls_of_its_react_panel() {
 
     assert!(items.iter().any(|item| matches!(
         item,
-        Item::Stats { source, refresh: true, .. } if source == "settings_stats"
+        Item::Stats { source, refresh: true, .. } if source == "stats"
     )));
     assert!(items.iter().any(|item| matches!(
         item,
         Item::Action { action, confirm: None, button, .. }
-            if action == "settings_refresh" && button.as_deref() == Some("Refresh")
+            if action == "refresh" && button.as_deref() == Some("Refresh")
     )));
     assert!(items.iter().any(|item| matches!(
         item,

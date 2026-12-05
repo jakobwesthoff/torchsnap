@@ -65,6 +65,8 @@ mod state;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod view_name_tests;
+#[cfg(test)]
 mod window_session_tests;
 
 pub use answer::{Validated, content_text, dump, validate};

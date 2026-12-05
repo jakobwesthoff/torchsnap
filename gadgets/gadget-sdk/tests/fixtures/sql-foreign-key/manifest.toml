@@ -10,4 +10,3 @@ icon = "heroicons:beaker"
 migrations = ["migrations/001_init.sql"]
 
 [permissions]
-sql-storage = true

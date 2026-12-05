@@ -7,7 +7,6 @@ wasm = "fixture.wasm"
 icon = "heroicons:beaker"
 
 [permissions]
-settings = true
 
 [shortcuts.open-history]
 label = "Open History"

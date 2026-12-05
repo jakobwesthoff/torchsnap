@@ -12,6 +12,7 @@
 //! gadget each is used once, and a gadget that does not ship with the
 //! app may not take a prefix that starts with a bundled gadget's.
 
+use torchsnap_gadget_manifest::validate_entry_id;
 use torchsnap_gadget_ui::ViewInfo;
 use torchsnap_gadget_ui::ui::{clean_text, is_blank};
 use unicode_segmentation::UnicodeSegmentation;
@@ -152,6 +153,11 @@ pub fn check_against_bundled(prefixes: &[String], bundled: &[String]) -> Result<
 pub enum ViewProblem {
     #[error("a view's name `{name}` is blank")]
     BlankName { name: String },
+    #[error(
+        "the view name `{name}` is not valid: use lowercase letters, digits and hyphens between \
+         them"
+    )]
+    InvalidName { name: String },
     #[error("the view name `{name}` is used twice")]
     DuplicateName { name: String },
     #[error(transparent)]
@@ -191,6 +197,11 @@ pub fn check_views(
     for (index, view) in views.iter().enumerate() {
         if view.name.is_empty() || is_blank(&clean_text(&view.name)) {
             return Err(ViewProblem::BlankName {
+                name: view.name.clone(),
+            });
+        }
+        if validate_entry_id("view", &view.name).is_err() {
+            return Err(ViewProblem::InvalidName {
                 name: view.name.clone(),
             });
         }
@@ -397,6 +408,14 @@ mod tests {
                 },
             ),
             (
+                "name outside the id rule",
+                vec![],
+                vec![view("Bad_Name", None)],
+                ViewProblem::InvalidName {
+                    name: "Bad_Name".into(),
+                },
+            ),
+            (
                 "duplicate name",
                 vec![],
                 vec![view("calc", None), view("calc", Some("="))],
@@ -491,6 +510,39 @@ mod tests {
         check_views(&[], &[view("calc", Some("="))], Some(&other))
             .expect("equal to a bundled prefix is the tie rule");
         check_views(&[], &[], None).expect("no views");
+    }
+
+    /// The names of the views the app itself defines, found by their
+    /// `const NAME` in the sources, follow the rule gadget views must.
+    #[test]
+    fn every_native_view_name_follows_the_id_rule() {
+        fn scan(dir: &std::path::Path, names: &mut Vec<String>) {
+            for entry in std::fs::read_dir(dir).expect("the directory reads") {
+                let path = entry.expect("the entry reads").path();
+                if path.is_dir() {
+                    scan(&path, names);
+                } else if path.extension().is_some_and(|ext| ext == "rs") {
+                    let text = std::fs::read_to_string(&path).expect("the source reads");
+                    for line in text.lines() {
+                        if let Some(rest) =
+                            line.trim().strip_prefix("const NAME: &'static str = \"")
+                            && let Some(name) = rest.strip_suffix("\";")
+                        {
+                            names.push(name.to_owned());
+                        }
+                    }
+                }
+            }
+        }
+        let mut names = Vec::new();
+        scan(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut names,
+        );
+        assert!(names.contains(&"history".to_owned()), "{names:?}");
+        for name in names {
+            validate_entry_id("view", &name).unwrap_or_else(|error| panic!("{error}"));
+        }
     }
 
     #[test]

@@ -8,10 +8,6 @@ icon = "heroicons:puzzle-piece"
 api = "0.10"
 level = 1
 
-[permissions]
-settings = true
-sql-storage = true
-
 # `Command::OpenUrl` calls `opener::open_url` with an https URL.
 [permissions.opener]
 schemes = ["https"]
@@ -25,17 +21,17 @@ migrations = [
     "migrations/001_init.sql",
 ]
 
-# Scheduled background tasks. The host runs a per-gadget
-# tokio scheduler that walks every entry below, sleeps until
-# the earliest next fire across all of them, and hands the
-# due task's `id` to `update` as `GadgetEvent::Scheduled`.
+# Scheduled background work. The host runs a per-gadget
+# tokio scheduler that walks every `[schedules.<id>]` table,
+# sleeps until the earliest next fire across all of them, and
+# hands the due schedule's id to `update` as
+# `GadgetEvent::Scheduled`.
 #
-# Schedules are 5-field POSIX cron expressions
+# A `cron` value is a 5-field POSIX cron expression
 # (`minute hour day month weekday`). Sub-minute scheduling
 # is intentionally not supported.
-[[tasks]]
-id = "heartbeat"
-schedule = "*/5 * * * *"
+[schedules.heartbeat]
+cron = "*/5 * * * *"
 
 # The settings page the host draws from these tables (ADR 77). Each
 # item that stores a value names a key of `[settings]` above; the
@@ -57,5 +53,5 @@ label = "Verbose logging"
 title = "Statistics"
 [[settings-page.section.item]]
 type = "stats"
-message = "settings_stats"
+id = "stats"
 refresh = true

@@ -533,7 +533,7 @@ fn a_choice_on_a_key_that_is_not_a_string() {
 }
 
 // =========================================================
-// Shortcuts, messages and links
+// Shortcuts, ids and links
 // =========================================================
 
 #[test]
@@ -548,56 +548,56 @@ fn a_blank_shortcut_label() {
 }
 
 #[test]
-fn a_stats_message_without_the_reserved_prefix() {
+fn a_stats_id_outside_the_id_rule() {
     assert_eq!(
-        rejects_item("type = \"stats\"\nmessage = \"history\""),
+        rejects_item("type = \"stats\"\nid = \"History\""),
         format!(
-            "{AT} (stats \"history\"): message \"history\" must start with \"settings_\" \
-             followed by a name"
+            "{AT} (stats \"History\"): settings item id `History` is not valid: use lowercase \
+             letters, digits and hyphens between them"
         )
     );
 }
 
 #[test]
-fn a_stats_message_that_is_only_the_prefix() {
+fn a_stats_id_with_an_underscore() {
     assert_eq!(
-        rejects_item("type = \"stats\"\nmessage = \"settings_\""),
+        rejects_item("type = \"stats\"\nid = \"settings_stats\""),
         format!(
-            "{AT} (stats \"settings_\"): message \"settings_\" must start with \"settings_\" \
-             followed by a name"
+            "{AT} (stats \"settings_stats\"): settings item id `settings_stats` is not valid: \
+             use lowercase letters, digits and hyphens between them"
         )
     );
 }
 
 #[test]
-fn a_blank_stats_message() {
+fn a_blank_stats_id() {
     assert_eq!(
-        rejects_item("type = \"stats\"\nmessage = \" \""),
-        format!("{AT} (stats \" \"): message must not be empty")
+        rejects_item("type = \"stats\"\nid = \" \""),
+        format!("{AT} (stats \" \"): id must not be empty")
     );
 }
 
 #[test]
 fn a_blank_stats_label() {
     assert_eq!(
-        rejects_item("type = \"stats\"\nlabel = \" \"\nmessage = \"settings_x\""),
-        format!("{AT} (stats \"settings_x\"): label must not be empty")
+        rejects_item("type = \"stats\"\nlabel = \" \"\nid = \"x\""),
+        format!("{AT} (stats \"x\"): label must not be empty")
     );
 }
 
 #[test]
 fn a_blank_action_button() {
     assert_eq!(
-        rejects_item("type = \"action\"\nlabel = \"L\"\nmessage = \"settings_x\"\nbutton = \"\""),
-        format!("{AT} (action \"settings_x\"): button must not be empty")
+        rejects_item("type = \"action\"\nlabel = \"L\"\nid = \"x\"\nbutton = \"\""),
+        format!("{AT} (action \"x\"): button must not be empty")
     );
 }
 
 #[test]
 fn a_blank_action_confirmation() {
     assert_eq!(
-        rejects_item("type = \"action\"\nlabel = \"L\"\nmessage = \"settings_x\"\nconfirm = \" \""),
-        format!("{AT} (action \"settings_x\"): confirm must not be empty")
+        rejects_item("type = \"action\"\nlabel = \"L\"\nid = \"x\"\nconfirm = \" \""),
+        format!("{AT} (action \"x\"): confirm must not be empty")
     );
 }
 
@@ -704,12 +704,12 @@ mod typed {
 
     #[test]
     fn a_rejected_message_name_is_a_call_problem() {
-        let error = page_error(&page(&item("type = \"stats\"\nmessage = \"history\"")));
+        let error = page_error(&page(&item("type = \"stats\"\nid = \"History\"")));
 
         assert_eq!(
             *error.problem(),
-            PageProblem::Call(CallProblem::MissingPrefix {
-                name: "history".into()
+            PageProblem::Call(CallProblem::InvalidId {
+                name: "History".into()
             })
         );
     }

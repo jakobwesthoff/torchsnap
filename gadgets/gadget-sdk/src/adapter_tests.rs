@@ -433,7 +433,7 @@ fn effects_of_all_events_come_back_in_order_and_only_the_honoured_ones() {
 fn a_settings_action_shows_one_message_and_a_blank_one_becomes_the_generic_failure() {
     let _gadget = fresh();
 
-    let result = update(vec![Wit::SettingsAction("settings_refresh".into())]);
+    let result = update(vec![Wit::SettingsAction("refresh".into())]);
 
     assert_eq!(
         result

@@ -12,4 +12,3 @@ retentionDays = 30
 greeting = "hello"
 
 [permissions]
-settings = true

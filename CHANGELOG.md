@@ -510,6 +510,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- For gadget authors: scheduled work is declared as `[schedules.<id>]`
+  with a `cron` key instead of `[[tasks]]`, which is refused. Settings
+  page `stats` and `action` items name their `id` instead of `message`.
+  Schedule, shortcut and settings item ids and view names use lowercase
+  letters, digits and inner hyphens. `[storage.sql]` grants the database
+  by itself, and the `icon-cache` permission is now `app-icons`.
+- The install review and the gadget cards in Settings no longer list
+  reading a gadget's own settings or usage history.
+
 - The detail pane of a view with a split gives its content all the height
   the facts do not need and keeps the facts at the bottom, at their own
   height. A scrollbar shows only for content taller than its area; a
@@ -948,6 +957,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- For gadget authors: the `sql-storage`, `settings` and `frecency`
+  permission keys. Every gadget may read its own settings and usage
+  history.
+
 - For gadget authors: the gadget interfaces `types`, `setting-events`,
   `shortcuts`, `messaging` and `tasks` and the `execute` function of
   `search` are gone from the gadget API. Actions, settings actions,
@@ -968,8 +981,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - For gadget authors: the TypeScript SDK `@torchsnap/gadget-sdk` and the
   `frontend/` folders are removed. `[frontend]` tables in a manifest
   are ignored. The messages `stats`, `clear_history` and `refresh` are
-  gone; settings pages send `settings_stats`, `settings_clear_history`
-  and `settings_refresh`.
+  gone; a settings page names each `stats` and `action` item by an `id`
+  and the gadget answers by that id.
 - For gadget authors: the blocking `http::fetch`, `command::run(..).invoke()`
   and `website_metadata::lookup_blocking` are gone, with the `http` and
   `command` host interfaces and the `lookup-mode` argument of

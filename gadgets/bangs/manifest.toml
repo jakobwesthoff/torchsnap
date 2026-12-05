@@ -15,7 +15,6 @@ migrations = [
 
 [permissions]
 clipboard = true
-sql-storage = true
 website-metadata = true
 
 [permissions.opener]
@@ -29,7 +28,7 @@ origins = ["https://duckduckgo.com"]
 title = "Database"
 [[settings-page.section.item]]
 type = "stats"
-message = "settings_stats"
+id = "stats"
 refresh = true
 
 [[settings-page.section]]
@@ -37,7 +36,7 @@ refresh = true
 type = "action"
 label = "Refresh bang database"
 description = "Download the latest bang definitions from DuckDuckGo"
-message = "settings_refresh"
+id = "refresh"
 button = "Refresh"
 
 [[settings-page.section]]

@@ -7,7 +7,6 @@ wasm = "sql_transaction_gadget.wasm"
 icon = "heroicons:circle-stack"
 
 [permissions]
-sql-storage = true
 
 [storage.sql]
 migrations = ["migrations/001_init.sql"]

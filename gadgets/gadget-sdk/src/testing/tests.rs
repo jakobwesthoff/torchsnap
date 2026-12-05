@@ -967,8 +967,7 @@ fn gadget_with_migrations(name: &str, migrations: &[&str]) -> PathBuf {
             "[gadget]\nid = \"fixture\"\nname = \"Fixture\"\n\
              description = \"A gadget of the SDK harness tests\"\nversion = \"0.1.0\"\n\
              wasm = \"fixture.wasm\"\nicon = \"heroicons:beaker\"\n\n\
-             [storage.sql]\nmigrations = [{listed}]\n\n\
-             [permissions]\nsql-storage = true\n"
+             [storage.sql]\nmigrations = [{listed}]\n"
         ),
     )
     .expect("writes the manifest");
@@ -1471,9 +1470,6 @@ fn a_manifest_without_permissions_denies_every_service() {
         requests::start_command("osascript", &command_options()).expect_err("no rules"),
         "no `[[permissions.command]]` rules declared"
     );
-    assert!(settings::get::<String>("k").is_none());
-    assert!(!frecency::is_enabled());
-    assert!(frecency::top_items(5).is_empty());
     assert!(matches!(
         website_metadata_host::lookup("example.com"),
         Err(WebsiteMetadataError::PermissionDenied(text))
@@ -1482,6 +1478,20 @@ fn a_manifest_without_permissions_denies_every_service() {
     let sql = sql_storage::connection();
     assert!(sql.execute("CREATE TABLE t (a INTEGER)", &[]).is_err());
     assert!(sql.query("SELECT 1", &[]).is_err());
+}
+
+/// Settings and usage history are scoped to the gadget's own id, so every
+/// gadget reads them without a grant.
+#[test]
+fn a_manifest_without_permissions_still_reads_its_own_settings_and_usage() {
+    let fakes = fakes();
+    fakes.load_manifest(&fixture("grants-none")).expect("loads");
+    fakes.set_setting("k", "\"v\"");
+    fakes.set_frecency(true, vec![frecency_item("a", 1)]);
+
+    assert_eq!(settings::get::<String>("k").as_deref(), Some("v"));
+    assert!(frecency::is_enabled());
+    assert_eq!(frecency::top_items(5).len(), 1);
 }
 
 #[test]

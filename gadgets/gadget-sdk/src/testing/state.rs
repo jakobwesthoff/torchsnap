@@ -62,8 +62,8 @@ pub(crate) struct Permissions {
     /// Whether any `[[permissions.command]]` rule exists.
     pub command: bool,
     pub clipboard: bool,
-    pub settings: bool,
-    pub frecency: bool,
+    /// Whether the manifest declares `[storage.sql]`, the grant of the
+    /// database.
     pub sql_storage: bool,
     pub website_metadata: bool,
     pub path_resolver: bool,

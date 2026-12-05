@@ -682,20 +682,13 @@ mod settings_page_default_tests {
 
     #[test]
     fn a_gadget_without_page_items_answers_each_item_with_an_error_naming_it() {
-        let stats = PlainGadget
-            .stats("settings_stats")
-            .expect_err("no statistics");
+        let stats = PlainGadget.stats("stats").expect_err("no statistics");
         assert_eq!(
             format!("{stats:#}"),
-            "the gadget has no statistics \"settings_stats\""
+            "the gadget has no statistics \"stats\""
         );
-        let action = PlainGadget
-            .settings_action("settings_clear")
-            .expect_err("no action");
-        assert_eq!(
-            format!("{action:#}"),
-            "the gadget has no action \"settings_clear\""
-        );
+        let action = PlainGadget.settings_action("clear").expect_err("no action");
+        assert_eq!(format!("{action:#}"), "the gadget has no action \"clear\"");
     }
 }
 

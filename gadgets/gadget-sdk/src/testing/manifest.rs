@@ -11,8 +11,8 @@
 
 use std::path::Path;
 
+use torchsnap_gadget_manifest::Manifest;
 use torchsnap_gadget_manifest::chain::{Chain, refusal_line};
-use torchsnap_gadget_manifest::{Manifest, PermissionsDef};
 
 use super::host::sql_storage::shared_connection;
 use super::state::{self, OpenerGrant, Permissions};
@@ -57,17 +57,24 @@ pub(super) fn load(dir: &Path) -> Result<Option<Manifest>, String> {
         return Ok(None);
     };
     seed_settings(&manifest)?;
-    seed_permissions(manifest.permissions.as_ref());
+    seed_permissions(&manifest);
     apply_migrations(&manifest, dir)?;
     Ok(Some(manifest))
 }
 
-/// The `[permissions]` the host would provision, as the parse left them:
-/// origins in the form the host compares. A manifest without the table
-/// grants nothing.
-fn seed_permissions(permissions: Option<&PermissionsDef>) {
-    let granted = match permissions {
-        None => Permissions::default(),
+/// The grants the host would provision, as the parse left them: origins
+/// in the form the host compares. A manifest without a `[permissions]`
+/// table grants nothing but the database a `[storage.sql]` table declares.
+fn seed_permissions(manifest: &Manifest) {
+    let sql_storage = manifest
+        .storage
+        .as_ref()
+        .is_some_and(|storage| storage.sql.is_some());
+    let granted = match manifest.permissions.as_ref() {
+        None => Permissions {
+            sql_storage,
+            ..Permissions::default()
+        },
         Some(declared) => Permissions {
             opener: declared.opener.as_ref().map(|opener| OpenerGrant {
                 schemes: opener.schemes.clone(),
@@ -78,9 +85,7 @@ fn seed_permissions(permissions: Option<&PermissionsDef>) {
             filesystem: declared.filesystem.as_ref().map(|fs| fs.read.clone()),
             command: !declared.command.is_empty(),
             clipboard: declared.clipboard,
-            settings: declared.settings,
-            frecency: declared.frecency,
-            sql_storage: declared.sql_storage,
+            sql_storage,
             website_metadata: declared.website_metadata,
             path_resolver: declared.path_resolver,
             inline_view: declared.inline_view,

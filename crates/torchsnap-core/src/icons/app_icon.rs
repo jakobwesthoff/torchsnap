@@ -24,7 +24,7 @@ use crate::storage::StorageKey;
 use super::IconCache;
 
 /// Resolves application identifiers to cached icon paths on
-/// behalf of WASM gadgets holding the `icon-cache` capability.
+/// behalf of WASM gadgets holding the `app-icons` permission.
 #[derive(Clone)]
 pub struct AppIconResolver {
     cache: Arc<IconCache>,

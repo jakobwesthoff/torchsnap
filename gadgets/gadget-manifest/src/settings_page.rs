@@ -146,7 +146,7 @@ struct RawShortcut {
 #[serde(deny_unknown_fields)]
 struct RawStats {
     label: Option<String>,
-    message: String,
+    id: String,
     #[serde(default)]
     refresh: bool,
 }
@@ -156,7 +156,7 @@ struct RawStats {
 struct RawAction {
     label: String,
     description: Option<String>,
-    message: String,
+    id: String,
     #[serde(default)]
     style: RawStyle,
     button: Option<String>,
@@ -368,7 +368,7 @@ fn build_item(
             let raw: RawStats = fields(table).map_err(fail)?;
             Item::Stats {
                 label: raw.label,
-                source: raw.message,
+                source: raw.id,
                 refresh: raw.refresh,
             }
         }
@@ -378,7 +378,7 @@ fn build_item(
                 enabled_when: conditions(raw.enabled_when).map_err(fail)?,
                 label: raw.label,
                 description: raw.description,
-                action: raw.message,
+                action: raw.id,
                 style: match raw.style {
                     RawStyle::Normal => ActionStyle::Normal,
                     RawStyle::Destructive => ActionStyle::Destructive,
@@ -597,13 +597,13 @@ mod tests {
 
           [[settings-page.section.item]]
           type = "stats"
-          message = "settings_stats"
+          id = "stats"
           refresh = true
 
           [[settings-page.section.item]]
           type = "action"
           label = "Clear history"
-          message = "settings_clear_history"
+          id = "clear-history"
           style = "destructive"
           confirm = "Clear the whole history?"
     "#;
@@ -647,7 +647,7 @@ mod tests {
             history[2],
             Item::Stats {
                 label: None,
-                source: "settings_stats".into(),
+                source: "stats".into(),
                 refresh: true,
             }
         );
@@ -660,7 +660,7 @@ mod tests {
         else {
             panic!("fourth item is the action");
         };
-        assert_eq!(action, "settings_clear_history");
+        assert_eq!(action, "clear-history");
         assert_eq!(*style, ActionStyle::Destructive);
         assert_eq!(confirm.as_deref(), Some("Clear the whole history?"));
     }
@@ -765,17 +765,17 @@ mod tests {
         assert!(!secret);
 
         assert_eq!(
-            only_item("", "type = \"stats\"\nmessage = \"settings_stats\""),
+            only_item("", "type = \"stats\"\nid = \"stats\""),
             Item::Stats {
                 label: None,
-                source: "settings_stats".into(),
+                source: "stats".into(),
                 refresh: false,
             }
         );
 
         let Item::Action { style, confirm, .. } = only_item(
             "",
-            "type = \"action\"\nlabel = \"Refresh\"\nmessage = \"settings_refresh\"",
+            "type = \"action\"\nlabel = \"Refresh\"\nid = \"refresh\"",
         ) else {
             panic!("action");
         };
@@ -787,7 +787,7 @@ mod tests {
     fn an_action_button_caption_is_read_from_the_manifest() {
         let Item::Action { button, .. } = only_item(
             "",
-            "type = \"action\"\nlabel = \"Clear history\"\nmessage = \"settings_clear\"\nbutton = \"Clear\"",
+            "type = \"action\"\nlabel = \"Clear history\"\nid = \"clear\"\nbutton = \"Clear\"",
         ) else {
             panic!("action");
         };
@@ -798,7 +798,7 @@ mod tests {
     fn an_action_without_a_button_caption_has_none() {
         let Item::Action { button, .. } = only_item(
             "",
-            "type = \"action\"\nlabel = \"Refresh\"\nmessage = \"settings_refresh\"",
+            "type = \"action\"\nlabel = \"Refresh\"\nid = \"refresh\"",
         ) else {
             panic!("action");
         };
@@ -809,17 +809,14 @@ mod tests {
     fn a_blank_action_button_caption_is_rejected() {
         let error = item_rejection(
             "",
-            "type = \"action\"\nlabel = \"Go\"\nmessage = \"settings_go\"\nbutton = \" \"",
+            "type = \"action\"\nlabel = \"Go\"\nid = \"go\"\nbutton = \" \"",
         );
         assert!(error.ends_with("button must not be empty"), "{error}");
     }
 
     #[test]
     fn a_button_caption_is_no_field_of_other_item_types() {
-        let error = item_rejection(
-            "",
-            "type = \"stats\"\nmessage = \"settings_stats\"\nbutton = \"Show\"",
-        );
+        let error = item_rejection("", "type = \"stats\"\nid = \"stats\"\nbutton = \"Show\"");
         assert!(error.contains("button"), "{error}");
     }
 
@@ -827,7 +824,7 @@ mod tests {
     fn unknown_action_style_is_rejected() {
         let error = item_rejection(
             "",
-            "type = \"action\"\nlabel = \"Go\"\nmessage = \"settings_go\"\nstyle = \"loud\"",
+            "type = \"action\"\nlabel = \"Go\"\nid = \"go\"\nstyle = \"loud\"",
         );
         assert!(
             error.contains("item 1 (action): unknown variant `loud`"),
@@ -956,12 +953,13 @@ mod tests {
     }
 
     #[test]
-    fn message_without_the_reserved_prefix_is_rejected() {
-        let error = rejection(&CALCULATOR.replace("\"settings_stats\"", "\"stats\""));
+    fn an_id_outside_the_id_rule_is_rejected() {
+        let error = rejection(&CALCULATOR.replace("id = \"stats\"", "id = \"settings_stats\""));
         assert_eq!(
             error,
-            "invalid settings page: section 2 \"History\", item 3 (stats \"stats\"): \
-             message \"stats\" must start with \"settings_\" followed by a name"
+            "invalid settings page: section 2 \"History\", item 3 (stats \"settings_stats\"): \
+             settings item id `settings_stats` is not valid: use lowercase letters, digits and \
+             hyphens between them"
         );
     }
 

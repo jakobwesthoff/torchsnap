@@ -6,12 +6,12 @@
 //!
 //! A `stats` item asks for rows of label and value (ADR 77). The gadget
 //! answers in [`Gadget::stats`](crate::Gadget::stats), by the item's
-//! `message` value from the manifest:
+//! `id` from the manifest:
 //!
 //! ```ignore
 //! fn stats(&self, item: &str) -> Result<StatsReply, String> {
 //!     match item {
-//!         "settings_stats" => Ok(StatsReply::new()
+//!         "stats" => Ok(StatsReply::new()
 //!             .row("History entries", history_entry_count()?.to_string())),
 //!         other => StatsReply::unknown_item(other),
 //!     }

@@ -19,7 +19,7 @@
 // present and skip both.
 //
 // The settings page's "Refresh bang database" action starts the
-// same download on demand via the `settings_refresh` action. A
+// same download on demand via the `refresh` action. A
 // failed download leaves the stored rows as they are. At the first
 // start it is only a warn record naming the `refresh` task, since
 // being offline is normal there. A manual refresh that fails also
@@ -141,7 +141,7 @@ impl Gadget for BangsPlugin {
                 Err(e) => Cmd::show_message(format!("copy URL to clipboard: {e}")),
             },
             GadgetEvent::SettingsAction(action) => match action.as_str() {
-                "settings_refresh" => Cmd::task(REFRESH_TASK, async {
+                "refresh" => Cmd::task(REFRESH_TASK, async {
                     Command::Refreshed(refresh_from_network().await)
                 }),
                 other => {
@@ -155,7 +155,7 @@ impl Gadget for BangsPlugin {
 
     fn stats(&self, item: &str) -> Result<StatsReply, String> {
         match item {
-            "settings_stats" => {
+            "stats" => {
                 query_stats(&sql_storage::connection()).map(|stats| settings_stats_reply(&stats))
             }
             other => StatsReply::unknown_item(other),
@@ -619,7 +619,7 @@ mod tests {
     }
 
     fn stats_rows(gadget: &testing::TestGadget<BangsPlugin>) -> Vec<(String, String)> {
-        let reply = testing::stats(gadget, "settings_stats").expect("the stats item answers");
+        let reply = testing::stats(gadget, "stats").expect("the stats item answers");
         let value = serde_json::Value::from(reply);
         value["rows"]
             .as_array()
@@ -986,7 +986,7 @@ mod tests {
         let mut gadget = started_offline();
         let _ = testing::answer_http(&mut gadget, NETWORK_URL, http_ok(BANGS));
         assert!(waiting_for().is_empty());
-        let cmd = settings_action(&mut gadget, "settings_refresh");
+        let cmd = settings_action(&mut gadget, "refresh");
         assert!(cmd.effects().is_empty(), "{cmd:?}");
         assert_eq!(waiting_for(), [NETWORK_URL]);
         let cmd = testing::answer_http(&mut gadget, NETWORK_URL, http_ok(NETWORK_BANGS));
@@ -1002,7 +1002,7 @@ mod tests {
     fn a_refresh_that_cannot_download_reports_a_problem_warns_and_keeps_the_data() {
         let mut gadget = started_offline();
         let _ = testing::answer_http(&mut gadget, NETWORK_URL, http_ok(BANGS));
-        let _ = settings_action(&mut gadget, "settings_refresh");
+        let _ = settings_action(&mut gadget, "refresh");
         let _ = records_at(Level::Warn);
         let cmd = testing::answer_http(&mut gadget, NETWORK_URL, Err(HttpError::Timeout));
         assert!(
@@ -1027,7 +1027,7 @@ mod tests {
     fn a_refresh_after_a_failed_one_clears_the_problem() {
         let mut gadget = started_offline();
         let _ = testing::answer_http(&mut gadget, NETWORK_URL, http_ok(BANGS));
-        let _ = settings_action(&mut gadget, "settings_refresh");
+        let _ = settings_action(&mut gadget, "refresh");
         let failed = testing::answer_http(
             &mut gadget,
             NETWORK_URL,
@@ -1042,7 +1042,7 @@ mod tests {
             "{failed:?}"
         );
 
-        let _ = settings_action(&mut gadget, "settings_refresh");
+        let _ = settings_action(&mut gadget, "refresh");
         let succeeded = testing::answer_http(&mut gadget, NETWORK_URL, http_ok(NETWORK_BANGS));
 
         assert_eq!(succeeded.effects(), [Effect::ClearProblem]);
@@ -1053,7 +1053,7 @@ mod tests {
     fn a_second_refresh_replaces_the_running_one() {
         let mut gadget = started_offline();
         let running = pending()[0].id;
-        let _ = settings_action(&mut gadget, "settings_refresh");
+        let _ = settings_action(&mut gadget, "refresh");
         assert_eq!(waiting_for(), [NETWORK_URL], "one request is left");
         assert_eq!(Fakes::current().cancelled_requests(), [running]);
     }

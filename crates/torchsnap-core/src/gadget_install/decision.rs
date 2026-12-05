@@ -323,10 +323,7 @@ mod tests {
             .collect();
         manifest(
             version,
-            &format!(
-                "[storage.sql]\nmigrations = [{}]\n[permissions]\nsql-storage = true\n",
-                migrations.join(", ")
-            ),
+            &format!("[storage.sql]\nmigrations = [{}]\n", migrations.join(", ")),
         )
     }
 

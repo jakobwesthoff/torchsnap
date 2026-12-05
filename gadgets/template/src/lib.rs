@@ -29,13 +29,13 @@
 //   `GadgetEvent::SettingChanged`
 // - A settings page declared in `manifest.toml`
 //   (`[[settings-page.section]]`, ADR 77) whose statistics
-//   block the gadget answers in `Gadget::stats`, by the `message`
+//   block the gadget answers in `Gadget::stats`, by the `id`
 //   value of the manifest's `stats` item
 // - Per-gadget SQLite storage via the `sql_storage::connection` host
 //   import and a `[storage.sql]` block in `manifest.toml`
 //   listing migration files. The host creates the database
 //   and applies migrations before `start` runs
-// - Scheduled background tasks via `[[tasks]]` entries in
+// - Scheduled background work via `[schedules.<id>]` tables in
 //   `manifest.toml`, which reach `update()` as
 //   `GadgetEvent::Scheduled`. The host runs a per-gadget tokio
 //   scheduler that fires them at the cron-scheduled time
@@ -138,9 +138,9 @@ impl Gadget for TemplatePlugin {
                 Cmd::none()
             }
 
-            // Each `[[tasks]]` entry in `manifest.toml` declares a
-            // task `id` and a 5-field POSIX cron expression. The
-            // host delivers the task's `id` when it is due. A
+            // Each `[schedules.<id>]` table in `manifest.toml` declares
+            // a 5-field POSIX cron expression. The host delivers the
+            // schedule's id when it is due. A
             // scheduled task is best-effort background work: it
             // cannot ask the launcher for anything, and a failure
             // belongs in the console, which does not disable the
@@ -165,7 +165,7 @@ impl Gadget for TemplatePlugin {
             }
 
             // An `action` item of the settings page runs here, with the
-            // item's `message` from `manifest.toml` as the id. Return
+            // item's `id` from `manifest.toml`. Return
             // `Cmd::none()` when it worked, or `Cmd::show_message(text)`
             // when it failed: the page shows the text as the item's
             // error. This manifest declares no `action` item, so every
@@ -183,9 +183,7 @@ impl Gadget for TemplatePlugin {
     // value from `manifest.toml`; any other item is the default's error.
     fn stats(&self, item: &str) -> Result<StatsReply, String> {
         match item {
-            "settings_stats" => {
-                Ok(StatsReply::new().row("Rows in enable_log", logged_rows()?.to_string()))
-            }
+            "stats" => Ok(StatsReply::new().row("Rows in enable_log", logged_rows()?.to_string())),
             other => StatsReply::unknown_item(other),
         }
     }
@@ -231,7 +229,7 @@ impl Gadget for TemplatePlugin {
 // The settings page
 //
 // The `stats` item of the settings page in `manifest.toml` names
-// the message `settings_stats`. The host asks for it when the page
+// the id `stats`. The host asks for it when the page
 // opens and when the user refreshes the block, and `stats` above
 // answers with one row per figure, each value as the text the
 // page shows. An `action` item would reach `update` as
@@ -337,7 +335,7 @@ mod tests {
     /// The count the settings page shows under Statistics, asked as the
     /// page asks it.
     fn counted_rows(gadget: &testing::TestGadget<TemplatePlugin>) -> String {
-        let reply = testing::stats(gadget, "settings_stats").expect("the stats item answers");
+        let reply = testing::stats(gadget, "stats").expect("the stats item answers");
         let value = serde_json::Value::from(reply);
         assert_eq!(value["rows"][0]["label"], "Rows in enable_log");
         value["rows"][0]["value"]

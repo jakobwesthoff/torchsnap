@@ -877,7 +877,6 @@ mod tests {
             gadget.join("manifest.toml"),
             "[gadget]\nid = \"endless\"\nname = \"Endless\"\ndescription = \"d\"\n\
              version = \"0.0.0\"\nwasm = \"minimal_gadget.wasm\"\nicon = \"heroicons:beaker\"\n\
-             [permissions]\nsql-storage = true\n\
              [storage.sql]\nmigrations = [\"migrations/001_endless.sql\"]\n",
         )
         .expect("write the manifest");
@@ -1118,9 +1117,7 @@ mod tests {
             .path()
             .join("gadgets/minimal-gadget/manifest.toml");
         let mut text = std::fs::read_to_string(&manifest).expect("read manifest");
-        text.push_str(
-            "\n[permissions]\nsql-storage = true\n\n[storage.sql]\nmigrations = [\"absent.sql\"]\n",
-        );
+        text.push_str("\n[storage.sql]\nmigrations = [\"absent.sql\"]\n");
         std::fs::write(&manifest, text).expect("write manifest");
 
         load_wasm_gadgets(

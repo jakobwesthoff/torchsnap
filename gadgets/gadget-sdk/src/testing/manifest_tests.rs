@@ -91,28 +91,21 @@ fn refusal_line(name: &str, text: &str) -> String {
 #[test]
 fn a_bad_schedule_fails_the_start() {
     assert_eq!(
-        refusal_line(
-            "cron",
-            &manifest("", "[[tasks]]\nid = \"a\"\nschedule = \"* * * *\"")
-        ),
-        "invalid schedule for task `a`: expected 5-field POSIX cron `minute hour day month \
+        refusal_line("cron", &manifest("", "[schedules.a]\ncron = \"* * * *\"")),
+        "invalid schedule `a`: expected 5-field POSIX cron `minute hour day month \
          weekday`, got 4 field(s) \u{2014} sub-minute scheduling and 6/7-field Quartz syntax are \
          not supported"
     );
 }
 
 #[test]
-fn two_tasks_with_one_id_fail_the_start() {
+fn a_tasks_array_fails_the_start_with_the_new_form() {
     assert_eq!(
         refusal_line(
             "tasks",
-            &manifest(
-                "",
-                "[[tasks]]\nid = \"a\"\nschedule = \"* * * * *\"\n\
-                 [[tasks]]\nid = \"a\"\nschedule = \"* * * * *\""
-            )
+            &manifest("", "[[tasks]]\nid = \"a\"\nschedule = \"* * * * *\"")
         ),
-        "duplicate scheduled task id `a`"
+        "scheduled work is declared as `[schedules.<id>]` with a `cron` key; `[[tasks]]` is gone"
     );
 }
 
@@ -170,10 +163,7 @@ fn a_migration_path_outside_the_gadget_fails_the_start() {
     assert_eq!(
         refusal_line(
             "migration",
-            &manifest(
-                "",
-                "[permissions]\nsql-storage = true\n[storage.sql]\nmigrations = [\"../x.sql\"]"
-            )
+            &manifest("", "[storage.sql]\nmigrations = [\"../x.sql\"]")
         ),
         "invalid `storage.sql.migrations` entry `../x.sql`: gadget file path `../x.sql` escapes \
          the gadget root"

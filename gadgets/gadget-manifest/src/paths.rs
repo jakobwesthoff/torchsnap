@@ -186,9 +186,6 @@ mod tests {
             wasm = "ok.wasm"
             icon = "assets/icon.webp"
 
-            [permissions]
-            sql-storage = true
-
             [storage.sql]
             migrations = ["migrations/001_init.sql", "migrations/002_tweak.sql"]
         "#;

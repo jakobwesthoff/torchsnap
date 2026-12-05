@@ -7,8 +7,8 @@
 //! `bundled_gadget_pages.rs` only reads their manifests; these tests also
 //! run the component. The settings tests ask what the settings page asks
 //! (`Gadget::stats` and `Gadget::settings_action` with the item's name),
-//! so a gadget that stops answering `settings_stats` or
-//! `settings_clear_history` fails here and not on a user's settings page.
+//! so a gadget that stops answering `stats` or
+//! `clear-history` fails here and not on a user's settings page.
 //! The search tests pin what each gadget answers to a search, so a change
 //! to how an answer travels from the component shows as a changed row.
 //!
@@ -364,8 +364,8 @@ fn ask_action(bridge: &WasmGadgetBridge, item: &str) -> anyhow::Result<SettingsA
 }
 
 fn stats_of(bridge: &WasmGadgetBridge) -> Vec<(String, String)> {
-    ask_stats(bridge, "settings_stats")
-        .expect("settings_stats answers")
+    ask_stats(bridge, "stats")
+        .expect("stats answers")
         .into_iter()
         .map(|row| (row.label, row.value))
         .collect()
@@ -421,7 +421,7 @@ fn the_calculator_counts_no_history_entries_on_a_fresh_database() {
 #[test]
 fn clearing_an_empty_calculator_history_answers_what_the_page_reads_as_done() {
     with_enabled_gadget("calculator", |bridge| {
-        let reply = ask_action(bridge, "settings_clear_history").expect("the clear answers");
+        let reply = ask_action(bridge, "clear-history").expect("the clear answers");
         assert_eq!(reply, SettingsActionReply::default());
 
         assert_eq!(
@@ -435,10 +435,10 @@ fn clearing_an_empty_calculator_history_answers_what_the_page_reads_as_done() {
 #[test]
 fn the_calculator_answers_an_unknown_settings_action_with_an_error() {
     with_enabled_gadget("calculator", |bridge| {
-        let reply = ask_action(bridge, "settings_refresh").expect("the call itself works");
+        let reply = ask_action(bridge, "refresh").expect("the call itself works");
         assert_eq!(
             reply.message.as_deref(),
-            Some("unknown settings action: settings_refresh"),
+            Some("unknown settings action: refresh"),
             "the gadget reports the refusal as a message"
         );
     });
@@ -482,7 +482,7 @@ fn the_bangs_stats_answer_in_rows_of_label_and_value() {
     });
 }
 
-/// `settings_refresh` downloads the list from DuckDuckGo, so it is only
+/// `refresh` downloads the list from DuckDuckGo, so it is only
 /// checked to be declared, never run.
 #[test]
 fn the_bangs_page_declares_the_refresh_action_without_running_it() {
@@ -493,7 +493,7 @@ fn the_bangs_page_declares_the_refresh_action_without_running_it() {
         .sections
         .iter()
         .flat_map(|section| section.items.iter())
-        .any(|item| matches!(item, Item::Action { action, .. } if action == "settings_refresh"));
+        .any(|item| matches!(item, Item::Action { action, .. } if action == "refresh"));
     assert!(declared);
 }
 
@@ -1378,7 +1378,7 @@ end if";
         let dropped_icon = console.records().iter().any(|record| {
             record.level == Level::Warn
                 && record.message
-                    == "AppIcon `com.if.Amphetamine` requires the `icon-cache` permission; \
+                    == "AppIcon `com.if.Amphetamine` requires the `app-icons` permission; \
                         dropping icon."
         });
         assert!(dropped_icon, "the row's app icon names Amphetamine");

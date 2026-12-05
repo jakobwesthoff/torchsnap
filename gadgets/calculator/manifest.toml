@@ -11,8 +11,6 @@ level = 1
 [permissions]
 clipboard = true
 inline-view = true
-settings = true
-sql-storage = true
 
 [settings]
 heuristicEnabled = true
@@ -27,9 +25,8 @@ migrations = [
 # Periodic retention cleanup. Deletes history rows older than
 # the configured `retentionDays` setting. Runs every 30
 # minutes — sub-minute scheduling is not supported.
-[[tasks]]
-id = "retention-cleanup"
-schedule = "*/30 * * * *"
+[schedules.retention-cleanup]
+cron = "*/30 * * * *"
 
 # The settings page the host draws (ADR 77).
 [[settings-page.section]]
@@ -60,7 +57,7 @@ enabled-when = { key = "historyEnabled", is = true }
 title = "Statistics"
 [[settings-page.section.item]]
 type = "stats"
-message = "settings_stats"
+id = "stats"
 refresh = true
 
 [[settings-page.section]]
@@ -68,7 +65,7 @@ refresh = true
 type = "action"
 label = "Clear history"
 description = "Permanently delete all calculation history"
-message = "settings_clear_history"
+id = "clear-history"
 button = "Clear"
 style = "destructive"
 confirm = "Delete all calculation history?"

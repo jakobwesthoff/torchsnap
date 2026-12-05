@@ -39,8 +39,9 @@ const GADGET_PACKAGE: &str = "torchsnap:gadget";
 /// Interfaces of the host package every gadget may import without a
 /// manifest permission: they either grant nothing (the type-only ones)
 /// or are open to every gadget by design. `requests` is open because each
-/// `start-*` checks the grant of the capability it starts. New host
-/// services are gated by default.
+/// `start-*` checks the grant of the capability it starts. `settings` and
+/// `frecency` are scoped to the gadget's own id, so every gadget may read
+/// its own. New host services are gated by default.
 const UNGATED_HOST: &[&str] = &[
     "logging",
     "platform",
@@ -48,6 +49,8 @@ const UNGATED_HOST: &[&str] = &[
     "http-types",
     "command-types",
     "requests",
+    "settings",
+    "frecency",
 ];
 
 /// Interfaces of the gadget package a gadget imports: the type-only ones,
@@ -60,10 +63,8 @@ const UNGATED_GADGET: &[&str] = &["tree", "ui-types", "catalog", "ui-host"];
 const GATED: &[&str] = &[
     "clipboard",
     "filesystem",
-    "frecency",
     "opener",
     "path-resolver",
-    "settings",
     "sql-storage",
     "website-metadata",
 ];
@@ -203,10 +204,8 @@ fn is_provisioned(interface: &str, caps: &ProvisionedCaps) -> bool {
     match interface {
         "clipboard" => caps.clipboard.is_some(),
         "filesystem" => caps.filesystem.is_some(),
-        "frecency" => caps.frecency.is_some(),
         "opener" => caps.opener.is_some(),
         "path-resolver" => caps.path_resolver.is_some(),
-        "settings" => caps.settings.is_some(),
         "sql-storage" => caps.sql_storage.is_some(),
         "website-metadata" => caps.website_metadata.is_some(),
         _ => false,
@@ -399,8 +398,6 @@ mod tests {
             "filesystem",
             "opener",
             "path-resolver",
-            "settings",
-            "frecency",
             "website-metadata",
         ] {
             assert!(
@@ -408,6 +405,16 @@ mod tests {
                 "{name} should NOT be provisioned with empty caps",
             );
         }
+    }
+
+    #[test]
+    fn settings_and_frecency_need_no_permission() {
+        let imports = [
+            versioned("torchsnap:host/settings@TRACK.0"),
+            versioned("torchsnap:host/frecency@TRACK.0"),
+        ];
+        validate_imports(imports.iter().map(String::as_str), &empty_caps(), "g")
+            .expect("a gadget reads its own settings and usage without a grant");
     }
 
     #[test]
@@ -779,8 +786,8 @@ mod tests {
     fn every_gated_interface_has_a_capability_arm() {
         let full = full_caps().0;
         for interface in GATED {
-            // `full_caps` leaves these three capabilities unprovisioned.
-            if !["website-metadata", "frecency", "settings"].contains(interface) {
+            // `full_caps` leaves this capability unprovisioned.
+            if *interface != "website-metadata" {
                 assert!(is_provisioned(interface, &full), "{interface}");
             }
             assert!(!is_provisioned(interface, &empty_caps()), "{interface}");

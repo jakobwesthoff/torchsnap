@@ -12,7 +12,7 @@ level = 1
 # `app-icon` entry icon (its bundle id, `com.if.Amphetamine`);
 # resolving that variant requires this permission.
 [permissions]
-icon-cache = true
+app-icons = true
 
 # Availability probe: the presence of Amphetamine's bundle
 # metadata is how `select_backend` decides the backend is

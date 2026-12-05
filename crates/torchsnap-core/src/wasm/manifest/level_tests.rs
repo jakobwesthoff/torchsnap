@@ -131,8 +131,8 @@ fn a_manifest_with_prefixes_and_a_newer_level_reports_the_level() {
 
 /// Manifest parts that a later gadget API may add or relax and that this
 /// host refuses: an argv matcher kind, a schedule form, a path variable in
-/// a permission, a SQL table without its permission.
-const NEWER_API_PARTS: [(&str, &str); 4] = [
+/// a permission.
+const NEWER_API_PARTS: [(&str, &str); 3] = [
     (
         "an unknown argv matcher kind",
         r#"
@@ -144,9 +144,8 @@ const NEWER_API_PARTS: [(&str, &str); 4] = [
     (
         "an unknown schedule form",
         r#"
-        [[tasks]]
-        id = "sync"
-        schedule = "@every 5m"
+        [schedules.sync]
+        cron = "@every 5m"
         "#,
     ),
     (
@@ -154,13 +153,6 @@ const NEWER_API_PARTS: [(&str, &str); 4] = [
         r#"
         [permissions.filesystem]
         read = ["${no-such-variable}/notes"]
-        "#,
-    ),
-    (
-        "a SQL table without its permission",
-        r#"
-        [storage.sql]
-        migrations = []
         "#,
     ),
 ];
@@ -200,9 +192,8 @@ fn a_refused_manifest_keeps_the_header_and_declares_nothing_else() {
         [shortcuts.open]
         label = "Open"
         default = "CmdOrCtrl+Shift+O"
-        [[tasks]]
-        id = "sync"
-        schedule = "0 * * * *"
+        [schedules.sync]
+        cron = "0 * * * *"
         [permissions]
         clipboard = true
         "#,
@@ -215,7 +206,7 @@ fn a_refused_manifest_keeps_the_header_and_declares_nothing_else() {
     assert_eq!(m.gadget.api.as_deref(), Some("0.11"));
     assert!(m.settings.is_empty());
     assert!(m.shortcuts.is_empty());
-    assert!(m.tasks.is_empty());
+    assert!(m.schedules.is_empty());
     assert!(m.permissions.is_none());
     assert!(m.storage.is_none());
     assert!(m.settings_page.is_none());

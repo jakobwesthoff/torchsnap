@@ -14,7 +14,7 @@ const GIB: u64 = 1024 * MIB;
 /// `max_size_line`.
 fn with_max_size(max_size_line: &str) -> Result<Manifest, ManifestError> {
     Manifest::parse(&minimal(&format!(
-        "\n[permissions]\nsql-storage = true\n[storage.sql]\nmigrations = []\n{max_size_line}"
+        "\n[storage.sql]\nmigrations = []\n{max_size_line}"
     )))
 }
 

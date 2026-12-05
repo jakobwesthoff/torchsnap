@@ -95,6 +95,10 @@ pub fn start_from_with<G: Gadget + GadgetViews>(
         eprintln!("{warning}");
     }
     check_prefixes::<G>(manifest.as_ref(), manifest_dir)?;
+    for view in G::views() {
+        torchsnap_gadget_manifest::validate_entry_id("view", &view.name)
+            .map_err(|error| error.to_string())?;
+    }
     state::with(|s| s.views = G::views().into_iter().map(|view| view.name).collect());
     setup(&fakes);
     let start_effects = start_and_drive::<G>()?;

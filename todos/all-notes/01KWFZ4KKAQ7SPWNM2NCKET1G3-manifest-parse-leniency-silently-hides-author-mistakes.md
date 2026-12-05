@@ -9,9 +9,9 @@ Three kinds of author mistake in a gadget manifest still pass the parse and surf
 
 ## Problem
 
-Checked against `gadgets/gadget-manifest/src/` on branch `rw-manifest` (2026-11-21).
+Checked against `gadgets/gadget-manifest/src/` on branch `rw-u7` (2026-11-23).
 
-1. Unknown keys inside the tables other than the root, `[gadget]`, `[permissions]` and `[settings-page]` are ignored without a word: `[storage]` (a `[storage.kv]` table), `[storage.sql]`, `[[tasks]]` entries and `[shortcuts.<id>]` entries. `Manifest::unknown_keys` in `lib.rs` looks only at the root and `[gadget]`; these were left silent on purpose when the warning came in, so extending it is a decision, not a bug fix.
+1. Unknown keys inside the tables other than the root, `[gadget]`, `[permissions]` and `[settings-page]` are ignored without a word: `[storage]` (a `[storage.kv]` table), `[storage.sql]` and `[shortcuts.<id>]` entries. A `[schedules.<id>]` table refuses an unknown key since gadget API 0.11, a root `tasks` array is refused with the new form, and `[storage.sql]` alone is the grant of the database (no `sql-storage` key). `Manifest::unknown_keys` in `lib.rs` looks only at the root and `[gadget]`; these were left silent on purpose when the warning came in, so extending it is a decision, not a bug fix.
 2. Icon strings without the exact `heroicons:` prefix fall through to the `Asset` path variant (the `GadgetIcon` deserializer in `lib.rs`). A typo like `heroicon:beaker` becomes an asset path. It then surfaces later as a confusing "reading gadget file `heroicon:beaker`" load error, or as a missing icon, depending on the caller.
 3. `storage.sql.migrations` entries are documented as "should resolve to a `.sql` text file" (`SqlStorageDef` in `storage.rs`), but only path safety is validated. A manifest pointing a migration at `assets/icon.svg` parses fine and fails later, when the bytes are applied as SQL.
 

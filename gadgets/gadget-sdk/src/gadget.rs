@@ -116,8 +116,8 @@ pub trait Gadget: Sized + 'static {
         (SearchResponse::nothing(), Cmd::none())
     }
 
-    /// Rows for a settings page `stats` item, by the item's `message`
-    /// value in the manifest. `Err` shows as the item's error. The
+    /// Rows for a settings page `stats` item, by the item's `id`
+    /// in the manifest. `Err` shows as the item's error. The
     /// default answers every item with an error; a gadget answers the
     /// items it declares and returns an error for the rest.
     fn stats(&self, item: &str) -> Result<StatsReply, String> {
@@ -153,7 +153,7 @@ pub trait Gadget: Sized + 'static {
 pub enum GadgetEvent<M> {
     /// An action the user ran on one of the gadget's results.
     Msg(M),
-    /// A settings page `action` item ran: its `message` value from the
+    /// A settings page `action` item ran: its `id` from the
     /// manifest.
     SettingsAction(String),
     /// One of the gadget's settings changed. `key` is relative to the
@@ -164,7 +164,7 @@ pub enum GadgetEvent<M> {
     },
     /// A global shortcut from the manifest's `[shortcuts]` was pressed.
     Shortcut(String),
-    /// A scheduled task from the manifest's `[[tasks]]` is due.
+    /// A schedule from the manifest's `[schedules.<id>]` is due.
     Scheduled(String),
 }
 

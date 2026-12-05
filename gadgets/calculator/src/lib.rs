@@ -156,7 +156,7 @@ impl Gadget for CalculatorPlugin {
             // A failure is the message, which the page shows as the
             // action's error.
             GadgetEvent::SettingsAction(action) => match action.as_str() {
-                "settings_clear_history" => match clear_history() {
+                "clear-history" => match clear_history() {
                     Ok(()) => {
                         notify::<CalcView>(&CalcMsg::HistoryChanged);
                         Cmd::none()
@@ -176,7 +176,7 @@ impl Gadget for CalculatorPlugin {
 
     fn stats(&self, item: &str) -> Result<StatsReply, String> {
         match item {
-            "settings_stats" => history_entry_count().map(settings_stats_reply),
+            "stats" => history_entry_count().map(settings_stats_reply),
             other => StatsReply::unknown_item(other),
         }
     }
@@ -614,7 +614,7 @@ fn clear_history() -> Result<(), String> {
 
 /// Delete history rows older than the configured retention
 /// period. Called by the host's scheduler at the cadence
-/// declared in `manifest.toml`'s `[[tasks]]` block.
+/// declared in `manifest.toml`'s `[schedules.retention-cleanup]` table.
 fn cleanup_expired_history(retention_days: u32) -> Result<(), String> {
     let days = retention_days.max(1);
     let db = sql_storage::connection();
@@ -1310,9 +1310,7 @@ mod tests {
     }
 
     fn stats_rows(gadget: &testing::TestGadget<CalculatorPlugin>) -> serde_json::Value {
-        serde_json::Value::from(
-            testing::stats(gadget, "settings_stats").expect("the stats item answers"),
-        )
+        serde_json::Value::from(testing::stats(gadget, "stats").expect("the stats item answers"))
     }
 
     #[test]
@@ -1345,7 +1343,7 @@ mod tests {
         let _ = testing::update(&mut gadget, copy("2+2", "4"));
         let cmd = testing::update(
             &mut gadget,
-            GadgetEvent::SettingsAction("settings_clear_history".into()),
+            GadgetEvent::SettingsAction("clear-history".into()),
         );
         assert!(cmd.effects().is_empty(), "{cmd:?}");
         assert!(history_titles(&gadget).is_empty());
@@ -1368,7 +1366,7 @@ mod tests {
         );
         let _ = testing::update(
             &mut gadget,
-            GadgetEvent::SettingsAction("settings_clear_history".into()),
+            GadgetEvent::SettingsAction("clear-history".into()),
         );
         assert_eq!(
             stats_rows(&gadget),
@@ -1384,7 +1382,7 @@ mod tests {
             .expect("drops");
         let cmd = testing::update(
             &mut gadget,
-            GadgetEvent::SettingsAction("settings_clear_history".into()),
+            GadgetEvent::SettingsAction("clear-history".into()),
         );
         match cmd.effects() {
             [Effect::ShowMessage(text)] => assert!(text.starts_with("delete: "), "{text}"),
@@ -1806,7 +1804,7 @@ mod tests {
 
         let _ = testing::update(
             &mut gadget,
-            GadgetEvent::SettingsAction("settings_clear_history".into()),
+            GadgetEvent::SettingsAction("clear-history".into()),
         );
 
         let notified = Fakes::current().notified();

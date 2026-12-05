@@ -178,12 +178,7 @@ pub mod settings {
     use super::state;
 
     pub fn get(key: &str) -> Option<String> {
-        state::with(|s| {
-            if s.permissions.as_ref().is_some_and(|p| !p.settings) {
-                return None;
-            }
-            s.settings.get(key).cloned()
-        })
+        state::with(|s| s.settings.get(key).cloned())
     }
 }
 
@@ -193,14 +188,11 @@ pub mod frecency {
     use super::state;
 
     pub fn is_enabled() -> bool {
-        state::with(|s| s.frecency_enabled && s.permissions.as_ref().is_none_or(|p| p.frecency))
+        state::with(|s| s.frecency_enabled)
     }
 
     pub fn top_items(limit: u32) -> Vec<FrecencyItem> {
         state::with(|s| {
-            if s.permissions.as_ref().is_some_and(|p| !p.frecency) {
-                return Vec::new();
-            }
             // The host lists the best scores first and leaves out an item
             // whose score has decayed to zero.
             let mut items: Vec<FrecencyItem> = s
@@ -668,10 +660,10 @@ pub mod sql_storage {
     }
 
     /// The host refuses to load a gadget that imports the service without
-    /// `sql-storage = true`, so a call without the grant is an error.
+    /// a `[storage.sql]` table, so a call without the grant is an error.
     fn granted() -> Result<(), String> {
         if super::limited(|p| !p.sql_storage) == Some(true) {
-            return Err(super::not_enabled("sql-storage"));
+            return Err("gadget manifest declares no [storage.sql] table".to_owned());
         }
         Ok(())
     }

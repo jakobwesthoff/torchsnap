@@ -292,7 +292,7 @@ pub(crate) fn resolve_entry_icon(
             Some(cached_path) => *slot = Some(native::EntryIcon::AssetIcon(cached_path)),
             None if app_icons.is_none() => {
                 warnings.push(format!(
-                    "AppIcon `{identifier}` requires the `icon-cache` permission; \
+                    "AppIcon `{identifier}` requires the `app-icons` permission; \
                      dropping icon."
                 ));
                 *slot = None;
@@ -984,7 +984,7 @@ mod tests {
         resolve_entry_icon(&mut slot, "awake", None, &mut warnings);
         assert!(slot.is_none(), "missing resolver must drop the icon");
         assert_eq!(warnings.len(), 1);
-        assert!(warnings[0].contains("icon-cache"));
+        assert!(warnings[0].contains("app-icons"));
     }
 
     #[test]

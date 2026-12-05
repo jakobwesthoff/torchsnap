@@ -478,7 +478,7 @@ impl Gadget for ClipboardGadget {
     /// The statistics block of the settings page.
     fn stats(&self, item: &str) -> Result<Vec<StatLine>> {
         match item {
-            "settings_stats" => Ok(settings_page::stats_rows(&self.state()?.stats()?)),
+            "stats" => Ok(settings_page::stats_rows(&self.state()?.stats()?)),
             other => anyhow::bail!("the clipboard settings page has no statistics \"{other}\""),
         }
     }
@@ -487,7 +487,7 @@ impl Gadget for ClipboardGadget {
     /// open history.
     fn settings_action(&self, item: &str) -> Result<SettingsActionReply> {
         match item {
-            "settings_clear_history" => {
+            "clear-history" => {
                 self.state()?.clear_all()?;
                 self.previews.forget_all();
                 self.views.notify_all(&HistoryMsg::HistoryChanged);
@@ -677,7 +677,7 @@ mod tests {
         assert!(chain.contains("start the clipboard watcher"), "{chain}");
         assert!(chain.contains("no pasteboard"), "{chain}");
         let not_enabled = gadget
-            .stats("settings_stats")
+            .stats("stats")
             .expect_err("a failed enable keeps no state");
         assert!(format!("{not_enabled:#}").contains("not enabled"));
     }
@@ -687,12 +687,10 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let gadget = gadget_with_data_dir(dir.path());
 
-        let stats = gadget
-            .stats("settings_stats")
-            .expect_err("no state before enable");
+        let stats = gadget.stats("stats").expect_err("no state before enable");
         assert!(format!("{stats:#}").contains("not enabled"));
         let clear = gadget
-            .settings_action("settings_clear_history")
+            .settings_action("clear-history")
             .expect_err("no state before enable");
         assert!(format!("{clear:#}").contains("not enabled"));
     }
@@ -710,9 +708,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let (gadget, _) = enabled(dir.path());
 
-        let rows = gadget
-            .stats("settings_stats")
-            .expect("an enabled gadget answers");
+        let rows = gadget.stats("stats").expect("an enabled gadget answers");
 
         assert_eq!(
             rows[0],
@@ -743,7 +739,7 @@ mod tests {
         gadget.previews.keep("e1", a_preview());
 
         let reply = gadget
-            .settings_action("settings_clear_history")
+            .settings_action("clear-history")
             .expect("an enabled gadget answers");
 
         assert_eq!(reply, SettingsActionReply::default());
@@ -756,20 +752,21 @@ mod tests {
     }
 
     #[test]
-    fn the_settings_page_items_have_their_prefixed_names() {
+    fn the_settings_page_items_are_answered_by_their_ids() {
         let dir = tempfile::tempdir().expect("tempdir");
         let (gadget, _) = enabled(dir.path());
 
+        assert!(gadget.stats("stats").is_ok());
         let stats = gadget
-            .stats("stats")
-            .expect_err("only the settings page's prefixed names are items");
+            .stats("settings_stats")
+            .expect_err("only the page's ids are items");
         assert!(
-            format!("{stats:#}").contains("has no statistics \"stats\""),
+            format!("{stats:#}").contains("has no statistics \"settings_stats\""),
             "{stats:#}"
         );
         let clear = gadget
             .settings_action("clear_history")
-            .expect_err("only the settings page's prefixed names are items");
+            .expect_err("only the page's ids are items");
         assert!(
             format!("{clear:#}").contains("has no action \"clear_history\""),
             "{clear:#}"
@@ -780,13 +777,13 @@ mod tests {
     fn disable_releases_the_database_and_the_previews() {
         let dir = tempfile::tempdir().expect("tempdir");
         let (gadget, _) = enabled(dir.path());
-        assert!(gadget.stats("settings_stats").is_ok());
+        assert!(gadget.stats("stats").is_ok());
         gadget.previews.keep("e1", a_preview());
 
         gadget.disable();
 
         assert!(gadget.state.lock().expect("state not poisoned").is_none());
-        assert!(gadget.stats("settings_stats").is_err());
+        assert!(gadget.stats("stats").is_err());
         assert!(!gadget.previews.has_ready("e1"));
     }
 

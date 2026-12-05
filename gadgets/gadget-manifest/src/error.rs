@@ -14,7 +14,7 @@
 use std::fmt;
 
 use super::api::ApiParseError;
-use super::tasks::ScheduleError;
+use super::schedules::ScheduleError;
 use crate::chain::Cause;
 use crate::page::SettingsPageError;
 use crate::vars::{ResolveError, VariableError};
@@ -49,9 +49,13 @@ pub enum ManifestError {
     PrefixesMoved,
     #[error(transparent)]
     Permission(#[from] PermissionError),
-    #[error("duplicate scheduled task id `{id}`")]
-    DuplicateTaskId { id: String },
-    #[error("invalid schedule for task `{id}`")]
+    #[error(
+        "scheduled work is declared as `[schedules.<id>]` with a `cron` key; `[[tasks]]` is gone"
+    )]
+    TasksMoved,
+    #[error(transparent)]
+    EntryId(#[from] EntryIdError),
+    #[error("invalid schedule `{id}`")]
     InvalidSchedule {
         id: String,
         #[source]
@@ -63,16 +67,6 @@ pub enum ManifestError {
         #[source]
         source: Cause,
     },
-    #[error(
-        "manifest sets `permissions.sql-storage = true` but declares no `[storage.sql]` table; \
-         add `[storage.sql]` with its migrations or remove the permission"
-    )]
-    SqlStorageWithoutTable,
-    #[error(
-        "manifest declares a `[storage.sql]` table but does not set \
-         `permissions.sql-storage = true`; add the permission or remove the table"
-    )]
-    SqlTableWithoutPermission,
     #[error(transparent)]
     MaxSize(#[from] crate::storage::MaxSizeError),
     #[error("invalid settings page")]
@@ -108,6 +102,18 @@ impl fmt::Display for ManifestPath {
             Self::SqlMigration(path) => write!(f, "`storage.sql.migrations` entry `{path}`"),
         }
     }
+}
+
+/// An id of a schedule, a shortcut or a settings page item that the id rule
+/// refuses. The rule is the one of gadget ids: lowercase ASCII letters,
+/// digits and hyphens between them, not empty.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{kind} id `{id}` is not valid: use lowercase letters, digits and hyphens between them")]
+pub struct EntryIdError {
+    /// What the id names, as the text words it: `schedule`, `shortcut`,
+    /// `settings item`, `view`.
+    pub kind: String,
+    pub id: String,
 }
 
 /// A gadget id the manifest cannot use.

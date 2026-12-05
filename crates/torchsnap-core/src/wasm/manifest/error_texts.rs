@@ -766,20 +766,18 @@ fn gadget_ids_that_break_a_rule() {
 }
 
 #[test]
-fn two_tasks_with_one_id() {
+fn a_tasks_array_says_where_scheduled_work_went() {
     assert_eq!(
-        rejected(
-            "[[tasks]]\nid = \"a\"\nschedule = \"* * * * *\"\n[[tasks]]\nid = \"a\"\nschedule = \"* * * * *\""
-        ),
-        "duplicate scheduled task id `a`"
+        rejected("[[tasks]]\nid = \"a\"\nschedule = \"* * * * *\""),
+        "scheduled work is declared as `[schedules.<id>]` with a `cron` key; `[[tasks]]` is gone"
     );
 }
 
 #[test]
 fn a_schedule_with_the_wrong_number_of_fields() {
     assert_eq!(
-        rejected("[[tasks]]\nid = \"a\"\nschedule = \"* * * *\""),
-        "invalid schedule for task `a`: expected 5-field POSIX cron `minute hour day month \
+        rejected("[schedules.a]\ncron = \"* * * *\""),
+        "invalid schedule `a`: expected 5-field POSIX cron `minute hour day month \
          weekday`, got 4 field(s) \u{2014} sub-minute scheduling and 6/7-field Quartz syntax \
          are not supported"
     );
@@ -788,8 +786,8 @@ fn a_schedule_with_the_wrong_number_of_fields() {
 #[test]
 fn a_schedule_the_cron_parser_rejects() {
     assert_eq!(
-        rejected("[[tasks]]\nid = \"a\"\nschedule = \"99 * * * *\""),
-        "invalid schedule for task `a`: 0 99 * * * * *\n  ^\nMinutes must be less than 59. ('99' \
+        rejected("[schedules.a]\ncron = \"99 * * * *\""),
+        "invalid schedule `a`: 0 99 * * * * *\n  ^\nMinutes must be less than 59. ('99' \
          specified.)"
     );
 }
@@ -813,27 +811,9 @@ fn an_icon_path_that_escapes_the_gadget() {
 #[test]
 fn a_migration_path_that_escapes_the_gadget() {
     assert_eq!(
-        rejected("[permissions]\nsql-storage = true\n[storage.sql]\nmigrations = [\"../x.sql\"]"),
+        rejected("[storage.sql]\nmigrations = [\"../x.sql\"]"),
         "invalid `storage.sql.migrations` entry `../x.sql`: gadget file path `../x.sql` escapes \
          the gadget root"
-    );
-}
-
-#[test]
-fn sql_storage_permission_without_a_table() {
-    assert_eq!(
-        rejected("[permissions]\nsql-storage = true"),
-        "manifest sets `permissions.sql-storage = true` but declares no `[storage.sql]` table; \
-         add `[storage.sql]` with its migrations or remove the permission"
-    );
-}
-
-#[test]
-fn sql_table_without_the_permission() {
-    assert_eq!(
-        rejected("[storage.sql]\nmigrations = []"),
-        "manifest declares a `[storage.sql]` table but does not set \
-         `permissions.sql-storage = true`; add the permission or remove the table"
     );
 }
 
@@ -856,8 +836,8 @@ fn an_unknown_key_in_the_permissions() {
         rejected_manifest(&minimal(extra)),
         "invalid manifest: TOML parse error at line 10, column 1\n   |\n10 | sql_storage = true\n   \
          | ^^^^^^^^^^^\nunknown field `sql_storage`, expected one of `opener`, `http`, \
-         `filesystem`, `command`, `website-metadata`, `settings`, `frecency`, `sql-storage`, \
-         `clipboard`, `icon-cache`, `path-resolver`, `inline-view`\n"
+         `filesystem`, `command`, `website-metadata`, `clipboard`, `app-icons`, `path-resolver`, \
+         `inline-view`\n"
     );
     assert_eq!(
         reason(extra),
@@ -870,7 +850,7 @@ fn an_unknown_key_in_the_permissions() {
 #[test]
 fn the_gadgets_page_reason_is_the_shared_refusal_line() {
     for extra in [
-        "[[tasks]]\nid = \"a\"\nschedule = \"* * * *\"",
+        "[schedules.a]\ncron = \"* * * *\"",
         "[permissions]\nsql_storage = true",
         "[[permissions.command]]\nbinary = \"\"",
         "[permissions.filesystem]\nread = []",
@@ -885,7 +865,7 @@ fn the_gadgets_page_reason_is_the_shared_refusal_line() {
 
 mod typed_manifest {
     use super::*;
-    use crate::wasm::manifest::tasks::ScheduleError;
+    use crate::wasm::manifest::schedules::ScheduleError;
     use crate::wasm::manifest::{GadgetIdError, ManifestError, ManifestPath, validate_gadget_id};
 
     fn error_of(source: &str) -> ManifestError {
@@ -894,7 +874,7 @@ mod typed_manifest {
 
     #[test]
     fn a_schedule_problem_keeps_its_task_and_its_cause() {
-        let error = error_of(&minimal("[[tasks]]\nid = \"a\"\nschedule = \"* * * *\""));
+        let error = error_of(&minimal("[schedules.a]\ncron = \"* * * *\""));
 
         assert!(matches!(
             &error,
@@ -904,12 +884,13 @@ mod typed_manifest {
     }
 
     #[test]
-    fn a_duplicate_task_names_the_id() {
-        let error = error_of(&minimal(
-            "[[tasks]]\nid = \"a\"\nschedule = \"* * * * *\"\n[[tasks]]\nid = \"a\"\nschedule = \"* * * * *\"",
-        ));
+    fn an_entry_id_problem_keeps_its_kind_and_its_id() {
+        let error = error_of(&minimal("[schedules.Bad]\ncron = \"* * * * *\""));
 
-        assert!(matches!(&error, ManifestError::DuplicateTaskId { id } if id == "a"));
+        assert!(matches!(
+            &error,
+            ManifestError::EntryId(problem) if problem.kind == "schedule" && problem.id == "Bad"
+        ));
     }
 
     #[test]

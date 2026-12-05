@@ -11,7 +11,7 @@
 //!
 //! [`SettingsPage::validate`] checks a page against the keys,
 //! shortcuts and call names a [`PageNamespace`] declares. Its messages
-//! use the manifest's field names (`enabled-when`, `message`), since
+//! use the manifest's field names (`enabled-when`, `id`), since
 //! gadget authors are the ones who read them.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -104,16 +104,16 @@ pub enum Item {
         label: String,
         description: Option<String>,
     },
-    /// Rows the page asks for by name: a gadget message for gadget
-    /// pages, a core call for host pages.
+    /// Rows the page asks for by name: the item's id for gadget pages, a
+    /// core call for host pages.
     Stats {
         label: Option<String>,
         source: String,
         /// Show a button that loads the rows again.
         refresh: bool,
     },
-    /// A button that runs `action`: a gadget message for gadget pages,
-    /// a core call for host pages.
+    /// A button that runs `action`: the item's id for gadget pages, a
+    /// core call for host pages.
     Action {
         label: String,
         description: Option<String>,
@@ -303,10 +303,6 @@ pub(crate) fn format_number(value: f64) -> String {
 /// shortcut id.
 pub const SHORTCUT_KEY_PREFIX: &str = "shortcut.";
 
-/// Gadget stats and actions use message names with this prefix, which
-/// is reserved for calls from the settings page.
-pub const GADGET_MESSAGE_PREFIX: &str = "settings_";
-
 pub trait PageNamespace {
     /// The default of `key`, or `None` when the key is not declared.
     fn default_value(&self, key: &str) -> Option<&Value>;
@@ -349,9 +345,9 @@ impl PageNamespace for GadgetNamespace {
     }
 
     fn check_call(&self, name: &str) -> Result<(), CallProblem> {
-        match name.strip_prefix(GADGET_MESSAGE_PREFIX) {
-            Some(rest) if !rest.is_empty() => Ok(()),
-            _ => Err(CallProblem::MissingPrefix {
+        match crate::validate_entry_id("settings item", name) {
+            Ok(()) => Ok(()),
+            Err(_) => Err(CallProblem::InvalidId {
                 name: name.to_string(),
             }),
         }
@@ -376,6 +372,8 @@ impl SettingsPage {
         // Keys seen so far, with where they were first used, so a
         // second use can point at the first.
         let mut used_keys: HashMap<&str, PageLocation> = HashMap::new();
+        // Ids of stats and action items, which a gadget answers by name.
+        let mut used_ids: HashMap<&str, PageLocation> = HashMap::new();
 
         for (section_index, section) in self.sections.iter().enumerate() {
             let title = section.title.as_deref();
@@ -409,7 +407,25 @@ impl SettingsPage {
                             },
                         ));
                     }
-                    used_keys.insert(key, at);
+                    used_keys.insert(key, at.clone());
+                }
+
+                let id = match item {
+                    Item::Stats { source, .. } => Some(source.as_str()),
+                    Item::Action { action, .. } => Some(action.as_str()),
+                    _ => None,
+                };
+                if let Some(id) = id {
+                    if let Some(first) = used_ids.get(id) {
+                        return Err(SettingsPageError::new(
+                            at,
+                            PageProblem::DuplicateItemId {
+                                id: id.to_string(),
+                                first: Box::new(first.clone()),
+                            },
+                        ));
+                    }
+                    used_ids.insert(id, at);
                 }
             }
         }
@@ -765,7 +781,7 @@ fn scalar_kind(value: &Value) -> Option<&'static str> {
 }
 
 fn call(name: &str, namespace: &dyn PageNamespace) -> Result<(), PageProblem> {
-    non_empty(Field::Message, name)?;
+    non_empty(Field::Id, name)?;
     Ok(namespace.check_call(name)?)
 }
 
@@ -970,8 +986,8 @@ mod tests {
                     title: None,
                     items: vec![
                         shortcut("shortcut.open-history"),
-                        stats("settings_stats"),
-                        action("settings_clear_history"),
+                        stats("stats"),
+                        action("clear-history"),
                         note("https://duckduckgo.com/bangs"),
                     ],
                 },
@@ -1052,7 +1068,7 @@ mod tests {
                 },
                 Section {
                     title: Some("B".into()),
-                    items: vec![stats("settings_stats"), toggle("historyEnabled")],
+                    items: vec![stats("stats"), toggle("historyEnabled")],
                 },
             ],
         };
@@ -1403,26 +1419,22 @@ mod tests {
     // =====================================================
 
     #[test]
-    fn gadget_messages_need_the_reserved_prefix() {
-        for name in ["stats", "settings_", "Settings_stats"] {
-            assert!(
-                problem(stats(name)).ends_with(&format!(
-                    "message \"{name}\" must start with \"settings_\" followed by a name"
-                )),
-                "stats {name}"
+    fn gadget_item_ids_follow_the_id_rule() {
+        for name in ["Stats", "settings_stats", "-x", "a b"] {
+            let text = format!(
+                "settings item id `{name}` is not valid: use lowercase letters, digits and \
+                 hyphens between them"
             );
-            assert!(
-                problem(action(name)).contains("must start with \"settings_\""),
-                "action {name}"
-            );
+            assert!(problem(stats(name)).ends_with(&text), "stats {name}");
+            assert!(problem(action(name)).ends_with(&text), "action {name}");
         }
     }
 
     #[test]
-    fn empty_message_is_rejected() {
+    fn empty_id_is_rejected() {
         assert_eq!(
             problem(stats(" ")),
-            "section 1 \"Main\", item 1 (stats \" \"): message must not be empty"
+            "section 1 \"Main\", item 1 (stats \" \"): id must not be empty"
         );
     }
 
@@ -1447,13 +1459,13 @@ mod tests {
 
     #[test]
     fn action_texts_are_not_empty() {
-        let item = edited(action("settings_clear"), |item| {
+        let item = edited(action("clear"), |item| {
             if let Item::Action { confirm, .. } = item {
                 *confirm = Some(String::new());
             }
         });
         assert!(problem(item).ends_with("confirm must not be empty"));
-        let item = edited(action("settings_clear"), |item| {
+        let item = edited(action("clear"), |item| {
             if let Item::Action { label, .. } = item {
                 *label = String::new();
             }
@@ -1463,13 +1475,13 @@ mod tests {
 
     #[test]
     fn action_button_is_optional_but_not_empty() {
-        let item = edited(action("settings_clear"), |item| {
+        let item = edited(action("clear"), |item| {
             if let Item::Action { button, .. } = item {
                 *button = Some("  ".into());
             }
         });
         assert!(problem(item).ends_with("button must not be empty"));
-        let item = edited(action("settings_clear"), |item| {
+        let item = edited(action("clear"), |item| {
             if let Item::Action { button, .. } = item {
                 *button = Some("Clear".into());
             }
@@ -1481,7 +1493,7 @@ mod tests {
     fn stats_label_is_optional_but_not_empty() {
         let item = Item::Stats {
             label: Some(String::new()),
-            source: "settings_stats".into(),
+            source: "stats".into(),
             refresh: true,
         };
         assert!(problem(item).ends_with("label must not be empty"));
@@ -1586,7 +1598,7 @@ mod tests {
 
     #[test]
     fn action_conditions_are_checked() {
-        let item = edited(action("settings_clear"), |item| {
+        let item = edited(action("clear"), |item| {
             if let Item::Action { enabled_when, .. } = item {
                 *enabled_when = vec![is("missing", json!(true))];
             }
@@ -1665,8 +1677,8 @@ mod tests {
                 Some("shortcut.open-history"),
                 0,
             ),
-            (stats("settings_stats"), "stats", None, 0),
-            (action("settings_clear"), "action", None, 0),
+            (stats("stats"), "stats", None, 0),
+            (action("clear"), "action", None, 0),
             (note("https://example.com"), "note", None, 0),
         ];
         for (item, type_name, key, conditions) in cases {

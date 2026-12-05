@@ -58,7 +58,7 @@ pub(super) fn page() -> SettingsPage {
                 title: Some("Statistics".to_owned()),
                 items: vec![Item::Stats {
                     label: None,
-                    source: "settings_stats".to_owned(),
+                    source: "stats".to_owned(),
                     refresh: true,
                 }],
             },
@@ -67,7 +67,7 @@ pub(super) fn page() -> SettingsPage {
                 items: vec![Item::Action {
                     label: "Clear history".to_owned(),
                     description: Some("Permanently delete all clipboard entries".to_owned()),
-                    action: "settings_clear_history".to_owned(),
+                    action: "clear-history".to_owned(),
                     style: ActionStyle::Destructive,
                     button: Some("Clear".to_owned()),
                     confirm: Some("Delete all clipboard entries?".to_owned()),
@@ -193,12 +193,12 @@ mod tests {
         assert_eq!(format.display(30.0), "30 days");
         assert!(items.iter().any(|item| matches!(
             item,
-            Item::Stats { source, refresh: true, .. } if source == "settings_stats"
+            Item::Stats { source, refresh: true, .. } if source == "stats"
         )));
         assert!(items.iter().any(|item| matches!(
             item,
             Item::Action { action, style: ActionStyle::Destructive, confirm: Some(_), button, .. }
-                if action == "settings_clear_history" && button.as_deref() == Some("Clear")
+                if action == "clear-history" && button.as_deref() == Some("Clear")
         )));
     }
 

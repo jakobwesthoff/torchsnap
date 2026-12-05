@@ -11,4 +11,3 @@ migrations = ["migrations/001_init.sql"]
 max-size = "1 MiB"
 
 [permissions]
-sql-storage = true

@@ -16,11 +16,11 @@
 // =========================================================
 
 #[cfg(test)]
-pub(crate) use torchsnap_gadget_manifest::tasks;
+pub(crate) use torchsnap_gadget_manifest::schedules;
 pub use torchsnap_gadget_manifest::{
     ArgvConstraint, CommandPermissionDef, ConstraintSite, GadgetIcon, GadgetId, GadgetIdError,
     GadgetMeta, Manifest, ManifestError, ManifestPath, PermissionError, PermissionsDef,
-    ShortcutDef, StorageDef, TaskDef, ValueSpot, api, validate_gadget_id,
+    ScheduleDef, ShortcutDef, StorageDef, ValueSpot, api, validate_entry_id, validate_gadget_id,
 };
 pub(crate) use torchsnap_gadget_manifest::{permissions, storage};
 
@@ -64,51 +64,35 @@ mod tests {
     use super::*;
 
     // =====================================================
-    // Permissions: sql-storage needs [storage.sql]
+    // Permissions: `[storage.sql]` is the grant of the database
     // =====================================================
 
     #[test]
-    fn reject_sql_storage_permission_without_storage_sql() {
+    fn the_sql_storage_permission_key_is_refused() {
         for extra in [
             "[permissions]\nsql-storage = true",
-            "[permissions]\nsql-storage = true\n[storage]",
-        ] {
-            let err = Manifest::parse(&minimal(extra)).expect_err(extra);
-            let msg = err.to_string();
-            assert!(msg.contains("sql-storage"), "{extra}: {msg}");
-            assert!(msg.contains("[storage.sql]"), "{extra}: {msg}");
-        }
-    }
-
-    // Without the permission the host provisions no database, so the
-    // table would declare storage the gadget never gets.
-    #[test]
-    fn reject_storage_sql_without_sql_storage_permission() {
-        for extra in [
-            "[storage.sql]\nmigrations = [\"migrations/001.sql\"]",
             "[permissions]\nsql-storage = false\n[storage.sql]\nmigrations = []",
             "[permissions]\nsettings = true\n[storage.sql]\nmigrations = []",
         ] {
             let err = Manifest::parse(&minimal(extra)).expect_err(extra);
-            let msg = err.to_string();
-            assert!(msg.contains("sql-storage"), "{extra}: {msg}");
-            assert!(msg.contains("[storage.sql]"), "{extra}: {msg}");
+            let msg = torchsnap_gadget_manifest::chain::Chain(&err).to_string();
+            assert!(msg.contains("unknown field"), "{extra}: {msg}");
         }
     }
 
     #[test]
-    fn accept_empty_storage_table_without_sql_storage_permission() {
+    fn accept_empty_storage_table_without_a_sql_table() {
         let m = Manifest::parse(&minimal("[storage]")).expect("should parse");
         assert!(m.storage.expect("storage").sql.is_none());
     }
 
     #[test]
-    fn accept_sql_storage_permission_with_storage_sql() {
+    fn accept_storage_sql_without_a_permissions_table() {
         let m = Manifest::parse(&minimal(
-            "[permissions]\nsql-storage = true\n[storage.sql]\nmigrations = [\"migrations/001.sql\"]",
+            "[storage.sql]\nmigrations = [\"migrations/001.sql\"]",
         ))
         .expect("should parse");
-        assert!(m.permissions.expect("permissions").sql_storage);
+        assert!(m.permissions.is_none());
         assert!(m.storage.and_then(|s| s.sql).is_some());
     }
 
@@ -819,15 +803,16 @@ argv = [
                 })
             };
 
-            let declared: [(&str, bool); 9] = [
+            let declared: [(&str, bool); 7] = [
                 ("opener", granted(|p| p.opener.is_some())),
                 ("http", granted(|p| p.http.is_some())),
                 ("filesystem", granted(|p| p.filesystem.is_some())),
                 ("command", granted(|p| !p.command.is_empty())),
                 ("clipboard", granted(|p| p.clipboard)),
-                ("frecency", granted(|p| p.frecency)),
-                ("settings", granted(|p| p.settings)),
-                ("sql_storage", granted(|p| p.sql_storage)),
+                (
+                    "sql_storage",
+                    manifest.storage.as_ref().is_some_and(|s| s.sql.is_some()),
+                ),
                 ("path_resolver", granted(|p| p.path_resolver)),
             ];
             for (module, has_permission) in declared {

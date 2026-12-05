@@ -109,7 +109,7 @@ pub struct WasmGadgetBridge {
     slot: Arc<InstanceSlot>,
     /// Console handle whose records are about this gadget.
     console: Log,
-    /// Pre-parsed `[[tasks]]` entries from the manifest. The
+    /// Pre-parsed `[schedules.<id>]` entries from the manifest. The
     /// raw schedule strings are validated at manifest load
     /// time; this list holds the parsed `cron::Schedule`s
     /// alongside their ids ready to be consumed by the
@@ -366,7 +366,7 @@ struct InstanceSlot {
     crashed: AtomicBool,
     /// Tokio handle for the running scheduler loop. `None`
     /// while the gadget is disabled or when the gadget has
-    /// no `[[tasks]]` declared. The `Mutex` covers the
+    /// no `[schedules]` declared. The `Mutex` covers the
     /// `enable()` / `disable()` swap, not the loop itself.
     scheduler_handle: Mutex<Option<JoinHandle<()>>>,
     /// Co-operative shutdown flag the scheduler loop
@@ -792,16 +792,10 @@ impl WasmGadgetBridge {
             if perms.website_metadata {
                 requests.push(CapRequest::WebsiteMetadata);
             }
-            if perms.settings {
-                requests.push(CapRequest::Settings);
-            }
-            if perms.frecency {
-                requests.push(CapRequest::Frecency);
-            }
             if perms.clipboard {
                 requests.push(CapRequest::Clipboard);
             }
-            if perms.icon_cache {
+            if perms.app_icons {
                 requests.push(CapRequest::IconCache);
             }
             if perms.path_resolver {
@@ -809,17 +803,14 @@ impl WasmGadgetBridge {
             }
         }
 
-        // SqlStorage: read migration file contents from the source.
-        // Gated by the `sql-storage` boolean AND presence of
-        // `[storage.sql]`.
-        let sql_requested = manifest
-            .permissions
-            .as_ref()
-            .map(|p| p.sql_storage)
-            .unwrap_or(false);
-        if sql_requested
-            && let Some(sql_def) = manifest.storage.as_ref().and_then(|s| s.sql.as_ref())
-        {
+        // A gadget reads its own settings and its own usage history
+        // without asking: both are scoped to its id.
+        requests.push(CapRequest::Settings);
+        requests.push(CapRequest::Frecency);
+
+        // SqlStorage: the `[storage.sql]` table is the grant. The
+        // migration files come from the source.
+        if let Some(sql_def) = manifest.storage.as_ref().and_then(|s| s.sql.as_ref()) {
             let mut migration_contents = Vec::with_capacity(sql_def.migrations.len());
             for path in &sql_def.migrations {
                 let bytes = source
@@ -906,20 +897,20 @@ impl WasmGadgetBridge {
 
         let gadget_data = app_data_dir.join("gadget-home").join(gadget_id.as_str());
 
-        // Pre-parse every `[[tasks]]` schedule.
+        // Pre-parse every `[schedules.<id>]` cron expression.
         let parsed_tasks = manifest
-            .tasks
+            .schedules
             .iter()
-            .map(|task| {
-                let normalized = format!("0 {} *", task.schedule);
+            .map(|(id, definition)| {
+                let normalized = format!("0 {} *", definition.cron);
                 let schedule = Schedule::from_str(&normalized).with_context(|| {
                     format!(
-                        "internal: parsing pre-validated cron schedule `{}` for task `{}`",
-                        task.schedule, task.id
+                        "internal: parsing pre-validated cron schedule `{}` for schedule `{id}`",
+                        definition.cron
                     )
                 })?;
                 Ok(ParsedTask {
-                    id: task.id.clone(),
+                    id: id.clone(),
                     schedule,
                 })
             })
@@ -1016,7 +1007,7 @@ impl WasmGadgetBridge {
     }
 
     /// Spawn the per-gadget scheduler tokio task that walks
-    /// every `[[tasks]]` entry, sleeps until the earliest
+    /// every `[schedules.<id>]` table, sleeps until the earliest
     /// next fire across all of them, and queues the due task's
     /// `scheduled` event for `gadget-events.update`.
     ///
@@ -1027,7 +1018,7 @@ impl WasmGadgetBridge {
     /// task is running, independent of the bridge's
     /// instance slot.
     ///
-    /// Gadgets without `[[tasks]]` get nothing — no tokio
+    /// Gadgets without `[schedules]` get nothing — no tokio
     /// task is spawned at all, so the cost is zero for
     /// gadgets that don't use the API.
     fn spawn_scheduler(&self, instance: Arc<WasmGadgetInstance>) {
@@ -1108,7 +1099,7 @@ impl WasmGadgetBridge {
 // Per-gadget scheduler loop
 //
 // Sequential by construction: a single tokio task walks
-// every `[[tasks]]` entry, sleeps until the earliest next
+// every `[schedules.<id>]` table, sleeps until the earliest next
 // fire across all of them, and queues the due task's
 // `scheduled` event for `gadget-events.update`. The wasmtime store mutex
 // already serializes guest calls, so spawning N tokio tasks
@@ -4091,10 +4082,12 @@ mod tests {
     fn enable_refuses_a_declared_task_the_component_cannot_run() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let bridge = bridge_with_manifest("lifecycle-only-gadget", tmp.path(), |manifest| {
-            manifest.tasks.push(crate::wasm::manifest::tasks::TaskDef {
-                id: "cleanup".to_owned(),
-                schedule: "0 * * * *".to_owned(),
-            });
+            manifest.schedules.insert(
+                "cleanup".to_owned(),
+                crate::wasm::manifest::ScheduleDef {
+                    cron: "0 * * * *".to_owned(),
+                },
+            );
         });
         let error = Gadget::enable(&bridge).expect_err("no gadget-events export");
         assert!(
@@ -4813,9 +4806,6 @@ version = "0.0.0"
 wasm = "minimal_gadget.wasm"
 icon = "heroicons:circle-stack"
 
-[permissions]
-sql-storage = true
-
 [storage.sql]
 migrations = ["migrations/001_init.sql"]
 "#,
@@ -4860,9 +4850,6 @@ version = "0.0.0"
 wasm = "minimal_gadget.wasm"
 icon = "heroicons:circle-stack"
 
-[permissions]
-sql-storage = true
-
 [storage.sql]
 migrations = []
 {max_size}
@@ -4892,6 +4879,89 @@ migrations = []
         assert_eq!(
             bound_of(r#"max-size = "64 GiB""#),
             torchsnap_gadget_manifest::storage::MAX_DATABASE_BYTES
+        );
+    }
+
+    /// The cap requests of a gadget directory that holds the minimal
+    /// component and `manifest_tail` after the `[gadget]` table.
+    fn requests_for_manifest(manifest_tail: &str) -> Vec<crate::caps::CapRequest> {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let gadget_dir = tmp.path().join("requests-gadget");
+        std::fs::create_dir_all(&gadget_dir).expect("mkdir");
+        std::fs::copy(
+            std::path::Path::new(FIXTURE_ROOT).join("minimal-gadget/minimal_gadget.wasm"),
+            gadget_dir.join("minimal_gadget.wasm"),
+        )
+        .expect("copy wasm");
+        std::fs::write(
+            gadget_dir.join("manifest.toml"),
+            format!(
+                "[gadget]\nid = \"requests-gadget\"\nname = \"Requests\"\n\
+                 description = \"asks for caps\"\nversion = \"0.0.0\"\n\
+                 wasm = \"minimal_gadget.wasm\"\nicon = \"heroicons:circle-stack\"\n{manifest_tail}"
+            ),
+        )
+        .expect("write manifest");
+        let source: Arc<dyn GadgetSource + Send + Sync> =
+            Arc::new(DirectorySource::open(&gadget_dir).expect("open directory"));
+        let manifest = source.manifest().clone();
+        WasmGadgetBridge::cap_requests_from_manifest(&manifest, &*source)
+            .expect("the requests build")
+    }
+
+    #[test]
+    fn a_storage_table_alone_asks_for_sql_storage() {
+        let requests = requests_for_manifest("\n[storage.sql]\nmigrations = []\n");
+        assert!(
+            requests
+                .iter()
+                .any(|request| matches!(request, crate::caps::CapRequest::SqlStorage { .. })),
+            "{} requests",
+            requests.len()
+        );
+    }
+
+    #[test]
+    fn a_manifest_without_a_storage_table_asks_for_no_sql_storage() {
+        let requests = requests_for_manifest("");
+        assert!(
+            !requests
+                .iter()
+                .any(|request| matches!(request, crate::caps::CapRequest::SqlStorage { .. })),
+        );
+    }
+
+    #[test]
+    fn every_wasm_gadget_asks_for_settings_and_frecency() {
+        for tail in ["", "\n[permissions]\nclipboard = true\n"] {
+            let requests = requests_for_manifest(tail);
+            assert!(
+                requests
+                    .iter()
+                    .any(|request| matches!(request, crate::caps::CapRequest::Settings)),
+                "{tail:?}: no settings request"
+            );
+            assert!(
+                requests
+                    .iter()
+                    .any(|request| matches!(request, crate::caps::CapRequest::Frecency)),
+                "{tail:?}: no frecency request"
+            );
+        }
+    }
+
+    #[test]
+    fn the_app_icons_key_asks_for_the_icon_cache() {
+        let with = requests_for_manifest("\n[permissions]\napp-icons = true\n");
+        assert!(
+            with.iter()
+                .any(|request| matches!(request, crate::caps::CapRequest::IconCache))
+        );
+        let without = requests_for_manifest("");
+        assert!(
+            !without
+                .iter()
+                .any(|request| matches!(request, crate::caps::CapRequest::IconCache))
         );
     }
 
@@ -6909,9 +6979,6 @@ version = "0.0.0"
 wasm = "minimal_gadget.wasm"
 icon = "heroicons:circle-stack"
 
-[permissions]
-sql-storage = true
-
 [storage.sql]
 migrations = ["migrations/001_init.sql"]
 "#,
@@ -7486,9 +7553,6 @@ version = "0.0.0"
 wasm = "minimal_gadget.wasm"
 icon = "heroicons:circle-stack"
 
-[permissions]
-sql-storage = true
-
 [storage.sql]
 migrations = ["migrations/001_init.sql"]
 "#
@@ -7588,7 +7652,7 @@ migrations = ["migrations/001_init.sql"]
     #[test]
     fn parses_task_schedules_when_present() {
         // Tempdir manifest because no committed fixture
-        // declares `[[tasks]]`.
+        // declares two `[schedules]`.
         let tmp = tempfile::tempdir().expect("tempdir");
         let gadget_dir = tmp.path().join("task-gadget");
         std::fs::create_dir_all(&gadget_dir).expect("mkdir");
@@ -7608,13 +7672,11 @@ version = "0.0.0"
 wasm = "minimal_gadget.wasm"
 icon = "heroicons:clock"
 
-[[tasks]]
-id = "hourly"
-schedule = "0 * * * *"
+[schedules.hourly]
+cron = "0 * * * *"
 
-[[tasks]]
-id = "every-five"
-schedule = "*/5 * * * *"
+[schedules.every-five]
+cron = "*/5 * * * *"
 "#,
         )
         .expect("write manifest");
@@ -7634,8 +7696,9 @@ schedule = "*/5 * * * *"
         .expect("bridge construction");
 
         assert_eq!(bridge.parsed_tasks.len(), 2);
-        assert_eq!(bridge.parsed_tasks[0].id, "hourly");
-        assert_eq!(bridge.parsed_tasks[1].id, "every-five");
+        // The schedules are a table, so they come in the order of their ids.
+        assert_eq!(bridge.parsed_tasks[0].id, "every-five");
+        assert_eq!(bridge.parsed_tasks[1].id, "hourly");
     }
 
     // ---- records while the migrations run ------------------

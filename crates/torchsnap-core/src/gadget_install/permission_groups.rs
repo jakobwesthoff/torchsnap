@@ -367,12 +367,6 @@ fn describe(item: &PermissionItem) -> Described<'_> {
             plain(item, "website titles and icons"),
             None,
         ),
-        Permission::Settings => (GroupId::OwnData, plain(item, "its own settings"), None),
-        Permission::Frecency => (
-            GroupId::OwnData,
-            plain(item, "which results you pick most often"),
-            None,
-        ),
         Permission::SqlStorage { max_bytes } => (
             GroupId::OwnData,
             plain(item, database_text(*max_bytes)),
@@ -553,7 +547,7 @@ mod tests {
             notice(read("/var/lib/zerotier-one/authtoken.secret")),
             notice(read("C:\\ProgramData\\ZeroTier\\One\\authtoken.secret")),
             notice(Permission::Clipboard),
-            info(Permission::Settings),
+            info(Permission::PathResolver),
             info(Permission::SqlStorage {
                 max_bytes: torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES,
             }),
@@ -593,7 +587,7 @@ mod tests {
     fn groups_permissions_by_what_they_touch_in_a_fixed_order() {
         let groups = group_permissions(
             &[
-                info(Permission::Settings),
+                info(Permission::PathResolver),
                 notice(Permission::OpenerScheme {
                     scheme: "https".to_string(),
                 }),
@@ -697,7 +691,7 @@ mod tests {
                     scheme: "mailto".to_string(),
                 }),
                 notice(Permission::Clipboard),
-                info(Permission::Frecency),
+                info(Permission::IconCache),
             ],
             &[],
             Platform::MacOs,
@@ -742,7 +736,7 @@ mod tests {
         );
         assert_eq!(
             by_group(GroupId::OwnData),
-            vec![("which results you pick most often".to_string(), None)]
+            vec![("the app icon cache".to_string(), None)]
         );
     }
 
@@ -750,7 +744,7 @@ mod tests {
     fn describes_the_inline_view_in_its_own_group_after_the_others() {
         let groups = group_permissions(
             &[
-                info(Permission::Settings),
+                info(Permission::PathResolver),
                 notice(Permission::InlineView),
                 notice(Permission::Clipboard),
             ],
@@ -789,7 +783,6 @@ mod tests {
                 info(Permission::SqlStorage {
                     max_bytes: torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES,
                 }),
-                info(Permission::Settings),
                 notice(Permission::HttpOrigin {
                     origin: "https://api.example.com".to_string(),
                 }),
@@ -808,7 +801,6 @@ mod tests {
                 "the app icon cache",
                 "standard folder locations",
                 "its own database",
-                "its own settings"
             ]
         );
     }
@@ -1317,7 +1309,7 @@ mod tests {
                     Severity::Warning,
                     Change::Added,
                 ),
-                item(Permission::Settings, Severity::Info, Change::Unchanged),
+                item(Permission::PathResolver, Severity::Info, Change::Unchanged),
             ],
             &[item(
                 Permission::Clipboard,

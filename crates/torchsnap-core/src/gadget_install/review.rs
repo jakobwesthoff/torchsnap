@@ -61,8 +61,6 @@ pub enum Permission {
     },
     Clipboard,
     WebsiteMetadata,
-    Settings,
-    Frecency,
     /// Its own database, which may grow to `max_bytes`.
     SqlStorage {
         max_bytes: u64,
@@ -201,17 +199,46 @@ pub fn database_bytes(manifest: &Manifest) -> Option<u64> {
         .map(|sql| sql.database_bytes())
 }
 
-/// Every grant in `declared`, in display order. `database_bytes` is the
-/// bound of the gadget's SQL database, the default when `None`.
+/// Every grant of the gadget, in display order. `database_bytes` is the
+/// bound of the gadget's SQL database when it declares `[storage.sql]`,
+/// which is the grant for the database with or without a `[permissions]`
+/// table; the default bound applies when the table does not name one.
 fn declared_permissions(
     declared: Option<&PermissionsDef>,
     database_bytes: Option<u64>,
 ) -> Vec<Permission> {
-    let Some(declared) = declared else {
-        return Vec::new();
-    };
     let mut permissions = Vec::new();
+    if let Some(declared) = declared {
+        parametric_permissions(declared, &mut permissions);
+    }
 
+    let flag = |pick: fn(&PermissionsDef) -> bool| declared.is_some_and(pick);
+    let flags = [
+        (flag(|d| d.clipboard), Permission::Clipboard),
+        (flag(|d| d.website_metadata), Permission::WebsiteMetadata),
+        (
+            database_bytes.is_some(),
+            Permission::SqlStorage {
+                max_bytes: database_bytes
+                    .unwrap_or(torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES),
+            },
+        ),
+        (flag(|d| d.app_icons), Permission::IconCache),
+        (flag(|d| d.path_resolver), Permission::PathResolver),
+        (flag(|d| d.inline_view), Permission::InlineView),
+    ];
+    permissions.extend(
+        flags
+            .into_iter()
+            .filter_map(|(granted, permission)| granted.then_some(permission)),
+    );
+
+    permissions
+}
+
+/// The grants that carry a rule: command rules, HTTP origins, opener
+/// schemes and filesystem patterns.
+fn parametric_permissions(declared: &PermissionsDef, permissions: &mut Vec<Permission>) {
     for rule in &declared.command {
         permissions.push(Permission::Command {
             binary: rule.binary.clone(),
@@ -264,30 +291,6 @@ fn declared_permissions(
             });
         }
     }
-
-    let flags = [
-        (declared.clipboard, Permission::Clipboard),
-        (declared.website_metadata, Permission::WebsiteMetadata),
-        (declared.settings, Permission::Settings),
-        (declared.frecency, Permission::Frecency),
-        (
-            declared.sql_storage,
-            Permission::SqlStorage {
-                max_bytes: database_bytes
-                    .unwrap_or(torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES),
-            },
-        ),
-        (declared.icon_cache, Permission::IconCache),
-        (declared.path_resolver, Permission::PathResolver),
-        (declared.inline_view, Permission::InlineView),
-    ];
-    permissions.extend(
-        flags
-            .into_iter()
-            .filter_map(|(granted, permission)| granted.then_some(permission)),
-    );
-
-    permissions
 }
 
 /// Where an HTTP origin points when it names a private destination
@@ -343,9 +346,7 @@ pub fn severity(permission: &Permission) -> Severity {
         | Permission::WebsiteMetadata
         // It draws above the results without the user naming the gadget.
         | Permission::InlineView => Severity::Notice,
-        Permission::Settings
-        | Permission::Frecency
-        | Permission::SqlStorage { .. }
+        Permission::SqlStorage { .. }
         | Permission::IconCache
         | Permission::PathResolver => Severity::Info,
     }
@@ -606,9 +607,7 @@ mod tests {
         };
         manifest(
             version,
-            &format!(
-                "[storage.sql]\nmigrations = []\n{max_size}\n[permissions]\nsql-storage = true"
-            ),
+            &format!("[storage.sql]\nmigrations = []\n{max_size}"),
         )
     }
 
@@ -696,11 +695,8 @@ mod tests {
 
         [permissions]
         website-metadata = true
-        settings = true
-        frecency = true
-        sql-storage = true
         clipboard = true
-        icon-cache = true
+        app-icons = true
         path-resolver = true
         inline-view = true
 
@@ -803,8 +799,6 @@ mod tests {
                 },
                 &Permission::Clipboard,
                 &Permission::WebsiteMetadata,
-                &Permission::Settings,
-                &Permission::Frecency,
                 &Permission::SqlStorage {
                     max_bytes: torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES
                 },
@@ -1004,8 +998,6 @@ mod tests {
             ),
             (Permission::Clipboard, Severity::Notice),
             (Permission::WebsiteMetadata, Severity::Notice),
-            (Permission::Settings, Severity::Info),
-            (Permission::Frecency, Severity::Info),
             (
                 Permission::SqlStorage {
                     max_bytes: torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES,
@@ -1019,6 +1011,52 @@ mod tests {
         for (permission, expected) in cases {
             assert_eq!(severity(&permission), expected, "{permission:?}");
         }
+    }
+
+    // =========================================================
+    // The database is granted by `[storage.sql]` alone
+    // =========================================================
+
+    #[test]
+    fn the_review_shows_no_settings_or_frecency_line() {
+        let (items, _) = permission_items(&manifest("1.0.0", EVERYTHING), None);
+        let lines: Vec<String> = items
+            .iter()
+            .map(|item| format!("{:?}", item.permission))
+            .collect();
+        assert!(
+            !lines
+                .iter()
+                .any(|line| line.contains("Settings") || line.contains("Frecency")),
+            "{lines:?}"
+        );
+    }
+
+    #[test]
+    fn the_review_shows_sql_storage_for_a_storage_table_alone() {
+        let incoming = manifest("1.0.0", "[storage.sql]\nmigrations = []");
+
+        let (items, _) = permission_items(&incoming, None);
+
+        assert_eq!(
+            kinds(&items),
+            vec![&Permission::SqlStorage {
+                max_bytes: torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES
+            }]
+        );
+    }
+
+    #[test]
+    fn the_cards_show_the_database_of_a_gadget_without_permissions() {
+        let items = declared_permission_items(None, Some(512 * MIB));
+
+        assert_eq!(
+            kinds(&items),
+            vec![&Permission::SqlStorage {
+                max_bytes: 512 * MIB
+            }]
+        );
+        assert!(declared_permission_items(None, None).is_empty());
     }
 
     // =========================================================
@@ -1434,7 +1472,7 @@ mod tests {
             "1.1.0",
             r#"
             [permissions]
-            settings = true
+            app-icons = true
             [permissions.http]
             origins = ["*"]
             [[permissions.command]]
@@ -1514,7 +1552,7 @@ mod tests {
                         "change": "added"
                     },
                     {
-                        "permission": { "kind": "settings" },
+                        "permission": { "kind": "iconCache" },
                         "severity": "info",
                         "change": "added"
                     }

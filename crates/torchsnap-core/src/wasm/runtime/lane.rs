@@ -63,7 +63,7 @@ pub(crate) enum Event {
     Setting { key: String, value: String },
     /// A shortcut id from `[[shortcuts]]`.
     Shortcut(String),
-    /// A task id from `[[tasks]]` is due.
+    /// A schedule id from `[schedules.<id>]` is due.
     Scheduled(String),
     /// A request the gadget started has finished.
     Completed(RequestId),

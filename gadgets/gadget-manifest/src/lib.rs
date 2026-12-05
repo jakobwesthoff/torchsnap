@@ -23,7 +23,7 @@
 // instantiating the WASM module.
 // =========================================================
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 
@@ -36,14 +36,15 @@ pub mod vars;
 
 mod error;
 pub use error::{
-    ConstraintSite, GadgetIdError, ManifestError, ManifestPath, PermissionError, ValueSpot,
+    ConstraintSite, EntryIdError, GadgetIdError, ManifestError, ManifestPath, PermissionError,
+    ValueSpot,
 };
 
 pub mod permissions;
 pub use permissions::{ArgvConstraint, CommandPermissionDef, PermissionsDef};
 
-pub mod tasks;
-pub use tasks::TaskDef;
+pub mod schedules;
+pub use schedules::ScheduleDef;
 
 pub mod storage;
 pub use storage::StorageDef;
@@ -51,6 +52,9 @@ pub use storage::StorageDef;
 mod paths;
 
 mod settings_page;
+
+#[cfg(test)]
+mod reshape_tests;
 
 #[cfg(test)]
 mod test_helpers;
@@ -100,14 +104,13 @@ pub struct Manifest {
     /// breaking existing manifests.
     pub storage: Option<StorageDef>,
 
-    /// Scheduled background tasks. Each `[[tasks]]` entry
-    /// declares a unique `id` and a 5-field POSIX cron
-    /// expression. The host's per-gadget scheduler walks
-    /// the list, sleeps until the earliest next fire, and
-    /// sends the due task's `id` as the `scheduled` event of
-    /// the WIT `gadget-events.update` export.
-    #[serde(default, rename = "tasks")]
-    pub tasks: Vec<TaskDef>,
+    /// Scheduled background work. Each `[schedules.<id>]` table holds a
+    /// 5-field POSIX cron expression under `cron`. The host's per-gadget
+    /// scheduler walks the schedules, sleeps until the earliest next fire,
+    /// and sends the due schedule's id as the `scheduled` event of the WIT
+    /// `gadget-events.update` export.
+    #[serde(default)]
+    pub schedules: BTreeMap<String, ScheduleDef>,
 
     /// Host capability permissions. Gadgets opt into `opener`,
     /// `http`, and `command` by declaring the relevant sub-tables
@@ -222,6 +225,18 @@ impl<'de> Deserialize<'de> for GadgetId {
         validate_gadget_id(&raw).map_err(serde::de::Error::custom)?;
         Ok(GadgetId(raw))
     }
+}
+
+/// Checks the id of a schedule, a shortcut, a settings page item or a view
+/// with the rule of gadget ids, naming `kind` in the refusal.
+pub fn validate_entry_id(kind: &str, id: &str) -> Result<(), EntryIdError> {
+    if validate_gadget_id(id).is_err() {
+        return Err(EntryIdError {
+            kind: kind.to_owned(),
+            id: id.to_owned(),
+        });
+    }
+    Ok(())
 }
 
 pub fn validate_gadget_id(id: &str) -> Result<(), GadgetIdError> {
@@ -409,7 +424,7 @@ impl Manifest {
             settings: HashMap::new(),
             shortcuts: HashMap::new(),
             storage: None,
-            tasks: Vec::new(),
+            schedules: BTreeMap::new(),
             permissions: None,
             settings_page: None,
             unknown_keys: Vec::new(),
@@ -428,15 +443,22 @@ impl Manifest {
         {
             return Err(ManifestError::PrefixesMoved);
         }
+        // Scheduled work that moved to `[schedules.<id>]` would otherwise
+        // load with a warning and never run.
+        if raw.contains_key("tasks") {
+            return Err(ManifestError::TasksMoved);
+        }
 
         let manifest: Manifest =
             toml::from_str(toml_source).map_err(|source| ManifestError::NotToml { source })?;
 
-        // Validate `[[tasks]]` entries early so a malformed
-        // cron expression or a duplicate id fails gadget
-        // load instead of waiting for the scheduler to
+        // Validate the schedules early so a malformed cron expression or
+        // id fails gadget load instead of waiting for the scheduler to
         // crash at runtime.
-        tasks::validate_task_definitions(&manifest.tasks)?;
+        schedules::validate_schedules(&manifest.schedules)?;
+        for id in manifest.shortcuts.keys() {
+            validate_entry_id("shortcut", id)?;
+        }
 
         // Validate and normalize `[permissions]` entries.
         // `validate_permissions` consumes the raw value and returns a
@@ -457,18 +479,6 @@ impl Manifest {
         // comment in `gadget_path.rs` for the rationale.
         paths::validate_manifest_paths(&manifest)?;
 
-        // The host provisions SQL storage only when both halves are
-        // present: the permission grants the database that
-        // `[storage.sql]` declares. Either half alone is an authoring
-        // mistake, so both must appear together.
-        let wants_sql_storage = manifest.permissions.as_ref().is_some_and(|p| p.sql_storage);
-        let has_storage_sql = manifest.storage.as_ref().is_some_and(|s| s.sql.is_some());
-        if wants_sql_storage && !has_storage_sql {
-            return Err(ManifestError::SqlStorageWithoutTable);
-        }
-        if has_storage_sql && !wants_sql_storage {
-            return Err(ManifestError::SqlTableWithoutPermission);
-        }
         if let Some(max_size) = manifest
             .storage
             .as_ref()
@@ -501,7 +511,7 @@ fn unknown_keys(raw: &toml::Table) -> Vec<String> {
         "settings",
         "shortcuts",
         "storage",
-        "tasks",
+        "schedules",
         "permissions",
         "settings-page",
     ];
@@ -610,8 +620,8 @@ mod tests {
              [settings]\nflag = true\n\
              [shortcuts]\nopen = {{ label = \"Open\", default = \"CmdOrCtrl+O\" }}\n\
              [storage.sql]\nmigrations = []\n\
-             [[tasks]]\nid = \"a\"\nschedule = \"* * * * *\"\n\
-             [permissions]\nsql-storage = true\nsettings = true\n\
+             [schedules.a]\ncron = \"* * * * *\"\n\
+             [permissions]\napp-icons = true\n\
              [[settings-page.section]]\ntitle = \"Main\"\n\
              [[settings-page.section.item]]\ntype = \"toggle\"\nkey = \"flag\"\nlabel = \"Flag\"",
             api::GADGET_PACKAGE_API.track()
@@ -630,7 +640,7 @@ mod tests {
     fn keys_inside_other_tables_are_not_listed() {
         let manifest = Manifest::parse(&minimal(
             "[storage]\nkv = true\n\
-             [[tasks]]\nid = \"a\"\nschedule = \"* * * * *\"\nnote = \"x\"\n\
+             [schedules.a]\ncron = \"* * * * *\"\n\
              [shortcuts]\nopen = { label = \"Open\", default = \"CmdOrCtrl+O\", hint = \"x\" }",
         ))
         .expect("the manifest parses");

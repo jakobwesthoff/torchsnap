@@ -7,16 +7,16 @@ component: project
 
 The provisioning refactor made every capability a manifest opt-in and moved capability construction into the host. The published author docs describe the manifest side; the repository's own docs still describe parts of the old state, and the host-side provisioning design is written down nowhere.
 
-## State (checked 2026-11-20)
+## State (checked 2026-11-23)
 
-Done: torchsnap-docs (`src/content/docs/development/manifest.mdx`) documents the flat booleans (`clipboard`, `frecency`, `settings`, `sql-storage`, `path-resolver`, `website-metadata`), that `sql-storage` needs both the permission and a `[storage.sql]` section, and the parameterized subsections. The template gadget's `manifest.toml` demonstrates `[permissions]` with comments.
+Done until gadget API 0.10: torchsnap-docs (`src/content/docs/development/manifest.mdx`) documents the flat booleans and the parameterized subsections; the docs pass for 0.11 changes the set (below). The template gadget's `manifest.toml` demonstrates `[permissions]` with comments.
 
-What the code does: the manifest permissions struct (`gadgets/gadget-manifest/src/permissions/mod.rs`) has the fields `settings`, `sql_storage`, `path_resolver`, `frecency`, `clipboard` and `website_metadata`, and the interface gate refuses an import without its permission (`is_provisioned` in `crates/torchsnap-core/src/wasm/interface_gate.rs`, which gates `settings`, `path-resolver` and `sql-storage` like the others).
+What the code does: the manifest permissions struct (`gadgets/gadget-manifest/src/permissions/mod.rs`) has the flags `clipboard`, `website_metadata`, `path_resolver`, `app_icons` (key `app-icons`) and `inline_view`; `[storage.sql]` alone grants the database; `settings` and `frecency` need no permission (every gadget reads its own). The interface gate refuses an import without its permission (`is_provisioned` in `crates/torchsnap-core/src/wasm/interface_gate.rs`, which gates `clipboard`, `filesystem`, `opener`, `path-resolver`, `sql-storage` and `website-metadata`).
 
 ## Remaining
 
-- **`docs/Gadget-Architecture/01-overview.md`, "Host capabilities"**: the table lists `settings` and `path-resolver` as "always" and `sql-storage` as gated by `[storage.sql] declared`. All three need their permission.
-- **`docs/api/gadget-development.md`, `[permissions]`**: the example lists only `website-metadata` among the flags. Add the others and say that host-side frecency (recording and score boosting) needs no permission; `frecency = true` only lets the gadget read its data.
+- **`docs/Gadget-Architecture/01-overview.md`, "Host capabilities"**: the table lists `path-resolver` as "always". It needs `path-resolver = true`; `settings` and `frecency` are open to every gadget and `sql-storage` follows the `[storage.sql]` table.
+- **`docs/api/gadget-development.md`, `[permissions]`**: the example lists only `website-metadata` among the flags. Add the others and say that host-side frecency (recording and score boosting) needs no permission and that a gadget reads its own usage history without one.
 - **The host-side provisioning design**, documented nowhere in `docs/` (no file names `CapRequest`, `ProvisionedCaps` or `ProvisioningContext`), belongs in `docs/Gadget-Architecture/`:
   - `CapRequest` (`crates/torchsnap-core/src/caps/mod.rs`) and the `From` conversions from the manifest permission structs; native gadgets provide theirs through inherent `cap_requests()` (for example `crates/torchsnap-core/src/gadgets/app_launcher.rs`), WASM gadgets through `WasmGadgetBridge::cap_requests_from_manifest` (`crates/torchsnap-core/src/wasm/bridge.rs`).
   - Why `cap_requests` is not on the `Gadget` trait: a static method breaks object safety, and an instance method cannot work because caps are built before the gadget is constructed.

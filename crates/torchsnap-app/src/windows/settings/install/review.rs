@@ -408,7 +408,7 @@ mod tests {
     #[test]
     fn a_replace_that_asks_for_more_and_less_summarises_both_and_marks_the_changes() {
         let previous = manifest("1.0.0", "[permissions]\nclipboard = true");
-        let incoming = manifest("2.0.0", "[permissions]\nsettings = true");
+        let incoming = manifest("2.0.0", "[permissions]\napp-icons = true");
         let decision = InstallDecision::Replace {
             previous: Box::new(previous),
             relation: VersionRelation::Upgrade,

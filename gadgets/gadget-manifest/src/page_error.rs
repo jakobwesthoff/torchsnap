@@ -6,14 +6,14 @@
 //! where on the page it sits.
 //!
 //! The messages use the manifest's field names (`enabled-when`,
-//! `message`), since gadget authors are the ones who read them, and
+//! `id`), since gadget authors are the ones who read them, and
 //! each variant keeps the exact wording the page validator always had.
 
 use std::fmt;
 
 use serde_json::Value;
 
-use super::page::{GADGET_MESSAGE_PREFIX, format_number};
+use super::page::format_number;
 
 /// A problem on a settings page and its place. Boxed, because the
 /// problem and the place together are larger than a result should
@@ -197,6 +197,11 @@ pub enum PageProblem {
         key: String,
         first: Box<PageLocation>,
     },
+    #[error("settings item id `{id}` is used twice on the page, first by {first}")]
+    DuplicateItemId {
+        id: String,
+        first: Box<PageLocation>,
+    },
 
     // ----- keys and defaults -------------------------------------------
     #[error("key \"{key}\" is not declared in [settings]")]
@@ -291,13 +296,13 @@ fn bound(bound: Option<f64>) -> String {
 /// A stats source or action name the namespace does not accept.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum CallProblem {
-    /// A gadget's calls start with [`GADGET_MESSAGE_PREFIX`], which is
-    /// reserved for calls from the settings page.
+    /// A gadget's stats and action items are named by an id that follows
+    /// the id rule of schedules and shortcuts.
     #[error(
-        "message \"{name}\" must start with \"{}\" followed by a name",
-        GADGET_MESSAGE_PREFIX
+        "settings item id `{name}` is not valid: use lowercase letters, digits and hyphens \
+         between them"
     )]
-    MissingPrefix { name: String },
+    InvalidId { name: String },
     /// The host's pages may call only the calls the host serves.
     #[error("no host call \"{name}\"")]
     UnknownHostCall { name: String },
@@ -316,7 +321,7 @@ pub enum Field {
     FormatPlural,
     /// The text of the label for this key of `format.labels`.
     FormatLabel(String),
-    Message,
+    Id,
     Text,
     LinkLabel,
     Button,
@@ -335,7 +340,7 @@ impl fmt::Display for Field {
             Self::FormatUnit => f.write_str("format.unit"),
             Self::FormatPlural => f.write_str("format.plural"),
             Self::FormatLabel(number) => write!(f, "format.labels \"{number}\""),
-            Self::Message => f.write_str("message"),
+            Self::Id => f.write_str("id"),
             Self::Text => f.write_str("text"),
             Self::LinkLabel => f.write_str("link label"),
             Self::Button => f.write_str("button"),
