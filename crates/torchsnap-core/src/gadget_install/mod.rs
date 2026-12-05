@@ -1769,6 +1769,9 @@ mod tests {
         assert!(target_is_untouched());
     }
 
+    // The link is made with the Unix call, so the test exists only where
+    // that call does.
+    #[cfg(unix)]
     #[test]
     fn an_install_over_a_symlinked_gadget_that_no_longer_loads_keeps_the_link_as_the_backup() {
         let (root, paths) = temp_paths();
