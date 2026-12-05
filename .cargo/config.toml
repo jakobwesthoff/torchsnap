@@ -21,6 +21,16 @@
 [env]
 MACOSX_DEPLOYMENT_TARGET = "11.0"
 
+# libsqlite3-sys builds the bundled SQLite with
+# SQLITE_ENABLE_MEMORY_MANAGEMENT, which puts the page caches of all
+# connections into one group: a cache at its limit takes another
+# connection's oldest page, whose memory stays charged to the gadget
+# that allocated it (`storage/guest_sql/alloc.rs`). Without it each
+# connection keeps its own pages. The option only serves
+# `sqlite3_release_memory` and a soft heap limit, which the app does
+# not use. The flags are added after the crate's own, so `-U` wins.
+LIBSQLITE3_FLAGS = "-USQLITE_ENABLE_MEMORY_MANAGEMENT"
+
 # =========================================================
 # Debug builds that write less to the SSD
 #

@@ -206,3 +206,48 @@ fn every_connection_opens_through_the_storage() {
         "open SQLite through the storage, or call `ensure_installed` first"
     );
 }
+
+/// Nothing frees SQLite's memory from outside a connection: with SQLite's
+/// page caches apart, a call that frees another connection's pages is
+/// gone from the build, and a soft heap limit would make SQLite free them
+/// on its own.
+#[test]
+fn nothing_asks_sqlite_to_free_memory_of_other_connections() {
+    let calls = [
+        ["sqlite3_", "release_memory"].concat(),
+        ["sqlite3_db_", "release_memory"].concat(),
+        ["soft_heap", "_limit"].concat(),
+    ];
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut found = Vec::new();
+    let mut pending = vec![root.join("src"), root.join("tests")];
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(&dir).expect("read the source directory") {
+            let path = entry.expect("read a directory entry").path();
+            if path.is_dir() {
+                pending.push(path);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                let text = std::fs::read_to_string(&path).expect("read a source file");
+                for call in &calls {
+                    if text.contains(call.as_str()) {
+                        found.push((
+                            path.strip_prefix(root).expect("below the root").to_owned(),
+                            call.clone(),
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
+    found.sort();
+    // The authorizer names the pragma to refuse it.
+    assert_eq!(
+        found,
+        [(
+            std::path::PathBuf::from("src/storage/sql_storage.rs"),
+            ["soft_heap", "_limit"].concat()
+        )],
+        "SQLite frees no memory on request; see `alloc.rs`"
+    );
+}

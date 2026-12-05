@@ -391,6 +391,87 @@ fn a_failure_of_another_kind_is_not_reported_as_out_of_memory() {
 }
 
 // =========================================================
+// Page caches
+//
+// Built with SQLITE_ENABLE_MEMORY_MANAGEMENT, SQLite keeps the pages of all
+// connections in one group, and a cache at its limit takes the oldest page
+// of any connection. The page's memory stays charged to the gadget that
+// allocated it, so a gadget would be charged for pages another connection
+// uses.
+// =========================================================
+
+/// About 4 MB in `pages`, twice the page cache of a connection.
+const FOUR_MB_OF_ROWS: &str = "INSERT INTO pages (body) \
+     WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 1000) \
+     SELECT randomblob(4000) FROM c";
+
+#[test]
+fn a_gadget_is_not_charged_for_pages_a_host_connection_took_over() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let gadget = GuestDatabase::open(
+        &dir.path().join("storage.sqlite3"),
+        vec!["CREATE TABLE pages (body BLOB);".to_owned()],
+        bounds_in(Duration::from_secs(10)),
+        Arc::default(),
+        GADGET_BUDGET,
+    )
+    .expect("open the gadget's database");
+    run(&gadget, FOUR_MB_OF_ROWS).expect("fill the gadget's table");
+    let scan = "SELECT sum(length(body)) FROM pages";
+    run(&gadget, scan).expect("fill the gadget's cache");
+    let charged_with_a_full_cache = gadget.memory_used();
+    let host = crate::storage::SqlStorage::open(
+        dir.path().join("host.sqlite3"),
+        &["CREATE TABLE pages (body BLOB);"],
+    )
+    .expect("open a host store");
+    // Idle stores, as the app keeps open: each raises how many pages the
+    // shared group may hold, so SQLite does not free the pages the host
+    // took over.
+    let _idle: Vec<crate::storage::SqlStorage> = (0..2)
+        .map(|index| {
+            crate::storage::SqlStorage::open(
+                dir.path().join(format!("idle-{index}.sqlite3")),
+                &["CREATE TABLE unused (a);"],
+            )
+            .expect("open an idle store")
+        })
+        .collect();
+    host.execute(FOUR_MB_OF_ROWS, &[])
+        .expect("fill the host's table");
+
+    for _ in 0..2 {
+        host.query_map(scan, &[], |_| Ok(()))
+            .expect("the host scans its table");
+        run(&gadget, scan).expect("the gadget scans its table");
+    }
+
+    let grown = gadget
+        .memory_used()
+        .saturating_sub(charged_with_a_full_cache);
+    assert!(
+        grown <= 256 * 1024,
+        "the gadget was charged {grown} bytes more for the same full cache"
+    );
+}
+
+#[test]
+fn sqlite_is_built_with_a_page_cache_of_its_own_per_connection() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let conn = crate::storage::raw_connection(&dir.path().join("plain.sqlite3"));
+
+    let shared: i64 = conn
+        .query_row(
+            "SELECT sqlite_compileoption_used('ENABLE_MEMORY_MANAGEMENT')",
+            [],
+            |row| row.get(0),
+        )
+        .expect("read the build options");
+
+    assert_eq!(shared, 0, "SQLite shares one page cache among connections");
+}
+
+// =========================================================
 // Pragmas
 // =========================================================
 
