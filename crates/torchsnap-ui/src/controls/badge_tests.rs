@@ -9,7 +9,7 @@ use crate::controls::testing::{laid_out_width, paints_background, paints_border}
 use crate::primitive::style;
 use crate::test_support::both_themes;
 use crate::test_support::{laid_out_height, probe};
-use crate::theme::Theme;
+use crate::theme::{Theme, radix};
 use torchsnap_ui_kit::tokens::Step;
 
 #[gpui::test]
@@ -49,8 +49,9 @@ fn an_undescribed_badge_is_a_text_node_below_its_id() {
 
 /// What the retired `Tone` of a badge drew, as the scale that replaced it:
 /// its text colour and the hue its tint and outline are made of, in both
-/// appearances. Success and warning write in their hue; an accent and an
-/// error write in step 11 of theirs on a tint of step 9.
+/// appearances. Success and, in the dark theme, warning write in their
+/// hue; an accent and an error write in step 11 of theirs on a tint of
+/// step 9.
 #[test]
 fn the_scales_that_replaced_the_badge_tones_draw_what_the_tones_drew() {
     for theme in both_themes() {
@@ -65,10 +66,53 @@ fn the_scales_that_replaced_the_badge_tones_draw_what_the_tones_drew() {
             ("Accent", Scale::Accent, p.accent_text, p.accent),
             ("Error", Scale::Danger, p.danger_text, p.danger),
             ("Success", Scale::Success, p.success, p.success),
-            ("Warning", Scale::Warning, p.warning, p.warning),
         ];
         for (tone, scale, text, hue) in table {
             assert_eq!(colours(scale, &theme), (text, hue.opacity(0.15)), "{tone}");
+        }
+    }
+}
+
+/// Amber step 9 is a fill, so the light theme writes a warning in step 11
+/// on a 28 % tint of step 9. The dark theme keeps step 9 on 15 %.
+#[test]
+fn a_warning_badge_writes_in_amber_11_on_a_stronger_tint_in_light_only() {
+    let [light, dark] = both_themes();
+    assert_eq!(
+        colours(Scale::Warning, &light),
+        (
+            radix::WARNING.step(11, false),
+            radix::WARNING.step(9, false).opacity(0.28)
+        )
+    );
+    assert_eq!(
+        colours(Scale::Warning, &dark),
+        (dark.colors.warning, dark.colors.warning.opacity(0.15))
+    );
+}
+
+#[test]
+fn a_compact_badge_takes_the_warning_colours_of_a_tinted_one() {
+    for theme in both_themes() {
+        assert_eq!(
+            compact_colours(Scale::Warning, &theme),
+            colours(Scale::Warning, &theme)
+        );
+    }
+}
+
+/// The compact look tints in its text colour, so a scale other than
+/// warning keeps what its callers drew before the look took a scale.
+#[test]
+fn a_compact_badge_of_another_scale_tints_in_its_text_colour() {
+    for theme in both_themes() {
+        for scale in [Scale::Accent, Scale::Danger, Scale::Success] {
+            let text = colours(scale, &theme).0;
+            assert_eq!(
+                compact_colours(scale, &theme),
+                (text, text.opacity(0.15)),
+                "{scale:?}"
+            );
         }
     }
 }
@@ -159,30 +203,37 @@ fn a_tinted_badge_paints_no_outline(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_compact_badge_is_its_text_line_high_and_smaller_than_an_outlined_one(cx: &mut TestAppContext) {
-    let color = gpui::black();
-    let height = laid_out_height(cx, move || {
-        Badge::filled("badge", "New", color).into_any_element()
+    let height = laid_out_height(cx, || {
+        Badge::filled("badge", "New", Scale::Neutral).into_any_element()
     });
     assert_eq!(height, 14.0);
-    let compact = laid_out_width(cx, move || Badge::filled("badge", "Broad access", color));
+    let compact = laid_out_width(cx, || {
+        Badge::filled("badge", "Broad access", Scale::Neutral)
+    });
     let outlined = laid_out_width(cx, || Badge::new("badge", "Broad access").outlined());
     assert!(compact < outlined, "{compact} is not below {outlined}");
 }
 
 #[gpui::test]
-fn a_compact_badge_paints_no_outline_and_tints_in_its_colour(cx: &mut TestAppContext) {
-    let color = both_themes()[0].colors.warning;
-    let (_, cx) = probe(cx, move || {
-        Badge::filled("badge", "New", color).into_any_element()
-    });
-    let palette = cx.update(|_, cx| Theme::of(cx).colors);
-    assert!(!paints_border(cx, palette.border));
-    assert!(paints_background(cx, color.opacity(0.15)));
+fn a_compact_badge_paints_no_outline_and_tints_in_the_colours_of_its_scale(
+    cx: &mut TestAppContext,
+) {
+    for scale in [Scale::Warning, Scale::Accent] {
+        let (_, cx) = probe(cx, move || {
+            Badge::filled("badge", "New", scale).into_any_element()
+        });
+        let theme = cx.update(|_, cx| Theme::of(cx));
+        assert!(!paints_border(cx, theme.colors.border));
+        assert!(
+            paints_background(cx, compact_colours(scale, &theme).1),
+            "{scale:?}"
+        );
+    }
 }
 
 #[test]
 fn a_compact_badge_names_its_text_node_after_its_id() {
-    let badge = Badge::filled("badge-f", "New", gpui::black());
+    let badge = Badge::filled("badge-f", "New", Scale::Neutral);
     assert_eq!(
         badge.text_node().id(),
         Some(&ElementId::from((ElementId::from("badge-f"), "text")))

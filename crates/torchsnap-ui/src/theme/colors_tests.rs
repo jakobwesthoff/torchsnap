@@ -50,7 +50,9 @@ fn extra_tokens_are_visible_in_both_appearances() {
 // Contrast
 // =========================================================
 
+use crate::test_support::both_themes;
 use crate::test_support::contrast::{contrast, over};
+use torchsnap_ui_kit::tokens::Scale;
 
 /// The ratio of `fg` painted over the opaque `bg`.
 fn ratio(fg: Hsla, bg: Hsla) -> f32 {
@@ -266,6 +268,18 @@ fn required_pairs(theme: &str, colors: &Colors) -> Vec<(String, Hsla, Hsla, f32)
             3.0,
         ),
     ]);
+    // A warning badge draws its own text and tint, which differ per theme.
+    let theme = both_themes()
+        .into_iter()
+        .find(|candidate| candidate.colors == *colors)
+        .expect("required_pairs gets the colours of one of the two themes");
+    let (text, tint) = crate::controls::badge::colours(Scale::Warning, &theme);
+    pairs.push(on(
+        "warning badge text on its tint",
+        text,
+        Hsla::from(over(tint, gpui::Rgba::from(colors.surface))),
+        4.5,
+    ));
     // The tints a badge, a banner and a link focus put under accent text,
     // painted over the surface: 10 % (banner action hover is 12 %), 15 %
     // and 20 %.
@@ -297,6 +311,7 @@ fn required_pairs(theme: &str, colors: &Colors) -> Vec<(String, Hsla, Hsla, f32)
 const KNOWN_MISSES: &[(&str, f32)] = &[
     ("light placeholder on surface", 3.695),
     ("light warning on surface", 1.538),
+    ("light warning badge text on its tint", 3.960),
     ("light success on selection", 4.171),
     ("light success on surface_subtle", 4.480),
     ("light accent_text on surface", 4.395),

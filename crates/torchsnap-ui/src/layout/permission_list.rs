@@ -12,8 +12,8 @@ use gpui::{
 };
 
 use crate::a11y::{Accessible, Role};
+use crate::controls::Badge;
 use crate::controls::disclosure::Disclosure;
-use crate::controls::{Badge, badge};
 use crate::flex::{h_flex, v_flex};
 use crate::text::label::ScaleStyled;
 use crate::theme::{self, Theme};
@@ -185,8 +185,8 @@ impl Draw {
     }
 
     fn tag(&self, part: &str, tag: &PermissionTag) -> AnyElement {
-        let colour = badge::colours(tag.scale, &self.theme).0;
-        Badge::filled(self.node_id(Node::Tag, part), tag.label.clone(), colour).into_any_element()
+        Badge::filled(self.node_id(Node::Tag, part), tag.label.clone(), tag.scale)
+            .into_any_element()
     }
 
     /// The line of text of a grant or condition, followed by its tags.

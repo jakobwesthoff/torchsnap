@@ -1469,6 +1469,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The warning badge is readable in the light theme: "Stale" and "Broad
+  access" are dark amber text on a stronger amber tint, where they were
+  pale yellow on pale yellow. The dark theme is unchanged.
 - The statistics and a view item on a settings page stand in the same
   inset as the rows. The status line of a view item lines up with its
   buttons.

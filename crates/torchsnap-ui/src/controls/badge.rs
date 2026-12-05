@@ -11,21 +11,51 @@ use gpui::{
     App, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement, RenderOnce,
     SharedString, Styled, Text, Window, div, px,
 };
-use torchsnap_ui_kit::tokens::{Color, Scale, TextSize};
+use torchsnap_ui_kit::tokens::{Color, Scale, Step, TextSize};
 
 use crate::a11y::{Accessible, Role};
 use crate::a11y_text;
 use crate::primitive::style;
-use crate::theme::Theme;
+use crate::theme::{Appearance, Theme};
 
 /// The text colour and the faint tint of a badge in `scale`: the scale's
 /// text on a tint of its hue.
 pub(crate) fn colours(scale: Scale, theme: &Theme) -> (Hsla, Hsla) {
+    if let Some(colours) = warning_in_light(scale, theme) {
+        return colours;
+    }
     let (text, hue) = style::ink(scale);
     (
         style::colour(text, theme),
         style::tint(style::colour(hue, theme), 0.15),
     )
+}
+
+/// The text colour and the tint of a compact badge in `scale`. They are
+/// those of [`colours`], except that the tint of every scale but a light
+/// warning is made of the text colour itself.
+fn compact_colours(scale: Scale, theme: &Theme) -> (Hsla, Hsla) {
+    if let Some(colours) = warning_in_light(scale, theme) {
+        return colours;
+    }
+    let text = colours(scale, theme).0;
+    (text, style::tint(text, 0.15))
+}
+
+/// The warning badge of the light theme, which is the only badge that
+/// does not follow [`style::ink`]. Amber step 9 is a fill: as text on its
+/// own 15 % tint it reaches 1.44:1. Step 11 on a 28 % tint reaches 3.96:1,
+/// chosen over darker text to keep the badge amber, and below the 4.5:1
+/// floor by decision (colors_tests.rs lists it). The dark theme's
+/// step 9 text is readable and stays as `ink` gives it.
+fn warning_in_light(scale: Scale, theme: &Theme) -> Option<(Hsla, Hsla)> {
+    if scale != Scale::Warning || theme.appearance != Appearance::Light {
+        return None;
+    }
+    Some((
+        style::colour(Color::Warning(Step::of(11)), theme),
+        style::tint(style::colour(Color::Warning(Step::of(9)), theme), 0.28),
+    ))
 }
 
 /// The colour of the outline of an outlined badge: the border colour for a
@@ -44,10 +74,10 @@ enum Look {
     Tinted,
     /// The text in its scale with an outline, 20 pt high.
     Outlined,
-    /// 10 pt text in a colour on a faint tint of it, no fixed height and
-    /// no outline. It is smaller, shrinks and wraps with its row, and is
+    /// 10 pt text in the colours of a scale, no fixed height and no
+    /// outline. It is smaller, shrinks and wraps with its row, and is
     /// meant for a marker next to a line of text.
-    Compact(Hsla),
+    Compact,
 }
 
 #[derive(IntoElement)]
@@ -72,10 +102,11 @@ impl Badge {
         }
     }
 
-    /// A compact badge in `color`, see [`Look::Compact`].
-    pub fn filled(id: impl Into<ElementId>, text: impl Into<SharedString>, color: Hsla) -> Self {
+    /// A compact badge in `scale`, see [`Look::Compact`].
+    pub fn filled(id: impl Into<ElementId>, text: impl Into<SharedString>, scale: Scale) -> Self {
         Self {
-            look: Look::Compact(color),
+            look: Look::Compact,
+            scale,
             ..Self::new(id, text)
         }
     }
@@ -118,7 +149,10 @@ impl RenderOnce for Badge {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::of(cx);
         let metrics = theme.metrics;
-        let (text, tint) = colours(self.scale, &theme);
+        let (text, tint) = match self.look {
+            Look::Compact => compact_colours(self.scale, &theme),
+            Look::Tinted | Look::Outlined => colours(self.scale, &theme),
+        };
         let accessible = self.accessible();
         let text_node = self.text_node();
         let badge = match self.look {
@@ -149,13 +183,13 @@ impl RenderOnce for Badge {
                     .text_scale(TextSize::Xs, &metrics)
                     .whitespace_nowrap()
             }
-            Look::Compact(color) => div()
+            Look::Compact => div()
                 .px(px(4.))
                 .rounded(metrics.radius_sm)
-                .bg(style::tint(color, 0.15))
+                .bg(tint)
                 .text_scale(TextSize::TwoXs, &metrics)
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(color),
+                .text_color(text),
         };
         // A described badge is one node named by its text, so the text
         // inside stays a plain string. Without a description the text is a

@@ -253,9 +253,8 @@ fn badge_outlined_accent(_: &mut Window, _: &mut App) -> AnyElement {
         .into_any_element()
 }
 
-fn badge_compact(_: &mut Window, cx: &mut App) -> AnyElement {
-    let warning = torchsnap_ui::theme::palette(cx).warning;
-    Badge::filled("gallery-tag-filled", "Broad access", warning).into_any_element()
+fn badge_compact(_: &mut Window, _: &mut App) -> AnyElement {
+    Badge::filled("gallery-tag-filled", "Broad access", Scale::Warning).into_any_element()
 }
 
 fn error_details(_: &mut Window, _: &mut App) -> AnyElement {
