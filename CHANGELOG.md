@@ -976,6 +976,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A gadget's SQL cannot index an internal table of a full-text table, such
+  as `notes_data` of the FTS5 table `notes`. An FTS5 rebuild over an
+  expression index there recursed without end and aborted the app. A
+  database that already holds such an index does not open, and the gadget's
+  console says why. A statement that makes a table such an internal table,
+  as a rename of a full-text table can, fails the same way and ends the
+  database's use until the gadget starts again.
 - For gadget authors: an image a view shows that does not fit the 32 MiB
   of image bytes the host holds for a view writes a warning in the
   gadget's console when it starts to wait, instead of showing its

@@ -463,6 +463,186 @@ fn a_look_at_a_database_that_was_given_up_is_an_error_and_not_no() {
 }
 
 // =========================================================
+// An index on a full-text table's internal table
+// =========================================================
+
+/// A migration that indexes an internal table of a full-text table fails
+/// the open, and the file keeps none of it.
+#[test]
+fn a_migration_that_indexes_an_internal_table_fails_the_open() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+
+    let opened = GuestDatabase::open(
+        &dir.path().join("storage.sqlite3"),
+        vec![
+            "CREATE VIRTUAL TABLE notes USING fts5(body); \
+             CREATE INDEX burn ON notes_data(length(hex(block)));"
+                .to_owned(),
+        ],
+        bounds_in(Duration::from_secs(10)),
+        Arc::default(),
+        DatabaseLimits::GADGET,
+    );
+
+    let Err(error) = opened else {
+        panic!("the migration ran");
+    };
+    let text = format!("{error}");
+    assert!(
+        text.contains("the index burn on notes_data is not allowed"),
+        "{text}"
+    );
+    let file = crate::storage::raw_connection(&dir.path().join("storage.sqlite3"));
+    let objects: i64 = file
+        .query_row("SELECT count(*) FROM sqlite_schema", [], |row| row.get(0))
+        .expect("read the schema");
+    assert_eq!(objects, 0);
+}
+
+/// A gadget's statement cannot index one either, and the next statement is
+/// not held up by the refusal.
+#[test]
+fn a_statement_that_indexes_an_internal_table_fails_and_the_database_goes_on() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_with_an_index(&dir);
+
+    let refused = database
+        .execute(
+            "CREATE INDEX burn ON notes_data(length(hex(block)))".to_owned(),
+            vec![],
+            bounds_in(Duration::from_secs(10)),
+        )
+        .expect_err("the index is refused");
+
+    assert!(
+        format!("{refused}").contains("indexes on the internal tables of the full-text table"),
+        "{refused}"
+    );
+    assert_eq!(count(&database), [[SqlValue::Integer(0)]]);
+}
+
+/// A rename gives a full-text table the names of tables a gadget made
+/// before, and whatever sits on them. The statement ends with the refusal
+/// and the database is not used again; the next open refuses it as well.
+#[test]
+fn a_rename_that_makes_an_indexed_table_an_internal_one_ends_the_database() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let migrations = vec![
+        ITEMS.to_owned(),
+        "CREATE VIRTUAL TABLE bar USING fts3(body); \
+         CREATE TABLE foo_stat (id INTEGER PRIMARY KEY, value BLOB); \
+         CREATE INDEX burn ON foo_stat(length(hex(value)));"
+            .to_owned(),
+    ];
+    let path = dir.path().join("storage.sqlite3");
+    let open = || {
+        GuestDatabase::open(
+            &path,
+            migrations.clone(),
+            bounds_in(Duration::from_secs(10)),
+            Arc::default(),
+            DatabaseLimits::GADGET,
+        )
+    };
+    let database = open().expect("open the database");
+
+    let refused = database
+        .execute(
+            "ALTER TABLE bar RENAME TO foo".to_owned(),
+            vec![],
+            bounds_in(Duration::from_secs(10)),
+        )
+        .expect_err("the rename is refused after it ran");
+    let next = database.query(
+        "SELECT 1".to_owned(),
+        vec![],
+        bounds_in(Duration::from_secs(10)),
+    );
+    drop(database);
+    let reopened = open();
+
+    assert!(
+        format!("{refused}").contains("the index burn on foo_stat is not allowed"),
+        "{refused}"
+    );
+    assert!(matches!(next, Err(GuestSqlError::Unusable)), "{next:?}");
+    let Err(again) = reopened else {
+        panic!("the database opened");
+    };
+    assert!(
+        format!("{again:#}").contains("the index burn on foo_stat is not allowed"),
+        "{again:#}"
+    );
+}
+
+/// A look at the schema that fails leaves what the statement did unknown:
+/// the database does not take another statement.
+#[test]
+fn a_look_at_the_schema_that_fails_ends_the_database() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let file = dir.path().join("storage.sqlite3");
+    let database = open_in(&dir);
+    crate::storage::sql_storage::failing_looks::fail_for(&file);
+
+    let failed = database
+        .execute(
+            "CREATE TABLE other (a)".to_owned(),
+            vec![],
+            bounds_in(Duration::from_secs(10)),
+        )
+        .expect_err("the look fails");
+    let next = database.query(
+        "SELECT 1".to_owned(),
+        vec![],
+        bounds_in(Duration::from_secs(10)),
+    );
+
+    assert!(
+        format!("{failed:#}").contains("the schema could not be checked"),
+        "{failed:#}"
+    );
+    assert!(matches!(next, Err(GuestSqlError::Unusable)), "{next:?}");
+}
+
+/// The same rename sent as a query ends the database as well.
+#[test]
+fn a_rename_that_makes_an_indexed_table_an_internal_one_ends_the_database_as_a_query_too() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = GuestDatabase::open(
+        &dir.path().join("storage.sqlite3"),
+        vec![
+            "CREATE VIRTUAL TABLE bar USING fts3(body); \
+             CREATE TABLE foo_stat (id INTEGER PRIMARY KEY, value BLOB); \
+             CREATE INDEX burn ON foo_stat(length(hex(value)));"
+                .to_owned(),
+        ],
+        bounds_in(Duration::from_secs(10)),
+        Arc::default(),
+        DatabaseLimits::GADGET,
+    )
+    .expect("open the database");
+
+    let refused = database
+        .query(
+            "ALTER TABLE bar RENAME TO foo".to_owned(),
+            vec![],
+            bounds_in(Duration::from_secs(10)),
+        )
+        .expect_err("the rename is refused after it ran");
+
+    assert!(
+        format!("{refused}").contains("the index burn on foo_stat is not allowed"),
+        "{refused}"
+    );
+    let next = database.execute(
+        "CREATE TABLE other (a)".to_owned(),
+        vec![],
+        bounds_in(Duration::from_secs(10)),
+    );
+    assert!(matches!(next, Err(GuestSqlError::Unusable)), "{next:?}");
+}
+
+// =========================================================
 // VACUUM
 // =========================================================
 

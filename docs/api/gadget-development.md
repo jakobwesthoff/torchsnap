@@ -2379,6 +2379,18 @@ text, a view or a virtual table as the content, and the FTS3 and FTS4
 to the database. A rebuild that uses up its 5 minutes fails with "the FTS5
 rebuild used up the 300 s a call has for rebuilds".
 
+An index on an internal table of a full-text table, such as
+`CREATE INDEX burn ON notes_data(...)` for the FTS5 table `notes`
+(`<table>_data`, `_idx`, `_docsize`, `_content`, `_config`, and for FTS4
+`_content`, `_segments`, `_segdir`, `_docsize`, `_stat`), fails, in a
+statement and in a migration, with "the index burn on notes_data is not
+allowed: indexes on the internal tables of the full-text table notes are not
+allowed". So does a statement that makes a table such an internal table with
+an index or a trigger on it, such as a rename of a full-text table onto the
+name of a table the gadget made before; the gadget's database is not used
+again after it. A database that holds one does not open, and the gadget's
+console says why.
+
 A statement runs on the host for the gadget and counts as the call's
 own compute (see [Limits](#limits)), except an FTS5 rebuild. Its bounds:
 

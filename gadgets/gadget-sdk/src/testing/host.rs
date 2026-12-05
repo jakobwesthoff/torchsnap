@@ -676,6 +676,17 @@ pub mod sql_storage {
         Ok(())
     }
 
+    /// What the host asks after a statement that changed the schema: whether
+    /// an index or a trigger sits on an internal table of a full-text table
+    /// now (`torchsnap_gadget_sql::internal_index`).
+    fn after_a_statement(connection: &rusqlite::Connection) -> Result<(), String> {
+        match torchsnap_gadget_sql::internal_index::refuse_schema_after(connection) {
+            Ok(None) => Ok(()),
+            Ok(Some(index)) => Err(format!("execute: execute SQL statement: {index}")),
+            Err(error) => Err(failed("execute", "look at the schema", &error)),
+        }
+    }
+
     /// The error text the host gives a gadget for a statement that failed
     /// in `step` of `call`. SQLite reports a statement past its instruction
     /// limit as out of memory, and the host names that limit in front.
@@ -716,6 +727,7 @@ pub mod sql_storage {
                     })
                     .map(|changed| changed as u64)
                     .map_err(|e| failed("execute", "execute SQL statement", &e))
+                    .and_then(|changed| after_a_statement(&self.connection).map(|()| changed))
             })
         }
 
@@ -771,6 +783,7 @@ pub mod sql_storage {
                 }
                 collected.push(values);
             }
+            after_a_statement(&self.connection)?;
             Ok(collected)
         }
     }

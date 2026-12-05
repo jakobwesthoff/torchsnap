@@ -625,6 +625,49 @@ fn a_statement_that_names_an_alter_function_is_refused() {
 
 /// The host runs the VACUUM a gadget asks for; its own `VACUUM` stays
 /// refused.
+/// The fake meets the host's rule on a full-text table's internal tables,
+/// for a statement that indexes one and for one that makes a table one.
+#[test]
+fn the_fake_refuses_an_index_on_an_internal_table_of_a_full_text_table() {
+    fakes();
+    let db = sql_storage::connection();
+    db.execute("CREATE VIRTUAL TABLE notes USING fts5(body)", &[])
+        .expect("creates");
+
+    let refused = db
+        .execute("CREATE INDEX burn ON notes_data(length(hex(block)))", &[])
+        .expect_err("the host refuses it");
+
+    assert!(
+        refused.contains("the index burn on notes_data is not allowed"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn the_fake_refuses_a_rename_that_makes_an_indexed_table_an_internal_one() {
+    fakes();
+    let db = sql_storage::connection();
+    db.execute("CREATE VIRTUAL TABLE bar USING fts3(body)", &[])
+        .expect("creates");
+    db.execute(
+        "CREATE TABLE foo_stat (id INTEGER PRIMARY KEY, value BLOB)",
+        &[],
+    )
+    .expect("creates");
+    db.execute("CREATE INDEX burn ON foo_stat(length(hex(value)))", &[])
+        .expect("no full-text table named foo exists yet");
+
+    let refused = db
+        .execute("ALTER TABLE bar RENAME TO foo", &[])
+        .expect_err("the host refuses it after it ran");
+
+    assert!(
+        refused.contains("the index burn on foo_stat is not allowed"),
+        "{refused}"
+    );
+}
+
 #[test]
 fn a_vacuum_drops_the_free_pages() {
     fakes();

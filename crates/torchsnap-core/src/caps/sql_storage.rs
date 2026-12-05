@@ -184,12 +184,19 @@ impl SqlStorageCap {
     }
 
     /// A database whose schema names one of SQLite's internal `ALTER TABLE`
-    /// functions does not open, so the gadget does not start; its console
-    /// says why, beside the reason its card shows.
+    /// functions, or has an index on an internal table of a full-text table,
+    /// does not open, so the gadget does not start; its console says why,
+    /// beside the reason its card shows.
     fn record_refused_schema(&self, error: &anyhow::Error) {
-        let Some(refused) =
+        let refused = if let Some(refused) =
             error.downcast_ref::<torchsnap_gadget_sql::statement::SchemaNamesAlterFunction>()
-        else {
+        {
+            refused.to_string()
+        } else if let Some(refused) =
+            error.downcast_ref::<torchsnap_gadget_sql::internal_index::InternalIndex>()
+        {
+            refused.to_string()
+        } else {
             return;
         };
         if let Some(notes) = self.host_notes.get() {
@@ -504,6 +511,48 @@ mod tests {
 
         let text = "the gadget's database names SQLite's internal function sqlite_fail in its \
                     schema, which a gadget's SQL may not name";
+        assert_eq!(format!("{refused:#}"), text);
+        let records: Vec<(Level, String)> = collector
+            .records()
+            .iter()
+            .filter(|record| record.target == "gadget.cap.sql")
+            .map(|record| (record.level, record.message.to_string()))
+            .collect();
+        assert_eq!(records, [(Level::Error, text.to_owned())]);
+    }
+
+    /// A database an older host let the gadget write an index on an internal
+    /// table of a full-text table into does not open: a rebuild of the index
+    /// would overflow the stack of the thread that runs it and abort the
+    /// app. The gadget's console says why.
+    #[test]
+    fn a_schema_with_an_index_on_a_full_text_tables_internal_table_is_refused_with_a_console_record()
+     {
+        use crate::console::{Collector, Level};
+        use crate::gadget_status::{HostNotes, ProblemNotes};
+
+        let tmp = TempDir::new().expect("temp dir");
+        let cap = items_cap(&tmp);
+        std::fs::create_dir_all(cap.db_path().parent().expect("a directory")).expect("mkdir");
+        let older = crate::storage::raw_connection(cap.db_path());
+        older
+            .execute_batch(
+                "CREATE VIRTUAL TABLE notes USING fts5(body);
+                 CREATE INDEX burn ON notes_data(length(hex(block)));",
+            )
+            .expect("plant the schema");
+        drop(older);
+        let collector = Collector::new(true);
+        cap.set_host_notes(HostNotes::new(
+            "things",
+            Arc::new(ProblemNotes::default()),
+            collector.log().for_gadget("things"),
+        ));
+
+        let refused = cap.open().map(|_| ()).expect_err("the schema is refused");
+
+        let text = "the index burn on notes_data is not allowed: indexes on the internal tables \
+                    of the full-text table notes are not allowed";
         assert_eq!(format!("{refused:#}"), text);
         let records: Vec<(Level, String)> = collector
             .records()

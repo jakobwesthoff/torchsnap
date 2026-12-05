@@ -52,13 +52,23 @@ pub fn prepare_one<'conn>(
             )),
         ));
     }
+    crate::internal_index::forget_recorded();
     let mut batch = Batch::new(conn, sql);
     let Some(first) = batch.next()? else {
         // Whitespace and comments only: no statement, as rusqlite prepares
         // an empty text.
         return conn.prepare("");
     };
-    if batch.next()?.is_some() {
+    let second = batch.next()?;
+    // An index on an internal table of a full-text table, in either of the
+    // statements SQLite prepared.
+    if let Some(index) = crate::internal_index::refuse_recorded(conn)? {
+        return Err(rusqlite::Error::SqliteFailure(
+            ffi::Error::new(ffi::SQLITE_AUTH),
+            Some(index.to_string()),
+        ));
+    }
+    if second.is_some() {
         return Err(rusqlite::Error::MultipleStatement);
     }
     Ok(first)

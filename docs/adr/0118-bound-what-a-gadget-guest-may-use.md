@@ -150,16 +150,19 @@ runs yet when it is instantiated. The host grants the time only to that text,
 with the same name twice, `'rebuild'` in any case and no bound parameter,
 schema prefix or second statement, and only when the name stands for an FTS5
 virtual table of the temp or else the main schema that no foreign key of
-another table names a shadow table of, and whose content is its own,
+another table names a shadow table of, that no index or trigger of its own
+sits on a shadow table of, and whose content is its own,
 `content=''` or a plain table of the same schema without a VIRTUAL generated
 column. FTS5 reads any non-empty prefix of `content` as that option, so the
 host does too. What the host asks for is what the rebuild runs: a plain table
 or a view with a column of its own name can carry a trigger that runs any SQL
 for the same text, and SQLite allows no trigger on a virtual table; a view or
 a virtual table as content runs its own SQL for each row, and a VIRTUAL
-generated column is computed on each read; and the rebuild empties the shadow
+generated column is computed on each read; the rebuild empties the shadow
 tables, where the foreign key of another table with `ON DELETE CASCADE` runs
-the triggers of its table when a gadget has turned `foreign_keys` on. A name
+the triggers of its table when a gadget has turned `foreign_keys` on; and an
+index or a trigger on a shadow table runs with every row the rebuild writes
+there. A name
 that is anything else, a text the host cannot read with certainty, an FTS3 or
 FTS4 table and the other FTS5 commands, `'optimize'` and `'integrity-check'`,
 run under the limits of any statement, so an FTS3 or FTS4 rebuild of a very
@@ -280,6 +283,42 @@ the largest file the host reads; the host hands SQLite each migration file
 with a NUL at its end, so SQLite parses it in place and counts the length
 per statement. The host runs a migration file statement by statement and
 looks at the deadline and the turn-off before each.
+
+**Indexes on a full-text table's internal tables.** A gadget's statement or
+migration cannot create an index on an internal table of a virtual table of
+the same schema: `<name>_data`, `_idx`, `_docsize`, `_content` and `_config`
+for FTS5, `_content`, `_segments`, `_segdir`, `_docsize` and `_stat` for FTS4.
+An FTS5 `'rebuild'` over an expression index on one of them recurses without
+end and overflows the stack of the thread that runs it, which aborts the app:
+on a thread with a 256 MiB stack it overflows as it does on a small one, over
+ten documents. SQLite's authorizer sees the table of each `CREATE INDEX` but
+may not read the schema, so the host records the indexes while a statement is
+prepared and asks the schema before the statement runs, for a call's
+statement and for each statement of a migration. The statement fails with "the
+index burn on notes_data is not allowed: indexes on the internal tables of the
+full-text table notes are not allowed". The host asks the same before it makes
+a virtual table over a table that has the name of one of its internal tables
+and an index of its own: FTS4 takes over an existing table named `_stat`,
+where SQLite refuses to make the other internal tables over one. A database
+that already holds such an index does not open, and the gadget's console says
+why. SQLite refuses some other orders of the same objects itself: an FTS5
+table, or an FTS4 table other than over `_stat`, over a table that has the
+name of one of its internal tables; a rename of a full-text table onto the
+names of tables that exist; and an index on the internal tables of a
+full-text table that was dropped, which went with it. One order stays open: a
+rename gives a full-text table the internal tables of its new name, and a
+table a gadget made under such a name before, with an index or a trigger,
+becomes one of them when the full-text table has no table of that name of its
+own (FTS3 has no `_stat`, an FTS5 table with `columnsize=0` no `_docsize`).
+An FTS3 `'automerge=8'`, an insert, `'optimize'` and `'rebuild'` over such an
+index ran without aborting. The host does not depend on listing the routes:
+after each statement of a gadget that changed the schema, and after each
+statement of a migration, it reads the schema for an index or a trigger on an
+internal table of a virtual table of the same schema (a temporary trigger can
+sit on a table of main). When it finds one the statement fails with the same
+refusal, a migration is rolled back, the database is not used again, and the
+next open refuses it as above. A table named like an internal table, such as
+a gadget's own `notes_data` without a virtual table `notes`, takes an index.
 
 A gadget's own `VACUUM` fails, since SQLite copies the database into a
 transient database it attaches with `ATTACH ''`. The gadget asks the host

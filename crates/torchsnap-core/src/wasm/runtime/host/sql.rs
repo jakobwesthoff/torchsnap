@@ -1089,6 +1089,35 @@ mod tests {
         assert!(!turned_off.budget.rebuild_ran_out());
     }
 
+    /// An expression index on a shadow table makes an FTS5 rebuild recurse
+    /// without end, which aborts the process, so a gadget cannot make one.
+    #[test]
+    fn a_gadget_cannot_index_a_shadow_table_of_a_full_text_table() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let mut state = state_with_sql_storage(rebuild_storage(&dir));
+        let rep = state.connection().expect("a handle").rep();
+
+        let message = state
+            .execute_ok(
+                handle(rep),
+                "CREATE INDEX burn ON notes_data(length(hex(block)))".to_string(),
+                vec![],
+            )
+            .expect_err("the index is refused");
+
+        assert!(
+            message.contains(
+                "the index burn on notes_data is not allowed: indexes on the internal tables \
+                 of the full-text table notes are not allowed"
+            ),
+            "{message}"
+        );
+        // The refusal leaves the connection as it was.
+        state
+            .execute_ok(handle(rep), rebuild_of("notes"), vec![])
+            .expect("a rebuild still runs");
+    }
+
     #[test]
     fn a_rebuild_left_with_little_time_may_use_the_calls_own() {
         let mut state = GadgetState::default_for_test();

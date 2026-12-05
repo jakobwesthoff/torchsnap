@@ -164,10 +164,19 @@ fn run_file(conn: &Connection, sql: &str, stop: &dyn Fn() -> bool) -> anyhow::Re
         if stop() {
             anyhow::bail!("the migration was stopped before its end");
         }
+        crate::internal_index::forget_recorded();
         let Some(mut statement) = statements.next()? else {
             return Ok(());
         };
+        // The statement is prepared and does not run yet.
+        if let Some(index) = crate::internal_index::refuse_recorded(conn)? {
+            return Err(anyhow::Error::new(index));
+        }
         statement.raw_query().next()?;
+        // A statement of a migration can make a table an internal one too.
+        if let Some(index) = crate::internal_index::refuse_schema_after(conn)? {
+            return Err(anyhow::Error::new(index));
+        }
     }
 }
 

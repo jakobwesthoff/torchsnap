@@ -28,6 +28,7 @@ use rusqlite::Connection;
 use torchsnap_gadget_sql::limits::{MigrationTooLarge, TOO_LARGE};
 
 use super::SqlValue;
+use super::sql_storage::SchemaNotChecked;
 use super::sql_storage::{
     BoundsGuard, ClockSlot, GuestStatement, StatementBounds, execute_on, migrate_bounded,
     open_confined, query_map_on,
@@ -579,6 +580,18 @@ impl GuestDatabase {
     }
 
     fn failed(&self, error: anyhow::Error) -> GuestSqlError {
+        // A statement that left an index on an internal table of a
+        // full-text table in the schema: a rebuild over it can abort the
+        // process, so the database is not used again, and the next open
+        // refuses it.
+        // A look at the schema that failed leaves it unknown the same way.
+        if error
+            .downcast_ref::<torchsnap_gadget_sql::internal_index::InternalIndex>()
+            .is_some()
+            || error.downcast_ref::<SchemaNotChecked>().is_some()
+        {
+            self.shared.unusable.store(true, Ordering::SeqCst);
+        }
         if error.downcast_ref::<BudgetRefused>().is_some() {
             return GuestSqlError::OutOfMemory {
                 budget: self.owner.budget(),
@@ -825,6 +838,13 @@ fn open_and_migrate(
         return Err(anyhow::Error::new(
             torchsnap_gadget_sql::statement::SchemaNamesAlterFunction { function },
         ));
+    }
+    // An index on an internal table of a full-text table, which an older
+    // host let a gadget create (`internal_index.rs`).
+    if let Some(index) = torchsnap_gadget_sql::internal_index::schema_index_on_internal_table(&conn)
+        .context("read the database's schema")?
+    {
+        return Err(anyhow::Error::new(index));
     }
     // Set while no authorizer refuses the pragmas.
     size::limit_wal(&conn, limits.wal_limit).context("limit the size of the WAL")?;

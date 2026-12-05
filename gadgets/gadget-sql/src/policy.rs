@@ -336,11 +336,41 @@ fn is_dbstat(name: &str) -> bool {
     name.eq_ignore_ascii_case("dbstat")
 }
 
+/// Whether an action creates, drops or alters a table, an index, a view, a
+/// trigger or a virtual table, in main or in temp.
+fn changes_the_schema(action: &AuthAction<'_>) -> bool {
+    matches!(
+        action,
+        AuthAction::CreateIndex { .. }
+            | AuthAction::CreateTable { .. }
+            | AuthAction::CreateTempIndex { .. }
+            | AuthAction::CreateTempTable { .. }
+            | AuthAction::CreateTempTrigger { .. }
+            | AuthAction::CreateTempView { .. }
+            | AuthAction::CreateTrigger { .. }
+            | AuthAction::CreateView { .. }
+            | AuthAction::CreateVtable { .. }
+            | AuthAction::DropIndex { .. }
+            | AuthAction::DropTable { .. }
+            | AuthAction::DropTempIndex { .. }
+            | AuthAction::DropTempTable { .. }
+            | AuthAction::DropTempTrigger { .. }
+            | AuthAction::DropTempView { .. }
+            | AuthAction::DropTrigger { .. }
+            | AuthAction::DropView { .. }
+            | AuthAction::DropVtable { .. }
+            | AuthAction::AlterTable { .. }
+    )
+}
+
 /// The authorizer of a gadget's connection: the host's confinement first,
 /// then the allowlists.
 pub fn authorize_guest(ctx: AuthContext<'_>) -> Authorization {
     if crate::confine::authorize(ctx) == Authorization::Deny {
         return Authorization::Deny;
+    }
+    if changes_the_schema(&ctx.action) {
+        crate::internal_index::note_schema_change();
     }
     let allowed = match ctx.action {
         AuthAction::Pragma {
@@ -349,7 +379,30 @@ pub fn authorize_guest(ctx: AuthContext<'_>) -> Authorization {
         } => pragma_allowed(pragma_name, pragma_value),
         AuthAction::Function { function_name } => function_allowed(function_name),
         AuthAction::Read { table_name, .. } => !is_dbstat(table_name),
-        AuthAction::CreateVtable { module_name, .. } => !is_dbstat(module_name),
+        AuthAction::CreateVtable {
+            table_name,
+            module_name,
+        } => {
+            crate::internal_index::record_virtual_table(ctx.database_name, table_name);
+            !is_dbstat(module_name)
+        }
+        // The authorizer cannot ask the schema whether the table is an
+        // internal table of a full-text table; the host asks once the
+        // statement is prepared (`internal_index.rs`).
+        AuthAction::CreateIndex {
+            index_name,
+            table_name,
+        } => {
+            crate::internal_index::record(ctx.database_name, index_name, table_name, false);
+            true
+        }
+        AuthAction::CreateTempIndex {
+            index_name,
+            table_name,
+        } => {
+            crate::internal_index::record(None, index_name, table_name, true);
+            true
+        }
         _ => true,
     };
     if allowed {

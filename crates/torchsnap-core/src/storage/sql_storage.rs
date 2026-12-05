@@ -671,9 +671,77 @@ pub(super) fn execute_on(conn: &Connection, sql: &str, params: &[SqlValue]) -> R
         .iter()
         .map(|v| v as &dyn rusqlite::types::ToSql)
         .collect();
-    torchsnap_gadget_sql::statement::prepare_one(conn, &expanded_sql)
+    let changed = torchsnap_gadget_sql::statement::prepare_one(conn, &expanded_sql)
         .and_then(|mut statement| statement.execute(param_refs.as_slice()))
-        .context("execute SQL statement")
+        .context("execute SQL statement")?;
+    refuse_a_schema_with_an_internal_index(conn)?;
+    Ok(changed)
+}
+
+/// After a gadget's statement that changed the schema: an index or a
+/// trigger that sits on an internal table of a full-text table now, however
+/// it got there, ends the statement with an error that the database takes
+/// for its end (`GuestDatabase`). A statement of the host's own stores sees
+/// no change here, since only a gadget's authorizer records one.
+fn refuse_a_schema_with_an_internal_index(conn: &Connection) -> Result<()> {
+    let looked = torchsnap_gadget_sql::internal_index::refuse_schema_after(conn);
+    #[cfg(test)]
+    let looked = if conn
+        .path()
+        .is_some_and(|path| failing_looks::contains(std::path::Path::new(path)))
+    {
+        Err(rusqlite::Error::InvalidQuery)
+    } else {
+        looked
+    };
+    // The change is noted once, so a look that fails leaves the schema
+    // unchecked: the database ends as it does for a hit.
+    match looked {
+        Ok(Some(index)) => Err(anyhow::Error::new(index)),
+        Ok(None) => Ok(()),
+        Err(error) => Err(anyhow::Error::new(error)
+            .context(SchemaNotChecked)
+            .context("look at the schema after the statement")),
+    }
+}
+
+/// The look at the schema after a statement failed, so what the statement
+/// left in it is not known. The database does not take another statement.
+#[derive(Debug, thiserror::Error)]
+#[error("the schema could not be checked after the statement")]
+pub(super) struct SchemaNotChecked;
+
+/// The databases, by file, whose look at the schema fails, for a test of
+/// what the database does then.
+#[cfg(test)]
+pub(super) mod failing_looks {
+    use std::collections::HashSet;
+    use std::path::{Path, PathBuf};
+    use std::sync::{Mutex, PoisonError};
+
+    static FILES: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
+
+    /// SQLite names the file by its real path, which differs from the one a
+    /// test made where a directory is a link, as `/var` is on macOS.
+    fn real(file: &Path) -> PathBuf {
+        std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf())
+    }
+
+    pub(crate) fn fail_for(file: &Path) {
+        FILES
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_or_insert_with(HashSet::new)
+            .insert(real(file));
+    }
+
+    pub(super) fn contains(file: &Path) -> bool {
+        FILES
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .is_some_and(|files| files.contains(&real(file)))
+    }
 }
 
 pub(super) fn query_map_on<T>(
@@ -719,6 +787,7 @@ pub(super) fn query_map_on<T>(
         }
         result.push(f(&sql_row)?);
     }
+    refuse_a_schema_with_an_internal_index(conn)?;
     Ok(result)
 }
 
