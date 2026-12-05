@@ -1985,6 +1985,59 @@ mod tests {
         assert_eq!(effects, vec![Effect::RefreshSearch]);
     }
 
+    /// What is left of a gadget whose enable failed after its guest started.
+    fn assert_start_undone(bridge: &WasmGadgetBridge) {
+        assert!(!bridge.instance_is_some(), "the instance is gone");
+        assert!(bridge.lane().is_none(), "the lane is gone");
+    }
+
+    #[test]
+    fn a_describe_that_traps_fails_the_enable_and_undoes_the_start() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = test_bridge("describe-trap-gadget", tmp.path()).expect("bridge");
+
+        let error = Gadget::enable(&bridge).expect_err("the describe traps");
+
+        assert!(
+            format!("{error:#}").contains("ask the gadget to describe itself"),
+            "{error:#}"
+        );
+        assert_start_undone(&bridge);
+    }
+
+    #[test]
+    fn a_first_update_that_fails_fails_the_enable_and_undoes_the_start() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = test_bridge("first-update-fails-gadget", tmp.path()).expect("bridge");
+
+        let error = Gadget::enable(&bridge).expect_err("the first update answers an error");
+
+        assert!(
+            format!("{error:#}").contains("the gadget's first update failed"),
+            "{error:#}"
+        );
+        assert!(
+            format!("{error:#}").contains("update() intentionally fails"),
+            "{error:#}"
+        );
+        assert_start_undone(&bridge);
+    }
+
+    #[test]
+    fn a_first_update_that_asks_to_be_called_again_gets_that_call() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = test_bridge("first-update-wakes-gadget", tmp.path()).expect("bridge");
+        let (sender, receiver) = std::sync::mpsc::channel();
+        Gadget::set_effect_sink(&bridge, Arc::new(RecordingSink(Mutex::new(sender))));
+
+        Gadget::enable(&bridge).expect("the fixture enables");
+
+        let (_, _, effects) = receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the call that the wake asked for answers its effect");
+        assert_eq!(effects, vec![Effect::RefreshSearch]);
+    }
+
     #[test]
     fn the_described_prefixes_route_and_a_different_manifest_list_only_warns() {
         let tmp = tempfile::tempdir().expect("tempdir");
@@ -2300,6 +2353,31 @@ mod tests {
                 && message.contains("theme")
                 && message.contains("gadget-events")),
             "a warning names the gadget, the event and the missing export: {warned:?}"
+        );
+    }
+
+    /// A warning for a background event that the component cannot take
+    /// names the kind of event and what identifies it.
+    fn warning_for_background_event(event: Event) -> Vec<String> {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector) = collecting_bridge("lifecycle-only-gadget", tmp.path());
+        let lane = bridge.lane().expect("an enabled gadget has a lane");
+
+        lane.enqueue(Queued { event, stamp: None });
+        assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
+
+        warnings(&collector)
+    }
+
+    #[test]
+    fn a_tick_for_a_component_without_gadget_events_warns_with_its_timer_key() {
+        let warned = warning_for_background_event(Event::Tick("fast".to_owned()));
+
+        assert!(
+            warned
+                .iter()
+                .any(|message| message.contains("timer \"fast\"")),
+            "{warned:?}"
         );
     }
 

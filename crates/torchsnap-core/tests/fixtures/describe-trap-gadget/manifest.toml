@@ -1,0 +1,7 @@
+[gadget]
+id = "describe-trap-gadget"
+name = "Describe-Trap Test Gadget"
+description = "Test-only fixture whose guest describe() panics"
+version = "0.0.0"
+wasm = "describe_trap_gadget.wasm"
+icon = "heroicons:exclamation-triangle"

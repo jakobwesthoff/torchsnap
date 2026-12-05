@@ -1,0 +1,20 @@
+[package]
+name = "torchsnap-test-first-update-wakes-gadget"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Test-only fixture crate. Targets wasm32-wasip2 and is built via the
+# `just build-test-fixtures` recipe. Variant of `minimal-gadget` whose
+# what differs from it is described in src/lib.rs.
+
+[dependencies]
+wit-bindgen = "0.63"
+
+[lib]
+crate-type = ["cdylib"]
+
+# An empty workspace of its own keeps the root workspace from claiming
+# this crate, as the root `exclude` does not reach below the fixtures
+# directory.
+[workspace]

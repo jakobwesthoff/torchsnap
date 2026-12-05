@@ -101,13 +101,7 @@ impl GuestTarget {
     fn warn_background_failure(&self, events: &[Queued], message: &str) {
         let described: Vec<String> = events
             .iter()
-            .filter_map(|queued| match &queued.event {
-                Event::Action(_) | Event::SettingsAction(_) | Event::Shortcut(_) => None,
-                Event::Scheduled(_) => None,
-                Event::Setting { key, .. } => Some(format!("setting \"{key}\"")),
-                Event::Completed(id) => Some(format!("request {id:?}")),
-                Event::Tick(key) => Some(format!("timer \"{key}\"")),
-            })
+            .filter_map(|queued| background_label(&queued.event))
             .collect();
         if described.is_empty() {
             return;
@@ -135,6 +129,18 @@ impl GuestTarget {
             return error.to_string();
         }
         format!("{error:#}")
+    }
+}
+
+/// How a warning names an event nobody waits for, `None` for the events
+/// whose caller reads the error or that report on their own.
+fn background_label(event: &Event) -> Option<String> {
+    match event {
+        Event::Action(_) | Event::SettingsAction(_) | Event::Shortcut(_) => None,
+        Event::Scheduled(_) => None,
+        Event::Setting { key, .. } => Some(format!("setting \"{key}\"")),
+        Event::Completed(id) => Some(format!("request {id:?}")),
+        Event::Tick(key) => Some(format!("timer \"{key}\"")),
     }
 }
 
@@ -313,6 +319,41 @@ impl LaneLink {
                 event: Event::Completed(completion.id),
                 stamp: completion.stamp,
             });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_warning_names_each_background_event_by_its_kind_and_identity() {
+        let label = |event| background_label(&event);
+
+        assert_eq!(
+            label(Event::Setting {
+                key: "theme".into(),
+                value: "\"dark\"".into()
+            }),
+            Some("setting \"theme\"".to_owned())
+        );
+        assert_eq!(label(Event::Completed(7)), Some("request 7".to_owned()));
+        assert_eq!(
+            label(Event::Tick("fast".into())),
+            Some("timer \"fast\"".to_owned())
+        );
+    }
+
+    #[test]
+    fn an_event_with_a_caller_or_its_own_record_has_no_label() {
+        for event in [
+            Event::Action("do".into()),
+            Event::SettingsAction("item".into()),
+            Event::Shortcut("id".into()),
+            Event::Scheduled("task".into()),
+        ] {
+            assert_eq!(background_label(&event), None, "{event:?}");
         }
     }
 }
